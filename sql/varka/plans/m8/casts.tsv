@@ -6,7 +6,7 @@ bool	int	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustio
 bool	bigint	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustion	LEGACY,ANSI,TRY	332	all
 bool	float	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustion	LEGACY,ANSI,TRY	343	all
 bool	double	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustion	LEGACY,ANSI,TRY	343	all
-bool	dec	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustion		350,364	
+bool	dec	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustion		350,364	context: only a comparison's operand: CAST(b AS DECIMAL(3, 2)) < d9
 byte	bool	yes	yes	yes	test	x != 0 (a NaN is true)	exhaustion	LEGACY,ANSI,TRY	332	all
 byte	byte	yes	yes	yes	identity		exhaustion		332	
 byte	short	yes	yes	yes	widening	sign extension, exact	exhaustion	LEGACY,ANSI,TRY	332	all
@@ -14,7 +14,7 @@ byte	int	yes	yes	yes	widening	sign extension, exact	exhaustion	LEGACY,ANSI,TRY	3
 byte	bigint	yes	yes	yes	widening	sign extension, exact	exhaustion	LEGACY,ANSI,TRY	332,28	all
 byte	float	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
 byte	double	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
-byte	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion		350,364	
+byte	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion		350,364	context: only a comparison's operand: CAST(y1 AS DECIMAL(5, 2)) < d9
 byte	ym	yes	yes	yes	scale up	times the unit, exact: no value of the source overflows	exhaustion		103,332	
 byte	dt	yes	yes	yes	scale up	times the unit, exact: no value of the source overflows	exhaustion		103,332	
 short	bool	yes	yes	yes	test	x != 0 (a NaN is true)	exhaustion	LEGACY,ANSI,TRY	332	all
@@ -24,7 +24,7 @@ short	int	yes	yes	yes	widening	sign extension, exact	exhaustion	LEGACY,ANSI,TRY	
 short	bigint	yes	yes	yes	widening	sign extension, exact	exhaustion	LEGACY,ANSI,TRY	332,28	all
 short	float	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
 short	double	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
-short	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion		350,364	
+short	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion		350,364	context: only a comparison's operand: CAST(s1 AS DECIMAL(7, 2)) > d9
 short	ym	yes	yes	yes	scale up	times the unit, exact: no value of the source overflows	exhaustion		103,332	
 short	dt	yes	yes	yes	scale up	times the unit, exact: no value of the source overflows	exhaustion		103,332	
 int	bool	yes	yes	yes	test	x != 0 (a NaN is true)	exhaustion	LEGACY,ANSI,TRY	332	all
@@ -34,7 +34,7 @@ int	int	yes	yes	yes	identity		exhaustion		332
 int	bigint	yes	yes	yes	widening	sign extension, exact	exhaustion	LEGACY,ANSI,TRY	332,28	all
 int	float	yes	yes	yes	rounding	round to nearest even, as the JVM converts; no error	exhaustion	LEGACY,ANSI,TRY	343	all
 int	double	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
-int	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion		350,364	
+int	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion		350,364	context: only a comparison's operand: i < d9
 int	ym	yes	yes	yes	scale up	times the unit; a YEAR end overflows past 178,956,970 (multiplyExact in int): raises under LEGACY and ANSI, TRY nulls; a MONTH end never	exhaustion	LEGACY,ANSI,TRY	103,332	all
 int	dt	yes	yes	yes	scale up	times the unit; a DAY end overflows past 106,751,991: raises under LEGACY and ANSI, TRY nulls; the other ends never	exhaustion		103,332	context: only as date_add's offset: d + CAST(i AS INTERVAL DAY)
 bigint	bool	yes	yes	yes	test	x != 0 (a NaN is true)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	332	all
@@ -44,7 +44,7 @@ bigint	int	yes	yes	yes	narrowing	LEGACY wraps; ANSI raises CAST_OVERFLOW; TRY nu
 bigint	bigint	yes	yes	yes	identity		SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		332	
 bigint	float	yes	yes	yes	rounding	round to nearest even, as the JVM converts; no error	sampled regions and the fuzzer		343	
 bigint	double	yes	yes	yes	rounding	round to nearest even, as the JVM converts; no error	sampled regions and the fuzzer		343	
-bigint	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		350,364	
+bigint	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		350,364	context: only under another cast's operand: CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)
 bigint	ym	yes	yes	yes	scale up	times the unit and narrowed to int (toIntExact); overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		103,332	
 bigint	dt	yes	yes	yes	scale up	times the unit in a long; overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		103,332	
 float	bool	yes	yes	yes	test	x != 0 (a NaN is true)	exhaustion	LEGACY,ANSI,TRY	343	all

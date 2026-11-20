@@ -784,7 +784,9 @@ at 256 bits from `[]` to the long-double conversions' misses (`cast#513/3`, `cas
 `vlen2=4`), the constant division's exact double path, as it moves `CAST(ntz AS DATE)` and the
 other constant divisions, 62 rows outside this row's; its second probe timed out at 600 s beside
 the other agents' load. Whether AVX2 hosts should take another division form there is for 350d's
-runner measurement, which reads the EPYC 7763, an AVX2 host. Left: 350a2, and the runner columns.
+runner measurement, which reads the EPYC 7763, an AVX2 host. For 350a1b: `VarkaCoverageHarnessSuite` (2664 of 2664),
+`VarkaDecimalCastQuerySuite` (11 of 11), the family suites, the census check and the regeneration's
+suites. Left: 350a2, and the runner columns.
 
 **Why the decimal casts and not every long-lane projection.** The width audit at 128 bits records
 the same intrinsic misses (`not supported ... vlen=2 etype=long`) for long-lane projections with a

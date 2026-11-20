@@ -9159,6 +9159,18 @@
     "note" : "a rescale up guarded before its multiply: the target's precision check moved onto the operand, so the multiply never wraps",
     "verified" : "differential"
   }, {
+    "sql" : "CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)",
+    "executable" : "CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "bigint>dec:ansi", "dec>bigint:ansi" ],
+    "operands" : [ "Cast:bigint", "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "l > -10000000000000000 AND l < 10000000000000000",
+    "note" : "the bigint guarded below 10^16, then times 100",
+    "verified" : "differential"
+  }, {
     "sql" : "CAST(d9 AS BOOLEAN)",
     "executable" : "CAST(d9 AS BOOLEAN)",
     "family" : "Decimal cast predicates",
@@ -9205,6 +9217,54 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "",
     "note" : "a rescale down by seven digits at sixteen: the half added to the magnitude, shifted by 7 and divided by 5^7, the sign put back",
+    "verified" : "differential"
+  }, {
+    "sql" : "i < d9",
+    "executable" : "i < d9",
+    "family" : "Decimal cast predicates",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThan" ],
+    "casts" : [ "dec>dec:ansi", "int>dec:ansi" ],
+    "operands" : [ "Cast:dec", "Cast:int", "LessThan:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "",
+    "note" : "type coercion's int into DECIMAL(10, 0) needs no guard, ten digits holding every int, then the widening rescale to DECIMAL(12, 2)",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(y1 AS DECIMAL(5, 2)) < d9",
+    "executable" : "CAST(y1 AS DECIMAL(5, 2)) < d9",
+    "family" : "Decimal cast predicates",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThan" ],
+    "casts" : [ "byte>dec:ansi", "dec>dec:ansi" ],
+    "operands" : [ "Cast:byte", "Cast:dec", "LessThan:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "",
+    "note" : "a tinyint's three digits fit three integral digits, so no guard: the byte widened to the long lane, times 100",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(s1 AS DECIMAL(7, 2)) > d9",
+    "executable" : "CAST(s1 AS DECIMAL(7, 2)) > d9",
+    "family" : "Decimal cast predicates",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "GreaterThan" ],
+    "casts" : [ "dec>dec:ansi", "short>dec:ansi" ],
+    "operands" : [ "Cast:dec", "Cast:short", "GreaterThan:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "",
+    "note" : "the smallint twin, five digits into five",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(b AS DECIMAL(3, 2)) < d9",
+    "executable" : "CAST(b AS DECIMAL(3, 2)) < d9",
+    "family" : "Decimal cast predicates",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThan" ],
+    "casts" : [ "bool>dec:ansi", "dec>dec:ansi" ],
+    "operands" : [ "Cast:bool", "Cast:dec", "LessThan:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "",
+    "note" : "the condition as 1 or 0 on the long lane, times 100",
     "verified" : "differential"
   }, {
     "sql" : "t - t2",

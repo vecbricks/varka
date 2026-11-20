@@ -871,6 +871,12 @@ CONTEXT_CASTS = {
     # into a decimal fuses only as a comparison's operand (VARKA-348, VARKA-350).
     ("dec", "dec"): "only a comparison's operand: widened at one scale (d9 < d18, d9 = 0.42), "
     "rounded down to a lower scale or cut to a lower precision (CAST(d9s4 AS DECIMAL(9, 2)) < d9)",
+    ("byte", "dec"): "only a comparison's operand: CAST(y1 AS DECIMAL(5, 2)) < d9",
+    ("short", "dec"): "only a comparison's operand: CAST(s1 AS DECIMAL(7, 2)) > d9",
+    ("int", "dec"): "only a comparison's operand: i < d9",
+    ("bigint", "dec"): "only under another cast's operand: "
+    "CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)",
+    ("bool", "dec"): "only a comparison's operand: CAST(b AS DECIMAL(3, 2)) < d9",
 }
 
 # The pairs that fuse only from a form the coverage table has no column of, so that no row over

@@ -1607,7 +1607,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "mode and TRY, then the truncation", domain = Some("abs(d18) < 10000000000")),
       Row("CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)", "a rescale up guarded before its "
         + "multiply: the target's precision check moved onto the operand, so the multiply "
-        + "never wraps", domain = Some("abs(d9) < 100000")))),
+        + "never wraps", domain = Some("abs(d9) < 100000")),
+      Row("CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)", "the bigint guarded below 10^16, then "
+        + "times 100", domain = Some("l > -10000000000000000 AND l < 10000000000000000")))),
 
     Family("Decimal cast predicates", predicates = true, Seq(
       Row("CAST(d9 AS BOOLEAN)", "the unscaled value against zero, which cannot fail"),
@@ -1616,7 +1618,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "the half added with the value's sign, then one constant division; seven integral "
         + "digits always fit, so no check"),
       Row("CAST(d16s9 AS DECIMAL(10, 2)) > d9", "a rescale down by seven digits at sixteen: the "
-        + "half added to the magnitude, shifted by 7 and divided by 5^7, the sign put back"))),
+        + "half added to the magnitude, shifted by 7 and divided by 5^7, the sign put back"),
+      Row("i < d9", "type coercion's int into DECIMAL(10, 0) needs no guard, ten digits holding "
+        + "every int, then the widening rescale to DECIMAL(12, 2)"),
+      Row("CAST(y1 AS DECIMAL(5, 2)) < d9", "a tinyint's three digits fit three integral "
+        + "digits, so no guard: the byte widened to the long lane, times 100"),
+      Row("CAST(s1 AS DECIMAL(7, 2)) > d9", "the smallint twin, five digits into five"),
+      Row("CAST(b AS DECIMAL(3, 2)) < d9", "the condition as 1 or 0 on the long lane, times "
+        + "100"))),
 
     Family("Time arithmetic", predicates = false, Seq(
       Row("t - t2", "a day-time interval, the nanosecond difference divided by a thousand"),
