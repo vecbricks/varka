@@ -820,3 +820,13 @@ updated. The template warm-up's long block calls `compress` under a mask, `unsli
 2. **The load's forms join the option matrix by name**, not by adding `DecimalColumn` to
    `COMPILED_NODE_KINDS`: that set would also put `decimalAbsLanewise` in the matrix, which #1323's
    review took out because it changes no kernel without an `abs`.
+5. **Recorded dependency on rows 348 and 349, built in parallel.** Row 349's branch
+   (`varka-349-decimal-arith`) adds a third option read only by a `DecimalColumn`,
+   `decimalMulIntInputs`, in the same files as part 347a: `VarkaEmitOptions` (a record component
+   beside `decimalStore`), `VarkaEmitOption`'s table, `VarkaEmitOptionSuite`'s `readOnlyBy` list,
+   `VarkaIrFuzzSuite`'s pinned `decimalColumnOptions`, `VarkaEmitBudget` and `VarkaVectorWalk`.
+   The second to merge rebases over the first: the components and table entries both stay, the
+   pinned lists take all three names, and `decimalColumnCaseStream` keeps `decimalAbsLanewise`
+   alone, so 349's flag is drawn from a stream of its own as the load's forms are, and no
+   committed draw moves. Row 348's branch edits `VarkaDecimalCompiler` and `VarkaTimeCompiler`,
+   which no part here touches; the int arm's compiler hook (10.5 departure 1) waits on it.
