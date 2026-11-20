@@ -66,10 +66,11 @@ object VarkaCoverageRows {
   def readsDecimal(executable: String): Boolean = decimalColumn.findFirstIn(executable).isDefined
 
   /**
-   * A filter the composition fuzzer's kernel tests apply to the coverage rows (its compile-only
-   * tests draw the rows it leaves out): `name` says what a row it leaves out reads, `owedBy` the
-   * plan row whose work draws such rows (`None` when no row owes it, which the fuzzer's
-   * accounting test fails on), and `reads` whether an executable row is left out.
+   * A filter the composition fuzzer's kernel tests and forced-decline check apply to the coverage
+   * rows (its random projections and conjunctions draw the rows it leaves out): `name` says what
+   * a row it leaves out reads, `owedBy` the plan row whose work draws such rows (`None` when no
+   * row owes it, which the fuzzer's accounting test fails on), and `reads` whether an executable
+   * row is left out.
    */
   case class Filter(name: String, owedBy: Option[String], reads: String => Boolean)
 
