@@ -285,18 +285,18 @@ An entry is a function or operator of the census; a type counts *fused* for it o
 | Type | Lanes | Entries | Fused | In part | Left, by need | Declined | Coverage rows |
 | :--- | :--- | ---: | ---: | ---: | :--- | ---: | :--- |
 | `BooleanType` (`bool`) | bitmap | 41 | 31 | 2 | plumbing 4, semantics 4 | 0 | 43 |
-| `ByteType` (`byte`) | BYTE, INT | 77 | 54 | 2 | plumbing 4, semantics 17 | 0 | 60 |
-| `ShortType` (`short`) | SHORT, INT | 77 | 54 | 2 | plumbing 4, semantics 17 | 0 | 58 |
-| `IntegerType` (`int`) | INT | 92 | 68 | 2 | plumbing 4, semantics 18 | 0 | 139 |
-| `LongType` (`bigint`) | LONG | 87 | 62 | 2 | plumbing 5, semantics 18 | 0 | 97 |
+| `ByteType` (`byte`) | BYTE, INT | 77 | 54 | 2 | plumbing 4, semantics 17 | 0 | 62 |
+| `ShortType` (`short`) | SHORT, INT | 77 | 54 | 2 | plumbing 4, semantics 17 | 0 | 60 |
+| `IntegerType` (`int`) | INT | 92 | 68 | 2 | plumbing 4, semantics 18 | 0 | 141 |
+| `LongType` (`bigint`) | LONG | 87 | 62 | 2 | plumbing 5, semantics 18 | 0 | 101 |
 | `FloatType` (`float`) | FLOAT | 68 | 38 | 2 | plumbing 5, semantics 23 | 0 | 66 |
 | `DoubleType` (`double`) | DOUBLE | 104 | 64 | 2 | plumbing 4, semantics 24, ulp 10 | 0 | 97 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 32 | plumbing 3, semantics 29 | 3 | 121: 82 to precision 18, 39 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 51 | 0 | plumbing 1, semantics 2 | 0 | 77 |
 | `TimeType` (`time`) | LONG | 49 | 36 | 3 | plumbing 1, semantics 9 | 0 | 49 |
-| `YearMonthIntervalType` (`ym`) | INT | 57 | 38 | 3 | plumbing 3, semantics 13 | 0 | 39 |
-| `DayTimeIntervalType` (`dt`) | LONG | 59 | 37 | 2 | plumbing 5, semantics 15 | 0 | 38 |
+| `YearMonthIntervalType` (`ym`) | INT | 57 | 42 | 2 | plumbing 3, semantics 10 | 0 | 43 |
+| `DayTimeIntervalType` (`dt`) | LONG | 59 | 40 | 2 | plumbing 5, semantics 12 | 0 | 41 |
 
 #### By family
 
@@ -310,7 +310,7 @@ One row per section of Spark's function registry, and per family of the operator
 | bitwise | 13 | 13 | 13 | 0 |  |  |
 | datetime | 41 | 27 | 36 | 0 | byte, short, int, bigint, float, double, dec, ntz, time, ym, dt | 103, 329, 339, 340, 343, 351 |
 | hash | 2 | 0 | 2 | 2 | dec | 337, 359, 368 |
-| conversion | 11 | 1 | 10 | 5 | bool, byte, short, int, bigint, float, double, dec, date, time, ym, dt | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368 |
+| conversion | 11 | 1 | 10 | 4 | bool, byte, short, int, bigint, float, double, dec, date, time, ym, dt | 28, 332, 338, 340, 343, 350, 364, 365, 366, 368 |
 | misc | 2 | 2 | 2 | 0 |  |  |
 | conversion, no registry entry | 1 | 0 | 1 | 1 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 332, 343, 350, 364, 365, 366, 368 |
 | predicate, no registry entry | 1 | 0 | 1 | 0 | bool, dec | 329, 341, 348, 359, 497 |
@@ -338,24 +338,23 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `bool` | = | fused | fused | fused | fused | fused | fused | declined |  |  |  |  |  |
-| `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | declined | declined |
-| `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | declined | declined |
-| `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | declined |
-| `bigint` | fused | fused | fused | fused | = | declined | declined | declined |  |  |  | declined | declined |
+| `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | fused | fused |
+| `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | fused | fused |
+| `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | declined | declined | declined |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
 | `dec` | 1 of 2 | declined | declined | declined | 1 of 2 | declined | declined | declined |  |  |  | declined | declined |
 | `date` | declined | declined | declined | declined | declined | declined | declined | declined | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
 | `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  |
-| `ym` |  | declined | declined | 2 of 3 | declined |  |  | declined |  |  |  | fused |  |
-| `dt` |  | declined | declined | declined | fused |  |  | declined |  |  |  |  | 36 of 90 |
+| `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |
+| `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |
 
 
 * `dec` to `bool` (test), 1 of 2 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
 * `dec` to `bigint` (truncation), 1 of 2 forms; declined: DECIMAL precision 19 to 38 to BIGINT
 * `time` to `time` (relabel or truncation), 3 of 6 forms; declined: TIME(3) to TIME(0); TIME(6) to TIME(0); TIME(6) to TIME(3)
-* `ym` to `int` (unit division), 2 of 3 forms; declined: INTERVAL YEAR TO MONTH to INT
 * `dt` to `dt` (relabel or unit narrowing), 36 of 90 forms; declined: INTERVAL DAY to INTERVAL DAY TO HOUR; INTERVAL DAY to INTERVAL DAY TO MINUTE; INTERVAL DAY to INTERVAL HOUR; INTERVAL DAY to INTERVAL HOUR TO MINUTE; INTERVAL DAY to INTERVAL MINUTE; INTERVAL DAY TO HOUR to INTERVAL DAY; INTERVAL DAY TO HOUR to INTERVAL DAY TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL HOUR; INTERVAL DAY TO HOUR to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL MINUTE; INTERVAL DAY TO MINUTE to INTERVAL DAY; INTERVAL DAY TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO MINUTE to INTERVAL MINUTE; INTERVAL DAY TO SECOND to INTERVAL DAY; INTERVAL DAY TO SECOND to INTERVAL DAY TO HOUR; INTERVAL DAY TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL HOUR; INTERVAL DAY TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL MINUTE; INTERVAL HOUR to INTERVAL DAY; INTERVAL HOUR to INTERVAL DAY TO HOUR; INTERVAL HOUR to INTERVAL DAY TO MINUTE; INTERVAL HOUR to INTERVAL HOUR TO MINUTE; INTERVAL HOUR to INTERVAL MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL DAY; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL HOUR; INTERVAL HOUR TO MINUTE to INTERVAL MINUTE; INTERVAL HOUR TO SECOND to INTERVAL DAY; INTERVAL HOUR TO SECOND to INTERVAL DAY TO HOUR; INTERVAL HOUR TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL HOUR; INTERVAL HOUR TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL MINUTE; INTERVAL MINUTE to INTERVAL DAY; INTERVAL MINUTE to INTERVAL DAY TO HOUR; INTERVAL MINUTE to INTERVAL DAY TO MINUTE; INTERVAL MINUTE to INTERVAL HOUR; INTERVAL MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL DAY; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO HOUR; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL HOUR; INTERVAL MINUTE TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL MINUTE; INTERVAL SECOND to INTERVAL DAY; INTERVAL SECOND to INTERVAL DAY TO HOUR; INTERVAL SECOND to INTERVAL DAY TO MINUTE; INTERVAL SECOND to INTERVAL HOUR; INTERVAL SECOND to INTERVAL HOUR TO MINUTE; INTERVAL SECOND to INTERVAL MINUTE
 
 
@@ -367,24 +366,23 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `bool` | = | fused | fused | fused | fused | fused | fused | declined |  |  |  |  |  |
-| `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | declined | declined |
-| `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | declined | declined |
-| `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | context |
-| `bigint` | fused | fused | fused | fused | = | declined | declined | declined |  |  |  | declined | declined |
+| `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | fused | fused |
+| `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | fused | fused |
+| `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | declined | declined | declined |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
 | `dec` | 1 of 2 | declined | declined | declined | 1 of 2 | declined | declined | context |  |  |  | declined | declined |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
 | `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  |
-| `ym` |  | declined | declined | 2 of 3 | declined |  |  | declined |  |  |  | fused |  |
-| `dt` |  | declined | declined | declined | fused |  |  | declined |  |  |  |  | 36 of 90 |
+| `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |
+| `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |
 
 
 * `dec` to `bool` (test), 1 of 2 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
 * `dec` to `bigint` (truncation), 1 of 2 forms; declined: DECIMAL precision 19 to 38 to BIGINT
 * `time` to `time` (relabel or truncation), 3 of 6 forms; declined: TIME(3) to TIME(0); TIME(6) to TIME(0); TIME(6) to TIME(3)
-* `ym` to `int` (unit division), 2 of 3 forms; declined: INTERVAL YEAR TO MONTH to INT
 * `dt` to `dt` (relabel or unit narrowing), 36 of 90 forms; declined: INTERVAL DAY to INTERVAL DAY TO HOUR; INTERVAL DAY to INTERVAL DAY TO MINUTE; INTERVAL DAY to INTERVAL HOUR; INTERVAL DAY to INTERVAL HOUR TO MINUTE; INTERVAL DAY to INTERVAL MINUTE; INTERVAL DAY TO HOUR to INTERVAL DAY; INTERVAL DAY TO HOUR to INTERVAL DAY TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL HOUR; INTERVAL DAY TO HOUR to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL MINUTE; INTERVAL DAY TO MINUTE to INTERVAL DAY; INTERVAL DAY TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO MINUTE to INTERVAL MINUTE; INTERVAL DAY TO SECOND to INTERVAL DAY; INTERVAL DAY TO SECOND to INTERVAL DAY TO HOUR; INTERVAL DAY TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL HOUR; INTERVAL DAY TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL MINUTE; INTERVAL HOUR to INTERVAL DAY; INTERVAL HOUR to INTERVAL DAY TO HOUR; INTERVAL HOUR to INTERVAL DAY TO MINUTE; INTERVAL HOUR to INTERVAL HOUR TO MINUTE; INTERVAL HOUR to INTERVAL MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL DAY; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL HOUR; INTERVAL HOUR TO MINUTE to INTERVAL MINUTE; INTERVAL HOUR TO SECOND to INTERVAL DAY; INTERVAL HOUR TO SECOND to INTERVAL DAY TO HOUR; INTERVAL HOUR TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL HOUR; INTERVAL HOUR TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL MINUTE; INTERVAL MINUTE to INTERVAL DAY; INTERVAL MINUTE to INTERVAL DAY TO HOUR; INTERVAL MINUTE to INTERVAL DAY TO MINUTE; INTERVAL MINUTE to INTERVAL HOUR; INTERVAL MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL DAY; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO HOUR; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL HOUR; INTERVAL MINUTE TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL MINUTE; INTERVAL SECOND to INTERVAL DAY; INTERVAL SECOND to INTERVAL DAY TO HOUR; INTERVAL SECOND to INTERVAL DAY TO MINUTE; INTERVAL SECOND to INTERVAL HOUR; INTERVAL SECOND to INTERVAL HOUR TO MINUTE; INTERVAL SECOND to INTERVAL MINUTE
 
 
@@ -396,24 +394,23 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `bool` | = | fused | fused | fused | fused | fused | fused | declined |  |  |  |  |  |
-| `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | declined | declined |
-| `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | declined | declined |
-| `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | declined |
-| `bigint` | fused | fused | fused | fused | = | declined | declined | declined |  |  |  | declined | declined |
+| `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | fused | fused |
+| `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | fused | fused |
+| `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | declined | declined | declined |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
 | `dec` | 1 of 2 | declined | declined | declined | 1 of 2 | declined | declined | declined |  |  |  | declined | declined |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
 | `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  |
-| `ym` |  | declined | declined | 2 of 3 | declined |  |  | declined |  |  |  | fused |  |
-| `dt` |  | declined | declined | declined | fused |  |  | declined |  |  |  |  | 36 of 90 |
+| `ym` |  | fused | fused | fused | fused |  |  | declined |  |  |  | fused |  |
+| `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |
 
 
 * `dec` to `bool` (test), 1 of 2 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
 * `dec` to `bigint` (truncation), 1 of 2 forms; declined: DECIMAL precision 19 to 38 to BIGINT
 * `time` to `time` (relabel or truncation), 3 of 6 forms; declined: TIME(3) to TIME(0); TIME(6) to TIME(0); TIME(6) to TIME(3)
-* `ym` to `int` (unit division), 2 of 3 forms; declined: INTERVAL YEAR TO MONTH to INT
 * `dt` to `dt` (relabel or unit narrowing), 36 of 90 forms; declined: INTERVAL DAY to INTERVAL DAY TO HOUR; INTERVAL DAY to INTERVAL DAY TO MINUTE; INTERVAL DAY to INTERVAL HOUR; INTERVAL DAY to INTERVAL HOUR TO MINUTE; INTERVAL DAY to INTERVAL MINUTE; INTERVAL DAY TO HOUR to INTERVAL DAY; INTERVAL DAY TO HOUR to INTERVAL DAY TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL HOUR; INTERVAL DAY TO HOUR to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL MINUTE; INTERVAL DAY TO MINUTE to INTERVAL DAY; INTERVAL DAY TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO MINUTE to INTERVAL MINUTE; INTERVAL DAY TO SECOND to INTERVAL DAY; INTERVAL DAY TO SECOND to INTERVAL DAY TO HOUR; INTERVAL DAY TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL HOUR; INTERVAL DAY TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL MINUTE; INTERVAL HOUR to INTERVAL DAY; INTERVAL HOUR to INTERVAL DAY TO HOUR; INTERVAL HOUR to INTERVAL DAY TO MINUTE; INTERVAL HOUR to INTERVAL HOUR TO MINUTE; INTERVAL HOUR to INTERVAL MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL DAY; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL HOUR; INTERVAL HOUR TO MINUTE to INTERVAL MINUTE; INTERVAL HOUR TO SECOND to INTERVAL DAY; INTERVAL HOUR TO SECOND to INTERVAL DAY TO HOUR; INTERVAL HOUR TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL HOUR; INTERVAL HOUR TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL MINUTE; INTERVAL MINUTE to INTERVAL DAY; INTERVAL MINUTE to INTERVAL DAY TO HOUR; INTERVAL MINUTE to INTERVAL DAY TO MINUTE; INTERVAL MINUTE to INTERVAL HOUR; INTERVAL MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL DAY; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO HOUR; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL HOUR; INTERVAL MINUTE TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL MINUTE; INTERVAL SECOND to INTERVAL DAY; INTERVAL SECOND to INTERVAL DAY TO HOUR; INTERVAL SECOND to INTERVAL DAY TO MINUTE; INTERVAL SECOND to INTERVAL HOUR; INTERVAL SECOND to INTERVAL HOUR TO MINUTE; INTERVAL SECOND to INTERVAL MINUTE
 
 
@@ -931,6 +928,23 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `CAST(i + 1 AS TINYINT)` | `intArithmetic`, `integralCast` | `i BETWEEN -129 AND 126` | a computed int narrowed, the add checked under ANSI as any int add is; differential | vector |
 | `CAST(i < 5 AS TINYINT)` | `predicate`, `integralCast` |  | a comparison's value at the int lane, narrowed: a 0 or a 1 needs no wrap; differential | vector |
 | `CAST(dt AS BIGINT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND` | the whole seconds of a DAY TO SECOND interval: a truncating division by 10^6 under a guard of 2^52 microseconds, past which the row engine divides; the DAY end is exact over every long | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `CAST(y1 AS INTERVAL YEAR)` | `interval` |  | the byte widened and times twelve, which cannot overflow; differential | vector |
+| `CAST(y1 AS INTERVAL MINUTE)` | `time` |  | the byte widened to the long lane, times a minute's microseconds; differential | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `CAST(s1 AS INTERVAL MONTH)` | none |  | the short widened, the count unchanged; differential | vector |
+| `CAST(s1 AS INTERVAL DAY)` | `time` |  | the short widened to the long lane, times a day's microseconds, which cannot overflow; differential | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `CAST(i AS INTERVAL HOUR)` | `time` |  | the int widened, times an hour's microseconds, exact for every int; differential | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `CAST(i AS INTERVAL DAY)` | `time` | `i BETWEEN -106751991 AND 106751991` | guarded at Long.MaxValue / 86400000000 days, past which the row engine raises CAST_OVERFLOW; differential | per-lane: mask logic, mask broadcast, mask test, other, compare to mask, load or store |
+| `CAST(l AS INTERVAL MONTH)` | `interval` | `l BETWEEN -2147483648 AND 2147483647` | the bigint guarded to the int range and narrowed; differential | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `CAST(l AS INTERVAL YEAR)` | `interval` | `l BETWEEN -178956970 AND 178956970` | guarded at Int.MaxValue / 12, narrowed, times twelve; differential | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `CAST(l AS INTERVAL SECOND)` | `time` | `l BETWEEN -9223372036854 AND 9223372036854` | guarded at Long.MaxValue / 1000000, times a second's microseconds; differential | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `try_cast(l AS INTERVAL DAY)` | `time` |  | the same guard nulling the lane; differential | per-lane: compare to mask, mask logic, mask cast, mask broadcast, other, load or store, mask test |
+| `CAST(ym AS INT)` | none |  | a YEAR TO MONTH interval's months, the count unchanged; differential | vector |
+| `CAST(ymy AS BIGINT)` | `interval` |  | the whole years, widened; differential | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `CAST(ymy AS SMALLINT)` | `interval` | `CAST(ymy AS INT) BETWEEN -32768 AND 32767` | the whole years under the short's range guard; differential | vector |
+| `CAST(ym AS TINYINT)` | `interval` | `CAST(ym AS INT) BETWEEN -128 AND 127` | the months under the byte's range guard; differential | vector |
+| `CAST(dt AS INT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND AND CAST(dt AS BIGINT) BETWEEN -2147483648 AND 2147483647` | the whole seconds under the int's range guard, beside the 2^52 microsecond guard of the division; differential | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `CAST(dt AS SMALLINT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND AND CAST(dt AS BIGINT) BETWEEN -32768 AND 32767` | the whole seconds under the short's range guard; differential | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `try_cast(dt AS TINYINT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND` | the whole seconds, null past the byte's range; the division's 2^52 guard still declines; differential | per-lane: compare to mask, mask logic, mask cast, mask broadcast, mask test, other, load or store |
 
 #### Integral cast predicates
 
@@ -1698,19 +1712,19 @@ operands (a row counts once for each type it reads):
 <!-- BEGIN generated verification counts -->
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 109 | 0 | 0 | 2 | 0 | 2 | 105 |
+| `bigint` | 113 | 0 | 0 | 2 | 0 | 2 | 109 |
 | `bool` | 42 | 0 | 0 | 0 | 13 | 0 | 29 |
-| `byte` | 60 | 0 | 0 | 0 | 0 | 8 | 52 |
+| `byte` | 62 | 0 | 0 | 0 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
 | `dec` | 123 | 1 | 50 | 24 | 0 | 0 | 48 |
 | `double` | 112 | 0 | 0 | 1 | 0 | 0 | 111 |
-| `dt` | 41 | 2 | 0 | 7 | 0 | 0 | 32 |
+| `dt` | 44 | 2 | 0 | 7 | 0 | 0 | 35 |
 | `float` | 67 | 0 | 0 | 0 | 0 | 0 | 67 |
-| `int` | 197 | 14 | 0 | 5 | 1 | 1 | 176 |
+| `int` | 199 | 14 | 0 | 5 | 1 | 1 | 178 |
 | `ntz` | 77 | 0 | 0 | 7 | 0 | 0 | 70 |
-| `short` | 58 | 0 | 0 | 0 | 0 | 8 | 50 |
+| `short` | 60 | 0 | 0 | 0 | 0 | 8 | 52 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
-| `ym` | 42 | 7 | 0 | 2 | 0 | 2 | 31 |
+| `ym` | 46 | 7 | 0 | 2 | 0 | 2 | 35 |
 <!-- END generated verification counts -->
 
 ## Glossary

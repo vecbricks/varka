@@ -13,15 +13,15 @@ VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(3,0)	legacy	declined	a cast 
 VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(3,1)	legacy	declined	a cast from bigint to a decimal is row 350's
 VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(38,18)	legacy	declined	a decimal wider than 18 digits is row 359's
 VarkaCastWithAnsiOffSuite	bigint	double	BIGINT	DOUBLE	legacy	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
-VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL DAY	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL HOUR	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL MINUTE	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL SECOND	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL DAY	legacy	fused	
+VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL HOUR	legacy	fused	
+VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL MINUTE	legacy	fused	
+VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL SECOND	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	float	BIGINT	FLOAT	legacy	declined	a BIGINT conversion to FLOAT at an unknown emit level, which may be a host's without AVX512DQ (row 343)
 VarkaCastWithAnsiOffSuite	bigint	int	BIGINT	INT	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	short	BIGINT	SMALLINT	legacy	fused	
-VarkaCastWithAnsiOffSuite	bigint	ym	BIGINT	INTERVAL MONTH	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	bigint	ym	BIGINT	INTERVAL YEAR	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	bigint	ym	BIGINT	INTERVAL MONTH	legacy	fused	
+VarkaCastWithAnsiOffSuite	bigint	ym	BIGINT	INTERVAL YEAR	legacy	fused	
 VarkaCastWithAnsiOffSuite	byte	-	TINYINT	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	byte	-	TINYINT	TIMESTAMP	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	byte	bigint	TINYINT	BIGINT	legacy	fused	
@@ -169,16 +169,16 @@ VarkaCastWithAnsiOffSuite	dt	bigint	INTERVAL HOUR TO SECOND	BIGINT	legacy	fused
 VarkaCastWithAnsiOffSuite	dt	bigint	INTERVAL MINUTE	BIGINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	dt	bigint	INTERVAL MINUTE TO SECOND	BIGINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	dt	bigint	INTERVAL SECOND	BIGINT	legacy	fused	
-VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL DAY	TINYINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL DAY TO HOUR	TINYINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL DAY TO MINUTE	TINYINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL DAY TO SECOND	TINYINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL HOUR	TINYINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL HOUR TO MINUTE	TINYINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL HOUR TO SECOND	TINYINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL MINUTE	TINYINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL MINUTE TO SECOND	TINYINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL SECOND	TINYINT	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL DAY	TINYINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL DAY TO HOUR	TINYINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL DAY TO MINUTE	TINYINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL DAY TO SECOND	TINYINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL HOUR	TINYINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL HOUR TO MINUTE	TINYINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL HOUR TO SECOND	TINYINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL MINUTE	TINYINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL MINUTE TO SECOND	TINYINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	byte	INTERVAL SECOND	TINYINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	dt	dec	INTERVAL DAY	DECIMAL(10,3)	ansi	declined	a cast from interval day to a decimal is row 350's
 VarkaCastWithAnsiOffSuite	dt	dec	INTERVAL DAY TO SECOND	DECIMAL(10,6)	ansi	declined	a cast from interval day to second to a decimal is row 350's
 VarkaCastWithAnsiOffSuite	dt	dec	INTERVAL HOUR	DECIMAL(10,1)	ansi	declined	a cast from interval hour to a decimal is row 350's
@@ -205,26 +205,26 @@ VarkaCastWithAnsiOffSuite	dt	dt	INTERVAL HOUR TO SECOND	INTERVAL HOUR TO SECOND	
 VarkaCastWithAnsiOffSuite	dt	dt	INTERVAL MINUTE	INTERVAL MINUTE	legacy	declined	day-time interval narrowed to a coarser end field, which truncates
 VarkaCastWithAnsiOffSuite	dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL MINUTE TO SECOND	legacy	fused	
 VarkaCastWithAnsiOffSuite	dt	dt	INTERVAL SECOND	INTERVAL SECOND	legacy	fused	
-VarkaCastWithAnsiOffSuite	dt	int	INTERVAL DAY	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	int	INTERVAL DAY TO HOUR	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	int	INTERVAL DAY TO MINUTE	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	int	INTERVAL DAY TO SECOND	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	int	INTERVAL HOUR	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	int	INTERVAL HOUR TO MINUTE	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	int	INTERVAL HOUR TO SECOND	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	int	INTERVAL MINUTE	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	int	INTERVAL MINUTE TO SECOND	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	int	INTERVAL SECOND	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	short	INTERVAL DAY	SMALLINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	short	INTERVAL DAY TO HOUR	SMALLINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	short	INTERVAL DAY TO MINUTE	SMALLINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	short	INTERVAL DAY TO SECOND	SMALLINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	short	INTERVAL HOUR	SMALLINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	short	INTERVAL HOUR TO MINUTE	SMALLINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	short	INTERVAL HOUR TO SECOND	SMALLINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	short	INTERVAL MINUTE	SMALLINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	short	INTERVAL MINUTE TO SECOND	SMALLINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dt	short	INTERVAL SECOND	SMALLINT	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	dt	int	INTERVAL DAY	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	int	INTERVAL DAY TO HOUR	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	int	INTERVAL DAY TO MINUTE	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	int	INTERVAL DAY TO SECOND	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	int	INTERVAL HOUR	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	int	INTERVAL HOUR TO MINUTE	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	int	INTERVAL HOUR TO SECOND	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	int	INTERVAL MINUTE	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	int	INTERVAL MINUTE TO SECOND	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	int	INTERVAL SECOND	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	short	INTERVAL DAY	SMALLINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	short	INTERVAL DAY TO HOUR	SMALLINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	short	INTERVAL DAY TO MINUTE	SMALLINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	short	INTERVAL DAY TO SECOND	SMALLINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	short	INTERVAL HOUR	SMALLINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	short	INTERVAL HOUR TO MINUTE	SMALLINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	short	INTERVAL HOUR TO SECOND	SMALLINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	short	INTERVAL MINUTE	SMALLINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	short	INTERVAL MINUTE TO SECOND	SMALLINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dt	short	INTERVAL SECOND	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	float	-	FLOAT	STRING	legacy	declined	a cast from a floating type (row 343's second part)
 VarkaCastWithAnsiOffSuite	float	-	FLOAT	TIMESTAMP	legacy	declined	a cast from a floating type (row 343's second part)
 VarkaCastWithAnsiOffSuite	float	bigint	FLOAT	BIGINT	legacy	declined	a cast from a floating type (row 343's second part)
@@ -252,10 +252,10 @@ VarkaCastWithAnsiOffSuite	int	dec	INT	DECIMAL(3,0)	legacy	declined	a cast from i
 VarkaCastWithAnsiOffSuite	int	dec	INT	DECIMAL(3,1)	legacy	declined	a cast from int to a decimal is row 350's
 VarkaCastWithAnsiOffSuite	int	dec	INT	DECIMAL(38,18)	legacy	declined	a decimal wider than 18 digits is row 359's
 VarkaCastWithAnsiOffSuite	int	double	INT	DOUBLE	legacy	fused	
-VarkaCastWithAnsiOffSuite	int	dt	INT	INTERVAL DAY	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	int	dt	INT	INTERVAL HOUR	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	int	dt	INT	INTERVAL MINUTE	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	int	dt	INT	INTERVAL SECOND	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	int	dt	INT	INTERVAL DAY	legacy	fused	
+VarkaCastWithAnsiOffSuite	int	dt	INT	INTERVAL HOUR	legacy	fused	
+VarkaCastWithAnsiOffSuite	int	dt	INT	INTERVAL MINUTE	legacy	fused	
+VarkaCastWithAnsiOffSuite	int	dt	INT	INTERVAL SECOND	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	float	INT	FLOAT	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	int	INT	INT	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	int	short	INT	SMALLINT	legacy	fused	
@@ -340,21 +340,21 @@ VarkaCastWithAnsiOffSuite	ym	-	INTERVAL MONTH	STRING	legacy	declined	unsupported
 VarkaCastWithAnsiOffSuite	ym	-	INTERVAL YEAR	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	ym	-	INTERVAL YEAR TO MONTH	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	ym	-	INTERVAL YEAR TO MONTH	STRING	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	ym	bigint	INTERVAL MONTH	BIGINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	ym	bigint	INTERVAL YEAR	BIGINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	ym	bigint	INTERVAL YEAR TO MONTH	BIGINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	ym	byte	INTERVAL MONTH	TINYINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	ym	byte	INTERVAL YEAR	TINYINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	ym	byte	INTERVAL YEAR TO MONTH	TINYINT	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	ym	bigint	INTERVAL MONTH	BIGINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	ym	bigint	INTERVAL YEAR	BIGINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	ym	bigint	INTERVAL YEAR TO MONTH	BIGINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	ym	byte	INTERVAL MONTH	TINYINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	ym	byte	INTERVAL YEAR	TINYINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	ym	byte	INTERVAL YEAR TO MONTH	TINYINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	ym	dec	INTERVAL MONTH	DECIMAL(8,0)	ansi	declined	a cast from interval month to a decimal is row 350's
 VarkaCastWithAnsiOffSuite	ym	dec	INTERVAL YEAR	DECIMAL(5,2)	ansi	declined	a cast from interval year to a decimal is row 350's
 VarkaCastWithAnsiOffSuite	ym	dec	INTERVAL YEAR TO MONTH	DECIMAL(8,3)	ansi	declined	a cast from interval year to month to a decimal is row 350's
 VarkaCastWithAnsiOffSuite	ym	int	INTERVAL MONTH	INT	legacy	fused	
 VarkaCastWithAnsiOffSuite	ym	int	INTERVAL YEAR	INT	legacy	fused	
-VarkaCastWithAnsiOffSuite	ym	int	INTERVAL YEAR TO MONTH	INT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	ym	short	INTERVAL MONTH	SMALLINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	ym	short	INTERVAL YEAR	SMALLINT	legacy	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	ym	short	INTERVAL YEAR TO MONTH	SMALLINT	legacy	declined	unsupported expression
+VarkaCastWithAnsiOffSuite	ym	int	INTERVAL YEAR TO MONTH	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	ym	short	INTERVAL MONTH	SMALLINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	ym	short	INTERVAL YEAR	SMALLINT	legacy	fused	
+VarkaCastWithAnsiOffSuite	ym	short	INTERVAL YEAR TO MONTH	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	ym	ym	INTERVAL MONTH	INTERVAL MONTH	legacy	fused	
 VarkaCastWithAnsiOffSuite	ym	ym	INTERVAL YEAR	INTERVAL YEAR	legacy	fused	
 VarkaCastWithAnsiOffSuite	ym	ym	INTERVAL YEAR TO MONTH	INTERVAL YEAR TO MONTH	legacy	fused	

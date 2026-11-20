@@ -757,6 +757,102 @@ two interval casts are 10.3).
   a quotient; TRY's integral narrowings (row 481's guard, wired by the `try_cast` PR); a
   `YEAR TO MONTH` source to `INT` (the multi-field fix of item 0.5).
 
+### 10.4 The ANSI in-range answers and the remaining interval casts (20 November 2026, branch `varka-332-integral-casts`)
+
+Built in the owner's absence, in one branch of two commits.
+
+- **The conformance clause of the done-when** (3.6, the clause of 27 October 2026). Each type's
+  cast row (`VarkaTypeConformance.castRow`) adds, beside a cast Spark raises on over the type's
+  values, a twin over the values Spark answers (`inRange`): those of the form's fixture and, for an
+  integral source and target, the ends of the target's range and their neighbours inside it
+  (`integralValues`), kept where Spark's cast does not raise. Over the whole fixture an ANSI
+  narrowing raises on a row of every batch but a lone null one, so the kernel declines them all and
+  no answer was compared; the twin declines no batch, and every row of it is held to Spark's and to
+  the reference. The twin is generic: it is added for every cast pair of every type whose form
+  raises on some value of its fixture, the floating and decimal casts included where they fuse,
+  and for LEGACY as well as ANSI, since the interval casts raise under LEGACY too (review finding
+  1, below). A form whose twin exists is the one meant to raise; every other cast form, an ANSI
+  widening among them, is now held to the fixture rule over the batches its kernel answered.
+- **The remaining casts between an integral type and an interval** (2.2's rows, 0.5's helpers),
+  in a new `VarkaIntervalCastCompiler`, reached from `VarkaIntervalCompiler`'s arm for a
+  year-month interval and from `VarkaTimeCompiler`'s for a day-time one, so each is under its
+  family's switch as 10.3 decided for the first two:
+  - `TINYINT` and `SMALLINT` to every interval: widened, times the unit, no guard (no value can
+    overflow);
+  - `INT` to a day-time interval: widened and times the unit; a DAY end is guarded at
+    `Long.MaxValue / 86400000000` = 106751991 days (`multiplyExact`), the sub-day ends are exact
+    for every int;
+  - `BIGINT` to a year-month interval: guarded to the int range (MONTH end) or to
+    `Int.MaxValue / 12` (YEAR end, the int check and the year product's in one), narrowed to the
+    int lane, and times twelve for a YEAR end; to a day-time interval, guarded at
+    `Long.MaxValue / unit` and times the unit;
+  - a year-month interval to `TINYINT` and `SMALLINT`: the whole units (`ConstDivide` by twelve
+    for a YEAR end, the count for a MONTH end) under the target's range guard and narrowed; to
+    `BIGINT` widened; the `YEAR TO MONTH` source to `INT` is the multi-field fix of 0.5, the
+    MONTH-end relabel arm matching every interval ending in MONTH instead of `INTERVAL MONTH` alone
+    (the comment saying only a single-field interval casts to an integral type is corrected);
+  - a day-time interval to `INT`, `SMALLINT` and `TINYINT`: 10.3's quotient
+    (`VarkaTimeCompiler.dayTimeToLong`, now package-private) under the target's range guard and
+    narrowed.
+
+  Every guard is `FAIL` under LEGACY and ANSI, so the row engine raises Spark's `CAST_OVERFLOW` on
+  the row, and `NULL` under TRY. The one exception is the sub-day division's own `2^52`
+  microsecond guard under a day-time source, which declines in every mode as 10.3 built it: a
+  `try_cast(dt AS INT)` over a MINUTE interval of more than `2^52` microseconds goes to the row
+  engine even where Spark answers a value.
+- **Tests.** `VarkaEmitterIntegralCastSuite.integralIntervalCasts`: each of the four integral
+  types to each of the 13 interval types and back, in the three modes on both narrow arms, every
+  `TINYINT` and `SMALLINT` value and, for the wider sources, values around every bound the casts
+  meet (each integral type's ends times each unit, one either side; the largest count each unit
+  multiplies; the lane's ends; a seeded spread), a batch declining exactly where Spark raises on a
+  row and the values Spark answers then run alone, every batch answered and compared. Seventeen
+  coverage rows join the "Integral casts" family, each guarded one with its domain.
+
+- **What the checks found.** The bytes oracle moves no existing shape: `emitted_bytes.json` gains
+  the new rows and only the option-arm digests that hash every shape change. The census asked for a
+  coverage row per newly fused pair (`TINYINT` to a day-time interval, `SMALLINT` to a year-month
+  one, a day-time interval to `SMALLINT`), so three rows joined the fourteen, and `int` to `dt`
+  left `dev/varka_census.py`'s `CONTEXT_CASTS`, since it now fuses bare. The sql/core harness
+  (`VarkaCoverageHarnessSuite`) found what 10.3 found for the guarded casts: under the right side
+  of a false AND the guard condemns a batch from a lane the left side rejected, so the nine guarded
+  rows join `VarkaAnsiForm`'s `FALSE_AND` list, and the two narrowings of a day-time interval
+  beside a narrow column in a COALESCE are the narrow choice in a long kernel of 10.1's open point
+  3; and its domain check had no day-time row whose seconds fit a `SMALLINT`, so `VarkaDomains`
+  gains the whole seconds at the narrow types' bounds and one past.
+- **Passed on the laptop** (AVX-512, defaults): the 14 catalyst conformance suites,
+  `VarkaEmitterIntegralCastSuite` (the new test about 50 s), `VarkaEmitterIntervalCastSuite`,
+  `VarkaExpressionCompilerSuite`, `VarkaFamilySwitchSuite`, `VarkaFamilyChainSuite`,
+  `VarkaCoverageCompositionFuzzSuite`, `VarkaGuardEdgeSuite`, `VarkaCastMatrixSuite`,
+  `VarkaCoverageSuite`, the regeneration's width audit and bytes suites, and in sql/core
+  `VarkaCoverageHarnessSuite`, `VarkaHarnessParitySuite` and `VarkaCoverageDifferentialSuite`.
+  Not run: the width audit under `-XX:UseAVX=2`, the option matrix and the IR fuzzer at volume.
+- **Still owed by the row:** the measurement of the newly fused sections on a runner (the baseline
+  class times only the two interval casts of 10.3), the int and year-month `2^32` sweeps, the
+  `casts.smt2` sections for the interval bounds (left out here because row 103's local branches
+  rewrite `VarkaProofFiles`), and the two gaps of the review of 2 November.
+
+#### Decisions taken while the owner was away (20 November 2026)
+
+1. **Where the interval casts live.** The plan's 2.1 puts them in `INTEGRAL_CAST`; 10.3 kept the
+   first two in the interval and time families. The rest follow 10.3, so that turning off the
+   interval or time switch turns off every cast of its interval type, and no family switch moves.
+   They sit in a class of their own rather than in `VarkaIntervalCompiler`, whose year-month and
+   day-time arithmetic row 103's local branches are rewriting, so the two rows touch one `case`
+   there each.
+2. **The ANSI in-range sets are generated, not listed per suite.** Section 3.6 says "an in-range
+   value set for the cast, as the pair forms have" (`Form.over`). A list per suite would be
+   fourteen hand-written sets; the twin derives the set from the fixture and Spark's own answers,
+   so a pair that starts fusing is compared the day it does.
+3. **No guard is removed by the range analysis for a `BIGINT` to a year-month interval.** The
+   day-time multiplies skip the guard where `VarkaNodeCompiler.cannotOverflow` proves the product
+   fits (review finding 6), as `yearsToMonths` does, but not under TRY, where a proof resting on a
+   date column's contract would replace the nulling guard by that column's declining one (second
+   review); the year-month one would need the magnitude
+   of the bigint against `Int.MaxValue / 12`, which no helper states, and a bounded bigint cast to
+   a year-month interval is rare. It keeps its guard, which cannot give a wrong answer.
+
+*Landed on 28 November 2026 or later by cherry-pick onto master (`VARKA-332.md` 11.4).*
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branch
