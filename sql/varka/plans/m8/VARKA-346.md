@@ -677,3 +677,29 @@ binary32 twin by hand (3.4), the binary64 sampling
 `VarkaShortestRoundSweepSuite` (3.5), the fuzz grammar's draw (3.9), the `--asm` check (3.10), the
 census's band column (3.11), and the `FLOAT` output after row 342's `Fma`. Then 346a and 346c as
 the decisions above order them, and the measurement.
+
+### 346b2, the probes and the binary16 twin, built 20 November 2026
+
+*The subnormal probe (3.2) and the named cells.* `VarkaEmitterScaleRoundingSuite` gains the bounds
+table's test, the named vectors with their stated answers (`9.95` at scale 1 is 10.0,
+`3527.61953125` at scale 7 is 3527.6195313, `0.125` at scale 2 under `HALF_EVEN` is 0.12), and the
+probe: `Double.MIN_VALUE`, `2 * MIN_VALUE` and `3 * MIN_VALUE`, whose shortest decimals take the
+length-2 arm of `Double.toString`'s specification, and 2000 seeded subnormals in both signs answer
+`+0.0` at every scale and mode on Spark and on the kernel, and
+`BigDecimal.valueOf(Double.MIN_VALUE)` prints `4.9E-324`.
+
+*The binary16 twin (3.3).* `VarkaShortestRoundTwinSuite` restates the construction at binary16,
+every operation rounded to binary16 through `BigDecimal`, with the twin's own bounds (`L_s` by the
+same definition at 11 bits, `K_s = 10^(4 - s)`, both `2^10` at scale 0), and runs it over every
+finite binary16 at scales 0 to 4 in the three modes against an oracle that selects the shortest
+decimal by brute force from `Double.toString`'s specification, never the JDK's own selection.
+Below `L_s` the construction equals the oracle everywhere; from `K_s` up and on every integral
+value of the band the oracle's answer is the value itself, which confirms the keep and integer arms
+at that format. The oracle prints the largest binary16, 65504, as 65500, which a test states.
+
+*Tested, 20 November 2026, on the laptop (AVX-512).* In the one targeted run recorded under 346b:
+the probe and the twin's two tests pass, the twin in 5.0 s, inside 3.3's "a few seconds".
+
+*The fallback reason.* `VarkaFallbackReasonSuite` runs `round(x, 2)` over a cached table with one
+value in the band, `1.0E13 + 0.5`, checks the answer is Spark's and that the declined batch is
+counted under `rounding-band` and none under `unrecognised`. Not run: added after the targeted run.
