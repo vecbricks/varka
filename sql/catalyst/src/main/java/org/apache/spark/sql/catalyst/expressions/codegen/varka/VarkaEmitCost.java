@@ -123,6 +123,8 @@ final class VarkaEmitCost {
       case BitCount n -> name + '/' + n.laneType();
       case VarkaVectorIR.MathUnary n -> name + '/' + n.fn() + '/' + n.laneType();
       case VarkaVectorIR.RoundToIntegral n -> name + '/' + n.mode() + '/' + n.laneType();
+      case VarkaVectorIR.RoundToScale n -> name + '/' + n.mode() + '/' + n.out()
+          + (VarkaScaleRoundingLowering.hasBand(n.scale()) ? "/band" : "");
       // A failing guard collects into the batch's status and a nulling one clears its own word:
       // two lowerings, so the NULL mode is its own feature, the FAIL key unchanged beside it.
       case GuardedRange n -> name + (n.mode() == Overflow.NULL ? "/NULL/" : "/") + n.laneType();

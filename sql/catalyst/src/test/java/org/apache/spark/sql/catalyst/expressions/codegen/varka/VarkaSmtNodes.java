@@ -94,6 +94,7 @@ final class VarkaSmtNodes {
       entry(BitCount.class, "a popcount has no linear integer meaning"),
       entry(MathUnary.class, "a floating function: the prelude has no double as a value"),
       entry(RoundToIntegral.class, "a rounding of the double lane: the prelude has no double"),
+      entry(RoundToScale.class, "a rounding of the double lane: the prelude has no double"),
       entry(ConvertLane.class, "a conversion to or from a floating lane"),
       entry(CrossLane.class, "a condition moved between lanes; no decimal shape builds one"),
       entry(InRanges.class, "a range set of the int lane; no decimal shape builds one"),
@@ -264,8 +265,9 @@ final class VarkaSmtNodes {
       case AddDays _, SubDays _, DateDiff _, DayOfWeek _, WeekDay _, DayOfWeekIso _, NextDay _,
           ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _, DayOfYear _, LastDay _,
           TruncDate _, TruncDateDynamic _, WeekOfYear _, AddMonths _, MakeDate _, GuardedDay _,
-          ConstDivide _, BoundedDivide _, BitCount _, MathUnary _, RoundToIntegral _, ConvertLane _,
-          CrossLane _, InRanges _, BoolCompare _, BoolNullSafeEq _ -> throw refused(node);
+          ConstDivide _, BoundedDivide _, BitCount _, MathUnary _, RoundToIntegral _,
+          RoundToScale _, ConvertLane _, CrossLane _, InRanges _, BoolCompare _,
+          BoolNullSafeEq _ -> throw refused(node);
     };
   }
 

@@ -612,6 +612,10 @@ The owner was away and no lead could be asked; each decision below is the option
    evaluator's bits are never returned by a kernel, so moving them to 9, 10 and 11 changes no
    emitted byte; reusing `VALUE_RANGE`, as the bounded `L2D` does, would have kept the bits but
    lost the band's own name in the fallback counts, which 2.7 asks for.
+4. **`RoundToIntegral` gains no `FLOOR` mode in 346b.** 346b's floor needs `y < 2^53 / 10` only,
+   where `rint(y)` stepped down is exact, so it is inlined in its lowering; the whole-range mode of
+   2.6, with 3.6's claim in `fp_round.smt2`, comes with its first reader, 346a's remainder. The
+   SMT statement of 2.3's steps (3.6) is left; 346b2's binary16 twin checks the construction whole.
 
 ### The baseline, built 20 November 2026
 
@@ -623,3 +627,53 @@ fusing. Every `x` is below `L_2 = 2^43` and every `|x / w|` below `2^18`, so the
 fused paths once they land rather than a declined band. The queries suites check the new columns'
 regions and that both sessions answer every section alike (50 and 30 sections). The runner results
 at 256 and 128 bits are owed: no benchmark runs in this window.
+
+### 346b's `DOUBLE` output, built 20 November 2026
+
+`round`, `bround` and `truncate` over a `DOUBLE` at a constant scale from 0 to 22 compile to a new
+node, `RoundToScale(mode, scale, child, DOUBLE)`, lowered by `VarkaScaleRoundingLowering` as 2.3
+writes it: the tie test below `L_s`, the operand from `K_s` up and for NaN and the infinities, and a
+new refusal, `ROUNDING_BAND` (status bit 8, `rounding-band` in the fallback counts), for a live
+non-integral lane in `[L_s, K_s)`; scale 0 has no band and no guard. The bounds are computed from
+their definitions, `L_s` by `BigDecimal` comparison of `2^(E - 53)` with `10^-(s + 1)` and `K_s` as
+`10^(16 - s)` rounded up, and the cells test holds them to 2.2's table.
+
+*How the lowering differs from 2.3's text.* Two details 2.3 leaves open. `FLOOR` to `DOUBLE` is not
+a `RoundToIntegral` mode: the node's own lowering takes `r = rint(y)` by
+`VarkaRoundingLowering.emitRoundToNearest` and steps it down where `r > y`, exact since
+`y < 2^53 / 10` (decision 4 above); 2.6's second bullet waits for 346a.
+And `HALF_EVEN`'s "k odd" is `rint(k / 2) != k / 2`, a multiply, a `rint` and a compare on the double
+lane, rather than the low bit of `k`'s integer, which would need a mask moved between lane kinds.
+The node parks four values (the operand, its magnitude, two intermediates) in scratch locals.
+
+*Built with it.* The reference evaluates the node by Spark's own calls (`BigDecimal.valueOf`,
+`setScale`, `doubleValue`); `VarkaGuardSpecs` predicts the band's declines from the same predicate
+the lowering emits; `VarkaSameAnswer` passes a NaN operand's bits through, as Spark does; a
+coverage family "Shortest decimal" (`round(x, 0)`, `round(x, 2)`, `bround(x, 2)`,
+`truncate(x, 2)`) with the band as its domain and its verification owed to this row; and
+`VarkaEmitterScaleRoundingSuite`, the cells of 3.1 through the real
+compiler against Spark's `eval` at every scale and mode, with the band's declines. A `FLOAT`
+operand, a negative scale, a scale above 22 and a null or non-constant scale decline by name. The
+rounding baseline lists its four `DOUBLE` sections of this row as fusing. The warm-up's double
+block already makes every call the lowering emits (the scalar arithmetic, both compares, the
+blend, the masks' `and` and `or`, the reinterpretations), so it gains none; `VarkaWarmupReachSuite`
+is owed to confirm it.
+
+*Prediction 1, scored in part.* No existing lowering's code changed, and the evaluator's status
+bits, which moved, are never emitted; so no existing shape's bytes should move. Unscored until
+`dev/varka_regen_generated.sh --all` runs (owed).
+
+*Tested, 20 November 2026, on the laptop (AVX-512).* `build/sbt catalyst/Test/compile` and
+`sql/Test/compile` pass. One targeted run, `catalyst/testOnly *VarkaEmitterScaleRoundingSuite
+*VarkaShortestRoundTwinSuite`, on the tree that also held part 346b2's tests: all 7 pass, the
+cells suite's in 18.4 s. Every other suite is owed (the draft pull request lists them).
+
+*Split by the size cap.* The part came to 1259 counted lines, so the subnormal probe (3.2), the
+binary16 twin (3.3), the bounds-table test and the named vectors' test moved to a stacked part,
+346b2. Kept here: the cells, the band's declines, band values on null rows, the budget's weights.
+
+*Left in 346b.* 346b2's probe and twin; the SMT statement of 2.3's steps (3.6, decision 4); the
+binary32 twin by hand (3.4), the binary64 sampling
+`VarkaShortestRoundSweepSuite` (3.5), the fuzz grammar's draw (3.9), the `--asm` check (3.10), the
+census's band column (3.11), and the `FLOAT` output after row 342's `Fma`. Then 346a and 346c as
+the decisions above order them, and the measurement.

@@ -79,7 +79,8 @@ public sealed interface VarkaVectorIR
             VarkaVectorIR.AddMonths, VarkaVectorIR.MakeDate,
             VarkaVectorIR.IntArith, VarkaVectorIR.IntNeg, VarkaVectorIR.ConstDivide,
             VarkaVectorIR.BoundedDivide, VarkaVectorIR.BitOp, VarkaVectorIR.BitCount,
-            VarkaVectorIR.MathUnary, VarkaVectorIR.RoundToIntegral, VarkaVectorIR.Cond,
+            VarkaVectorIR.MathUnary, VarkaVectorIR.RoundToIntegral, VarkaVectorIR.RoundToScale,
+            VarkaVectorIR.Cond,
             VarkaVectorIR.GuardedDay, VarkaVectorIR.GuardedRange, VarkaVectorIR.WidenLane,
             VarkaVectorIR.ConvertLane,
             VarkaVectorIR.NarrowLane, VarkaVectorIR.WidenDecimal {
@@ -166,6 +167,7 @@ public sealed interface VarkaVectorIR
       case BitCount n -> n.child().laneType();
       case MathUnary n -> n.child().laneType();
       case RoundToIntegral n -> n.child().laneType();
+      case RoundToScale n -> LaneType.DOUBLE;
       case Greatest n -> n.left().laneType();
       case Least n -> n.left().laneType();
       case IfElse n -> n.thenNode().laneType();
@@ -230,7 +232,8 @@ public sealed interface VarkaVectorIR
       case DecimalWord c -> c.ordinal();
       case BoolColumn b -> b.ordinal();
       case LiteralSlot _, IntArith _, IntNeg _, ConstDivide _, BoundedDivide _, BitOp _,
-          BitCount _, MathUnary _, RoundToIntegral _, Greatest _, Least _, IfElse _, CondValue _,
+          BitCount _, MathUnary _, RoundToIntegral _, RoundToScale _, Greatest _, Least _,
+          IfElse _, CondValue _,
           BoolOutput _,
           Compare _, NullSafeEqual _, CondConst _, NullValue _,
           BoolCompare _, CondIf _, BoolNullSafeEq _, And _, Or _, Not _, CrossLane _, IsNotNull _,
@@ -318,7 +321,8 @@ public sealed interface VarkaVectorIR
           DateDiff _, Greatest _, Least _, IfElse _, CondValue _, BoolOutput _, DayOfWeek _,
           WeekDay _, DayOfWeekIso _, ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _,
           DayOfYear _, LastDay _, TruncDate _, WeekOfYear _, ConstDivide _, BoundedDivide _,
-          BitOp _, BitCount _, MathUnary _, RoundToIntegral _, Compare _, NullSafeEqual _,
+          BitOp _, BitCount _, MathUnary _, RoundToIntegral _, RoundToScale _, Compare _,
+          NullSafeEqual _,
           BoolCompare _, CondIf _, BoolNullSafeEq _, And _, Or _, Not _, CrossLane _,
           InRanges _ -> {
         for (VarkaVectorIR child : childrenOf(node)) {
@@ -366,6 +370,7 @@ public sealed interface VarkaVectorIR
           ThursdayOf _, Year _,
           Month _, DayOfMonth _, Quarter _, DayOfYear _, LastDay _, TruncDate _, WeekOfYear _,
           ConstDivide _, BoundedDivide _, BitOp _, BitCount _, MathUnary _, RoundToIntegral _,
+          RoundToScale _,
           Compare _, NullSafeEqual _, BoolCompare _, CondIf _, BoolNullSafeEq _, And _, Or _, Not _,
           CrossLane _, InRanges _ -> {
         boolean any = false;
@@ -536,6 +541,20 @@ public sealed interface VarkaVectorIR
    * lowerings that read them.
    */
   enum RoundMode { RINT }
+
+  /**
+   * How a {@link RoundToScale} rounds the shortest decimal to its scale: Spark's {@code round}
+   * is {@code HALF_UP}, {@code bround} {@code HALF_EVEN} and {@code truncate} {@code DOWN}, each
+   * {@code BigDecimal.setScale}'s mode of the same name.
+   */
+  enum ScaleMode { HALF_UP, HALF_EVEN, DOWN }
+
+  /**
+   * What a {@link RoundToScale} answers: {@code DOUBLE}, the rounded decimal as a double, which
+   * is {@code BigDecimal.doubleValue}. The {@code FLOAT} result, narrowed by rounding to odd, and
+   * the cast's unscaled long join it with the lowerings that build them (VARKA-346 2.6).
+   */
+  enum ScaleOut { DOUBLE }
 
   /**
    * The lane-wise bitwise operation a {@link BitOp} performs: the three logical ones and Java's
@@ -1476,6 +1495,41 @@ public sealed interface VarkaVectorIR
   }
 
   /**
+   * Spark's {@code round}, {@code bround} or {@code truncate} of a double at a scale from 0 to
+   * 22: the double's shortest decimal ({@code BigDecimal.valueOf}) rounded to {@code scale}
+   * places by {@code mode}, as a double, NaN and the infinities returned as they are and a zero
+   * result always {@code +0.0}, since a {@code BigDecimal} has no negative zero. The lowering
+   * ({@code VarkaScaleRoundingLowering}) computes it exactly by IEEE operations below a bound per
+   * scale, answers the operand from a second bound up, and declines a batch holding a
+   * non-integral value between them, the band whose shortest decimal no lane selects
+   * ({@code Analysis.Refusal.ROUNDING_BAND}). Null-intolerant: the validity is the child's.
+   */
+  record RoundToScale(ScaleMode mode, int scale, VarkaVectorIR child, ScaleOut out, int hash)
+      implements VarkaVectorIR {
+    public RoundToScale {
+      Objects.requireNonNull(mode, "mode");
+      Objects.requireNonNull(out, "out");
+      if (child.laneType() != LaneType.DOUBLE) {
+        throw VarkaErrors.illegalArgument("a rounding to a scale takes a double child, not "
+            + child.laneType() + ", from a " + child.getClass().getSimpleName());
+      }
+      if (scale < 0 || scale > MAX_SCALE) {
+        throw VarkaErrors.illegalArgument("a rounding scale outside [0, " + MAX_SCALE + "]: "
+            + scale);
+      }
+      hash = hashOf(mode, scale, child, out);
+    }
+
+    /** The largest scale: {@code 10^22} is the largest power of ten exact as a double. */
+    public static final int MAX_SCALE = 22;
+
+    public RoundToScale(ScaleMode mode, int scale, VarkaVectorIR child, ScaleOut out) {
+      this(mode, scale, child, out, 0);
+    }
+    @Override public int hashCode() { return hash; }
+  }
+
+  /**
    * {@code left OP right} over two operands on one lane, which the constructor requires to
    * agree - dates at the int lane, and the mask this produces is of that lane's species.
    * Null-intolerant: the result is known (true or false) exactly where both operands are valid,
@@ -2268,6 +2322,8 @@ public sealed interface VarkaVectorIR
       case BitCount n -> "(bitCount " + canonical(n.child()) + ")";
       case MathUnary n -> "(math:" + n.fn().name() + " " + canonical(n.child()) + ")";
       case RoundToIntegral n -> "(round:" + n.mode().name() + " " + canonical(n.child()) + ")";
+      case RoundToScale n -> "(roundScale:" + n.mode().name() + ":" + n.scale() + ":"
+          + n.out().name() + " " + canonical(n.child()) + ")";
     };
   }
 
@@ -2381,6 +2437,8 @@ public sealed interface VarkaVectorIR
       case MathUnary n -> "(math:" + n.fn().name() + " " + lineOf.applyAsInt(n.child()) + ")";
       case RoundToIntegral n ->
           "(round:" + n.mode().name() + " " + lineOf.applyAsInt(n.child()) + ")";
+      case RoundToScale n -> "(roundScale:" + n.mode().name() + ":" + n.scale() + ":"
+          + n.out().name() + " " + lineOf.applyAsInt(n.child()) + ")";
     };
   }
 
@@ -2457,6 +2515,7 @@ public sealed interface VarkaVectorIR
       case BitCount n -> new VarkaVectorIR[] {n.child()};
       case MathUnary n -> new VarkaVectorIR[] {n.child()};
       case RoundToIntegral n -> new VarkaVectorIR[] {n.child()};
+      case RoundToScale n -> new VarkaVectorIR[] {n.child()};
     };
   }
 
@@ -2537,6 +2596,7 @@ public sealed interface VarkaVectorIR
       case BitCount n -> new BitCount(children[0]);
       case MathUnary n -> new MathUnary(n.fn(), children[0]);
       case RoundToIntegral n -> new RoundToIntegral(n.mode(), children[0]);
+      case RoundToScale n -> new RoundToScale(n.mode(), n.scale(), children[0], n.out());
     };
   }
 

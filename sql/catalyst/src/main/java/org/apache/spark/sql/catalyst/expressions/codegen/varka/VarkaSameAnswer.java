@@ -39,6 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.NaNvl;
 import org.apache.spark.sql.catalyst.expressions.Rint;
+import org.apache.spark.sql.catalyst.expressions.RoundBase;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DateType;
@@ -278,7 +279,8 @@ public final class VarkaSameAnswer {
               VarkaVectorIR.Chrono _, VarkaVectorIR.AddMonths _, VarkaVectorIR.MakeDate _,
               VarkaVectorIR.IntNeg _, VarkaVectorIR.ConstDivide _, VarkaVectorIR.BoundedDivide _,
               VarkaVectorIR.BitOp _, VarkaVectorIR.BitCount _, VarkaVectorIR.MathUnary _,
-              VarkaVectorIR.Cond _, VarkaVectorIR.GuardedDay _, VarkaVectorIR.GuardedRange _,
+              VarkaVectorIR.RoundToScale _, VarkaVectorIR.Cond _, VarkaVectorIR.GuardedDay _,
+              VarkaVectorIR.GuardedRange _,
               VarkaVectorIR.WidenLane _, VarkaVectorIR.ConvertLane _, VarkaVectorIR.NarrowLane _,
               VarkaVectorIR.WidenDecimal _ -> byValueChildren(n);
         };
@@ -334,6 +336,10 @@ public final class VarkaSameAnswer {
         }
         if (n instanceof Rint) {
           return new Step.Canonical<>();
+        }
+        // round, bround and truncate return a NaN operand as it is; the scale is an int.
+        if (n instanceof RoundBase r) {
+          return new Step.Pass<>(r.left());
         }
         if (children.size() == 1) {
           return new Step.Pass<>(children.get(0));

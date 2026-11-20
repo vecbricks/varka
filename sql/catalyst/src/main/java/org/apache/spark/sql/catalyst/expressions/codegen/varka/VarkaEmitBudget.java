@@ -727,6 +727,8 @@ final class VarkaEmitBudget {
       // blend, where the operand can hold a NaN other than the canonical one.
       case VarkaVectorIR.RoundToIntegral n ->
           VarkaRoundingLowering.mayHoldOtherNaN(n) ? 12 : 10;
+      // The tie test of its mode, the answer's division, sign and blend, and the band's guard.
+      case VarkaVectorIR.RoundToScale n -> VarkaScaleRoundingLowering.weight(n);
     };
   }
 

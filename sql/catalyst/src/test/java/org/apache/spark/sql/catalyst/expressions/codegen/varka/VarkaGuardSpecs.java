@@ -478,6 +478,9 @@ public final class VarkaGuardSpecs {
       // of VarkaDecimalLoadSuite is its oracle.
       case DECIMAL_SLOT ->
           throw new IllegalArgumentException("no guard spec for a decimal slot on " + node);
+      // The band is a set of doubles, not a range of integers: fires() reads it first.
+      case ROUNDING_BAND -> throw new IllegalArgumentException(
+          "a rounding band has no integer bound: " + node);
     };
     BigInteger lo = b[0];
     BigInteger hi = b[1];
@@ -503,6 +506,11 @@ public final class VarkaGuardSpecs {
       boolean isLong, List<Shift> shifts) {
     if (reason == Analysis.Refusal.DIVIDE_BY_ZERO) {
       return zeroDivisor((IntArith) node, values);
+    }
+    if (reason == Analysis.Refusal.ROUNDING_BAND) {
+      BigInteger v = values.value(((RoundToScale) node).child());
+      return v != null && VarkaScaleRoundingLowering.inBand(((RoundToScale) node).scale(),
+          Math.abs(Double.longBitsToDouble(v.longValue())));
     }
     BigInteger[] b = bound(node, reason, isLong, shifts);
     return switch (node) {
@@ -545,7 +553,8 @@ public final class VarkaGuardSpecs {
       case ColumnRef _, DecimalColumn _, VarkaVectorIR.DecimalWord _, LiteralSlot _, DateDiff _,
           IfElse _, Greatest _, Least _,
           DayOfWeek _, WeekDay _, DayOfWeekIso _, NextDay _, ThursdayOf _, Chrono _, ConstDivide _,
-          BoundedDivide _, BitOp _, BitCount _, MathUnary _, RoundToIntegral _, Cond _, CondValue _,
+          BoundedDivide _, BitOp _, BitCount _, MathUnary _, RoundToIntegral _, RoundToScale _,
+          Cond _, CondValue _,
           VarkaVectorIR.NullValue _, BoolOutput _, WidenLane _, NarrowLane _, ConvertLane _,
           WidenDecimal _ ->
           throw new IllegalArgumentException("no guard spec for " + reason + " on " + node);

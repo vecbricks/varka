@@ -81,8 +81,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * each section's plan on the Varka session against the section's {@code fuses} flag, the list of
  * the sections a row has fused, and fails when an unlisted section fuses or a listed one does not;
  * the results file notes each section that fuses. Listed: {@code rint(x)} and {@code floor(i)}
- * (344a1), and {@code round(i, -2)} and {@code bround(i, -2)} (344a2), in every mode and density;
- * row 346's sections are unlisted until its parts land.
+ * (344a1), {@code round(i, -2)} and {@code bround(i, -2)} (344a2), in every mode and density, and
+ * {@code round(x, 2)}, {@code bround(x, 2)}, {@code truncate(x, 2)} and {@code round(x, 0)} (346b)
+ * at both densities; {@code round(f, 1)} is unlisted until its narrowing lands.
  * A row that fuses a section lists it, so that its fusion cannot turn a baseline section into a
  * fused one unnoticed.
  *
@@ -314,10 +315,10 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
       String f = "f" + nulls;
       String density = ", " + (nullInputs ? "one row in ten null" : "no nulls");
       for (Form form : List.of(
-          new Form("DOUBLE round(x, 2)", "round(" + x + ", 2)", "DOUBLE"),
-          new Form("DOUBLE bround(x, 2)", "bround(" + x + ", 2)", "DOUBLE"),
-          new Form("DOUBLE truncate(x, 2)", "truncate(" + x + ", 2)", "DOUBLE"),
-          new Form("DOUBLE round(x, 0)", "round(" + x + ", 0)", "DOUBLE"),
+          new Form("DOUBLE round(x, 2)", "round(" + x + ", 2)", "DOUBLE", true),
+          new Form("DOUBLE bround(x, 2)", "bround(" + x + ", 2)", "DOUBLE", true),
+          new Form("DOUBLE truncate(x, 2)", "truncate(" + x + ", 2)", "DOUBLE", true),
+          new Form("DOUBLE round(x, 0)", "round(" + x + ", 0)", "DOUBLE", true),
           new Form("FLOAT round(f, 1)", "round(" + f + ", 1)", "FLOAT"))) {
         out.add(new Section(form.title() + density,
             "SELECT " + form.expr() + " AS a FROM " + VIEW, Map.of(), form.fuses(),

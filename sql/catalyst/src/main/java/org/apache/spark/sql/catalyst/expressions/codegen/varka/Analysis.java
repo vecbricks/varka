@@ -72,6 +72,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lea
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MakeDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
@@ -367,7 +368,14 @@ final class Analysis {
      * Spark may raise on. Unconditional, as the range guards are. It parks its low words while
      * it compares them.
      */
-    DECIMAL_SLOT(Family.REARMED, true, VarkaFusedKernel.STATUS_DECIMAL_SLOT);
+    DECIMAL_SLOT(Family.REARMED, true, VarkaFusedKernel.STATUS_DECIMAL_SLOT),
+    /**
+     * {@link RoundToScale}: a live lane in its scale's band, a non-integral magnitude between the
+     * bound below which the lowering computes the answer and the one from which the answer is
+     * the operand (VARKA-346). The node's own correctness, so never behind an option. It reads
+     * the magnitude out of its own scratch locals, so it parks nothing.
+     */
+    ROUNDING_BAND(Family.SELF, false, VarkaFusedKernel.STATUS_ROUNDING_BAND);
 
     final Family family;
     final boolean parksValue;
@@ -994,6 +1002,11 @@ final class Analysis {
         case BitCount n -> { }
         case MathUnary n -> { }
         case RoundToIntegral n -> { }
+        case RoundToScale n -> {
+          if (VarkaScaleRoundingLowering.hasBand(n.scale())) {
+            refuse(node, Refusal.ROUNDING_BAND);
+          }
+        }
         case Compare n -> { }
         case NullSafeEqual n -> { }
         case BoolColumn n -> { }
@@ -1090,7 +1103,8 @@ final class Analysis {
           TruncDateDynamic _, DateDiff _, Greatest _, Least _, DayOfWeek _,
           WeekDay _, DayOfWeekIso _, ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _,
           DayOfYear _, LastDay _, TruncDate _, WeekOfYear _, ConstDivide _, BoundedDivide _,
-          BitOp _, BitCount _, MathUnary _, RoundToIntegral _, Compare _, NullSafeEqual _,
+          BitOp _, BitCount _, MathUnary _, RoundToIntegral _, RoundToScale _, Compare _,
+          NullSafeEqual _,
           BoolColumn _,
           BoolCompare _,
           CondIf _, BoolNullSafeEq _, CondConst _, And _, Or _, Not _, CrossLane _, IsNotNull _,
@@ -1441,6 +1455,7 @@ final class Analysis {
       case BitCount n -> wordOwner.get(n.child());
       case MathUnary n -> wordOwner.get(n.child());
       case RoundToIntegral n -> wordOwner.get(n.child());
+      case RoundToScale n -> wordOwner.get(n.child());
       case DayOfWeek n -> wordOwner.get(n.days());
       case WeekDay n -> wordOwner.get(n.days());
       case DayOfWeekIso n -> wordOwner.get(n.days());
@@ -1506,6 +1521,7 @@ final class Analysis {
       case BitCount n -> pureWord.get(n.child());
       case MathUnary n -> pureWord.get(n.child());
       case RoundToIntegral n -> pureWord.get(n.child());
+      case RoundToScale n -> pureWord.get(n.child());
       case Greatest n -> orExpr(pureWord.get(n.left()), pureWord.get(n.right()));
       case Least n -> orExpr(pureWord.get(n.left()), pureWord.get(n.right()));
       case DayOfWeek n -> pureWord.get(n.days());
@@ -1803,6 +1819,7 @@ final class Analysis {
       // A floating math function computes every lane and nulls none.
       case MathUnary n -> analyzeOp(node, false, n.child());
       case RoundToIntegral n -> analyzeOp(node, false, n.child());
+      case RoundToScale n -> analyzeOp(node, false, n.child());
       case ConstDivide n -> {
         // A division by a non-zero constant cannot overflow or null a lane, so it carries no
         // overflow mode and joins no validity: it is its child's word exactly, the way
