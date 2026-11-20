@@ -26,6 +26,7 @@ import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.{Alias, Attribute, AttributeReference, LessThan,
   Literal}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaHostIsa, VarkaKernelPlan}
 import org.apache.spark.sql.types.{Decimal, DecimalType}
 import org.apache.spark.sql.util.ArrowUtils
 import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch}
@@ -42,6 +43,10 @@ import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch}
  * scale other than the Spark type's - is refused by `VarkaLaneArrow.decimalFieldMatches` and
  * answered by the row path. A `Decimal256Vector` never reaches a columnar batch:
  * `ArrowColumnVector` refuses one when it is built.
+ *
+ * On an x86 host whose long species has two lanes the plan refuses a boolean output over a
+ * decimal (`VarkaKernelPlan.TWO_LANE_DECIMAL_VALUE_REASON`), so there no batch is served and the
+ * suite checks the answers alone.
  */
 class VarkaDecimalLoadEndToEndSuite extends QueryTest with VarkaSharedSessions {
   import VarkaDecimalLoadEndToEndSuite._
@@ -49,6 +54,13 @@ class VarkaDecimalLoadEndToEndSuite extends QueryTest with VarkaSharedSessions {
   private val Rows = 37
   private val Precision = 9
   private val Scale = 2
+
+  /** Whether this host refuses the projection's kernel, so that no batch is served at all. */
+  private lazy val refused = VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host())
+
+  /** That the kernel served the batch, where the host admits it. */
+  private def assertServed(batches: Long, clue: String): Unit =
+    assert(refused || batches > 0, s"$clue: the kernel served no batch")
 
   private def slotOf(unscaled: Long): Slot = Slot(unscaled, unscaled >> 63)
 
@@ -87,7 +99,7 @@ class VarkaDecimalLoadEndToEndSuite extends QueryTest with VarkaSharedSessions {
     for (nulls <- Seq(false, true)) {
       val (vanilla, varka, batches) = bothAnswers(DecimalBatchPlan(column(nulls), 128, Scale))
       assert(varka === vanilla, s"nulls = $nulls")
-      assert(batches > 0, s"nulls = $nulls: the kernel served no batch")
+      assertServed(batches, s"nulls = $nulls")
     }
   }
 
@@ -104,7 +116,7 @@ class VarkaDecimalLoadEndToEndSuite extends QueryTest with VarkaSharedSessions {
       val underNull = DecimalBatchPlan(planted, 128, Scale, nullRows = Set(row))
       val (vanillaNull, varkaNull, batches) = bothAnswers(underNull)
       assert(varkaNull === vanillaNull, s"$slot under a null at row $row")
-      assert(batches > 0, s"$slot under a null at row $row: the kernel served no batch")
+      assertServed(batches, s"$slot under a null at row $row")
     }
   }
 
