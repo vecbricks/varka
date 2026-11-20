@@ -661,9 +661,9 @@ final class VarkaVectorWalk {
     }
     VarkaEmitOptions.DecimalLoad form = analysis.options.decimalLoad();
     boolean shuffleFree = analysis.options.decimalCheckShuffleFree();
-    if ((form == VarkaEmitOptions.DecimalLoad.COMPRESS || shuffleFree)
-        && s.decimalLaneMasks == null
-        || form == VarkaEmitOptions.DecimalLoad.SELECT_FROM && s.decimalIndex == null) {
+    if (((form == VarkaEmitOptions.DecimalLoad.COMPRESS || shuffleFree)
+        && s.decimalLaneMasks == null)
+        || (form == VarkaEmitOptions.DecimalLoad.SELECT_FROM && s.decimalIndex == null)) {
       throw VarkaErrors.illegalState("a decimal column's load form with no constants planned: "
           + VarkaVectorIR.canonical(c));
     }
