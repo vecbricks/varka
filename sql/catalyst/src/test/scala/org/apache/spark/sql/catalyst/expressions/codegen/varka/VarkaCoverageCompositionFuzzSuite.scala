@@ -87,15 +87,6 @@ class VarkaCoverageCompositionFuzzSuite
   private def predicates =
     table.predicates.filterNot(r => readsOtherColumns(r.executable) || unbakedAlone(r.executable))
 
-  // The tests that only compile, the random projections and conjunctions, need no batch, so they
-  // draw every row over every column of the table (VARKA-352), less those this configuration
-  // declines alone.
-  private def allColumns = table.columns
-  private def compileProjections =
-    table.projections.filterNot(r => unbakedAloneAll(r.executable))
-  private def compilePredicates =
-    table.predicates.filterNot(r => unbakedAloneAll(r.executable))
-
   // The rows this configuration itself declines alone: a narrow value stored from an int one,
   // `CAST(i AS TINYINT)`, reads no narrow column and so passes the filter above, but its store
   // needs a narrow species named at a baked lane count, which `validityByWidth=false` leaves
@@ -130,6 +121,15 @@ class VarkaCoverageCompositionFuzzSuite
           _.isInstanceOf[VarkaVectorIR.InterleaveDecimal]))
     }.toSet
 
+  // The tests that only compile, the random projections and conjunctions, need no batch, so they
+  // draw the rows over every column of the table (VARKA-352), the filtered ones too, less
+  // those this configuration declines alone.
+  private def allColumns = table.columns
+  private def compileProjections =
+    table.projections.filterNot(r => unbakedAloneAll(r.executable))
+  private def compilePredicates =
+    table.predicates.filterNot(r => unbakedAloneAll(r.executable))
+
   /**
    * The rows `filters` leave out by a filter that names no row owing them, counted by the
    * filter's name; each row is counted against the first filter that reads it.
@@ -161,15 +161,20 @@ class VarkaCoverageCompositionFuzzSuite
    * reason names a budget; the one-lane rule under `severalKernels=false` - a kernel holds one
    * lane, so a projection that mixes the int and the long lane fuses the first lane it meets and
    * leaves the other, which `VARKA-29.md` pins and which the default answers with a kernel per
-   * lane (VARKA-480); and, for a conjunct,
-   * the order rule of VARKA-380, which demotes one Spark evaluates after a residual conjunct
-   * that can raise, and the null-test rule of VARKA-598, which leaves a filter to Spark when
-   * only its IS NOT NULL tests would fuse. Any other reason on an admitted row is a finding.
+   * lane (VARKA-480), and its narrow form, a TINYINT or SMALLINT entry that joining puts under
+   * a bigint or floating kernel, where a narrow value has no lowering (VARKA-329, row 343); and,
+   * for a conjunct, the order rule of VARKA-380, which demotes one Spark evaluates after a
+   * residual conjunct that can raise, and the null-test rule of VARKA-598, which leaves a filter
+   * to Spark when only its IS NOT NULL tests would fuse. Any other reason on an admitted row is
+   * a finding.
    */
   private def isCompositionDecline(reason: String, laneRule: Boolean = true): Boolean =
-    reason.contains("budget") || (laneRule && reason.contains("one kernel holds one lane")) ||
+    reason.contains("budget") || (laneRule && laneRuleReasons.exists(reason.contains)) ||
       reason.contains(VarkaConjunctOrder.OUT_OF_ORDER) ||
       reason.contains(VarkaExpressionCompiler.ONLY_NULL_TESTS)
+
+  private val laneRuleReasons = Seq("one kernel holds one lane",
+    "joining drives the kernel's narrow entries", "a narrow value under a")
 
   /**
    * A projection's entries: the one-lane rule holds only with several kernels off, since with
@@ -1475,13 +1480,19 @@ class VarkaCoverageCompositionFuzzSuite
     assert(drawn + alone + stored == untyped,
       s"$drawn drawn + $alone alone + $stored a pair's store, $untyped of no filtered type")
     val compiled = compileProjections.size + compilePredicates.size
+    val compilePool = (compileProjections ++ compilePredicates).map(_.executable).toSet
+    val filteredDrawn = rows.filter(r => readsOtherColumns(r.executable))
+      .count(r => compilePool(r.executable))
     val aloneAll = rows.count(r => unbakedAloneAll(r.executable))
-    assert(compiled + aloneAll == rows.size,
-      s"$compiled compiled + $aloneAll alone, of ${rows.size}")
+    assert(rows.forall(r => compilePool(r.executable) != unbakedAloneAll(r.executable)),
+      "a row is in neither the compile-only pools nor declined alone, or in both")
+    assert((projections ++ predicates).forall(r => compilePool(r.executable)),
+      "a row the kernel tests draw is not in the compile-only pools")
     info(s"coverage accounting: ${rows.size} rows, $drawn drawn, $filtered left out by a filter, " +
       s"$alone declined alone by this configuration, $stored a pair's store, owed by VARKA-359")
-    info(s"coverage accounting: the compile-only tests draw $compiled rows, every filtered one " +
-      s"among them, and $aloneAll are declined alone by this configuration")
+      s"$alone declined alone by this configuration")
+    info(s"coverage accounting: the compile-only tests draw $compiled rows, $filteredDrawn of " +
+      s"them left out by a filter above, and $aloneAll are declined alone by this configuration")
     for (f <- filters) {
       val n = leftOut.getOrElse(Some(f.name), Nil).size
       info(s"coverage accounting: left out, ${f.name}: $n rows, owed by " +
