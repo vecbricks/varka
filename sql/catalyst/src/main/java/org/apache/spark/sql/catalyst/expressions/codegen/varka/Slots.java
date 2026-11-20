@@ -79,6 +79,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lea
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MakeDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
@@ -208,7 +209,8 @@ final class Slots {
 
   /**
    * The scratch local of a {@link RoundToIntegral}: its operand, read three times by the 2^52
-   * construction and twice more by the NaN's compare where it is emitted.
+   * construction and twice more by the NaN's compare where it is emitted. A {@link RoundToScale}
+   * parks four here ({@code VarkaScaleRoundingLowering#emit}).
    */
   final Map<VarkaVectorIR, int[]> roundTmp = new HashMap<>();
   /** Per DayOfWeek/WeekDay/NextDay: {@code emitFloorMod7}'s own original-value and fold
@@ -1032,6 +1034,13 @@ final class Slots {
           if (node instanceof RoundToIntegral) {
             s.roundTmp.put(node, new int[] {slot++});
           }
+          if (node instanceof RoundToScale) {
+            int[] tmp = new int[VarkaScaleRoundingLowering.SCRATCH];
+            for (int k = 0; k < tmp.length; k++) {
+              tmp[k] = slot++;
+            }
+            s.roundTmp.put(node, tmp);
+          }
           // The multiply-high form reads its dividend three times - two halves and the sign
           // bit - so it parks the vector in one slot rather than juggling the stack.
           if (node instanceof ConstDivide n
@@ -1215,6 +1224,7 @@ final class Slots {
       case BitCount n -> s.wordRef.get(n.child());
       case MathUnary n -> s.wordRef.get(n.child());
       case RoundToIntegral n -> s.wordRef.get(n.child());
+      case RoundToScale n -> s.wordRef.get(n.child());
       // Greatest/Least (OR) and IfElse (blend) always compute their own word.
       default -> Integer.MIN_VALUE;
     };
@@ -1732,6 +1742,7 @@ final class Slots {
         case BitCount x -> { }
         case MathUnary x -> { }
         case RoundToIntegral x -> { }
+        case RoundToScale x -> { }
         case IfElse x -> { }
         // Its word is the condition's two known words ORed, and the condition demands its
         // operands' words in its own arms; its own word is demanded like any value node's.
@@ -1817,6 +1828,7 @@ final class Slots {
         case BitCount x -> { }
         case MathUnary x -> { }
         case RoundToIntegral x -> { }
+        case RoundToScale x -> { }
         case Compare x -> { }
         case NullSafeEqual x -> { }
         case BoolColumn x -> { }

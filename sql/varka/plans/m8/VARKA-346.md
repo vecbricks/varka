@@ -589,4 +589,142 @@ against the baseline at both widths with its predictions scored.
 
 ## 10. Outcome
 
-(Written when the work lands.)
+### Decisions taken while the owner was away (20 November 2026)
+
+The owner was away and no lead could be asked; each decision below is the option the plan, the
+`sql/varka/AGENTS.md` rules and the plan's own recommendations favour, with its reason.
+
+1. **The order inside the row is baseline, 346b's `DOUBLE` output, then the rest.** Section 5 puts
+   346a (the remainder) before 346b, but 346a needs row 342's `Fma` node, which no branch builds
+   (flag 1 of section 8 is still open: `VARKA-342.md` has no FMA node), and 346c needs row 350,
+   which is Planned. 346b's `DOUBLE` output needs only what master has - 344a1's `2^52`
+   construction, 342's floating division, 343a's conversions - so it is built next; its `FLOAT`
+   output also needs `Fma` (the round-to-odd narrowing of 2.3) and declines by name until then.
+   Question 1 is taken as recommended, (a): the row lands in parts, Done in part between them.
+2. **The baseline's remainder sections divide by a new column, `w`.** The floating baseline's `y`
+   and `g` are exactly zero on one row in about 100000 (`(id * 7) % 100019 = 49500`), so `x % y`
+   raises under ANSI, Spark's default, and would end the run. `13 w` is an integer plus one half, so `w` is
+   never zero, and every quotient stays below `2^18`; the existing columns and sections are unchanged, so the
+   committed results stay comparable, and the new sections run after them.
+3. **`ROUNDING_BAND` takes status bit 8, and the evaluator's three bits move up by one.** The
+   kernels' bits 0 to 7 were all taken and `VarkaKernelRunner`'s own started at bit 8, with
+   `VarkaEvaluatorComponentsSuite` holding every kernel bit below every evaluator bit. The
+   evaluator's bits are never returned by a kernel, so moving them to 9, 10 and 11 changes no
+   emitted byte; reusing `VALUE_RANGE`, as the bounded `L2D` does, would have kept the bits but
+   lost the band's own name in the fallback counts, which 2.7 asks for.
+4. **`RoundToIntegral` gains no `FLOOR` mode in 346b.** 346b's floor needs `y < 2^53 / 10` only,
+   where `rint(y)` stepped down is exact, so it is inlined in its lowering; the whole-range mode of
+   2.6, with 3.6's claim in `fp_round.smt2`, comes with its first reader, 346a's remainder. The
+   SMT statement of 2.3's steps (3.6) is left; 346b2's binary16 twin checks the construction whole.
+
+### The baseline, built 20 November 2026
+
+`VarkaRoundingBaselineBenchmark` gains `round(x, 2)`, `bround(x, 2)`, `truncate(x, 2)`,
+`round(x, 0)` and `round(f, 1)` over a new `FLOAT` column `f` (`x / 1000` narrowed), and
+`VarkaFloatingBaselineBenchmark` gains `x % w`, `x % 2.5D`, `pmod(x, w)`, `CAST(x AS DECIMAL(10,
+2))` and `f % wf`, each at both null densities, all after the existing sections and none listed as
+fusing. Every `x` is below `L_2 = 2^43` and every `|x / w|` below `2^18`, so the sections time the
+fused paths once they land rather than a declined band. The queries suites check the new columns'
+regions and that both sessions answer every section alike (50 and 30 sections). The runner results
+at 256 and 128 bits are owed: no benchmark runs in this window.
+
+### 346b's `DOUBLE` output, built 20 November 2026
+
+`round`, `bround` and `truncate` over a `DOUBLE` at a constant scale from 0 to 22 compile to a new
+node, `RoundToScale(mode, scale, child, DOUBLE)`, lowered by `VarkaScaleRoundingLowering` as 2.3
+writes it: the tie test below `L_s`, the operand from `K_s` up and for NaN and the infinities, and a
+new refusal, `ROUNDING_BAND` (status bit 8, `rounding-band` in the fallback counts), for a live
+non-integral lane in `[L_s, K_s)`; scale 0 has no band and no guard. The bounds are computed from
+their definitions, `L_s` by `BigDecimal` comparison of `2^(E - 53)` with `10^-(s + 1)` and `K_s` as
+`10^(16 - s)` rounded up, and the cells test holds them to 2.2's table.
+
+*How the lowering differs from 2.3's text.* Two details 2.3 leaves open. `FLOOR` to `DOUBLE` is not
+a `RoundToIntegral` mode: the node's own lowering takes `r = rint(y)` by
+`VarkaRoundingLowering.emitRoundToNearest` and steps it down where `r > y`, exact since
+`y < 2^53 / 10` (decision 4 above); 2.6's second bullet waits for 346a.
+And `HALF_EVEN`'s "k odd" is `rint(k / 2) != k / 2`, a multiply, a `rint` and a compare on the double
+lane, rather than the low bit of `k`'s integer, which would need a mask moved between lane kinds.
+The node parks four values (the operand, its magnitude, two intermediates) in scratch locals.
+
+*Built with it.* The reference evaluates the node by Spark's own calls (`BigDecimal.valueOf`,
+`setScale`, `doubleValue`); `VarkaGuardSpecs` predicts the band's declines from the same predicate
+the lowering emits; `VarkaSameAnswer` passes a NaN operand's bits through, as Spark does; a
+coverage family "Shortest decimal" (`round(x, 0)`, `round(x, 2)`, `bround(x, 2)`,
+`truncate(x, 2)`) with the band as its domain and its verification owed to this row; and
+`VarkaEmitterScaleRoundingSuite`, the cells of 3.1 through the real
+compiler against Spark's `eval` at every scale and mode, with the band's declines. A `FLOAT`
+operand, a negative scale, a scale above 22 and a null or non-constant scale decline by name. The
+rounding baseline lists its four `DOUBLE` sections of this row as fusing. The warm-up's double
+block already makes every call the lowering emits (the scalar arithmetic, both compares, the
+blend, the masks' `and` and `or`, the reinterpretations), so it gains none; `VarkaWarmupReachSuite`
+is owed to confirm it.
+
+*Prediction 1, scored in part.* No existing lowering's code changed, and the evaluator's status
+bits, which moved, are never emitted; so no existing shape's bytes should move. Unscored until
+`dev/varka_regen_generated.sh --all` runs (owed).
+
+*Tested, 20 November 2026, on the laptop (AVX-512).* `build/sbt catalyst/Test/compile` and
+`sql/Test/compile` pass. One targeted run, `catalyst/testOnly *VarkaEmitterScaleRoundingSuite
+*VarkaShortestRoundTwinSuite`, on the tree that also held part 346b2's tests: all 7 pass, the
+cells suite's in 18.4 s. Every other suite is owed (the draft pull request lists them).
+
+*Split by the size cap.* The part came to 1259 counted lines, so the subnormal probe (3.2), the
+binary16 twin (3.3), the bounds-table test and the named vectors' test moved to a stacked part,
+346b2. Kept here: the cells, the band's declines, band values on null rows, the budget's weights.
+
+*Left in 346b.* 346b2's probe and twin; the SMT statement of 2.3's steps (3.6, decision 4); the
+binary32 twin by hand (3.4), the binary64 sampling
+`VarkaShortestRoundSweepSuite` (3.5), the fuzz grammar's draw (3.9), the `--asm` check (3.10), the
+census's band column (3.11), and the `FLOAT` output after row 342's `Fma`. Then 346a and 346c as
+the decisions above order them, and the measurement.
+
+### 346b2, the probes and the binary16 twin, built 20 November 2026
+
+*The subnormal probe (3.2) and the named cells.* `VarkaEmitterScaleRoundingSuite` gains the bounds
+table's test, the named vectors with their stated answers (`9.95` at scale 1 is 10.0,
+`3527.61953125` at scale 7 is 3527.6195313, `0.125` at scale 2 under `HALF_EVEN` is 0.12), and the
+probe: `Double.MIN_VALUE`, `2 * MIN_VALUE` and `3 * MIN_VALUE`, whose shortest decimals take the
+length-2 arm of `Double.toString`'s specification, and 2000 seeded subnormals in both signs answer
+`+0.0` at every scale and mode on Spark and on the kernel, and
+`BigDecimal.valueOf(Double.MIN_VALUE)` prints `4.9E-324`.
+
+*The binary16 twin (3.3).* `VarkaShortestRoundTwinSuite` restates the construction at binary16,
+every operation rounded to binary16 through `BigDecimal`, with the twin's own bounds (`L_s` by the
+same definition at 11 bits, `K_s = 10^(4 - s)`, both `2^10` at scale 0), and runs it over every
+finite binary16 at scales 0 to 4 in the three modes against an oracle that selects the shortest
+decimal by brute force from `Double.toString`'s specification, never the JDK's own selection.
+Below `L_s` the construction equals the oracle everywhere; from `K_s` up and on every integral
+value of the band the oracle's answer is the value itself, which confirms the keep and integer arms
+at that format. The oracle prints the largest binary16, 65504, as 65500, which a test states.
+
+*Tested, 20 November 2026, on the laptop (AVX-512).* In the one targeted run recorded under 346b:
+the probe and the twin's two tests pass, the twin in 5.0 s, inside 3.3's "a few seconds".
+
+*The fallback reason.* `VarkaFallbackReasonSuite` runs `round(x, 2)` over a cached table with one
+value in the band, `1.0E13 + 0.5`, checks the answer is Spark's and that the declined batch is
+counted under `rounding-band` and none under `unrecognised`. Not run: added after the targeted run.
+
+### 346b3, the binary32 twin and the binary64 sampling, built 20 November 2026
+
+*The binary32 twin (3.4).* `VarkaShortestRoundTwinSuite` gains it behind `-Dvarka.sweep=true`:
+the construction in Java's float arithmetic, IEEE binary32 with every operation correctly rounded,
+over every positive float below its scale's `L_s` (`2^23` at scale 0), at scales 0 to 10 and the
+three modes, against `new BigDecimal(Float.toString(f))` rounded by `setScale` and `floatValue`,
+the shortest decimal computed once a float and the floats run in parallel. *Prediction, from 3.4's
+pricing:* a few minutes on the laptop's 24 cores, about 1.3 billion floats at 33 roundings each at
+most. Not run in this window: scored when the sweep step first runs it.
+
+*The binary64 sampling (3.5).* `VarkaShortestRoundSweepSuite`, through the kernel at every scale
+and mode: four seeded mantissas a binade (forty under the flag) from the subnormals to three
+binades past `K_s`, and 2000 decimals of `s + 1` digits below `L_s` (20000 under the flag), half
+of them ties, each with three doubles either side, in both signs, against Spark's `BigDecimal`
+calls; a band value is left out. *Prediction:* the PR build's tenth under ten seconds, the whole
+under two minutes, priced from the cells suite's 18.4 s for about 350 compiled kernels and
+read against the calibration table (`dev/varka_calibration.py`), whose short emitter suites came in
+at 0.07 to 0.4 of their estimates; the binary32 twin has no row there to scale by. Not run.
+
+Both are registered in `sql/varka/ci/sweeps.tsv` for the sweep job.
+
+*Left after 346b3.* The fuzz grammars (3.9) wait for row 342: the Spark-level fuzzer has no
+floating grammar yet, and the IR fuzzer draws neither `RoundToIntegral` nor `RoundToScale`, which
+its reach test lists as undrawn. The rest is as 346b's list has it.

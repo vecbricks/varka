@@ -402,6 +402,9 @@ final class VarkaNodeCompiler {
         // The rounding family's forms (VARKA-344): rint, and floor and ceil, whose arm builds
         // the int operand's widening and declines a double or any other cast by name.
         || e instanceof Rint || e instanceof Floor || e instanceof Ceil
+        // round, bround and truncate (VARKA-346), whose arm fuses a DOUBLE operand and declines
+        // a FLOAT one by name.
+        || e instanceof Round || e instanceof BRound || e instanceof Truncate
         // The math family's functions (VARKA-345), each declining in its arm by its row.
         || VarkaMathCompiler.ownerOf(e).isPresent()
         // The floating casts family's pairs (VARKA-343), by pair for the same reason.
@@ -422,8 +425,6 @@ final class VarkaNodeCompiler {
           + "343a4)";
       case Cast _ -> "a cast to or from a floating type that no floating lowering serves";
       case Remainder _, Pmod _ -> "a floating remainder (row 346)";
-      case Round _, BRound _, Truncate _ -> "round, bround or truncate over a floating value "
-          + "(row 346)";
       // The interval products and quotients by a floating factor round the double result to
       // the interval's integer, which needs the conversions from a floating lane to an integral
       // one (row 343, part 343b2). UnaryPositive is RuntimeReplaceable, so it never reaches this

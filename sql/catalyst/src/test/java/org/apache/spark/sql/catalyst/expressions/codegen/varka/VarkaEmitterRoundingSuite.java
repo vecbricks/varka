@@ -198,9 +198,10 @@ public final class VarkaEmitterRoundingSuite {
     }
     var x = VarkaSqlResolve.column("x", DataTypes.DoubleType);
     var y = VarkaSqlResolve.column("y", DataTypes.DoubleType);
-    // rint is the only function that lowers through the node today. floor, ceil, round and
-    // bround of a double decline; the part that lowers one through it adds it here, with a
-    // harness for its BIGINT result or its literal scale, which this one does not read.
+    // rint is the only function that lowers through the node today. floor and ceil of a double
+    // decline; the part that lowers one through it adds it here, with a harness for its BIGINT
+    // result. round, bround and truncate of a double lower through RoundToScale, whose suite
+    // is VarkaEmitterScaleRoundingSuite.
     for (String sql : List.of("rint(x)", "rint(x + y)", "rint(x - y)", "rint(sqrt(x - y))",
         "-rint(x)", "rint(rint(x))")) {
       var cols = CollectionConverters.asScala(List.<Attribute>of(x, y)).toSeq();

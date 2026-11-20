@@ -68,6 +68,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lea
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MakeDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
@@ -271,6 +272,8 @@ final class VarkaVectorWalk {
       case MathUnary n -> emitMathUnary(cb, n, dense, analysis, s, computed);
       case RoundToIntegral n ->
           VarkaRoundingLowering.emitRint(cb, n, dense, analysis, s, computed);
+      case RoundToScale n ->
+          VarkaScaleRoundingLowering.emit(cb, n, dense, analysis, s, computed);
       case DateDiff n -> {
         lane.requireInt(n);
         emitAndValidatedOp(cb, node, n.end(), n.start(), "sub", LANEWISE_VV,
@@ -1141,7 +1144,8 @@ final class VarkaVectorWalk {
     if (!dense && s.ownWord.contains(n)) {
       emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.left()), s.wordRef.get(n.right()));
     }
-    boolean faulty = VarkaFloatingFault.planted() == VarkaFloatingFault.DIVISOR_POSITIVE_ZERO_ONLY;
+    boolean faulty = analysis.options.floatingFault()
+        == VarkaEmitOptions.FloatingFault.DIVISOR_POSITIVE_ZERO_ONLY;
     if (faulty) {
       cb.dup();                                           // [q, y, y]
     }

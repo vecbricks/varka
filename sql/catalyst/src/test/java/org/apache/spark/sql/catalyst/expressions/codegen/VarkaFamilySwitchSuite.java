@@ -258,7 +258,7 @@ public final class VarkaFamilySwitchSuite {
     claimers.add(VarkaNodeCompiler.predicates());
     claimers.add(VarkaNodeCompiler.castConditions());
     claimers.add(VarkaNodeCompiler.decimalCastConditions());
-    var sink = new DeclineSink(columns, true);
+    var sink = new DeclineSink(columns, OPTIONS);
     var stack = new ArrayList<Expression>(List.of(bound));
     while (!stack.isEmpty()) {
       Expression e = stack.remove(stack.size() - 1);

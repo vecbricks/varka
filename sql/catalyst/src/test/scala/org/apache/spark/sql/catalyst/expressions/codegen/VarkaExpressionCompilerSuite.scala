@@ -33,7 +33,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.isStage
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{AddDays, AddMonths => IRAddMonths, And => IRAnd, BoolCompare, BoolOutput, ColumnRef, Compare, CompareOp, ConstDivide, DateDiff => IRDateDiff, DayOfMonth => IRDayOfMonth, DayOfWeek => IRDayOfWeek, DayOfWeekIso, DayOfYear => IRDayOfYear, Greatest => IRGreatest, GuardedRange, IfElse, IntArith, IntNeg, IntOp, IsNotNull => IRIsNotNull, LaneType, LastDay => IRLastDay, Least => IRLeast, LiteralSlot, MakeDate => IRMakeDate, Month => IRMonth, NarrowLane, NextDay => IRNextDay, Not => IRNot, NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow, Quarter => IRQuarter, RoundMode, RoundToIntegral, SubDays, ThursdayOf, TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, TruncLevel, WeekDay => IRWeekDay, WeekOfYear => IRWeekOfYear, WidenLane, Year => IRYear}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{AddDays, AddMonths => IRAddMonths, And => IRAnd, BoolCompare, BoolOutput, ColumnRef, Compare, CompareOp, ConstDivide, DateDiff => IRDateDiff, DayOfMonth => IRDayOfMonth, DayOfWeek => IRDayOfWeek, DayOfWeekIso, DayOfYear => IRDayOfYear, Greatest => IRGreatest, GuardedRange, IfElse, IntArith, IntNeg, IntOp, IsNotNull => IRIsNotNull, LaneType, LastDay => IRLastDay, Least => IRLeast, LiteralSlot, MakeDate => IRMakeDate, Month => IRMonth, NarrowLane, NextDay => IRNextDay, Not => IRNot, NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow, Quarter => IRQuarter, RoundMode, RoundToIntegral, RoundToScale, ScaleMode, ScaleOut, SubDays, ThursdayOf, TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, TruncLevel, WeekDay => IRWeekDay, WeekOfYear => IRWeekOfYear, WidenLane, Year => IRYear}
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke
 import org.apache.spark.sql.catalyst.optimizer.{ConstantFolding, ReplaceExpressions, UnwrapCastInBinaryComparison}
 import org.apache.spark.sql.catalyst.plans.logical.{LocalRelation, OneRowRelation, Project}
@@ -1080,20 +1080,21 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     // written wrongly, and the evaluator's allocator only asserts what this refuses.
     val value = new ColumnRef(0, LaneType.LONG)
     for (t <- Seq(DecimalType(1, 0), DecimalType(10, 2), DecimalType(18, 6))) {
-      val sink = new DeclineSink(childOutput, false)
+      val sink = new DeclineSink(childOutput, VarkaEmitOptions.DEFAULTS.withRangeSets(false))
       val root = VarkaDecimalCompiler.outputRoot(Literal.create(null, t), value, sink)
       assert(root.toScala === Some(new VarkaVectorIR.WidenDecimal(value)), t)
       assert(sink.take().isEmpty, t)
     }
     for (t <- Seq(DecimalType(19, 0), DecimalType(30, 4), DecimalType(38, 18))) {
-      val sink = new DeclineSink(childOutput, false)
+      val sink = new DeclineSink(childOutput, VarkaEmitOptions.DEFAULTS.withRangeSets(false))
       assert(VarkaDecimalCompiler.outputRoot(Literal.create(null, t), value, sink).isEmpty, t)
       val reason = sink.take().get.reason
       assert(reason.contains(s"a ${t.simpleString} output"), reason)
       assert(reason.contains("row 359's"), reason)
     }
     intercept[IllegalArgumentException](VarkaDecimalCompiler.outputRoot(
-      Literal(1L), value, new DeclineSink(childOutput, false)))
+      Literal(1L), value,
+      new DeclineSink(childOutput, VarkaEmitOptions.DEFAULTS.withRangeSets(false))))
   }
 
   test("a TIME unit or level that is not a literal, or not a unit, declines with the reason") {
@@ -1261,12 +1262,29 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(reason.contains("bigint at a negative scale"), reason)
       assert(reason.contains("344a3"), reason)
     }
-    for (e <- Seq(Round(dbl, Literal(-1), false), BRound(dbl, Literal(0), true))) {
-      assert(declineReason(e, output).contains("over a floating value (row 346)"))
-    }
+    // A double at a scale outside [0, 22] and a float at any scale decline by name (VARKA-346).
+    assert(declineReason(Round(dbl, Literal(-1), false), output).contains("a negative scale"))
+    assert(declineReason(BRound(dbl, Literal(23), true), output).contains("above 22"))
+    assert(declineReason(Truncate(dbl, Literal(null, IntegerType), false), output)
+      .contains("a null scale"))
+    val flt = AttributeReference("flt", FloatType)()
+    assert(declineReason(Round(flt, Literal(1), false), output :+ flt)
+      .contains("over a float"))
     assert(declineReason(Round(i, Literal(-101), false), output).contains("below -100"))
     assert(declineReason(Round(i, Literal(null, IntegerType), false), output)
       .contains("a null scale"))
+  }
+
+  test("round, bround and truncate over a double are one rounding-to-scale node") {
+    val dbl = AttributeReference("dbl", DoubleType)()
+    val col = new ColumnRef(0, LaneType.DOUBLE)
+    for ((e, mode, scale) <- Seq((Round(dbl, Literal(2), true), ScaleMode.HALF_UP, 2),
+        (BRound(dbl, Literal(0), false), ScaleMode.HALF_EVEN, 0),
+        (Truncate(dbl, Literal(22), true), ScaleMode.DOWN, 22))) {
+      val compiled = VarkaExpressionCompiler.compile(Seq(out(e)), Seq(dbl)).get
+      assert(compiled.outputs.asScala.toSeq ===
+        Seq(new RoundToScale(mode, scale, col, ScaleOut.DOUBLE)), e)
+    }
   }
 
   test("rint over a double column is one rounding node, in a kernel of its own") {
@@ -2550,7 +2568,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     // leaf and a date add, which is an int-lane value. The fold asks the guard over the
     // compiled operands, since a lowering may put two of them on different lanes, and a mix
     // that reached the pick's constructor would throw (VARKA-329, finding 5).
-    val sink = new DeclineSink(childOutput, false)
+    val sink = new DeclineSink(childOutput, VarkaEmitOptions.DEFAULTS.withRangeSets(false))
     val folded = VarkaConditionCompiler.foldPick(
       BoundReference(3, ShortType, true),
       Seq(BoundReference(3, ShortType, true),

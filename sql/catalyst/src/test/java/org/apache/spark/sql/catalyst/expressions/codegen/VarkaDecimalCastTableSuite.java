@@ -37,6 +37,7 @@ import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalCastProofFile;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalCastProofFile.Division;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
@@ -196,7 +197,8 @@ public final class VarkaDecimalCastTableSuite {
     var failures = new ArrayList<String>();
     List<Attribute> none = List.of();
     for (Division want : VarkaDecimalCastProofFile.divisions()) {
-      var sink = new DeclineSink(CollectionConverters.asScala(none).toSeq(), true);
+      var sink = new DeclineSink(CollectionConverters.asScala(none).toSeq(),
+          VarkaEmitOptions.DEFAULTS);
       var u = new ColumnRef(0, LaneType.LONG);
       VarkaVectorIR built = want.halfUp()
           ? VarkaDecimalCastCompiler.roundedHalfUp(u, want.p(), want.k(), sink)
