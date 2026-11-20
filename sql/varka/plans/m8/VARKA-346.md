@@ -617,6 +617,29 @@ The owner was away and no lead could be asked; each decision below is the option
    2.6, with 3.6's claim in `fp_round.smt2`, comes with its first reader, 346a's remainder. The
    SMT statement of 2.3's steps (3.6) is left; 346b2's binary16 twin checks the construction whole.
 
+5. **A correction to decision 1: row 350 is built locally, so 346c is built before 346a.**
+   Decision 1 read row 350 as Planned from master's table; its parts 350a to 350a2 are built on
+   local branches (`varka-350a2-proofs` the head). 346c is cut from that branch with 346b's
+   stack (`varka-346b3-sweeps`) merged in, since it reuses 346b's `RoundToScale`; the merge
+   takes master's `DeclineSink` signature in 350's table suite. Row 342's `Fma` was built the
+   same day (`varka-342-floating-arith` at `89972becb32`), so 346a and the `FLOAT` output of
+   346b come after 346c, on a branch that merges it with the 346b stack.
+6. **346c needs nothing of 343b2, which is not built.** 2.4 converts `n` by 343's `D2L` and
+   nulls NaN by 343b's floating `GuardedRange` with a `NULL` disposal; neither exists (the
+   kernel plan refuses a floating-to-integral `ConvertLane`, and `GuardedRange` has long bounds
+   only). So the lowering converts by the `2^52` form itself, `bits(t + 2^52) - bits(2^52)`,
+   exact for an integral `0 <= t < 2^52`, which every converted value is; and NaN, the
+   infinities and every `|d| >= 10^(p - s)` take the value `10^p` on the long lane, which 350's
+   guard of the target's digits nulls under LEGACY and TRY and fails under ANSI. Under ANSI a
+   batch holding NaN or an infinity therefore declines to the row engine, which answers null:
+   right, but unfused; the in-lane null under ANSI is owed to 343b2's floating guard.
+7. **The integral values from `2^52` to `10^(p - s)` decline.** They exist only for
+   `p - s >= 16`; the `2^52` form does not reach them and `D2L` is 343b2's, so they join the
+   band (`VarkaScaleRoundingLowering.inCastBand`) rather than wait.
+8. **The cast's value as an output root still declines**, as 350's casts into a decimal do
+   (row 348b's decimal values); the coverage rows and the query suite read it through `BIGINT`
+   and through comparisons, as `VARKA-350.md` decision 6 does.
+
 ### The baseline, built 20 November 2026
 
 `VarkaRoundingBaselineBenchmark` gains `round(x, 2)`, `bround(x, 2)`, `truncate(x, 2)`,
@@ -728,3 +751,60 @@ Both are registered in `sql/varka/ci/sweeps.tsv` for the sweep job.
 *Left after 346b3.* The fuzz grammars (3.9) wait for row 342: the Spark-level fuzzer has no
 floating grammar yet, and the IR fuzzer draws neither `RoundToIntegral` nor `RoundToScale`, which
 its reach test lists as undrawn. The rest is as 346b's list has it.
+
+### 346c, the cast of a floating value into a decimal, built 20 November 2026
+
+*On branch `varka-346c-decimal-cast` in `/home/max/proj/varka-346cw`, cut from
+`varka-350a2-proofs` with `varka-346b3-sweeps` merged (decision 5). Nothing pushed.*
+
+**What was built.** `CAST(d AS DECIMAL(p, s))` for a `DOUBLE` or `FLOAT` `d` and `p <= 18`, in
+LEGACY, ANSI and TRY, is `GuardedRange(RoundToScale(HALF_UP, s, d, UNSCALED, p), -(10^p - 1),
+10^p - 1, mode)` under the decimal cast family, a float widened by `F2D` first:
+
+- `RoundToScale` gains the output `UNSCALED` and a `precision` component (0 for `DOUBLE`), and
+  answers on the long lane. Its lowering takes 2.3's `HALF_UP` test for `n`, converts it, and
+  below `L_s` answers it; from `L_s` up an integral `a` below `2^52` answers `a * 10^s`; the sign
+  is put back by a negation; and NaN, the infinities and `a >= 10^(p - s)` answer `10^p`
+  (decision 6). Every choice between those arms is a compare of `bits(|d|)` on the long lane,
+  where the order of non-negative doubles is their bits' and a NaN's bits lie above the
+  infinity's, so a NaN selects the overflow value positively and never a computed arm.
+- The band (`ROUNDING_BAND`) is a non-integral `a` in `[L_s, 10^(p - s))` and any `a` in
+  `[2^52, 10^(p - s))` (decision 7); a target whose `L_s` is at or above `10^(p - s)` has
+  none, `DECIMAL(10, 2)` among them, whose `L_2 = 2^43` is above `10^8`.
+- A rounding that carries into `10^p` (`9.95` into `DECIMAL(2, 1)` is 100) reaches the guard by
+  its own value, so the overflow is checked twice, before the rounding on `a` and after it on
+  `n`, as 2.4 has it.
+- `floatingDecline` lets the cast through to the family, which declines it as an output root
+  (decision 8); the reference evaluates the node by Spark's calls (`BigDecimal.valueOf`,
+  `setScale(s, HALF_UP)`, the unscaled value, `10^p` past the bound); `VarkaGuardSpecs` predicts
+  the band's declines by the same predicate the lowering emits; the budget weighs the node at
+  its lane calls.
+
+**Tests written.** `VarkaEmitterFloatDecimalCastSuite` (catalyst): the node with its nulling
+guard, as the compiler builds it, against Spark's `Cast` under LEGACY at fourteen targets from
+`DECIMAL(2, 1)` to `DECIMAL(18, 18)` over 3.1's cells, each target's overflow bound and its
+neighbours, `L_s` and below it every power of two and 400 seeded decimals of `s + 1` digits near
+a tie, in both signs, and NaN payloads; the named vectors with their stated unscaled values
+(`9.95` at scale 1 is 100, `3527.61953125` at scale 7 is 35276195313, `10.3` at scale 1 is
+103); and the band's declines. `VarkaFloatDecimalCastQuerySuite` (sql/core): the compiled
+casts read through `BIGINT` and comparisons in the three modes against vanilla Spark, `9.95f`
+into `DECIMAL(9, 1)` as 9.9, the ANSI overflow's `NUMERIC_VALUE_OUT_OF_RANGE`, and a band
+value's batch. Two coverage rows join "Shortest decimal": `CAST(CAST(x AS DECIMAL(10, 2)) AS
+BIGINT)` and `CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)`.
+
+*Tested, 20 November 2026, on the laptop (AVX-512).* `build/sbt catalyst/Test/compile` and
+`sql/Test/compile` pass. `catalyst/testOnly *VarkaEmitterFloatDecimalCastSuite` failed its first
+run on all three tests: the band's mask is built on the double lane while the node answers on
+the long one, and the guard's collect took the node's lane for the mask's
+(`Long512Mask` cannot be cast to `Double512Mask`). `VarkaVectorWalk.guardLane` now names a
+rounding's double child, as it names a conversion's child, and the rerun passes 3 of 3. The
+query suite has not run.
+
+**Owed.** The proof file for the `2^52` conversion form (the house rule for a bounded lowering;
+an SMT claim that `bits(t + 2^52) - bits(2^52) = t` for every integral `t` in `[0, 2^52)`, and
+the first failure at `2^52`); the regeneration of the generated files (`coverage.json`,
+`docs/sql-varka.md`, `emitted_bytes.json`, `width_audit.json`, the census and `casts.tsv`'s two
+pairs with their bands); the in-lane null under ANSI (decision 6, 343b2); the output root
+(348b); the sweep of the cast through the binary64 sampling of 3.5, which samples the `DOUBLE`
+output only.
+

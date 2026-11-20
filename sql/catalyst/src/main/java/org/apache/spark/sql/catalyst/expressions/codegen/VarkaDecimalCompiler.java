@@ -1152,7 +1152,7 @@ final class VarkaDecimalCompiler {
       boolean floating = DataTypes.FloatType.equals(source)
           || DataTypes.DoubleType.equals(source);
       return sink.decline("a cast from " + source.simpleString() + " to a decimal is "
-          + (floating ? "rows 346, 350, 364 and 366's" : "not fused; `VARKA-350.md` 7 names "
+          + (floating ? "row 364's above 18 digits" : "not fused; `VARKA-350.md` 7 names "
           + "its row"), c);
     }
     int k = to.scale() - from.scale();

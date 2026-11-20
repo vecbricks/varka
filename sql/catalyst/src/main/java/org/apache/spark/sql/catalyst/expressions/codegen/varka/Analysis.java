@@ -1003,7 +1003,7 @@ final class Analysis {
         case MathUnary n -> { }
         case RoundToIntegral n -> { }
         case RoundToScale n -> {
-          if (VarkaScaleRoundingLowering.hasBand(n.scale())) {
+          if (VarkaScaleRoundingLowering.hasBand(n)) {
             refuse(node, Refusal.ROUNDING_BAND);
           }
         }

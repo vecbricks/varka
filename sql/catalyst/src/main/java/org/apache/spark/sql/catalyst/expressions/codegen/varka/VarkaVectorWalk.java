@@ -1482,10 +1482,12 @@ final class VarkaVectorWalk {
 
   /**
    * The lane a guard on {@code node} compares at: the node's own, but a conversion's child's,
-   * the long the bounded {@code L2D} checks before it converts.
+   * the long the bounded {@code L2D} checks before it converts, and a rounding to a scale's
+   * child's, the double whose band it tests.
    */
   private static Lane guardLane(VarkaVectorIR node, Analysis analysis) {
-    return analysis.laneOf(node instanceof ConvertLane c ? c.child() : node);
+    return analysis.laneOf(node instanceof ConvertLane c ? c.child()
+        : node instanceof RoundToScale r ? r.child() : node);
   }
 
   /**

@@ -515,7 +515,7 @@ public final class VarkaGuardSpecs {
     }
     if (reason == Analysis.Refusal.ROUNDING_BAND) {
       BigInteger v = values.value(((RoundToScale) node).child());
-      return v != null && VarkaScaleRoundingLowering.inBand(((RoundToScale) node).scale(),
+      return v != null && VarkaScaleRoundingLowering.inBand((RoundToScale) node,
           Math.abs(Double.longBitsToDouble(v.longValue())));
     }
     BigInteger[] b = bound(node, reason, isLong, shifts);
