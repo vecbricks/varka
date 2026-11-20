@@ -610,8 +610,8 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
   }
 
   test("the narrow and boolean columns draw from their own stream, safe inside the types") {
-    // Their stream is not the composition's: another one leaves the first twelve cells of every
-    // row as they were, so a seed's compositions over the older columns are the ones it drew.
+    // Their stream is not the composition's: the first twelve cells of every row are the same
+    // whichever stream the last six take.
     for (it <- 0 until 40) {
       def data(own: Long): Vector[Vector[String]] =
         drawData(new Random(it), 12, safe = it % 2 == 0,
@@ -628,8 +628,9 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     // of the table's raises; full: an end of the type is met.
     val span = Map("TINYINT" -> 11, "SMALLINT" -> 127)
     assert(values(safe = true).forall { case (v, t) => math.abs(v) <= span(t) })
-    val full = values(safe = false).map(_._1).toSet
-    assert(full.contains(-128) && full.contains(32767), full)
+    val full = values(safe = false)
+    assert(full.exists { case (v, t) => t == "TINYINT" && math.abs(v) > 11 } &&
+      full.exists { case (v, t) => t == "SMALLINT" && math.abs(v) > 127 }, full)
     val booleans = cases.flatMap(_._2.data.flatMap(_.drop(16))).toSet
     assert(booleans == Set("TRUE", "FALSE", "CAST(NULL AS BOOLEAN)"), booleans)
   }

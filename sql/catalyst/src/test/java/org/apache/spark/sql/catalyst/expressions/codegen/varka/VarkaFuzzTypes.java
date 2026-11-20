@@ -182,11 +182,11 @@ public final class VarkaFuzzTypes {
 
   /**
    * Everything the fuzzers know of one type. {@code tlpShapes} are the predicates over the type's
-   * Spark columns that the partition check takes as its filter ({@code VARKA-352.md} 2.4): the
-   * comparisons where the type's own semantics decide the answer, a NaN or a signed zero, a
-   * literal past a narrow type's range that the optimizer rewrites, a TIMESTAMP_NTZ beside a
-   * DATE. A type with no Spark columns has none; {@code VarkaSparkFuzzSuite} holds each to the
-   * fixture's view under ANSI on and off.
+   * Spark columns for the partition check to take as its filter ({@code VARKA-352.md} 2.4, whose
+   * step 3 draws them; no composition takes one yet): the comparisons where the type's own
+   * semantics decide the answer, a NaN or a signed zero, a literal past a narrow type's range that
+   * the optimizer rewrites, a TIMESTAMP_NTZ beside a DATE. A type with no Spark columns has none;
+   * {@code VarkaSparkFuzzSuite} holds each to the fixture's view under ANSI on and off.
    */
   public record FuzzType(VarkaTypeId id, Site<IrLeaf> ir, Site<SparkColumns> spark,
       Site<ValueSource> values, List<String> tlpShapes) {
