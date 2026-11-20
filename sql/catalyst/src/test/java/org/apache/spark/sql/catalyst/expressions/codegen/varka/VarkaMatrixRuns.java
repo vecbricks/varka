@@ -269,12 +269,22 @@ public final class VarkaMatrixRuns {
       Set.of(VarkaVectorIR.WidenDecimal.class, VarkaVectorIR.ConvertLane.class);
 
   /**
+   * The options of a {@code DecimalColumn} the matrix runs: the decimal load's forms, which every
+   * kernel over a 64-bit decimal column reads, so every decimal coverage row reruns under each
+   * (VARKA-347 3 item 3). The column's other option, {@code decimalAbsLanewise}, is read only by
+   * an {@code abs} over its value, and stays out.
+   */
+  static final Set<String> DECIMAL_LOAD_FORMS = Set.of("decimalLoad", "decimalCheckShuffleFree");
+
+  /**
    * Whether {@code option} is one of a node kind's own (it is not {@code drawnInGeneral}) whose
-   * node the compiler builds ({@link #COMPILED_NODE_KINDS}), with a drawn reason.
+   * node the compiler builds ({@link #COMPILED_NODE_KINDS}), or one of the decimal load's forms
+   * ({@link #DECIMAL_LOAD_FORMS}), with a drawn reason.
    */
   static boolean compiledNodeReads(VarkaEmitOption option) {
-    return option.reason().drawn() && VarkaEmitOption.readOnlyBy(option)
-        .map(COMPILED_NODE_KINDS::contains).orElse(false);
+    return option.reason().drawn() && (VarkaEmitOption.readOnlyBy(option)
+        .map(COMPILED_NODE_KINDS::contains).orElse(false)
+        || DECIMAL_LOAD_FORMS.contains(option.name()));
   }
 
   /** The {@code -XX:UseAVX} level that stands for every level whose converts fall back. */

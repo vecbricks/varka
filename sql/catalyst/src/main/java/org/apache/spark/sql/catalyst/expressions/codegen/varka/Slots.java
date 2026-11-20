@@ -377,6 +377,23 @@ final class Slots {
   int[] decimalShuffle;
 
   /**
+   * In a body that loads a {@link DecimalColumn} under a non-default form of
+   * {@code VarkaEmitOptions#decimalLoad} or under {@code decimalCheckShuffleFree}, three lane
+   * masks built once in its prologue, which {@code compress} and the shuffle-free check read: the
+   * even lanes, the odd lanes, and the lanes of a group's second vector that hold high words -
+   * the odd ones, and at one long lane its one lane. Null otherwise, so the default form's locals
+   * are numbered as they were.
+   */
+  int[] decimalLaneMasks;
+
+  /**
+   * In a body that loads a {@link DecimalColumn} under {@code decimalLoad=SELECT_FROM}, the two
+   * index vectors built once in its prologue: {@code 0, 2, 4, ...}, which picks the slots' low
+   * words out of two vectors, and {@code 1, 3, 5, ...}, their high words. Null otherwise.
+   */
+  int[] decimalIndex;
+
+  /**
    * In a body that stores a {@link WidenDecimal} root, the decimal store's two interleaves built
    * once in its prologue: the shuffles {@code Z0} and {@code Z1}, or under
    * {@code decimalStore=SELECT_FROM} the index vectors {@code I0} and {@code I1}
@@ -897,6 +914,20 @@ final class Slots {
       }
       if (reasons.contains(Analysis.Refusal.DECIMAL_SLOT)) {
         s.decimalShuffle = new int[] {slot++, slot++};
+        // The decimal load's other forms take their constants after the shuffles, so that a body
+        // under the default form numbers every later local as it did (VARKA-347 2.2).
+        boolean leaf = false;
+        for (VarkaVectorIR node : body) {
+          leaf |= node instanceof DecimalColumn;
+        }
+        VarkaEmitOptions.DecimalLoad form = analysis.options.decimalLoad();
+        if (leaf && (form == VarkaEmitOptions.DecimalLoad.COMPRESS
+            || analysis.options.decimalCheckShuffleFree())) {
+          s.decimalLaneMasks = new int[] {slot++, slot++, slot++};
+        }
+        if (leaf && form == VarkaEmitOptions.DecimalLoad.SELECT_FROM) {
+          s.decimalIndex = new int[] {slot++, slot++};
+        }
       }
     }
     var families = EnumSet.noneOf(Analysis.Refusal.Family.class);

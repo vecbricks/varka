@@ -292,6 +292,15 @@ final class VarkaDescriptors {
    * a lane of the two vectors' concatenation (VARKA-157).
    */
   static final MethodTypeDesc SELECT_FROM_TWO = MethodTypeDesc.of(LONG_VECTOR, VECTOR, VECTOR);
+  /** {@code LongVector LongVector.compress(VectorMask)}: the set lanes, packed from lane 0. */
+  static final MethodTypeDesc LONG_COMPRESS = MethodTypeDesc.of(LONG_VECTOR, VECTOR_MASK);
+  /** {@code LongVector LongVector.unslice(int)}: the vector placed from a lane over zeros. */
+  static final MethodTypeDesc LONG_UNSLICE = MethodTypeDesc.of(LONG_VECTOR, ConstantDescs.CD_int);
+  /** {@code java.lang.Long}, whose {@code expand} spreads a validity word (VARKA-347). */
+  static final ClassDesc BOXED_LONG = ClassDesc.of("java.lang.Long");
+  /** {@code long Long.expand(long, long)} (static). */
+  static final MethodTypeDesc LONG_EXPAND = MethodTypeDesc.of(ConstantDescs.CD_long,
+      ConstantDescs.CD_long, ConstantDescs.CD_long);
   static final MethodTypeDesc ANY_TRUE = MethodTypeDesc.of(ConstantDescs.CD_boolean);
   static final MethodTypeDesc MASK_UNARY = MethodTypeDesc.of(VECTOR_MASK);
 

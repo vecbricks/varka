@@ -111,7 +111,8 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "dropDecimalBound", "floatingFault", "intervalFault")) {
       assert(reasonOf(name) === Reason.FAULT_INJECTOR, name)
     }
-    for (name <- Seq("division", "useAVX", "decimalAbsLanewise")) {
+    for (name <- Seq("division", "useAVX", "decimalAbsLanewise", "decimalLoad",
+        "decimalCheckShuffleFree")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
     }
     for (name <- Seq("checkIntOverflow", "guardDayProducers")) {
@@ -131,24 +132,29 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       .endsWith("|ulpContract)"))
     assert(Reason.values.filterNot(_.drawn).toSet ===
       Set(Reason.FAULT_INJECTOR, Reason.MISCOMPILED, Reason.CONTRACT))
-    // Four options change only a shape holding one node kind, so the general draws and the
-    // steering leave them out whatever their reason (VARKA-157, VARKA-348, VARKA-343); the
-    // option matrix runs those whose node the compiler builds (VarkaMatrixRuns).
+    // Six options change only a shape holding one node kind, so the general draws and the
+    // steering leave them out whatever their reason (VARKA-157, VARKA-348, VARKA-343,
+    // VARKA-347); the option matrix runs those whose node the compiler builds and the decimal
+    // load's forms (VarkaMatrixRuns).
     assert(table.filter(o => VarkaEmitOption.readOnlyBy(o).isPresent)
       .map(o => o.name -> VarkaEmitOption.readOnlyBy(o).get) ===
       Seq("decimalAbsLanewise" -> classOf[VarkaVectorIR.DecimalColumn],
         "decimalStore" -> classOf[VarkaVectorIR.WidenDecimal],
+        "decimalLoad" -> classOf[VarkaVectorIR.DecimalColumn],
+        "decimalCheckShuffleFree" -> classOf[VarkaVectorIR.DecimalColumn],
         "wideConversionForm" -> classOf[VarkaVectorIR.ConvertLane],
         "roundToOddByShifts" -> classOf[VarkaVectorIR.ConvertLane]))
-    for (name <- Seq("decimalAbsLanewise", "decimalStore", "wideConversionForm",
-        "roundToOddByShifts")) {
+    for (name <- Seq("decimalAbsLanewise", "decimalStore", "decimalLoad",
+        "decimalCheckShuffleFree", "wideConversionForm", "roundToOddByShifts")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
       assert(!VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named(name)), name)
     }
     // The matrix runs an option of a node the compiler builds end to end (VARKA-157 157b): the
-    // decimal store's, whose node every decimal output's root is.
+    // decimal store's, whose node every decimal output's root is, and the decimal load's forms,
+    // which every kernel over a 64-bit decimal column reads (VARKA-347).
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("decimal")) ===
-      Seq("decimalStore=SELECT_FROM"))
+      Seq("decimalStore=SELECT_FROM", "decimalLoad=COMPRESS", "decimalLoad=SELECT_FROM",
+        "decimalCheckShuffleFree=true"))
   }
 
   test("an option is found by name, and an enum constant by its name or not at all") {

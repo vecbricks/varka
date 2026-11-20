@@ -515,6 +515,17 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  * @param decimalStore how a {@code WidenDecimal} root interleaves its words into Arrow's
  *        sixteen-byte decimal slots (VARKA-157 2.2): see {@link DecimalStore}. No other root reads
  *        it, so every shape without a decimal output emits the same bytes under either value.
+ * @param decimalLoad how a {@code DecimalColumn} takes its rows' low words out of a lane group's
+ *        two vectors of sixteen-byte slots (VARKA-347 2.2): see {@link DecimalLoad}. A 128-bit
+ *        column's word pair keeps the {@code rearrange} under every value, so every shape without
+ *        a 64-bit decimal column emits the same bytes under each.
+ * @param decimalCheckShuffleFree whether a {@code DecimalColumn} checks its high words with no
+ *        cross-lane operation (VARKA-347 2.2): a second load of each half eight bytes off lines
+ *        every high word up with its own low word, and one compare under a constant lane mask
+ *        per half checks them, in place of the odd-lane shuffle or {@code compress} and its
+ *        compare. False, the shuffle, is the default; true is the arm kept to be measured
+ *        against it. Either declines exactly the batches with a valid slot whose high word is not
+ *        its low word's sign.
  * @param wideConversionForm the form of {@code L2D} where {@link #convertsFallBack()} holds:
  *        see {@link WideConversionForm}. No other shape reads it.
  * @param roundToOddByShifts how {@code L2F}'s form where {@link #convertsFallBack()} holds takes
@@ -610,6 +621,8 @@ public record VarkaEmitOptions(
     boolean decimalAbsLanewise,
     boolean dropDecimalBound,
     DecimalStore decimalStore,
+    DecimalLoad decimalLoad,
+    boolean decimalCheckShuffleFree,
     WideConversionForm wideConversionForm,
     boolean roundToOddByShifts,
     boolean mathUlpContract,
@@ -671,6 +684,20 @@ public record VarkaEmitOptions(
    */
   public enum DecimalStore { REARRANGE, SELECT_FROM }
 
+  /**
+   * The three forms of the decimal load's de-interleave (VARKA-347 2.2). A lane group of
+   * {@code n} rows is two vectors {@code a} and {@code b} of slots, laid out
+   * {@code (lo0, hi0, lo1, hi1, ...)}. {@link #REARRANGE} takes the low words by the two-vector
+   * {@code a.rearrange(EVEN, b)}, which JDK 25 builds as two one-vector permutes and a blend;
+   * {@link #COMPRESS} by {@code a.compress(E).or(b.compress(E).unslice(n / 2))} under the
+   * constant even-lane mask {@code E}, which x86 lowers with AVX2 and BMI2 and aarch64 only with
+   * SVE; {@link #SELECT_FROM} by the two-vector {@code I.selectFrom(a, b)} over the index vector
+   * {@code 0, 2, 4, ...}, one instruction where x86 has AVX-512VL and rearranges and a blend inside
+   * the intrinsic elsewhere. The high words of the check are taken the same way, by the odd lanes.
+   * At one long lane a vector is one word, so {@code COMPRESS} takes the {@code rearrange} there.
+   * Which wins is the measurement's, per host ({@code VARKA-347.md} 4).
+   */
+  public enum DecimalLoad { REARRANGE, COMPRESS, SELECT_FROM }
   /**
    * The forms of a narrow store whose species is wider than the int lane group
    * ({@link VarkaEmitOptions#narrowGroupStore}). {@link #MASKED} stores each group under the mask
@@ -843,7 +870,8 @@ public record VarkaEmitOptions(
           true, true, true, true,
           VarkaEmitBudget.CALL_SITE_BUDGET, VarkaEmitBudget.HEAVY_GROUP_OUTPUTS,
           true, true, true, true, true, true, true, 0, 0, 0, false, false, false, 0, false,
-          false, false, false, DecimalStore.REARRANGE, WideConversionForm.XOR_SPLIT, false,
+          false, false, false, DecimalStore.REARRANGE, DecimalLoad.REARRANGE, false,
+          WideConversionForm.XOR_SPLIT, false,
           false, NarrowGroupStore.MASKED, FloatingFault.NONE, IntervalFault.NONE,
           VarkaEmitBudget.AUTO_CHAIN_DEPTH);
 
@@ -881,6 +909,9 @@ public record VarkaEmitOptions(
     }
     if (decimalStore == null) {
       throw VarkaErrors.illegalArgument("decimalStore must not be null");
+    }
+    if (decimalLoad == null) {
+      throw VarkaErrors.illegalArgument("decimalLoad must not be null");
     }
     if (wideConversionForm == null) {
       throw VarkaErrors.illegalArgument("wideConversionForm must not be null");
@@ -970,6 +1001,8 @@ public record VarkaEmitOptions(
       b.decimalAbsLanewise = decimalAbsLanewise;
       b.dropDecimalBound = dropDecimalBound;
       b.decimalStore = decimalStore;
+      b.decimalLoad = decimalLoad;
+      b.decimalCheckShuffleFree = decimalCheckShuffleFree;
       b.wideConversionForm = wideConversionForm;
       b.roundToOddByShifts = roundToOddByShifts;
       b.mathUlpContract = mathUlpContract;
@@ -1034,6 +1067,8 @@ public record VarkaEmitOptions(
     private boolean decimalAbsLanewise;
     private boolean dropDecimalBound;
     private DecimalStore decimalStore;
+    private DecimalLoad decimalLoad;
+    private boolean decimalCheckShuffleFree;
     private WideConversionForm wideConversionForm;
     private boolean roundToOddByShifts;
     private boolean mathUlpContract;
@@ -1305,6 +1340,16 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder decimalLoad(DecimalLoad form) {
+      this.decimalLoad = form;
+      return this;
+    }
+
+    public Builder decimalCheckShuffleFree(boolean shuffleFree) {
+      this.decimalCheckShuffleFree = shuffleFree;
+      return this;
+    }
+
     public Builder wideConversionForm(WideConversionForm form) {
       this.wideConversionForm = form;
       return this;
@@ -1354,7 +1399,8 @@ public record VarkaEmitOptions(
           elideUnreadLocals, planSize, misdescribeDriverBytes, forceResidualAt,
           misdescribeRollback, exactRefusalStatus, groupBudgetUnderPrediction, dropStackMaps,
           misdescribeDataBytes, fromLongMasks, maskFromWord, decimalAbsLanewise, dropDecimalBound,
-          decimalStore, wideConversionForm, roundToOddByShifts, mathUlpContract,
+          decimalStore, decimalLoad, decimalCheckShuffleFree, wideConversionForm,
+          roundToOddByShifts, mathUlpContract,
           narrowGroupStore,
           floatingFault, intervalFault, maxChainDepth);
     }
@@ -1560,6 +1606,10 @@ public record VarkaEmitOptions(
 
   public VarkaEmitOptions withDecimalStore(DecimalStore form) {
     return toBuilder().decimalStore(form).build();
+  }
+
+  public VarkaEmitOptions withDecimalLoad(DecimalLoad form) {
+    return toBuilder().decimalLoad(form).build();
   }
 
   /**

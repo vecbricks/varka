@@ -30,6 +30,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Builder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalLoad;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalStore;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Division;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.FloorMod7;
@@ -607,6 +608,18 @@ public sealed interface VarkaEmitOption
       new Choice<>("decimalStore", Reason.MACHINE, DecimalStore.class, DecimalStore.REARRANGE,
           VarkaEmitOptions::decimalStore, Builder::decimalStore,
           new ChoiceTag("decimalStore="), Optional.of(WidenDecimal.class)),
+      // Machine choices of the decimal load (`VARKA-347.md` 2.2): which de-interleave, and whether
+      // the high-word check takes a shuffle, is native and fastest depends on the host, so the
+      // arms that lose stay behind the options. Their tags keep the default's rendering empty.
+      // Only a shape over a 64-bit decimal column reads them, so the decimal value draw varies
+      // them, each from a stream of its own, and the general draws leave them out.
+      new Choice<>("decimalLoad", Reason.MACHINE, DecimalLoad.class, DecimalLoad.REARRANGE,
+          VarkaEmitOptions::decimalLoad, Builder::decimalLoad,
+          new ChoiceTag("decimalLoad="), Optional.of(DecimalColumn.class)),
+      new Flag("decimalCheckShuffleFree", Reason.MACHINE, false,
+          VarkaEmitOptions::decimalCheckShuffleFree, Builder::decimalCheckShuffleFree,
+          new FlagTag("decimalCheckShuffleFree", true), Subject.DEFAULTS,
+          Optional.of(DecimalColumn.class)),
       // A machine choice of L2D's AVX2 forms (`VARKA-343.md` 2.3, VARKA-583), read by a long's
       // ConvertLane below level 3 alone, so it runs over useAVX=2. Its tag keeps the default
       // rendering empty.
