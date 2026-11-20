@@ -884,6 +884,43 @@ from 3 item 2: no `Decimal256Vector` case, since `ArrowColumnVector` refuses one
 and the suite asserts Varka's answer equal to vanilla's rather than naming the reading, so it
 holds whichever reader the row path takes.
 
+### 10.7 Step 4, part 347d: the int arm's option, the plan's choice
+
+*20 November 2026, on `varka-347d-decimal-int-lane`, stacked on part 347c. Compiled, not run.*
+
+**Correction to 10.5 departure 1 and decision 3 below.** Both put the int arm's choice in the
+compiler, row 348's file. The plan puts it in the kernel plan (2.3's last sentence, section 5's
+table naming `VarkaKernelPlan` for "the int arm's lane", question 3's "an emission choice"), in
+this row's files, and that is where this part builds it. What still needs the compiler is a tree
+with a decimal literal, whose slot would move from the long table to the int one.
+
+**What was built.** A `Flag` `decimalIntLane` (`Reason.MACHINE`, read only by a
+`DecimalColumn`, off by default) and `VarkaDecimalIntArm.apply`: under the flag, a kernel whose
+every root is a condition, or a boolean output of one, built only of comparisons, null-safe
+equalities and null tests of 64-bit decimal columns with `p <= 9`, joined by `AND`, `OR` and
+`NOT`, has every such leaf moved to the int lane. `VarkaKernelPlan.of` and `VarkaLoopEmitter.emit`
+both apply it to the roots they are handed, so the plan's drive (and with it the `run` overload
+`VarkaKernelRunner` calls) and the emitted kernel agree; it is idempotent, and the identity with
+the flag off, so no default shape moves. Such a kernel has no literal table and no value column,
+only selection bitmaps, so nothing the evaluator allocates depends on the lane. Every other tree
+keeps the long lane. The matrix runs `decimalIntLane=true`, which the precision-9 condition rows
+reach (`d9 < d9b`, `d9 <=> d9b`, the null tests).
+
+**Tests written.** `VarkaDecimalLoadTables.intLanePlanChoice` (the plan's drive under the flag
+and without it, and the trees it leaves alone: a literal, precision 10, a value root) and
+`intLaneConditionTable` (`d IS NOT NULL`, `d = d` and `NOT (d <=> d)` as condition roots on the
+int lane at every width: the selection matches the truth of each row, and every declining slot
+declines where it is valid and not under a null). Not run (decision 4).
+
+**Not built:** the int arm at two long lanes is the long masks' Java fallback on x86, like every
+long kernel there; whether the plan should refuse it there, as `hostRefusal` refuses a 64-bit
+filter, is step 6's 128-bit reading. A literal operand waits on the compiler (above).
+
+**Correction to 10.4 and decision 5: steered sequences move.** 10.4 says no committed draw moves.
+The case draws do not, but `VarkaSteering.mutable` lists every option a case's node kinds read,
+so a decimal value case now has three more options to steer, and its steered mutation sequence
+moves. `VarkaIrFuzzSuite`'s pinned steering and reachability checks (#1341) are owed a run.
+
 ### Decisions taken while the owner was away (20 November 2026)
 
 1. **`SELECT_FROM` is built as a third form of `decimalLoad`.** 2.2 builds it only if the AVX2
@@ -896,7 +933,7 @@ holds whichever reader the row path takes.
    `COMPILED_NODE_KINDS`: that set would also put `decimalAbsLanewise` in the matrix, which #1323's
    review took out because it changes no kernel without an `abs`.
 3. **The int arm is built at the IR level, without its option or compiler hook** (10.5 departure
-   1): the compiler file that would choose it is row 348's and is being edited in parallel, and an
+   1; corrected by 10.7, which builds the option and the plan's choice): the compiler file that would choose it is row 348's and is being edited in parallel, and an
    option no code reads cannot be a matrix configuration. Recorded as a dependency on row 348.
 4. **Two runs of `VarkaDecimalLoadSuite`, one per part**, where the brief allowed one targeted
    run: the int arm's bytecode cannot be checked by a compile, and the suite takes under a minute

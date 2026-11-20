@@ -382,6 +382,9 @@ public final class VarkaLoopEmitter {
       // VarkaShapeKey rejects a null the same way, so this closes the other door in.
       throw VarkaErrors.illegalArgument("emit options must not be null");
     }
+    // The decimal int arm narrows the leaves where the plan drives the kernel at the int lane
+    // (VARKA-347 2.3), so the walk emits what the plan's lane says.
+    outputs = VarkaDecimalIntArm.apply(outputs, options);
     Analysis analysis = analyze(outputs, numInputs, numLiterals, options);
 
     // Method layout, all sharing the seven-parameter shape so slots line up everywhere: `run`

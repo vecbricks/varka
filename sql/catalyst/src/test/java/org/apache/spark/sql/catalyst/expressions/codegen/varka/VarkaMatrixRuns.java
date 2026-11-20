@@ -271,10 +271,12 @@ public final class VarkaMatrixRuns {
   /**
    * The options of a {@code DecimalColumn} the matrix runs: the decimal load's forms, which every
    * kernel over a 64-bit decimal column reads, so every decimal coverage row reruns under each
-   * (VARKA-347 3 item 3). The column's other option, {@code decimalAbsLanewise}, is read only by
-   * an {@code abs} over its value, and stays out.
+   * (VARKA-347 3 item 3), and the int arm, which the precision-9 condition rows reach. The
+   * column's other option, {@code decimalAbsLanewise}, is read only by an {@code abs} over its
+   * value, and stays out.
    */
-  static final Set<String> DECIMAL_LOAD_FORMS = Set.of("decimalLoad", "decimalCheckShuffleFree");
+  static final Set<String> DECIMAL_LOAD_FORMS =
+      Set.of("decimalLoad", "decimalCheckShuffleFree", "decimalIntLane");
 
   /**
    * Whether {@code option} is one of a node kind's own (it is not {@code drawnInGeneral}) whose

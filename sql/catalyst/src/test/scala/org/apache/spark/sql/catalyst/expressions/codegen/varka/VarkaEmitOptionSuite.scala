@@ -112,7 +112,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       assert(reasonOf(name) === Reason.FAULT_INJECTOR, name)
     }
     for (name <- Seq("division", "useAVX", "decimalAbsLanewise", "decimalLoad",
-        "decimalCheckShuffleFree")) {
+        "decimalCheckShuffleFree", "decimalIntLane")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
     }
     for (name <- Seq("checkIntOverflow", "guardDayProducers")) {
@@ -132,7 +132,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       .endsWith("|ulpContract)"))
     assert(Reason.values.filterNot(_.drawn).toSet ===
       Set(Reason.FAULT_INJECTOR, Reason.MISCOMPILED, Reason.CONTRACT))
-    // Six options change only a shape holding one node kind, so the general draws and the
+    // Seven options change only a shape holding one node kind, so the general draws and the
     // steering leave them out whatever their reason (VARKA-157, VARKA-348, VARKA-343,
     // VARKA-347); the option matrix runs those whose node the compiler builds and the decimal
     // load's forms (VarkaMatrixRuns).
@@ -142,10 +142,12 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "decimalStore" -> classOf[VarkaVectorIR.WidenDecimal],
         "decimalLoad" -> classOf[VarkaVectorIR.DecimalColumn],
         "decimalCheckShuffleFree" -> classOf[VarkaVectorIR.DecimalColumn],
+        "decimalIntLane" -> classOf[VarkaVectorIR.DecimalColumn],
         "wideConversionForm" -> classOf[VarkaVectorIR.ConvertLane],
         "roundToOddByShifts" -> classOf[VarkaVectorIR.ConvertLane]))
     for (name <- Seq("decimalAbsLanewise", "decimalStore", "decimalLoad",
-        "decimalCheckShuffleFree", "wideConversionForm", "roundToOddByShifts")) {
+        "decimalCheckShuffleFree", "decimalIntLane", "wideConversionForm",
+        "roundToOddByShifts")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
       assert(!VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named(name)), name)
     }
@@ -154,7 +156,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     // which every kernel over a 64-bit decimal column reads (VARKA-347).
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("decimal")) ===
       Seq("decimalStore=SELECT_FROM", "decimalLoad=COMPRESS", "decimalLoad=SELECT_FROM",
-        "decimalCheckShuffleFree=true"))
+        "decimalCheckShuffleFree=true", "decimalIntLane=true"))
   }
 
   test("an option is found by name, and an enum constant by its name or not at all") {

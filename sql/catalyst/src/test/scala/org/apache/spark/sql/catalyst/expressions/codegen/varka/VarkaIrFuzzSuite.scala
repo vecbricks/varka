@@ -220,8 +220,9 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
 
   /**
    * The options only a shape over a decimal column can be changed by (VARKA-348, VARKA-347), in
-   * table order: `decimalAbsLanewise`, read by the long-lane `abs` of a decimal's value, and the
-   * decimal load's forms, `decimalLoad` and `decimalCheckShuffleFree`. The general draws leave
+   * table order: `decimalAbsLanewise`, read by the long-lane `abs` of a decimal's value, the
+   * decimal load's forms, `decimalLoad` and `decimalCheckShuffleFree`, and the int arm's
+   * `decimalIntLane`. The general draws leave
    * them out, since none of their shapes holds a decimal column, so the decimal value draw draws
    * them after the rest: the first from the case's stream, as the committed seeds recorded it,
    * and each later one from a stream of its own (`decimalColumnOwnStream`), so that adding one
@@ -2135,7 +2136,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     // sequence for a node none of their shapes holds; or left out of the decimal value draw, so
     // its lanewise arm is never fuzzed.
     assert(decimalColumnOptions.map(_.name) ===
-      Seq("decimalAbsLanewise", "decimalLoad", "decimalCheckShuffleFree"))
+      Seq("decimalAbsLanewise", "decimalLoad", "decimalCheckShuffleFree", "decimalIntLane"))
     val arms = (0 until 64).map(k => drawDecimalValue(k, VarkaIrGrammar.DECIMAL_VALUE_FUZZ_SEED)
       .options.decimalAbsLanewise()).toSet
     assert(arms === Set(true, false))
