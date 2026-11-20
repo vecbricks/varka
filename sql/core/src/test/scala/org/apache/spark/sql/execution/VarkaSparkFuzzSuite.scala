@@ -547,7 +547,7 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
       }
       assert(names.nonEmpty, s"$id has the shape $shape and no column in the fixture")
       for (ansi <- Seq(false, true)) withAnsi(ansi) {
-        val plan = spark.sql(s"SELECT 1 FROM fz WHERE $shape").queryExecution.analyzed
+        val plan = spark.sql(querySql("1", Some(shape))).queryExecution.analyzed
         val read = plan.collect { case f: Filter => f.condition.references.map(_.name) }.flatten
         assert(read.exists(names), s"$id: $shape reads ${read.mkString(", ")} (ANSI $ansi)")
       }

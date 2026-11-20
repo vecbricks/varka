@@ -256,11 +256,12 @@ object VarkaSparkFuzz {
   private def narrowCells(own: Random, nullRate: Double, hostile: Boolean,
       wide: Boolean): Vector[String] = {
     val farAt = if (hostile && own.nextBoolean()) own.nextInt(4) else -1
+    // A hostile cell is never NULL, as the older columns' hostile spots are not.
     def cell(k: Int, sqlType: String, span: Int, listed: Seq[Int], far: Seq[Int]): String =
-      if (own.nextDouble() < nullRate) s"CAST(NULL AS $sqlType)"
+      if (k == farAt) s"CAST(${pick(own, far)} AS $sqlType)"
+      else if (own.nextDouble() < nullRate) s"CAST(NULL AS $sqlType)"
       else {
-        val v = if (k == farAt) pick(own, far)
-          else if (wide && own.nextBoolean()) own.nextInt(2 * span + 1) - span
+        val v = if (wide && own.nextBoolean()) own.nextInt(2 * span + 1) - span
           else pick(own, listed)
         s"CAST($v AS $sqlType)"
       }
