@@ -199,8 +199,13 @@ public final class VarkaCanonicalIr {
       case "bitCount" -> new BitCount(node());
       case "math" -> new MathUnary(MathFn.valueOf(parts[1]), node());
       case "round" -> new RoundToIntegral(RoundMode.valueOf(parts[1]), node());
-      case "roundScale" -> new RoundToScale(ScaleMode.valueOf(parts[1]),
-          Integer.parseInt(parts[2]), node(), ScaleOut.valueOf(parts[3]));
+      // An unscaled answer renders its precision after the name: UNSCALED10.
+      case "roundScale" -> parts[3].startsWith(ScaleOut.UNSCALED.name())
+          ? new RoundToScale(ScaleMode.valueOf(parts[1]), Integer.parseInt(parts[2]), node(),
+              ScaleOut.UNSCALED,
+              Integer.parseInt(parts[3].substring(ScaleOut.UNSCALED.name().length())))
+          : new RoundToScale(ScaleMode.valueOf(parts[1]), Integer.parseInt(parts[2]), node(),
+              ScaleOut.valueOf(parts[3]));
       default -> throw new IllegalArgumentException("no IR node is rendered as '" + head + "'");
     };
     expect(")");

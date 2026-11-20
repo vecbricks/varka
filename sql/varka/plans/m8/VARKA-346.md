@@ -800,11 +800,17 @@ the long one, and the guard's collect took the node's lane for the mask's
 rounding's double child, as it names a conversion's child, and the rerun passes 3 of 3. The
 query suite has not run.
 
+*After the commit:* the canonical rendering carries the precision (`UNSCALED10`), so
+`VarkaCanonicalIr`, which parses renderings back for replays, reads it; a replay of a kernel
+holding the cast would otherwise have thrown. Compiled, not run.
+
 **Owed.** The proof file for the `2^52` conversion form (the house rule for a bounded lowering;
 an SMT claim that `bits(t + 2^52) - bits(2^52) = t` for every integral `t` in `[0, 2^52)`, and
 the first failure at `2^52`); the regeneration of the generated files (`coverage.json`,
 `docs/sql-varka.md`, `emitted_bytes.json`, `width_audit.json`, the census and `casts.tsv`'s two
 pairs with their bands); the in-lane null under ANSI (decision 6, 343b2); the output root
 (348b); the sweep of the cast through the binary64 sampling of 3.5, which samples the `DOUBLE`
-output only.
+output only; the compiled path through the kernel plan (the emitter suite builds the node by
+hand; `VarkaFloatDecimalCastQuerySuite` is its first compiled run), the ANSI `FAIL` guard and
+null rows under the node, and the coverage rows' domains in `VarkaCoverageHarnessSuite`.
 
