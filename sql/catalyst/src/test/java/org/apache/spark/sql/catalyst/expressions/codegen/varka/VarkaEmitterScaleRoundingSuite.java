@@ -59,8 +59,11 @@ public final class VarkaEmitterScaleRoundingSuite {
   private static final long[] NANS = {0x7ff8000000000000L, 0xfff8000000000000L,
       0x7ff8000000000001L, 0xfff0000000000001L, 0x7ff4000000000000L, 0xffffffffffffffffL};
 
-  /** A compiled {@code fn(x, scale)}, its kernel and Spark's bound expression. */
-  private record Case(String sql, VarkaEmitterFixtures.Loaded loaded, Expression spark) {
+  /**
+   * A compiled {@code fn(x, scale)}, its kernel and Spark's bound expression; the sweep suite
+   * runs its kernels through it too.
+   */
+  record Case(String sql, VarkaEmitterFixtures.Loaded loaded, Expression spark) {
 
     static Case of(String fn, int scale) {
       var x = VarkaSqlResolve.column("x", DataTypes.DoubleType);

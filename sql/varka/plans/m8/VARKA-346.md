@@ -703,3 +703,28 @@ the probe and the twin's two tests pass, the twin in 5.0 s, inside 3.3's "a few 
 *The fallback reason.* `VarkaFallbackReasonSuite` runs `round(x, 2)` over a cached table with one
 value in the band, `1.0E13 + 0.5`, checks the answer is Spark's and that the declined batch is
 counted under `rounding-band` and none under `unrecognised`. Not run: added after the targeted run.
+
+### 346b3, the binary32 twin and the binary64 sampling, built 20 November 2026
+
+*The binary32 twin (3.4).* `VarkaShortestRoundTwinSuite` gains it behind `-Dvarka.sweep=true`:
+the construction in Java's float arithmetic, IEEE binary32 with every operation correctly rounded,
+over every positive float below its scale's `L_s` (`2^23` at scale 0), at scales 0 to 10 and the
+three modes, against `new BigDecimal(Float.toString(f))` rounded by `setScale` and `floatValue`,
+the shortest decimal computed once a float and the floats run in parallel. *Prediction, from 3.4's
+pricing:* a few minutes on the laptop's 24 cores, about 1.3 billion floats at 33 roundings each at
+most. Not run in this window: scored when the sweep step first runs it.
+
+*The binary64 sampling (3.5).* `VarkaShortestRoundSweepSuite`, through the kernel at every scale
+and mode: four seeded mantissas a binade (forty under the flag) from the subnormals to three
+binades past `K_s`, and 2000 decimals of `s + 1` digits below `L_s` (20000 under the flag), half
+of them ties, each with three doubles either side, in both signs, against Spark's `BigDecimal`
+calls; a band value is left out. *Prediction:* the PR build's tenth under ten seconds, the whole
+under two minutes, priced from the cells suite's 18.4 s for about 350 compiled kernels and
+read against the calibration table (`dev/varka_calibration.py`), whose short emitter suites came in
+at 0.07 to 0.4 of their estimates; the binary32 twin has no row there to scale by. Not run.
+
+Both are registered in `sql/varka/ci/sweeps.tsv` for the sweep job.
+
+*Left after 346b3.* The fuzz grammars (3.9) wait for row 342: the Spark-level fuzzer has no
+floating grammar yet, and the IR fuzzer draws neither `RoundToIntegral` nor `RoundToScale`, which
+its reach test lists as undrawn. The rest is as 346b's list has it.
