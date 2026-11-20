@@ -76,15 +76,25 @@ class VarkaCoverageCompositionFuzzSuite
     c.dataType == org.apache.spark.sql.types.BooleanType ||
       c.dataType == org.apache.spark.sql.types.ByteType ||
       c.dataType == org.apache.spark.sql.types.ShortType)
-  // The rows that read a BOOLEAN column are out of this fuzzer: its batches draw int columns and
-  // its oracle builds int attributes, and a boolean input is a bitmap. They are held to the row
-  // engine by `VarkaCoverageDifferentialSuite` and to the reference by `VarkaEmitterBoolSuite`.
+  // The rows that read a BOOLEAN, narrow or DECIMAL column are out of the tests that run kernels:
+  // their batches draw int, long and floating columns, and a boolean input is a bitmap, a narrow
+  // one a byte or two a row and a decimal one Arrow's sixteen-byte slot. They are held to the row
+  // engine by `VarkaCoverageDifferentialSuite` and to the reference by the type's own suites.
   private def readsOtherColumns(executable: String): Boolean =
     VarkaCoverageRows.compositionFilters.exists(_.reads(executable))
   private def projections = table.projections.filterNot(r => readsOtherColumns(r.executable) ||
     unbakedAlone(r.executable) || pairStored(r.executable))
   private def predicates =
     table.predicates.filterNot(r => readsOtherColumns(r.executable) || unbakedAlone(r.executable))
+
+  // The tests that only compile, the random projections and conjunctions, need no batch, so they
+  // draw every row over every column of the table (VARKA-352), less those this configuration
+  // declines alone.
+  private def allColumns = table.columns
+  private def compileProjections =
+    table.projections.filterNot(r => unbakedAloneAll(r.executable))
+  private def compilePredicates =
+    table.predicates.filterNot(r => unbakedAloneAll(r.executable))
 
   // The rows this configuration itself declines alone: a narrow value stored from an int one,
   // `CAST(i AS TINYINT)`, reads no narrow column and so passes the filter above, but its store
@@ -93,12 +103,19 @@ class VarkaCoverageCompositionFuzzSuite
   // fuses alone nowhere in this JVM and is no entry of the property's. Under the defaults, and
   // under any configuration that bakes the lane, the set is empty and every row is drawn.
   private lazy val unbakedAlone: Set[String] =
-    (table.projections ++ table.predicates).map(_.executable).filterNot(readsOtherColumns)
-      .filter { sql =>
-        VarkaExpressionCompiler.declines(Seq(Alias(resolve(sql), "c")()), columns,
-          VarkaMatrix.base).asScala.values
-          .exists(d => VarkaMatrixRuns.isUnbakedWidthDecline(VarkaMatrix.base, d.reason))
-      }.toSet
+    unbakedAloneOver((table.projections ++ table.predicates).map(_.executable)
+      .filterNot(readsOtherColumns), columns)
+
+  /** [[unbakedAlone]] over every row of the table, resolved against every column. */
+  private lazy val unbakedAloneAll: Set[String] =
+    unbakedAloneOver((table.projections ++ table.predicates).map(_.executable), allColumns)
+
+  private def unbakedAloneOver(rows: Seq[String], over: Seq[Attribute]): Set[String] =
+    rows.filter { sql =>
+      VarkaExpressionCompiler.declines(Seq(Alias(VarkaCoverageRows.resolve(sql, over), "c")()),
+        over, VarkaMatrix.base).asScala.values
+        .exists(d => VarkaMatrixRuns.isUnbakedWidthDecline(VarkaMatrix.base, d.reason))
+    }.toSet
 
   // The rows whose output is the lane pair's store (`InterleaveDecimal`, VARKA-359). The DECIMAL
   // filter leaves out every pair over a decimal column, so only one built from BIGINT casts gets
@@ -178,8 +195,10 @@ class VarkaCoverageCompositionFuzzSuite
   /** The case drawn for `iteration`, with its label naming the seed, the iteration and the rows. */
   private def drawProjection(seed: Long, iteration: Int): VarkaCompositionCase = {
     val rnd = new Random(seed * 1000003L + iteration)
-    val picked = Seq.fill(width(rnd, 300))(projections(rnd.nextInt(projections.size)))
-    val entries = picked.map(row => Entry(row.executable, resolve(row.executable))).toVector
+    val pool = compileProjections
+    val picked = Seq.fill(width(rnd, 300))(pool(rnd.nextInt(pool.size)))
+    val entries = picked.map(row =>
+      Entry(row.executable, VarkaCoverageRows.resolve(row.executable, allColumns))).toVector
     val opts = options(rnd, seed, iteration)
     val c = VarkaCompositionCase("projection", entries, opts, 0L, "")
     c.copy(label = whereOf(seed, iteration, c, "entries", picked.map(_.executable)))
@@ -191,13 +210,13 @@ class VarkaCoverageCompositionFuzzSuite
     }
     val (fused, declined) = try {
       // A further kernel's entry is fused too (VARKA-190's `severalKernels`, on by default).
-      val fused = VarkaExpressionCompiler.compilePartial(list, columns, c.options).toScala
+      val fused = VarkaExpressionCompiler.compilePartial(list, allColumns, c.options).toScala
         .map(_.specs.asScala.toSeq.zipWithIndex.collect {
           case (_: FusedOutput, i) => i
           case (_: KernelOutput, i) => i
         }.toSet)
         .getOrElse(Set.empty[Int])
-      (fused, VarkaExpressionCompiler.declines(list, columns, c.options).asScala
+      (fused, VarkaExpressionCompiler.declines(list, allColumns, c.options).asScala
         .map { case (k, v) => k.intValue -> v }.toMap)
     } catch {
       case e: Exception => fail(finding(s"the compiler threw ${threw(e)}", c), e)
@@ -218,8 +237,10 @@ class VarkaCoverageCompositionFuzzSuite
 
   private def drawPredicate(seed: Long, iteration: Int): VarkaCompositionCase = {
     val rnd = new Random(seed * 1000003L + 500000L + iteration)
-    val picked = Seq.fill(width(rnd, 64))(predicates(rnd.nextInt(predicates.size)))
-    val entries = picked.map(row => Entry(row.executable, resolve(row.executable))).toVector
+    val pool = compilePredicates
+    val picked = Seq.fill(width(rnd, 64))(pool(rnd.nextInt(pool.size)))
+    val entries = picked.map(row =>
+      Entry(row.executable, VarkaCoverageRows.resolve(row.executable, allColumns))).toVector
     val opts = options(rnd, seed, iteration)
     val c = VarkaCompositionCase("predicate", entries, opts, 0L, "")
     c.copy(label = whereOf(seed, iteration, c, "conjuncts", picked.map(_.executable)))
@@ -228,7 +249,7 @@ class VarkaCoverageCompositionFuzzSuite
   private def checkPredicate(c: VarkaCompositionCase): Unit = {
     val condition = c.entries.map(_.expr).reduceLeft(And)
     val specs = try {
-      VarkaExpressionCompiler.explainPredicate(condition, columns, c.options,
+      VarkaExpressionCompiler.explainPredicate(condition, allColumns, c.options,
         VarkaAdmission.NO_HOST_REFUSAL).asScala.toSeq
     } catch {
       case e: Exception => fail(finding(s"the compiler threw ${threw(e)}", c), e)
@@ -1448,12 +1469,19 @@ class VarkaCoverageCompositionFuzzSuite
     val drawn = projections.size + predicates.size
     val alone = rows.count(r => !readsOtherColumns(r.executable) && unbakedAlone(r.executable))
     val stored = rows.count(r => !r.predicate && pairStored(r.executable))
-    // The pools the tests draw from against the oracle: every row of no filtered type, less
-    // those this configuration declines alone and those that store a pair.
+    // The pools the kernel tests draw from against the oracle: every row of no filtered type, less
+    // those this configuration declines alone and those that store a pair; the compile-only
+    // tests' pools hold every row but those declined alone.
     assert(drawn + alone + stored == untyped,
       s"$drawn drawn + $alone alone + $stored a pair's store, $untyped of no filtered type")
+    val compiled = compileProjections.size + compilePredicates.size
+    val aloneAll = rows.count(r => unbakedAloneAll(r.executable))
+    assert(compiled + aloneAll == rows.size,
+      s"$compiled compiled + $aloneAll alone, of ${rows.size}")
     info(s"coverage accounting: ${rows.size} rows, $drawn drawn, $filtered left out by a filter, " +
       s"$alone declined alone by this configuration, $stored a pair's store, owed by VARKA-359")
+    info(s"coverage accounting: the compile-only tests draw $compiled rows, every filtered one " +
+      s"among them, and $aloneAll are declined alone by this configuration")
     for (f <- filters) {
       val n = leftOut.getOrElse(Some(f.name), Nil).size
       info(s"coverage accounting: left out, ${f.name}: $n rows, owed by " +
