@@ -809,6 +809,49 @@ updated. The template warm-up's long block calls `compress` under a mask, `unsli
    352's refit.
 4. **The int arm of 2.3 is not in this part**: it is part 347b, stacked on this branch.
 
+### 10.5 Step 4, part 347b: the int arm
+
+*20 November 2026, on `varka-347b-decimal-int`, stacked on part 347a; nothing measured.*
+
+**What was built.** `DecimalColumn` admits the int lane up to precision 9
+(`MAX_INT_PRECISION`), and renders its lane on either lane (`dec:0:int:p9`; `laneTag` would elide
+`int`, which the parser could not read back). In a kernel driven at the int lane a group of `n`
+int rows is four long vectors of `n / 2` lanes at the int species' width, loaded from the
+sixteen-byte slots at `i * 16`, masked in the epilogue to the remaining rows' longs. Each pair is
+de-interleaved and checked as the long leaf is, by the prologue's shuffles built at that long
+species (`VarkaVectorWalk.emitIntArmSpecies`); the two halves' masks become one mask of the
+group's rows, `mA.toLong() | mB.toLong() << n / 2` through `emitMaskOfWord`, which
+`emitGuardCollect` qualifies as any guard's; and the value is `L2I` of each half's low words,
+parts 0 and -1, ORed. The check bounds every valid value within 9 digits, so the narrowing is
+exact. The leaf's budget weight on the int lane is 18, its lane calls counted as the long leaf's
+are.
+
+**Tests written.** `VarkaDecimalLoadTables.intArmSlotTable`: the leaf, `d + d` and
+`IfElse(d < 5, 1, 0)` over int literals, at precisions 1 and 9, at the int species of each table
+width (and the unbaked species), both bodies, every length; the bounds pass, every declining slot
+declines where it is valid and not under a null. `VarkaDecimalLoadSuite.refusals` holds the int
+lane past precision 9, a third lane, and the int arm in a kernel driven at the long lane;
+`VarkaReproductionSuite` the parser's refusals; `VarkaEmitterBudgetSuite` the weight.
+
+**Departures from 2.3.**
+
+1. **No option and no compiler hook yet.** 2.3 has the arm behind a `decimalIntLane` flag the
+   kernel plan reads. A flag read by nothing would be a matrix configuration that emits what the
+   defaults emit, which `VarkaMatrixSuite` refuses; and what reads it is the compiler, which
+   builds every `DecimalColumn` on the long lane today (`VarkaDecimalCompiler`, row 348's file,
+   being edited in parallel). So this part is the leaf and its load at the IR level, which is what
+   step 6's benchmark emits from (section 4 emits its kernels from the IR); the flag and the
+   compiler's choice of the int lane for a tree whose every value fits an int are left, and are a
+   dependency on row 348's compiler.
+2. **Only where the kernel drives at the int lane.** A tree holding a long value drives at the
+   long lane, where 2.3 has the arm load into the low half of the int species; that load is not
+   built, and `Analysis` refuses an int-lane decimal column in such a kernel by name.
+3. **The default de-interleave only.** The int arm takes the `rearrange` whatever `decimalLoad`
+   and `decimalCheckShuffleFree` say; the forms of part 347a are planned only for a long-lane
+   leaf (`Slots.decimalLaneMasks`).
+4. **The registry still lists the long lane alone** (10.2 departure 7): no compiled kernel loads
+   a decimal on the int lane, so the warm-up's int block has no decimal call to reach.
+
 ### Decisions taken while the owner was away (20 November 2026)
 
 1. **`SELECT_FROM` is built as a third form of `decimalLoad`.** 2.2 builds it only if the AVX2
@@ -820,6 +863,12 @@ updated. The template warm-up's long block calls `compress` under a mask, `unsli
 2. **The load's forms join the option matrix by name**, not by adding `DecimalColumn` to
    `COMPILED_NODE_KINDS`: that set would also put `decimalAbsLanewise` in the matrix, which #1323's
    review took out because it changes no kernel without an `abs`.
+3. **The int arm is built at the IR level, without its option or compiler hook** (10.5 departure
+   1): the compiler file that would choose it is row 348's and is being edited in parallel, and an
+   option no code reads cannot be a matrix configuration. Recorded as a dependency on row 348.
+4. **Two runs of `VarkaDecimalLoadSuite`, one per part**, where the brief allowed one targeted
+   run: the int arm's bytecode cannot be checked by a compile, and the suite takes under a minute
+   (38 s for part 347a, all 19 tests passing; all 20 for part 347b).
 5. **Recorded dependency on rows 348 and 349, built in parallel.** Row 349's branch
    (`varka-349-decimal-arith`) adds a third option read only by a `DecimalColumn`,
    `decimalMulIntInputs`, in the same files as part 347a: `VarkaEmitOptions` (a record component

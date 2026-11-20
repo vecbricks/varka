@@ -390,9 +390,11 @@ public final class VarkaReproductionSuite {
     // Two spaces read as one token boundary, and the re-rendering catches the difference.
     assertThrows(IllegalArgumentException.class,
         () -> VarkaCanonicalIr.parse("(addDays  col:0 lit:0)"));
-    // A decimal leaf names its lane and precision, on the long lane and from 1 to 18.
+    // A decimal leaf names its lane and precision: from 1 to 18 on the long lane, to 9 on the
+    // int lane (VARKA-347 2.3), and on no other lane.
     assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:long"));
-    assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:int:p9"));
+    assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:int:p10"));
+    assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:short:p4"));
     assertThrows(IllegalArgumentException.class,
         () -> VarkaCanonicalIr.parse("dec:0:long:p19"));
     assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:long:9"));

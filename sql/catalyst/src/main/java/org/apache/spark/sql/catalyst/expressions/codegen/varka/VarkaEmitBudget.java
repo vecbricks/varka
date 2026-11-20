@@ -668,7 +668,10 @@ final class VarkaEmitBudget {
       // the two shuffles that take the low and the high words, the sign shift and its compare,
       // and the add and unsigned compare of the digit check. The OR that gathers the compares
       // is a mask call, not a lane call.
-      case DecimalColumn _ -> 7;
+      // On the int lane (VARKA-347 2.3): the three loads past the first, the four shuffles, the
+      // sign shift, its compare, the add and the unsigned compare of each half, the two L2I and
+      // the OR that splices them.
+      case DecimalColumn d -> d.lane() == VarkaVectorIR.LaneType.INT ? 18 : 7;
       // A 128-bit column's two words share one load a body, which the first visit of either
       // emits whole: the second of its two loads, the two shuffles and the six compares of the
       // digit check. Each word weighs the whole load, so that a body holding one word is never
