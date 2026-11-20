@@ -18,7 +18,8 @@
 package org.apache.spark.sql.execution
 
 import org.apache.spark.sql.Row
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaDecimalCastFault,
+  VarkaTestWatchdog}
 import org.apache.spark.sql.execution.VarkaMaybeThrows.{Answered, Raised}
 import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DecimalType, IntegerType,
   LongType, ShortType, StructField, StructType}
@@ -76,6 +77,10 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
       "-32768.999999999999", "-32769")),
     Column("m", DecimalType(17, 14), decimals(14, "-128.99999999999999",
       "127.99999999999999", "-129", "128")),
+    // A mixed-scale sum of these, DECIMAL(18, 15), is BigDecimal-backed in Spark.
+    Column("x", DecimalType(17, 15), decimals(15, "99.999999999999999", "-99.999999999999999",
+      "0.5")),
+    Column("z", DecimalType(2, 0), decimals(0, "28", "-29", "0")),
     Column("g", DecimalType(10, 0), decimals(0, "2147483647", "-2147483648", "2147483648",
       "-2147483649", "32767", "-32768", "32768", "127", "-128", "128", "-129")),
     Column("h", DecimalType(3, 2), decimals(2, "9.99", "-9.99", "9.95", "9.94", "0.05",
@@ -209,6 +214,38 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
     }
   }
 
+  test("an ANSI or TRY narrowing of a computed decimal of 17 or 18 digits declines, since Spark " +
+      "narrows its BigDecimal-backed value through the double: x + z at 127.999999999999999") {
+    for (cast <- Seq("CAST(x + z AS TINYINT)", "try_cast(x + z AS TINYINT)",
+        "try_cast(x + z AS INT)")) {
+      withAnsi(true) {
+        val query = s"SELECT $cast AS a FROM $view"
+        withClue(query) {
+          checkSparkAnswerMaybeThrows(query)
+          val explained = varkaSpark.sql(query).queryExecution
+            .explainString(org.apache.spark.sql.execution.ExplainMode.fromString("formatted"))
+          assert(!explained.contains("a: fused"), explained)
+        }
+      }
+    }
+    // Spark's double rule: 127.999999999999999 rounds to 128.0, past TINYINT's range.
+    withAnsi(true) {
+      val rows = checkSparkAnswerMaybeThrows(
+        s"SELECT try_cast(x + z AS TINYINT) AS a FROM $view").asInstanceOf[Answered].rows
+      assert(rows.head === Row(null))
+    }
+    checkProjection("CAST(x AS TINYINT)")
+  }
+
+  test("a narrowing of a column a lower projection computed answers as vanilla Spark, which " +
+      "takes the double rule for its BigDecimal-backed value") {
+    withAnsi(true) {
+      val outcome = checkSparkAnswerMaybeThrows(s"SELECT try_cast(s AS TINYINT) AS a, s FROM " +
+        s"(SELECT x + z AS s, l + 1 AS q FROM $view)")
+      assert(outcome.asInstanceOf[Answered].rows.head.isNullAt(0))
+    }
+  }
+
   test("an ANSI narrowing past the target's range raises CAST_OVERFLOW from the row engine") {
     withAnsi(true) {
       checkSparkAnswerMaybeThrows(s"SELECT CAST(g AS INT) AS a FROM $view") match {
@@ -258,6 +295,27 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
     checkFilter("CAST(d AS DECIMAL(18, 2)) < 0")
     checkFilter("CAST(c AS DECIMAL(9, 4)) > 0")
     checkFilter("CAST(h AS DECIMAL(3, 3)) < 0.5")
+  }
+
+  test("the planted fault of row 504, the rescale up checked after its multiply (Trino's " +
+      "order), selects Trino's 184467440737095517 into DECIMAL(18, 2) as 0.84") {
+    // A filter, so that no division follows the cast: in a projection to BIGINT the other rows'
+    // wrapped products trip the truncation's magnitude guard and the batch goes to the row
+    // engine, which answers right.
+    val query = s"SELECT d FROM $view WHERE CAST(d AS DECIMAL(18, 2)) = 0.84"
+    withAnsi(false) {
+      assert(spark.sql(query).collect().isEmpty)
+      VarkaDecimalCastFault.plantForTesting(VarkaDecimalCastFault.CHECK_AFTER_MULTIPLY)
+      try {
+        val df = varkaSpark.sql(query)
+        // The product 18446744073709551700 wraps to 84, which passes the check as 0.84.
+        assert(df.collect().toSeq === Seq(Row(dec("184467440737095517"))))
+        assertFused(df.queryExecution.executedPlan)
+      } finally {
+        VarkaDecimalCastFault.plantForTesting(VarkaDecimalCastFault.NONE)
+      }
+      checkSparkAnswerMaybeThrows(query)
+    }
   }
 
   test("a precision change at one scale is the precision check alone") {

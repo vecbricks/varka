@@ -26,6 +26,7 @@ import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecimalCompiler.Scaled;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalCastFault;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
@@ -116,6 +117,26 @@ final class VarkaDecimalCastCompiler {
   static final String TWO_LANE_REASON = "a decimal cast on an x86 host whose 64-bit species have "
       + "two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal "
       + "load, the division's sign and the guards would run the Vector API's Java fallback";
+
+  /**
+   * The precision from which Spark's ANSI and TRY narrowing of a decimal to {@code INT},
+   * {@code SMALLINT} or {@code TINYINT} can answer differently by the value's backing: a
+   * long-backed {@code Decimal} takes the exact rule, a {@code BigDecimal}-backed one the double
+   * rule ({@code Decimal.roundToNumeric}), and below 17 digits the two agree on every input
+   * ({@code VARKA-350.md} item 0.14).
+   */
+  private static final int DOUBLE_RULE_PRECISION = 17;
+
+  /**
+   * Why an ANSI or TRY narrowing of a computed decimal of 17 or 18 digits declines: Spark's
+   * mixed-scale {@code +} and {@code -} and every {@code *} build a {@code BigDecimal}-backed
+   * value, which {@code roundToNumeric} narrows through its double, so
+   * {@code CAST(x + y AS TINYINT)} at {@code 127.999999999999999} raises where the exact rule
+   * gives 127. A column read from the Arrow cache is long-backed and takes the exact rule.
+   */
+  static final String COMPUTED_NARROW_REASON = "an ANSI or TRY cast of a computed decimal of 17 "
+      + "or 18 digits to INT, SMALLINT or TINYINT: Spark narrows a BigDecimal-backed value "
+      + "through its double, which the exact rule does not follow (VARKA-350, rows 350c and 366)";
 
   private VarkaDecimalCastCompiler() {
   }
@@ -235,6 +256,10 @@ final class VarkaDecimalCastCompiler {
       return sink.decline(TWO_LANE_REASON, c);
     }
     Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode());
+    if (target != LaneType.LONG && mode != Overflow.WRAP
+        && from.precision() >= DOUBLE_RULE_PRECISION && !(c.child() instanceof BoundReference)) {
+      return sink.decline(COMPUTED_NARROW_REASON, c);
+    }
     return operand(c, inputs, literals, sink).map(x -> {
       VarkaVectorIR t = truncated(x.unscaled(), x.type().precision(), x.type().scale(), sink);
       if (target == LaneType.LONG) {
@@ -316,6 +341,11 @@ final class VarkaDecimalCastCompiler {
     VarkaVectorIR u = x.unscaled();
     boolean guarded = canOverflow(x.type(), to);
     if (k > 0) {
+      if (guarded
+          && VarkaDecimalCastFault.planted() == VarkaDecimalCastFault.CHECK_AFTER_MULTIPLY) {
+        // The planted fault of row 504: the check after a multiply that can wrap.
+        return new Scaled(guardDigits(timesPowerOfTen(u, k, sink), to.precision(), mode), to);
+      }
       // Guard-the-inputs: |u| <= 10^(P - k) - 1 exactly when |u * 10^k| <= 10^P - 1.
       VarkaVectorIR in = guarded ? guardDigits(u, to.precision() - k, mode) : u;
       return new Scaled(timesPowerOfTen(in, k, sink), to);

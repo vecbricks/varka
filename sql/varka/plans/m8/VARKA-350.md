@@ -731,6 +731,65 @@ optimizer on both engines, a `NullPointerException` in `UnwrapCastInBinaryCompar
 `true` has no value in `DECIMAL(2, 2)`, and the rule compares the null it gets); the suite compares
 against a column instead. Vanilla Spark's, recorded for an upstream report, not a Varka row.
 
+### 10.4 Step 3, part 350a2: the proofs, the table test and the planted fault
+
+*20 November 2026, on branch `varka-350a2-proofs`, stacked on 350a1b. Built while the owner was
+away; nothing pushed.*
+
+**A finding first: 350a's divisions were unproven, and CI would have said so.** On 350a1b,
+`VarkaDivisorProofSuite` fails: the coverage rows compile long-lane `ConstDivide`s by 25, 78125
+and 1953125 (`5^2`, `5^7`, `5^9`, the magnitude form's divisors), which `long_divide.smt2` does
+not state. Neither 350a nor 350a1b ran that suite. Every decimal cast's division by `10^k` is
+`10^k` itself where the value has 15 digits or fewer and `5^k` past that, so the set the compiler
+can build is `10^1` to `10^15` and `5^1` to `5^18`; `10^1` to `10^9` are `long_divide.smt2`'s
+already.
+
+**What was built.**
+
+- `VarkaDecimalCastProofFile` renders two files. `decimal_casts.smt2` (1265 checks): per division
+  of a `p`-digit value by `10^k`, truncating and `HALF_UP`, all 342, the dividend under the bound
+  stated to `ConstDivide` and the answer Spark's (Java's `/`; `changePrecision`'s `HALF_UP`); the
+  magnitude form's logical shift, division by `5^k` and sign restore; at the twelve guarded
+  `(p, k)` the guard needed (a value within the precision exceeds it) and one wider wrong; an
+  arithmetic shift (`-19`) and each half one less refuted; the rescale down's quotient within
+  `10^(p - k)` and reaching it, so its check is dead exactly where `p - k < P`; the rescale up's
+  guard `|u| <= 10^(P - k) - 1` exactly the target's precision with no wrap, one wider refuted;
+  a narrowing's guard dead where `p - s` digits fit; and the planted fault wrong at Trino's value.
+  `decimal_divide.smt2` (2688 checks): both lowered forms of the constant division exact below
+  `2^52` for the 24 divisors `long_divide.smt2` lacks, by `VarkaProofFiles`'s own
+  `conversionExact` and `magicExact`.
+- The divisions are a table, `VarkaDecimalCastProofFile.divisions()`, and the proof is rendered
+  from it; `VarkaDecimalCastTableSuite.divisionsAreTheProofs` builds each of the 342 divisions
+  with the compiler's own `truncated` and `roundedHalfUp` and holds its divisor, dividend bound,
+  form and guard to the table, so a changed division fails a test before it ships unproven.
+- `VarkaDivisorProofSuite` takes both files' divisors and compiles a decimal of every `(p, s)` to
+  `BIGINT` and to scale 0, so every one of them is collected.
+- `VarkaDecimalCastTableSuite` (section 3 item 1): every `(p, s)` into every `(P, S)` (189 x 189),
+  guarded exactly where Spark's `changePrecision` of the widest source value overflows, never
+  where `Cast.canNullSafeCastToDecimal` says it cannot fail, and unguarded beyond that rule only
+  where the cast cannot round (`keepsDigits`); the integral and boolean sources guarded exactly
+  where Spark's null-safe rule says they can fail; the narrow targets checked exactly where the
+  widest integral part leaves the range.
+- The planted fault (section 3 item 3), `VarkaDecimalCastFault.CHECK_AFTER_MULTIPLY`: the rescale
+  up multiplies first and checks after. `decimal_casts.smt2`'s last check refutes that order at
+  `184467440737095517 * 100`, which wraps to 84; `VarkaDecimalCastQuerySuite` plants it and
+  sees the fused filter `CAST(d AS DECIMAL(18, 2)) = 0.84` select that row, where Spark selects
+  none, then clears it and sees them agree. As a projection to `BIGINT` the fault hides: the
+  other rows' wrapped products, nulled by the check, still trip the truncation's magnitude guard,
+  which reads every lane, and the batch goes to the row engine.
+
+**Measured.** `decimal_casts.smt2`: Z3 10.8 s, cvc5 17.5 s on the laptop, so it runs in the PR
+lint under Z3; the lint's whole proof step sums 90.6 s on the laptop with it, 10.8 s of it this
+file.
+`decimal_divide.smt2`: Z3 219 s and cvc5 90 s on the laptop, run alone, so `NIGHTLY_ONLY` lists
+it (decision 9). The plan priced the proof file "under twenty seconds per solver" (section 5);
+true of the casts' own rules, wrong for the divisors, which it did not count.
+
+**What it did not build.** The coverage differential with the fault on, and the refinement of
+the "Decimal casts" coverage rows in `decimal_refinement.smt2` (decision 10); item 0.14's lemma
+test, no longer load-bearing since decision 1 took the exact rule at every precision for column
+reads.
+
 ### Decisions taken while the owner was away (20 November 2026)
 
 1. **The three narrow ANSI and TRY casts follow the exact rule at every precision up to 18, not the
@@ -773,7 +832,55 @@ against a column instead. Vanilla Spark's, recorded for an upstream report, not 
    0.2X of the row path for a decimal compare written as a value; so the decline covers the
    unguarded casts too, not only the guarded ones.
 
-**State (20 November 2026, about 04:30 UTC).** 350a is one commit on
+8. **350a's exact rule holds for a column, not a computed operand.** The review of 350a2 found,
+   and Spark's source confirms, that `Decimal.roundToNumeric` takes the exact rule only for a
+   long-backed `Decimal`: a mixed-scale `+` or `-` and every `*` build a `BigDecimal`-backed one,
+   which it narrows through its double. So `CAST(x + z AS TINYINT)` at `127.999999999999999`,
+   `DECIMAL(18, 15)`, raises under ANSI where the exact rule gives 127, and even an unguarded
+   narrowing differs (`999999999.99999999` goes to 1000000000). 350a2 declines an ANSI or TRY
+   narrowing at precision 17 and 18 unless its operand is a column read
+   (`VarkaDecimalCastCompiler.COMPUTED_NARROW_REASON`); below 17 the rules agree (item 0.14).
+   Decision 1 stands for columns; a computed operand at 17 and 18 waits for the double rule of
+   350c over 366's arm. A negation or a choice over a column stays long-backed in Spark and could
+   be admitted later; declining them is the safe side.
+9. **The divisor proofs are their own nightly file.** In `decimal_casts.smt2` they took Z3 251 s
+   and cvc5 102 s, far past the lint's minute. `decimal_divide.smt2` holds them under
+   `NIGHTLY_ONLY`, as `fp_half_up.smt2` is held; the runner's Z3 time (about twice the laptop's,
+   near 440 s) is inside the nightly's 600 s run limit but is the nightly's largest file, owed a
+   look on the first nightly. Adding them to `long_divide.smt2` would have cost the same inside
+   the lint.
+10. **No refinement of the cast rows yet.** Section 3 item 3 asks the proof's refinement check to
+   refute the fault; `decimal_refinement.smt2` refines only the "DECIMAL columns" and "DECIMAL
+   arithmetic" families, and extending it to the casts means printing `ConstDivide` and the
+   logical shift in `VarkaSmtNodes`, past this part's size. The fault is refuted instead by
+   `decimal_casts.smt2`'s check and caught by the query suite; the cast rows' refinement is owed.
+
+11. **Decision 8's admission of a column is kept, with an open risk named.** The final review
+   pointed out that a column is long-backed in Spark only when it is read from storage: where a
+   lower projection computes it and vanilla's whole-stage codegen hands the `Decimal` to the
+   upper one, Spark narrows the `BigDecimal`-backed value through its double. A probe confirms
+   the vanilla side (`try_cast(s AS TINYINT)` over `SELECT x + z AS s` answers null at
+   `127.999999999999999`), but Varka fused neither projection of that shape, so no divergence was
+   seen; the query suite keeps it as a test. A divergence needs a lower Varka projection that
+   fuses a mixed-scale sum or a product of 17 or 18 digits beneath an upper Varka narrowing,
+   which no test has built. The safe fix, declining every ANSI or TRY narrowing at 17 and 18
+   digits until 350c, would undo decision 1 for column reads, so it is left to the owner.
+12. **Kept from the final review as they are**: under LEGACY and TRY a `NULL` guard before the
+   rescale's multiply keeps the lane's raw value, which wraps and trips a later magnitude guard,
+   so one overflowing row sends its batch to the row engine (answers right, fusion lost; masking
+   the lane to 0 is a follow-up); and the floating-cast decline naming rows 346, 350, 364 and
+   366 in `VarkaDecimalCompiler` against the class comment's 350b and 350c, 350a's wording.
+
+**State (20 November 2026, about 06:20 UTC).** 350a2 is on `varka-350a2-proofs`, stacked on
+350a1b; nothing pushed. Passing on the laptop: `VarkaProofFilesSuite`, `VarkaDecimalCastTableSuite`
+(4 of 4), `VarkaDivisorProofSuite` (2 of 2, failing on 350a1b), `VarkaFamilySwitchSuite`,
+`VarkaCoverageSuite`, `VarkaDecimalCastQuerySuite` (14 of 14), `VarkaCoverageHarnessSuite` (2664 of
+2664); `dev/varka_prove.sh --solver both`
+holds `decimal_casts.smt2` and `decimal_divide.smt2`, and `--lint` holds every lint file. Owed:
+the PR Build and the first nightly with `decimal_divide.smt2` (its proofs job's limit raised from
+30 to 50 minutes for four runs).
+
+**Earlier state (20 November 2026, about 04:30 UTC).** 350a is one commit on
 `varka-350a-integer-casts`, 350a1b one on `varka-350a1b-integral-sources` stacked on it; nothing
 pushed. Passing on the laptop for 350a: `VarkaCoverageHarnessSuite` (2641 of 2641), `VarkaDecimalCastQuerySuite` (8 of 8),
 `VarkaDecimalBaselineQueriesSuite` (11 of 11), `VarkaExpressionCompilerSuite`'s two-lane tests,

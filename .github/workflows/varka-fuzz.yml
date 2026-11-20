@@ -364,13 +364,14 @@ jobs:
     # dev/varka_prove.sh's NIGHTLY_ONLY under Z3 and cvc5, the same pinned and checked solvers
     # that job installs, downloaded here without its Actions cache of the archives.
     # The self-test first, so a checker of verdicts that stopped failing cannot pass them. The
-    # script runs these at its NIGHTLY_ONLY limits, two of whose runs fit the timeout.
+    # script runs these at its NIGHTLY_ONLY limits, four of whose runs (two files under two
+    # solvers) fit the timeout.
     # As the fuzz job: the schedule on vecbricks/varka only, a dispatch on either repository.
     if: >-
       github.repository != 'apache/spark'
       && (github.event_name != 'schedule' || github.repository == 'vecbricks/varka')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
     - name: Checkout
       uses: actions/checkout@v6
