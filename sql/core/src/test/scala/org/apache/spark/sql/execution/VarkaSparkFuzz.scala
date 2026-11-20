@@ -33,7 +33,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaCatalystGra
  * text. The sessions are the suites'; this holds nothing that needs a `SparkSession` but the
  * `outcome` of a query.
  *
- * A case is a list of outputs and a `WHERE` of conjuncts over twelve columns of random data.
+ * A case is a list of outputs and a `WHERE` of conjuncts over eighteen columns of random data.
  * The outputs and conjuncts are the `executable` column of `sql/varka/coverage.json`, so a row
  * added to the table is drawn here with no change to this file; half the compositions add nested
  * trees of neighbouring types from `VarkaCatalystGrammar` beside them (VARKA-298).
@@ -53,7 +53,8 @@ object VarkaSparkFuzz {
   }
 
   /**
-   * A case. `data` is a list of rows of twelve SQL literals, in the order of `columns`. `op` is
+   * A case. `data` is a list of rows of eighteen SQL literals, the `VALUES` columns of
+   * [[fixtureRows]] in their order. `op` is
    * `AND` or `OR`, joining the conjuncts. A `pivot` is one of the rows `data` holds, which the
    * conjuncts have been rectified to select (VARKA-297): the filtered query must return it. A
    * `force` is the output forced to decline in a third run on Varka (VARKA-296). `trees` maps the
@@ -86,7 +87,7 @@ object VarkaSparkFuzz {
     s"SELECT $select FROM fz${where.map(w => s" WHERE $w").getOrElse("")}"
 
   /**
-   * The twelve columns, as the fixtures of `VarkaCoverageDifferentialSuite` build them, except
+   * The eighteen columns, as the fixtures of `VarkaCoverageDifferentialSuite` build them, except
    * that the year-month columns built from `y` are NULL where the cast or the construction would
    * overflow: a view that raises while it is built (the cached one computes every column, the
    * row engine prunes the unused ones) makes a composition compare which of two legitimate errors
@@ -95,9 +96,11 @@ object VarkaSparkFuzz {
    * The TIMESTAMP_NTZ columns are derived, `ntz` from `d` at the time `t` and `ntz2` from `d2` at
    * `t2`, as the differential suite derives them; every date drawn here converts without
    * overflow. The floating columns are the differential suite's (VARKA-341), each picked by
-   * the value of `l`, `l2`, `i` or `d2` modulo the lists' length. The cells drawn are what they
-   * were; which coverage rows a seed's compositions take follows the table, and a stored
-   * reproducer replays its own text.
+   * the value of `l`, `l2`, `i` or `d2` modulo the lists' length. The narrow columns `y1`, `y2`
+   * (TINYINT), `s1`, `s2` (SMALLINT) and the BOOLEAN `b`, `b2` are `VALUES` columns of their own
+   * (VARKA-352), the last six, which [[drawData]] fills from a stream of its own. The first twelve
+   * columns' cells are what they were; which coverage rows a seed's compositions take follows the
+   * table, and a stored reproducer replays its own text.
    */
   def fixtureSql(data: Seq[Seq[String]]): String =
     fixtureRows(data.map(_.mkString("(", ", ", ")")))
@@ -118,18 +121,18 @@ object VarkaSparkFuzz {
        |       CASE WHEN 12L * y + mm BETWEEN -2147483648L AND 2147483647L
        |            THEN make_ym_interval(y, mm) END AS ym,
        |       l, l2, CAST(t AS TIME(6)) AS t, CAST(t2 AS TIME(6)) AS t2, dt, dt2,
+       |       y1, y2, s1, s2, b, b2,
        |       CAST(d AS TIMESTAMP_NTZ) + (t - TIME'00:00:00') AS ntz,
        |       CAST(d2 AS TIMESTAMP_NTZ) + (t2 - TIME'00:00:00') AS ntz2,
        |       $floating
        |FROM VALUES ${valueRows.mkString(",\n  ")}
-       |AS v(d, d2, i, m, y, mm, l, l2, t, t2, dt, dt2)""".stripMargin
+       |AS v(d, d2, i, m, y, mm, l, l2, t, t2, dt, dt2, y1, y2, s1, s2, b, b2)""".stripMargin
   }
 
   /**
-   * The coverage table's rows, except those that read a BOOLEAN column: the fixture's batches and
-   * its oracle draw the twelve columns above, and a boolean input is a bitmap. Those rows are held
-   * to the row engine by `VarkaCoverageDifferentialSuite` and to the reference by
-   * `VarkaEmitterBoolSuite`.
+   * The coverage table's rows, except those that read a DECIMAL column, of which the fixture has
+   * none yet (`VarkaFuzzTypes` owes the type's columns to VARKA-347). Every other column the table
+   * names is one of the fixture's.
    */
   def coverageRows(file: java.io.File): Seq[CoverageRow] =
     new ObjectMapper().readTree(file).get("expressions").elements().asScala.toSeq.map { e =>
@@ -137,13 +140,12 @@ object VarkaSparkFuzz {
     }.filterNot(r => leftOut(r.executable))
 
   /**
-   * Whether the draws leave out `executable`: SQL that reads a BOOLEAN, narrow or DECIMAL column.
-   * A column's name is the SQL that reads it, so the fixture's check of its columns asks the
-   * same of each name.
+   * Whether the draws leave out `executable`: SQL that reads a DECIMAL column, of which the
+   * fixture has none yet (`VarkaFuzzTypes` owes the type's columns, VARKA-352 part 352d). A
+   * column's name is the SQL that reads it, so the fixture's check of its columns asks the same
+   * of each name.
    */
-  def leftOut(executable: String): Boolean =
-    VarkaCoverageRows.readsBoolean(executable) || VarkaCoverageRows.readsNarrow(executable) ||
-      VarkaCoverageRows.readsDecimal(executable)
+  def leftOut(executable: String): Boolean = VarkaCoverageRows.readsDecimal(executable)
 
   /** The families the coverage table names, which the expected-errors list's rows cite. */
   def coverageFamilies(file: java.io.File): Set[String] =
@@ -173,9 +175,13 @@ object VarkaSparkFuzz {
    * of an int, a bound of a long - where the comparison is of what is raised or declined. A pool
    * that was hostile throughout made 70% of the full cases fail on both engines, which compares
    * the class of an error and nothing about the other rows. The null rate is drawn per case.
+   *
+   * The last six columns, the narrow and boolean ones (VARKA-352), take every draw from `own`, a
+   * stream of their own, so the first twelve columns' cells and every draw from `rnd` and `wide`
+   * are the ones made before those columns existed (`VARKA-352.md` 2.2 rule 5): `narrowCells`.
    */
-  def drawData(rnd: Random, n: Int, safe: Boolean,
-      wide: Option[Random] = None): Vector[Vector[String]] = {
+  def drawData(rnd: Random, n: Int, safe: Boolean, wide: Option[Random] = None,
+      own: Random): Vector[Vector[String]] = {
     val nullRate = pick(rnd, Seq(0.0, 0.2, 0.2, 0.5, 1.0))
     // A null is typed, as the fixtures of `VarkaCoverageDifferentialSuite` type theirs: a bare
     // `NULL` in every row of a column makes it `VOID`, a type the relation can carry and the
@@ -217,13 +223,46 @@ object VarkaSparkFuzz {
       // The wider pool (VARKA-297) replaces about half the safe cells, from a stream of its own
       // so that the compositions the main stream draws are the ones it drew before; a cell that
       // is NULL or hostile stays as it is.
-      wide.fold(drawn) { w =>
+      val first = wide.fold(drawn) { w =>
         drawn.zipWithIndex.map { case (cell, j) =>
           if (cell.startsWith("CAST(NULL") || hostile.contains(row) || w.nextBoolean()) cell
           else wideCell(w, j)
         }
       }
+      first ++ narrowCells(own, nullRate, hostile.contains(row), wide.isDefined)
     }
+  }
+
+  private val tinyints = Seq(-11, -10, -2, -1, 0, 1, 2, 3, 5, 7, 9, 11)
+  private val farTinyints = Seq(-128, -127, 126, 127, 100, -100)
+  private val smallints = Seq(-127, -100, -42, -11, -1, 0, 1, 2, 5, 11, 42, 127)
+  private val farSmallints = Seq(-32768, -32767, 32766, 32767, 200, -1000, 30000)
+
+  /**
+   * One row's cells of `y1`, `y2`, `s1`, `s2`, `b` and `b2`, every draw from `own`. A safe cell
+   * keeps the pool's promise: a TINYINT within 11 and a SMALLINT within 127 of zero, so that the
+   * table's `+`, `-`, `*`, negation, `abs` and `round` of a pair stay inside the type and a
+   * SMALLINT casts to TINYINT without overflow, under ANSI as without it. The wider pool draws
+   * them uniformly over the same span, and a cell of a `hostile` row is one of the types' ends
+   * or a value whose sum, product or cast leaves the type, one time in three. A boolean is TRUE
+   * or FALSE, and NULL at the case's rate as every column is.
+   */
+  private def narrowCells(own: Random, nullRate: Double, hostile: Boolean,
+      wide: Boolean): Vector[String] = {
+    def cell(sqlType: String, span: Int, listed: Seq[Int], far: Seq[Int]): String =
+      if (own.nextDouble() < nullRate) s"CAST(NULL AS $sqlType)"
+      else {
+        val v = if (hostile && own.nextInt(3) == 0) pick(own, far)
+          else if (wide && own.nextBoolean()) own.nextInt(2 * span + 1) - span
+          else pick(own, listed)
+        s"CAST($v AS $sqlType)"
+      }
+    def bool(): String =
+      if (own.nextDouble() < nullRate) "CAST(NULL AS BOOLEAN)"
+      else if (own.nextBoolean()) "TRUE" else "FALSE"
+    Vector(cell("TINYINT", 11, tinyints, farTinyints), cell("TINYINT", 11, tinyints, farTinyints),
+      cell("SMALLINT", 127, smallints, farSmallints),
+      cell("SMALLINT", 127, smallints, farSmallints), bool(), bool())
   }
 
   /**
@@ -288,7 +327,8 @@ object VarkaSparkFuzz {
     // The wider pool on every other pair of compositions, from a stream of its own.
     val wide = if ((iteration / 2) % 2 == 1) Some(new Random(~(seed * 1000003L + iteration)))
       else None
-    val data = drawData(rnd, 12, safe = iteration % 2 == 0, wide)
+    val data = drawData(rnd, 12, safe = iteration % 2 == 0, wide,
+      new Random(seed * 1000003L + iteration + NarrowSalt))
     val ansi = rnd.nextBoolean()
     // A pivot (VARKA-297) on every third composition with a filter; the conjuncts are rectified
     // against it by the suite, which has the row engine to ask.
@@ -345,6 +385,9 @@ object VarkaSparkFuzz {
   /** Separates the nested trees' stream from the composition's and the wider pool's. */
   private val NestedSalt = 0x298298298L
 
+  /** Separates the narrow and boolean columns' stream from the others (VARKA-352). */
+  private val NarrowSalt = 0x352352352L
+
   /**
    * Data for a later batch of `c`'s shape (VARKA-327): every cell of `c.data` that is not NULL
    * replaced by a fresh draw's cell of the same kind (safe or full, and from the wider pool when
@@ -352,12 +395,14 @@ object VarkaSparkFuzz {
    * each column's nullability, which the shape is compiled for, is the same, and a kernel warmed
    * on `c.data` serves these rows without a new warm-up; the values are new, so the compiled code
    * meets guard outcomes and values its profile never saw. A fresh draw draws its own null rate,
-   * so a cell takes the first of up to `LaterDraws` draws that is not NULL there.
+   * so a cell takes the first of up to `LaterDraws` draws that is not NULL there. The narrow and
+   * boolean cells come from `own`, so the other cells are the ones `rnd` drew before they existed.
    */
-  def laterData(c: Case, rnd: Random, safe: Boolean, wide: Boolean): Vector[Vector[String]] = {
+  def laterData(c: Case, rnd: Random, safe: Boolean, wide: Boolean,
+      own: Random): Vector[Vector[String]] = {
     def isNull(cell: String): Boolean = cell.startsWith("CAST(NULL")
     val fresh = Vector.fill(LaterDraws)(
-      drawData(rnd, c.data.size, safe, if (wide) Some(new Random(rnd.nextLong())) else None))
+      drawData(rnd, c.data.size, safe, if (wide) Some(new Random(rnd.nextLong())) else None, own))
     c.data.indices.toVector.map { r =>
       c.data(r).indices.toVector.map { j =>
         val cell = c.data(r)(j)

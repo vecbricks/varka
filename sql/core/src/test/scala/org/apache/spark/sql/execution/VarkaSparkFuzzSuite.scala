@@ -290,7 +290,7 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
           info(s"iteration $it: outputs ${c.outputs}, filter ${c.conjuncts.map(_.sql)} ${c.op}")
         }
         val later = laterData(c, new Random(~seed * 31L + it), safe = it % 2 == 0,
-          wide = (it / 2) % 2 == 1)
+          wide = (it / 2) % 2 == 1, own = new Random(seed * 31L + it))
         // Decided over every fixture the replays run, the other data too, so the pin does not
         // depend on which data the kernel first met.
         val options = pins.of(c, Seq(fixtureSql(later)))
@@ -534,6 +534,28 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     assert(present > 0)
   }
 
+  test("each partition-check shape of the fuzz descriptor analyzes and reads its type") {
+    // A shape that failed to analyze would make the partition check compare two analysis errors,
+    // and one that read no column of its type would check another type's semantics in its name.
+    spark.sql(draw(rows, seed, 0).fixture).createOrReplaceTempView("fz")
+    var shapes = 0
+    for (id <- VarkaTypeId.values(); shape <- VarkaFuzzTypes.of(id).tlpShapes().asScala) {
+      val names = VarkaFuzzTypes.of(id).spark() match {
+        case p: VarkaFuzzTypes.Present[_] =>
+          p.value().asInstanceOf[VarkaFuzzTypes.SparkColumns].columns().asScala.map(_.name()).toSet
+        case _ => Set.empty[String]
+      }
+      assert(names.nonEmpty, s"$id has the shape $shape and no column in the fixture")
+      for (ansi <- Seq(false, true)) withAnsi(ansi) {
+        val plan = spark.sql(s"SELECT 1 FROM fz WHERE $shape").queryExecution.analyzed
+        val read = plan.collect { case f: Filter => f.condition.references.map(_.name) }.flatten
+        assert(read.exists(names), s"$id: $shape reads ${read.mkString(", ")} (ANSI $ansi)")
+      }
+      shapes += 1
+    }
+    assert(shapes > 0)
+  }
+
   test("the shrinker reduces a planted failure to the output that causes it and one row") {
     val c = draw(rows, seed, 5).copy(
       outputs = Vector("date_add(d, 3)", "datediff(d2, d)", "year(d)", "month(d)"))
@@ -585,6 +607,31 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
       "9999-12-01", "0001-01-15")
     val dates = cells.filter(_.startsWith("DATE'")).map(_.stripPrefix("DATE'").stripSuffix("'"))
     assert((dates -- listed).size >= 50, s"${(dates -- listed).size} dates outside the lists")
+  }
+
+  test("the narrow and boolean columns draw from their own stream, safe inside the types") {
+    // Their stream is not the composition's: another one leaves the first twelve cells of every
+    // row as they were, so a seed's compositions over the older columns are the ones it drew.
+    for (it <- 0 until 40) {
+      def data(own: Long): Vector[Vector[String]] =
+        drawData(new Random(it), 12, safe = it % 2 == 0,
+          if (it % 4 >= 2) Some(new Random(~it.toLong)) else None, new Random(own))
+      assert(data(1).map(_.take(12)) == data(2).map(_.take(12)), s"iteration $it")
+      assert(data(1).forall(_.size == 18))
+    }
+    val narrow = """CAST\((-?\d+) AS (TINYINT|SMALLINT)\)""".r
+    val cases = (0 until 200).map(it => it -> draw(rows, seed, it))
+    def values(safe: Boolean): Seq[(Int, String)] = cases.filter(_._1 % 2 == (if (safe) 0 else 1))
+      .flatMap(_._2.data.flatMap(_.drop(12).take(4)))
+      .collect { case narrow(v, t) => (v.toInt, t) }
+    // Safe: within 11 of zero for a TINYINT and 127 for a SMALLINT, so no sum, product or cast
+    // of the table's raises; full: an end of the type is met.
+    val span = Map("TINYINT" -> 11, "SMALLINT" -> 127)
+    assert(values(safe = true).forall { case (v, t) => math.abs(v) <= span(t) })
+    val full = values(safe = false).map(_._1).toSet
+    assert(full.contains(-128) && full.contains(32767), full)
+    val booleans = cases.flatMap(_._2.data.flatMap(_.drop(16))).toSet
+    assert(booleans == Set("TRUE", "FALSE", "CAST(NULL AS BOOLEAN)"), booleans)
   }
 
   test("the wider pool leaves the compositions of the main stream as they were") {
@@ -747,7 +794,8 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     val (it, k, _, options) = plantedFirst
       .getOrElse(fail(s"seed $plantedSeed: the planted rollback changed no answer in 300"))
     val c = rectify(drawRows(rows, plantedSeed, it))
-    val later = laterData(c, new Random(plantedSeed), safe = true, wide = false)
+    val later = laterData(c, new Random(plantedSeed), safe = true, wide = false,
+      own = new Random(~plantedSeed))
     // Two seconds of deadline: the planted kernel's warm-up can wait one out, and a release hands
     // the shape to the kernel as a verdict does.
     def replay(planted: Boolean, counts: WarmedCounts): Option[String] = {

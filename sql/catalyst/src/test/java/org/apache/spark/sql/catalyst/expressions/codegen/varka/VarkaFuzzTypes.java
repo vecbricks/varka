@@ -181,9 +181,12 @@ public final class VarkaFuzzTypes {
   }
 
   /**
-   * Everything the fuzzers know of one type. {@code tlpShapes} are the predicate templates the
-   * partition check takes over the type's columns; no step has drawn one yet, so every list is
-   * empty (VARKA-352 2.4).
+   * Everything the fuzzers know of one type. {@code tlpShapes} are the predicates over the type's
+   * Spark columns that the partition check takes as its filter ({@code VARKA-352.md} 2.4): the
+   * comparisons where the type's own semantics decide the answer, a NaN or a signed zero, a
+   * literal past a narrow type's range that the optimizer rewrites, a TIMESTAMP_NTZ beside a
+   * DATE. A type with no Spark columns has none; {@code VarkaSparkFuzzSuite} holds each to the
+   * fixture's view under ANSI on and off.
    */
   public record FuzzType(VarkaTypeId id, Site<IrLeaf> ir, Site<SparkColumns> spark,
       Site<ValueSource> values, List<String> tlpShapes) {
@@ -327,8 +330,8 @@ public final class VarkaFuzzTypes {
   }
 
   private static FuzzType entry(VarkaTypeId id, Site<IrLeaf> ir, Site<SparkColumns> spark,
-      Site<ValueSource> values) {
-    return new FuzzType(id, ir, spark, values, List.of());
+      Site<ValueSource> values, String... tlpShapes) {
+    return new FuzzType(id, ir, spark, values, List.of(tlpShapes));
   }
 
   /** The registry's decision for a declined type, which no fuzzer draws. */
@@ -344,31 +347,39 @@ public final class VarkaFuzzTypes {
     return switch (id) {
       case BOOLEAN -> entry(id,
           new Present<>(castSequence("bool", n -> n instanceof BoolColumn)),
-          new Owed<>("352"), new Present<>(BOOLEAN_VALUES));
+          columns(col("b", "BOOLEAN"), col("b2", "BOOLEAN")), new Present<>(BOOLEAN_VALUES),
+          "b", "NOT b", "b = b2", "b AND b2", "b OR i > 3");
+      // A literal above the type, below it and at its bound: the three rewrites of
+      // UnwrapCastInBinaryComparison.
       case BYTE -> entry(id,
           new Present<>(narrowSequence(LaneType.BYTE, VarkaIrGrammar.BYTE_FUZZ_SEED)),
-          new Owed<>("352"), new Present<>(BYTE_VALUES));
+          columns(col("y1", "TINYINT"), col("y2", "TINYINT")), new Present<>(BYTE_VALUES),
+          "y1 > 200", "y1 < -200", "y1 = 127");
       case SHORT -> entry(id,
           new Present<>(narrowSequence(LaneType.SHORT, VarkaIrGrammar.SHORT_FUZZ_SEED)),
-          new Owed<>("352"), new Present<>(SHORT_VALUES));
+          columns(col("s1", "SMALLINT"), col("s2", "SMALLINT")), new Present<>(SHORT_VALUES),
+          "s1 > 40000", "s1 < -40000", "s1 = -32768");
       case INT -> entry(id, new Present<>(INT_LANE), columns(col("i", "INT")),
           new Present<>(INT_VALUES));
       case LONG -> entry(id, new Present<>(LONG_LANE),
           columns(col("l", "BIGINT"), col("l2", "BIGINT")), new Present<>(LONG_VALUES));
       case FLOAT -> entry(id,
           new Present<>(floatingSequence(LaneType.FLOAT, VarkaIrGrammar.FLOAT_FUZZ_SEED)),
-          columns(derived("f", "FLOAT"), derived("f2", "FLOAT")), new Present<>(FLOAT_VALUES));
+          columns(derived("f", "FLOAT"), derived("f2", "FLOAT")), new Present<>(FLOAT_VALUES),
+          "f = f2", "f < f2", "f <=> f2", "f = -0.0F", "f > 0.0F", "f = CAST('NaN' AS FLOAT)",
+          "isnan(f)");
       case DOUBLE -> entry(id,
           new Present<>(floatingSequence(LaneType.DOUBLE, VarkaIrGrammar.DOUBLE_FUZZ_SEED)),
           columns(derived("x", "DOUBLE"), derived("x2", "DOUBLE")),
-          new Present<>(DOUBLE_VALUES));
+          new Present<>(DOUBLE_VALUES), "x = x2", "x < x2", "x <=> x2", "x = -0.0D", "x > 0.0D",
+          "x = CAST('NaN' AS DOUBLE)", "isnan(x)");
       case DECIMAL -> entry(id, new Present<>(DECIMAL_LEAF), new Owed<>("347"),
           new Owed<>("347"));
       case DATE -> entry(id, new Present<>(DATE_LEAF),
           columns(col("d", "DATE"), col("d2", "DATE")), new Present<>(DATE_VALUES));
       case TIMESTAMP_NTZ -> entry(id, new Present<>(LONG_COLUMN),
           columns(derived("ntz", "TIMESTAMP_NTZ"), derived("ntz2", "TIMESTAMP_NTZ")),
-          new Present<>(NTZ_VALUES));
+          new Present<>(NTZ_VALUES), "ntz < d", "ntz = CAST(d AS TIMESTAMP_NTZ)", "ntz >= d2");
       case TIME -> entry(id, new Present<>(LONG_COLUMN),
           columns(col("t", "TIME(6)"), col("t2", "TIME(6)")), new Present<>(TIME_VALUES));
       case YM_INTERVAL -> entry(id, new Present<>(MONTHS_LEAF),
