@@ -666,6 +666,55 @@ abstract class VarkaDecimalLoadTables {
     }
   }
 
+  @Test
+  @DisplayName("a 64-bit decimal column beside an int column under a widening is never driven at "
+      + "the int lane, so the int arm's shuffles never meet its long leaf, under every load form")
+  void longDecimalBesideIntColumnStaysOnTheLongLane() {
+    int precision = 12;
+    var d = new DecimalColumn(0, LaneType.LONG, precision);
+    VarkaVectorIR cond = new Compare(CompareOp.LT, d,
+        new WidenLane(new ColumnRef(1, LaneType.INT)));
+    // The tree holds a long node, so no option moves it to the int lane (VarkaKernelPlan
+    // emissionLane), and the int arm declines a tree that is not wholly decimal leaves.
+    var forms = new ArrayList<VarkaEmitOptions>(List.of(VarkaMatrixRuns.BASE, INT_LANE));
+    for (VarkaEmitOptions o : loadForms()) {
+      forms.add(o);
+      forms.add(o.toBuilder().decimalIntLane(true).build());
+    }
+    for (VarkaEmitOptions form : forms) {
+      assertEquals(LaneType.LONG, VarkaKernelPlan.of(List.of(cond), form).drive(),
+          formName(form));
+      assertEquals(List.of(cond), VarkaDecimalIntArm.apply(List.of(cond), form), formName(form));
+      for (int lanes : widths()) {
+        VarkaFusedKernel k = kernel(List.of(cond), 2, 0, form.withLanesOverride(lanes)).kernel();
+        for (int length : LENGTHS) {
+          for (boolean masked : new boolean[] {false, true}) {
+            Batch b = batch(length, precision, masked, 61L * lanes + length);
+            int[] ints = new int[length];
+            var random = new Random(length + 7L);
+            for (int i = 0; i < length; i++) {
+              ints[i] = random.nextInt();
+              ints[i] = i % 4 == 0 ? (int) Math.max(Integer.MIN_VALUE,
+                  Math.min(Integer.MAX_VALUE, b.slots()[i].lo())) : ints[i];
+            }
+            String at = formName(form) + " at " + label(lanes) + ", length " + length
+                + (masked ? ", masked" : "");
+            try (BufferAllocator allocator = ArrowUtils.rootAllocator()
+                .newChildAllocator("varka-decimal-mixed", 0, Long.MAX_VALUE);
+                DecimalVector v = vector(b, precision, allocator)) {
+              KernelAnswer got = run(k, v, ints, 1, new long[0]);
+              assertEquals(0, got.status(), () -> at);
+              for (int i = 0; i < length; i++) {
+                boolean want = !b.nulls()[i] && b.slots()[i].lo() < ints[i];
+                assertEquals(want, got.valid()[0][i], () -> at + ": selection of a row");
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   /**
    * Runs a condition root's int-lane kernel over {@code b}: declines where Spark raises, and
    * otherwise selects exactly the rows {@code truth} answers true for. Returns whether it declined.

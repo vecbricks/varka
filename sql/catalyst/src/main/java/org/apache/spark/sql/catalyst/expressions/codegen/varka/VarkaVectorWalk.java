@@ -793,7 +793,7 @@ final class VarkaVectorWalk {
         cb.lor();
       }
     }
-    emitMaskOfWord(cb, analysis);
+    emitMaskOfWord(cb, Lane.INT, analysis);
     emitGuardCollect(cb, c, dense ? null : s.wordRef.get(c), dense, analysis, s);
     // The value: L2I of each half's low words, into the int species' low and high halves.
     for (int h = 0; h < 2; h++) {
@@ -939,7 +939,7 @@ final class VarkaVectorWalk {
         cb.loadConstant(half == 0 ? VarkaBodyEmitter.EVEN_LANE_BITS
             : ~VarkaBodyEmitter.EVEN_LANE_BITS);
         cb.invokestatic(BOXED_LONG, "expand", LONG_EXPAND);
-        emitMaskOfWord(cb, analysis);
+        emitMaskOfWord(cb, Lane.LONG, analysis);
         cb.invokevirtual(VECTOR_MASK, "and", MASK_BINARY);
       }
       int acc = guardAcc(c, analysis, s);
