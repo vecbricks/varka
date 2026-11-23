@@ -46,8 +46,9 @@ import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DayTimeInter
  * milestone's (`m6/PLAN.md` 1.3): every entry is fused or declined with a reason, the
  * compiler throws nothing, and a decline of an entry the table says fuses alone is one the
  * record knows (`isCompositionDecline`): a size decline naming the budget, the one-lane rule and
- * its narrow form, or the conjunct order rule. These two tests draw every row of the table; the
- * tests that run kernels leave out the rows over the column types their batches do not build
+ * its narrow form, or the conjunct order rule. These two tests draw every row of the table
+ * that the configuration does not decline alone (`unbakedAloneAll`); the tests that run
+ * kernels leave out the rows over the column types their batches do not build
  * (`VarkaCoverageRows.compositionFilters`). Emit options
  * alternate between the default width and four lanes, the two the emitted-bytes oracle pins,
  * and the exact grouping (`VARKA-200.md`) is on or off at random, since the wide projections
