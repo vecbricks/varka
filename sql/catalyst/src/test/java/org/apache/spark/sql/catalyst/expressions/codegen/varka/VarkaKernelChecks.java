@@ -1236,8 +1236,14 @@ public final class VarkaKernelChecks {
       }
     }
 
+    // A narrow sentinel off the targets' bounds: the casts' cases answer -128 and -32768, the
+    // mixed lane's sentinels, and an unwritten lane holding one would pass as that answer.
     @Override public long sentinelOutput(VarkaVectorIR root, VarkaVectorIR.LaneType rootLane) {
-      return MixedLane.sentinelAt(rootLane);
+      return switch (MixedLane.laidOut(rootLane)) {
+        case BYTE -> 0x55;
+        case SHORT -> 0x5555;
+        case INT, LONG, FLOAT, DOUBLE -> MixedLane.sentinelAt(rootLane);
+      };
     }
 
     @Override public long got(MemorySegment out, int i, VarkaVectorIR root,
