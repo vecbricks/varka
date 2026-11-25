@@ -353,9 +353,10 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
   test("a residual decimal cast that cannot raise leaves the conjuncts after it fused, and one " +
       "that can raise keeps them in Spark's order") {
     // VARKA-542. `CAST(a AS INT) IN (...)` does not fuse, and the order rule demotes a fused
-    // conjunct Spark evaluates after a residual one that can raise. A DECIMAL(18, 18) has no
+    // conjunct Spark evaluates after a residual one that can raise. The decimals have 19 digits,
+    // past the 18 to which a cast to INT fuses, so that it stays residual. A DECIMAL(19, 19) has no
     // integer digits, so its cast cannot raise and `date_add(d, i)` after it fuses, with a column
-    // or a literal offset, in either order. A DECIMAL(18, 8) has ten, and its cast overflows on
+    // or a literal offset, in either order. A DECIMAL(19, 9) has ten, and its cast overflows on
     // the second row, which the date conjunct rejects: written first the cast raises on Spark, so
     // the date conjunct stays behind it; written second it never sees that row. `d` is nullable,
     // so the optimizer adds the null tests codegen moves, and the third row's null date is one.
@@ -368,13 +369,13 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
       Seq(spark, varkaSpark).foreach { session =>
         session.sql(
           """SELECT * FROM VALUES
-            |  (CAST(0.5 AS DECIMAL(18, 18)), CAST(1 AS DECIMAL(18, 8)), CAST(1 AS DECIMAL(19, 0)),
+            |  (CAST(0.5 AS DECIMAL(19, 19)), CAST(1 AS DECIMAL(19, 9)), CAST(1 AS DECIMAL(19, 0)),
             |    DATE'2021-01-01', 1),
-            |  (CAST(0.25 AS DECIMAL(18, 18)), CAST(3000000000 AS DECIMAL(18, 8)),
+            |  (CAST(0.25 AS DECIMAL(19, 19)), CAST(3000000000 AS DECIMAL(19, 9)),
             |    CAST(9999999999999999999 AS DECIMAL(19, 0)), DATE'1990-01-01', 2),
-            |  (CAST(0 AS DECIMAL(18, 18)), CAST(7 AS DECIMAL(18, 8)), CAST(7 AS DECIMAL(19, 0)),
+            |  (CAST(0 AS DECIMAL(19, 19)), CAST(7 AS DECIMAL(19, 9)), CAST(7 AS DECIMAL(19, 0)),
             |    CAST(NULL AS DATE), 3),
-            |  (CAST(0.75 AS DECIMAL(18, 18)), CAST(7.5 AS DECIMAL(18, 8)),
+            |  (CAST(0.75 AS DECIMAL(19, 19)), CAST(7.5 AS DECIMAL(19, 9)),
             |    CAST(7 AS DECIMAL(19, 0)), DATE'2021-03-01', 4)
             |AS t(a, b, c, d, i)""".stripMargin)
           .coalesce(1).createOrReplaceTempView("varka_decimal_cast_order")

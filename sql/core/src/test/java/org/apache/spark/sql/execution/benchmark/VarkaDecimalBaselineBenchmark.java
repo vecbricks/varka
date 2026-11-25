@@ -128,9 +128,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * {@code DECIMAL(18, 14)} {@code CAST(x AS INT)} under ANSI, {@code try_cast(x AS INT)},
  * {@code CAST(x AS DOUBLE)} and {@code CAST(x AS FLOAT)}; and over the {@code BIGINT} column
  * {@code l16}, below {@code 10^16} in magnitude, {@code CAST(l AS DECIMAL(18, 2))} under LEGACY
- * and ANSI. Their columns come after {@code l}. The casts to {@code BIGINT}, the casts
+ * and ANSI. Their columns come after {@code l}. The casts to an integral type, the casts
  * between decimals and the filter fuse whole (VARKA-350) where the session takes a 64-bit
- * kernel's masks; the narrow and floating targets and the BIGINT casts into a decimal run on the
+ * kernel's masks; the floating targets and the BIGINT casts into a decimal run on the
  * row path. Of the fused ones, {@code CAST(x AS DECIMAL(18, 2))} at {@code DECIMAL(18, 4)} times
  * the fallback: its rounding division guards the magnitude below {@code 2^54}, which most of
  * {@code x18}'s values lie past, so its kernel declines every batch to the row engine.
@@ -187,7 +187,7 @@ import org.apache.spark.sql.internal.SQLConf;
  * decimal value (VARKA-348b), so the choice at precisions 9 and 18, the cast from 9 to
  * {@code DECIMAL(18, 4)} and the three arithmetic projections at precision 9 are {@code WHOLE}
  * as well, in either session, since a value root is no condition.
- * The cast sections to {@code BIGINT} (VARKA-350), their {@code CAST(x AS BOOLEAN)}
+ * The cast sections to an integral type (VARKA-350), their {@code CAST(x AS BOOLEAN)}
  * filter and the two casts between decimals are {@code WHOLE} where the session takes a 64-bit
  * condition and {@code NONE} where it refuses one, a decimal cast's value declining there with
  * the condition; the cast to {@code DECIMAL(18, 2)} times the fallback (above), so its kernel
@@ -775,12 +775,12 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
 
   /**
    * Adds the cast sections at density {@code d} (VARKA-350, VARKA-366), in the order the class
-   * javadoc lists them. The casts to {@code BIGINT}, the casts between decimals and the filter
+   * javadoc lists them. The casts to an integral type, the casts between decimals and the filter
    * are {@code fused}: whole (VARKA-350), but {@code NONE} on a session that refuses a 64-bit
    * kernel's masks, where a decimal cast's value declines too. The rescale of {@code x18} to
    * {@code DECIMAL(18, 2)} times the fallback, its division's guard declining every batch of
-   * the column's values. A cast to a narrow integral or a
-   * floating type, or of a BIGINT into a decimal, runs on the row path, {@code NONE}. The ANSI
+   * the column's values. A cast to a floating type, or of a
+   * BIGINT into a decimal, runs on the row path, {@code NONE}. The ANSI
    * and LEGACY sections name their mode, and the filter runs with constraint propagation off, so
    * that it is the cast alone.
    */
@@ -802,11 +802,11 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     out.add(new Section(d9 + "CAST(x AS BIGINT)" + tail,
         "SELECT CAST(" + x9 + " AS BIGINT)" + value, fused));
     out.add(new Section(d9 + "CAST(x AS INT), LEGACY" + tail,
-        "SELECT CAST(" + x9 + " AS INT)" + value, Fusion.NONE, legacy));
+        "SELECT CAST(" + x9 + " AS INT)" + value, fused, legacy));
     out.add(new Section(d9 + "CAST(x AS INT), ANSI" + tail,
-        "SELECT CAST(" + x9 + " AS INT)" + value, Fusion.NONE, ansi));
+        "SELECT CAST(" + x9 + " AS INT)" + value, fused, ansi));
     out.add(new Section(d9 + "try_cast(x AS SMALLINT), past the range on most rows" + tail,
-        "SELECT try_cast(" + x9 + " AS SMALLINT)" + value, Fusion.NONE));
+        "SELECT try_cast(" + x9 + " AS SMALLINT)" + value, fused));
     out.add(new Section(d9 + "CAST(x AS DOUBLE)" + tail,
         "SELECT CAST(" + x9 + " AS DOUBLE)" + value, Fusion.NONE));
     out.add(new Section(d9 + "CAST(x AS FLOAT)" + tail,
@@ -819,7 +819,7 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     out.add(new Section(d18 + "CAST(x AS BIGINT)" + tail,
         "SELECT CAST(" + x18 + " AS BIGINT)" + value, fused));
     out.add(new Section(d18 + "CAST(x AS INT), LEGACY" + tail,
-        "SELECT CAST(" + x18 + " AS INT)" + value, Fusion.NONE, legacy));
+        "SELECT CAST(" + x18 + " AS INT)" + value, fused, legacy));
     out.add(new Section(d18 + "CAST(x AS DOUBLE)" + tail,
         "SELECT CAST(" + x18 + " AS DOUBLE)" + value, Fusion.NONE));
     out.add(new Section(d18 + "CAST(x AS FLOAT)" + tail,
@@ -833,9 +833,9 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     out.add(new Section("DECIMAL(15, 4) CAST(x AS FLOAT)" + tail,
         "SELECT CAST(" + x15s4 + " AS FLOAT)" + value, Fusion.NONE));
     out.add(new Section(d18s14 + "CAST(x AS INT), ANSI" + tail,
-        "SELECT CAST(" + x18s14 + " AS INT)" + value, Fusion.NONE, ansi));
+        "SELECT CAST(" + x18s14 + " AS INT)" + value, fused, ansi));
     out.add(new Section(d18s14 + "try_cast(x AS INT)" + tail,
-        "SELECT try_cast(" + x18s14 + " AS INT)" + value, Fusion.NONE));
+        "SELECT try_cast(" + x18s14 + " AS INT)" + value, fused));
     out.add(new Section(d18s14 + "CAST(x AS DOUBLE)" + tail,
         "SELECT CAST(" + x18s14 + " AS DOUBLE)" + value, Fusion.NONE));
     out.add(new Section(d18s14 + "CAST(x AS FLOAT)" + tail,
