@@ -12,7 +12,8 @@ taking a part (`sql/varka/AGENTS.md`, "A row that already has a plan"):
   (`varka-360b1-widemul`).
 - Built, no pull request: the `BIGINT` cast (`varka-360a-bigint-cast`, stacked on #1834). The
   branches `varka-360b2-stack` and `varka-360c1-check` exist with no pull request: ask whose
-  they are before taking 360b2 or 360c1.
+  they are before taking 360b2 or 360c1. The older branches are 11.1's second table; the
+  `git branch --list` above decides.
 - Not on master: 360s, 360b1p, 360b2, 360c1, 360c2, 360d and 360e.
 
 ## 0. What exists now (admission check)

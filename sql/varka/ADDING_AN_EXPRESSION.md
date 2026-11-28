@@ -40,8 +40,8 @@ Do this before any edit. The function's name is `<f>` below; the commands start 
    names it, `grep -rnw '<f>' sql/varka/plans/m9 sql/varka/plans/m10`: a row often names a group
    of functions, and the row plans (`VARKA-<n>.md`) list the functions with the row's number.
    An `out` function's later row is named in `plans/m9/VARKA-654.md` (the census of the zoned
-   `TIMESTAMP`) and beside its `LTZ` entry in `NAME_EXCLUSIONS` of
-   `dev/varka_census.py`.
+   `TIMESTAMP`); for `unix_seconds`, `unix_millis` and `unix_micros`, also in a comment beside
+   their entries in `NAME_EXCLUSIONS` of `dev/varka_census.py`.
 4. **Read the row.** A table row is `| number | text | provenance | size |`. The first bold word
    of the text is the state: `Filed`, `Planned`, `Started`, `Done in part`, `Done`, `Withdrawn`
    or `Moved to milestone <n>` (then the row lives in that milestone's table). The provenance
@@ -93,10 +93,12 @@ Two rules of the long lane that the int lane does not have:
   is under a day), or the arm wraps the child in a `GuardedRange` over the bound, and a batch
   with a value outside it goes to Spark. `VarkaTimeCompiler.dayTimeToLong` is the worked example;
   `VarkaNodeCompiler.floorDivLong` and `truncDivLong` are the helpers. They are exact over every
-  long with no guard, but only for an even divisor holding at least `2^12` (a day's microseconds,
-  `2^13 * 10,546,875`); any other they refuse with an exception (a second's `10^6 = 2^6 * 15,625`),
-  so guard its dividend as `dayTimeToLong` does a unit finer than a day. A guarded kernel carries a
-  `domain` in step 7.
+  long with no guard, but only for a power of two or an even divisor holding at least `2^12` (a
+  day's microseconds, `2^13 * 10,546,875`); any other they refuse with an exception (a second's
+  `10^6 = 2^6 * 15,625`), so guard its dividend as `dayTimeToLong` does a unit finer than a day.
+  That form truncates; a floor division (Spark's `Math.floorDiv`) also moves a negative dividend
+  down by `divisor - 1` first, as `floorDivLong` does.
+  A guarded kernel carries a `domain` in step 7.
 - **A function declines every input type it does not lower.** Read the Catalyst expression's
   `inputTypes`: one that admits "any timestamp" also admits the zoned and the nanosecond types,
   and the arm matches only the type it handles (`case Hour h when VarkaTypes.isNtz(...)`).

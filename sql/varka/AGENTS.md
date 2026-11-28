@@ -58,8 +58,9 @@ reason) or which class does which step of a query: read `MAP.md` in this directo
    `dev/varka_matrix_bins.py`.
 2. Find the failing unit. The "Option matrix: report" job's summary lists each configuration's
    result. The red bin's artifact `varka-option-matrix-<bin>`
-   (`gh run download <run id> -R vecbricks/varka -n varka-option-matrix-<bin>`; the runs:
-   `gh run list -R vecbricks/varka --workflow varka-option-matrix.yml`) holds
+   (`gh run download <run id> -R <repo> -n varka-option-matrix-<bin>`, `<repo>` the one in the
+   run link `matrix-link.sh` posts on the pull request: `vecbricks/varka` or the fork; its runs:
+   `gh run list -R <repo> --workflow varka-option-matrix.yml`) holds
    `<bin>-failed/units.txt`, one line `exit <status>: <configuration>|<module>|<suites>` for each
    unit that failed.
 3. Read the message: in the same artifact, the files `run.log` and `junit/*.xml` under

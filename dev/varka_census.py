@@ -184,9 +184,9 @@ NAME_EXCLUSIONS = {
     "timestamp_millis": LTZ,
     "timestamp_micros": LTZ,
     "timestamp_nanos": LTZ,
-    # unix_seconds, unix_millis and unix_micros take AnyTimestampType (TimestampToLongBase), so
-    # their NTZ half is not LTZ's decision: row 667 opens it after row 654's part b
-    # (plans/m9/VARKA-654.md).
+    # unix_seconds, unix_millis and unix_micros take AnyTimestampType and the nanosecond types
+    # (TimestampToLongBase), so their NTZ half is not LTZ's decision: row 667 opens it after row
+    # 654's part b, and rows 661 and 675 the nanosecond types (plans/m9/VARKA-654.md).
     "unix_seconds": LTZ,
     "unix_millis": LTZ,
     "unix_micros": LTZ,
