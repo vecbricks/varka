@@ -835,8 +835,10 @@ constants, each with its C words in a comment as the file's other constants have
 (e_cosh.c's `0.5*ln2`; exp's `HX_HALF_LN2` is `0x3fd62e42`, one word lower, and is not it),
 `HX_TINY_55 = 0x3c800000` (`2^-55`), `OVERFLOW_WINDOW_BITS = 0x408633CE_8FB9F87DL` (the bits of
 `710.4758600739439`, both C files' overflow threshold) and `SHUGE = 1.0e307` (e_sinh.c's
-`shuge`). `HX_TINY` (`2^-28`), `HX_FILTER` (`0x40862E42`), `HX_NON_FINITE`, `HALF_BITS`, `ONE`,
-`HUGE` and `TINY` exist and are reused. `Fault` gains `SPLIT_MOVED`.
+`shuge`). All are package-private `static final`: the words `int`, `OVERFLOW_WINDOW_BITS`
+`long`, `SHUGE` `double`. `HX_TINY` (`0x3e300000`, `2^-28`), `HX_FILTER` (`0x40862E42`),
+`HX_NON_FINITE`, `HX_HALF_LN2` (`0x3fd62e42`), `HX_TINY_EXPM1` (`0x3c900000`, `2^-54`),
+`HALF_BITS`, `ONE`, `HUGE` and `TINY` exist on master and are reused. `Fault` gains `SPLIT_MOVED`.
 
     // e_sinh.c
     VarkaVectorIR sinh(VarkaVectorIR x, Fault fault) {
@@ -935,10 +937,15 @@ Each has a public `sinh(x)`, `cosh(x)`, `tanh(x)` calling it with `Fault.NONE`, 
 does. The planted faults are `vfdlibm`'s own: `sinh.splitMoved`, `sinh.halfOneUlpOff`,
 `sinh.thresholdMoved`; `cosh.splitMoved`, `cosh.halfOneUlpOff`, `cosh.dropHalfOverT`; and
 `tanh.splitMoved`, `tanh.twoOneUlpOff`, `tanh.thresholdMoved`, which 357b4 adds to `vfdlibm`.
-`VarkaMathPort` is restructured in one place: `expm1(x, fault)` becomes `expm1Core(x, fault)`,
-the present body up to and including the `k == 0` blend (s_expm1.c's line 189), and the early returns
-after it (lines 146-158 and 177-179), which `expm1(x, fault)` now blends over `expm1Core`'s
-value. Every node of `expm1`'s tree stays as it is, so no test of `expm1` moves.
+`VarkaMathPort` is restructured in one place. `expm1Core(x, fault)` is the present body of
+`expm1(x, fault)` from its first statement through the blend under the comment "Line 189, k ==
+0", returning that value; the statements under the comment "The early returns, lines 146-158
+and 177-179" (four blends, which come after line 189's blend in the method) move out of it.
+`expm1(x, fault)` becomes `VarkaVectorIR result = expm1Core(x, fault);`, then the `bits`,
+`absBits`, `negative`, `big`, `filter`, `nonFinite` and `isTiny` it needs rebuilt the same way,
+then those four blends over `result`, unchanged. The nodes are equal records, so `expm1`'s tree
+is the same; the check is that every `VarkaMathPortSuite` test over `EXPM1` passes as before
+(357b1, command 2).
 
 **Nulls.** A null operand makes every condition unknown, so each blend takes its last arm, and
 every chain above ends in a value computed from `x` (`mul(x, lit(SHUGE))`, `mul(he, e)`, `q`),
@@ -1054,8 +1061,10 @@ Every `build/sbt` line runs as BUILD_SHEETS section 3 says, under the lock, with
 - **Title:** `[VFDLIBM] Prove sinh's and cosh's ranges from 22 up as blends, as Varka emits them`
   (with `[VFDLIBM-<n>]` if the lead files an issue first). **Branch:** `varka-sinh-cosh-ranges`
   from `vfdlibm` `main`, in a new worktree of `/home/max/proj/vfdlibm`. Paired with Varka 357b1.
-- **B0.** `grep -c '^### L2[3-9]' PROOFS.md` prints `0` (if not, take the next free number and
-  say so in the commit), and `grep -n 'finished per lane by .StrictMath.sinh.' PROOFS.md` prints
+- **B0.** Every command runs from the root of that `vfdlibm` worktree with
+  `JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64`. `grep -c '^### L2[3-9]' PROOFS.md` prints `0`
+  (if not, take the next free number, use it wherever this sheet says L23, and write it in a
+  357b0 bullet under 12.9, which 357b1's B0 reads), and `grep -n 'finished per lane by .StrictMath.sinh.' PROOFS.md` prints
   sinh's line saying its lanes from 22 up are finished per lane.
 
 **Steps.**
@@ -1081,12 +1090,15 @@ Every `build/sbt` line runs as BUILD_SHEETS section 3 says, under the lock, with
    64 doubles each side of `0x408633CE_8FB9F87D`, of `0x408633CE_00000000` and of
    `0x408633CF_00000000`, both signs), `l23FalseWindowHingeIsCaught` (the signed-`lx` form
    disagrees on at least one of those inputs), and `l23NanLanesOfTheVectorForms` (`x.add(x)`
-   and `x.mul(x)` over the eight NaN patterns of Varka's fixed vectors, at every width
-   `VectorWidth` runs, against `StrictMath.sinh` and `StrictMath.cosh` by raw bits).
+   and `x.mul(x)` over the eight NaN bit patterns `0x7ff8000000000000L`, `0xfff8000000000000L`,
+   `0x7ff8000000000001L`, `0xfff800000000beefL`, `0x7ff0000000000001L`, `0xfff0000000000001L`,
+   `0x7fffffffffffffffL` and `0xffffffffffffffffL`, at every width the harness's `VectorWidth`
+   runs, against `StrictMath.sinh` and `StrictMath.cosh` by raw bits).
 3. The cosh and sinh sections each gain one sentence pointing at L23 "for Varka's form".
 
-**Commands.** `mvn -q test -Dtest=ProofsTest` passes; then `mvn -B verify`. **Done when** merged
-on `vfdlibm` `main`. **Not here:** no change to `Sinh.java` or `Cosh.java`, no release.
+**Commands.** `mvn -q test -Dtest=ProofsTest` passes; then `mvn -B verify` passes. The builder
+stops at the local commit and reports; the lead opens and merges the pull request. **Done when**
+merged on `vfdlibm` `main`. **Not here:** no change to `Sinh.java` or `Cosh.java`, no release.
 
 #### 12.5.2 357b1: the `sinh` and `cosh` expansions
 
@@ -1095,7 +1107,11 @@ on `vfdlibm` `main`. **Not here:** no change to `Sinh.java` or `Cosh.java`, no r
 - **B0.** 12.2's admission check, lines 1 to 4, and `grep -c '^### L23' /home/max/proj/vfdlibm/PROOFS.md` on
   `vfdlibm`'s `main` prints `1`. Before the first edit, `grep -c '^  @Test$'` on
   `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMathPortSuite.java`
-  prints the count the suite runs (11 on master `b1c2f2e943b`); note it.
+  prints the count the suite runs (11 on master `b1c2f2e943b`); note it. The oracle jar has the
+  two arms the suite reaches by reflection: `git -C /home/max/proj/vfdlibm grep -c 'static
+  DoubleVector sinh(\|static DoubleVector coshSlice(' v0.2.0 -- src/main` prints a line for
+  `Cosh.java`, `Sinh.java` and `VFdlibm.java`. If 357b0 recorded a lemma number other than
+  L23, grep for that number here and write it wherever this sheet says L23.
 
 **Steps.**
 
@@ -1136,7 +1152,9 @@ on `vfdlibm` `main`. **Not here:** no change to `Sinh.java` or `Cosh.java`, no r
    No new test method: every test over `FUNCTIONS` now runs the two (the differential, the
    fixed vectors, the depth within the port cap, the decline without a byte budget, the
    reference evaluator, the planted faults).
-7. The plan: 12.9's 357b1 line ("built on `varka-357b1-ports`, PR #<n> open"), and the dated
+7. The plan: a bullet under 12.9's text, "357b1 (<date>, built on `varka-357b1-ports`, PR #<n>
+   open): ...", the date written as `28 November 2026` is, and `#<n>` left as written for the
+   lead to fill (`sql/varka/plans/README.md`, a build sheet's rule 3); and the dated
    entry at the front of row 357's parenthesis in `m8/PLAN.md` ("*<date>*: 357b1 built on
    `varka-357b1-ports`: `sinh` and `cosh` as fdlibm ports in IR, no SQL path yet").
 
@@ -1149,18 +1167,21 @@ reaches the ports.
 **Commands.**
 
 1. `catalyst/Test/compile`.
-2. `catalyst/testOnly *VarkaMathPortSuite`: `Failed 0, Errors 0`, and the test count equals
-   B0's. The depth test prints no failure: both depths lie in `(16, 64]`.
+2. `catalyst/testOnly *VarkaMathPortSuite`: `Failed 0, Errors 0`, and the number of tests the
+   JUnit summary reports equals B0's grep count (the suite's tests are plain `@Test` methods, and
+   this part adds none). The depth test passing means both depths lie in `(16, 64]`.
 3. The planted check, once, then `git checkout -- <file>`: in `sinh`, write `mul(lit(0.5), ax)`
-   as `ax`; the sampled differential must fail naming `sinh`. Record the mismatch count.
+   as `ax`; the sampled differential must fail naming `sinh`. Record the mismatch count in
+   12.9's 357b1 bullet.
 4. `git diff --exit-code -- sql/varka/*.json docs/sql-varka.md` exits 0. Then BUILD_SHEETS
    section 6 and `dev/varka_ops/pre-pr-slot.sh <worktree>`.
 
 **When a function does not come out as planned.** (1) The depth test fails for one function
 with a depth above 64, or a kernel of it does not emit at the default budgets (the differential
 or the fixed vectors throw, naming a budget): take that function's `Fn` out of `FUNCTIONS`, keep its expansion, and
-record its depth and the message in 12.9; the lead plans the slimmer form (an exp core), as a
-part of its own. (2) The differential fails only on NaN lanes: stop and report (L23 (c) is
+record its depth and the message in 12.9, and commit the part with the other function alone;
+the lead then plans the slimmer form (an exp core) as a part of its own and revises 357b2 and
+357b3 for the function that is left, before they start. (2) The differential fails only on NaN lanes: stop and report (L23 (c) is
 observed, and a host that disagrees is a finding for `vfdlibm`).
 
 **Done when** merged with a green Build; `VarkaMathPortSuite` holds `sinh` and `cosh` to three
@@ -1238,7 +1259,9 @@ oracles. **Not here:** no flag, no compiler arm, no benchmark, no `tanh`.
    false at `(26, "amd64")` and `(21, "aarch64")`; `TANH` false at all four (357b5 changes two).
    No other test names a JDK number or an architecture.
 9. `VarkaMathCompilerSuite.java` (catalyst test, `codegen/`), in the form of `72d51617694`'s and
-   `88e8d1d2f9d`'s four tests, each over `sinh(x)` and `cosh(x)`:
+   `88e8d1d2f9d`'s four tests, with the helpers those commits add to the suite (`portBase()`,
+   `compiled(sql, options, admission)`, `assertCall`), none of which master has; each test over
+   `sinh(x)` and `cosh(x)`:
    `portFlagSelectsTheForm` (under its flag the root holds a `ReinterpretLane` exactly when
    `VarkaMathPort.answersSparksCall(fn)` holds, and without it the root is the `MathUnary`
    call; each flag builds only its own function's port); `portKeepsTheCallWhereItBoxes`
