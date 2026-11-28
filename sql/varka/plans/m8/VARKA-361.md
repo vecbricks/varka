@@ -628,9 +628,10 @@ Rules for every sheet. Run every command from the worktree's root with
 for an sbt test run means its last `[info] Passed: Total N, Failed 0, Errors 0, Passed N` line
 shows no failure and no error; where the sheet gives `N`, it must match. A sheet's B0 lines are
 premises: if one prints something else, stop and report, do not adapt. Before the pull request,
-run `/code-review high` on the diff, then `dev/varka_ops/pre-pr.sh <worktree>` (it exits 0), then
-`python3 dev/varka_msg_check.py size`, which must print a count under 1000.
-`dev/varka_ops/INDEX.md` says how a pull request is opened and watched.
+run `/code-review high` on the diff, then `dev/varka_ops/pre-pr-slot.sh <worktree>` (it exits 0),
+then `python3 dev/varka_msg_check.py size`, which must print a count under 1000. The gate is
+CI's Build and option matrix, and `dev/varka_ops/pre-pr.sh` the local check before the push:
+`dev/varka_ops/AGENTS.md`, which also says how a pull request is opened and watched.
 
 #### 361a: the widening product in the compiler
 
@@ -791,14 +792,15 @@ varka-361a-column-product -- <DC>`.
   it a second time; fix round 3) (and the `DECIMAL(9, 2) arithmetic chain` takes it in `sections`'
   first loop, at precision 9 only); `VarkaDecimalBaselineQueriesSuite` follows. The runner files are
   not regenerated here (361c).
-- **Commands.**
+- **Commands.** The regeneration runs before the third line: the coverage and bytes suites
+  compare the generated files with what they render, and fail until it has run.
 
         build/sbt 'catalyst/testOnly *VarkaWideningProductSuite'   -> Passed: Total 6
         build/sbt 'catalyst/testOnly *VarkaWideMulSuite'           -> Passed: Total 7
+        dev/varka_regen_generated.sh --all                         -> passes
         build/sbt 'catalyst/testOnly *VarkaDecimal* *VarkaTwoLaneConditionSuite \
           *VarkaCoverageSuite *VarkaEmittedBytesSuite *VarkaExpressionCompilerSuite \
           *VarkaCoverageCompositionFuzzSuite *VarkaWarmupReachSuite'    -> passes
-        dev/varka_regen_generated.sh --all                         -> passes
         build/sbt 'sql/testOnly *VarkaDecimal* *VarkaCoverageDifferentialSuite'   -> passes
         python3 dev/varka_census.py --check                        -> passes
         JDK_JAVA_OPTIONS=-XX:UseAVX=2 build/sbt 'catalyst/testOnly *VarkaWideningProductSuite'
@@ -829,8 +831,13 @@ Branch `varka-361p-column-proofs`.
   squared answers `BigInteger`'s (8 tests). (4) The two coverage families of 361a become
   `Proved("decimal128.smt2")`. (5) Add `sql/varka/plans/m8/results/VARKA-361-verify.py`. (6) Section
   10 gains a subsection "361p: the proofs" with the solver times.
-- **Commands.**
+- **Commands.** Step (2)'s regeneration of the proof file is the second line below
+  (`dev/varka_regen_generated.sh` does not write the proof files, `sql/varka/proofs/README.md`);
+  the first runs after step (4): `VarkaCoverageSuite` fails until the coverage files hold step
+  (4)'s change.
 
+        dev/varka_regen_generated.sh --all                           -> passes
+        VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'   -> passes
         dev/varka_prove.sh --solver both decimal128.smt2             -> exit status 0, and one line
             a solver that ends "holds" (a line that ends "FAILED" is a stop)
         build/sbt 'catalyst/testOnly *VarkaProofFilesSuite *VarkaWideMulSuite *VarkaCoverageSuite'
@@ -883,13 +890,18 @@ regenerates). Hunks of the old option:
   lengths, over a constant product and a column product (9 tests). `VarkaEmitOptionSuite`'s
   table gains the two entries; `VarkaIrFuzzSuite`'s wide product sequence runs once under each
   non-default arm by name, beside its drawn options (the old review found `MULVL` never drawn).
-  `VarkaMatrixRuns` gets the options' configurations as `decimalStore` has its own.
-- **Commands.**
+  `VarkaMatrixRuns` gets the options' configurations as `decimalStore` has its own. The four
+  lists kept by hand (`ADDING_AN_OPTION.md` step 5: `C2_OPTIONS` with its `changesC2` line in
+  `VarkaMatrixSuite`, `FULL` in `VarkaTestReach`, `pairGroups` in `VarkaEmittedBytesSuite`,
+  `skips.tsv`) are decided for each option as that step says; the grep above does not show
+  them, since `decimalStore` is in none.
+- **Commands.** The regeneration runs before the second line: `VarkaEmittedBytesSuite` fails
+  until `emitted_bytes.json` holds the new `option_arms`.
 
         build/sbt 'catalyst/testOnly *VarkaWideMulSuite'             -> Passed: Total 9
+        dev/varka_regen_generated.sh --all                           -> passes
         build/sbt 'catalyst/testOnly *VarkaEmitOptionSuite *VarkaIrFuzzSuite *VarkaMatrixSuite \
           *VarkaEmittedBytesSuite *VarkaEmitterBudgetSuite *VarkaWideningProductSuite'  -> passes
-        dev/varka_regen_generated.sh --all                           -> passes
 
   After the regeneration no shape's bytes move in `emitted_bytes.json` (the defaults are the
   old forms); its `option_arms` digests move.
@@ -944,7 +956,7 @@ Branch `varka-361c-measure`.
   the same with `"L ASHR" "L+M"`; by 11.3 decision 6 set the defaults of `decimalSignWord` and
   `decimalWideMulLow`; if a default moves, regenerate and say which shapes' bytes moved. (3) The
   instruction mix, on the laptop: `dev/varka_emit.sh "x * y" --columns
-  x:decimal(15,2),y:decimal(15,2) --asm` must show four `vpmuludq` in the dense loop and no
+  x:dec15s2,y:dec15s2 --asm` must show four `vpmuludq` in the dense loop and no
   `vpmullq`; `"x * 100"` two; `"x * 4294967296"` four. Under `JDK_JAVA_OPTIONS=-XX:UseAVX=2` the
   same. Paste the mnemonic counts. (4) A subsection of section 10, "The measurement": for each
   section of 11.6, the row path's and varka's best times at both densities and widths; section 4's
@@ -968,7 +980,9 @@ to name the widening product "(361a), under a comparison or as an output"; "the 
 **The cast matrix**: no cell moves.
 
 **Coverage families**: "DECIMAL widening multiply" and "DECIMAL widening multiply values", new
-with 361a; `results/VARKA-612-refused.txt` gains the five value rows.
+with 361a; `results/VARKA-612-refused.txt` gains the five value rows when
+`dev/varka_regen_generated.sh --all` regenerates it (`VarkaCoverageSuite` writes it), never by
+hand.
 
 **Baseline sections** of `VarkaDecimalBaselineBenchmark` that turn from the row path to a kernel
 with 361a, each at both densities ("no nulls", "one row in ten null"), and to `NONE` again on a
