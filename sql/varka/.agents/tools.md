@@ -36,7 +36,9 @@ The heavy lock is one file, `VARKA_HEAVY_LOCK` or else `~/proj/.varka-locks/heav
 two heavy sbt runs from starting at the same time on one machine. Two tools take it by themselves,
 with `flock`, around their own sbt call: `dev/varka_regen_generated.sh` and
 `dev/varka_push_check.py` (`VARKA_HEAVY_LOCK=none` runs the second without the lock).
-`dev/varka_ops/pre-pr.sh` calls both. No other entry of this index takes the lock:
+The full gate of `dev/varka_ops/pre-pr.sh` (`--full`) calls both, with `VARKA_HEAVY_LOCK=none`;
+its default smoke test runs the push check with `--no-jvm` and one sbt session of its own,
+without the lock. No other entry of this index takes the lock:
 `dev/varka_gate.sh`, `dev/varka_matrix.sh`, `dev/varka_emit.sh` and the benchmark tools start
 their JVMs without it.
 
@@ -48,7 +50,9 @@ for the matrix: `flock ~/proj/.varka-locks/heavy.lock dev/varka_matrix.sh --conf
 ## Starting a row, worktrees and long jobs
 
 - `dev/varka_task_new.sh`: start a new row: a worktree and a branch off `origin/master`, the
-  plan file from the template, the hooks installed. It refuses a row that already has a plan.
+  plan file from the template, the hooks installed. It refuses a row that already has a plan;
+  `--part <part-id>` starts a part of that plan instead, on the branch the part's sheet names
+  (`--dry-run` prints what it would do).
   `[no JVM]` `dev/varka_task_new.sh 37 "weekofyear by the Thursday rule"`
 - `dev/varka_worktree.sh`: list the task worktrees, and remove the merged, clean ones.
   `[no JVM]` (uses `gh` when present) `dev/varka_worktree.sh list`
@@ -93,7 +97,7 @@ One suite or one test goes through sbt as the root `AGENTS.md` says. These are t
 
 - `dev/varka_gate.sh`: the laptop's full check in one command: every step a plan's
   "Verification" section lists, each logged, one summary table. It is not the gate before a push;
-  that is `dev/varka_ops/pre-pr.sh`. `[sbt]` `dev/varka_gate.sh --list` shows the steps and
+  CI is (`dev/varka_ops/AGENTS.md`). `[sbt]` `dev/varka_gate.sh --list` shows the steps and
   stops; `dev/varka_gate.sh --only wide,narrow` runs a subset.
 - `dev/varka_scoped_suites.sh`: one module's Varka suites under the defaults, as CI's
   varka-scoped job runs them. `[sbt]` `dev/varka_scoped_suites.sh catalyst`
@@ -357,9 +361,10 @@ The order for a pull request is in `dev/varka_ops/AGENTS.md`. The tools of this 
 parts it is made of.
 
 - `dev/varka_ops/`: the scripts that gate, push and watch a pull request: `pre-pr.sh` through
-  `pre-pr-slot.sh` is the one gate before a push, `open-pr.sh` and `push-ci.sh` push. They have
-  their own index, `dev/varka_ops/INDEX.md`, with inputs, outputs and exit codes, and their own
-  rules, `dev/varka_ops/AGENTS.md`; read both before you use one. `[sbt]`
+  `pre-pr-slot.sh` is the local smoke test that stamps a head for a push, or with `--full` the
+  optional full gate (`AGENTS.md` there), `open-pr.sh` and `push-ci.sh`
+  push. They have their own index, `dev/varka_ops/INDEX.md`, with inputs, outputs and exit
+  codes, and their own rules, `dev/varka_ops/AGENTS.md`; read both before you use one. `[sbt]`
 - `dev/varka_precommit.sh`: the house rules over the files about to be committed, in about a
   second; `--install-hook` installs the pre-commit, commit-msg and pre-push hooks. `[no JVM]`
   `dev/varka_precommit.sh` (the staged files) or `dev/varka_precommit.sh --working-tree`

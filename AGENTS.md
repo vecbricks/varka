@@ -11,8 +11,10 @@ merged from upstream; they hold unless that file or this list says otherwise:
   fetch only.
 - A task's worktree starts at `origin/master`, not `<upstream>/master`
   (`dev/varka_task_new.sh`). Never `git stash`.
-- A title is `[VARKA-<n>] <what the change achieves>`, 80 characters at most. There is no JIRA
-  ticket and no `[SPARK-xxxx]` title: skip `.agents/pr-workflow.md`.
+- A title is `[VARKA-<n>] <what the change achieves>` (`[VARKA] ...` for a change no row owns),
+  80 characters at most. There is no JIRA ticket and no `[SPARK-xxxx]` title.
+- Spark's "Pre-flight Checks" and the first two bullets of its "Pull Requests" (JIRA,
+  `.agents/pr-workflow.md`, the upstream repo as the base) do not apply: this list replaces them.
 - Push and open a pull request with the scripts in `dev/varka_ops/`, never by hand: read
   `dev/varka_ops/AGENTS.md` first.
 

@@ -29,18 +29,21 @@ reason) or which class does which step of a query: read `MAP.md` in this directo
 
 ## A row that already has a plan
 
-`dev/varka_task_new.sh` exits 1 with "this task has a plan", "branch ... already exists" or
-"<dir> already exists" (a worktree left from an earlier part). The cases it refuses are in
-`plans/README.md`, "A task's plan file".
+`dev/varka_task_new.sh <n> "<title>"` exits 1 with "this task has a plan", "branch ... already
+exists" or "<dir> already exists" (a worktree left from an earlier part); step 4 starts a part.
+The cases it refuses are in `plans/README.md`, "A task's plan file".
 
 1. Read the plan file whole: its sequencing (section 8) names the parts (`360a`, `360b`, ...)
    and the order they merge in, and its outcome (section 9) says which have landed.
+   Its state table can be stale: steps 2 and 3 decide which parts are open.
 2. Check what master already holds: `git log origin/master --oneline --grep '\[VARKA-<n>\]'`.
 3. Check that no branch is in flight for the part: `git branch --list 'varka-<n>*'` and
    `dev/varka_worktree.sh list`. A branch someone else holds is theirs; ask before taking it.
-4. Make the worktree and the branch by hand from `origin/master`, named as
-   `.agents/pull-requests.md` says ("The branch"), then run `dev/varka_precommit.sh
-   --install-hook` in the new worktree.
+   Take a part marked for a Sonnet-class model whose waits are merged; a part marked "the lead"
+   or "full strength" is not taken without the owner's word.
+4. Run `dev/varka_task_new.sh <n> --part <part-id> --dry-run` from the main checkout, then
+   without `--dry-run`: a worktree on the branch the part's sheet names, from `origin/master`,
+   hooks installed. It refuses a held branch, or a sheet waiting on an unmerged part (`--help`).
 5. Continue the plan file that exists; do not start a second one. From here, steps 5 to 7 of
    "Starting a row" apply.
 
@@ -55,7 +58,9 @@ reason) or which class does which step of a query: read `MAP.md` in this directo
    `dev/varka_matrix_bins.py`.
 2. Find the failing unit. The "Option matrix: report" job's summary lists each configuration's
    result. The red bin's artifact `varka-option-matrix-<bin>`
-   (`gh run download <run id> -R <owner>/<repo> -n varka-option-matrix-<bin>`) holds
+   (`gh run download <run id> -R <repo> -n varka-option-matrix-<bin>`, `<repo>` the one in the
+   run link `matrix-link.sh` posts on the pull request: `vecbricks/varka` or the fork; its runs:
+   `gh run list -R <repo> --workflow varka-option-matrix.yml`) holds
    `<bin>-failed/units.txt`, one line `exit <status>: <configuration>|<module>|<suites>` for each
    unit that failed.
 3. Read the message: in the same artifact, the files `run.log` and `junit/*.xml` under

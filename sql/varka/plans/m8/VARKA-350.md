@@ -1848,7 +1848,8 @@ Each is written where named; the builder reads them there.
 - Never weaken a failing test, and never edit a generated file: the root `AGENTS.md`.
 - Benchmarks are committed files, baselines first: `sql/varka/AGENTS.md`, "Measurements, not
   adjectives". The baseline of this row is on master since #1572.
-- The gate is `pre-pr.sh`, the push is `open-pr.sh`: `ADDING_AN_EXPRESSION.md`, "Closing a row".
+- The gate is CI's Build and option matrix, `dev/varka_ops/pre-pr.sh` the local check before
+  the push, and the push is `open-pr.sh`: `dev/varka_ops/AGENTS.md`.
 - Java for new code and new suites: `sql/varka/AGENTS.md`, "Java code".
 
 ## 14. Stale against the tree, found while planning (28 November 2026)

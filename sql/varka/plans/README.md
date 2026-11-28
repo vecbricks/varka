@@ -36,9 +36,9 @@ check (section 2 of the template) is done.
 
 The script reads the row from `origin/master`. Two cases it does not cover:
 
-- **The row has a plan file already.** The script exits 1 with "this task has a plan". Make the
-  worktree and the branch by hand (`sql/varka/.agents/pull-requests.md`, "The branch") and
-  continue the plan file that exists.
+- **The row has a plan file already.** The script exits 1 with "this task has a plan". Start
+  one of the plan's parts with `dev/varka_task_new.sh <n> --part <part-id>` and continue the plan
+  file that exists (`sql/varka/AGENTS.md`, "A row that already has a plan").
 - **No task table holds the row yet.** The script falls back to the newest `m<k>/PLAN.md`, which
   is milestone 9's, not the milestone in flight. File the row in its table first, by a plan-only
   pull request, then run the script.
