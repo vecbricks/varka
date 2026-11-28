@@ -82,9 +82,9 @@
 #     test that needs the session is headed by a `varka-session-lint: allow <reason>` marker;
 #   * Python files pass `ruff check` and `ruff format --check`, the two halves of
 #     CI's Python linter (dev/lint-python runs both; a hand-wrapped script that
-#     passes the first still fails the second). Without ruff on PATH it takes
-#     ~/.venv-ruff/bin/ruff, and says so; a ruff missing from both, or not at
-#     dev/requirements.txt's pin, is itself a finding, because dev/lint-python skips
+#     passes the first still fails the second). When the ruff on PATH is missing
+#     or not at dev/requirements.txt's pin it takes ~/.venv-ruff/bin/ruff, and says
+#     so; no ruff at the pin in either place is itself a finding, because dev/lint-python skips
 #     ruff silently when it is not on PATH and CI does not. Both are whole-file
 #     checks, so of a merge they read only the files whose content differs from both
 #     parents: the files the merge itself writes.
@@ -502,24 +502,30 @@ for f in "${files[@]}"; do
 done
 if [ "${#py_files[@]}" -gt 0 ]; then
   # The pin of dev/requirements.txt, which the lint job of build_and_test.yml installs too; read
-  # here so that the messages cannot drift from it. A hook run from a shell without ruff on PATH
-  # takes ~/.venv-ruff, the venv the install message names; either ruff must be the pinned one.
+  # here so that the messages cannot drift from it. The ruff on PATH runs if it is at the pin, else
+  # the venv's (VARKA_VENV, default ~/.venv-ruff, as dev/varka_ops/common.sh has it) if that one
+  # is, so a hook run from a shell without the venv on PATH still lints.
   pin="$(grep -m1 '^ruff==' dev/requirements.txt 2> /dev/null || echo ruff)"
-  ruff_bin="$(command -v ruff 2> /dev/null || true)"
-  if [ -z "$ruff_bin" ] && [ -x "$HOME/.venv-ruff/bin/ruff" ]; then
-    ruff_bin="$HOME/.venv-ruff/bin/ruff"
-    echo "varka_precommit: ruff is not on PATH; using $ruff_bin" >&2
+  venv="${VARKA_VENV:-$HOME/.venv-ruff}"
+  ruff_bin=""; ruff_have=""
+  for cand in "$(command -v ruff 2> /dev/null || true)" "$venv/bin/ruff"; do
+    [ -n "$cand" ] && [ -x "$cand" ] || continue
+    have="$("$cand" --version 2> /dev/null | awk '{print $2}')"
+    if [ -z "$ruff_bin" ] || [ "ruff==$have" = "$pin" ]; then
+      ruff_bin="$cand"; ruff_have="$have"
+    fi
+    [ "ruff==$have" = "$pin" ] && break
+  done
+  if [ -n "$ruff_bin" ] && [ "$ruff_bin" != "$(command -v ruff 2> /dev/null)" ]; then
+    echo "varka_precommit: using $ruff_bin (ruff on PATH is missing or not at $pin)" >&2
   fi
-  ruff_have=""
-  [ -z "$ruff_bin" ] || ruff_have="$("$ruff_bin" --version 2> /dev/null | awk '{print $2}')"
   if [ -z "$ruff_bin" ]; then
-    note "ruff not found on PATH or in ~/.venv-ruff/bin: CI runs ruff check and ruff format over \
+    note "ruff not found on PATH or in $venv/bin: CI runs ruff check and ruff format over \
 ${#py_files[@]} Python file(s) with $pin (dev/requirements.txt's pin, which the Build's lint job \
-installs); install it into a venv: python3 -m venv ~/.venv-ruff && ~/.venv-ruff/bin/pip install \
-'$pin'"
+installs); install it into a venv: python3 -m venv $venv && $venv/bin/pip install '$pin'"
   elif [ "$pin" != ruff ] && [ "ruff==$ruff_have" != "$pin" ]; then
     note "ruff: $ruff_bin is ruff ${ruff_have:-of an unknown version}, not $pin, the pin of \
-dev/requirements.txt that the Build's lint job installs: ~/.venv-ruff/bin/pip install '$pin'"
+dev/requirements.txt that the Build's lint job installs: $venv/bin/pip install '$pin'"
   else
     while IFS= read -r hit; do
       note "ruff check: $hit"

@@ -41,19 +41,17 @@ ops_worktree() {
   (cd "$w" 2>/dev/null && pwd) || echo "$w"
 }
 
-# ops_own_copy <worktree> <script>: exit 2 unless <script> (a running dev/varka_ops script) and this
-# file are the gated worktree's own copies or equal to them. On 28 November 2026 a builder ran the
-# main checkout's pre-pr.sh, 56 commits behind its worktree, and got the old full gate instead of
-# the smoke test.
+# ops_own_copy <worktree> <script>: exit 2 unless the running copy of dev/varka_ops (the
+# directory of <script> and of this file) holds the same files as the gated worktree's own. On
+# 28 November 2026 a builder ran the main checkout's pre-pr.sh, 56 commits behind its worktree,
+# and got the old full gate instead of the smoke test.
 ops_own_copy() {
-  local f self own
-  for f in "$2" "${BASH_SOURCE[0]}"; do
-    self=$(readlink -f "$f"); own=$(readlink -f "$1/dev/varka_ops/${f##*/}" 2>/dev/null)
-    { [ -f "$own" ] && [ "$self" != "$own" ]; } || continue
-    cmp -s "$self" "$own" && continue
-    echo "varka_ops: $self differs from the worktree's own copy; run $1/dev/varka_ops/${2##*/}"
-    exit 2
-  done
+  local here own
+  here=$(readlink -f "$OPS_DIR"); own=$(readlink -f "$1/dev/varka_ops" 2>/dev/null)
+  { [ -d "$own" ] && [ "$here" != "$own" ]; } || return 0
+  diff -rq "$here" "$own" > /dev/null 2>&1 && return 0
+  echo "varka_ops: $here differs from the worktree's own copy; run $own/${2##*/}"
+  exit 2
 }
 
 # ops_fork: set FORK (owner/repo) and FORK_OWNER from VARKA_FORK or the fork remote's URL. Only

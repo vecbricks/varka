@@ -12,8 +12,8 @@ far behind: on 28 November 2026 it was 56 commits behind, and the builder of par
 docs and ran a stale gate. So `git fetch origin` first; read the docs as of `origin/master`
 (`git show origin/master:<path>`) or in your worktree; and run the `dev/varka_*` and
 `dev/varka_ops/*` scripts from your own worktree. The one exception, `dev/varka_task_new.sh`,
-makes the worktree: run origin/master's copy from the main checkout,
-`bash <(git show origin/master:dev/varka_task_new.sh) <args>`.
+makes the worktree: run origin/master's copy from the main checkout, `git show
+origin/master:dev/varka_task_new.sh > <scratch>/task_new.sh && bash <scratch>/task_new.sh <args>`.
 
 ## Starting a row
 
@@ -206,7 +206,8 @@ loads, benchmarks. So:
   that runs past about 180 s into the background, and its notices and the lead's messages reach an
   agent only between turns: the builder of part 332c stalled twice so, about 30 minutes, on
   28 November 2026. If the call returns before the command ends, read its output (`tail` its
-  log) and call again. Never end a turn, or wait on a background notice, while a build runs.
+  log, or `dev/varka_bg.sh wait NAME`) and call that again; do not start the command a second
+  time. Never end a turn, or wait on a background notice, while a build runs.
 * **Never wait in a `pgrep` loop.** It matches its own shell and never ends, or matches another
   job and ends too early. Wait as the bullet above says, or use
   `dev/varka_bg.sh start NAME CMD...`, then `wait NAME` and `stop NAME`, which keep the PID,

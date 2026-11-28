@@ -122,11 +122,11 @@ commit exits 2 before anything runs.
 would take: for the smoke test its sbt command, for the full gate the merge-only decision and the
 sweep's configurations, and changes nothing: no fetch, merge,
 commit, log or stamp. It reads the configuration list an earlier sweep left under the gated
-worktree's `target/pre-pr-sweep-<module>/`, and no other worktree's. `PRE_PR_DRY_SINCE=<rev>` decides from that commit instead of
-the last stamp.
+worktree's `target/pre-pr-sweep-<module>/`, and no other worktree's. `PRE_PR_DRY_SINCE=<rev>`
+decides from that commit instead of the last stamp.
 
 **The worktree's own copy.** `pre-pr.sh` and `pre-pr-slot.sh` exit 2, naming the copy to run, when
-the running copy (or its `common.sh`) is not the gated worktree's and differs from it: on
+the `dev/varka_ops` they run from is not the gated worktree's and differs from it: on
 28 November 2026 the main checkout's stale copy ran the old full gate on a branch.
 
 ## Configuration
@@ -150,9 +150,11 @@ the running copy (or its `common.sh`) is not the gated worktree's and differs fr
 | `VARKA_OPS_WATCHERS` | `watch-ready.sh watch-failed.sh` | watchers `ops-status.sh` looks for |
 
 With `VARKA_OPS_HOME=~/varka-ops`, a fork remote named `fork` and the worktrees beside the main
-checkout, the scripts behave as the copies in the owner's `~/varka-ops` did. Run them from a
-checkout that no gate is merging into, such as the main checkout: `pre-pr.sh` merges master into
-the worktree it gates, and bash reads a script as it runs.
+checkout, the scripts behave as the copies in the owner's `~/varka-ops` did. Run the gated
+worktree's own copy. `pre-pr.sh` merges master into that worktree while bash reads the script as
+it runs, which is safe: git replaces a file it merges instead of rewriting it, so the running
+process keeps the copy it started, and a merge that changes `dev/varka_ops` reruns the merged
+copy with `--no-merge`.
 
 Two defaults to know before the first gate. `common.sh` creates the ops home and its `logs`,
 `stamps`, `locks`, `pids` and `matrix-comments` directories when a script first runs, so a new

@@ -76,8 +76,9 @@
 # PRE_PR_DRY=1 prints the steps a run of either mode would choose, and the full gate's sweep
 # configurations from this worktree's last list, and changes nothing: no fetch, merge, commit,
 # log or stamp.
-# Either mode refuses to run as a copy that is not the gated worktree's own and differs from it
-# (ops_own_copy in common.sh): run <worktree>/dev/varka_ops/pre-pr.sh.
+# Either mode refuses to run from a dev/varka_ops that is not the gated worktree's own and differs
+# from it (ops_own_copy in common.sh): run <worktree>/dev/varka_ops/pre-pr.sh. A merge in step 1
+# that changes dev/varka_ops reruns the merged copy with --no-merge, appending to the same log.
 # PRE_PR_DRY_SINCE=<rev> makes a dry run of the full gate decide from that commit instead of the
 # last stamp, to check the decision on older history.
 # On success it writes $VARKA_OPS_HOME/stamps/<dir> with HEAD, and appends "<sha> <time> <mode>"
@@ -89,6 +90,7 @@ set -u
 [ $# -ge 1 ] || { echo "usage: pre-pr.sh <worktree> [--full] [--no-merge] [-j N]"; exit 2; }
 w=$(ops_worktree "$1"); shift
 ops_own_copy "$w" "$0"
+args=("$@")
 merge=1; J=4; FULL=0
 while [ $# -gt 0 ]; do
   case $1 in
@@ -100,8 +102,9 @@ while [ $# -gt 0 ]; do
 done
 DRY=${PRE_PR_DRY:-0}
 n=$(basename "$w"); L=$OPS/logs/pre-pr-$n.log
-# a dry run leaves the log alone: a live gate for the same worktree may be writing it
-[ "$DRY" = 1 ] || : > "$L"
+# a dry run leaves the log alone: a live gate for the same worktree may be writing it, and so
+# does the rerun after a merge that changed this script (step 1)
+[ "$DRY" = 1 ] || [ "${PRE_PR_RERUN:-0}" = 1 ] || : > "$L"
 export SPARK_LOCAL_IP=127.0.0.1 PATH=$VENV/bin:$PATH VARKA_HEAVY_LOCK=none
 cd "$w" || { echo "pre-pr: no worktree $w"; exit 2; }
 # regen and the push check leave a stray untracked file `none` (VARKA_HEAVY_LOCK=none); remove it
@@ -219,6 +222,12 @@ elif [ $merge = 1 ]; then
 $TRAILER" origin/master >> "$L" 2>&1 \
       || { git diff --name-only --diff-filter=U; die "merge: conflict; resolve, commit, rerun"; }
     say "merged master $(git rev-parse --short origin/master)"
+    # git replaces a file it merges rather than rewriting it, so this process still runs the
+    # copy it started with; when the merge changed the gate's scripts, run the merged copy
+    if ! git diff --quiet HEAD^1 HEAD -- dev/varka_ops; then
+      say "the merge changed dev/varka_ops; rerunning its merged copy with --no-merge"
+      PRE_PR_RERUN=1 exec "$w/dev/varka_ops/pre-pr.sh" "$w" "${args[@]}" --no-merge
+    fi
   fi
 fi
 
