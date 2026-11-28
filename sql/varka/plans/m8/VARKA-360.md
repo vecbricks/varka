@@ -1238,9 +1238,10 @@ Rules for every sheet. Run every command from the worktree's root with
 an sbt test run means its last `[info] Passed: Total N, Failed 0, Errors 0, Passed N` line shows no
 failure and no error; where the sheet gives `N`, it must match. A sheet's B0 lines are premises: if
 one prints something else, stop and report, do not adapt. Before the pull request, run `/code-review
-high` on the diff, then `dev/varka_ops/pre-pr.sh <worktree>` (it exits 0), then `python3
-dev/varka_msg_check.py size`, which must print a count under
-1000. `dev/varka_ops/INDEX.md` says how a pull request is opened and watched.
+high` on the diff, then `dev/varka_ops/pre-pr-slot.sh <worktree>` (it exits 0), then `python3
+dev/varka_msg_check.py size`, which must print a count under 1000. The gate is CI's Build and
+option matrix, and `dev/varka_ops/pre-pr.sh` the local check before the push:
+`dev/varka_ops/AGENTS.md`, which also says how a pull request is opened and watched.
 
 #### 360s: the runner's reading of the spike, and the carry rule
 
@@ -2067,7 +2068,9 @@ infallible rescales and fuse) and `bigint` to `dec` (from "1 of 3" to "2 of 3":
 finding: stop and report it. No other part moves a cast cell.
 
 **Coverage families**: "DECIMAL wide add" and "DECIMAL wide add values" grow as the sheets say;
-no new family. `results/VARKA-612-refused.txt` gains each new value row.
+no new family. `results/VARKA-612-refused.txt` gains each new value row when
+`dev/varka_regen_generated.sh --all` regenerates it (`VarkaCoverageSuite` writes it), never by
+hand.
 
 **Baseline sections** of `VarkaDecimalBaselineBenchmark` that turn from the row path to a
 kernel, each at both densities ("no nulls" and "one row in ten null"), and to `NONE` again on a

@@ -359,12 +359,14 @@ reads git only):
 `option_arms` is left out on purpose: each of its digests runs over every coverage row, so it
 moves whenever a row is added.
 
-**The results procedure** (343r, 342r and 339r; the lead dispatches unless the builder has
-`gh` rights), for a class `<C>` whose files are under `<dir>` (`sql/core/benchmarks` or
-`sql/catalyst/benchmarks`):
+**The results procedure** (343r, 342r and 339r), for a class `<C>` whose files are under `<dir>`
+(`sql/core/benchmarks` or `sql/catalyst/benchmarks`). The builder stops at its local commit
+(`BUILD_SHEETS.md` 7), so the lead does what reaches GitHub: it opens the pull request
+(`open-pr.sh`), dispatches, pushes and posts the links. A builder whose task grants pushes and
+`gh` does those steps itself, through the same scripts.
 
-1. Open the pull request with the plan lines only (the predictions restated as "registered"),
-   so that the runs have a pull request number `<n>`.
+1. The builder commits the plan lines only (the predictions restated as "registered"); the
+   lead opens the pull request, so that the runs have a pull request number `<n>`.
 2. Dispatch at both widths:
 
         gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=<C> -f expected-cpu="AMD EPYC 7763"
@@ -1890,6 +1892,7 @@ on the Varka side, and its `intercept` fails.
 
 - **Title:** `[VARKA-343] Exhaust the split and the rounding to odd at half width`. **Branch:**
   `varka-343t-twins` from master. **Builder:** Sonnet-class. **Size:** about 120 counted lines.
+  Follow `BUILD_SHEETS.md`.
 - **A correction to 3.2** (fix round, 28 November): 3.2 writes the second twin "unsigned 32-bit
   to `binary16` through a `binary32` intermediate". `binary16`'s largest finite value is
   65504, so every input from `2^23` up, the only ones the shift serves, rounds to infinity
@@ -1954,7 +1957,8 @@ does), each a parallel `LongStream` over the inputs asserting `splitTwin(v) == (
 bad input in hex, as `twins` of `VarkaEmitterFloatToIntegralSuite` does. Add the suite's line
 to `sql/varka/ci/sweeps.tsv`: `VarkaEmitterWideConversionSuite	java	varka.sweep	class	-
 varka-sweeps	the split and the rounding to odd at half width over every int; not yet timed`,
-tab-separated as its neighbours.
+tab-separated as its neighbours. Then `PLAN.md` row 343 and `VARKA-343.md` section 10, as the
+other parts (`BUILD_SHEETS.md` 7).
 
 **Checked in Python** (`scratch-343/check_twins_343t.py`, last line): `343t twins: the split
 equals (float) v on 787212 ints, 0 differ; round to odd through binary32 equals the integer
@@ -1964,9 +1968,9 @@ rounding to 11 bits on 787212 unsigned ints, 0 differ`; with the sticky bit drop
 **Commands.** The compile; `flock "$VARKA_HEAVY_LOCK" build/sbt 'catalyst/testOnly
 *VarkaEmitterWideConversionSuite'`: no test fails, `twinsWhole` skipped; then once with
 `'set LocalProject("catalyst") / Test / javaOptions += "-Dvarka.sweep=true"'` before it: no
-test fails or is skipped; its time replaces "not yet timed". **Planted fault:** in
-`roundToOddTwin` drop the sticky term (`t9 = u >>> 9`): `twinSlices` fails. **Not here:** any
-emitted code.
+test fails or is skipped; its time replaces "not yet timed"; `BUILD_SHEETS.md` 6. **Planted
+fault:** in `roundToOddTwin` drop the sticky term (`t9 = u >>> 9`): `twinSlices` fails. **Not
+here:** any emitted code.
 
 #### Part 343r: the measurement (build sheet, fix round)
 

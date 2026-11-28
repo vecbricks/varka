@@ -1075,6 +1075,22 @@ builds `mA.toLong() | mB.toLong() << n / 2` and then calls `emitGuardCollect`), 
 `grep -c 'emitMaskOfWord(cb, analysis)' W` prints `0`, and
 `grep -c 'emitMaskOfWord(cb, Lane.INT, analysis)' W` prints `1` or more.
 
+**Step 2b, the lane table's test** (sheet sweep, 28 November 2026).
+`CS/varka/VarkaLaneTypeSuite.scala` builds `new DecimalColumn(0, lane, 9)` at `INT` and `LONG` in "every node type is emittable at
+exactly the lanes the table admits", and on master the constructor refuses `INT`; after step 1
+it builds there, so the test's set assertion, which leaves `DecimalColumn` out of the int lane,
+no longer holds, and the source branch never edited the suite. In that test: the assertion's
+`- "DecimalColumn"` goes and its message becomes "every integral node type is emittable at INT
+but the decimal word"; the comment above the `"DecimalColumn"` case becomes "Refused off the
+long and the int lane by its constructor, and on the int lane past 9 digits (VARKA-347 2.3).".
+In "the lane of an int tree is INT at every node type", the comment's clause "an unscaled long
+whose constructor refuses the int lane until the int arm of VARKA-347 2.3 is built" becomes
+"an unscaled long, on the int lane only up to 9 digits (VARKA-347 2.3)"; the assertion stays.
+If the suite then fails because the emitter throws on the int-lane column, stop and report.
+`VarkaNodePropsSuite` needs no run: its own walks draw `VarkaIrGrammar`'s shapes, which build
+the column on the long lane only, and its two shape checks reach the int-lane column through
+this suite.
+
 **Step 3, commands.**
 
     build/sbt catalyst/Test/compile                                  -> [success]
@@ -1084,6 +1100,7 @@ builds `mA.toLong() | mB.toLong() << n / 2` and then calls `emitGuardCollect`), 
         -> Passed: Total 38, Failed 0, Errors 0 (20 and 18)
     build/sbt 'catalyst/testOnly *VarkaReproductionSuite *VarkaEmitterBudgetSuite *VarkaWithChildrenSuite'
         -> every suite passes
+    build/sbt 'catalyst/testOnly *VarkaLaneTypeSuite'                -> every test passes (step 2b)
     dev/varka_regen_generated.sh --all                               -> exits 0
     python3 dev/varka_bytes_moved.py origin/master                   -> prints nothing
 
