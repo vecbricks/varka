@@ -19,7 +19,8 @@
 The suites a branch adds or changes, which the option matrix's first stage runs under every
 configuration before the rest of the matrix (VARKA-637 3.1).
 
-The rule is the local gate's (`dev/varka_ops/pre-pr.sh`, step 5): every `*Suite.scala` or
+The rule is the local check's (`dev/varka_ops/pre-pr.sh`, `pick_suites`: the smoke test's
+suites and the full gate's sweep): every `*Suite.scala` or
 `*Suite.java` under `sql/catalyst/src/test` or `sql/core/src/test` that the diff from BASE to
 HEAD adds or modifies, by its simple name, plus `VarkaMatrixSuite` when `VarkaEmitOption`,
 `VarkaEmitOptions` or a `VarkaMatrix*` file changes, since that suite checks the option table.

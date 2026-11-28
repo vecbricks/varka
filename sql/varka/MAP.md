@@ -67,6 +67,7 @@ Outside that script (each file's first lines name its own command):
 
 ### Directories under `sql/varka/`
 
+- `.agents/`: the detail files behind the pointers of `AGENTS.md`, the tool index among them.
 - `baselines/`: the scalar Java baseline of the calendar speedups, with its results.
 - `bench/`: the benchmarks against stock Spark, a module of its own; results in `benchmarks/`.
 - `census/`: TPC-H and TPC-DS codegen census output (`dev/varka_tpc_census.sh`).
@@ -97,7 +98,7 @@ historical), and the generated records listed above.
   (`m10` has `SCOPE.md`, not yet one). A row: `grep -n '^| <n> |' sql/varka/plans/m*/PLAN.md`.
 - `plans/m<n>/VARKA-<id>.md`: one task's plan and outcome. `READING_*.md`: reading notes.
 - `plans/m7/results/`, `plans/m8/results/`: committed measurements and reports of those rows.
-- `plans/TEMPLATE_TASK.md`, `PLAN_TASK_TEMPLATE.md`: the task plan templates.
+- `plans/TEMPLATE_TASK.md`: the task plan template, which `dev/varka_task_new.sh` copies.
 - `plans/figures/`: the scripts and data of the posts' figures.
 
 ### Benchmarks and their results
@@ -113,10 +114,9 @@ historical), and the generated records listed above.
 
 ### Tools, CI, public documents
 
-- Tools: `dev/varka_*` (106 entries, `ls dev | grep -c '^varka'`), `dev/varka_ops/` (gate, push,
-  watch a pull request), `dev/varka_canary/` (machine probes). There is no single index yet.
-  Today's lists: `dev/varka_ops/INDEX.md` for `dev/varka_ops/`; the tables under "Development
-  and benchmarking tools" in `docs/sql-varka.md`; and the tools named in `AGENTS.md` here.
+- Tools: `dev/varka_*` (`ls dev | grep -c '^varka'` counts them), `dev/varka_ops/` (gate, push,
+  watch a pull request), `dev/varka_canary/` (machine probes). The index of every `dev/varka*`
+  entry is `sql/varka/.agents/tools.md`; `dev/varka_ops/INDEX.md` lists `dev/varka_ops/`.
 - CI: `.github/workflows/varka-*.yml` (16 files) and Spark's `build_and_test.yml`.
 - Public documents: `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md` at the root;
   `docs/sql-varka.md` is the architecture guide (glossary, configuration, troubleshooting).
@@ -175,6 +175,8 @@ The list, largest first (35 files on 28 November 2026):
     find sql/catalyst/src/main sql/core/src/main sql/varka/engine/src/main -type f \
       \( -name 'Varka*' -o -path '*/varka/*' \) | xargs wc -l \
       | awk '$1 > 500 && $2 != "total"' | sort -rn
+
+The line counts below are that day's and drift as the code grows; the command gives today's.
 
 ### The three classes that emit (`CG/varka/`)
 

@@ -696,7 +696,7 @@ band column; the measurement.
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
 | 346b1a | the node `RoundToScale`, its `props()`, its lowering, `ROUNDING_BAND` at bit 8 and the runner's bits moved, the registry fixtures, the node's suite built by hand; no compiler arm | about 850 (11.4 has the size stop rule) | Sonnet-class once **the lead's registry run** on it has passed (11.4, 346b1a's sheet) | `0345dd29a53`, re-ported onto `props()` | the lead's registry run |
-| 346b1b | the compiler arm of `round`, `bround`, `truncate` over a `DOUBLE`, the coverage family, the benchmark flags, the session tests | about 180 and the regenerated rows | Sonnet-class, on 346b1a's condition | the compiler and test hunks of `0345dd29a53` | 346b1a |
+| 346b1b | the compiler arm of `round`, `bround`, `truncate` over a `DOUBLE`, the coverage family, the benchmark flags, the session tests | about 160 and the regenerated rows (11.4, its step 7) | Sonnet-class, on 346b1a's condition | the compiler and test hunks of `0345dd29a53` | 346b1a |
 | 346b2 | the probes, the binary16 twin, the binary32 twin, the binary64 sampling | about 600 (350 and 243 on the branch) | Sonnet-class | `e6e639c4056` and `299c082ccbc`, cherry-picked | 346b1b |
 | 346a | the floating remainder and `pmod` over `DOUBLE` and `FLOAT`: the node, `REMAINDER_BAND` | about 930 (968 on the branch); split off the query suite if it passes the cap | Sonnet-class, with 346b1a's merged pull request as its worked example (and 346b1b's, if merged) | `bb377a93cbf`, re-ported | 346b1a |
 | 346c | the cast of `DOUBLE` and `FLOAT` into a decimal of 18 digits or fewer | about 820 (858 on the branch) | Sonnet-class | `9ca2d818541` and `1a7e5cd2ca6`, re-ported | 346b1a, and row 350's part 350a1b |
@@ -786,7 +786,8 @@ one item before January and one in January.]*
 `dev/varka_msg_check.py` counts a plan file's lines, and this file is over 800 lines longer than
 master's (625), so it cannot ride in a part's pull request. Its new text goes to master first,
 in its own plan-only pull request titled "Plan: re-plan row 346's last parts for a Sonnet-class
-builder"; plan-only pull requests are exempt from the 1000-line cap, and the lead opens it.
+builder"; plan-only pull requests are exempt from the 1000-line cap, and the lead opens it. That
+pull request is merged (#1826, with #1830's fixes): no builder adds this file.
 Each part's branch starts from a master that has it, and a part's pull request adds only the
 record its sheet names (a subsection of section 10).
 
@@ -1109,21 +1110,24 @@ compiler and test hunks of `0345dd29a53`. This part admits the node 346b1a built
 1. `build/sbt catalyst/Test/compile sql/Test/compile`: `[success]`.
 2. `python3 dev/varka_push_check.py --no-jvm`: nothing under `R1` (no record changed) and no
    finding under `R2`: b8's literal is gone from every test, since test 1 replaced b17's line.
-3. `build/sbt 'catalyst/testOnly *VarkaEmitterScaleRoundingSuite *VarkaEmitterRoundingSuite
+3. `dev/varka_regen_generated.sh --all` (bare), before the suites of steps 4 and 5, which read
+   the files it writes (`VarkaCoverageSuite` fails on a stale `coverage.json` or docs block, the
+   harness and differential suites read the rows from `coverage.json`): `varka regen: done`;
+   `git diff --stat` then shows only `coverage.json`, the generated blocks of
+   `docs/sql-varka.md`, `emitted_bytes.json` (new shapes only: prediction 1 of section 4) and
+   `census.tsv` if its reason text moved.
+4. `build/sbt 'catalyst/testOnly *VarkaEmitterScaleRoundingSuite *VarkaEmitterRoundingSuite
    *VarkaExpressionCompilerSuite *VarkaCoverageSuite'`: no failure;
    `VarkaEmitterScaleRoundingSuite` prints its 3 test sentences.
-4. The session tests: `build/sbt 'sql/testOnly *VarkaRoundingBaselineQueriesSuite
+5. The session tests: `build/sbt 'sql/testOnly *VarkaRoundingBaselineQueriesSuite
    *VarkaCoverageHarnessSuite *VarkaCoverageDifferentialSuite *VarkaFallbackReasonSuite'`: no
    failure. The first fails if the four sections do not fuse as listed; the differential one
    holds the four coverage rows to Spark in a session.
-5. `dev/varka_regen_generated.sh --all`: `varka regen: done`; `git diff --stat` then shows only
-   `coverage.json`, the generated blocks of `docs/sql-varka.md`, `emitted_bytes.json` (new shapes
-   only: prediction 1 of section 4) and `census.tsv` if its reason text moved.
 6. `python3 dev/varka_census.py --check`: exit 0.
 7. `python3 dev/varka_msg_check.py size --base master --head HEAD`: under the cap, expected
-   near 180 and the regenerated rows (the compiler arm 53, the Catalyst step 5, the compiler
+   near 160 and the regenerated rows (the compiler arm 53, the Catalyst step 5, the compiler
    suite 25, the coverage hunks 24, the benchmark 13, the suite's restored `Case.of` about 20,
-   the comment 7, the record 12).
+   the comment 7, the record 12; first written as 180, which these items do not add up to).
 8. `dev/varka_ops/pre-pr-slot.sh <w>`: `pre-pr: passed on <sha>`.
 
 **Size stop rule.** If step 7 prints 600 or more, something outside this sheet is in the
@@ -1246,7 +1250,8 @@ The FMA is `DoubleVector.fma`, emitted inside the lowering (the branch's decisio
   `WINDOW = 0x1.0p53`, `inBand`, `emit`, `abs`). Unchanged.
 - `VT/VarkaEmitterFloatRemainderSuite.java` (312 lines, 5 tests). Unchanged.
 - `sql/core/src/test/scala/org/apache/spark/sql/execution/VarkaFloatRemainderQuerySuite.scala`
-  (119 lines, 3 tests; it never ran on the branch). Unchanged unless step 4 below fails on it.
+  (119 lines, 3 tests; it never ran on the branch). Unchanged unless proving step 5 below fails
+  on it.
 
 **The record**, in `V/VarkaVectorIR.java` after `Fma`'s record: the branch's text (its javadoc,
 the canonical constructor with `requireSameLane("a floating remainder", dividend, divisor)` and
@@ -1334,19 +1339,21 @@ and `planWordRef` (`andRef`) arms: the operands' AND.
 
 1. `build/sbt catalyst/Test/compile`: `[success]`.
 2. `python3 dev/varka_push_check.py --no-jvm`: no finding under `R1` or `R2`.
-3. `build/sbt 'catalyst/testOnly *VarkaEmitterFloatRemainderSuite *VarkaExpressionCompilerSuite
+3. `dev/varka_regen_generated.sh --all` (bare): `varka regen: done`; then `python3
+   dev/varka_census.py --check`: exit 0. It goes before the suites below: `VarkaCoverageSuite`
+   and the session harnesses read `coverage.json` and the docs blocks, and fail until they are
+   regenerated.
+4. `build/sbt 'catalyst/testOnly *VarkaEmitterFloatRemainderSuite *VarkaExpressionCompilerSuite
    *VarkaEmitterChronoSuite *VarkaCoverageSuite'`: no failure; the first prints 5 sentences.
-4. `build/sbt 'sql/testOnly *VarkaFloatRemainderQuerySuite *VarkaFloatingLaneSuite
+5. `build/sbt 'sql/testOnly *VarkaFloatRemainderQuerySuite *VarkaFloatingLaneSuite
    *VarkaFloatingBaselineQueriesSuite *VarkaEvaluatorComponentsSuite *VarkaFallbackReasonSuite'`:
    no failure; the first prints 3 sentences. If `VarkaFloatingBaselineQueriesSuite` fails on a
    remainder section, its clue names the section and `refusal true` or `refusal false`. Under
    `refusal true` only (the two-lane refusal of rows 503 and 612, the 128-bit host's default):
    that section takes `declinesLongConditions ? Fusion.NONE : Fusion.WHOLE`, and the record
    says so. Under `refusal false`: a bug of this part; stop and report it.
-5. The registry suites, as 346b1a's proving step 3 (the eleven, or the list
+6. The registry suites, as 346b1a's proving step 3 (the eleven, or the list
    `python3 dev/varka_push_check.py --dry-run --base master` prints).
-6. `dev/varka_regen_generated.sh --all`: `varka regen: done`; then `python3 dev/varka_census.py
-   --check`: exit 0.
 7. `python3 dev/varka_msg_check.py size --base master --head HEAD`: under the cap, expected near
    930 (968 on the branch, less about 15 lines of switch arms and 60 of plan record, plus about
    35 for the tests the branch lacked).
@@ -1496,16 +1503,18 @@ in both orders the cast declines at two long lanes, and the benchmark rule of st
    `FusedOutput(0)`; the same with `--columns x:float` over `CAST(x AS DECIMAL(9, 1))`.
 3. `python3 dev/varka_push_check.py --no-jvm`: no finding under `R1` (the record's components
    changed, so its registry suites run) or `R2`.
-4. `build/sbt 'catalyst/testOnly *VarkaEmitterFloatDecimalCastSuite *VarkaEmitterScaleRoundingSuite
+4. `dev/varka_regen_generated.sh --all` (bare): `varka regen: done`; `casts_fused.tsv` gains the
+   `double` and `float` to `dec` forms, and nothing in `sql/varka/proofs/` moves
+   (`git diff --stat -- sql/varka/proofs/` prints nothing). It goes before the suites below:
+   `VarkaCoverageSuite`, `VarkaCastMatrixSuite` and the session harnesses read `coverage.json`,
+   `casts_fused.tsv` and the docs blocks, and fail until they are regenerated.
+5. `build/sbt 'catalyst/testOnly *VarkaEmitterFloatDecimalCastSuite *VarkaEmitterScaleRoundingSuite
    *VarkaExpressionCompilerSuite *VarkaDecimalCastTableSuite *VarkaCoverageSuite
    *VarkaCastMatrixSuite'`: no failure; the first prints 3 sentences.
-5. `build/sbt 'sql/testOnly *VarkaFloatDecimalCastQuerySuite *VarkaDecimalCastQuerySuite
+6. `build/sbt 'sql/testOnly *VarkaFloatDecimalCastQuerySuite *VarkaDecimalCastQuerySuite
    *VarkaFloatingBaselineQueriesSuite *VarkaCoverageHarnessSuite
    *VarkaCoverageDifferentialSuite'`: no failure; the first prints 6 sentences.
-6. The registry suites, as 346b1a's proving step 3.
-7. `dev/varka_regen_generated.sh --all`: `varka regen: done`; `casts_fused.tsv` gains the
-   `double` and `float` to `dec` forms, and nothing in `sql/varka/proofs/` moves
-   (`git diff --stat -- sql/varka/proofs/` prints nothing).
+7. The registry suites, as 346b1a's proving step 3.
 8. `python3 dev/varka_msg_check.py size --base master --head HEAD`: under the cap, expected near
    820 (858 on the branch, less its 80-line record, plus about 40 for steps 2, 4 to 7 of the tests).
 9. `dev/varka_ops/pre-pr-slot.sh <w>`: `pre-pr: passed on <sha>`.

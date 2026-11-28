@@ -683,8 +683,9 @@ to 363; steps 2, 3b and 5 say what each order adds, and the part that lands seco
 **Landing the plan.** *[Fix round, finding 2.]* The new text of this file (sections 11 and 12,
 over 500 lines more than master's 449) goes to master first, in its own plan-only pull request
 titled "Plan: re-plan row 597's second half for a Sonnet-class builder"; plan-only pull requests
-are exempt from the 1000-line cap, and the lead opens it. This part's branch starts from a
-master that has it, and its pull request adds only the record of done-when item 5 (section 10).
+are exempt from the 1000-line cap, and the lead opens it. *Done: #1826 landed it.* This part's
+branch starts from a master that has it, and its pull request adds only the record of
+done-when item 5 (section 10).
 
 **B0, the premises.** Each must print what is stated, or the builder stops and reports.
 

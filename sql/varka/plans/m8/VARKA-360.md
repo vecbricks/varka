@@ -1,5 +1,21 @@
 # VARKA-360: 128-bit decimal add and subtract, and the widening casts
 
+**Parts landed, on master `5d79844bbe5` (28 November 2026).** A builder re-checks this before
+taking a part (`sql/varka/AGENTS.md`, "A row that already has a plan"):
+`git log origin/master --oneline --grep '\[VARKA-360\]'`,
+`gh pr list -R vecbricks/varka --search 'VARKA-360 in:title' --state all` and
+`git branch --list 'varka-360*'`. The table of 11.1 is of master `6dafb8bd2f6`.
+
+- Merged: the plans, #1213 and #1825; the spike, #1799 (`varka-360a-spike`); and row 697's
+  chain cap, #1798, which 360c2 waits on.
+- Open pull requests: #1834, class U's sums (`varka-360a-sums`); #1829, 360b1
+  (`varka-360b1-widemul`).
+- Built, no pull request: the `BIGINT` cast (`varka-360a-bigint-cast`, stacked on #1834). The
+  branches `varka-360b2-stack` and `varka-360c1-check` exist with no pull request: ask whose
+  they are before taking 360b2 or 360c1. The older branches are 11.1's second table; the
+  `git branch --list` above decides.
+- Not on master: 360s, 360b1p, 360b2, 360c1, 360c2, 360d and 360e.
+
 ## 0. What exists now (admission check)
 
 From master at `6e207c226fb` for Spark's sources and the plans, row 347's local branches for the
@@ -1519,7 +1535,10 @@ of step 0 of 11.2's chain (#1799, `varka-360a-sums`, `varka-360a-bigint-cast`): 
   (`git diff 73a64c3333e varka-360b-widemul -- <TJ>/VarkaProofFiles.java`, 84 lines): the ring
   identity over limbs, and the carry layer for the constants `10^k`, `k` from 0 to 18, in the
   one-limb and the two-limb form. (2) Regenerate `sql/varka/proofs/decimal128.smt2`
-  (`dev/varka_regen_generated.sh --all` rewrites it from the renderer). (3)
+  (`VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'`
+  rewrites it from the renderer; `dev/varka_regen_generated.sh` does not write the proof files,
+  `sql/varka/proofs/README.md`).
+  (3)
   `VarkaWideMulSuite`: the old test "the planted middle column misses the carry of a negative
   operand", with these pinned draws, each of which `verify_360.py` and `verify_361.py` hold to
   fail under the planted order and pass under the real one: the constant `Long.MAX_VALUE` times
@@ -1711,14 +1730,18 @@ the compiler changed under it in 360a.
   choice does;
   `VarkaDecimalBaselineQueriesSuite` follows. The committed runner files are not regenerated
   here (360d).
-- **Commands.**
+- **Commands.** The two regenerations run first: the coverage, bytes and cast suites compare
+  the generated files with what they render, and fail until `dev/varka_regen_generated.sh
+  --all` has run; `VarkaProofFilesSuite` fails until the second line has rewritten
+  `decimal128.smt2`, which the first does not write (`sql/varka/proofs/README.md`).
 
+        dev/varka_regen_generated.sh --all                      -> passes
+        VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'   -> passes
         build/sbt 'catalyst/testOnly *VarkaDecimal* *VarkaTwoLaneConditionSuite \
           *VarkaCoverageSuite *VarkaEmittedBytesSuite *VarkaProofFilesSuite \
           *VarkaCastMatrixSuite *VarkaExpressionCompilerSuite *VarkaCoverageCompositionFuzzSuite'
             -> passes; VarkaDecimalPairSuite alone is Total 28
         dev/varka_prove.sh --solver both decimal128.smt2        -> exit status 0
-        dev/varka_regen_generated.sh --all                      -> passes
         build/sbt 'sql/testOnly *VarkaDecimal* *VarkaCoverageDifferentialSuite \
           *VarkaCastWithAnsiOffSuite *VarkaCastWithAnsiOnSuite *VarkaTryCastSuite'   -> passes
         python3 dev/varka_census.py --check                     -> passes
@@ -2115,7 +2138,7 @@ Emit options of this row: none; `decimalCarry` exists only if 360e is built.
 decimal readers (`VarkaDecimalCompiler.TWO_LANE_READ_REASON`), and removes
 `TWO_LANE_WIDE_REASON` with every arm's two-lane statement that is on master when it is built
 (`VARKA-597.md` 11.5 step 3b). Each part of rows 360 to 363 first reads
-`grep -c 'TWO_LANE_READ_REASON' C/VarkaDecimalCompiler.java`. `0`: it builds as its sheet
+`grep -c 'TWO_LANE_READ_REASON' DC` (`DC` as 11's paths give it). `0`: it builds as its sheet
 writes. `1` or more: it adds no `TWO_LANE_WIDE_REASON` and no two-lane statement in an arm; a
 B0 line that counts `TWO_LANE_WIDE_REASON` is read as `0`, and one that counts
 `declinesTwoLaneChecks` in `DC` as `1`; a test that expects `TWO_LANE_WIDE_REASON` expects
@@ -2153,9 +2176,9 @@ lanes once `bigintPair` has the call above.
 1. That 360b1 compiles and the registries are complete: `build/sbt 'catalyst/Test/compile'` and
    its sheet's suites.
 2. That C2 selects `vpmuludq` for every limb product with the multiplier in a literal slot:
-   `dev/varka_emit.sh "CAST(x AS DECIMAL(38, 10))" --columns x:decimal(18,4) --asm` after 360b2
+   `dev/varka_emit.sh "CAST(x AS DECIMAL(38, 10))" --columns x:dec18s4 --asm` after 360b2
    must show two `vpmuludq` in the dense loop and no `vpmullq`; with `--columns
-   x:decimal(18,0)` and `DECIMAL(38, 12)`, four. Row 361's 361c records it.
+   x:dec18s0` and `DECIMAL(38, 12)`, four. Row 361's 361c records it.
 3. That a `NULL` guard over a `CondValue` nulls both words in the masked body, the dense body
    and with `validityByBitmap` off: 360c1's tests 1, 2 and 9.
 4. The solver times of the new proof layers: `dev/varka_prove.sh --solver both
@@ -2250,3 +2273,26 @@ requests"). No `TODO`; a comment describes the code as it is.
    `varka-360a-r2` is dead. Its part A5 "needs 481's `NULL` mode": merged, `GuardedRange` has
    the mode on master.
 
+## 15. Found while building 360b1, for the later parts (28 November 2026)
+
+360b1 is built on `varka-360b1-widemul`, pull request #1829, open when this was written. Two
+things its build found that a later part's sheet does not say:
+
+1. **Name a new node by its short class name in two registries.** Rule R1 of
+   `dev/varka_push_check.py` finds a node's entry in `VarkaSmtNodes.java` only as
+   `entry(<Name>.class` or a `case <Name>` arm, and in `VarkaRangeAnalysisSuite.scala` only as an
+   arm `x: <Name>` of `admissible`. A qualified name, `VarkaVectorIR.WideMul`, compiles but is
+   not found, so R1 reports the registry as missing the node. 360b1's first dry run did that for
+   both files, and they now write `WideMul` and `WordConst` unqualified. A later part that adds
+   a node (360e's `WordCarry`, if that part exists, or any node a later row adds) writes the
+   short name in both files the same way.
+2. **Two sites in `VarkaLoopEmitter` still copy the outputs without lowering them.** Step 4 of
+   360b1's sheet replaces `List.copyOf(outputs)` by `lowered(outputs, options)` at 10 of 11
+   sites. On the branch nine are replaced and two keep `List.copyOf`. One is
+   `readsCheckIntOverflowForTest`, as the sheet says. The other is the private `emit`'s own
+   copy, which then lowers through `VarkaDecimalLowering.lowerAll` after its options check, so
+   that a lowering may read the options. `fitsBudgets` lowers without a copy. For a later part:
+   `readsCheckIntOverflowForTest` reads the composite node, not its network. So a test that
+   asks it about a tree holding a `WideMul`, or a later composite with a check inside its
+   lowering, gets the answer for the unlowered tree. Lower the tree first in the test, or
+   change that site in the part's own pull request and name it there.
