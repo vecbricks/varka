@@ -77,7 +77,11 @@
 
 <!-- Commits, each green on its own; the constants and the scalar twin before
      the emitter, the emitter behind the switch before the measurement, the
-     default and the docs last. -->
+     default and the docs last. A part handed to another agent gets a build
+     sheet, written to the six rules of README.md, "A part's build sheet":
+     regenerate before a suite reads a generated file, ask only for what
+     master lacks, leave "merged as #n" to the lead, name the hand-kept
+     lists, check each path's tree, size in counted lines. -->
 
 ## 9. Outcome
 

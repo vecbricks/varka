@@ -142,8 +142,9 @@ family", the `math` row's *Rows* gains `622` between `621` and `663`.
 ## 5. The part
 
 One pull request: `[VARKA-622] Name in the census why positive and the narrow ceil are unfused`.
-Branch `varka-622a-census-reasons`, from `origin/master` (`dev/varka_task_new.sh 622 "..."`
-makes `varka-622` and the plan file; this file is its text). Builder: Sonnet-class. About 40
+Branch `varka-622a-census-reasons`, from `origin/master`, made by hand: this file is on master,
+so `dev/varka_task_new.sh` refuses the row (`sql/varka/AGENTS.md`, "A row that already has a
+plan"). Builder: Sonnet-class. About 40
 counted lines: the three curated lines, the plan row, the scope line; the generated files do
 not count.
 

@@ -127,7 +127,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     // slot and refuses an int child (VARKA-157), and the conversion, one side of which is
     // floating (VARKA-343), as is the reinterpretation's (VARKA-345).
     assert(everyIntNode.map(_.getClass).toSet + classOf[WidenLane] + classOf[MathUnary] +
-      classOf[MathBinary] + classOf[Fma] + classOf[RoundToIntegral] + classOf[CanonicalFloat] +
+      classOf[MathBinary] + classOf[Fma] + classOf[RoundToIntegral] + classOf[RoundToScale] +
+      classOf[CanonicalFloat] +
       classOf[DecimalColumn] + classOf[DecimalWord] + classOf[WidenDecimal] +
       classOf[VarkaVectorIR.InterleaveDecimal] + classOf[ConvertLane] + classOf[ReinterpretLane] ===
       concreteNodeTypes(classOf[VarkaVectorIR]) - classOf[CrossLane]) // its child: another lane
@@ -518,6 +519,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "Fma" => new Fma(c, l, c)
         case "MathBinary" => new MathBinary(MathFn.POW, c, c)
         case "RoundToIntegral" => new RoundToIntegral(RoundMode.RINT, c)
+        case "RoundToScale" => new RoundToScale(ScaleMode.HALF_UP, 2, c, ScaleOut.DOUBLE)
         case "CanonicalFloat" => CanonicalFloat.of(c)
         // A hash step on the lane's own primitive, and a canonical floating value's bits at the
         // integral lane of its width (VARKA-337).
@@ -560,7 +562,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     }
     val atLong = buildable.filter(_._1 == LaneType.LONG).map(_._2).toSet
     val atInt = buildable.filter(_._1 == LaneType.INT).map(_._2).toSet
-    assert(atInt + "MathUnary" + "MathBinary" + "Fma" + "RoundToIntegral" + "CanonicalFloat" ===
+    assert(atInt + "MathUnary" + "MathBinary" + "Fma" + "RoundToIntegral" + "RoundToScale" +
+      "CanonicalFloat" ===
       types.map(_.getSimpleName).toSet - "DecimalColumn" - "DecimalWord",
       "every integral node type is emittable at INT but the decimal column and the decimal word")
     val sqrt = new MathUnary(MathFn.SQRT, new ColumnRef(0, LaneType.DOUBLE))
@@ -585,7 +588,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     // The floating records, which the loop cannot build at an integral lane: their validity's
     // and overflow check's shapes at DOUBLE (VARKA-489).
     Seq[VarkaVectorIR](sqrt, new Fma(fd, fd, new ColumnRef(1, LaneType.DOUBLE)), pow,
-      new RoundToIntegral(RoundMode.RINT, fd), CanonicalFloat.of(fd))
+      new RoundToIntegral(RoundMode.RINT, fd), CanonicalFloat.of(fd),
+      new RoundToScale(ScaleMode.HALF_UP, 2, fd, ScaleOut.DOUBLE))
       .foreach { n =>
         VarkaNodePropsSuite.assertValidityShape(n)
         VarkaNodePropsSuite.assertOverflowCheckShape(n)

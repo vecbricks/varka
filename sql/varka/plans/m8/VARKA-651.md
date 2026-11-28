@@ -1051,9 +1051,11 @@ opens one, takes `varka-651` (`dev/varka_task_new.sh 651 ...` makes it).
    `assert(metric(plan, "numOutputRows") === partitions)` and that `metric(plan,
    "numCountedRows")` equals `spark.sql(Q).head().getLong(0)`.
 8. The row's state, in `m8/PLAN.md`: the cell of row 651 opens with `**Filed** (`. Put
-   `**Started** (part 1 merged as #<n>; left: part 1b, the Complete arm, and part 2, the SQL
-   suite and the benchmark's arm). ` directly after `| 651 | `, before that `**Filed** (`, and
-   delete nothing. Write the outcome of part 1 into this file's section 11.
+   `**Started** (part 1 built on `varka-651a-filter-count`, PR #<n> open; left: part 1b, the
+   Complete arm, and part 2, the SQL suite and the benchmark's arm). ` directly after
+   `| 651 | `, before that `**Filed** (`, and delete nothing. Write the outcome of part 1 into
+   this file's section 11. At the merge the lead turns "built on ..., PR #<n> open" into
+   "merged as #<n>"; each later part's text below assumes it did.
 
 **The commands, in order**, with the output that means done. Each starts a JVM and takes
 minutes; export `JAVA_HOME` to a JDK 25 first.
@@ -1213,8 +1215,9 @@ Sonnet-class.
 
    reads `FUSED`. Then `./build/mvn -q -f sql/varka/bench/pom.xml test` exits 0.
 6. The row's state in `m8/PLAN.md`: in the `**Started** (...)` text part 1 put there, replace
-   `part 1 merged as #<n>; left: part 1b, the Complete arm, and part 2` with `parts 1 and 1b
-   merged as #<n> and #<m>; left: part 2`. This file's section 11.
+   `part 1 merged as #<n>; left: part 1b, the Complete arm, and part 2` with `part 1 merged as
+   #<n>, part 1b built on `varka-651b-count-complete`, PR #<m> open; left: part 2` (the lead
+   writes "merged as #<m>" at the merge). This file's section 11.
 
 **The commands, in order.**
 
@@ -1345,9 +1348,11 @@ part 650a have merged.
    `VarkaFilterCountExec` is not a `ColumnarToRowTransition` (4.3) and why it overrides
    `producedAttributes`. Then `dev/varka_toc.py SKILLS.md --from sql/varka/skills`.
 5. The row's state in `m8/PLAN.md`: replace the whole `**Started** (...). ` text the earlier
-   parts put at the head of row 651's cell with `**Done** (parts 1, 1b and 2 merged as #<n>,
-   #<m> and #<k>; the switch's default is false, its flip is row <r> if the owner files one). `
-   and leave the `**Filed** (` text after it as it is; this file's section 11.
+   parts put at the head of row 651's cell with `**Done** (parts 1 and 1b merged as #<n> and
+   #<m>, part 2 built on `varka-651c-count-sessions`, PR #<k> open; the switch's default is
+   false, its flip is row <r> if the owner files one). ` and leave the `**Filed** (` text after
+   it as it is (the lead writes "and 2 merged as ... #<k>" at the merge); this file's section
+   11.
 
 **The commands, in order.**
 
@@ -1468,7 +1473,8 @@ names and what they time (step 3).
    part pins off (step 5).
 8. The row's state in `m8/PLAN.md`: in the `**Done** (...)` text of part 2, replace `the
    switch's default is false, its flip is row <r> if the owner files one` with `the default
-   flipped in part 3a, #<p>; left: part 3b, the regenerated benchmark files`, and change
+   flipped in part 3a, PR #<p> (open; the lead writes "merged as #<p>" at the merge); left:
+   part 3b, the regenerated benchmark files`, and change
    `**Done**` to `**Started**` until part 3b merges. This file's section 11.
 
 **The commands, in order.**
@@ -1542,7 +1548,8 @@ filter, which the node never matches).
    --requote`, and correct each document line it lists. Then `python3
    dev/varka_quote_check.py sql/varka/plans/m8/PLAN.md` (0 orphans) and `python3
    dev/varka_plan_lint.py --offline` (0 findings).
-5. Row 651's state: `**Done** (parts 1, 1b, 2, 3a and 3b merged as ...; the default is true;
+5. Row 651's state: `**Done** (parts 1, 1b, 2 and 3a merged as ..., 3b's PR #<n> open, which
+   the lead turns into "merged as" at the merge; the default is true;
    regenerated: <the classes and run ids>; stale until the close: <the laptop files and the
    surfaces>)`. This file's section 11.
 

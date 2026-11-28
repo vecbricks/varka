@@ -879,7 +879,7 @@ script of appendix A as `sql/varka/plans/m8/results/VARKA-347/load_verdict.py` (
 indentation from every line, and check `python3
 sql/varka/plans/m8/results/VARKA-347/load_verdict.py --selftest` prints `selftest: 5 cases
 passed`. Each part's branch starts from a master that has
-it.
+it. *Done: #1831 landed this text and the script; a builder adds neither.*
 
 ### 11.3 Decisions taken here, each with its evidence
 
@@ -994,6 +994,10 @@ per file:
 - `CT/varka/VarkaMatrixRuns.java`, `CS/varka/VarkaEmitOptionSuite.scala`,
   `CS/varka/VarkaIrFuzzSuite.scala`: keep master's entries and add the commit's
   (`DECIMAL_LOAD_FORMS`, the `readOnlyBy` list entries, the pinned `decimalColumnOptions`).
+- The four hand-kept lists of `sql/varka/ADDING_AN_OPTION.md` step 5 (`C2_OPTIONS` in
+  `VarkaMatrixRuns.java`, `FULL` in `VarkaTestReach.java`, `pairGroups` in
+  `VarkaEmittedBytesSuite.scala`, `sql/varka/matrix/skips.tsv`): the picks touch none of them.
+  Decide each for the two options by that step's table; one you cannot decide is a stop.
 
 **Step 3, the one line of `dc86eb421c9` this part needs.** In `W`, in the shuffle-free check's
 block (the loop over the two halves that calls `Long.expand` with `EVEN_LANE_BITS`), the call
@@ -1161,7 +1165,9 @@ take 11.4 step 2's M2 rule: `boolean decimalIntLane` is appended after `boolean
 decimalCheckShuffleFree` in the header, `false` after `DecimalLoad.REARRANGE, false` in
 `DEFAULTS`, the field, setter and last `build()` argument after `decimalCheckShuffleFree`'s, the
 `@param decimalIntLane` text after `decimalCheckShuffleFree`'s, and the commit's `decimalIntLane`
-entry, with its comment, as the last element of `TABLE`. `VarkaKernelPlan.of`
+entry, with its comment, as the last element of `TABLE`; the four hand-kept lists of
+`ADDING_AN_OPTION.md` step 5, which the pick does not touch, are decided as in 11.4 step 2.
+`VarkaKernelPlan.of`
 and `VarkaLoopEmitter.emit` each gain one call of `VarkaDecimalIntArm.apply` on the roots they
 are handed (10.7); if master renamed either method, the call goes at the head of the method
 that builds the plan from the roots, in both, so that the plan's drive and the emitted kernel
@@ -1212,8 +1218,8 @@ waits on the compiler").
 ### 11.8 The verdict rule, as numbers, and part 347m
 
 347m computes the verdict with a script this plan writes out in full, in appendix A at the end of
-this file (fix round of 28 November 2026, review 1, M8). It lands on master with this plan: the
-plan-only pull request of 11.2 ("Landing the plan") adds it as
+this file (fix round of 28 November 2026, review 1, M8). It landed on master with this plan
+(#1831): the plan-only pull request of 11.2 ("Landing the plan") added it as
 `sql/varka/plans/m8/results/VARKA-347/load_verdict.py`, the appendix's text exactly, Apache header
 included, mode `0755`. The text passes the house's Python gate as written (`ruff check` and `ruff
 format --check` with the repository's `pyproject.toml`: `All checks passed!` and `1 file already
@@ -1453,9 +1459,9 @@ Each is written in the file named; read it there.
 ## Appendix A. The verdict script, `sql/varka/plans/m8/results/VARKA-347/load_verdict.py`
 
 *New in the fix round of 28 November 2026 (review 1, M8).* The whole text of the script 11.8
-names. The plan's own pull request adds it at that path (11.2, "Landing the plan"): copy the
-block below, remove the four spaces that indent every line, keep the Apache header as it is,
-and make it executable. It is the text of
+names. The plan's own pull request added it at that path (#1831; 11.2, "Landing the plan"),
+from the block below with the four spaces that indent every line removed, the Apache header as
+it is, executable; a builder copies nothing. It is the text of
 `/home/max/varka-ops/m8-row-plans/scratch-347/load_verdict.py` on 28 November 2026, which was run
 here: `python3 -I load_verdict.py --selftest` printed the one line `selftest: 5 cases passed`,
 and `ruff check` and `ruff format --check` (the repository's `pyproject.toml`) printed `All

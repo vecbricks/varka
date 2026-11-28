@@ -73,4 +73,11 @@ and the steps that open or fix a pull request.
 - **A builder agent**, one that was given a single task, commits on its branch and reports. It
   does not push, open a pull request or merge unless its task says so.
 
-Before any merge, read "Master stays green, ahead of everything else" in `sql/varka/AGENTS.md`.
+Before any merge, read `.agents/master-green.md`.
+
+## A small error found after the pull request opens
+
+Fix it and push, in the same session: a wrong count, a stale word, a missed line. A push costs
+little (`push-ci.sh <worktree> <branch> <pr>`, `dev/varka_ops/AGENTS.md`), and an error left for
+later reaches master. On 28 November 2026 the builder of part 357a1 left a wrong size in
+its plan to save a push.

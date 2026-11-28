@@ -291,7 +291,7 @@ An entry is a function or operator of the census; a type counts *fused* for it o
 | `LongType` (`bigint`) | LONG | 87 | 62 | 2 | plumbing 5, semantics 18 | 0 | 97 |
 | `FloatType` (`float`) | FLOAT | 68 | 38 | 2 | plumbing 5, semantics 23 | 0 | 66 |
 | `DoubleType` (`double`) | DOUBLE | 104 | 66 | 2 | plumbing 4, semantics 24, ulp 8 | 0 | 99 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 32 | plumbing 3, semantics 29 | 3 | 113: 81 to precision 18, 32 at precision 19 to 38 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 32 | plumbing 3, semantics 29 | 3 | 121: 82 to precision 18, 39 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 51 | 0 | plumbing 1, semantics 2 | 0 | 77 |
 | `TimeType` (`time`) | LONG | 49 | 36 | 3 | plumbing 1, semantics 9 | 0 | 49 |
@@ -1590,6 +1590,24 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `greatest(d38, d38b)` | `intArithmetic` |  |  | not emitted: a DECIMAL output wider than 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: its store interleaves its two words with two-vector rearranges, which C2 does not lower there, so the store would run the Vector API's Java fallback, as the decimal slots' load does |
 | `least(d38, d38b, d19)` | `intArithmetic` |  |  | not emitted: a DECIMAL output wider than 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: its store interleaves its two words with two-vector rearranges, which C2 does not lower there, so the store would run the Vector API's Java fallback, as the decimal slots' load does |
 
+#### DECIMAL wide add
+
+| Predicate | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `d19 + d19 < d38` | `predicate` |  | DECIMAL(20, 2): the low words' carry an unsigned compare | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `d19 - d18b >= d38` | `predicate` |  | a 64-bit operand sign-extended into the pair, its borrow | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `d18 + d18b < d19` | `predicate` |  | two 64-bit operands into DECIMAL(19, 2), each sign-extended | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `try_add(d19, d18b) <= d38` | `predicate` |  | TRY's kernel is LEGACY's and ANSI's | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+
+#### DECIMAL wide add values
+
+| Expression | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `d19 + d19` | none |  | DECIMAL(20, 2): the sum's two words in Arrow's sixteen-byte slot | not emitted: a DECIMAL output wider than 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: its store interleaves its two words with two-vector rearranges, which C2 does not lower there, so the store would run the Vector API's Java fallback, as the decimal slots' load does |
+| `d19 - d18b` | none |  | a 64-bit operand sign-extended into the pair | not emitted: a DECIMAL output wider than 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: its store interleaves its two words with two-vector rearranges, which C2 does not lower there, so the store would run the Vector API's Java fallback, as the decimal slots' load does |
+| `d18 + d18b` | none |  | DECIMAL(19, 2) from two 64-bit operands | not emitted: a DECIMAL output wider than 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: its store interleaves its two words with two-vector rearranges, which C2 does not lower there, so the store would run the Vector API's Java fallback, as the decimal slots' load does |
+| `try_subtract(d19, d18b)` | none |  | TRY's kernel is LEGACY's and ANSI's | not emitted: a DECIMAL output wider than 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: its store interleaves its two words with two-vector rearranges, which C2 does not lower there, so the store would run the Vector API's Java fallback, as the decimal slots' load does |
+
 #### DECIMAL arithmetic
 
 | Predicate | Switches | Domain | Notes | 128-bit lanes |
@@ -1686,7 +1704,7 @@ operands (a row counts once for each type it reads):
 | `bool` | 42 | 0 | 0 | 0 | 13 | 0 | 29 |
 | `byte` | 60 | 0 | 0 | 0 | 0 | 8 | 52 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 115 | 1 | 50 | 16 | 0 | 0 | 48 |
+| `dec` | 123 | 1 | 50 | 24 | 0 | 0 | 48 |
 | `double` | 114 | 0 | 0 | 1 | 0 | 0 | 113 |
 | `dt` | 41 | 2 | 0 | 7 | 0 | 0 | 32 |
 | `float` | 67 | 0 | 0 | 0 | 0 | 0 | 67 |
@@ -2144,8 +2162,8 @@ VARKA-22 extends the account to the SQL UI and to JDK Flight Recorder:
 * **Declines by reason, rows and time by path (VARKA-313).** Each refusal
   reason has its own metric, `numDeclinedBatches[<reason>]` (`day-producer`,
   `month-count`, `make-date`, `int-overflow`, `day-range`, `value-range`,
-  `decimal-slot`, `divide-by-zero`, `input-bound`, `derived-input`, `forced`, and
-  `unrecognised` for a status
+  `decimal-slot`, `divide-by-zero`, `rounding-band`, `input-bound`, `derived-input`,
+  `forced`, and `unrecognised` for a status
   bit no name covers). A reason reads as a count, 0 included, where every
   declined batch that named it named it exactly, and as "not reported" where
   a batch named it among others: under the default emit options a loop
@@ -2192,9 +2210,13 @@ VARKA-22 extends the account to the SQL UI and to JDK Flight Recorder:
   `-XX:StartFlightRecording`.
 * **A declined batch names its guard.** Each runtime refusal reason has its
   own status bit (`VarkaFusedKernel`: day producer, month count,
-  `make_date`, int overflow, re-armed day range, value range), above them
-  the evaluator's own (input bound, derived input), and the debug line and
-  the `Fallback` event carry the word. A loop method whose guards share one
+  `make_date`, int overflow, re-armed day range, value range,
+  `STATUS_DECIMAL_SLOT` for a decimal column's slot that holds no value of
+  its type, `STATUS_DIVIDE_BY_ZERO` for a floating division by zero under
+  ANSI, `STATUS_ROUNDING_BAND` for a `round`, `bround` or `truncate` of a
+  double in its scale's declined band), above them the evaluator's own
+  (input bound, derived input), and the debug line and the `Fallback` event
+  carry the word. A loop method whose guards share one
   reason reports exactly it; one that holds guards of several reasons folds
   them into one mask and reports all of their bits, a candidate set, since a
   mask per reason would hold another vector register in the loop. The emit
@@ -2834,7 +2856,7 @@ The real current edges, stated with their numbers where they have one:
   shape's first execution pays a one-time C2 compile of roughly 1 ms per
   vector op; the class cache amortizes it across every later task of that
   shape, and the exception is registered with the `GROUP_BUDGET` rule in
-  `sql/varka/AGENTS.md`.
+  `sql/varka/.agents/kernels.md`.
 
 ## Building, testing and running benchmarks
 
