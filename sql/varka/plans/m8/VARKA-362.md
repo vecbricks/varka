@@ -914,7 +914,8 @@ null. Run it once before step 2's null rule is added: it must fail there.
     build/sbt 'catalyst/testOnly *VarkaPairMulSuite'                  -> Passed: Total 4, Failed 0
     build/sbt 'catalyst/testOnly *VarkaNodePropsSuite *VarkaLaneTypeSuite *VarkaIrFuzzSuite
         *VarkaWithChildrenSuite *VarkaSmtNodesSuite *VarkaEmitCostSuite *VarkaEmitterBudgetSuite
-        *VarkaRangeAnalysisSuite *VarkaReproductionSuite'             -> [success]
+        *VarkaRangeAnalysisSuite *VarkaReproductionSuite *VarkaVectorIRSharingSuite
+        *VarkaFuzzTypesSuite'                                         -> [success]
     python3 dev/varka_push_check.py                                   -> its R1 names no missing fixture
     dev/varka_regen_generated.sh --all                                -> varka regen: done
 
@@ -1015,8 +1016,10 @@ Branch `varka-362a2-shortcut`.
    classes.
 6. The warm-up: add the shortcut to the long block as `VarkaWarmupReachSuite` asks.
 
-**Commands.**
+**Commands.** The regeneration of step 4 runs first: `VarkaCoverageSuite` and the census check
+compare the generated files with what they render, and fail until it has run.
 
+    dev/varka_regen_generated.sh --all                                -> varka regen: done
     build/sbt 'catalyst/testOnly *VarkaDecimalProductFormSuite *VarkaDecimalProductSuite
         *VarkaDecimalArithmeticSuite *VarkaDecimalPairSuite *VarkaExpressionCompilerSuite
         *VarkaCoverageSuite *VarkaWarmupReachSuite'                   -> [success]
@@ -1024,18 +1027,47 @@ Branch `varka-362a2-shortcut`.
                                                                       -> [success]
     grep -c 'Optional<Pair> productWords(' C/VarkaDecimalCompiler.java            -> 1
     dev/varka_emit.sh "x * y" --columns x:dec20s2,y:dec17s2   -> ends FusedOutput(0)
-    dev/varka_regen_generated.sh --all; python3 dev/varka_census.py --check   -> done; nothing
+    python3 dev/varka_census.py --check                               -> nothing
 
 **Done when** those print that and the gate and the option matrix pass. **Not here:** form C,
 the check, a proof file.
 
 #### Part 362a3, `[VARKA-362] Prove the product that fits 128 bits`
 
-Branch `varka-362a3-shortcut-proof`. Copy `VarkaProofFiles`'s shortcut layer from the branch
-(the first command below; 121 lines: the pair's split into `H` and the signed low word, the ring
-identity, the words modulo `2^128` with each wrap a named quotient, the bound by sign case, and the
-three lines, Velox's `P < 38`, the row's `P <= 38` and the sharp `P <= 39`), re-pointed at
-`PairMul`'s lowering. Regenerate `decimal128.smt2`.
+Branch `varka-362a3-shortcut-proof`. `PF` is
+`sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaProofFiles.java`.
+
+**B0** (sheet sweep, 28 November 2026; stop and report if one does not hold):
+
+    grep -c 'decimal128Shortcut' PF                                       -> 0
+    grep -c 'private static void decimal128Product' PF                    -> 1 (360b1p merged)
+    grep -c 'lower(PairMul ' C/varka/VarkaDecimalLowering.java           -> 1 or more (362a1)
+    grep -c 'Optional<Pair> productWords(' C/VarkaDecimalCompiler.java    -> 1 or more (362a2)
+    git -C /home/max/proj/vecbricks-varka rev-parse varka-362a-shortcut   -> 4ca896e0295...
+
+**What is copied.** The branch is far behind master and also carries the sum and product
+layers master now has, so copy from it only the method `decimal128Shortcut` (its Javadoc and
+body, 121 lines: the pair's split into `H` and the signed low word, the ring identity, the words
+modulo `2^128` with each wrap a named quotient, the bound by sign case, and the three lines,
+Velox's `P < 38`, the row's `P <= 38` and the sharp `P <= 39`) and its one call,
+`decimal128Shortcut(out, two64);`, placed after the last `decimal128...(out, two64);` call of
+`decimal128()`. Nothing else of the file. Re-pointed at `PairMul`'s lowering, two edits:
+
+1. The Javadoc's "the product of two pairs as {@code VarkaDecimalCompiler.pairProduct} builds
+   it" gains ", a {@code PairMul} of two words that {@code VarkaDecimalLowering} lowers to form
+   N (VARKA-362 11.4.2)".
+2. The text block's comment "; The shortcut layer (VARKA-362a): x * y over two pairs" becomes
+   "; The shortcut layer (VARKA-362a): PairMul's form N, x * y over two pairs", rewrapped within
+   100 columns.
+
+`sql/varka/proofs/README.md`: the `decimal128.smt2` entry, after its last layer, gains "; the
+shortcut layer: `PairMul`'s form N words equal to the product modulo `2^128`, a dropped cross
+term refuted, and exact at every `p1 + p2 <= 38`, past `2^127` at 39 (VARKA-362)".
+
+Regenerate `decimal128.smt2` with
+`VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'`
+before the commands below (`dev/varka_regen_generated.sh` does not write the proof files,
+`sql/varka/proofs/README.md`).
 
     git -C /home/max/proj/vecbricks-varka show varka-362a-shortcut:sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaProofFiles.java
 
@@ -1044,12 +1076,13 @@ three lines, Velox's `P < 38`, the row's `P <= 38` and the sharp `P <= 39`), re-
            "<solver> decimal128.smt2  <N> checks  <seconds> s  holds"; "FAILED" is a stop
     build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'                 -> [success]
 
-State both solvers' times before and after in the pull request. If a check answers `unknown` or
-passes 60 seconds, stop and report: that is full-strength work (the branch's first form of the
+State both solvers' times before and after in the pull request: run the `dev/varka_prove.sh` line
+once on master's `decimal128.smt2` before the copy, for the "before". If a check answers `unknown`
+or passes 60 seconds, stop and report: that is full-strength work (the branch's first form of the
 words' layer hung cvc5 until each wrap was a named quotient). *[E1 rework, 28 November 2026.]* By
-the owner's decision E1 such work is January 2027's: the claims that decide land in this
-part, the ones that do not move to part 362b3's January text with their solver output quoted,
-and nothing waits on them.
+the owner's decision E1 such work is January 2027's: the claims that decide land in this part, the
+ones that do not move to part 362b3's January text with their solver output quoted, and nothing
+waits on them.
 
 #### Part 362b1, `[VARKA-362] Add the 256-bit product's column sum to the pair product`
 
@@ -1129,6 +1162,7 @@ fuses here, so its line becomes a value check under `VarkaDecimalPairSuite.DEEP`
 **The failure only test 2 catches:** a check that reads the low pair alone (arrow-rs's defect).
 Plant it once (drop `upper` from the guard) and see test 2 fail.
 
+    dev/varka_regen_generated.sh --all     -> varka regen: done (step 3's coverage rows first)
     build/sbt 'catalyst/testOnly *VarkaDecimalProductSuite *VarkaCoverageSuite'   -> [success]
     build/sbt 'sql/testOnly *VarkaCoverageDifferentialSuite *VarkaDecimalBaselineQueriesSuite'
                                                                       -> [success]

@@ -251,7 +251,9 @@ Branch `varka-650a-count-benchmark`, from `origin/master`. Builder: Sonnet-class
 
 **The steps.**
 
-1. Write `VarkaCountBenchmark.java` as 4.1 says. License header from `VarkaFilterBenchmark.java`.
+1. Write `VarkaCountBenchmark.java` as 4.1 says, beside `VarkaFilterBenchmark.java` in the test
+   tree, `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/`. License header from
+   `VarkaFilterBenchmark.java`.
 2. Compile: `build/sbt sql/Test/compile` ends in `[success]`.
 3. `dev/lint-java` passes.
 4. The dry check, which builds both tables, runs every guard and times nothing:
@@ -282,8 +284,9 @@ Branch `varka-650a-count-benchmark`, from `origin/master`. Builder: Sonnet-class
    `...-runner-epyc7763-provenance.txt`; from the second, `...-runner-epyc7763-128bit-results.txt`
    and `...-runner-epyc7763-128bit-provenance.txt`. `VarkaMathBaselineBenchmark`'s four files
    are the model. Check each provenance file's `cpu:` line reads `AMD EPYC 7763`.
-7. The row's state in `m8/PLAN.md`: `**Started** (650a merged as #<n>, runs <id> and <id>; left:
-   650b, the stock arm)`, with one dated sentence quoting, from the 256-bit file, the
+7. The row's state in `m8/PLAN.md`: `**Started** (650a built on `varka-650a-count-benchmark`,
+   PR #<n> open, runs <id> and <id>; left: 650b, the stock arm)` (the lead writes "merged as
+   #<n>" at the merge), with one dated sentence quoting, from the 256-bit file, the
    `Relative` of the Varka arm in each of the three sections. Fill section 9 of this file.
 
 **The oracle.** The 256-bit results file holds three sections with the titles of 4.1, each

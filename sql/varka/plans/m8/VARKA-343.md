@@ -308,8 +308,8 @@ its `conversionRefusal` hunk differ (review 1, F3), and there was no variant for
 | 343b2a2 | `[VARKA-343] Cast FLOAT and DOUBLE to the integral types in three modes` | 780 | Sonnet-class | master after 343b2a1 and 343L; `varka-343b2a-r2` | 343b2a1, 343L |
 | 343b2b | `[VARKA-343] Convert DOUBLE and FLOAT to BIGINT on AVX2 by the integer assembled from the bits` | 560 | Sonnet-class | `varka-343b2b-r2` | 343b2a2 (so 343L) |
 | 343b3 | `[VARKA-343] Fuse time_from_seconds over a floating value` | 330 | Sonnet-class | master | 343b2b |
-| 343t | `[VARKA-343] Exhaust the split and the rounding to odd at half width` | 200 | Sonnet-class | master | nothing |
-| 343r | `[VARKA-343] Results: the floating casts on their kernels` | 40 | Sonnet-class | master | 343b3 |
+| 343t | `[VARKA-343] Exhaust the split and the rounding to odd at half width` | 120 | Sonnet-class | master | nothing |
+| 343r | `[VARKA-343] Results: the floating casts on their kernels` | 100 | Sonnet-class | master | 343b3 |
 | 343b2p | `[VARKA-343] Prove the truncated magic D2L inside its window` | 150 | January 2027, full strength; not a gate before then | master | nothing |
 | 343b2m | `[VARKA-343] Take D2L and F2L by the truncated magic under wideConversionForm=MAGIC` | 150 | January 2027, full strength; not a gate before then | `varka-343b2b-r2` | 343b2b, 343b2p |
 
@@ -359,12 +359,14 @@ reads git only):
 `option_arms` is left out on purpose: each of its digests runs over every coverage row, so it
 moves whenever a row is added.
 
-**The results procedure** (343r, 342r and 339r; the lead dispatches unless the builder has
-`gh` rights), for a class `<C>` whose files are under `<dir>` (`sql/core/benchmarks` or
-`sql/catalyst/benchmarks`):
+**The results procedure** (343r, 342r and 339r), for a class `<C>` whose files are under `<dir>`
+(`sql/core/benchmarks` or `sql/catalyst/benchmarks`). The builder stops at its local commit
+(`BUILD_SHEETS.md` 7), so the lead does what reaches GitHub: it opens the pull request
+(`open-pr.sh`), dispatches, pushes and posts the links. A builder whose task grants pushes and
+`gh` does those steps itself, through the same scripts.
 
-1. Open the pull request with the plan lines only (the predictions restated as "registered"),
-   so that the runs have a pull request number `<n>`.
+1. The builder commits the plan lines only (the predictions restated as "registered"); the
+   lead opens the pull request, so that the runs have a pull request number `<n>`.
 2. Dispatch at both widths:
 
         gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=<C> -f expected-cpu="AMD EPYC 7763"
@@ -928,7 +930,8 @@ compile at emit level 2 (VarkaMatrixRuns.CREDIT), where D2L declines until part 
    *ConformanceSuite'`: no test fails; then once more with `-Dvarka.matrix.config=useAVX=3`
    (`'set LocalProject("catalyst") / Test / javaOptions += "-Dvarka.matrix.config=useAVX=3"'`
    before the `testOnly`) for `*VarkaFloatConformanceSuite *VarkaDoubleConformanceSuite`: no
-   test fails (step 1d).
+   test fails (step 1d). Run command 4's regeneration before this command: `*ConformanceSuite`
+   reads `casts_fused.tsv` and `census.tsv`, and passes only once they are regenerated.
 4. `dev/varka_regen_generated.sh --all` (bare): its last line begins `varka regen: done`. Then:
    `grep -c '"family" : "Floating casts to integral types"' sql/varka/coverage.json` prints
    `8`; `grep -P '^(float|double)\t(byte|short|int)\t' sql/varka/plans/m8/casts_fused.tsv`
@@ -1189,7 +1192,9 @@ lowering is built here, so house rule VARKA-242 owes no proof.*
    failed or errored test is a stop.
 3. `flock "$VARKA_HEAVY_LOCK" build/sbt 'catalyst/testOnly *VarkaEmitterBudgetSuite
    *VarkaIrFuzzSuite *VarkaEmitterWideConversionSuite *VarkaEmitterFloatingCastSuite
-   *ConformanceSuite'`: no test fails (step 5's rule first).
+   *ConformanceSuite'`: no test fails (step 5's rule first). Run command 4's regeneration
+   before this command: `*ConformanceSuite` reads `casts_fused.tsv` and `census.tsv`, and
+   passes only once they are regenerated.
 4. `dev/varka_regen_generated.sh --all` (bare): last line begins `varka regen: done`; the
    bytes check prints `bytes: 0 committed shapes moved, 8 shapes added` (the four rows at both
    pinned widths, each `<declined>` at the oracle's unknown level, 343L's hand-off item 3;
@@ -1866,14 +1871,16 @@ matrix calls declined. Undo it.
    records it.
 6. `PLAN.md` row 343 and `VARKA-343.md` section 10, as the other parts.
 
-**Commands.** The compile (`[success]`); `flock "$VARKA_HEAVY_LOCK" build/sbt
-'catalyst/testOnly *VarkaExpressionCompilerSuite'` and `'sql/testOnly *VarkaFloatingLaneSuite
-*VarkaFloatingCastBaselineQueriesSuite *VarkaCoverageHarnessSuite'`: no test fails;
+**Commands, in order.** The compile (`[success]`); `flock "$VARKA_HEAVY_LOCK" build/sbt
+'catalyst/testOnly *VarkaExpressionCompilerSuite'`: no test fails;
 `dev/varka_regen_generated.sh --all` (bare): last line begins `varka regen: done`; `grep -c
 '"sql" : "time_from_seconds(' sql/varka/coverage.json` prints `2`; the bytes check: `bytes: 0
 committed shapes moved, 4 shapes added`; `python3 dev/varka_census.py --check` prints nothing,
 and `awk -F'\t' '$1=="time_from_seconds"{print $8}' sql/varka/plans/m8/census.tsv` prints
-`float,double` (column 8 of `census.tsv` is `fused_today`); `BUILD_SHEETS.md` 6.
+`float,double` (column 8 of `census.tsv` is `fused_today`); then `'sql/testOnly
+*VarkaFloatingLaneSuite *VarkaFloatingCastBaselineQueriesSuite *VarkaCoverageHarnessSuite'`: no
+test fails (the harness reads `coverage.json`, so it runs after the regeneration);
+`BUILD_SHEETS.md` 6.
 
 **Planted fault.** The guard's high end `Math.nextDown(...)` becomes the day itself
 (`(double) DateTimeConstants.NANOS_PER_DAY`): the session test's `s + 86400.0D` then answers
@@ -1885,6 +1892,7 @@ on the Varka side, and its `intercept` fails.
 
 - **Title:** `[VARKA-343] Exhaust the split and the rounding to odd at half width`. **Branch:**
   `varka-343t-twins` from master. **Builder:** Sonnet-class. **Size:** about 120 counted lines.
+  Follow `BUILD_SHEETS.md`.
 - **A correction to 3.2** (fix round, 28 November): 3.2 writes the second twin "unsigned 32-bit
   to `binary16` through a `binary32` intermediate". `binary16`'s largest finite value is
   65504, so every input from `2^23` up, the only ones the shift serves, rounds to infinity
@@ -1949,7 +1957,8 @@ does), each a parallel `LongStream` over the inputs asserting `splitTwin(v) == (
 bad input in hex, as `twins` of `VarkaEmitterFloatToIntegralSuite` does. Add the suite's line
 to `sql/varka/ci/sweeps.tsv`: `VarkaEmitterWideConversionSuite	java	varka.sweep	class	-
 varka-sweeps	the split and the rounding to odd at half width over every int; not yet timed`,
-tab-separated as its neighbours.
+tab-separated as its neighbours. Then `PLAN.md` row 343 and `VARKA-343.md` section 10, as the
+other parts (`BUILD_SHEETS.md` 7).
 
 **Checked in Python** (`scratch-343/check_twins_343t.py`, last line): `343t twins: the split
 equals (float) v on 787212 ints, 0 differ; round to odd through binary32 equals the integer
@@ -1959,9 +1968,9 @@ rounding to 11 bits on 787212 unsigned ints, 0 differ`; with the sticky bit drop
 **Commands.** The compile; `flock "$VARKA_HEAVY_LOCK" build/sbt 'catalyst/testOnly
 *VarkaEmitterWideConversionSuite'`: no test fails, `twinsWhole` skipped; then once with
 `'set LocalProject("catalyst") / Test / javaOptions += "-Dvarka.sweep=true"'` before it: no
-test fails or is skipped; its time replaces "not yet timed". **Planted fault:** in
-`roundToOddTwin` drop the sticky term (`t9 = u >>> 9`): `twinSlices` fails. **Not here:** any
-emitted code.
+test fails or is skipped; its time replaces "not yet timed"; `BUILD_SHEETS.md` 6. **Planted
+fault:** in `roundToOddTwin` drop the sticky term (`t9 = u >>> 9`): `twinSlices` fails. **Not
+here:** any emitted code.
 
 #### Part 343r: the measurement (build sheet, fix round)
 

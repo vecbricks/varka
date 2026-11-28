@@ -827,7 +827,8 @@ side by side. 332m last: it measures the code as it lands.
 
 **Landing the plan.** The new text of this file (sections 11 to 14 and the note at the top) goes
 to master first, in a plan-only pull request titled `[VARKA-332] Plan: land, prove and sweep the
-integral-interval casts`, which the lead opens.
+integral-interval casts`, which the lead opens. *Done: #1831 landed it; a builder adds nothing
+of it.*
 
 ### 11.3 Decisions taken here, each with its evidence
 
@@ -976,12 +977,17 @@ prints `1`.
 SPARK_LOCAL_IP=127.0.0.1`:
 
     build/sbt catalyst/Test/compile sql/Test/compile                   -> [success]
+    dev/varka_regen_generated.sh --all                                 -> exits 0
     build/sbt 'catalyst/testOnly *VarkaEmitterIntegralCastSuite *VarkaEmitterIntervalCastSuite'
         -> Passed: Total N, Failed 0, Errors 0   (N is printed; record it)
     build/sbt 'catalyst/testOnly *ConformanceSuite *VarkaExpressionCompilerSuite *VarkaFamilySwitchSuite *VarkaCastMatrixSuite'
         -> every suite passes
     build/sbt 'sql/testOnly *VarkaCoverageHarnessSuite *VarkaHarnessParitySuite *VarkaCoverageDifferentialSuite'
         -> every suite passes
+
+The regeneration runs right after the compile: step 2 took master's generated files, and
+`VarkaFamilySwitchSuite`, `VarkaCastMatrixSuite` and the two coverage suites read them, so they
+fail until it has run. Step 4 runs it again after any later edit.
 
 **The stop rule.** A failure whose message holds two different answers, Varka's against Spark's,
 is a wrong answer: stop, commit nothing more, report it. A conformance twin that finds no

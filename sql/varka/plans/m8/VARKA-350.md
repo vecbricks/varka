@@ -976,8 +976,9 @@ of `DC.cast` (the sources that are not a decimal), and `PLAN.md` 12.5 orders "35
 this file (sections 11 to 14 and the notes at its top, over 700 lines more than master's 893)
 goes to master first, in its own plan-only pull request titled "Plan: re-plan row 350's last
 parts for a Sonnet-class builder"; plan-only pull requests are exempt from the 1000-line cap,
-and the lead opens it. Each part's branch starts from a master that has it, and a part's pull request adds
-only the record its "Done when" names (a subsection of section 10).
+and the lead opens it. *Done: #1826 landed it.* Each part's branch starts from a master that has
+it, and a part's pull request adds only the record its "Done when" names (a subsection of
+section 10).
 
 **Not planned here, each with its home** (question 1 of section 12 asks the owner to confirm):
 
@@ -1282,7 +1283,8 @@ section 10 gains "10.5 Step 3, part 350a1n" with the text the branch's commit `a
 wrote for it (`git show a3c982c766f -- sql/varka/plans/m8/VARKA-350.md`), less its paragraph on
 the computed decimal's decline, plus one sentence: "The decline of a computed decimal of 17 or
 18 digits was dropped, since #1708 Spark truncates both backings exactly; step 1's test holds
-127.999999999999999 to 127 with Varka on and off", dated with the merge.
+127.999999999999999 to 127 with Varka on and off", dated the day the builder writes it (the lead
+adds "merged as #<n>" at the merge).
 
 **Not here.** The integral sources. Any floating target.
 
@@ -1754,7 +1756,9 @@ splices, scores and writes.
    two exact precisions to row 366 of `m9/PLAN.md`, and 350d, the planted fault and the cast
    rows' refinement in `decimal_refinement.smt2` to `m10/SCOPE.md` item 140 (a line added
    there, as the 27 November moves are written; the owner's answers 1 and 3 of section 12).
-4. `census_curated.txt` and `casts.tsv`'s semantics column for the decimal pairs say what fuses:
+4. `census_curated.txt` and `casts.tsv`'s semantics column for the decimal pairs say what fuses
+   (`casts.tsv` is generated: its semantics column is the note `cast_kind` returns in
+   `dev/varka_census.py`, so the edit goes there):
    the integer rules at every precision to 18, `DOUBLE` to precision 15, `FLOAT` to precision 7,
    both at scale 0, and name row 366 for the rest. Then `dev/varka_regen_generated.sh --all` and
    `python3 dev/varka_census.py --check`.
@@ -1844,7 +1848,8 @@ Each is written where named; the builder reads them there.
 - Never weaken a failing test, and never edit a generated file: the root `AGENTS.md`.
 - Benchmarks are committed files, baselines first: `sql/varka/AGENTS.md`, "Measurements, not
   adjectives". The baseline of this row is on master since #1572.
-- The gate is `pre-pr.sh`, the push is `open-pr.sh`: `ADDING_AN_EXPRESSION.md`, "Closing a row".
+- The gate is CI's Build and option matrix, `dev/varka_ops/pre-pr.sh` the local check before
+  the push, and the push is `open-pr.sh`: `dev/varka_ops/AGENTS.md`.
 - Java for new code and new suites: `sql/varka/AGENTS.md`, "Java code".
 
 ## 14. Stale against the tree, found while planning (28 November 2026)
