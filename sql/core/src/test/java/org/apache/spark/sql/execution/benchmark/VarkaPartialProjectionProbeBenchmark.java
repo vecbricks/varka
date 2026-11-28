@@ -21,9 +21,11 @@ package org.apache.spark.sql.execution.benchmark;
  * {@link VarkaPartialProjectionProbe} under a name Spark's benchmark runner takes. The runner,
  * {@code org.apache.spark.benchmark.Benchmarks}, runs only classes whose names end in
  * {@code Benchmark}, so {@code benchmark.yml} cannot dispatch the probe by its own name. This class
- * adds nothing: it runs the probe's queries, and its results file is named after this class
- * ({@code VarkaPartialProjectionProbeBenchmark-jdk25-results.txt}). It exists so that the probe can
- * be measured on the runner the row's decisions are read from (VARKA-613, question 10.3).
+ * adds nothing: it runs the probe's queries, and its results files are named after this class
+ * ({@code VarkaPartialProjectionProbeBenchmark-jdk25-results.txt}, and {@code -128bit-} at two
+ * lanes), where a laptop run of the probe itself writes {@code VarkaPartialProjectionProbe-}
+ * files. It exists so that the probe can be measured on the runner the row's decisions are read
+ * from (VARKA-613, question 3 of section 10). A broad dispatch ({@code class=*}) also runs it.
  */
 public class VarkaPartialProjectionProbeBenchmark extends VarkaPartialProjectionProbe {
 }
