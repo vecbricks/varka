@@ -1,0 +1,102 @@
+# VARKA-708 sheet sweep: six classes of builder-sheet error, found by the 357a1 trial
+
+Found by the trial of 28 November 2026: a cold Sonnet-class builder built part 357a1 from
+VARKA-357.md 5.1 alone (pull request #1847). It hit six classes of error:
+  1 order: a suite that reads a generated file runs before the regeneration that writes it
+  2 stale: the sheet asks for a file or an edit that master already holds
+  3 merged as #n: the builder is asked for a merge number before the pull request exists
+  4 hand lists: a hand-kept list the change touches is not named
+  5 tree: a class or path named in the wrong source tree, module or spelling
+  6 size: an estimate that the sheet's own items do not add up to
+
+Swept on master 9bdf5543f1f: every builder sheet of an unbuilt milestone-8 part (rows 332, 339,
+342, 343, 345, 346, 347, 350, 352, 356, 357, 358, 360 to 363, 597, 622, 623 and 650 to 652).
+Skipped: parts merged or in an open pull request (357a1 #1847, 358a2 #1833, 360a #1834,
+360b1 #1829, 346b1a #1832) and parts marked full strength or January 2027. The sheets of 339,
+358r, 623 and 652 needed no change. The template rules are in
+plans/README.md, "A part's build sheet".
+
+One line per fix: sheet and part | class | what changed.
+
+VARKA-347 11.2 "Landing the plan" | 2 | marked done: #1831 landed the plan text and load_verdict.py; a builder adds neither
+VARKA-347 11.8 (verdict script) | 2 | "It lands on master with this plan ... adds it" -> "It landed on master with this plan (#1831) ... added it"
+VARKA-347 appendix A | 2 | "The plan's own pull request adds it ... copy the block below" -> "added it (#1831) ... from the block below; a builder copies nothing"
+VARKA-347 347a step 2 | 4 | new bullet naming ADDING_AN_OPTION.md step 5's four hand-kept lists (C2_OPTIONS, FULL in VarkaTestReach.java, pairGroups, skips.tsv), which the picks touch none of: decide each for the two options, a list that cannot be decided is a stop
+VARKA-347 347d step 1 | 4 | the same four lists named for `decimalIntLane`, decided as in 347a step 2
+VARKA-352 11.2 "Landing the plan" | 2 | marked done: #1831 landed it; a builder adds nothing of it
+VARKA-332 11.2 "Landing the plan" | 2 | marked done: #1831 landed it; a builder adds nothing of it
+VARKA-332 332c step 3 | 1 | `dev/varka_regen_generated.sh --all` moved up to right after the compile, with a sentence: step 2 took master's generated files and VarkaFamilySwitchSuite, VarkaCastMatrixSuite and the two coverage suites read them, so they fail until it has run; step 4 runs it again
+VARKA-350 11.2 "Landing the plan" | 2 | marked done: #1826 landed it
+VARKA-350 350a1n done-when | 3 | the record's line "dated with the merge" -> dated the day the builder writes it, the lead adding "merged as #<n>" at the merge
+VARKA-350 350m step 4 | 4 | casts.tsv is generated: its semantics column is `cast_kind`'s note in dev/varka_census.py, so the edit goes there (the sheet named the generated file as the place to edit)
+VARKA-597 11.5 "Landing the plan" | 2 | marked done: #1826 landed it
+VARKA-360 360b1p | 1 | step (2) said dev/varka_regen_generated.sh --all rewrites decimal128.smt2; it does not (sql/varka/proofs/README.md): the step names VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'
+VARKA-360 360b2 | 1 | Commands: dev/varka_regen_generated.sh --all and the proof-file regeneration (VARKA_PROOFS_REGEN=true ... *VarkaProofFilesSuite) moved to the first lines, with a sentence that the coverage, bytes and cast suites fail until the first has run and VarkaProofFilesSuite until the second (360c1 and 360c2 read "As 360b2's", so they inherit it)
+VARKA-360 11.7 two-lane rule (all parts of 360-363) | 5 | `C/VarkaDecimalCompiler.java` -> `DC`: VARKA-360.md defines no `C`, only `DC`
+VARKA-360 11.9 item 2 (360b2's asm check) | 5 | dev/varka_emit.sh column spellings `x:decimal(18,4)`/`x:decimal(18,0)` -> `x:dec18s4`/`x:dec18s0` (the tool's spelling, decPsS; a comma splits the list)
+VARKA-361 361a | 1 | Commands: regeneration moved before the run of the coverage, bytes and warm-up suites, with a one-sentence reason
+VARKA-361 361p | 1 | Commands: step (2)'s proof-file regeneration named as VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite', and dev/varka_regen_generated.sh --all run after step (4) (coverage families become Proved), both first in the commands
+VARKA-361 361b | 1 | Commands: regeneration moved before the VarkaEmittedBytesSuite run (option_arms move)
+VARKA-361 361b | 4 | Named ADDING_AN_OPTION.md step 5's four hand-kept lists (C2_OPTIONS + changesC2 in VarkaMatrixSuite, FULL in VarkaTestReach, pairGroups in VarkaEmittedBytesSuite, skips.tsv), decided per option; the decimalStore grep the sheet relies on does not show them, decimalStore being in none
+VARKA-361 361c | 5 | dev/varka_emit.sh `x:decimal(15,2),y:decimal(15,2)` -> `x:dec15s2,y:dec15s2`
+VARKA-362 362a1 (and 362b1, 363b1, which reuse its suite list) | 4 | registry suites command gains VarkaVectorIRSharingSuite and VarkaFuzzTypesSuite (both enumerate node types; 360b1's list has them)
+VARKA-362 362a2 | 1 | Commands: regeneration moved first (it was last, after VarkaCoverageSuite), census check kept after
+VARKA-362 362a3 | 1 | "Regenerate decimal128.smt2" names its command, VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite', before VarkaProofFilesSuite runs (dev/varka_regen_generated.sh does not write the proof files)
+VARKA-362 362b2 | 1 | Commands: regeneration added as the first line (the sheet had none, yet adds coverage rows and runs VarkaCoverageSuite)
+VARKA-363 363a1 | 4 | registry suites command gains VarkaVectorIRSharingSuite and VarkaFuzzTypesSuite
+VARKA-363 363a2 | 1 | "Regenerate decimal_scale.smt2" names VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite', before the commands
+VARKA-363 363a3 | 1 | Commands: regeneration added first (none before; coverage family added, VarkaCoverageSuite run)
+VARKA-363 363b2 | 1 | Commands: regeneration added first (coverage rows, census cells)
+VARKA-363 363c1 | 1 | Commands: dev/varka_regen_generated.sh --all added first, then the proof-file regeneration (VARKA_PROOFS_REGEN=true ... *VarkaProofFilesSuite) for the claim decimal_scale.smt2 gains, before VarkaCoverageSuite and VarkaProofFilesSuite run
+VARKA-363 363c2 | 1 | Commands: dev/varka_regen_generated.sh --all added first, then the proof-file regeneration (VARKA_PROOFS_REGEN=true ... *VarkaProofFilesSuite) for the claim decimal_scale.smt2 gains, before VarkaCoverageSuite and VarkaProofFilesSuite run
+VARKA-363 363c3 | 1 | Commands: regeneration added first (step 3 said "Then the regeneration" but the commands ran VarkaCoverageSuite without it)
+VARKA-343 343b2a2 | 1 | command 3 runs *ConformanceSuite (reads casts_fused.tsv, census.tsv) before command 4's regeneration: added "run command 4's regeneration before this command" with the reason
+VARKA-343 343b2b | 1 | same as 343b2a2: command 3's *ConformanceSuite now runs after command 4's regeneration
+VARKA-343 343b3 | 1 | Commands: VarkaCoverageHarnessSuite (reads coverage.json) ran before the regeneration; the sql/testOnly line moved after the regeneration and census check, with the reason
+VARKA-343 343t | 6 | parts table said 200 counted lines, the sheet's own header says about 120; table set to 120
+VARKA-343 343r | 6 | parts table said 40; the sheet lists a ~60-line benchmark section plus ~40 plan lines; table set to 100
+VARKA-342 342e | 1 | "the regeneration" now names the bare `dev/varka_regen_generated.sh --all` in the ordered command list (paragraph rewrapped to 100 columns)
+VARKA-342 342q | 1 | same: "the regeneration" names the bare command
+VARKA-342 342e | 6 | parts table said 110, the sheet's header about 150; table set to 150
+VARKA-342 342q | 6 | parts table said 250, the sheet's header about 290; table set to 290
+VARKA-346 346b1b | 1 | proving steps 3-4 ran VarkaCoverageSuite and the harness/differential suites before step 5's regeneration; the regeneration is now step 3 (bare), the suites steps 4 and 5 (step 7, the size, unchanged)
+VARKA-346 346a | 1 | proving step 3 ran VarkaCoverageSuite and step 4 the session suites before step 6's regeneration; the regeneration and census check are now step 3, the suites 4-6, size 7; the in-sheet pointer "step 4" to the query suite now "proving step 5"
+VARKA-346 346c | 1 | proving steps 4-5 ran VarkaCoverageSuite, VarkaCastMatrixSuite (reads casts_fused.tsv) and the harnesses before step 7's regeneration; the regeneration is now step 4, the suites 5-7 (steps 8 and 9 and the split rule's "step 8" unchanged)
+VARKA-346 11.4 "Landing the plan" | 2 | said the plan's text "goes to master first, in its own plan-only pull request" that the lead opens; that is done: added "That pull request is merged (#1826, with #1830's fixes): no builder adds this file."
+VARKA-357 357a2 | 1 | command 5: `dev/varka_regen_generated.sh --all` runs before `VarkaCoverageSuite`
+VARKA-357 357a2 | 4 | step 3: `VarkaMathCompiler`'s `OWNERS` table stays, its six row-357 entries kept
+VARKA-356 356a2 | 1 | command 3: the regeneration runs before `VarkaCoverageSuite`
+VARKA-356 356a2 | 3 | 12.8: "356a2 merged as #<n>" becomes "built on `varka-356a2-atan2`, PR #<n> open"; the lead writes "merged as" at the merge
+VARKA-356 356a2 | 4 | step 3: `OWNERS` keeps its `atan2` entry
+VARKA-356 356a2 | 5 | step 2: `VarkaReference` named as a test class under `sql/catalyst/src/test`
+VARKA-356 356b | 1 | commands: the regeneration runs before the suites, `VarkaCoverageSuite` among them
+VARKA-345 345e | 2 | step 2: the plan file is master's `VARKA-345.md`, filled in place, not "the new" file
+VARKA-345 345e | 3 | 11.8: "345e merged as #<n>" becomes "built on `varka-345e-log1p-r2`, PR #<n> open"; the lead writes "merged as" at the merge
+VARKA-650 650a | 3 | step 7: "650a merged as #<n>" becomes "built on `varka-650a-count-benchmark`, PR #<n> open"
+VARKA-650 650a | 5 | step 1: `VarkaCountBenchmark.java` placed in the test tree, `sql/core/src/test/java/.../execution/benchmark/`
+VARKA-651 part 1 | 3 | step 8: "part 1 merged as #<n>" becomes "built on `varka-651a-filter-count`, PR #<n> open"; the lead turns it at the merge
+VARKA-651 part 1b | 3 | step 6: part 1b's own number written as "PR #<m> open"
+VARKA-651 part 2 | 3 | step 5: part 2's own number written as "PR #<k> open"
+VARKA-651 part 3a | 3 | step 8: part 3a's own number written as "PR #<p> (open)"
+VARKA-651 part 3b | 3 | step 5: part 3b's own number written as "PR #<n> open"
+VARKA-622 622a | 2 | the branch is made by hand: `VARKA-622.md` is on master, so `dev/varka_task_new.sh` refuses the row
+
+VARKA-356 356a2 | 4 | step 5 (reader check): the move names the `m.put` in `functions()` and `FUSED`'s second `Stream.of`
+VARKA-356 356a2 | 4 | step 6 (reader check): the second skips.tsv line is the `lanesOverride=16` twin; the census line replaces master's `atan2|...|ulp|367,356|Math`
+VARKA-362 362a3 | 1 | (reader check) the "before" solver times come from one prove run on master's file before the copy
+Listed, not edited (a fix would change the sheet's substance):
+
+- VARKA-597 597b step 9 | the command `build/sbt 'sql/testOnly *BaselineQueriesSuite *VarkaTwoLaneLong*Suite *VarkaBooleanOutput*Suite'`: `*VarkaTwoLaneLong*Suite` matches no suite on master 9bdf5543f1f (only VarkaTwoLaneLongBenchmark.java exists, and no queries suite reads it), so that glob runs nothing; which suite was meant is the planner's call
+- VARKA-350 13 and VARKA-597 12 (house rules) | "The gate is `pre-pr.sh`" / "the gate is `pre-pr.sh`": once #1849 merges, CI is the gate and pre-pr.sh a smoke test; reword after #1849 lands, not before (it would contradict master today)
+- VARKA-347 347b | the part widens DecimalColumn to the INT lane (no new IR record); the sheet runs VarkaReproductionSuite, VarkaEmitterBudgetSuite and VarkaWithChildrenSuite but not VarkaLaneTypeSuite or VarkaNodePropsSuite, which also walk node types by lane; whether they need a run is unverified without a JVM
+- VARKA-360 360b2/11.6 and VARKA-361 11.6 | "results/VARKA-612-refused.txt gains each new value row": that file is generated by VarkaCoverageSuite (VARKA_COVERAGE_REGEN); a reader may take it for a hand edit. Rewording the 11.6 tables to "regenerated" was left to the lead (it is the table's claim, not a sheet step).
+- VARKA-360 11.5 / VARKA-361 11.5 house rule | "then dev/varka_ops/pre-pr.sh <worktree> (it exits 0)": after #1849 this is a smoke test that does not regenerate; each sheet now names the regeneration itself, so the line was left as is. If #1849 renames the gate text, the lead may want to reword it to point at dev/varka_ops/AGENTS.md.
+- VARKA-343 343t | the sheet has no PLAN.md row edit, no section-10 outcome step and no "Follow BUILD_SHEETS.md" line, unlike its siblings; whether 343t follows BUILD_SHEETS.md 7 (row edit, outcome) is the lead's call, not a name or order fix.
+- VARKA-346 all sheets (346b1b, 346b2, 346a, 346c, 346p1) | they run bare `build/sbt` with no `flock "$VARKA_HEAVY_LOCK"` and end at `pre-pr-slot.sh` (a push-side gate), while 343/342/339's sheets follow BUILD_SHEETS.md (flock, stop at a local commit); which rule set the 346 sheets follow is not stated; a builder will guess.
+- VARKA-343 A.5.0 results procedure (343r, 342r, 339r) | step 1 "Open the pull request with the plan lines only" against A.10's "Do not ... push or open a pull request (BUILD_SHEETS.md 7)"; the sheets say the lead dispatches unless the builder has gh rights, but not who opens the PR.
+- VARKA-357 section 11 and VARKA-358 section 11 | the "357a1 merged as #<n>" and "358a2 merged as
+  #<n>" texts are left: both parts are in open pull requests (#1847, #1833), and #1847 adds its
+  record directly above the 357a1 line, so an edit there would conflict.
+- VARKA-356 356a2 (reader check) | the planted test asserts "the first [mismatch] must name `atan2(-0.0`", but in the listed pair order the first bare mismatch may be `(+0.0, -0.0)`; the assertion's wording is the planner's
+- VARKA-356 356a2 (reader check) | "about 300" counted lines in the parts table against roughly 150 to 200 from the sheet's own steps; not obviously wrong by the stop rule, left
+- VARKA-362 362a3 (reader check) | no B0 and no edit list for "re-pointed at `PairMul`'s lowering", and the branch `varka-362a-shortcut` is far behind master, so "copy the layer" must mean the method and its call only (`decimal128Shortcut`), not the file; also whether proofs/README.md gains a line; the planner's to write

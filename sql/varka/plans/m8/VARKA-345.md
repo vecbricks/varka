@@ -1466,8 +1466,8 @@ Steps:
         git checkout varka-345e-log1p-r -- sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMathPort.java sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMathPortSuite.java
 
    in the new worktree (about 240 changed lines in the two files).
-2. The plan: this file as it stands here is the new `VARKA-345.md`; fill 11.8. The branch's own
-   edits of `PLAN.md` and `VARKA-345.md` are not taken: they conflict with master, and this
+2. The plan: master's `VARKA-345.md` is the plan as it stands; fill 11.8 in it. The branch's
+   own edits of `PLAN.md` and `VARKA-345.md` are not taken: they conflict with master, and this
    file holds their text.
 3. In `PLAN.md`, row 345's text opens with 11.8's line.
 
@@ -1593,12 +1593,13 @@ asks it of every port, so it is done, by the lead (11.6). One question is left.
 
 ### 11.8 Outcome of the parts of this section
 
-To be written by each part. 345e opens row 345's text in `PLAN.md` with: "**Started**
-(*<date>*: 345e merged as #<n>: `log1p`'s port, `VarkaMathPort.log1p`, bit for bit
-`StrictMath.log1p` and `vfdlibm` 0.2.0 at 2, 4 and 8 lanes; five ports exist; left: the binding
-check's runs recorded, 345f)". The lead adds two lines: the summary of the 512-bit run of
-`VarkaMathPortSuite` on 345e's head (11.3, command 2), and the count of fused multiply-add
-instructions in the five ports' loops (11.6, item 2).
+To be written by each part. 345e opens row 345's text in `PLAN.md` with: "**Started** (*<date>*:
+345e built on `varka-345e-log1p-r2`, PR #<n> open: `log1p`'s port, `VarkaMathPort.log1p`, bit for
+bit `StrictMath.log1p` and `vfdlibm` 0.2.0 at 2, 4 and 8 lanes; five ports exist; left: the binding
+check's runs recorded, 345f)"; the lead writes "merged as #<n>" in place of "PR #<n> open" at the
+merge. The lead adds two lines: the summary of the 512-bit run of `VarkaMathPortSuite` on 345e's
+head (11.3, command 2), and the count of fused multiply-add instructions in the five ports' loops
+(11.6, item 2).
 
 ### 11.9 What in this plan and in the row's note is stale against the tree
 
