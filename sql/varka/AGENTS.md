@@ -29,18 +29,18 @@ reason) or which class does which step of a query: read `MAP.md` in this directo
 
 ## A row that already has a plan
 
-`dev/varka_task_new.sh` exits 1 with "this task has a plan", "branch ... already exists" or
-"<dir> already exists" (a worktree left from an earlier part). The cases it refuses are in
-`plans/README.md`, "A task's plan file".
+`dev/varka_task_new.sh <n> "<title>"` exits 1 with "this task has a plan", "branch ... already
+exists" or "<dir> already exists" (a worktree left from an earlier part); step 4 starts a part.
+The cases it refuses are in `plans/README.md`, "A task's plan file".
 
 1. Read the plan file whole: its sequencing (section 8) names the parts (`360a`, `360b`, ...)
    and the order they merge in, and its outcome (section 9) says which have landed.
 2. Check what master already holds: `git log origin/master --oneline --grep '\[VARKA-<n>\]'`.
 3. Check that no branch is in flight for the part: `git branch --list 'varka-<n>*'` and
    `dev/varka_worktree.sh list`. A branch someone else holds is theirs; ask before taking it.
-4. Make the worktree and the branch by hand from `origin/master`, named as
-   `.agents/pull-requests.md` says ("The branch"), then run `dev/varka_precommit.sh
-   --install-hook` in the new worktree.
+4. Run `dev/varka_task_new.sh <n> --part <part-id> --dry-run` from the main checkout, then
+   without `--dry-run`: a worktree on the branch the part's sheet names, from `origin/master`,
+   hooks installed. It refuses a held branch, or a sheet waiting on an unmerged part (`--help`).
 5. Continue the plan file that exists; do not start a second one. From here, steps 5 to 7 of
    "Starting a row" apply.
 

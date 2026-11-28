@@ -26,12 +26,13 @@ One branch for each pull request, each in a worktree of its own, cut from `origi
 | Branch | For |
 |---|---|
 | `varka-<n>` | row `<n>`, in the worktree `../varka-<n>`: what `dev/varka_task_new.sh` makes |
-| `varka-<n>-<topic>` | row `<n>`, made by hand (below), such as `varka-689-plan` |
+| `varka-<n>-<topic>` | row `<n>`: a part's, named by its sheet (`varka-357a1-calls`), or by hand |
 | `varka-<topic>` | a change that belongs to no row |
 | `varka-sync-apache-<mmdd>` | a sync of Apache Spark's master; the size check reads the prefix |
 
-A branch is made by hand when the row has a plan file already, so the script refuses, when it is
-the row's second pull request, or when the change is plan-only.
+A part of a row's plan takes the branch its sheet names ("**Branch:**"), and
+`dev/varka_task_new.sh <n> --part <part-id>` makes it and its worktree. A branch is made by hand
+when the change is no part of a plan: the row's second pull request, or a plan-only change.
 
 From the main checkout, with the script's own two steps:
 

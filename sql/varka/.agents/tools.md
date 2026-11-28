@@ -48,7 +48,9 @@ for the matrix: `flock ~/proj/.varka-locks/heavy.lock dev/varka_matrix.sh --conf
 ## Starting a row, worktrees and long jobs
 
 - `dev/varka_task_new.sh`: start a new row: a worktree and a branch off `origin/master`, the
-  plan file from the template, the hooks installed. It refuses a row that already has a plan.
+  plan file from the template, the hooks installed. It refuses a row that already has a plan;
+  `--part <part-id>` starts a part of that plan instead, on the branch the part's sheet names
+  (`--dry-run` prints what it would do).
   `[no JVM]` `dev/varka_task_new.sh 37 "weekofyear by the Thursday rule"`
 - `dev/varka_worktree.sh`: list the task worktrees, and remove the merged, clean ones.
   `[no JVM]` (uses `gh` when present) `dev/varka_worktree.sh list`
