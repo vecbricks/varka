@@ -502,7 +502,10 @@ def pr_size(base, head="HEAD", cwd=ROOT, branch=None):
     """(findings, the line to print, notes): the counted size of head against base."""
     if git(cwd, "rev-parse", f"{base}^{{commit}}").stdout == git(cwd, "rev-parse", head).stdout:
         return [], "pull request size: the head is its base; nothing to count", []
-    where = f"against {git(cwd, 'rev-parse', '--short=11', base).stdout.strip()}"
+    # Both revisions in the line: a count read from a gate's log is of the head the gate ran on,
+    # which a later commit leaves behind (#1847's gate printed 76, its pull request 90).
+    short = [git(cwd, "rev-parse", "--short=11", r).stdout.strip() for r in (head, base)]
+    where = f"in {short[0]} against {short[1]}"
     own = None
     if branch and branch.startswith(SYNC_BRANCH):
         own = sync_commits(base, head, cwd)
@@ -682,7 +685,15 @@ def size_selftest():
         under = pr_size(base, head, tmp)
         # A BEGIN that never closes: the whole file counts, not only the line before it.
         write(generated.DOCS, "prose\n<!-- BEGIN generated verification counts -->\n" + lines(50))
-        lone = {r[2]: r for r in size_rows(head, commit(), tmp)[0]}[generated.DOCS]
+        lone_head = commit()
+        lone = {r[2]: r for r in size_rows(head, lone_head, tmp)[0]}[generated.DOCS]
+        # A gate's count and a later one of the same branch differ by the commits between them,
+        # as #1847's 76 and 90 did; each line names the head it counted.
+        later = pr_size(base, lone_head, tmp)
+        heads = [git(tmp, "rev-parse", "--short=11", h).stdout.strip() for h in (head, lone_head)]
+        named_heads = [under[1], later[1]]
+        if f"in {heads[0]} against" in under[1] and f"in {heads[1]} against" in later[1]:
+            named_heads = []
         write("Big.scala", lines(SIZE_CAP))
         over = pr_size(base, commit(), tmp)
         # A sync: a commit of its own, Apache Spark's master merged with a conflict in A.java
@@ -805,6 +816,7 @@ def size_selftest():
         ("each file's counted lines", [wrong] if wrong else [], 0),
         ("the user's attributes file changes no count", [user_attrs] if user_attrs else [], 0),
         ("a pull request under the cap", under[0], 0),
+        ("each count names the head it counted", named_heads, 0),
         ("an unclosed BEGIN counts the file", [] if lone[0] == lone[1] > 50 else [lone], 0),
         ("a pull request at the cap", over[0], 1),
         ("the largest file named", [] if f"Big.scala ({SIZE_CAP})" in over[0][0] else [1], 0),
