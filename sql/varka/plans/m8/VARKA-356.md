@@ -864,7 +864,7 @@ and master lacks stay owed here: `atan2` (356)". Nine of the row's ten functions
 
 | part | what | counted lines | builder | waits on |
 | :--- | :--- | ---: | :--- | :--- |
-| 356a2 | `atan2` as `Math.atan2(y + 0.0, x + 0.0)` over the two-operand call node | about 300 | Sonnet-class | 358a2 of `VARKA-358.md`, which adds `MathBinary` |
+| 356a2 | `atan2` as `Math.atan2(y + 0.0, x + 0.0)` over the two-operand call node | about 200 (the sum of 12.5's steps; 300 before the sheet sweep of 28 November 2026) | Sonnet-class | 358a2 of `VARKA-358.md`, which adds `MathBinary` |
 | 356c | the exact suite on the Arm runner | about 25 | Sonnet-class | 356a2 |
 | 356b | `asin`, `acos` and `atan` call `Math`, as Spark's code does | about 40 | Sonnet-class | nothing: it starts from master, built by the default of 12.7, question 1 |
 
@@ -1040,7 +1040,9 @@ Every sbt line is run as
      zeros with the zeros, the ones and the infinities".
    - a test of the plant, in the form of `domainAtLessThanIsCaught`: the same pairs through
      `functions(FloatingFault.MATH_ATAN2_BARE)`'s `atan2` cell must give at least one
-     mismatch, and the first must name `atan2(-0.0` .
+     mismatch, and one of them must start `atan2(-0.0 (0x8000000000000000), base -1.0` (the pair
+     `(-0.0, -1.0)`, `-pi` against `pi`). It is looked for among all of them: in the order above
+     the first mismatch is `(+0.0, -0.0)`'s, which starts `atan2(0.0`.
 5. `VarkaMathCompilerSuite`: `atan2(y, x)` moves from `FUNCTIONS` to `FUSED` (delete its
    `m.put` in `functions()`, add `"atan2(y, x)"` to `FUSED`'s second `Stream.of`; the size
    assertion beside them holds unchanged).

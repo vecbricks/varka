@@ -92,8 +92,9 @@ shows). The Varka suites live beside Spark's:
 
     ./build/sbt "catalyst/testOnly *Varka*" "sql/testOnly *Varka*"
 
-The gate before a pull request is `dev/varka_ops/pre-pr.sh`; its rule and the
-steps around it are in [`dev/varka_ops/AGENTS.md`](dev/varka_ops/AGENTS.md).
+The gate before a pull request is CI's Build and option matrix; what a push needs
+locally, including the smoke test `dev/varka_ops/pre-pr.sh` and when its `--full` gate applies,
+is in [`dev/varka_ops/AGENTS.md`](dev/varka_ops/AGENTS.md).
 `dev/varka_gate.sh` is not that gate. It is a full local run in one command: compile, the Varka
 suites at the host's vector width and at 128 bits, the javadoc build, the
 linters and the quote check, each step logged, one summary table. After the

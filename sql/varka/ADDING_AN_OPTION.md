@@ -32,8 +32,9 @@ render as the empty string and every older variant renders as it did before.
 
 ## The path
 
-**1. Declare the option** in `E/VarkaEmitOptions.java`, at six places, each time after
-`uncountedMainLoop`, the last component:
+**1. Declare the option** in `E/VarkaEmitOptions.java`, at six places, each time after the
+record's last component, which
+`sed -n '/^public record VarkaEmitOptions(/,/) {$/p' <the file> | tail -1` prints:
 
 | place | what to add |
 | :--- | :--- |
@@ -67,7 +68,9 @@ does. Put a comment above the entry that says why the option exists.
 `E/VarkaBodyEmitter.java` is how the sibling is read). An option nothing reads passes every suite.
 
 > *Check:* `dev/varka_emit.sh "year(d)" --options demoOption=true` prints other bytes or op counts
-> than the same line without `--options`, for an expression the option should change.
+> than the same line without `--options`, for an expression the option should change: the bytes
+> that move are those your reading site emits (the sibling's, `emitUncountedStride`, adds an
+> `invokestatic` and an `imul` to the loop's step).
 
 **4. Test both values** in a suite named `Varka...Suite`, so the matrix finds it:
 `T/java/.../VarkaUncountedMainLoopSuite.java` is the model (the emitted structure under the arm,
@@ -138,8 +141,9 @@ this list of places that need nothing:
 * `dev/varka_kernel_history.sh` and `T/java/.../VarkaKernelHistoryProbe.java`: examples in
   comments of a tool the sibling was built for;
 * `sql/varka/plans/` and `sql/varka/skills/`: the sibling's task record (yours is your task's
-  plan file, and a skills section if the work taught a lesson).
+  plan file, and a skills section if the work taught a lesson); `sql/varka/plans/m8/results/`
+  quotes audits that named `demoOption`.
 
 `DEFAULTS` holds no names, so no search finds it: `VarkaEmitOptionSuite` checks it (step 2).
 
-> *Check:* the two searches, then `dev/varka_gate.sh`, the standing gate.
+> *Check:* the two searches. What a push needs besides: `dev/varka_ops/AGENTS.md`.

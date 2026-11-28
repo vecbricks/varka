@@ -62,8 +62,10 @@ The body's rules are in the header of `dev/varka_msg_check.py`.
 
 ## The gate, the review and the push
 
-Read `dev/varka_ops/AGENTS.md`: it holds the rule of the one gate, `dev/varka_ops/pre-pr.sh`,
-and the steps that open or fix a pull request.
+Read `dev/varka_ops/AGENTS.md`: it holds the rule of what a push needs (CI's Build and the option
+matrix are the gate; `dev/varka_ops/pre-pr.sh` is a smoke test of the branch's own suites that
+writes the stamp the push scripts ask for, and `--full` its optional full gate), and the steps
+that open or fix a pull request.
 
 ## Who merges
 
