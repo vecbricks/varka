@@ -1,5 +1,20 @@
 # VARKA-360: 128-bit decimal add and subtract, and the widening casts
 
+**Parts landed, on master `5d79844bbe5` (28 November 2026).** A builder re-checks this before
+taking a part (`sql/varka/AGENTS.md`, "A row that already has a plan"):
+`git log origin/master --oneline --grep '\[VARKA-360\]'`,
+`gh pr list -R vecbricks/varka --search 'VARKA-360 in:title' --state all` and
+`git branch --list 'varka-360*'`. The table of 11.1 is of master `6dafb8bd2f6`.
+
+- Merged: the plans, #1213 and #1825; the spike, #1799 (`varka-360a-spike`); and row 697's
+  chain cap, #1798, which 360c2 waits on.
+- Open pull requests: #1834, class U's sums (`varka-360a-sums`); #1829, 360b1
+  (`varka-360b1-widemul`).
+- Built, no pull request: the `BIGINT` cast (`varka-360a-bigint-cast`, stacked on #1834). The
+  branches `varka-360b2-stack` and `varka-360c1-check` exist with no pull request: ask whose
+  they are before taking 360b2 or 360c1.
+- Not on master: 360s, 360b1p, 360b2, 360c1, 360c2, 360d and 360e.
+
 ## 0. What exists now (admission check)
 
 From master at `6e207c226fb` for Spark's sources and the plans, row 347's local branches for the

@@ -39,6 +39,9 @@ Do this before any edit. The function's name is `<f>` below; the commands start 
    `grep -nw '<f>' sql/varka/plans/m*/PLAN.md sql/varka/plans/m10/SCOPE.md`, and if no table row
    names it, `grep -rnw '<f>' sql/varka/plans/m9 sql/varka/plans/m10`: a row often names a group
    of functions, and the row plans (`VARKA-<n>.md`) list the functions with the row's number.
+   An `out` function's later row is named in `plans/m9/VARKA-654.md` (the census of the zoned
+   `TIMESTAMP`) and beside its `LTZ` entry in `NAME_EXCLUSIONS` of
+   `dev/varka_census.py`.
 4. **Read the row.** A table row is `| number | text | provenance | size |`. The first bold word
    of the text is the state: `Filed`, `Planned`, `Started`, `Done in part`, `Done`, `Withdrawn`
    or `Moved to milestone <n>` (then the row lives in that milestone's table). The provenance
@@ -89,7 +92,10 @@ Two rules of the long lane that the int lane does not have:
   `dividendBound` of at most `EXACT_DIVIDEND_BOUND` (2^52). Either the type proves it (a `TIME`
   is under a day), or the arm wraps the child in a `GuardedRange` over the bound, and a batch
   with a value outside it goes to Spark. `VarkaTimeCompiler.dayTimeToLong` is the worked example;
-  `VarkaNodeCompiler.floorDivLong` and `truncDivLong` are the helpers. A guarded kernel carries a
+  `VarkaNodeCompiler.floorDivLong` and `truncDivLong` are the helpers. They are exact over every
+  long with no guard, but only for an even divisor holding at least `2^12` (a day's microseconds,
+  `2^13 * 10,546,875`); any other they refuse with an exception (a second's `10^6 = 2^6 * 15,625`),
+  so guard its dividend as `dayTimeToLong` does a unit finer than a day. A guarded kernel carries a
   `domain` in step 7.
 - **A function declines every input type it does not lower.** Read the Catalyst expression's
   `inputTypes`: one that admits "any timestamp" also admits the zoned and the nanosecond types,
@@ -138,8 +144,9 @@ function's class to find the family). Match the Catalyst tree, compile the child
 node, or decline with a reason. A wrong decline costs speed; a wrong acceptance, answers.
 Check (**JVM**): `dev/varka_emit.sh "<expression>" --columns <name>:<type>`. Done when the
 entry's line ends `FusedOutput(<n>)`; `ResidualOutput - <reason>` is the compiler's own decline.
-The type spellings are the `columnType` switch of `VarkaEmitDump.java`; `TIMESTAMP_NTZ` has none
-today (row 707 of `m8/PLAN.md`), so check such a column by its test instead:
+The type spellings are the `columnType` switch of
+`sql/catalyst/src/test/java/.../codegen/varka/VarkaEmitDump.java`, listed in the header of
+`dev/varka_emit.sh`; an NTZ column is `--columns ntz:timestamp_ntz`. A test checks it too:
 `build/sbt 'catalyst/testOnly *VarkaExpressionCompilerSuite -- -z "<words of the test name>"'`.
 
 **4. Emit it.** The compile errors of step 2 list the sites in the walk and the two emitters
@@ -214,13 +221,11 @@ Each prints its usage when run with no argument. `<w>` is the worktree's directo
    at `0 finding(s)`) fails a row that has a `[VARKA-<n>]` commit and no state; the gate and
    CI run it.
 2. **Commit.** `dev/varka_precommit.sh --install-hook` once per clone installs the hooks.
-3. **Gate.** `dev/varka_ops/pre-pr-slot.sh <w>` (**JVM**, long: run it as a background command
-   and wait for its exit). It queues `pre-pr.sh`, the one gate: merge master, regenerate, the
-   linters, the push check, the sweep of the changed suites. Done at `pre-pr: passed on <sha>`;
-   on `pre-pr: FAILED at <step>` read the log it names, fix, commit, gate again. Never push on a
-   hand-picked subset of checks.
+3. **Check.** What a push needs locally, and when the optional
+   `dev/varka_ops/pre-pr-slot.sh <w>` applies: `dev/varka_ops/AGENTS.md`, "CI is the gate, not
+   the laptop".
 4. **Review.** `/code-review high` on the branch, one round of fixes for the findings you
-   verify, the gate again if that round committed, then
+   verify, step 3 again if that round committed, then
    `dev/varka_ops/mark-reviewed.sh <w> high <findings-file>`.
 5. **Open the pull request.** Never `git push` by hand.
    `dev/varka_ops/open-pr.sh <w> <branch> <absolute-body-file> <lock-name> "[VARKA-<n>] <goal>"`

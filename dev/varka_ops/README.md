@@ -8,7 +8,9 @@ arguments.
 
 ## The flow
 
-1. **Gate.** `pre-pr-slot.sh <worktree>` waits for a free slot, then runs `pre-pr.sh`:
+1. **Gate.** Optional: CI is the gate, and `AGENTS.md` ("CI is the gate, not the laptop") says
+   what a push needs locally and when to run this one. `pre-pr-slot.sh <worktree>` waits for a
+   free slot, then runs `pre-pr.sh`:
    merge `origin/master`, the push check's R1 text check (seconds: a test registry lacking a new
    IR node fails before the regen), regenerate the generated files (or skip that, below),
    `extra-gate.sh` (lint-java, Error Prone, lint-scala, the invariant and proof suites),

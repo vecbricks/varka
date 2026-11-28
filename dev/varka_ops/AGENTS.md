@@ -5,9 +5,11 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 
 ## Rules the tools enforce, and why
 
-- **Gate before every push.** `pre-pr.sh` through `pre-pr-slot.sh`, never a hand-picked subset.
-  Three of the red matrices of 22 November 2026 were option arms nobody had run locally. It is
-  the one gate: `dev/varka_gate.sh` runs the suites locally and gates no push.
+- **CI is the gate, not the laptop** (the owner, 25 November 2026): the Build and the option
+  matrix verify a push. Locally, run the part's narrow suites, `dev/varka_regen_generated.sh
+  --all` if a generated file's input changed, the linters and `dev/varka_precommit.sh`, and
+  `/code-review high`. `pre-pr.sh` is optional: when CI cannot run, or the owner asks. The push
+  scripts still refuse a head without its stamp (row 708, `m8/PLAN.md`).
 - **Review once, then stamp.** `/code-review high` with the branch name, one triaged fix round,
   then `mark-reviewed.sh` on the head that round produced. Do not review to zero findings.
 - **Never `git push` by hand.** Use `open-pr.sh`, `push-ci.sh` or `push-no-ci.sh`; they check
@@ -39,9 +41,9 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 ## Opening or fixing a pull request
 
 1. Commit; the worktree must be clean.
-2. `pre-pr-slot.sh <worktree>`, run as a background command; wait for its exit.
-3. On `FAILED at <step>`, read the log the line names, fix, commit, go to 2.
-4. `/code-review high` on the branch, one fix round, then gate again if it committed.
+2. The local checks of "CI is the gate" above (`pre-pr-slot.sh <worktree>` only as it says).
+3. On a failure, read its log, fix, commit, go to 2.
+4. `/code-review high` on the branch, one fix round, then step 2 again if it committed.
 5. `mark-reviewed.sh <worktree> high <findings-file>`.
 6. New PR: `open-pr.sh` with an absolute body path whose body records the review; then
    `start-waiter.sh` with the Build's run id. Fix: `push-ci.sh <worktree> <branch> <pr>`.

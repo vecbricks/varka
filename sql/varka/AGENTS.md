@@ -35,9 +35,12 @@ reason) or which class does which step of a query: read `MAP.md` in this directo
 
 1. Read the plan file whole: its sequencing (section 8) names the parts (`360a`, `360b`, ...)
    and the order they merge in, and its outcome (section 9) says which have landed.
+   Its state table can be stale: steps 2 and 3 decide which parts are open.
 2. Check what master already holds: `git log origin/master --oneline --grep '\[VARKA-<n>\]'`.
 3. Check that no branch is in flight for the part: `git branch --list 'varka-<n>*'` and
    `dev/varka_worktree.sh list`. A branch someone else holds is theirs; ask before taking it.
+   Take a part marked for a Sonnet-class model whose waits are merged; a part marked "the lead"
+   or "full strength" is not taken without the owner's word.
 4. Make the worktree and the branch by hand from `origin/master`, named as
    `.agents/pull-requests.md` says ("The branch"), then run `dev/varka_precommit.sh
    --install-hook` in the new worktree.
@@ -55,7 +58,8 @@ reason) or which class does which step of a query: read `MAP.md` in this directo
    `dev/varka_matrix_bins.py`.
 2. Find the failing unit. The "Option matrix: report" job's summary lists each configuration's
    result. The red bin's artifact `varka-option-matrix-<bin>`
-   (`gh run download <run id> -R <owner>/<repo> -n varka-option-matrix-<bin>`) holds
+   (`gh run download <run id> -R vecbricks/varka -n varka-option-matrix-<bin>`; the runs:
+   `gh run list -R vecbricks/varka --workflow varka-option-matrix.yml`) holds
    `<bin>-failed/units.txt`, one line `exit <status>: <configuration>|<module>|<suites>` for each
    unit that failed.
 3. Read the message: in the same artifact, the files `run.log` and `junit/*.xml` under
