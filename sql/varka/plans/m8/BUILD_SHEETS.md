@@ -72,6 +72,10 @@ their output. A variable is checked by name, `echo "$VARKA_HEAVY_LOCK"`.
 - After any merge of master into your branch, or any rebase, run
   `dev/varka_regen_generated.sh --all` (bare). If its first line says "no JVM regeneration owed"
   after a rebase, report it: the files were not regenerated.
+- A suite that reads a generated file (`VarkaCoverageSuite`, `VarkaWidthAuditSuite`,
+  `VarkaEmittedBytesSuite`, the census check and the like) fails on a change that moves the
+  file until `dev/varka_regen_generated.sh --all` has run on it. Run the regeneration before such
+  a suite, even where a sheet lists the suite first.
 - A sheet that says a generated file stays unchanged means `git diff --exit-code -- <file>`
   exits 0 after the sheet's last test run. Anything else is a stop.
 
@@ -118,7 +122,8 @@ changed files: `git diff --name-only --diff-filter=ACM origin/master...HEAD | xa
   only the file, directly after the member it is used with.
 - **No push, no pull request, no workflow dispatch, no comment on GitHub.** Stop at the local
   commit and report: the branch, the commit hash, the commands you ran with their results, the
-  size count `dev/varka_push_check.py` printed, and every stop rule you met.
+  size count `dev/varka_msg_check.py size` prints (the push check's own count can differ), and
+  every stop rule you met.
 
 ## 8. Stopping
 
@@ -127,7 +132,8 @@ Each sheet lists its own stop rules. These apply to every sheet:
 - a premise grep that does not match;
 - a test the sheet expects to pass that fails, or one it expects to fail that passes;
 - a generated file that moves where the sheet says it does not;
-- a size count over the sheet's estimate by more than half, or over 900;
+- a size count over the sheet's estimate by more than half, or over 900 (the count is the
+  counted lines `dev/varka_msg_check.py size` prints; a count under the estimate is no stop);
 - an open pull request the sheet lists that has merged since the sheet was written, and whose
   changes conflict with yours: merge master, run `dev/varka_regen_generated.sh --all`, rerun the
   sheet's tests, and continue only if they pass as the sheet says;

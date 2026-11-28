@@ -914,7 +914,8 @@ null. Run it once before step 2's null rule is added: it must fail there.
     build/sbt 'catalyst/testOnly *VarkaPairMulSuite'                  -> Passed: Total 4, Failed 0
     build/sbt 'catalyst/testOnly *VarkaNodePropsSuite *VarkaLaneTypeSuite *VarkaIrFuzzSuite
         *VarkaWithChildrenSuite *VarkaSmtNodesSuite *VarkaEmitCostSuite *VarkaEmitterBudgetSuite
-        *VarkaRangeAnalysisSuite *VarkaReproductionSuite'             -> [success]
+        *VarkaRangeAnalysisSuite *VarkaReproductionSuite *VarkaVectorIRSharingSuite
+        *VarkaFuzzTypesSuite'                                         -> [success]
     python3 dev/varka_push_check.py                                   -> its R1 names no missing fixture
     dev/varka_regen_generated.sh --all                                -> varka regen: done
 
@@ -1015,8 +1016,10 @@ Branch `varka-362a2-shortcut`.
    classes.
 6. The warm-up: add the shortcut to the long block as `VarkaWarmupReachSuite` asks.
 
-**Commands.**
+**Commands.** The regeneration of step 4 runs first: `VarkaCoverageSuite` and the census check
+compare the generated files with what they render, and fail until it has run.
 
+    dev/varka_regen_generated.sh --all                                -> varka regen: done
     build/sbt 'catalyst/testOnly *VarkaDecimalProductFormSuite *VarkaDecimalProductSuite
         *VarkaDecimalArithmeticSuite *VarkaDecimalPairSuite *VarkaExpressionCompilerSuite
         *VarkaCoverageSuite *VarkaWarmupReachSuite'                   -> [success]
@@ -1024,7 +1027,7 @@ Branch `varka-362a2-shortcut`.
                                                                       -> [success]
     grep -c 'Optional<Pair> productWords(' C/VarkaDecimalCompiler.java            -> 1
     dev/varka_emit.sh "x * y" --columns x:dec20s2,y:dec17s2   -> ends FusedOutput(0)
-    dev/varka_regen_generated.sh --all; python3 dev/varka_census.py --check   -> done; nothing
+    python3 dev/varka_census.py --check                               -> nothing
 
 **Done when** those print that and the gate and the option matrix pass. **Not here:** form C,
 the check, a proof file.
@@ -1035,7 +1038,10 @@ Branch `varka-362a3-shortcut-proof`. Copy `VarkaProofFiles`'s shortcut layer fro
 (the first command below; 121 lines: the pair's split into `H` and the signed low word, the ring
 identity, the words modulo `2^128` with each wrap a named quotient, the bound by sign case, and the
 three lines, Velox's `P < 38`, the row's `P <= 38` and the sharp `P <= 39`), re-pointed at
-`PairMul`'s lowering. Regenerate `decimal128.smt2`.
+`PairMul`'s lowering. Regenerate `decimal128.smt2` with
+`VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'`
+before the commands below (`dev/varka_regen_generated.sh` does not write the proof files,
+`sql/varka/proofs/README.md`).
 
     git -C /home/max/proj/vecbricks-varka show varka-362a-shortcut:sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaProofFiles.java
 
@@ -1129,6 +1135,7 @@ fuses here, so its line becomes a value check under `VarkaDecimalPairSuite.DEEP`
 **The failure only test 2 catches:** a check that reads the low pair alone (arrow-rs's defect).
 Plant it once (drop `upper` from the guard) and see test 2 fail.
 
+    dev/varka_regen_generated.sh --all     -> varka regen: done (step 3's coverage rows first)
     build/sbt 'catalyst/testOnly *VarkaDecimalProductSuite *VarkaCoverageSuite'   -> [success]
     build/sbt 'sql/testOnly *VarkaCoverageDifferentialSuite *VarkaDecimalBaselineQueriesSuite'
                                                                       -> [success]

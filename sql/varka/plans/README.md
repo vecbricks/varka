@@ -42,3 +42,30 @@ The script reads the row from `origin/master`. Two cases it does not cover:
 - **No task table holds the row yet.** The script falls back to the newest `m<k>/PLAN.md`, which
   is milestone 9's, not the milestone in flight. File the row in its table first, by a plan-only
   pull request, then run the script.
+
+## A part's build sheet
+
+A plan that hands a part to another agent gives it a build sheet: the part's branch, title,
+builder, size, steps and commands in order (`m8/BUILD_SHEETS.md` holds the rules milestone 8's
+sheets share; `m8/VARKA-357.md` 5 is a sheet of the later form). The cold builder of part 357a1,
+on 28 November 2026, lost time on six slips (`m8/results/VARKA-708-sheet-sweep.txt` lists them and
+the sweep that fixed them in milestone 8's sheets), so a sheet:
+
+1. **Regenerates before it reads.** A suite that reads a generated file (`coverage.json`,
+   `emitted_bytes.json`, `width_audit.json`, `types.tsv`, the census and cast tables, the
+   generated blocks of `docs/sql-varka.md`; `dev/varka_regen_generated.sh` lists them in its
+   order) fails until `dev/varka_regen_generated.sh --all` has run on the change. The sheet runs
+   that command before such a suite, or says the suite passes only after it.
+2. **Asks only for what master lacks.** Before handing the sheet out, check each "add this file"
+   and each edit it names against `origin/master`; drop or reword what is already there.
+3. **Leaves "merged as #n" to the lead.** The builder writes "built on `<branch>`, PR #<n> open"
+   once the pull request exists; the lead writes "merged as #<n>" at the merge.
+4. **Names every hand-kept list the change touches**, or says the list stays: the tables of
+   `sql/varka/ADDING_AN_EXPRESSION.md` ("What a port touches") and `ADDING_AN_OPTION.md` (step
+   5), and, for a new IR record, the suites that walk every node type
+   (`git grep -l -E 'getPermittedSubclasses|a node type was added' sql/catalyst/src/test`).
+5. **Gives each class its tree.** A path the sheet names is checked with `git ls-files`: main or
+   test, and which module (`VarkaReference` is a test class of catalyst).
+6. **Estimates its size in counted lines**: what `dev/varka_msg_check.py size` prints, added plus
+   removed lines of hand-written source, text and data, no generated or results file. The
+   estimate is the sum of the sheet's own steps; the trial's ~220 came out at 90.
