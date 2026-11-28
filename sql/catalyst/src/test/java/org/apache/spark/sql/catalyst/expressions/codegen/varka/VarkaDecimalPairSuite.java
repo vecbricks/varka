@@ -32,6 +32,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 
+import scala.runtime.BoxedUnit;
+
 import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.vector.DecimalVector;
 import org.junit.jupiter.api.DisplayName;
@@ -39,9 +41,13 @@ import org.junit.jupiter.api.Test;
 
 import scala.jdk.javaapi.CollectionConverters;
 
+import org.apache.spark.sql.catalyst.expressions.Add;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
+import org.apache.spark.sql.catalyst.expressions.GreaterThan;
+import org.apache.spark.sql.catalyst.expressions.IsNull;
+import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaPredicate;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
@@ -50,12 +56,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
 import org.apache.spark.sql.util.ArrowUtils;
 
 /**
  * The comparisons and null tests of decimals wider than 18 digits (`m8/VARKA-359.md` 3 item 2),
+ * and the sums and differences under them and as outputs (`m8/VARKA-360.md` 3 item 1),
  * compiled from SQL by the real compiler, each value read as the two words of its unscaled value
  * ({@code DecimalWords.compare}), and run over Arrow decimal vectors at the word edges: a low
  * word with its sign bit set under a high word of 0 (where a signed low compare is wrong), equal
@@ -286,7 +294,8 @@ public final class VarkaDecimalPairSuite {
 
   @Test
   @DisplayName("the null tests of a wide column, of a widening cast, a choice, a pick, a negation "
-      + "or an abs over one read its validity, and a wide sum or lowering cast declines")
+      + "or an abs over one read its validity, and a sum capped at 38 digits or a lowering "
+      + "cast declines")
   void nullTests() {
     var t = new DecimalType(20, 2);
     for (String sql : List.of("a IS NULL", "a IS NOT NULL", "CAST(a AS DECIMAL(38, 2)) IS NULL",
@@ -296,8 +305,9 @@ public final class VarkaDecimalPairSuite {
         "abs(b) IS NOT NULL")) {
       check(sql, t, new DecimalType(38, 2));
     }
-    // Each can raise, or null a row whose leaves are valid: a sum by overflowing, and a
-    // lowering cast likewise.
+    // Each can raise, or null a row whose leaves are valid: a sum Spark caps at 38 digits, here
+    // DECIMAL(39, 2) exact, by overflowing, and a lowering cast likewise. A sum within 38 digits
+    // cannot, and its null test fuses (wideSumsAndDifferences).
     for (String sql : List.of("(a + b) IS NULL", "CAST(b AS DECIMAL(20, 2)) IS NULL")) {
       String reason = decline(sql, t, new DecimalType(38, 2));
       assertTrue(reason.contains("row"), () -> sql + ": " + reason);
@@ -564,14 +574,298 @@ public final class VarkaDecimalPairSuite {
     }
   }
 
+  /** Runs {@code body} with {@code spark.sql.ansi.enabled} set to {@code ansi}. */
+  private static void inMode(boolean ansi, Runnable body) {
+    withConf(SQLConf.ANSI_ENABLED().key(), Boolean.toString(ansi), body);
+  }
+
+  /** Runs {@code body} with the SQL config {@code key} set to {@code value}. */
+  private static void withConf(String key, String value, Runnable body) {
+    SQLConf conf = SQLConf.get().clone();
+    conf.setConfString(key, value);
+    SQLConf.withExistingConf(conf, () -> {
+      body.run();
+      return BoxedUnit.UNIT;
+    });
+  }
+
+  /**
+   * The sums and differences past 18 digits whose exact type is within 38 (VARKA-360's class U):
+   * the forms below over every pair of the word edges and the null patterns, at 2, 4 and 8 long
+   * lanes, each answer held to Spark's own expression under ANSI and under LEGACY, and
+   * {@code try_add} and {@code try_subtract} for TRY. Each form reads the sum's words through a
+   * comparison, against an operand, against zero, and {@code (a + b) - b = a}, which a wrong
+   * carry in either word fails; {@link #storedSumsAndDifferences} reads them as an output.
+   * {@code DECIMAL(37, 2)} operands give a 38-digit result, so values of 35 to 37 digits are
+   * among the edges.
+   */
+  @Test
+  @DisplayName("a wide sum or difference at one scale answers as Spark's in every mode, on the "
+      + "word edges, from DECIMAL(19, 2) to DECIMAL(38, 2)")
+  void wideSumsAndDifferences() {
+    record Types(DecimalType ta, DecimalType tb) { }
+    var forms = List.of("a + b < b", "a - b > a", "a + b > 0", "a - b <= 0", "a + b = b",
+        "try_add(a, b) < a", "try_subtract(a, b) >= b", "(a + b) IS NULL", "(a - b) IS NOT NULL",
+        // The sum under the pair's negation, choice and coalesce (VARKA-359's forms).
+        "-(a + b) > 0", "IF(a > b, a + b, a) > 0", "coalesce(a + b, b) > 0");
+    for (Types t : List.of(new Types(new DecimalType(18, 2), new DecimalType(18, 2)),
+        new Types(new DecimalType(19, 2), new DecimalType(19, 2)),
+        new Types(new DecimalType(20, 2), new DecimalType(18, 2)),
+        new Types(new DecimalType(30, 10), new DecimalType(30, 10)),
+        new Types(new DecimalType(37, 2), new DecimalType(37, 2)),
+        new Types(new DecimalType(37, 0), new DecimalType(18, 0)))) {
+      for (boolean ansi : new boolean[] {true, false}) {
+        inMode(ansi, () -> {
+          for (String sql : forms) {
+            check(sql, t.ta(), t.tb());
+          }
+          if (t.ta().precision() <= 36) {
+            check("(a + b) - b = a", t.ta(), t.tb());
+          }
+        });
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a 64-bit operand or a constant of a smaller scale is rescaled within a long, then "
+      + "sign-extended into the sum; one whose rescale leaves the long declines naming row 360")
+  void narrowOperandsRescaled() {
+    record Types(DecimalType ta, DecimalType tb) { }
+    for (Types t : List.of(new Types(new DecimalType(20, 2), new DecimalType(9, 0)),
+        new Types(new DecimalType(37, 2), new DecimalType(16, 0)))) {
+      for (boolean ansi : new boolean[] {true, false}) {
+        inMode(ansi, () -> {
+          for (String sql : List.of("a + b > a", "b - a < 0", "a + 1 > a", "a - 0.5 < a",
+              "try_add(b, a) <= a")) {
+            check(sql, t.ta(), t.tb());
+          }
+        });
+      }
+    }
+    String past = decline("a + b > a", new DecimalType(20, 2), new DecimalType(17, 0));
+    assertTrue(past.contains("WideMul, row 360"), past);
+    String bigint = decline("CAST(a AS BIGINT) + b > b", new DecimalType(9, 0),
+        new DecimalType(20, 2));
+    assertTrue(bigint.contains("360"), bigint);
+  }
+
+  @Test
+  @DisplayName("a wide sum compiles to one kernel in LEGACY, ANSI and TRY")
+  void oneKernelInEveryMode() {
+    var t = new DecimalType(20, 2);
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", t), VarkaSqlResolve.column("b", t));
+    var kernels = new ArrayList<Object>();
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> kernels.add(compile("a + b < b", columns).fused().outputs()));
+    }
+    kernels.add(compile("try_add(a, b) < b", columns).fused().outputs());
+    assertEquals(1, new LinkedHashSet<>(kernels).size(), () -> kernels.toString());
+  }
+
+  @Test
+  @DisplayName("a wide sum Spark caps at 38 digits, or over two scales, declines naming its rows")
+  void cappedAndRescaledSumsDecline() {
+    var t38 = new DecimalType(38, 2);
+    for (String sql : List.of("a + b < b", "try_subtract(a, b) > b", "(a + b) IS NULL")) {
+      String reason = decline(sql, t38, t38);
+      assertTrue(reason.contains("rows 360 and 363"), () -> sql + ": " + reason);
+    }
+    // The worked case: DECIMAL(39, 10) exact, capped with the scale kept or cut by the setting.
+    var t3810 = new DecimalType(38, 10);
+    String worked = decline("a + b > a", t3810, t3810);
+    assertTrue(worked.contains("rows 360 and 363"), worked);
+    String rescaled = decline("a - b < 0", new DecimalType(20, 2), new DecimalType(20, 4));
+    assertTrue(rescaled.contains("360"), rescaled);
+  }
+
+  /**
+   * The sums and differences of {@link #wideSumsAndDifferences} as a projection's output: the
+   * sum's two words under the pair's store (VARKA-359's {@code InterleaveDecimal}), each slot held
+   * to Spark's own expression under ANSI and under LEGACY, and through {@code try_add} and
+   * {@code try_subtract}. No form here can overflow, its exact type being within 38 digits, so
+   * neither a null from an overflow nor ANSI's error has a row; the operands' bounds, which give
+   * the largest and the smallest result of each type, are among the edges. The forms are the
+   * sum alone, in both operand orders, and under each form the pair builds over a value: the
+   * negation, {@code abs}, a choice, a {@code coalesce} whose second sum is cast to the first's
+   * type, and a pick.
+   */
+  @Test
+  @DisplayName("a wide sum or difference as an output is stored as its two words and answers as "
+      + "Spark's in every mode, every null pattern and the word edges included")
+  void storedSumsAndDifferences() {
+    record Types(DecimalType ta, DecimalType tb) { }
+    var forms = List.of("a + b", "a - b", "b - a", "try_add(a, b)", "try_subtract(b, a)",
+        "-(a + b)", "abs(a - b)", "IF(a > b, a + b, a - b)", "coalesce(a - b, b + b)",
+        "greatest(a + b, a - b)");
+    for (Types t : List.of(new Types(new DecimalType(18, 2), new DecimalType(18, 2)),
+        new Types(new DecimalType(19, 2), new DecimalType(19, 2)),
+        new Types(new DecimalType(20, 2), new DecimalType(18, 2)),
+        new Types(new DecimalType(30, 10), new DecimalType(30, 10)),
+        new Types(new DecimalType(37, 2), new DecimalType(37, 2)),
+        new Types(new DecimalType(37, 0), new DecimalType(18, 0)))) {
+      for (boolean ansi : new boolean[] {true, false}) {
+        inMode(ansi, () -> {
+          for (String sql : forms) {
+            checkStored(sql, t.ta(), t.tb());
+          }
+          // A sum of a sum, where the second result is still within 38 digits.
+          if (t.ta().precision() <= 36) {
+            checkStored("(a + b) - b", t.ta(), t.tb());
+            checkStored("a - (b + a)", t.ta(), t.tb());
+          }
+        });
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a wide sum is stored over a 64-bit operand or a constant rescaled within a long")
+  void storedSumsOverRescaledOperands() {
+    var wide = new DecimalType(20, 2);
+    var narrow = new DecimalType(9, 0);
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> {
+        for (String sql : List.of("a + b", "b - a", "a + 1", "a - 0.5", "0.5 - a",
+            "try_add(b, a)")) {
+          checkStored(sql, wide, narrow);
+          checkStored(sql, new DecimalType(37, 2), new DecimalType(16, 0));
+        }
+        // The null constant is two null words, so the sum is null on every row.
+        checkStored("a + CAST(NULL AS DECIMAL(20, 2))", wide, narrow);
+      });
+    }
+  }
+
+  @Test
+  @DisplayName("with the bitmap validity pass off, a stored sum's two words are valid on the "
+      + "same rows: the carry and a sign extension are null where their operand is")
+  void storedSumsWithoutTheBitmapPass() {
+    // The high word holds the carry, an unsigned compare made a value, and for a 64-bit operand
+    // its sign extension: both must be null exactly where the low word is, since the output's
+    // validity is the low word's (storedValuesWithoutTheBitmapPass).
+    for (boolean first : new boolean[] {false, true}) {
+      VarkaEmitOptions options = VarkaMatrixRuns.BASE.toBuilder().validityByBitmap(false)
+          .denseValidityOnce(false).validityOrFirst(first).build();
+      for (String sql : List.of("a + b", "a - b", "IF(a > b, a + b, a - b)",
+          "coalesce(a - b, b + b)")) {
+        checkStored(sql, new DecimalType(20, 2), new DecimalType(20, 2), options);
+        checkStored(sql, new DecimalType(18, 2), new DecimalType(18, 2), options);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a wide sum as an output declines where it declines under a comparison: capped at "
+      + "38 digits, where it could overflow, and over an operand rescaled past a long")
+  void cappedAndRescaledSumsDeclineAsOutputs() {
+    var t38 = new DecimalType(38, 2);
+    for (String sql : List.of("a + b", "a - b", "try_add(a, b)", "-(a + b)")) {
+      String reason = outputDecline(sql, t38, t38);
+      assertTrue(reason.contains("rows 360 and 363"), () -> sql + ": " + reason);
+    }
+    String rescaled = outputDecline("a - b", new DecimalType(20, 2), new DecimalType(20, 4));
+    assertTrue(rescaled.contains("360"), rescaled);
+    String past = outputDecline("a + b", new DecimalType(20, 2), new DecimalType(17, 0));
+    assertTrue(past.contains("WideMul, row 360"), past);
+    String bigint = outputDecline("CAST(a AS BIGINT) + b", new DecimalType(9, 0),
+        new DecimalType(20, 2));
+    assertTrue(bigint.contains("360"), bigint);
+  }
+
+  @Test
+  @DisplayName("a wide sum over an operand rescaled past a long declines with one reason, the "
+      + "constant WideMul's, bare and under a negation, abs, a cast or a null test")
+  void rescaledSumsDeclineWithOneReason() {
+    record Types(DecimalType ta, DecimalType tb) { }
+    // A wide operand beside one whose rescale leaves the long, and two 64-bit operands.
+    for (Types t : List.of(new Types(new DecimalType(20, 2), new DecimalType(17, 0)),
+        new Types(new DecimalType(18, 2), new DecimalType(18, 0)))) {
+      String bare = decline("a + b > a", t.ta(), t.tb());
+      assertTrue(bare.contains("takes a constant WideMul, row 360's"), () -> t + ": " + bare);
+      for (String sql : List.of("-(a + b) > 0", "abs(a + b) > 0", "(a + b) IS NULL",
+          "CAST(a + b AS DECIMAL(38, 2)) > 0")) {
+        assertEquals(bare, decline(sql, t.ta(), t.tb()), () -> t + ": " + sql);
+      }
+      for (String sql : List.of("a + b", "-(a + b)")) {
+        assertEquals(bare, outputDecline(sql, t.ta(), t.tb()), () -> t + ": " + sql);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a wide sum over a BIGINT operand declines at coercion's cast of it to "
+      + "DECIMAL(20, 0), under a comparison, under a null test and as an output")
+  void sumsOverBigintOperandsDecline() {
+    var t = new DecimalType(18, 0);
+    var whole = new DecimalType(20, 0);
+    // The pair has no form of a BIGINT's cast, so the sum declines at it, with the reason the
+    // cast gives alone.
+    String want = "a decimal wider than 18 digits is row 359's";
+    assertEquals(want, outputDecline("CAST(CAST(a AS BIGINT) AS DECIMAL(20, 0))", t, t));
+    for (String sql : List.of("CAST(a AS BIGINT) + b > b", "(b - CAST(a AS BIGINT)) IS NULL")) {
+      assertEquals(want, decline(sql, t, whole), sql);
+    }
+    for (String sql : List.of("CAST(a AS BIGINT) + b", "-(CAST(a AS BIGINT) + b)")) {
+      assertEquals(want, outputDecline(sql, t, whole), sql);
+    }
+  }
+
+  @Test
+  @DisplayName("a wide sum over an operand of negative scale declines as a decimal of negative "
+      + "scale does everywhere: a constant, a column and a wide column alike")
+  void negativeScaleOperandsDecline() {
+    // Pinned: a decimal of negative scale exists only under this legacy setting, which the
+    // type's constructor reads.
+    withConf(SQLConf.LEGACY_ALLOW_NEGATIVE_SCALE_OF_DECIMAL_ENABLED().key(), "true", () -> {
+      String want = "a decimal of negative scale is declined everywhere";
+      for (DecimalType tb : List.of(new DecimalType(3, -2), new DecimalType(20, -2))) {
+        List<Attribute> columns = List.of(VarkaSqlResolve.column("a", new DecimalType(20, 2)),
+            VarkaSqlResolve.column("b", tb));
+        Expression constant = Literal.create(Decimal.apply(5L, tb.precision(), tb.scale()), tb);
+        for (Expression b : List.of(constant, columns.get(1))) {
+          Expression sum = new Add(columns.get(0), b);
+          var ts = (DecimalType) sum.dataType();
+          Expression zero = Literal.create(Decimal.apply(0L, ts.precision(), ts.scale()), ts);
+          for (Expression filter : List.of(new GreaterThan(sum, zero), new IsNull(sum))) {
+            String reason = decline(filter, columns);
+            assertTrue(reason.contains(want), () -> filter + ": " + reason);
+          }
+          String output = outputDecline(sum, columns);
+          assertTrue(output.contains(want), () -> sum + " as an output: " + output);
+        }
+      }
+    });
+  }
+
+  /** The decline reason of {@code sql} as a projection's one output, or "fused". */
+  private static String outputDecline(String sql, DecimalType ta, DecimalType tb) {
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+    return outputDecline(VarkaSqlResolve.parse(sql, seq(columns)), columns);
+  }
+
+  /** The decline reason of {@code e} as a projection's one output, or "fused". */
+  private static String outputDecline(Expression e, List<Attribute> columns) {
+    NamedExpression entry = VarkaSqlResolve.named(e, "c");
+    var declines = VarkaExpressionCompiler.declines(
+        CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns), VarkaMatrixRuns.BASE);
+    return declines.isEmpty() ? "fused" : declines.get(declines.firstKey()).reason();
+  }
+
   /** The decline reason of the one conjunct {@code sql} over {@code a}, {@code b}, or "fused". */
   private static String decline(String sql, DecimalType ta, DecimalType tb) {
     List<Attribute> columns =
         List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
-    Expression e = VarkaSqlResolve.parse(sql, seq(columns));
+    return decline(VarkaSqlResolve.parse(sql, seq(columns)), columns);
+  }
+
+  /** The decline reason of the one conjunct {@code e} over {@code columns}, or "fused". */
+  private static String decline(Expression e, List<Attribute> columns) {
     List<VarkaConjunctSpec> specs = VarkaExpressionCompiler.explainPredicate(e, seq(columns),
         VarkaMatrixRuns.BASE, VarkaAdmission.NO_HOST_REFUSAL);
-    assertEquals(1, specs.size(), sql);
+    assertEquals(1, specs.size(), () -> e.toString());
     return specs.get(0).decline().map(d -> d.reason()).orElse("fused");
   }
 }

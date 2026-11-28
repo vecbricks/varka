@@ -992,10 +992,11 @@ Every sbt line is run as
    `VarkaEmitOptions.FloatingFault`: `MATH_ATAN2_BARE`, with the comment "Spark's `atan2`
    without its `+ 0.0`: `atan2(-0.0, -1.0)` answers `-pi` where Spark answers `pi`."
 2. `build/sbt catalyst/Test/compile` names the switches that lack `ATAN2`:
-   `VarkaVectorWalk.emitMathUnary`'s arm that throws "is a per-lane call", and in
-   `VarkaReference` the two-operand evaluator 358a2 added (`case ATAN2 -> Math.atan2(a, b);`,
-   by name) and the two one-operand switches' throwing arms.
-3. `VarkaMathDomain.atan2` and the compiler arm (12.4); `VarkaSameAnswer`'s Catalyst front
+   `VarkaVectorWalk.emitMathUnary`'s arm that throws "is a per-lane call", and in `VarkaReference`
+   (a test class, under `sql/catalyst/src/test`) the two-operand evaluator 358a2 added (`case
+   ATAN2 -> Math.atan2(a, b);`, by name) and the two one-operand switches' throwing arms.
+3. `VarkaMathDomain.atan2` and the compiler arm (12.4; `VarkaMathCompiler`'s `OWNERS` table keeps
+   its `atan2` entry); `VarkaSameAnswer`'s Catalyst front
    (`if (n instanceof Atan2 a) { return new Step.Arith<>(a.left(), a.right(), true); }`).
 4. `VarkaMathExactSuite`:
    - the cell, in `functions(fault)` after `hypot`:
@@ -1040,7 +1041,9 @@ Every sbt line is run as
    - a test of the plant, in the form of `domainAtLessThanIsCaught`: the same pairs through
      `functions(FloatingFault.MATH_ATAN2_BARE)`'s `atan2` cell must give at least one
      mismatch, and the first must name `atan2(-0.0` .
-5. `VarkaMathCompilerSuite`: `atan2(y, x)` moves from `FUNCTIONS` to `FUSED`.
+5. `VarkaMathCompilerSuite`: `atan2(y, x)` moves from `FUNCTIONS` to `FUSED` (delete its
+   `m.put` in `functions()`, add `"atan2(y, x)"` to `FUSED`'s second `Stream.of`; the size
+   assertion beside them holds unchanged).
    `VarkaCoverageSuite`, family "Math functions":
 
         Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
@@ -1050,12 +1053,14 @@ Every sbt line is run as
 6. `skips.tsv`: two lines for the row, copied from the lines of
    `Math functions: expm1(x) matches the row engine under both consumers`, the function list
    `(atan2)` and the row `(VARKA-356)`. The file is tab separated, five fields a line; the
-   first of the two lines, with `<TAB>` standing for one tab character:
+   first of the two lines, with `<TAB>` standing for one tab character (the second is the
+   `lanesOverride=16` line of the same `expm1` test, edited the same way):
 
         validityByWidth=false<TAB>VarkaCoverageHarnessSuite<TAB>Math functions: atan2(x, x2) matches the row engine under both consumers<TAB>fails<TAB>validityByWidth=false leaves no baked lane count, and a per-lane math call (atan2) is unrolled over the baked double lanes, so the compiler declines the row (VARKA-356); the row engine answers it
 
    `VarkaMathBaselineBenchmark`: `atan2(Y, X)` becomes
-   `Fusion.WHOLE`. `census_curated.txt`:
+   `Fusion.WHOLE`. `census_curated.txt`: this line replaces master's
+   `atan2|double|double||ulp|367,356|Math`:
 
         atan2|double|double|double|done|356|exact: a per-lane Math.atan2 call over y + 0.0 and x + 0.0, as Spark writes it (VARKA-356)
 
@@ -1069,7 +1074,9 @@ Every sbt line is run as
    the part plus 2 (step 4's two tests), the other two suites their counts before the part.
    The count before is `grep -c '^  @Test$' <the suite's file>`, read before the first edit;
    it depends on which parts of rows 357 and 358 merged first, so no number is written here.
-3. `catalyst/testOnly *VarkaCoverageSuite`: `All tests passed.`
+3. `dev/varka_regen_generated.sh --all` (bare: it takes the heavy lock itself), then
+   `catalyst/testOnly *VarkaCoverageSuite`: `All tests passed.` The suite reads the files the
+   regeneration writes and fails before it.
 4. `dev/varka_matrix.sh --config validityByWidth=false --config lanesOverride=16 --suites
    VarkaCoverageHarnessSuite,VarkaCoverageDifferentialSuite`: no failing test, no stale line.
 5. `dev/varka_ops/pre-pr-slot.sh <worktree>`: `pre-pr: passed on <sha>`; in the regenerated
@@ -1120,11 +1127,12 @@ question 1, applies the default that it is built).
   three coverage rows' notes read "exact: a per-lane Math.asin call, as Spark's code makes"
   (and `acos`, `atan`) with `exactForms(2)`; the three `census_curated.txt` notes the same.
   `VarkaMathExactSuite`'s cells stay as they are: their `classesDiffer` is `false` either way.
-- Commands: `catalyst/testOnly *VarkaMathExactSuite *VarkaMathCompilerSuite
-  *VarkaCoverageSuite`, then the gate. In the regenerated `emitted_bytes.json` exactly the
-  shapes that hold `asin`, `acos` or `atan` move (the class name in their constant pool), and
-  no other; say so in the pull request, since "no existing shape's bytes move" is broken here
-  on purpose.
+- Commands: `dev/varka_regen_generated.sh --all` (bare), then `catalyst/testOnly
+  *VarkaMathExactSuite *VarkaMathCompilerSuite *VarkaCoverageSuite` (the coverage suite fails
+  until the regeneration has run), then the gate. In the regenerated `emitted_bytes.json` exactly
+  the shapes that hold `asin`, `acos` or `atan` move (the class name in their constant pool), and
+  no other; say so in the pull request, since "no existing shape's bytes move" is broken here on
+  purpose.
 - Not here: `SIN`, `COS`, `TAN` and the rest already name Spark's class.
 
 ### 12.7 Questions for the owner
@@ -1148,9 +1156,9 @@ question 1, applies the default that it is built).
 ### 12.8 Outcome of the parts of this section
 
 To be written by each part. 356a2 opens row 356's text in `PLAN.md` with: "**Done in part**
-(*<date>*: 356a2 merged as #<n>: `atan2` fuses as `Math.atan2(y + 0.0, x + 0.0)` over the
-two-operand call node, bit for bit, a lane of two different NaNs open; all ten functions of the
-row fuse; left: 356c, the Arm runner's cell, 356b unless it merged first, and the runner
-measurement, part 358r of `VARKA-358.md`; moved to `m10/SCOPE.md` item 140: the four ports)".
-356c writes here the test counts its oracle asks for. 356b writes here which shapes' bytes
-moved.
+(*<date>*: 356a2 built on `varka-356a2-atan2`, PR #<n> open: `atan2` fuses as `Math.atan2(y + 0.0, x
++ 0.0)` over the two-operand call node, bit for bit, a lane of two different NaNs open; all ten
+functions of the row fuse; left: 356c, the Arm runner's cell, 356b unless it merged first, and the
+runner measurement, part 358r of `VARKA-358.md`; moved to `m10/SCOPE.md` item 140: the four ports)";
+the lead writes "merged as #<n>" in place of "PR #<n> open" at the merge. 356c writes here the test
+counts its oracle asks for. 356b writes here which shapes' bytes moved.

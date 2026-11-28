@@ -204,6 +204,11 @@ loads, benchmarks. So:
   file run one after the other, not side by side: on 13 October 2026 two agents edited
   `VarkaKernelChecks` at once, and the second to merge had to rebuild the first's changes inside
   its own. Whoever launches agents in parallel lists, in each brief, the files that agent owns.
+* **At most two builders that start JVMs run on one machine at a time.** Their sbt runs queue on the
+  one heavy lock (`.agents/tools.md`, "The heavy lock"), and the gates run two at a time
+  (`PRE_PR_SLOTS`, `dev/varka_ops/AGENTS.md`), so a third builder only waits: on 28 November 2026
+  the builder of part 357a1 queued about fifteen minutes for its first compile. Agents that start
+  no JVM, such as a plan's writer or a reviewer, do not count.
 
 ## Pull requests: reviewed by their author before they open
 

@@ -711,7 +711,8 @@ Spark-level fuzzer first draws decimal columns.
 
 **Landing the plan.** The new text of this file (sections 11 to 14 and the note at the top) goes
 to master first, in a plan-only pull request titled `[VARKA-352] Plan: land the fuzzers' typed
-columns and decide what moves`, which the lead opens.
+columns and decide what moves`, which the lead opens. *Done: #1831 landed it; a builder adds
+nothing of it.*
 
 ### 11.3 Decisions taken here, each with its evidence
 
