@@ -22,8 +22,8 @@ arguments.
    both-bodies check, which CI's runs keep. It regenerates nothing: when the branch changes an
    input of the generated files, it names `dev/varka_regen_generated.sh --all` as the command to
    run if CI's Build reports them stale, and the subject its commit takes so that the review
-   still covers it. Run it in the background and wait for its exit: a cold compile can take ten
-   minutes.
+   still covers it. Run it in the foreground, as `sql/varka/AGENTS.md`, "Processes", says: a cold
+   compile can take ten minutes.
    `pre-pr.sh --full` is the full gate, the default from 22 to 28 November 2026, for when CI
    cannot run or the owner asks; it took 40-50 minutes for a 76-line part. It waits for a free
    slot, then merges `origin/master`, runs the R1 text check, regenerates the generated files
@@ -121,9 +121,13 @@ commit exits 2 before anything runs.
 **A dry run.** `PRE_PR_DRY=1 pre-pr.sh <worktree> [--full]` prints the steps a gate of that mode
 would take: for the smoke test its sbt command, for the full gate the merge-only decision and the
 sweep's configurations, and changes nothing: no fetch, merge,
-commit, log or stamp. It reads the configuration list an earlier sweep left under
-`target/pre-pr-sweep-<module>/`. `PRE_PR_DRY_SINCE=<rev>` decides from that commit instead of
+commit, log or stamp. It reads the configuration list an earlier sweep left under the gated
+worktree's `target/pre-pr-sweep-<module>/`, and no other worktree's. `PRE_PR_DRY_SINCE=<rev>` decides from that commit instead of
 the last stamp.
+
+**The worktree's own copy.** `pre-pr.sh` and `pre-pr-slot.sh` exit 2, naming the copy to run, when
+the running copy (or its `common.sh`) is not the gated worktree's and differs from it: on
+28 November 2026 the main checkout's stale copy ran the old full gate on a branch.
 
 ## Configuration
 

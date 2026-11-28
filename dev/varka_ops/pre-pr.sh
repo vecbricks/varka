@@ -74,7 +74,10 @@
 # touching catalyst or sql, since a clean merge can still break compilation (#1258, #1261), and
 # step 4b. PRE_PR_FULL=1 or PRE_PR_SWEEP=all runs the sweep anyway.
 # PRE_PR_DRY=1 prints the steps a run of either mode would choose, and the full gate's sweep
-# configurations, and changes nothing: no fetch, merge, commit, log or stamp.
+# configurations from this worktree's last list, and changes nothing: no fetch, merge, commit,
+# log or stamp.
+# Either mode refuses to run as a copy that is not the gated worktree's own and differs from it
+# (ops_own_copy in common.sh): run <worktree>/dev/varka_ops/pre-pr.sh.
 # PRE_PR_DRY_SINCE=<rev> makes a dry run of the full gate decide from that commit instead of the
 # last stamp, to check the decision on older history.
 # On success it writes $VARKA_OPS_HOME/stamps/<dir> with HEAD, and appends "<sha> <time> <mode>"
@@ -85,6 +88,7 @@ set -u
 . "$(dirname "$0")/common.sh"
 [ $# -ge 1 ] || { echo "usage: pre-pr.sh <worktree> [--full] [--no-merge] [-j N]"; exit 2; }
 w=$(ops_worktree "$1"); shift
+ops_own_copy "$w" "$0"
 merge=1; J=4; FULL=0
 while [ $# -gt 0 ]; do
   case $1 in
@@ -517,12 +521,14 @@ for m in catalyst sql; do
   [ -n "$s" ] || continue
   out=target/pre-pr-sweep-$m
   if [ "$DRY" = 1 ]; then
-    # this worktree's last list, else the newest another worktree holds (the real run lists its
-    # own after the build, and a branch that adds an option lists one more)
+    # this worktree's last list only: another worktree's is of another branch, which may add or
+    # lack an option (the real run lists its own after the build)
     list=""
-    for f in "$out/configurations" $(ls -t "$VARKA_WORKTREES"/*/$out/configurations 2>/dev/null)
-    do [ -s "$f" ] && { list=$f; break; }; done
-    if [ -z "$list" ]; then would "sweep $m: $s (no configuration list cached)"; continue; fi
+    [ -s "$out/configurations" ] && list=$w/$out/configurations
+    if [ -z "$list" ]; then
+      would "sweep $m: $s (no configuration list in $w/$out yet; the real run lists it)"
+      continue
+    fi
     choose "$list"
     would "sweep $m: $s; $(echo "$cfgs" | grep -c .) of $(grep -c . "$list") configurations" \
       "($how; list from $list):"
