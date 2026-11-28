@@ -1298,25 +1298,55 @@ public final class VarkaMathExactSuite {
     assumeTrue(VarkaAllocationSampler.supported(), "thread allocation accounting unavailable");
     // First, at the preferred species alone: a second species in the JVM boxes every vector.
     assumeTrue(VarkaMatrixRuns.BASE.lanesOverride() == 0, "a lane count other than the host's");
-    Fn f = FUNCTIONS.get(0);
+    assertNoAllocation(FUNCTIONS.get(0));
+  }
+
+  /**
+   * The same window over the two-operand call {@code MathBinary}, through {@code Math.pow}: the
+   * planted other class's method. {@code StrictMath.pow}, the method Spark calls, allocates about
+   * 96 bytes of {@code double[]} a call itself on JDK 25, in a plain scalar loop as in a kernel
+   * ({@code m8/results/VARKA-358-pow-allocation.txt}), so its kernel cannot pass the window; the
+   * intrinsic {@code Math.pow} on x86 allocates nothing, so this window holds the emitter's shape,
+   * the two vectors kept in registers around the call, and not the called method.
+   */
+  @Test
+  @Order(2)
+  @DisplayName("a warmed two-operand call kernel allocates nothing a batch")
+  void noAllocationPerBatchTwoOperands() {
+    assumeTrue(VarkaAllocationSampler.supported(), "thread allocation accounting unavailable");
+    assumeTrue(VarkaMatrixRuns.BASE.lanesOverride() == 0, "a lane count other than the host's");
+    assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch")), "Math.pow is the x86 stub");
+    assertNoAllocation(
+        FUNCTIONS.stream().filter(f -> f.root() instanceof MathBinary).findFirst().orElseThrow(),
+        VarkaMatrixRuns.BASE.withFloatingFault(VarkaEmitOptions.FloatingFault.MATH_OTHER_CLASS));
+  }
+
+  private static void assertNoAllocation(Fn f) {
+    assertNoAllocation(f, VarkaMatrixRuns.BASE);
+  }
+
+  private static void assertNoAllocation(Fn f, VarkaEmitOptions options) {
     var loaded = VarkaEmitterFixtures.load(
-        VarkaEmitterFixtures.emit(List.of(f.root()), 1, 0, VarkaMatrixRuns.BASE));
+        VarkaEmitterFixtures.emit(List.of(f.root()), f.columns(), 0, options));
     try (Arena arena = Arena.ofConfined()) {
       int rows = 1024;
-      MemorySegment in = VarkaEmitterFixtures.alloc(arena, rows * 8L);
-      for (int i = 0; i < rows; i++) {
-        in.set(ValueLayout.JAVA_DOUBLE, i * 8L, i * 0.001);
+      long[] data = new long[f.columns()];
+      for (int c = 0; c < f.columns(); c++) {
+        MemorySegment in = VarkaEmitterFixtures.alloc(arena, rows * 8L);
+        for (int i = 0; i < rows; i++) {
+          in.set(ValueLayout.JAVA_DOUBLE, i * 8L, c + i * 0.001);
+        }
+        data[c] = in.address();
       }
       Output out = VarkaEmitterFixtures.makeLongOutput(arena, rows);
       VarkaFusedKernel kernel = loaded.kernel();
       // The arguments built once, so that the window measures the kernel alone.
-      long[] data = {in.address()};
-      long[] validity = {0L};
-      int[] nulls = {0};
+      long[] validity = new long[f.columns()];
+      int[] nulls = new int[f.columns()];
       long[] outData = {out.data().address()};
       long[] outValidity = {out.validity().address()};
       int[] ints = new int[0];
-      long[] longs = new long[0];
+      long[] longs = f.lits();
       long scratch = VarkaEmitterTestSupport.scratch(kernel, rows);
       long allocated = Long.MAX_VALUE;
       int batches = 2000;
@@ -1332,7 +1362,8 @@ public final class VarkaMathExactSuite {
         allocated = VarkaAllocationSampler.allocatedBytes() - before;
       }
       assertTrue(!VarkaAllocationSampler.suspect(allocated, rows * batches),
-          allocated + " bytes over " + batches + " batches");
+          f.name() + ": " + allocated + " bytes over " + batches + " batches of " + rows
+              + " rows, " + (double) allocated / ((long) rows * batches) + " a row");
     } finally {
       loaded.loader().release();
     }
