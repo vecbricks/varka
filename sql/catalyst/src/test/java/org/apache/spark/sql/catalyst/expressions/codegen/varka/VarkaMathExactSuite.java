@@ -372,7 +372,7 @@ public final class VarkaMathExactSuite {
       return MethodHandles.publicLookup().findStatic(owner, fn.method(),
           MethodType.methodType(double.class, double.class));
     } catch (ReflectiveOperationException e) {
-      throw new AssertionError(owner + " has no " + fn.method(), e);
+      throw new IllegalStateException(owner + " has no " + fn.method(), e);
     }
   }
 
@@ -385,7 +385,7 @@ public final class VarkaMathExactSuite {
       return Double.doubleToRawLongBits((double) math.invokeExact(x))  // nan-compare: ok
           != Double.doubleToRawLongBits((double) strict.invokeExact(x));
     } catch (Throwable t) {
-      throw new AssertionError(t);
+      throw new IllegalStateException("invoking " + math + " or " + strict, t);
     }
   }
 
