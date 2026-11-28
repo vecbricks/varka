@@ -15,9 +15,31 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# pre-pr.sh <worktree> [--no-merge] [-j N]
-# The one local gate before any push, fix push or PR open (22 Nov 2026: "prevent all the failures").
-# Steps, in order, stopping at the first failure:
+# pre-pr.sh <worktree> [--full] [--no-merge] [-j N]
+# The local check before a push, a fix push or a PR open, in two modes. CI's Build and the option
+# matrix are the gate; the owner on 28 Nov 2026: "it should be a smoke test and run only affected
+# test suites. It must not repeat entire CI." So the default is a smoke test of a few minutes,
+# and the full gate of 22-23 Nov 2026 (40-50 minutes for a 76-line part) runs only on request.
+#
+# The smoke test (the default), stopping at the first failure:
+#   1. merge origin/master (stops on a conflict: resolve by hand, commit, rerun), then the push
+#      check's R1 text check (seconds, no JVM)
+#   2. the no-JVM checks: dev/varka_push_check.py --no-jvm (its findings, dev/varka_precommit.sh
+#      over the branch's range, the plan lint, the quote and census checks and the size cap), then
+#      dev/agent_docs_lint.py --strict
+#   3. one sbt session: Test/compile of the modules the branch touches (catalyst for its test
+#      code; catalyst and sql for catalyst's or the engine's main code; sql for sql/core), then
+#   4. in that session, testOnly of the suites the branch adds or changes, once, under the
+#      defaults, picked as the full gate's sweep picks them (VarkaMatrixSuite included)
+#   5. no regeneration: when the branch changes an input of the generated files, a line names the
+#      command to run if CI's Build reports them stale (dev/varka_regen_generated.sh --all)
+# No extra-gate (lint-java, Error Prone, lint-scala), skip-line recheck or arm sweep: those are
+# CI's. It stamps HEAD with the mode `smoke`. -j, PRE_PR_FORCE_REGEN and
+# PRE_PR_WIDTH_AUDIT_TIMEOUT are the full gate's.
+#
+# The full gate, the default from 22 Nov 2026 ("prevent all the failures") to 28 Nov 2026, runs
+# with --full, and with PRE_PR_FULL=1 or PRE_PR_SWEEP=all, which imply it. Its steps, in order,
+# stopping at the first failure:
 #   1. merge origin/master (stops on a conflict: resolve by hand, commit, rerun), then the push
 #      check's R1 text check alone (seconds, no JVM): a test registry or match that lacks a new IR
 #      node fails here, not after the regen's compile (23 Nov 2026)
@@ -41,25 +63,28 @@
 #      PRE_PR_SWEEP=all sweeps every configuration. A change to the options also sweeps
 #      VarkaMatrixSuite. Three of 22 Nov's red matrices (#1617, #1619, #1625) were arms nobody
 #      had run locally.
-# A merge-only re-gate skips step 5 (23 Nov 2026). It is one where every first-parent commit since
-# the branch's last stamp is either a merge of origin/master whose code files are exactly git's own
-# merge, or a commit touching only plans, prose and generated files (NONCODE below). It runs
-# steps 1-4 and sql/Test/compile for a branch touching catalyst or sql, since a clean merge can
-# still break compilation (#1258, #1261), and step 4b. PRE_PR_FULL=1 or PRE_PR_SWEEP=all runs the
-# sweep anyway.
-# PRE_PR_DRY=1 prints the steps and the sweep configurations a run would choose and changes
-# nothing: no fetch, merge, commit, log or stamp. PRE_PR_DRY_SINCE=<rev> makes a dry run decide
-# from that commit instead of the last stamp, to check the decision on older history.
-# On success it writes $VARKA_OPS_HOME/stamps/<dir> with HEAD, and appends "<sha> <time> <mode>" to
-# stamps/<dir>.history, where the merge-only check and step 1a find the earlier stamps; open-pr.sh,
-# push-ci.sh and push-no-ci.sh refuse a head without the stamp. Log: logs/pre-pr-<dir>.log
+# A merge-only re-gate skips step 5 (23 Nov 2026). It is one where every first-parent commit
+# since the branch's last stamp of the full gate (a smoke stamp ran no sweep) is either a merge of
+# origin/master whose code files are exactly git's own merge, or a commit touching only plans,
+# prose and generated files (NONCODE below). It runs steps 1-4 and sql/Test/compile for a branch
+# touching catalyst or sql, since a clean merge can still break compilation (#1258, #1261), and
+# step 4b. PRE_PR_FULL=1 or PRE_PR_SWEEP=all runs the sweep anyway.
+# PRE_PR_DRY=1 prints the steps a run of either mode would choose, and the full gate's sweep
+# configurations, and changes nothing: no fetch, merge, commit, log or stamp.
+# PRE_PR_DRY_SINCE=<rev> makes a dry run of the full gate decide from that commit instead of the
+# last stamp, to check the decision on older history.
+# On success it writes $VARKA_OPS_HOME/stamps/<dir> with HEAD, and appends "<sha> <time> <mode>"
+# to stamps/<dir>.history (mode smoke, full, merge-only or tree-equal:<sha>), where the merge-only
+# check and step 1a find the earlier stamps; open-pr.sh, push-ci.sh and push-no-ci.sh refuse a
+# head without the stamp, of either mode. Log: logs/pre-pr-<dir>.log
 set -u
 . "$(dirname "$0")/common.sh"
-[ $# -ge 1 ] || { echo "usage: pre-pr.sh <worktree> [--no-merge] [-j N]"; exit 2; }
+[ $# -ge 1 ] || { echo "usage: pre-pr.sh <worktree> [--full] [--no-merge] [-j N]"; exit 2; }
 w=$(ops_worktree "$1"); shift
-merge=1; J=4
+merge=1; J=4; FULL=0
 while [ $# -gt 0 ]; do
   case $1 in
+    --full) FULL=1;;
     --no-merge) merge=0;;
     -j) [ $# -ge 2 ] || { echo "pre-pr: -j needs a number"; exit 2; }; J=$2; shift;;
   esac
@@ -85,6 +110,8 @@ NONCODE+='|^sql/varka/[^/]*\.tsv$|^sql/varka/matrix/[^/]*\.tsv$|^sql/varka/fuzz/
 code_files() { grep -vE "$NONCODE" | grep -vE '^$|^sql/varka/matrix/skips\.tsv$'; }
 SWEEP=${PRE_PR_SWEEP:-}
 case $SWEEP in ''|all) ;; *) echo "pre-pr: PRE_PR_SWEEP is empty or all, not $SWEEP"; exit 2;; esac
+# a forced sweep is the full gate's
+if [ "${PRE_PR_FULL:-0}" = 1 ] || [ "$SWEEP" = all ]; then FULL=1; fi
 # the width audit's probe budget in the regen (step 2), checked before anything runs
 audit_s=${PRE_PR_WIDTH_AUDIT_TIMEOUT:-2400}
 [[ $audit_s =~ ^[1-9][0-9]*$ ]] \
@@ -115,14 +142,35 @@ why_full() {
   fi
 }
 
-# prev_stamp: the newest stamp this worktree earned that lies on HEAD's first-parent line
+# prev_stamp: the newest stamp of the full gate this worktree earned that lies on HEAD's
+# first-parent line. A smoke stamp ran no sweep, so the merge-only check must not count from it:
+# the history's lines of another mode count, and stamps/<dir> only when the history lacks it.
 prev_stamp() {
-  local s fp
+  local s c fp h=$OPS/stamps/$n.history
   fp=$(git rev-list --first-parent HEAD)
-  for s in $(cat "$OPS/stamps/$n" 2>/dev/null
-             tac "$OPS/stamps/$n.history" 2>/dev/null | cut -d' ' -f1); do
+  c=$(cat "$OPS/stamps/$n" 2>/dev/null)
+  for s in $([ -z "$c" ] || grep -q "^$c " "$h" 2>/dev/null || echo "$c"
+             tac "$h" 2>/dev/null | awk '$3 != "smoke" {print $1}'); do
     echo "$fp" | grep -qx "$s" && { echo "$s"; return; }
   done
+}
+
+# pick_suites <base> <what>: the suites the branch adds or changes since <base>, by simple name,
+# comma-separated: cat_s for catalyst's, sql_s for sql/core's, and VarkaMatrixSuite when the
+# option table or the matrix's classes change, since that suite checks them (the smoke test's
+# step 4 and the full gate's step 5; dev/varka_matrix_scope.py keeps the same rule for CI).
+pick_suites() {
+  ch=$(git diff --name-only --no-renames --diff-filter=AM "$1" HEAD)
+  cat_s=$(suites sql/catalyst/src/test); sql_s=$(suites sql/core/src/test)
+  if echo "$ch" | grep -qE 'codegen/varka/VarkaEmitOption(s)?\.java$|codegen/varka/VarkaMatrix'
+  then
+    cat_s=$(echo "$cat_s,VarkaMatrixSuite" | tr ',' '\n' | grep -v '^$' | sort -u | paste -sd, -)
+    say "options changed: VarkaMatrixSuite joins the $2"
+  fi
+}
+suites() {
+  echo "$ch" | grep -E "^$1/.*Suite\.(scala|java)$" | sed -E 's#.*/##; s#\.(scala|java)$##' \
+    | sort -u | paste -sd, -
 }
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
@@ -202,6 +250,61 @@ else
     python3 dev/varka_push_check.py --no-jvm --dry-run >> "$L" 2>&1 \
     || die "the push check's R1 text check (see $L)"
   say "R1 text check passed"
+fi
+
+# The smoke test, steps 2-5 (28 Nov 2026): the checks that need no JVM, then one sbt session
+# that compiles the modules the branch touches and runs the suites it adds or changes, once.
+if [ $FULL = 0 ]; then
+  base=$(git merge-base HEAD origin/master)
+  own=$(git diff --name-only --no-renames "$base" HEAD)
+  # 2. the no-JVM checks. The push check's --no-jvm runs its findings and its steps, the
+  # pre-commit rules over the range and the size cap among them, and none of its suites.
+  if [ "$DRY" = 1 ]; then
+    would "run dev/varka_push_check.py --no-jvm (findings, pre-commit over the range, plan lint," \
+      "quote and census checks, size cap) and dev/agent_docs_lint.py --strict"
+  else
+    python3 dev/varka_push_check.py --no-jvm >> "$L" 2>&1 \
+      || die "the push check's no-JVM rules (see $L)"
+    say "push check, no JVM: passed ($(grep -o 'pull request size: [0-9]* counted lines' "$L" \
+      | tail -1))"
+    python3 dev/agent_docs_lint.py --strict >> "$L" 2>&1 || die "agent docs lint (see $L)"
+    say "agent docs lint passed"
+  fi
+  # 3. the modules: sql depends on catalyst, and catalyst on the engine, so a change to the main
+  # code of either compiles sql's tests too
+  cmods=()
+  echo "$own" | grep -qE '^sql/catalyst/src/test/' && cmods=(catalyst)
+  echo "$own" | grep -qE '^sql/(catalyst|varka/engine)/src/main/' && cmods=(catalyst sql)
+  echo "$own" | grep -qE '^sql/core/' && [ ${#cmods[@]} -lt 2 ] && cmods+=(sql)
+  # 4. the suites, as testOnly patterns of their simple names
+  pick_suites "$base" "smoke test's suites"
+  cmds=()
+  for m in "${cmods[@]}"; do cmds+=("$m/Test/compile"); done
+  [ -z "$cat_s" ] || cmds+=("catalyst/testOnly $(echo "$cat_s" | sed 's/^/*./; s/,/ *./g')")
+  [ -z "$sql_s" ] || cmds+=("sql/testOnly $(echo "$sql_s" | sed 's/^/*./; s/,/ *./g')")
+  if [ ${#cmds[@]} = 0 ]; then
+    say "no module of catalyst, sql or the engine changed and no suite: nothing compiled or run"
+  elif [ "$DRY" = 1 ]; then
+    would "run one sbt session: build/sbt -batch$(printf " '%s'" "${cmds[@]}")"
+  else
+    say "sbt: ${cmds[*]}"
+    build/sbt -batch "${cmds[@]}" >> "$L" 2>&1 \
+      || { grep -E "\*\*\* FAILED|\[error\]" "$L" | head -20; die "sbt: ${cmds[*]} (see $L)"; }
+    say "compile and suites passed"
+  fi
+  # 5. no regeneration: CI's Build checks the generated files are current
+  inputs=$(ops_regen_inputs "$w")
+  [ -z "$inputs" ] || say "regen not run: the branch changes inputs of the generated files" \
+    "($(echo "$inputs" | grep -c .) file(s), first $(echo "$inputs" | head -1)); if CI's" \
+    "Build reports them stale, run" \
+    "dev/varka_regen_generated.sh --all and commit what it changes"
+  mode=smoke
+  if [ "$DRY" = 1 ]; then echo "pre-pr (dry): would stamp HEAD ($mode)"; exit 0; fi
+  rm -f none
+  git rev-parse HEAD > "$OPS/stamps/$n"
+  echo "$(git rev-parse HEAD) $(date +%F_%H:%M) $mode" >> "$OPS/stamps/$n.history"
+  say "passed on $(git rev-parse --short HEAD) (smoke test; --full runs the full gate)"
+  exit 0
 fi
 
 # 2. regen. A branch whose own changes touch no input of the generated files cannot leave them
@@ -347,16 +450,7 @@ stamp() {
 if [ $mode = merge-only ]; then say "arm sweep skipped: merge-only since $prev"; stamp; fi
 
 # 5. the arm sweep
-ch=$(git diff --name-only --no-renames --diff-filter=AM "$base" HEAD)
-suites() {
-  echo "$ch" | grep -E "^$1/.*Suite\.(scala|java)$" | sed -E 's#.*/##; s#\.(scala|java)$##' \
-    | sort -u | paste -sd, -
-}
-cat_s=$(suites sql/catalyst/src/test); sql_s=$(suites sql/core/src/test)
-if echo "$ch" | grep -qE 'codegen/varka/VarkaEmitOption(s)?\.java$|codegen/varka/VarkaMatrix'; then
-  cat_s=$(echo "$cat_s,VarkaMatrixSuite" | tr ',' '\n' | grep -v '^$' | sort -u | paste -sd, -)
-  say "options changed: VarkaMatrixSuite joins the sweep"
-fi
+pick_suites "$base" sweep
 # The options the branch adds or changes: every identifier on a changed line of the option table,
 # the options record or the matrix's configuration list. A configuration is chosen when its own
 # option, or another name in it (denseValidityOnce=false,validityByBitmap=false,...), is one of

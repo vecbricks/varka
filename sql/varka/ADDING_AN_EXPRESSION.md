@@ -223,9 +223,9 @@ Each prints its usage when run with no argument. `<w>` is the worktree's directo
    at `0 finding(s)`) fails a row that has a `[VARKA-<n>]` commit and no state; the gate and
    CI run it.
 2. **Commit.** `dev/varka_precommit.sh --install-hook` once per clone installs the hooks.
-3. **Check.** What a push needs locally, and when the optional
-   `dev/varka_ops/pre-pr-slot.sh <w>` applies: `dev/varka_ops/AGENTS.md`, "CI is the gate, not
-   the laptop".
+3. **Check.** `dev/varka_ops/pre-pr-slot.sh <w>`, a smoke test of a few minutes that stamps the
+   head; what else a push needs locally: `dev/varka_ops/AGENTS.md`, "CI is the gate, not the
+   laptop".
 4. **Review.** `/code-review high` on the branch, one round of fixes for the findings you
    verify, step 3 again if that round committed, then
    `dev/varka_ops/mark-reviewed.sh <w> high <findings-file>`.

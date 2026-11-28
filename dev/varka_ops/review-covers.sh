@@ -17,8 +17,8 @@
 #
 # review-covers.sh <worktree>: exit 0 when the recorded high review (stamps/review-<dir>) covers
 # HEAD: HEAD is the reviewed commit, or every first-parent commit after it is a merge (of master)
-# or a commit whose subject starts "Regenerate the generated files" (what pre-pr.sh adds). Master's
-# own commits, brought in by a merge, do not count. Anything else - a fix after the review - needs
+# or a commit whose subject starts "Regenerate the generated files" (what pre-pr.sh --full adds).
+# Master's own commits, brought in by a merge, do not count. Anything else - a fix after the review - needs
 # a new review. Prints why and exits 1 otherwise.
 set -u
 . "$(dirname "$0")/common.sh"
