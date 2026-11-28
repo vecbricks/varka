@@ -290,7 +290,7 @@ fi
 
 git -C "$root" worktree add -q -b "$branch" "$dir" "$remote/master"
 mkdir -p "$(dirname "$dir/$plan")"
-sed -e "s/<n>/$n/g" -e "s/<title>/$title/" "$root/sql/varka/plans/TEMPLATE_TASK.md" > "$dir/$plan"
+sed -e "s/<n>/$n/g" -e "s/<title>/$title/" "$dir/sql/varka/plans/TEMPLATE_TASK.md" > "$dir/$plan"
 if [ -x "$dir/dev/varka_precommit.sh" ]; then
   (cd "$dir" && dev/varka_precommit.sh --install-hook > /dev/null)
 fi

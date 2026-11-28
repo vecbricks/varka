@@ -49,8 +49,9 @@ A plan that hands a part to another agent gives it a build sheet: the part's bra
 builder, size, steps and commands in order (`m8/BUILD_SHEETS.md` holds the rules milestone 8's
 sheets share; `m8/VARKA-357.md` 5 is a sheet of the later form). The cold builder of part 357a1,
 on 28 November 2026, lost time on six slips (`m8/results/VARKA-708-sheet-sweep.txt` lists them and
-the sweep that fixed them in milestone 8's sheets), and its pull request, #1847, on two more
-(rules 7 and 8, which that sweep predates), so a sheet:
+the sweep that fixed them in milestone 8's sheets), its pull request, #1847, on two more
+(rules 7 and 8, which that sweep predates), and part 332c's builder, that evening, on one
+more (rule 9), so a sheet:
 
 1. **Regenerates before it reads.** A suite that reads a generated file (`coverage.json`,
    `emitted_bytes.json`, `width_audit.json`, `types.tsv`, the census and cast tables, the
@@ -80,3 +81,13 @@ the sweep that fixed them in milestone 8's sheets), and its pull request, #1847,
    `docs/sql-varka.md` ("Today Varka fuses ...") and `VarkaFamily`'s family
    descriptions, which render into the docs' config table, name what fuses by hand; a sheet
    names them among the lists of rule 4 its change touches.
+9. **Names `ownJvm` when a suite gains a second lane width.** In the shared test JVM a catalyst
+   suite fails on a kernel whose lanes differ in lane count, an int or float lane beside a long
+   or double one (`VarkaSpeciesGuard.mixedLanesMessage`), since a lane configuration of the
+   option matrix would put a second vector species into that JVM. A part that makes such a
+   kernel fuse in a suite that runs none (a cast between an int-lane and a long-lane type, say)
+   adds `@VarkaSuite(ownJvm = true)` to the JUnit suite, or mixes `VarkaOwnJvm` in last on a
+   ScalaTest one, and its sheet names that step; `git grep -c -E 'ownJvm = true|VarkaOwnJvm'
+   -- <suite file>` prints nothing for a suite without it. Part 332c's builder met it only as a
+   failed run of `VarkaYearMonthIntervalConformanceSuite`, once `YEAR TO MONTH` to `BIGINT` fused
+   as a long kernel.

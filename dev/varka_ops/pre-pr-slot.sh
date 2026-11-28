@@ -30,6 +30,8 @@ set -u
 SLOTS=${PRE_PR_SLOTS:-2}; MIN_GB=${PRE_PR_MIN_GB:-20}; J=${PRE_PR_J:-5}
 [ $# -ge 1 ] || { echo "usage: pre-pr-slot.sh <worktree> [pre-pr.sh args]"; exit 2; }
 w=$(ops_worktree "$1"); shift; n=$(basename "$w")
+# this script, and the pre-pr.sh it runs, as the gated worktree holds them
+ops_own_copy "$w" "$0"
 # one gate per worktree: a second waiter for the same worktree exits at once (22 Nov: 617 was
 # queued twice)
 exec 9>"$OPS/locks/pre-pr-$n.lock"

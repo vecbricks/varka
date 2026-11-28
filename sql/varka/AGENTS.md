@@ -7,6 +7,14 @@ rule in `sql/core/.../execution/Varka*`, and `docs/sql-varka.md`.
 To find where something lives (a directory, a class, a generated file, a tool, a decline
 reason) or which class does which step of a query: read `MAP.md` in this directory.
 
+**Read and run from `origin/master`, not the main checkout.** The main checkout's `master` can be
+far behind: on 28 November 2026 it was 56 commits behind, and the builder of part 332c read stale
+docs and ran a stale gate. So `git fetch origin` first; read the docs as of `origin/master`
+(`git show origin/master:<path>`) or in your worktree; and run the `dev/varka_*` and
+`dev/varka_ops/*` scripts from your own worktree. The one exception, `dev/varka_task_new.sh`,
+makes the worktree: run origin/master's copy from the main checkout, `git show
+origin/master:dev/varka_task_new.sh > <scratch>/task_new.sh && bash <scratch>/task_new.sh <args>`.
+
 ## Starting a row
 
 1. Find the row: `grep -n '^| <n> | ' sql/varka/plans/m*/PLAN.md`. `plans/README.md` names the
@@ -15,9 +23,9 @@ reason) or which class does which step of a query: read `MAP.md` in this directo
    it needs is not Done, stop and report. An expression's row: step 0 of
    `ADDING_AN_EXPRESSION.md`.
 3. If the row has a plan file (`ls sql/varka/plans/m*/VARKA-<n>.md`), go to the next section.
-4. Run `dev/varka_task_new.sh <n> "<title>"` from the main checkout: the worktree, the branch and
-   the plan file from the template, with the hooks installed (`plans/README.md`, "A task's plan
-   file").
+4. Run `dev/varka_task_new.sh <n> "<title>"` (origin/master's copy, above): the worktree, the
+   branch and the plan file from the template, with the hooks installed (`plans/README.md`, "A
+   task's plan file").
 5. Before writing the plan: read `.agents/plans.md`. Fill in its admission check (section 2 of the
    template); the first commit is the plan.
 6. Build. Before each commit: read `.agents/checks.md`. Before naming a branch, writing a title,
@@ -41,7 +49,7 @@ The cases it refuses are in `plans/README.md`, "A task's plan file".
    `dev/varka_worktree.sh list`. A branch someone else holds is theirs; ask before taking it.
    Take a part marked for a Sonnet-class model whose waits are merged; a part marked "the lead"
    or "full strength" is not taken without the owner's word.
-4. Run `dev/varka_task_new.sh <n> --part <part-id> --dry-run` from the main checkout, then
+4. Run `dev/varka_task_new.sh <n> --part <part-id> --dry-run` (origin/master's copy), then
    without `--dry-run`: a worktree on the branch the part's sheet names, from `origin/master`,
    hooks installed. It refuses a held branch, or a sheet waiting on an unmerged part (`--help`).
 5. Continue the plan file that exists; do not start a second one. From here, steps 5 to 7 of
@@ -193,12 +201,18 @@ loads, benchmarks. So:
   common words: on 13 October 2026 `pkill -f` with a pattern holding `error` stopped three test
   JVMs of other worktrees an hour into their runs. Kill only a PID recorded when the process
   started (`pid=$!` right after `&`), and a `setsid` job by its group (`kill -- -"$pid"`).
+* **Run every long command in the foreground** (sbt, `dev/varka_regen_generated.sh`,
+  `pre-pr-slot.sh`): one call with the tool's longest timeout. The agent tool moves a command
+  that runs past about 180 s into the background, and its notices and the lead's messages reach an
+  agent only between turns: the builder of part 332c stalled twice so, about 30 minutes, on
+  28 November 2026. If the call returns before the command ends, read its output (`tail` its
+  log, or `dev/varka_bg.sh wait NAME`) and call that again; do not start the command a second
+  time. Never end a turn, or wait on a background notice, while a build runs.
 * **Never wait in a `pgrep` loop.** It matches its own shell and never ends, or matches another
-  job and ends too early. Start a job you want to hear the end of as the agent tool's background
-  command, which reports its exit; or use `dev/varka_bg.sh start NAME CMD...`, then
-  `wait NAME` and `stop NAME`, which keep the PID, its start time and the exit status under
-  `target/bg/`. A script that runs long steps writes each step's exit status to a file, as
-  `dev/varka_matrix.sh` does, and a waiter reads that file.
+  job and ends too early. Wait as the bullet above says, or use
+  `dev/varka_bg.sh start NAME CMD...`, then `wait NAME` and `stop NAME`, which keep the PID,
+  its start time and the exit status under `target/bg/`. A script that runs long steps writes
+  each step's exit status to a file, as `dev/varka_matrix.sh` does, and a waiter reads that file.
 * When you hand a long job to another agent, say this in the brief.
 * **Never `git stash`.** The stash list is one per repository, shared by every worktree, so a stash
   can be popped by another agent's work, or left behind under a name nobody owns. To set changes
