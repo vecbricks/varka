@@ -20,7 +20,7 @@ One line per fix: sheet and part | class | what changed.
 
 VARKA-347 11.2 "Landing the plan" | 2 | marked done: #1831 landed the plan text and load_verdict.py; a builder adds neither
 VARKA-347 11.8 (verdict script) | 2 | "It lands on master with this plan ... adds it" -> "It landed on master with this plan (#1831) ... added it"
-VARKA-347 appendix A | 2 | "The plan's own pull request adds it" -> "added it (#1831)"
+VARKA-347 appendix A | 2 | "The plan's own pull request adds it ... copy the block below" -> "added it (#1831) ... from the block below; a builder copies nothing"
 VARKA-347 347a step 2 | 4 | new bullet naming ADDING_AN_OPTION.md step 5's four hand-kept lists (C2_OPTIONS, FULL in VarkaTestReach.java, pairGroups, skips.tsv), which the picks touch none of: decide each for the two options, a list that cannot be decided is a stop
 VARKA-347 347d step 1 | 4 | the same four lists named for `decimalIntLane`, decided as in 347a step 2
 VARKA-352 11.2 "Landing the plan" | 2 | marked done: #1831 landed it; a builder adds nothing of it
@@ -81,6 +81,9 @@ VARKA-651 part 3a | 3 | step 8: part 3a's own number written as "PR #<p> (open)"
 VARKA-651 part 3b | 3 | step 5: part 3b's own number written as "PR #<n> open"
 VARKA-622 622a | 2 | the branch is made by hand: `VARKA-622.md` is on master, so `dev/varka_task_new.sh` refuses the row
 
+VARKA-356 356a2 | 4 | step 5 (reader check): the move names the `m.put` in `functions()` and `FUSED`'s second `Stream.of`
+VARKA-356 356a2 | 4 | step 6 (reader check): the second skips.tsv line is the `lanesOverride=16` twin; the census line replaces master's `atan2|...|ulp|367,356|Math`
+VARKA-362 362a3 | 1 | (reader check) the "before" solver times come from one prove run on master's file before the copy
 Listed, not edited (a fix would change the sheet's substance):
 
 - VARKA-597 597b step 9 | the command `build/sbt 'sql/testOnly *BaselineQueriesSuite *VarkaTwoLaneLong*Suite *VarkaBooleanOutput*Suite'`: `*VarkaTwoLaneLong*Suite` matches no suite on master 9bdf5543f1f (only VarkaTwoLaneLongBenchmark.java exists, and no queries suite reads it), so that glob runs nothing; which suite was meant is the planner's call
@@ -94,3 +97,6 @@ Listed, not edited (a fix would change the sheet's substance):
 - VARKA-357 section 11 and VARKA-358 section 11 | the "357a1 merged as #<n>" and "358a2 merged as
   #<n>" texts are left: both parts are in open pull requests (#1847, #1833), and #1847 adds its
   record directly above the 357a1 line, so an edit there would conflict.
+- VARKA-356 356a2 (reader check) | the planted test asserts "the first [mismatch] must name `atan2(-0.0`", but in the listed pair order the first bare mismatch may be `(+0.0, -0.0)`; the assertion's wording is the planner's
+- VARKA-356 356a2 (reader check) | "about 300" counted lines in the parts table against roughly 150 to 200 from the sheet's own steps; not obviously wrong by the stop rule, left
+- VARKA-362 362a3 (reader check) | no B0 and no edit list for "re-pointed at `PairMul`'s lowering", and the branch `varka-362a-shortcut` is far behind master, so "copy the layer" must mean the method and its call only (`decimal128Shortcut`), not the file; also whether proofs/README.md gains a line; the planner's to write

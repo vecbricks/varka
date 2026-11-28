@@ -55,7 +55,9 @@ the sweep that fixed them in milestone 8's sheets), so a sheet:
    `emitted_bytes.json`, `width_audit.json`, `types.tsv`, the census and cast tables, the
    generated blocks of `docs/sql-varka.md`; `dev/varka_regen_generated.sh` lists them in its
    order) fails until `dev/varka_regen_generated.sh --all` has run on the change. The sheet runs
-   that command before such a suite, or says the suite passes only after it.
+   that command before such a suite, or says the suite passes only after it. It does not write
+   the proof files of `sql/varka/proofs/`: those take
+   `VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'`.
 2. **Asks only for what master lacks.** Before handing the sheet out, check each "add this file"
    and each edit it names against `origin/master`; drop or reword what is already there.
 3. **Leaves "merged as #n" to the lead.** The builder writes "built on `<branch>`, PR #<n> open"

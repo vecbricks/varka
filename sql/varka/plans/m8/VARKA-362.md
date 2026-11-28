@@ -1050,12 +1050,13 @@ before the commands below (`dev/varka_regen_generated.sh` does not write the pro
            "<solver> decimal128.smt2  <N> checks  <seconds> s  holds"; "FAILED" is a stop
     build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'                 -> [success]
 
-State both solvers' times before and after in the pull request. If a check answers `unknown` or
-passes 60 seconds, stop and report: that is full-strength work (the branch's first form of the
+State both solvers' times before and after in the pull request: run the `dev/varka_prove.sh` line
+once on master's `decimal128.smt2` before the copy, for the "before". If a check answers `unknown`
+or passes 60 seconds, stop and report: that is full-strength work (the branch's first form of the
 words' layer hung cvc5 until each wrap was a named quotient). *[E1 rework, 28 November 2026.]* By
-the owner's decision E1 such work is January 2027's: the claims that decide land in this
-part, the ones that do not move to part 362b3's January text with their solver output quoted,
-and nothing waits on them.
+the owner's decision E1 such work is January 2027's: the claims that decide land in this part, the
+ones that do not move to part 362b3's January text with their solver output quoted, and nothing
+waits on them.
 
 #### Part 362b1, `[VARKA-362] Add the 256-bit product's column sum to the pair product`
 

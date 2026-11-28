@@ -1459,9 +1459,9 @@ Each is written in the file named; read it there.
 ## Appendix A. The verdict script, `sql/varka/plans/m8/results/VARKA-347/load_verdict.py`
 
 *New in the fix round of 28 November 2026 (review 1, M8).* The whole text of the script 11.8
-names. The plan's own pull request added it at that path (#1831; 11.2, "Landing the plan"):
-copy the block below, remove the four spaces that indent every line, keep the Apache header as
-it is, and make it executable. It is the text of
+names. The plan's own pull request added it at that path (#1831; 11.2, "Landing the plan"),
+from the block below with the four spaces that indent every line removed, the Apache header as
+it is, executable; a builder copies nothing. It is the text of
 `/home/max/varka-ops/m8-row-plans/scratch-347/load_verdict.py` on 28 November 2026, which was run
 here: `python3 -I load_verdict.py --selftest` printed the one line `selftest: 5 cases passed`,
 and `ruff check` and `ruff format --check` (the repository's `pyproject.toml`) printed `All

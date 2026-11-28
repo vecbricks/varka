@@ -1041,7 +1041,9 @@ Every sbt line is run as
    - a test of the plant, in the form of `domainAtLessThanIsCaught`: the same pairs through
      `functions(FloatingFault.MATH_ATAN2_BARE)`'s `atan2` cell must give at least one
      mismatch, and the first must name `atan2(-0.0` .
-5. `VarkaMathCompilerSuite`: `atan2(y, x)` moves from `FUNCTIONS` to `FUSED`.
+5. `VarkaMathCompilerSuite`: `atan2(y, x)` moves from `FUNCTIONS` to `FUSED` (delete its
+   `m.put` in `functions()`, add `"atan2(y, x)"` to `FUSED`'s second `Stream.of`; the size
+   assertion beside them holds unchanged).
    `VarkaCoverageSuite`, family "Math functions":
 
         Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
@@ -1051,12 +1053,14 @@ Every sbt line is run as
 6. `skips.tsv`: two lines for the row, copied from the lines of
    `Math functions: expm1(x) matches the row engine under both consumers`, the function list
    `(atan2)` and the row `(VARKA-356)`. The file is tab separated, five fields a line; the
-   first of the two lines, with `<TAB>` standing for one tab character:
+   first of the two lines, with `<TAB>` standing for one tab character (the second is the
+   `lanesOverride=16` line of the same `expm1` test, edited the same way):
 
         validityByWidth=false<TAB>VarkaCoverageHarnessSuite<TAB>Math functions: atan2(x, x2) matches the row engine under both consumers<TAB>fails<TAB>validityByWidth=false leaves no baked lane count, and a per-lane math call (atan2) is unrolled over the baked double lanes, so the compiler declines the row (VARKA-356); the row engine answers it
 
    `VarkaMathBaselineBenchmark`: `atan2(Y, X)` becomes
-   `Fusion.WHOLE`. `census_curated.txt`:
+   `Fusion.WHOLE`. `census_curated.txt`: this line replaces master's
+   `atan2|double|double||ulp|367,356|Math`:
 
         atan2|double|double|double|done|356|exact: a per-lane Math.atan2 call over y + 0.0 and x + 0.0, as Spark writes it (VARKA-356)
 
