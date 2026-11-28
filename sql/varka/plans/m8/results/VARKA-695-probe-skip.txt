@@ -1,0 +1,43 @@
+# The width audit's probes before and after running each distinct width once (VARKA-695 step 1)
+#
+# Date: 28 November 2026, the laptop: AMD Ryzen AI 9 HX PRO 370, 24 threads, JDK 25.0.5.1,
+# UseAVX 3, so its preferred width is 512 bits and it is the host of sql/varka/width_audit.json.
+# build/sbt 'catalyst/testOnly *VarkaWidthAuditSuite' in worktree varka-695-probes-w: the before
+# row on origin/master af133535cff, the after rows on it plus this change's suite (the code of
+# commit 36939e95033 on branch varka-695-width-probes), one run each, the probes five at once
+# by the suite's default for 24 cores (`parallelProbes`). Probe seconds are the suite's
+# `VARKA-AUDIT-PROBE ... took` lines; sbt is the "Total time" line. Single readings, not
+# benchmarks; load average 1.7 to 7.2 across them.
+#
+# "probe-seconds" is the probes' sum: what a CI shard pays, since there they run one at a time.
+#
+# run                      preferred  again  64 B  32 B  16 B  probes  probe-seconds  sbt
+# before (origin/master)   286        287    288   312   407   5       1580           430 s
+# after, check             237        skip   skip  254   339   3       830            354 s
+# after, VARKA_AUDIT_REGEN 266        265    skip  287   365   4       1183           381 s
+#
+# The forced 64-byte probe is skipped on this host because a JVM asked for 64 bytes ends at the
+# same MaxVectorSize (64) as the JVM asked for nothing, read from -XX:+PrintFlagsFinal; its census
+# is the preferred probe's. The preferred-again probe runs only under VARKA_AUDIT_REGEN=true, the
+# signal dev/varka_regen_generated.sh and .github/workflows/varka-width-audit.yml set.
+#
+# Census: both after-runs passed "sql/varka/width_audit.json is this host's census, per width",
+# and after the regeneration `git diff --exit-code sql/varka/width_audit.json` was clean, so the
+# 512-bit column the preferred probe now supplies is byte-identical to the forced probe's.
+#
+# The log lines the check run printed for the skips:
+#
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=64 (512 bits) skipped: its JVM
+#   would run at -XX:MaxVectorSize=64, the host's cap, as the audit probe at the host's preferred
+#   width does, so that probe's census stands for it
+# VARKA-AUDIT-PROBE the second audit probe at the host's preferred width skipped: it serves only
+#   the test that two censuses of one width agree, which runs when the census is regenerated
+#   (VARKA_AUDIT_REGEN=true)
+#
+# Expected on a 256-bit GitHub runner (EPYC 7763, AVX2, MaxVectorSize 32), not measured here:
+# the probes asked for 32 and 64 bytes both end at 32 and are skipped, and the preferred-again
+# probe is skipped, leaving the preferred probe and the 128-bit one: two probes of five. By the
+# times of run 45988077035 (247, 240, 350, 257 and 237 s) that is about 600 of 1,331 s. That a
+# JVM asked for a width ending at the same MaxVectorSize is the same JVM was checked here only,
+# from its whole flag dump; the runners' first Build and the arm job of the width-audit
+# workflow are the first readings elsewhere.
