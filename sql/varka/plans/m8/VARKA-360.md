@@ -628,3 +628,51 @@ one, stacked on it. No line of the sum changed in the cut. Until then a `BIGINT`
 decimal wider than 18 digits declines as on master, "a decimal wider than 18 digits is row
 359's", and so does a sum over it at one scale
 (`VarkaDecimalPairSuite.sumsOverBigintOperandsDecline`).
+
+**The cast's pull request** (28 November 2026), stacked on the sum's. It puts back what the cut
+took out, as the reviewed head had it, so the tree is that head's but for this file, row 360 and
+the test of the decline above, which goes: the forms it held fuse, and
+`storedSumsOverRescaledAndBigintOperands` holds them to Spark. Its record, from 10.2 to 10.4:
+
+1. **The cast** (2.6, `bigintPair`): `CAST(l AS DECIMAL(p, 0))`, `p >= 19`, is the long and its
+   sign extension, under a comparison, as a wide sum's operand and, through row 359's store, as a
+   projection's output. Every long has at most 19 digits, so the cast keeps the value in every
+   mode and one kernel serves the three.
+2. **Its null test declines**, with a reason of its own, until the cast has an edge table. Row
+   350's casts (#1700) meet it in `valid()`, where master's rule is kept: a cast between decimals
+   with no guard is valid where its operand is, and any other cast's null test is left to the row
+   engine. `unguardedIntoDecimal` answers false for a source that is no decimal, so the `BIGINT`
+   arm sits between the two. No test holds that reason's text: owed with the edge table.
+3. **At a nonzero scale it declines** naming this row's constant `WideMul` (360b). Into fewer
+   than 19 integral digits the cast can also overflow, so the reason names row 350's guard as
+   well there (`DECIMAL(20, 5)`) and the `WideMul` alone elsewhere (`DECIMAL(38, 5)`,
+   `bigintRescaleNamesItsRows`); `casts_suites.tsv` records it in the three modes. This was
+   finding 6 of the review round.
+4. **The cast probe holds the form** (finding 2 of the review round: the cast was listed as fusing
+   only in context, and it fuses bare). `VarkaCastMatrixSuite` gains a third decimal form,
+   `DECIMAL(20, 0)`, and the pair is not among the census's `CONTEXT_CASTS`. In the three cast
+   matrices of `docs/sql-varka.md`, `bigint` to `dec` reads "1 of 3" in LEGACY, ANSI and TRY,
+   where it read "declined". The third form also moves the two cells whose count is of decimal
+   source forms, `dec` to `bool` and `dec` to `bigint`, from "1 of 2" to "1 of 3" in each mode:
+   `DECIMAL(20, 0)` declines there as `DECIMAL(30, 4)` does. `casts_fused.tsv` gains 48 lines,
+   one fused. One credit follows that is true of the pair and not of the entry: the census counts
+   a cast alias by its type pair, so the `decimal` alias, which casts to `DECIMAL(10, 0)`, now
+   lists `bigint` as fused in part, and the `bigint` row and the conversion row of the support
+   tables each move one entry to "in part".
+5. **Tests.** `VarkaDecimalPairSuite.storedSumsOverRescaledAndBigintOperands` stores the cast
+   alone, a sum and a difference over it and a difference of two casts, on the suite's edges and
+   null patterns at 1, 2, 4 and 8 long lanes, under ANSI and LEGACY, each slot held to Spark's
+   own expression. Each coverage family of the wide sum gains its fifth row, over two `BIGINT`
+   columns at `DECIMAL(21, 0)`, which the differential suite runs against Spark;
+   `VarkaTwoLaneConditionSuite` holds a stored sum of two `BIGINT`s, which reads no decimal slot,
+   to the two-lane refusal by its root, and `results/VARKA-612-refused.txt` lists the output row.
+   That output row is the first pair's store to reach `VarkaCoverageCompositionFuzzSuite`, whose
+   reference evaluator has no one long for two words: the fuzzer leaves out a row whose compiled
+   root is the pair's store and counts it in its accounting (1 row); the filter row stays in.
+6. **Left.** The `BIGINT` pair has no edge table of its own: its longs are those a
+   `DECIMAL(18, 0)` column holds, and the differential's draws. One two-lane case, read from
+   `VarkaKernelPlan.admit` and not built against: a comparison of pairs built from `BIGINT` casts
+   alone, projected as a `BOOLEAN`, reads no decimal slot, so the refusal of a boolean output
+   over a decimal column (#1478) does not see it and it is admitted as a `BIGINT` comparison is;
+   row 597, which owned the decline in the readers, moved to milestone 10 (`m10/SCOPE.md` item
+   140).
