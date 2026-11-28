@@ -49,8 +49,9 @@ A plan that hands a part to another agent gives it a build sheet: the part's bra
 builder, size, steps and commands in order (`m8/BUILD_SHEETS.md` holds the rules milestone 8's
 sheets share; `m8/VARKA-357.md` 5 is a sheet of the later form). The cold builder of part 357a1,
 on 28 November 2026, lost time on six slips (`m8/results/VARKA-708-sheet-sweep.txt` lists them and
-the sweep that fixed them in milestone 8's sheets), and part 332c's builder, that evening, on
-one more (rule 7), so a sheet:
+the sweep that fixed them in milestone 8's sheets), its pull request, #1847, on two more
+(rules 7 and 8, which that sweep predates), and part 332c's builder, that evening, on one
+more (rule 9), so a sheet:
 
 1. **Regenerates before it reads.** A suite that reads a generated file (`coverage.json`,
    `emitted_bytes.json`, `width_audit.json`, `types.tsv`, the census and cast tables, the
@@ -72,7 +73,15 @@ one more (rule 7), so a sheet:
 6. **Estimates its size in counted lines**: what `dev/varka_msg_check.py size` prints, added plus
    removed lines of hand-written source, text and data, no generated or results file. The
    estimate is the sum of the sheet's own steps; the trial's ~220 came out at 90.
-7. **Names `ownJvm` when a suite gains a second lane width.** In the shared test JVM a catalyst
+7. **No hard-coded JDK or host facts.** A test that depends on how a JDK or host behaves (which
+   class's math agrees with which, an intrinsic, the vector width, a CPU feature) derives it at
+   run time, or names the JDK it is pinned to and fails clearly elsewhere. #1847's
+   `classesDiffer=false` for `sinh` held on JDK 25 and broke on JDK 26.
+8. **Prose that counts or lists what fuses is a hand-kept list.** The math paragraph of
+   `docs/sql-varka.md` ("Today Varka fuses ...") and `VarkaFamily`'s family
+   descriptions, which render into the docs' config table, name what fuses by hand; a sheet
+   names them among the lists of rule 4 its change touches.
+9. **Names `ownJvm` when a suite gains a second lane width.** In the shared test JVM a catalyst
    suite fails on a kernel whose lanes differ in lane count, an int or float lane beside a long
    or double one (`VarkaSpeciesGuard.mixedLanesMessage`), since a lane configuration of the
    option matrix would put a second vector species into that JVM. A part that makes such a

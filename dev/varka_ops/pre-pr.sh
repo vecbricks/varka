@@ -423,7 +423,7 @@ else
   say "extra-gate passed"
   python3 dev/varka_push_check.py >> "$L" 2>&1 || die "push check (see $L)"
   rm -f none
-  say "push check passed ($(grep -o 'pull request size: [0-9]* counted lines' "$L" | tail -1))"
+  say "push check passed ($(grep -o 'pull request size: [0-9]* counted lines[^,]*' "$L" | tail -1))"
 fi
 
 # 4b. the skip-line recheck (24 Nov 2026), in a merge-only re-gate too. A clean merge of master

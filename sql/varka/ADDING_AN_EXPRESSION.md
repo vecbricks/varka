@@ -116,9 +116,11 @@ Two rules of the long lane that the int lane does not have:
 | `VarkaReference.java` (semantics), `VarkaIrGrammar.java` (the fuzzer) | a new node |
 | a file under `sql/varka/proofs/` (`proofs/README.md`) | a new lowering exact over a bound |
 | the type's suites (below) | a test of the new kernel's answers |
-| `@VarkaSuite(ownJvm = true)` on a suite (`plans/README.md`, build-sheet rule 7) | a kernel with an int and a long lane, in a suite without it |
+| `@VarkaSuite(ownJvm = true)` on a suite (`plans/README.md`, build-sheet rule 9) | a kernel with an int and a long lane, in a suite without it |
 | a benchmark class and its results files | step 8 |
 | `sql/varka/skills/*.md` | step 9 |
+| the math paragraph of `docs/sql-varka.md` ("Today Varka fuses ...") | a math function |
+| the family's description in `VarkaFamily.java` (the docs' config table) | it lists what fuses |
 
 The type's suites: `git ls-files | grep 'Varka<Type>.*Suite'`, where `<Type>` is the
 `conformance` column of `types.tsv` (`TimestampNtz` gives the `VarkaTimestampNtz*Suite` files).
