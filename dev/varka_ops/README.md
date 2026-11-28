@@ -8,15 +8,33 @@ arguments.
 
 ## The flow
 
-1. **Gate.** `pre-pr-slot.sh <worktree>` waits for a free slot, then runs `pre-pr.sh`:
-   merge `origin/master`, the push check's R1 text check (seconds: a test registry lacking a new
-   IR node fails before the regen), regenerate the generated files (or skip that, below),
+1. **Gate.** CI is the gate, and `AGENTS.md` ("CI is the gate, not the laptop") says what a push
+   needs locally. `pre-pr-slot.sh <worktree>` runs `pre-pr.sh`, by default a smoke test of a few
+   minutes (the owner, 28 November 2026: "it should be a smoke test and run only affected test
+   suites. It must not repeat entire CI."): merge `origin/master`, the push check's R1 text
+   check, `dev/varka_push_check.py --no-jvm` (its findings, the pre-commit rules over the
+   branch's range, the plan lint, the quote and census checks and the size cap) and
+   `dev/agent_docs_lint.py --strict`, then one sbt session: `Test/compile` of the modules the
+   branch touches (the engine for its tests; catalyst for its tests; catalyst and sql for
+   catalyst's or the engine's main code or a build file; sql for `sql/core/src`) and `testOnly`,
+   once, under the defaults, of the suites it adds or changes and of those the push check's R1
+   and R2 choose. Plain sbt runs them without the matrix runner's memory sanitizer and
+   both-bodies check, which CI's runs keep. It regenerates nothing: when the branch changes an
+   input of the generated files, it names `dev/varka_regen_generated.sh --all` as the command to
+   run if CI's Build reports them stale, and the subject its commit takes so that the review
+   still covers it. Run it in the background and wait for its exit: a cold compile can take ten
+   minutes.
+   `pre-pr.sh --full` is the full gate, the default from 22 to 28 November 2026, for when CI
+   cannot run or the owner asks; it took 40-50 minutes for a 76-line part. It waits for a free
+   slot, then merges `origin/master`, runs the R1 text check, regenerates the generated files
+   (or skips that, below),
    `extra-gate.sh` (lint-java, Error Prone, lint-scala, the invariant and proof suites),
    `dev/varka_push_check.py`, the skip-line recheck (below),
    then the arm sweep: every suite the branch adds or changes, under the defaults, `useAVX=2`,
    `useAVX=3` and each configuration whose option the branch's changed lines of
    `VarkaEmitOption.java`, `VarkaEmitOptions.java` or `VarkaMatrixRuns.java` name (below). On
-   success it stamps HEAD in `stamps/<worktree-dir>` and appends it to that file's `.history`.
+   success either mode stamps HEAD in `stamps/<worktree-dir>` and appends it, with the mode
+   (`smoke`, `full`, `merge-only` or `tree-equal:<sha>`), to that file's `.history`.
 2. **Review.** `/code-review high` on the branch, one triaged fix round, then
    `mark-reviewed.sh <worktree> high [findings-file]`, which stamps the reviewed HEAD. A fix
    commit makes the gate's stamp stale, so gate again after it.
@@ -32,7 +50,11 @@ arguments.
    `watch-infra.sh` reruns a run's failed jobs once when every failure is a known runner or
    network fault, and exits on any other failure. `ops-status.sh` prints both views at once.
 
-**Two gates at a time.** `PRE_PR_SLOTS` defaults to 2. It was 1 until late on 23 November
+The sections below are the full gate's, but for the dry run, which serves both modes.
+
+**Two gates at a time.** A smoke test takes no slot, but waits for `PRE_PR_MIN_GB` of free
+memory and for no exclusive gate.
+`PRE_PR_SLOTS` defaults to 2. It was 1 until late on 23 November
 2026, because the width audit that a regeneration runs has 600 s probes, which timed out beside
 another gate (348, 504 and 358a did on 22-23 November). Then a two-slot trial, 601's gate beside
 612's, had no probe timeout, and the sweep had been narrowed (below). The gate now gives each
@@ -66,7 +88,8 @@ request's matrix still runs it. When the option files change but name no configu
 sweep runs every configuration. The log lists the configurations chosen and why.
 `PRE_PR_SWEEP=all` runs every configuration, after a merge-only change too.
 
-**The merge-only re-gate.** A re-gate whose only new commits since the branch's last stamp are
+**The merge-only re-gate.** A re-gate whose only new commits since the branch's last stamp of
+the full gate (a smoke stamp ran no sweep) are
 merges of `origin/master` and commits touching only plans, prose and generated files (not the
 hand-written `sql/varka/matrix/skips.tsv`) skips the
 sweep, and logs `arm sweep skipped: merge-only since <sha>`. A merge counts only when its code
@@ -74,7 +97,8 @@ files are exactly what git's own merge of its two parents writes (`git merge-tre
 hand-resolved code conflict runs the full gate and a resolved conflict in `PLAN.md` does not.
 The gate still merges, regenerates, runs `sql/Test/compile` when the branch touches catalyst or
 sql (a clean merge can still break compilation, as #1258 and #1261 did), and runs
-`extra-gate.sh`, the push check and the skip-line recheck. `PRE_PR_FULL=1` runs the sweep anyway.
+`extra-gate.sh`, the push check and the skip-line recheck. `PRE_PR_FULL=1`, which implies
+`--full`, runs the sweep anyway.
 
 **The skip-line recheck.** A clean merge of master keeps a branch's old green matrix, yet
 master's edits to `sql/varka/matrix/skips.tsv` can leave a line stale that no matrix has run
@@ -94,8 +118,9 @@ step and stamps HEAD with the mode `tree-equal:<sha>`. Otherwise it logs why and
 dry run ignores it, `PRE_PR_FULL=1` and `PRE_PR_SWEEP=all` override it, and a value that names no
 commit exits 2 before anything runs.
 
-**A dry run.** `PRE_PR_DRY=1 pre-pr.sh <worktree>` prints the steps a gate would take, the
-merge-only decision and the sweep's configurations, and changes nothing: no fetch, merge,
+**A dry run.** `PRE_PR_DRY=1 pre-pr.sh <worktree> [--full]` prints the steps a gate of that mode
+would take: for the smoke test its sbt command, for the full gate the merge-only decision and the
+sweep's configurations, and changes nothing: no fetch, merge,
 commit, log or stamp. It reads the configuration list an earlier sweep left under
 `target/pre-pr-sweep-<module>/`. `PRE_PR_DRY_SINCE=<rev>` decides from that commit instead of
 the last stamp.
@@ -112,9 +137,9 @@ the last stamp.
 | `VARKA_VENV` | `~/.venv-ruff` | its `bin` goes first on `PATH` (ruff for the lints) |
 | `VARKA_TRAILER` | `Generated-by: Claude Code (Claude Opus 5.5)` | trailer of the gate's commits |
 | `PRE_PR_SLOTS`, `PRE_PR_MIN_GB`, `PRE_PR_J` | 2, 20, 5 | slots, free memory, sweep jobs |
-| `PRE_PR_WIDTH_AUDIT_TIMEOUT` | 2400 | seconds for each width audit probe in the gate's regen |
-| `PRE_PR_EXCLUSIVE`, `PRE_PR_FORCE_REGEN` | 0, 0 | run alone; regenerate anyway |
-| `PRE_PR_FULL`, `PRE_PR_SWEEP` | 0, empty | sweep after a merge-only change; `all`: every arm |
+| `PRE_PR_WIDTH_AUDIT_TIMEOUT` | 2400 | seconds for each width audit probe in the full gate's regen |
+| `PRE_PR_EXCLUSIVE`, `PRE_PR_FORCE_REGEN` | 0, 0 | run alone; the full gate regenerates anyway |
+| `PRE_PR_FULL`, `PRE_PR_SWEEP` | 0, empty | the full gate, sweeping after a merge-only change too; `all`: the full gate, every arm |
 | `PRE_PR_DRY`, `PRE_PR_DRY_SINCE` | 0, empty | print the plan only; decide from that commit |
 | `PRE_PR_TREE_EQUAL` | empty | a stamped commit whose tree HEAD may equal: stamp without running |
 | `SKIP` | empty | PR numbers `watch-any-ready.sh` ignores |
@@ -134,8 +159,9 @@ the gate when they are not the default's.
 ## Examples and failures
 
 ```sh
-dev/varka_ops/pre-pr-slot.sh varka-123-foo          # queue the gate; prints pre-pr: lines
-PRE_PR_EXCLUSIVE=1 dev/varka_ops/pre-pr-slot.sh varka-123-foo
+dev/varka_ops/pre-pr-slot.sh varka-123-foo          # the smoke test; prints pre-pr: lines
+dev/varka_ops/pre-pr-slot.sh varka-123-foo --full   # queue the full gate
+PRE_PR_EXCLUSIVE=1 dev/varka_ops/pre-pr-slot.sh varka-123-foo --full
 dev/varka_ops/mark-reviewed.sh varka-123-foo high ~/notes/review-123.md
 dev/varka_ops/open-pr.sh varka-123-foo varka-123-foo /abs/body.md pr123 "[VARKA-123] Fuse foo"
 dev/varka_ops/push-ci.sh varka-123-foo varka-123-foo 1700
@@ -145,6 +171,9 @@ dev/varka_ops/start-waiter.sh 1700 <build-run-id> varka-123-foo
 - `pre-pr: FAILED at <step>`: read `logs/pre-pr-<dir>.log` (and `logs/extra-gate-<dir>.log`),
   fix, commit, and queue the gate again. `merge: conflict` lists the files: resolve, commit,
   rerun. `start: the worktree has uncommitted changes`: commit or move them aside first.
+- `sbt: <commands>` (the smoke test): the failed tests or compile errors are printed; rerun the
+  suite with `build/sbt '<module>/testOnly *.<Suite>'`.
+- `the push check's no-JVM rules`: the log lists each finding with the command that settles it.
 - `arm sweep`: the failing configurations are printed; rerun one with `dev/varka_matrix.sh`.
 - `skip recheck: <suite> under <configuration>`: a changed skip line is stale or its suite now
   fails there; fix the line or the code, commit, and gate again.
