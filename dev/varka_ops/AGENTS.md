@@ -6,32 +6,24 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 ## Rules the tools enforce, and why
 
 - **CI is the gate, not the laptop** (the owner, 25 November 2026): the Build and the option
-  matrix verify a push. Locally: `/code-review high` and `pre-pr-slot.sh <worktree>`, whose
-  `pre-pr.sh` is a smoke test of a few minutes (the owner, 28 November 2026: "it should be a
-  smoke test and run only affected test suites. It must not repeat entire CI."): the no-JVM
-  checks with the size cap, then one sbt session that compiles the modules the branch touches
-  and runs the suites it adds or changes. Its stamp is the one the push scripts ask for. When
-  CI's Build reports a generated file stale, run `dev/varka_regen_generated.sh --all`; the smoke
-  test names it when the branch changes an input. `pre-pr.sh --full`, the full gate, is for when
-  CI cannot run or the owner asks.
+  matrix verify a push. Locally: `/code-review high` and `pre-pr-slot.sh <worktree>`, a smoke
+  test of the branch's own suites whose stamp the push scripts ask for (the owner, 28 November
+  2026: "It must not repeat entire CI."; its steps are in `README.md`). Run it in the background
+  and wait for its exit. When CI reports a generated file stale, run
+  `dev/varka_regen_generated.sh --all`. `--full`, the full gate, is for when CI cannot run or
+  the owner asks.
 - **Review once, then stamp.** `/code-review high` with the branch name, one triaged fix round,
   then `mark-reviewed.sh` on that round's head. Do not review to zero findings.
 - **Never `git push` by hand.** Use `open-pr.sh`, `push-ci.sh` or `push-no-ci.sh`; they check
   both stamps and push to the fork remote only.
-- **Two full gates at a time.** `PRE_PR_SLOTS` is 2, and the full gate gives the width audit's
-  probes 2400 s each (`PRE_PR_WIDTH_AUDIT_TIMEOUT`), since the suite's 600 s ran out beside
-  another gate. Do not raise either without a trial; use `PRE_PR_EXCLUSIVE=1` for a gate that
-  must run alone. A smoke test, and a light full gate (no generated-file input, no suite, or only
-  benchmark results), start at once; do not force them through the queue.
-- **The sweep's scope is mechanical.** The full gate sweeps the defaults, `useAVX=2`, `useAVX=3` and
-  the options the branch's diff names, and skips the sweep after a merge-only change
-  (`README.md`). Widen it with `PRE_PR_SWEEP=all` or `PRE_PR_FULL=1`; never narrow it by hand.
-  `PRE_PR_DRY=1` shows what a gate of either mode would do.
-- **The tree-equal path is for a rehearsed tree.** Pass `PRE_PR_TREE_EQUAL=<sha>` only for a
-  stacked branch whose rehearsed merge `<sha>` passed the full gate in this worktree; the gate
-  checks the tree, the stamp and `origin/master` itself, and runs in full on any mismatch.
-- **The full gate's regen skip is mechanical.** It applies only when every changed file is tooling, CI,
-  plans, benchmarks or prose (`README.md`); do not skip a regeneration by hand.
+- **Two full gates at a time.** `PRE_PR_SLOTS` is 2 and the width audit's probes get 2400 s
+  (`PRE_PR_WIDTH_AUDIT_TIMEOUT`); do not raise either without a trial. `PRE_PR_EXCLUSIVE=1` runs
+  a gate alone. A smoke test and a light full gate take no slot (`README.md`).
+- **The full gate's scopes are mechanical.** Its sweep (the defaults, both `useAVX` levels, the
+  options the diff names; none after a merge-only change) and its regen skip are in `README.md`;
+  widen with `PRE_PR_SWEEP=all` or `PRE_PR_FULL=1`, never narrow or skip by hand. `PRE_PR_DRY=1`
+  shows what either mode would do. `PRE_PR_TREE_EQUAL=<sha>` is only for a stacked branch whose
+  rehearsed merge `<sha>` passed the full gate in this worktree.
 - **Kill only recorded PIDs.** Never `pkill` or `killall`; `start-waiter.sh` keeps the pid.
 - **Never print the environment** (`env`, `printenv`, `set`): it holds tokens.
 - **Wait on outputs, not by fast polling.** A gate ends with `pre-pr: passed on <sha>` or

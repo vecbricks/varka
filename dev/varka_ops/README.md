@@ -15,11 +15,15 @@ arguments.
    check, `dev/varka_push_check.py --no-jvm` (its findings, the pre-commit rules over the
    branch's range, the plan lint, the quote and census checks and the size cap) and
    `dev/agent_docs_lint.py --strict`, then one sbt session: `Test/compile` of the modules the
-   branch touches (catalyst for its tests; catalyst and sql for catalyst's or the engine's main
-   code; sql for `sql/core`) and `testOnly` of the suites it adds or changes, once, under the
-   defaults. It regenerates nothing: when the branch changes an input of the generated files, it
-   names `dev/varka_regen_generated.sh --all` as the command to run if CI's Build reports them
-   stale.
+   branch touches (the engine for its tests; catalyst for its tests; catalyst and sql for
+   catalyst's or the engine's main code or a build file; sql for `sql/core/src`) and `testOnly`,
+   once, under the defaults, of the suites it adds or changes and of those the push check's R1
+   and R2 choose. Plain sbt runs them without the matrix runner's memory sanitizer and
+   both-bodies check, which CI's runs keep. It regenerates nothing: when the branch changes an
+   input of the generated files, it names `dev/varka_regen_generated.sh --all` as the command to
+   run if CI's Build reports them stale, and the subject its commit takes so that the review
+   still covers it. Run it in the background and wait for its exit: a cold compile can take ten
+   minutes.
    `pre-pr.sh --full` is the full gate, the default from 22 to 28 November 2026, for when CI
    cannot run or the owner asks; it took 40-50 minutes for a 76-line part. It waits for a free
    slot, then merges `origin/master`, runs the R1 text check, regenerates the generated files
@@ -48,7 +52,8 @@ arguments.
 
 The sections below are the full gate's, but for the dry run, which serves both modes.
 
-**Two gates at a time.** A smoke test starts at once, as a light gate does (below).
+**Two gates at a time.** A smoke test takes no slot, but waits for `PRE_PR_MIN_GB` of free
+memory and for no exclusive gate.
 `PRE_PR_SLOTS` defaults to 2. It was 1 until late on 23 November
 2026, because the width audit that a regeneration runs has 600 s probes, which timed out beside
 another gate (348, 504 and 358a did on 22-23 November). Then a two-slot trial, 601's gate beside

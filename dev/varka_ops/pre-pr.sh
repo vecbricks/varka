@@ -27,12 +27,16 @@
 #   2. the no-JVM checks: dev/varka_push_check.py --no-jvm (its findings, dev/varka_precommit.sh
 #      over the branch's range, the plan lint, the quote and census checks and the size cap), then
 #      dev/agent_docs_lint.py --strict
-#   3. one sbt session: Test/compile of the modules the branch touches (catalyst for its test
-#      code; catalyst and sql for catalyst's or the engine's main code; sql for sql/core), then
-#   4. in that session, testOnly of the suites the branch adds or changes, once, under the
-#      defaults, picked as the full gate's sweep picks them (VarkaMatrixSuite included)
+#   3. one sbt session: Test/compile of the modules the branch touches (the engine or catalyst
+#      for its tests; catalyst and sql for catalyst's or the engine's main code or a build file;
+#      sql for sql/core/src), then
+#   4. in that session, testOnly, once, under the defaults, of the suites the branch adds or
+#      changes, picked as the full gate's sweep picks them (VarkaMatrixSuite included), and of
+#      those the push check's R1 and R2 choose. Plain sbt: the matrix runner's memory sanitizer
+#      and both-bodies check stay CI's
 #   5. no regeneration: when the branch changes an input of the generated files, a line names the
-#      command to run if CI's Build reports them stale (dev/varka_regen_generated.sh --all)
+#      command to run if CI's Build reports them stale (dev/varka_regen_generated.sh --all) and
+#      the subject its commit takes
 # No extra-gate (lint-java, Error Prone, lint-scala), skip-line recheck or arm sweep: those are
 # CI's. It stamps HEAD with the mode `smoke`. -j, PRE_PR_FORCE_REGEN and
 # PRE_PR_WIDTH_AUDIT_TIMEOUT are the full gate's.
@@ -271,15 +275,36 @@ if [ $FULL = 0 ]; then
     say "agent docs lint passed"
   fi
   # 3. the modules: sql depends on catalyst, and catalyst on the engine, so a change to the main
-  # code of either compiles sql's tests too
-  cmods=()
-  echo "$own" | grep -qE '^sql/catalyst/src/test/' && cmods=(catalyst)
-  echo "$own" | grep -qE '^sql/(catalyst|varka/engine)/src/main/' && cmods=(catalyst sql)
-  echo "$own" | grep -qE '^sql/core/' && [ ${#cmods[@]} -lt 2 ] && cmods+=(sql)
-  # 4. the suites, as testOnly patterns of their simple names
+  # code of either, or to the build, compiles sql's tests too
+  eng=0 cat=0 sq=0
+  echo "$own" | grep -qE '^sql/varka/engine/src/test/' && eng=1
+  echo "$own" | grep -qE '^sql/catalyst/src/test/' && cat=1
+  echo "$own" | grep -qE '^sql/core/src/' && sq=1
+  echo "$own" | grep -qE '^sql/(catalyst|varka/engine)/src/main/|^project/|(^|/)pom\.xml$' \
+    && cat=1 sq=1
+  # 4. the suites, as testOnly patterns of their simple names: the ones the branch adds or
+  # changes, and the ones the push check's R1 (the IR's registries) and R2 (a removed reason a
+  # test still pins) choose, read off its dry run (no JVM). R3's generated-file suites are left to
+  # CI's Build, which checks those files.
   pick_suites "$base" "smoke test's suites"
+  picked=$(VARKA_PUSH_CHECK_SKIP="R3,R4,${VARKA_PUSH_CHECK_SKIP:-}" \
+    python3 dev/varka_push_check.py --no-jvm --dry-run 2>&1 | sed -n 's/^suites: //p' \
+    | tr ',' '\n' | grep -E '\(([^)]*\+)?R[12](\+[^)]*)?\)' | sed -E 's/^ *//; s/ .*//')
+  add() { echo "$1,$2" | tr ',' '\n' | grep . | sort -u | paste -sd, -; }
+  for suite in $picked; do
+    f=$(git ls-files "sql/*/src/test/*/$suite.scala" "sql/*/src/test/*/$suite.java" | head -1)
+    case $f in
+      sql/catalyst/*) cat_s=$(add "$cat_s" "$suite");;
+      sql/core/*) sql_s=$(add "$sql_s" "$suite");;
+    esac
+  done
+  [ -z "$picked" ] || say "the push check's R1 and R2 choose: $(echo "$picked" | paste -sd' ' -)"
+  [ -z "$cat_s" ] || cat=1
+  [ -z "$sql_s" ] || sq=1
   cmds=()
-  for m in "${cmods[@]}"; do cmds+=("$m/Test/compile"); done
+  [ $eng = 0 ] || cmds+=(engine/Test/compile)
+  [ $cat = 0 ] || cmds+=(catalyst/Test/compile)
+  [ $sq = 0 ] || cmds+=(sql/Test/compile)
   [ -z "$cat_s" ] || cmds+=("catalyst/testOnly $(echo "$cat_s" | sed 's/^/*./; s/,/ *./g')")
   [ -z "$sql_s" ] || cmds+=("sql/testOnly $(echo "$sql_s" | sed 's/^/*./; s/,/ *./g')")
   if [ ${#cmds[@]} = 0 ]; then
@@ -296,8 +321,8 @@ if [ $FULL = 0 ]; then
   inputs=$(ops_regen_inputs "$w")
   [ -z "$inputs" ] || say "regen not run: the branch changes inputs of the generated files" \
     "($(echo "$inputs" | grep -c .) file(s), first $(echo "$inputs" | head -1)); if CI's" \
-    "Build reports them stale, run" \
-    "dev/varka_regen_generated.sh --all and commit what it changes"
+    "Build reports them stale, run dev/varka_regen_generated.sh --all and commit what it" \
+    "changes with a subject that starts \"Regenerate the generated files\" (review-covers.sh)"
   mode=smoke
   if [ "$DRY" = 1 ]; then echo "pre-pr (dry): would stamp HEAD ($mode)"; exit 0; fi
   rm -f none
