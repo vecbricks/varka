@@ -261,10 +261,10 @@ per fused spelling. An entry absent from the census is out of scope with a recor
 
 **Math functions are exact by default.** Today Varka fuses nine math functions, `sin`, `cos`,
 `tan`, `sec`, `csc`, `cot`, `asin`, `acos` and `atan`; the others (`exp`, `log`, `pow`, `atan2`,
-the hyperbolic functions and the rest of the family) decline to the row engine until their ports
+the inverse hyperbolic functions and the rest of the family) decline to the row engine until their ports
 land. Every math function Varka fuses returns Spark's answer bit for bit. Spark computes `exp`,
 `log`, `pow` and their neighbours with `StrictMath`, fdlibm's answer on every host, and `sin`,
-`cos`, `tan`, `tanh` and `cbrt` with `Math`, which Java specifies only to within one ulp of the
+`cos`, `tan`, `sinh`, `cosh`, `tanh` and `cbrt` with `Math`, which Java specifies only to within one ulp of the
 exact result: their last bit is the host JVM's choice inside that bound, and the default
 reproduces that choice rather than relying on the bound. `spark.sql.codegen.varka.math.ulpContract.enabled`, off by default,
 lets a function compute with the JDK's vector math library where the function's bound is

@@ -711,6 +711,16 @@ gate, and section 7's rule files it for milestone 10 if the measured time asks f
 
 To be written by each part.
 
+- **357a1** (28 November 2026, branch `varka-357a1-calls`, 76 counted lines): `sinh`, `cosh`
+  and `tanh` fuse as per-lane calls of `Math`'s methods. `VarkaMathExactSuite` runs the three
+  cells (5 tests, as before) and `VarkaMathCompilerSuite` (8 tests) holds them fused. The
+  planted check of command 3 (`TANH` naming `StrictMath`) failed the sampled differential with
+  1726665 `tanh` mismatches on this x86 host, JDK 25. The plan's section 5.1 named the sheet
+  as 220 lines; the part came to 76 counted, since the generated files do not count. Two
+  things the sheet lacked: the generated files are regenerated with
+  `dev/varka_regen_generated.sh --all` before command 4 can pass, and `VarkaReference` is in
+  the test tree.
+
 - 357a1 opens row 357's text in `PLAN.md` with: "**Started** (*<date>*: 357a1 merged as #<n>:
   `sinh`, `cosh` and `tanh` fuse as per-lane calls of `Math`'s methods, the class Spark's code
   names, `VARKA-357.md`; left: 357a2, the three inverse functions; the baseline is merged as
