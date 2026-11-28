@@ -116,6 +116,7 @@ Two rules of the long lane that the int lane does not have:
 | `VarkaReference.java` (semantics), `VarkaIrGrammar.java` (the fuzzer) | a new node |
 | a file under `sql/varka/proofs/` (`proofs/README.md`) | a new lowering exact over a bound |
 | the type's suites (below) | a test of the new kernel's answers |
+| `@VarkaSuite(ownJvm = true)` on a suite (`plans/README.md`, build-sheet rule 7) | a kernel with an int and a long lane, in a suite without it |
 | a benchmark class and its results files | step 8 |
 | `sql/varka/skills/*.md` | step 9 |
 
@@ -223,8 +224,8 @@ Each prints its usage when run with no argument. `<w>` is the worktree's directo
    at `0 finding(s)`) fails a row that has a `[VARKA-<n>]` commit and no state; the gate and
    CI run it.
 2. **Commit.** `dev/varka_precommit.sh --install-hook` once per clone installs the hooks.
-3. **Check.** `dev/varka_ops/pre-pr-slot.sh <w>` (**JVM**, run it in the background and wait for
-   its exit), a smoke test that stamps the head; what else a push needs locally: `dev/varka_ops/AGENTS.md`, "CI is the gate, not the
+3. **Check.** `dev/varka_ops/pre-pr-slot.sh <w>` (**JVM**, in the foreground:
+   `sql/varka/AGENTS.md`, "Processes"), a smoke test that stamps the head; what else a push needs locally: `dev/varka_ops/AGENTS.md`, "CI is the gate, not the
    laptop".
 4. **Review.** `/code-review high` on the branch, one round of fixes for the findings you
    verify, step 3 again if that round committed, then

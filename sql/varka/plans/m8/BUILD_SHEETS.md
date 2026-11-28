@@ -7,9 +7,9 @@ push and CI stay with the lead.*
 A build sheet is the section "Build sheet (11 November 2026)" at the end of a row's plan file
 (`sql/varka/plans/m8/VARKA-<n>.md`). Each sheet says "Follow BUILD_SHEETS.md": the rules below
 apply to it in full, and the sheet adds only what is the row's own. Where a sheet and this file
-disagree, stop and report; do not pick one. A sheet that does not say it is of the later form
-(`plans/README.md`, "A part's build sheet"; rows 346 and 356 to 358, for example): its builder
-runs to `pre-pr-slot.sh` and opens its own pull request (`ADDING_AN_EXPRESSION.md`, "Closing a
+disagree, stop and report; do not pick one. A sheet that does not say "Follow BUILD_SHEETS.md"
+is of the later form (`plans/README.md`, "A part's build sheet"; rows 332, 346 and 356 to 358,
+for example): its builder runs to `pre-pr-slot.sh` and opens its own pull request (`ADDING_AN_EXPRESSION.md`, "Closing a
 row"), its plain sbt runs still under the heavy lock (`sql/varka/AGENTS.md`).
 
 ## 1. Before the first command
@@ -61,8 +61,8 @@ their output. A variable is checked by name, `echo "$VARKA_HEAVY_LOCK"`.
 
 - Never kill by pattern: no `pkill`, `killall`, `kill $(pgrep ...)`. Kill only a PID you
   recorded when you started the process.
-- Never wait in a `pgrep` loop. Run a long command in the foreground, or as a background
-  command whose exit the tool reports.
+- Never wait in a `pgrep` loop. Run a long command in the foreground, as
+  `sql/varka/AGENTS.md`, "Processes", says.
 - Never `git stash`. To set changes aside, commit them on your branch or save
   `git diff > <scratch file>`.
 - Write only inside your worktree and your scratch directory.

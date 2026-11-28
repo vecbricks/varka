@@ -49,7 +49,8 @@ A plan that hands a part to another agent gives it a build sheet: the part's bra
 builder, size, steps and commands in order (`m8/BUILD_SHEETS.md` holds the rules milestone 8's
 sheets share; `m8/VARKA-357.md` 5 is a sheet of the later form). The cold builder of part 357a1,
 on 28 November 2026, lost time on six slips (`m8/results/VARKA-708-sheet-sweep.txt` lists them and
-the sweep that fixed them in milestone 8's sheets), so a sheet:
+the sweep that fixed them in milestone 8's sheets), and part 332c's builder, that evening, on
+one more (rule 7), so a sheet:
 
 1. **Regenerates before it reads.** A suite that reads a generated file (`coverage.json`,
    `emitted_bytes.json`, `width_audit.json`, `types.tsv`, the census and cast tables, the
@@ -71,3 +72,13 @@ the sweep that fixed them in milestone 8's sheets), so a sheet:
 6. **Estimates its size in counted lines**: what `dev/varka_msg_check.py size` prints, added plus
    removed lines of hand-written source, text and data, no generated or results file. The
    estimate is the sum of the sheet's own steps; the trial's ~220 came out at 90.
+7. **Names `ownJvm` when a suite gains a second lane width.** In the shared test JVM a catalyst
+   suite fails on a kernel whose lanes differ in lane count, an int or float lane beside a long
+   or double one (`VarkaSpeciesGuard.mixedLanesMessage`), since a lane configuration of the
+   option matrix would put a second vector species into that JVM. A part that makes such a
+   kernel fuse in a suite that runs none (a cast between an int-lane and a long-lane type, say)
+   adds `@VarkaSuite(ownJvm = true)` to the JUnit suite, or mixes `VarkaOwnJvm` in last on a
+   ScalaTest one, and its sheet names that step; `git grep -c -E 'ownJvm = true|VarkaOwnJvm'
+   -- <suite file>` prints nothing for a suite without it. Part 332c's builder met it only as a
+   failed run of `VarkaYearMonthIntervalConformanceSuite`, once `YEAR TO MONTH` to `BIGINT` fused
+   as a long kernel.
