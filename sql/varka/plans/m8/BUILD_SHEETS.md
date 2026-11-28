@@ -7,7 +7,10 @@ push and CI stay with the lead.*
 A build sheet is the section "Build sheet (11 November 2026)" at the end of a row's plan file
 (`sql/varka/plans/m8/VARKA-<n>.md`). Each sheet says "Follow BUILD_SHEETS.md": the rules below
 apply to it in full, and the sheet adds only what is the row's own. Where a sheet and this file
-disagree, stop and report; do not pick one.
+disagree, stop and report; do not pick one. A sheet that does not say it is of the later form
+(`plans/README.md`, "A part's build sheet"; rows 346 and 356 to 358, for example): its builder
+runs to `pre-pr-slot.sh` and opens its own pull request (`ADDING_AN_EXPRESSION.md`, "Closing a
+row"), its plain sbt runs still under the heavy lock (`sql/varka/AGENTS.md`).
 
 ## 1. Before the first command
 
@@ -120,7 +123,9 @@ changed files: `git diff --name-only --diff-filter=ACM origin/master...HEAD | xa
   is checked by rerunning the step B4 command that runs the test it names, and reverted with
   `git checkout -- <file>` before the next. A new member goes where the sheet says; where it names
   only the file, directly after the member it is used with.
-- **No push, no pull request, no workflow dispatch, no comment on GitHub.** Stop at the local
+- **No push, no pull request, no workflow dispatch, no comment on GitHub.** A sheet's step that
+  opens the pull request, dispatches a run or posts on GitHub is the lead's, unless the builder's
+  task grants it (`sql/varka/.agents/pull-requests.md`, "Who merges"). Stop at the local
   commit and report: the branch, the commit hash, the commands you ran with their results, the
   size count `dev/varka_msg_check.py size` prints (the push check's own count can differ), and
   every stop rule you met.

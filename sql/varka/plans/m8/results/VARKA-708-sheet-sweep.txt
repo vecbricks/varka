@@ -100,3 +100,42 @@ Listed, not edited (a fix would change the sheet's substance):
 - VARKA-356 356a2 (reader check) | the planted test asserts "the first [mismatch] must name `atan2(-0.0`", but in the listed pair order the first bare mismatch may be `(+0.0, -0.0)`; the assertion's wording is the planner's
 - VARKA-356 356a2 (reader check) | "about 300" counted lines in the parts table against roughly 150 to 200 from the sheet's own steps; not obviously wrong by the stop rule, left
 - VARKA-362 362a3 (reader check) | no B0 and no edit list for "re-pointed at `PairMul`'s lowering", and the branch `varka-362a-shortcut` is far behind master, so "copy the layer" must mean the method and its call only (`decimal128Shortcut`), not the file; also whether proofs/README.md gains a line; the planner's to write
+
+Resolved by the lead, 28 November 2026 (the owner's approval of that day), on master
+b1c2f2e943b; one line per finding listed above: sheet and part | fixed (what) / no change (why).
+
+- VARKA-597 597b step 9 | fixed: the glob dropped from the queries line, and a sentence that no
+  queries suite reads VarkaTwoLaneLongBenchmark (its sections assert no class)
+- VARKA-350 13 and VARKA-597 12 (house rules) | fixed: "the gate is CI's Build and option
+  matrix, and dev/varka_ops/pre-pr.sh the local check before the push: dev/varka_ops/AGENTS.md",
+  true before and after #1849, which moves the rule's text only in that file
+- VARKA-347 347b | fixed: a step 2b; on master VarkaLaneTypeSuite builds DecimalColumn at INT
+  and the constructor refuses it, after the pick it builds, so the test's set assertion (no
+  DecimalColumn at INT) breaks and the source branch never edited it: the sheet names the
+  assertion, its message and two comments, runs the suite, and stops if the emitter throws;
+  VarkaNodePropsSuite needs no run (its walks draw the grammar's long-lane column only)
+- VARKA-360 11.6 and VARKA-361 11.6 | fixed: VARKA-612-refused.txt "gains" its rows when
+  dev/varka_regen_generated.sh --all regenerates it (VarkaCoverageSuite writes it), never by hand
+- VARKA-360 11.5 / VARKA-361 11.5 house rule | fixed: pre-pr.sh <worktree> -> pre-pr-slot.sh
+  <worktree>, with the gate sentence of the line above and dev/varka_ops/AGENTS.md for opening
+  and watching a pull request
+- VARKA-343 343t | fixed: "Follow BUILD_SHEETS.md", the PLAN.md row 343 and section 10 step as
+  its siblings have it, and BUILD_SHEETS.md 6 after the commands
+- VARKA-346 all sheets | fixed: 11.4 states they are of the later form, as VARKA-357's: not bound
+  by BUILD_SHEETS.md, the builder runs to pre-pr-slot.sh and opens its own pull request with
+  open-pr.sh (346b1a step 9 already said so), its plain build/sbt lines under the heavy lock
+  (sql/varka/AGENTS.md); BUILD_SHEETS.md's head now says the same of any sheet that does not
+  name it
+- VARKA-343 A.5.0 results procedure (343r, 342r, 339r) | fixed: the builder stops at its local
+  commit, the lead opens the pull request (open-pr.sh), dispatches, pushes and posts the links,
+  unless the builder's task grants that; BUILD_SHEETS.md 7 now says a sheet's GitHub step is the
+  lead's unless the task grants it (.agents/pull-requests.md, "Who merges")
+- VARKA-357 section 11 and VARKA-358 section 11 | no change: both parts are in open pull
+  requests (#1847, #1833); the lead writes "merged as #<n>" at each merge
+- VARKA-356 356a2 (planted test) | fixed: the test looks for the mismatch that starts
+  "atan2(-0.0 (0x8000000000000000), base -1.0" among all of them; in the listed order the first
+  is (+0.0, -0.0)'s
+- VARKA-356 356a2 (size) | fixed: the parts table reads about 200, the sum of 12.5's steps
+- VARKA-362 362a3 | fixed: a B0 (no shortcut layer yet, 360b1p's product layer, 362a1's lowering,
+  362a2's productWords, the branch's tip), "copy" narrowed to decimal128Shortcut and its one
+  call, two named edits for the re-pointing, and a clause for proofs/README.md's decimal128 entry

@@ -31,6 +31,11 @@ the band, `--narrow` the same for the 128-bit companion, and both are committed
 with the results they band. Until a family has one the flat threshold applies,
 and a move read against it is read with that said.
 
+To show that a change made a kernel no slower, pair it against the merge base:
+`dev/varka_bench_pair.sh <module> <Class>` (its header lists the options), or the CI pair run of
+`skills/benchmarking.md`, "Start here", point 4, which also gives the threshold. The classes that
+time a function, with their results files: `git grep -l '<f>(' -- 'sql/*Varka*Benchmark*'`.
+
 Two more guards. `dev/varka_bench_canary.sh` runs three fixed loops - a
 compute-bound control, a cache-resident vector add, a memory-bound one - and
 compares them with the committed baseline for this host; the regen script runs

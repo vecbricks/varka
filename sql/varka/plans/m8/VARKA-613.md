@@ -117,6 +117,7 @@ None: no kernel's bytes change, and declined projections have no kernel.
 | file | what |
 |---|---|
 | `VarkaPartialProjectionProbe.java`, `results/VARKA-613-probe.txt` | the diagnosis, step 1 |
+| `VarkaPartialProjectionProbeBenchmark.java`, new | the probe under a name `benchmark.yml` runs, for question 3 of section 10 |
 | `VarkaColumnarRule.scala` | the decline in the post stage, and its reason |
 | `VarkaPartialDeclineSuite.scala`, new | the rule's plans under a row and a columnar consumer |
 | `VarkaDayTimeIntervalBaselineBenchmark.java` | the blend's class, `PARTIAL` to `NONE` |
@@ -440,3 +441,14 @@ done-when is not met at either width, and the row waits on question 10.3.
    that `VARKA-12.md` 6.3 saw win, so `VarkaPartialProjectionProbe` should first be run under a
    `noop` write on the EPYC 7763. I cannot decide it. It is a change of the rule's scope, and of
    what the baselines measure, which both rows 598 and 612 read too.
+
+   *Answered on 28 November 2026, by the owner's word of that day: (b).* The probe's reading on
+   the EPYC 7763 comes first. Spark's benchmark runner runs only classes whose names end in
+   `Benchmark`, so the probe is dispatched as `VarkaPartialProjectionProbeBenchmark` (`gh workflow
+   run benchmark.yml -R vecbricks/varka -f pr=<n> -f class=VarkaPartialProjectionProbeBenchmark
+   -f expected-cpu="AMD EPYC 7763"`, and again with `-f extra-java-options="-XX:MaxVectorSize=16"`);
+   its runner files are `VarkaPartialProjectionProbeBenchmark-jdk25-results.txt` and
+   `-128bit-results.txt`, where a laptop run of the probe writes
+   `VarkaPartialProjectionProbe-jdk25-results.txt`. The probe now writes the `noop` write's plan
+   into its results file: the plain query's plan, a row consumer's, is not the plan it times. Its
+   own text and 9.1 said it measured a row consumer; it measured the `noop` write, a columnar one.
