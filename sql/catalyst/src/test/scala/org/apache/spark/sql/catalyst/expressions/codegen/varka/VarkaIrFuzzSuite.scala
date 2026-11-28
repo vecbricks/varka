@@ -468,7 +468,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       className, c.roots, c.numInputs, c.lits.length, o, randomTrace)
     // A composite charges the grammar's node budget one node and lowers to as many as 22, so
     // a draw that holds one may be over the op cap of the form without a budget (VARKA-360).
-    val overTheOpCap = holdsComposite(c.roots) && !fitsWithoutBudget(c.roots, c.numInputs)
+    val overTheOpCap =
+      holdsComposite(c.roots) && !fitsWithoutBudget(c.roots, c.numInputs, c.options)
     val bytes = emitOrSkip(c.label, c.options, overTheOpCap)(emitWith) match {
       case Some(b) => b
       case None => return false
@@ -1038,7 +1039,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       VarkaEmitOptions.DEFAULTS.withMethodByteBudget(0), -1, -1,
       "wide products past the op cap (seed 20261113, iteration 232, shrunk)")
     assert(VarkaLoopEmitter.fitsBudgets(roots, 2, VarkaEmitOptions.DEFAULTS))
-    assert(!fitsWithoutBudget(roots, 2), "the draw no longer lowers past the op cap")
+    assert(!fitsWithoutBudget(roots, 2, c.options), "the draw no longer lowers past the op cap")
     skippedPastTheOpCap.set(0)
     assert(run(c), "the draw was skipped, not compared")
     assert(skippedPastTheOpCap.get == 0)
