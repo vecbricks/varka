@@ -1458,11 +1458,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some("s1 BETWEEN -32764 AND 32764")),
       Row("bround(s1, -2)", "", domain = Some("s1 BETWEEN -32749 AND 32749")),
       Row("truncate(s1, -2)"))),
-    // The math functions (VARKA-345, VARKA-356, VARKA-358), exact by default: each lane is
-    // passed to the scalar method Spark's generated code calls, so the bits are that method's on
-    // this host - Math's for sin, cos, tan and cbrt, StrictMath's for asin, acos and atan, which
-    // Math delegates to, and for the exponentials and logarithms, which Spark's code names - and
-    // the work around the call stays in the kernel.
+    // The math functions (VARKA-345, VARKA-356, VARKA-357, VARKA-358), exact by default: each
+    // lane is passed to the scalar method Spark's generated code calls, so the bits are that
+    // method's on this host - Math's for sin, cos, tan, cbrt, sinh, cosh and tanh, which the
+    // running JVM may answer as fdlibm or as the host's own routine, StrictMath's for asin, acos
+    // and atan, which Math delegates to, and for the exponentials and logarithms, which Spark's
+    // code names - and the work around the call stays in the kernel.
     Family("Math functions", predicates = false, Seq(
       Row("sin(x)", "exact: a per-lane Math.sin call, the host's answer as Spark's",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.SIN)))),
@@ -1493,7 +1494,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.CBRT)))),
       Row("sinh(x)", "exact: a per-lane Math.sinh call, as Spark's code makes",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.SINH)))),
-      Row("cosh(x)", "exact: a per-lane Math.cosh call",
+      Row("cosh(x)", "exact: a per-lane Math.cosh call, as Spark's code makes",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.COSH)))),
       Row("tanh(x)", "exact: a per-lane Math.tanh call, the host's answer as Spark's",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.TANH)))),

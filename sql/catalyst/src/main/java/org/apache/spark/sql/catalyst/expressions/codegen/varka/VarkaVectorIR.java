@@ -603,9 +603,12 @@ public sealed interface VarkaVectorIR
    * Spark's generated code names: {@code StrictMath}'s {@code exp}, {@code expm1}, {@code log},
    * {@code log10} and {@code log1p}, and {@code Math.cbrt}, the host's answer, which on x86
    * differs from {@code StrictMath}'s. {@code sinh}, {@code cosh} and {@code tanh} are the methods
-   * Spark's code names too, {@code java.lang.Math}'s: on JDK 25 {@code sinh} and {@code cosh} are
-   * fdlibm's, to which {@code Math} delegates, and {@code tanh} is the host's answer
-   * ({@code VARKA-357.md} 4.1). These take a {@code DOUBLE} operand only, as Spark does.
+   * Spark's code names too, {@code java.lang.Math}'s, so a lane answers whatever {@code Math}
+   * answers on the running JVM: on JDK 25 {@code sinh} and {@code cosh} are fdlibm's, to which
+   * {@code Math} delegates, and {@code tanh} is the host's answer ({@code VARKA-357.md} 4.1); on
+   * JDK 26 on x86 {@code sinh} is the host's answer too. Which methods differ from
+   * {@code StrictMath}'s is not fixed here: {@code VarkaMathExactSuite} derives it at runtime.
+   * These take a {@code DOUBLE} operand only, as Spark does.
    */
   enum MathFn {
     SQRT(null, null),

@@ -25,6 +25,9 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -62,11 +65,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
  * function's own hard inputs: for the trigonometric functions arguments from {@code 2^20} up to
  * {@code 1e300}, where the reduction is hardest; for the exponentials the band from underflow to
  * overflow; for the log family subnormals, {@code [0.5, 2]}, the non-positive half and both
- * zeros) at the preferred width. The fixed vectors - the special values and their 64 neighbours
- * each way, Spark's own edges and NaN payloads of both signs, quiet and signalling - run through
- * every null pattern and several lengths at two and eight lanes. And two planted faults must fail:
- * the other class's method fails the differential where the classes differ, and the log family's
- * null at {@code <} rather than {@code <=} fails the fixed vectors at the asymptote.
+ * zeros; for the hyperbolic functions the HYPER draw, either side of {@code sinh}'s and
+ * {@code cosh}'s overflow at {@code +-710.4758600739439} and of {@code tanh}'s saturation at
+ * {@code +-22}) at the preferred width. The fixed vectors - the special values and their 64
+ * neighbours each way, Spark's own edges and NaN payloads of both signs, quiet and signalling -
+ * run through every null pattern and several lengths at two and eight lanes. And two planted
+ * faults must fail: the other class's method fails the differential exactly where the classes
+ * differ on the running JVM, and the log family's null at {@code <} rather than {@code <=} fails
+ * the fixed vectors at the asymptote.
  *
  * <p>The log family's domain null is checked as a null: a lane Spark's code nulls must come back
  * null, and a lane it answers must come back valid with Spark's bits.
@@ -105,12 +111,12 @@ public final class VarkaMathExactSuite {
 
   /**
    * A function as the kernel computes it and as Spark's generated code does. {@code columns} is 1,
-   * or 2 for {@code log(b, x)}; {@code classesDiffer} says whether a call of the other class's
-   * method answers otherwise on x86 ({@code VARKA-356.md} item 0.3); {@code logNull} whether the
-   * function carries the log family's domain null.
+   * or 2 for {@code log(b, x)}; {@code base} is the per-lane call the function is built over,
+   * whose other class the planted fault calls; {@code logNull} whether the function carries the
+   * log family's domain null.
    */
   private record Fn(String name, VarkaVectorIR root, long[] lits, int columns, Code spark,
-      Domain domain, boolean classesDiffer, boolean logNull) {}
+      Domain domain, MathFn base, boolean logNull) {}
 
   private static long[] bits(double... values) {
     long[] out = new long[values.length];
@@ -124,30 +130,28 @@ public final class VarkaMathExactSuite {
     return new LiteralSlot(index, LaneType.DOUBLE);
   }
 
-  private static Fn call(String name, MathFn fn, Code spark, Domain domain,
-      boolean classesDiffer) {
-    return new Fn(name, new MathUnary(fn, X), new long[0], 1, spark, domain, classesDiffer,
-        false);
+  private static Fn call(String name, MathFn fn, Code spark, Domain domain) {
+    return new Fn(name, new MathUnary(fn, X), new long[0], 1, spark, domain, fn, false);
   }
 
   /** {@code 1 / fn(c)}, Spark's {@code sec}, {@code csc} and {@code cot}, the 1.0 a literal. */
   private static Fn reciprocal(String name, MathFn fn, Code spark) {
     var root = new IntArith(IntOp.DIV, Overflow.WRAP, lit(0), new MathUnary(fn, X));
-    return new Fn(name, root, bits(1.0), 1, spark, Domain.TRIG, true, false);
+    return new Fn(name, root, bits(1.0), 1, spark, Domain.TRIG, fn, false);
   }
 
   /** {@code fn(c)} under the domain null at {@code asymptote}, the asymptote literal 0. */
   private static Fn logCall(String name, MathFn fn, double asymptote, Code spark, Domain domain,
-      boolean classesDiffer, FloatingFault fault) {
+      FloatingFault fault) {
     return new Fn(name, VarkaMathDomain.nullAtOrBelow(fn, X, lit(0), fault), bits(asymptote), 1,
-        spark, domain, classesDiffer, true);
+        spark, domain, fn, true);
   }
 
   /** {@code ln(c) / divisor}, the divisor literal 1: {@code log2} and a constant base. */
   private static Fn logOver(String name, double divisor, Code spark, FloatingFault fault) {
     var root = new IntArith(IntOp.DIV, Overflow.WRAP,
         VarkaMathDomain.nullAtOrBelow(MathFn.LOG, X, lit(0), fault), lit(1));
-    return new Fn(name, root, bits(0.0, divisor), 1, spark, Domain.LOG, true, true);
+    return new Fn(name, root, bits(0.0, divisor), 1, spark, Domain.LOG, MathFn.LOG, true);
   }
 
   /** Spark's {@code if (c <= t) null else v}, Java's {@code <=}. */
@@ -165,34 +169,34 @@ public final class VarkaMathExactSuite {
         VarkaMathDomain.nullAtOrBelow(MathFn.LOG, X, lit(0), fault),
         VarkaMathDomain.nullAtOrBelow(MathFn.LOG, B, lit(0), fault));
     return List.of(
-        call("sin", MathFn.SIN, (c, b) -> Math.sin(c), Domain.TRIG, true),
-        call("cos", MathFn.COS, (c, b) -> Math.cos(c), Domain.TRIG, true),
-        call("tan", MathFn.TAN, (c, b) -> Math.tan(c), Domain.TRIG, true),
-        call("asin", MathFn.ASIN, (c, b) -> Math.asin(c), Domain.UNIT, false),
-        call("acos", MathFn.ACOS, (c, b) -> Math.acos(c), Domain.UNIT, false),
-        call("atan", MathFn.ATAN, (c, b) -> Math.atan(c), Domain.PLAIN, false),
+        call("sin", MathFn.SIN, (c, b) -> Math.sin(c), Domain.TRIG),
+        call("cos", MathFn.COS, (c, b) -> Math.cos(c), Domain.TRIG),
+        call("tan", MathFn.TAN, (c, b) -> Math.tan(c), Domain.TRIG),
+        call("asin", MathFn.ASIN, (c, b) -> Math.asin(c), Domain.UNIT),
+        call("acos", MathFn.ACOS, (c, b) -> Math.acos(c), Domain.UNIT),
+        call("atan", MathFn.ATAN, (c, b) -> Math.atan(c), Domain.PLAIN),
         reciprocal("sec", MathFn.COS, (c, b) -> 1 / Math.cos(c)),
         reciprocal("csc", MathFn.SIN, (c, b) -> 1 / Math.sin(c)),
         reciprocal("cot", MathFn.TAN, (c, b) -> 1 / Math.tan(c)),
-        call("exp", MathFn.EXP, (c, b) -> StrictMath.exp(c), Domain.EXP, true),
-        call("expm1", MathFn.EXPM1, (c, b) -> StrictMath.expm1(c), Domain.EXP, false),
-        call("cbrt", MathFn.CBRT, (c, b) -> Math.cbrt(c), Domain.PLAIN, true),
-        call("sinh", MathFn.SINH, (c, b) -> Math.sinh(c), Domain.HYPER, false),
-        call("cosh", MathFn.COSH, (c, b) -> Math.cosh(c), Domain.HYPER, false),
-        call("tanh", MathFn.TANH, (c, b) -> Math.tanh(c), Domain.HYPER, true),
+        call("exp", MathFn.EXP, (c, b) -> StrictMath.exp(c), Domain.EXP),
+        call("expm1", MathFn.EXPM1, (c, b) -> StrictMath.expm1(c), Domain.EXP),
+        call("cbrt", MathFn.CBRT, (c, b) -> Math.cbrt(c), Domain.PLAIN),
+        call("sinh", MathFn.SINH, (c, b) -> Math.sinh(c), Domain.HYPER),
+        call("cosh", MathFn.COSH, (c, b) -> Math.cosh(c), Domain.HYPER),
+        call("tanh", MathFn.TANH, (c, b) -> Math.tanh(c), Domain.HYPER),
         logCall("ln", MathFn.LOG, 0.0,
-            (c, b) -> nullAtOrBelow(c, 0.0, StrictMath.log(c)), Domain.LOG, true, fault),
+            (c, b) -> nullAtOrBelow(c, 0.0, StrictMath.log(c)), Domain.LOG, fault),
         logCall("log10", MathFn.LOG10, 0.0,
-            (c, b) -> nullAtOrBelow(c, 0.0, StrictMath.log10(c)), Domain.LOG, true, fault),
+            (c, b) -> nullAtOrBelow(c, 0.0, StrictMath.log10(c)), Domain.LOG, fault),
         logCall("log1p", MathFn.LOG1P, -1.0,
-            (c, b) -> nullAtOrBelow(c, -1.0, StrictMath.log1p(c)), Domain.LOG1P, false, fault),
+            (c, b) -> nullAtOrBelow(c, -1.0, StrictMath.log1p(c)), Domain.LOG1P, fault),
         logOver("log2", log2,
             (c, b) -> nullAtOrBelow(c, 0.0, StrictMath.log(c) / StrictMath.log(2)), fault),
         logOver("log(2.5, x)", StrictMath.log(2.5),
             (c, b) -> nullAtOrBelow(c, 0.0, StrictMath.log(c) / StrictMath.log(2.5)), fault),
         new Fn("log(b, x)", logOfBase, bits(0.0), 2,
             (c, b) -> c <= 0.0 || b <= 0.0 ? null : StrictMath.log(c) / StrictMath.log(b),
-            Domain.LOG, true, true));
+            Domain.LOG, MathFn.LOG, true));
   }
 
   private static final List<Fn> FUNCTIONS = functions(FloatingFault.NONE);
@@ -264,8 +268,10 @@ public final class VarkaMathExactSuite {
         case 2 -> -rnd.nextDouble(0.0, 1e6);
         default -> rnd.nextBoolean() ? 0.0 : -0.0;
       };
-      // sinh and cosh overflow past 710.4758600739439, and tanh saturates at about 22.
-      case HYPER -> rnd.nextBoolean() ? rnd.nextDouble(-720.0, 720.0) : rnd.nextDouble(-30.0, 30.0);
+      // Either side of sinh's and cosh's overflow, or of tanh's saturation.
+      case HYPER -> rnd.nextBoolean()
+          ? rnd.nextDouble(-HYPER_OVERFLOW_BAND, HYPER_OVERFLOW_BAND)
+          : rnd.nextDouble(-TANH_SATURATION_BAND, TANH_SATURATION_BAND);
       // The same about log1p's asymptote, -1.
       case LOG1P -> switch (rnd.nextInt(4)) {
         case 0 -> -1.0 + Math.scalb(rnd.nextDouble(), -rnd.nextInt(53));
@@ -276,6 +282,24 @@ public final class VarkaMathExactSuite {
     };
   }
 
+  /**
+   * The magnitude past which {@code sinh} and {@code cosh} overflow to an infinity, one of the
+   * fixed vectors' edges.
+   */
+  private static final double HYPER_OVERFLOW = 710.4758600739439;
+
+  /**
+   * The magnitude from which fdlibm's {@code tanh} answers {@code +-1} outright, one of the fixed
+   * vectors' edges.
+   */
+  private static final double TANH_SATURATION = 22.0;
+
+  /** The HYPER draw's wide band, about 10 past {@link #HYPER_OVERFLOW} each way. */
+  private static final double HYPER_OVERFLOW_BAND = 720.0;
+
+  /** The HYPER draw's narrow band, about 8 past {@link #TANH_SATURATION} each way. */
+  private static final double TANH_SATURATION_BAND = 30.0;
+
   private static final int DRAWS = 5;
 
   /**
@@ -283,10 +307,26 @@ public final class VarkaMathExactSuite {
    * Spark's code, the first few named in {@code firstFew}.
    */
   private static long sampledMismatches(Fn f, VarkaEmitOptions options, List<String> firstFew) {
+    return sampled(f, options, firstFew, false).mismatches();
+  }
+
+  /**
+   * Over {@code f}'s sampled inputs: {@code mismatches}, the inputs its kernel answers otherwise
+   * than Spark's code, and {@code classesDiffer}, the inputs Spark's code answers (not null) where
+   * {@code Math}'s and {@code StrictMath}'s {@link Fn#base} answer different bits on this JVM for
+   * an operand, counted only when asked.
+   */
+  private record Sampled(long mismatches, long classesDiffer) {}
+
+  private static Sampled sampled(Fn f, VarkaEmitOptions options, List<String> firstFew,
+      boolean countClassesDiffer) {
     assumeTrue(Lane.emitLanes(options, Lane.DOUBLE) != 0, "no baked lane count for the call");
     var loaded = VarkaEmitterFixtures.load(
         VarkaEmitterFixtures.emit(List.of(f.root()), f.columns(), f.lits().length, options));
     long mismatches = 0;
+    long classesDiffer = 0;
+    MethodHandle math = handle(Math.class, f.base());
+    MethodHandle strict = handle(StrictMath.class, f.base());
     var rnd = new SplittableRandom(0x356L * 31 + f.name().hashCode());
     try (Arena arena = Arena.ofConfined()) {
       var cols = new Col[f.columns()];
@@ -305,11 +345,17 @@ public final class VarkaMathExactSuite {
           }
           run(loaded.kernel(), f, cols, out, BATCH);
           for (int i = 0; i < BATCH; i++) {
-            String why = mismatch(f, valueAt(cols[0], i),
-                cols.length == 2 ? valueAt(cols[1], i) : 0.0, validAt(out, i),
+            double x = valueAt(cols[0], i);
+            double baseOperand = cols.length == 2 ? valueAt(cols[1], i) : 0.0;
+            String why = mismatch(f, x, baseOperand, validAt(out, i),
                 out.data().get(ValueLayout.JAVA_LONG, i * 8L));
             if (why != null && mismatches++ < 5) {
               firstFew.add(why);
+            }
+            if (countClassesDiffer && f.spark().eval(x, baseOperand) != null
+                && (differ(math, strict, x)
+                    || (cols.length == 2 && differ(math, strict, baseOperand)))) {
+              classesDiffer++;
             }
           }
         }
@@ -317,7 +363,30 @@ public final class VarkaMathExactSuite {
     } finally {
       loaded.loader().release();
     }
-    return mismatches;
+    return new Sampled(mismatches, classesDiffer);
+  }
+
+  /** {@code owner}'s static {@code (D)D} method of {@code fn}'s name. */
+  private static MethodHandle handle(Class<?> owner, MathFn fn) {
+    try {
+      return MethodHandles.publicLookup().findStatic(owner, fn.method(),
+          MethodType.methodType(double.class, double.class));
+    } catch (ReflectiveOperationException e) {
+      throw new AssertionError(owner + " has no " + fn.method(), e);
+    }
+  }
+
+  /**
+   * Whether the two methods answer different raw bits for {@code x}: two Java results, held to
+   * the raw bits the planted kernel's lane would differ by, a NaN's payload too.
+   */
+  private static boolean differ(MethodHandle math, MethodHandle strict, double x) {
+    try {
+      return Double.doubleToRawLongBits((double) math.invokeExact(x))  // nan-compare: ok
+          != Double.doubleToRawLongBits((double) strict.invokeExact(x));
+    } catch (Throwable t) {
+      throw new AssertionError(t);
+    }
   }
 
   private static double valueAt(Col col, int i) {
@@ -365,15 +434,17 @@ public final class VarkaMathExactSuite {
    * {@code csc} and {@code cot}, {@code +-1} of {@code asin} and {@code acos}, the multiples of
    * {@code pi / 2} near which {@code tan} and {@code sec} blow up, {@code 2^20} where the
    * reduction changes, the log family's asymptotes {@code 0.0}, {@code -0.0} and {@code -1.0}, and
-   * {@code exp}'s overflow threshold, its subnormal edge and its underflow to zero), and NaN
-   * payloads of both signs, quiet and signalling.
+   * {@code exp}'s overflow threshold, its subnormal edge and its underflow to zero,
+   * {@code tanh}'s saturation at {@code +-22} and {@code sinh}'s and {@code cosh}'s overflow at
+   * {@code +-710.4758600739439}), and NaN payloads of both signs, quiet and signalling.
    */
   static long[] fixedVectors() {
     double[] edges = {0.0, -0.0, 1.0, -1.0, Double.MAX_VALUE, -Double.MAX_VALUE,
         Double.MIN_NORMAL, -Double.MIN_NORMAL, Double.MIN_VALUE, -Double.MIN_VALUE,
         Math.PI / 2, -Math.PI / 2, Math.PI, -Math.PI, 3 * Math.PI / 2, 0x1p20, -0x1p20,
         Math.PI / 4, 0x1p-28, 1e300, -1e300, 709.782712893384, -708.0498449419841,
-        -745.1332191019411, 2.0, 0.5, 22.0, -22.0, 710.4758600739439, -710.4758600739439};
+        -745.1332191019411, 2.0, 0.5, TANH_SATURATION, -TANH_SATURATION, HYPER_OVERFLOW,
+        -HYPER_OVERFLOW};
     var bits = new ArrayList<Long>();
     for (double e : edges) {
       long b = Double.doubleToRawLongBits(e);
@@ -467,30 +538,34 @@ public final class VarkaMathExactSuite {
 
   /**
    * The differential's power, by planting the other class's method in the per-lane call
-   * (row 504's rule). On x86 {@code Math.sin}, {@code cos} and {@code tan} are the host's
-   * intrinsics and differ from {@code StrictMath}'s on thousands of inputs in a million
-   * ({@code VARKA-356.md} item 0.3), and so are {@code Math.exp}, {@code log}, {@code log10}
-   * and {@code cbrt} against Spark's {@code StrictMath.exp}, {@code log} and {@code log10} and
-   * {@code Math.cbrt}, so the differential must fail for those and the compositions over them;
-   * {@code asin}, {@code acos}, {@code atan}, {@code expm1} and {@code log1p} are
-   * {@code StrictMath}'s whichever class is called, so the planted call changes nothing for them.
-   * Likewise {@code sinh} and {@code cosh}, which {@code Math} delegates to {@code StrictMath}
-   * for on JDK 25, change nothing, and {@code tanh}, the host's stub against fdlibm's
-   * {@code StrictMath.tanh}, must fail (VARKA-357.md 4.2).
-   * Asserted on x86 only: on another host the classes may agree.
+   * (row 504's rule): the differential must fail for a function exactly where {@code Math}'s and
+   * {@code StrictMath}'s method answer different bits on its sampled inputs, and must not move
+   * where they agree.
+   *
+   * <p>Which classes differ depends on the JVM and the host, so the test does not hard-code it:
+   * it compares the two methods' bits on the very inputs the planted differential draws (a fixed
+   * seed, {@value #SAMPLES} of them) and asserts against that. On JDK 25 on x86 {@code Math.sin},
+   * {@code cos}, {@code tan}, {@code exp}, {@code log}, {@code log10}, {@code cbrt} and
+   * {@code tanh} are the host's own routines and differ from {@code StrictMath}'s
+   * ({@code VARKA-356.md} item 0.3, {@code VARKA-357.md} 4.2), while {@code asin}, {@code acos},
+   * {@code atan}, {@code expm1}, {@code log1p}, {@code sinh} and {@code cosh} delegate to
+   * {@code StrictMath}; on JDK 26 on x86 {@code Math.sinh} has its own routine too and differs.
    */
   @Test
   @DisplayName("a call of the other class's method fails the differential where the classes "
       + "differ")
   void otherClassIsCaught() {
-    assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch")), "the classes differ on x86");
     VarkaEmitOptions planted =
         VarkaMatrixRuns.BASE.withFloatingFault(VarkaEmitOptions.FloatingFault.MATH_OTHER_CLASS);
+    var failures = new ArrayList<String>();
     for (Fn f : FUNCTIONS) {
-      long n = sampledMismatches(f, planted, new ArrayList<>());
-      assertTrue(f.classesDiffer() ? n > 0 : n == 0, f.name() + " under the planted call: " + n
-          + " mismatches");
+      Sampled s = sampled(f, planted, new ArrayList<>(), true);
+      if ((s.mismatches() > 0) != (s.classesDiffer() > 0)) {
+        failures.add(f.name() + " under the planted call: " + s.mismatches()
+            + " mismatches where the classes differ on " + s.classesDiffer() + " inputs");
+      }
     }
+    assertEquals(List.of(), failures);
   }
 
   /**

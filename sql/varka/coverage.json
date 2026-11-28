@@ -8151,7 +8151,7 @@
     "operands" : [ "Cosh:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.cosh call",
+    "note" : "exact: a per-lane Math.cosh call, as Spark's code makes",
     "verified" : "differential",
     "math_form" : "exact: per-lane Math call"
   }, {
