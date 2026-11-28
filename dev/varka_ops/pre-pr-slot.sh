@@ -43,15 +43,27 @@ if [ "${PRE_PR_EXCLUSIVE:-0}" = 1 ]; then
   while [ "$(ops_running pre-pr.sh)" -gt 0 ]; do sleep 15; done
   "$OPS_DIR/pre-pr.sh" "$w" -j 4 "$@"; exit $?
 fi
-# A light gate (23 Nov 2026): a branch that changes no input of the generated files and no test
-# suite runs no regen and no arm sweep, only extra-gate and the push check, so it starts at once
-# beside a heavy gate instead of waiting for the slot. An exclusive gate still holds it back.
+# A light full gate starts at once beside a heavy one instead of waiting for the slot; an
+# exclusive gate still holds it back. A light gate (23 Nov 2026) is a branch that changes no input
+# of the generated files and no test suite, so it runs only extra-gate and the push check.
 # Committed benchmark results are no input of the generated files (ops_regen_inputs), so a
-# results-only branch is light too.
+# results-only branch is light too. A smoke test (28 Nov 2026) takes no slot either, being one sbt
+# session with no regen and no sweep, but it starts only once PRE_PR_MIN_GB of memory is free,
+# since several agents may start one each beside a full gate's sweep.
+full=0
+[ "${PRE_PR_FULL:-0}" = 1 ] || [ "${PRE_PR_SWEEP:-}" = all ] && full=1
+for a in "$@"; do [ "$a" = --full ] && full=1; done
 base=$(git -C "$w" merge-base HEAD origin/master 2>/dev/null)
 heavy=$(ops_regen_inputs "$w"
   git -C "$w" diff --name-only --no-renames "$base" HEAD 2>/dev/null \
     | grep -E 'Suite\.(scala|java)$')
+if [ $full = 0 ]; then
+  while [ -e "$X" ] || [ "$(free -g | awk '/^Mem:/{print $7}')" -lt "$MIN_GB" ]; do
+    sleep $((20 + RANDOM % 20))
+  done
+  echo "pre-pr-slot: $n is a smoke test; starting"
+  exec "$OPS_DIR/pre-pr.sh" "$w" -j "$J" "$@"
+fi
 if [ -n "$base" ] && [ -z "$heavy" ] && [ ! -e "$X" ]; then
   echo "pre-pr-slot: $n is a light gate (no regen, no sweep); starting at once"
   exec "$OPS_DIR/pre-pr.sh" "$w" -j "$J" "$@"

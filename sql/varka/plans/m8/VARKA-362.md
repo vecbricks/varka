@@ -1034,11 +1034,37 @@ the check, a proof file.
 
 #### Part 362a3, `[VARKA-362] Prove the product that fits 128 bits`
 
-Branch `varka-362a3-shortcut-proof`. Copy `VarkaProofFiles`'s shortcut layer from the branch
-(the first command below; 121 lines: the pair's split into `H` and the signed low word, the ring
-identity, the words modulo `2^128` with each wrap a named quotient, the bound by sign case, and the
-three lines, Velox's `P < 38`, the row's `P <= 38` and the sharp `P <= 39`), re-pointed at
-`PairMul`'s lowering. Regenerate `decimal128.smt2` with
+Branch `varka-362a3-shortcut-proof`. `PF` is
+`sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaProofFiles.java`.
+
+**B0** (sheet sweep, 28 November 2026; stop and report if one does not hold):
+
+    grep -c 'decimal128Shortcut' PF                                       -> 0
+    grep -c 'private static void decimal128Product' PF                    -> 1 (360b1p merged)
+    grep -c 'lower(PairMul ' C/varka/VarkaDecimalLowering.java           -> 1 or more (362a1)
+    grep -c 'Optional<Pair> productWords(' C/VarkaDecimalCompiler.java    -> 1 or more (362a2)
+    git -C /home/max/proj/vecbricks-varka rev-parse varka-362a-shortcut   -> 4ca896e0295...
+
+**What is copied.** The branch is far behind master and also carries the sum and product
+layers master now has, so copy from it only the method `decimal128Shortcut` (its Javadoc and
+body, 121 lines: the pair's split into `H` and the signed low word, the ring identity, the words
+modulo `2^128` with each wrap a named quotient, the bound by sign case, and the three lines,
+Velox's `P < 38`, the row's `P <= 38` and the sharp `P <= 39`) and its one call,
+`decimal128Shortcut(out, two64);`, placed after the last `decimal128...(out, two64);` call of
+`decimal128()`. Nothing else of the file. Re-pointed at `PairMul`'s lowering, two edits:
+
+1. The Javadoc's "the product of two pairs as {@code VarkaDecimalCompiler.pairProduct} builds
+   it" gains ", a {@code PairMul} of two words that {@code VarkaDecimalLowering} lowers to form
+   N (VARKA-362 11.4.2)".
+2. The text block's comment "; The shortcut layer (VARKA-362a): x * y over two pairs" becomes
+   "; The shortcut layer (VARKA-362a): PairMul's form N, x * y over two pairs", rewrapped within
+   100 columns.
+
+`sql/varka/proofs/README.md`: the `decimal128.smt2` entry, after its last layer, gains "; the
+shortcut layer: `PairMul`'s form N words equal to the product modulo `2^128`, a dropped cross
+term refuted, and exact at every `p1 + p2 <= 38`, past `2^127` at 39 (VARKA-362)".
+
+Regenerate `decimal128.smt2` with
 `VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'`
 before the commands below (`dev/varka_regen_generated.sh` does not write the proof files,
 `sql/varka/proofs/README.md`).

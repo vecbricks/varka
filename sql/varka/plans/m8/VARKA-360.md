@@ -1,5 +1,21 @@
 # VARKA-360: 128-bit decimal add and subtract, and the widening casts
 
+**Parts landed, on master `5d79844bbe5` (28 November 2026).** A builder re-checks this before
+taking a part (`sql/varka/AGENTS.md`, "A row that already has a plan"):
+`git log origin/master --oneline --grep '\[VARKA-360\]'`,
+`gh pr list -R vecbricks/varka --search 'VARKA-360 in:title' --state all` and
+`git branch --list 'varka-360*'`. The table of 11.1 is of master `6dafb8bd2f6`.
+
+- Merged: the plans, #1213 and #1825; the spike, #1799 (`varka-360a-spike`); and row 697's
+  chain cap, #1798, which 360c2 waits on.
+- Open pull requests: #1834, class U's sums (`varka-360a-sums`); #1829, 360b1
+  (`varka-360b1-widemul`).
+- Built, no pull request: the `BIGINT` cast (`varka-360a-bigint-cast`, stacked on #1834). The
+  branches `varka-360b2-stack` and `varka-360c1-check` exist with no pull request: ask whose
+  they are before taking 360b2 or 360c1. The older branches are 11.1's second table; the
+  `git branch --list` above decides.
+- Not on master: 360s, 360b1p, 360b2, 360c1, 360c2, 360d and 360e.
+
 ## 0. What exists now (admission check)
 
 From master at `6e207c226fb` for Spark's sources and the plans, row 347's local branches for the
@@ -1238,9 +1254,10 @@ Rules for every sheet. Run every command from the worktree's root with
 an sbt test run means its last `[info] Passed: Total N, Failed 0, Errors 0, Passed N` line shows no
 failure and no error; where the sheet gives `N`, it must match. A sheet's B0 lines are premises: if
 one prints something else, stop and report, do not adapt. Before the pull request, run `/code-review
-high` on the diff, then `dev/varka_ops/pre-pr.sh <worktree>` (it exits 0), then `python3
-dev/varka_msg_check.py size`, which must print a count under
-1000. `dev/varka_ops/INDEX.md` says how a pull request is opened and watched.
+high` on the diff, then `dev/varka_ops/pre-pr-slot.sh <worktree>` (it exits 0), then `python3
+dev/varka_msg_check.py size`, which must print a count under 1000. The gate is CI's Build and
+option matrix, and `dev/varka_ops/pre-pr.sh` the local check before the push:
+`dev/varka_ops/AGENTS.md`, which also says how a pull request is opened and watched.
 
 #### 360s: the runner's reading of the spike, and the carry rule
 
@@ -2067,7 +2084,9 @@ infallible rescales and fuse) and `bigint` to `dec` (from "1 of 3" to "2 of 3":
 finding: stop and report it. No other part moves a cast cell.
 
 **Coverage families**: "DECIMAL wide add" and "DECIMAL wide add values" grow as the sheets say;
-no new family. `results/VARKA-612-refused.txt` gains each new value row.
+no new family. `results/VARKA-612-refused.txt` gains each new value row when
+`dev/varka_regen_generated.sh --all` regenerates it (`VarkaCoverageSuite` writes it), never by
+hand.
 
 **Baseline sections** of `VarkaDecimalBaselineBenchmark` that turn from the row path to a
 kernel, each at both densities ("no nulls" and "one row in ten null"), and to `NONE` again on a

@@ -18,26 +18,33 @@
 package org.apache.spark.sql.execution.benchmark;
 
 import java.util.List;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.execution.QueryExecution;
 import org.apache.spark.sql.execution.SparkPlan;
 import org.apache.spark.sql.execution.VarkaColumnarToRowExec;
 import org.apache.spark.sql.execution.VarkaFusionReport;
+import org.apache.spark.sql.util.QueryExecutionListener;
 
 /**
- * The cost of a projection that fuses in part under a row consumer (VARKA-613), over the
- * day-time baseline's table at each null density, each query timed on both sessions. Four shapes
- * tell the candidate decline rules apart: (a) the baseline's blend, {@code extract(DAY)} fused
- * beside {@code HOUR}, {@code MINUTE} and {@code SECOND} of the same column on the row path;
- * (b) the same with the three residual extracts over the other column {@code dt2}; (c) three
- * fused arithmetic entries, {@code -dt}, {@code abs(dt)} and {@code dt * 3}, beside the residual
- * {@code extract(HOUR FROM dt)} of their column; and (d) the same three beside
- * {@code make_dt_interval(i, i2, i3)}, which reads none of their columns. The control is
- * {@code extract(DAY FROM dt)} alone, which fuses whole. Each query's plan on the Varka session
- * is printed with the Varka node's line per entry, so the output shows each shape is the split
- * it is named for. A diagnosis probe, not a baseline: its output is committed under
- * {@code sql/varka/plans/m8/results/}, and nothing checks its plans' classes.
+ * The cost of a projection that fuses in part under a row consumer (VARKA-613), over the day-time
+ * baseline's table at each null density, each query timed on both sessions. Four shapes tell the
+ * candidate decline rules apart: (a) the baseline's blend, {@code extract(DAY)} fused beside
+ * {@code HOUR}, {@code MINUTE} and {@code SECOND} of the same column on the row path; (b) the same
+ * with the three residual extracts over the other column {@code dt2}; (c) three fused arithmetic
+ * entries, {@code -dt}, {@code abs(dt)} and {@code dt * 3}, beside the residual {@code
+ * extract(HOUR FROM dt)} of their column; and (d) the same three beside {@code make_dt_interval(i,
+ * i2, i3)}, which reads none of their columns. The control is {@code extract(DAY FROM dt)} alone,
+ * which fuses whole. Each query's plan on the Varka session is written to the results file with
+ * the Varka node's line per entry, so the output shows each shape is the split it is named for.
+ * The plan is the {@code noop} write's, the one the arms time: the decline rule of {@code
+ * VarkaPartialDecline} reads the consumer, and a plain query's plan is a row consumer's, where a
+ * residual-heavy shape declines that the write keeps fused. A diagnosis probe, not a baseline: its
+ * output is committed under {@code sql/varka/plans/m8/results/}, and nothing checks its plans'
+ * classes.
  */
 public class VarkaPartialProjectionProbe extends VarkaSqlBenchmarkBase {
 
@@ -77,6 +84,37 @@ public class VarkaPartialProjectionProbe extends VarkaSqlBenchmarkBase {
     return out.toString();
   }
 
+  /**
+   * Runs {@code q} through the {@code noop} write the arms time, and returns that write's plan,
+   * from a listener, as {@code VarkaColdPathBenchmark.noopPlan} does.
+   */
+  private static SparkPlan noopPlan(SparkSession session, String q) {
+    var captured = new AtomicReference<SparkPlan>();
+    QueryExecutionListener listener = new QueryExecutionListener() {
+      @Override
+      public void onSuccess(String funcName, QueryExecution qe, long durationNs) {
+        captured.set(qe.executedPlan());
+      }
+
+      @Override
+      public void onFailure(String funcName, QueryExecution qe, Exception error) {}
+    };
+    session.listenerManager().register(listener);
+    try {
+      noop(session.sql(q));
+      session.sparkContext().listenerBus().waitUntilEmpty();
+    } catch (TimeoutException e) {
+      throw new IllegalStateException("the listener bus did not drain after the write: " + q, e);
+    } finally {
+      session.listenerManager().unregister(listener);
+    }
+    SparkPlan plan = captured.get();
+    if (plan == null) {
+      throw new IllegalStateException("no plan for the write: " + q);
+    }
+    return plan;
+  }
+
   @Override
   public void runBenchmarkSuite(String[] mainArgs) {
     stopLeftoverSessions();
@@ -94,8 +132,10 @@ public class VarkaPartialProjectionProbe extends VarkaSqlBenchmarkBase {
       }
       for (String nulls : List.of("", "_n")) {
         for (String[] q : shapes(nulls)) {
-          System.out.println("PLAN " + q[0] + ":\n"
-              + describe(varka.sql(q[1]).queryExecution().executedPlan()));
+          note("PLAN " + q[0] + ", the noop write's:");
+          for (String line : describe(noopPlan(varka, q[1])).split("\n")) {
+            note("  " + line);
+          }
           section(q[0], () -> {
             VarkaBenchmark benchmark =
                 benchmark(q[0] + " over " + NUM_ROWS + " rows", NUM_ROWS).timed().build();
