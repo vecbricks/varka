@@ -87,7 +87,8 @@ and AMD AVX2 machines and Arm are the gaps.
 
 ### Building and testing
 
-JDK 25 is required. Build with `./build/sbt` (or Maven, as the quick start
+JDK 25 is required, and the build refuses any other: Varka's math is bit-exact
+to Spark's on JDK 25 only. Build with `./build/sbt` (or Maven, as the quick start
 shows). The Varka suites live beside Spark's:
 
     ./build/sbt "catalyst/testOnly *Varka*" "sql/testOnly *Varka*"

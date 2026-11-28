@@ -137,6 +137,12 @@ object SparkBuild extends PomBuild {
           s"Java 25 requires update 3 or later due to JDK-8377811. " +
             s"Current version: $currentVersion. Please use Java 25.0.3 or later.")
       }
+      // VARKA-357, the owner's decision of 28 Nov 2026: JDK 26 gave Math.sinh its own x86 routine.
+      if (currentVersionFeature != 25) {
+        throw new MessageOnlyException(
+          s"Varka builds only on JDK 25, found Java $currentVersion: Varka's math is bit-exact " +
+            "to Spark's on JDK 25 only. Set JAVA_HOME to a JDK 25.")
+      }
     },
     (Compile / compile) := ((Compile / compile) dependsOn checkJavaVersion).value,
     (Test / compile) := ((Test / compile) dependsOn checkJavaVersion).value
