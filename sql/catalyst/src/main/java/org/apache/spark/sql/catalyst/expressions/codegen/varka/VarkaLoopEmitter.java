@@ -1918,7 +1918,7 @@ public final class VarkaLoopEmitter {
 
   /**
    * Whether {@code outputs} over {@code numInputs} kernel columns fit this emitter's
-   * structural budgets ({@link VarkaEmitBudget#chainDepthCap} height per output,
+   * structural budgets ({@link VarkaEmitBudget#chainDepthExcess} per output,
    * {@link VarkaEmitBudget#MAX_INPUTS} columns, and {@link VarkaEmitBudget#MAX_FUSED_NODES}
    * distinct ops across all outputs where {@code options} have no byte budget), counted exactly as
    * {@link Analysis} and {@link #emit} count them. The compiler mirrors the budgets with this
@@ -1944,8 +1944,8 @@ public final class VarkaLoopEmitter {
     // Counted over the lowered graph, which is what the analysis and the walk read; the plan
     // reads the lanes, which a lowering keeps. A list with no composite comes back as it is.
     for (VarkaVectorIR root : VarkaDecimalLowering.lowerAll(outputs, options, Set.of())) {
-      if (budgetWalk(root, heights, opNodes)
-              > VarkaEmitBudget.chainDepthCap(options, root)
+      budgetWalk(root, heights, opNodes);
+      if (VarkaEmitBudget.chainDepthExcess(options, root, heights::get) != 0
           || (capOps && opNodes[0] > MAX_FUSED_NODES)) {
         return false;
       }
