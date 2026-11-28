@@ -139,6 +139,9 @@ PLATFORMS = {
 # job's matrix, so `plan` refuses a cut of more bins than this rather than hand the workflow a
 # matrix GitHub rejects.
 MATRIX_CAP = 256
+# The lane a plan starts from when --target is not given, and the longest it grows to (VARKA-695).
+DEFAULT_LANE = 480.0
+MAX_FIT_LANE = 1800.0
 
 
 def read_tsv(path):
@@ -2031,6 +2034,27 @@ class SelfTest(unittest.TestCase):
                     self.assertIn(f"::error::varka_matrix_bins plan: {count} bins", err.getvalue())
                     self.assertIn("raise --target", err.getvalue())
 
+    def test_plan_lengthens_an_unset_lane_until_the_cut_fits(self):
+        # 300 suites that each outweigh a 480 s lane cut 300 bins there; unset, the lane grows by
+        # tenths until the cut fits the cap (VARKA-695), and given, it is kept and refused.
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "configurations").write_text("", encoding="utf-8")
+            suites = "".join(f"@own p{i}.VarkaWidthAuditSuite\n" for i in range(300))
+            Path(root, "sql").write_text(suites, encoding="utf-8")
+            argv = ["plan", "--configurations", str(Path(root, "configurations"))]
+            argv += ["--suites", f"sql={Path(root, 'sql')}"]
+            for given in ([], ["--target", "480"]):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = main(argv + given)
+                if given:
+                    self.assertEqual((code, out.getvalue()), (1, ""))
+                    self.assertIn("raise --target", err.getvalue())
+                else:
+                    self.assertEqual(code, 0)
+                    self.assertLessEqual(len(json.loads(out.getvalue())["include"]), MATRIX_CAP)
+                    self.assertIn("whose cut fits the cap", err.getvalue())
+
     def test_as_run_replays_a_run_to_its_measured_phase(self):
         # One slot, each job 30 s of set-up and 3 of upload around its units, 2 s of wait for a
         # runner: b000's units of 10 and 20 s take 20 s on two lanes, b001's three of 5 s take 10.
@@ -2293,8 +2317,9 @@ def main(argv):
     p.add_argument(
         "--target",
         type=float,
-        default=480.0,
-        help="a lane's seconds on a fast runner (default 480)",
+        default=None,
+        help="a lane's seconds on a fast runner; unset, 480 s, lengthened by tenths until the"
+        " cut fits GitHub's cap of 256 jobs a matrix",
     )
     p.add_argument("--reach", help="the Build's record of the tests each configuration moves")
     p.add_argument(
@@ -2373,13 +2398,21 @@ def main(argv):
     for entry in args.suites:
         module, path = entry.split("=", 1)
         suites.append((module, read_suites(path)))
+    # The lane a bin is planned to. Left unset, it starts at DEFAULT_LANE and grows by a tenth
+    # until the cut fits GitHub's cap of MATRIX_CAP jobs a matrix: the committed suite weights
+    # (sql/varka/ci/suite-times.tsv) moved by a factor of three for the heaviest suites when
+    # VARKA-695 refreshed them, and a fixed 480 s lane then cut 295 bins. A longer lane is safe,
+    # since the units step's deadline has a floor of 32 minutes. A lane given with --target is
+    # kept, and a cut over the cap fails as before.
+    fit = args.target is None
+    lane = DEFAULT_LANE if fit else args.target
     planned = dict(
         configurations=configurations,
         suites=suites,
         suite_seconds=read_tsv(SUITE_SECONDS),
         suite_times=read_tsv(SUITE_TIMES),
         config_weights=read_tsv(CONFIG_WEIGHTS),
-        lane=args.target,
+        lane=lane,
         reach=read_reach(args.reach) if args.reach else None,
         config_seconds=read_config_seconds(CONFIG_SUITE_SECONDS),
         platforms=tuple(PLATFORMS) if args.platforms else (),
@@ -2388,14 +2421,38 @@ def main(argv):
         part_seconds=read_part_seconds(PART_SECONDS) if args.part_weight == "part-seconds" else {},
         part_alone=read_names(PART_ALONE) if args.part_weight == "alone" else (),
     )
-    if args.stages is None:
-        out = plan(**planned)
-        lists = [out["include"]]
-    else:
+
+    def cut():
+        if args.stages is None:
+            out = plan(**planned)
+            return out, [out["include"]]
         out = stage_main(args, planned)
-        lists = [out["first"], out["rest"]]
+        return out, [out["first"], out["rest"]]
+
+    kept = None
+    if fit:
+        # Each trial is planned silently: stage_main prints its summary line and writes the
+        # reach record, which only the plan kept may do. A one-list plan has no such effect, so
+        # its last trial is the plan kept.
+        while True:
+            with contextlib.redirect_stderr(io.StringIO()):
+                kept = cut()
+            if lane >= MAX_FIT_LANE or not any(
+                over_cap({"include": include}, lane) for include in kept[1]
+            ):
+                break
+            lane = round(lane * 1.1)
+            planned["lane"] = lane
+    out, lists = kept if kept is not None and args.stages is None else cut()
+    fits = not any(over_cap({"include": include}, lane) for include in lists)
+    if fit and lane != DEFAULT_LANE and fits:
+        print(
+            f"plan: a {lane:.0f} s lane, the shortest from {DEFAULT_LANE:.0f} s by tenths whose"
+            f" cut fits the cap of {MATRIX_CAP} jobs",
+            file=sys.stderr,
+        )
     for include in lists:
-        why = over_cap({"include": include}, args.target)
+        why = over_cap({"include": include}, lane)
         if why is not None:
             # The workflow prints this file when the step fails, so the annotation shows.
             print(f"::error::varka_matrix_bins plan: {why}", file=sys.stderr)
