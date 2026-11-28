@@ -433,7 +433,8 @@ with three zeros.
    the Javadoc of each method giving Spark's branches as a `<pre>` block. Explain no mock: there
    is none.
 3. `VarkaMathCompiler`: the three arms of 4.4. After this part the `default` arm of `arm`
-   declines only what other rows still own; leave it.
+   declines only what other rows still own; leave it, and leave the `OWNERS` table as it is:
+   its six row-357 entries stay (the done-when counts them).
 4. `VarkaMathExactSuite`:
    - a helper that builds a cell from a tree builder, with a literal table of its own:
 
@@ -597,7 +598,9 @@ outcomes are possible that the plan cannot exclude. Each has a set answer; none 
    `0x3ff719218313d087` (section 9, item 3), so the suite is expected to pass under this plant
    too: at `2.0` Spark's two formulas agree, and a compare that is off by that one double
    answers the same bits. The compare that is watched is the `2^28` one, by step 4's plant.
-5. `catalyst/testOnly *VarkaCoverageSuite`, the matrix command of 5.1 step 5, then the gate,
+5. `dev/varka_regen_generated.sh --all` (bare: it takes the heavy lock itself), since the
+   coverage suite reads the files it writes and fails until they are regenerated; then
+   `catalyst/testOnly *VarkaCoverageSuite`, the matrix command of 5.1 step 5, then the gate,
    `dev/varka_ops/pre-pr-slot.sh <worktree>`: `pre-pr: passed on <sha>`.
 
 **Done when** merged with a green Build and a green option matrix; the census reads three more

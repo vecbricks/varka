@@ -194,8 +194,8 @@ fork's or the local `varka-342de-r`, `688414d4e10`).
 | part | title | size, counted | builder | starts from | waits on |
 | :--- | :--- | ---: | :--- | :--- | :--- |
 | 342d | `[VARKA-342] Fuse a year-month interval times a floating factor` | 620 | Sonnet-class | master; `44dcedceb07`, `d250fd3eb78`, `688414d4e10` | 343b2a2 |
-| 342e | `[VARKA-342] Fuse a day-time interval times a floating factor` | 110 | Sonnet-class | master; `7c79e9ab581` | 342d, 343b2b |
-| 342q | `[VARKA-342] Fuse an interval divided by a floating factor` | 250 | Sonnet-class | master | 342e |
+| 342e | `[VARKA-342] Fuse a day-time interval times a floating factor` | 150 | Sonnet-class | master; `7c79e9ab581` | 342d, 343b2b |
+| 342q | `[VARKA-342] Fuse an interval divided by a floating factor` | 290 | Sonnet-class | master | 342e |
 | 342r | `[VARKA-342] Results: floating arithmetic and the interval forms on kernels` | 40 | Sonnet-class | master | 342q |
 
 #### Part 342d: the year-month product (build sheet, fix round)
@@ -526,15 +526,16 @@ rule declines a family there only where a measurement shows it slower (342r).
 
 **Commands.** The compile; `flock "$VARKA_HEAVY_LOCK" build/sbt 'catalyst/testOnly
 *VarkaEmitterIntervalScaleSuite'`: `Passed: Total 5, Failed 0, Errors 0, Passed 5`;
-`'catalyst/testOnly *VarkaExpressionCompilerSuite'`: `All tests passed.`; the regeneration
-(last line begins `varka regen: done`); `grep -c '"sql" : "dt \* x"\|"sql" : "dt \* f"'
-sql/varka/coverage.json` prints `2`; the bytes check: `bytes: 0 committed shapes moved, 4
-shapes added`; `python3 dev/varka_census.py --check` prints nothing, and `awk -F'\t'
-'$1=="dt_times_num"{print $8}' sql/varka/plans/m8/census.tsv` prints `int,float,double,dec,dt`;
-`'sql/testOnly *VarkaFloatingLaneSuite *VarkaCoverageHarnessSuite'`: no test fails;
-`BUILD_SHEETS.md` 6. **Planted fault:** in step 1 pass `LaneType.INT` for the lane:
-`VarkaExpressionCompilerSuite`'s new test fails (the count is on the long lane, and the
-check of `d250fd3eb78` declines it). **Not here:** the quotients.
+`'catalyst/testOnly *VarkaExpressionCompilerSuite'`: `All tests passed.`; the regeneration,
+`dev/varka_regen_generated.sh --all` (bare; last line begins `varka regen: done`);
+`grep -c '"sql" : "dt \* x"\|"sql" : "dt \* f"' sql/varka/coverage.json` prints `2`; the bytes
+check: `bytes: 0 committed shapes moved, 4 shapes added`; `python3 dev/varka_census.py --check`
+prints nothing, and
+`awk -F'\t' '$1=="dt_times_num"{print $8}' sql/varka/plans/m8/census.tsv` prints
+`int,float,double,dec,dt`; `'sql/testOnly *VarkaFloatingLaneSuite *VarkaCoverageHarnessSuite'`: no
+test fails; `BUILD_SHEETS.md` 6. **Planted fault:** in step 1 pass `LaneType.INT` for the lane:
+`VarkaExpressionCompilerSuite`'s new test fails (the count is on the long lane, and the check of
+`d250fd3eb78` declines it). **Not here:** the quotients.
 
 #### Part 342q: the two quotients (build sheet, fix round)
 
@@ -700,7 +701,8 @@ prints the two lines, `ym_div_num`'s sixth field (fused today) empty and `dt_div
 9. `PLAN.md` row 342 and `VARKA-342.md` section 10, as the other parts.
 
 **Commands.** The compile; `'catalyst/testOnly *VarkaExpressionCompilerSuite
-*VarkaEmitterIntervalScaleSuite'`: no test fails; the regeneration; `grep -c '"sql" : "ym /
+*VarkaEmitterIntervalScaleSuite'`: no test fails; the regeneration,
+`dev/varka_regen_generated.sh --all` (bare); `grep -c '"sql" : "ym /
 x"\|"sql" : "ym / f"\|"sql" : "dt / x"\|"sql" : "dt / f"' sql/varka/coverage.json` prints
 `4`; the bytes check: `bytes: 0 committed shapes moved, 8 shapes added`; `python3
 dev/varka_census.py --check` prints nothing, `awk -F'\t' '$1=="ym_div_num"{print $8}'

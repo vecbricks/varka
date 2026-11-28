@@ -64,8 +64,10 @@ The body's rules are in the header of `dev/varka_msg_check.py`.
 
 ## The gate, the review and the push
 
-Read `dev/varka_ops/AGENTS.md`: it holds the rule of the one gate, `dev/varka_ops/pre-pr.sh`,
-and the steps that open or fix a pull request.
+Read `dev/varka_ops/AGENTS.md`: it holds the rule of what a push needs (CI's Build and the option
+matrix are the gate; `dev/varka_ops/pre-pr.sh` is a smoke test of the branch's own suites that
+writes the stamp the push scripts ask for, and `--full` its optional full gate), and the steps
+that open or fix a pull request.
 
 ## Who merges
 
@@ -76,3 +78,10 @@ and the steps that open or fix a pull request.
   does not push, open a pull request or merge unless its task says so.
 
 Before any merge, read `.agents/master-green.md`.
+
+## A small error found after the pull request opens
+
+Fix it and push, in the same session: a wrong count, a stale word, a missed line. A push costs
+little (`push-ci.sh <worktree> <branch> <pr>`, `dev/varka_ops/AGENTS.md`), and an error left for
+later reaches master. On 28 November 2026 the builder of part 357a1 left a wrong size in
+its plan to save a push.

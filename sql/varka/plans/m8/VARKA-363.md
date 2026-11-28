@@ -1158,7 +1158,8 @@ is written: it must fail, answering 1. If it passes there, stop and report.
     build/sbt 'catalyst/testOnly *VarkaScaleDownSuite'                -> Passed: Total 7, Failed 0
     build/sbt 'catalyst/testOnly *VarkaNodePropsSuite *VarkaLaneTypeSuite *VarkaIrFuzzSuite
         *VarkaWithChildrenSuite *VarkaSmtNodesSuite *VarkaEmitCostSuite *VarkaEmitterBudgetSuite
-        *VarkaRangeAnalysisSuite *VarkaReproductionSuite *VarkaDecimalScaleSuite'   -> [success]
+        *VarkaRangeAnalysisSuite *VarkaReproductionSuite *VarkaDecimalScaleSuite
+        *VarkaVectorIRSharingSuite *VarkaFuzzTypesSuite'              -> [success]
     python3 dev/varka_push_check.py                                   -> its R1 names no missing fixture
     dev/varka_regen_generated.sh --all                                -> varka regen: done
 
@@ -1171,7 +1172,10 @@ Branch `varka-363a2-carry-proof`. `VarkaProofFiles.carryNetwork` from the branch
 per entry of a two-word rung (rungs 0 to 4, 195 entries), the network transcribed, no column's
 sum reaching `2^63`, the kept limbs equal to `N * c + 2^L`; the plant refuted at `k = 1` under
 `2 * 10^38 - 2` and witnessed under `2^128 - 1` at `N = 2^64 - 1`. Regenerate
-`decimal_scale.smt2`; bring `results/VARKA-363-carry-proof-laptop.txt` from the branch.
+`decimal_scale.smt2` with
+`VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'`, before the
+commands below (`dev/varka_regen_generated.sh` does not write the proof files);
+bring `results/VARKA-363-carry-proof-laptop.txt` from the branch.
 
     git -C /home/max/proj/vecbricks-varka show varka-363-precision-loss:sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaProofFiles.java
     git -C /home/max/proj/vecbricks-varka show varka-363-precision-loss:sql/varka/plans/m8/results/VARKA-363-carry-proof-laptop.txt
@@ -1254,6 +1258,7 @@ Branch `varka-363a3-128bit-cuts`.
    to `fusedFilter` (`VARKA-362.md` part 362a2 step 5: `Fusion.WHOLE`, and `NONE` on a session
    that refuses a 64-bit condition). The warm-up gains one cut product and one cut sum.
 
+    dev/varka_regen_generated.sh --all                                -> varka regen: done
     build/sbt 'catalyst/testOnly *VarkaDecimalCutSuite *VarkaDecimalPairSuite
         *VarkaDecimalArithmeticSuite *VarkaExpressionCompilerSuite *VarkaCoverageSuite'   -> [success]
     build/sbt 'sql/testOnly *VarkaDecimalBaselineQueriesSuite *VarkaDifferentialHarnessSuite'
@@ -1393,6 +1398,7 @@ cap's, if test (8) records its class at the cap).
 it after the sign. Plant it once (drop `q[3]` and `q[2]` from the guard): a magnitude of
 `2^128 * 10^14` then passes, and the test must fail.
 
+    dev/varka_regen_generated.sh --all                                -> varka regen: done
     build/sbt 'catalyst/testOnly *VarkaDecimalCutSuite *VarkaDecimalProductSuite
         *VarkaCoverageSuite'                                          -> [success]
     build/sbt 'sql/testOnly *VarkaCoverageDifferentialSuite *VarkaDecimalBaselineQueriesSuite'
@@ -1589,6 +1595,8 @@ Branch `varka-363c1-split-sum`.
 Check test 2's vectors against the exact sum by hand before trusting the kernel: `1 + (-15)` is
 `1 * 10^8 - 15 = 99999985` at scale 10, and `99999985 / 10` rounds to `9999999`.
 
+    dev/varka_regen_generated.sh --all                                -> varka regen: done
+    VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'   -> decimal_scale.smt2 rewritten
     build/sbt 'catalyst/testOnly *VarkaDecimalCutSuite *VarkaDecimalPairSuite *VarkaCoverageSuite
         *VarkaProofFilesSuite'                                        -> [success]
     dev/varka_prove.sh --solver both sql/varka/proofs/decimal_scale.smt2
@@ -1672,6 +1680,8 @@ once (return `Tg`'s words): `1 + (-60)` then answers `0`, and the test must fail
 reason about the method's bytes rather than the cap's, stop and report: the lead decides
 whether the form is cut, and nothing in this plan settles it.
 
+    dev/varka_regen_generated.sh --all                                -> varka regen: done
+    VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'   -> decimal_scale.smt2 rewritten
     build/sbt 'catalyst/testOnly *VarkaDecimalCutSuite *VarkaDecimalPairSuite *VarkaCoverageSuite
         *VarkaProofFilesSuite'                                        -> [success]
     dev/varka_prove.sh --solver both sql/varka/proofs/decimal_scale.smt2
@@ -1773,6 +1783,7 @@ sweep that moves the census.
 (build `rescaleGuard`'s `GuardedRange` with `Overflow.NULL`): `10^32 + (-5 * 10^13)` then
 answers null under LEGACY where Spark answers a value, and the test must fail.
 
+    dev/varka_regen_generated.sh --all                                -> varka regen: done
     build/sbt 'catalyst/testOnly *VarkaDecimalCutSuite *VarkaDecimalPairSuite *VarkaCoverageSuite'
                                                                       -> [success]
     build/sbt 'sql/testOnly *VarkaCoverageDifferentialSuite *VarkaDecimalBaselineQueriesSuite'
