@@ -26,7 +26,8 @@ One branch for each pull request, each in a worktree of its own, cut from `origi
 | Branch | For |
 |---|---|
 | `varka-<n>` | row `<n>`, in the worktree `../varka-<n>`: what `dev/varka_task_new.sh` makes |
-| `varka-<n>-<topic>` | row `<n>`: a part's, named by its sheet (`varka-357a1-calls`), or by hand |
+| `varka-<part>-<topic>` | a part of a row's plan, as its sheet names it: `varka-357a1-calls` |
+| `varka-<n>-<topic>` | row `<n>`, made by hand (below), such as `varka-689-plan` |
 | `varka-<topic>` | a change that belongs to no row |
 | `varka-sync-apache-<mmdd>` | a sync of Apache Spark's master; the size check reads the prefix |
 

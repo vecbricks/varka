@@ -33,13 +33,15 @@
 #
 # --part starts one part of a row that has a plan already, and writes no plan file. The branch
 # is the one the part's sheet names (its "**Branch:** `varka-<part>-...`" line in the row's plan
-# on origin/master), or --branch; the worktree is ../<branch>, or --dir. It is cut with
-# --no-track from origin/master, or from --base. A sheet that says "from master after <parts>
-# merged" is refused until each of those parts has a merged pull request (gh, by its sheet's
-# branch) or a commit on origin/master with its sheet's title; a wait it cannot read as part ids
-# is refused too. --base <ref> skips that check. It refuses a branch that exists here, on the
-# base remote or on the fork (VARKA_FORK_REMOTE, default `fork`), naming who holds it.
-# --dry-run prints what it would do and changes nothing but the fetch of origin/master.
+# on origin/master; a plan of one part names it `--part <n>`), or --branch; the worktree is
+# ../<branch>, or --dir. It is cut with --no-track from origin/master, or from --base. A sheet
+# that says "from master after <parts> merged" is refused until each of those parts has a merged
+# pull request (gh, by its sheet's branch) or a commit on origin/master whose subject is its
+# sheet's title; a base it cannot read (another branch, a wait in words) is refused too, and
+# --base <ref> skips the check. A sheet it cannot find needs both --branch and --base. It
+# refuses a branch that exists here, on the base remote or on the fork (VARKA_FORK_REMOTE,
+# default `fork`), naming who holds it. --dry-run prints what it would do and changes nothing
+# but the fetch of origin/master.
 set -euo pipefail
 usage() { sed -n '17,/^[^#]/p' "$0" | sed '$d'; exit "${1:-2}"; }
 case "${1:-}" in -h|--help) usage 0 ;; esac
@@ -74,10 +76,11 @@ root="$(git rev-parse --show-toplevel)"
 remote="${VARKA_BASE_REMOTE:-origin}"
 
 # One part's sheet, read from the row's plan on the base remote's master: the first
-# "**Branch:** `varka-<part>` or `varka-<part>-...`" line, the heading above it, the "**Title:**"
-# between that heading and it, and the words after the branch name up to the next bold, the
-# next parenthesis or the paragraph's end ("from master after 357a1 merged"). Prints key=value
-# lines; exits 1 when the plan has no such line.
+# "**Branch:** `varka-<part>` or `varka-<part>-...`" line, the heading above it (outside code
+# fences), the "**Title:**" in the same paragraph, and the first sentence after the branch name
+# up to the next bold, parenthesis or blank line ("from master after 357a1 merged"). The base is
+# checkable (clean=1) when that sentence is empty, or names master and no other branch, and its
+# waits, if any, are part ids alone. Prints key=value lines; exits 1 with no such line.
 SHEET_PY='
 import re, sys
 part, text = sys.argv[1], sys.stdin.read()
@@ -85,21 +88,29 @@ m = re.search(r"\*\*Branch:\*\*\s*`(varka-" + re.escape(part) + r"(?:-[^`\s]*)?)
 if not m:
     sys.exit(1)
 before = text[: m.start()]
-heads = list(re.finditer(r"^#+ +(.*)$", before, re.M))
-start = heads[-1].start() if heads else 0
-titles = re.findall(r"\*\*Title:\*\*\s*`([^`]+)`", before[start:])
+heading, fenced = "", False
+for line in before.splitlines():
+    if line.startswith("```"):
+        fenced = not fenced
+    elif not fenced and re.match(r"#+ ", line):
+        heading = line.lstrip("#").strip()
+para = re.split(r"\n\s*\n", before)[-1]
+titles = re.findall(r"\*\*Title:\*\*\s*`([^`]+)`", para)
 rest = re.split(r"\*\*|\(|;|\n\s*\n", text[m.end():])[0]
-clause = " ".join(rest.split()).strip(" ,.")
-waits, clean = [], 1
+clause = re.split(r"\. ", " ".join(rest.split()))[0].strip(" ,.")
+waits = []
+clean = int(not clause or (
+    re.search(r"\bfrom `?(origin/)?master\b", clause) is not None
+    and re.search(r"`varka-|\bon top of\b|\bstack", clause) is None))
 after = re.search(r"\bafter\b(.*)", clause)
 if after:
     pid = r"\b\d+[A-Za-z]\w*\b"
     waits = re.findall(pid, after.group(1))
     left = re.sub(pid + r"|\band\b|\bmerged\b|[,.\s]", "", after.group(1))
-    clean = int(bool(waits) and not left)
+    clean = int(clean and bool(waits) and not left)
 print("branch=" + m.group(1))
-print("heading=" + (heads[-1].group(1).strip() if heads else ""))
-print("title=" + (titles[-1] if titles else ""))
+print("heading=" + heading)
+print("title=" + (" ".join(titles[-1].split()) if titles else ""))
 print("clause=" + clause)
 print("waits=" + " ".join(waits))
 print("clean=%d" % clean)
@@ -132,15 +143,18 @@ read_sheet() {
 # remote or the fork (and its pull request, when gh answers). Prints one line each; nothing
 # when the name is free.
 holders() {
-  local b="$1" wt r url pr
+  local b="$1" wt r url pr heads
   if git -C "$root" show-ref --quiet "refs/heads/$b"; then
     wt="$(git -C "$root" worktree list --porcelain \
-      | awk -v ref="branch refs/heads/$b" '/^worktree /{w=$2} $0==ref{print w}')"
+      | awk -v ref="branch refs/heads/$b" '/^worktree /{w=substr($0, 10)} $0==ref{print w}')"
     echo "a local branch here${wt:+, checked out in $wt}"
   fi
   for r in "$remote" "${VARKA_FORK_REMOTE:-fork}"; do
     url="$(git -C "$root" remote get-url "$r" 2>/dev/null)" || continue
-    if [ -n "$(git -C "$root" ls-remote --heads "$r" "refs/heads/$b" 2>/dev/null)" ]; then
+    # An unreachable remote is a holder that cannot be ruled out, not a free name.
+    if ! heads="$(git -C "$root" ls-remote --heads "$r" "refs/heads/$b" 2>/dev/null)"; then
+      echo "unknown: the remote $r ($url) did not answer; retry when it does"
+    elif [ -n "$heads" ]; then
       pr="$(gh pr list --repo "$repo" --head "$b" --state all --limit 1 \
         --json number,state,author --jq '.[] | "#\(.number), \(.state), by \(.author.login)"' \
         2>/dev/null || true)"
@@ -150,18 +164,22 @@ holders() {
 }
 
 # Has part $1 landed: a merged pull request from its sheet's branch, or a commit on the base
-# remote's master whose subject holds its sheet's title (a squash merge keeps the title).
+# remote's master whose whole subject is its sheet's title, with the " (#<n>)" a squash merge
+# adds (so a revert, or a longer title that holds this one, does not count).
 landed() {
   read_sheet "$1" || return 1
   [ -n "$(gh pr list --repo "$repo" --head "$s_branch" --state merged --limit 1 \
     --json number --jq '.[].number' 2>/dev/null || true)" ] && return 0
   [ -n "$s_title" ] && git -C "$root" log --format=%s "$remote/master" \
-    | grep -F -- "$s_title" > /dev/null
+    | python3 -c 'import re, sys
+t = re.escape(sys.argv[1])
+sys.exit(not any(re.fullmatch(t + r"( \(#\d+\))?", s.rstrip("\n")) for s in sys.stdin))' "$s_title"
 }
 
 start_part() {
   local row="${part%%[!0-9]*}" branch base held w waits clean clause heading plan
-  [ "$row" = "$n" ] && [[ "$part" =~ ^[0-9]+[A-Za-z][A-Za-z0-9]*$ ]] \
+  # A row whose plan is one part names it by the row alone: `--part 683`, `varka-683-build`.
+  [ "$row" = "$n" ] && [[ "$part" =~ ^[0-9]+([A-Za-z][A-Za-z0-9]*)?$ ]] \
     || { echo "part '$part' is not a part of row $n (357a1 is a part of row 357)" >&2; exit 2; }
   repo="$(git -C "$root" remote get-url "$remote" \
     | sed -E 's#\.git$##; s#.*[:/]([^/]+/[^/]+)$#\1#')"
@@ -169,17 +187,25 @@ start_part() {
   plan="$(plan_of "$n")"
   [ -n "$plan" ] || { echo "row $n has no plan file on $remote/master; start it without --part" >&2
     exit 1; }
-  if read_sheet "$part"; then :; elif [ -z "$want_branch" ]; then
-    echo "$plan has no \"**Branch:** \`varka-$part...\`\" line; name the branch with --branch" >&2
-    exit 1
+  if ! read_sheet "$part"; then
+    [ -n "$want_branch" ] && [ -n "$base_ref" ] || {
+      echo "$plan has no \"**Branch:** \`varka-$part...\`\" line, so its base is unread too;" \
+        "name both with --branch and --base" >&2
+      exit 1; }
   fi
   heading="$s_heading"; clause="$s_clause"; waits="$s_waits"; clean="$s_clean"
-  branch="${want_branch:-$s_branch}"
+  branch="${want_branch:-$s_branch}"; local sheet_branch="$s_branch"
   [ -n "$dir" ] || dir="$(dirname "$root")/$branch"
+  # git -C reads a relative path from the root; the user wrote it from the current directory.
+  dir="$(realpath -m "$dir")"
 
   held="$(holders "$branch")"
   if [ -n "$held" ]; then
-    echo "branch $branch is taken; ask its holder first:" >&2
+    if grep -qv '^unknown: ' <<< "$held"; then
+      echo "branch $branch is taken; ask its holder first:" >&2
+    else
+      echo "cannot tell whether branch $branch is free:" >&2
+    fi
     sed 's/^/  /' <<< "$held" >&2
     exit 1
   fi
@@ -211,7 +237,8 @@ start_part() {
       (cd "$dir" && dev/varka_precommit.sh --install-hook > /dev/null)
     fi
   fi
-  [ -n "$heading" ] || heading="no heading found above its branch line"
+  if [ -z "$sheet_branch" ]; then heading="no sheet for $part"
+  elif [ -z "$heading" ]; then heading="no heading above its branch line"; fi
   cat <<MSG
 ${verb}worktree: $dir (branch $branch at $base, $sha, no upstream)
 hooks:    $hooks (dev/varka_precommit.sh --install-hook)
