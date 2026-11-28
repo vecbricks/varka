@@ -111,7 +111,7 @@ Two rules of the long lane that the int lane does not have:
 | a benchmark class and its results files | step 8 |
 | `sql/varka/skills/*.md` | step 9 |
 | the math paragraph of `docs/sql-varka.md` ("Today Varka fuses ...") | a math function |
-| the family's description in `VarkaFamily.java` (the docs' config table) | it names what fuses |
+| the family's description in `VarkaFamily.java` (the docs' config table) | it lists what fuses |
 
 The type's suites: `git ls-files | grep 'Varka<Type>.*Suite'`, where `<Type>` is the
 `conformance` column of `types.tsv` (`TimestampNtz` gives the `VarkaTimestampNtz*Suite` files).

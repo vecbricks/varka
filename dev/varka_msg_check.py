@@ -516,7 +516,10 @@ def pr_size(base, head="HEAD", cwd=ROOT, branch=None):
         for c in own:
             r, n = own_rows(c, cwd)
             rows, notes = rows + r, notes + n
-        where = f"in the {len(own)} commit(s) of sync {branch} that are not Apache Spark's"
+        where = (
+            f"in the {len(own)} commit(s) of sync {branch} up to {short[0]} that are not "
+            "Apache Spark's"
+        )
     count, total = sum(r[0] for r in rows), sum(r[1] for r in rows)
     if count < SIZE_CAP:
         line = f"pull request size: {count} counted lines of {total} changed {where}"
@@ -692,7 +695,11 @@ def size_selftest():
         later = pr_size(base, lone_head, tmp)
         heads = [git(tmp, "rev-parse", "--short=11", h).stdout.strip() for h in (head, lone_head)]
         named_heads = [under[1], later[1]]
-        if f"in {heads[0]} against" in under[1] and f"in {heads[1]} against" in later[1]:
+        if (
+            f"in {heads[0]} against" in (under[1] or "")
+            and f"in {heads[1]} against" in (later[1] or "")
+            and under[1].split(" counted")[0] != later[1].split(" counted")[0]
+        ):
             named_heads = []
         write("Big.scala", lines(SIZE_CAP))
         over = pr_size(base, commit(), tmp)
@@ -753,6 +760,7 @@ def size_selftest():
         try:
             sync = size_findings(base, "HEAD", cwd=tmp)
             sync_line = pr_size(base, sync_head, tmp, SYNC_BRANCH + "1")[1] or ""
+            sync_short = git(tmp, "rev-parse", "--short=11", sync_head).stdout.strip()
         finally:
             os.environ.clear()
             os.environ.update(saved)
@@ -827,6 +835,11 @@ def size_selftest():
             0,
         ),
         ("... its merge's among them", [] if "3 commit(s)" in sync_line else [sync_line], 0),
+        (
+            "... up to the head it counted",
+            [] if f"up to {sync_short} that" in sync_line else [sync_line],
+            0,
+        ),
         ("#1427's merge counts 52 lines", pinned, 0),
         (
             "a merge counts the lines that differ from both parents",

@@ -50,7 +50,7 @@ builder, size, steps and commands in order (`m8/BUILD_SHEETS.md` holds the rules
 sheets share; `m8/VARKA-357.md` 5 is a sheet of the later form). The cold builder of part 357a1,
 on 28 November 2026, lost time on six slips (`m8/results/VARKA-708-sheet-sweep.txt` lists them and
 the sweep that fixed them in milestone 8's sheets), and its pull request, #1847, on two more
-(rules 7 and 8), so a sheet:
+(rules 7 and 8, which that sweep predates), so a sheet:
 
 1. **Regenerates before it reads.** A suite that reads a generated file (`coverage.json`,
    `emitted_bytes.json`, `width_audit.json`, `types.tsv`, the census and cast tables, the
@@ -77,6 +77,6 @@ the sweep that fixed them in milestone 8's sheets), and its pull request, #1847,
    run time, or names the JDK it is pinned to and fails clearly elsewhere. #1847's
    `classesDiffer=false` for `sinh` held on JDK 25 and broke on JDK 26.
 8. **Prose that counts or lists what fuses is a hand-kept list.** The math paragraph of
-   `docs/sql-varka.md` ("Today Varka fuses nine math functions") and `VarkaFamily`'s family
+   `docs/sql-varka.md` ("Today Varka fuses ...") and `VarkaFamily`'s family
    descriptions, which render into the docs' config table, name what fuses by hand; a sheet
    names them among the lists of rule 4 its change touches.
