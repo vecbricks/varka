@@ -738,7 +738,10 @@ To be written by each part.
 *Planned on 28 November 2026 on master `b1c2f2e943b`, for builders that have this section, the
 repository's `AGENTS.md` files and `m8/BUILD_SHEETS.md`. No JVM was started for it; 12.8.1 lists
 what only a JVM settles. It adds to sections 1 to 11 and changes none of their parts: 357a1
-(#1847, open) and 357a2 stay as they are, and every part below starts after #1847 merges.*
+(#1847, open) and 357a2 stay as they are, and every part below starts after #1847 merges.
+Corrected later that day, as the owner approved: 357b4 merged as vecbricks/vfdlibm#195, whose
+lemma is L23, so 357b0's is L24; the JDK pin is decided (#1854); the netlib fetch of `s_tanh.c`
+is approved.*
 
 ### 12.1 What the owner decided, and what this section assumes
 
@@ -765,17 +768,21 @@ other six `PORT` arms stay in item 140. The decisions that bind this section:
 4. **Licence.** Every port is written from Sun's fdlibm 5.3 C, `e_sinh.c`, `e_cosh.c` and
    `s_tanh.c` (`vfdlibm`'s `reference/fdlibm-5.3/`). Never translate the JDK's `FdLibm.java` or
    HotSpot's stubs; the JDK is the bit-identity oracle only, read for behaviour facts at most.
-5. **`vfdlibm` has `Sinh` and `Cosh` but no `Tanh`.** The `tanh` port starts with a paired
-   `vfdlibm` pull request (one function per pull request, paired with the Varka one).
+5. **`vfdlibm` has `Sinh`, `Cosh` and, on `main` since 28 November 2026, `Tanh`.** The `tanh`
+   port's paired `vfdlibm` pull request is part 357b4, merged as vecbricks/vfdlibm#195 (one
+   function per pull request, paired with the Varka one). No release holds it yet: the owner
+   cuts 0.3.2 with it.
 
-**What this section assumes about the JDK (12.8.2, question 1).** On JDK 26 `Math.sinh` has an
-x86 routine of its own, so these ports are Spark's bits on JDK 25 only. `m8/PLAN.md`
-2.7.1 already rules that every `PORT` arm "is exact for JDK 25 only, so it declines on a JDK
-feature version above 25". This section implements that rule at compile time: the compiler
-builds a port only where `VarkaMathPort.answersSparksCall(fn)` holds (12.3.4), which is false on
-any feature version but 25, and keeps the per-lane call there. No test hard-codes a JDK or a
-host: each derives its expectation from that one method. Whether the build should also refuse
-JDK 26 is the owner's open question; nothing here depends on the answer.
+**What this section assumes about the JDK (12.8.2, question 1, decided).** On JDK 26
+`Math.sinh` has an x86 routine of its own, so these ports are Spark's bits on JDK 25 only.
+`m8/PLAN.md` 2.7.1 already rules that every `PORT` arm "is exact for JDK 25 only, so it declines
+on a JDK feature version above 25". The owner decided on 28 November 2026 that the build refuses
+any JDK but 25: vecbricks/varka#1854, "[VARKA-357] Refuse a JDK other than 25, which Varka's
+exact math assumes" (open; Maven's enforcer `[25,26)` and SparkBuild's check). Once #1854
+merges, the build enforces JDK 25. This section also implements 2.7.1's rule at compile time,
+as a second guard: the compiler builds a port only where `VarkaMathPort.answersSparksCall(fn)`
+holds (12.3.4), which is false on any feature version but 25, and keeps the per-lane call there.
+No test hard-codes a JDK or a host: each derives its expectation from that one method.
 
 ### 12.2 What a builder must know, and the admission check
 
@@ -860,11 +867,11 @@ constants, each with its C words in a comment as the file's other constants have
       VarkaVectorIR small = mul(h, blend(belowOne, sub(mul(lit(2.0), t), q), add(t, q)));
       // Lines 62-63: |x| < 2^-28 returns x.
       small = blend(hiBelow(absBits, HX_TINY), x, small);
-      // Lines 70-77: one exp, over |x| below o_threshold's word and 0.5*|x| from it (L23 b).
+      // Lines 70-77: one exp, over |x| below o_threshold's word and 0.5*|x| from it (L24 b).
       Cond belowFilter = hiBelow(absBits, HX_FILTER);
       VarkaVectorIR w = exp(blend(belowFilter, ax, mul(lit(0.5), ax)));
       VarkaVectorIR hw = mul(h, w);
-      // Line 70 h*exp(|x|); lines 73-77 the window, t = h*w, t*w; line 81 x*shuge (L23 a).
+      // Line 70 h*exp(|x|); lines 73-77 the window, t = h*w, t*w; line 81 x*shuge (L24 a).
       VarkaVectorIR large = blend(belowFilter, hw,
           blend(new Compare(CompareOp.LE, absBits, lit(OVERFLOW_WINDOW_BITS)), mul(hw, w),
               mul(x, lit(SHUGE))));
@@ -884,13 +891,13 @@ constants, each with its C words in a comment as the file's other constants have
       VarkaVectorIR t = expm1(ax);
       VarkaVectorIR w1 = add(lit(ONE), t);
       Cond small = hiBelow(absBits, smallWord);
-      // Lines 70-84: one exp, over |x| below o_threshold's word and half*|x| from it (L23 b).
+      // Lines 70-84: one exp, over |x| below o_threshold's word and half*|x| from it (L24 b).
       Cond belowFilter = hiBelow(absBits, HX_FILTER);
       VarkaVectorIR e = exp(blend(belowFilter, ax, mul(lit(half), ax)));
       VarkaVectorIR he = mul(lit(half), e);
       // One division: (t*t)/(w+w) in the small range, half/t up to 22.
       VarkaVectorIR q = div(blend(small, mul(t, t), lit(half)), blend(small, add(w1, w1), e));
-      // Lines 76 and 79-84: half*exp(|x|), then t = half*w, t*w; line 88 huge*huge (L23 a).
+      // Lines 76 and 79-84: half*exp(|x|), then t = half*w, t*w; line 88 huge*huge (L24 a).
       VarkaVectorIR r = blend(belowFilter, he, mul(he, e));
       r = blend(new Compare(CompareOp.GT, absBits, lit(OVERFLOW_WINDOW_BITS)),
           lit(HUGE * HUGE), r);
@@ -905,29 +912,29 @@ constants, each with its C words in a comment as the file's other constants have
 
     // s_tanh.c (357b5)
     VarkaVectorIR tanh(VarkaVectorIR x, Fault fault) {
-      int tinyWord = fault == Fault.THRESHOLD_MOVED ? 0x3e400000 : HX_TINY_55; // 2^-55 to 2^-27
+      int limit = fault == Fault.THRESHOLD_MOVED ? 0x40300000 : HX_22;        // 22 to 16
       int oneWord = fault == Fault.SPLIT_MOVED ? 0x40000000 : HX_ONE;          // 1 to 2
-      double twoDen = fault == Fault.CONSTANT_OFF_BY_ONE_ULP ? Math.nextUp(2.0) : 2.0;
+      double twoNum = fault == Fault.CONSTANT_OFF_BY_ONE_ULP ? Math.nextUp(2.0) : 2.0;
       VarkaVectorIR bits = bits(x);
       VarkaVectorIR absBits = absBits(bits);
       VarkaVectorIR ax = fromBits(absBits);
       Cond negative = new Compare(CompareOp.LT, bits, lit(0L));
       Cond atLeastOne = hiAtLeast(absBits, oneWord);
       // Lines 71 and 74: expm1(two*fabs(x)) from 1, expm1(-two*fabs(x)) below it, as one
-      // expm1 over the operand blend; -two*fabs(x) is (-2.0)*|x| (L24 a, b).
+      // expm1 over the operand blend; -two*fabs(x) is (-2.0)*|x| (L23 a).
       VarkaVectorIR t = expm1Core(blend(atLeastOne, mul(lit(2.0), ax), mul(lit(-2.0), ax)),
           Fault.NONE);
-      // Lines 72 and 75: z = one - two/(t+two), or z = -t/(t+two): one division (L24 c).
-      VarkaVectorIR q = div(blend(atLeastOne, lit(2.0), new IntNeg(Overflow.WRAP, t)),
-          add(t, lit(twoDen)));
+      // Lines 72 and 75: z = one - two/(t+two), or z = -t/(t+two): one division (L23 b).
+      VarkaVectorIR q = div(blend(atLeastOne, lit(twoNum), new IntNeg(Overflow.WRAP, t)),
+          add(t, lit(2.0)));
       VarkaVectorIR z = blend(atLeastOne, sub(lit(ONE), q), q);
       // Line 79: from 22 up z = one - tiny, which is 1.0.
-      z = blend(hiAtLeast(absBits, HX_22), lit(ONE - TINY), z);
+      z = blend(hiAtLeast(absBits, limit), lit(ONE - TINY), z);
       // Line 81: return (jx>=0)? z: -z.
       VarkaVectorIR result = blend(negative, new IntNeg(Overflow.WRAP, z), z);
       // Lines 68-69: |x| < 2^-55 returns x*(one+x).
-      result = blend(hiBelow(absBits, tinyWord), mul(x, add(lit(ONE), x)), result);
-      // Lines 61-63: one/x+one, or one/x-one where jx < 0, for a non-finite x (L24 e).
+      result = blend(hiBelow(absBits, HX_TINY_55), mul(x, add(lit(ONE), x)), result);
+      // Lines 61-63: one/x+one, or one/x-one where jx < 0, for a non-finite x (L24 c).
       VarkaVectorIR recip = div(lit(ONE), x);
       return blend(hiAtLeast(absBits, HX_NON_FINITE),
           blend(negative, sub(recip, lit(ONE)), add(recip, lit(ONE))), result);
@@ -936,7 +943,9 @@ constants, each with its C words in a comment as the file's other constants have
 Each has a public `sinh(x)`, `cosh(x)`, `tanh(x)` calling it with `Fault.NONE`, as `exp(x)`
 does. The planted faults are `vfdlibm`'s own: `sinh.splitMoved`, `sinh.halfOneUlpOff`,
 `sinh.thresholdMoved`; `cosh.splitMoved`, `cosh.halfOneUlpOff`, `cosh.dropHalfOverT`; and
-`tanh.splitMoved`, `tanh.twoOneUlpOff`, `tanh.thresholdMoved`, which 357b4 adds to `vfdlibm`.
+`tanh.splitMoved` (1 to 2), `tanh.twoOneUlpOff` (line 72's numerator `two` one ulp up) and
+`tanh.thresholdMoved` (22 to 16), three of the four #195 added to `vfdlibm`; its fourth,
+`tanh.tinyMoved` (`2^-55` to `2^-28`), has no `Fault` here, since each Varka port plants three.
 `VarkaMathPort` is restructured in one place. `expm1Core(x, fault)` is the present body of
 `expm1(x, fault)` from its first statement through the blend under the comment "Line 189, k ==
 0", returning that value; the statements under the comment "The early returns, lines 146-158
@@ -979,19 +988,27 @@ text is not the C's, the claim rests on a lemma:
   it for `2^-55 <= |x| < 22`, so `a = 2|x|` lies in `[2, 44)` or `a = -2|x|` in `(-2, -2^-54]`,
   and `|a| >= 2^-54` because `2 * 2^-55` is `2^-54` exactly. A blend under a false condition
   returns its last arm (H4), so the value is the core's, which is `expm1(a)`. `vfdlibm`'s sinh
-  section says the same of its own `Expm1.expm1Core`; the Python check counts 0 such lanes.
-- **The overflow window, L23 (a)**: the C's `ix < 0x408633CE || (ix == 0x408633ce && lx <=
+  section says the same of its own `Expm1.expm1Core`, and for `tanh` its L23 (a) proves it, with
+  the hinge tests `TanhTest.noKeptLaneHasARareExpm1Argument` and `falseHingesAreCaught`; the
+  Python check counts 0 such lanes.
+- **The overflow window, L24 (a)**: the C's `ix < 0x408633CE || (ix == 0x408633ce && lx <=
   0x8fb9f87d)` is one signed compare of `|x|`'s 64 bits with `0x408633CE_8FB9F87D`.
-- **One `exp` for two ranges, L23 (b)**: an operand blend, `|x|` below o_threshold's word and
+- **One `exp` for two ranges, L24 (b)**: an operand blend, `|x|` below o_threshold's word and
   `0.5*|x|` (`half*fabs(x)`) from it, which the C's lines 70 and 75 (`sinh`) and 71, 76 and 82
   (`cosh`) pass to `exp`. `exp` is the whole `VarkaMathPort.exp`, `StrictMath.exp` in every lane
   (`VARKA-345.md` 10.2), so no exp core lemma is needed.
-- **`tanh`'s operand blend, one division, saturation and sign, L24 (a) to (d)**: 357b4 writes
-  them into `PROOFS.md` with `vfdlibm`'s `Tanh`; `one - tiny` is folded when the tree is built
-  and is `1.0`, the double the C computes.
+- **`tanh`'s operand blend and one division, L23 (a) and (b)**: #195 (357b4) proved them in
+  `PROOFS.md`'s tanh section, "L23. tanh's two `expm1` calls as one, and its two forms as one
+  division", with `vfdlibm`'s `Tanh`. The saturation and the sign are that section's bullets,
+  not lemma parts: `one - tiny` is a constant, `1.0`, the double the C computes (Varka folds it
+  when the tree is built), and the sign an exact negation of `z` under `jx < 0`, with the tiny
+  lanes blended over it.
 - **A NaN lane** keeps `x+x`, `x*x` or `one/x +- one` computed in the vector, not a call: as
-  L22 (c), the payload is observed, not proven. The fixed vectors' eight NaN patterns hold it in
-  Varka, and 357b4's `TanhTest.nanLanesAreStrictMathInEveryJitMode` in `vfdlibm`.
+  L22 (c), the payload is observed, not proven, and 357b0's L24 (c) records the observation for
+  all three. `vfdlibm`'s `Tanh` finishes its non-finite lanes per lane with `StrictMath.tanh`
+  (#195), so no `vfdlibm` test observes `one/x +- one` in the vector; 357b0's
+  `l24NanLanesOfTheVectorForms` does, and the fixed vectors' eight NaN patterns hold it in
+  Varka.
 
 The cross-check: every lane of each Varka kernel equals `StrictMath.<fn>` and `VFdlibm.<fn>` by
 raw bits on the same inputs (12.7), so a slip in either rendering shows before `StrictMath` is
@@ -1032,13 +1049,13 @@ which fuses.
 
 | part | repository, branch, base | what | counted lines | waits on | builder |
 | :--- | :--- | :--- | ---: | :--- | :--- |
-| 357b0 | `vfdlibm`, `varka-sinh-cosh-ranges`, `main` | `PROOFS.md` L23 and its hinge tests, no library code | about 160 | nothing | Sonnet-class |
+| 357b0 | `vfdlibm`, `varka-sinh-cosh-ranges`, `main` | `PROOFS.md` L24 and its hinge tests, no library code | about 160 | nothing | Sonnet-class |
 | 357b1 | Varka, `varka-357b1-ports`, master after #1847 | `VarkaMathPort.sinh`, `cosh`, `expm1Core`; `VarkaMathPortSuite` | about 200 | #1847, 357b0 merged | Sonnet-class |
 | 357b2 | Varka, `varka-357b2-flags`, master after 357b1 | `mathPortSinh`, `mathPortCosh`, the gate, `portOrCall`; the suites, coverage, matrix lists | about 450 | 357b1 | Sonnet-class |
 | 357b3 | Varka, `varka-357b3-probe`, master after 357b1 | `VarkaHyperbolicPortBenchmark`, the probe, with a dry run | about 570 | 357b1 (beside 357b2) | Sonnet-class |
-| 357b4 | `vfdlibm`, `varka-tanh-port`, `main` | `Tanh` from `s_tanh.c`, its tests, faults, benchmark, L24, the reference file | about 950 | nothing | Sonnet-class |
-| release | `vfdlibm` | 0.3.2 with `tanh`, to Maven Central | none | 357b4 merged | the owner |
-| 357b5 | Varka, `varka-357b5-tanh`, master after 357b2 and 357b3 | the oracle to 0.3.2, `VarkaMathPort.tanh`, `mathPortTanh`, the probe's `tanh` | about 270 | 357b2, 357b3, the release | Sonnet-class |
+| 357b4 | `vfdlibm`, `port-tanh`, `main` | **Merged** as vecbricks/vfdlibm#195 (28 November 2026): `Tanh` from `s_tanh.c`, its tests, four faults, benchmark, L23, the reference file | about 950 | nothing | Sonnet-class |
+| release | `vfdlibm` | 0.3.2 with `tanh`, to Maven Central | none | 357b4, merged | the owner |
+| 357b5 | Varka, `varka-357b5-tanh`, master after 357b2 and 357b3 | the oracle to 0.3.2, `VarkaMathPort.tanh`, `mathPortTanh`, the probe's `tanh` | about 270 | 357b2, 357b3, the release (its one direct wait on `vfdlibm`) | Sonnet-class |
 | 357b6 | Varka, `varka-357b6-defaults`, master after 357b2 and 357b3 | the EPYC runs for `sinh` and `cosh`, scored by 12.6, and their defaults | about 80 | 357b2, 357b3 | the lead dispatches; Sonnet-class |
 | 357b7 | Varka, `varka-357b7-tanh-default`, master after 357b5 and 357b6 | the same for `tanh`, on the Arm runner | about 50 | 357b5, 357b6 | the lead dispatches; Sonnet-class |
 
@@ -1056,21 +1073,23 @@ Every `build/sbt` line runs as BUILD_SHEETS section 3 says, under the lock, with
 `JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64`. A suite that reads a generated file runs after
 `dev/varka_regen_generated.sh --all` (bare), never before.
 
-#### 12.5.1 357b0 (`vfdlibm`): L23, the two ranges Varka blends
+#### 12.5.1 357b0 (`vfdlibm`): L24, the two ranges Varka blends
 
 - **Title:** `[VFDLIBM] Prove sinh's and cosh's ranges from 22 up as blends, as Varka emits them`
   (with `[VFDLIBM-<n>]` if the lead files an issue first). **Branch:** `varka-sinh-cosh-ranges`
   from `vfdlibm` `main`, in a new worktree of `/home/max/proj/vfdlibm`. Paired with Varka 357b1.
 - **B0.** Every command runs from the root of that `vfdlibm` worktree with
-  `JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64`. `grep -c '^### L2[3-9]' PROOFS.md` prints `0`
-  (if not, take the next free number, use it wherever this sheet says L23, and write it in a
-  357b0 bullet under 12.9, which 357b1's B0 reads), and `grep -n 'finished per lane by .StrictMath.sinh.' PROOFS.md` prints
+  `JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64`. `grep -c '^### L23\.' PROOFS.md` prints `1`
+  (tanh's, from #195) and `grep -c '^### L2[4-9]' PROOFS.md` prints `0` (if not, take the next
+  free number, use it wherever this sheet says L24, and write it in a 357b0 bullet under 12.9,
+  which 357b1's B0 reads), and `grep -n 'finished per lane by .StrictMath.sinh.' PROOFS.md` prints
   sinh's line saying its lanes from 22 up are finished per lane.
 
 **Steps.**
 
-1. `PROOFS.md`, after the cosh section: "### L23. sinh's and cosh's ranges from 22 up in the
-   vector, as Varka emits them". Hypotheses: `x` any double; `ix` and `lx` the C's words of
+1. `PROOFS.md`, after the tanh section (which ends with #195's L23): "### L24. sinh's and
+   cosh's ranges from 22 up in the vector, as Varka emits them, and the three functions'
+   non-finite lanes". Hypotheses: `x` any double; `ix` and `lx` the C's words of
    `|x|`. Statement and proof, three parts, written as L22 is:
    (a) *the window*: `ix < 0x408633CE || (ix == 0x408633ce && lx <= 0x8fb9f87d)` holds exactly
    when the bits of `|x|`, a signed 64-bit integer, are at most `0x408633CE_8FB9F87D`: those bits
@@ -1082,36 +1101,39 @@ Every `build/sbt` line runs as BUILD_SHEETS section 3 says, under the lock, with
    `0x40862E42` and `0.5*fabs(x)` (`half*fabs(x)`) from it; an operand blend under that mask
    passes each lane the C's argument (L13 H1, H2), and `exp`'s whole arm then answers
    `StrictMath.exp` of it.
-   (c) *observed*: the non-finite lanes' `x+x` and `x*x` computed in the vector keep the NaN's
-   payload and sign as `StrictMath` does, by the evidence pattern of L22 (c); Varka's fixed
-   vectors hold its eight NaN patterns.
+   (c) *observed*: the non-finite lanes' `x+x` and `x*x` (sinh, cosh) and `one/x+one` and
+   `one/x-one` (tanh, line 61-63's forms, which `Tanh` finishes per lane but Varka computes in
+   the vector) keep the NaN's payload and sign as `StrictMath` does, by the evidence pattern of
+   L22 (c); Varka's fixed vectors hold its eight NaN patterns.
    **Encoding.** None, as L22.
-2. `ProofsTest`: `l23WindowIsOneCompare` (the C's two-word test against the one compare on the
+2. `ProofsTest`: `l24WindowIsOneCompare` (the C's two-word test against the one compare on the
    64 doubles each side of `0x408633CE_8FB9F87D`, of `0x408633CE_00000000` and of
-   `0x408633CF_00000000`, both signs), `l23FalseWindowHingeIsCaught` (the signed-`lx` form
-   disagrees on at least one of those inputs), and `l23NanLanesOfTheVectorForms` (`x.add(x)`
-   and `x.mul(x)` over the eight NaN bit patterns `0x7ff8000000000000L`, `0xfff8000000000000L`,
+   `0x408633CF_00000000`, both signs), `l24FalseWindowHingeIsCaught` (the signed-`lx` form
+   disagrees on at least one of those inputs), and `l24NanLanesOfTheVectorForms` (`x.add(x)`,
+   `x.mul(x)`, and `ONE / x + ONE` and `ONE / x - ONE` in the vector, over the eight NaN bit
+   patterns `0x7ff8000000000000L`, `0xfff8000000000000L`,
    `0x7ff8000000000001L`, `0xfff800000000beefL`, `0x7ff0000000000001L`, `0xfff0000000000001L`,
    `0x7fffffffffffffffL` and `0xffffffffffffffffL`, at every width the harness's `VectorWidth`
-   runs, against `StrictMath.sinh` and `StrictMath.cosh` by raw bits).
-3. The cosh and sinh sections each gain one sentence pointing at L23 "for Varka's form".
+   runs, against `StrictMath.sinh`, `StrictMath.cosh` and `StrictMath.tanh` by raw bits).
+3. The cosh, sinh and tanh sections each gain one sentence pointing at L24 "for Varka's form".
 
 **Commands.** `mvn -q test -Dtest=ProofsTest` passes; then `mvn -B verify` passes. The builder
 stops at the local commit and reports; the lead opens and merges the pull request. **Done when**
-merged on `vfdlibm` `main`. **Not here:** no change to `Sinh.java` or `Cosh.java`, no release.
+merged on `vfdlibm` `main`. **Not here:** no change to `Sinh.java`, `Cosh.java` or
+`Tanh.java`, no release.
 
 #### 12.5.2 357b1: the `sinh` and `cosh` expansions
 
 - **Title:** `[VARKA-357] Write sinh and cosh as their exact fdlibm ports in IR`.
   **Branch:** `varka-357b1-ports`, from master after #1847 and 357b0 merged. Size about 200.
-- **B0.** 12.2's admission check, lines 1 to 4, and `grep -c '^### L23' /home/max/proj/vfdlibm/PROOFS.md` on
+- **B0.** 12.2's admission check, lines 1 to 4, and `grep -c '^### L24' /home/max/proj/vfdlibm/PROOFS.md` on
   `vfdlibm`'s `main` prints `1`. Before the first edit, `grep -c '^  @Test$'` on
   `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMathPortSuite.java`
   prints the count the suite runs (11 on master `b1c2f2e943b`); note it. The oracle jar has the
   two arms the suite reaches by reflection: `git -C /home/max/proj/vfdlibm grep -c 'static
   DoubleVector sinh(\|static DoubleVector coshSlice(' v0.2.0 -- src/main` prints a line for
   `Cosh.java`, `Sinh.java` and `VFdlibm.java`. If 357b0 recorded a lemma number other than
-  L23, grep for that number here and write it wherever this sheet says L23.
+  L24, grep for that number here and write it wherever this sheet says L24.
 
 **Steps.**
 
@@ -1129,7 +1151,7 @@ merged on `vfdlibm` `main`. **Not here:** no change to `Sinh.java` or `Cosh.java
    146-158 and 177-179, which `expm1` blends over it. A caller whose lanes take none of those
    returns reads `expm1`'s value here (`VARKA-357.md` 12.3.2)."
 5. `sinh` and `cosh`, public and package-private as 12.3.1 writes them, after `log10`, each with
-   a Javadoc in the form of `exp`'s: what it follows, the lemmas (L5, L13, L23, and for `sinh`
+   a Javadoc in the form of `exp`'s: what it follows, the lemmas (L5, L13, L24, and for `sinh`
    12.3.2's core argument), and the null rule.
 6. `VarkaMathPortSuite.java` (catalyst test, `codegen/varka/`):
    - `constantsMatchTheirWords`: `SHUGE` to `0x7fac7b1f_3cac7433L`, and
@@ -1181,7 +1203,7 @@ with a depth above 64, or a kernel of it does not emit at the default budgets (t
 or the fixed vectors throw, naming a budget): take that function's `Fn` out of `FUNCTIONS`, keep its expansion, and
 record its depth and the message in 12.9, and commit the part with the other function alone;
 the lead then plans the slimmer form (an exp core) as a part of its own and revises 357b2 and
-357b3 for the function that is left, before they start. (2) The differential fails only on NaN lanes: stop and report (L23 (c) is
+357b3 for the function that is left, before they start. (2) The differential fails only on NaN lanes: stop and report (L24 (c) is
 observed, and a host that disagrees is a finding for `vfdlibm`).
 
 **Done when** merged with a green Build; `VarkaMathPortSuite` holds `sinh` and `cosh` to three
@@ -1359,74 +1381,73 @@ make the port arm build `cosh` for `SINH`; the dry run must fail at the bit chec
 
 **Done when** merged with a green Build. **Not here:** no dispatch, no results file.
 
-#### 12.5.5 357b4 (`vfdlibm`): `Tanh`
+#### 12.5.5 357b4 (`vfdlibm`): `Tanh`, merged as vecbricks/vfdlibm#195
 
-- **Title:** `[VFDLIBM-<n>] Port tanh from s_tanh.c, bit for bit StrictMath.tanh`; the lead files
-  the issue "Port tanh" first. **Branch:** `varka-tanh-port` from `vfdlibm` `main`. Paired with
-  Varka 357b5: its description says so, and that `Math.tanh` is this port's bits only on
-  aarch64.
-- **B0.** `git ls-files | grep -ci tanh` prints `0`; `grep -n 'tanh' PLAN.md` prints section 3's
-  "later, optional set" line.
+**Merged** on `vfdlibm` `main` on 28 November 2026 as #195, "[VFDLIBM-162] Port tanh from fdlibm
+5.3, bit for bit with StrictMath" (commit `7f0cf7f`), from branch `port-tanh`, not the
+`varka-tanh-port` this sheet first named. This sheet is now the record of what was built; where
+#195 went otherwise than the first sheet, the text below is #195's and says what the sheet had.
+Its pull request says it pairs with 357b5 and that `Math.tanh` is this port's bits only on
+aarch64 (on x86 it may be a HotSpot stub).
 
-**Steps.**
+**What it built.**
 
-1. `reference/fdlibm-5.3/s_tanh.c`, byte for byte from `https://netlib.org/fdlibm/s_tanh.c`
-   (`curl -sSL`); its SHA-256 is `fcf39a7e30393ac4cae5c631c60b4fb4273f4461f3fce3af03713a2b1469f286`
-   (fetched by this plan on 28 November 2026, 1987 bytes, stamp `s_tanh.c 1.3 95/01/18`); a
-   fetch that hashes otherwise is a stop. `SOURCES.md`: its row, its hash line, the file among
-   the 1993 notices, "thirteen functions" made "fourteen" where it counts the files.
-2. `src/main/java/.../Tanh.java`, from s_tanh.c, in `Sinh.java`'s form (the 1993 notice, the C's
-   `int` words in int lanes through `Lanes.intSpecies` and `Lanes.hiInt`, every call first): one
-   arm, every lane in the vector, no per-lane finish: the operand blend of 12.3.1 into
-   `Expm1.expm1Core`, the one division, the saturation, the sign by the sign bit, the tiny
-   return and the non-finite lanes as blends. Its entry is `static DoubleVector
-   tanh(DoubleVector x, VectorMask<Double> live)`, as `Sinh.sinh`'s is: Varka's suite reaches it
-   by reflection as the library's arm. Faults `tanh.splitMoved` (the `|x| >= 1` split at
-   `0x40000000`), `tanh.twoOneUlpOff` (the `two` of `t+two` one ulp up) and
-   `tanh.thresholdMoved` (the tiny bound at `0x3e400000`), each read once into a constant; size
-   each on `2^22` draws in its Javadoc, as `Sinh`'s are (a planner's sizing in Python, with
-   Python's `expm1`, saw each of the three move thousands of draws of `(-30, 30)` and of
-   `[2^-56, 2^-26)`; a fault that moves no lane of its draw is a stop).
-3. `VFdlibm.tanh(x)` and `tanh(x, live)`, as `sinh`'s pair.
-4. `PROOFS.md`: "## tanh (`Tanh.java`, from `s_tanh.c`)" and "### L24. tanh's one expm1, one
-   division and its non-finite lanes as blends", parts (a) to (e): (a) `-two*fabs(x)` is
-   `(-2.0)*|x|`, the negation of `2*|x|` exactly, and the operand blend passes each lane the
-   C's argument (L13 H2); (b) `expm1Core` is `expm1` on every kept lane (12.3.2's argument,
-   `|arg|` in `[2^-54, 44)`); (c) one division, numerator `two` or `-t` (L13, as sinh's shared
-   division); (d) `one - tiny` is `1.0` and the sign is a select by bit 63; (e) observed: the
-   NaN lanes' `one/x +- one` keep the NaN's payload, as L22 (c), with its JIT-mode test. Hinge
-   tests in `ProofsTest` for (a), (b) and (d).
-5. `TanhTest.java` in `SinhTest.java`'s form (every width and `SPECIES_MAX`, masked and not, the
-   thresholds of lines 61, 67, 68 and 70 with their neighbours, dense draws of `(-30, 30)` and
-   `[18, 24]`, magnitudes from `2^-60` to `2^10`, `scalarTranscriptionIsStrictMath` over a
-   scalar `cTanh`), and `nanLanesAreStrictMathInEveryJitMode` from `HypotTest.java`'s.
-6. `src/jmh/java/.../TanhBenchmark.java` in `SinhBenchmark.java`'s form (arms `<arm>256`,
-   `<arm>Preferred`, `<arm>Max`; `inputs` `common` and `mixed`), passing `bench/alloc-check.py`.
-7. **The hand-kept lists, by the sibling search.** Run `git grep -l -i sinh -- . ':!bench/results'
-   ':!bench/pool' ':!papers' ':!readings' ':!reference' ':!docs'`. Every file it lists gets
-   `tanh` beside `sinh`, or is one of these that need nothing: `Sinh.java`, `Cosh.java`,
-   `Asin.java`, `Atan.java`, `Expm1.java` (mentions only), `HARDWARE.md`, `dev/testlibm-extract.py`
-   (Lefevre's data has no `tanh` tag it rechecks, so there is no `hard-cases/tanh.txt`; say so
-   in `PLAN.md` section 4's list), `src/test/resources/.../hard-cases/sinh.txt`. The files that
-   do need it: `AsmProbe.java` and `AsmTest.ARMS`, `PlantedFaultTest.CATCHERS` and `pom.xml`'s
-   three fault executions, `Fuzz.java`, `Sweep.java`, `Nightly.java`, `NightlyTest.java`,
-   `dev/nightly.sh`, `.github/workflows/nightly.yml` (its function list), `dev/jar-check.sh`'s
-   consumer, `dev/unary-output-check.sh`, `bench/alloc-check.py` if it names functions,
-   `Inputs.java` and `HarnessSelfTest.java` where they list functions, `ProofsTest.java`.
-8. `PLAN.md` section 3: `tanh` is done (`VFdlibm.tanh`, from `s_tanh.c`), `StrictMath.tanh`'s
-   bits on every host and `Math.tanh`'s on aarch64, where it is fdlibm; the "later, optional
-   set" keeps `tan`, `cbrt`, `sin` and `cos`. `README.md`'s status sentence, `CHANGELOG.md`
-   under `Unreleased`, Added.
+1. **The reference file** `reference/fdlibm-5.3/s_tanh.c`, byte for byte, SHA-256
+   `fcf39a7e30393ac4cae5c631c60b4fb4273f4461f3fce3af03713a2b1469f286` (1987 bytes, stamp
+   `s_tanh.c 1.3 95/01/18`), with its row, hash line and 1993 notice in `SOURCES.md`. This plan
+   and #195 fetched it from `https://netlib.org/fdlibm/s_tanh.c` on 28 November 2026; the owner
+   approved keeping that fetch the same day. Every later part reads the committed file in
+   `vfdlibm`'s `reference/fdlibm-5.3/s_tanh.c`, never netlib.
+2. **`Tanh.java`**, from s_tanh.c in `Sinh.java`'s form: one arm, the finish. Every finite lane is
+   computed in the vector in the C's order: one `Expm1.expm1Core` call over the operand blend
+   that line 70's test picks, one division shared by the two forms (numerator `two` or `-t`,
+   denominator `t+two`, then `one - q` from 1 on), line 79's constant `SATURATED` (`one - tiny`,
+   `1.0`) from 22 up, line 81's sign as a negation under `jx < 0`, the tiny lanes' `x*(one+x)`
+   blended over it. *Otherwise than the first sheet*, which had every lane in the vector: the
+   infinities and NaNs (lines 61-63) are finished per lane by `StrictMath.tanh`, so no kept lane
+   is a NaN made in the vector. Its entry is `static DoubleVector tanh(DoubleVector x,
+   VectorMask<Double> live)`, which 357b5's `blendedArm("Tanh", "tanh")` reaches by reflection.
+   `VFdlibm.tanh(x)` and `tanh(x, live)` beside `sinh`'s pair.
+3. **Four planted faults** (the first sheet had three, with other meanings), each read once into
+   a constant and sized on `2^22` draws in the Javadoc: `tanh.splitMoved` (the split at 1 moved
+   to 2), `tanh.tinyMoved` (`2^-55` to `2^-28`), `tanh.thresholdMoved` (22 to 16) and
+   `tanh.twoOneUlpOff` (line 72's numerator `two` one ulp up), each with its `CATCHERS` entry and
+   `pom.xml` execution. 12.3.1's Varka `tanh` plants the three that are not `tinyMoved`.
+4. **`PROOFS.md`'s tanh section** with **L23**, "tanh's two `expm1` calls as one, and its two
+   forms as one division" (the first sheet called it L24, in five parts): (a) `t =
+   Expm1.expm1Core(a)` is the C's `t` on every kept lane, because `a` (`two*|x|` from 1 on,
+   `(-two)*|x|` below) is a lane `Expm1.expm1Rare` leaves clear, by its hinges T1 to T3 (the
+   tiny word, the split, the limit); (b) the one division is the C's `z`. It instantiates L13 and
+   rests on expm1's L10 and L11. The saturation and the sign are the section's bullets; no NaN
+   part is needed, since the non-finite lanes are finished per lane (Varka's own vector forms
+   of them are 357b0's L24 (c)). The hinge tests are in `TanhTest`, not `ProofsTest`:
+   `noKeptLaneHasARareExpm1Argument`, `falseHingesAreCaught` and
+   `coreIsStrictMathOnTheKeptArguments`.
+5. **`TanhTest`, 53 tests**, against `StrictMath.tanh` by raw bits at every width and
+   `SPECIES_MAX`, masked and not, over the thresholds of lines 61, 67, 68 and 70 and their
+   neighbours, sampled bit patterns, dense draws, magnitudes and every subset of lanes rare;
+   `scalarTranscriptionIsStrictMath` over `cTanh` and, in a JVM per JIT mode,
+   `scalarTranscriptionIsStrictMathInEveryJitMode` (in place of the first sheet's
+   `nanLanesAreStrictMathInEveryJitMode`).
+6. **`TanhBenchmark`** (`scalarStrictMath`, `finish256`, `finish512`, `finishPreferred`,
+   `finishMax`; `common` and `mixed` inputs), passing `bench/alloc-check.py`; no results file.
+7. **The hand-kept lists**: `AsmProbe` and `AsmTest`, `dev/jar-check.sh`, `Fuzz`, `Sweep`,
+   `Nightly`, `NightlyTest`, `dev/nightly.sh`, `PlantedFaultTest`, `pom.xml`, `CHANGELOG.md`,
+   `README.md`, `PLAN.md` and `SKILLS.md`. *Not in #195*: `tanh` in `nightly.yml`'s `all`
+   (a fourteenth function passes the matrix's 256-job cap; a later `vfdlibm` pull request adds
+   it) and a hard-case file.
 
-**Commands.** `mvn -q test -Dtest=TanhTest`, `mvn -q test -Dtest=ProofsTest`, `mvn -B verify`
-(the fault runs), `bench/alloc-check.py --mvn mvn` and with `--jvm-args="-XX:UseAVX=2
--XX:MaxVectorSize=32"`, `dev/jar-check.sh`. **Done when** merged on `vfdlibm` `main` with CI
-green on x86 and Arm. **Not here:** the release, which is the owner's.
+**Verified** by #195: `mvn -B verify` on JDK 25.0.5 with every fault execution,
+`dev/jar-check.sh`, `bench/alloc-check.py` at this host's flags and as an AVX2 host. **Not
+here:** the release, which is the owner's: `vfdlibm` 0.3.2 with `tanh` (its `pom.xml` reads
+`0.3.2-SNAPSHOT`), the one thing 357b5 now waits on from `vfdlibm`.
 
 #### 12.5.6 357b5: the `tanh` port and `mathPortTanh`
 
 - **Title:** `[VARKA-357] Write tanh as its fdlibm port, the default call kept on x86`.
   **Branch:** `varka-357b5-tanh`, from master after 357b2, 357b3 and the release. Size about 270.
+  From `vfdlibm` it now waits on the 0.3.2 release alone, which the owner cuts: `Tanh` is on
+  `main` since #195 (357b4), and 357b0 comes in through 357b1.
 - **B0.** The release: `curl -sSf -o /dev/null https://repo1.maven.org/maven2/io/github/vecbricks/vfdlibm/0.3.2/vfdlibm-0.3.2.pom`
   exits 0 (if the release has another number, use it throughout). The reflective arms exist in
   it: after `git -C /home/max/proj/vfdlibm fetch -q --tags origin`, `git -C /home/max/proj/vfdlibm grep -c 'static DoubleVector expBlended(\|static DoubleVector expm1Blended(\|static DoubleVector logBlended(\|static DoubleVector log10Blended(\|static DoubleVector coshSlice(\|static DoubleVector tanh(' v0.3.2 -- src/main`
@@ -1446,7 +1467,7 @@ green on x86 and Arm. **Not here:** the release, which is the owner's.
    Javadoc's sentence "tanh on aarch64 only, where `Math.tanh` is fdlibm; on x86 it is Intel's
    stub, and the port is no answer of Spark's there".
 3. `VarkaMathPortSuite.java`: `tanhFixedVectors()` = `fixedVectors(fromHi(HX_TINY_55),
-   0x1p-27, 2.0, fromHi(HX_22), ln2 / 4, 3 * ln2 / 4, 39 * ln2 / 4, 111 * ln2 / 4, 113 * ln2 / 4)`
+   2.0, 16.0, fromHi(HX_22), ln2 / 4, 3 * ln2 / 4, 39 * ln2 / 4, 111 * ln2 / 4, 113 * ln2 / 4)`
    (s_tanh.c's words, the faults' words, and the `x` whose `2x` is at expm1's edges of `k`);
    `TANH = new Fn("tanh", (p, f) -> p.tanh(X, f), StrictMath::tanh, VFdlibm::tanh,
    blendedArm("Tanh", "tanh"), tanhFixedVectors(), -23, 23, List.of(SPLIT_MOVED,
@@ -1572,8 +1593,8 @@ call arm (`Varka kernel, the port inline` against `Varka kernel, the per-lane ca
 | `VarkaMathExactSuite`, port cells | 357b2, 357b5 | the compiled SQL under the flags against Spark's `Math` methods | a compiler that builds another tree than the suite's |
 | `tanhPortIsNotSparksOnX86` | 357b5 | on x86 the port differs from `Math.tanh` and equals `StrictMath.tanh` | a gate opened on x86 |
 | `VarkaCoverageSuite`, port-arm test, and the coverage differential | 357b2, 357b5 | a row's port arm is built exactly when its flag builds it; the rows against the row engine | a stale coverage note |
-| `vfdlibm` L23, L24 and their hinge tests | 357b0, 357b4 | the window compare, the operand blends, the core, the division, the sign | a departure from the C with no proof |
-| `vfdlibm` `TanhTest` and the fault runs | 357b4 | the library's `tanh` against `StrictMath.tanh` at every width, masked, every JIT mode for NaNs | the oracle itself wrong |
+| `vfdlibm` L23 (#195), L24 and their hinge tests | 357b4, 357b0 | the window compare, the operand blends, the core, the division, the sign | a departure from the C with no proof |
+| `vfdlibm` `TanhTest` and the fault runs | 357b4 | the library's `tanh` against `StrictMath.tanh` at every width, masked; its scalar transcription in every JIT mode | the oracle itself wrong |
 
 **Registry suites.** No part adds an IR record: the ports are built from nodes that exist
 (`ReinterpretLane`, `BitOp`, `Compare`, `IfElse`, `IntArith`, `IntNeg`, `ConvertLane`,
@@ -1592,15 +1613,17 @@ fuzzer draws no port (`VARKA-358.md` section 10, question 3).
    a function fails them, 12.5.2's paragraph applies and the compiler keeps its call anyway
    (12.3.4 item 4), so no answer is at risk.
 2. **NaN payloads in blended NaN lanes** (`x+x`, `x*x`, `one/x +- one`): observed, not proven
-   (L23 (c), L24 (e)). Held by the fixed vectors' eight NaN patterns at three widths, and by
-   `vfdlibm`'s JIT-mode test for `tanh`.
+   (357b0's L24 (c)). Held by the fixed vectors' eight NaN patterns at three widths, and in
+   `vfdlibm` by 357b0's `l24NanLanesOfTheVectorForms`: `vfdlibm`'s `Tanh` finishes those lanes
+   per lane (#195), so no `TanhTest` observes them.
 3. **A cluster of two architectures.** `tanh`'s gate reads the JVM that compiles; the planning
    compile and a task's can differ in form on an aarch64 driver with x86 executors, or the
    reverse. Both forms fuse, and each is the bits of the host that runs it, so no answer moves;
    EXPLAIN shows the driver's form.
-4. **JDK 26.** Every port is off there by the gate; the per-lane calls follow the running JDK.
-   The tests derive from the gate, so a JDK 26 run cancels the port cells, by name, and asserts
-   the call (owner question 1).
+4. **JDK 26.** Once #1854 merges, the build refuses any JDK but 25 (owner question 1, decided).
+   The gate stays as a second guard: on a JVM of another feature version every port is off and
+   the per-lane calls follow the running JDK. The tests derive from the gate, so such a run
+   cancels the port cells, by name, and asserts the call.
 5. **The oracle bump.** 0.3.2 replaces 0.2.0 for every port's tests; by `vfdlibm`'s contract
    every function gives the same bits, and 357b5's B0 checks the reflective arms exist.
    `VarkaMathPortBenchmark`'s committed files name 0.2.0 and stay; a later run's labels differ.
@@ -1611,12 +1634,14 @@ fuzzer draws no port (`VARKA-358.md` section 10, question 3).
 
 #### 12.8.2 Questions for the owner
 
-1. **The JDK pin.** *Assumed:* the ports are Spark's bits on JDK 25 only, and the compiler
-   keeps the per-lane call on any other feature version (12.3.4 item 2, `m8/PLAN.md` 2.7.1).
-   Should the build also refuse JDK 26? (a) No: the gate alone, so a JDK 26 run is Spark's bits
-   with no port. (b) Yes, the build refuses JDK 26 until its `StrictMath` is compared
-   (`vecbricks/vfdlibm#175`). *Recommended: (a)*, since nothing in 357b depends on it and the
-   calls already follow the JDK. **Default applied: (a); open.**
+1. **The JDK pin.** *Decided by the owner on 28 November 2026*: the build refuses any JDK but
+   25, by vecbricks/varka#1854, "[VARKA-357] Refuse a JDK other than 25, which Varka's exact math
+   assumes" (open: Maven's enforcer `[25,26)` and SparkBuild's check). The ports are Spark's bits
+   on JDK 25 only (12.3.4 item 2, `m8/PLAN.md` 2.7.1); once #1854 merges the build enforces JDK
+   25, and the compiler's gate stays as a second guard. The question asked was whether the gate
+   alone was enough (a) or the build should also refuse JDK 26 until its `StrictMath` is
+   compared (b, `vecbricks/vfdlibm#175`); this plan had applied (a). No part of 357b waits on
+   #1854.
 2. **What `mathPortTanh` does on x86.** (a) Nothing: the gate keeps `Math.tanh`, Spark's bits,
    and the port on x86 is measured in the probe only. (b) The port, `StrictMath.tanh`'s bits,
    an opt-in departure from Spark's answers: then the flag is a `CONTRACT` option, undrawn by
@@ -1624,7 +1649,8 @@ fuzzer draws no port (`VARKA-358.md` section 10, question 3).
    of a `MACHINE` option is Spark's bits, and the measured arm you asked for is the probe's.
    **Default applied: (a).**
 3. **The `vfdlibm` release with `tanh`.** 357b5's oracle is `VFdlibm.tanh` from Maven Central, so
-   it waits on a 0.3.2 you cut after 357b4 merges. (a) Cut it then. (b) Let 357b5 test against
+   it waits on a 0.3.2 you cut now that 357b4 merged (#195, 28 November 2026); that release is
+   the one thing 357b5 waits on from `vfdlibm`. (a) Cut it then. (b) Let 357b5 test against
    `StrictMath` alone and bump later. *Recommended: (a)*, the cross-check is the point of the
    library. **Default applied: (a).**
 4. **The host that decides `tanh`'s aarch64 default.** GitHub's Arm runner, a Neoverse N2 at
@@ -1636,3 +1662,11 @@ fuzzer draws no port (`VARKA-358.md` section 10, question 3).
 To be written by each part: the builder writes "built on `<branch>`, PR #<n> open", the lead
 "merged as #<n>"; each part adds what it measured, each prediction scored, and anything that went
 otherwise than its sheet.
+
+- 357b4 (28 November 2026, built on `port-tanh`, merged as vecbricks/vfdlibm#195): `Tanh` from
+  `s_tanh.c`, with `PROOFS.md`'s L23 (so 357b0's lemma is L24), four planted faults, `TanhTest`'s
+  53 tests and `TanhBenchmark`. Otherwise than its sheet: the branch name, the non-finite lanes
+  finished per lane by `StrictMath.tanh`, a fourth fault (`tanh.tinyMoved`) and other meanings
+  for `thresholdMoved` and `twoOneUlpOff`, L23 in two parts with its hinge tests in `TanhTest`,
+  and no `nanLanesAreStrictMathInEveryJitMode`; 12.5.5 records each. Not yet in `nightly.yml`'s
+  `all`. Left: the owner's 0.3.2 release.
