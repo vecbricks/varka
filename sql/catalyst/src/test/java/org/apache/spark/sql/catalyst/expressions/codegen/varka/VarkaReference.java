@@ -848,6 +848,9 @@ public final class VarkaReference {
       case LOG10 -> StrictMath.log10(v);
       case LOG1P -> StrictMath.log1p(v);
       case CBRT -> Math.cbrt(v);
+      case SINH -> Math.sinh(v);
+      case COSH -> Math.cosh(v);
+      case TANH -> Math.tanh(v);
     };
   }
 
@@ -855,7 +858,8 @@ public final class VarkaReference {
   private static float mathFloat(MathFn fn, float v) {
     return switch (fn) {
       case SQRT -> (float) Math.sqrt(v);
-      case SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT ->
+      case SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT, SINH, COSH,
+           TANH ->
           throw VarkaErrors.illegalArgument(fn + " takes a DOUBLE operand only");
     };
   }

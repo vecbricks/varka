@@ -91,7 +91,7 @@ public final class VarkaMathExactSuite {
   private static final ColumnRef B = new ColumnRef(1, LaneType.DOUBLE);
 
   /** The inputs a function's own draw takes, and its fixed vectors' extra edges. */
-  private enum Domain { TRIG, UNIT, PLAIN, EXP, LOG, LOG1P }
+  private enum Domain { TRIG, UNIT, PLAIN, EXP, LOG, LOG1P, HYPER }
 
   /**
    * Spark's generated code for a function, evaluated by scalar Java: its answer for the operand
@@ -177,6 +177,9 @@ public final class VarkaMathExactSuite {
         call("exp", MathFn.EXP, (c, b) -> StrictMath.exp(c), Domain.EXP, true),
         call("expm1", MathFn.EXPM1, (c, b) -> StrictMath.expm1(c), Domain.EXP, false),
         call("cbrt", MathFn.CBRT, (c, b) -> Math.cbrt(c), Domain.PLAIN, true),
+        call("sinh", MathFn.SINH, (c, b) -> Math.sinh(c), Domain.HYPER, false),
+        call("cosh", MathFn.COSH, (c, b) -> Math.cosh(c), Domain.HYPER, false),
+        call("tanh", MathFn.TANH, (c, b) -> Math.tanh(c), Domain.HYPER, true),
         logCall("ln", MathFn.LOG, 0.0,
             (c, b) -> nullAtOrBelow(c, 0.0, StrictMath.log(c)), Domain.LOG, true, fault),
         logCall("log10", MathFn.LOG10, 0.0,
@@ -261,6 +264,8 @@ public final class VarkaMathExactSuite {
         case 2 -> -rnd.nextDouble(0.0, 1e6);
         default -> rnd.nextBoolean() ? 0.0 : -0.0;
       };
+      // sinh and cosh overflow past 710.4758600739439, and tanh saturates at about 22.
+      case HYPER -> rnd.nextBoolean() ? rnd.nextDouble(-720.0, 720.0) : rnd.nextDouble(-30.0, 30.0);
       // The same about log1p's asymptote, -1.
       case LOG1P -> switch (rnd.nextInt(4)) {
         case 0 -> -1.0 + Math.scalb(rnd.nextDouble(), -rnd.nextInt(53));
@@ -368,7 +373,7 @@ public final class VarkaMathExactSuite {
         Double.MIN_NORMAL, -Double.MIN_NORMAL, Double.MIN_VALUE, -Double.MIN_VALUE,
         Math.PI / 2, -Math.PI / 2, Math.PI, -Math.PI, 3 * Math.PI / 2, 0x1p20, -0x1p20,
         Math.PI / 4, 0x1p-28, 1e300, -1e300, 709.782712893384, -708.0498449419841,
-        -745.1332191019411, 2.0, 0.5};
+        -745.1332191019411, 2.0, 0.5, 22.0, -22.0, 710.4758600739439, -710.4758600739439};
     var bits = new ArrayList<Long>();
     for (double e : edges) {
       long b = Double.doubleToRawLongBits(e);
@@ -469,6 +474,9 @@ public final class VarkaMathExactSuite {
    * {@code Math.cbrt}, so the differential must fail for those and the compositions over them;
    * {@code asin}, {@code acos}, {@code atan}, {@code expm1} and {@code log1p} are
    * {@code StrictMath}'s whichever class is called, so the planted call changes nothing for them.
+   * Likewise {@code sinh} and {@code cosh}, which {@code Math} delegates to {@code StrictMath}
+   * for on JDK 25, change nothing, and {@code tanh}, the host's stub against fdlibm's
+   * {@code StrictMath.tanh}, must fail (VARKA-357.md 4.2).
    * Asserted on x86 only: on another host the classes may agree.
    */
   @Test
