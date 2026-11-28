@@ -782,6 +782,14 @@ one item before January and one in January.]*
 
 ### 11.4 The build sheets
 
+**Which rules bind these sheets** (sheet sweep, 28 November 2026). They are of the later form
+(`plans/README.md`, "A part's build sheet"), as `VARKA-357.md`'s are, and do not follow
+`BUILD_SHEETS.md`: each part's builder runs its steps to `pre-pr-slot.sh`, then the review and
+`open-pr.sh` as `ADDING_AN_EXPRESSION.md`, "Closing a row", says, and opens its own pull
+request. Its plain `build/sbt` lines still run one at a time under the heavy lock, as
+`flock "$VARKA_HEAVY_LOCK" build/sbt ...` (`sql/varka/AGENTS.md`; `.agents/tools.md`, "The heavy
+lock"); `dev/varka_regen_generated.sh`, `dev/varka_push_check.py` and `pre-pr-slot.sh` run bare.
+
 **Landing the plan.** *[Fix round, 28 November 2026, finding 2 of review 1.]*
 `dev/varka_msg_check.py` counts a plan file's lines, and this file is over 800 lines longer than
 master's (625), so it cannot ride in a part's pull request. Its new text goes to master first,

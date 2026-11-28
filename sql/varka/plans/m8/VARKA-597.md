@@ -1006,7 +1006,7 @@ edit; the queries suite of step 9 names each one that needs it.
     build/sbt 'sql/testOnly *VarkaEvaluatorComponentsSuite -- -z "two-lane default"'
         -> Tests: succeeded 1, failed 0
     build/sbt 'sql/testOnly *VarkaTwoLaneDefault128Suite'             -> Passed: Total 6, Failed 0
-    build/sbt 'sql/testOnly *BaselineQueriesSuite *VarkaTwoLaneLong*Suite *VarkaBooleanOutput*Suite'
+    build/sbt 'sql/testOnly *BaselineQueriesSuite *VarkaBooleanOutput*Suite'
         -> failed 0; a failure names a section whose class must follow the setting (step 8)
     VARKA_COVERAGE_REGEN=true build/sbt 'catalyst/testOnly *VarkaCoverageSuite'
         -> rewrites VARKA-612-refused.txt; read its header's count
@@ -1016,6 +1016,9 @@ edit; the queries suite of step 9 names each one that needs it.
     python3 dev/varka_msg_check.py size                               -> under 1000
     dev/varka_ops/pre-pr-slot.sh <w>                                  -> pre-pr: passed on <sha>
 
+No queries suite reads `VarkaTwoLaneLongBenchmark`, whose sections assert no class (`git
+ls-files sql/core/src/test | grep TwoLaneLong` prints only the benchmark), so the queries line
+names none for it (sheet sweep, 28 November 2026).
 `VarkaTwoLaneConditionSuite` has nine tests on master (`grep -c '@Test'` prints 9) and
 `VarkaTwoLaneDefault128Suite` five, six after step 7. On a host that is not x86 the 128-bit suite
 checks the default and skips its queries.
@@ -1150,5 +1153,6 @@ Each is written where named; the builder reads them there.
   `VarkaEmitOptions.DEFAULTS` and an explicit admission, so no matrix arm changes it.
 - Benchmarks are committed files: `sql/varka/AGENTS.md`, "Measurements, not adjectives". A ratio
   within 1.3x of 1.0 is a tie.
-- Never push by hand, and the gate is `pre-pr.sh`: `ADDING_AN_EXPRESSION.md`, "Closing a row".
+- Never push by hand. The gate is CI's Build and option matrix, and `dev/varka_ops/pre-pr.sh`
+  the local check before the push: `dev/varka_ops/AGENTS.md`.
 - Do not edit a generated file by hand: regenerate.
