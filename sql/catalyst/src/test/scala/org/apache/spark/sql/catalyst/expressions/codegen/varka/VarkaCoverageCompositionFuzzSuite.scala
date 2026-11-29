@@ -1503,6 +1503,8 @@ class VarkaCoverageCompositionFuzzSuite
     val filteredDrawn = rows.filter(r => readsOtherColumns(r.executable))
       .count(r => compilePool(r.executable))
     val aloneAll = rows.count(r => unbakedAloneAll(r.executable))
+    assert(compiled + aloneAll == rows.size,
+      s"$compiled compiled + $aloneAll declined alone, ${rows.size} rows")
     assert((projections ++ predicates).forall(r => compilePool(r.executable)),
       "a row the kernel tests draw is not in the compile-only pools")
     info(s"coverage accounting: ${rows.size} rows, $drawn drawn, $filtered left out by a filter, " +
