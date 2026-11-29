@@ -41,7 +41,7 @@ section 10 puts each to the owner.
 
 | piece of the row's "left" list | where it goes | why |
 | :--- | :--- | :--- |
-| the `pow` and `hypot` `PORT` arms (358f, 358e) | `m10/SCOPE.md` item 140 | the owner's decision 3 of 27 November 2026 |
+| the `pow` and `hypot` `PORT` arms (358f, 358e) | `m10/SCOPE.md` item 140 | the owner's decision 3 of 27 November 2026 (*29 November 2026*: `pow`'s arm, 358f, is back in this milestone by the owner's answer 2(b) of that day, section 12; `hypot`'s stays in item 140) |
 | 358b, an emit flag per built port (`mathPortExp`, `mathPortExpm1`) | stays on branch `varka-358b-exp-port`, not a gate | a port is an option arm; row 636, the port at two long lanes, moved to item 140 on the same reading |
 | the IR fuzz productions of the per-lane calls | not a gate | section 10, question 3 |
 | the vectors files `sql/varka/math/<fn>.vectors` | not a gate | their format is unbuilt and their second reader, row 367, moved to milestone 10 |
@@ -736,3 +736,948 @@ two-operand per-lane call, bit for bit Spark's code, a lane of two different NaN
 here that no test holds a two-operand kernel to "allocates nothing a batch" (section 9, item
 5). 358r turns it to
 **Done**, naming what moved to `m10/SCOPE.md` item 140 as section 1's second table lists it.
+
+## 12. Part 358f: `pow` as its fdlibm port, behind `mathPortPow` (new, 29 November 2026)
+
+*Planned on 29 November 2026 on master `69112e6bb8e`, for builders that have this section, the
+repository's `AGENTS.md` files and `m8/BUILD_SHEETS.md`. No JVM was started for it; 12.8.1 lists
+what only a JVM settles. It adds to sections 1 to 11 and changes none of their parts: 358a2's
+first half is #1833 (open, branch `varka-358a2a-mathbinary`), and 358r stays as 5.2 writes it.
+The part id is the one `VARKA-356.md` 2.6 and 11 gave this port on 27 November 2026 ("358f for
+`pow`"); no branch holds it. Its sheets are of the later form and model `VARKA-357.md` 12, part
+357b, which is the same work for `sinh`, `cosh` and `tanh`. Revised the same day after a cold
+read of 358f1's sheet by a Sonnet-class builder: the node's meaning (a lane whose vector is null
+is never called), its rule in `VarkaSameAnswer`, its weight, and each list entry the reader would
+have guessed are now written out.*
+
+### 12.1 What the owner decided, and what this section assumes
+
+On 29 November 2026 the owner answered 2(b): a vectorized `pow` port, with `vfdlibm`'s `Pow` as
+its reference and test oracle, comes into milestone 8 beside part 357b, out of `m10/SCOPE.md`
+item 140. The finding behind it is on branch `varka-358-pow-alloc-w`, commit `3d8c768e425`, and its
+file `m8/results/VARKA-358-pow-allocation.txt`: #1833's `pow` kernel allocates about 96 bytes a
+row, all of it inside `StrictMath.pow` (three `double[]` a call, at three sites of the JDK's
+routine, which C2 neither inlines nor scalar-replaces), so Spark's own row path pays the same
+bytes, and no shape of the per-lane call removes them. A port computes the common lanes with no
+call, so it allocates nothing there. The decisions that bind this section:
+
+1. **Bit-exact by default** (30 October 2026). Spark's code calls `java.lang.StrictMath.pow`
+   (section 3, line 3), which on JDK 25 is fdlibm 5.3's `e_pow.c` on every host. The build
+   refuses any JDK but 25 (#1854, merged). So a port of the C is Spark's bits on every host of
+   JDK 25, and may become the default where the EPYC 7763 runners measure it faster.
+2. **One emit flag**, `mathPortPow`, off until measured, as the owner chose for every port on
+   22 November 2026 (section 10, question 2) and as 357b2 builds for `sinh` and `cosh`. The
+   compiler, never the emitter, picks the form.
+3. **`vfdlibm` is the reference and test oracle, never a runtime dependency of a kernel.** Its
+   `Pow` (`src/main/java/io/github/vecbricks/vfdlibm/Pow.java`) computes e_pow.c's common path
+   in the vector and finishes every other lane per lane with `StrictMath.pow`; `PROOFS.md` L19
+   proves the guard admits only lanes the common path is right for, and L20 its last two lines.
+   Varka's port takes the same form (12.3), so those two lemmas carry it, and one more, L25,
+   covers what Varka writes otherwise (the C's `int` words in long lanes, 12.3.2).
+4. **Licence.** The port is written from `e_pow.c` (`vfdlibm`'s `reference/fdlibm-5.3/`, SHA-256
+   `763b86baa63eb3518b43f7f3e44e5ed10992b62650f4a45c3a2ea6015e6d5122`, the 2004 notice
+   `VarkaMathPort`'s header already quotes) and from `vfdlibm`'s own Java. Never read or translate
+   the JDK's `FdLibm.java` or HotSpot's stubs; the JDK is the bit-identity oracle only.
+5. **The release.** `vfdlibm` 0.3.1, on Maven Central since 27 November 2026, holds `Pow` and
+   the public `VFdlibm.pow(DoubleVector, DoubleVector)`; 0.2.0, Varka's test dependency today,
+   does not (`unzip -l` of the two jars). So no `vfdlibm` release is owed: 358f2 moves the oracle
+   to 0.3.1 unless 357b5 has moved it to 0.3.2 first. L25 lives in `PROOFS.md` and `ProofsTest`,
+   which no jar carries, so it needs no release either.
+
+### 12.2 What a builder must know, and the admission check
+
+**Terms.** As 357b's (`VARKA-357.md` 12.2): a *port*, a *per-lane call*, a *blend*, an *operand
+blend*, a *flag*. New here: the *finish*, the per-lane call of `StrictMath.pow` on the lanes
+where the guard holds, after the vector body; and the *guard*, L19's seven parts, the lanes the
+common path is not right for.
+
+**On master, or on master once #1833 merges** (B0 of each sheet checks them):
+
+| name | where (tree) | meaning |
+| :--- | :--- | :--- |
+| `MathFn.POW`, `MathFn.binary()` | `VarkaVectorIR`, catalyst main (#1833) | `StrictMath.pow`, a two-operand member |
+| `MathBinary(MathFn fn, VarkaVectorIR left, VarkaVectorIR right)` | `VarkaVectorIR` (#1833) | the two-operand per-lane call; `emitMathBinary` in `VarkaVectorWalk` |
+| `VarkaMathPort` | catalyst main, `codegen/varka/` | the frame (`VARKA-357.md` 12.2's row), with `inRange`, `dk`, `hiAbove`, `COMMON_LO`, `COMMON_HI`, `DK_MAGIC_BITS`, `HI_SIGNIFICAND`, `ONE_HI` and `LOW_WORD` |
+| `VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH`, `capOf` | catalyst main | 64, the auto chain cap of a tree that holds a `ReinterpretLane` |
+| `VarkaNodeProps.Validity.Operand(int index)` | catalyst main | a node's word aliased to one operand's |
+| `VarkaMathExactSuite` | catalyst test, `codegen/varka/` | after #1833: the `pow` cell, `powDraw`, the special pairs, `mismatch`'s two-NaN rule |
+| `portOrCall`, `answersSparksCall`, `flagged`, `DeclineSink.options()`, `twoLaneMasksFallBack()` | catalyst main, after 357b2 | the port frame of the compiler (`VARKA-357.md` 12.3.4, 12.5.3) |
+| `vfdlibm` | `sql/catalyst/pom.xml`, test scope | 0.2.0 on master; 0.3.1 has `Pow` |
+
+**The admission check.** Run from the root of a worktree on `origin/master` after #1833 merged;
+stop if a line prints something else.
+
+1. #1833 is in: `grep -c 'POW("java/lang/StrictMath", "pow", true)'` on
+   `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaVectorIR.java`
+   prints `1`.
+2. No pow port and no finish exist: `grep -c 'VarkaVectorIR pow('` on `.../codegen/varka/VarkaMathPort.java`
+   prints `0`, and `git grep -c 'MathFinish\|mathPortPow' -- sql/catalyst/src sql/core/src`
+   prints nothing.
+3. The frame is as 12.3 uses it: `grep -c 'private Cond inRange(VarkaVectorIR b, long lo, long hi)'`
+   on `VarkaMathPort.java` prints `1`, `grep -c 'PORT_MAX_CHAIN_DEPTH = 64;'` on
+   `.../codegen/varka/VarkaEmitBudget.java` prints `1`, and `grep -c 'record Operand(int index)'`
+   on `.../codegen/varka/VarkaNodeProps.java` prints `1`.
+4. The C file is `vfdlibm`'s: `git -C /home/max/proj/vfdlibm show origin/main:reference/fdlibm-5.3/e_pow.c | sha256sum`
+   prints the hash of 12.1 item 4, which `SOURCES.md` lists for `e_pow.c`.
+5. The oracle: `unzip -l ~/.m2/repository/io/github/vecbricks/vfdlibm/0.3.1/vfdlibm-0.3.1.jar | grep -c 'vfdlibm/Pow.class'`
+   prints `1` (after one `build/sbt catalyst/update` has fetched 0.3.1, if the directory is
+   missing).
+
+### 12.3 The design
+
+#### 12.3.1 The expansion
+
+`vfdlibm`'s `Pow.pow` in `VarkaMathPort`'s idiom: the guard of L19 as one condition, lines
+210 to 307 of e_pow.c in every lane with the C's choices as blends, and one new node,
+`MathFinish` (12.3.3), that replaces the guarded lanes by `StrictMath.pow`. The C's `int` words
+are held in long lanes, sign-extended where the C's word is signed, as every Varka port holds
+them (L8, L15, L17, L18); 12.3.2 says why each is the C's. The comments give e_pow.c's lines.
+
+New constants, each with its C words in a comment: `BP1 = 1.5`, `DP_H1` (`0x3FE2B803,
+0x40000000`), `DP_L1` (`0x3E4CFDEB, 0x43CFD006`), `POW_L1` to `POW_L6` (e_pow.c's `L1` to
+`L6`), `LG2`, `LG2_H`, `LG2_L`, `CP`, `CP_H`, `CP_L`; e_pow.c's `P1` to `P5` are the words of
+`exp`'s `P1` to `P5`, which exist on master and are reused. The words, each a `long` as
+`HI_SIGNIFICAND` is: `SPLIT_LOW = 0x3988E`, `SPLIT_HIGH = 0xBB67A`, `OVERFLOW_WORD =
+0x40900000`, `UNDERFLOW_WORD = 0x4090cc00`, `HALF_WORD = 0x3fe00000`; `HY_HUGE = 0x41e00000`
+is an `int`, as `hiAbove` takes it. And the bits `X_ONE_BITS = 0x3ff00000_00000000L` and
+`Y_SPECIAL_BITS`, the four `long`s of 1, -1, 2 and 0.5. `HIGH_WORD = 0xffffffff_00000000L` (the
+mask of `__LO(v) = 0`). Six helpers, private static, for the bit operations this port writes a
+hundred times: `bitAnd`, `bitOr`, `bitXor` (each `new BitOp(kind, a, b)`), `shl` and `sar` (a
+shift by a node: `BitOpKind.SHL`, `SHR`; `ushr` likewise for `USHR`). `Fault` gains
+`GUARD_ADMITS_NEGATIVE_X` and `GUARD_MISSES_SUBNORMAL`, `vfdlibm`'s `pow.guardAdmitsNegativeX`
+and `pow.guardMissesSubnormal`; its third, `pow.dropT2`, is `DROP_CORRECTION`.
+
+    // e_pow.c
+    VarkaVectorIR pow(VarkaVectorIR x, VarkaVectorIR y, Fault fault) {
+      // each operand's laneType check, as exp's, with "pow" in the message
+      VarkaVectorIR xb = bits(x);
+      VarkaVectorIR yb = bits(y);
+      VarkaVectorIR ay = absBits(yb);
+      // L19 parts 1 to 5, on the arguments (L25 a). Part 1: 0x00100000 <= hx < 0x7ff00000 for
+      // the C's signed hx, one biased compare of x's bits (L9); the fault reads |x|'s bits.
+      Cond common = inRange(fault == Fault.GUARD_ADMITS_NEGATIVE_X ? absBits(xb) : xb,
+          COMMON_LO, COMMON_HI);
+      Cond rare = new Or(new Not(common), eq(xb, X_ONE_BITS));               // part 2, x == 1
+      rare = new Or(rare, eq(ay, 0L));                                          // part 3, y zero
+      rare = new Or(rare, hiAbove(ay, HY_HUGE));                                // part 4, line 191
+      for (long special : Y_SPECIAL_BITS) {
+        rare = new Or(rare, eq(yb, special));                                   // part 5
+      }
+      // Lines 214-215 (line 212 is not taken on a common lane, where ix = hx > 0):
+      // n = (ix>>20)-0x3ff; j = ix&0x000fffff.
+      VarkaVectorIR ix = ushr(xb, lit(32L));
+      VarkaVectorIR n = sub(ushr(ix, lit(20L)), lit(0x3ffL));
+      VarkaVectorIR j = bitAnd(ix, lit(HI_SIGNIFICAND));
+      // Lines 217-221: ix = j|0x3ff00000; k = 0, 1, or 0 with n += 1 and ix -= 0x00100000.
+      VarkaVectorIR ixn = bitOr(j, lit(ONE_HI));
+      Cond pastLow = new Compare(CompareOp.GT, j, lit(SPLIT_LOW));
+      Cond belowHigh = new Compare(CompareOp.LT, j, lit(SPLIT_HIGH));
+      Cond k1 = new And(pastLow, belowHigh);
+      Cond k2 = new And(pastLow, new Not(belowHigh));
+      n = blend(k2, add(n, lit(1L)), n);
+      ixn = blend(k2, sub(ixn, lit(0x00100000L)), ixn);
+      VarkaVectorIR ax = fromBits(bitOr(shl(ixn, lit(32L)), bitAnd(xb, lit(LOW_WORD))));
+      // Lines 224-233: u = ax-bp[k]; v = one/(ax+bp[k]); ss = u*v; s_h = ss, __LO(s_h) = 0;
+      // __HI(t_h) = ((ix>>1)|0x20000000)+0x00080000+(k<<18); t_l; s_l.
+      VarkaVectorIR bp = blend(k1, lit(BP1), lit(ONE));
+      VarkaVectorIR u = sub(ax, bp);
+      VarkaVectorIR v = div(lit(ONE), add(ax, bp));
+      VarkaVectorIR ss = mul(u, v);
+      VarkaVectorIR sH = lowCleared(ss);
+      VarkaVectorIR thWord = add(add(bitOr(sar(ixn, lit(1L)), lit(0x20000000L)),
+          lit(0x00080000L)), blend(k1, lit(1L << 18), lit(0L)));
+      VarkaVectorIR tH = fromBits(shl(thWord, lit(32L)));
+      VarkaVectorIR tL = sub(ax, sub(tH, bp));
+      VarkaVectorIR sL = mul(v, sub(sub(u, mul(sH, tH)), mul(sH, tL)));
+      // Lines 235-241: r = s2*s2*(L1+s2*(...L6)); r += s_l*(s_h+ss); t_h = 3+s2+r, low cleared.
+      VarkaVectorIR s2 = mul(ss, ss);
+      VarkaVectorIR r = mul(mul(s2, s2), horner(s2, POW_L6, POW_L5, POW_L4, POW_L3, POW_L2,
+          POW_L1));
+      r = add(r, mul(sL, add(sH, ss)));
+      VarkaVectorIR s2h = mul(sH, sH);
+      VarkaVectorIR tH2 = lowCleared(add(add(lit(3.0), s2h), r));
+      VarkaVectorIR tL2 = sub(r, sub(sub(tH2, lit(3.0)), s2h));
+      // Lines 243-250.
+      VarkaVectorIR u2 = mul(sH, tH2);
+      VarkaVectorIR v2 = add(mul(sL, tH2), mul(tL2, ss));
+      VarkaVectorIR pH = lowCleared(add(u2, v2));
+      VarkaVectorIR pL = sub(v2, sub(pH, u2));
+      VarkaVectorIR zH = mul(pH, lit(CP_H));
+      VarkaVectorIR zL = add(add(mul(pH, lit(CP_L)), mul(pL, lit(CP))),
+          blend(k1, lit(DP_L1), lit(0.0)));
+      // Lines 252-255: t = (double)n by L7; t1 = (((z_h+z_l)+dp_h[k])+t), low cleared; t2.
+      VarkaVectorIR t = dk(add(n, lit(DK_MAGIC_BITS)));
+      VarkaVectorIR dpH = blend(k1, lit(DP_H1), lit(0.0));
+      VarkaVectorIR t1 = lowCleared(add(add(add(zH, zL), dpH), t));
+      VarkaVectorIR t2 = sub(zL, sub(sub(sub(t1, t), dpH), zH));
+      // Lines 259-264: y1 = y, low cleared; p_l = (y-y1)*t1+y*t2; p_h = y1*t1; z = p_l+p_h;
+      // j = __HI(z), the C's signed int, by an arithmetic shift (L25 a).
+      VarkaVectorIR y1 = fromBits(bitAnd(yb, lit(HIGH_WORD)));
+      VarkaVectorIR pL2 = mul(sub(y, y1), t1);
+      if (fault != Fault.DROP_CORRECTION) {
+        pL2 = add(pL2, mul(y, t2));
+      }
+      VarkaVectorIR pH2 = mul(y1, t1);
+      VarkaVectorIR jz = sar(bits(add(pL2, pH2)), lit(32L));
+      // L19 part 6: lines 266 and 272, each whole.
+      VarkaVectorIR iz = bitAnd(jz, lit(0x7fffffffL));
+      Cond bounds = new Or(new Compare(CompareOp.GE, jz, lit(OVERFLOW_WORD)),
+          new Compare(CompareOp.GE, iz, lit(UNDERFLOW_WORD)));
+      // Lines 282-293 under i > 0x3fe00000: n = j+(0x00100000>>(k+1)); k = new k for n;
+      // __HI(t) = n&~(0x000fffff>>k); n = ((n&0x000fffff)|0x00100000)>>(20-k); j<0: n = -n;
+      // p_h -= t. The counts are in range on the kept lanes (L25 b).
+      VarkaVectorIR kz = sub(sar(iz, lit(20L)), lit(0x3ffL));
+      Cond aboveHalf = new Compare(CompareOp.GT, iz, lit(HALF_WORD));
+      VarkaVectorIR nz = add(jz, sar(lit(0x00100000L), add(kz, lit(1L))));
+      VarkaVectorIR kn = sub(sar(bitAnd(nz, lit(0x7fffffffL)), lit(20L)), lit(0x3ffL));
+      VarkaVectorIR tz = fromBits(shl(bitAnd(nz, bitXor(sar(lit(HI_SIGNIFICAND), kn),
+          lit(-1L))), lit(32L)));
+      VarkaVectorIR nAbs = sar(bitOr(bitAnd(nz, lit(HI_SIGNIFICAND)), lit(0x00100000L)),
+          sub(lit(20L), kn));
+      VarkaVectorIR nExp = blend(aboveHalf, blend(new Compare(CompareOp.LT, jz, lit(0L)),
+          new IntNeg(Overflow.WRAP, nAbs), nAbs), lit(0L));
+      pH2 = blend(aboveHalf, sub(pH2, tz), pH2);
+      // Lines 294-303.
+      VarkaVectorIR te = lowCleared(add(pL2, pH2));
+      VarkaVectorIR ue = mul(te, lit(LG2_H));
+      VarkaVectorIR ve = add(mul(sub(pL2, sub(te, pH2)), lit(LG2)), mul(te, lit(LG2_L)));
+      VarkaVectorIR ze = add(ue, ve);
+      VarkaVectorIR we = sub(ve, sub(ze, ue));
+      VarkaVectorIR tt = mul(ze, ze);
+      VarkaVectorIR t1e = sub(ze, mul(tt, horner(tt, P5, P4, P3, P2, P1)));
+      VarkaVectorIR re = sub(div(mul(ze, t1e), sub(t1e, lit(2.0))), add(we, mul(ze, we)));
+      VarkaVectorIR zr = sub(lit(ONE), sub(re, ze));
+      // Lines 304-307: j = __HI(z) + (n<<20); L19 part 7, (j>>20) <= 0; __HI(z) = j (L20).
+      VarkaVectorIR zrb = bits(zr);
+      VarkaVectorIR jr = add(sar(zrb, lit(32L)), shl(nExp, lit(20L)));
+      Cond late = fault == Fault.GUARD_MISSES_SUBNORMAL ? bounds
+          : new Or(bounds, new Compare(CompareOp.LE, sar(jr, lit(20L)), lit(0L)));
+      VarkaVectorIR result = fromBits(bitOr(shl(jr, lit(32L)), bitAnd(zrb, lit(LOW_WORD))));
+      return new MathFinish(MathFn.POW, at(new Or(rare, late), LaneType.DOUBLE), result, x, y);
+    }
+
+`horner(t, c_n, ..., c_0)` is `c_0 + t*(c_1 + t*(... + t*c_n))` in the C's order, written as
+its own private method (the two polynomials; `log`'s are written out and stay so), and
+`lowCleared(v)` is `fromBits(bitAnd(bits(v), lit(HIGH_WORD)))`, `__LO(v) = 0`. `eq(a, bits)` is
+`new Compare(CompareOp.EQ, a, lit(bits))`. The public `pow(x, y)` calls it with `Fault.NONE`.
+
+**Nulls.** A null operand makes every condition unknown there, so the finish's condition is not
+known true and no call is made on the lane; the `MathFinish`'s word is its vector's (12.3.3),
+and the vector is a chain of strict operations from `x` and `y` (the blends' literal arms, `bp`,
+`dp_h`, `dp_l`, `k<<18` and `nExp`'s zero, all flow into an add or a multiply with a value made
+from an operand), so the lane is null. The fixed vectors' null patterns hold it.
+
+**Checked without a JVM.** `/home/max/varka-ops/m8-row-plans/scratch-358f/pow_port_check.py`
+transcribes e_pow.c's lines 210 to 307 over 32-bit words (L19's `commonPath`) and this
+expansion over 64-bit lanes (shift counts masked to six bits, as the Vector API masks a long
+lane's), with Python's IEEE doubles on both sides, so it checks words, blends and the order of
+operations, not fdlibm's bits against `StrictMath`. Its line over 400000 pairs (a quarter the
+baseline's ordinary range, a quarter at the C's words, a quarter aimed at line 266's, 272's and
+306's thresholds, the rest random bits): `pow port: 400000 pairs, 222461 admitted; guard
+mismatches 0, common-path mismatches 0`. Each of `vfdlibm`'s three faults, and `j` read by a
+logical shift, makes it count mismatches (on 100000 pairs: 6152, 11820 and 25378 in the guard;
+`dropT2` 1673 in the guard and 49672 in the common path).
+
+#### 12.3.2 Why each lane is `StrictMath`'s bits
+
+`StrictMath.pow` on JDK 25 is e_pow.c, each step one IEEE double operation correctly rounded,
+with no fused multiply-add. Three lemmas of `vfdlibm`'s `PROOFS.md` carry the port, and the
+blend argument L13 under them:
+
+- **L19, the guard.** A lane where none of the seven parts holds takes no return before line
+  308, takes line 208's branch and not line 212's, does not take line 306, and has `s = one`;
+  every other lane is the finish's, `StrictMath.pow` of its own arguments.
+- **L20.** Line 307's `__HI(z) += (n<<20)` is writing `j` as the high word, and `s*z` is `z`.
+- **L25 (new, part 358f0), what Varka writes otherwise than `Pow.java`.** `vfdlibm` keeps the
+  C's `int` words in int lanes of half the vector; Varka keeps them in long lanes. (a) *The
+  guard as one condition*: part 1 is one biased signed compare of `x`'s bits (L9's argument:
+  `hx` in `[0x00100000, 0x7ff00000)` exactly when the bits are in
+  `[0x00100000_00000000, 0x7ff00000_00000000)`), part 4 is `hiAbove` on `|y|`'s bits (L3), and
+  lines 264 and 304's `j` is the bits shifted right by 32 arithmetically, the sign-extended high
+  word, so parts 6 and 7 compare the C's signed `int`. (b) *No word wraps*: on an admitted lane
+  `ix` lies in `[0x00100000, 0x7fefffff]`, `n` in `[-1022, 1024]`, the `t_h` word below `2^31`,
+  `k` and the new `k` in `[-1, 10]` where `i > 0x3fe00000`, so every shift count (`k+1`, `k`,
+  `20-k`) lies in `[0, 20]` and means the same under the int's five-bit mask and the long's
+  six-bit one, `|n| <= 1075` after line 290, and `j = __HI(z) + (n<<20)` stays inside the int
+  range (`__HI(z)` of `z` near 1, `n<<20` at most `1075 * 2^20` in size), so each long-lane
+  result is the C's `int`; `~(0x000fffff>>k)` sets the long's high 32 bits too, and only its
+  low 32 bits reach `t`'s high word, through `<< 32`. (c) *`(double)n`* is L7's exact add and
+  subtract of `0x1.8p52`. On a lane the guard sends to the finish the shift counts may be out of
+  range; what they give is not kept (L13, H3).
+- **The finish.** `MathFinish` replaces exactly the lanes where its condition is known true by
+  the call of the method `MathBinary` calls, so those lanes are #1833's, Spark's bits.
+
+**A NaN operand** is guarded (part 1 for `x`, part 4 for `y`), so every NaN lane is the call's:
+a lane of two NaNs with different bits is open exactly as #1833's (`VarkaSameAnswer`, 4.4), and
+the port adds no NaN rule. **`|y| > 2^31`** (owner's decision A3's weak branch) is guarded too, so
+the port follows the running JDK there, as `VARKA-356.md` 11 item 4 (b) says.
+
+The cross-check: every lane of the kernel equals `StrictMath.pow` and `VFdlibm.pow` (0.3.1) on the
+same pairs, by raw bits outside the two-NaN lanes (12.7), so a slip in either rendering shows
+before `StrictMath` is consulted.
+
+#### 12.3.3 The finish node, `MathFinish`
+
+    record MathFinish(MathFn fn, Cond rare, VarkaVectorIR vector, VarkaVectorIR left,
+        VarkaVectorIR right, int hash) implements VarkaVectorIR
+
+**Its meaning.** A lane where `vector` is null is null. A valid lane of `vector` where `rare` is
+known true is `fn(left[k], right[k])`, the per-lane call `MathBinary` makes. Every other lane is
+`vector`'s. Its word is the vector's (`new Validity.Operand(0)`) by that definition, and no
+precondition ties `rare`'s operands to `left` and `right`: the lowering ANDs the known-true word
+with the vector's word, so a lane whose vector is null is never called. In `pow`'s port the vector
+is valid exactly where `x` and `y` are, so the node then answers as `IfElse(rare, MathBinary(fn,
+x, y), vector)` would. The node exists so that the call is made only on those lanes. `fn.binary()`
+must hold, `vector`, `left` and `right` are `DOUBLE`, and `rare` is a condition at the `DOUBLE`
+lane. The constructor refuses each other case, with the messages of `MathBinary`'s and "a
+finish's condition is read at the DOUBLE lane, not " + `rare.laneType()`. Its `childrenOf` order
+is `vector, rare, left, right`. Its weight is 32: `MathBinary`'s 24 for the extracts and inserts
+of eight lanes, and 8 for the tests of each lane's bit. Its canonical form is
+`(finish:<FN> <vector> <rare> <left> <right>)`.
+
+**The lowering** (`VarkaVectorWalk`, beside `emitMathBinary`), with a scratch of four local
+slots of its own (`Slots`, as `CanonicalFloat`'s scratch is planned: a long, then two
+references):
+
+    private static void emitMathFinish(CodeBuilder cb, MathFinish n, boolean dense,
+        Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+      int[] tmp = Objects.requireNonNull(s.finishTmp.get(n), "the finish's scratch locals");
+      emitCond(cb, n.rare(), dense, analysis, s, computed);
+      emitValue(cb, n.left(), dense, analysis, s, computed);
+      cb.astore(tmp[1]);                                          // []
+      emitValue(cb, n.right(), dense, analysis, s, computed);
+      cb.astore(tmp[2]);                                          // []
+      emitValue(cb, n.vector(), dense, analysis, s, computed);    // [acc]
+      line(cb, analysis, n);
+      Lane lane = analysis.laneOf(n);
+      // emitMathBinary's check of the lane and the baked lane count, with "a finish of"
+      ClassDesc owner = ...;                                      // emitMathBinary's, the fault
+      if (dense) {
+        cb.aload(s.condMask.get(n.rare()));
+        cb.invokevirtual(VECTOR_MASK, "toLong", TO_LONG);
+      } else {
+        cb.lload(s.kt.get(n.rare()));                             // known true
+        loadWord(cb, s, s.wordRef.get(n.vector()));               // and the vector valid
+        cb.land();
+      }
+      cb.lstore(tmp[0]);                                          // [acc]
+      Label done = cb.newLabel();
+      cb.lload(tmp[0]);
+      cb.lconst_0();
+      cb.lcmp();
+      cb.ifeq(done);                                              // no rare lane: one branch
+      for (int k = 0; k < analysis.lanes; k++) {
+        Label skip = cb.newLabel();
+        cb.lload(tmp[0]);
+        cb.loadConstant(1L << k);
+        cb.land();
+        cb.lconst_0();
+        cb.lcmp();
+        cb.ifeq(skip);                                            // [acc]
+        cb.aload(tmp[1]);
+        cb.loadConstant(k);
+        cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [acc, x]
+        cb.aload(tmp[2]);
+        cb.loadConstant(k);
+        cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [acc, x, y]
+        cb.invokestatic(owner, n.fn().method(), DOUBLE_FN2);      // [acc, r]
+        cb.loadConstant(k);
+        cb.dup_x2();
+        cb.pop();                                                 // [acc, k, r]
+        cb.invokevirtual(lane.vector, "withLane", DOUBLE_WITH_LANE);  // [acc']
+        cb.labelBinding(skip);
+      }
+      cb.labelBinding(done);                                      // [r]
+    }
+
+Every lane index is a constant (`VARKA-356.md` 11 item 5: a finish at a variable index boxed
+in the library), the stack at each label is `[acc]` on both paths, and no word is stored (the
+node's word aliases its vector's). A batch with no guarded lane pays one compare and one branch
+a vector. **Why a node and not a lowering of `IfElse`**: an emitter that computed an
+`IfElse`'s `MathBinary` arm only on the condition's lanes would give the IR one meaning and the
+kernel another, which the reference evaluator, the range analysis and the SMT walk do not read;
+a record says it where all of them see it. This is `VARKA-345.md` 2.4's rule, "blend unless the
+branch is rare on ordinary data and its lane cost is large; finish its lanes per lane then", made
+a node: `pow`'s guarded cases (19 special cases, the weak branch, `scalbn`) are many and rare.
+
+#### 12.3.4 Depth and size, predicted
+
+The Python model of 12.3.1 builds the same expansion as a DAG of equal records: **height 109**
+over two columns (the vector 106, the guard 107), **201 distinct nodes**. That is over
+`PORT_MAX_CHAIN_DEPTH`, 64, which every port today keeps (its Javadoc: it "only keeps a runaway
+expansion from being emitted at all; the method byte budget is what bounds a port's size"). So
+358f2 adds `VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH = 128`, the auto cap of a tree that holds a
+`MathFinish`, which only `VarkaMathPort.pow` builds (as only a port builds a `ReinterpretLane`);
+`capOf` reads it before the port cap, an explicit `maxChainDepth` still wins, and no other
+tree's cap moves. Over a column `pow` then fuses with 19 levels to spare for its operands.
+
+**Size.** The binding limit is the method byte budget, `HUGE_METHOD_LIMIT`, 8000 bytes (HotSpot
+compiles no larger method), not the class file's 64 KB: the emitter splits groups of outputs,
+never one output's tree, and reads the Class-File API's refusal past 65535 bytes as a measurement
+(VARKA-219). `exp`'s port, deepened to the cap of 64 levels, emitted a largest method of 2070 bytes
+(`VARKA-345.md` 10.2). At that rate, about 22 bytes a node, `pow`'s 201 nodes and its finish of
+at most eight lanes predict a largest method of **3500 to 6000 bytes**, under the budget. If it
+is over, the default emit declines the shape with its reason and the compiler's budget check keeps
+the per-lane call (12.3.5 item 5), so no answer is at risk; 358f2's paragraph "When it does not
+come out as planned" applies. With `methodByteBudget` 0 the 201 nodes are over `MAX_FUSED_NODES`
+(64), and the port declines by that name, as `exp`'s does. With `cse` off the shared words
+expand into a tree several times larger, so `cse` on is one of the compiler's conditions.
+
+#### 12.3.5 Where the compiler picks the form
+
+`VarkaMathCompiler`'s `Pow` arm calls a new `portOrCall2(MathFn fn, Expression x, Expression y,
+...)`, written after 357b2's `portOrCall`. It builds `VarkaMathPort.pow(left, right)` in place
+of `MathBinary(POW, left, right)` only where all of these hold, and the call otherwise:
+
+1. `mathPortPow` is on (`flagged`'s `POW` case);
+2. `VarkaMathPort.answersSparksCall(MathFn.POW)` holds: `jdk == PORTS_EXACT_ON_JDK` on every
+   architecture, since `StrictMath.pow` is fdlibm everywhere on JDK 25;
+3. `sink.twoLaneMasksFallBack()` is false and more than two 64-bit lanes are baked, as 357b2's
+   item 3;
+4. neither operand is a literal on which the guard holds whatever the other operand is
+   (`VarkaMathPort.powFinishesEveryLane(Double x, Double y)`, `null` for an operand that is not
+   a literal): an `x` that is not positive, normal and finite, or 1; a `y` that is a zero, 1, -1,
+   2, 0.5, or above `2^31` in size (its infinities and NaNs among them). There every lane would be
+   finished, so the port would cost the call and its vector body too. `pow(x, 2.0D)` and
+   `pow(x, 0.5D)` keep the call; `pow(p, 3.0D)`, a baseline section, takes the port;
+5. `cse` is on, and the port with its operands fits the budgets by itself, as 357b2's item 4.
+
+Nothing new declines: every case keeps the call, which fuses. `VARKA-356.md` 11 item 4 (c)'s
+exact nodes for `y == 2`, `0.5` and `+-1` belong to the opt-in ULP mode, not to this default.
+
+### 12.4 The parts
+
+| part | repository, branch, base | what | counted lines | waits on | builder |
+| :--- | :--- | :--- | ---: | :--- | :--- |
+| 358f0 | `vfdlibm`, `varka-pow-long-words`, `main` | `PROOFS.md` L25 and its hinge tests in `ProofsTest`, no library code | about 220 | vecbricks/vfdlibm#197 (L24) merged, for the number | Sonnet-class |
+| 358f1 | Varka, `varka-358f1-finish`, master after #1833 | the node `MathFinish`: record, registries, lowering, reference, its tests | about 460 | #1833 | Sonnet-class |
+| 358f2 | Varka, `varka-358f2-port`, master after 358f1 | `VarkaMathPort.pow`, its cap, `VarkaPowPortSuite`, the oracle to 0.3.1 | about 760 | 358f1, 358f0 merged | Sonnet-class |
+| 358f3 | Varka, `varka-358f3-flag`, master after 358f2 and 357b2 | `mathPortPow`, the gate, `portOrCall2`, the literal rule, the suites, the allocation windows | about 430 | 358f2, 357b2 | Sonnet-class |
+| 358f4 | Varka, `varka-358f4-probe`, master after 358f2 | `VarkaPowPortBenchmark`, the probe, with a dry run | about 620 | 358f2 (beside 358f3) | Sonnet-class |
+| 358f5 | Varka, `varka-358f5-default`, master after 358f3 and 358f4 | the EPYC runs, the rule's verdict, the default; a pair run if it flips | about 90 | 358f3, 358f4 | the lead dispatches; Sonnet-class |
+
+The counts are what `dev/varka_msg_check.py size` counts, each the sum of its sheet's steps;
+358f0 is a `vfdlibm` change counted the same way. Every part is under 900. 358f3 and 358f4 touch
+no common source file. **The dependence on #1833**: 358f1 and every part after it need
+`MathBinary` and `MathFn.POW` on master; 358f0 does not. **On row 357**: only 358f3 waits on
+357b2, for the compiler's port frame (`portOrCall`, the gate, the sink's options); 358f0 to 358f2
+and 358f4 do not, so the port and its probe can land while 357b runs. Every Varka sheet follows
+`m8/BUILD_SHEETS.md` (sections 1 to 8, the `Generated-by:` line, the stop at a local commit);
+358f0 follows `vfdlibm`'s `AGENTS.md` and stops at a local commit too.
+
+### 12.5 The build sheets
+
+Every `build/sbt` line runs as BUILD_SHEETS section 3 says, under the lock, with
+`JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64`. A suite that reads a generated file runs after
+`dev/varka_regen_generated.sh --all` (bare), never before.
+
+#### 12.5.1 358f0 (`vfdlibm`): L25, pow's words in long lanes
+
+- **Title:** `[VFDLIBM] Prove pow's words in long lanes, as Varka emits them` (with
+  `[VFDLIBM-<n>]` if the lead files an issue first). **Branch:** `varka-pow-long-words` from
+  `vfdlibm` `main`, in a new worktree of `/home/max/proj/vfdlibm`. Paired with Varka 358f2.
+- **B0.** From the root of that worktree with `JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64`:
+  `grep -c '^### L24\.' PROOFS.md` prints `1` (#197 merged) and `grep -c '^### L2[5-9]'
+  PROOFS.md` prints `0`. If the second prints more, take the next free number, use it wherever
+  this sheet says L25, and write it in a 358f0 bullet under 12.9, which 358f2's B0 reads. And
+  `grep -n 'static CommonPath commonPath(double x, double y)\|static java.util.EnumSet<Guard> guard(double x, double y)'
+  src/test/java/io/github/vecbricks/vfdlibm/PowTest.java` prints two lines (both package-private).
+
+**Steps.**
+
+1. `PROOFS.md`, at the end of the pow section (after L20 and its "Checks" paragraph): "### L25.
+   pow's words in long lanes, as Varka emits them". Hypotheses: an admitted lane of L19; the
+   long lanes are 64-bit two's complement, a shift by a lane's count masked to six bits.
+   Statement and proof, three parts, written as L18 is: (a), (b) and (c) of 12.3.2's L25 bullet,
+   each with its bounds derived from L19's admitted set (`x` positive normal finite and not 1, `y`
+   finite and `iy <= 0x41e00000`, `z` inside lines 266 and 272, a normal result), and the remark
+   that on a lane the guard rejects nothing is kept (L13, H3). Its false-hinge controls: `j` by a
+   logical shift (part 6 then misses negative `z`), and part 1 on `ix`'s bits (the planted
+   `pow.guardAdmitsNegativeX`). **Encoding.** None, as L18.
+2. `ProofsTest` (`PROOFS.md`'s header puts the lemmas of forms Varka emits there):
+   `l25LongWordsAreTheCs`, a scalar transcription of 12.3.1 in `long` arithmetic
+   (`commonPathInLongs(x, y)`, the guard and the result, written in `ProofsTest` from the sheet's
+   code), against `PowTest.guard` and `PowTest.commonPath` on `PowTest.guardBoundaryPairs()`,
+   `PowTest.guardInputs(25L, 1 << 16)` and `Inputs.cross` of `Inputs.sampled` draws: the guard
+   equal on every pair, and on every admitted pair the result's bits equal; `l25FalseHingesAreCaught`,
+   each control of step 1 refuted through `assertRefuted`; `l25InputsAreNotVacuous`, each guard
+   part, both `k` branches and both sides of `i > 0x3fe00000` reached by some input.
+3. The pow section's opening paragraph gains one sentence pointing at L25 "for Varka's form".
+
+**Commands.** `mvn -q test -Dtest=ProofsTest`, then `mvn -B verify`, pass. The builder stops at
+the local commit and reports; the lead opens and merges the pull request. **Done when** merged on
+`vfdlibm` `main`. **Not here:** no change to `Pow.java`, no release.
+
+#### 12.5.2 358f1: the finish node, `MathFinish`
+
+- **Title:** `[VARKA-358] Add a node that finishes a vector's rare lanes by a per-lane call`.
+  **Branch:** `varka-358f1-finish`, from master after #1833. Size about 460.
+- **B0.** 12.2's admission check, lines 1 to 3. Then `git grep -n 'MathBinary' -- sql/catalyst/src
+  sql/core/src | grep -v import | wc -l` prints the count of #1833's sites (57 on
+  `varka-358a2a-mathbinary` at `812284aa32c`; a different count is not a stop, it is the list
+  step 3 works from). Before the first edit, `grep -c '^  @Test$'` on `VarkaMathExactSuite.java`
+  prints the count; note it.
+
+**Steps.**
+
+1. `VarkaVectorIR.java`: the record of 12.3.3 after `MathBinary`, in `permits` after it, with a
+   Javadoc that says what 12.3.3's first paragraph says; `public MathFinish(MathFn fn, Cond rare,
+   VarkaVectorIR vector, VarkaVectorIR left, VarkaVectorIR right)`; `props()` as `MathBinary`'s
+   with `new Validity.Operand(0)` for `STRICT` and a comment "its word is the vector's: the
+   finish calls only where the vector is valid". `childrenOf` and `withChildren` in the
+   order of 12.3.3 (`withChildren` casts `children[1]` to `Cond`); `laneType` `DOUBLE`; both
+   canonical forms; and the type-pattern lists of `narrowValuesIn` and `needsNarrowSpecies`,
+   beside `MathBinary _`. The weight is 32 (12.3.3), with the comment "two extracts and an insert
+   a lane, as a call's, and a test of each lane's bit". `holdsFinish` is 358f2's, with its caller.
+2. `VarkaVectorWalk.java`: `case MathFinish n -> emitMathFinish(cb, n, dense, analysis, s,
+   computed);` after `MathBinary`'s, and `emitMathFinish` of 12.3.3 after `emitMathBinary`, the
+   lane check and the owner (with `MATH_OTHER_CLASS`) copied from `emitMathBinary`. `Slots.java`:
+   `final Map<VarkaVectorIR, int[]> finishTmp = new HashMap<>();` beside `canonTmp`, and beside
+   `CanonicalFloat`'s planning `if (node instanceof MathFinish) { s.finishTmp.put(node, new int[]
+   {slot, slot + 2, slot + 3}); slot += 4; }`.
+3. Every other site `MathBinary` holds after #1833 (B0's list) gets `MathFinish` beside it:
+
+    | file (tree) | what `MathFinish` gets |
+    | :--- | :--- |
+    | `Analysis.java` (main) | the empty arm beside `MathBinary`'s; `analyzeOp(node, false, n.vector(), n.rare(), n.left(), n.right())`; and `!(node instanceof MathFinish)` in `analyzeOp`'s list of nodes whose condition children are legal |
+    | `Slots.java` (main) | the empty arm beside `MathBinary x`'s |
+    | `VarkaKernelPlan.java` (main) | `|| node instanceof VarkaVectorIR.MathFinish` after `MathBinary`'s (the `Kind.MATH_CALL` refusal), and the list entry beside `MathBinary _` |
+    | `VarkaRangeAnalysis.java` (main) | `VarkaValueRange.UNKNOWN` |
+    | `VarkaSameAnswer.java` (main) | IR front, after `MathBinary`'s arm (line 287 on the branch): `case VarkaVectorIR.MathFinish m -> row.holds(m.rare()) ? new Step.Arith<>(m.left(), m.right(), true) : new Step.Pick<>(m.vector());`, with the comment "a finished lane is the call's, two NaN operands open as MathBinary's; any other lane is the vector's"; the Catalyst front's comment (line 362) stays |
+    | `VarkaChronoCompiler.java` (main), `VarkaGuardSpecs.java`, `VarkaSmtNodes.java` second list (test) | the type pattern beside `MathBinary _` |
+    | `VarkaSmtNodes.java` `entry` (test) | `entry(MathFinish.class, ...)` after `MathBinary`'s, its text `MathBinary`'s with "a floating function of two operands" replaced by "a floating function finished per lane by a call of two operands" |
+    | `VarkaReference.java` (test) | the refusal beside `MathBinary`'s first arm, its message naming `MathFinish`; the evaluation by 12.3.3's meaning: evaluate `n.vector()`; a null lane is null; where `n.rare()` holds (as the evaluator's `IfElse` arm reads its condition) the lane is `MathBinary`'s evaluation of `new MathBinary(n.fn(), n.left(), n.right())`, else the vector's |
+    | `VarkaCanonicalIr.java` (test) | `case "finish" -> { VarkaVectorIR vector = node(); Cond rare = cond(); VarkaVectorIR left = node(); yield new MathFinish(MathFn.valueOf(parts[1]), rare, vector, left, node()); }` |
+    | `VarkaIrGrammar.java` (test) | `throw new IllegalArgumentException("a floating node: " + n)` |
+    | `VarkaWordCensus.java` (test) | `pure(x.vector(), coalesce, absorb)`, the aliased word |
+    | `VarkaVectorIRSharingSuite.java` (test) | nothing: its leaf builder makes every record by reflection, a `Cond` component as a compare; it runs in command 2 |
+    | `VarkaReproductionSuite.java` (test) | after the `MathBinary` entry (line 142 on the branch), the comment "// A vector finished per lane by the two-operand call (VARKA-358)." and `new VarkaVectorIR.MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT, new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(2, LaneType.DOUBLE)), new VarkaVectorIR.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(2, LaneType.DOUBLE)), new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(2, LaneType.DOUBLE))`: the columns of the line above, no literal |
+    | `VarkaSameAnswerContractSuite.java` (test) | after the `pow(x, x2)` line: `t.add(otherNaN("pow finished", new Pow(x, x2), new MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_NE, X_IR, X_IR), new MathBinary(MathFn.POW, X_IR, X2_IR), X_IR, X2_IR), true));` (a NaN `x` is the finished lane; the vector is the call, so every lane is the call's) |
+    | `VarkaEmitCostSuite.scala` (lines 83, 93), `VarkaWithChildrenSuite.scala` (81), `VarkaLaneTypeSuite.scala` (131's `classOf` sum, 570's name sum), `VarkaIrFuzzSuite.scala` undrawn list (1267) (test) | `MathFinish` beside `MathBinary`, as a name or a `classOf` |
+    | `VarkaLaneTypeSuite.scala` (522, the constructor match) | `case "MathFinish" => new MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT, c, c), c, c, c)` |
+    | `VarkaLaneTypeSuite.scala` (588-600, the emitted checks) | after `pow`: `val finish = new MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT, fd, new ColumnRef(1, LaneType.DOUBLE)), pow, fd, new ColumnRef(1, LaneType.DOUBLE))`, emitted as `"VarkaReachMathFinishDOUBLE"` with `pow`'s columns, literals and `powOptions` under the same `emitLanes` test, asserting it verifies; and `finish` in the `Seq` after `pow` |
+    | `VarkaEmitterBudgetSuite.scala` (388) | `(new MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT, dc, dc1), new MathBinary(MathFn.POW, dc, dc1), dc, dc1), 2, 0, VarkaMatrix.base.withLanesOverride(8))` with the comment "A finish weighs a call's lanes and a test of each lane's bit: 32 at eight." If the suite fails it naming the weight, set the weight in `props()` to the measured one it prints and record that in 12.9 |
+    | `VarkaRangeAnalysisSuite.scala` (467) | `case x: MathFinish => value(x.vector(), Kind.INT); value(x.left(), Kind.INT); value(x.right(), Kind.INT)`, and its condition as that match's `IfElse` arm treats `x.cond()` |
+    | `VarkaRangeAnalysisSuite.scala` (581) | `case x: MathFinish => go(x.vector(), armed) && go(x.rare(), armed) && go(x.left(), armed) && go(x.right(), armed)`, the condition read as that match's `IfElse` arm reads its own |
+    | `VarkaWithChildrenSuite.scala` (196, the swap test) | `withChildren(finish, <the same four with left and right swapped>)` equals `new MathFinish(POW, rare, vector, y, x)` |
+
+   Then `build/sbt catalyst/Test/compile` names any switch the table missed; give it the arm its
+   `MathBinary` neighbour has, and name the file in 12.9's 358f1 bullet.
+4. `VarkaMathExactSuite.java`, a private helper and two tests after #1833's special-pair test.
+   The helper `finishFailures(VarkaVectorIR root, long[] lits, double[] xs, double[] ys,
+   DoubleBinaryOperator want)` is written from `fixedVectorFailures`'s body (#1833): for each lane
+   count of `List.of(2, 4, 8)`, options `VarkaMatrixRuns.BASE.withLanesOverride(lanes)`, skipped
+   where `Lane.emitLanes(options, Lane.DOUBLE) == 0` as that helper skips; emitted with 2 columns
+   and `lits.length` literals; run over each of `NULL_PATTERNS`, column 0 nulled by the pattern and
+   column 1 by the pattern one row on, as `fixedVectorFailures` nulls them; and each row expected
+   null where either operand is null, else `want.applyAsDouble(x, y)` by raw bits (the inputs hold
+   no NaN pair, so no lane needs the two-NaN rule). It returns the failing rows' descriptions; each
+   test asserts the list is empty. No `Fn` record is built.
+   - "a finish replaces exactly its rare lanes by the call": root `new MathFinish(MathFn.POW,
+     new Compare(CompareOp.IEEE_LT, X, lit(0)), new IntArith(IntOp.MUL, Overflow.WRAP, X, B), X,
+     B)` with the literals `bits(0.0)` (the suite's `lit` and `bits` helpers; a compare of two
+     doubles is at the `DOUBLE` lane); over 64 rows, row `i` the pair `x = -2.0 + i / 16.0`,
+     `y = 1.0 + (i % 5) * 0.5`; `want` is `x < 0 ? StrictMath.pow(x, y) : x * y` (a NaN where
+     `x < 0` and `y` is not an integer, `StrictMath.pow`'s own bits).
+   - "a finish with no rare lane is its vector": the same root over 64 rows `x = i / 16.0`,
+     `y` as above: every row is `x * y`.
+5. The plan: a bullet under 12.9, which is this section's outcome (BUILD_SHEETS section 7's
+   "Outcome"), "358f1 (<date>, built on `varka-358f1-finish`, PR #<n> open):
+   ...", and the dated entry at the front of row 358's parenthesis in `m8/PLAN.md` ("*<date>*:
+   358f1 built on `varka-358f1-finish`: `MathFinish`, a vector whose rare lanes a per-lane call
+   finishes; no SQL path yet").
+
+**Lists this part touches.** A new IR record: the suites that walk every node type
+(`git grep -l -E 'getPermittedSubclasses|a node type was added' sql/catalyst/src/test`: on
+master `VarkaLaneFuzz`, `VarkaNodePropsSuite`, `VarkaReproductionSuite`, `VarkaSmtNodesSuite`,
+`VarkaVectorIRSharingSuite`, `VarkaEmitCostSuite`, `VarkaEmitterBudgetSuite`,
+`VarkaLaneTypeSuite`, `VarkaWithChildrenSuite`) all run in command 2; those the table does not
+name need no edit if they pass. `ADDING_AN_EXPRESSION.md` "What a port touches": `VarkaVectorIR`,
+`VarkaVectorWalk`, `VarkaReference`, `VarkaIrGrammar`: yes; the compiler, `VarkaCoverageSuite`,
+`census_curated.txt`, the docs' math paragraph and `VarkaFamily.MATH`: stay (no SQL shape builds
+the node). No generated file moves. No `ownJvm`: the node's kernels hold the double lane alone.
+
+**Commands.**
+
+1. `catalyst/Test/compile`.
+2. Started as `dev/varka_bg.sh start f1 -- flock "$VARKA_HEAVY_LOCK" build/sbt '...'` and
+   polled with `dev/varka_bg.sh wait f1 100` (`sql/varka/AGENTS.md`, "Processes"; the exact suite
+   runs 2^24 samples a function and takes minutes): `catalyst/testOnly *VarkaMathExactSuite *VarkaLaneTypeSuite *VarkaWithChildrenSuite
+   *VarkaEmitCostSuite *VarkaEmitterBudgetSuite *VarkaRangeAnalysisSuite *VarkaIrFuzzSuite
+   *VarkaLaneFuzz *VarkaNodePropsSuite *VarkaReproductionSuite *VarkaSmtNodesSuite
+   *VarkaVectorIRSharingSuite *VarkaSameAnswerContractSuite`: `Failed 0, Errors 0`, and
+   `VarkaMathExactSuite` reports B0's count plus 2.
+3. The planted checks, each once, then `git checkout -- <file>`: in `emitMathFinish`, write
+   `1L << (k + 1)` for `1L << k`; the first test of step 4 must fail at 2, 4 and 8 lanes. Then
+   delete the five instructions of the guard (the `lload`, `lconst_0`, `lcmp`, `ifeq(done)` and
+   `labelBinding(done)`, with `done`'s `newLabel`); both tests must still pass (the guard is a
+   speed path only). Record both in 12.9.
+4. `git diff --exit-code -- sql/varka/*.json docs/sql-varka.md` exits 0. Then BUILD_SHEETS
+   section 6 and `dev/varka_ops/pre-pr-slot.sh <worktree>`.
+
+**Done when** merged with a green Build and option matrix. **Not here:** no port, no flag.
+
+#### 12.5.3 358f2: the `pow` expansion and its cap
+
+- **Title:** `[VARKA-358] Write pow as its exact fdlibm port in IR`. **Branch:**
+  `varka-358f2-port`, from master after 358f1 and 358f0 merged. Size about 760.
+- **B0.** 12.2's admission check, lines 1, 3, 4 and 5; `git grep -c 'record MathFinish' --
+  sql/catalyst/src/main` prints one line, ending `:1`; `grep -c '^### L25' /home/max/proj/vfdlibm/PROOFS.md`
+  on `vfdlibm`'s `main` (after `git -C /home/max/proj/vfdlibm fetch -q origin`, read with
+  `git show origin/main:PROOFS.md`) prints `1` (if 358f0 recorded another number in 12.9, grep
+  for that one and write it wherever this sheet says L25). `grep -n '<artifactId>vfdlibm' -A1
+  sql/catalyst/pom.xml` prints the version line: note it.
+
+**Steps.**
+
+1. `sql/catalyst/pom.xml`: if the version is `0.2.0`, set `0.3.1`, and in
+   `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaMathPortBenchmark.java` set
+   `VFDLIBM_VERSION` and the Javadoc's `vfdlibm 0.2.0` to `0.3.1` (its committed results files
+   stay, named for 0.2.0). If it is `0.3.1` or later, change neither.
+2. `VarkaMathPort.java` (catalyst main, `codegen/varka/`): the header comment names e_pow.c among
+   the files under the 2004 notice; the class Javadoc's last paragraph adds that `pow` follows
+   `vfdlibm`'s `Pow.pow`, its common path in the vector and its other lanes finished per lane
+   (`MathFinish`), the guard L19's and the words L25's.
+3. `Fault`: `GUARD_ADMITS_NEGATIVE_X` and `GUARD_MISSES_SUBNORMAL`, each with a one-line Javadoc
+   naming its `vfdlibm` fault; the enum's Javadoc names `Pow`'s three faults by name, `dropT2`
+   as `DROP_CORRECTION`.
+4. The constants and helpers of 12.3.1 under a section comment `// pow, from e_pow.c`, after
+   `log10`'s; then `pow(x, y)`, public, and `pow(x, y, fault)`, package-private, as 12.3.1 writes
+   them, with a Javadoc in the form of `exp`'s: what it follows, the lemmas (L13, L19, L20, L25,
+   L7, L9, L3), the finish, and the null rule; and
+   `static boolean powFinishesEveryLane(@Nullable Double x, @Nullable Double y)` (12.3.5 item 4),
+   computed with the same constants (`x`: its bits outside `[COMMON_LO, COMMON_HI)` or
+   `X_ONE_BITS`; `y`: its bits a zero's, in `Y_SPECIAL_BITS`, or `|y|`'s bits at or above
+   `fromHiBits(HY_HUGE + 1)`).
+5. `VarkaEmitBudget.java`: `POW_PORT_MAX_CHAIN_DEPTH = 128` after `PORT_MAX_CHAIN_DEPTH`, with
+   the Javadoc of 12.3.4's first paragraph (its height as the suite measures it, the reason, and
+   that only `VarkaMathPort.pow` builds a `MathFinish`); `capOf` gains a parameter `finish`, read
+   first after an explicit cap (`if (finish) { return POW_PORT_MAX_CHAIN_DEPTH; }`), and
+   `chainDepthCap` passes `VarkaVectorIR.holdsFinish(root)`, a new `static boolean
+   holdsFinish(VarkaVectorIR root)` in `VarkaVectorIR` written as `holdsReinterpret` is, beside it; `chainDepthCap`'s Javadoc's last
+   sentence adds "and a tree that holds `pow`'s port, a `MathFinish`, takes
+   `POW_PORT_MAX_CHAIN_DEPTH`". Every other caller of `capOf` (`git grep -n 'capOf(' --
+   sql/catalyst/src/main`) passes the same.
+6. New file `sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaPowPortSuite.java`
+   (catalyst test), `@VarkaSuite` with no `ownJvm` (the port holds the double and long lanes
+   only, of one lane count), built from `VarkaMathPortSuite.java` section for section for two
+   operands, `X` and `Y` both `DOUBLE` columns 0 and 1:
+   - `constantsMatchTheirWords`: every new constant against its C words, as that suite's test.
+   - `sampledDifferential`: `varka.math.samples` pairs (2^24 by default) over four draws,
+     uniform bit pairs, the baseline's (`x` in `[1e-6, 1e6)`, `y` in `[-10, 10)`), #1833's
+     `powDraw` (copy it), and negative `x` from -10 to 10 beside integer and half-integer `y`;
+     each lane against `StrictMath.pow` and `VFdlibm.pow` (over `DoubleVector.SPECIES_PREFERRED`)
+     by raw bits, a lane of two NaNs with different bits passing by `VarkaSameAnswer`'s rule for
+     `new MathBinary(MathFn.POW, X, Y)` as `VarkaMathExactSuite.mismatch` applies it.
+   - `fixedVectors`: the cross of x words `0x00100000`, `0x3fefffff`, `0x3ff00000`, `0x3ff3988e`,
+     `0x3ff3988f`, `0x3ffbb679`, `0x3ffbb67a`, `0x40000000`, `0x7fefffff` (each high word with
+     low words 0 and `0xffffffff`, 16 doubles either way, both signs), zeros, subnormals, both
+     infinities and the eight NaN patterns of `VARKA-357.md` 12.5.1, against y values 0, -0, 1,
+     -1, 2, -2, 0.5, -0.5, 3, 3.5, the doubles beside `2^31` and `2^64`, both infinities and two
+     NaNs; and pairs aimed at the thresholds of lines 266, 272 and 306 (`x = 2`, `y` at 1024,
+     -1075, -1022.5 and their 16 neighbours); at `lanesOverride` 2, 4 and 8, over the four null
+     patterns, as that suite's fixed vectors run.
+   - `everySubsetOfLanesRare`: at `lanesOverride` 4 and 8, for each mask of the lanes, the lanes
+     in the mask a guarded pair (`(-2.0, 3.0)`, `(0.0, 2.5)`, `(2.0, 2.0)` in turn) and the
+     others common pairs (`(1.5, 3.25)`): every lane is `StrictMath.pow`'s.
+   - `depthIsWithinThePowCap`: the root's height (that suite's `depth`) in `(64, 128]`;
+     `VarkaLoopEmitter.fitsBudgets(List.of(root), 2, portBase())` true; the largest emitted
+     method under `methodByteBudget()`, its bytes in the assertion message (record them).
+   - `powStopsAtItsCap`: that suite's `portStopsAtTheCap` for `pow`, the stop at
+     `POW_PORT_MAX_CHAIN_DEPTH` and the message `MAX_CHAIN_DEPTH=128`.
+   - `declinedWithoutAByteBudget`: with `methodByteBudget` 0 the message holds
+     `MAX_FUSED_NODES=64`.
+   - `referenceEvaluatesThePort`: `VarkaReference` over the port's tree answers `StrictMath.pow`'s
+     bits on 4096 pairs of the baseline draw.
+   - `plantedFaultsAreCaught`: each of the three faults fails the sampled differential.
+   - `literalsTheGuardAlwaysFinishes`: `powFinishesEveryLane` true for `y` in 0.0, -0.0, 1.0,
+     -1.0, 2.0, 0.5, `0x1.00001p31`, infinities, NaN and for `x` in -1.0, 0.0, 1.0,
+     `Double.MIN_VALUE`, `+inf`; false for `(null, 3.0)`, `(2.0, null)` and `(null, -2.0)`.
+7. The plan: 12.9's line and row 358's dated entry.
+
+**Lists this part touches.** No new IR record (358f1's). `ADDING_AN_EXPRESSION.md` "What a port
+touches": none of its rows (no compiler arm, no coverage row). No generated file moves: no SQL
+shape reaches the port. `VarkaMathPortSuite`: unchanged (its unary `Fn` does not take `pow`).
+
+**Commands.**
+
+1. `catalyst/Test/compile`.
+2. `catalyst/testOnly *VarkaPowPortSuite *VarkaMathPortSuite *VarkaEmitterBudgetSuite`:
+   `Failed 0, Errors 0`; `VarkaMathPortSuite` as before, so the cap change moved no other port.
+3. The planted check, once, reverted: in `pow`, use `ushr` for `sar` in `jz`; the sampled
+   differential must fail. Record the mismatch count in 12.9.
+4. `dev/varka_emit.sh --asm` over the port's kernel, once (`VARKA-356.md` 11 item 7): the loop
+   holds no fused multiply-add and the call only behind the finish's branch; write what it shows
+   in 12.9. Then `git diff --exit-code -- sql/varka/*.json docs/sql-varka.md` exits 0, then
+   BUILD_SHEETS section 6 and `dev/varka_ops/pre-pr-slot.sh <worktree>`.
+
+**When it does not come out as planned.** (1) The height is above 128, or the default emit
+declines the kernel by its byte budget: stop and report the height, the bytes and the message;
+the lead then plans the slimmer form (the guard's parts as fewer compares, or the log half as its
+own group) before 358f3 starts. (2) The differential fails only on NaN lanes: stop and report.
+(3) It fails on admitted lanes only at one width: stop and report (L25 (b) is a statement about
+every width).
+
+**Done when** merged with a green Build; `VarkaPowPortSuite` holds `pow`'s port to two oracles.
+**Not here:** no flag, no compiler arm, no benchmark.
+
+#### 12.5.4 358f3: `mathPortPow`, and the allocation windows
+
+- **Title:** `[VARKA-358] Let pow take its fdlibm port behind one flag`. **Branch:**
+  `varka-358f3-flag`, from master after 358f2 and 357b2. Size about 430.
+- **B0.** `grep -c 'public VarkaVectorIR pow(VarkaVectorIR x, VarkaVectorIR y)'` on
+  `VarkaMathPort.java` prints `1`; `grep -c 'mathPortSinh'` on `VarkaEmitOptions.java` prints a
+  number above 0 and `grep -c 'mathPortPow'` prints `0`; `grep -n 'static boolean
+  answersSparksCall(MathFn fn, int jdk, String arch)'` and `grep -n 'portOrCall('` on
+  `VarkaMathPort.java` and `VarkaMathCompiler.java` print their lines. Whether the allocation
+  windows are on master: `grep -c 'noAllocationPerBatchTwoOperands'` on
+  `VarkaMathExactSuite.java`; note it. Before the first edit, the `@Test` counts of
+  `VarkaMathCompilerSuite.java`, `VarkaMathExactSuite.java` and `VarkaPowPortSuite.java`.
+
+**Steps** (the model for each is the file 357b2 changed for `mathPortSinh`):
+
+1. The flag `mathPortPow`, at 357b2's steps 1, 2, 6 and 7: the component after the last
+   `mathPort` flag (`mathPortTanh` if 357b5 merged, else `mathPortCosh`), `DEFAULTS` `false`, tag
+   `new FlagTag("portPow", true)`, `Subject.DEFAULTS`, `Optional.of(MathBinary.class)`; its
+   Javadoc names e_pow.c, the finish, that both forms are `StrictMath.pow`'s bits where the
+   compiler builds the port, the cases of 12.3.5, and "one flag per built port (the owner,
+   22 November 2026)". `VarkaMatrixRuns.C2_OPTIONS` gains `"mathPortPow"` and
+   `COMPILED_NODE_KINDS` `VarkaVectorIR.MathBinary.class`; `VarkaMatrixSuite`'s `changesC2` line;
+   `VarkaEmitOptionSuite`'s lists, the `"mathPort"` configurations gaining `"mathPortPow=true"`,
+   and `withMathPortPow(true).canonical()` ending `|portPow)`.
+2. `VarkaMathPort.java`: `answersSparksCall`'s switch gains `case POW -> jdk ==
+   PORTS_EXACT_ON_JDK;`, and its Javadoc "pow on JDK 25 on every architecture, where
+   `StrictMath.pow` is e_pow.c".
+3. `VarkaMathCompiler.java`: the `Pow` arm calls `portOrCall2(MathFn.POW, f.left(), f.right(),
+   ...)`, written after `portOrCall` with its Javadoc the five cases of 12.3.5, taking each
+   operand's literal value where `x` or `y` is a `Literal` of `Double` value; `flagged`'s `POW`
+   case reads `mathPortPow()`; the class Javadoc's `pow` sentence adds "and its fdlibm port under
+   `mathPortPow`".
+4. `VarkaPowPortSuite.java`: `answersSparksCallForPow`, planted values only: `POW` true at
+   `(25, "amd64")` and `(25, "aarch64")`, false at `(26, "amd64")` and `(21, "aarch64")`.
+5. `VarkaMathCompilerSuite.java`, as 357b2's step 9 with `pow(x, y)`: `portFlagSelectsTheForm`
+   gains `pow(x, y)` and `pow(x, 3.0D)` (a `MathFinish` root exactly when the gate holds, else the
+   `MathBinary`); `portKeepsTheCallWhereItBoxes` and `portOverTheBudgetsKeepsTheCall` gain
+   `pow(x, y)`; a new test `powLiteralTheGuardFinishesKeepsTheCall`: under `mathPortPow`,
+   `pow(x, 2.0D)`, `pow(x, 0.5D)`, `pow(x, -1.0D)`, `pow(x, 0.0D)`, `pow(x, 1.0E10D)` and
+   `pow(1.0D, x)` build the `MathBinary`, `pow(x, 3.0D)` and `pow(2.0D, x)` the port (each
+   `assumeTrue` on the gate where its assertion needs it).
+6. `VarkaMathExactSuite.java`: 357b2's `ports()` gains `pow(x, y)` over #1833's `powDraw`,
+   `pow(x, 3.0D)` over `x` in `[-10, 10)` (half its lanes finished) and `power(x, y)`, against
+   `StrictMath.pow`, each kept only where the gate holds.
+7. The allocation windows. If B0's grep printed `0`, bring in commit `3d8c768e425` (branch
+   `varka-358-pow-alloc-w`): `git cherry-pick 3d8c768e425`, keeping master's side of any
+   conflict and adding the commit's lines; it adds `assertNoAllocation(Fn, VarkaEmitOptions)`,
+   the two-operand window `noAllocationPerBatchTwoOperands` (through the planted `Math.pow`, the
+   emitter's shape) and `m8/results/VARKA-358-pow-allocation.txt`, the "before": `StrictMath.pow`'s
+   call kernel at about 96 bytes a row. Then a third window, `@Order(3)`, "pow's port kernel
+   allocates nothing a batch on the common path": under `mathPortPow` (the port built as
+   `compiledPort` builds it, `assumeTrue` on the gate and on `lanesOverride() == 0`), column 0 at
+   `1.5 + i * 0.001` and column 1 at `3.25 + i * 0.001`. L19 admits every row of it: `x` in
+   `[1.5, 2.53)` is positive, normal and not 1, `y` in `[3.25, 4.28)` is none of the special
+   values and far below `2^31`, and `y * log2(x)` under 6 is inside lines 266 and 272 with a
+   normal result; the test asserts the two ranges by a loop over the input before the window, so
+   the window counts the port alone. `assertNoAllocation` holds it: the "after".
+8. `VarkaCoverageSuite.scala`: the `pow` rows #1833 added (`git grep -n 'pow(' --
+   sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala`
+   prints two, `pow(x, x2)` and `IF(x2 IS NULL, 0.0D, pow(x, x2))`): both gain `portArm = true`,
+   since under the flag each compiles to a tree that holds the port, and `pow(x, x2)`'s note the
+   suffix "; under mathPortPow, e_pow.c's common path as IR nodes and its other lanes by a
+   per-lane StrictMath.pow, the same bits on JDK 25"; the `IF` row's note stays. The port-arm
+   test's options gain `.withMathPortPow(true)`.
+9. Run `dev/varka_regen_generated.sh --all` (bare). Expected diff: `coverage.json` and the
+   generated support table of `docs/sql-varka.md` move in the `pow` rows' `note` and `math_form`
+   only; `emitted_bytes.json`, `width_audit.json` and the census do not move.
+10. The plan: 12.9's line and row 358's dated entry.
+
+**Lists this part touches, and those it leaves.** As 357b2's (`VARKA-357.md` 12.5.3, the
+paragraph after step 13), with `mathPortPow` for `mathPortSinh`: `C2_OPTIONS` yes; `FULL` in
+`VarkaTestReach.java`, `pairGroups`, `skips.tsv`, `streamOptions`: no; `census_curated.txt`, the
+docs' math paragraph and `VarkaFamily.MATH`: stay; step 8 of `ADDING_AN_OPTION.md`: `git grep -n
+-i mathPortPow` matches every hit of `git grep -n -i mathPortSinh` outside 357b's own tests.
+
+**Commands.**
+
+1. `catalyst/Test/compile`, then `sql/Test/compile`.
+2. `catalyst/testOnly *VarkaEmitOptionSuite *VarkaShapeCacheSuite *VarkaMatrixSuite`.
+3. `catalyst/testOnly *VarkaMathCompilerSuite *VarkaMathExactSuite *VarkaPowPortSuite`:
+   `Failed 0, Errors 0`; against B0's counts, `VarkaMathCompilerSuite` plus 1,
+   `VarkaMathExactSuite` plus 2 where step 7 cherry-picked (`3d8c768e425`'s window and the
+   port's) and plus 1 where it did not, `VarkaPowPortSuite` plus 1. On this x86 JDK 25
+   laptop no test is cancelled but by `lanesOverride`; a cancelled one names its reason.
+4. The planted check, once, reverted: in `portOrCall2`, build the port with
+   `Fault.DROP_CORRECTION`; `portSampledDifferential` must fail naming `pow(x, y)`. And in the
+   port's window, set column 1 to the constant 2.0 (every lane finished): it must fail, which
+   shows that the finish's call is what allocates. Record both in 12.9.
+5. Step 9's regeneration, then `catalyst/testOnly *VarkaCoverageSuite`, then
+   `dev/varka_matrix.sh --config mathPortPow=true --suites
+   VarkaMathCompilerSuite,VarkaMathExactSuite,VarkaCoverageHarnessSuite,VarkaCoverageDifferentialSuite`,
+   then BUILD_SHEETS section 6 and `dev/varka_ops/pre-pr-slot.sh <worktree>`.
+
+**Done when** merged with a green Build and a green option matrix (`mathPortPow=true` included).
+**Not here:** no default turned on (358f5).
+
+#### 12.5.5 358f4: the probe, `VarkaPowPortBenchmark`
+
+- **Title:** `[VARKA-358] Time pow as its port against its per-lane call`. **Branch:**
+  `varka-358f4-probe`, from master after 358f2. Size about 620.
+- **B0.** `git ls-files | grep -c VarkaPowPortBenchmark` prints `0`; `grep -c 'public
+  VarkaVectorIR pow(VarkaVectorIR x, VarkaVectorIR y)'` on `VarkaMathPort.java` prints `1`.
+
+**Steps.**
+
+1. New file `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaPowPortBenchmark.java`
+   (catalyst test, beside `VarkaMathPortBenchmark.java`), built from it section for section
+   (licence header, `VarkaBenchmarkBase`, the equal-width check, the inline flag check, the
+   vfdlibm jar check, the allocation and tier notes, the dry run), for two columns. What differs:
+   - Four arms a table, in this order: `StrictMath.pow, one call per row` (Spark's call, the base
+     of `Relative`); `vfdlibm <VFDLIBM_VERSION> VFdlibm.pow, one call per vector`; `Varka kernel,
+     the per-lane call` (`new MathBinary(MathFn.POW, X, Y)`); `Varka kernel, the port inline`
+     (`new VarkaMathPort(table).pow(X, Y)`).
+   - Four input classes: `ordinary` (`x` in `[1e-6, 1e6)`, `y` in `[-10, 10)`, the math
+     baseline's `pow(p, y)`, where no lane is guarded but the rare `y` of part 5); `one pair in 64
+     special`; `every pair special`; and `negative x, y = 3` (`x` in `[-10, 10)`, `y` the column
+     of 3.0, half its lanes finished). A special pair is one of nine kinds, equally likely: a
+     negative `x` with an integer `y`, a negative `x` with a non-integer `y`, a zero or subnormal
+     `x`, an infinite or NaN `x`, `x = 1`, a special `y` (0, +-1, 2, 0.5), `|y|` above `2^31`, a
+     pair whose `y*log2(x)` is past 1024 or -1075, and a subnormal result.
+   - The bit check before timing: every arm against `StrictMath.pow` per row, a lane of two
+     NaNs with different bits by `VarkaSameAnswer`'s rule; any difference fails the run.
+   - The allocation note per arm and table: the per-row and call arms about 96 bytes a row on
+     `ordinary`, the port's 0 there (a reading, not a check).
+   - The Javadoc's dispatch commands are 12.5.6's.
+2. The plan: 12.9's line and row 358's entry.
+
+**Commands.** `catalyst/Test/compile`; the dry run, `flock "$VARKA_HEAVY_LOCK" build/sbt
+"project catalyst" 'set Test/javaOptions += "-Dvarka.bench.dryRun=true"' "Test/runMain
+org.apache.spark.sql.VarkaPowPortBenchmark"` prints the bit check passing for every class; then
+BUILD_SHEETS section 6 and `pre-pr-slot.sh`. **Planted check**, once, reverted: build the port
+arm with `Fault.DROP_CORRECTION`; the dry run must fail at the bit check. **No pair**: the class
+is new, so no base exists to pair it with; 358f5's runs are its record.
+
+**Done when** merged with a green Build. **Not here:** no dispatch, no results file.
+
+#### 12.5.6 358f5: the measurement and the default
+
+The lead's to dispatch (`m8/BUILD_SHEETS.md` section 7). It opens a plan-only pull request
+first, so that the runs have a number `<n>`, registers 12.6's predictions in 12.9 as
+"registered", then:
+
+1. At 256 and 128 bits on the EPYC 7763, twice at 256:
+
+        gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaPowPortBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
+        gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaPowPortBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:MaxVectorSize=16 -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
+
+   the first dispatched again after it finished, for the re-run. A run that drew another CPU
+   fails at the CPU probe with `CPU mismatch!`; do not dispatch again (5.2 step 2's rule).
+2. Each run's artifact into a new empty directory, as 5.2 step 3, then under
+   `sql/catalyst/benchmarks/` as `VarkaPowPortBenchmark-jdk25-runner-epyc7763-results.txt`,
+   `-runner-epyc7763-2-results.txt` (the re-run) and `-runner-epyc7763-128bit-results.txt`, each
+   with its provenance file; read every provenance's `cpu:` line before committing.
+3. Apply 12.6's rule, computing from the files, and write the verdict and its numbers in 12.9;
+   score 12.6's predictions, the allocation readings beside them: the call arms' bytes a row are
+   the "before" of `results/VARKA-358-pow-allocation.txt` measured on the runner, and the port's
+   the "after".
+4. **If the rule turns the flag on**: as `VARKA-357.md` 12.5.7 item 4 (`DEFAULTS` and `TABLE` to
+   `true`, the tag `new FlagTag("callPow", false)`, `VarkaEmitOptionSuite`'s lines and the
+   configuration `mathPortPow=false`, the coverage rows' form to `exactForms(1)` with the note
+   "e_pow.c as IR nodes by default, its guarded lanes by a per-lane StrictMath.pow; the
+   per-lane StrictMath.pow call where the port would box, not fit, or finish every lane, the same
+   bits on JDK 25", `census_curated.txt`'s line to the same words, `dev/varka_regen_generated.sh
+   --all`, the suites of 358f3's commands). Then **the pair run** on that pull request, which
+   shows what the flip does to the math baseline's `pow` sections and that no other got slower:
+
+        gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f pair=true -f class=VarkaMathBaselineBenchmark -f rounds=5 -f expected-cpu="AMD EPYC 7763"
+
+   read as `sql/varka/skills/benchmarking.md` point 4 says, its summary quoted in 12.9: `pass`,
+   with `pow(p, y)` and `pow(p, 3.0)` faster by the median and the best. A flag the rule leaves
+   off changes no file and needs no pair.
+
+**Done when** the three results files are committed from runs on the EPYC 7763, the verdict is in
+12.9 with its numbers, and the flag's default is the rule's.
+
+### 12.6 The rule that sets the default, and the predictions
+
+`VARKA-357.md` 12.6 item 1's rule, for `pow`, from the committed probe files by `Best Time(ms)`,
+the port arm against the per-lane call arm: the flag turns on when, in both 256-bit runs, the
+call's best time is at least 1.3 times the port's on `ordinary` and on `one pair in 64 special`,
+and on `every pair special` the port's is at most 1.3 times the call's. Otherwise it stays off: a
+reading within 1.3x is a tie, and a tie keeps the call. The 128-bit run and the `negative x, y =
+3` table decide nothing: at two lanes the compiler keeps the call (12.3.5 item 3), and the
+negative-x table is what 12.8.2's question 1 reads.
+
+**Registered predictions** (scored by 358f5):
+
+1. `ordinary` at 256 bits: the port's best time is below half the call's (the library reads
+   about five times `StrictMath` on this CPU, `VARKA-356.md` 11 item 9, on the same draw; a
+   kernel pays its loads, stores and the guard), so the rule turns the flag on.
+2. `every pair special`: the port within 1.3x of the call (every lane finished, plus a vector body
+   at four lanes).
+3. Allocation on `ordinary` at 256 bits: the call arm about 96 bytes a row, the port 0.
+4. `negative x, y = 3`: the port faster than the call, by less than on `ordinary`.
+5. No committed shape's bytes move in 358f1 to 358f4 (each part's regeneration scores it).
+6. 358f2's largest emitted method between 3500 and 6000 bytes, and its height 109 within a few
+   levels (the IR may cross a lane where the Python model does not).
+
+### 12.7 Tests and proofs
+
+| test | part | what it holds | the slip only it catches |
+| :--- | :--- | :--- | :--- |
+| `VarkaMathExactSuite`, the finish's two tests | 358f1 | `MathFinish` replaces exactly its known-true lanes, at 2, 4 and 8 lanes, over nulls | a lane index off by one; a null lane called |
+| `VarkaPowPortSuite`, sampled differential | 358f2 | the port's kernel against `StrictMath.pow` and `VFdlibm.pow` over 2^24 pairs, four draws | a wrong operand or order away from the edges |
+| `VarkaPowPortSuite`, fixed vectors | 358f2 | every guard word and threshold with neighbours, both signs, the special values, at three widths, four null patterns | a compare off by one double; a literal on a null lane |
+| `VarkaPowPortSuite`, every subset of lanes rare | 358f2 | the finish beside common lanes in every position | a finish that writes the wrong lane |
+| `VarkaPowPortSuite`, planted faults | 358f2 | `vfdlibm`'s three faults fail the differential | a check that cannot fail |
+| `VarkaPowPortSuite`, depth, cap, budgets, reference | 358f2 | height in `(64, 128]`, the stop at 128, the op cap without a byte budget, the reference evaluator | a tree that silently stops fusing |
+| `answersSparksCallForPow`, `powLiteralTheGuardFinishesKeepsTheCall` | 358f3 | the gate on planted JDKs; the literal rule | the port where it cannot win or is not Spark's |
+| `VarkaMathCompilerSuite`, `VarkaMathExactSuite` port cells | 358f3 | which form the compiler builds; the compiled SQL against `StrictMath.pow` | a compiler that builds another tree than the suite's |
+| the three allocation windows | 358f3 | the call's emitter shape and the port allocate nothing a batch; `StrictMath.pow` itself does | a port kernel that boxes or calls on common lanes |
+| `VarkaCoverageSuite`, port-arm test, coverage differential | 358f3 | a row's port arm built exactly when its flag builds it | a stale coverage note |
+| `vfdlibm` L19, L20 (`PowTest`) and L25 (`ProofsTest`) | 358f0 | the guard, line 307, the long words | a departure from the C with no proof |
+
+**Registry suites.** 358f1 adds an IR record, so the suites that walk every node type run in its
+command 2. No proof file under `sql/varka/proofs/`: no lowering is exact only over a bound. No
+fuzz production: the IR fuzzer draws no port (question 3 of section 10).
+
+### 12.8 Risks, what only a JVM settles, and questions for the owner
+
+#### 12.8.1 Risks, and what only a JVM settles
+
+1. **Depth and size.** 12.3.4's height and bytes are a Python model's. Settled by 358f2's depth
+   test and the default emit; its paragraph "When it does not come out as planned" applies, and
+   the compiler keeps the call anyway (12.3.5 item 5), so no answer is at risk.
+2. **The finish's branch in a loop.** It is the first data-dependent branch in a value lowering;
+   C2 may compile it as a branch or not inline the call path. The probe's `ordinary` table
+   prices it, and 358f2's `--asm` read shows it (command 4).
+3. **Null and masked lanes.** The masked body reads the condition's known-true word, so a null
+   lane is never called; the fixed vectors' null patterns and the finish's own tests hold it.
+4. **The oracle bump.** 0.3.1 replaces 0.2.0 for every port's tests where 358f2 lands before
+   357b5; by `vfdlibm`'s contract the bits are the same, and 357b5's step 1 then starts from
+   0.3.1 (`VARKA-357.md` 12.5.6, corrected the same day).
+5. **358r.** If 358f5 turns the flag on after 358r has run, the baseline's `pow` rows are stale;
+   358f5's pair run is then the record of what moved, and a refresh is 358r's to repeat.
+6. **Only the runners settle** 12.6's rule. Only a JVM settles that the kernel's bits equal
+   `StrictMath.pow` (358f2's differential).
+
+#### 12.8.2 Questions for the owner
+
+1. **Negative `x`.** L19 finishes every negative `x`, so `pow(x, 3.0)` over a column of both
+   signs finishes half its lanes. (a) As `vfdlibm`: finished per lane. (b) A later part computes
+   lines 131-144's `yisint` and the sign `s` in the vector, admitting a negative `x` with an
+   integer `y`, with a `vfdlibm` lemma of its own. *Recommended: (a) now*, and (b) only if
+   358f5's `negative x, y = 3` table shows the finish costing more than 1.3x of the port on
+   `ordinary`, as a row of `m10/SCOPE.md`. **Default applied: (a).**
+2. **The cap.** (a) A cap of its own for `pow`'s port, 128, read where a tree holds a
+   `MathFinish`. (b) `PORT_MAX_CHAIN_DEPTH` raised to 128 for every port. *Recommended: (a)*: it
+   moves no other port's tests or 357b's predictions. **Default applied: (a).**
+3. **A literal exponent the guard finishes** (`pow(x, 2.0D)`). (a) The compiler keeps the
+   per-lane call (12.3.5 item 4). (b) Exact nodes for `y == 2`, `0.5` and `+-1` in the default,
+   as the opt-in mode plans them. *Recommended: (a)*: (b) needs a lemma on each NaN and signed
+   zero the C's early return gives, and the call is already Spark's bits. **Default applied:
+   (a).**
+
+### 12.9 Outcome of the parts of this section
+
+To be written by each part: the builder writes "built on `<branch>`, PR #<n> open", the lead
+"merged as #<n>"; each part adds what it measured, each prediction scored, and anything that went
+otherwise than its sheet.
