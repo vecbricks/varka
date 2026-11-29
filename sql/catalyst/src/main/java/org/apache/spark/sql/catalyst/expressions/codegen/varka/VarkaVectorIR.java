@@ -1540,9 +1540,10 @@ public sealed interface VarkaVectorIR
    * promise the caller proves before setting it, over a constant it knows ({@code 10^k} for
    * {@code k <= 9}) or a value masked to its low 32 bits: the constructor checks a
    * {@link WordConst} alone, and a literal slot or a column under the flag is trusted, so a
-   * right operand outside that range answers a wrong high word. No compiler arm sets it yet;
-   * {@code VarkaReference} refuses a row that breaks it. It is in the shape. Row 360 builds the
-   * node over constant multipliers, row 361 over two columns. Null-intolerant; it never
+   * right operand outside that range answers a wrong high word. Row 360's rescales by
+   * {@code 10^k}, {@code k <= 9}, set it; {@code VarkaReference} refuses a row that breaks it.
+   * It is in the shape. Row 360 builds the node over constant multipliers, row 361 over two
+   * columns. Null-intolerant; it never
    * overflows.
    */
   record WideMul(VarkaVectorIR left, VarkaVectorIR right, Word word, boolean rightOneLimb,

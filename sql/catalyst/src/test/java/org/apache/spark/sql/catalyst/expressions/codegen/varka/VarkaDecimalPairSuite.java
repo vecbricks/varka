@@ -794,15 +794,16 @@ public final class VarkaDecimalPairSuite {
    * The rescales up of class U (`VARKA-360.md` 11.3 decision 6): a pair by one limb and by two,
    * a 64-bit value by one limb, by two and by both words of {@code 10^25} and {@code 10^36},
    * each form under a comparison and stored, held to Spark's own expression under ANSI and
-   * LEGACY. Every operand's bound leaves the rescale no room to wrap, so the word edges and the
-   * bounds themselves are among the rows.
+   * LEGACY, and the sum's null test, whose validity reads the rescale's words. Every operand's
+   * bound leaves the rescale no room to wrap, so the word edges and the bounds themselves are
+   * among the rows. A widening cast over a rescaled sum rescales the sum's pair again.
    */
   @Test
   @DisplayName("a wide sum over an operand of a smaller scale rescales it by a constant WideMul "
       + "and answers as Spark's: a pair by one limb or two, a 64-bit value by up to 10^36")
   void rescaledSums() {
     record Types(DecimalType ta, DecimalType tb) { }
-    var forms = List.of("a + b", "a - b", "b - a", "try_add(a, b)", "-(a - b)");
+    var forms = List.of("a + b", "a - b", "b - a", "try_add(a, b)", "-(a - b)", "abs(a + b)");
     for (Types t : List.of(new Types(new DecimalType(20, 2), new DecimalType(20, 4)),
         new Types(new DecimalType(20, 0), new DecimalType(19, 12)),
         new Types(new DecimalType(18, 0), new DecimalType(18, 4)),
@@ -816,8 +817,18 @@ public final class VarkaDecimalPairSuite {
             check(sql + " < a", t.ta(), t.tb(), DEEP);
             checkStored(sql, t.ta(), t.tb(), DEEP);
           }
+          check("(a + b) IS NULL", t.ta(), t.tb(), DEEP);
         });
       }
+    }
+    // The sum of a DECIMAL(20, 2) and a DECIMAL(20, 4) or a DECIMAL(18, 4) is a DECIMAL(23, 4).
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> {
+        for (DecimalType tb : List.of(new DecimalType(20, 4), new DecimalType(18, 4))) {
+          checkStored("CAST(a + b AS DECIMAL(38, 10))", new DecimalType(20, 2), tb, DEEP);
+          check("CAST(a - b AS DECIMAL(38, 10)) < a", new DecimalType(20, 2), tb, DEEP);
+        }
+      });
     }
   }
 
