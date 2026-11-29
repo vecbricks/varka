@@ -113,7 +113,7 @@ class VarkaPartialDeclineSuite extends QueryTest with VarkaSharedSessions {
     executedPlan
   }
 
-  test("a projection that fuses in part under a row consumer is left to Spark when its " +
+  test("a row consumer's projection that fuses in part is left to Spark when its " +
       "residual entries outnumber its fused ones", PinsDefaults) {
     withTable {
       forEachLevel { _ =>
