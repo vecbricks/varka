@@ -1593,8 +1593,8 @@ port's on each class, in place of the probe's best times. A kernel can run about
 at some stack depths on this CPU with the same code, in every run of one build, and a median over
 1,024 depths is one no depth can move. The probe's runs are still committed, and their verdict is
 written beside the sweep's in 12.9, with the arms the sweep found exposed at all. Where the two
-disagree, the sweep's decides, unless the owner
-answers `VARKA-715.md` 10's question 1 otherwise.
+disagree, the sweep's decides (the owner's answer to
+`VARKA-715.md` 10's question 1, 30 November 2026).
 
 **Registered predictions** (written now, scored by 357b6 and 357b7):
 

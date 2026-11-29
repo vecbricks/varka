@@ -1624,8 +1624,8 @@ sweeps 358f5 dispatches (12.5.6 item 1), the per-lane call's median against the 
 class, in place of the probe's best times, as `VARKA-357.md` 12.6's amendment reads `sinh`'s. The
 port finishes its rare lanes by calls (`MathFinish`), the shape vfdlibm moved `tanh` away from.
 The probe's runs are still committed and their verdict is written beside the sweep's; where the
-two disagree, the sweep's decides, unless the owner answers `VARKA-715.md` 10's question 1
-otherwise.
+two disagree, the sweep's decides (the owner's answer to `VARKA-715.md` 10's question 1, 30
+November 2026).
 
 **Registered predictions** (scored by 358f5):
 

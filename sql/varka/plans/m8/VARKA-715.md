@@ -477,6 +477,9 @@ Planned (29 November 2026). Nothing is built yet.
 
 ## 10. Questions for the owner
 
+*Answered 30 November 2026:* the owner took both recommendations, (a) and (a): the sweep's
+medians decide a flag, and an exposed kernel leads to an `m10/SCOPE.md` item.
+
 1. **When the sweep's medians and the probe's best times disagree on a flag, which decides?**
    - (a) *Recommended:* the sweep's medians. No single stack position moves them, and a query
      calls a kernel from many depths. Con: the probe, the committed record of each table, no
