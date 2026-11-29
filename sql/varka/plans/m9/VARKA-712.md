@@ -394,6 +394,11 @@ Not built.
 
 ## 10. Questions for the owner
 
+*Answered by the owner on 29 November 2026:* 1 yes, the weekly run (712a, as planned); 3 yes, an
+Arm benchmark of the two-lane shapes is wanted, its host and plan to be a row of its own (the lead
+recommends Graviton4 at 128 bits first, the host Spark users run, rented for the runs); 2, 4 and 5
+no. The questions stay below as asked.
+
 1. **Is the weekly run still wanted**, given that `isa=arm` has run every test in every option
    matrix since 5 November 2026? It catches what merges without a matrix, a sync and a runner
    image's change. Nightly instead of weekly would cost about 76 job-minutes a night on
