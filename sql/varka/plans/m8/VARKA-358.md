@@ -1681,3 +1681,26 @@ fuzz production: the IR fuzzer draws no port (question 3 of section 10).
 To be written by each part: the builder writes "built on `<branch>`, PR #<n> open", the lead
 "merged as #<n>"; each part adds what it measured, each prediction scored, and anything that went
 otherwise than its sheet.
+
+- **358f1** (29 November 2026, built on `varka-358f1-finish`, PR #<n> open): `MathFinish`, the
+  node of 12.3.3, with its record, the registries `MathBinary` is in, its lowering and its
+  reference arm, and two tests in `VarkaMathExactSuite` (`finishReplacesItsRareLanes`,
+  `finishWithNoRareLaneIsItsVector`). The registry suites of the sheet's command 2 (13 suites)
+  ran `Failed 0, Errors 0` (197 tests, 2 opt-in cancels that were there before), and
+  `VarkaMathExactSuite` reports 8 tests, B0's 6 plus 2. B0 printed what the sheet says (57
+  sites of `MathBinary`, 6 tests).
+
+  Planted checks: `1L << (k + 1)` in `emitMathFinish` fails the first test at 2, 4 and 8 lanes
+  and leaves the second passing; deleting the guard (the compare and branch on the calling-lanes
+  word, with its label) leaves both passing, as the sheet says (a speed path only).
+
+  Otherwise than the sheet: (1) `CompareOp` has no `IEEE_NE`; `VarkaSameAnswerContractSuite`'s
+  finish uses `Not(IEEE_EQ(x, x))`, true for a NaN `x`. (2) The word-liveness walk in
+  `Slots.WordWalk.visit` needs `case MathFinish x -> demand(wordOwner(x.vector()))`: the
+  finish reads the vector's word to pick its calling lanes, and without the demand the
+  lowering loads a word the pass killed. The sheet's table lists `Slots` only for the scratch
+  and the empty arm. (3) The weight is 24, not 32: `VarkaEmitterBudgetSuite` counts 49 lane
+  calls for the finish over a `MathBinary` and a compare, the sheet's own instruction to set
+  the measured weight; the test of each lane's bit is a scalar `long` op that the weights do
+  not count. (4) `VarkaMathExactSuite`'s `run` gained an overload taking the name and the
+  literals, so the helper builds no `Fn`.

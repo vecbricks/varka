@@ -79,6 +79,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
@@ -1029,6 +1030,7 @@ final class Analysis {
         case MathUnary n -> { }
         case Fma n -> { }
         case MathBinary n -> { }
+        case MathFinish n -> { }
         case RoundToIntegral n -> { }
         case RoundToScale n -> {
           if (VarkaScaleRoundingLowering.hasBand(n.scale())) {
@@ -1788,6 +1790,8 @@ final class Analysis {
       case Fma n -> analyzeOp(node, false, n.a(), n.b(), n.c());
       // And the two-operand call, over both.
       case MathBinary n -> analyzeOp(node, false, n.left(), n.right());
+      // The finish, over its vector, its condition and its two call operands.
+      case MathFinish n -> analyzeOp(node, false, n.vector(), n.rare(), n.left(), n.right());
       case RoundToIntegral n -> analyzeOp(node, false, n.child());
       case RoundToScale n -> analyzeOp(node, false, n.child());
       case CanonicalFloat n -> analyzeOp(node, false, n.child());
@@ -1950,7 +1954,7 @@ final class Analysis {
           && !(node instanceof CrossLane)
           && !(node instanceof BoolCompare) && !(node instanceof CondIf)
           && !(node instanceof BoolNullSafeEq) && !(node instanceof CondValue)
-          && !(node instanceof BoolOutput)) {
+          && !(node instanceof BoolOutput) && !(node instanceof MathFinish)) {
         requireValue(child, "child of " + node.getClass().getSimpleName());
       }
       // A boolean output writes the output's two bitmaps itself, so it is a root or nothing.
