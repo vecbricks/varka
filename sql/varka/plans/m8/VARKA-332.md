@@ -1111,8 +1111,9 @@ this part's edit nor generated, is a stop: report it.
 and one dated line: "*Landed on 28 November 2026 or later by cherry-pick onto master
 (`VARKA-332.md` 11.4).*"
 
-**The gate.** `dev/varka_ops/AGENTS.md`, "Opening or fixing a pull request", steps 1 to 5; the
-lead opens the pull request and dispatches the option matrix on it.
+**The gate.** `dev/varka_ops/AGENTS.md`, "Opening or fixing a pull request", steps 1 to 6: this
+is a sheet of the later form (`M8/BUILD_SHEETS.md`, its opening paragraph), so the builder opens
+the pull request, and the lead dispatches the option matrix on it.
 
 **Done when** step 3 and step 4 print what they say, the gate passes and the option matrix is
 green. **Not here:** a proof file, a sweep, `PLAN.md`, and the Spark-level fuzzer: until row
@@ -1983,7 +1984,8 @@ Each is written in the file named; read it there.
   `sql/varka/.agents/pull-requests.md`; the gate: `dev/varka_ops/AGENTS.md`.
 - What not to do: do not edit a generated file by hand (`casts.tsv`, `casts_fused.tsv`,
   `census.tsv`, `coverage.json`, `emitted_bytes.json`, `casts.smt2`); do not run the 2^32 sweeps
-  beside another heavy job; do not push or open a pull request (the lead does).
+  beside another heavy job; do not `git push` by hand: the builder of a part opens its pull
+  request with `open-pr.sh` (`dev/varka_ops/AGENTS.md`), and the lead dispatches the matrix.
 
 ## 14. Stale against the tree, found while planning (28 November 2026)
 

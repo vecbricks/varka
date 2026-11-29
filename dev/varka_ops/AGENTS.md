@@ -8,9 +8,9 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 - **CI is the gate, not the laptop** (the owner, 25 November 2026): the Build and the option
   matrix verify a push. Locally: `/code-review high` and `pre-pr-slot.sh <worktree>`, a smoke
   test of the branch's own suites whose stamp the push scripts ask for (the owner, 28 November
-  2026: "It must not repeat entire CI."; its steps are in `README.md`). Run it in the background
-  and wait for its exit. When CI reports a generated file stale, run
-  `dev/varka_regen_generated.sh --all`. `--full`, the full gate, is for when CI cannot run or
+  2026: "It must not repeat entire CI."; its steps are in `README.md`). Run it in the foreground
+  (`sql/varka/AGENTS.md`, "Processes"), from your own worktree. When CI reports a generated file
+  stale, run `dev/varka_regen_generated.sh --all`. `--full`, the full gate, is for when CI cannot run or
   the owner asks.
 - **Review once, then stamp.** `/code-review high` with the branch name, one triaged fix round,
   then `mark-reviewed.sh` on that round's head. Do not review to zero findings.
