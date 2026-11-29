@@ -1594,7 +1594,7 @@ asks it of every port, so it is done, by the lead (11.6). One question is left.
 ### 11.8 Outcome of the parts of this section
 
 To be written by each part. 345e opens row 345's text in `PLAN.md` with: "**Started** (*<date>*:
-345e built on `varka-345e-log1p-r2`, PR #<n> open: `log1p`'s port, `VarkaMathPort.log1p`, bit for
+345e built on `varka-345e-log1p-r2`, PR #1877 open: `log1p`'s port, `VarkaMathPort.log1p`, bit for
 bit `StrictMath.log1p` and `vfdlibm` 0.2.0 at 2, 4 and 8 lanes; five ports exist; left: the binding
 check's runs recorded, 345f)"; the lead writes "merged as #<n>" in place of "PR #<n> open" at the
 merge. The lead adds two lines: the summary of the 512-bit run of `VarkaMathPortSuite` on 345e's
