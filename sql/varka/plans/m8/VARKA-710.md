@@ -1,10 +1,11 @@
 # VARKA-710: decline two day-time and NTZ forms at two 64-bit lanes, where the row path is faster
 
 *Planned on 29 November 2026, for a builder that has only this file and the repository's
-`AGENTS.md` files. Its code facts were checked on master `ad31bccb12d`. No JVM was started for this
-plan; section 7 lists what only a JVM settles, with the command that settles it. Part 710a is
-a Sonnet-class build; 710b is the lead's (a runner rerun, on the owner's word); 710c is built only
-if 710b says so.*
+`AGENTS.md` files; drafted by a Sonnet-class planner in a trial and finished by a review round.
+Its code facts were checked on master `ad31bccb12d`. No JVM was started for this plan; section 7
+lists what only a JVM settles, with the command that settles it. Part 710a is a Sonnet-class
+build; 710b is the lead's (the runner reruns, on the owner's word, one of them row 612's second
+128-bit run); 710c is built only if 710b says so.*
 
 ## 1. Where this came from
 
@@ -38,8 +39,12 @@ it. Checked on master `ad31bccb12d`:
    `ownLongCheck` (`:637`) only matches an `IntArith` of the form's own operation, an `IntNeg`
    under `abs`'s blend or a product's `GuardedRange`. The quotient is `halfUpDivLong`
    (`VarkaNodeCompiler.java:1168`), which builds no `FAIL` or `NULL` node: `floorDivLong`, wrapping
-   `IntArith`, a `BitOp` and, for a divisor that is not a power of two, a `ConstDivide` (`:1190`;
-   a power of two is a shift, `:1189`). So no check is there to refuse, and the reason of
+   `IntArith`, `BitOp`s and `ConstDivide`s. Every quotient starts with `floorDivLong(x,
+   MICROS_PER_DAY)` (`:1175`), a `ConstDivide` by the day's odd part, 10,546,875 (`:1077-1095`);
+   the biased remainder is then divided by `|k|`, by a second `ConstDivide` (`:1190`) unless `|k|`
+   is a power of two, which is a shift (`:1189`). So `dt / 2` and `dt * 1.5` (whose `/ 2` is that
+   shift) divide by a long constant once, and `dt / 24` and `dt / 1.5` (a `/ 3`) twice. No check
+   is there to refuse, and the reason of
    `TWO_LANE_CHECK_REASON` (`VarkaKernelPlan.java:252`, "its overflow test is a long-lane mask")
    would be false for it.
 2. **`make_timestamp_ntz(d, tm)` is reached by nothing either.**
@@ -55,9 +60,10 @@ it. Checked on master `ad31bccb12d`:
    `requireKernel` runs each `WHOLE` section's every batch as a kernel, so the 0.70x and 0.68x are
    kernels against the row path and not a fallback.
 4. **The literal date form is a different shape.** `makeTimestampNtz` takes `date instanceof
-   Literal` to `new WidenLane(d.get())` (`:928`) and a column to `ntzMidnightDay(d.get())`, the
-   range guard. The rewritten `CAST(tm AS TIMESTAMP_NTZ)` carries a literal date
-   (`VarkaTimeCompiler.java:336-345`), has no guard, and reads 1.17x and 0.93x: under the 1.3x a
+   Literal` to `new WidenLane(d.get())` (`:929`) and a column to `ntzMidnightDay(d.get())`, the
+   range guard. Both forms divide the time's nanoseconds by 1000, one `ConstDivide`. The
+   rewritten `CAST(tm AS TIMESTAMP_NTZ)` carries a literal date (the cast arm,
+   `VarkaTimeCompiler.java:337-345`), has no guard, and reads 1.17x and 0.93x: under the 1.3x a
    claim needs, a direction only, so it stays fused.
 
 What the check would have rejected: a row that asked to refuse "a checked add" through
@@ -65,16 +71,33 @@ What the check would have rejected: a row that asked to refuse "a checked add" t
 and the mask reason would be wrong for `dt / 24`); and one that declined the decimal branch
 `dt / 1.5` now, with no number for it.
 
-**What is not known, and no document says.** Why `dt / 24` loses. The row says the quotient "has no
-overflow check"; the 128-bit run does not say which node costs. The differing node between
-`dt * 1.5` (0.93x and 0.89x; `d = 2`, a shift) and `dt / 24` (0.70x; `d = 24`, a `ConstDivide`) is
-the divide by a constant that is not a power of two, which suggests it, but one divisor of each
-kind is not a measurement. So the reasons of 3.1 and 3.2 name what was measured, never a cause,
-and question 1 of section 10 asks whether to measure a power of two.
+**What the width audit shows, and what is not known.** The committed census of C2's refusals at
+128 bits (`sql/varka/width_audit.json`, `widths."128"`, taken on the laptop) does not tell the
+losses from the wins by what C2 refuses. `dt / 24` refuses 8 operations, a subset of the 12 that
+`dt * 1.5` (0.93x and 0.89x) refuses. `CAST(ntz AS TIME(3))`, row 709's loss (0.68x and 0.72x),
+refuses the same 8, and so does `CAST(ntz AS TIME(6))`, the shape of the section `CAST(ntz AS
+TIME)`, which reads 1.15x and 1.25x. What the losing day-time and time forms carry and their
+neighbours do not is a second long `ConstDivide`: `dt / 24` divides by 10,546,875 and by 24, `dt *
+1.5` by 10,546,875 alone; `CAST(ntz AS TIME(3))` by 10,546,875 (`microsOfDay`) and by `10^6`,
+`CAST(ntz AS TIME(6))` by 10,546,875 alone. `make_timestamp_ntz` has another pattern: both date
+forms divide once (the nanoseconds by 1000), and the audit's `make_timestamp_ntz(d, t)` refuses
+one operation more than its `make_timestamp_ntz(DATE'2021-06-01', t)`, `comp/1` (12 against 11),
+the compare of the date's range guard. The column form loses with nulls (0.68x); the literal
+form, the shape of `CAST(t AS TIMESTAMP_NTZ)`, does not (1.17x and 0.93x). One pair of forms per
+pattern is a correlation, not a measurement of a node. So the reasons of 3.1 and 3.2 name the
+measured pattern (a second long constant divide; the range guard), never a cause, and 710b
+measures `dt / 2`, a quotient that divides once, to test the first pattern (question 1).
+
+**Row 709.** Row 709, `CAST(ntz AS TIME(p))` for `p < 6`, the other long constant division at two
+lanes, says that whichever of rows 709 and 710 lands second reads the first's finding before it
+starts. Row 709 is filed and not started, so this row is expected to land first: its finding for
+row 709 is the paragraph above and 710b's reading of `dt / 2`, which section 9 records. Row 709's
+own first step, the 128-bit assembly from `dev/varka_emit.sh "CAST(ntz AS TIME(3))" --columns
+ntz:timestamp_ntz --asm --width=16`, is the reading that would name the node (question 3).
 
 ## 3. The design
 
-### 3.1 `dt / k` for an integral literal declines at two lanes
+### 3.1 `dt / k` declines at two lanes where `|k|` is not a power of two
 
 `VarkaIntervalCompiler.dayTimeDivide` (`:758`) runs, in order: the divisor-type decline, the
 non-literal declines, the NULL decline, the fraction (`num`, `den`), the zero decline (`:793`), the
@@ -84,32 +107,49 @@ decline, with its reason, still wins over it, and no literal or long slot has be
 decline leaves nothing to truncate, unlike `twoLaneMeasured`):
 
 ```java
-    // An integral divisor above 1 that divides a day is a day split by halfUpDivLong, which
-    // ran slower than the row path at two 64-bit lanes: dt / 24 reads 0.70x (VARKA-710). A
-    // decimal divisor takes the same ratio and stays fused until its own reading.
+    // An integral divisor whose magnitude is not a power of two makes halfUpDivLong divide by a
+    // long constant twice, by a day's odd part and by the divisor, and dt / 24 ran slower than
+    // the row path at two 64-bit lanes (VARKA-710), where dt * 1.5, which divides once, did not.
+    // A power of two divides once and stays fused, as does a decimal divisor until it is
+    // measured.
     if (!(l.value() instanceof Decimal) && sink.declinesTwoLaneChecks()) {
       long[] fraction = dayTimeFraction(num, den);
-      if (fraction != null && fraction[1] > 1) {
+      if (fraction != null && Long.bitCount(fraction[1]) > 1) {
         return sink.decline(VarkaKernelPlan.TWO_LANE_DAY_TIME_DIVIDE_REASON, m);
       }
     }
 ```
 
-`dayTimeFraction` is `null` for a divisor that does not divide a day (`dt / 7`): that form keeps
-its own decline from `dayTimeByRatio` (row 30), at both widths. `fraction[1] > 1` leaves `dt / 1`
-fused: it is the operand and builds no division. `dt / -1` has already declined above. `Decimal`
-and `VarkaKernelPlan` are imported in the file (`:65`, `:45`).
+For an integral `k` the fraction is `+-1 / |k|`, so `fraction[1]` is `|k|`. `Long.bitCount(...) >
+1` is "not a power of two": it leaves `dt / 1` (`2^0`, the operand, no division), `dt / 2`, `dt /
+-2` and `dt / 1024` fused, and declines `dt / 24`, `dt / 3` and `dt / 86400000000` (whose second
+divide is by the whole day, `:1190` with `m = D`). `dayTimeFraction` is `null` for a divisor that
+does not divide a day (`dt / 7`): that form keeps its own decline from `dayTimeByRatio` (row 30), at
+both widths. `dt / -1` has already declined above. `Decimal` and `VarkaKernelPlan` are imported in
+the file (`:65`, `:45`), and `l` is the pattern variable of the non-literal decline, in scope after
+it.
 
 The reason constant goes in `VarkaKernelPlan.java` directly after `TWO_LANE_CHECK_REASON` (`:252`):
 
 ```java
-  /** The refusal of a day-time interval divided by an integral literal at two long lanes. */
+  /**
+   * The refusal of a day-time interval divided by an integral literal whose magnitude is not a
+   * power of two, at two long lanes (VARKA-710).
+   */
   public static final String TWO_LANE_DAY_TIME_DIVIDE_REASON = "a day-time interval divided by "
-      + "an integral literal, on an x86 host whose 64-bit species have two lanes or fewer: the "
-      + "fused kernel measured slower than the row path there (VARKA-710)";
+      + "an integral literal that is not a power of two, on an x86 host whose 64-bit species "
+      + "have two lanes or fewer: the fused quotient divides by a long constant twice, and that "
+      + "form ran slower than the row path there (VARKA-710)";
 ```
 
-It states the measurement and no cause (2, last paragraph).
+It states the measured pattern and no cause (2, the audit paragraph).
+
+**Alternative: every integral divisor above 1, as the row words it.** The row's plain `if` would
+also decline `dt / 2`, which divides once, like `dt * 1.5`, which holds 0.93x and 0.89x. That
+declines with no number a form the one pattern on record says does not lose, against
+`VarkaKernelPlan.hostRefusal`'s rule that "this refusal follows the measured losses"
+(`VarkaKernelPlan.java:362-364`). The lead chose the narrower condition (question 1), and 710a adds
+the section `dt / 2` so that 710b measures it.
 
 **Alternative: build the form and decline it after, as `twoLaneMeasured` does.** Its decline would
 then appear only where the form would otherwise fuse, so an unsupported operand keeps its own
@@ -124,10 +164,9 @@ operand's, which no answer shows.
 midnight range. Directly after it, before `compileNode` of the date, add:
 
 ```java
-    // A date column's day is range-guarded and its midnight added to the time with a checked
-    // add on the long lane, which ran slower than the row path at two 64-bit lanes (VARKA-710).
-    // A date literal, the form a rewritten CAST(time AS TIMESTAMP_NTZ) carries, has no guard
-    // and stays fused.
+    // A date that is not a literal is range-guarded on the long lane, and that form ran slower
+    // than the row path at two 64-bit lanes (VARKA-710). A date literal, the form a rewritten
+    // CAST(time AS TIMESTAMP_NTZ) carries, has no guard, did not lose, and stays fused.
     if (!(date instanceof Literal) && sink.declinesTwoLaneChecks()) {
       return sink.decline(VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON, si);
     }
@@ -140,10 +179,14 @@ same guard under it. A `NULL` date literal is a `Literal` and stays as it is. Th
 the first:
 
 ```java
-  /** The refusal of make_timestamp_ntz over a date column at two long lanes. */
+  /**
+   * The refusal of make_timestamp_ntz over a date that is not a literal, at two long lanes
+   * (VARKA-710).
+   */
   public static final String TWO_LANE_NTZ_MAKE_REASON = "make_timestamp_ntz over a date that "
       + "is not a literal, on an x86 host whose 64-bit species have two lanes or fewer: the "
-      + "fused kernel measured slower than the row path there (VARKA-710)";
+      + "fused form guards the date's range on the long lane, and that form ran slower than the "
+      + "row path there (VARKA-710)";
 ```
 
 The no-null section's 1.10x is given up with the decline; it is under the margin a claim needs.
@@ -155,21 +198,27 @@ The classes list which sections fuse, and fail the run when a plan differs from 
 - `VarkaDayTimeIntervalBaselineBenchmark.sections(boolean declinesLongConditions)` already takes the
   session's refusal. Its `dt / 24` section, `Fusion.WHOLE` today (`:198`), becomes the same
   `checked` class as `dt * 3` (`declinesLongConditions ? Fusion.NONE : Fusion.WHOLE`; the local is
-  named for checks, the comment above it says why `dt / 24` joins it). A new section directly after
-  it: `dt / 1.5`, `"SELECT " + dt + " / 1.5 AS a" + from`, `Fusion.WHOLE` at both widths. That is
-  the section `VARKA-612.md` 9.4 owes.
+  named for checks, the comment above it says why `dt / 24` joins it). Two new sections directly
+  after it, both `Fusion.WHOLE` at both widths: `dt / 1.5`, `"SELECT " + dt + " / 1.5 AS a" +
+  from`, the section `VARKA-612.md` 9.4 owes; and `dt / 2`, `"SELECT " + dt + " / 2 AS a" +
+  from`, the quotient that divides once, which the lead's answer to question 1 asks 710b to
+  measure.
 - `VarkaTimestampNtzFieldsBaselineBenchmark.sections()` has no refusal parameter and lists
   `make_timestamp_ntz(d, tm)` as `fuses = true` at every width (`:215-216`), so after 3.2 its
   fuse check would fail the 128-bit run. It becomes `sections(boolean declinesTwoLaneChecks)`, the
   `make_timestamp_ntz(d, tm)` section's `fuses` flag is `!declinesTwoLaneChecks`, and the
   benchmark reads the flag as the day-time class does
-  (`VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions()`, `:244` of that
-  file). **Row 710 does not name this class's change; the done-when's rerun needs it.**
+  (`VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions()`, `:244` of the
+  day-time class). **Row 710 does not name this class's change; the done-when's rerun needs it.**
 
 ### 3.4 What is deliberately unchanged
 
 - `dt / 1.5` and every decimal divisor: fused at both widths, until 710b's reading (10, question 2;
   710c).
+- `dt / 2` and every integral divisor whose magnitude is a power of two: fused at both widths,
+  until 710b's reading of `dt / 2` (10, question 1).
+- A product by a decimal whose denominator is not a power of two (`dt * 0.07`, `7 / 100`) also
+  divides twice, and stays fused: unmeasured, it is `twoLaneMeasured`'s as row 612 left it.
 - `dt * 1.5` and `dt * 3`: `twoLaneMeasured` as row 612 left them.
 - `CAST(tm AS TIMESTAMP_NTZ)` and `make_timestamp_ntz(<date literal>, tm)`: fused at both widths.
 - `dt / 1` and `dt / 7`: as they are (3.1).
@@ -189,17 +238,17 @@ None: no kernel is emitted or changed at two lanes, and none at four lanes and w
 | file | what |
 |---|---|
 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaKernelPlan.java` | two reason constants after `TWO_LANE_CHECK_REASON`; the javadoc of `hostRefusal` (`:368`) |
-| `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaIntervalCompiler.java` | the decline of 3.1; the javadoc of `dayTimeDivide` and the comment at `:225` |
+| `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaIntervalCompiler.java` | the decline of 3.1; the javadocs of `dayTimeDivide` and `twoLaneMeasured`, the comment at `:225` |
 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaTimeCompiler.java` | the decline of 3.2, one import |
 | `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/DeclineSink.java`, `VarkaExpressionCompiler.java`, `varka/VarkaAdmission.java` | prose that lists what the setting declines (rule 4 and 8) |
 | `sql/catalyst/src/main/scala/org/apache/spark/sql/internal/SQLConf.scala` | the same list in the doc of `VARKA_DECLINE_TWO_LANE_CONDITIONS` (`:3609`) |
 | `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/VarkaExpressionCompilerSuite.scala` | a new test after `:3702` |
-| `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaDayTimeIntervalBaselineBenchmark.java` | the section `dt / 1.5`, `dt / 24`'s class, the class javadoc |
-| `sql/core/src/test/scala/org/apache/spark/sql/execution/benchmark/VarkaDayTimeIntervalBaselineQueriesSuite.scala` | `resultTypes`, the class lists |
-| `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampNtzFieldsBaselineBenchmark.java` | `sections(boolean)` |
+| `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaDayTimeIntervalBaselineBenchmark.java` | the sections `dt / 1.5` and `dt / 2`, `dt / 24`'s class, the class and `sections` javadocs |
+| `sql/core/src/test/scala/org/apache/spark/sql/execution/benchmark/VarkaDayTimeIntervalBaselineQueriesSuite.scala` | `resultTypes`, the class lists, the comment on the checked arms |
+| `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaTimestampNtzFieldsBaselineBenchmark.java` | `sections(boolean)`, the class javadoc |
 | `sql/core/src/test/scala/org/apache/spark/sql/execution/benchmark/VarkaTimestampNtzFieldsBaselineQueriesSuite.scala` | its three callers of `sections()` |
 | `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaTwoLaneDefault128Suite.java` | a date column in the checks table, one new test |
-| `sql/varka/plans/m8/results/VARKA-612-refused.txt`, `sql/varka/width_audit.json`, `docs/sql-varka.md`, the census files | regenerated, never edited |
+| `sql/varka/plans/m8/results/VARKA-612-refused.txt` (the census file), `sql/varka/width_audit.json`, `docs/sql-varka.md` | regenerated, never edited |
 | `sql/varka/plans/m8/PLAN.md`, this file | the row's state and section 9 |
 
 Trees (rule 5, `git ls-files`): all of `VarkaKernelPlan`, the three compilers, `DeclineSink` and
@@ -211,25 +260,26 @@ already runs with `ownJvm = true`, and the catalyst suite compiles but does not 
 ## 5. Tests, and what each is for
 
 - `VarkaExpressionCompilerSuite`, new test (8, step 5), in the form of "a checked bigint operation
-  declines on a two-lane host, its wrapping forms fuse there": `dt / 24`, `dt / -24`,
-  `dt / 86400000000` and `dt / 2` have exactly the new reason at the two-lane admission and none at
-  `NO_HOST_REFUSAL`; `dt / 1`, `dt / 1.5` and `dt * 1.5` have none at either; `dt / 7` and `dt /
-  -1` have their old reasons at both (the order of 3.1); `make_timestamp_ntz(d, t6)` has the NTZ
-  reason at two lanes and none at the other; with a date literal it has none at either, and with a
-  literal day outside the midnight range its own old reason at both. It catches a decline that
-  reaches the controls, one that shadows an older reason, and one that leaks to the wide
-  admission.
+  declines on a two-lane host, its wrapping forms fuse there": `dt / 24`, `dt / -24`, `dt / 3`
+  and `dt / 86400000000` have exactly the new reason at the two-lane admission and none at
+  `NO_HOST_REFUSAL`; `dt / 1`, `dt / 2`, `dt / -1024`, `dt / 1.5` and `dt * 1.5` have none at
+  either; `dt / 7` and `dt / -1` have their old reasons at both (the order of 3.1);
+  `make_timestamp_ntz(d, t6)` has the NTZ reason at two lanes and none at the other; with a date
+  literal it has none at either, and with a literal day outside the midnight range its own old
+  reason at both. It catches a decline that reaches a power of two or the controls, one that
+  shadows an older reason, and one that leaks to the wide admission.
 - `VarkaTwoLaneDefault128Suite`, new test (8, step 10): through the session at the 128-bit
   defaults, a projection holding `dt / 24`, `make_timestamp_ntz(d, t)` and five entries that fuse
-  (`dt / 1.5`, `dt * 1.5`, two blends, and `t + dts`) has exactly entries 0 and 1 declined, each
-  with its reason, answers as Varka off does, names both reasons in `EXPLAIN` and serves batches;
-  and a second query holding `CAST(t AS TIMESTAMP_NTZ)` beside an entry that fuses names neither
-  reason. It is the one test that shows `CAST` still fuses at two lanes through the rewrite
+  (`dt / 1.5`, `dt / 2`, `dt * 1.5`, a blend, and `t + dts`) has exactly entries 0 and 1
+  declined, each with its reason, answers as Varka off does, names both reasons in `EXPLAIN` and
+  serves batches; and a second query holding `CAST(t AS TIMESTAMP_NTZ)` beside two entries that
+  fuse has no declined entry, its entry 0 (the cast) a `FusedOutput`, and names neither reason. It
+  is the one test that shows `CAST` still fuses at two lanes through the rewrite
   (`ComputeCurrentTime`), which a catalyst suite has no way to apply.
 - `VarkaDayTimeIntervalBaselineQueriesSuite` (step 7) and
   `VarkaTimestampNtzFieldsBaselineQueriesSuite` (step 9): each class's lists at both refusal
   settings, so the next change to how a section fuses fails a pull request and not the runner.
-  The first also runs the new section on both sessions and compares answers.
+  The first also runs the two new sections on both sessions and compares answers.
 - Fixtures that move: none. Both vector widths: the catalyst test and the benchmark suites are
   independent of the lane count (the refusal is a setting); the session test runs at the
   128-bit defaults by its own flags.
@@ -237,8 +287,10 @@ already runs with `ownJvm = true`, and the catalyst suite compiles but does not 
 ## 6. The measurement
 
 710a measures nothing: its forms have no kernel at two lanes, and the 256-bit forms are unchanged.
-710b is the measurement, on an EPYC 7763 at `-XX:MaxVectorSize=16`: both baseline classes, the
-whole class, dispatched by the lead on the owner's word after 710a merges.
+710b is the measurement, on an EPYC 7763, dispatched by the lead on the owner's word after 710a
+merges: both baseline classes at `-XX:MaxVectorSize=16`, the whole class, and the day-time class
+again at 256 bits. The day-time 128-bit run is also row 612's second 128-bit run, the one its step
+3 waits for (`VARKA-612.md` 9.6): the three checked arms are `NONE` in it as in the first.
 
     gh workflow run benchmark.yml -R vecbricks/varka --ref master \
       -f class=VarkaDayTimeIntervalBaselineBenchmark -f jdk=25 -f generate-tpcds=false \
@@ -246,27 +298,40 @@ whole class, dispatched by the lead on the owner's word after 710a merges.
     gh workflow run benchmark.yml -R vecbricks/varka --ref master \
       -f class=VarkaTimestampNtzFieldsBaselineBenchmark -f jdk=25 -f generate-tpcds=false \
       -f expected-cpu="AMD EPYC 7763" -f extra-java-options=-XX:MaxVectorSize=16
+    gh workflow run benchmark.yml -R vecbricks/varka --ref master \
+      -f class=VarkaDayTimeIntervalBaselineBenchmark -f jdk=25 -f generate-tpcds=false \
+      -f expected-cpu="AMD EPYC 7763"
 
 (`-Dvarka.baseline.fuseCheck=false` is not needed: 3.3 makes each class's list exact at both
-widths.) The control rows are the day-time class's `dt * 1.5`, the blend `CASE WHEN` and
+widths.) The 256-bit day-time run is there because 710a adds two sections to the class: without
+it `dt / 1.5` and `dt / 2` have no 256-bit number, the row's "fuse at four lanes" would rest on the
+plan check alone, and the committed 256-bit file would list fewer sections than the class. It also
+shows that the decline moved no 256-bit section. The NTZ class gains no section, so its 256-bit
+file stays. The control rows are the day-time class's `dt * 1.5`, the blend `CASE WHEN` and
 `extract(DAY FROM dt)`, and the NTZ class's other twelve sections: none changes class.
 
 ### 6.1 Predictions, registered before the run
 
-1. `dt / 24` and `make_timestamp_ntz(d, tm)` read 1.0X, within 0.9X to 1.1X, at both densities:
-   both arms then run the row path, so the ratio is the noise (row 612's 9.6 saw 0.99x for the
-   declined filter control).
-2. `dt / 1.5` reads under 0.8X at both densities, so 710c is built. The reason: its ratio `2 / 3`
-   makes `halfUpDivLong` divide by 3, a `ConstDivide`, as `dt / 24` does (2); `dt * 1.5`, whose
-   division by 2 is a shift, reads 0.89x to 0.93x. This is a guess from one pair of forms.
-3. Every other section of both files moves by under 15% against the committed 128-bit files, and
-   `CAST(tm AS TIMESTAMP_NTZ)` stays 1.17x and 0.93x within the noise of a pair (14% has been seen
-   from noise alone, `skills/benchmarking.md`).
-4. The added test time of 710a is under 20 s: one catalyst test over a dozen compiles, one session
-   test of two queries over cached 20,000-row views, and two sections of benchmark list checks. At
-   VARKA-243's observed ratio of 2 for a new suite's own sessions the session test is the bulk,
-   about 10 s (the calibration table, `dev/varka_calibration.py`); its suite already starts the
-   sessions.
+1. `dt / 24` and `make_timestamp_ntz(d, tm)` read 1.0X at 128 bits, within 0.9X to 1.1X, at both
+   densities: both arms then run the row path, so the ratio is the noise (row 612's 9.6 saw 0.99x
+   for the declined filter control).
+2. `dt / 1.5` reads under 0.8X at 128 bits at both densities, so 710c is built. The reason: its
+   ratio `2 / 3` makes `halfUpDivLong` divide by a long constant twice, as `dt / 24` does (2).
+   This is a guess from the one pattern on record.
+3. `dt / 2` reads at least 0.8X at 128 bits at both densities, as `dt * 1.5` does (0.93x, 0.89x):
+   it divides once. If it reads under 0.8X at either density, the pattern of 2 is wrong, and 710c
+   widens 3.1's condition to every integral divisor above 1, the row's wording.
+4. At 256 bits `dt / 1.5` and `dt / 2` win, each at least 2X without nulls (`dt / 24` read 3.7X
+   there), and every other section of the day-time file moves by under 15% against the committed
+   256-bit file.
+5. Every other section of both 128-bit files moves by under 15% against the committed 128-bit
+   files, and `CAST(tm AS TIMESTAMP_NTZ)` stays 1.17x and 0.93x within the noise of a pair (14%
+   has been seen from noise alone, `skills/benchmarking.md`).
+6. The added test time of 710a is under 20 s: one catalyst test over about twenty compiles, one
+   session test of two queries over cached 20,000-row views, and four sections of benchmark list
+   checks. At VARKA-243's observed ratio of 2 for a new suite's own sessions the session test is
+   the bulk, about 10 s (the calibration table, `dev/varka_calibration.py`); its suite already
+   starts the sessions.
 
 ## 7. Risks
 
@@ -276,34 +341,36 @@ widths.) The control rows are the day-time class's `dt * 1.5`, the blend `CASE W
 2. **A section's class differs from 3.3's.** `requireSection` plans the query under the session; the
    first run of the two queries suites is the proof.
 3. **The width audit moves more than two rows.** `width_audit.json`'s 128 section is that host's
-   census; the two rows move from `per-lane: ...` to `declined: <reason>`. If another row moves,
-   the decline reached a form 3.4 says it does not.
-4. **`dt / 2` is declined unmeasured.** A power of two is a shift, which may not lose; 3.1 declines
-   it with the rest on the row's word, and question 1 asks.
+   census; the two rows' lists of `not supported: ...` lines become one `declined: <reason>` line
+   each. If another row moves, the decline reached a form 3.4 says it does not.
+4. **A power of two may lose too.** `dt / 2` stays fused at two lanes on the pattern of 2 alone,
+   with no number of its own; 6.1's prediction 3 tests it in 710b, and 710c declines it if it
+   loses.
 5. **The census file's count.** `VARKA-612-refused.txt` counts "31 of 555 value rows refused", and
    a row of `make_timestamp_ntz` or `dt /` it did not list would also move; the expected change is
    exactly two added rows, `dt / 24` and `make_timestamp_ntz(d, t)`, from 31 to 33.
 6. **Midnight.** A query holding `CAST(... AS TIMESTAMP_NTZ)` compared across two sessions can
    differ over a midnight; 5's second query compares no answer for that reason.
 
-What only a JVM settles: risks 1 to 3 and 5, by the commands of 8 (3 to 6); prediction 2 only by the
-runner.
+What only a JVM settles: risks 1 to 3 and 5, by the commands of 8.1 (2 to 4); predictions 1 to 5
+only by the runner.
 
 ## 8. Sequencing
 
 Three parts, in this order, each its own pull request: 710a (the build, a code pull request, so
-the owner merges it), 710b (the lead's rerun, a results-only pull request), 710c (only if 6.1's
-prediction 2 holds, on the lead's word after 710b). 710b waits on 710a being merged; 710c on 710b.
+the owner merges it), 710b (the lead's rerun, a results-only pull request, which is also row 612's
+second 128-bit run), 710c (only if 6.1's prediction 2 holds or its prediction 3 fails, on the
+lead's word after 710b). 710b waits on 710a being merged; 710c on 710b.
 
 ### 8.1 Part 710a, the build sheet
 
-- **Title:** `[VARKA-710] Decline dt / k and make_timestamp_ntz over a date at two 64-bit lanes`
+- **Title:** `[VARKA-710] Decline dt / k and make_timestamp_ntz over a date at two long lanes`
   (79 characters).
 - **Branch:** `varka-710a-two-lane-declines`, from `origin/master`. **Builder:** Sonnet-class.
-- **Size:** about 230 counted lines (`dev/varka_msg_check.py size`): step 1 about 14, step 2 about 12,
-  step 3 about 9, step 4 about 22, step 5 about 38, step 6 about 20, step 7 about 14, step 8 about
-  20, step 9 about 8, step 10 about 55, step 11 about 3, the plan's row and section 9 about 15.
-  Stop at 340.
+- **Size:** about 260 counted lines (`dev/varka_msg_check.py size`): step 1 about 18, step 2 about
+  18, step 3 about 9, step 4 about 22, step 5 about 42, step 6 about 26, step 7 about 16, step 8
+  about 22, step 9 about 8, step 10 about 62, step 11 about 3, the plan's row and section 9 about
+  15. Stop at 360.
 
 Every sbt line runs from the worktree's root as
 
@@ -317,10 +384,13 @@ none), and is done when the log (`target/bg/<name>.log`) prints `[success]`. Cal
 on the laptop whose CPU `width_audit.json` names (`AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M`); on
 any other CPU it skips that file and says so, which is a stop here.
 
-**Step 0.** `git worktree add --no-track -b varka-710a-two-lane-declines
-../varka-710a-two-lane-declines origin/master`, and `dev/varka_precommit.sh --install-hook` in it.
-`dev/varka_task_new.sh 710 --part 710a` makes the same (this file has no `--part` table yet, so the
-script may refuse: then use the first line).
+**Step 0.** From the main checkout, origin/master's copy of the script (`sql/varka/AGENTS.md`, "A
+row that already has a plan", step 4): `git show origin/master:dev/varka_task_new.sh >
+<scratch>/task_new.sh && bash <scratch>/task_new.sh 710 --part 710a --dry-run`, then the same
+without `--dry-run`. It reads this sheet's `**Branch:**` line on origin/master (so the plan's
+pull request must have merged first) and makes
+`../varka-710a-two-lane-declines` on that branch from `origin/master`, hooks installed. If it
+refuses the branch as held, stop and report.
 
 **B0, the premises, before any edit.** Each prints what it says, or stop and report:
 
@@ -333,7 +403,8 @@ script may refuse: then use the first line).
 3. `grep -c 'public static final String TWO_LANE_CHECK_REASON'
    sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaKernelPlan.java`
    prints `1`.
-4. `git grep -c 'TWO_LANE_DAY_TIME_DIVIDE_REASON\|TWO_LANE_NTZ_MAKE_REASON'` prints nothing.
+4. `git grep -c 'TWO_LANE_DAY_TIME_DIVIDE_REASON\|TWO_LANE_NTZ_MAKE_REASON' -- ':!sql/varka/plans'`
+   prints nothing (the plans name both constants, so they are left out).
 5. `grep -n 'out.add(new Section("dt / 24" + density' -A1
    sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaDayTimeIntervalBaselineBenchmark.java`
    prints the section with `Fusion.WHOLE` on the second line.
@@ -344,60 +415,71 @@ script may refuse: then use the first line).
    sql/core/benchmarks/VarkaDayTimeIntervalBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`
    prints `1`: the committed 128-bit files stay as they are in this part.
 
-**Steps.**
+**Steps.** Line numbers are those of master `ad31bccb12d`; find each place by its quoted text,
+which may wrap across source lines (grep its first few words).
 
 1. `VarkaKernelPlan.java`: directly after the `TWO_LANE_CHECK_REASON` constant (it ends with
-   `"Java fallback";`), add the two constants of 3.1 and 3.2, each with its one-line javadoc, in
-   that order. In the javadoc of `hostRefusal` (the paragraph "A check on the long lane is not
-   refused here"), after "the day-time interval arithmetic ({@code
-   VarkaIntervalCompiler.twoLaneMeasured}, VARKA-612)", add ", the day-time division by an integral
-   literal and `make_timestamp_ntz` over a date that is not a literal (VARKA-710)", keeping the
-   lines under 100 columns.
+   `"Java fallback";`), add the two constants of 3.1 and 3.2, each with its javadoc, in that
+   order. In the javadoc of `hostRefusal` (the paragraph "A check on the long lane is not refused
+   here", `:368`), after "the day-time interval arithmetic ({@code
+   VarkaIntervalCompiler.twoLaneMeasured}, VARKA-612)", add ", the day-time quotient by an
+   integral literal that is not a power of two and {@code make_timestamp_ntz} over a date that is
+   not a literal (VARKA-710)", keeping the lines under 100 columns.
 2. `VarkaIntervalCompiler.java`, `dayTimeDivide`: the block of 3.1, directly before
    `return dayTimeByRatio(m.interval(), num, den, m, inputs, literals, sink);`. In its javadoc,
    after "and any other divisor declines naming row 30, whose constant division claims it.", add
    "On a host whose 64-bit species have two lanes or fewer ({@link
-   DeclineSink#declinesTwoLaneChecks}) an integral divisor above 1 declines with
-   {@link VarkaKernelPlan#TWO_LANE_DAY_TIME_DIVIDE_REASON}; a decimal one fuses (VARKA-710)." In
-   the comment at `:225-226`, "The add, subtract, abs and product below are the forms measured
-   slower than the row path on the two-lane host (VARKA-612), so there a checked one declines
-   (twoLaneMeasured)." gains: " The quotient by an integral literal declines in `dayTimeDivide`
-   itself (VARKA-710)."
+   DeclineSink#declinesTwoLaneChecks}) an integral divisor whose magnitude is not a power of two
+   declines with {@link VarkaKernelPlan#TWO_LANE_DAY_TIME_DIVIDE_REASON}; a power of two and a
+   decimal divisor fuse (VARKA-710)." In the comment at `:225-226`, "The add, subtract, abs and
+   product below are the forms measured slower than the row path on the two-lane host
+   (VARKA-612), so there a checked one declines (twoLaneMeasured)." gains: " The quotient by an
+   integral literal that is not a power of two declines in dayTimeDivide itself (VARKA-710)." In
+   the javadoc of `twoLaneMeasured` (`:653-665`), after "unmeasured, they fuse at both widths.",
+   add "The quotient by an integral literal that is not a power of two declines in {@link
+   #dayTimeDivide}, which does not ask this method (VARKA-710)."
 3. `VarkaTimeCompiler.java`: the import and the block of 3.2.
-4. Prose that lists what the setting declines (rules 4 and 8): `DeclineSink.declinesTwoLaneChecks`'s
-   javadoc (it names "the checked day-time interval arithmetic measured slower there (VARKA-612)"),
-   `VarkaExpressionCompiler`'s javadoc of `compilePartial` and the comment at its `admission`
-   field (both name the same), and `VarkaAdmission`'s class javadoc and `@param
-   declineTwoLaneConditions`: each gains "and the forms of VARKA-710 (a day-time interval divided
-   by an integral literal, `make_timestamp_ntz` over a date that is not a literal)", reworded to
-   fit the paragraph and under 100 columns. `SQLConf.scala`, the doc of
-   `VARKA_DECLINE_TWO_LANE_CONDITIONS`, whose last sentences read "On the same hosts a projection's
-   checked BIGINT +, -, *, negation or abs ... the LEGACY forms stay fused.": insert before "A test
-   that checks two-lane kernels' answers sets it false." the sentence " The measured day-time
-   interval forms decline there too: the checked sum, difference, abs and product, and the
-   quotient by an integral literal, and make_timestamp_ntz over a date column." The conf's text is
-   not rendered anywhere (`.internal()`), so no generated file moves for it.
+4. Prose that lists what the setting declines (rules 4 and 8): the javadoc of `DeclineSink`'s
+   admission constructor (`:127-131`, "the measured day-time interval arithmetic decline") and
+   `DeclineSink.declinesTwoLaneChecks`'s javadoc (`:155-161`; it names "the checked day-time
+   interval arithmetic measured slower there (VARKA-612)"),
+   `VarkaExpressionCompiler`'s javadoc of `compilePartial` (`:162`) and the comment above its
+   `admission` field (`:584-588`), both naming the same, and `VarkaAdmission`'s class javadoc
+   (`:28`) and `@param declineTwoLaneConditions` (`:42`): each gains "and the forms of VARKA-710 (a
+   day-time interval divided by an integral literal that is not a power of two, {@code
+   make_timestamp_ntz} over a date that is not a literal)", reworded to fit the paragraph and under
+   100 columns (in a `//` comment, without `{@code}`). `SQLConf.scala`, the doc of
+   `VARKA_DECLINE_TWO_LANE_CONDITIONS` (`:3609`), whose last sentences read "On the same hosts a
+   projection's checked BIGINT +, -, *, negation or abs ... the LEGACY forms stay fused.": insert
+   before "A test that checks two-lane kernels' answers sets it false." the sentence " The
+   day-time interval forms measured slower there decline too: the checked sum, difference, abs
+   and product, the quotient by an integral literal that is not a power of two, and
+   make_timestamp_ntz over a date that is not a literal." The conf's text is not rendered anywhere
+   (`.internal()`), so no generated file moves for it.
 5. `VarkaExpressionCompilerSuite.scala`: directly after the test "a checked bigint operation
    declines on a two-lane host, its wrapping forms fuse there" (it ends with the assert of
-   `MultiplyDTInterval(SubtractTimestamps(ntz, ntz), Literal(1))`), add
+   `MultiplyDTInterval(SubtractTimestamps(ntz, ntz), Literal(1))`, `:3701`), add
 
-        test("a day-time quotient by an integral literal and make_timestamp_ntz over a date " +
-            "decline on a two-lane host") {
+        test("a day-time quotient by a divisor that is not a power of two and " +
+            "make_timestamp_ntz over a date decline on a two-lane host") {
           val twoLane = new VarkaAdmission(java.util.Set.of(), true)
           def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
             VarkaExpressionCompiler.declines(Seq(out(e)), withLong, VarkaEmitOptions.DEFAULTS,
               admission).asScala.values.map(_.reason).toSeq
           def dec(v: String): Literal = Literal(BigDecimal(v))
+          // A divisor whose magnitude is not a power of two divides by a long constant twice.
           val divides = Seq(DivideDTInterval(dt, Literal(24)),
-            DivideDTInterval(dt, Literal(-24.toShort)),
-            DivideDTInterval(dt, Literal(86400000000L)), DivideDTInterval(dt, Literal(2)))
+            DivideDTInterval(dt, Literal(-24.toShort)), DivideDTInterval(dt, Literal(3)),
+            DivideDTInterval(dt, Literal(86400000000L)))
           for (e <- divides) {
             assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_DAY_TIME_DIVIDE_REASON), e)
             assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
           }
-          // A decimal divisor, a divisor of one and the products fuse; a divisor that does not
+          // A power of two, one among them, divides once; a decimal divisor waits for its own
+          // reading; the products are twoLaneMeasured's. All fuse. A divisor that does not
           // divide a day, or -1, keeps its own reason at both widths.
-          val fused = Seq(DivideDTInterval(dt, Literal(1)), DivideDTInterval(dt, dec("1.5")),
+          val fused = Seq(DivideDTInterval(dt, Literal(1)), DivideDTInterval(dt, Literal(2)),
+            DivideDTInterval(dt, Literal(-1024.toShort)), DivideDTInterval(dt, dec("1.5")),
             MultiplyDTInterval(dt, dec("1.5")), MultiplyDTInterval(dt, Literal(1)))
           for (e <- fused) {
             assert(reasons(e, twoLane).isEmpty, e)
@@ -420,42 +502,63 @@ script may refuse: then use the first line).
           assert(old.head != VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON)
         }
 
-   (`dt`, `d`, `t6` and `withLong` are the suite's own, `:3350`, `:61`, `:3349`, `:3355`.
-   `DateType` and `MakeTimestampNTZ` are imported already. Break any line past 100 columns.)
+   (`dt`, `d`, `t6` and `withLong` are the suite's own: `:3350`, `:61`, `:3349` and `:3355` on
+   master `ad31bccb12d`. `DateType`, `MakeTimestampNTZ`, `VarkaAdmission` and `VarkaKernelPlan`
+   are imported already. Break any line past 100 columns. The `val old` inside the last `for`
+   and the one after it are separate scopes, as written; keep both.)
 6. `VarkaDayTimeIntervalBaselineBenchmark.java`: in `sections(boolean)`, `dt / 24`'s last argument
    `Fusion.WHOLE` becomes `checked`, and directly after that section add
 
         out.add(new Section("dt / 1.5" + density,
             "SELECT " + dt + " / 1.5 AS a" + from, Map.of(), Fusion.WHOLE));
+        out.add(new Section("dt / 2" + density,
+            "SELECT " + dt + " / 2 AS a" + from, Map.of(), Fusion.WHOLE));
 
-   In the comment above `Fusion checked`, after "(VARKA-612).", add " The quotient by an integral
-   literal joins them (VARKA-710): its decline is not a check's, but the 128-bit run put it
-   with them." In the class javadoc: the list "the product by an integral literal, ...  the
-   quotient {@code dt / 24}, whose divisor divides a day" gains ", the quotient by a decimal
-   {@code dt / 1.5}"; the sentence listing the fused sections (`dt + dt2 - dt`, `abs(dt)`, `dt * 3`,
-   `dt * 1.5`, `dt / 24` and `extract(DAY FROM dt)`) gains `dt / 1.5`; and the paragraph that
-   ends "so {@code dt + dt2 - dt}, {@code abs(dt)} and {@code dt * 3} are {@code NONE} there too"
-   becomes "... {@code dt * 3} and {@code dt / 24} are {@code NONE} there too (VARKA-710)".
-7. `VarkaDayTimeIntervalBaselineQueriesSuite.scala`: `resultTypes` gains a sixth `Seq(dayTime)`
-   in its first line (`Seq(dayTime), Seq(dayTime), Seq(dayTime), Seq(dayTime), Seq(dayTime),`
-   becomes six of them, the new one being `dt / 1.5`'s; line breaks as the file's). In the test
-   "every section of the day-time interval baseline runs, and both sessions answer alike",
-   `val checked = Seq("dt + dt2 - dt", "abs(dt)", "dt * 3")` stays, and the next line, `val
-   projections = ...`, becomes
+   In the comment above `Fusion checked`, after "(VARKA-612).", add " The quotient by 24 joins
+   them (VARKA-710): its decline is not a check's, but it divides by a long constant twice, and
+   the 128-bit run put it with them; dt / 2 divides once and stays fused." Four javadoc passages
+   name what fuses or what the refusal declines; each changes:
+   - the class javadoc's list of sections (`:33-36`): directly after "the quotient {@code dt /
+     24}, whose divisor divides a day" and before its ";", insert ", the quotient by a decimal,
+     {@code dt / 1.5}, and by a power of two, {@code dt / 2}";
+   - its list of the fused sections (`:44-46`), "{@code dt * 1.5}, {@code dt / 24} and
+     {@code extract(DAY FROM dt)}", becomes "{@code dt * 1.5}, {@code dt / 24}, {@code dt / 1.5},
+     {@code dt / 2} and {@code extract(DAY FROM dt)}";
+   - "the checked three of them on a four-lane host only (below)" (`:60-61`) becomes "the
+     checked three of them and {@code dt / 24} on a four-lane host only (below)";
+   - "so {@code dt + dt2 - dt}, {@code abs(dt)} and {@code dt * 3} are {@code NONE} there too."
+     (`:75-77`) becomes "so {@code dt + dt2 - dt}, {@code abs(dt)} and {@code dt * 3} are
+     {@code NONE} there too, and so is {@code dt / 24}, whose quotient divides by a long constant
+     twice (VARKA-710).";
+   - the javadoc of `sections(boolean)` (`:172-177`), which ends "a projection holding a check on
+     the long lane, which {@code dt + dt2 - dt}, {@code abs(dt)} and {@code dt * 3} are", gains ",
+     and the quotient {@code dt / 24}, which the same session declines (VARKA-710)".
+7. `VarkaDayTimeIntervalBaselineQueriesSuite.scala`: `resultTypes`'s first line, five
+   `Seq(dayTime)`, becomes seven, the two new ones being `dt / 1.5`'s and `dt / 2`'s (line breaks
+   as the file's). In the test "every section of the day-time interval baseline runs, and both
+   sessions answer alike", `val checked = Seq("dt + dt2 - dt", "abs(dt)", "dt * 3")` stays, and
+   the next line, `val projections = ...`, becomes
 
         val declined = checked :+ "dt / 24"
-        val projections = checked ++ Seq("dt * 1.5", "dt / 24", "dt / 1.5", "extract(DAY FROM dt)")
+        val projections = checked ++
+          Seq("dt * 1.5", "dt / 24", "dt / 1.5", "dt / 2", "extract(DAY FROM dt)")
 
    and `refusedDensity`'s `checked.exists(c => ...)` becomes `declined.exists(c => ...)`. The
-   comment above lists the checked three: add "and the quotient by an integral literal
-   (VARKA-710)", and the sentence "the range guard of dt * 1.5 is under its half-up divide, a form
-   the refusal leaves fused until it is measured" becomes "... of dt * 1.5 and dt / 1.5 is under
-   its half-up divide ...". (`refused`, a few lines down, is a different name; do not reuse it.)
+   comment above them (`:144-149`) reads "The three checked arms hold a check on the long lane,
+   which the refusal below leaves to the row path (VARKA-612). The others fuse at both widths: the
+   extract has no check, and the range guard of dt * 1.5 is under its half-up divide, a form the
+   refusal leaves fused until it is measured." It becomes "The three checked arms hold a check on
+   the long lane, which the refusal below leaves to the row path (VARKA-612), and dt / 24, which
+   divides by a long constant twice, is left there too (VARKA-710). The others fuse at both
+   widths: the extract has no check, the range guard of dt * 1.5 and dt / 1.5 is under its
+   half-up divide, a form the refusal leaves fused until it is measured, and dt / 2 divides
+   once." (`refused`, a few lines down, is a different name; do not reuse it.)
 8. `VarkaTimestampNtzFieldsBaselineBenchmark.java`: `static List<Section> sections()` becomes
-   `sections(boolean declinesTwoLaneChecks)`, its javadoc gains "a class that lists
-   `make_timestamp_ntz(d, tm)` fused only where the session does not decline it (VARKA-710)", and
-   the section's last argument `true` becomes `!declinesTwoLaneChecks`. In `runBenchmarkSuite`, after
-   the loop that creates the views, add
+   `sections(boolean declinesTwoLaneChecks)`; its javadoc, "Every section, in the order they run:
+   each null density, then each form.", gains " {@code make_timestamp_ntz(d, tm)} is listed fused
+   only where the session does not decline two-lane checks (VARKA-710)."; and the section's last
+   argument `true` becomes `!declinesTwoLaneChecks`. In `runBenchmarkSuite`, after the loop that
+   creates the views, add
 
         List<Section> sections = sections(
             VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions());
@@ -463,62 +566,94 @@ script may refuse: then use the first line).
    and both `for (Section s : sections())` become `for (Section s : sections)`; add
    `import org.apache.spark.sql.execution.VarkaSessionEmit;` between the imports of
    `org.apache.spark.sql.VarkaBenchmark` and `org.apache.spark.sql.internal.SQLConf`. In the class
-   javadoc, "No section is listed today; each step lists the sections it fuses" stays, and
-   after the sentence ending "the same class and the same labels time the fused code." add "Under
-   a session that declines two-lane checks, `make_timestamp_ntz(d, tm)` is not listed (VARKA-710)."
+   javadoc, "No section is listed today; each step lists the sections it fuses, so the same class
+   and the same labels time the fused code." (`:62-63`) is false already, every section being
+   listed: it becomes "Each step of VARKA-340 listed the sections it fused, and every section is
+   listed, so the same class and the same labels time the fused code; under a session that
+   declines two-lane checks {@code make_timestamp_ntz(d, tm)} is not (VARKA-710)."
 9. `VarkaTimestampNtzFieldsBaselineQueriesSuite.scala`: its calls at `:153` and `:212` become
-   `sections(false)`, and the one inside `forEachTwoLaneRefusal { declines =>` becomes
+   `sections(false)`, and the one inside `forEachTwoLaneRefusal { declines =>` (`:180`) becomes
    `sections(declines)`; its comment "The listing holds with the two-lane condition refusal
    (VARKA-503) off ... and on, as the benchmark's 128-bit companion runs, so both are checked."
-   gains "; the list differs by `make_timestamp_ntz(d, tm)` (VARKA-710)".
-10. `VarkaTwoLaneDefault128Suite.java`: in `checksTableSql`, add to the select list
-    `d, dn` (and the matching expressions) so the table has a date column:
-    `date_from_unix_date(cast(pmod(hash(id, 10), 20000) as int)) as d` in the inner select
-    (after `as ntz`, with a comma) and `case when id %% 10 = 7 then null else d end as dn` beside
-    the other `n` columns; the outer select list becomes `dt, dt2, dts, t, ntz, d,` (the first
-    line). Then, after `longLaneChecksDecline`, add a test `measuredLongLaneFormsDecline`, in its
-    form: `assumeTrue(varka != null, ...)`; for each of `""` and `"n"` build
+   (`:166-167`) gains "; the list differs by make_timestamp_ntz(d, tm) (VARKA-710)".
+10. `VarkaTwoLaneDefault128Suite.java`: in `checksTableSql`, add a date column and its null copy:
+    `date_from_unix_date(cast(pmod(hash(id, 10), 20000) as int)) as d` in the inner select (after
+    `as ntz`, with a comma), `case when id %% 10 = 7 then null else d end as dn` after the `ntzn`
+    line (with a comma on that line), and `d` in the outer select's first line, which becomes
+    `select dt, dt2, dts, t, ntz, d,`. Its javadoc's column list gains "{@code d}, a date between
+    1970 and 2024;" before "and {@code dtn}", and the null list becomes "{@code dtn}, {@code tn},
+    {@code ntzn} and {@code dn}". Then, after `longLaneChecksDecline`, add a test in its form:
+
+        @Test
+        @DisplayName("a day-time quotient that divides twice and make_timestamp_ntz over a date "
+            + "column are the row path's at the default, and CAST(time AS TIMESTAMP_NTZ) fuses")
+        void measuredLongLaneFormsDecline() {
+
+    with a comment saying why (the 128-bit run, VARKA-710; five fused entries against two
+    declined keep the node under VARKA-613's rule), then `assumeTrue(varka != null, "not x86:
+    the refusal does not apply");` and, for each `n` of `""` and `"n"`, the query
 
         "SELECT dt" + n + " / 24 AS a, make_timestamp_ntz(d" + n + ", t" + n + ") AS b, dt" + n
-            + " / 1.5 AS c, dt" + n + " * 1.5 AS e, CASE WHEN dt" + n + " > dt2 THEN dt" + n
-            + " ELSE dt2 END AS f, CASE WHEN dt" + n + " < dt2 THEN dt" + n + " ELSE dt2 END AS g,"
-            + " t" + n + " + dts AS h FROM two_lane_checks"
+            + " / 1.5 AS c, dt" + n + " / 2 AS e, dt" + n + " * 1.5 AS f, CASE WHEN dt" + n
+            + " > dt2 THEN dt" + n + " ELSE dt2 END AS g, t" + n + " + dts AS h"
+            + " FROM two_lane_checks"
 
-    run it on both sessions and compare the sorted answers as the sibling does; assert the node's
-    `partial.declines().keySet()` is `Set.of(0, 1)`, `declines().get(0).reason()` is
-    `VarkaKernelPlan.TWO_LANE_DAY_TIME_DIVIDE_REASON` and `declines().get(1).reason()` is
-    `VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON`; entries 2 to 6 are `FusedOutput`; `EXPLAIN`
-    (`FormattedMode$.MODULE$`) contains both reasons; `numVarkaBatches` is positive. A second
-    query, `"SELECT CAST(t" + n + " AS TIMESTAMP_NTZ) AS a, t" + n + " + dts AS b, CASE WHEN dt" +
-    n + " > dt2 THEN dt" + n + " ELSE dt2 END AS c FROM two_lane_checks"`, asserts only: one
-    projection node, `numVarkaBatches` positive, and an `EXPLAIN` that contains neither new
-    reason. (Copy the sibling's helpers: `sorted`, `collectProjections`; its `@Test` and
-    `@DisplayName` form; a `@DisplayName` that says what the sibling's says for these forms.)
-    Extend the class javadoc's sentence on projections by "a day-time quotient and
-    `make_timestamp_ntz` over a date column (VARKA-710)".
-11. The plan: row 710 of `sql/varka/plans/m8/PLAN.md` opens with `**Started**` and says "built on
-    `varka-710a-two-lane-declines`, PR #<n> open" once the pull request exists (the builder writes
-    that only after the lead opens it; before that, "710a built, not pushed"); the lead writes
-    "merged as #<n>". This file's section 9 gets a heading `### 9.1 Part 710a`, saying what was
-    built, the commands' results, 6.1's prediction 4 scored, and anything that went differently.
+    run on both sessions with the sorted answers compared, and the node found, as the sibling
+    does; then assert `partial.declines().keySet()` is `Set.of(0, 1)`,
+    `partial.declines().get(0).reason()` is `VarkaKernelPlan.TWO_LANE_DAY_TIME_DIVIDE_REASON` and
+    `partial.declines().get(1).reason()` is `VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON`;
+    `partial.specs().get(k) instanceof VarkaOutputSpec.FusedOutput` for `k` from 2 to 6; the
+    `EXPLAIN` (`FormattedMode$.MODULE$`) contains both reasons; and `numVarkaBatches` is
+    positive. A second query in the same loop,
 
-Hand-kept lists (rules 4 and 8): the tables of `ADDING_AN_EXPRESSION.md` and `ADDING_AN_OPTION.md`
-stay (no expression, option or IR record is added, and the setting is not an emit option);
-`VarkaFamily`'s descriptions and the docs' math paragraph stay (what fuses is the same at wide
-lanes); the prose lists above are step 4; `skips.tsv` stays (no test pins a default).
+        "SELECT CAST(t" + n + " AS TIMESTAMP_NTZ) AS a, t" + n + " + dts AS b, CASE WHEN dt" + n
+            + " > dt2 THEN dt" + n + " ELSE dt2 END AS c FROM two_lane_checks"
+
+    is collected on the Varka session only (its answer reads the current date, risk 6) and
+    asserts: one projection node; `partial.declines().isEmpty()`; `partial.specs().get(0)
+    instanceof VarkaOutputSpec.FusedOutput`, the cast; `numVarkaBatches` positive; and an
+    `EXPLAIN` that contains neither new reason. (Use the class's helpers `sorted` and
+    `collectProjections`, as the sibling does.) The class javadoc's sentence on projections, "a
+    boolean output over a decimal column (VARKA-596) and a checked day-time interval entry
+    (VARKA-612)", becomes "a boolean output over a decimal column (VARKA-596), a checked day-time
+    interval entry (VARKA-612), and a day-time quotient that divides twice and {@code
+    make_timestamp_ntz} over a date column (VARKA-710)".
+11. The plan: row 710 of `sql/varka/plans/m8/PLAN.md` opens with `**Filed**`; insert before it,
+    after the row's `| 710 | `, the text: **Started** (<date>, 710a built on
+    `varka-710a-two-lane-declines`, not pushed; `VARKA-710.md` 9.1), the state word in bold and
+    the names in backticks as shown, then a space; the lead adds the pull request's number once
+    it opens and "merged as #<n>" once it merges. In this file's section 9, replace the line "Empty until the parts land. ..." by
+    "6.1's predictions are scored here one by one, part by part." and add under it a heading
+    `### 9.1 Part 710a`, saying what was built, each command's result, 6.1's prediction 6 scored
+    (the added time is the sum of the new tests' durations in the `testOnly` logs of commands 3
+    and 4, `- <test name> (<n> milliseconds)`), and anything that went differently.
+
+Hand-kept lists (rules 4 and 8): the prose that lists what the refusal declines is step 4, and in
+the two benchmark classes and the queries suite every passage that names "the checked three" or
+what fuses is in steps 6 to 9 (the day-time class javadoc at `:33-36`, `:44-46`, `:60-61` and
+`:75-77`, its `sections` javadoc at `:172-177`, the queries suite's comment at `:144-149`, the NTZ
+class's `:62-63`). The tables of `ADDING_AN_EXPRESSION.md` and `ADDING_AN_OPTION.md` stay (no
+expression, option or IR record is added, and the setting is not an emit option); `VarkaFamily`'s
+descriptions and the docs' math paragraph stay (what fuses is the same at wide lanes);
+`skips.tsv` stays (no test pins a default).
 
 **The commands, in order.**
 
 1. `catalyst/Test/compile`, then `sql/Test/compile`.
-2. `dev/varka_regen_generated.sh --all` (bare; the exit status 0; its first line must not say "no
-   JVM regeneration owed", which would mean it found nothing changed). Then `git diff --stat`
-   lists `sql/varka/width_audit.json`, `docs/sql-varka.md`,
-   `sql/varka/plans/m8/results/VARKA-612-refused.txt`; and in `width_audit.json` only the `128`
-   entries of `dt / 24` and `make_timestamp_ntz(d, t)` move, each to a single `declined: ...` line
-   with the new reason; in the census file two lines are added, `Day-time interval arithmetic`
-   `dt / 24` and the time family's `make_timestamp_ntz(d, t)`, and its header reads `33 of 555`;
-   in the docs the two rows' last cell reads `not emitted: <the reason>`. `coverage.json`,
-   `emitted_bytes.json`, `types.tsv` and the casts files do not move. Anything else: stop.
+2. `dev/varka_regen_generated.sh --all` (bare), exit status 0. With `--all` its first line says
+   whether the JVM steps run: it must read `varka regen: running the JVM steps: ...`. A first line
+   `varka regen: skipping the JVM steps: ...` (`dev/varka_regen_generated.sh:79`) means it found
+   no input changed, and a line `skipping width_audit.json` means the wrong CPU: either is a stop.
+   ("no JVM regeneration owed", `:132`, is printed second, after a skip; `m8/BUILD_SHEETS.md` 5,
+   `:77`, looks for it on the first line, which a skip under `--all` never prints, and another
+   pull request fixes that.) Then `git diff --stat` lists `sql/varka/width_audit.json`,
+   `docs/sql-varka.md`, `sql/varka/plans/m8/results/VARKA-612-refused.txt`; in `width_audit.json`
+   only the `128` entries of `dt / 24` and `make_timestamp_ntz(d, t)` move, each to a single
+   `declined: ...` line with the new reason; in the census file two lines are added, `Day-time
+   interval arithmetic` `dt / 24` and the time family's `make_timestamp_ntz(d, t)`, and its
+   header reads `33 of 555`; in the docs the two rows' last cell reads `not emitted: <the
+   reason>`. `coverage.json`, `emitted_bytes.json`, `types.tsv` and the casts files do not move.
+   Anything else: stop.
 3. `catalyst/testOnly *VarkaExpressionCompilerSuite *VarkaCoverageSuite *VarkaWidthAuditSuite
    *VarkaEmittedBytesSuite *VarkaTimestampNtzCastSuite *VarkaEmitterIntervalCastSuite`: no failed
    test. (`VarkaWidthAuditSuite` and `VarkaCoverageSuite` pass only after command 2.)
@@ -526,11 +661,12 @@ lanes); the prose lists above are step 4; `skips.tsv` stays (no test pins a defa
    *VarkaTimestampNtzFieldsBaselineQueriesSuite *VarkaTwoLaneDefault128Suite
    *VarkaPartialDeclineSuite`: no failed test. `VarkaTwoLaneDefault128Suite` runs its tests in a
    child JVM and cancels off x86; a canceled run is a failed step.
-5. The planted check, once, reverted with `git checkout --` before the next command: in step 2 flip
-   `fraction[1] > 1` to `fraction[1] > 0`; `catalyst/testOnly *VarkaExpressionCompilerSuite -- -z
-   "a day-time quotient by an integral literal"` must fail, its first failure naming
-   `DivideDTInterval(dt, 1)` (the one it now declines). Then in step 3 replace
-   `!(date instanceof Literal)` by `true`: the same test must fail on the literal-date line.
+5. The planted checks, each reverted with `git checkout --` of its file before the next: in step
+   2's block replace `Long.bitCount(fraction[1]) > 1` by `fraction[1] > 1`; `catalyst/testOnly
+   *VarkaExpressionCompilerSuite -- -z "a day-time quotient by a divisor"` must fail in the
+   `fused` loop, its first failure naming the quotient by 2 (the power of two it now declines).
+   Then in step 3's block replace `!(date instanceof Literal)` by `true`: the same test must fail
+   on the literal-date line.
 6. `dev/varka_bg.sh start gate -- dev/varka_ops/pre-pr-slot.sh <worktree>`, waited on as above:
    `pre-pr: passed on <sha>`.
 
@@ -540,60 +676,79 @@ and report the branch, the commit, each command's result and the size count. The
 opens the pull request, and gets the owner's merge.
 
 **Stop rules,** beside `m8/BUILD_SHEETS.md` section 8's: a B0 line that does not print what it says;
-command 2 moving a file or a row that it names no; a test failing that the steps do not name; the
-two queries suites listing a section other than as 3.3 says; a size count over 340.
+command 2 skipping its JVM steps or moving a file or a row that it does not name; a test failing
+that the steps do not name; the two queries suites listing a section other than as 3.3 says; a
+size count over 360.
 
 **Done when** merged with a green Build and option matrix: both reasons appear at the two-lane
-admission and only there; `CAST(tm AS TIMESTAMP_NTZ)` fuses at both widths (the session test);
-and `dev/varka_regen_generated.sh --all` has regenerated the census, the width audit and the docs.
+admission and only there, and `dt / 2` fuses at both; `CAST(tm AS TIMESTAMP_NTZ)` fuses at both
+widths (the session test); and `dev/varka_regen_generated.sh --all` has regenerated the census,
+the width audit and the docs.
 
-**Not here.** The 128-bit rerun (710b), the second pull request for `dt / 1.5` (710c), row 612's
-step 3 done-when (its second 128-bit run), and row 709's `CAST(ntz AS TIME(3))`.
+**Not here.** The runner reruns (710b, which is also row 612's second 128-bit run), the second
+pull request for `dt / 1.5` or `dt / 2` (710c), and row 709's `CAST(ntz AS TIME(3))`.
 
-### 8.2 Part 710b, the rerun (the lead's, on the owner's word)
+### 8.2 Part 710b, the reruns (the lead's, on the owner's word)
 
-After 710a merges: the two dispatches of 6 on master. Land each run's file in the runner-named
-128-bit results file with its provenance (`dev/varka_bench_sections.py restore`, whose header
-describes it, or the whole file when the class's section list changed, as 9.6 of row 612 did), and
-check `dev/varka_quote_check.py`. Read: `dt / 24` and `make_timestamp_ntz(d, tm)` at 1.0X within
-20% at both densities (the done-when); record `dt / 1.5`'s first reading. A results-only pull
-request, merged by the lead once green. If `dt / 1.5` reads past 20% slower by best time at either
-density, 710c.
+- **Branch:** `varka-710b-reruns`, from `origin/master` after 710a merged.
 
-### 8.3 Part 710c, `dt / 1.5` declines too (only if 710b says so)
+After 710a merges: the three dispatches of 6 on master. The day-time 128-bit dispatch is row 612's
+second 128-bit run, the one `VARKA-612.md` 9.6 keeps for its step 3, so no separate run is made
+for row 612. Land each run's file in the runner-named results file with its provenance (the whole
+file for the day-time class at both widths, since its section list changed, as 9.6 of row 612
+did; `dev/varka_bench_sections.py restore`, whose header describes it, for the NTZ file), and check
+`dev/varka_quote_check.py`. Read and score 6.1's predictions 1 to 5: `dt / 24` and
+`make_timestamp_ntz(d, tm)` at 1.0X within 20% at both densities (the done-when); `dt / 1.5` and
+`dt / 2`, their first readings at both widths; and, in `VARKA-612.md` 9, step 3 of row 612 by the
+minimums of its two 128-bit runs. A results-only pull request, merged by the lead once green. If
+`dt / 1.5` reads past 20% slower by best time at either density, or `dt / 2` does, 710c.
 
-A second pull request, `varka-710c-decimal-divide-decline`, on the lead's word. Its sheet is 8.1's
-steps 2 and 5 to 7, small:
+### 8.3 Part 710c, a decline that 710b's readings ask for (only if 710b says so)
 
-1. `VarkaIntervalCompiler.dayTimeDivide`: in 3.1's block, the condition `!(l.value() instanceof
-   Decimal)` goes, so a decimal divisor with `fraction[1] > 1` declines too, with the same constant
-   (a decimal divisor `2.0`, whose fraction is `1 / 2`, then declines as `dt / 2` does); the
-   comment says which reading put the decimal form in.
-2. The tests: step 5's `dt / 1.5` moves from the fused list to the declined; step 10's query keeps
-   its entries but entry 2 (`dt / 1.5`) joins the declined ones, `Set.of(0, 1, 2)`.
-3. `VarkaDayTimeIntervalBaselineBenchmark`: `dt / 1.5`'s class becomes `checked`; the queries suite's
-   `declined` list gains it.
-4. `dev/varka_regen_generated.sh --all`: `width_audit.json` and the docs row of `dt / 1.5`, and a
-   third added line in the census file.
-5. A third 128-bit dispatch of the day-time class by the lead; it reads `dt / 1.5` at 1.0X.
+A second code pull request, `varka-710c-divide-decline`, on the lead's word. Its sheet is 8.1's
+steps 2 and 5 to 7, small, in one or both of two forms:
+
+1. If `dt / 1.5` lost: in 3.1's block the condition `!(l.value() instanceof Decimal)` goes, so a
+   decimal divisor whose fraction's denominator is not a power of two declines too, with the same
+   constant, whose text loses "integral" (a decimal `2.0`, `1 / 2`, stays fused as `dt / 2` does).
+   Step 5's `dt / 1.5` moves to the declined list; step 10's entry 2 joins the declined ones.
+2. If `dt / 2` lost: the condition `Long.bitCount(fraction[1]) > 1` becomes `fraction[1] > 1`,
+   every integral divisor above 1, the row's wording; the reason drops "that is not a power of
+   two". Step 5's `dt / 2` and `dt / -1024` move to the declined list; step 10's entry 3 joins
+   the declined ones (then four declined against three fused, so the test adds a fused entry to
+   stay under VARKA-613's rule).
+3. Either way: the comment says which reading put the form in;
+   `VarkaDayTimeIntervalBaselineBenchmark` lists the section as `checked`, and the queries
+   suite's `declined` list gains it;
+   `dev/varka_regen_generated.sh --all` moves `width_audit.json`, the docs and the census file
+   for each newly declined row; and a further 128-bit dispatch of the day-time class by the lead
+   reads the form at 1.0X.
 
 ## 9. Outcome
 
-Empty until the parts land. 6.1's four predictions are scored there one by one.
+Empty until the parts land. 6.1's six predictions are scored there one by one.
 
 ## 10. Questions for the owner
 
 1. **Which integral divisors decline: all above 1, or only those that are not a power of two.**
-   Recommended: all above 1, as the row says. Only `dt / 24` was measured, and the one form with
-   a shift, `dt * 1.5`, lost less (2). A power of two (`dt / 2`, `dt / 1024`) may fuse fast, and
-   declining it costs only two-lane hosts a win. I cannot decide it: the number is missing, and
-   measuring needs a runner dispatch, which is the owner's. If the answer is "measure first": add the section `dt / 2` in 710a (about 8
-   lines and a `resultTypes` entry), and 710b's run decides the divisors of 710c's condition.
+   *Answered by the lead on 29 November 2026, the default here, open to the owner:* only those
+   that are not a power of two, which divide by a long constant twice, and 710a adds the section
+   `dt / 2` so that 710b measures one that divides once. The row words it as every integral
+   divisor; but only `dt / 24` was measured, the form that divides once (`dt * 1.5`) holds 0.93x
+   and 0.89x, and `hostRefusal`'s rule is that "this refusal follows the measured losses"
+   (`VarkaKernelPlan.java:362-364`). If the owner wants the row's wording, it is 710c's second
+   form, about ten lines, with or without 710b's number.
 2. **`dt / 1.5`'s threshold.** The row's 20% (by best time, at either density) is applied as
-   written. Recommended: keep it. It differs from the 1.3x that states one run's loss, because the
-   row follows row 612's step 3, so a form between 1.2x and 1.3x slower declines on a number that
-   one run does not establish; 710b may then ask for a second run first. The owner's call whether a
-   result in that band declines.
-3. **The reasons name no cause.** Recommended: as 3.1 and 3.2 have them. If the owner wants the
-   mechanism in the text, someone has to read the 128-bit code of `ConstDivide` and the guard first
-   (a `-XX:+PrintAssembly` or `dev/varka_inlining_cliff.sh` job), which this row does not do.
+   written, and to `dt / 2` too. Recommended: keep it. It differs from the 1.3x that states one
+   run's loss, because the row follows row 612's step 3, so a form between 1.2x and 1.3x slower
+   declines on a number that one run does not establish; 710b may then ask for a second run
+   first. The owner's call whether a result in that band declines.
+3. **The reasons name the measured pattern, not a node.** Recommended: as 3.1 and 3.2 have them,
+   "divides by a long constant twice" and "guards the date's range on the long lane", the pattern
+   the width audit and the two 128-bit files show (2), with no cause. The node that costs the time
+   is row 709's question: its first step reads the 128-bit assembly of `CAST(ntz AS TIME(3))`
+   (`dev/varka_emit.sh ... --asm --width=16`), a form whose loss carries the same second long
+   divide. Whichever of rows 709 and 710 lands second reads the other's finding, so if row 709
+   names the node first, its finding reaches these reasons through 710c or a follow-up, and if
+   this row lands first, row 709 starts from section 2 and 710b's `dt / 2`. No `--asm` read is
+   made in this row.

@@ -390,6 +390,10 @@ step 3's minimums.
 *Filed on 28 November 2026:* the two declines are row 710's, with the section `dt / 1.5` that
 9.4 owes. This row keeps the second 128-bit run, and its done-when waits on row 710.
 
+*29 November 2026:* the second 128-bit run waits for row 710 to merge and is row 710's part 710b
+(`VARKA-710.md` 8.2), its day-time dispatch at `-XX:MaxVectorSize=16`, with the three checked arms
+`NONE` as in the first.
+
 ## Decisions taken while the owner was away (20 November 2026)
 
 1. **Question 10.1: the tree check.** Taken as recommended (3.1), because the brief has the plan's
