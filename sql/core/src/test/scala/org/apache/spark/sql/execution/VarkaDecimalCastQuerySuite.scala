@@ -19,6 +19,7 @@ package org.apache.spark.sql.execution
 
 import org.apache.spark.sql.Row
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
+import org.apache.spark.sql.execution.VarkaMaybeThrows.Answered
 import org.apache.spark.sql.types.{DataType, DecimalType, StructField, StructType}
 
 /**
@@ -147,6 +148,45 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
   test("a decimal cast to BIGINT truncates toward zero in every mode") {
     for (c <- decimalColumns) {
       checkProjection(s"CAST($c AS BIGINT)")
+    }
+  }
+
+  test("a computed DECIMAL(18, 15) of 127.999999999999999 narrows to 127 under ANSI and TRY, " +
+      "Varka on and off, as vanilla Spark truncates it exactly since SPARK-60843") {
+    // VARKA-350.md 11.4 step 1. x + z is a sum of two scales, which vanilla Spark builds
+    // BigDecimal-backed; before #1708 that value narrowed through the double, 128.0, and the
+    // cast overflowed. Catches a kernel, or a residual cast over a fused sum, that rounds the
+    // fraction up, and a Varka answer that differs from vanilla's.
+    val sums = "varka_decimal_sums"
+    val schema = StructType(Seq(StructField("x", DecimalType(17, 15)),
+      StructField("z", DecimalType(2, 0))))
+    val data = Seq(Row(dec("99.999999999999999"), dec("28")),
+      Row(dec("-99.999999999999999"), dec("-29")), Row(null, dec("0")))
+    Seq(spark, varkaSpark).foreach { session =>
+      session.createDataFrame(session.sparkContext.parallelize(data, 1), schema)
+        .createOrReplaceTempView(sums)
+      session.catalog.cacheTable(sums)
+    }
+    try {
+      val forms = Seq(
+        ("ANSI", true, s"SELECT CAST(x + z AS TINYINT) AS a FROM $sums"),
+        ("TRY", true, s"SELECT try_cast(x + z AS TINYINT) AS a FROM $sums"),
+        ("TRY", false, s"SELECT try_cast(x + z AS TINYINT) AS a FROM $sums"),
+        ("TRY over a fused sum", true,
+          s"SELECT try_cast(s AS TINYINT) AS a, s FROM (SELECT x + z AS s FROM $sums)"))
+      for ((mode, ansi, query) <- forms) {
+        withAnsi(ansi) {
+          withClue(s"$mode, ANSI $ansi: $query") {
+            checkSparkAnswerMaybeThrows(query) match {
+              case Answered(rows) =>
+                assert(rows.map(_.get(0)).toSet === Set[Any](127.toByte, -128.toByte, null))
+              case r => fail(s"expected 127, -128 and null, both raised $r")
+            }
+          }
+        }
+      }
+    } finally {
+      Seq(spark, varkaSpark).foreach(_.catalog.uncacheTable(sums))
     }
   }
 
