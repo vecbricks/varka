@@ -29,7 +29,7 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 - **Never print the environment** (`env`, `printenv`, `set`): it holds tokens.
 - **Wait on outputs, not by fast polling.** A gate ends with `pre-pr: passed on <sha>` or
   `pre-pr: FAILED at <step>` in its log and a stamp; wait on the command's exit with
-  `dev/varka_bg.sh wait NAME 150`, called again until it ends, not with a loop of quick checks.
+  `dev/varka_bg.sh wait NAME 100`, called again until it ends, not with a loop of quick checks.
 - **Never edit a running script.** Bash reads it as it runs. Write a new file and swap it in
   with `mv`.
 - **A killed waiter can leave its lock held for up to 40 s.** Its child `sleep` inherits the

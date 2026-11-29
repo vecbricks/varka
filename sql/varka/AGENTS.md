@@ -208,16 +208,17 @@ loads, benchmarks. So:
   stalled twice so, about 30 minutes, on 28 November 2026, and the builder of part 347a hit the
   same on 29 November. So, from your worktree's root (the job runs there, with your variables):
 
-      dev/varka_bg.sh start gate -- dev/varka_ops/pre-pr-slot.sh "$PWD"
-      dev/varka_bg.sh wait gate 150; echo "exit $?"
+      dev/varka_bg.sh start gate -- dev/varka_ops/pre-pr-slot.sh /home/max/proj/<your-worktree>
+      dev/varka_bg.sh wait gate 100
 
-  After `--` goes the command as you would have typed it, a plain sbt run's `flock` included
-  (`.agents/tools.md`, "The heavy lock"). `wait NAME 150` returns within about 155 s: `exit 124`
-  and "still running" mean call the same `wait` line again, in a new call, until another status
-  prints; that status is the command's own. Its output is `target/bg/NAME.log` (`tail -20
-  target/bg/NAME.log` between waits); `dev/varka_bg.sh stop NAME` ends it. Do not start the
-  command a second time (`start` refuses a name that runs). Never end a turn, or wait on a
-  background notice, while a job runs.
+  After `--` goes one command and its arguments, a plain sbt run's `flock` included
+  (`.agents/tools.md`, "The heavy lock"); no shell reads it, so a pipe, `&&`, a redirection or a
+  `cd` goes inside `bash -c '...'`. `wait NAME 100` returns within about 105 s, under the tool's
+  default timeout of 120 s: "still running" and exit 75 mean call the same `wait` line again, in
+  a new call, until it prints "NAME: exited N"; N is the command's own status. Its output is
+  `target/bg/NAME.log` (`tail -20 target/bg/NAME.log` between waits); `dev/varka_bg.sh stop
+  NAME` ends it. Do not start the command a second time (`start` refuses a name that runs).
+  Never end a turn, or wait on a background notice, while a job runs.
 * **Never wait in a `pgrep` loop.** It matches its own shell and never ends, or matches another
   job and ends too early. Wait with `dev/varka_bg.sh wait`, as the bullet above says: it keeps the
   PID, its start time and the exit status under `target/bg/`. A script that runs long steps writes

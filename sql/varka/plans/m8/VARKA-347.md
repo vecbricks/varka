@@ -955,9 +955,15 @@ it, and the sequence goes on with the next pick. Skip only a pick with nothing l
 (`git diff --cached --quiet` exits 0); the first pick's plan hunks are resolved the same way, and
 its code stays.
 
-**Step 2, conflicts.** For each conflicted file: take master's side whole, then apply the
-commit's hunks for that file by hand, reading them with `git show <sha> -- <file>`. The rules
-per file:
+**Step 2, conflicts.** The first pick stops with five conflicted files (`git diff --name-only
+--diff-filter=U`, read on master of 29 November 2026): `Slots.java`, `VarkaEmitOptions.java`,
+`VarkaEmitOptionSuite.scala`, `PLAN.md` and `VARKA-347.md`. Git has applied the hunks of every
+other file itself; the hunk counts below are for checking that the merged file holds each one,
+not for applying them again. One file that merges cleanly is still redone:
+`VarkaEmitOption.java`, whose merge puts the two entries in the middle of `TABLE`, is reset with
+`git checkout HEAD -- C/varka/VarkaEmitOption.java` (spelled out in full) and edited by the rule
+below. For each conflicted file: take master's side whole, then apply the commit's hunks for that
+file by hand, reading them with `git show <sha> -- <file>`. The rules per file:
 
 - `sql/varka/plans/m8/PLAN.md`: take master's side and apply nothing; 347m edits the row.
 - `sql/varka/plans/m8/VARKA-347.md`: take master's side and apply nothing; step 5 adds the record.
@@ -990,8 +996,9 @@ per file:
   - `Builder`, three places: after the field `LAST` the two fields; the commit's two setters
     after `LAST`'s setter; and in `build()` the last arguments `..., LAST, decimalLoad,
     decimalCheckShuffleFree);`;
-  - the `with` methods: the commit's `withDecimalLoad(DecimalLoad form)` after `LAST`'s `with`
-    method (the commit has no `with` method for the flag; none is added).
+  - the `with` methods: the commit's `withDecimalLoad(DecimalLoad form)` after the file's last
+    `with` method, which need not be `LAST`'s (the commit has no `with` method for the flag; none
+    is added).
 
   In `VarkaEmitOption.java` the commit has two hunks: the import of `VarkaEmitOptions.DecimalLoad`
   before that of `DecimalStore`, and the commit's two entries, with their comment, as the last
@@ -1009,13 +1016,15 @@ per file:
 - `C/varka/VarkaDescriptors.java` (one hunk: three method descriptors and `BOXED_LONG`),
   `C/varka/VarkaBodyEmitter.java` (one hunk) and `W` (four hunks in the first pick, among them
   the new methods `emitSignOf`, `emitDecimalBound`, `emitDecimalWords`, `emitShuffleFreeCheck`,
-  `emitDecimalSlotShifted` and `emitDecimalSlotAt`, and one in the fifth pick): apply each hunk;
+  `emitDecimalSlotShifted` and `emitDecimalSlotAt`, and one in the fifth pick): git merges these
+  three cleanly, so check that each hunk is there once and apply none by hand;
   `git show --format= <sha> -- <file> | grep -c '^@@'` counts them. If a hunk's context method no
   longer exists on master, stop and report it (the first line of the table after 11.9 shows
   where).
 - `CT/varka/VarkaMatrixRuns.java`, `CS/varka/VarkaEmitOptionSuite.scala`,
   `CS/varka/VarkaIrFuzzSuite.scala`: keep master's entries and add the commit's
-  (`DECIMAL_LOAD_FORMS`, the `readOnlyBy` list entries, the pinned `decimalColumnOptions`).
+  (`DECIMAL_LOAD_FORMS`, the `readOnlyBy` list entries, the pinned `decimalColumnOptions`). Only
+  the option suite conflicts; the other two merge cleanly, so check that they hold the entries.
 - The four hand-kept lists of `sql/varka/ADDING_AN_OPTION.md` step 5 (`C2_OPTIONS` in
   `VarkaMatrixRuns.java`, `FULL` in `VarkaTestReach.java`, `pairGroups` in
   `VarkaEmittedBytesSuite.scala`, `sql/varka/matrix/skips.tsv`): the picks touch none of them.
@@ -1219,7 +1228,8 @@ take 11.4 step 2's M2 rule, with `LAST` the record's last component as that rule
 prints it (`decimalCheckShuffleFree` if no option merged after 347a; 29 November 2026). The
 commit's eight hunks of `VarkaEmitOptions.java` are seven places and a blank line:
 `boolean decimalIntLane` appended after `LAST` in the header, `false` as the last argument of
-`DEFAULTS`, the line `b.decimalIntLane = decimalIntLane;` in `toBuilder()`, the field, the setter
+`DEFAULTS`, the line `b.decimalIntLane = decimalIntLane;` after `b.LAST = LAST;` in
+`toBuilder()`, the field, the setter
 and the last `build()` argument after `LAST`'s, and the `@param decimalIntLane` text after
 `LAST`'s (no `with` method and no null check); its one hunk of `VarkaEmitOption.java` is the
 `decimalIntLane` entry, with its comment, as the last element of `TABLE`; the four hand-kept

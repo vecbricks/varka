@@ -20,7 +20,7 @@
 #
 #   dev/varka_bg.sh start NAME [--] CMD [ARGS...]  # start CMD in a session of its own
 #   dev/varka_bg.sh status NAME                    # running, or exited with its status
-#   dev/varka_bg.sh wait NAME [SECONDS]            # until it exits: its status; 124 past SECONDS
+#   dev/varka_bg.sh wait NAME [SECONDS]            # until it exits: its status; 75 past SECONDS
 #   dev/varka_bg.sh stop NAME                      # TERM to its whole group, KILL a minute later
 #   dev/varka_bg.sh list                           # every job under the state directory
 #
@@ -28,9 +28,10 @@
 # PID and its start time from /proc, NAME.log the job's output, NAME.exit its exit status once it
 # ends. The start time guards against a reused PID: a PID whose start time differs is not the job.
 # The job runs under setsid, so its PID is its process group and `stop` reaches everything it
-# started and nothing else. `wait NAME 150` returns 124 with "still running" while the job runs
-# past 150 s, so an agent whose tool backgrounds a call over about 180 s polls it in short calls
-# (sql/varka/AGENTS.md, "Processes").
+# started and nothing else. `wait` prints "NAME: exited N" and exits N when the job ends; `wait
+# NAME 100` prints "still running" and exits 75 (no job's own status, unlike a timeout's 124)
+# while it runs past 100 s, so an agent whose tool cuts a call off at 120 s, or backgrounds one
+# past about 180 s, polls it in short calls (sql/varka/AGENTS.md, "Processes").
 #
 # Why it exists: pkill -f and pgrep -f match whole command lines, and a pattern matches more than
 # meant - the waiting shell itself, or every JVM whose flags hold the word. On 13 October 2026 a
@@ -93,15 +94,17 @@ case "$cmd" in
     ;;
   wait)
     name_ok "${1:-}"; name=$1; limit=${2:-0}
+    [[ "$limit" =~ ^[0-9]+$ ]] || { echo "a wait's limit is whole seconds: $limit" >&2; exit 2; }
     [ -f "$DIR/$name.pid" ] || { echo "$name: no such job" >&2; exit 2; }
     start=$SECONDS
     while [ ! -f "$DIR/$name.exit" ] && alive "$name"; do
       if [ "$limit" -gt 0 ] && [ $((SECONDS - start)) -ge "$limit" ]; then
-        echo "$name: still running after ${limit}s; wait again" >&2; exit 124
+        echo "$name: still running after ${limit}s; wait again"; exit 75
       fi
       sleep 5
     done
     [ -f "$DIR/$name.exit" ] || { echo "$name: gone without an exit status (killed?)" >&2; exit 1; }
+    echo "$name: exited $(cat "$DIR/$name.exit")"
     exit "$(cat "$DIR/$name.exit")"
     ;;
   stop)
