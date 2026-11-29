@@ -1472,8 +1472,10 @@ here:** the release, which is the owner's: `vfdlibm` 0.3.2 with `tanh` (its `pom
 
 **Steps.**
 
-1. `sql/catalyst/pom.xml`: `vfdlibm` `0.2.0` to `0.3.2`. `VarkaMathPortBenchmark.java`:
-   `VFDLIBM_VERSION` and the Javadoc's `vfdlibm 0.2.0` to `0.3.2`; its committed results files
+1. `sql/catalyst/pom.xml`: `vfdlibm` `0.2.0` to `0.3.2` (or `0.3.1` to `0.3.2`, where row 358's
+   part 358f2 moved it first; `VARKA-358.md` 12.5.3, added 29 November 2026).
+   `VarkaMathPortBenchmark.java`: `VFDLIBM_VERSION` and the Javadoc's `vfdlibm 0.2.0` (or
+   `0.3.1`) to `0.3.2`; its committed results files
    stay as they are, named for 0.2.0 (a later run's labels name 0.3.2). The probe's
    `VFDLIBM_VERSION` the same.
 2. `VarkaMathPort.java`: the header names s_tanh.c; `tanh` of 12.3.1, its public `tanh(x)`,
