@@ -109,8 +109,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
  * another JDK may give another count. After the table, notes record the bytes each arm allocated
  * in a warmed pass, the least of several, and each kernel's tier state as
  * {@link VarkaTierWitness} read it after the settle. A vector arm that allocates is boxing its
- * vectors. The file names the vfdlibm jar it ran against, and setup fails unless its version is
- * {@link #VFDLIBM_VERSION}.
+ * vectors, but not always the harness's doing: at two 64-bit lanes on x86 the JVM lowers no
+ * mask ({@code sql/varka/skills/the-jit.md}), the port is all masks, and the compiler never
+ * builds it there ({@code VARKA-357.md} 12.3.4 item 3), so a 128-bit file's port row records only
+ * what the port would cost. The check is exact on the sampled inputs only: that every fdlibm
+ * threshold and its neighbours give the same bits is {@code VarkaMathPortSuite}'s fixed
+ * vectors' to prove, not this class's. The file names the vfdlibm jar it ran against, and
+ * setup fails unless its version is {@link #VFDLIBM_VERSION}.
  *
  * <p><b>The library's body is inlined</b>, as vfdlibm's own benchmarks run it: a timed run needs
  * {@link #INLINE_FLAG} on the JVM and fails at setup without it, since without it each call
@@ -118,7 +123,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
  * only vfdlibm's classes, so it changes no other arm.
  *
  * <p>A dry run ({@code -Dvarka.bench.dryRun=true}) emits all four kernels, runs the bit check
- * over every class, settles the {@code sinh} port kernel once, and times nothing; it needs no
+ * over every class, settles each of the four kernels once, and times nothing; it needs no
  * flag.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact), at 256 and
@@ -132,7 +137,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
  *     -f extra-java-options="-XX:MaxVectorSize=16 \
  *     -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
  * </pre>
- * and on the laptop:
+ * and, for {@code tanh}'s Arm default, the same with {@code -f runner=ubuntu-24.04-arm} and
+ * {@code -f expected-cpu="Neoverse-N2"}; and on the laptop:
  * <pre>
  *   build/sbt "project catalyst" \
  *     'set Test/javaOptions += "-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"' \
@@ -162,6 +168,9 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
   /** On average one row in this many is special in the sparse class. */
   private static final int SPARSE = 64;
+
+  /** The smallest {@code |x|} of fdlibm's overflow window: {@code exp}'s overflow word. */
+  private static final double WINDOW_START = Double.longBitsToDouble(0x40862E42_00000000L);
 
   /** The largest {@code |x|} fdlibm's overflow window of {@code sinh} and {@code cosh} holds. */
   private static final double WINDOW_END = 710.4758600739439;
@@ -207,7 +216,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     return switch (rnd.nextInt(8)) {
       case 0 -> sign * Math.scalb(1.0 + rnd.nextDouble(), -56 - rnd.nextInt(20));
       case 1 -> sign * rnd.nextDouble(22.0, 0x1p9);
-      case 2 -> sign * rnd.nextDouble(709.78, Math.nextUp(WINDOW_END));
+      case 2 -> sign * rnd.nextDouble(WINDOW_START, Math.nextUp(WINDOW_END));
       case 3 -> sign * Math.scalb(1.0 + rnd.nextDouble(), 10 + rnd.nextInt(986));
       case 4 -> Double.longBitsToDouble(0x7ff8000000000000L | rnd.nextLong(1L << 51)
           | (rnd.nextBoolean() ? Long.MIN_VALUE : 0L));
@@ -576,9 +585,14 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
                 + groupsNote(pair[0].fn(), in, differ));
           }
         }
-        var drive = new KernelDrive(pairs.get(0)[1], b);
-        System.out.println("dry run, " + lanes + " lanes, " + jar + "; tier of the sinh port "
-            + "kernel: " + settle(drive, numRows / BUFFER_ROWS));
+        System.out.println("dry run, " + lanes + " lanes, " + jar);
+        for (Kernel[] pair : pairs) {
+          for (Kernel k : pair) {
+            String tier = settle(new KernelDrive(k, b), numRows / BUFFER_ROWS);
+            System.out.println("dry run, tier of the " + k.fn().name().toLowerCase(Locale.ROOT)
+                + " kernel, " + k.form() + ": " + tier);
+          }
+        }
         return;
       }
       // Every per-row and library loop sees every class before any is timed, so a table does
