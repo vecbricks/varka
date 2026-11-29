@@ -948,6 +948,11 @@ leaves the target's range, over every `(p, s)` to each of the three targets. No 
 The decline of a computed decimal of 17 or 18 digits was dropped, since #1708 Spark truncates
 both backings exactly; step 1's test holds 127.999999999999999 to 127 with Varka on and off.
 
+`VarkaDecimalReadPathSuite` (VARKA-365) built its Varka-on paths on these casts being residual; with
+the casts fused they were not, so each path that is the cast left to Spark now switches the
+decimal cast family off, and two new paths, "the cast fused, the kernel reading the cache" and its
+malformed-slot twin, test the fused cast over the cache's slots.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `6dafb8bd2f6` and on the local branches

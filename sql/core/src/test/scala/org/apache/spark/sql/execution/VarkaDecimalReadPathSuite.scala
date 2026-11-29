@@ -30,7 +30,7 @@ import org.apache.spark.sql.{QueryTest, SparkSession}
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.{Alias, Attribute, AttributeReference, Cast,
   DateAdd, EvalMode, Expression}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaFamily, VarkaTestWatchdog}
 import org.apache.spark.sql.execution.adaptive.{AdaptiveSparkPlanExec, QueryStageExec,
   TableCacheQueryStageExec}
 import org.apache.spark.sql.execution.columnar.{ArrowCachedBatch, ArrowCachedBatchSerializer,
@@ -74,6 +74,14 @@ import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch}
  * `UnsafeProjection` reads through the accessor, which raises `NUMERIC_VALUE_OUT_OF_RANGE` on
  * either slot, so a scan that also selects an array raises; there Varka on still answers the low
  * words, the known limit `VARKA-365.md` 13 records.
+ *
+ * The compiler fuses these casts (VARKA-350), so a path that is the cast left to Spark - a cast
+ * nothing fuses beside, a residual cast, the cast in a filter's leftover conjunct - sets the
+ * decimal cast family's switch to false. The paths "the cast fused, the kernel reading the cache"
+ * leave the family on and check that no entry of the Varka node is left to Spark.
+ * Over the malformed slots the fused kernel declines the batch (the decimal slot check) and the
+ * fallback answers the low words, as the row reader does, also beside an array, where vanilla's
+ * projection over the batch raises: the known limit above holds for the fused cast too.
  *
  * Every cell runs the two LEGACY casts and the four ANSI and TRY casts and names the reading all
  * six followed; a cell whose answers follow none of its table's readings fails with what it saw.
@@ -395,6 +403,16 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
     }.flatten.sum
     assert(bySlots > 0, s"the filter's decimal-slot guard declined no batch:\n${p.treeString}")
   }
+  /** No batch served, and the Varka projection's decimal-slot guard declined at least one. */
+  private val projectionDeclinedBySlots: SparkPlan => Unit = { p =>
+    declined(p)
+    val bySlots = collect(p) {
+      case n: VarkaColumnarToRowExec =>
+        n.metrics.get("numDeclinedBatches[decimal-slot]").map(_.value)
+    }.flatten.sum
+    assert(bySlots > 0,
+      s"the projection's decimal-slot guard declined no batch:\n${p.treeString}")
+  }
   /** A filter split into a row `FilterExec` over a Varka filter, and `batches` of the plan. */
   private def split(batches: SparkPlan => Unit): SparkPlan => Unit = { plan =>
     assert(find(plan) {
@@ -440,6 +458,22 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
   private val overFilterOnB = QueryShape((cast, t) =>
     s"SELECT $cast AS r, date_add(d, i) AS f FROM ${t.name} WHERE b > 0", false)
 
+  /**
+   * The decimal cast family switched off: the compiler fuses a cast of a small decimal to INT
+   * (VARKA-350), so a path that is the cast left to Spark sets this.
+   */
+  private val decimalCastOff = Seq(VarkaFamily.DECIMAL_CAST.switchKey() -> "false")
+
+  /** A plan whose Varka nodes leave no entry to Spark: the cast is computed in the kernel. */
+  private val noResidual: SparkPlan => Unit = { plan =>
+    served(plan)
+    val residual = collect(plan) {
+      case n if n.metrics.contains("numResidualEntries") => n.metrics("numResidualEntries").value
+    }
+    assert(residual.nonEmpty && residual.sum == 0,
+      s"expected every entry fused, the cast included:\n${plan.treeString}")
+  }
+
   private val paths: Seq[(String, Path, String)] = Seq(
     ("Varka off, the vectorized reader on, the cache read as rows by the row reader",
       Path(() => spark, fused, Nil, alone, declineAll = false, rowRead), ExactRule),
@@ -453,11 +487,17 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
       Path(() => spark, fused, Seq(SQLConf.WHOLESTAGE_CODEGEN_ENABLED.key -> "false"),
         alone, declineAll = false, rowRead), ExactRule),
     ("Varka on, a cast nothing fuses beside, the cache read as rows",
-      Path(() => varkaSpark, fused, Nil, alone, declineAll = false, rowRead), ExactRule),
+      Path(() => varkaSpark, fused, decimalCastOff, alone, declineAll = false, rowRead),
+      ExactRule),
     ("Varka on, a residual cast beside a fused output, the kernel serving the batch",
-      Path(() => varkaSpark, fused, Nil, besideFused, declineAll = false, served), ExactRule),
+      Path(() => varkaSpark, fused, decimalCastOff, besideFused, declineAll = false, served),
+      ExactRule),
     ("Varka on, a residual cast beside a column read twice, the kernel serving the batch",
-      Path(() => varkaSpark, fused, Nil, besideFusedTwice, declineAll = false, served),
+      Path(() => varkaSpark, fused, decimalCastOff, besideFusedTwice, declineAll = false,
+        served),
+      ExactRule),
+    ("Varka on, the cast fused, the kernel reading the cache",
+      Path(() => varkaSpark, fused, Nil, besideFused, declineAll = false, noResidual),
       ExactRule),
     ("Varka on, the fallback over the batch's own rows",
       Path(() => varkaSpark, fused, Nil, besideFused, declineAll = true, declined),
@@ -468,16 +508,17 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
     ("Varka off, the cast in a filter beside a fusable conjunct",
       Path(() => spark, fused, Nil, leftoverFilter, declineAll = false, rowRead), ExactRule),
     ("Varka on, the cast in a filter left beside a fused conjunct, the kernel serving the batch",
-      Path(() => varkaSpark, fused, Nil, leftoverFilter, declineAll = false,
+      Path(() => varkaSpark, fused, decimalCastOff, leftoverFilter, declineAll = false,
         split(served)), ExactRule),
     ("Varka on, the cast in a filter left beside a fused conjunct, the fallback",
-      Path(() => varkaSpark, fused, Nil, leftoverFilter, declineAll = true,
+      Path(() => varkaSpark, fused, decimalCastOff, leftoverFilter, declineAll = true,
         split(declined)), ExactRule),
     ("Varka on, a residual cast over a fused filter, both kernels serving the batch",
-      Path(() => varkaSpark, fused, Nil, overFilterOnB, declineAll = false,
+      Path(() => varkaSpark, fused, decimalCastOff, overFilterOnB, declineAll = false,
         overFilter(served)), ExactRule),
     ("Varka on, columnar out, a residual cast beside a fused output, the kernel serving",
-      Path(() => varkaSpark, fused, Nil, besideFused, declineAll = false, served, AsBatches),
+      Path(() => varkaSpark, fused, decimalCastOff, besideFused, declineAll = false, served,
+        AsBatches),
       ExactRule),
     ("Varka on, columnar out, the projection's fallback",
       Path(() => varkaSpark, fused, Nil, besideFused, declineAll = true, declined, AsBatches),
@@ -495,9 +536,17 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
     ("malformed slots: Varka off, the cast over a filter on the decimal",
       Path(() => spark, bad, Nil, overFilterOnB, declineAll = false, rowRead), LowWords),
     ("malformed slots: Varka on, a cast nothing fuses beside, the cache read as rows",
-      Path(() => varkaSpark, bad, Nil, alone, declineAll = false, rowRead), LowWords),
+      Path(() => varkaSpark, bad, decimalCastOff, alone, declineAll = false, rowRead), LowWords),
     ("malformed slots: Varka on, a residual cast beside a fused output, the kernel serving",
-      Path(() => varkaSpark, bad, Nil, besideFused, declineAll = false, served), LowWords),
+      Path(() => varkaSpark, bad, decimalCastOff, besideFused, declineAll = false, served),
+      LowWords),
+    // The kernel's decimal slot check declines a batch whose slot holds more digits than its
+    // precision, or a high word that is not the low word's sign extension; the fallback then
+    // reads the batch's rows as the row reader does, so the answers are the low words, as on
+    // every other path here.
+    ("malformed slots: Varka on, the cast fused, the kernel declining the slots",
+      Path(() => varkaSpark, bad, Nil, besideFused, declineAll = false,
+        projectionDeclinedBySlots), LowWords),
     ("malformed slots: Varka on, the fallback over the batch's own rows",
       Path(() => varkaSpark, bad, Nil, besideFused, declineAll = true, declined), LowWords),
     ("malformed slots: Varka on, the fallback over a copied row, a column read twice",
@@ -505,18 +554,21 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
       LowWords),
     ("malformed slots: Varka on, the cast in a filter left beside a fused conjunct, the kernel " +
       "serving and the selected rows copied",
-      Path(() => varkaSpark, bad, Nil, leftoverFilter, declineAll = false, split(served)),
+      Path(() => varkaSpark, bad, decimalCastOff, leftoverFilter, declineAll = false,
+        split(served)),
       LowWords),
     ("malformed slots: Varka on, the cast in a filter left beside a fused conjunct, the fallback",
-      Path(() => varkaSpark, bad, Nil, leftoverFilter, declineAll = true, split(declined)),
+      Path(() => varkaSpark, bad, decimalCastOff, leftoverFilter, declineAll = true,
+        split(declined)),
       LowWords),
     ("malformed slots: Varka on, a filter on the decimal, its kernel declining the slots and " +
       "its columnar fallback answering",
-      Path(() => varkaSpark, bad, Nil, overFilterOnB, declineAll = false,
+      Path(() => varkaSpark, bad, decimalCastOff, overFilterOnB, declineAll = false,
         overFilter(declinedBySlots)), LowWords),
     ("malformed slots: Varka on, columnar out, a residual cast beside a fused output, the " +
       "kernel serving",
-      Path(() => varkaSpark, bad, Nil, besideFused, declineAll = false, served, AsBatches),
+      Path(() => varkaSpark, bad, decimalCastOff, besideFused, declineAll = false, served,
+        AsBatches),
       LowWords),
     ("malformed slots: Varka on, columnar out, the projection's fallback",
       Path(() => varkaSpark, bad, Nil, besideFused, declineAll = true, declined, AsBatches),
@@ -532,8 +584,14 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
     // selects, where vanilla's projection over the batch raises.
     ("malformed slots beside an array, the known limit: Varka on, a residual cast beside a " +
       "fused output",
+      Path(() => varkaSpark, badArray, decimalCastOff, besideFusedAndArray, declineAll = false,
+        selectsArray(served)), LowWords),
+    ("Varka on, the cast fused beside an array, the kernel reading the cache",
+      Path(() => varkaSpark, array, Nil, besideArray, declineAll = false,
+        selectsArray(served)), ExactRule),
+    ("malformed slots beside an array: Varka on, the cast fused, the kernel declining the slots",
       Path(() => varkaSpark, badArray, Nil, besideFusedAndArray, declineAll = false,
-        selectsArray(served)), LowWords))
+        selectsArray(projectionDeclinedBySlots)), LowWords))
 
   paths.foreach { case (name, path, expected) =>
     test(s"$name: the decimal-to-INT casts follow $expected") {
