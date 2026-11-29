@@ -1601,6 +1601,11 @@ merge. The lead adds two lines: the summary of the 512-bit run of `VarkaMathPort
 head (11.3, command 2), and the count of fused multiply-add instructions in the five ports' loops
 (11.6, item 2).
 
+**345e (29 November 2026).** Built on `varka-345e-log1p-r2`: the branch's two
+code files, `VarkaMathPort.java` and `VarkaMathPortSuite.java`, taken as they were (B0 held: the
+files had not moved). The 512-bit run and the fused-multiply-add count are the lead's and are
+not written here yet.
+
 ### 11.9 What in this plan and in the row's note is stale against the tree
 
 - 2.2 and 2.6 describe a `MathForm` field on the call node and a set-valued `mathPort` option.
