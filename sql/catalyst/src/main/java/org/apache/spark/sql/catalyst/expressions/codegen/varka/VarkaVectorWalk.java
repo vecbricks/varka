@@ -850,7 +850,7 @@ final class VarkaVectorWalk {
         cb.loadConstant(half == 0 ? VarkaBodyEmitter.EVEN_LANE_BITS
             : ~VarkaBodyEmitter.EVEN_LANE_BITS);
         cb.invokestatic(BOXED_LONG, "expand", LONG_EXPAND);
-        emitMaskOfWord(cb, analysis);
+        emitMaskOfWord(cb, Lane.LONG, analysis);
         cb.invokevirtual(VECTOR_MASK, "and", MASK_BINARY);
       }
       int acc = guardAcc(c, analysis, s);

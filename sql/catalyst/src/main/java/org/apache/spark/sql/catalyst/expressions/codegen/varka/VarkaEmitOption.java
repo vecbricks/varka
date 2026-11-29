@@ -709,7 +709,7 @@ public sealed interface VarkaEmitOption
       new Flag("decimalCheckShuffleFree", Reason.MACHINE, false,
           VarkaEmitOptions::decimalCheckShuffleFree, Builder::decimalCheckShuffleFree,
           new FlagTag("decimalCheckShuffleFree", true), Subject.DEFAULTS,
-          Optional.of(DecimalColumn.class))));
+          Optional.of(DecimalColumn.class)));
 
   /** The option with this name. */
   static VarkaEmitOption named(String name) {

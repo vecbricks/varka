@@ -754,6 +754,67 @@ family's end-to-end path.
    bound reads Spark's `Decimal.POW_10` and `MAX_LONG_DIGITS`; the stride check runs once after
    the walk.
 
+### 10.4 Step 4, part 347a: the load's other forms
+
+*20 November 2026, on `varka-347-decimal-load` cut from master at `0b8be5a33e4`, built while the
+owner was away; nothing measured (section 4 is step 6's, on the runners).*
+
+**What was built.** Two options of the leaf, both `Reason.MACHINE` and read only by a
+`DecimalColumn` (`readOnlyBy`), so the general draws and the steering of other shapes leave them
+out:
+
+- **`decimalLoad`**, a `Choice` of `REARRANGE` (the default, the step 3 form), `COMPRESS` and
+  `SELECT_FROM`. `COMPRESS` takes the low words by `a.compress(E).or(b.compress(E).unslice(n - n
+  / 2))` and the high words by `a.compress(O).or(b.compress(Ob).unslice(n / 2))`, where `Ob` is
+  the second vector's high-word lanes, the odd ones at an even lane count and the one lane at a
+  single long lane (`~EVEN ^ -(n & 1)`, built once a body). `SELECT_FROM` takes them by
+  `I.selectFrom(a, b)` over the index vectors `0, 2, 4, ...` and `1, 3, 5, ...`, built once a
+  body as the decimal store's are. Both are correct at every lane count, one included, with no
+  emission-time lane count (the unbaked species has none).
+- **`decimalCheckShuffleFree`**, a `Flag`: the high words are never taken out. A load of the first
+  half eight bytes on, `a8`, lines every even lane's high word up with `a`'s low word there, and a
+  load of the second half eight bytes back, `b8`, lines every one of `b`'s high-word lanes up with
+  its row's low word; `a8 != a >> 63` under `E` and `b != b8 >> 63` under `Ob` check every row.
+  The masks are in slot positions, so they fold into the body's accumulator directly; in a masked
+  body each is first ANDed with the column's validity word spread to the slot lanes,
+  `Long.expand(word, EVEN)` and `Long.expand(word >>> n / 2, ODD)`, through `emitMaskOfWord`
+  (VARKA-396). The digit check stays on the low words, through `emitGuardCollect` as before.
+
+The constants (`Slots.decimalLaneMasks`, three masks, and `Slots.decimalIndex`, two index
+vectors) are planned only under a non-default form and after the shuffles, so the default form's
+locals and bytes are as they were; the 128-bit pair (`DecimalWord`) keeps the `rearrange` under
+every value. `VarkaMatrixRuns.DECIMAL_LOAD_FORMS` puts the three arms in the option matrix
+(`decimalLoad=COMPRESS`, `decimalLoad=SELECT_FROM`, `decimalCheckShuffleFree=true`), and
+`VarkaIrFuzzSuite`'s decimal value draw varies both options, each from a stream of its own, so no
+committed draw moves.
+
+**Tests written.** `VarkaDecimalLoadTables.slotTableUnderEveryForm` runs the slot table of the
+bare leaf and of `d + d`, and the condition tables of `d IS NOT NULL` and `d < 5`, under each of
+the five non-default forms, at every width of both suites that extend the tables (one long lane
+in `VarkaDecimalLoadOneLaneSuite`); `droppedBoundUnderEveryForm` shows the planted fault answers
+a valid `10^9` under each form, so the table would catch a form that loses its digit check.
+`VarkaEmitOptionSuite`, `VarkaMatrixSuite`'s expectations and the fuzzer's pinned option list are
+updated. The template warm-up's long block calls `compress` under a mask, `unslice` and their
+`or`, which the `COMPRESS` form emits; the other forms' calls (`selectFrom` over two vectors,
+`Long.expand`, a load at an offset) it already made or are scalar.
+
+**Departures from 2.2.**
+
+1. **The shuffle-free check loads the second half eight bytes back, not on.** 2.2 had `b8` at
+   byte offset 8, whose last lane reads eight bytes past the group and so needs the batch's last
+   full group taken masked. Loading `b` eight bytes back instead lines `b`'s high-word lanes up
+   with their low words from inside the group: neither load leaves the group's slots, every
+   full group stays unmasked, and in the epilogue each load's mask is moved by the same one long.
+2. **The two-vector `selectFrom` is built** (decision 1 below).
+3. **The leaf's budget weight stays 7 under every form.** The weight decides grouping; holding
+   it fixed keeps every form's grouping that of the default, so the arms differ in their loop
+   bodies alone. Their lane calls differ (`COMPRESS` takes four for each word where the
+   `rearrange` takes one); the cost feature for the forms waits on step 6's measurement and row
+   352's refit.
+4. **The int arm of 2.3 is not in this part**: it is part 347b, stacked on this branch.
+
+*Landed on 28 November 2026 or later by cherry-pick onto master, with `dc86eb421c9`'s `Lane.LONG` argument (11.4 step 3).*
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branches
