@@ -27,6 +27,17 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
  * software is freely granted, provided that this notice
  * is preserved.
  * ====================================================
+ *
+ * The sinh and cosh expansions follow e_sinh.c and e_cosh.c, which carry this one:
+ *
+ * ====================================================
+ * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+ *
+ * Developed at SunSoft, a Sun Microsystems, Inc. business.
+ * Permission to use, copy, modify, and distribute this
+ * software is freely granted, provided that this notice
+ * is preserved.
+ * ====================================================
  */
 
 import java.util.ArrayList;
@@ -77,6 +88,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wid
  * {@link #expm1} follows it, on the same reduction, from {@code Expm1.expm1Blended}, and
  * {@link #log} and {@link #log10} from {@code Log.logBlended} and {@code Log10.log10Blended}, on
  * e_log.c's common path ({@link #logCore}), and {@link #log1p} from {@code Log1p.log1pBlended}.
+ * {@link #sinh} and {@link #cosh} follow e_sinh.c and e_cosh.c over {@link #expm1} and
+ * {@link #exp}.
  */
 public final class VarkaMathPort {
 
@@ -117,10 +130,19 @@ public final class VarkaMathPort {
    * planted faults of each function ({@code Exp.DROP_CORRECTION}, {@code CONSTANT_OFF_BY_ONE_ULP},
    * {@code THRESHOLD_MOVED}, and {@code Expm1}'s, {@code Log}'s and {@code Log10}'s of the same
    * names, with {@code Log10}'s fourth, and {@code Log1p}'s with its fifth), here as arguments
-   * of a package-private overload, so the production expansion has none.
+   * of a package-private overload, so the production expansion has none. {@code Sinh}'s are
+   * {@code splitMoved}, {@code halfOneUlpOff} and {@code thresholdMoved}, here
+   * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #THRESHOLD_MOVED};
+   * {@code Cosh}'s are {@code splitMoved}, {@code halfOneUlpOff} and {@code dropHalfOverT}, here
+   * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #DROP_CORRECTION}.
    */
   enum Fault {
     NONE, DROP_CORRECTION, CONSTANT_OFF_BY_ONE_ULP, THRESHOLD_MOVED,
+    /**
+     * {@code vfdlibm}'s {@code splitMoved} of each function: the split between two forms moved
+     * to the next binade's word.
+     */
+    SPLIT_MOVED,
     /** {@code Log10.SUBNORMAL_THRESHOLD_MOVED}: line 80's subnormal bound one high word down. */
     SUBNORMAL_THRESHOLD_MOVED,
     /**
@@ -485,6 +507,26 @@ public final class VarkaMathPort {
   /** {@code __HI(1.0)}, the high word of {@code t} on the lanes neither form rewrites. */
   static final long ONE_HI = 0x3ff00000L;
 
+  // sinh and cosh, from e_sinh.c and e_cosh.c
+
+  // The constants of e_sinh.c and e_cosh.c, with the C's words beside them; the two files'
+  // one, half and huge are ONE, 0.5 and HUGE, and the filter and the non-finite word are exp's.
+  /** {@code |x| < 1}: sinh's split between its two forms (e_sinh.c line 65). */
+  static final int HX_ONE = 0x3ff00000;
+  /** {@code |x| < 22}: where both functions stop using expm1 and exp of {@code |x|} (line 61). */
+  static final int HX_22 = 0x40360000;
+  /**
+   * {@code |x| < 0.5*ln2}, e_cosh.c line 62's word; {@link #HX_HALF_LN2} is one word lower and is
+   * not it.
+   */
+  static final int HX_COSH_SMALL = 0x3fd62e43;
+  /** {@code |x| < 2^-55}: the lanes whose cosh is {@code one + t} (e_cosh.c line 65). */
+  static final int HX_TINY_55 = 0x3c800000;
+  /** The bits of 710.4758600739439, both files' overflow threshold: 0x408633ce, 0x8fb9f87d. */
+  static final long OVERFLOW_WINDOW_BITS = 0x408633CE_8FB9F87DL;
+  /** e_sinh.c's {@code shuge}. */
+  static final double SHUGE = 1.0e307;
+
   /** {@code StrictMath.expm1(x)} in every lane of the double node {@code x}, bit for bit. */
   public VarkaVectorIR expm1(VarkaVectorIR x) {
     return expm1(x, Fault.NONE);
@@ -517,9 +559,7 @@ public final class VarkaMathPort {
     if (x.laneType() != LaneType.DOUBLE) {
       throw VarkaErrors.illegalArgument("expm1 takes a DOUBLE operand, not " + x.laneType());
     }
-    double ln2hi = fault == Fault.CONSTANT_OFF_BY_ONE_ULP
-        ? Math.nextUp(LN2HI_0) : LN2HI_0;
-    long kFar = fault == Fault.THRESHOLD_MOVED ? K_FAR - 1 : K_FAR;
+    VarkaVectorIR result = expm1Core(x, fault);
     VarkaVectorIR bits = bits(x);
     // Lines 140-143: hx = __HI(x); xsb = hx&0x80000000; hx &= 0x7fffffff.
     VarkaVectorIR absBits = absBits(bits);
@@ -530,6 +570,35 @@ public final class VarkaMathPort {
     Cond filter = hiAtLeast(absBits, HX_FILTER);
     Cond nonFinite = hiAtLeast(absBits, HX_NON_FINITE);
     Cond isTiny = hiBelow(absBits, HX_TINY_EXPM1);
+
+    // The early returns, lines 146-158 and 177-179, a later blend winning where two overlap, as
+    // the C's earlier return does. Lines 155-157: x < -56*ln2 returns tiny-one (-1.0) where
+    // x+tiny < 0.0, which every such finite x is.
+    result = blend(new VarkaVectorIR.And(at(new VarkaVectorIR.And(negative, big),
+        LaneType.DOUBLE), new Compare(CompareOp.IEEE_LT, add(x, lit(TINY)), lit(0.0))),
+        lit(TINY - ONE), result);
+    // Line 153: x > o_threshold returns huge*huge, +inf.
+    result = blend(new VarkaVectorIR.And(at(filter, LaneType.DOUBLE),
+        new Compare(CompareOp.IEEE_LT, lit(O_THRESHOLD), x)), lit(HUGE * HUGE), result);
+    // Lines 148-151: x+x for a NaN, x for +inf and -1.0 for -inf.
+    Cond isNaN = new Not(new Compare(CompareOp.IEEE_EQ, x, x));
+    result = blend(nonFinite, blend(isNaN, add(x, x), blend(negative, lit(-1.0), x)), result);
+    // Lines 177-179, |x| < 2^-54: t = huge+x; return x - (t-(huge+x)).
+    VarkaVectorIR tinyT = add(x, lit(HUGE));
+    return blend(isTiny, sub(x, sub(tinyT, add(x, lit(HUGE)))), result);
+  }
+
+  /**
+   * s_expm1.c's common path: every form of {@code k} blended, without the early returns of lines
+   * 146-158 and 177-179, which {@link #expm1} blends over it. A caller whose lanes take none of
+   * those returns reads {@code expm1}'s value here ({@code VARKA-357.md} 12.3.2).
+   */
+  VarkaVectorIR expm1Core(VarkaVectorIR x, Fault fault) {
+    double ln2hi = fault == Fault.CONSTANT_OFF_BY_ONE_ULP
+        ? Math.nextUp(LN2HI_0) : LN2HI_0;
+    long kFar = fault == Fault.THRESHOLD_MOVED ? K_FAR - 1 : K_FAR;
+    VarkaVectorIR bits = bits(x);
+    VarkaVectorIR absBits = absBits(bits);
 
     // Lines 162-175: the reduction, then x = hi - lo (here r) and c = (hi-x)-lo.
     Reduction red = reduce(x, bits, absBits, ln2hi);
@@ -578,22 +647,7 @@ public final class VarkaMathPort {
         sub(mul(rMinusE, lit(0.5)), lit(0.5)), result);
     // Line 189, k == 0: x - (x*e-hxs), here x-e (L11).
     result = blend(new Compare(CompareOp.EQ, k, lit(0L)), rMinusE, result);
-
-    // The early returns, lines 146-158 and 177-179, a later blend winning where two overlap, as
-    // the C's earlier return does. Lines 155-157: x < -56*ln2 returns tiny-one (-1.0) where
-    // x+tiny < 0.0, which every such finite x is.
-    result = blend(new VarkaVectorIR.And(at(new VarkaVectorIR.And(negative, big),
-        LaneType.DOUBLE), new Compare(CompareOp.IEEE_LT, add(x, lit(TINY)), lit(0.0))),
-        lit(TINY - ONE), result);
-    // Line 153: x > o_threshold returns huge*huge, +inf.
-    result = blend(new VarkaVectorIR.And(at(filter, LaneType.DOUBLE),
-        new Compare(CompareOp.IEEE_LT, lit(O_THRESHOLD), x)), lit(HUGE * HUGE), result);
-    // Lines 148-151: x+x for a NaN, x for +inf and -1.0 for -inf.
-    Cond isNaN = new Not(new Compare(CompareOp.IEEE_EQ, x, x));
-    result = blend(nonFinite, blend(isNaN, add(x, x), blend(negative, lit(-1.0), x)), result);
-    // Lines 177-179, |x| < 2^-54: t = huge+x; return x - (t-(huge+x)).
-    VarkaVectorIR tinyT = add(x, lit(HUGE));
-    return blend(isTiny, sub(x, sub(tinyT, add(x, lit(HUGE)))), result);
+    return result;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -951,5 +1005,114 @@ public final class VarkaMathPort {
     // every such lane (the library's Log1pTest checks it at every width).
     return blend(atMostMinusOne, blend(new Compare(CompareOp.IEEE_EQ, x, lit(-1.0)),
         lit(-TWO54 / 0.0), lit(Double.NaN)), result);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // sinh and cosh, from e_sinh.c and e_cosh.c
+  // -------------------------------------------------------------------------------------------
+
+  /** {@code StrictMath.sinh(x)} in every lane of the double node {@code x}, bit for bit. */
+  public VarkaVectorIR sinh(VarkaVectorIR x) {
+    return sinh(x, Fault.NONE);
+  }
+
+  /**
+   * The expansion of e_sinh.c, in the idiom of {@link #exp}: every branch is computed in every
+   * lane and a blend keeps each lane's, in the C's order of precedence. {@code h}, 0.5 with
+   * {@code x}'s sign bit, is exp's L5. {@code t = expm1(fabs(x))} is {@link #expm1Core}: the
+   * early returns of {@code expm1} hold for no lane the C keeps {@code t} on, {@code 2^-28 <=
+   * |x| < 22} ({@code VARKA-357.md} 12.3.2), so its value is {@code expm1}'s there. The two
+   * forms of lines 65-66 are one division, the numerator {@code t*t} below 1 and {@code t} from
+   * it, over {@code t+one}. Lines 70 and 75 are one {@link #exp} over an operand blend,
+   * {@code |x|} below o_threshold's word and {@code 0.5*|x|} from it, and the overflow window of
+   * line 74 is one signed compare of {@code |x|}'s bits (L24 of {@code vfdlibm}'s
+   * {@code PROOFS.md}, parts a and b); the non-finite lanes' {@code x+x} is computed in the
+   * vector (L24 c, observed).
+   *
+   * <p>A null {@code x} answers null: every condition reads {@code x}, so it is unknown there
+   * and each blend takes its {@code otherwise} arm, and every chain of those ends in a value
+   * computed from {@code x} ({@code x*shuge}, {@code t+q}), never in a literal alone.
+   */
+  VarkaVectorIR sinh(VarkaVectorIR x, Fault fault) {
+    if (x.laneType() != LaneType.DOUBLE) {
+      throw VarkaErrors.illegalArgument("sinh takes a DOUBLE operand, not " + x.laneType());
+    }
+    int limit = fault == Fault.THRESHOLD_MOVED ? 0x40400000 : HX_22;
+    int oneWord = fault == Fault.SPLIT_MOVED ? 0x40000000 : HX_ONE;
+    long halfBits = fault == Fault.CONSTANT_OFF_BY_ONE_ULP ? HALF_BITS + 1 : HALF_BITS;
+    VarkaVectorIR bits = bits(x);
+    VarkaVectorIR absBits = absBits(bits);
+    VarkaVectorIR ax = fromBits(absBits);
+    // Lines 58-59: h = 0.5 with x's sign bit (exp's L5).
+    VarkaVectorIR h = fromBits(new BitOp(BitOpKind.OR,
+        new BitOp(BitOpKind.AND, bits, lit(Long.MIN_VALUE)), lit(halfBits)));
+    // Line 64: t = expm1(fabs(x)), expm1's core (no early return holds below 22).
+    VarkaVectorIR t = expm1Core(ax, Fault.NONE);
+    Cond belowOne = hiBelow(absBits, oneWord);
+    // Lines 65-66 with one division: numerator t*t below 1 and t from 1, over t+one.
+    VarkaVectorIR q = div(blend(belowOne, mul(t, t), t), add(t, lit(ONE)));
+    VarkaVectorIR small = mul(h, blend(belowOne, sub(mul(lit(2.0), t), q), add(t, q)));
+    // Lines 62-63: |x| < 2^-28 returns x.
+    small = blend(hiBelow(absBits, HX_TINY), x, small);
+    // Lines 70-77: one exp, over |x| below o_threshold's word and 0.5*|x| from it (L24 b).
+    Cond belowFilter = hiBelow(absBits, HX_FILTER);
+    VarkaVectorIR w = exp(blend(belowFilter, ax, mul(lit(0.5), ax)));
+    VarkaVectorIR hw = mul(h, w);
+    // Line 70 h*exp(|x|); lines 73-77 the window, t = h*w, t*w; line 81 x*shuge (L24 a).
+    VarkaVectorIR large = blend(belowFilter, hw,
+        blend(new Compare(CompareOp.LE, absBits, lit(OVERFLOW_WINDOW_BITS)), mul(hw, w),
+            mul(x, lit(SHUGE))));
+    // Line 56: x+x for a non-finite x.
+    large = blend(hiAtLeast(absBits, HX_NON_FINITE), add(x, x), large);
+    return blend(hiBelow(absBits, limit), small, large);
+  }
+
+  /** {@code StrictMath.cosh(x)} in every lane of the double node {@code x}, bit for bit. */
+  public VarkaVectorIR cosh(VarkaVectorIR x) {
+    return cosh(x, Fault.NONE);
+  }
+
+  /**
+   * The expansion of e_cosh.c, in the idiom of {@link #sinh}. {@code t = expm1(fabs(x))} is the
+   * whole {@link #expm1}, whose tiny return is the C's. One {@link #exp} serves lines 71, 76 and
+   * 82 over an operand blend (L24 b), and one division serves {@code (t*t)/(w+w)} below
+   * {@code 0.5*ln2} and {@code half/t} up to 22. The window and the overflow are one signed
+   * compare of {@code |x|}'s bits (L24 a), and the non-finite lanes' {@code x*x} is computed in
+   * the vector (L24 c, observed).
+   *
+   * <p>A null {@code x} answers null as {@link #sinh}'s does: every chain of {@code otherwise}
+   * arms ends in {@code x*x} or in a value computed from {@code x}, and the overflow's literal
+   * sits in a {@code then} arm.
+   */
+  VarkaVectorIR cosh(VarkaVectorIR x, Fault fault) {
+    if (x.laneType() != LaneType.DOUBLE) {
+      throw VarkaErrors.illegalArgument("cosh takes a DOUBLE operand, not " + x.laneType());
+    }
+    int smallWord = fault == Fault.SPLIT_MOVED ? HX_ONE : HX_COSH_SMALL;
+    double half = fault == Fault.CONSTANT_OFF_BY_ONE_ULP ? Math.nextUp(0.5) : 0.5;
+    VarkaVectorIR bits = bits(x);
+    VarkaVectorIR absBits = absBits(bits);
+    VarkaVectorIR ax = fromBits(absBits);
+    // Lines 62-66: t = expm1(fabs(x)), the whole function: its tiny return is the C's.
+    VarkaVectorIR t = expm1(ax);
+    VarkaVectorIR w1 = add(lit(ONE), t);
+    Cond small = hiBelow(absBits, smallWord);
+    // Lines 70-84: one exp, over |x| below o_threshold's word and half*|x| from it (L24 b).
+    Cond belowFilter = hiBelow(absBits, HX_FILTER);
+    VarkaVectorIR e = exp(blend(belowFilter, ax, mul(lit(half), ax)));
+    VarkaVectorIR he = mul(lit(half), e);
+    // One division: (t*t)/(w+w) in the small range, half/t up to 22.
+    VarkaVectorIR q = div(blend(small, mul(t, t), lit(half)), blend(small, add(w1, w1), e));
+    // Lines 76 and 79-84: half*exp(|x|), then t = half*w, t*w; line 88 huge*huge (L24 a).
+    VarkaVectorIR r = blend(belowFilter, he, mul(he, e));
+    r = blend(new Compare(CompareOp.GT, absBits, lit(OVERFLOW_WINDOW_BITS)),
+        lit(HUGE * HUGE), r);
+    // Line 72: half*t + half/t; the fault drops half/t (vfdlibm's cosh.dropHalfOverT).
+    r = blend(hiBelow(absBits, HX_22),
+        fault == Fault.DROP_CORRECTION ? he : add(he, q), r);
+    // Lines 65-66: w below 2^-55, one + (t*t)/(w+w) above it.
+    r = blend(small, blend(hiBelow(absBits, HX_TINY_55), w1, add(lit(ONE), q)), r);
+    // Line 59: x*x for a non-finite x.
+    return blend(hiAtLeast(absBits, HX_NON_FINITE), mul(x, x), r);
   }
 }

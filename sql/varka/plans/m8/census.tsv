@@ -72,8 +72,8 @@ negative	UnaryMinus	mathExpressions	in		byte,short,int,bigint,float,double,dec,y
 pi	Pi	mathExpressions	out	a constant per query: folded to a literal before Varka sees it								
 pmod	Pmod	mathExpressions	in		byte,short,int,bigint,float,double,dec	byte,short,int,bigint,float,double,dec		byte,short,float,double,dec	semantics	30,346,577	integral is semantics (item 33's sign rule; pmod(-1, Int.MinValue) is Int.MaxValue, SPARK-59934); floating by the one-FMA remainder (346); decimal: a remainder by a variable divisor, row 577	
 positive	UnaryPositive	mathExpressions	in		byte,short,int,bigint,float,double,dec,ym,dt	byte,short,int,bigint,float,double,dec,ym,dt		byte,short,float,double,dec	plumbing	333	rewritten to its child	
-pow	Pow	mathExpressions	in		double	double		double	ulp	367,358	StrictMath; fused behind the guard on fdlibm's weak branch, its exact exponents as exact nodes (358)	
-power	Pow	mathExpressions	in		double	double		double	ulp	367,358	alias of pow	
+pow	Pow	mathExpressions	in		double	double	double	double	done	358	exact: a per-lane StrictMath.pow call, fdlibm's weak branch included; the guard and exact nodes are the opt-in form's (VARKA-358)	
+power	Pow	mathExpressions	in		double	double	double	double	done	358	exact: a per-lane StrictMath.pow call, fdlibm's weak branch included; the guard and exact nodes are the opt-in form's (VARKA-358)	
 radians	ToRadians	mathExpressions	in		double	double	double	double	done	342	Math.toRadians is one multiply, bit-exact	
 rint	Rint	mathExpressions	in		double	double	double	double	done	344	round half even to an integer, the 2^52 construction	
 round	Round	mathExpressions	in		byte,short,int,bigint,float,double,dec	byte,short,int,bigint,float,double,dec	byte,short,int,bigint	byte,short,float,double,dec	semantics	344,346,351,363	HALF_UP; integral and decimal are semantics, double by the tie test over the shortest decimal for scales 0 to 22, a band declined (346); bigint fused at a scale of 0 or more only, a negative scale is 344a3	
@@ -449,10 +449,10 @@ posexplode_outer	PosExplodeExpressionBuilder	generatorExpressions	out	generator:
 stack	Stack	generatorExpressions	out	generator: Varka fuses scalar projections and filters								
 cast	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,ntz,time,ym,dt	bool,byte,short,int,bigint,float,double,dec,date,ntz,time,ym,dt	ntz	bool,byte,short,float,double,dec,ntz	semantics	332,343,350,338,28,364,365,366,368	the matrix in m8/PLAN.md 2.2	bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt
 boolean	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date	bool	bool,byte,short,int,bigint,float,double	bool,byte,short,float,double,dec	semantics	332,343,350,364	cast alias	dec
-tinyint	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	byte	bool,byte,short,int,bigint	bool,byte,short,float,double,dec	semantics	332,343,350,364,365	cast alias	
-smallint	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	short	bool,byte,short,int,bigint	bool,byte,short,float,double,dec	semantics	332,343,350,364,365	cast alias	
-int	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	int	bool,byte,short,int,bigint	bool,byte,short,float,double,dec	semantics	332,343,350,364,365	cast alias	ym
-bigint	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	bigint	bool,byte,short,int,bigint,dt	bool,byte,short,float,double,dec	semantics	332,343,350,28,364	cast alias	dec
+tinyint	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	byte	bool,byte,short,int,bigint,ym,dt	bool,byte,short,float,double,dec	semantics	332,343,350,364,365	cast alias	
+smallint	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	short	bool,byte,short,int,bigint,ym,dt	bool,byte,short,float,double,dec	semantics	332,343,350,364,365	cast alias	
+int	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	int	bool,byte,short,int,bigint,ym,dt	bool,byte,short,float,double,dec	semantics	332,343,350,364,365	cast alias	
+bigint	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	bigint	bool,byte,short,int,bigint,ym,dt	bool,byte,short,float,double,dec	semantics	332,343,350,28,364	cast alias	dec
 float	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date	float	bool,byte,short,int,float,double	bool,byte,short,float,double,dec	semantics	343,364,366	cast alias	
 double	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date	double	bool,byte,short,int,float,double	bool,byte,short,float,double,dec	semantics	343,364,366	cast alias	
 decimal	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	dec		bool,byte,short,float,double,dec	semantics	350,364,366	cast alias; DECIMAL(10,0) by default	bigint
