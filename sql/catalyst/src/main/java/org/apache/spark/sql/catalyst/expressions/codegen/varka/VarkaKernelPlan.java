@@ -255,6 +255,24 @@ public final class VarkaKernelPlan {
       + "Java fallback";
 
   /**
+   * The refusal of a day-time interval divided by an integral literal whose magnitude is not a
+   * power of two, at two long lanes (VARKA-710).
+   */
+  public static final String TWO_LANE_DAY_TIME_DIVIDE_REASON = "a day-time interval divided by "
+      + "an integral literal that is not a power of two, on an x86 host whose 64-bit species "
+      + "have two lanes or fewer: the fused quotient divides by a long constant twice, and that "
+      + "form ran slower than the row path there (VARKA-710)";
+
+  /**
+   * The refusal of make_timestamp_ntz over a date that is not a literal, at two long lanes
+   * (VARKA-710).
+   */
+  public static final String TWO_LANE_NTZ_MAKE_REASON = "make_timestamp_ntz over a date that "
+      + "is not a literal, on an x86 host whose 64-bit species have two lanes or fewer: the "
+      + "fused form guards the date's range on the long lane, and that form ran slower than the "
+      + "row path there (VARKA-710)";
+
+  /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector
    * API's Java fallback: {@link #twoLaneMasksFallBack(VarkaHostIsa.Reading, int)} of the reading
    * and this JVM's preferred long species. The lane count is the running JVM's own,
@@ -368,7 +386,9 @@ public final class VarkaKernelPlan {
    * <p>A check on the long lane is not refused here: the compiler declines the families whose
    * checked forms were measured slower than the row path at two lanes, a checked {@code BIGINT}
    * operation and the day-time interval arithmetic ({@code VarkaIntervalCompiler.twoLaneMeasured},
-   * VARKA-612), so that a family not measured there keeps fusing.
+   * VARKA-612), the day-time quotient by an integral literal that is not a power of two and
+   * {@code make_timestamp_ntz} over a date that is not a literal (VARKA-710), so that a family
+   * not measured there keeps fusing.
    */
   private static Optional<Refusal> hostRefusal(List<VarkaVectorIR> roots, VarkaKernelPlan plan) {
     if (plan.drive.bits() != 64) {

@@ -726,7 +726,28 @@ steps 2 and 5 to 7, small, in one or both of two forms:
 
 ## 9. Outcome
 
-Empty until the parts land. 6.1's six predictions are scored there one by one.
+6.1's predictions are scored here one by one, part by part.
+
+### 9.1 Part 710a
+
+Built on `varka-710a-two-lane-declines` from `origin/master` `e5aed800d9c`, not pushed. Both new
+reasons (`TWO_LANE_DAY_TIME_DIVIDE_REASON`, `TWO_LANE_NTZ_MAKE_REASON`) are in `VarkaKernelPlan`;
+`dayTimeDivide` declines an integral divisor that is not a power of two and `makeTimestampNtz` a
+date that is not a literal, both only where `declinesTwoLaneChecks` holds. The day-time baseline
+class lists `dt / 24` with the checked arms and gains the sections `dt / 1.5` and `dt / 2`; the
+NTZ class takes `sections(boolean)`; the session suite gains a date column and the test of 5.
+
+Results: `catalyst/Test/compile` and `sql/Test/compile` succeeded. `dev/varka_regen_generated.sh
+--all` ran its JVM steps and moved exactly `sql/varka/width_audit.json` (the `128` entries of
+`dt / 24` and `make_timestamp_ntz(d, t)`, each now one `declined:` line), `docs/sql-varka.md` (the
+two rows' last cell reads `not emitted`) and `VARKA-612-refused.txt` (two rows added, `33 of 555`).
+Command 3 passed 249 tests, none failed, 6 canceled (their opt-in sweeps and audits); command 4
+passed 19, none canceled. Both planted faults failed the new test as 8.1 says: `fraction[1] > 1`
+named `dt / 2`, and `true` in place of `!(date instanceof Literal)` failed on the literal-date line.
+
+Prediction 6, the added test time: the new catalyst test took 18 milliseconds; the session test
+is one of six tests of a JUnit class that reports only the class's total, so its own share is
+not printed, and the whole class, six tests, ran in under the 20 seconds predicted.
 
 ## 10. Questions for the owner
 
