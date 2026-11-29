@@ -992,7 +992,11 @@ it. *Done: #1831 landed this text and the script; a builder adds neither.*
 **Branch:** `varka-347a-load-forms`, from master. **Builder:** Sonnet-class.
 
 **B0.** On master, before the branch is made, every line must print what it says, or the builder
-stops and reports:
+stops and reports. The short names are the ones at the head of section 11: `C/varka/` is
+`sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/`, `W` is
+`VarkaVectorWalk.java` there, and `T`, in the test tree, is
+`sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaDecimalLoadTables.java`
+(sheet fixes of 29 November 2026, from the trial build of this part).
 
     git log --oneline -1 d20d43315fd   -> d20d43315fd [VARKA-347] Load 64-bit decimal columns by compress, selectFrom or a shuffle-free check
     git log --oneline -1 e651c2766fb   -> e651c2766fb [VARKA-347] Parenthesise the decimal load's constants check
@@ -1004,61 +1008,92 @@ stops and reports:
 
     git cherry-pick d20d43315fd 8beecc18afb 316ae334866 b801ee8d475 e651c2766fb
 
-**Step 2, conflicts.** For each conflicted file: take master's side whole, then apply the
-commit's hunks for that file by hand, reading them with `git show <sha> -- <file>`. The rules
-per file:
+The third and fourth picks, `316ae334866` and `b801ee8d475`, change only
+`sql/varka/plans/m8/VARKA-347.md`. Once its conflict is resolved to master's side (step 2:
+`git checkout --ours sql/varka/plans/m8/VARKA-347.md && git add sql/varka/plans/m8/VARKA-347.md`),
+each of them is empty, and `git cherry-pick --continue` says so: `git cherry-pick --skip` skips
+it, and the sequence goes on with the next pick. Skip only a pick with nothing left to commit
+(`git diff --cached --quiet` exits 0); the first pick's plan hunks are resolved the same way, and
+its code stays.
+
+**Step 2, conflicts.** The first pick stops with five conflicted files (`git diff --name-only
+--diff-filter=U`, read on master of 29 November 2026): `Slots.java`, `VarkaEmitOptions.java`,
+`VarkaEmitOptionSuite.scala`, `PLAN.md` and `VARKA-347.md`. Git has applied the hunks of every
+other file itself; the hunk counts below are for checking that the merged file holds each one,
+not for applying them again. One file that merges cleanly is still redone:
+`VarkaEmitOption.java`, whose merge puts the two entries in the middle of `TABLE`, is reset with
+`git checkout HEAD -- C/varka/VarkaEmitOption.java` (spelled out in full) and edited by the rule
+below. For each conflicted file: take master's side whole, then apply the commit's hunks for that
+file by hand, reading them with `git show <sha> -- <file>`. The rules per file:
 
 - `sql/varka/plans/m8/PLAN.md`: take master's side and apply nothing; 347m edits the row.
 - `sql/varka/plans/m8/VARKA-347.md`: take master's side and apply nothing; step 5 adds the record.
 - `C/varka/VarkaEmitOptions.java` and `C/varka/VarkaEmitOption.java` (*rewritten in the fix round
-  of 28 November 2026, review 1, M2*). The commit splices its two components into the middle of
-  the record, beside `decimalStore`; master has added components since (rows 359, 103, 358, 383,
-  550), `uncountedMainLoop` last (`grep -n 'boolean uncountedMainLoop) {'
-  C/varka/VarkaEmitOptions.java` prints the header's last line). Do not follow the commit's
+  of 28 November 2026, review 1, M2*; *the anchor reworded on 29 November 2026*). The commit
+  splices its two components into the middle of the record, beside `decimalStore`; master has
+  added components since (rows 359, 103, 358, 383, 550 and later). Do not follow the commit's
   positions: take master's two files whole and add the two options by
-  `sql/varka/ADDING_AN_OPTION.md` steps 1 and 2, appending after `uncountedMainLoop` everywhere,
-  so that every positional list grows only at its end. In `VarkaEmitOptions.java`:
+  `sql/varka/ADDING_AN_OPTION.md` steps 1 and 2, each time after the record's last component, so
+  that every positional list grows only at its end. Its name is what
+
+      sed -n '/^public record VarkaEmitOptions(/,/) {$/p' C/varka/VarkaEmitOptions.java | tail -1
+
+  prints (`int chainCapLongBits) {` on master of 29 November 2026; the trial build found it there,
+  not `uncountedMainLoop`, which this sheet first named). `LAST` below is that component's name.
+  In `VarkaEmitOptions.java` the commit has ten hunks, one for each of these ten places:
   - the record's Javadoc: the commit's two `@param` texts (`decimalLoad`, then
-    `decimalCheckShuffleFree`), after `@param uncountedMainLoop`'s text;
-  - the record header: `boolean uncountedMainLoop) {` becomes `boolean uncountedMainLoop,`
-    followed by `DecimalLoad decimalLoad,` and `boolean decimalCheckShuffleFree) {`;
+    `decimalCheckShuffleFree`), after `@param LAST`'s text;
+  - the record header: `LAST) {` becomes `LAST,` followed by `DecimalLoad decimalLoad,` and
+    `boolean decimalCheckShuffleFree) {`;
   - the enum: the commit's Javadoc and `public enum DecimalLoad { REARRANGE, COMPRESS,
     SELECT_FROM }`, right after `public enum DecimalStore { REARRANGE, SELECT_FROM }`;
-  - `DEFAULTS`: its last line `IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false);`
-    becomes `IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, DecimalLoad.REARRANGE,`
-    and `false);` (wrap within 100 columns);
+  - `DEFAULTS`: `DecimalLoad.REARRANGE, false` appended as its last two arguments (on master of
+    29 November 2026 its last line `IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false,
+    0);` becomes `..., false, 0, DecimalLoad.REARRANGE,` and `false);`; wrap within 100 columns);
   - the compact constructor: after the `decimalStore == null` check, the commit's `decimalLoad ==
     null` check;
-  - `toBuilder()`: after `b.uncountedMainLoop = uncountedMainLoop;`, the lines
-    `b.decimalLoad = decimalLoad;` and `b.decimalCheckShuffleFree = decimalCheckShuffleFree;`;
-  - `Builder`: after `private boolean uncountedMainLoop;` the two fields, the commit's two
-    setters after the setter `uncountedMainLoop(boolean uncounted)`, and in `build()` the last
-    arguments `..., maxChainDepth, uncountedMainLoop, decimalLoad, decimalCheckShuffleFree);`;
-  - the `with` methods: the commit's `withDecimalLoad(DecimalLoad form)` after
-    `withUncountedMainLoop` (the commit has no `with` method for the flag; none is added).
+  - `toBuilder()`: after `b.LAST = LAST;`, the lines `b.decimalLoad = decimalLoad;` and
+    `b.decimalCheckShuffleFree = decimalCheckShuffleFree;`;
+  - `Builder`, three places: after the field `LAST` the two fields; the commit's two setters
+    after `LAST`'s setter; and in `build()` the last arguments `..., LAST, decimalLoad,
+    decimalCheckShuffleFree);`;
+  - the `with` methods: the commit's `withDecimalLoad(DecimalLoad form)` after the file's last
+    `with` method, which need not be `LAST`'s (the commit has no `with` method for the flag; none
+    is added).
 
-  In `VarkaEmitOption.java`: the import of `VarkaEmitOptions.DecimalLoad` before that of
-  `DecimalStore`, and the commit's two entries, with their comment, as the last elements of
-  `TABLE`, after the `uncountedMainLoop` entry (its closing `)));` becomes `)),` and the last new
+  In `VarkaEmitOption.java` the commit has two hunks: the import of `VarkaEmitOptions.DecimalLoad`
+  before that of `DecimalStore`, and the commit's two entries, with their comment, as the last
+  elements of `TABLE`, after the `LAST` entry (its closing `)));` becomes `)),` and the last new
   entry ends `)));`). Table order then equals record order, which `VarkaEmitOptionSuite` checks.
   Check: `build/sbt 'catalyst/testOnly *VarkaEmitOptionSuite *VarkaShapeCacheSuite'` passes
   (step 4 runs the first; add the second to that line).
-- `C/varka/Slots.java`: the commit adds the fields `decimalLaneMasks` and `decimalIndex` after
-  `decimalShuffle`, and their planning inside `if (reasons.contains(Analysis.Refusal.DECIMAL_SLOT))`
-  right after `s.decimalShuffle = new int[] {slot++, slot++};`. If master moved that block
-  (row 489 made the word rules read the node descriptor, #1696), put the planning right after
-  the line that assigns `s.decimalShuffle`, wherever it is now, and nowhere else: the comment's
-  reason is that the default form's locals keep their numbers.
-- `C/varka/VarkaDescriptors.java`, `C/varka/VarkaBodyEmitter.java`, `W`: apply the hunks; if a
-  hunk's context method no longer exists on master, stop and report it (the first line of the
-  table after 11.9 shows where).
+- `C/varka/Slots.java`, two hunks: the commit adds the fields `decimalLaneMasks` and
+  `decimalIndex` after `decimalShuffle` (the first), and their planning (the second) inside
+  `if (reasons.contains(Analysis.Refusal.DECIMAL_SLOT))` right after
+  `s.decimalShuffle = new int[] {slot++, slot++};`. If master moved that block (row 489 made the
+  word rules read the node descriptor, #1696), put the planning right after the line that assigns
+  `s.decimalShuffle`, wherever it is now, and nowhere else: the comment's reason is that the
+  default form's locals keep their numbers.
+- `C/varka/VarkaDescriptors.java` (one hunk: three method descriptors and `BOXED_LONG`),
+  `C/varka/VarkaBodyEmitter.java` (one hunk) and `W` (four hunks in the first pick, among them
+  the new methods `emitSignOf`, `emitDecimalBound`, `emitDecimalWords`, `emitShuffleFreeCheck`,
+  `emitDecimalSlotShifted` and `emitDecimalSlotAt`, and one in the fifth pick): git merges these
+  three cleanly, so check that each hunk is there once and apply none by hand;
+  `git show --format= <sha> -- <file> | grep -c '^@@'` counts them. If a hunk's context method no
+  longer exists on master, stop and report it (the first line of the table after 11.9 shows
+  where).
 - `CT/varka/VarkaMatrixRuns.java`, `CS/varka/VarkaEmitOptionSuite.scala`,
   `CS/varka/VarkaIrFuzzSuite.scala`: keep master's entries and add the commit's
-  (`DECIMAL_LOAD_FORMS`, the `readOnlyBy` list entries, the pinned `decimalColumnOptions`).
+  (`DECIMAL_LOAD_FORMS`, the `readOnlyBy` list entries, the pinned `decimalColumnOptions`). Only
+  the option suite conflicts; the other two merge cleanly, so check that they hold the entries.
 - The four hand-kept lists of `sql/varka/ADDING_AN_OPTION.md` step 5 (`C2_OPTIONS` in
   `VarkaMatrixRuns.java`, `FULL` in `VarkaTestReach.java`, `pairGroups` in
   `VarkaEmittedBytesSuite.scala`, `sql/varka/matrix/skips.tsv`): the picks touch none of them.
-  Decide each for the two options by that step's table; one you cannot decide is a stop.
+  Decide each for the two options by that step's table; one you cannot decide is a stop. By that
+  table both options go in none of the four (decided 29 November 2026): they choose between Vector
+  API calls, which changes bytes only; nothing but the emitter reads them; no group of
+  `pairGroups` reads the decimal load; and no test is known to fail under them, so a `skips.tsv`
+  line waits for a red matrix run that shows a failure by design.
 
 **Step 3, the one line of `dc86eb421c9` this part needs.** In `W`, in the shuffle-free check's
 block (the loop over the two halves that calls `Long.expand` with `EVEN_LANE_BITS`), the call
@@ -1102,7 +1137,9 @@ November 2026 and informative only; a different total with no failure is recorde
 The `@Test` counts of `T` are exact (they were read from each commit).
 
 **Step 5, the record.** Append to section 10 of `VARKA-347.md`, after 10.3, the text of 10.4 as
-the branch's tip has it:
+the branch's tip has it: insert it, with one blank line after it, just before the line `## 11.
+What is left, cut into parts a Sonnet-class agent can build (28 November 2026)`, which is where
+section 10 ends. The text is what this prints:
 
     git show dc86eb421c9:sql/varka/plans/m8/VARKA-347.md | sed -n '/^### 10.4 /,/^### 10.5 /p' | sed '$d'
 
@@ -1128,7 +1165,13 @@ any default change, the benchmark, `PLAN.md`.
     git log --oneline -1 a1d3da0e806   -> a1d3da0e806 [VARKA-347] Read a decimal column of up to 9 digits on the int lane
     grep -c 'MAX_INT_PRECISION' C/varka/VarkaVectorIR.java       -> 0
 
-**Step 1.** `git cherry-pick a1d3da0e806`. Conflicts: step 2 of 11.4's rules.
+**Step 1.** `git cherry-pick a1d3da0e806`. Conflicts: step 2 of 11.4's rules. The pick's hunks,
+by file (29 November 2026, `git show --format= a1d3da0e806 -- <file> | grep -c '^@@'`):
+`Analysis.java` 1, `Slots.java` 3, `VarkaBodyEmitter.java` 2, `VarkaEmitBudget.java` 1,
+`VarkaVectorIR.java` 5 and `W` 2 under `C/varka/`; `VarkaDecimalLoadSuite.java` 1, `T` 3,
+`VarkaReproductionSuite.java` 1 and `CS/varka/VarkaEmitterBudgetSuite.scala` 1 in the test tree;
+`PLAN.md` 1 and `VARKA-347.md` 2, which take master's side and apply nothing. It touches no
+option file.
 
 **Step 2, the other line of `dc86eb421c9`.** In `W`, in the int arm's load (the block that
 builds `mA.toLong() | mB.toLong() << n / 2` and then calls `emitGuardCollect`), the call
@@ -1192,7 +1235,10 @@ this part's edit nor generated, is a stop: report it.
     grep -c 'MAX_INT_PRECISION' C/varka/VarkaVectorIR.java       -> 1 or more (347b merged)
     git ls-files | grep -c 'VarkaDecimalLoadBenchmark'           -> 0
 
-**Step 1.** `git cherry-pick 48c2136e1f9 52547e17c76`. Conflicts: 11.4 step 2's rules.
+**Step 1.** `git cherry-pick 48c2136e1f9 52547e17c76`. Conflicts: 11.4 step 2's rules. The
+first pick adds two files, `VarkaDecimalLoadBenchmark.java` and
+`VarkaDecimalLoadEndToEndSuite.scala`, and one hunk of `VARKA-347.md`, which takes master's side;
+the second changes only the new suite (five hunks). Neither pick is left empty.
 
 **Step 2, commands.**
 
@@ -1239,17 +1285,20 @@ benchmark's numbers come from the runners in 347m), the flag.
     git log --oneline -1 ed748a25bd2   -> ed748a25bd2 [VARKA-347] Run literal-free decimal conditions on the int lane under an option
 
 **Step 1.** `git cherry-pick ed748a25bd2`. Conflicts: 11.4 step 2's rules. The option files
-take 11.4 step 2's M2 rule: `boolean decimalIntLane` is appended after `boolean
-decimalCheckShuffleFree` in the header, `false` after `DecimalLoad.REARRANGE, false` in
-`DEFAULTS`, the field, setter and last `build()` argument after `decimalCheckShuffleFree`'s, the
-`@param decimalIntLane` text after `decimalCheckShuffleFree`'s, and the commit's `decimalIntLane`
-entry, with its comment, as the last element of `TABLE`; the four hand-kept lists of
-`ADDING_AN_OPTION.md` step 5, which the pick does not touch, are decided as in 11.4 step 2.
-`VarkaKernelPlan.of`
-and `VarkaLoopEmitter.emit` each gain one call of `VarkaDecimalIntArm.apply` on the roots they
-are handed (10.7); if master renamed either method, the call goes at the head of the method
-that builds the plan from the roots, in both, so that the plan's drive and the emitted kernel
-agree.
+take 11.4 step 2's M2 rule, with `LAST` the record's last component as that rule's `sed` line
+prints it (`decimalCheckShuffleFree` if no option merged after 347a; 29 November 2026). The
+commit's eight hunks of `VarkaEmitOptions.java` are seven places and a blank line:
+`boolean decimalIntLane` appended after `LAST` in the header, `false` as the last argument of
+`DEFAULTS`, the line `b.decimalIntLane = decimalIntLane;` after `b.LAST = LAST;` in
+`toBuilder()`, the field, the setter
+and the last `build()` argument after `LAST`'s, and the `@param decimalIntLane` text after
+`LAST`'s (no `with` method and no null check); its one hunk of `VarkaEmitOption.java` is the
+`decimalIntLane` entry, with its comment, as the last element of `TABLE`; the four hand-kept
+lists of `ADDING_AN_OPTION.md` step 5, which the pick does not touch, are decided as in 11.4
+step 2. `VarkaKernelPlan.of` and `VarkaLoopEmitter.emit` each gain one call of
+`VarkaDecimalIntArm.apply` on the roots they are handed (10.7); if master renamed either method,
+the call goes at the head of the method that builds the plan from the roots, in both, so that the
+plan's drive and the emitted kernel agree.
 
 **Step 2, the test of `dc86eb421c9`.** Add to `T` the test that commit adds, as it is there:
 

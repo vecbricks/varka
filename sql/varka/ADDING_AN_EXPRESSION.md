@@ -6,8 +6,9 @@ regeneration and the closing flow. Words such as *lane*, *word* and *morsel* are
 `## Glossary` section of `docs/sql-varka.md`; read that section alone, not the page.
 
 Every `build/sbt` command and every `dev/` script marked **JVM** starts a JVM and takes minutes;
-JDK 25 is required. The rest are Python or `grep` and take seconds. An sbt command is done when
-its last lines read `[success]`; `[error]` lines name what failed.
+JDK 25 is required: the build refuses any other (`checkJavaVersion` in `project/SparkBuild.scala`)
+from the first compile. The rest are Python or `grep` and take seconds. An sbt command is done
+when its last lines read `[success]`; `[error]` lines name what failed.
 
 Where the code is:
 
@@ -226,8 +227,9 @@ Each prints its usage when run with no argument. `<w>` is the worktree's directo
    at `0 finding(s)`) fails a row that has a `[VARKA-<n>]` commit and no state; the gate and
    CI run it.
 2. **Commit.** `dev/varka_precommit.sh --install-hook` once per clone installs the hooks.
-3. **Check.** `dev/varka_ops/pre-pr-slot.sh <w>` (**JVM**, in the foreground:
-   `sql/varka/AGENTS.md`, "Processes"), a smoke test that stamps the head; what else a push needs locally: `dev/varka_ops/AGENTS.md`, "CI is the gate, not the
+3. **Check.** `dev/varka_ops/pre-pr-slot.sh <w>` (**JVM**, started with `dev/varka_bg.sh` and
+   polled in short calls: `sql/varka/AGENTS.md`, "Processes"), a smoke test that stamps the
+   head; what else a push needs locally: `dev/varka_ops/AGENTS.md`, "CI is the gate, not the
    laptop".
 4. **Review.** `/code-review high` on the branch, one round of fixes for the findings you
    verify, step 3 again if that round committed, then

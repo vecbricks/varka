@@ -52,7 +52,7 @@ ceil	CeilExpressionBuilder	mathExpressions	in		byte,short,int,bigint,float,doubl
 ceiling	CeilExpressionBuilder	mathExpressions	in		byte,short,int,bigint,float,double,dec	bigint,dec	bigint	byte,short,float,double,dec	semantics	344,351,363	alias of ceil	
 cos	Cos	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.cos call (VARKA-356)	
 sec	Sec	mathExpressions	in		double	double	double	double	done	356	1 / Math.cos, Java's division over the per-lane call (VARKA-356)	
-cosh	Cosh	mathExpressions	in		double	double		double	ulp	367,357	Math	
+cosh	Cosh	mathExpressions	in		double	double	double	double	done	357	exact: a per-lane Math.cosh call, as Spark's code makes (VARKA-357)	
 conv	Conv	mathExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 degrees	ToDegrees	mathExpressions	in		double	double	double	double	done	342	Math.toDegrees is one multiply, bit-exact	
 e	EulerNumber	mathExpressions	out	a constant per query: folded to a literal before Varka sees it								
@@ -82,11 +82,11 @@ sign	Signum	mathExpressions	in		double,ym,dt	double	double,ym,dt	double	done	342
 signum	Signum	mathExpressions	in		double,ym,dt	double	double,ym,dt	double	done	342	alias of sign	
 sin	Sin	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.sin call, the host's answer as Spark's (VARKA-356)	
 csc	Csc	mathExpressions	in		double	double	double	double	done	356	1 / Math.sin, Java's division over the per-lane call (VARKA-356)	
-sinh	Sinh	mathExpressions	in		double	double		double	ulp	367,357	Math	
+sinh	Sinh	mathExpressions	in		double	double	double	double	done	357	exact: a per-lane Math.sinh call, as Spark's code makes (VARKA-357)	
 sqrt	Sqrt	mathExpressions	in		double	double	double	double	done	342	IEEE 754 rounds sqrt correctly, so a lane is bit-exact	
 tan	Tan	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.tan call (VARKA-356)	
 cot	Cot	mathExpressions	in		double	double	double	double	done	356	1 / Math.tan, Java's division over the per-lane call (VARKA-356)	
-tanh	Tanh	mathExpressions	in		double	double		double	ulp	367,357	Math	
+tanh	Tanh	mathExpressions	in		double	double	double	double	done	357	exact: a per-lane Math.tanh call, the host's answer as Spark's (VARKA-357)	
 width_bucket	WidthBucket	mathExpressions	in		double,time,ym,dt	bigint		double	semantics	344	bucket arithmetic over doubles	
 +	Add	mathExpressions	in		byte,short,int,bigint,float,double,dec,ym,dt	byte,short,int,bigint,float,double,dec,ym,dt	byte,short,int,bigint,float,double,ym,dt	byte,short,float,double,dec	semantics	330,104,103,342,349,360	integral overflow modes; decimal result scale; date and timestamp sums are other classes; decimal: fused where the result is within 18 digits (349a; as an output, 348b), and past 18 within 38 where no operand is rescaled past a long, under a comparison or as an output (360a); the pair counts with 360 at every precision to 38	dec
 -	Subtract	mathExpressions	in		byte,short,int,bigint,float,double,dec,ym,dt	byte,short,int,bigint,float,double,dec,ym,dt	byte,short,int,bigint,float,double,ym,dt	byte,short,float,double,dec	semantics	330,104,103,342,349,360	date, timestamp and time differences are other classes; decimal: fused where the result is within 18 digits (349a; as an output, 348b), and past 18 within 38 where no operand is rescaled past a long, under a comparison or as an output (360a); the pair counts with 360 at every precision to 38	dec
@@ -455,7 +455,7 @@ int	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,d
 bigint	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	bigint	bool,byte,short,int,bigint,dt	bool,byte,short,float,double,dec	semantics	332,343,350,28,364	cast alias	dec
 float	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date	float	bool,byte,short,int,float,double	bool,byte,short,float,double,dec	semantics	343,364,366	cast alias	
 double	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date	double	bool,byte,short,int,float,double	bool,byte,short,float,double,dec	semantics	343,364,366	cast alias	
-decimal	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	dec		bool,byte,short,float,double,dec	semantics	350,364,366	cast alias; DECIMAL(10,0) by default	
+decimal	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	dec		bool,byte,short,float,double,dec	semantics	350,364,366	cast alias; DECIMAL(10,0) by default	bigint
 date	Cast	conversionExpressions	in		date,ntz	date	date,ntz	ntz	done	340	cast alias	
 timestamp	Cast	conversionExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026								
 time	Cast	conversionExpressions	in		ntz,time	time	ntz	ntz	plumbing	340	cast alias; TIME widening fuses, a narrowing does not yet (VARKA-340)	time

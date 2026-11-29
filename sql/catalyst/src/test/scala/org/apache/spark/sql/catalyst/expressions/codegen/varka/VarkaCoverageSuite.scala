@@ -1458,11 +1458,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some("s1 BETWEEN -32764 AND 32764")),
       Row("bround(s1, -2)", "", domain = Some("s1 BETWEEN -32749 AND 32749")),
       Row("truncate(s1, -2)"))),
-    // The math functions (VARKA-345, VARKA-356, VARKA-358), exact by default: each lane is
-    // passed to the scalar method Spark's generated code calls, so the bits are that method's on
-    // this host - Math's for sin, cos, tan and cbrt, StrictMath's for asin, acos and atan, which
-    // Math delegates to, and for the exponentials and logarithms, which Spark's code names - and
-    // the work around the call stays in the kernel.
+    // The math functions (VARKA-345, VARKA-356, VARKA-357, VARKA-358), exact by default: each
+    // lane is passed to the scalar method Spark's generated code calls, so the bits are that
+    // method's on this host - Math's for sin, cos, tan, cbrt, sinh, cosh and tanh, which the
+    // running JVM may answer as fdlibm or as the host's own routine, StrictMath's for asin, acos
+    // and atan, which Math delegates to, and for the exponentials and logarithms, which Spark's
+    // code names - and the work around the call stays in the kernel.
     Family("Math functions", predicates = false, Seq(
       Row("sin(x)", "exact: a per-lane Math.sin call, the host's answer as Spark's",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.SIN)))),
@@ -1491,6 +1492,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.EXPM1)))),
       Row("cbrt(x)", "exact: a per-lane Math.cbrt call, the host's answer as Spark's",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.CBRT)))),
+      Row("sinh(x)", "exact: a per-lane Math.sinh call, as Spark's code makes",
+        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.SINH)))),
+      Row("cosh(x)", "exact: a per-lane Math.cosh call, as Spark's code makes",
+        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.COSH)))),
+      Row("tanh(x)", "exact: a per-lane Math.tanh call, the host's answer as Spark's",
+        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.TANH)))),
       Row("ln(x)", "exact: a per-lane StrictMath.log call, null at x <= 0.0 by Java's <=, "
         + "so at -0.0 and not at NaN",
         math = Some(MathCell(exactForms.head,
@@ -1738,12 +1745,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // words add or subtract wrapping and the high words take the carry or the borrow, an unsigned
     // compare made a value. The exact result fits its type, so the check
     // never fires, the three modes answer alike, and one kernel serves all three; no row names a
-    // domain. The family below holds the same sums as outputs.
+    // domain. A BIGINT joins under coercion's cast to DECIMAL(20, 0) as its long and its sign
+    // extension. The family below holds the same sums as outputs.
     Family("DECIMAL wide add", predicates = true, Seq(
       Row("d19 + d19 < d38", "DECIMAL(20, 2): the low words' carry an unsigned compare"),
       Row("d19 - d18b >= d38", "a 64-bit operand sign-extended into the pair, its borrow"),
       Row("d18 + d18b < d19", "two 64-bit operands into DECIMAL(19, 2), each sign-extended"),
-      Row("try_add(d19, d18b) <= d38", "TRY's kernel is LEGACY's and ANSI's"))),
+      Row("try_add(d19, d18b) <= d38", "TRY's kernel is LEGACY's and ANSI's"),
+      Row("CAST(l AS DECIMAL(20, 0)) - CAST(l2 AS DECIMAL(20, 0)) < CAST(l AS DECIMAL(20, 0))",
+        "two BIGINTs under coercion's cast, at DECIMAL(21, 0)"))),
 
     // The same sums and differences as a projection's output (VARKA-360): the sum's two words
     // under the lane pair's store (VARKA-359), in every mode, since none can overflow. At two
@@ -1752,7 +1762,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("d19 + d19", "DECIMAL(20, 2): the sum's two words in Arrow's sixteen-byte slot"),
       Row("d19 - d18b", "a 64-bit operand sign-extended into the pair"),
       Row("d18 + d18b", "DECIMAL(19, 2) from two 64-bit operands"),
-      Row("try_subtract(d19, d18b)", "TRY's kernel is LEGACY's and ANSI's"))),
+      Row("try_subtract(d19, d18b)", "TRY's kernel is LEGACY's and ANSI's"),
+      Row("CAST(l AS DECIMAL(20, 0)) + CAST(l2 AS DECIMAL(20, 0))",
+        "two BIGINTs under coercion's cast, at DECIMAL(21, 0)"))),
 
     // Decimal +, - and * whose result stays within 18 digits (VARKA-349), under a comparison:
     // a sum or difference is one long add or subtract of the operands rescaled to the result's

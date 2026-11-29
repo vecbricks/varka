@@ -724,6 +724,19 @@ gate, and section 7's rule files it for milestone 10 if the measured time asks f
 
 To be written by each part.
 
+- **357a1** (28 November 2026, branch `varka-357a1-calls`, PR #1847, 287 counted lines):
+  `sinh`, `cosh` and `tanh` fuse as per-lane calls of `Math`'s methods. `VarkaMathExactSuite`
+  runs the three cells (5 tests, as before) and `VarkaMathCompilerSuite` (8 tests) holds them
+  fused. The planted check of command 3 (`TANH` naming `StrictMath`) failed the sampled
+  differential with 1726665 `tanh` mismatches on this x86 host, JDK 25. The plan's section 5.1
+  named the sheet as 220 lines; the part came to 90 counted before the review's fixes and 287
+  with them, since the generated files do not count. Two things the sheet lacked: the generated
+  files are regenerated with `dev/varka_regen_generated.sh --all` before command 4 can pass, and
+  `VarkaReference` is in the test tree. The review found the planted check's `sinh` hard-coded
+  as agreeing with `StrictMath`: true on JDK 25, but on JDK 26 `Math.sinh` is the host's own
+  routine on x86 (30292 of 200000 HYPER draws differ under 26.0.2), so the check now derives
+  which classes differ from the sampled inputs themselves.
+
 - 357a1 opens row 357's text in `PLAN.md` with: "**Started** (*<date>*: 357a1 merged as #<n>:
   `sinh`, `cosh` and `tanh` fuse as per-lane calls of `Math`'s methods, the class Spark's code
   names, `VARKA-357.md`; left: 357a2, the three inverse functions; the baseline is merged as
@@ -1061,7 +1074,8 @@ which fuses.
 
 The counts are what `dev/varka_msg_check.py size` counts (hand-written source, text and data;
 no results or generated file), each the sum of its sheet's steps; 357b0 and 357b4 are `vfdlibm`
-changes, counted the same way. Every part is under 900. 357b2 and 357b3 touch no common source
+changes, counted the same way. Every Varka part is under 900; vfdlibm's 357b4 came to about
+950, under that repository's own rules. 357b2 and 357b3 touch no common source
 file; each adds a line to 12.9 and to row 357's text, which the second to merge rebases. Every
 Varka sheet follows `m8/BUILD_SHEETS.md` (its sections 1 to 8, the commit's `Generated-by:` line
 and the stop at a local commit); the two `vfdlibm` sheets follow `vfdlibm`'s `AGENTS.md` and
