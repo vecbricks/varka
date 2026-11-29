@@ -60,12 +60,11 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * class, so that its fusion cannot turn a baseline section into a fused one unnoticed. A section
  * is {@code NONE} when no Varka node plans it and {@code WHOLE} when no row operator evaluates
  * any of it. The projections row 103 fuses are {@code WHOLE} where the host admits them, the
- * checked three of them and {@code dt / 24} on a four-lane host only (below), and the other
- * projections but the
- * blend control are {@code NONE}. So are the four extracts together: only the DAY field would
- * fuse (the other three are row 103's later step), and a projection that fuses in part under a
- * row consumer with more residual entries than fused ones stays whole on the row path
- * (VARKA-613), so both arms time the row path. So is the filter
+ * checked three of them, {@code dt / 24} and {@code dt / 1.5} on a four-lane host only (below),
+ * and the other projections but the blend control are {@code NONE}. So are the four extracts
+ * together: only the DAY field would fuse (the other three are row 103's later step), and a
+ * projection that fuses in part under a row consumer with more residual entries than fused ones
+ * stays whole on the row path (VARKA-613), so both arms time the row path. So is the filter
  * {@code extract(HOUR FROM dt) >= 12} at both densities: of it only the {@code IS NOT NULL}
  * Spark infers of the column would fuse, and a filter fusing nothing else stays whole on the row
  * path (VARKA-598), so both arms time the row path. Each
@@ -77,12 +76,12 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * the filter control to the row path too, so both filters are {@code NONE} there and both arms
  * of each time the row path. The same refusal leaves the checked day-time arithmetic measured
  * slower there to the row path (VARKA-612), so {@code dt + dt2 - dt},
- * {@code abs(dt)} and {@code dt * 3} are {@code NONE} there too, and so is {@code dt / 24},
- * whose quotient divides by a long constant twice (VARKA-710). The filter control is thus the
- * 256-bit control: its title, a label of the committed results, still says it fuses, but under
- * the refusal it is {@code NONE} and its kernel check is not made. The blend control is the one
- * the refusal never touches, since it makes no check: it is {@code WHOLE}, with its kernel
- * check, at both widths. It is a fusion control, a check that the varka on arm
+ * {@code abs(dt)} and {@code dt * 3} are {@code NONE} there too, and so are {@code dt / 24} and
+ * {@code dt / 1.5}, whose quotients divide by a long constant twice (VARKA-710). The filter
+ * control is thus the 256-bit control: its title, a label of the committed results, still says
+ * it fuses, but under the refusal it is {@code NONE} and its kernel check is not made. The blend
+ * control is the one the refusal never touches, since it makes no check: it is {@code WHOLE},
+ * with its kernel check, at both widths. It is a fusion control, a check that the varka on arm
  * times a kernel, not a claim about that kernel's speed at two lanes. Each section's class is the
  * one a probe of its plan on master found.
  *
@@ -178,8 +177,8 @@ public class VarkaDayTimeIntervalBaselineBenchmark extends VarkaSqlBenchmarkBase
    * classes a session plans them at when it does or does not refuse a filter's condition in a
    * kernel driven at 64 bits, which both filters' conditions over the long lane are, and with it
    * a projection holding a check on the long lane, which {@code dt + dt2 - dt}, {@code abs(dt)}
-   * and {@code dt * 3} are, and the quotient {@code dt / 24}, which the same session declines
-   * (VARKA-710).
+   * and {@code dt * 3} are, and the quotients {@code dt / 24} and {@code dt / 1.5}, which the
+   * same session declines (VARKA-710).
    */
   static List<Section> sections(boolean declinesLongConditions) {
     List<Section> out = new ArrayList<>();
@@ -190,9 +189,9 @@ public class VarkaDayTimeIntervalBaselineBenchmark extends VarkaSqlBenchmarkBase
       String density = ", " + (nulls.isEmpty() ? "no nulls" : "one row in ten null");
       String from = " FROM " + VIEW;
       // The checked arms hold a check on the long lane, which the same refusal leaves to the row
-      // path at two lanes (VARKA-612). The quotient by 24 joins them (VARKA-710): its decline is
-      // not a check's, but it divides by a long constant twice, and the 128-bit run put it with
-      // them; dt / 2 divides once and stays fused.
+      // path at two lanes (VARKA-612). The quotients by 24 and by 1.5 join them (VARKA-710):
+      // their decline is not a check's, but each divides by a long constant twice, and the
+      // 128-bit run put dt / 24 with them; dt / 2 divides once and stays fused.
       Fusion checked = declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
       out.add(new Section("dt + dt2 - dt" + density,
           "SELECT " + dt + " + dt2 - " + dt + " AS a" + from, Map.of(), checked));
@@ -205,7 +204,7 @@ public class VarkaDayTimeIntervalBaselineBenchmark extends VarkaSqlBenchmarkBase
       out.add(new Section("dt / 24" + density,
           "SELECT " + dt + " / 24 AS a" + from, Map.of(), checked));
       out.add(new Section("dt / 1.5" + density,
-          "SELECT " + dt + " / 1.5 AS a" + from, Map.of(), Fusion.WHOLE));
+          "SELECT " + dt + " / 1.5 AS a" + from, Map.of(), checked));
       out.add(new Section("dt / 2" + density,
           "SELECT " + dt + " / 2 AS a" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("extract(DAY FROM dt)" + density,

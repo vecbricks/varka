@@ -3708,24 +3708,30 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       VarkaExpressionCompiler.declines(Seq(out(e)), withLong, VarkaEmitOptions.DEFAULTS,
         admission).asScala.values.map(_.reason).toSeq
     def dec(v: String): Literal = Literal(BigDecimal(v))
-    // A divisor whose magnitude is not a power of two divides by a long constant twice.
+    // A divisor, integral or decimal, whose reciprocal in lowest terms has a denominator that
+    // is not a power of two divides by a long constant twice: 1 / 24.0 is 1 / 24, 1 / 1.5 is
+    // 2 / 3 and 1 / 2.5 is 2 / 5.
     val divides = Seq(DivideDTInterval(dt, Literal(24)),
       DivideDTInterval(dt, Literal(-24.toShort)), DivideDTInterval(dt, Literal(3)),
-      DivideDTInterval(dt, Literal(86400000000L)))
+      DivideDTInterval(dt, Literal(86400000000L)), DivideDTInterval(dt, dec("24.0")),
+      DivideDTInterval(dt, dec("1.5")), DivideDTInterval(dt, dec("2.5")))
     for (e <- divides) {
       assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_DAY_TIME_DIVIDE_REASON), e)
       assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
     }
-    // A power of two, one among them, divides once; a decimal divisor waits for its own
-    // reading; the products are twoLaneMeasured's. All fuse. A divisor that does not
-    // divide a day, or -1, keeps its own reason at both widths.
+    // A power of two, one among them and 1 / 2.0 = 1 / 2, divides once; the products are
+    // twoLaneMeasured's. All fuse.
     val fused = Seq(DivideDTInterval(dt, Literal(1)), DivideDTInterval(dt, Literal(2)),
-      DivideDTInterval(dt, Literal(-1024.toShort)), DivideDTInterval(dt, dec("1.5")),
-      MultiplyDTInterval(dt, dec("1.5")), MultiplyDTInterval(dt, Literal(1)))
+      DivideDTInterval(dt, Literal(-1024.toShort)), DivideDTInterval(dt, dec("2.0")),
+      DivideDTInterval(dt, dec("-4.00")), MultiplyDTInterval(dt, dec("1.5")),
+      MultiplyDTInterval(dt, Literal(1)))
     for (e <- fused) {
       assert(reasons(e, twoLane).isEmpty, e)
     }
-    for (e <- Seq(DivideDTInterval(dt, Literal(7)), DivideDTInterval(dt, Literal(-1)))) {
+    // A divisor that does not divide a day, -1, or one under one in magnitude, 0.5 (whose
+    // reciprocal 2 / 1 would fuse), keeps its own reason at both widths.
+    for (e <- Seq(DivideDTInterval(dt, Literal(7)), DivideDTInterval(dt, Literal(-1)),
+        DivideDTInterval(dt, dec("0.5")))) {
       val old = reasons(e, VarkaAdmission.NO_HOST_REFUSAL)
       assert(old.size === 1 && reasons(e, twoLane) === old, e)
     }

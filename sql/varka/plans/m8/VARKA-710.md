@@ -97,7 +97,7 @@ ntz:timestamp_ntz --asm --width=16`, is the reading that would name the node (qu
 
 ## 3. The design
 
-### 3.1 `dt / k` declines at two lanes where `|k|` is not a power of two
+### 3.1 `dt / k` declines at two lanes where `1 / k`'s denominator is not a power of two
 
 `VarkaIntervalCompiler.dayTimeDivide` (`:758`) runs, in order: the divisor-type decline, the
 non-literal declines, the NULL decline, the fraction (`num`, `den`), the zero decline (`:793`), the
@@ -107,12 +107,13 @@ decline, with its reason, still wins over it, and no literal or long slot has be
 decline leaves nothing to truncate, unlike `twoLaneMeasured`):
 
 ```java
-    // An integral divisor whose magnitude is not a power of two makes halfUpDivLong divide by a
-    // long constant twice, by a day's odd part and by the divisor, and dt / 24 ran slower than
-    // the row path at two 64-bit lanes (VARKA-710), where dt * 1.5, which divides once, did not.
-    // A power of two divides once and stays fused, as does a decimal divisor until it is
-    // measured.
-    if (!(l.value() instanceof Decimal) && sink.declinesTwoLaneChecks()) {
+    // A divisor whose fraction 1 / k, in lowest terms, has a denominator that is not a power
+    // of two makes halfUpDivLong divide by a long constant twice, by a day's odd part and by
+    // that denominator, and dt / 24 ran slower than the row path at two 64-bit lanes
+    // (VARKA-710), where dt * 1.5, which divides once, did not. The rule reads the fraction,
+    // not the literal's spelling, on the owner's decision of 29 November 2026: dt / 24.0 and
+    // dt / 1.5 (2 / 3) decline with dt / 24, and dt / 2 and dt / 2.0 stay fused.
+    if (sink.declinesTwoLaneChecks()) {
       long[] fraction = dayTimeFraction(num, den);
       if (fraction != null && Long.bitCount(fraction[1]) > 1) {
         return sink.decline(VarkaKernelPlan.TWO_LANE_DAY_TIME_DIVIDE_REASON, m);
@@ -120,26 +121,33 @@ decline leaves nothing to truncate, unlike `twoLaneMeasured`):
     }
 ```
 
-For an integral `k` the fraction is `+-1 / |k|`, so `fraction[1]` is `|k|`. `Long.bitCount(...) >
-1` is "not a power of two": it leaves `dt / 1` (`2^0`, the operand, no division), `dt / 2`, `dt /
--2` and `dt / 1024` fused, and declines `dt / 24`, `dt / 3` and `dt / 86400000000` (whose second
-divide is by the whole day, `:1190` with `m = D`). `dayTimeFraction` is `null` for a divisor that
+For an integral `k` the fraction is `+-1 / |k|`, so `fraction[1]` is `|k|`; for a decimal `k =
+u / 10^s` it is `10^s / u` in lowest terms, so `1.5` gives `2 / 3`, `24.0` gives `1 / 24`, `2.5`
+gives `2 / 5` and `2.0` gives `1 / 2`. `Long.bitCount(...) > 1` is "not a power of two": it leaves
+`dt / 1` (`2^0`, the operand, no division), `dt / 2`, `dt / -2`, `dt / 1024` and `dt / 2.0` fused,
+and declines `dt / 24`, `dt / 3`, `dt / 86400000000` (whose second divide is by the whole day,
+`:1190` with `m = D`), `dt / 24.0`, `dt / 1.5` and `dt / 2.5`. *29 November 2026: the owner chose
+option a', the rule that does not depend on the literal's spelling, so a decimal divisor declines
+by the same fraction as an integral one; the block first exempted every decimal (`!(l.value()
+instanceof Decimal)`), which was 710c's first form (8.3), done now in 710a.* `dt / 0.5`, whose
+fraction is `2 / 1`, never reaches the block: it declines above as a divisor under one in
+magnitude (VARKA-414), at both widths. `dayTimeFraction` is `null` for a divisor that
 does not divide a day (`dt / 7`): that form keeps its own decline from `dayTimeByRatio` (row 30), at
-both widths. `dt / -1` has already declined above. `Decimal` and `VarkaKernelPlan` are imported in
-the file (`:65`, `:45`), and `l` is the pattern variable of the non-literal decline, in scope after
-it.
+both widths. `dt / -1` has already declined above. `VarkaKernelPlan` is imported in the file
+(`:45`).
 
 The reason constant goes in `VarkaKernelPlan.java` directly after `TWO_LANE_CHECK_REASON` (`:252`):
 
 ```java
   /**
-   * The refusal of a day-time interval divided by an integral literal whose magnitude is not a
-   * power of two, at two long lanes (VARKA-710).
+   * The refusal of a day-time interval divided by a literal {@code k}, integral or decimal, whose
+   * reciprocal {@code 1 / k} in lowest terms has a denominator that is not a power of two, at two
+   * long lanes (VARKA-710): {@code dt / 24}, {@code dt / 24.0} and {@code dt / 1.5}.
    */
   public static final String TWO_LANE_DAY_TIME_DIVIDE_REASON = "a day-time interval divided by "
-      + "an integral literal that is not a power of two, on an x86 host whose 64-bit species "
-      + "have two lanes or fewer: the fused quotient divides by a long constant twice, and that "
-      + "form ran slower than the row path there (VARKA-710)";
+      + "a literal whose reciprocal in lowest terms has a denominator that is not a power of two, "
+      + "on an x86 host whose 64-bit species have two lanes or fewer: the fused quotient divides "
+      + "by a long constant twice, and that form ran slower than the row path there (VARKA-710)";
 ```
 
 It states the measured pattern and no cause (2, the audit paragraph).
@@ -199,10 +207,10 @@ The classes list which sections fuse, and fail the run when a plan differs from 
   session's refusal. Its `dt / 24` section, `Fusion.WHOLE` today (`:198`), becomes the same
   `checked` class as `dt * 3` (`declinesLongConditions ? Fusion.NONE : Fusion.WHOLE`; the local is
   named for checks, the comment above it says why `dt / 24` joins it). Two new sections directly
-  after it, both `Fusion.WHOLE` at both widths: `dt / 1.5`, `"SELECT " + dt + " / 1.5 AS a" +
-  from`, the section `VARKA-612.md` 9.4 owes; and `dt / 2`, `"SELECT " + dt + " / 2 AS a" +
-  from`, the quotient that divides once, which the lead's answer to question 1 asks 710b to
-  measure.
+  after it: `dt / 1.5`, `"SELECT " + dt + " / 1.5 AS a" + from`, the section `VARKA-612.md` 9.4
+  owes, of the `checked` class too since the owner's decision of 29 November 2026 (3.1); and
+  `dt / 2`, `"SELECT " + dt + " / 2 AS a" + from`, `Fusion.WHOLE` at both widths, the quotient
+  that divides once, which the lead's answer to question 1 asks 710b to measure.
 - `VarkaTimestampNtzFieldsBaselineBenchmark.sections()` has no refusal parameter and lists
   `make_timestamp_ntz(d, tm)` as `fuses = true` at every width (`:215-216`), so after 3.2 its
   fuse check would fail the 128-bit run. It becomes `sections(boolean declinesTwoLaneChecks)`, the
@@ -213,10 +221,8 @@ The classes list which sections fuse, and fail the run when a plan differs from 
 
 ### 3.4 What is deliberately unchanged
 
-- `dt / 1.5` and every decimal divisor: fused at both widths, until 710b's reading (10, question 2;
-  710c).
-- `dt / 2` and every integral divisor whose magnitude is a power of two: fused at both widths,
-  until 710b's reading of `dt / 2` (10, question 1).
+- `dt / 2`, `dt / 2.0` and every divisor whose reciprocal's denominator is a power of two: fused
+  at both widths, until 710b's reading of `dt / 2` (10, question 1).
 - A product by a decimal whose denominator is not a power of two (`dt * 0.07`, `7 / 100`) also
   divides twice, and stays fused: unmeasured, it is `twoLaneMeasured`'s as row 612 left it.
 - `dt * 1.5` and `dt * 3`: `twoLaneMeasured` as row 612 left them.
@@ -262,15 +268,16 @@ already runs with `ownJvm = true`, and the catalyst suite compiles but does not 
 - `VarkaExpressionCompilerSuite`, new test (8, step 5), in the form of "a checked bigint operation
   declines on a two-lane host, its wrapping forms fuse there": `dt / 24`, `dt / -24`, `dt / 3`
   and `dt / 86400000000` have exactly the new reason at the two-lane admission and none at
-  `NO_HOST_REFUSAL`; `dt / 1`, `dt / 2`, `dt / -1024`, `dt / 1.5` and `dt * 1.5` have none at
-  either; `dt / 7` and `dt / -1` have their old reasons at both (the order of 3.1);
+  `NO_HOST_REFUSAL`, and so have `dt / 24.0`, `dt / 1.5` and `dt / 2.5`; `dt / 1`, `dt / 2`,
+  `dt / -1024`, `dt / 2.0`, `dt / -4.00` and `dt * 1.5` have none at either; `dt / 7`, `dt / -1`
+  and `dt / 0.5` have their old reasons at both (the order of 3.1);
   `make_timestamp_ntz(d, t6)` has the NTZ reason at two lanes and none at the other; with a date
   literal it has none at either, and with a literal day outside the midnight range its own old
   reason at both. It catches a decline that reaches a power of two or the controls, one that
   shadows an older reason, and one that leaks to the wide admission.
 - `VarkaTwoLaneDefault128Suite`, new test (8, step 10): through the session at the 128-bit
-  defaults, a projection holding `dt / 24`, `make_timestamp_ntz(d, t)` and five entries that fuse
-  (`dt / 1.5`, `dt / 2`, `dt * 1.5`, a blend, and `t + dts`) has exactly entries 0 and 1
+  defaults, a projection holding `dt / 24`, `make_timestamp_ntz(d, t)`, `dt / 1.5` and four
+  entries that fuse (`dt / 2`, `dt * 1.5`, a blend, and `t + dts`) has exactly entries 0 to 2
   declined, each with its reason, answers as Varka off does, names both reasons in `EXPLAIN` and
   serves batches; and a second query holding `CAST(t AS TIMESTAMP_NTZ)` beside two entries that
   fuse has no declined entry, its entry 0 (the cast) a `FusedOutput`, and names neither reason. It
@@ -315,9 +322,11 @@ file stays. The control rows are the day-time class's `dt * 1.5`, the blend `CAS
 1. `dt / 24` and `make_timestamp_ntz(d, tm)` read 1.0X at 128 bits, within 0.9X to 1.1X, at both
    densities: both arms then run the row path, so the ratio is the noise (row 612's 9.6 saw 0.99x
    for the declined filter control).
-2. `dt / 1.5` reads under 0.8X at 128 bits at both densities, so 710c is built. The reason: its
-   ratio `2 / 3` makes `halfUpDivLong` divide by a long constant twice, as `dt / 24` does (2).
-   This is a guess from the one pattern on record.
+2. `dt / 1.5` reads 1.0X at 128 bits, within 0.9X to 1.1X, at both densities, as `dt / 24` does:
+   since the owner's decision of 29 November 2026 (3.1) it declines there, its ratio `2 / 3`
+   making `halfUpDivLong` divide by a long constant twice, as `dt / 24` does (2), so both arms run
+   the row path. (Registered first as "under 0.8X, so 710c is built", a guess from the one
+   pattern on record, before the decline moved into 710a.)
 3. `dt / 2` reads at least 0.8X at 128 bits at both densities, as `dt * 1.5` does (0.93x, 0.89x):
    it divides once. If it reads under 0.8X at either density, the pattern of 2 is wrong, and 710c
    widens 3.1's condition to every integral divisor above 1, the row's wording.
@@ -706,9 +715,11 @@ minimums of its two 128-bit runs. A results-only pull request, merged by the lea
 ### 8.3 Part 710c, a decline that 710b's readings ask for (only if 710b says so)
 
 A second code pull request, `varka-710c-divide-decline`, on the lead's word. Its sheet is 8.1's
-steps 2 and 5 to 7, small, in one or both of two forms:
+steps 2 and 5 to 7, small. *29 November 2026: its first form below is done in 710a, on the
+owner's decision (option a', 3.1), made by the lead after 710a's review; 710c is now only its
+second form, built if `dt / 2` loses.*
 
-1. If `dt / 1.5` lost: in 3.1's block the condition `!(l.value() instanceof Decimal)` goes, so a
+1. Done in 710a. If `dt / 1.5` lost: in 3.1's block the condition `!(l.value() instanceof Decimal)` goes, so a
    decimal divisor whose fraction's denominator is not a power of two declines too, with the same
    constant, whose text loses "integral" (a decimal `2.0`, `1 / 2`, stays fused as `dt / 2` does).
    Step 5's `dt / 1.5` moves to the declined list; step 10's entry 2 joins the declined ones.
@@ -752,7 +763,12 @@ not printed, and the whole class, six tests, ran in under the 20 seconds predict
 ## 10. Questions for the owner
 
 1. **Which integral divisors decline: all above 1, or only those that are not a power of two.**
-   *Answered by the lead on 29 November 2026, the default here, open to the owner:* only those
+   *Answered by the owner on 29 November 2026, option a':* every literal divisor, integral or
+   decimal, whose reciprocal's denominator is not a power of two declines, so `dt / 24`,
+   `dt / 24.0`, `dt / 1.5` and `dt / 2.5` decline and `dt / 2`, `dt / 2.0` and `dt / -1024` stay
+   fused; the rule does not depend on how the literal is spelled (3.1). That takes 710c's first
+   form into 710a; its second form, every integral divisor above 1, waits for 710b's `dt / 2`.
+   *First answered by the lead, the default then:* only those
    that are not a power of two, which divide by a long constant twice, and 710a adds the section
    `dt / 2` so that 710b measures one that divides once. The row words it as every integral
    divisor; but only `dt / 24` was measured, the form that divides once (`dt * 1.5`) holds 0.93x

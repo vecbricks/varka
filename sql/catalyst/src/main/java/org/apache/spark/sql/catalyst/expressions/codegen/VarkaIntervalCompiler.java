@@ -224,7 +224,7 @@ public final class VarkaIntervalCompiler {
       // engine, which raises each form's own error class.
       // The add, subtract, abs and product below are the forms measured slower than the row
       // path on the two-lane host (VARKA-612), so there a checked one declines (twoLaneMeasured).
-      // The quotient by an integral literal that is not a power of two declines in
+      // A quotient whose fraction's denominator is not a power of two declines in
       // dayTimeDivide itself (VARKA-710).
       case Add a when a.dataType() instanceof DayTimeIntervalType -> () -> twoLaneMeasured(() ->
           dayTimeArith(IntOp.ADD, a.left(), a.right(), a, inputs, literals, sink), IntOp.ADD, a,
@@ -663,9 +663,9 @@ public final class VarkaIntervalCompiler {
    * an add or subtract whose check the range lattice took off wraps and stays fused; {@code abs}
    * and the product build theirs whatever the range. A decimal factor's product, {@code dt * 1.5},
    * and the divide, {@code dt / 1.5}, keep their operand's range guard under the half-up divide,
-   * which is not the product's own node: unmeasured, they fuse at both widths. The quotient by
-   * an integral literal that is not a power of two declines in {@link #dayTimeDivide}, which does
-   * not ask this method (VARKA-710).
+   * which is not the product's own node: the product, unmeasured, fuses at both widths. A
+   * quotient whose fraction's denominator is not a power of two, {@code dt / 1.5} among them,
+   * declines in {@link #dayTimeDivide}, which does not ask this method (VARKA-710).
    */
   private static Optional<VarkaVectorIR> twoLaneMeasured(Supplier<Optional<VarkaVectorIR>> form,
       @Nullable IntOp op, Expression whole, VarkaSlotTable literals, DeclineSink sink) {
@@ -751,10 +751,11 @@ public final class VarkaIntervalCompiler {
    * declines here, {@code k = 1} is the operand, a divisor of a day is
    * {@link VarkaNodeCompiler#halfUpDivLong}, exact over every long, and any other divisor
    * declines naming row 30, whose constant division claims it. On a host whose 64-bit species
-   * have two lanes or fewer ({@link DeclineSink#declinesTwoLaneChecks}) an integral divisor whose
-   * magnitude is not a power of two declines with
-   * {@link VarkaKernelPlan#TWO_LANE_DAY_TIME_DIVIDE_REASON}; a power of two and a decimal divisor
-   * fuse (VARKA-710). A decimal {@code k} is {@link #dayTimeByRatio} over {@code 1 / k}.
+   * have two lanes or fewer ({@link DeclineSink#declinesTwoLaneChecks}) a divisor, integral or
+   * decimal, whose fraction {@code 1 / k} in lowest terms has a denominator that is not a power
+   * of two declines with {@link VarkaKernelPlan#TWO_LANE_DAY_TIME_DIVIDE_REASON}: {@code dt / 24},
+   * {@code dt / 24.0} and {@code dt / 1.5} decline, {@code dt / 2} and {@code dt / 2.0} fuse
+   * (VARKA-710). A decimal {@code k} is {@link #dayTimeByRatio} over {@code 1 / k}.
    *
    * <p>A quotient that can leave the long declines, for {@code k = -1} and for a decimal whose
    * magnitude is under one: the batch a fused kernel declined would fall back to a projection
@@ -805,12 +806,13 @@ public final class VarkaIntervalCompiler {
           + "quotient that can leave the long, and a declined batch's fallback would raise it "
           + "without its SQL context (VARKA-414)", m);
     }
-    // An integral divisor whose magnitude is not a power of two makes halfUpDivLong divide by a
-    // long constant twice, by a day's odd part and by the divisor, and dt / 24 ran slower than
-    // the row path at two 64-bit lanes (VARKA-710), where dt * 1.5, which divides once, did not.
-    // A power of two divides once and stays fused, as does a decimal divisor until it is
-    // measured.
-    if (!(l.value() instanceof Decimal) && sink.declinesTwoLaneChecks()) {
+    // A divisor whose fraction 1 / k, in lowest terms, has a denominator that is not a power
+    // of two makes halfUpDivLong divide by a long constant twice, by a day's odd part and by
+    // that denominator, and dt / 24 ran slower than the row path at two 64-bit lanes
+    // (VARKA-710), where dt * 1.5, which divides once, did not. The rule reads the fraction,
+    // not the literal's spelling, on the owner's decision of 29 November 2026: dt / 24.0 and
+    // dt / 1.5 (2 / 3) decline with dt / 24, and dt / 2 and dt / 2.0 stay fused.
+    if (sink.declinesTwoLaneChecks()) {
       long[] fraction = dayTimeFraction(num, den);
       if (fraction != null && Long.bitCount(fraction[1]) > 1) {
         return sink.decline(VarkaKernelPlan.TWO_LANE_DAY_TIME_DIVIDE_REASON, m);

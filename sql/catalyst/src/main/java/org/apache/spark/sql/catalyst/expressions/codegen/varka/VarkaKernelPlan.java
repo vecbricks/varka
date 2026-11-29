@@ -255,13 +255,14 @@ public final class VarkaKernelPlan {
       + "Java fallback";
 
   /**
-   * The refusal of a day-time interval divided by an integral literal whose magnitude is not a
-   * power of two, at two long lanes (VARKA-710).
+   * The refusal of a day-time interval divided by a literal {@code k}, integral or decimal, whose
+   * reciprocal {@code 1 / k} in lowest terms has a denominator that is not a power of two, at two
+   * long lanes (VARKA-710): {@code dt / 24}, {@code dt / 24.0} and {@code dt / 1.5}.
    */
   public static final String TWO_LANE_DAY_TIME_DIVIDE_REASON = "a day-time interval divided by "
-      + "an integral literal that is not a power of two, on an x86 host whose 64-bit species "
-      + "have two lanes or fewer: the fused quotient divides by a long constant twice, and that "
-      + "form ran slower than the row path there (VARKA-710)";
+      + "a literal whose reciprocal in lowest terms has a denominator that is not a power of two, "
+      + "on an x86 host whose 64-bit species have two lanes or fewer: the fused quotient divides "
+      + "by a long constant twice, and that form ran slower than the row path there (VARKA-710)";
 
   /**
    * The refusal of make_timestamp_ntz over a date that is not a literal, at two long lanes
@@ -386,9 +387,9 @@ public final class VarkaKernelPlan {
    * <p>A check on the long lane is not refused here: the compiler declines the families whose
    * checked forms were measured slower than the row path at two lanes, a checked {@code BIGINT}
    * operation and the day-time interval arithmetic ({@code VarkaIntervalCompiler.twoLaneMeasured},
-   * VARKA-612), the day-time quotient by an integral literal that is not a power of two and
-   * {@code make_timestamp_ntz} over a date that is not a literal (VARKA-710), so that a family
-   * not measured there keeps fusing.
+   * VARKA-612), the day-time quotient by a literal whose reciprocal's denominator is not a power
+   * of two and {@code make_timestamp_ntz} over a date that is not a literal (VARKA-710), so that
+   * a family not measured there keeps fusing.
    */
   private static Optional<Refusal> hostRefusal(List<VarkaVectorIR> roots, VarkaKernelPlan plan) {
     if (plan.drive.bits() != 64) {
