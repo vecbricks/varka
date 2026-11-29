@@ -97,10 +97,6 @@ public final class VarkaIntervalCompiler {
   private static final YearMonthIntervalType YEAR_INTERVAL = new YearMonthIntervalType(
       YearMonthIntervalType.YEAR(), YearMonthIntervalType.YEAR());
 
-  /** {@code INTERVAL MONTH}, the interval whose value is the month count unchanged. */
-  private static final YearMonthIntervalType MONTH_INTERVAL = new YearMonthIntervalType(
-      YearMonthIntervalType.MONTH(), YearMonthIntervalType.MONTH());
-
   private VarkaIntervalCompiler() {
   }
 
@@ -183,9 +179,9 @@ public final class VarkaIntervalCompiler {
                 literals, mark);
           };
       // `CAST(ymy AS INT)`, the inbound half of the YEAR unit: `yearMonthIntervalToInt` is
-      // `v / 12` for a YEAR end field, the same node `extract(YEAR FROM ym)` builds. Only a
-      // single-field interval casts to an integral type, so a YEAR end field is a YEAR-only
-      // interval.
+      // `v / 12` for a YEAR end field, the same node `extract(YEAR FROM ym)` builds. A YEAR end
+      // field is a YEAR-only interval; `YEAR TO MONTH` ends in MONTH, whose count is the int
+      // unchanged, the arm after this one.
       case Cast c when c.dataType().equals(DataTypes.IntegerType)
           && c.child().dataType() instanceof YearMonthIntervalType ym
           && ym.endField() == YearMonthIntervalType.YEAR() ->
@@ -197,8 +193,15 @@ public final class VarkaIntervalCompiler {
                 literals, mark);
           };
       case Cast c when c.dataType().equals(DataTypes.IntegerType)
-          && c.child().dataType().equals(MONTH_INTERVAL) ->
+          && c.child().dataType() instanceof YearMonthIntervalType ym
+          && ym.endField() == YearMonthIntervalType.MONTH() ->
           () -> VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
+      // The other casts between a year-month interval and an integral type: a TINYINT, SMALLINT
+      // or BIGINT to one, and one to TINYINT, SMALLINT or BIGINT (VARKA-332).
+      case Cast c when VarkaIntervalCastCompiler.claims(c)
+          && (c.dataType() instanceof YearMonthIntervalType
+              || c.child().dataType() instanceof YearMonthIntervalType) ->
+          () -> VarkaIntervalCastCompiler.compile(c, inputs, literals, sink);
       // Group A: the year-month interval algebra, on the int32 arithmetic nodes with an
       // interval-typed output. The int arms keep their `IntegerType` gate and these are siblings
       // rather than a widening of it, because int arithmetic is an int-typed concept and a
