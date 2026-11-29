@@ -132,7 +132,9 @@ import org.apache.spark.sql.types.DecimalType;
  * a sum or difference Spark caps at 38 digits with its scale cut (row 363) or over an operand
  * rescaled to its scale (row 360's guarded rescale); a
  * product past 18 digits (row 361, and 362 and 363 past 38 or over an operand past 18); a
- * negative scale (the milestone plan's 2.8); and every operator no arm here claims yet.
+ * negative scale (the milestone plan's 2.8); and every operator no arm here claims yet. One
+ * decline names no row, as no row of this milestone owns it: a wide value rescaled by more than
+ * 18 digits ({@link #atPairScale}), which a cast keeping every digit can ask for.
  * A cast between two decimals that rounds or can overflow is {@link VarkaDecimalCastCompiler}'s,
  * under its family's switch (VARKA-350), but one that keeps every digit into a type wider than
  * 18 digits, which {@link #pair} rescales; one from an integral type or {@code BOOLEAN} declines
@@ -609,9 +611,10 @@ final class VarkaDecimalCompiler {
    * digits is its {@link #value} and the sign extension {@code u >> 63}, which is the high word
    * of a long's value read as 128 bits ({@link #signExtended}). A wider one is a constant's two
    * slots (the null constant's two {@code NullValue}s), a column's two word leaves, a cast that
-   * keeps the scale and only widens the precision, which keeps the unscaled value - the cast
-   * coercion puts over the narrower side of {@code d18 < d38} -, a {@code BIGINT} under its cast
-   * to a scale of 0 ({@link #bigintPair}), an uncapped sum or difference ({@link #widePair}),
+   * keeps every digit, its child rescaled to the cast's scale ({@link #atPairScale}) - the cast
+   * coercion puts over the narrower side of {@code d18 < d38} among them -, a {@code BIGINT}
+   * under its cast to a type of 19 integral digits, rescaled to its scale ({@link #bigintPair}),
+   * an uncapped sum or difference ({@link #widePair}),
    * and, over any of these, the forms of 2.5 that cannot fail: {@code -x} and {@code abs(x)} by
    * the words' borrow ({@link #negated}), and the choices and picks word by word under one
    * condition ({@link #pairChoice}, {@link #pairPick}).
@@ -646,7 +649,7 @@ final class VarkaDecimalCompiler {
       // check (`VARKA-360.md` 2.6): its child rescaled to the cast's scale as a sum's operand is.
       case Cast c when c.child().dataType() instanceof DecimalType from
           && keepsDigits(from, type) ->
-          atPairScale(c, "cast", c.child(), from, type.scale(), inputs, literals, sink)
+          atPairScale(c, c.child(), from, type.scale(), inputs, literals, sink)
               .map(p -> new Pair(p.lo(), p.hi(), type));
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
           bigintPair(c, type, inputs, literals, sink);
@@ -1014,8 +1017,9 @@ final class VarkaDecimalCompiler {
    * The long {@code x} times {@code 10^k}, {@code 19 <= k <= 37}, modulo {@code 2^128}, the
    * constant two words {@code 10^k = ch * 2^64 + cl} (`VARKA-360.md` 11.4): a {@code WideMul} by
    * {@code cl}, plus {@code x} in the high word where {@code cl} has its top bit set, plus the
-   * low word of {@code x * ch}. Exact where the caller's bound keeps the product within 38
-   * digits; {@code decimal128.smt2} proves it.
+   * low word of {@code x * ch} where {@code ch} is not 0 (it is 0 for {@code 10^19}). Exact
+   * where the caller's bound keeps the product within 38 digits; {@code decimal128.smt2} proves
+   * it.
    */
   private static Pair longTimesTwoWords(VarkaVectorIR x, int k, DecimalType type,
       DeclineSink sink) {
@@ -1026,8 +1030,11 @@ final class VarkaDecimalCompiler {
       // cl is an unsigned word with its top bit set: 2^64 more than the long.
       hi = new IntArith(IntOp.ADD, Overflow.WRAP, hi, x);
     }
-    hi = new IntArith(IntOp.ADD, Overflow.WRAP, hi,
-        new IntArith(IntOp.MUL, Overflow.WRAP, x, sink.longSlot(c.hi())));
+    if (c.hi() != 0) {
+      // 10^19 is below 2^64, so its high word is 0 and adds nothing.
+      hi = new IntArith(IntOp.ADD, Overflow.WRAP, hi,
+          new IntArith(IntOp.MUL, Overflow.WRAP, x, sink.longSlot(c.hi())));
+    }
     return new Pair(new WideMul(x, cl, Word.LOW, false), hi, type);
   }
 
@@ -1070,11 +1077,11 @@ final class VarkaDecimalCompiler {
     if (mistyped.isPresent()) {
       return sink.decline(mistyped.get(), whole);
     }
-    Optional<Pair> a = atPairScale(whole, what, left, t1, rule.scale(), inputs, literals, sink);
+    Optional<Pair> a = atPairScale(whole, left, t1, rule.scale(), inputs, literals, sink);
     if (a.isEmpty()) {
       return Optional.empty();
     }
-    Optional<Pair> b = atPairScale(whole, what, right, t2, rule.scale(), inputs, literals, sink);
+    Optional<Pair> b = atPairScale(whole, right, t2, rule.scale(), inputs, literals, sink);
     if (b.isEmpty()) {
       return Optional.empty();
     }
@@ -1108,8 +1115,8 @@ final class VarkaDecimalCompiler {
    * of negative scale declines first, a constant included, which would fold at {@code s}
    * otherwise: the class declines a negative scale everywhere (the milestone plan's 2.8).
    */
-  private static Optional<Pair> atPairScale(Expression whole, String what, Expression e,
-      DecimalType t, int s, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+  private static Optional<Pair> atPairScale(Expression whole, Expression e, DecimalType t,
+      int s, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     if (t.scale() < 0) {
       return sink.decline("a decimal of negative scale is declined everywhere (the milestone "
           + "plan's 2.8)", e);

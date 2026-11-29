@@ -175,8 +175,9 @@ import org.apache.spark.sql.internal.SQLConf;
  * {@code x IN (c1, c2, c3)}, {@code -x < y} and {@code abs(x) < y}, and the choice at precision
  * 38 as an output, through the pair's store. Row 360's sum at one scale fuses whole, its words
  * added with the carry (VARKA-360): the filter {@code x20 + y20 < z20} and, through the pair's
- * store, the value {@code x20 + y20}; its four other sums, rescaled past a long or capped at 38
- * digits, are {@code NONE}. Row 361's filter, whose product no lowering computes yet, is
+ * store, the value {@code x20 + y20}; of its four other sums, the three rescaled past a long
+ * fuse too, through a constant {@code WideMul}, and the one capped at 38 digits is
+ * {@code NONE}. Row 361's filter, whose product no lowering computes yet, is
  * {@code NONE}: only the null tests Spark infers would fuse, and a filter fusing nothing else
  * stays whole on the row path (VARKA-598). A session that
  * refuses a filter's condition in a kernel driven at 64 bits ({@code declinesLongConditions},
