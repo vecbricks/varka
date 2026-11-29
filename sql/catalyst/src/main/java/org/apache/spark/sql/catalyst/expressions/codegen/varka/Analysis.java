@@ -1935,6 +1935,7 @@ final class Analysis {
    * that is a condition by design. The test is identity, not {@code equals}: a record compares by
    * value, so a vector or an operand equal in value to the condition must still be checked.
    */
+  // Identity on purpose: the exempt child is that very node, not one equal to it in value.
   @SuppressWarnings("ReferenceEquality")
   private static boolean isFinishCondition(VarkaVectorIR node, VarkaVectorIR child) {
     return node instanceof MathFinish f && child == f.rare();
