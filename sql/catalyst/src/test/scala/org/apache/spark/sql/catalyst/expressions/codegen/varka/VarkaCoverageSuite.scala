@@ -1736,12 +1736,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
 
     // Decimal + and - typed past 18 digits whose exact type is within 38 (VARKA-360): the low
     // words add or subtract wrapping and the high words take the carry or the borrow, an unsigned
-    // compare made a value. The exact result fits its type, so the check
-    // never fires, the three modes answer alike, and one kernel serves all three; no row names a
-    // domain. A BIGINT joins under coercion's cast to DECIMAL(20, 0) as its long and its sign
-    // extension. An operand of a smaller scale is rescaled up by a constant WideMul, which its
-    // own bound keeps from wrapping, and so is a cast that keeps every digit (VARKA-360b2). The
-    // family below holds the same sums as outputs.
+    // compare made a value. Where the exact result fits its type the check never fires, the
+    // three modes answer alike, and one kernel serves all three. The last rows are capped at
+    // DECIMAL(38, 2) with the scale kept (VARKA-360c1): the wrapped words are checked against
+    // 10^38 - 1, so the modes differ, and the ANSI form names its TRY domain. A BIGINT joins
+    // under coercion's cast to DECIMAL(20, 0) as its long and its sign extension. An operand of
+    // a smaller scale is rescaled up by a constant WideMul, which its own bound keeps from
+    // wrapping, and so is a cast that keeps every digit (VARKA-360b2). The family below holds
+    // the same sums as outputs.
     Family("DECIMAL wide add", predicates = true, Seq(
       Row("d19 + d19 < d38", "DECIMAL(20, 2): the low words' carry an unsigned compare"),
       Row("d19 - d18b >= d38", "a 64-bit operand sign-extended into the pair, its borrow"),
@@ -1760,8 +1762,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_add(d38, d38b) <= d38", "the capped sum's TRY form, null past 10^38 - 1"))),
 
     // The same sums and differences as a projection's output (VARKA-360): the sum's two words
-    // under the lane pair's store (VARKA-359), in every mode, since none can overflow. At two
-    // long lanes on x86 the store declines, as every output of the pair does.
+    // under the lane pair's store (VARKA-359), in every mode, since none can overflow but the
+    // last rows' capped sums, which are behind the 10^38 - 1 check and name a TRY domain under
+    // ANSI (VARKA-360c1). At two long lanes on x86 the store declines, as every output of the
+    // pair does.
     Family("DECIMAL wide add values", predicates = false, Seq(
       Row("d19 + d19", "DECIMAL(20, 2): the sum's two words in Arrow's sixteen-byte slot"),
       Row("d19 - d18b", "a 64-bit operand sign-extended into the pair"),

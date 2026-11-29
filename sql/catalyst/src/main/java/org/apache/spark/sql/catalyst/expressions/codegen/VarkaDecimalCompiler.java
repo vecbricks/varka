@@ -333,7 +333,8 @@ final class VarkaDecimalCompiler {
     for (Expression child : CollectionConverters.asJava(e.children())) {
       Expression at = child instanceof RuntimeReplaceable r ? r.replacement() : child;
       if (at.dataType() instanceof DecimalType t && t.precision() > MAX_PRECISION) {
-        // An uncapped sum is a Pair's (widePair), so over it only the wide form above is owed.
+        // An uncapped sum and a capped one at one scale are a Pair's (widePair), so over either
+        // only the wide form above is owed.
         Optional<String> below = uncappedSum(at) || cappedKeepingScale(at) ? Optional.empty()
             : at instanceof Add || at instanceof Subtract || at instanceof Multiply
             ? Optional.of(wideReason(at, t)) : wideArithmeticBelow(at);
@@ -614,7 +615,8 @@ final class VarkaDecimalCompiler {
    * keeps every digit, its child rescaled to the cast's scale ({@link #atPairScale}) - the cast
    * coercion puts over the narrower side of {@code d18 < d38} among them -, a {@code BIGINT}
    * under its cast to a type of 19 integral digits, rescaled to its scale ({@link #bigintPair}),
-   * an uncapped sum or difference ({@link #widePair}),
+   * an uncapped sum or difference and one capped at 38 digits with its scale kept
+   * ({@link #widePair}, {@link #cappedKeepingScale}),
    * and, over any of these, the forms of 2.5 that cannot fail: {@code -x} and {@code abs(x)} by
    * the words' borrow ({@link #negated}), and the choices and picks word by word under one
    * condition ({@link #pairChoice}, {@link #pairPick}).
@@ -1046,9 +1048,9 @@ final class VarkaDecimalCompiler {
    * so the exact result is within {@code 10^P - 1 <= 10^38 - 1 < 2^127} and wraps no word:
    * Spark's precision check passes in every mode, LEGACY, ANSI and TRY alike
    * ({@code changePrecision} after an exact {@code BigDecimal} sum, `VARKA-360.md` 0.3), and one
-   * kernel answers all three. The low words
-   * add or subtract wrapping, and the high words with the carry or the borrow out of the low
-   * ones ({@link #carry}, {@link #borrow}); {@code decimal128.smt2} proves both.
+   * kernel answers all three; the capped class below has a check and an ANSI kernel of its own.
+   * The low words add or subtract wrapping, and the high words with the carry or the borrow out
+   * of the low ones ({@link #carry}, {@link #borrow}); {@code decimal128.smt2} proves both.
    *
    * <p>An operand of a smaller scale is rescaled to {@code S} ({@link #atPairScale}). A result
    * Spark caps at 38 digits with its scale kept, each operand at {@code S} or a constant
@@ -1535,7 +1537,7 @@ final class VarkaDecimalCompiler {
           sink);
       // A sum, difference or product within 18 digits never overflows its type, so in every mode
       // it is null exactly where an operand is (VARKA-349), and nor does a sum or difference
-      // within 38 digits (widePair); one capped at 38 can, and declines above.
+      // within 38 digits (widePair); one capped at 38 can, and declines below.
       case RuntimeReplaceable r -> valid(r.replacement(), inputs, literals, sink);
       case Expression a when cappedKeepingScale(a) -> sink.decline("the validity of a decimal "
           + "sum Spark caps at 38 digits: its overflow nulls or fails rows its operands do "

@@ -171,6 +171,18 @@ public final class VarkaDecimalPairSuite {
    */
   private static Long[] answers(CompiledVarkaPredicate compiled, List<Row> rows, DecimalType ta,
       DecimalType tb, VarkaEmitOptions options, int lanes) {
+    var got = new Long[rows.size()];
+    int status = runCondition(compiled, rows, ta, tb, options, lanes, got);
+    assertEquals(0, status, "an in-precision batch runs");
+    return got;
+  }
+
+  /**
+   * Runs {@code compiled}'s one condition as {@link #answers} does, fills {@code got} with each
+   * row's 1, 0 or null, and returns the kernel's status.
+   */
+  private static int runCondition(CompiledVarkaPredicate compiled, List<Row> rows,
+      DecimalType ta, DecimalType tb, VarkaEmitOptions options, int lanes, Long[] got) {
     var fused = compiled.fused();
     assertEquals(1, fused.outputs().size());
     long[] lits = new long[fused.longLiterals().size()];
@@ -211,14 +223,12 @@ public final class VarkaDecimalPairSuite {
           srcValidity, outData, outValidity,
           scratch -> kernel.run(srcData, srcValidity, nullCounts, outData, outValidity,
               new int[0], lits, length, scratch));
-      assertEquals(0, status, "an in-precision batch runs");
-      var got = new Long[length];
       for (int i = 0; i < length; i++) {
         boolean valid = (outValid.get(ValueLayout.JAVA_LONG, (i >>> 6) * 8L) >>> (i & 63) & 1L)
             != 0;
         got[i] = valid ? out.get(ValueLayout.JAVA_LONG, i * 8L) : null;
       }
-      return got;
+      return status;
     }
   }
 
@@ -261,6 +271,45 @@ public final class VarkaDecimalPairSuite {
         int row = i;
         assertEquals(want, got[i], () -> sql + " over " + ta.simpleString() + ", "
             + tb.simpleString() + " " + label(lanes) + ", row " + row + ": " + r);
+      }
+    }
+  }
+
+  /**
+   * {@link #check} for a condition whose kernel may decline a batch, as
+   * {@link #storedOrDeclined} is for a stored shape: the rows Spark answers run as one batch and
+   * must match; each row Spark raises on runs between three rows that fit, and that batch must
+   * end with STATUS_VALUE_RANGE set.
+   */
+  private static void checkedOrDeclined(String sql, DecimalType ta, DecimalType tb,
+      VarkaEmitOptions options) {
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+    Expression e = VarkaSqlResolve.parse(sql, seq(columns));
+    CompiledVarkaPredicate compiled = VarkaExpressionCompiler.compilePredicate(e, seq(columns),
+            options, VarkaAdmission.NO_HOST_REFUSAL)
+        .orElseThrow(() -> new AssertionError(sql + " does not fuse"));
+    assertTrue(compiled.residualConjuncts().isEmpty(), () -> sql + " leaves a residual");
+    Expression bound = VarkaSqlResolve.bind(VarkaSqlResolve.replaced(e), seq(columns));
+    var answered = new ArrayList<Row>();
+    var raised = new ArrayList<Row>();
+    for (Row r : rows(ta, tb)) {
+      try {
+        bound.eval(new GenericInternalRow(new Object[] {decimal(r.a(), ta), decimal(r.b(), tb)}));
+        answered.add(r);
+      } catch (SparkArithmeticException overflow) {
+        raised.add(r);
+      }
+    }
+    assertTrue(answered.size() >= 3, () -> sql + ": three rows that fit");
+    assertTrue(!raised.isEmpty(), () -> sql + ": a row that overflows");
+    checkRows(sql, compiled, bound, answered, ta, tb, options);
+    for (Row r : raised) {
+      List<Row> batch = List.of(answered.get(0), r, answered.get(1), answered.get(2));
+      for (int lanes : WIDTHS) {
+        int status = runCondition(compiled, batch, ta, tb, options, lanes, new Long[4]);
+        assertTrue((status & VarkaFusedKernel.STATUS_VALUE_RANGE) != 0,
+            () -> sql + " " + label(lanes) + ": the batch of " + r + " must decline");
       }
     }
   }
@@ -1012,15 +1061,14 @@ public final class VarkaDecimalPairSuite {
 
   @Test
   @DisplayName("a capped decimal sum under a comparison is unknown where the sum is null, as "
-      + "Spark's is, under LEGACY")
+      + "Spark's is, under LEGACY, and its overflow declines the batch under ANSI")
   void cappedSumsUnderAComparison() {
-    inMode(false, () -> {
-      for (DecimalType[] t : cappedTypes()) {
-        for (String sql : List.of("a + b < a", "a - b >= b")) {
-          check(sql, t[0], t[1], DEEP);
-        }
+    for (DecimalType[] t : cappedTypes()) {
+      for (String sql : List.of("a + b < a", "a - b >= b")) {
+        inMode(false, () -> check(sql, t[0], t[1], DEEP));
+        inMode(true, () -> checkedOrDeclined(sql, t[0], t[1], DEEP));
       }
-    });
+    }
   }
 
   @Test
