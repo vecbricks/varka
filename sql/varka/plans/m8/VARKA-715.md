@@ -55,9 +55,8 @@ On master `2bd113a58c7`, 29 November 2026:
    five rounds of a pair's base side; "the state is fixed by build, depth and compiled code, not
    by the launch". The sweep reads every depth in one launch.
 4. **What the check would have rejected.** A default decided at 128 bits only (if the lead is
-   right, a 16-byte slot on a 16-byte-aligned frame cannot straddle a page), at 512 bits
-   (vfdlibm's `atan2` showed no window in 901 depths there, against 7 at 256, its answer 7), on
-   Arm, or from kernels with no call and no spill. 357b6 and 358f5 decide at 256 bits, on Zulu
+   right, a 16-byte slot on a 16-byte-aligned frame cannot straddle a page; vfdlibm's plain
+   36-vector kernel showed no depth above 1.25 at 128 bits in two launches), on Arm, or from kernels with no call and no spill. 357b6 and 358f5 decide at 256 bits, on Zulu
    25, on the EPYC 7763, between a per-lane call arm and a port.
 
 ## 3. The design
@@ -74,18 +73,27 @@ recursive helpers, in one JVM.
   setup without the flag), so each level adds one interpreter frame of a fixed size. By HotSpot's
   interpreter frame layout (reasoned, not measured: a `long` takes two 8-byte slots), the two
   sizes differ by 16 bytes, so at least one of the two steps is not a multiple of 32; the
-  windows' recurrence in the data is the check of it. For that helper, 512 depths pass every 16-byte position of a 4 KB page, both 32-byte
+  windows' recurrence in the data is the check of it. vfdlibm measured its own helper's step at 152 bytes, 8 mod 16,
+  from the depth at which it overflows 4, 8 and 16 MB stacks; its positions modulo a page repeat
+  after exactly 512 levels, as this arithmetic says. For that helper, 512 depths pass every 16-byte position of a 4 KB page, both 32-byte
   alignments included: a step that is a multiple of 8 and not of 32 has a greatest common
   divisor with 4096 of 8 or 16, so its multiples meet every 16-byte-aligned offset of a page
   within 4096 / 8 = 512 steps.
-- **One timing** is the least of 3 rounds at a depth. Each round is `reps` drives of 357b3's
-  16384-row buffer in 4096-row chunks, as 357b3's probe drives it, with `reps` chosen at depth 0
-  so that a round takes about a millisecond. A timing is reported in nanoseconds a row.
+- **One timing** is the least of 4 passes. A pass times every depth of both helpers once, in
+  order, so that the 4 timings of one depth are far apart in time and one burst of noise on a
+  shared runner cannot hit all of them; vfdlibm's sweep with three timings back to back listed 28
+  slow depths of which a second launch repeated none (its comment of 30 November on #202). A
+  timing is `reps` drives of 357b3's 16384-row buffer in 4096-row chunks, as 357b3's probe drives
+  it, with `reps` chosen at depth 0 so that it takes about a millisecond, reported in nanoseconds
+  a row.
 - **The reading**, per kernel and class: the median over the 1,024 timings (512 depths of each
-  helper), the least, the greatest, and the windows. A *window* is a depth whose timing is at
-  least 1.5 times the median and stays so in two more timings at that depth. A depth that does
-  not repeat is *noise* and is counted apart. A kernel is *clear* at a width when no class shows
-  a window, and *exposed* otherwise.
+  helper), the least, the greatest, and the *slow depths*, those at least 1.25 times the median.
+  A *window* is a slow depth that is slow in both runs of a width (two launches); a slow depth in
+  one run only is *noise*. vfdlibm's data set the 1.25: its `atan2` kernel's windows read about
+  2.0 times the median, a plain kernel with 36 live vectors about 1.4, and noise reaches about
+  1.2 on a shared machine, in every sweep. A kernel is *clear* at a width when no class shows a
+  window, and *exposed* otherwise. 715b intersects the two runs' slow depths; the class prints
+  them.
 - **Settled first, the whole timing path too.** Each kernel is driven at depth 0 until its dense
   loops are C2 code, as 357b3's probe settles its kernels. Then, before its first sweep, the
   path every timing takes (`descendA` and `descendB` at depth 0, `time`, the drive) runs 20,000
@@ -139,8 +147,11 @@ kernel from whatever depth its plan gives it. Question 1 of 10 asks the owner to
 - **`tanh`'s default** (357b7, on the Neoverse N2 at 128 bits): unchanged. If 715b's 128-bit
   run finds a kernel exposed, 715b's `m10/SCOPE.md` item (8.2 step 6) also names an Arm sweep
   with a `tanh` arm; 357b7 is not held for it.
-- **512 bits.** No run at 512 bits, since vfdlibm's one sweep there found no window (2, item 4).
-  The AVX-512 runners' per-host arms keep their runs as they are.
+- **512 bits.** No run at 512 bits. vfdlibm's 512-bit sweeps ran on its laptop, whose 512-bit
+  operations run at about 1.14 times the 256-bit rate, and found no strong window, so they do not
+  say what a full 512-bit datapath (the EPYC 9V45) does. The AVX-512 runners' per-host arms keep
+  their runs as they are; a 512-bit sweep there is an item for `m10/SCOPE.md` if 715b finds a
+  kernel exposed.
 - **The rule's margins.** The 1.3 of 12.6, and a tie keeping the call.
 
 ### 3.5 Registered op counts
@@ -174,7 +185,8 @@ run.
 ## 6. The measurement
 
 Part 715b, the lead's dispatch, on the EPYC 7763 (the commands are in 8.2): the sweep twice at
-256 bits and once at 128 bits. The 256-bit runs are what 357b6 reads; the 128-bit run tests the
+256 bits and twice at 128 bits, since a window is a depth slow in both runs of its width. The
+256-bit runs are what 357b6 reads; the 128-bit runs test the
 lead's mechanism.
 
 ### 6.1 Predictions, registered before the run
@@ -183,8 +195,8 @@ lead's mechanism.
 2. At 128 bits the control and both per-lane call kernels are clear (#202's lead: a 16-byte slot
    on a 16-byte-aligned frame cannot straddle a page). The ports are not swept there (3.1).
 3. At 256 bits both per-lane call kernels are exposed on `ordinary`. Each has windows at under
-   3% of its depths, and no window above 2.5 times the median (#202: about 1% of depths, about
-   twice the time).
+   3% of its depths, each between 1.25 and 2.5 times the median (#202: about 1% of depths, at
+   about 1.4 to 2.0 times).
 4. At 256 bits, for each of `sinh` and `cosh`, the port shows strictly fewer windows on
    `ordinary` than the per-lane call. Window values are on the timing lines.
 5. 357b6 reaches the same verdict for `sinh` and for `cosh` from the sweep's medians as from
@@ -199,8 +211,9 @@ lead's mechanism.
    before depth 0 (3.1), and the laptop's `PrintCompilation` run checks both (8.1 step 4).
 2. **Too few positions.** If both helpers' steps were multiples of 32, the sweep would meet one
    32-byte alignment only. They differ by 16 bytes, so at least one is not (3.1).
-3. **Noise read as a window** on a shared runner. A window must repeat in two more timings at its
-   depth. What does not repeat is counted as noise, apart.
+3. **Noise read as a window** on a shared runner. A depth's timings are spread over 4 passes,
+   and a window must be slow in both runs of its width, as vfdlibm found the real ones are (the
+   same 8 depths of `atan2` in two launches). What one run alone lists is noise.
 4. **The sweep cannot place the probe's own depth.** Its depth 0 is not the probe's, so it
    cannot say whether the probe's reading sits in a window. 3.3 does not need that, since it
    reads the medians, and claims nothing about the probe's depth.
@@ -267,7 +280,7 @@ none). It is done when the log (`target/bg/<name>.log`) prints `[success]`.
       step 4.
    2. **Constants:** `static final String EXCLUDE_FLAG =
       "-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*";`,
-      `DEPTHS = 512`, `ROUNDS = 3`, `WINDOW = 1.5`, `ROUND_NANOS = 1_000_000L`.
+      `DEPTHS = 512`, `PASSES = 4`, `SLOW = 1.25`, `ROUND_NANOS = 1_000_000L`.
    3. **`enum Arm`** with the six kernels of 3.2 in its order, each with its label (3.2's first
       column) and its root over `x = new ColumnRef(0, LaneType.DOUBLE)` and a
       `VarkaMathPort.Table`. The control is `new IntArith(IntOp.ADD, Overflow.WRAP, new
@@ -317,31 +330,29 @@ none). It is done when the log (`target/bg/<name>.log`) prints `[success]`.
             }
 
       `time` must keep a name `descend*` does not match, so that it compiles.
-   7. **One timing** at depth `d` through helper A or B: the least of `ROUNDS` calls of
-      `descendA(d, 1, 2, drive, reps)` (or `descendB(d, 1, 2, 3, drive, reps)`), divided by
-      `reps * (double) BUFFER_ROWS`, in nanoseconds a row. `reps` is chosen once a kernel and
-      class, at depth 0: one drive timed, then `max(1, ROUND_NANOS / thatDrive)`.
-   8. **The reading**, a static method that takes `depths` (512, or 4 in a dry run), the
-      `2 * depths` timings (helper A's, then B's) and a re-timer `IntToDoubleFunction`, and
-      returns a record of the median (of a sorted copy; the mean of the two middle values), the
-      least, the greatest, the windows and the noise. Every index whose timing is at least
-      `WINDOW` times the median is re-timed twice through the re-timer, which maps an index
-      below `depths` to helper A at that depth and one from `depths` to helper B at
-      `index - depths`. It is a window when both re-times are too, and noise otherwise. An index
-      reads as `A:<depth>` below `depths` and `B:<index - depths>` from it.
+   7. **The timings.** `PASSES` passes; in each, for `d` from 0 to `depths - 1`, one call of
+      `descendA(d, 1, 2, drive, reps)`, then for each `d` one of `descendB(d, 1, 2, 3, drive,
+      reps)`, each divided by `reps * (double) BUFFER_ROWS`, in nanoseconds a row. A depth's
+      timing is the least of its `PASSES` values. `reps` is chosen once a kernel and class, at
+      depth 0: one drive timed, then `max(1, ROUND_NANOS / thatDrive)`.
+   8. **The reading**, a static method that takes `depths` (512, or 4 in a dry run) and the
+      `2 * depths` timings (helper A's, then B's), and returns a record of the median (of a
+      sorted copy; the mean of the two middle values), the least, the greatest and the slow
+      depths: every index whose timing is at least `SLOW` times the median, with its ratio to
+      the median. An index reads as `A:<depth>` below `depths` and `B:<index - depths>` from
+      it. Which slow depths are windows is 715b's reading of two runs, not this class's.
    9. **The report.** A `section` per class of `VarkaHyperbolicPortBenchmark.inputs()`. In it,
-      after the header line `| kernel | median ns/row | least | greatest | windows | noise |`,
+      after the header line `| kernel | median ns/row | least | greatest | slow depths |`,
       one table row per kernel through `note`:
 
-            | <kernel> | median <ns> | least <ns> | greatest <ns> | windows <n>: <list> | noise <n> |
+            | <kernel> | median <ns> | least <ns> | greatest <ns> | <n>: <index> <ratio>, ... |
 
       with nanoseconds to three decimals, then the 1,024 timings in lines of 16, each line
       opening with its helper and first depth (`A 0:`, `A 16:`, ... `B 496:`). After the
       classes, a section `the rule's inputs`: for `sinh` and for `cosh` and each class, the
-      per-lane call's median over the port's, to two decimals. Then a section `the verdict`: each
-      kernel `clear` or `exposed`, with the classes it is exposed on. Where the ports are skipped
-      (step 11), `the rule's inputs` is one note saying so, and they read `not swept` in the
-      verdict.
+      per-lane call's median over the port's, to two decimals. Where the ports are skipped (step
+      11), `the rule's inputs` is one note saying so, and their rows read `not swept`. The verdict
+      (clear or exposed) is not printed here: it needs both runs of a width (715b).
    10. **Settle and check.** Settle each kernel once, on the `ordinary` class, before its first
        sweep, as `VarkaHyperbolicPortBenchmark.settle` does. Copy it with the constants it reads
        (`MIN_WARM_DRIVES` 8, `STEADY_FRACTION` 0.3, `WARM_WAIT_MILLIS` 30,000, and `passes` 256,
@@ -362,10 +373,10 @@ none). It is done when the log (`target/bg/<name>.log`) prints `[success]`.
        `DoubleVector.SPECIES_PREFERRED.length() == 2` and `os.arch` is `amd64` or `x86_64`, skip
        the three ports and note why (3.1): there they box.
    12. **The self-check of the reading**, before any kernel, in every run. A flat series (1,024
-       timings of 1.0) reads no window and no noise. The same series with index 5 at 2.0 and a
-       re-timer that returns 2.0 reads one window, `A:5`, and no noise. With a re-timer that
-       returns 1.0, it reads no window and one noise. Any other reading fails the run.
-   13. **The dry run** (`dryRun()`): depths 0 to 3 of each helper, one round, `reps` 1, and no
+       timings of 1.0) reads no slow depth. The same series with index 5 at 1.3 reads one, `A:5`
+       at 1.30; with index 5 at 1.2 it reads none; with `depths` 4 and index 6 at 2.0 it reads
+       `B:2`. Any other reading fails the run.
+   13. **The dry run** (`dryRun()`): depths 0 to 3 of each helper, one pass, `reps` 1, and no
        flag needed. It prints the same sections.
 3. **The dry run on the laptop:**
 
@@ -394,20 +405,24 @@ The lead's to dispatch (`m8/BUILD_SHEETS.md` section 7: a builder dispatches not
 a plan-only pull request first, so that the runs have a number `<n>`, and registers 6.1's
 predictions in 9 as "registered". Then:
 
-1. At 256 bits twice and at 128 bits once, on the EPYC 7763:
+1. At each of 256 and 128 bits twice, on the EPYC 7763:
 
         gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*"
         gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:MaxVectorSize=16 -XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*"
 
-   The first is dispatched again after it has finished. A run that drew another CPU fails at the
+   Each is dispatched again after it has finished. A run that drew another CPU fails at the
    CPU probe; do not dispatch again (`VARKA-358.md` 5.2 step 2's rule).
 2. Each run's artifact goes into a new empty directory, as `VARKA-358.md` 5.2 step 3, then under
    `sql/catalyst/benchmarks/` as `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-results.txt`,
-   `-runner-epyc7763-2-results.txt` and `-runner-epyc7763-128bit-results.txt`, each with its
-   provenance file. Read every provenance's `cpu:` and `jdk:` lines before committing.
-3. **The verdict, in 9:** each swept kernel `clear` or `exposed` at each width (at 128 bits the
-   control and the per-lane calls; the ports read `not swept` there), with its windows and the
-   jdk of the run; 6.1's predictions 1 to 4 scored.
+   `-runner-epyc7763-2-results.txt`, `-runner-epyc7763-128bit-results.txt` and
+   `-runner-epyc7763-128bit-2-results.txt`, each with its provenance file. Read every provenance's `cpu:` and `jdk:` lines before committing.
+3. **The verdict, in 9:** a window is a slow depth (helper and depth) listed in both files of
+   its width for the same kernel and class; the rest is noise, counted. Each swept kernel is
+   `clear` or `exposed` at each width (at 128 bits the control and the per-lane calls; the ports
+   read `not swept` there), with its windows, their ratios and the jdk of the runs; 6.1's
+   predictions 1 to 4 scored. A check of the frame step: helper A's windows, if any, recur at a
+   fixed spacing of depths, as vfdlibm's do at 27 (its 152-byte frame, one page plus 8 bytes);
+   write the spacing seen.
 4. **The lesson.** A new `##` section of `sql/varka/skills/the-jit.md`, after "A bimodal kernel is
    usually the register allocator, and here is how to prove it": "A kernel can run twice as
    slowly at some stack depths on AVX2, with the same code". It holds the effect
@@ -426,7 +441,7 @@ predictions in 9 as "registered". Then:
    count of spill copies in the loop, from the disassembly `VarkaAssemblySuite` already reads.
 7. The lead posts the verdict on vecbricks/vfdlibm#202, with the pull request's link.
 
-**Done when** the three files are committed from runs on the EPYC 7763, 9 holds the verdict and
+**Done when** the four files are committed from runs on the EPYC 7763, 9 holds the verdict and
 the scores, and the lesson and the paragraph are in.
 
 ### 8.3 Part 715c, `pow` in the sweep
@@ -476,6 +491,6 @@ Planned (29 November 2026). Nothing is built yet.
 
 ## 11. Done when
 
-The three sweep files of 715b are committed from runs on the EPYC 7763, 9 holds each kernel's
+The four sweep files of 715b are committed from runs on the EPYC 7763, 9 holds each kernel's
 verdict at both widths and scores 6.1, `the-jit.md` holds the lesson and
 `.agents/measurements.md` the rule, and 357b6's verdict reads the sweep.
