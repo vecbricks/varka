@@ -744,6 +744,9 @@ final class VarkaVectorTemplateWarmup {
         // a pair of loads of sixteen-byte slots, the second a vector's bytes further on.
         VectorShuffle<Long> lanes = VectorShuffle.iota(s, r & 1, 2, false);
         acc += a.rearrange(lanes, b).lane(0) + s.vectorByteSize();
+        // Its other forms (decimalLoad, VARKA-347 2.2): compress under a lane mask, the second
+        // vector's words placed after the first's by unslice, and their OR.
+        acc += a.compress(m).or(b.compress(m).unslice(s.length() / 2 + (r & 1))).lane(0);
         // The decimal store's interleave (VARKA-157): the index vector a body builds once,
         // lanewise from an iota, as a shuffle or as the two-vector selectFrom's indices, and the
         // two stores of the interleaved slots, whole and under a mask.

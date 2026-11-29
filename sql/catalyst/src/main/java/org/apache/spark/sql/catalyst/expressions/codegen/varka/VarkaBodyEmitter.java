@@ -245,7 +245,7 @@ final class VarkaBodyEmitter {
           cb.astore(e.getValue() + k);
         }
       }
-      emitDecimalShuffles(cb, s);
+      emitDecimalShuffles(cb, analysis, s);
     }
     switch (mode) {
       case LOOP -> emitVectorLoop(cb, dense, outputs, bodyOutputs, analysis, s);
@@ -267,7 +267,7 @@ final class VarkaBodyEmitter {
    * past the first vector selects from the second ({@code VarkaVectorWalk.emitDecimalLoad}).
    * Nothing is emitted in a body with no decimal column.
    */
-  private static void emitDecimalShuffles(CodeBuilder cb, Slots s) {
+  private static void emitDecimalShuffles(CodeBuilder cb, Analysis analysis, Slots s) {
     if (s.decimalShuffle == null) {
       return;
     }
@@ -279,7 +279,45 @@ final class VarkaBodyEmitter {
       cb.invokestatic(VECTOR_SHUFFLE, "iota", SHUFFLE_IOTA);
       cb.astore(s.decimalShuffle[start]);
     }
+    // The other forms' constants (VARKA-347 2.2): the even-lane and odd-lane masks, the high
+    // words' lanes of a group's second vector, and the index vectors 0, 2, 4, ... and 1, 3, 5,
+    // ..., each built lanewise. A vector of n longs starts at long n of the group's 2n, so its
+    // high words are its odd lanes at an even n and its even ones at n = 1:
+    // ~EVEN ^ -(n & 1).
+    if (s.decimalLaneMasks != null) {
+      for (int k = 0; k < 3; k++) {
+        cb.aload(s.species);
+        cb.loadConstant(k == 0 ? EVEN_LANE_BITS : ~EVEN_LANE_BITS);
+        if (k == 2) {
+          cb.aload(s.species);
+          cb.invokeinterface(VECTOR_SPECIES, "length", SPECIES_LENGTH);
+          cb.iconst_1();
+          cb.iand();
+          cb.i2l();
+          cb.lneg();
+          cb.lxor();
+        }
+        VarkaVectorWalk.emitFromLong(cb, Lane.LONG, analysis);
+        cb.astore(s.decimalLaneMasks[k]);
+      }
+    }
+    if (s.decimalIndex != null) {
+      for (int start = 0; start < 2; start++) {
+        cb.aload(s.species);
+        cb.invokestatic(LONG_VECTOR, "zero", LONG_ZERO);
+        cb.iconst_2();
+        cb.invokevirtual(LONG_VECTOR, "addIndex", LONG_ADD_INDEX);
+        if (start == 1) {
+          cb.loadConstant(1L);
+          cb.invokevirtual(LONG_VECTOR, "add", LONG_SCALAR);
+        }
+        cb.astore(s.decimalIndex[start]);
+      }
+    }
   }
+
+  /** The bits of the even lanes, {@code 0, 2, 4, ...}, as a mask's {@code toLong} has them. */
+  static final long EVEN_LANE_BITS = 0x5555555555555555L;
 
   /**
    * The decimal store's two interleaves, once a body ({@code Slots#decimalZip}): for part
