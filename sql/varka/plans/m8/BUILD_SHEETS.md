@@ -86,10 +86,11 @@ their output. A variable is checked by name, `echo "$VARKA_HEAVY_LOCK"`.
   after a rebase, report it with its reason: the files were not regenerated.
 - The merge driver (installed by step 1.3) merges these files and prints a `varka merge:` line
   for each; "regeneration owed" means the run above is due. The two-lane census is rendered whole,
-  so a merge where both sides changed it takes master's side and owes it. A generated file left
-  with conflict markers means the driver is not installed: run `dev/varka_precommit.sh
-  --install-hook`, take master's side (`git checkout --theirs <file>` during a merge of master)
-  and regenerate.
+  so a merge where both sides changed it takes git's "theirs" (master's in a merge of master, the
+  branch's commit in a rebase) and owes it. A generated file left with conflict markers means
+  the driver is not installed, or it printed "falling back to a text merge" with the reason (a
+  hand-edited side, say): install it if needed (`dev/varka_precommit.sh --install-hook`), take
+  master's side (`git checkout --theirs <file>` during a merge of master) and regenerate.
 - `dev/varka_regen_generated.sh --all` takes 15 to 35 minutes on the laptop when it runs the JVM
   steps, most of it the width audit's probes, plus any wait for the heavy lock: start it with
   `dev/varka_bg.sh` (section 4). A sheet's second run may be skipped only when the first left
@@ -114,7 +115,7 @@ their output. A variable is checked by name, `echo "$VARKA_HEAVY_LOCK"`.
 ## 6. Linters and checks
 
 Run steps 1 to 5 on the final tree before the commit, in this order, and fix what they report;
-steps 6 to 9 run after it, in this order:
+step 6 is the commit, and steps 7 to 9 follow it in this order:
 
 1. `dev/varka_precommit.sh` (it also runs as the pre-commit hook).
 2. `git fetch -q origin master` and then

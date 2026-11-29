@@ -39,9 +39,9 @@ suite's source decides, a value list inside one row that both sides changed, a T
 sides changed, a file whose keys repeat - it writes from one side, chosen so that the result
 is the same whichever side is "ours", and lists as owed. A file no part of which merges per
 key (`WHOLE`: the two-lane census, whose count line every added row moves) is written whole
-from the side merged in, master's when a branch takes master, and owed whenever both sides
-changed it: the one result that depends on which side is "ours", which the regeneration
-replaces anyway. A JSON file whose rows were computed from code both sides changed
+from git's "theirs" (master's in a merge of master, the branch's commit in a rebase), and owed
+whenever both sides changed it: the one result that depends on which side is "ours", which the
+regeneration replaces anyway. A JSON file whose rows were computed from code both sides changed
 (`code_both_sides`) is merged per key as a best guess and listed as owed too. The list goes to
 stderr and to
 `$(git rev-parse --git-path varka-regen-owed)`, tagged with the merge that owed them, which
@@ -346,9 +346,9 @@ TSV_KEYS["fuzz/types.tsv"] = 1
 # comment "# <refused> of <rows> value rows refused" changes with every row either side adds, so
 # a per-key merge would owe it on nearly every merge anyway. One side's change against an
 # unchanged other side is taken (exact, but where both sides changed its suite's code, which
-# `code_both_sides` owes); a change on both sides takes the side merged in (theirs, master's in
-# a `git merge origin/master` and in the gate's merge) and owes the file, which
-# `dev/varka_regen_generated.sh` rebuilds with the coverage suite.
+# `code_both_sides` owes); a change on both sides takes theirs (master's in a `git merge
+# origin/master` and in the gate's merge, the replayed commit in a rebase) and owes the file,
+# which `dev/varka_regen_generated.sh` rebuilds with the coverage suite.
 WHOLE = {"VARKA-612-refused.txt"}
 
 

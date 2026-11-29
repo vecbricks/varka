@@ -96,15 +96,16 @@ predates), part 332c's builder, that evening, on one more (rule 9), and eight co
    as a long kernel.
 10. **Writes its branch so `dev/varka_task_new.sh --part` reads it.** The script takes the first
     line ``**Branch:** `varka-<part>-<topic>` `` and the clause after it, up to the next bold, `(`,
-    `;` or blank line. It checks that clause only when it is empty, `from master`, or `from
-    master after <part ids> merged` with part ids alone (`357b0`, `343b2a1 and 343L`); a PR
-    number or other words (`from master after #1833`, `from master after #1847 and 357b0
-    merged`) make it refuse with "the sheet's base is ..., which this script cannot check", and
-    a sheet with no such line makes it ask for `--branch` and `--base` (parts 358f1, 357b1 and
-    345e). A wait on a pull request goes in the sheet's waits, outside the branch line.
+    `;` or blank line. It refuses a clause that does not say `from master` (`master after
+    #1833`), or whose words after `after` are not part ids alone (`357b0`, `343b2a1 and 343L`;
+    not `after #1847 and 357b0 merged`), with "the sheet's base is ..., which this script cannot
+    check"; a sheet with no such line makes it ask for `--branch` and `--base` (parts 358f1, 357b1
+    and 345e). Other words after `from master` pass unchecked, so the clause is `from master` or
+    `from master after <part ids> merged`, and a wait on a pull request goes in the sheet's
+    waits, outside the branch line.
     `dev/varka_task_new.sh <n> --part <part-id> --dry-run` shows what it read.
 11. **Reads another repository at `origin/main`.** A B0 line over `vfdlibm` fetches first and
-    reads `git -C /home/max/proj/vfdlibm show origin/main:<path>`, never the local checkout,
+    reads `git -C <vfdlibm checkout> show origin/main:<path>`, never the local branch,
     which can lag: part 357b1's B0 grep printed 0 on a local `main` four commits behind and 1 on
     `origin/main`.
 12. **Plants on a copy, and caps what a planted failure prints.** A planted check copies the file
