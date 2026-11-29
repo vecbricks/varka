@@ -288,10 +288,10 @@ An entry is a function or operator of the census; a type counts *fused* for it o
 | `ByteType` (`byte`) | BYTE, INT | 77 | 54 | 2 | plumbing 4, semantics 17 | 0 | 62 |
 | `ShortType` (`short`) | SHORT, INT | 77 | 54 | 2 | plumbing 4, semantics 17 | 0 | 60 |
 | `IntegerType` (`int`) | INT | 92 | 68 | 2 | plumbing 4, semantics 18 | 0 | 141 |
-| `LongType` (`bigint`) | LONG | 87 | 62 | 3 | plumbing 5, semantics 17 | 0 | 103 |
+| `LongType` (`bigint`) | LONG | 87 | 62 | 3 | plumbing 5, semantics 17 | 0 | 106 |
 | `FloatType` (`float`) | FLOAT | 68 | 38 | 2 | plumbing 5, semantics 23 | 0 | 66 |
 | `DoubleType` (`double`) | DOUBLE | 104 | 69 | 2 | plumbing 4, semantics 24, ulp 5 | 0 | 102 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 32 | plumbing 3, semantics 29 | 3 | 121: 82 to precision 18, 39 at precision 19 to 38 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 33 | plumbing 3, semantics 28 | 3 | 128: 85 to precision 18, 43 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 51 | 0 | plumbing 1, semantics 2 | 0 | 77 |
 | `TimeType` (`time`) | LONG | 49 | 36 | 3 | plumbing 1, semantics 9 | 0 | 49 |
@@ -341,10 +341,10 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | fused | fused |
 | `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | fused |
-| `bigint` | fused | fused | fused | fused | = | declined | declined | 1 of 3 |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | declined | declined | 2 of 3 |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
-| `dec` | 1 of 3 | declined | declined | declined | 1 of 3 | declined | declined | declined |  |  |  | declined | declined |
+| `dec` | 1 of 3 | declined | declined | declined | 1 of 3 | declined | declined | 2 of 6 |  |  |  | declined | declined |
 | `date` | declined | declined | declined | declined | declined | declined | declined | declined | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
 | `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  |
@@ -352,9 +352,10 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |
 
 
-* `bigint` to `dec` (scale up), 1 of 3 forms; declined: BIGINT to DECIMAL to precision 18; BIGINT to DECIMAL precision 19 to 38
+* `bigint` to `dec` (scale up), 2 of 3 forms; declined: BIGINT to DECIMAL to precision 18
 * `dec` to `bool` (test), 1 of 3 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
 * `dec` to `bigint` (truncation), 1 of 3 forms; declined: DECIMAL precision 19 to 38 to BIGINT
+* `dec` to `dec` (rescale), 2 of 6 forms; declined: DECIMAL to precision 18 to DECIMAL precision 19 to 38; DECIMAL precision 19 to 38 to DECIMAL to precision 18; DECIMAL precision 19 to 38 to DECIMAL precision 19 to 38
 * `time` to `time` (relabel or truncation), 3 of 6 forms; declined: TIME(3) to TIME(0); TIME(6) to TIME(0); TIME(6) to TIME(3)
 * `dt` to `dt` (relabel or unit narrowing), 36 of 90 forms; declined: INTERVAL DAY to INTERVAL DAY TO HOUR; INTERVAL DAY to INTERVAL DAY TO MINUTE; INTERVAL DAY to INTERVAL HOUR; INTERVAL DAY to INTERVAL HOUR TO MINUTE; INTERVAL DAY to INTERVAL MINUTE; INTERVAL DAY TO HOUR to INTERVAL DAY; INTERVAL DAY TO HOUR to INTERVAL DAY TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL HOUR; INTERVAL DAY TO HOUR to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL MINUTE; INTERVAL DAY TO MINUTE to INTERVAL DAY; INTERVAL DAY TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO MINUTE to INTERVAL MINUTE; INTERVAL DAY TO SECOND to INTERVAL DAY; INTERVAL DAY TO SECOND to INTERVAL DAY TO HOUR; INTERVAL DAY TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL HOUR; INTERVAL DAY TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL MINUTE; INTERVAL HOUR to INTERVAL DAY; INTERVAL HOUR to INTERVAL DAY TO HOUR; INTERVAL HOUR to INTERVAL DAY TO MINUTE; INTERVAL HOUR to INTERVAL HOUR TO MINUTE; INTERVAL HOUR to INTERVAL MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL DAY; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL HOUR; INTERVAL HOUR TO MINUTE to INTERVAL MINUTE; INTERVAL HOUR TO SECOND to INTERVAL DAY; INTERVAL HOUR TO SECOND to INTERVAL DAY TO HOUR; INTERVAL HOUR TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL HOUR; INTERVAL HOUR TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL MINUTE; INTERVAL MINUTE to INTERVAL DAY; INTERVAL MINUTE to INTERVAL DAY TO HOUR; INTERVAL MINUTE to INTERVAL DAY TO MINUTE; INTERVAL MINUTE to INTERVAL HOUR; INTERVAL MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL DAY; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO HOUR; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL HOUR; INTERVAL MINUTE TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL MINUTE; INTERVAL SECOND to INTERVAL DAY; INTERVAL SECOND to INTERVAL DAY TO HOUR; INTERVAL SECOND to INTERVAL DAY TO MINUTE; INTERVAL SECOND to INTERVAL HOUR; INTERVAL SECOND to INTERVAL HOUR TO MINUTE; INTERVAL SECOND to INTERVAL MINUTE
 
@@ -370,10 +371,10 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | fused | fused |
 | `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | fused |
-| `bigint` | fused | fused | fused | fused | = | declined | declined | 1 of 3 |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | declined | declined | 2 of 3 |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
-| `dec` | 1 of 3 | declined | declined | declined | 1 of 3 | declined | declined | context |  |  |  | declined | declined |
+| `dec` | 1 of 3 | declined | declined | declined | 1 of 3 | declined | declined | 2 of 6 |  |  |  | declined | declined |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
 | `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  |
@@ -381,9 +382,10 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |
 
 
-* `bigint` to `dec` (scale up), 1 of 3 forms; declined: BIGINT to DECIMAL to precision 18; BIGINT to DECIMAL precision 19 to 38
+* `bigint` to `dec` (scale up), 2 of 3 forms; declined: BIGINT to DECIMAL to precision 18
 * `dec` to `bool` (test), 1 of 3 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
 * `dec` to `bigint` (truncation), 1 of 3 forms; declined: DECIMAL precision 19 to 38 to BIGINT
+* `dec` to `dec` (rescale), 2 of 6 forms; declined: DECIMAL to precision 18 to DECIMAL precision 19 to 38; DECIMAL precision 19 to 38 to DECIMAL to precision 18; DECIMAL precision 19 to 38 to DECIMAL precision 19 to 38
 * `time` to `time` (relabel or truncation), 3 of 6 forms; declined: TIME(3) to TIME(0); TIME(6) to TIME(0); TIME(6) to TIME(3)
 * `dt` to `dt` (relabel or unit narrowing), 36 of 90 forms; declined: INTERVAL DAY to INTERVAL DAY TO HOUR; INTERVAL DAY to INTERVAL DAY TO MINUTE; INTERVAL DAY to INTERVAL HOUR; INTERVAL DAY to INTERVAL HOUR TO MINUTE; INTERVAL DAY to INTERVAL MINUTE; INTERVAL DAY TO HOUR to INTERVAL DAY; INTERVAL DAY TO HOUR to INTERVAL DAY TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL HOUR; INTERVAL DAY TO HOUR to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL MINUTE; INTERVAL DAY TO MINUTE to INTERVAL DAY; INTERVAL DAY TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO MINUTE to INTERVAL MINUTE; INTERVAL DAY TO SECOND to INTERVAL DAY; INTERVAL DAY TO SECOND to INTERVAL DAY TO HOUR; INTERVAL DAY TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL HOUR; INTERVAL DAY TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL MINUTE; INTERVAL HOUR to INTERVAL DAY; INTERVAL HOUR to INTERVAL DAY TO HOUR; INTERVAL HOUR to INTERVAL DAY TO MINUTE; INTERVAL HOUR to INTERVAL HOUR TO MINUTE; INTERVAL HOUR to INTERVAL MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL DAY; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL HOUR; INTERVAL HOUR TO MINUTE to INTERVAL MINUTE; INTERVAL HOUR TO SECOND to INTERVAL DAY; INTERVAL HOUR TO SECOND to INTERVAL DAY TO HOUR; INTERVAL HOUR TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL HOUR; INTERVAL HOUR TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL MINUTE; INTERVAL MINUTE to INTERVAL DAY; INTERVAL MINUTE to INTERVAL DAY TO HOUR; INTERVAL MINUTE to INTERVAL DAY TO MINUTE; INTERVAL MINUTE to INTERVAL HOUR; INTERVAL MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL DAY; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO HOUR; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL HOUR; INTERVAL MINUTE TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL MINUTE; INTERVAL SECOND to INTERVAL DAY; INTERVAL SECOND to INTERVAL DAY TO HOUR; INTERVAL SECOND to INTERVAL DAY TO MINUTE; INTERVAL SECOND to INTERVAL HOUR; INTERVAL SECOND to INTERVAL HOUR TO MINUTE; INTERVAL SECOND to INTERVAL MINUTE
 
@@ -399,10 +401,10 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | fused | fused |
 | `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | fused |
-| `bigint` | fused | fused | fused | fused | = | declined | declined | 1 of 3 |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | declined | declined | 2 of 3 |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
-| `dec` | 1 of 3 | declined | declined | declined | 1 of 3 | declined | declined | declined |  |  |  | declined | declined |
+| `dec` | 1 of 3 | declined | declined | declined | 1 of 3 | declined | declined | 2 of 6 |  |  |  | declined | declined |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
 | `time` |  | declined | declined | declined | declined |  |  | declined |  | fused | 3 of 6 |  |  |
@@ -410,9 +412,10 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `dt` |  | fused | fused | fused | fused |  |  | declined |  |  |  |  | 36 of 90 |
 
 
-* `bigint` to `dec` (scale up), 1 of 3 forms; declined: BIGINT to DECIMAL to precision 18; BIGINT to DECIMAL precision 19 to 38
+* `bigint` to `dec` (scale up), 2 of 3 forms; declined: BIGINT to DECIMAL to precision 18
 * `dec` to `bool` (test), 1 of 3 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
 * `dec` to `bigint` (truncation), 1 of 3 forms; declined: DECIMAL precision 19 to 38 to BIGINT
+* `dec` to `dec` (rescale), 2 of 6 forms; declined: DECIMAL to precision 18 to DECIMAL precision 19 to 38; DECIMAL precision 19 to 38 to DECIMAL to precision 18; DECIMAL precision 19 to 38 to DECIMAL precision 19 to 38
 * `time` to `time` (relabel or truncation), 3 of 6 forms; declined: TIME(3) to TIME(0); TIME(6) to TIME(0); TIME(6) to TIME(3)
 * `dt` to `dt` (relabel or unit narrowing), 36 of 90 forms; declined: INTERVAL DAY to INTERVAL DAY TO HOUR; INTERVAL DAY to INTERVAL DAY TO MINUTE; INTERVAL DAY to INTERVAL HOUR; INTERVAL DAY to INTERVAL HOUR TO MINUTE; INTERVAL DAY to INTERVAL MINUTE; INTERVAL DAY TO HOUR to INTERVAL DAY; INTERVAL DAY TO HOUR to INTERVAL DAY TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL HOUR; INTERVAL DAY TO HOUR to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO HOUR to INTERVAL MINUTE; INTERVAL DAY TO MINUTE to INTERVAL DAY; INTERVAL DAY TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR; INTERVAL DAY TO MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO MINUTE to INTERVAL MINUTE; INTERVAL DAY TO SECOND to INTERVAL DAY; INTERVAL DAY TO SECOND to INTERVAL DAY TO HOUR; INTERVAL DAY TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL HOUR; INTERVAL DAY TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL DAY TO SECOND to INTERVAL MINUTE; INTERVAL HOUR to INTERVAL DAY; INTERVAL HOUR to INTERVAL DAY TO HOUR; INTERVAL HOUR to INTERVAL DAY TO MINUTE; INTERVAL HOUR to INTERVAL HOUR TO MINUTE; INTERVAL HOUR to INTERVAL MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL DAY; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO HOUR; INTERVAL HOUR TO MINUTE to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO MINUTE to INTERVAL HOUR; INTERVAL HOUR TO MINUTE to INTERVAL MINUTE; INTERVAL HOUR TO SECOND to INTERVAL DAY; INTERVAL HOUR TO SECOND to INTERVAL DAY TO HOUR; INTERVAL HOUR TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL HOUR; INTERVAL HOUR TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL HOUR TO SECOND to INTERVAL MINUTE; INTERVAL MINUTE to INTERVAL DAY; INTERVAL MINUTE to INTERVAL DAY TO HOUR; INTERVAL MINUTE to INTERVAL DAY TO MINUTE; INTERVAL MINUTE to INTERVAL HOUR; INTERVAL MINUTE to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL DAY; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO HOUR; INTERVAL MINUTE TO SECOND to INTERVAL DAY TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL HOUR; INTERVAL MINUTE TO SECOND to INTERVAL HOUR TO MINUTE; INTERVAL MINUTE TO SECOND to INTERVAL MINUTE; INTERVAL SECOND to INTERVAL DAY; INTERVAL SECOND to INTERVAL DAY TO HOUR; INTERVAL SECOND to INTERVAL DAY TO MINUTE; INTERVAL SECOND to INTERVAL HOUR; INTERVAL SECOND to INTERVAL HOUR TO MINUTE; INTERVAL SECOND to INTERVAL MINUTE
 
@@ -1619,6 +1622,9 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `d18 + d18b < d19` | `predicate` |  | two 64-bit operands into DECIMAL(19, 2), each sign-extended | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `try_add(d19, d18b) <= d38` | `predicate` |  | TRY's kernel is LEGACY's and ANSI's | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `CAST(l AS DECIMAL(20, 0)) - CAST(l2 AS DECIMAL(20, 0)) < CAST(l AS DECIMAL(20, 0))` | `predicate` |  | two BIGINTs under coercion's cast, at DECIMAL(21, 0) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `d19 + d9s4 < d19` | `predicate` |  | DECIMAL(22, 4): the pair times 10^2, a one-limb WideMul of its low word | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `l + d9 < d19` | `predicate` |  | DECIMAL(23, 2): the BIGINT times 10^2 into the pair | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `CAST(d18 AS DECIMAL(38, 10)) > d3810` | `predicate` |  | the infallible rescaling cast, a 64-bit value times 10^8 | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 
 #### DECIMAL wide add values
 
@@ -1629,6 +1635,11 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `d18 + d18b` | none |  | DECIMAL(19, 2) from two 64-bit operands | not emitted: a DECIMAL output wider than 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: its store interleaves its two words with two-vector rearranges, which C2 does not lower there, so the store would run the Vector API's Java fallback, as the decimal slots' load does |
 | `try_subtract(d19, d18b)` | none |  | TRY's kernel is LEGACY's and ANSI's | not emitted: a DECIMAL output wider than 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: its store interleaves its two words with two-vector rearranges, which C2 does not lower there, so the store would run the Vector API's Java fallback, as the decimal slots' load does |
 | `CAST(l AS DECIMAL(20, 0)) + CAST(l2 AS DECIMAL(20, 0))` | none |  | two BIGINTs under coercion's cast, at DECIMAL(21, 0) | not emitted: a DECIMAL output wider than 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: its store interleaves its two words with two-vector rearranges, which C2 does not lower there, so the store would run the Vector API's Java fallback, as the decimal slots' load does |
+| `d19 - d9s4` | none |  | DECIMAL(22, 4): the pair rescaled by 10^2 before the borrow | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `l + d18` | none |  | DECIMAL(23, 2): the BIGINT times 10^2, both words of one WideMul | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `CAST(d18 AS DECIMAL(38, 10))` | none |  | a 64-bit value times 10^8 into the pair | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `CAST(d16s9 AS DECIMAL(36, 29))` | none |  | a 64-bit value times 10^20, the constant's two words | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `CAST(l AS DECIMAL(38, 4))` | none |  | a BIGINT times 10^4, its 19 integral digits kept | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 
 #### DECIMAL arithmetic
 
@@ -1722,11 +1733,11 @@ operands (a row counts once for each type it reads):
 <!-- BEGIN generated verification counts -->
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 115 | 0 | 0 | 4 | 0 | 2 | 109 |
+| `bigint` | 118 | 0 | 0 | 7 | 0 | 2 | 109 |
 | `bool` | 42 | 0 | 0 | 0 | 13 | 0 | 29 |
 | `byte` | 62 | 0 | 0 | 0 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 125 | 1 | 50 | 26 | 0 | 0 | 48 |
+| `dec` | 132 | 1 | 50 | 33 | 0 | 0 | 48 |
 | `double` | 117 | 0 | 0 | 1 | 0 | 0 | 116 |
 | `dt` | 44 | 2 | 0 | 7 | 0 | 0 | 35 |
 | `float` | 67 | 0 | 0 | 0 | 0 | 0 | 67 |
@@ -1761,7 +1772,7 @@ bitmask, never a machine word or a token of text.
 | **shape cache** | A bounded LRU of emitted classes keyed by shape, shared *across tasks*. The cost it saves is not emission - that is about 80 microseconds - but JIT warm-up: a re-defined class is a new class to HotSpot and re-pays the whole tier ladder, 13 to 50 ms per task. Reusing the loaded class is the only thing that avoids it. |
 | **literal slot** | An index into the kernel's runtime argument array where a folded constant lives. Why the IR carries no literal *values*: keeping them out is what makes the shape the identity. |
 | **selection bitmap** | A filter's output: one bit per row, set meaning the predicate is known true. An unknown row - a null under the comparison - reads as false by construction, which is SQL's `WHERE` semantics for free. |
-| **partial eligibility** | A projection qualifies when *at least one* of its entries compiles. The rest are forwarded zero-copy or left to stock Spark, and the results merge. Eligibility is per entry, not all-or-nothing, with one exception: under a consumer that wants rows, a projection whose residual entries outnumber its fused ones is left whole to stock Spark, whose one whole-stage loop is then faster than the kernel and the per-row merge (VARKA-613). |
+| **partial eligibility** | A projection qualifies when *at least one* of its entries compiles. The rest are forwarded zero-copy or left to stock Spark, and the results merge. Eligibility is per entry, not all-or-nothing, with one exception: a projection whose residual entries outnumber and outweigh its fused ones is left whole to stock Spark under every consumer, since Spark's one whole-stage loop is then faster than the kernel and the per-row evaluation of the residual entries (VARKA-613). |
 | **decline** | A compile-time refusal: the compiler cannot translate an expression, or the emitter will not build a shape. Declining is a normal outcome, not an error - the query runs on stock Spark instead. |
 | **ghost fallback** | The run-time counterpart: if an emitted kernel fails on a batch, that batch is recomputed by the ordinary row engine and the query still returns the right answer. The Janino projection behind it is compiled lazily, only if some batch actually needs it. |
 | **civil-from-days** | The calendar algorithm turning a day count since the epoch into year, month and day (Neri and Schneider's, transcribed in `sql/varka/papers`). Branch-free and 31 vector operations, which is why several outputs over one date share it. |
