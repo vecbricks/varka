@@ -305,7 +305,7 @@ public final class VarkaTwoLaneDefault128Suite {
   void measuredLongLaneFormsDecline() {
     // The 128-bit run measured dt / 24 and make_timestamp_ntz(d, tm) over a date column slower
     // than the row path (VARKA-710), so they decline, and dt / 1.5 with dt / 24, its reciprocal
-    // 2 / 3 dividing twice too (the owner's decision of 29 November 2026); dt / 2, dt * 1.5, a
+    // 2 / 3 dividing twice too; dt / 2, dt * 1.5, a
     // blend and a TIME sum fuse beside them, and four fused entries against three declined ones
     // keep the node under the rule that leaves a residual-heavy projection to Spark (VARKA-613).
     assumeTrue(varka != null, "not x86: the refusal does not apply");

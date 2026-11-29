@@ -223,8 +223,12 @@ The classes list which sections fuse, and fail the run when a plan differs from 
 
 - `dt / 2`, `dt / 2.0` and every divisor whose reciprocal's denominator is a power of two: fused
   at both widths, until 710b's reading of `dt / 2` (10, question 1).
-- A product by a decimal whose denominator is not a power of two (`dt * 0.07`, `7 / 100`) also
-  divides twice, and stays fused: unmeasured, it is `twoLaneMeasured`'s as row 612 left it.
+- A product by a decimal whose denominator is not a power of two (`dt * 0.07`, `7 / 100`;
+  `dt * 0.2`, the same kernel as `dt / 5`) also divides twice, and stays fused: unmeasured, it is
+  `twoLaneMeasured`'s as row 612 left it.
+- `CAST(d AS TIMESTAMP_NTZ)` over a date column builds the same long-lane range guard as
+  `make_timestamp_ntz(d, tm)` (`VarkaNodeCompiler.ntzOfDate`) and stays fused: it has no 128-bit
+  number, and the decline of 3.2 follows the measured form only.
 - `dt * 1.5` and `dt * 3`: `twoLaneMeasured` as row 612 left them.
 - `CAST(tm AS TIMESTAMP_NTZ)` and `make_timestamp_ntz(<date literal>, tm)`: fused at both widths.
 - `dt / 1` and `dt / 7`: as they are (3.1).
@@ -372,6 +376,10 @@ second 128-bit run), 710c (only if 6.1's prediction 2 holds or its prediction 3 
 lead's word after 710b). 710b waits on 710a being merged; 710c on 710b.
 
 ### 8.1 Part 710a, the build sheet
+
+*29 November 2026: the steps below are the sheet as the builder followed it, with the decimal
+exemption of the first rule. The owner's option a' (3.1) replaced that rule after the build; where
+a step's wording or test list says a decimal divisor fuses, 3.1 and 5 hold.*
 
 - **Title:** `[VARKA-710] Decline dt / k and make_timestamp_ntz over a date at two long lanes`
   (79 characters).
@@ -759,6 +767,24 @@ named `dt / 2`, and `true` in place of `!(date instanceof Literal)` failed on th
 Prediction 6, the added test time: the new catalyst test took 18 milliseconds; the session test
 is one of six tests of a JUnit class that reports only the class's total, so its own share is
 not printed, and the whole class, six tests, ran in under the 20 seconds predicted.
+
+*After the review, by the lead, on the owner's decision of 29 November 2026 (option a', 3.1):* the
+builder's block exempted every decimal divisor, as the sheet said; the lead dropped that exemption,
+so `dt / 24.0`, `dt / 1.5` and `dt / 2.5` decline with `dt / 24` and `dt / 2.0` fuses with `dt / 2`
+(710c's first form, 8.3). The reason constant and the prose that listed the form no longer say
+"integral"; the catalyst test gained `dt / 24.0`, `dt / 2.5`, `dt / 2.0`, `dt / -4.00` and `dt /
+0.5`, the last keeping its under-one decline (3.1); the session test declines entries 0 to 2, four
+fused against three; the day-time baseline lists `dt / 1.5` as `NONE` under the refusal. The lead
+merged `origin/master` `f94022593fa`, taking master's side of row 612's generated census in its one
+conflict, and `dev/varka_regen_generated.sh --all` moved `width_audit.json` (the `128` entry of `dt
+/ 1.5`, now one `declined:` line, and `dt / 24`'s reworded), `docs/sql-varka.md` (the `dt / 1.5` and
+`dt / 24` rows) and the census (`34 of 557`, three VARKA-710 rows). Commands 1, 3 and 4 then passed:
+249 catalyst tests with 6 opt-in cancels, 19 sql tests. Two planted faults, each made in a
+copy-restored file, failed the new catalyst test in its declined loop: `Long.bitCount(fraction[1]) >
+2` first at `dt / 24`, and the decimal exemption restored at `dt / 24.0`. The review's fixes
+(comments, a `dividesTwice` class in the day-time baseline, 3.4's two unmeasured forms) were
+rechecked by the new catalyst test, the day-time queries suite and `VarkaTwoLaneDefault128Suite`,
+all passing.
 
 ## 10. Questions for the owner
 

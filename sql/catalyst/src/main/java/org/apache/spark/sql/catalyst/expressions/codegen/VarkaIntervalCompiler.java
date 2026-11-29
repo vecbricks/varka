@@ -810,8 +810,9 @@ public final class VarkaIntervalCompiler {
     // of two makes halfUpDivLong divide by a long constant twice, by a day's odd part and by
     // that denominator, and dt / 24 ran slower than the row path at two 64-bit lanes
     // (VARKA-710), where dt * 1.5, which divides once, did not. The rule reads the fraction,
-    // not the literal's spelling, on the owner's decision of 29 November 2026: dt / 24.0 and
-    // dt / 1.5 (2 / 3) decline with dt / 24, and dt / 2 and dt / 2.0 stay fused.
+    // not the literal's spelling: dt / 24.0 and dt / 1.5 (2 / 3) decline with dt / 24, and
+    // dt / 2 and dt / 2.0 stay fused. Only the quotient is declined: a decimal product whose
+    // fraction divides twice, dt * 0.2, is unmeasured and keeps fusing (VARKA-710.md 3.4).
     if (sink.declinesTwoLaneChecks()) {
       long[] fraction = dayTimeFraction(num, den);
       if (fraction != null && Long.bitCount(fraction[1]) > 1) {

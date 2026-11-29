@@ -189,10 +189,11 @@ public class VarkaDayTimeIntervalBaselineBenchmark extends VarkaSqlBenchmarkBase
       String density = ", " + (nulls.isEmpty() ? "no nulls" : "one row in ten null");
       String from = " FROM " + VIEW;
       // The checked arms hold a check on the long lane, which the same refusal leaves to the row
-      // path at two lanes (VARKA-612). The quotients by 24 and by 1.5 join them (VARKA-710):
-      // their decline is not a check's, but each divides by a long constant twice, and the
-      // 128-bit run put dt / 24 with them; dt / 2 divides once and stays fused.
+      // path at two lanes (VARKA-612).
       Fusion checked = declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
+      // The quotients by 24 and by 1.5 decline at two lanes too (VARKA-710), not for a check
+      // but because each divides by a long constant twice; dt / 2 divides once and stays fused.
+      Fusion dividesTwice = declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
       out.add(new Section("dt + dt2 - dt" + density,
           "SELECT " + dt + " + dt2 - " + dt + " AS a" + from, Map.of(), checked));
       out.add(new Section("abs(dt)" + density,
@@ -202,9 +203,9 @@ public class VarkaDayTimeIntervalBaselineBenchmark extends VarkaSqlBenchmarkBase
       out.add(new Section("dt * 1.5" + density,
           "SELECT " + dt + " * 1.5 AS a" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("dt / 24" + density,
-          "SELECT " + dt + " / 24 AS a" + from, Map.of(), checked));
+          "SELECT " + dt + " / 24 AS a" + from, Map.of(), dividesTwice));
       out.add(new Section("dt / 1.5" + density,
-          "SELECT " + dt + " / 1.5 AS a" + from, Map.of(), checked));
+          "SELECT " + dt + " / 1.5 AS a" + from, Map.of(), dividesTwice));
       out.add(new Section("dt / 2" + density,
           "SELECT " + dt + " / 2 AS a" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("extract(DAY FROM dt)" + density,
