@@ -1695,7 +1695,7 @@ otherwise than its sheet.
   `sinh`'s `exp` operand written as `|x|` fails the sampled differential, naming `sinh`, with
   4101 mismatches (the fixed vectors and the reference evaluator fail as well). Otherwise than
   its sheet: nothing in the design; `task_new.sh --part` needed `--base origin/master`.
-- 357b3 (29 November 2026, built on `varka-357b3-probe`, PR #<n> open): `VarkaHyperbolicPortBenchmark`
+- 357b3 (29 November 2026, built on `varka-357b3-probe`, PR #1889 open): `VarkaHyperbolicPortBenchmark`
   in `sql/catalyst/src/test/java/org/apache/spark/sql/`, four arms a table (`Math.<fn>` per row,
   `VFdlibm.<fn>` per vector, the per-lane call kernel, the port kernel) over three input classes
   for `sinh` and `cosh`, with the bit check in two groups, the allocation and tier notes and a
