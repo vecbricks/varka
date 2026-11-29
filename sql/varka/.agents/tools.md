@@ -205,8 +205,8 @@ fanned-out run in CI.
   `emitted_bytes.json`, `width_audit.json`, the type and cast tables, the census, the docs
   blocks) in the order they read each other. With no argument only what the last merge owes;
   after a rebase or a code change use `--all`. `width_audit.json` only on the CPU its
-  `host.cpu` names: elsewhere it is skipped and left owed, and the builder reports it owed
-  (`sql/varka/plans/m8/BUILD_SHEETS.md` 5). `[sbt]` **Takes the heavy lock itself.**
+  `host.cpu` names: elsewhere it is skipped, and stays owed if a merge owed it, which the
+  builder reports (`sql/varka/plans/m8/BUILD_SHEETS.md` 5). `[sbt]` **Takes the heavy lock itself.**
   `dev/varka_regen_generated.sh --all` (`--all --dry-run` prints the steps and runs nothing)
 - `dev/varka_regen_inputs.py`: whether a regeneration can be skipped, because the branch changes
   nothing the generated files read. `[java]` (one `java -version` to read the JDK's version)

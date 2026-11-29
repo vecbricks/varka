@@ -1,8 +1,9 @@
 # Triage of a red CI run of a Varka branch
 
 The root's runbook for a pull request's CI failures is Spark's: it reads `apache/spark`'s pull
-requests. A Varka branch's runs are read so, with `<repo>` the fork for the Build and either
-the fork or `vecbricks/varka` for the option matrix (`.agents/pull-requests.md`, "The remotes").
+requests. A Varka branch's runs are read so, with `<repo>` the fork for the Build and, for the
+option matrix, the repository in the run link `matrix-link.sh` posts on the pull request: the fork
+or `vecbricks/varka` (`sql/varka/AGENTS.md`, "A red option matrix", step 2).
 
 ## Finding the run, the job and its log
 
@@ -21,9 +22,14 @@ refuses a log that holds terminal colours. Each attempt is its own: `gh run view
   tests is in its title, "Varka option matrix of #<pr> at <sha>" (`displayTitle`), and in its `pr`
   and `sha` inputs: `gh run list -R vecbricks/varka --workflow varka-option-matrix.yml --json
   databaseId,displayTitle`.
-- **`gh run download` returns the latest attempt's artifacts only.** A rerun uploads an artifact
-  of the same name, and the download takes the newest of each name. So a failed attempt's
-  evidence, once a rerun exists, is that attempt's job log.
+- **Download a red bin's artifact before rerunning it.** A rerun uploads an artifact of the same
+  name beside the earlier one, and `gh run download -n` takes the newest of each name (the
+  comment above "Upload the bin's runs" in `varka-option-matrix.yml`). The job log does not
+  replace it: the units step prints only the last 40 lines of a failed unit's log, which name no
+  failed test. After a rerun, list the run's artifacts with their ids
+  (`gh api repos/<repo>/actions/runs/<id>/artifacts --jq '.artifacts[] | {id, name,
+  created_at}'`) and fetch the earlier one by id:
+  `gh api repos/<repo>/actions/artifacts/<artifact id>/zip > <scratch>/a.zip`.
 - **A failed test in `run.log`:** `grep -n 'FAILED \*\*\*' run.log`. `VarkaSuiteListener` prints
   `*** FAILED ***` for the JUnit suites as ScalaTest does for its own, and the line names the test
   in full; the message follows it.
@@ -47,12 +53,14 @@ Read the failed step's name and message before the tests. These need no change t
   (`.agents/master-green.md`).
 
 A bin far over its plan with no `Straggler` line may still be a slow runner: compare it with the
-same bin's past runs (`dev/varka_matrix_stragglers.py history`, `.agents/tools.md`) before
-reading its tests.
+same bin's past runs before reading its tests: `dev/varka_matrix_stragglers.py history --repo
+<repo> <run id>...`, the ids from `gh run list -R <repo> --workflow varka-option-matrix.yml`
+(`.agents/tools.md`).
 
 ## A failed unit that a configuration breaks by design: its `skips.tsv` lines
 
-The worked case is #1858 (part 332c), whose matrix failed narrow-column cast tests of
+The worked case is #1858 (part 332c; still open on 29 November 2026, so its lines are in its
+diff, not yet in master's `skips.tsv`), whose matrix failed narrow-column cast tests of
 `VarkaCoverageHarnessSuite` under `validityByWidth=false` with "kernel answered no batch (6
 declined)". The part fused `CAST(y1 AS INTERVAL YEAR)`, `CAST(ym AS TINYINT)` and their
 siblings, whose kernels read or store a narrow value, and `validityByWidth=false` bakes no lane

@@ -2,8 +2,9 @@
 
 **Run `/code-review high` on every branch before it opens**, the author's own included, however
 small the diff looks: one review, one triaged fix round (`dev/varka_ops/AGENTS.md`, "Review once,
-then stamp"). A reviewer asked to review a branch runs it too, before its own pass: the cold
-review trial of 29 November 2026 skipped it because the diff looked small.
+then stamp"). An agent asked to review a branch runs it too, before its own pass, unless it is
+itself running inside `/code-review`, which never starts another: the cold review trial of 29
+November 2026 skipped it because the diff looked small.
 
 Beside the tool's findings, check these, which a diff does not show by itself:
 
@@ -13,12 +14,15 @@ Beside the tool's findings, check these, which a diff does not show by itself:
   (the special values, the boundaries of each reduction, a sample beyond them), not a tolerance.
 - **The planted fault.** A test of a test's power plants a fault (a `FloatingFault`, the other
   class's method) and asserts the differential fails. Check what it does when its premise is
-  false, when the planted fault changes no answer on this JVM: it must fail, or name the case it
-  has no power over, never pass by finding nothing to catch. The 29 November review found that
-  `tanh`'s planted call differs only with the libm intrinsic on (`-XX:-UseLibmIntrinsic` gives 0
-  diffs). Plant the fault, or revert the fix, yourself and rerun the one test.
+  false, when the planted fault changes no answer on this JVM: it must fail, or check that there
+  is nothing to catch against a measured fact (as `otherClassIsCaught` does, below), never pass
+  by finding nothing to catch unchecked. The 29 November review found that `tanh`'s planted call
+  differs only with the libm intrinsic on (`-XX:+UnlockDiagnosticVMOptions
+  -XX:-UseLibmIntrinsic`, a diagnostic flag, gives 0 diffs; `plans/m8/READING_JDK.md`). Plant
+  the fault, or revert the fix, yourself and rerun the one test; each JVM flag reaches the test
+  JVM as its own `dev/varka_matrix.sh --jvm-arg`, never through `JAVA_OPTS` or `SBT_OPTS`.
 - **The environment, probed, not assumed.** A test that depends on the JDK's version, the CPU
-  and its instruction set, the JIT tier, an intrinsic (`-XX:-UseLibmIntrinsic` moves `Math`'s
+  and its instruction set, the JIT tier, an intrinsic (`UseLibmIntrinsic` moves `Math`'s
   answers) or the vector width derives the fact at run time, or names what it is pinned to and
   fails clearly elsewhere. #1847 hard-coded which functions' `Math` and `StrictMath` differ
   (`classesDiffer`): right on JDK 25, wrong for `sinh` on JDK 26. `VarkaMathExactSuite`'s

@@ -80,9 +80,10 @@ their output. A variable is checked by name, `echo "$VARKA_HEAVY_LOCK"`.
 - `width_audit.json` is regenerated only on the CPU its `host.cpu` names, the owner's laptop
   (the header of `dev/varka_regen_generated.sh`, and the file's `generated_by`). On any other
   machine the script prints "skipping width_audit.json, owed on its host", regenerates the rest
-  and ends "done but for width_audit.json, still owed on its host" (or "not owed" when nothing
-  owed it). Commit the rest, leave the audit as it is, and report that it is owed: the lead
-  regenerates it on that host before the merge. CI does not catch it, since `VarkaWidthAuditSuite`
+  and ends "done but for width_audit.json, still owed on its host", or "done; the width audit,
+  not owed, was skipped on this CPU" when no merge owed it. Commit the rest and leave the audit as
+  it is. Report it owed in the first case, and in the second when the branch changes what the
+  emitter emits, which may move the audit: the lead regenerates it on that host before the merge. CI does not catch it, since `VarkaWidthAuditSuite`
   compares with the committed file on that CPU only.
 - A suite that reads a generated file (`VarkaCoverageSuite`, `VarkaWidthAuditSuite`,
   `VarkaEmittedBytesSuite`, the census check and the like) fails on a change that moves the
