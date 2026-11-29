@@ -84,7 +84,9 @@ public final class VarkaMathPortSuite {
    * and the library's blended arm, reached by reflection since its class is package-private), its
    * fixed vectors, the range of draw 1, the domain where its result is finite and not a limit
    * and, for {@code expm1}, where {@code k} takes each of its forms ({@code |x|} up to 56 ln 2),
-   * and the library's planted faults it is built with.
+   * and the library's planted faults it is built with. {@code sinh}'s library arm is
+   * {@code Sinh.sinh}, its only arm, and {@code cosh}'s {@code Cosh.coshSlice}, the arm that
+   * computes the small range in the vector.
    */
   private record Fn(String name, BiFunction<VarkaMathPort, VarkaMathPort.Fault, VarkaVectorIR> port,
       DoubleUnaryOperator strict, UnaryOperator<DoubleVector> library, Method blended,
@@ -146,7 +148,17 @@ public final class VarkaMathPortSuite {
       List.of(VarkaMathPort.Fault.DROP_CORRECTION, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
           VarkaMathPort.Fault.THRESHOLD_MOVED, VarkaMathPort.Fault.SUBNORMAL_THRESHOLD_MOVED));
 
-  private static final List<Fn> FUNCTIONS = List.of(EXP, EXPM1, LOG, LOG10);
+  private static final Fn SINH = new Fn("sinh", (p, f) -> p.sinh(X, f), StrictMath::sinh,
+      VFdlibm::sinh, blendedArm("Sinh", "sinh"), sinhFixedVectors(), -711, 711,
+      List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
+          VarkaMathPort.Fault.THRESHOLD_MOVED));
+
+  private static final Fn COSH = new Fn("cosh", (p, f) -> p.cosh(X, f), StrictMath::cosh,
+      VFdlibm::cosh, blendedArm("Cosh", "coshSlice"), coshFixedVectors(), -711, 711,
+      List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
+          VarkaMathPort.Fault.DROP_CORRECTION));
+
+  private static final List<Fn> FUNCTIONS = List.of(EXP, EXPM1, LOG, LOG10, SINH, COSH);
 
   private static String hex(double v) {
     return String.format(Locale.ROOT, "%s (0x%016x)", v, Double.doubleToRawLongBits(v));
@@ -234,6 +246,9 @@ public final class VarkaMathPortSuite {
       assertEquals(e.getValue(), Double.doubleToRawLongBits(e.getKey()), hex(e.getKey()));
     }
     assertEquals(0x3fe00000_00000000L, Double.doubleToRawLongBits(0.5));
+    assertEquals(0x7fac7b1f_3cac7433L, Double.doubleToRawLongBits(VarkaMathPort.SHUGE));
+    assertEquals(VarkaMathPort.OVERFLOW_WINDOW_BITS,
+        Double.doubleToRawLongBits(710.4758600739439));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -498,6 +513,37 @@ public final class VarkaMathPortSuite {
         fromHi(VarkaMathPort.HX_FILTER), fromHi(VarkaMathPort.HX_HALF_LN2), fromHi(0x3FF0A2B2),
         fromHi(VarkaMathPort.HX_TINY_EXPM1), fromHi(VarkaMathPort.HX_NON_FINITE), ln2 - 0.25,
         1.5 * ln2, 19.5 * ln2, 55.5 * ln2, 56.5 * ln2);
+  }
+
+  /**
+   * Every threshold of e_sinh.c in both signs with its 64 neighbours each way: {@code 2^-28}
+   * (line 62), {@code 22} (line 61), the faults' {@code 32} and {@code 2} (words
+   * {@code 0x40400000} and {@code 0x40000000}), the filter's {@code 709.78} (line 70), the
+   * overflow window's {@code 710.4758600739439} (line 74), and {@code 0.5 ln2}, {@code 1.5 ln2}
+   * and {@code 19.5 ln2} for {@code expm1}'s reduction; {@code 1.0} and the special values are in
+   * {@code fixedVectors} already.
+   */
+  static long[] sinhFixedVectors() {
+    double ln2 = Math.log(2.0);
+    return fixedVectors(fromHi(VarkaMathPort.HX_TINY), fromHi(VarkaMathPort.HX_22),
+        fromHi(0x40400000), fromHi(0x40000000), fromHi(VarkaMathPort.HX_FILTER),
+        Double.longBitsToDouble(VarkaMathPort.OVERFLOW_WINDOW_BITS), ln2 / 2, 3 * ln2 / 2,
+        39 * ln2 / 2);
+  }
+
+  /**
+   * Every threshold of e_cosh.c in both signs with its 64 neighbours each way: {@code 2^-55}
+   * (line 65), {@code 2^-54}, {@code 0.5*ln2}'s word {@code 0x3fd62e43} (line 62) and the one
+   * below it, {@code 22} (line 70), the filter's {@code 709.78} (line 76), the overflow window's
+   * {@code 710.4758600739439} (line 80) and {@code 1.5 ln2}; {@code 1.0} and the special values
+   * are in {@code fixedVectors} already.
+   */
+  static long[] coshFixedVectors() {
+    double ln2 = Math.log(2.0);
+    return fixedVectors(fromHi(VarkaMathPort.HX_TINY_55), fromHi(VarkaMathPort.HX_TINY_EXPM1),
+        fromHi(VarkaMathPort.HX_COSH_SMALL), fromHi(VarkaMathPort.HX_HALF_LN2),
+        fromHi(VarkaMathPort.HX_22), fromHi(VarkaMathPort.HX_FILTER),
+        Double.longBitsToDouble(VarkaMathPort.OVERFLOW_WINDOW_BITS), 1.5 * ln2);
   }
 
   /**
