@@ -18,17 +18,19 @@
 # Long jobs in the background, waited on and stopped by the PID recorded when they started, never
 # by a name pattern.
 #
-#   dev/varka_bg.sh start NAME CMD [ARGS...]   # start CMD in a session of its own
-#   dev/varka_bg.sh status NAME                # running, or exited with its status
-#   dev/varka_bg.sh wait NAME [SECONDS]        # until it exits; its status, or 124 past SECONDS
-#   dev/varka_bg.sh stop NAME                  # TERM to its whole group, KILL a minute later
-#   dev/varka_bg.sh list                       # every job under the state directory
+#   dev/varka_bg.sh start NAME [--] CMD [ARGS...]  # start CMD in a session of its own
+#   dev/varka_bg.sh status NAME                    # running, or exited with its status
+#   dev/varka_bg.sh wait NAME [SECONDS]            # until it exits: its status; 124 past SECONDS
+#   dev/varka_bg.sh stop NAME                      # TERM to its whole group, KILL a minute later
+#   dev/varka_bg.sh list                           # every job under the state directory
 #
 # A job's state lives in $VARKA_BG_DIR (default target/bg) of the checkout: NAME.pid holds the
 # PID and its start time from /proc, NAME.log the job's output, NAME.exit its exit status once it
 # ends. The start time guards against a reused PID: a PID whose start time differs is not the job.
 # The job runs under setsid, so its PID is its process group and `stop` reaches everything it
-# started and nothing else.
+# started and nothing else. `wait NAME 150` returns 124 with "still running" while the job runs
+# past 150 s, so an agent whose tool backgrounds a call over about 180 s polls it in short calls
+# (sql/varka/AGENTS.md, "Processes").
 #
 # Why it exists: pkill -f and pgrep -f match whole command lines, and a pattern matches more than
 # meant - the waiting shell itself, or every JVM whose flags hold the word. On 13 October 2026 a
@@ -64,6 +66,7 @@ cmd=${1:-}; shift || true
 case "$cmd" in
   start)
     name_ok "${1:-}"; name=$1; shift
+    [ "${1:-}" = "--" ] && shift
     [ "$#" -gt 0 ] || { echo "no command to run" >&2; exit 2; }
     mkdir -p "$DIR"
     if [ -f "$DIR/$name.pid" ] && alive "$name"; then
@@ -93,7 +96,9 @@ case "$cmd" in
     [ -f "$DIR/$name.pid" ] || { echo "$name: no such job" >&2; exit 2; }
     start=$SECONDS
     while [ ! -f "$DIR/$name.exit" ] && alive "$name"; do
-      if [ "$limit" -gt 0 ] && [ $((SECONDS - start)) -ge "$limit" ]; then exit 124; fi
+      if [ "$limit" -gt 0 ] && [ $((SECONDS - start)) -ge "$limit" ]; then
+        echo "$name: still running after ${limit}s; wait again" >&2; exit 124
+      fi
       sleep 5
     done
     [ -f "$DIR/$name.exit" ] || { echo "$name: gone without an exit status (killed?)" >&2; exit 1; }

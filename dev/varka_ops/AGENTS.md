@@ -8,9 +8,10 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 - **CI is the gate, not the laptop** (the owner, 25 November 2026): the Build and the option
   matrix verify a push. Locally: `/code-review high` and `pre-pr-slot.sh <worktree>`, a smoke
   test of the branch's own suites whose stamp the push scripts ask for (the owner, 28 November
-  2026: "It must not repeat entire CI."; its steps are in `README.md`). Run it in the foreground
-  (`sql/varka/AGENTS.md`, "Processes"), from your own worktree. When CI reports a generated file
-  stale, run `dev/varka_regen_generated.sh --all`. `--full`, the full gate, is for when CI cannot run or
+  2026: "It must not repeat entire CI."; its steps are in `README.md`). Start it with
+  `dev/varka_bg.sh` and poll it in short calls (`sql/varka/AGENTS.md`, "Processes"), from your
+  own worktree. When CI reports a generated file stale, run
+  `dev/varka_regen_generated.sh --all`. `--full`, the full gate, is for when CI cannot run or
   the owner asks.
 - **Review once, then stamp.** `/code-review high` with the branch name, one triaged fix round,
   then `mark-reviewed.sh` on that round's head. Do not review to zero findings.
@@ -27,8 +28,8 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
 - **Kill only recorded PIDs.** Never `pkill` or `killall`; `start-waiter.sh` keeps the pid.
 - **Never print the environment** (`env`, `printenv`, `set`): it holds tokens.
 - **Wait on outputs, not by fast polling.** A gate ends with `pre-pr: passed on <sha>` or
-  `pre-pr: FAILED at <step>` in its log and a stamp; wait on the command's exit, or poll every
-  few minutes.
+  `pre-pr: FAILED at <step>` in its log and a stamp; wait on the command's exit with
+  `dev/varka_bg.sh wait NAME 150`, called again until it ends, not with a loop of quick checks.
 - **Never edit a running script.** Bash reads it as it runs. Write a new file and swap it in
   with `mv`.
 - **A killed waiter can leave its lock held for up to 40 s.** Its child `sleep` inherits the

@@ -22,8 +22,8 @@ arguments.
    both-bodies check, which CI's runs keep. It regenerates nothing: when the branch changes an
    input of the generated files, it names `dev/varka_regen_generated.sh --all` as the command to
    run if CI's Build reports them stale, and the subject its commit takes so that the review
-   still covers it. Run it in the foreground, as `sql/varka/AGENTS.md`, "Processes", says: a cold
-   compile can take ten minutes.
+   still covers it. Start it with `dev/varka_bg.sh` and poll it in short calls, as
+   `sql/varka/AGENTS.md`, "Processes", says: a cold compile can take ten minutes.
    `pre-pr.sh --full` is the full gate, the default from 22 to 28 November 2026, for when CI
    cannot run or the owner asks; it took 40-50 minutes for a 76-line part. It waits for a free
    slot, then merges `origin/master`, runs the R1 text check, regenerates the generated files
