@@ -55,9 +55,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
 /**
  * The {@code PORT} form's frame and its ports (`VARKA-345.md` 2.2, 2.3, 3.2): the word helpers
  * of {@link VarkaMathPort} against their definitions on the raw bits, and each port's expansion,
- * {@code exp}'s, {@code expm1}'s, {@code log}'s, {@code log10}'s and {@code log1p}'s, emitted as
- * a kernel, against its {@code StrictMath} method and against the vector fdlibm library's
- * {@code VFdlibm} method and blended arm on the same inputs, bit for bit.
+ * {@code exp}'s, {@code expm1}'s, {@code log}'s, {@code log10}'s, {@code log1p}'s, {@code sinh}'s
+ * and {@code cosh}'s, emitted as a kernel, against its {@code StrictMath} method and against the
+ * vector fdlibm library's {@code VFdlibm} method and blended arm on the same inputs, bit for bit.
  *
  * <p>The library is {@code io.github.vecbricks:vfdlibm}, a test-scope dependency: the
  * reference and the oracle, never a kernel's run-time call. The sampled draws are 2.3's four over
