@@ -616,7 +616,13 @@ public sealed interface VarkaVectorIR
    * ({@code VARKA-356.md} item 0.3). The exponential, logarithmic and root members are the ones
    * Spark's generated code names: {@code StrictMath}'s {@code exp}, {@code expm1}, {@code log},
    * {@code log10} and {@code log1p}, and {@code Math.cbrt}, the host's answer, which on x86
-   * differs from {@code StrictMath}'s. These take a {@code DOUBLE} operand only, as Spark does.
+   * differs from {@code StrictMath}'s. {@code sinh}, {@code cosh} and {@code tanh} are the methods
+   * Spark's code names too, {@code java.lang.Math}'s, so a lane answers whatever {@code Math}
+   * answers on the running JVM: on JDK 25 {@code sinh} and {@code cosh} are fdlibm's, to which
+   * {@code Math} delegates, and {@code tanh} is the host's answer ({@code VARKA-357.md} 4.1); on
+   * JDK 26 on x86 {@code sinh} is the host's answer too. Which methods differ from
+   * {@code StrictMath}'s is not fixed here: {@code VarkaMathExactSuite} derives it at runtime.
+   * These take a {@code DOUBLE} operand only, as Spark does.
    */
   enum MathFn {
     SQRT(null, null),
@@ -631,7 +637,10 @@ public sealed interface VarkaVectorIR
     LOG("java/lang/StrictMath", "log"),
     LOG10("java/lang/StrictMath", "log10"),
     LOG1P("java/lang/StrictMath", "log1p"),
-    CBRT("java/lang/Math", "cbrt");
+    CBRT("java/lang/Math", "cbrt"),
+    SINH("java/lang/Math", "sinh"),
+    COSH("java/lang/Math", "cosh"),
+    TANH("java/lang/Math", "tanh");
 
     private final @Nullable String owner;
     private final @Nullable String method;
