@@ -1506,7 +1506,6 @@ class VarkaCoverageCompositionFuzzSuite
       "a row the kernel tests draw is not in the compile-only pools")
     info(s"coverage accounting: ${rows.size} rows, $drawn drawn, $filtered left out by a filter, " +
       s"$alone declined alone by this configuration, $stored a pair's store, owed by VARKA-359")
-      s"$alone declined alone by this configuration")
     info(s"coverage accounting: the compile-only tests draw $compiled rows, $filteredDrawn of " +
       s"them left out by a filter above, and $aloneAll are declined alone by this configuration")
     for (f <- filters) {
