@@ -895,27 +895,27 @@ public final class VarkaSuiteHarnessSuite {
 
   /**
    * `INTERVAL MONTH`'s casts as the registers hold them: the cast to {@code INT} fuses, the cast
-   * to {@code BIGINT} is owed to rows 103 and 332, and {@code casts.tsv} has no cast to
-   * {@code DATE}. Each reports on its own, where one test of the type's whole row read as
-   * cancelled for all three. The registers are the defaults' (a configuration may decline the
-   * fused cast), so the test pins them.
+   * to {@code DECIMAL} is owed to row 103, and {@code casts.tsv} has no cast to {@code DATE}.
+   * Each reports on its own, where one test of the type's whole row read as cancelled for all
+   * three. The registers are the defaults' (a configuration may decline the fused cast), so the
+   * test pins them.
    */
   @Test
   @Tag(VarkaSuite.PINS_DEFAULTS)
   @DisplayName("a conformance suite's fused cast passes while an owed cast cancels its own test")
   void castsReportAlone() {
     var suite = VarkaYearMonthIntervalConformanceSuite.class;
-    var results = launch(Stream.of("castToInt", "castToBigint", "castToDate")
+    var results = launch(Stream.of("castToInt", "castToDecimal", "castToDate")
         .map(m -> DiscoverySelectors.selectMethod(suite, m)).toList(), Optional.empty());
     assertEquals(Set.of("the cast to INT, in LEGACY, ANSI and TRY",
-        "the cast to BIGINT, in LEGACY, ANSI and TRY",
+        "the cast to DECIMAL, in LEGACY, ANSI and TRY",
         "the cast to DATE, in LEGACY, ANSI and TRY"), results.keySet());
     var toInt = results.get("the cast to INT, in LEGACY, ANSI and TRY");
     assertEquals(TestExecutionResult.Status.SUCCESSFUL, toInt.getStatus(), toInt.toString());
-    var toBigint = results.get("the cast to BIGINT, in LEGACY, ANSI and TRY");
-    assertEquals(TestExecutionResult.Status.ABORTED, toBigint.getStatus(), toBigint.toString());
-    String owed = toBigint.getThrowable().map(Throwable::getMessage).orElse("");
-    assertTrue(owed.contains("owed by the registers") && owed.contains("AS BIGINT)")
+    var toDecimal = results.get("the cast to DECIMAL, in LEGACY, ANSI and TRY");
+    assertEquals(TestExecutionResult.Status.ABORTED, toDecimal.getStatus(), toDecimal.toString());
+    String owed = toDecimal.getThrowable().map(Throwable::getMessage).orElse("");
+    assertTrue(owed.contains("owed by the registers") && owed.contains("AS DECIMAL")
         && !owed.contains("AS INT)"), owed);
     var toDate = results.get("the cast to DATE, in LEGACY, ANSI and TRY");
     assertEquals(TestExecutionResult.Status.ABORTED, toDate.getStatus(), toDate.toString());
