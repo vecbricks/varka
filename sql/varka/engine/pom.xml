@@ -231,6 +231,28 @@
         <artifactId>maven-install-plugin</artifactId>
         <version>3.1.4</version>
       </plugin>
+      <!-- VARKA-357: JDK 25 only, as the root pom's enforcer; it does not reach this pom, which
+           has no parent. checkJavaVersion in project/SparkBuild.scala says why. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <version>3.6.2</version>
+        <executions>
+          <execution>
+            <id>enforce-java-25</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <requireJavaVersion>
+                  <version>[25,26)</version>
+                </requireJavaVersion>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
     </plugins>
   </build>
 </project>
