@@ -82,10 +82,12 @@
 #     test that needs the session is headed by a `varka-session-lint: allow <reason>` marker;
 #   * Python files pass `ruff check` and `ruff format --check`, the two halves of
 #     CI's Python linter (dev/lint-python runs both; a hand-wrapped script that
-#     passes the first still fails the second). A missing ruff is itself a
-#     finding, because dev/lint-python skips ruff silently when it is not on PATH
-#     and CI does not. Both are whole-file checks, so of a merge they read only the files
-#     whose content differs from both parents: the files the merge itself writes.
+#     passes the first still fails the second). When the ruff on PATH is missing
+#     or not at dev/requirements.txt's pin it takes ~/.venv-ruff/bin/ruff, and says
+#     so; no ruff at the pin in either place is itself a finding, because dev/lint-python skips
+#     ruff silently when it is not on PATH and CI does not. Both are whole-file
+#     checks, so of a merge they read only the files whose content differs from both
+#     parents: the files the merge itself writes.
 #
 #   dev/varka_precommit.sh                 # the staged files
 #   dev/varka_precommit.sh --working-tree  # staged, unstaged and untracked
@@ -499,23 +501,40 @@ for f in "${files[@]}"; do
   if [ -z "$merge_head" ] || [ -n "${merge_file["$f"]:-}" ]; then py_files+=("$f"); fi
 done
 if [ "${#py_files[@]}" -gt 0 ]; then
-  if command -v ruff > /dev/null 2>&1; then
+  # The pin of dev/requirements.txt, which the lint job of build_and_test.yml installs too; read
+  # here so that the messages cannot drift from it. The ruff on PATH runs if it is at the pin, else
+  # the venv's (VARKA_VENV, default ~/.venv-ruff, as dev/varka_ops/common.sh has it) if that one
+  # is, so a hook run from a shell without the venv on PATH still lints.
+  pin="$(grep -m1 '^ruff==' dev/requirements.txt 2> /dev/null || echo ruff)"
+  venv="${VARKA_VENV:-$HOME/.venv-ruff}"
+  ruff_bin=""; ruff_have=""
+  for cand in "$(command -v ruff 2> /dev/null || true)" "$venv/bin/ruff"; do
+    [ -n "$cand" ] && [ -x "$cand" ] || continue
+    have="$("$cand" --version 2> /dev/null | awk '{print $2}')"
+    if [ -z "$ruff_bin" ] || [ "ruff==$have" = "$pin" ]; then
+      ruff_bin="$cand"; ruff_have="$have"
+    fi
+    [ "ruff==$have" = "$pin" ] && break
+  done
+  if [ -n "$ruff_bin" ] && [ "$ruff_bin" != "$(command -v ruff 2> /dev/null)" ]; then
+    echo "varka_precommit: using $ruff_bin (ruff on PATH is missing or not at $pin)" >&2
+  fi
+  if [ -z "$ruff_bin" ]; then
+    note "ruff not found on PATH or in $venv/bin: CI runs ruff check and ruff format over \
+${#py_files[@]} Python file(s) with $pin (dev/requirements.txt's pin, which the Build's lint job \
+installs); install it into a venv: python3 -m venv $venv && $venv/bin/pip install '$pin'"
+  elif [ "$pin" != ruff ] && [ "ruff==$ruff_have" != "$pin" ]; then
+    note "ruff: $ruff_bin is ruff ${ruff_have:-of an unknown version}, not $pin, the pin of \
+dev/requirements.txt that the Build's lint job installs: $venv/bin/pip install '$pin'"
+  else
     while IFS= read -r hit; do
       note "ruff check: $hit"
-    done < <(ruff check --force-exclude --output-format concise "${py_files[@]}" 2>&1 \
+    done < <("$ruff_bin" check --force-exclude --output-format concise "${py_files[@]}" 2>&1 \
       | grep -E '^[^ ]+:[0-9]+:[0-9]+:')
     while IFS= read -r hit; do
       note "ruff format: $hit would be reformatted; run ruff format on it"
-    done < <(ruff format --check --force-exclude "${py_files[@]}" 2>&1 \
+    done < <("$ruff_bin" format --check --force-exclude "${py_files[@]}" 2>&1 \
       | sed -n 's/^Would reformat: //p')
-  else
-    # The pin of dev/requirements.txt, which the lint job of build_and_test.yml installs too;
-    # read here so that the message cannot drift from it.
-    pin="$(grep -m1 '^ruff==' dev/requirements.txt 2> /dev/null || echo ruff)"
-    note "ruff not found on PATH: CI runs ruff check and ruff format over ${#py_files[@]} Python \
-file(s) with $pin (dev/requirements.txt's pin, which the Build's lint job installs); install it \
-into a venv and put its bin on PATH: python3 -m venv ~/.venv-ruff && ~/.venv-ruff/bin/pip install \
-'$pin' && export PATH=~/.venv-ruff/bin:\$PATH"
   fi
 fi
 

@@ -6,7 +6,8 @@ non-ASCII byte outside a string literal, a source line over 100 columns, a
 `TODO`/`FIXME` marker under a Varka directory, a comment that narrates history
 (`used to`, `the old`, `since VARKA-<n>`) in Varka's code, the quote check when a
 document changed, `ruff check` plus `ruff format --check` on Python files
-(CI's Python linter runs both), and the rules of `dev/varka_lint.py`: a license
+(CI's Python linter runs both; at `dev/requirements.txt`'s pin, from `~/.venv-ruff/bin` when
+the `ruff` on PATH is missing or not at the pin), and the rules of `dev/varka_lint.py`: a license
 header on a new source file, a third-party import its module never had (Maven may
 lack what sbt resolves transitively), a new file no CI module claims, the skip
 list's integrity, `task N` for `VARKA-N`, repeated benchmark case ids, a Varka conf

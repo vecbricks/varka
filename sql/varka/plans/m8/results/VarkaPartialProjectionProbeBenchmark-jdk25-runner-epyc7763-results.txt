@@ -1,0 +1,200 @@
+PLAN control, extract(DAY FROM dt) alone, the noop write's:
+  OverwriteByExpression noop-table NoopWrite
+  +- VarkaProject [extractansiintervaldays(dt#422) AS a#844]
+     +- Scan In-memory table varka_day_time_interval [dt#422]
+           +- InMemoryRelation [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, dt_n#428, i_n#429, s_n#430], StorageLevel(disk, memory, deserialized, 1 replicas)
+                 +- *(1) Project [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, CASE WHEN ((id#431L % 10) = 1) THEN null ELSE dt#422 END AS dt_n#428, CASE WHEN ((id#431L % 10) = 3) THEN null ELSE i#424 END AS i_n#429, CASE WHEN ((id#431L % 10) = 5) THEN null ELSE s#427 END AS s_n#430]
+                    +- *(1) Project [id#431L, CASE WHEN ((id#431L % 1000) = 7) THEN INTERVAL '-0 00:00:00.000001' DAY TO SECOND WHEN ((id#431L % 1000) = 8) THEN INTERVAL '-1 00:00:00' DAY TO SECOND ELSE make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 1, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 2, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) END AS dt#422, make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 3, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 4, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) AS dt2#423, (pmod(hash(id#431L, 5, 42), 200001) - 100000) AS i#424, (pmod(hash(id#431L, 6, 42), 2001) - 1000) AS i2#425, (pmod(hash(id#431L, 9, 42), 200001) - 100000) AS i3#426, cast((cast(hash(id#431L, 7, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 8, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6)) AS s#427]
+                       +- *(1) Range (0, 2000000, step=1, splits=1)
+================================================================================================
+control, extract(DAY FROM dt) alone
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+control, extract(DAY FROM dt) alone over 2000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                        86             97           9         23.2          43.1       1.0X
+varka on                                                          35             43           7         56.8          17.6       2.4X
+
+
+PLAN a. the blend, the noop write's:
+  OverwriteByExpression noop-table NoopWrite
+  +- VarkaProject [extractansiintervaldays(dt#422) AS a#23831, extractansiintervalhours(dt#422) AS b#23832, extractansiintervalminutes(dt#422) AS c#23833, extractansiintervalseconds(dt#422) AS d#23834]
+     +- Scan In-memory table varka_day_time_interval [dt#422]
+           +- InMemoryRelation [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, dt_n#428, i_n#429, s_n#430], StorageLevel(disk, memory, deserialized, 1 replicas)
+                 +- *(1) Project [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, CASE WHEN ((id#431L % 10) = 1) THEN null ELSE dt#422 END AS dt_n#428, CASE WHEN ((id#431L % 10) = 3) THEN null ELSE i#424 END AS i_n#429, CASE WHEN ((id#431L % 10) = 5) THEN null ELSE s#427 END AS s_n#430]
+                    +- *(1) Project [id#431L, CASE WHEN ((id#431L % 1000) = 7) THEN INTERVAL '-0 00:00:00.000001' DAY TO SECOND WHEN ((id#431L % 1000) = 8) THEN INTERVAL '-1 00:00:00' DAY TO SECOND ELSE make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 1, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 2, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) END AS dt#422, make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 3, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 4, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) AS dt2#423, (pmod(hash(id#431L, 5, 42), 200001) - 100000) AS i#424, (pmod(hash(id#431L, 6, 42), 2001) - 1000) AS i2#425, (pmod(hash(id#431L, 9, 42), 200001) - 100000) AS i3#426, cast((cast(hash(id#431L, 7, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 8, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6)) AS s#427]
+                       +- *(1) Range (0, 2000000, step=1, splits=1)
+================================================================================================
+a. the blend
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+a. the blend over 2000000 rows:           Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                          102            109           6         19.5          51.2       1.0X
+varka on                                            138            144           6         14.5          68.9       0.7X
+
+
+PLAN b. other inputs, the noop write's:
+  OverwriteByExpression noop-table NoopWrite
+  +- VarkaProject [extractansiintervaldays(dt#422) AS a#35423, extractansiintervalhours(dt2#423) AS b#35424, extractansiintervalminutes(dt2#423) AS c#35425, extractansiintervalseconds(dt2#423) AS d#35426]
+     +- Scan In-memory table varka_day_time_interval [dt#422, dt2#423]
+           +- InMemoryRelation [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, dt_n#428, i_n#429, s_n#430], StorageLevel(disk, memory, deserialized, 1 replicas)
+                 +- *(1) Project [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, CASE WHEN ((id#431L % 10) = 1) THEN null ELSE dt#422 END AS dt_n#428, CASE WHEN ((id#431L % 10) = 3) THEN null ELSE i#424 END AS i_n#429, CASE WHEN ((id#431L % 10) = 5) THEN null ELSE s#427 END AS s_n#430]
+                    +- *(1) Project [id#431L, CASE WHEN ((id#431L % 1000) = 7) THEN INTERVAL '-0 00:00:00.000001' DAY TO SECOND WHEN ((id#431L % 1000) = 8) THEN INTERVAL '-1 00:00:00' DAY TO SECOND ELSE make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 1, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 2, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) END AS dt#422, make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 3, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 4, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) AS dt2#423, (pmod(hash(id#431L, 5, 42), 200001) - 100000) AS i#424, (pmod(hash(id#431L, 6, 42), 2001) - 1000) AS i2#425, (pmod(hash(id#431L, 9, 42), 200001) - 100000) AS i3#426, cast((cast(hash(id#431L, 7, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 8, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6)) AS s#427]
+                       +- *(1) Range (0, 2000000, step=1, splits=1)
+================================================================================================
+b. other inputs
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+b. other inputs over 2000000 rows:        Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                          114            121          10         17.6          56.8       1.0X
+varka on                                            137            144           8         14.6          68.6       0.8X
+
+
+PLAN c. heavy, shared, the noop write's:
+  OverwriteByExpression noop-table NoopWrite
+  +- VarkaProject [-dt#422 AS a#46831, abs(dt#422) AS b#46832, (dt#422 * 3) AS c#46833, extractansiintervalhours(dt#422) AS d#46834]
+     +- Scan In-memory table varka_day_time_interval [dt#422]
+           +- InMemoryRelation [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, dt_n#428, i_n#429, s_n#430], StorageLevel(disk, memory, deserialized, 1 replicas)
+                 +- *(1) Project [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, CASE WHEN ((id#431L % 10) = 1) THEN null ELSE dt#422 END AS dt_n#428, CASE WHEN ((id#431L % 10) = 3) THEN null ELSE i#424 END AS i_n#429, CASE WHEN ((id#431L % 10) = 5) THEN null ELSE s#427 END AS s_n#430]
+                    +- *(1) Project [id#431L, CASE WHEN ((id#431L % 1000) = 7) THEN INTERVAL '-0 00:00:00.000001' DAY TO SECOND WHEN ((id#431L % 1000) = 8) THEN INTERVAL '-1 00:00:00' DAY TO SECOND ELSE make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 1, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 2, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) END AS dt#422, make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 3, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 4, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) AS dt2#423, (pmod(hash(id#431L, 5, 42), 200001) - 100000) AS i#424, (pmod(hash(id#431L, 6, 42), 2001) - 1000) AS i2#425, (pmod(hash(id#431L, 9, 42), 200001) - 100000) AS i3#426, cast((cast(hash(id#431L, 7, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 8, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6)) AS s#427]
+                       +- *(1) Range (0, 2000000, step=1, splits=1)
+================================================================================================
+c. heavy, shared
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+c. heavy, shared over 2000000 rows:       Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                           91             94           3         22.0          45.4       1.0X
+varka on                                             65             68           5         30.7          32.5       1.4X
+
+
+PLAN d. heavy, other, the noop write's:
+  OverwriteByExpression noop-table NoopWrite
+  +- VarkaProject [-dt#422 AS a#65231, abs(dt#422) AS b#65232, (dt#422 * 3) AS c#65233, make_dt_interval(i#424, i2#425, i3#426, 0.000000) AS d#65234]
+     +- Scan In-memory table varka_day_time_interval [dt#422, i#424, i2#425, i3#426]
+           +- InMemoryRelation [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, dt_n#428, i_n#429, s_n#430], StorageLevel(disk, memory, deserialized, 1 replicas)
+                 +- *(1) Project [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, CASE WHEN ((id#431L % 10) = 1) THEN null ELSE dt#422 END AS dt_n#428, CASE WHEN ((id#431L % 10) = 3) THEN null ELSE i#424 END AS i_n#429, CASE WHEN ((id#431L % 10) = 5) THEN null ELSE s#427 END AS s_n#430]
+                    +- *(1) Project [id#431L, CASE WHEN ((id#431L % 1000) = 7) THEN INTERVAL '-0 00:00:00.000001' DAY TO SECOND WHEN ((id#431L % 1000) = 8) THEN INTERVAL '-1 00:00:00' DAY TO SECOND ELSE make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 1, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 2, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) END AS dt#422, make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 3, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 4, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) AS dt2#423, (pmod(hash(id#431L, 5, 42), 200001) - 100000) AS i#424, (pmod(hash(id#431L, 6, 42), 2001) - 1000) AS i2#425, (pmod(hash(id#431L, 9, 42), 200001) - 100000) AS i3#426, cast((cast(hash(id#431L, 7, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 8, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6)) AS s#427]
+                       +- *(1) Range (0, 2000000, step=1, splits=1)
+================================================================================================
+d. heavy, other
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+d. heavy, other over 2000000 rows:        Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                          152            160          12         13.1          76.1       1.0X
+varka on                                            111            115           4         18.0          55.6       1.4X
+
+
+PLAN control, extract(DAY FROM dt) alone_n, the noop write's:
+  OverwriteByExpression noop-table NoopWrite
+  +- VarkaProject [extractansiintervaldays(dt_n#428) AS a#76455]
+     +- Scan In-memory table varka_day_time_interval [dt_n#428]
+           +- InMemoryRelation [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, dt_n#428, i_n#429, s_n#430], StorageLevel(disk, memory, deserialized, 1 replicas)
+                 +- *(1) Project [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, CASE WHEN ((id#431L % 10) = 1) THEN null ELSE dt#422 END AS dt_n#428, CASE WHEN ((id#431L % 10) = 3) THEN null ELSE i#424 END AS i_n#429, CASE WHEN ((id#431L % 10) = 5) THEN null ELSE s#427 END AS s_n#430]
+                    +- *(1) Project [id#431L, CASE WHEN ((id#431L % 1000) = 7) THEN INTERVAL '-0 00:00:00.000001' DAY TO SECOND WHEN ((id#431L % 1000) = 8) THEN INTERVAL '-1 00:00:00' DAY TO SECOND ELSE make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 1, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 2, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) END AS dt#422, make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 3, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 4, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) AS dt2#423, (pmod(hash(id#431L, 5, 42), 200001) - 100000) AS i#424, (pmod(hash(id#431L, 6, 42), 2001) - 1000) AS i2#425, (pmod(hash(id#431L, 9, 42), 200001) - 100000) AS i3#426, cast((cast(hash(id#431L, 7, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 8, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6)) AS s#427]
+                       +- *(1) Range (0, 2000000, step=1, splits=1)
+================================================================================================
+control, extract(DAY FROM dt) alone_n
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+control, extract(DAY FROM dt) alone_n over 2000000 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                          77             81           5         25.8          38.7       1.0X
+varka on                                                            21             27           7         97.1          10.3       3.8X
+
+
+PLAN a. the blend_n, the noop write's:
+  OverwriteByExpression noop-table NoopWrite
+  +- VarkaProject [extractansiintervaldays(dt_n#428) AS a#113560, extractansiintervalhours(dt_n#428) AS b#113561, extractansiintervalminutes(dt_n#428) AS c#113562, extractansiintervalseconds(dt_n#428) AS d#113563]
+     +- Scan In-memory table varka_day_time_interval [dt_n#428]
+           +- InMemoryRelation [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, dt_n#428, i_n#429, s_n#430], StorageLevel(disk, memory, deserialized, 1 replicas)
+                 +- *(1) Project [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, CASE WHEN ((id#431L % 10) = 1) THEN null ELSE dt#422 END AS dt_n#428, CASE WHEN ((id#431L % 10) = 3) THEN null ELSE i#424 END AS i_n#429, CASE WHEN ((id#431L % 10) = 5) THEN null ELSE s#427 END AS s_n#430]
+                    +- *(1) Project [id#431L, CASE WHEN ((id#431L % 1000) = 7) THEN INTERVAL '-0 00:00:00.000001' DAY TO SECOND WHEN ((id#431L % 1000) = 8) THEN INTERVAL '-1 00:00:00' DAY TO SECOND ELSE make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 1, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 2, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) END AS dt#422, make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 3, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 4, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) AS dt2#423, (pmod(hash(id#431L, 5, 42), 200001) - 100000) AS i#424, (pmod(hash(id#431L, 6, 42), 2001) - 1000) AS i2#425, (pmod(hash(id#431L, 9, 42), 200001) - 100000) AS i3#426, cast((cast(hash(id#431L, 7, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 8, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6)) AS s#427]
+                       +- *(1) Range (0, 2000000, step=1, splits=1)
+================================================================================================
+a. the blend_n
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+a. the blend_n over 2000000 rows:         Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                           99            105           8         20.3          49.3       1.0X
+varka on                                            145            152          10         13.8          72.3       0.7X
+
+
+PLAN b. other inputs_n, the noop write's:
+  OverwriteByExpression noop-table NoopWrite
+  +- VarkaProject [extractansiintervaldays(dt_n#428) AS a#126072, extractansiintervalhours(dt2#423) AS b#126073, extractansiintervalminutes(dt2#423) AS c#126074, extractansiintervalseconds(dt2#423) AS d#126075]
+     +- Scan In-memory table varka_day_time_interval [dt2#423, dt_n#428]
+           +- InMemoryRelation [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, dt_n#428, i_n#429, s_n#430], StorageLevel(disk, memory, deserialized, 1 replicas)
+                 +- *(1) Project [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, CASE WHEN ((id#431L % 10) = 1) THEN null ELSE dt#422 END AS dt_n#428, CASE WHEN ((id#431L % 10) = 3) THEN null ELSE i#424 END AS i_n#429, CASE WHEN ((id#431L % 10) = 5) THEN null ELSE s#427 END AS s_n#430]
+                    +- *(1) Project [id#431L, CASE WHEN ((id#431L % 1000) = 7) THEN INTERVAL '-0 00:00:00.000001' DAY TO SECOND WHEN ((id#431L % 1000) = 8) THEN INTERVAL '-1 00:00:00' DAY TO SECOND ELSE make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 1, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 2, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) END AS dt#422, make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 3, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 4, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) AS dt2#423, (pmod(hash(id#431L, 5, 42), 200001) - 100000) AS i#424, (pmod(hash(id#431L, 6, 42), 2001) - 1000) AS i2#425, (pmod(hash(id#431L, 9, 42), 200001) - 100000) AS i3#426, cast((cast(hash(id#431L, 7, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 8, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6)) AS s#427]
+                       +- *(1) Range (0, 2000000, step=1, splits=1)
+================================================================================================
+b. other inputs_n
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+b. other inputs_n over 2000000 rows:      Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                          116            121           9         17.3          57.9       1.0X
+varka on                                            146            151           8         13.7          72.9       0.8X
+
+
+PLAN c. heavy, shared_n, the noop write's:
+  OverwriteByExpression noop-table NoopWrite
+  +- VarkaProject [-dt_n#428 AS a#137480, abs(dt_n#428) AS b#137481, (dt_n#428 * 3) AS c#137482, extractansiintervalhours(dt_n#428) AS d#137483]
+     +- Scan In-memory table varka_day_time_interval [dt_n#428]
+           +- InMemoryRelation [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, dt_n#428, i_n#429, s_n#430], StorageLevel(disk, memory, deserialized, 1 replicas)
+                 +- *(1) Project [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, CASE WHEN ((id#431L % 10) = 1) THEN null ELSE dt#422 END AS dt_n#428, CASE WHEN ((id#431L % 10) = 3) THEN null ELSE i#424 END AS i_n#429, CASE WHEN ((id#431L % 10) = 5) THEN null ELSE s#427 END AS s_n#430]
+                    +- *(1) Project [id#431L, CASE WHEN ((id#431L % 1000) = 7) THEN INTERVAL '-0 00:00:00.000001' DAY TO SECOND WHEN ((id#431L % 1000) = 8) THEN INTERVAL '-1 00:00:00' DAY TO SECOND ELSE make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 1, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 2, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) END AS dt#422, make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 3, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 4, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) AS dt2#423, (pmod(hash(id#431L, 5, 42), 200001) - 100000) AS i#424, (pmod(hash(id#431L, 6, 42), 2001) - 1000) AS i2#425, (pmod(hash(id#431L, 9, 42), 200001) - 100000) AS i3#426, cast((cast(hash(id#431L, 7, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 8, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6)) AS s#427]
+                       +- *(1) Range (0, 2000000, step=1, splits=1)
+================================================================================================
+c. heavy, shared_n
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+c. heavy, shared_n over 2000000 rows:     Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                           90             93           4         22.2          45.0       1.0X
+varka on                                             68             70           4         29.6          33.8       1.3X
+
+
+PLAN d. heavy, other_n, the noop write's:
+  OverwriteByExpression noop-table NoopWrite
+  +- VarkaProject [-dt_n#428 AS a#156064, abs(dt_n#428) AS b#156065, (dt_n#428 * 3) AS c#156066, make_dt_interval(i_n#429, i2#425, i3#426, 0.000000) AS d#156067]
+     +- Scan In-memory table varka_day_time_interval [dt_n#428, i2#425, i3#426, i_n#429]
+           +- InMemoryRelation [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, dt_n#428, i_n#429, s_n#430], StorageLevel(disk, memory, deserialized, 1 replicas)
+                 +- *(1) Project [dt#422, dt2#423, i#424, i2#425, i3#426, s#427, CASE WHEN ((id#431L % 10) = 1) THEN null ELSE dt#422 END AS dt_n#428, CASE WHEN ((id#431L % 10) = 3) THEN null ELSE i#424 END AS i_n#429, CASE WHEN ((id#431L % 10) = 5) THEN null ELSE s#427 END AS s_n#430]
+                    +- *(1) Project [id#431L, CASE WHEN ((id#431L % 1000) = 7) THEN INTERVAL '-0 00:00:00.000001' DAY TO SECOND WHEN ((id#431L % 1000) = 8) THEN INTERVAL '-1 00:00:00' DAY TO SECOND ELSE make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 1, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 2, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) END AS dt#422, make_dt_interval(0, 0, 0, cast((cast(hash(id#431L, 3, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 4, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6))) AS dt2#423, (pmod(hash(id#431L, 5, 42), 200001) - 100000) AS i#424, (pmod(hash(id#431L, 6, 42), 2001) - 1000) AS i2#425, (pmod(hash(id#431L, 9, 42), 200001) - 100000) AS i3#426, cast((cast(hash(id#431L, 7, 42) as decimal(18,6)) + (cast(pmod(hash(id#431L, 8, 42), 1000000) as decimal(10,0)) * 0.000001)) as decimal(18,6)) AS s#427]
+                       +- *(1) Range (0, 2000000, step=1, splits=1)
+================================================================================================
+d. heavy, other_n
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+d. heavy, other_n over 2000000 rows:      Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                          151            155           6         13.2          75.6       1.0X
+varka on                                            107            110           4         18.7          53.6       1.4X
+
+
