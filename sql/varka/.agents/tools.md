@@ -64,7 +64,8 @@ for the matrix: `flock ~/proj/.varka-locks/heavy.lock dev/varka_matrix.sh --conf
   other, without touching the working tree. `[no JVM]` needs GitHub. `dev/varka_pr_sweep.sh`
 - `dev/varka_bg.sh`: run a long job in the background and wait on it or stop it by its recorded
   PID, never by a name pattern. `[no JVM]` by itself; the job may be anything.
-  `dev/varka_bg.sh start NAME CMD [ARGS...]`, then `dev/varka_bg.sh wait NAME [SECONDS]`
+  `dev/varka_bg.sh start NAME -- CMD [ARGS...]`, then `dev/varka_bg.sh wait NAME 100` in a new
+  call until it prints `NAME: exited N` (`sql/varka/AGENTS.md`, "Processes")
 - `dev/varka_deadline.sh`: run a command under a deadline and stop its whole process group when
   the deadline passes. `[no JVM]` by itself.
   `dev/varka_deadline.sh 3600 build/sbt -batch 'catalyst/testOnly *Varka*'`

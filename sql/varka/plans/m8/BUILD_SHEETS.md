@@ -61,7 +61,8 @@ their output. A variable is checked by name, `echo "$VARKA_HEAVY_LOCK"`.
 
 - Never kill by pattern: no `pkill`, `killall`, `kill $(pgrep ...)`. Kill only a PID you
   recorded when you started the process.
-- Never wait in a `pgrep` loop. Run a long command in the foreground, as
+- Never wait in a `pgrep` loop. Start a long command with `dev/varka_bg.sh start NAME -- CMD`
+  and poll it with `dev/varka_bg.sh wait NAME 100` in short calls until it ends, as
   `sql/varka/AGENTS.md`, "Processes", says.
 - Never `git stash`. To set changes aside, commit them on your branch or save
   `git diff > <scratch file>`.

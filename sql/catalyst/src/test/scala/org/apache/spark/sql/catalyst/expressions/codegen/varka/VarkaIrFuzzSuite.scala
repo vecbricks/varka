@@ -297,11 +297,12 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
    *
    * `overTheOpCap` says the emitter's form without a budget cannot hold the shape, by
    * `fitsBudgets`: a variant that grew a draw past `MAX_FUSED_NODES` or `MAX_CHAIN_DEPTH`, which
-   * the grammar's own shapes never are (VARKA-323). It is asked only when the emitter rejects the
-   * shape. Such a shape is counted and skipped, not failed, when the rejection is that cap's and
-   * the form that threw is one the cap applies to: the chain depth in either form, the op count
-   * only without a budget. A draw whose options have no budget is first retried with the
-   * defaults' budget, which has no op cap, so the shape is still checked where that form holds
+   * the grammar's own shapes never are (VARKA-323), or a draw whose composites lower past the op
+   * cap, which the grammar counts a node each (VARKA-360). It is asked only when the emitter
+   * rejects the shape. Such a shape is counted and skipped, not failed, when the rejection is
+   * that cap's and the form that threw is one the cap applies to: the chain depth in either form,
+   * the op count only without a budget. A draw whose options have no budget is first retried with
+   * the defaults' budget, which has no op cap, so the shape is still checked where that form holds
    * it. Any other rejection fails.
    */
   private def emitOrSkip(context: String, options: VarkaEmitOptions,
@@ -437,12 +438,14 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
    */
   private def drawLong(iteration: Int, drawSeed: Long = longSeed,
       base: VarkaEmitOptions = VarkaMatrix.base, nulling: Boolean = false,
-      decimal: Boolean = false, unsigned: Boolean = false): VarkaFuzzCase = {
+      decimal: Boolean = false, unsigned: Boolean = false,
+      wideProducts: Boolean = false): VarkaFuzzCase = {
     val rnd = VarkaIrGrammar.shapeRandom(drawSeed, iteration)
     val drawn =
       if (decimal) VarkaIrGrammar.drawDecimalShape(rnd)
       else if (nulling) VarkaIrGrammar.drawNullingLongShape(rnd)
       else if (unsigned) VarkaIrGrammar.drawUnsignedLongShape(rnd)
+      else if (wideProducts) VarkaIrGrammar.drawWideProductShape(rnd)
       else VarkaIrGrammar.drawLongShape(rnd)
     VarkaLaneFuzz.drawCase(drawSeed, iteration, rnd, drawn,
       VarkaLaneFuzz.LaneSource.longLane(edgeOneIn), valueStream(drawSeed, iteration), { r =>
@@ -463,7 +466,11 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       s"${if (long) "Long" else ""}${classCounter.addAndGet(1)}"
     def emitWith(o: VarkaEmitOptions): Array[Byte] = VarkaLoopEmitter.emitTraced(
       className, c.roots, c.numInputs, c.lits.length, o, randomTrace)
-    val bytes = emitOrSkip(c.label, c.options)(emitWith) match {
+    // A composite charges the grammar's node budget one node and lowers to as many as 22, so
+    // a draw that holds one may be over the op cap of the form without a budget (VARKA-360).
+    val overTheOpCap =
+      holdsComposite(c.roots) && !fitsWithoutBudget(c.roots, c.numInputs, c.options)
+    val bytes = emitOrSkip(c.label, c.options, overTheOpCap)(emitWith) match {
       case Some(b) => b
       case None => return false
     }
@@ -686,6 +693,10 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
   private def fitsWithoutBudget(roots: java.util.List[VarkaVectorIR], numInputs: Int,
       options: VarkaEmitOptions): Boolean =
     VarkaLoopEmitter.fitsBudgets(roots, numInputs, options.withMethodByteBudget(0))
+
+  /** Whether a root reaches a composite: the lowering returns the list itself where none does. */
+  private def holdsComposite(roots: java.util.List[VarkaVectorIR]): Boolean =
+    VarkaDecimalLowering.lowerAll(roots, VarkaEmitOptions.DEFAULTS, java.util.Set.of()) ne roots
 
   private def runVariants(c: VarkaFuzzCase, iteration: Int): Unit = {
     val emit: VarkaVariantCheck.Emit = (roots, numInputs, numLiterals, options, className) =>
@@ -1009,6 +1020,31 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     assert(strangerSkips == 0 && stranger.get("beside a stranger compared").contains(1), stranger)
   }
 
+  // VARKA-360: a draw of the wide products' sequence, seed 20261113 iteration 232 shrunk, that
+  // failed the methodByteBudget=0 matrix as a shape the emitter rejected. The grammar charges
+  // each product one node and the lowering makes it as many as 22, so the draw is past
+  // MAX_FUSED_NODES once lowered: the form without a budget refuses it and the defaults' budget
+  // form checks it, as it checks a variant past the cap.
+  test("with no byte budget, a draw whose wide products lower past the op cap is checked " +
+      "under the defaults' budget") {
+    val roots = Seq(
+      "(int:MUL:WRAP (bit:SHL (wmul:lo:1 col:1:long wconst:4294967295:long) wconst:32:long) " +
+        "(bit:XOR (wmul:lo lit:1:long lit:0:long) wconst:0:long))",
+      "(if (cmp:EQ (int:MUL:WRAP (int:MUL:WRAP (int:MUL:WRAP lit:1:long col:1:long) " +
+        "wconst:-4874175667742870245:long) (int:MUL:WRAP (wmul:hi col:1:long lit:1:long) " +
+        "(bit:XOR col:1:long wconst:0:long))) (int:MUL:WRAP (wmul:lo col:1:long col:0:long) " +
+        "lit:1:long)) col:0:long col:1:long)").map(VarkaCanonicalIr.parse).asJava
+    val c = new VarkaFuzzCase(LaneType.LONG, roots, 2, Array(799819L, 606427L), 1,
+      Array(Array(false), Array(false)), Array(Array(0L), Array(0L)), false,
+      VarkaEmitOptions.DEFAULTS.withMethodByteBudget(0), -1, -1,
+      "wide products past the op cap (seed 20261113, iteration 232, shrunk)")
+    assert(VarkaLoopEmitter.fitsBudgets(roots, 2, VarkaEmitOptions.DEFAULTS))
+    assert(!fitsWithoutBudget(roots, 2, c.options), "the draw no longer lowers past the op cap")
+    skippedPastTheOpCap.set(0)
+    assert(run(c), "the draw was skipped, not compared")
+    assert(skippedPastTheOpCap.get == 0)
+  }
+
   test("the duplicated variant of a draw whose root fills a materialized prefix compares") {
     // The nightly fuzz of 14 November 2026 (run 43575499009), seed 202611140 iteration 22330:
     // the duplicated variant puts one root in two groups, so the second group loads the prefix
@@ -1223,8 +1259,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       "BoolColumn" - "CondConst" - "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" -
       "BoolOutput" - "DecimalColumn" - "DecimalWord" - "NullValue" - "WidenDecimal" - "MathUnary" -
       "Fma" - "RoundToIntegral" - "RoundToScale" - "InterleaveDecimal" - "CanonicalFloat" -
-      "HashStep" -
-      "CanonicalBits" - "ConvertLane" - "CrossLane" - "ReinterpretLane"
+      "HashStep" - "CanonicalBits" - "ConvertLane" - "CrossLane" - "ReinterpretLane" -
+      "WideMul" - "WordConst" // their own long draw (VARKA-360)
     assert(missing.isEmpty,
       s"the generator never built: ${missing.toSeq.sorted.mkString(", ")} - add an arm, or " +
         "state here why the node type is deliberately out of the fuzzer's reach")
@@ -1241,7 +1277,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
    */
   private val outOfTheLongCorpora = Set("NullSafeEqual", "BoolColumn", "CondConst",
     "BoolCompare", "CondIf", "BoolNullSafeEq", "CondValue", "BoolOutput", "WidenDecimal",
-    "NullValue", "InterleaveDecimal")
+    "NullValue", "InterleaveDecimal",
+    "WideMul", "WordConst") // the wide products' own draw (VARKA-360)
 
   test("the long-lane generator reaches every node type that admits 64-bit lanes") {
     // The same assertion for the second corpus, against the set the IR itself defines: a node
@@ -2366,6 +2403,33 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     }
     if (only.isEmpty) {
       assert(unsignedDrawn > 0, "the unsigned draw drew no unsigned comparison")
+    }
+    reportSkipped()
+  }
+
+  // The wide product and the word constant (VARKA-360): their own draw at the long lane, run
+  // against the reference evaluator's Math.multiplyHigh; the committed draws hold neither.
+  private val wideProductSeed = sys.props.get("varka.fuzz.seed").map(_.toLong)
+    .getOrElse(VarkaIrGrammar.WIDE_PRODUCT_FUZZ_SEED)
+
+  test(s"random long-lane IR trees with wide products match the reference evaluator " +
+      s"(seed $wideProductSeed, $iterations iterations)") {
+    val ks = only.map(Seq(_)).getOrElse(0 until iterations)
+    var products = 0
+    var constants = 0
+    for (k <- ks) {
+      val c = drawLong(k, wideProductSeed, wideProducts = true)
+      val text = c.roots.asScala.map(r => VarkaVectorIR.canonical(r)).mkString
+      if (text.contains("(wmul:")) products += 1
+      if (text.contains("wconst:")) constants += 1
+      runChecked(c)
+    }
+    if (only.isEmpty) {
+      assert(products > 0 && constants > 0, s"drew $products products and $constants constants")
+      val committed = (0 until 200).map(k => drawLong(k)).flatMap(_.roots.asScala)
+        .map(r => VarkaVectorIR.canonical(r))
+      assert(!committed.exists(t => t.contains("(wmul:") || t.contains("wconst:")),
+        "the committed long draw reaches a wide product or a word constant")
     }
     reportSkipped()
   }

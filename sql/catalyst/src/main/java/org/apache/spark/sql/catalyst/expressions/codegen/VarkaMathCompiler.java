@@ -87,7 +87,8 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * {@code log2} and {@code log} with a base as Spark writes them,
  * {@code StrictMath.log(c) / StrictMath.log(2)} and {@code StrictMath.log(x) / StrictMath.log(b)},
  * each logarithm under its null and the divide Java's, a constant divisor folded to the double
- * Spark computes a row.
+ * Spark computes a row. {@code sinh}, {@code cosh} and {@code tanh} (row 357) fuse as a call of
+ * {@code java.lang.Math}'s methods, the class Spark's code names.
  */
 final class VarkaMathCompiler {
 
@@ -169,6 +170,9 @@ final class VarkaMathCompiler {
       case Exp f -> () -> call(MathFn.EXP, f.child(), inputs, literals, sink);
       case Expm1 f -> () -> call(MathFn.EXPM1, f.child(), inputs, literals, sink);
       case Cbrt f -> () -> call(MathFn.CBRT, f.child(), inputs, literals, sink);
+      case Sinh f -> () -> call(MathFn.SINH, f.child(), inputs, literals, sink);
+      case Cosh f -> () -> call(MathFn.COSH, f.child(), inputs, literals, sink);
+      case Tanh f -> () -> call(MathFn.TANH, f.child(), inputs, literals, sink);
       case Log f -> () -> logOf(MathFn.LOG, 0.0, f.child(), inputs, literals, sink);
       case Log10 f -> () -> logOf(MathFn.LOG10, 0.0, f.child(), inputs, literals, sink);
       case Log1p f -> () -> logOf(MathFn.LOG1P, -1.0, f.child(), inputs, literals, sink);

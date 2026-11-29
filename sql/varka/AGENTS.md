@@ -201,17 +201,27 @@ loads, benchmarks. So:
   common words: on 13 October 2026 `pkill -f` with a pattern holding `error` stopped three test
   JVMs of other worktrees an hour into their runs. Kill only a PID recorded when the process
   started (`pid=$!` right after `&`), and a `setsid` job by its group (`kill -- -"$pid"`).
-* **Run every long command in the foreground** (sbt, `dev/varka_regen_generated.sh`,
-  `pre-pr-slot.sh`): one call with the tool's longest timeout. The agent tool moves a command
-  that runs past about 180 s into the background, and its notices and the lead's messages reach an
-  agent only between turns: the builder of part 332c stalled twice so, about 30 minutes, on
-  28 November 2026. If the call returns before the command ends, read its output (`tail` its
-  log, or `dev/varka_bg.sh wait NAME`) and call that again; do not start the command a second
-  time. Never end a turn, or wait on a background notice, while a build runs.
+* **Start every long command with `dev/varka_bg.sh` and poll it in short calls** (sbt,
+  `dev/varka_regen_generated.sh`, `pre-pr-slot.sh`; anything that may pass two minutes). The agent
+  tool moves a call that runs past about 180 s into the background whatever its timeout, and its
+  notices and the lead's messages reach an agent only between turns: the builder of part 332c
+  stalled twice so, about 30 minutes, on 28 November 2026, and the builder of part 347a hit the
+  same on 29 November. So, from your worktree's root (the job runs there, with your variables):
+
+      dev/varka_bg.sh start gate -- dev/varka_ops/pre-pr-slot.sh /home/max/proj/<your-worktree>
+      dev/varka_bg.sh wait gate 100
+
+  After `--` goes one command and its arguments, a plain sbt run's `flock` included
+  (`.agents/tools.md`, "The heavy lock"); no shell reads it, so a pipe, `&&`, a redirection or a
+  `cd` goes inside `bash -c '...'`. `wait NAME 100` returns within about 105 s, under the tool's
+  default timeout of 120 s: "still running" and exit 75 mean call the same `wait` line again, in
+  a new call, until it prints "NAME: exited N"; N is the command's own status. Its output is
+  `target/bg/NAME.log` (`tail -20 target/bg/NAME.log` between waits); `dev/varka_bg.sh stop
+  NAME` ends it. Do not start the command a second time (`start` refuses a name that runs).
+  Never end a turn, or wait on a background notice, while a job runs.
 * **Never wait in a `pgrep` loop.** It matches its own shell and never ends, or matches another
-  job and ends too early. Wait as the bullet above says, or use
-  `dev/varka_bg.sh start NAME CMD...`, then `wait NAME` and `stop NAME`, which keep the PID,
-  its start time and the exit status under `target/bg/`. A script that runs long steps writes
+  job and ends too early. Wait with `dev/varka_bg.sh wait`, as the bullet above says: it keeps the
+  PID, its start time and the exit status under `target/bg/`. A script that runs long steps writes
   each step's exit status to a file, as `dev/varka_matrix.sh` does, and a waiter reads that file.
 * When you hand a long job to another agent, say this in the brief.
 * **Never `git stash`.** The stash list is one per repository, shared by every worktree, so a stash
