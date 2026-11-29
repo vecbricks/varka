@@ -863,3 +863,38 @@ densities, by the minimums of two runs, and the files and the record are merged.
 
 **Not here.** A rerun of the probe; its per-entry lines (613b's `describe`) would show c's and
 d's 128-bit split, which is row 612's question.
+
+### 12.4 Outcome of 613b
+
+*29 November 2026*, built on `varka-613b-every-consumer` from master `580cde992ba`.
+
+**Built.** The sheet's steps 1 to 8, as written: the pre stage of `VarkaColumnarRule` asks
+`VarkaPartialDecline` and leaves a residual-heavy partial projection to Spark under every
+consumer; the post stage keeps both its checks; the reason's text and the class documents drop
+"under a row consumer"; the probe's `describe` lists the entries of a `VarkaProjectExec` too;
+`VarkaPartialDeclineSuite`'s columnar-consumer test now expects the declined shapes to plan
+Spark's own projection, and its two other tests build the Varka node by hand; G34 runs the
+Varka windows outside a stage; the docs row and the two baseline comments say "every consumer".
+
+**Commands and results.**
+
+1. `build/sbt sql/Test/compile`: `[success]`.
+2. `dev/varka_regen_generated.sh --all`: no generated file moved; the width audit's probes ran.
+3. The four suites of command 3: `All tests passed.`, 45 tests;
+   `VarkaPartialDeclineSuite` has 8 tests before and after.
+4. The eleven suites of the matrix run at the defaults: 336 ok, no failure. The golden corpus
+   under `VARKA_GOLDEN_REGEN=true` left `git status --short` as it was.
+5. The planted check (`.isDefined` to `.isEmpty` in the pre-stage arm): the columnar-consumer
+   test and the nested-decline test failed, six of eight tests passed; the file was restored
+   from a copy kept aside, since the work was not yet committed, and command 3 passed again.
+
+**Otherwise than the sheet.** The class document of `partialDecline` said "under a row
+consumer"; it now says "under every consumer".
+
+**The review** (`/code-review high`, one round): seven nits. Fixed: the post stage's comments
+(`projectionToRows`, the projection arm) and the nested-decline test's comment, which still named
+a row consumer, and two wraps. Left, since the sheet decides them: the pre stage compiles a
+projection up to three times at plan time (the arm's guard, the new arm, the node's lazy
+classification); G34's Varka windows run with whole-stage codegen off; the class document's
+reasoning cites the 256-bit wins of c and d, whose 128-bit readings (11.1) are row 612's;
+the probe's `describe` has two like branches.
