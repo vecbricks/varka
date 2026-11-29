@@ -627,6 +627,73 @@ boolean conformance suites read their values from the descriptor.
   `Present` through the cast sequence and now name their own; the `BOOLEAN`, `BYTE` and `SHORT`
   Spark sites stay owed to this row for the next part.
 
+### 10.4 Step 2c of 352a: the composition fuzzer's compile-only tests over every row (20 November 2026)
+
+*Where it is cut.* The composition fuzzer's filters (`VarkaCoverageRows.compositionFilters`, row
+602) leave 226 of the table's 765 rows out of every test of `VarkaCoverageCompositionFuzzSuite`.
+Three of its tests only compile: the random projections and the random conjunctions, and the
+forced-decline check, whose draws this part leaves as they are; the others run kernels over
+batches its harness builds of int, long and floating inputs only. This part
+lifts the filters for the two that compile and keeps them for the kernel tests, which draw a
+narrow, boolean or decimal input only once the harness builds one: owed, step 2d. It is cut from
+master, apart from the Spark-level part (10.3), so it does not wait on row 619.
+
+*What it builds.* The two compile-only tests draw from `compileProjections` and
+`compilePredicates`, every row of the table resolved against every column, less those the
+configuration declines alone; the kernel tests' pools are as they were, so their draws do not
+move. The accounting test holds the compile-only pools to hold every row the kernel tests
+draw, and prints how many rows are not declined alone, how many rows they draw and how many of
+those a filter leaves out of the kernel tests. A composition may now decline a narrow entry that joining
+puts under a bigint or floating kernel (`joining drives the kernel's narrow entries ...`, `a
+narrow value under a ... kernel has no lowering`): the narrow form of the one-lane rule, accepted
+where that rule is.
+
+*Decisions taken while the owner was away (20 November 2026).* The decimal filter is lifted for
+the compile-only tests with the other two, though the Spark-level decimal columns are owed to
+347: compiling needs no batch, and 2.10 asks that each type be drawn by both fuzzers as soon as
+its coverage rows exist. The two tests' draws move for every seed (their pools grew); no known
+failure names either test (`known_failures.tsv` is empty).
+
+*Predictions, written before the first run.* 1. No finding at the default 40 compositions. 2. No
+finding at 400 compositions at the defaults or under `severalKernels=false`, once the narrow lane
+rule is accepted.
+
+*Measured.* The suite at its defaults: 20 tests passed; the accounting lines read `765 rows, 539
+drawn, 226 left out by a filter, 0 declined alone`, and the compile-only tests draw all 765.
+Prediction 1 held. After the review's fixes, the two compile-only tests at 400 compositions each:
+at the defaults both passed (the suite's child ran 20 tests, 373 s at a load of about 30), and
+under `-Dvarka.matrix.config=severalKernels=false` both passed (17 tests passed, 3 canceled by
+their own assumptions). Prediction 2 held; whether the narrow lane rule was met in either run is
+not counted, since the check accepts it silently as it does the one-lane rule.
+
+*Review.* `/code-review high` on the WIP commit found that a narrow conjunct or projection entry
+joined under a bigint or floating kernel declines for a reason the check did not accept (fixed:
+the narrow form of the lane rule above), that the accounting assertion held by construction
+(replaced by one that can: the kernel pools are inside the compile pools), two wordings that said
+every row is drawn where a configuration may decline some alone, and a block placed between a
+section and the comment that explains it (moved).
+
+*The final review* (`/code-review high` on the fixed branch) found that a conjunct's narrow refusal
+was accepted on its text alone, which a conjunct that refuses even alone under the drawn options
+also prints, and that under `lanesOverride=16` a narrow conjunct beside a bigint one declines for
+want of a baked long lane count, a reason the check did not know. Both are now one check: a
+conjunct declined for a narrow value's refusal, or for an unbaked width, is planned alone under
+the case's own options and must fuse there (`narrowJoinDecline`); a projection's narrow decline
+is accepted only under its "joining drives" prefix. The class header now lists the accepted
+declines. Left as they are: the forced-decline check's filtered draws, recorded above.
+Re-run after those fixes: the suite at its defaults, 20 tests passed (210 s); the two
+compile-only tests at 400 compositions under `-Dvarka.matrix.config=lanesOverride=16`, both
+passed (the accounting reads 755 rows drawn, 216 of them filtered from the kernel tests, 10
+declined alone by that configuration).
+
+*Rebuilt on master (29 November 2026, part 352c, branch `varka-352c-r2`).* The four code commits
+were picked onto `95464d0da56`; master's `pairStored` (row 359's pair store, left out of the kernel
+pools) sits beside the compile-only pools, which still draw it. The suite at its defaults: 20 tests
+passed, the accounting reads `881 rows, 599 drawn, 281 left out by a filter, 0 declined alone`
+and the compile-only tests draw all 881, the count `coverage.json` holds. The regeneration
+changed nothing.
+
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branches
