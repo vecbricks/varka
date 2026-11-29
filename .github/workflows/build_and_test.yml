@@ -1529,16 +1529,17 @@ jobs:
       with:
         distribution: zulu
         java-version: ${{ inputs.java }}
-    # Ubuntu's mirrors answer 503 now and then (#1858's Build, 29 November 2026), so apt retries
-    # each download and the step itself tries three times, 30 s apart, before it fails.
+    # Ubuntu's mirrors answer 503 now and then (#1858's Build, 29 November 2026): apt retries each
+    # download five times (its default is three), a failed index fetch fails the update instead of
+    # leaving stale lists, and the step tries three times, 30 s apart, with a warning on each retry.
     - name: Install the disassembler's build dependency
       run: |
         for attempt in 1 2 3; do
-          if sudo apt-get -o Acquire::Retries=3 update \
-              && sudo apt-get -o Acquire::Retries=3 install -y libcapstone-dev; then
+          if sudo apt-get -o Acquire::Retries=5 update --error-on=any \
+              && sudo apt-get -o Acquire::Retries=5 install -y libcapstone-dev; then
             exit 0
           fi
-          echo "apt attempt $attempt of 3 failed"
+          echo "::warning::apt attempt $attempt of 3 failed"
           [ "$attempt" -lt 3 ] && sleep 30
         done
         exit 1
