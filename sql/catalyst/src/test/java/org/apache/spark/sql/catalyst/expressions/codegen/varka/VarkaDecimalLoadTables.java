@@ -314,10 +314,17 @@ abstract class VarkaDecimalLoadTables {
    */
   private void slotTable(String name, IntFunction<List<VarkaVectorIR>>
       roots, int literals, long[] literalValues, LongUnaryOperator f) {
+    slotTable(name, roots, literals, literalValues, f, VarkaMatrixRuns.BASE);
+  }
+
+  /** {@link #slotTable}, its kernels emitted under {@code options}. */
+  private void slotTable(String name, IntFunction<List<VarkaVectorIR>>
+      roots, int literals, long[] literalValues, LongUnaryOperator f, VarkaEmitOptions options) {
     int declined = 0;
     for (int lanes : widths()) {
       for (int precision : PRECISIONS) {
-        var loaded = kernel(roots.apply(precision), literals, lanes);
+        var loaded = kernel(roots.apply(precision), 1, literals,
+            options.withLanesOverride(lanes));
         VarkaFusedKernel k = loaded.kernel();
         for (int length : LENGTHS) {
           for (boolean masked : new boolean[] {false, true}) {
@@ -378,6 +385,82 @@ abstract class VarkaDecimalLoadTables {
       var d = new DecimalColumn(0, LaneType.LONG, precision);
       return List.of(new IntArith(IntOp.ADD, Overflow.WRAP, d, d));
     }, 0, new long[0], x -> x + x);
+  }
+
+  /**
+   * Every form of the load and of its check other than the defaults (VARKA-347 2.2): the
+   * {@code compress} and two-vector {@code selectFrom} de-interleaves, each with the shuffled
+   * check and with the shuffle-free one, and the default {@code rearrange} with the shuffle-free
+   * check.
+   */
+  static List<VarkaEmitOptions> loadForms() {
+    var forms = new ArrayList<VarkaEmitOptions>();
+    for (VarkaEmitOptions.DecimalLoad form : VarkaEmitOptions.DecimalLoad.values()) {
+      for (boolean shuffleFree : new boolean[] {false, true}) {
+        VarkaEmitOptions o = VarkaMatrixRuns.BASE.toBuilder().decimalLoad(form)
+            .decimalCheckShuffleFree(shuffleFree).build();
+        if (!o.equals(VarkaMatrixRuns.BASE)) {
+          forms.add(o);
+        }
+      }
+    }
+    return forms;
+  }
+
+  /** A form's name in a table's context: its options' canonical text. */
+  private static String formName(VarkaEmitOptions o) {
+    return "decimalLoad=" + o.decimalLoad()
+        + (o.decimalCheckShuffleFree() ? ", shuffle-free check" : "");
+  }
+
+  @Test
+  @DisplayName("every form of the load and of its check declines exactly where Spark's reader "
+      + "raises and answers every valid row as the default form does")
+  void slotTableUnderEveryForm() {
+    assertEquals(5, loadForms().size(), "three de-interleaves by two checks, less the default");
+    for (VarkaEmitOptions o : loadForms()) {
+      slotTable("d, " + formName(o),
+          precision -> List.of(new DecimalColumn(0, LaneType.LONG, precision)), 0, new long[0],
+          x -> x, o);
+      slotTable("d + d, " + formName(o), precision -> {
+        var d = new DecimalColumn(0, LaneType.LONG, precision);
+        return List.of(new IntArith(IntOp.ADD, Overflow.WRAP, d, d));
+      }, 0, new long[0], x -> x + x, o);
+      conditionTable("d IS NOT NULL, " + formName(o), PRECISIONS,
+          precision -> new VarkaVectorIR.IsNotNull(new DecimalColumn(0, LaneType.LONG,
+              precision)),
+          new long[0], (u, isNull) -> isNull ? Truth.FALSE : Truth.TRUE, o);
+      conditionTable("d < 5, " + formName(o), PRECISIONS,
+          precision -> new Compare(CompareOp.LT, new DecimalColumn(0, LaneType.LONG, precision),
+              new LiteralSlot(0, LaneType.LONG)),
+          new long[] {5L},
+          (u, isNull) -> isNull ? Truth.UNKNOWN : u < 5 ? Truth.TRUE : Truth.FALSE, o);
+    }
+  }
+
+  @Test
+  @DisplayName("the planted fault is caught under every form: with the digit check dropped, a "
+      + "valid slot of 10^p passes the high-word check and is answered")
+  void droppedBoundUnderEveryForm() {
+    for (VarkaEmitOptions o : loadForms()) {
+      for (int lanes : widths()) {
+        VarkaEmitOptions on = o.withLanesOverride(lanes).toBuilder().dropDecimalBound(true)
+            .build();
+        VarkaFusedKernel k = kernel(List.of(new DecimalColumn(0, LaneType.LONG, 9)), 1, 0, on)
+            .kernel();
+        Batch b = batch(37, 9, true, 11L * lanes);
+        b.slots()[36] = Slot.of(power(9));
+        b.nulls()[36] = false;
+        try (BufferAllocator allocator = ArrowUtils.rootAllocator()
+                .newChildAllocator("varka-decimal-drop", 0, Long.MAX_VALUE);
+            DecimalVector v = vector(b, 9, allocator)) {
+          String at = formName(o) + " at " + label(lanes);
+          assertTrue(spark(v, 9).raised(), at + ": Spark's reader raises on 10^9");
+          assertEquals(0, run(k, v, new long[0]).status(),
+              at + ": the faulted kernel must answer, so the table would catch it");
+        }
+      }
+    }
   }
 
   // ------------------------------------------------------------------------------------------

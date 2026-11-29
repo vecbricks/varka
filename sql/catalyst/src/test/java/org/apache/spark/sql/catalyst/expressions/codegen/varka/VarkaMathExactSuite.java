@@ -31,6 +31,7 @@ import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.OptionalLong;
 import java.util.SplittableRandom;
 import java.util.function.IntPredicate;
 
@@ -50,6 +51,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -79,7 +81,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
  *
  * <p>Every answer is compared by its raw bits, a NaN's too: a NaN passed through from the input
  * keeps its payload, and one the function makes from a number ({@code asin(2.0)}) is the bits the
- * one method computes on this JVM for both sides.
+ * one method computes on this JVM for both sides. The one exception is a two-operand function
+ * over two NaNs, whose answer the same method gave as either operand's payload on one JVM; there
+ * two NaNs agree, by {@link VarkaSameAnswer}'s row level.
  */
 @VarkaSuite(ownJvm = true)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -91,18 +95,27 @@ public final class VarkaMathExactSuite {
   /** The rows of one sampled batch. */
   private static final int BATCH = 1 << 14;
 
+  /**
+   * The sampled inputs of a two-operand function under the planted other class, about 2^20.
+   * {@code Math.pow} is the host's stub on x86 and leaves {@code StrictMath.pow}'s bits on a large
+   * share of the inputs, so a sixteenth of the draws sees it; its two columns and the call make
+   * its draw the suite's dearest. The one-operand functions keep {@link #SAMPLES}, the
+   * differential's own count, since their classes differ on a few inputs in a thousand.
+   */
+  private static final int PLANT_SAMPLES = SAMPLES >> 4;
+
   private static final ColumnRef X = new ColumnRef(0, LaneType.DOUBLE);
 
-  /** The second column, the base of {@code log(b, x)}. */
+  /** The second column: the base of {@code log(b, x)}, or the second operand. */
   private static final ColumnRef B = new ColumnRef(1, LaneType.DOUBLE);
 
   /** The inputs a function's own draw takes, and its fixed vectors' extra edges. */
-  private enum Domain { TRIG, UNIT, PLAIN, EXP, LOG, LOG1P, HYPER }
+  private enum Domain { TRIG, UNIT, PLAIN, EXP, LOG, LOG1P, HYPER, POW }
 
   /**
    * Spark's generated code for a function, evaluated by scalar Java: its answer for the operand
-   * {@code x} and, for {@code log(b, x)}, the base {@code b}, or null where the code sets
-   * {@code isNull}.
+   * {@code x} and, for a two-operand function, the second operand {@code b}, or null where the
+   * code sets {@code isNull}.
    */
   @FunctionalInterface
   private interface Code {
@@ -111,9 +124,9 @@ public final class VarkaMathExactSuite {
 
   /**
    * A function as the kernel computes it and as Spark's generated code does. {@code columns} is 1,
-   * or 2 for {@code log(b, x)}; {@code base} is the per-lane call the function is built over,
-   * whose other class the planted fault calls; {@code logNull} whether the function carries the
-   * log family's domain null.
+   * or 2 for {@code log(b, x)} and {@code pow}; {@code base} is the per-lane call the function is
+   * built over, whose other class the planted fault calls; {@code logNull} whether the function
+   * carries the log family's domain null.
    */
   private record Fn(String name, VarkaVectorIR root, long[] lits, int columns, Code spark,
       Domain domain, MathFn base, boolean logNull) {}
@@ -196,7 +209,9 @@ public final class VarkaMathExactSuite {
             (c, b) -> nullAtOrBelow(c, 0.0, StrictMath.log(c) / StrictMath.log(2.5)), fault),
         new Fn("log(b, x)", logOfBase, bits(0.0), 2,
             (c, b) -> c <= 0.0 || b <= 0.0 ? null : StrictMath.log(c) / StrictMath.log(b),
-            Domain.LOG, MathFn.LOG, true));
+            Domain.LOG, MathFn.LOG, true),
+        new Fn("pow", new MathBinary(MathFn.POW, X, B), new long[0], 2,
+            (c, y) -> StrictMath.pow(c, y), Domain.POW, MathFn.POW, false));
   }
 
   private static final List<Fn> FUNCTIONS = functions(FloatingFault.NONE);
@@ -212,15 +227,42 @@ public final class VarkaMathExactSuite {
    */
   private static @Nullable String mismatch(Fn f, double x, double b, boolean valid, long got) {
     Double want = f.spark().eval(x, b);
-    String at = f.name() + "(" + hex(x) + (f.columns() == 2 ? ", base " + hex(b) : "") + ")";
+    String at = f.name() + "(" + hex(x) + (f.columns() == 2 ? ", " + hex(b) : "") + ")";
     if (want == null) {
       return valid ? at + ": want null, got " + hex(Double.longBitsToDouble(got)) : null;
     }
     if (!valid) {
       return at + ": want " + hex(want) + ", got null";
     }
+    if (f.root() instanceof MathBinary && VarkaSameAnswer.sameAnswer(f.root(),
+        Double.doubleToRawLongBits(want), got, operands(f.root(), want, x, b))) {
+      // Two NaN operands: fdlibm's pow answers a sum of the two, and a method of that form
+      // answered x's payload in the kernel and y's in this scalar call on one JVM (VARKA-358),
+      // so Spark's own answer is either NaN: the open NaN of VarkaSameAnswer's row level.
+      return null;
+    }
     return Double.doubleToRawLongBits(want) == got ? null
         : at + ": want " + hex(want) + ", got " + hex(Double.longBitsToDouble(got));
+  }
+
+  /**
+   * The row {@link VarkaSameAnswer}'s rule reads: Spark's answer {@code want} at {@code root},
+   * the two columns' values below it, and no condition.
+   */
+  private static VarkaSameAnswer.IrRow operands(VarkaVectorIR root, double want, double x,
+      double b) {
+    return new VarkaSameAnswer.IrRow() {
+      @Override public OptionalLong value(VarkaVectorIR node) {
+        return node.equals(root) ? OptionalLong.of(Double.doubleToRawLongBits(want))
+            : node.equals(X) ? OptionalLong.of(Double.doubleToRawLongBits(x))
+            : node.equals(B) ? OptionalLong.of(Double.doubleToRawLongBits(b))
+            : OptionalLong.empty();
+      }
+
+      @Override public boolean holds(VarkaVectorIR.Cond cond) {
+        return false;
+      }
+    };
   }
 
   private static boolean validAt(Output out, int i) {
@@ -249,6 +291,23 @@ public final class VarkaMathExactSuite {
     };
   }
 
+  /**
+   * {@code pow}'s own hard pairs: {@code x} within {@code 2^-20} of 1 with {@code |y|} past
+   * {@code 2^31}, fdlibm's weak branch; a negative {@code x} with an integral {@code y} and with a
+   * non-integral one; and an integral {@code y} over any {@code x}.
+   */
+  private static double[] powDraw(SplittableRandom rnd) {
+    double sign = rnd.nextBoolean() ? 1.0 : -1.0;
+    return switch (rnd.nextInt(4)) {
+      case 0 -> new double[] {1.0 + sign * Math.scalb(rnd.nextDouble(), -20 - rnd.nextInt(33)),
+          (rnd.nextBoolean() ? 1.0 : -1.0) * Math.scalb(1.0 + rnd.nextDouble(),
+              31 + rnd.nextInt(30))};
+      case 1 -> new double[] {-rnd.nextDouble(0.0, 1e3), rnd.nextInt(-64, 65)};
+      case 2 -> new double[] {-rnd.nextDouble(0.0, 1e3), rnd.nextDouble(-64.0, 64.0)};
+      default -> new double[] {Double.longBitsToDouble(rnd.nextLong()), rnd.nextInt(-1100, 1100)};
+    };
+  }
+
   /** The function's own hard inputs. */
   private static double ownDraw(Domain domain, SplittableRandom rnd) {
     return switch (domain) {
@@ -258,6 +317,8 @@ public final class VarkaMathExactSuite {
       // The inverse functions' edges near +-1.
       case UNIT, PLAIN -> Math.copySign(1.0 - Math.scalb(rnd.nextDouble(), -rnd.nextInt(53)),
           rnd.nextBoolean() ? 1.0 : -1.0);
+      // pow's own draw is a pair, powDraw's, which sampledMismatches takes in place of this.
+      case POW -> throw new IllegalArgumentException("pow's own draw is a pair: powDraw");
       // From below exp's subnormal edge, -708.05, and its underflow to zero, to past its
       // overflow at 709.78.
       case EXP -> rnd.nextDouble(-750.0, 712.0);
@@ -306,20 +367,21 @@ public final class VarkaMathExactSuite {
    * The number of inputs of {@code f}'s sampled differential its kernel answers otherwise than
    * Spark's code, the first few named in {@code firstFew}.
    */
-  private static long sampledMismatches(Fn f, VarkaEmitOptions options, List<String> firstFew) {
-    return sampled(f, options, firstFew, false).mismatches();
+  private static long sampledMismatches(Fn f, VarkaEmitOptions options, int samples,
+      List<String> firstFew) {
+    return sampled(f, options, samples, firstFew, false).mismatches();
   }
 
   /**
    * Over {@code f}'s sampled inputs: {@code mismatches}, the inputs its kernel answers otherwise
    * than Spark's code, and {@code classesDiffer}, the inputs Spark's code answers (not null) where
    * {@code Math}'s and {@code StrictMath}'s {@link Fn#base} answer different bits on this JVM for
-   * an operand, counted only when asked.
+   * an operand, or for a two-operand base on the pair, counted only when asked.
    */
   private record Sampled(long mismatches, long classesDiffer) {}
 
-  private static Sampled sampled(Fn f, VarkaEmitOptions options, List<String> firstFew,
-      boolean countClassesDiffer) {
+  private static Sampled sampled(Fn f, VarkaEmitOptions options, int samples,
+      List<String> firstFew, boolean countClassesDiffer) {
     assumeTrue(Lane.emitLanes(options, Lane.DOUBLE) != 0, "no baked lane count for the call");
     var loaded = VarkaEmitterFixtures.load(
         VarkaEmitterFixtures.emit(List.of(f.root()), f.columns(), f.lits().length, options));
@@ -335,12 +397,18 @@ public final class VarkaMathExactSuite {
             VarkaEmitterFixtures.alloc(arena, BATCH / 8), 0);
       }
       Output out = VarkaEmitterFixtures.makeLongOutput(arena, BATCH);
-      int perDraw = Math.max(1, SAMPLES / DRAWS / BATCH);
+      int perDraw = Math.max(1, samples / DRAWS / BATCH);
       for (int d = 0; d < DRAWS; d++) {
         for (int b = 0; b < perDraw; b++) {
-          for (Col col : cols) {
-            for (int i = 0; i < BATCH; i++) {
-              col.data().set(ValueLayout.JAVA_LONG, i * 8L, draw(f, d, rnd));
+          for (int i = 0; i < BATCH; i++) {
+            if (f.domain() == Domain.POW && d == 4) {
+              double[] xy = powDraw(rnd);
+              cols[0].data().set(ValueLayout.JAVA_DOUBLE, i * 8L, xy[0]);
+              cols[1].data().set(ValueLayout.JAVA_DOUBLE, i * 8L, xy[1]);
+            } else {
+              for (Col col : cols) {
+                col.data().set(ValueLayout.JAVA_LONG, i * 8L, draw(f, d, rnd));
+              }
             }
           }
           run(loaded.kernel(), f, cols, out, BATCH);
@@ -353,8 +421,9 @@ public final class VarkaMathExactSuite {
               firstFew.add(why);
             }
             if (countClassesDiffer && f.spark().eval(x, baseOperand) != null
-                && (differ(math, strict, x)
-                    || (cols.length == 2 && differ(math, strict, baseOperand)))) {
+                && (f.base().binary() ? differ2(f, math, strict, x, baseOperand)
+                    : differ(math, strict, x)
+                        || (cols.length == 2 && differ(math, strict, baseOperand)))) {
               classesDiffer++;
             }
           }
@@ -366,11 +435,15 @@ public final class VarkaMathExactSuite {
     return new Sampled(mismatches, classesDiffer);
   }
 
-  /** {@code owner}'s static {@code (D)D} method of {@code fn}'s name. */
+  /**
+   * {@code owner}'s static method of {@code fn}'s name: {@code (D)D}, or {@code (DD)D} for a
+   * two-operand {@code fn}.
+   */
   private static MethodHandle handle(Class<?> owner, MathFn fn) {
     try {
-      return MethodHandles.publicLookup().findStatic(owner, fn.method(),
-          MethodType.methodType(double.class, double.class));
+      return MethodHandles.publicLookup().findStatic(owner, fn.method(), fn.binary()
+          ? MethodType.methodType(double.class, double.class, double.class)
+          : MethodType.methodType(double.class, double.class));
     } catch (ReflectiveOperationException e) {
       throw new IllegalStateException(owner + " has no " + fn.method(), e);
     }
@@ -387,6 +460,27 @@ public final class VarkaMathExactSuite {
     } catch (Throwable t) {
       throw new IllegalStateException("invoking " + math + " or " + strict, t);
     }
+  }
+
+  /**
+   * Whether the two-operand methods answer differently for {@code (x, y)}: by raw bits, but two
+   * NaNs agree where {@link #mismatch} lets the kernel answer either NaN, so a pair the planted
+   * kernel cannot fail on is not counted.
+   */
+  private static boolean differ2(Fn f, MethodHandle math, MethodHandle strict, double x,
+      double y) {
+    double m;
+    double st;
+    try {
+      m = (double) math.invokeExact(x, y);
+      st = (double) strict.invokeExact(x, y);
+    } catch (Throwable t) {
+      throw new IllegalStateException("invoking " + math + " or " + strict, t);
+    }
+    long want = Double.doubleToRawLongBits(st);
+    long got = Double.doubleToRawLongBits(m);
+    return want != got
+        && !VarkaSameAnswer.sameAnswer(f.root(), want, got, operands(f.root(), st, x, y));
   }
 
   private static double valueAt(Col col, int i) {
@@ -416,7 +510,7 @@ public final class VarkaMathExactSuite {
     var failures = new ArrayList<String>();
     for (Fn f : FUNCTIONS) {
       var firstFew = new ArrayList<String>();
-      long n = sampledMismatches(f, VarkaMatrixRuns.BASE, firstFew);
+      long n = sampledMismatches(f, VarkaMatrixRuns.BASE, SAMPLES, firstFew);
       if (n != 0) {
         failures.add(n + " mismatches, " + firstFew);
       }
@@ -443,8 +537,8 @@ public final class VarkaMathExactSuite {
         Double.MIN_NORMAL, -Double.MIN_NORMAL, Double.MIN_VALUE, -Double.MIN_VALUE,
         Math.PI / 2, -Math.PI / 2, Math.PI, -Math.PI, 3 * Math.PI / 2, 0x1p20, -0x1p20,
         Math.PI / 4, 0x1p-28, 1e300, -1e300, 709.782712893384, -708.0498449419841,
-        -745.1332191019411, 2.0, 0.5, TANH_SATURATION, -TANH_SATURATION, HYPER_OVERFLOW,
-        -HYPER_OVERFLOW};
+        -745.1332191019411, 2.0, 0.5, 0x1p31, -0x1p31, TANH_SATURATION, -TANH_SATURATION,
+        HYPER_OVERFLOW, -HYPER_OVERFLOW};
     var bits = new ArrayList<Long>();
     for (double e : edges) {
       long b = Double.doubleToRawLongBits(e);
@@ -482,8 +576,9 @@ public final class VarkaMathExactSuite {
 
   /**
    * {@code f}'s mismatches on the fixed vectors, over every null pattern, three lengths and two
-   * and eight lanes. A second column, the base of {@code log(b, x)}, holds the vectors in reverse,
-   * nulled by the same pattern one row on, so each edge meets the others as a base.
+   * and eight lanes. A second column, the base of {@code log(b, x)} or {@code y} of {@code pow},
+   * holds the vectors in reverse, nulled by the same pattern one row on, so each edge meets the
+   * others as the second operand.
    */
   private static List<String> fixedVectorFailures(Fn f) {
     long[] vectors = fixedVectors();
@@ -532,6 +627,84 @@ public final class VarkaMathExactSuite {
     return failures;
   }
 
+  /**
+   * fdlibm's special pairs of {@code pow}, one or more for each of the nineteen cases of the
+   * table in JDK 25's {@code FdLibm.Pow}, and its fast paths at {@code y = 2} and {@code 0.5}:
+   * the cases the reversed second column of the fixed vectors pairs only by chance.
+   */
+  private static final double[][] POW_SPECIAL = {
+      // 1. anything ** 0 is 1; 2. anything ** 1 is itself.
+      {Double.NaN, 0.0}, {Double.POSITIVE_INFINITY, -0.0}, {-0.0, 0.0}, {-5.0, -0.0},
+      {-2.5, 1.0}, {-0.0, 1.0}, {Double.NEGATIVE_INFINITY, 1.0}, {Double.MIN_VALUE, 1.0},
+      // 3. anything ** NaN is NaN, 1 and -1 included (Java's, not C99's 1); 4. NaN ** y.
+      {2.0, Double.NaN}, {1.0, Double.NaN}, {-1.0, Double.NaN}, {0.0, Double.NaN},
+      {Double.NaN, 2.0}, {Double.NaN, -0.5}, {Double.NaN, Double.POSITIVE_INFINITY},
+      // 5 to 8: |x| > 1 and |x| < 1 against the infinities.
+      {1.5, Double.POSITIVE_INFINITY}, {-1.5, Double.POSITIVE_INFINITY},
+      {Double.MAX_VALUE, Double.POSITIVE_INFINITY}, {1.5, Double.NEGATIVE_INFINITY},
+      {-3.0, Double.NEGATIVE_INFINITY}, {0.5, Double.POSITIVE_INFINITY},
+      {-0.5, Double.POSITIVE_INFINITY}, {Double.MIN_VALUE, Double.POSITIVE_INFINITY},
+      {0.5, Double.NEGATIVE_INFINITY}, {-0.25, Double.NEGATIVE_INFINITY},
+      {Math.nextUp(1.0), Double.POSITIVE_INFINITY}, {Math.nextDown(1.0), Double.NEGATIVE_INFINITY},
+      // 9. +-1 ** +-inf is NaN.
+      {1.0, Double.POSITIVE_INFINITY}, {1.0, Double.NEGATIVE_INFINITY},
+      {-1.0, Double.POSITIVE_INFINITY}, {-1.0, Double.NEGATIVE_INFINITY},
+      // 10 to 14: the zeros, against positive, negative, odd and even integers and the
+      // infinities.
+      {0.0, 3.0}, {0.0, 0.5}, {0.0, Double.POSITIVE_INFINITY}, {0.0, Double.MIN_VALUE},
+      {-0.0, 2.0}, {-0.0, 0.5}, {-0.0, Double.POSITIVE_INFINITY}, {-0.0, 2.5},
+      {0.0, -3.0}, {0.0, -0.5}, {0.0, Double.NEGATIVE_INFINITY}, {-0.0, -2.0}, {-0.0, -0.5},
+      {-0.0, Double.NEGATIVE_INFINITY}, {-0.0, 3.0}, {-0.0, -3.0}, {-0.0, -1.0},
+      // 15 to 17: the infinities as the base.
+      {Double.POSITIVE_INFINITY, 2.0}, {Double.POSITIVE_INFINITY, 0.5},
+      {Double.POSITIVE_INFINITY, Double.MIN_VALUE}, {Double.POSITIVE_INFINITY, -2.0},
+      {Double.POSITIVE_INFINITY, -0.5}, {Double.NEGATIVE_INFINITY, 3.0},
+      {Double.NEGATIVE_INFINITY, 2.0}, {Double.NEGATIVE_INFINITY, -3.0},
+      {Double.NEGATIVE_INFINITY, -2.0}, {Double.NEGATIVE_INFINITY, 0.5},
+      {Double.NEGATIVE_INFINITY, -0.5},
+      // 18. a negative base to an integer: odd, even, past 2^53 (even) and overflowing.
+      {-2.0, 3.0}, {-2.0, 4.0}, {-3.0, -3.0}, {-1.5, 0x1p53}, {-2.0, 1075.0}, {-2.0, -1075.0},
+      {-1.0, 0x1p60}, {-1.0, 0x1p52 + 1},
+      // 19. a negative finite base to a non-integer is NaN.
+      {-2.0, 0.5}, {-2.0, 2.5}, {-0.5, 1.5}, {-Double.MIN_VALUE, 0.5},
+      // The fast paths: y = 2 is x * x, y = 0.5 a square root but at -inf and -0.0.
+      {-3.0, 2.0}, {Double.MAX_VALUE, 2.0}, {2.0, 0.5}, {Double.MIN_VALUE, 0.5},
+      // An integral result that must be exact, and the edges of overflow and underflow.
+      {3.0, 20.0}, {2.0, 1023.0}, {2.0, 1024.0}, {2.0, -1074.0}, {2.0, -1075.0}};
+
+  @Test
+  @DisplayName("pow answers StrictMath.pow's bits on fdlibm's special pairs at two and eight "
+      + "lanes")
+  void powSpecialPairs() {
+    assumeTrue(Lane.emitLanes(VarkaMatrixRuns.BASE, Lane.DOUBLE) != 0, "no baked lane count");
+    Fn pow = FUNCTIONS.stream().filter(f -> f.name().equals("pow")).findFirst().orElseThrow();
+    var failures = new ArrayList<String>();
+    int n = POW_SPECIAL.length;
+    for (int lanes : new int[] {2, 8}) {
+      var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(List.of(pow.root()), 2, 0,
+          VarkaMatrixRuns.BASE.withLanesOverride(lanes)));
+      try (Arena arena = Arena.ofConfined()) {
+        Col[] cols = {
+            VarkaEmitterFixtures.makeLongInput(arena, n, i -> false,
+                i -> Double.doubleToRawLongBits(POW_SPECIAL[i][0]), true),
+            VarkaEmitterFixtures.makeLongInput(arena, n, i -> false,
+                i -> Double.doubleToRawLongBits(POW_SPECIAL[i][1]), true)};
+        Output out = VarkaEmitterFixtures.makeLongOutput(arena, n);
+        run(loaded.kernel(), pow, cols, out, n);
+        for (int i = 0; i < n; i++) {
+          String why = mismatch(pow, POW_SPECIAL[i][0], POW_SPECIAL[i][1], validAt(out, i),
+              out.data().get(ValueLayout.JAVA_LONG, i * 8L));
+          if (why != null) {
+            failures.add(lanes + " lanes: " + why);
+          }
+        }
+      } finally {
+        loaded.loader().release();
+      }
+    }
+    assertEquals(List.of(), failures);
+  }
+
   // -------------------------------------------------------------------------------------------
   // The planted faults
   // -------------------------------------------------------------------------------------------
@@ -544,9 +717,10 @@ public final class VarkaMathExactSuite {
    *
    * <p>Which classes differ depends on the JVM and the host, so the test does not hard-code it:
    * it compares the two methods' bits on the very inputs the planted differential draws (a fixed
-   * seed, {@value #SAMPLES} of them) and asserts against that. On JDK 25 on x86 {@code Math.sin},
-   * {@code cos}, {@code tan}, {@code exp}, {@code log}, {@code log10}, {@code cbrt} and
-   * {@code tanh} are the host's own routines and differ from {@code StrictMath}'s
+   * seed, {@value #SAMPLES} of them a one-operand function, {@link #PLANT_SAMPLES} pairs for
+   * {@code pow}) and asserts against that. On JDK 25 on x86 {@code Math.sin}, {@code cos},
+   * {@code tan}, {@code exp}, {@code log}, {@code log10}, {@code cbrt}, {@code tanh} and
+   * {@code pow} are the host's own routines and differ from {@code StrictMath}'s
    * ({@code VARKA-356.md} item 0.3, {@code VARKA-357.md} 4.2), while {@code asin}, {@code acos},
    * {@code atan}, {@code expm1}, {@code log1p}, {@code sinh} and {@code cosh} delegate to
    * {@code StrictMath}; on JDK 26 on x86 {@code Math.sinh} has its own routine too and differs.
@@ -559,7 +733,8 @@ public final class VarkaMathExactSuite {
         VarkaMatrixRuns.BASE.withFloatingFault(VarkaEmitOptions.FloatingFault.MATH_OTHER_CLASS);
     var failures = new ArrayList<String>();
     for (Fn f : FUNCTIONS) {
-      Sampled s = sampled(f, planted, new ArrayList<>(), true);
+      int samples = f.root() instanceof MathBinary ? PLANT_SAMPLES : SAMPLES;
+      Sampled s = sampled(f, planted, samples, new ArrayList<>(), true);
       if ((s.mismatches() > 0) != (s.classesDiffer() > 0)) {
         failures.add(f.name() + " under the planted call: " + s.mismatches()
             + " mismatches where the classes differ on " + s.classesDiffer() + " inputs");

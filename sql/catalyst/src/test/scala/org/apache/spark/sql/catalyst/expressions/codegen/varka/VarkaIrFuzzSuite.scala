@@ -219,14 +219,29 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       VarkaEmitOption.readOnlyBy(o).toScala.contains(classOf[WidenDecimal]))
 
   /**
-   * The options only a shape over a decimal column can be changed by (VARKA-348), in table
-   * order: `decimalAbsLanewise`, read by the long-lane `abs` of a decimal's value. The general
-   * draws leave them out, since none of their shapes holds a decimal column, so the decimal value
-   * draw draws them after the rest.
+   * The options only a shape over a decimal column can be changed by (VARKA-348, VARKA-347), in
+   * table order: `decimalAbsLanewise`, read by the long-lane `abs` of a decimal's value, and the
+   * decimal load's forms, `decimalLoad` and `decimalCheckShuffleFree`. The general draws leave
+   * them out, since none of their shapes holds a decimal column, so the decimal value draw draws
+   * them after the rest: the first from the case's stream, as the committed seeds recorded it,
+   * and each later one from a stream of its own (`decimalColumnOwnStream`), so that adding one
+   * moves no recorded draw.
    */
   private val decimalColumnOptions = VarkaEmitOption.TABLE.asScala.toSeq
     .filter(o => o.reason.drawn &&
       VarkaEmitOption.readOnlyBy(o).toScala.contains(classOf[VarkaVectorIR.DecimalColumn]))
+
+  /** The decimal column options the case's own stream draws: those the committed seeds hold. */
+  private val decimalColumnCaseStream = Set("decimalAbsLanewise")
+
+  /** `decimalColumnOptions` drawn over `base`, each where `decimalColumnOptions` says. */
+  private def drawDecimalColumnOptions(rnd: Random, base: VarkaEmitOptions, drawSeed: Long,
+      iteration: Int): VarkaEmitOptions = {
+    val (caseStream, own) = decimalColumnOptions.partition(o => decimalColumnCaseStream(o.name))
+    own.foldLeft(drawOptions(rnd, base, caseStream)) { (opts, o) =>
+      drawOptions(ownStream(drawSeed, iteration, o.name), opts, Seq(o))
+    }
+  }
 
   /**
    * A random variant of the options record, drawn from the options table: every option but the
@@ -1255,11 +1270,16 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     // test after it asserts its reach.
     // The reinterpretation (VARKA-345) is a floating node too, built by the fdlibm ports alone;
     // `VarkaMathPortSuite` holds it and the port it serves to the reference and to StrictMath.
+    // The two-operand math call (VARKA-358) is drawn by no sequence: the floating arithmetic
+    // sequences draw MathUnary's SQRT and the FMA alone, and the per-lane calls' productions,
+    // which need the open NaN of two NaN operands in the fuzzer's compare, are left for a later
+    // milestone (VARKA-358); `VarkaMathExactSuite` and the coverage rows hold the node meanwhile.
     val missing = permitted -- seen - "NarrowLane" - "WidenLane" - "NullSafeEqual" -
       "BoolColumn" - "CondConst" - "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" -
       "BoolOutput" - "DecimalColumn" - "DecimalWord" - "NullValue" - "WidenDecimal" - "MathUnary" -
       "Fma" - "RoundToIntegral" - "RoundToScale" - "InterleaveDecimal" - "CanonicalFloat" -
       "HashStep" - "CanonicalBits" - "ConvertLane" - "CrossLane" - "ReinterpretLane" -
+      "MathBinary" -
       "WideMul" - "WordConst" // their own long draw (VARKA-360)
     assert(missing.isEmpty,
       s"the generator never built: ${missing.toSeq.sorted.mkString(", ")} - add an arm, or " +
@@ -2169,8 +2189,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     val patternIds = Seq.fill(numInputs)(rnd.nextInt(patternNames.length))
     val patterns = patternIds.map(pattern(rnd, _, length))
     val forceMasked = length > 1 && rnd.nextInt(4) == 0
-    val options = drawOptions(rnd,
-      randomOptions(rnd, VarkaMatrix.base, drawSeed, iteration), decimalColumnOptions)
+    val options = drawDecimalColumnOptions(rnd,
+      randomOptions(rnd, VarkaMatrix.base, drawSeed, iteration), drawSeed, iteration)
     val data = Array.tabulate(numInputs, length) { (c, _) =>
       val bound = org.apache.spark.sql.types.Decimal.POW_10(drawn.precisions()(c)) - 1
       rnd.nextInt(8) match {
@@ -2208,10 +2228,16 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     // matrix and shift every later coin of the committed seeds and every general case's steered
     // sequence for a node none of their shapes holds; or left out of the decimal value draw, so
     // its lanewise arm is never fuzzed.
-    assert(decimalColumnOptions.map(_.name) === Seq("decimalAbsLanewise"))
+    assert(decimalColumnOptions.map(_.name) ===
+      Seq("decimalAbsLanewise", "decimalLoad", "decimalCheckShuffleFree"))
     val arms = (0 until 64).map(k => drawDecimalValue(k, VarkaIrGrammar.DECIMAL_VALUE_FUZZ_SEED)
       .options.decimalAbsLanewise()).toSet
     assert(arms === Set(true, false))
+    // The load's forms (VARKA-347 2.2), each from a stream of its own, reach every arm.
+    val drawn = (0 until 64).map(k => drawDecimalValue(k, VarkaIrGrammar.DECIMAL_VALUE_FUZZ_SEED)
+      .options)
+    assert(drawn.map(_.decimalLoad()).toSet === VarkaEmitOptions.DecimalLoad.values.toSet)
+    assert(drawn.map(_.decimalCheckShuffleFree()).toSet === Set(true, false))
     val general =
       (0 until 64).map(k => drawLong(k, longFuzzSeed).options.decimalAbsLanewise()).toSet
     assert(general === Set(VarkaMatrix.base.decimalAbsLanewise()))
