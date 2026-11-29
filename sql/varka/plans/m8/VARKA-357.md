@@ -1695,7 +1695,7 @@ otherwise than its sheet.
   `sinh`'s `exp` operand written as `|x|` fails the sampled differential, naming `sinh`, with
   4101 mismatches (the fixed vectors and the reference evaluator fail as well). Otherwise than
   its sheet: nothing in the design; `task_new.sh --part` needed `--base origin/master`.
-- 357b2 (29 November 2026, built on `varka-357b2-flags`, PR #<n> open): `mathPortSinh` and
+- 357b2 (29 November 2026, built on `varka-357b2-flags`, PR #1890 open): `mathPortSinh` and
   `mathPortCosh` (`Reason.MACHINE`, off, tags `portSinh` and `portCosh`), `VarkaMathPort.of` and
   the gate `answersSparksCall`, `VarkaMathCompiler.portOrCall` with `DeclineSink.options()` and
   `twoLaneMasksFallBack()`, the matrix lists (`C2_OPTIONS`, `COMPILED_NODE_KINDS`), the four
