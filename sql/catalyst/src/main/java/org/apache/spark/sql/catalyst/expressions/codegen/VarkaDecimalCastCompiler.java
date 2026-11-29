@@ -22,7 +22,6 @@ import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
-import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecimalCompiler.Scaled;
@@ -62,9 +61,7 @@ import org.apache.spark.sql.types.DecimalType;
  *       LEGACY, the low bits of the long as Spark's {@code toInt} keeps them, and under ANSI and
  *       TRY {@code NarrowLane(GuardedRange(t, MIN, MAX))}, the exact rule of
  *       {@code roundToNumeric} over a long-backed value, the guard declining the batch under
- *       ANSI, where Spark raises {@code CAST_OVERFLOW}, and nulling the lane under TRY. Under
- *       ANSI and TRY a narrowing of a computed decimal of 17 or 18 digits declines
- *       ({@link #COMPUTED_NARROW_REASON});
+ *       ANSI, where Spark raises {@code CAST_OVERFLOW}, and nulling the lane under TRY;
  *   <li><b>to {@code BOOLEAN}</b>: {@code NOT(u = 0)} as a condition, which cannot fail;
  *   <li><b>to a decimal</b> of scale {@code S} and precision {@code P}, from {@code (p, s)}: a
  *       rescale up by {@code k = S - s} digits is a multiply by {@code 10^k} behind a guard of
@@ -112,26 +109,6 @@ final class VarkaDecimalCastCompiler {
   static final String TWO_LANE_REASON = "a decimal cast on an x86 host whose 64-bit species have "
       + "two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal "
       + "load, the division's sign and the guards would run the Vector API's Java fallback";
-
-  /**
-   * The precision from which Spark's ANSI and TRY narrowing of a decimal to {@code INT},
-   * {@code SMALLINT} or {@code TINYINT} can answer differently by the value's backing: a
-   * long-backed {@code Decimal} takes the exact rule, a {@code BigDecimal}-backed one the double
-   * rule ({@code Decimal.roundToNumeric}), and below 17 digits the two agree on every input
-   * ({@code VARKA-350.md} item 0.14).
-   */
-  private static final int DOUBLE_RULE_PRECISION = 17;
-
-  /**
-   * Why an ANSI or TRY narrowing of a computed decimal of 17 or 18 digits declines: Spark's
-   * mixed-scale {@code +} and {@code -} and every {@code *} build a {@code BigDecimal}-backed
-   * value, which {@code roundToNumeric} narrows through its double, so
-   * {@code CAST(x + y AS TINYINT)} at {@code 127.999999999999999} raises where the exact rule
-   * gives 127. A column read from the Arrow cache is long-backed and takes the exact rule.
-   */
-  static final String COMPUTED_NARROW_REASON = "an ANSI or TRY cast of a computed decimal of 17 "
-      + "or 18 digits to INT, SMALLINT or TINYINT: Spark narrows a BigDecimal-backed value "
-      + "through its double, which the exact rule does not follow (VARKA-350, rows 350c and 366)";
 
   private VarkaDecimalCastCompiler() {
   }
@@ -228,10 +205,6 @@ final class VarkaDecimalCastCompiler {
       return sink.decline(TWO_LANE_REASON, c);
     }
     Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode());
-    if (target != LaneType.LONG && mode != Overflow.WRAP
-        && from.precision() >= DOUBLE_RULE_PRECISION && !(c.child() instanceof BoundReference)) {
-      return sink.decline(COMPUTED_NARROW_REASON, c);
-    }
     return operand(c, inputs, literals, sink).map(x -> {
       VarkaVectorIR t = truncated(x.unscaled(), x.type().precision(), x.type().scale(), sink);
       if (target == LaneType.LONG) {
