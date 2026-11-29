@@ -1,0 +1,20 @@
+# Row 695: the Varka suites' CI weights refreshed again, after step 1 and the four jobs, 28 November 2026
+#
+# Command: dev/varka_suite_shards.py --update-weights sql/varka/ci/suite-times.tsv with the JUnit
+# reports (artifacts varka-scoped-junit-*) of master's runs 46187333428 (42deec5c250, #1839) and
+# 46188395126 (87f51d9f343, #1840 and #1851), the first two runs with step 1's width audit; each
+# suite takes the mean of the runs it is in. The weights replaced are #1837's (VARKA-695-suite-weights.txt).
+#
+# Split of each module's suites over its jobs, as dev/varka_suite_shards.py --job places them, over
+# the suites of run 46188395126; each job's load is the sum of its suites' new weights in minutes.
+#
+# module    weights   suites  load per job (suites, minutes)
+# catalyst  old          146    1  19.2   55  15.5   45  15.7   45  20.8
+# catalyst  new          146    1  19.2   44  17.3   58  17.3   43  17.3
+# sql       old           89   26  14.7   32  17.7   31  20.8
+# sql       new           89   31  17.7   28  17.7   30  17.7
+#
+# Measured on run 46188395126 with the old weights, wall time per job: catalyst 1 of 4 26 min, 2 of 4
+# 12, 3 of 4 14, 4 of 4 16; sql 1 of 3 15, 2 of 3 10, 3 of 3 15.
+#
+# VarkaWidthAuditSuite: 1689.0 s -> 1151.7 s. Suites in the file: 234 before, 235 after.

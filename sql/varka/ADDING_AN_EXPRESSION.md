@@ -6,8 +6,9 @@ regeneration and the closing flow. Words such as *lane*, *word* and *morsel* are
 `## Glossary` section of `docs/sql-varka.md`; read that section alone, not the page.
 
 Every `build/sbt` command and every `dev/` script marked **JVM** starts a JVM and takes minutes;
-JDK 25 is required. The rest are Python or `grep` and take seconds. An sbt command is done when
-its last lines read `[success]`; `[error]` lines name what failed.
+JDK 25 is required: the build refuses any other (`checkJavaVersion` in `project/SparkBuild.scala`)
+from the first compile. The rest are Python or `grep` and take seconds. An sbt command is done
+when its last lines read `[success]`; `[error]` lines name what failed.
 
 Where the code is:
 
@@ -116,8 +117,11 @@ Two rules of the long lane that the int lane does not have:
 | `VarkaReference.java` (semantics), `VarkaIrGrammar.java` (the fuzzer) | a new node |
 | a file under `sql/varka/proofs/` (`proofs/README.md`) | a new lowering exact over a bound |
 | the type's suites (below) | a test of the new kernel's answers |
+| `@VarkaSuite(ownJvm = true)` on a suite (`plans/README.md`, build-sheet rule 9) | a kernel with an int and a long lane, in a suite without it |
 | a benchmark class and its results files | step 8 |
 | `sql/varka/skills/*.md` | step 9 |
+| the math paragraph of `docs/sql-varka.md` ("Today Varka fuses ...") | a math function |
+| the family's description in `VarkaFamily.java` (the docs' config table) | it lists what fuses |
 
 The type's suites: `git ls-files | grep 'Varka<Type>.*Suite'`, where `<Type>` is the
 `conformance` column of `types.tsv` (`TimestampNtz` gives the `VarkaTimestampNtz*Suite` files).
@@ -223,8 +227,8 @@ Each prints its usage when run with no argument. `<w>` is the worktree's directo
    at `0 finding(s)`) fails a row that has a `[VARKA-<n>]` commit and no state; the gate and
    CI run it.
 2. **Commit.** `dev/varka_precommit.sh --install-hook` once per clone installs the hooks.
-3. **Check.** `dev/varka_ops/pre-pr-slot.sh <w>` (**JVM**, run it in the background and wait for
-   its exit), a smoke test that stamps the head; what else a push needs locally: `dev/varka_ops/AGENTS.md`, "CI is the gate, not the
+3. **Check.** `dev/varka_ops/pre-pr-slot.sh <w>` (**JVM**, in the foreground:
+   `sql/varka/AGENTS.md`, "Processes"), a smoke test that stamps the head; what else a push needs locally: `dev/varka_ops/AGENTS.md`, "CI is the gate, not the
    laptop".
 4. **Review.** `/code-review high` on the branch, one round of fixes for the findings you
    verify, step 3 again if that round committed, then

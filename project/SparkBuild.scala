@@ -119,6 +119,12 @@ object SparkBuild extends PomBuild {
       val currentVersion = JRuntime.version()
       val currentVersionFeature = currentVersion.feature()
       val currentVersionUpdate = currentVersion.update()
+      // VARKA-357, the owner's decision of 28 Nov 2026: JDK 26 gave Math.sinh its own x86 routine.
+      if (currentVersionFeature != 25) {
+        throw new MessageOnlyException(
+          s"Varka builds only on JDK 25, found Java $currentVersion: Varka's math is bit-exact " +
+            "to Spark's on JDK 25 only. Set JAVA_HOME to JDK 25 (25.0.3 or a later update).")
+      }
       val minimumVersion = JRuntime.Version.parse(
         SbtPomKeys.effectivePom.value.getProperties
           .get("java.minimum.version").asInstanceOf[String])
@@ -1523,7 +1529,12 @@ object VarkaEngine {
     // project that has no previous artifact to compare against unless told otherwise.
     // `sharedSettings` turns this off for every other module; the engine is not in that list,
     // and it publishes nothing that a previous release could be checked against.
-    MimaKeys.mimaFailOnNoPrevious := false
+    MimaKeys.mimaFailOnNoPrevious := false,
+    // The JDK check `sharedSettings` gives every other module (VARKA-357); its pom has no
+    // parent to read the minimum version from, so it borrows catalyst's.
+    (Compile / compile) :=
+      ((Compile / compile) dependsOn (LocalProject("catalyst") / SparkBuild.checkJavaVersion))
+        .value
   )
 }
 
