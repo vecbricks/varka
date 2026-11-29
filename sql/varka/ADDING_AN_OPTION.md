@@ -85,14 +85,22 @@ anywhere: `VarkaMatrixRuns.configurations()` derives them from `TABLE`, so a dra
 configuration `demoOption=<non-default value>` by its table entry (`dev/varka_matrix.sh --list`
 prints them, after a build). The `varka-option-matrix` workflow, the script and the tables under
 `sql/varka/matrix/` need no edit: a configuration with no timing line is weighed at the median.
-Four lists are kept by hand and no test compares them with what the option does, so decide each:
+Four lists are kept by hand and no test compares them with what the option does, so decide each
+by its rule. Each list says why an entry is there, in its comment; the rules below are those
+reasons, with the cases left out:
 
-| list | add the option when |
-| :--- | :--- |
-| `C2_OPTIONS` in `VarkaMatrixRuns.java` | it changes what C2 compiles, not only the bytes |
-| `FULL` in `VarkaTestReach.java` | code other than the compiler and the emitter reads it |
-| `pairGroups` in `VarkaEmittedBytesSuite.scala` | it reads what a group there reads |
-| `sql/varka/matrix/skips.tsv` | a test fails under its configuration by design |
+| list | add the option when | leave it out when |
+| :--- | :--- | :--- |
+| `C2_OPTIONS` in `VarkaMatrixRuns.java` | it changes what C2 is given beyond the bytes: a second vector species in the JVM (`lanesOverride`, `narrowHalfSpecies`), the instruction set (`useAVX`), an intrinsic replaced by a construction of several calls (`maskFromWord`), or the loop nest (`uncountedMainLoop`) | it chooses between Vector API calls on the species the kernel has (`narrowGroupStore`, `decimalStore`): that is bytes only, even where one call has no intrinsic on some host (`plans/m8/VARKA-603.md` 10, item 11) |
+| `FULL` in `VarkaTestReach.java` | code other than the compiler and the emitter reads it, or it changes more than what a test compiles and emits: the kernels a plan has (`splitDriver`), a species every later kernel meets (`lanesOverride`), the sessions' batches, a value the evaluator reads as a kernel runs (`exactRefusalStatus`) | only the compiler or the emitter reads it: the reach record then sees every test it moves (the class comment) |
+| `pairGroups` in `VarkaEmittedBytesSuite.scala` | it reads the part of the emission one of the three groups reads (the validity layout; division and lanes; grouping and size) | it reads one node's form or another part: the pairs audit is opt-in, its record is `plans/m8/results/VARKA-pairs-audit.txt`, and no group is opened for one option; the fuzzer's draws combine options |
+| `sql/varka/matrix/skips.tsv` | a red matrix run shows a test that fails under its configuration by design: the test's subject is what the configuration turns off or outgrows (the lines of `guardDayProducers=false`, a priced check, and of `driverOutputTable=false`'s budget tests) | before the matrix has run it: the values of a `MACHINE` or `REFERENCE` option answer alike, so a failure under one is a bug until its message shows otherwise |
+
+An option that `VarkaMatrixRuns.configurations()` leaves out (one with `readOnlyBy` whose node
+the matrix does not run, such as `decimalAbsLanewise`; `dev/varka_matrix.sh --list` shows) gets
+no configuration, so `C2_OPTIONS`, `FULL` and `skips.tsv` never read it. By these rules
+`decimalStore`, `decimalAbsLanewise` and the decimal load's forms (`decimalLoad`,
+`decimalCheckShuffleFree`, row 347) are in none of the four.
 
 Each entry carries its reason, as its neighbours do; a `C2_OPTIONS` entry also gets a `changesC2`
 line in `VarkaMatrixSuite`. The first three files are under `T`. Never add the option to
