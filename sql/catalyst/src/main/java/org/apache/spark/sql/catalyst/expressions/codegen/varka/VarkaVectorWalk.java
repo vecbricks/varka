@@ -740,7 +740,7 @@ final class VarkaVectorWalk {
     if (analysis.options.dropDecimalBound()) {
       cb.aload(s.species);
       cb.loadConstant(0L);
-      cb.invokestatic(VECTOR_MASK, "fromLong", FROM_LONG);
+      emitFromLong(cb, Lane.LONG, analysis);
       return;
     }
     long bound = c.bound();
@@ -812,7 +812,7 @@ final class VarkaVectorWalk {
    * rather than by {@link #emitGuardCollect}: in a masked body by the column's validity word with
    * each row's bit spread to its lane, {@code Long.expand(word, EVEN)} for the first half and
    * {@code Long.expand(word >>> n / 2, ODD)} for the second, through {@link #emitMaskOfWord}. The
-   * column sits under no arm ({@code Analysis.armChainOf}), so no arm qualifies it.
+   * column sits under no arm ({@code Analysis#armChainsOf}), so no arm qualifies it.
    */
   private static void emitShuffleFreeCheck(CodeBuilder cb, DecimalColumn c, int[] halves,
       boolean dense, Analysis analysis, Slots s) {

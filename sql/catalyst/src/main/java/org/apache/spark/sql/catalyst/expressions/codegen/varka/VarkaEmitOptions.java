@@ -725,7 +725,6 @@ public record VarkaEmitOptions(
    */
   public enum DecimalLoad { REARRANGE, COMPRESS, SELECT_FROM }
 
-
   /**
    * The forms of a narrow store whose species is wider than the int lane group
    * ({@link VarkaEmitOptions#narrowGroupStore}). {@link #MASKED} stores each group under the mask

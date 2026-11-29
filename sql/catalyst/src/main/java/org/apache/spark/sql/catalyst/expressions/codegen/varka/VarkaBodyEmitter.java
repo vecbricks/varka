@@ -245,7 +245,7 @@ final class VarkaBodyEmitter {
           cb.astore(e.getValue() + k);
         }
       }
-      emitDecimalShuffles(cb, s);
+      emitDecimalShuffles(cb, analysis, s);
     }
     switch (mode) {
       case LOOP -> emitVectorLoop(cb, dense, outputs, bodyOutputs, analysis, s);
@@ -267,7 +267,7 @@ final class VarkaBodyEmitter {
    * past the first vector selects from the second ({@code VarkaVectorWalk.emitDecimalLoad}).
    * Nothing is emitted in a body with no decimal column.
    */
-  private static void emitDecimalShuffles(CodeBuilder cb, Slots s) {
+  private static void emitDecimalShuffles(CodeBuilder cb, Analysis analysis, Slots s) {
     if (s.decimalShuffle == null) {
       return;
     }
@@ -297,7 +297,7 @@ final class VarkaBodyEmitter {
           cb.lneg();
           cb.lxor();
         }
-        cb.invokestatic(VECTOR_MASK, "fromLong", FROM_LONG);
+        VarkaVectorWalk.emitFromLong(cb, Lane.LONG, analysis);
         cb.astore(s.decimalLaneMasks[k]);
       }
     }

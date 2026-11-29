@@ -793,8 +793,8 @@ bare leaf and of `d + d`, and the condition tables of `d IS NOT NULL` and `d < 5
 the five non-default forms, at every width of both suites that extend the tables (one long lane
 in `VarkaDecimalLoadOneLaneSuite`); `droppedBoundUnderEveryForm` shows the planted fault answers
 a valid `10^9` under each form, so the table would catch a form that loses its digit check.
-`VarkaEmitOptionSuite`, `VarkaMatrixSuite`'s expectations and the fuzzer's pinned option list are
-updated. The template warm-up's long block calls `compress` under a mask, `unslice` and their
+`VarkaEmitOptionSuite`'s expectations and the fuzzer's pinned option list are updated;
+`VarkaMatrixSuite` derives its configurations from the table and needed no change. The template warm-up's long block calls `compress` under a mask, `unslice` and their
 `or`, which the `COMPRESS` form emits; the other forms' calls (`selectFrom` over two vectors,
 `Long.expand`, a load at an offset) it already made or are scalar.
 
