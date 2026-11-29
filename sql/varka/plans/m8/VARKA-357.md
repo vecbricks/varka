@@ -1124,7 +1124,8 @@ Every `build/sbt` line runs as BUILD_SHEETS section 3 says, under the lock, with
    64 doubles each side of `0x408633CE_8FB9F87D`, of `0x408633CE_00000000` and of
    `0x408633CF_00000000`, both signs), `l24FalseWindowHingeIsCaught` (the signed-`lx` form
    disagrees on at least one of those inputs), and `l24NanLanesOfTheVectorForms` (`x.add(x)`,
-   `x.mul(x)`, and `ONE / x + ONE` and `ONE / x - ONE` in the vector, over the eight NaN bit
+   `x.mul(x)`, and `ONE / x + ONE`, or `ONE / x - ONE` on a lane whose sign bit is set (C's
+   `jx < 0`), in the vector, over the eight NaN bit
    patterns `0x7ff8000000000000L`, `0xfff8000000000000L`,
    `0x7ff8000000000001L`, `0xfff800000000beefL`, `0x7ff0000000000001L`, `0xfff0000000000001L`,
    `0x7fffffffffffffffL` and `0xffffffffffffffffL`, at every width the harness's `VectorWidth`
