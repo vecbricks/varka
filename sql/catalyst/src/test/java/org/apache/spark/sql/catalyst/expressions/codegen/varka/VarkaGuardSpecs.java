@@ -559,7 +559,7 @@ public final class VarkaGuardSpecs {
       case ColumnRef _, DecimalColumn _, VarkaVectorIR.DecimalWord _, LiteralSlot _, DateDiff _,
           IfElse _, Greatest _, Least _,
           DayOfWeek _, WeekDay _, DayOfWeekIso _, NextDay _, ThursdayOf _, Chrono _, ConstDivide _,
-          BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, RoundToIntegral _,
+          BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, MathBinary _, RoundToIntegral _,
           RoundToScale _, Cond _, CondValue _,
           VarkaVectorIR.NullValue _, BoolOutput _, WidenLane _, NarrowLane _, ConvertLane _,
           ReinterpretLane _,
