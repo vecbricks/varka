@@ -541,13 +541,20 @@ jobs:
         GRACE: '30'
       run: |
         # The bin's units, one line each, from the plan the classpath's archive carries, in Python,
-        # which both the x86 and the Arm runner images have.
-        UNITS=$(python3 -c 'import json, sys
+        # which both the x86 and the Arm runner images have. A plan that lists the bin other than
+        # once with units fails the step with a setup record, which the report prints.
+        plan=target/varka-matrix/plan.json
+        if ! UNITS=$(python3 -c 'import json, sys
         plan = json.load(open(sys.argv[1]))
-        print("".join(b["units"] for b in plan["first"] + plan["rest"] if b["bin"] == sys.argv[2]))
-        ' target/varka-matrix/plan.json "$BIN")
-        if [ -z "$UNITS" ]; then
-          echo "::error::$BIN has no units in target/varka-matrix/plan.json"
+        mine = [b["units"] for b in plan["first"] + plan["rest"] if b["bin"] == sys.argv[2]]
+        if len(mine) != 1 or not mine[0]:
+            sys.exit(f"{len(mine)} entries for the bin, or no units")
+        print(mine[0])
+        ' "$plan" "$BIN" 2>&1); then
+          why="$BIN plan: no units read from $plan: ${UNITS##*$'\n'}"
+          mkdir -p "target/varka-units/$BIN/$BIN-setup"
+          echo "$why, not run" >> "target/varka-units/$BIN/$BIN-setup/retries.txt"
+          echo "::error::$why"
           exit 1
         fi
         out=target/varka-units/$BIN

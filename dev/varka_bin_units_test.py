@@ -163,10 +163,10 @@ STEP_ENV = {
 }
 
 
-def write_plan(root, units, name="b000", stage="rest"):
+def write_plan(root, units, name="b000", stage="rest", twice=False):
     """Writes the plan the step reads its units from, `root`/target/varka-matrix/plan.json as the
     classpath's archive unpacks it: bin `name` with `units` (one line each) in list `stage`, among
-    bins of both lists that are other bins'."""
+    bins of both lists that are other bins', and with `twice` in the other list too."""
     other = {"first": "rest", "rest": "first"}[stage]
     plan = {
         stage: [
@@ -175,14 +175,26 @@ def write_plan(root, units, name="b000", stage="rest"):
         ],
         other: [{"bin": "b901", "seconds": 1, "runner": "x", "units": "defaults|sql|NotMine2"}],
     }
+    if twice:
+        plan[other].append(dict(plan[stage][1]))
     path = Path(root, "target/varka-matrix/plan.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(plan), encoding="utf-8")
 
 
-def run_step(units, reach=True, store=True, bin_reach="", stage="rest", planned="b000"):
+def run_step(
+    units,
+    reach=True,
+    store=True,
+    bin_reach="",
+    stage="rest",
+    planned="b000",
+    twice=False,
+    record=False,
+):
     """Runs bin b000's step over `units` (one line each), the plan's entry for bin `planned` in
-    its list `stage`, with no plan for `units` None; returns (exit status, {unit k: [args]})."""
+    its list `stage` (and the other with `twice`), with no plan for `units` None; returns (exit
+    status, {unit k: [args]}), and with `record` the bin's setup record too, or None."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp / "dev").mkdir()
@@ -196,7 +208,7 @@ def run_step(units, reach=True, store=True, bin_reach="", stage="rest", planned=
         if store:
             (matrix / "harness-store/harness-0.bin").write_bytes(b"x")
         if units is not None:
-            write_plan(tmp, units, name=planned, stage=stage)
+            write_plan(tmp, units, name=planned, stage=stage, twice=twice)
         env = dict(STEP_ENV, REACH=bin_reach)
         done = subprocess.run(
             ["bash", "-e", "-c", step_script()],
@@ -210,6 +222,9 @@ def run_step(units, reach=True, store=True, bin_reach="", stage="rest", planned=
         for path in sorted((tmp / "target/varka-units/b000").glob("b000-u*.args")):
             k = int(path.name.split("-u")[1].split(".")[0])
             args[k] = path.read_text(encoding="utf-8").rstrip("\n").split("\t")
+        setup = tmp / "target/varka-units/b000/b000-setup/retries.txt"
+        if record:
+            return done.returncode, args, setup.read_text() if setup.exists() else None
         return done.returncode, args
 
 
@@ -235,12 +250,16 @@ class BinUnits(unittest.TestCase):
             "no plan": dict(units=None),
             "other bins only": dict(units=["defaults|sql|A"], planned="b999"),
             "no units": dict(units=[]),
+            "listed twice": dict(units=["defaults|sql|A"], twice=True),
         }
         for case, kwargs in cases.items():
             with self.subTest(case=case):
-                status, args = run_step(**kwargs)
+                status, args, setup = run_step(record=True, **kwargs)
                 self.assertNotEqual(status, 0)
                 self.assertEqual(args, {})
+                # The report's setup list names the bin, so its units are not silently lost.
+                self.assertIsNotNone(setup)
+                self.assertTrue(setup.startswith("b000 plan: no units read from "), setup)
 
     def test_the_defaults_run_alone(self):
         status, args = run_step(["defaults|sql|A,B"])
