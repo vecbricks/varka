@@ -53,8 +53,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Col
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
+import org.apache.spark.sql.catalyst.util.DateTimeConstants;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.DayTimeIntervalType;
+import org.apache.spark.sql.types.YearMonthIntervalType;
 
 /**
  * The integral casts among {@code TINYINT}, {@code SMALLINT}, {@code INT}, {@code BIGINT} and
@@ -65,7 +68,9 @@ import org.apache.spark.sql.types.DataTypes;
  * sources, each with a null beside it; and the narrow load and store at the long width at every
  * baked width. Under {@code ANSI} a batch holding a value Spark raises {@code CAST_OVERFLOW} on
  * must decline and every other must answer; a {@code TRY} narrowing answers every batch, nulling
- * the lanes whose value does not fit, as Spark's {@code try_cast} does.
+ * the lanes whose value does not fit, as Spark's {@code try_cast} does. Beside them, the casts
+ * between each integral type and each interval type in both directions, which Spark raises in
+ * every mode but TRY, over values around every bound they meet.
  *
  * <p>In its own JVM: the native arm needs a narrow species beside the int one.
  */
@@ -570,5 +575,132 @@ public final class VarkaEmitterIntegralCastSuite {
         }
       }
     }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The casts between an integral type and an interval (`VARKA-332.md` 10.4)
+  // -------------------------------------------------------------------------------------------
+
+  /** Every year-month interval type and every day-time one, each a source and a target. */
+  private static final List<Type> INTERVALS = intervals();
+
+  private static List<Type> intervals() {
+    var out = new ArrayList<Type>();
+    for (byte start = 0; start <= 1; start++) {
+      for (byte end = start; end <= 1; end++) {
+        out.add(type("ym", new YearMonthIntervalType(start, end), "ym" + start + end));
+      }
+    }
+    for (byte start = 0; start <= 3; start++) {
+      for (byte end = start; end <= 3; end++) {
+        out.add(type("dt", new DayTimeIntervalType(start, end), "dt" + start + end));
+      }
+    }
+    return List.copyOf(out);
+  }
+
+  /** The units a cast with an interval multiplies or divides by: months, then microseconds. */
+  private static final long[] UNITS = {12, DateTimeConstants.MICROS_PER_DAY,
+      DateTimeConstants.MICROS_PER_HOUR, DateTimeConstants.MICROS_PER_MINUTE,
+      DateTimeConstants.MICROS_PER_SECOND};
+
+  /**
+   * The values of {@code from} around every bound a cast of it meets, both signs: each integral
+   * type's ends times each unit, one either side; the largest count each unit multiplies without
+   * overflow, and the next; the lane's ends; and a spread of every bit length. A narrow source is
+   * every value. A day-time interval below a DAY end stays under the division's {@code 2^52}
+   * microsecond guard, past which the batch declines in every mode (held by
+   * `VarkaEmitterIntervalCastSuite`).
+   */
+  private static long[] intervalCastValues(Type from) {
+    if (from.integral() && VarkaTypes.lane(from.spark()).orElseThrow().isNarrow()) {
+      return every(from);
+    }
+    LaneType lane = VarkaTypes.lane(from.spark()).orElseThrow();
+    VarkaTypes.IntegralRange r = VarkaTypes.integralRange(lane);
+    var magnitudes = new java.util.TreeSet<Long>();
+    for (long b : new long[] {0, 1, 127, 128, 32767, 32768, Integer.MAX_VALUE,
+        1L + Integer.MAX_VALUE}) {
+      magnitudes.add(b);
+      for (long u : UNITS) {
+        if (b <= Long.MAX_VALUE / u - 1) {
+          long m = b * u;
+          magnitudes.addAll(List.of(m - 1, m, m + 1, m + u - 1));
+        }
+      }
+    }
+    for (long u : UNITS) {
+      long top = (u == 12 ? Integer.MAX_VALUE : Long.MAX_VALUE) / u;
+      magnitudes.addAll(List.of(top, top + 1));
+    }
+    var rnd = new java.util.Random(332);
+    for (int n = 0; n < 200; n++) {
+      magnitudes.add(rnd.nextLong() >>> (1 + rnd.nextInt(63)));
+    }
+    boolean subDay = from.spark() instanceof DayTimeIntervalType dt
+        && dt.endField() != DayTimeIntervalType.DAY();
+    long hi = subDay ? VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND - 1 : r.max();
+    long lo = subDay ? -hi : r.min();
+    var out = new java.util.TreeSet<Long>(List.of(lo, lo + 1, hi));
+    for (long m : magnitudes) {
+      out.add(m);
+      out.add(-m);
+    }
+    return out.stream().filter(v -> lo <= v && v <= hi).mapToLong(Long::longValue).toArray();
+  }
+
+  /**
+   * One cast with an interval over {@code values} at one arm. Spark raises it in every mode but
+   * TRY, so a batch holding a value it raises on must decline and every other must answer:
+   * {@code runAll} holds both over the values together, and the values Spark answers then run
+   * alone, every batch answered and compared. Under TRY every batch answers.
+   */
+  private static Optional<String> checkInterval(Type from, Type to, Mode mode, Arm arm,
+      long[] values) {
+    Expression expr = cast(from.column(), to, mode);
+    String where = expr.sql() + " " + mode.name() + " on " + arm.name();
+    Object compiled = compile(expr, List.of(from.column()), arm.options());
+    if (compiled instanceof String reason) {
+      if (widthDecline(reason)) {
+        return Optional.of(where + ": " + reason);
+      }
+      fail(where + " declined: " + reason);
+    }
+    Kernel k = (Kernel) compiled;
+    var all = batches(values);
+    int answeredAll = runAll(k, all, where);
+    if (mode == TRY) {
+      assertEquals(all.size(), answeredAll, where + ": a TRY cast declined a batch");
+    }
+    long[] answeredBySpark = java.util.Arrays.stream(values).filter(v ->
+        !(k.oracle().answer(0, row(new long[] {v}, new boolean[] {false}))
+            instanceof VarkaSparkOracle.Raised)).toArray();
+    assertTrue(answeredBySpark.length > 0, where + ": Spark raises on every value");
+    var inRange = batches(answeredBySpark);
+    assertEquals(inRange.size(), runAll(k, inRange, where + " where Spark answers"),
+        where + ": a batch Spark answers declined");
+    return Optional.empty();
+  }
+
+  @Test
+  @DisplayName("each integral type casts to each year-month and day-time interval, and each "
+      + "interval to each integral type, as Spark does in the three modes on both arms")
+  public void integralIntervalCasts() {
+    var cancelled = new ArrayList<String>();
+    for (Type integral : List.of(TINYINT, SMALLINT, INT, BIGINT)) {
+      long[] integralValues = intervalCastValues(integral);
+      for (Type interval : INTERVALS) {
+        long[] intervalValues = intervalCastValues(interval);
+        for (Mode mode : MODES) {
+          for (Arm arm : ARMS) {
+            checkInterval(integral, interval, mode, arm, integralValues)
+                .ifPresent(cancelled::add);
+            checkInterval(interval, integral, mode, arm, intervalValues)
+                .ifPresent(cancelled::add);
+          }
+        }
+      }
+    }
+    assumeTrue(cancelled.isEmpty(), "declined by width: " + cancelled);
   }
 }

@@ -175,7 +175,7 @@ final class VarkaTimeCompiler {
   }
 
   /** Microseconds in one unit of a day-time interval's end field. */
-  private static long unitMicros(byte endField) {
+  static long unitMicros(byte endField) {
     if (endField == DayTimeIntervalType.DAY()) {
       return DateTimeConstants.MICROS_PER_DAY;
     }
@@ -192,7 +192,7 @@ final class VarkaTimeCompiler {
   }
 
   /** {@code CAST(dt AS BIGINT)}; see the arm in {@link #arm}. */
-  private static Optional<VarkaVectorIR> dayTimeToLong(
+  static Optional<VarkaVectorIR> dayTimeToLong(
       Cast c,
       DayTimeIntervalType from,
       VarkaSlotTable inputs,
@@ -294,6 +294,12 @@ final class VarkaTimeCompiler {
       case Cast c when c.dataType().equals(DataTypes.LongType)
           && c.child().dataType() instanceof DayTimeIntervalType from ->
           () -> dayTimeToLong(c, from, inputs, literals, sink);
+      // The other casts between a day-time interval and an integral type: any of them to one,
+      // and one to TINYINT, SMALLINT or INT, the quotient above range-checked (VARKA-332).
+      case Cast c when VarkaIntervalCastCompiler.claims(c)
+          && (c.dataType() instanceof DayTimeIntervalType
+              || c.child().dataType() instanceof DayTimeIntervalType) ->
+          () -> VarkaIntervalCastCompiler.compile(c, inputs, literals, sink);
       // A TIME expression, which arrives as the StaticInvoke its RuntimeReplaceable rewrote
       // itself into (see `TIME_TARGETS`). The lowered ones are matched by the method they
       // invoke; the rest decline by name through the same table.
