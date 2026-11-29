@@ -24,7 +24,8 @@ every platform bin as the defaults without a message.
 
 The test takes the step's `run:` text from the workflow, runs it in a scratch directory against a
 stub `dev/varka_matrix.sh` that records its arguments, and compares them with what each kind of
-unit line must pass.
+unit line must pass. The step reads its bin's unit lines from the plan the classpath's archive
+carries, `target/varka-matrix/plan.json`, which `write_plan` writes here.
 
 The same matrix's stage gate (VARKA-637): a red first stage lets the second run when its failed
 bins failed no unit - stragglers and setup steps - and stops it after a failed unit.
@@ -162,8 +163,26 @@ STEP_ENV = {
 }
 
 
-def run_step(units, reach=True, store=True, bin_reach=""):
-    """Runs the step over `units` (one line each); returns (exit status, {unit k: [arguments]})."""
+def write_plan(root, units, name="b000", stage="rest"):
+    """Writes the plan the step reads its units from, `root`/target/varka-matrix/plan.json as the
+    classpath's archive unpacks it: bin `name` with `units` (one line each) in list `stage`, among
+    bins of both lists that are other bins'."""
+    other = {"first": "rest", "rest": "first"}[stage]
+    plan = {
+        stage: [
+            {"bin": "b900", "seconds": 1, "runner": "x", "units": "defaults|sql|NotMine1"},
+            {"bin": name, "seconds": 1, "runner": "x", "units": "\n".join(units)},
+        ],
+        other: [{"bin": "b901", "seconds": 1, "runner": "x", "units": "defaults|sql|NotMine2"}],
+    }
+    path = Path(root, "target/varka-matrix/plan.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(plan), encoding="utf-8")
+
+
+def run_step(units, reach=True, store=True, bin_reach="", stage="rest", planned="b000"):
+    """Runs bin b000's step over `units` (one line each), the plan's entry for bin `planned` in
+    its list `stage`, with no plan for `units` None; returns (exit status, {unit k: [args]})."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp / "dev").mkdir()
@@ -176,7 +195,9 @@ def run_step(units, reach=True, store=True, bin_reach=""):
             (matrix / "reach.tsv").write_text("# covers\n", encoding="utf-8")
         if store:
             (matrix / "harness-store/harness-0.bin").write_bytes(b"x")
-        env = dict(STEP_ENV, UNITS="\n".join(units) + "\n", REACH=bin_reach)
+        if units is not None:
+            write_plan(tmp, units, name=planned, stage=stage)
+        env = dict(STEP_ENV, REACH=bin_reach)
         done = subprocess.run(
             ["bash", "-e", "-c", step_script()],
             cwd=tmp,
@@ -199,6 +220,28 @@ def has_run(args, *sequence):
 
 
 class BinUnits(unittest.TestCase):
+    def test_the_bin_reads_its_own_units_from_either_list_of_the_plan(self):
+        # The job outputs carry no units, which outgrew GitHub's 1 MiB cap on them: each bin
+        # reads its own from the plan, in whichever stage's list it is.
+        for stage in ("first", "rest"):
+            status, args = run_step(["defaults|sql|A", "cse=false|sql|B"], stage=stage)
+            self.assertEqual(status, 0, stage)
+            self.assertEqual(len(args), 2, args)
+            self.assertTrue(has_run(args[0], "--suites", "A"), args)
+            self.assertTrue(has_run(args[1], "--suites", "B"), args)
+
+    def test_a_bin_the_plan_lacks_fails_the_step_and_runs_nothing(self):
+        cases = {
+            "no plan": dict(units=None),
+            "other bins only": dict(units=["defaults|sql|A"], planned="b999"),
+            "no units": dict(units=[]),
+        }
+        for case, kwargs in cases.items():
+            with self.subTest(case=case):
+                status, args = run_step(**kwargs)
+                self.assertNotEqual(status, 0)
+                self.assertEqual(args, {})
+
     def test_the_defaults_run_alone(self):
         status, args = run_step(["defaults|sql|A,B"])
         self.assertEqual(status, 0)
@@ -293,7 +336,8 @@ def run_watched(units, **env):
         (out / "b000-platform/platform.txt").write_text(
             "CPU: AMD EPYC 9V74 80-Core Processor, 4 cores\n", encoding="utf-8"
         )
-        full = dict(STEP_ENV, UNITS="\n".join(units) + "\n")
+        write_plan(tmp, units)
+        full = dict(STEP_ENV)
         full.update(env)
         start = time.monotonic()
         # The output is captured: a watchdog or a sleep left behind holds the pipe open, so the
@@ -425,7 +469,8 @@ def bin_records(dst, name, units, stub=STUB, **env):
         (Path(tmp) / "dev").mkdir()
         (Path(tmp) / "dev/varka_matrix.sh").write_text(stub, encoding="utf-8")
         (Path(tmp) / "dev/varka_matrix.sh").chmod(0o755)
-        full = dict(STEP_ENV, UNITS="\n".join(units) + "\n", BIN=name, **env)
+        write_plan(tmp, units, name=name)
+        full = dict(STEP_ENV, BIN=name, **env)
         script = ["bash", "-e", "-c", step_script()]
         done = subprocess.run(script, cwd=tmp, env=full, capture_output=True, timeout=120)
         shutil.copytree(Path(tmp, "target/varka-units", name), dst, dirs_exist_ok=True)
@@ -504,7 +549,8 @@ class StageGate(unittest.TestCase):
             stub = Path(tmp, "dev/varka_matrix.sh")
             stub.write_text(fail_at_once, encoding="utf-8")
             stub.chmod(0o755)
-            env = dict(STEP_ENV, UNITS="cse=false|sql|FAIL1\nx=1|sql|S5\n")
+            write_plan(tmp, ["cse=false|sql|FAIL1", "x=1|sql|S5"])
+            env = dict(STEP_ENV)
             step = subprocess.Popen(
                 ["bash", "-e", "-c", step_script()],
                 cwd=tmp,
