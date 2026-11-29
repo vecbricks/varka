@@ -2155,9 +2155,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   test("a math row names a port arm exactly when its port flag builds the port") {
     // The port's trees read a lane's bits (ReinterpretLane), which no call form holds. With every
     // port flag on, a row whose cell names the arm must compile to one, and no other math row may.
-    // The compiler builds a port only where it is Spark's bits on this JVM (the gate).
-    assume(VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.SINH), "sinh's port is not exact")
-    assume(VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.COSH), "cosh's port is not exact")
+    // The compiler builds a port only where it is Spark's bits on this JVM (the gate), so where
+    // the gate is closed no row may build one.
+    val gateOpen = VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.SINH) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.COSH)
     val ports = VarkaEmitOptions.DEFAULTS.withMathPortSinh(true).withMathPortCosh(true)
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
       VarkaVectorIR.childrenOf(ir).exists(holdsPort)
@@ -2165,7 +2166,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       .flatMap { row =>
         val built = VarkaExpressionCompiler.compile(Seq(out(expressionOf(row))), columns, ports)
           .toScala.exists(_.outputs.asScala.exists(holdsPort))
-        if (built == row.math.get.portArm) None
+        val expected = row.math.get.portArm && gateOpen
+        if (built == expected) None
         else Some(s"${row.sql}: port arm ${row.math.get.portArm}, port built $built")
       }
     assert(findings.isEmpty, findings.mkString("\n  "))

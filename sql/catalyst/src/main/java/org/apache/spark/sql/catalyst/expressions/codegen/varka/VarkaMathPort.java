@@ -981,7 +981,8 @@ public final class VarkaMathPort {
    * Whether the port of fn answers the bits of the method Spark's code calls on a JVM of
    * feature version jdk on os.arch arch: sinh and cosh on JDK 25, where Math delegates to
    * StrictMath (on JDK 26 Math.sinh has its own x86 routine); m8/PLAN.md 2.7.1 keeps every
-   * port off any other version. VARKA-357.md 12.3.4.
+   * port off any other version. VARKA-357.md 12.3.4. The architecture is read by no function
+   * yet: it is the argument tanh's gate takes on aarch64 (357b5).
    */
   static boolean answersSparksCall(MathFn fn, int jdk, String arch) {
     return switch (fn) {

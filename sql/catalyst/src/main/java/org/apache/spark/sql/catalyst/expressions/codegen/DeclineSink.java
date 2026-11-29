@@ -177,9 +177,10 @@ final class DeclineSink {
   }
 
   /**
-   * Whether the session's host runs every 64-bit mask as the Vector API's Java fallback, x86 at
-   * two 64-bit lanes or fewer ({@code VarkaKernelPlan.twoLaneMasksFallBack}), the reading
-   * {@link #declinesTwoLaneChecks} keys on. A math port's blends are such masks, so the compiler
+   * Whether the session resolved that its host runs every 64-bit mask as the Vector API's Java
+   * fallback, x86 at two 64-bit lanes or fewer ({@code VarkaKernelPlan.twoLaneMasksFallBack}),
+   * the reading {@link #declinesTwoLaneChecks} keys on. The session's setting, whose default is
+   * the host's fact, may override it. A math port's blends are such masks, so the compiler
    * keeps a function's per-lane call there (VARKA-636). The same admission travels with the plan
    * to every compile of it, so each builds the same form.
    */

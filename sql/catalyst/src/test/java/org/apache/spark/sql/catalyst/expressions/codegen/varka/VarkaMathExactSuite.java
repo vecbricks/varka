@@ -689,10 +689,10 @@ public final class VarkaMathExactSuite {
 
   /**
    * {@code f}'s mismatches on the fixed vectors, over every null pattern, three lengths and two
-   * and eight lanes, emitted under {@code base} at each. A second column, the base of
-   * {@code log(b, x)} or {@code y} of {@code pow},
-   * holds the vectors in reverse, nulled by the same pattern one row on, so each edge meets the
-   * others as the second operand.
+   * and eight lanes, emitted under {@code base} at each; the run at two lanes is an answer check
+   * of a port, which the compiler does not build there. A second column, the base of
+   * {@code log(b, x)} or {@code y} of {@code pow}, holds the vectors in reverse, nulled by the
+   * same pattern one row on, so each edge meets the others as the second operand.
    */
   private static List<String> fixedVectorFailures(Fn f, VarkaEmitOptions base) {
     long[] vectors = fixedVectors();
