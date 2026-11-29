@@ -1931,6 +1931,16 @@ final class Analysis {
   }
 
   /**
+   * Whether {@code child} is {@code node}'s finish condition, the one child of a {@code MathFinish}
+   * that is a condition by design. The test is identity, not {@code equals}: a record compares by
+   * value, so a vector or an operand equal in value to the condition must still be checked.
+   */
+  @SuppressWarnings("ReferenceEquality")
+  private static boolean isFinishCondition(VarkaVectorIR node, VarkaVectorIR child) {
+    return node instanceof MathFinish f && child == f.rare();
+  }
+
+  /**
    * Common op bookkeeping. Value-typed children are checked against condition nodes here;
    * condition-typed children ({@code IfElse.cond}, the connectives') are enforced by the
    * record types themselves.
@@ -1955,7 +1965,7 @@ final class Analysis {
           && !(node instanceof BoolCompare) && !(node instanceof CondIf)
           && !(node instanceof BoolNullSafeEq) && !(node instanceof CondValue)
           && !(node instanceof BoolOutput)
-          && !(node instanceof MathFinish f && child == f.rare())) {
+          && !isFinishCondition(node, child)) {
         requireValue(child, "child of " + node.getClass().getSimpleName());
       }
       // A boolean output writes the output's two bitmaps itself, so it is a root or nothing.
