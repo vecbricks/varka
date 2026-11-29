@@ -142,8 +142,8 @@ class VarkaDayTimeIntervalBaselineQueriesSuite extends QueryTest with VarkaShare
         list.filter(_.fusion != VarkaSqlBenchmarkBase.Fusion.NONE)
           .map(s => (s.title, s.fusion.toString))
       // The projections row 103 fuses. The four extracts together are not among them: only the
-      // DAY field would fuse, and a projection under a row consumer whose residual entries
-      // outnumber its fused ones is left to Spark (VARKA-613). The three checked arms hold a
+      // DAY field would fuse, and a projection whose residual entries outnumber its fused ones
+      // is left to Spark under every consumer (VARKA-613). The three checked arms hold a
       // check on the long lane, which the refusal below leaves to the row path (VARKA-612). The
       // others fuse at both widths: the extract has no check, and the range guard of dt * 1.5 is
       // under its half-up divide, a form the refusal leaves fused until it is measured.

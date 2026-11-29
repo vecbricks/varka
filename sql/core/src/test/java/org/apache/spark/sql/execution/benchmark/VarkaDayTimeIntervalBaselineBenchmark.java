@@ -60,8 +60,8 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * any of it. The projections row 103 fuses are {@code WHOLE} where the host admits them, the
  * checked three of them on a four-lane host only (below), and the other projections but the
  * blend control are {@code NONE}. So are the four extracts together: only the DAY field would
- * fuse (the other three are row 103's later step), and a projection that fuses in part under a
- * row consumer with more residual entries than fused ones stays whole on the row path
+ * fuse (the other three are row 103's later step), and a projection that fuses in part with
+ * more residual entries than fused ones stays whole on the row path under every consumer
  * (VARKA-613), so both arms time the row path. So is the filter
  * {@code extract(HOUR FROM dt) >= 12} at both densities: of it only the {@code IS NOT NULL}
  * Spark infers of the column would fuse, and a filter fusing nothing else stays whole on the row
