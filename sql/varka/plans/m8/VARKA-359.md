@@ -1155,6 +1155,14 @@ is called a regression or noise.
 
 Left in the row: the pair-load node (deferred), the planted faults and the op-count test.
 
+*29 November 2026:* apache/spark `09c2936165f`, SPARK-62352 ("Compare decimals without building a
+Scala BigDecimal"), makes the stock row engine's `Decimal.compare` faster with the same answers;
+it is stock-side only, and Varka's answers and code are unchanged. Once an upstream sync brings it
+to the fork, the row-path arm of `VarkaDecimalBaselineBenchmark` and the stock arm of 359's pair
+runs (`results/VARKA-359-pair-1610/`) time the faster comparison, so a later in-fork stock
+baseline of the decimal comparisons is not comparable with the runs above, and Varka's speed-up
+over it on the `IN` lists and range checks reads smaller across the sync.
+
 ### Decisions taken while the owner was away (20 November 2026)
 
 1. **359b before the pair-load node.** 10.5 names the node as the next part, but its only proof is

@@ -8129,6 +8129,45 @@
     "verified" : "differential",
     "math_form" : "exact: per-lane Math call"
   }, {
+    "sql" : "sinh(x)",
+    "executable" : "sinh(x)",
+    "family" : "Math functions",
+    "form" : "projection",
+    "catalyst" : [ "Sinh" ],
+    "casts" : [ ],
+    "operands" : [ "Sinh:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
+    "domain" : "",
+    "note" : "exact: a per-lane Math.sinh call, as Spark's code makes",
+    "verified" : "differential",
+    "math_form" : "exact: per-lane Math call"
+  }, {
+    "sql" : "cosh(x)",
+    "executable" : "cosh(x)",
+    "family" : "Math functions",
+    "form" : "projection",
+    "catalyst" : [ "Cosh" ],
+    "casts" : [ ],
+    "operands" : [ "Cosh:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
+    "domain" : "",
+    "note" : "exact: a per-lane Math.cosh call, as Spark's code makes",
+    "verified" : "differential",
+    "math_form" : "exact: per-lane Math call"
+  }, {
+    "sql" : "tanh(x)",
+    "executable" : "tanh(x)",
+    "family" : "Math functions",
+    "form" : "projection",
+    "catalyst" : [ "Tanh" ],
+    "casts" : [ ],
+    "operands" : [ "Tanh:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
+    "domain" : "",
+    "note" : "exact: a per-lane Math.tanh call, the host's answer as Spark's",
+    "verified" : "differential",
+    "math_form" : "exact: per-lane Math call"
+  }, {
     "sql" : "ln(x)",
     "executable" : "ln(x)",
     "family" : "Math functions",
@@ -10694,5 +10733,5 @@
     "note" : "a DECIMAL(8, 6), s * 10^6 + (n % 10^9) / 1000; Spark rounds a Double back to six digits, which lands on the same value for every (s, g)",
     "verified" : "exhaustive: VarkaTimeFractionSuite, the fraction agrees with Spark's double round trip on every (s, g) of TIME(0) "
   } ],
-  "catalyst_classes_admitted" : [ "Abs", "Acos", "Add", "AddMonths", "And", "Asin", "Atan", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "Cos", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalMonths", "ExtractANSIIntervalYears", "Floor", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "If", "In", "InSet", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDate", "MakeYMInterval", "Minute", "Month", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NextDay", "Not", "Or", "Quarter", "Rint", "Sec", "Second", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "ToDegrees", "ToRadians", "TruncDate", "UnaryMinus", "UnixDate", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
+  "catalyst_classes_admitted" : [ "Abs", "Acos", "Add", "AddMonths", "And", "Asin", "Atan", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "Cos", "Cosh", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalMonths", "ExtractANSIIntervalYears", "Floor", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "If", "In", "InSet", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDate", "MakeYMInterval", "Minute", "Month", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NextDay", "Not", "Or", "Quarter", "Rint", "Sec", "Second", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sinh", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "Tanh", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "ToDegrees", "ToRadians", "TruncDate", "UnaryMinus", "UnixDate", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
 }
