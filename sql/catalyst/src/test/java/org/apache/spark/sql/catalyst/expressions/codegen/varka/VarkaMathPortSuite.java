@@ -249,6 +249,14 @@ public final class VarkaMathPortSuite {
     assertEquals(0x7fac7b1f_3cac7433L, Double.doubleToRawLongBits(VarkaMathPort.SHUGE));
     assertEquals(VarkaMathPort.OVERFLOW_WINDOW_BITS,
         Double.doubleToRawLongBits(710.4758600739439));
+    // The high words of sinh's and cosh's thresholds: 1, 22, 2^-55, and cosh's 0.5*ln2, whose
+    // word is one above exp's.
+    assertEquals(VarkaMathPort.HX_ONE, (int) (Double.doubleToRawLongBits(1.0) >>> 32));
+    assertEquals(VarkaMathPort.HX_22, (int) (Double.doubleToRawLongBits(22.0) >>> 32));
+    assertEquals(VarkaMathPort.HX_TINY_55,
+        (int) (Double.doubleToRawLongBits(Math.scalb(1.0, -55)) >>> 32));
+    assertEquals(0x3fd62e43, VarkaMathPort.HX_COSH_SMALL);
+    assertEquals(VarkaMathPort.HX_HALF_LN2 + 1, VarkaMathPort.HX_COSH_SMALL);
   }
 
   // -------------------------------------------------------------------------------------------
