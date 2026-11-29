@@ -1061,7 +1061,8 @@ which fuses.
 
 The counts are what `dev/varka_msg_check.py size` counts (hand-written source, text and data;
 no results or generated file), each the sum of its sheet's steps; 357b0 and 357b4 are `vfdlibm`
-changes, counted the same way. Every part is under 900. 357b2 and 357b3 touch no common source
+changes, counted the same way. Every Varka part is under 900; vfdlibm's 357b4 came to about
+950, under that repository's own rules. 357b2 and 357b3 touch no common source
 file; each adds a line to 12.9 and to row 357's text, which the second to merge rebases. Every
 Varka sheet follows `m8/BUILD_SHEETS.md` (its sections 1 to 8, the commit's `Generated-by:` line
 and the stop at a local commit); the two `vfdlibm` sheets follow `vfdlibm`'s `AGENTS.md` and
