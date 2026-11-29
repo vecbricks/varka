@@ -1069,7 +1069,7 @@ which fuses.
 | 357b4 | `vfdlibm`, `port-tanh`, `main` | **Merged** as vecbricks/vfdlibm#195 (28 November 2026): `Tanh` from `s_tanh.c`, its tests, four faults, benchmark, L23, the reference file | about 950 | nothing | Sonnet-class |
 | release | `vfdlibm` | 0.3.2 with `tanh`, to Maven Central | none | 357b4, merged | the owner |
 | 357b5 | Varka, `varka-357b5-tanh`, master after 357b2 and 357b3 | the oracle to 0.3.2, `VarkaMathPort.tanh`, `mathPortTanh`, the probe's `tanh` | about 270 | 357b2, 357b3, the release (its one direct wait on `vfdlibm`) | Sonnet-class |
-| 357b6 | Varka, `varka-357b6-defaults`, master after 357b2 and 357b3 | the EPYC runs for `sinh` and `cosh`, scored by 12.6, and their defaults | about 80 | 357b2, 357b3 | the lead dispatches; Sonnet-class |
+| 357b6 | Varka, `varka-357b6-defaults`, master after 357b2, 357b3 and 715b | the EPYC runs for `sinh` and `cosh`, scored by 12.6 from the stack sweep's medians, and their defaults | about 80 | 357b2, 357b3, 715b (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
 | 357b7 | Varka, `varka-357b7-tanh-default`, master after 357b5 and 357b6 | the same for `tanh`, on the Arm runner | about 50 | 357b5, 357b6 | the lead dispatches; Sonnet-class |
 
 The counts are what `dev/varka_msg_check.py size` counts (hand-written source, text and data;
@@ -1547,7 +1547,9 @@ predictions in 12.9 as "registered", then:
    and `-runner-epyc7763-2-results.txt` (the re-run), `-runner-epyc7763-128bit-results.txt`, and
    for 357b7 `-runner-arm-128bit-results.txt` and `-runner-arm-128bit-2-results.txt`, each with
    its provenance file. Read every provenance's `cpu:` line before committing.
-3. Apply 12.6's rule to each function, computing from the files, and write the verdict and its
+3. Apply 12.6's rule to each function, computing from the files (for `sinh` and `cosh`, from the
+   medians of 715b's two 256-bit sweep files, as 12.6's amendment of 29 November 2026 reads it,
+   with the probe's own verdict beside), and write the verdict and its
    numbers in 12.9. Score 12.6's predictions.
 4. **A flag the rule turns on** (`ADDING_AN_OPTION.md`, "The default changes kernels"): its
    `DEFAULTS` argument and `TABLE` default to `true`; its tag to `new FlagTag("callSinh", false)`
@@ -1583,6 +1585,16 @@ call arm (`Varka kernel, the port inline` against `Varka kernel, the per-lane ca
    off elsewhere by construction. This is the width- and host-dependent default the owner
    allowed on 20 November 2026, resolved by the compiler, with no per-host default in
    `DEFAULTS`.
+
+*Amended 29 November 2026* (`VARKA-715.md` 3.3, by the owner's word "D1. b" on
+vecbricks/vfdlibm#202): item 1's three conditions are read from the medians of
+`VarkaStackSweepBenchmark`'s two 256-bit files (part 715b), the per-lane call's median against the
+port's on each class, in place of the probe's best times. A kernel can run about twice as slowly
+at some stack depths on this CPU with the same code, in every run of one build, and a median over
+1,024 depths is one no depth can move. The probe's runs are still committed, and their verdict is
+written beside the sweep's in 12.9, with the arms the sweep found exposed at all. Where the two
+disagree, the sweep's decides, unless the owner
+answers `VARKA-715.md` 10's question 1 otherwise.
 
 **Registered predictions** (written now, scored by 357b6 and 357b7):
 
