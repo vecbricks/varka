@@ -77,7 +77,7 @@ ceil|NUM|bigint,dec|int~,bigint|semantics|344,351,363|double and integral give b
 ceiling|NUM|bigint,dec|bigint|semantics|344,351,363|alias of ceil
 cos|double|double|double|done|356|exact: a per-lane Math.cos call (VARKA-356)
 sec|double|double|double|done|356|1 / Math.cos, Java's division over the per-lane call (VARKA-356)
-cosh|double|double||ulp|367,357|Math
+cosh|double|double|double|done|357|exact: a per-lane Math.cosh call, as Spark's code makes (VARKA-357)
 degrees|double|double|double|done|342|Math.toDegrees is one multiply, bit-exact
 exp|double|double|double|done|358|exact: a per-lane StrictMath.exp call (VARKA-358)
 expm1|double|double|double|done|358|exact: a per-lane StrictMath.expm1 call (VARKA-358)
@@ -103,11 +103,11 @@ sign|double,IVL|double|double,ym,dt|done|342|exact: a compare and a blend
 signum|double,IVL|double|double,ym,dt|done|342|alias of sign
 sin|double|double|double|done|356|exact: a per-lane Math.sin call, the host's answer as Spark's (VARKA-356)
 csc|double|double|double|done|356|1 / Math.sin, Java's division over the per-lane call (VARKA-356)
-sinh|double|double||ulp|367,357|Math
+sinh|double|double|double|done|357|exact: a per-lane Math.sinh call, as Spark's code makes (VARKA-357)
 sqrt|double|double|double|done|342|IEEE 754 rounds sqrt correctly, so a lane is bit-exact
 tan|double|double|double|done|356|exact: a per-lane Math.tan call (VARKA-356)
 cot|double|double|double|done|356|1 / Math.tan, Java's division over the per-lane call (VARKA-356)
-tanh|double|double||ulp|367,357|Math
+tanh|double|double|double|done|357|exact: a per-lane Math.tanh call, the host's answer as Spark's (VARKA-357)
 width_bucket|double,IVL,time|bigint||semantics|344|bucket arithmetic over doubles
 +|NUM,IVL|same|byte,short,int,bigint,ym,dt,float,double,dec^|semantics|330,104,103,342,349,360|integral overflow modes; decimal result scale; date and timestamp sums are other classes; decimal: fused where the result is within 18 digits (349a; as an output, 348b), and past 18 within 38 where no operand is rescaled past a long, under a comparison or as an output (360a); the pair counts with 360 at every precision to 38
 -|NUM,IVL|same|byte,short,int,bigint,ym,dt,float,double,dec^|semantics|330,104,103,342,349,360|date, timestamp and time differences are other classes; decimal: fused where the result is within 18 digits (349a; as an output, 348b), and past 18 within 38 where no operand is rescaled past a long, under a comparison or as an output (360a); the pair counts with 360 at every precision to 38

@@ -908,6 +908,9 @@ public final class VarkaReference {
       case LOG10 -> StrictMath.log10(v);
       case LOG1P -> StrictMath.log1p(v);
       case CBRT -> Math.cbrt(v);
+      case SINH -> Math.sinh(v);
+      case COSH -> Math.cosh(v);
+      case TANH -> Math.tanh(v);
       case POW -> throw VarkaErrors.illegalArgument(fn + " takes two operands");
     };
   }
@@ -919,8 +922,8 @@ public final class VarkaReference {
   private static double mathDouble2(MathFn fn, double x, double y) {
     return switch (fn) {
       case POW -> StrictMath.pow(x, y);
-      case SQRT, SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT ->
-          throw VarkaErrors.illegalArgument(fn + " takes one operand");
+      case SQRT, SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT, SINH, COSH,
+           TANH -> throw VarkaErrors.illegalArgument(fn + " takes one operand");
     };
   }
 
@@ -928,7 +931,8 @@ public final class VarkaReference {
   private static float mathFloat(MathFn fn, float v) {
     return switch (fn) {
       case SQRT -> (float) Math.sqrt(v);
-      case SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT, POW ->
+      case SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT, SINH, COSH,
+           TANH, POW ->
           throw VarkaErrors.illegalArgument(fn + " takes a DOUBLE operand only");
     };
   }

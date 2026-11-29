@@ -724,6 +724,19 @@ gate, and section 7's rule files it for milestone 10 if the measured time asks f
 
 To be written by each part.
 
+- **357a1** (28 November 2026, branch `varka-357a1-calls`, PR #1847, 287 counted lines):
+  `sinh`, `cosh` and `tanh` fuse as per-lane calls of `Math`'s methods. `VarkaMathExactSuite`
+  runs the three cells (5 tests, as before) and `VarkaMathCompilerSuite` (8 tests) holds them
+  fused. The planted check of command 3 (`TANH` naming `StrictMath`) failed the sampled
+  differential with 1726665 `tanh` mismatches on this x86 host, JDK 25. The plan's section 5.1
+  named the sheet as 220 lines; the part came to 90 counted before the review's fixes and 287
+  with them, since the generated files do not count. Two things the sheet lacked: the generated
+  files are regenerated with `dev/varka_regen_generated.sh --all` before command 4 can pass, and
+  `VarkaReference` is in the test tree. The review found the planted check's `sinh` hard-coded
+  as agreeing with `StrictMath`: true on JDK 25, but on JDK 26 `Math.sinh` is the host's own
+  routine on x86 (30292 of 200000 HYPER draws differ under 26.0.2), so the check now derives
+  which classes differ from the sampled inputs themselves.
+
 - 357a1 opens row 357's text in `PLAN.md` with: "**Started** (*<date>*: 357a1 merged as #<n>:
   `sinh`, `cosh` and `tanh` fuse as per-lane calls of `Math`'s methods, the class Spark's code
   names, `VARKA-357.md`; left: 357a2, the three inverse functions; the baseline is merged as
@@ -1111,7 +1124,8 @@ Every `build/sbt` line runs as BUILD_SHEETS section 3 says, under the lock, with
    64 doubles each side of `0x408633CE_8FB9F87D`, of `0x408633CE_00000000` and of
    `0x408633CF_00000000`, both signs), `l24FalseWindowHingeIsCaught` (the signed-`lx` form
    disagrees on at least one of those inputs), and `l24NanLanesOfTheVectorForms` (`x.add(x)`,
-   `x.mul(x)`, and `ONE / x + ONE` and `ONE / x - ONE` in the vector, over the eight NaN bit
+   `x.mul(x)`, and `ONE / x + ONE`, or `ONE / x - ONE` on a lane whose sign bit is set (C's
+   `jx < 0`), in the vector, over the eight NaN bit
    patterns `0x7ff8000000000000L`, `0xfff8000000000000L`,
    `0x7ff8000000000001L`, `0xfff800000000beefL`, `0x7ff0000000000001L`, `0xfff0000000000001L`,
    `0x7fffffffffffffffL` and `0xffffffffffffffffL`, at every width the harness's `VectorWidth`
