@@ -642,7 +642,7 @@ master, apart from the Spark-level part (10.3), so it does not wait on row 619.
 `compilePredicates`, every row of the table resolved against every column, less those the
 configuration declines alone; the kernel tests' pools are as they were, so their draws do not
 move. The accounting test holds the compile-only pools to hold every row the kernel tests
-draw, and prints how many rows are not declined alone, how many rows they draw and how many of
+draw, and prints how many rows are declined alone, how many rows they draw and how many of
 those a filter leaves out of the kernel tests. A composition may now decline a narrow entry that joining
 puts under a bigint or floating kernel (`joining drives the kernel's narrow entries ...`, `a
 narrow value under a ... kernel has no lowering`): the narrow form of the one-lane rule, accepted

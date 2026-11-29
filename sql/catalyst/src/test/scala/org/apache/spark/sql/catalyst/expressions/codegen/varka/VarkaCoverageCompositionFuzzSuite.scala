@@ -41,8 +41,9 @@ import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DayTimeInter
  * `CASE WHEN` that failed to emit (`VARKA-169.md`), and nothing drew it at random.
  *
  * Each iteration composes a projection of one to three hundred entries drawn from the table's
- * projection rows, or a filter of one to sixty-four of its predicate rows, resolves them against
- * every column of the table, and asks the compiler what the planner asks. The property is the
+ * projection rows, or a filter of one to sixty-four of its predicate rows, resolves them (the
+ * compile-only tests against every column of the table, the kernel tests against the int, long
+ * and floating ones), and asks the compiler what the planner asks. The property is the
  * milestone's (`m6/PLAN.md` 1.3): every entry is fused or declined with a reason, the
  * compiler throws nothing, and a decline of an entry the table says fuses alone is one the
  * record knows (`isCompositionDecline`): a size decline naming the budget, the one-lane rule and
