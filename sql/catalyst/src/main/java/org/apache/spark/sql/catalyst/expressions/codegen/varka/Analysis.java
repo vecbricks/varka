@@ -1954,7 +1954,8 @@ final class Analysis {
           && !(node instanceof CrossLane)
           && !(node instanceof BoolCompare) && !(node instanceof CondIf)
           && !(node instanceof BoolNullSafeEq) && !(node instanceof CondValue)
-          && !(node instanceof BoolOutput) && !(node instanceof MathFinish)) {
+          && !(node instanceof BoolOutput)
+          && !(node instanceof MathFinish f && child == f.rare())) {
         requireValue(child, "child of " + node.getClass().getSimpleName());
       }
       // A boolean output writes the output's two bitmaps itself, so it is a root or nothing.
