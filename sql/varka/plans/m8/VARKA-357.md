@@ -1695,3 +1695,14 @@ otherwise than its sheet.
   `sinh`'s `exp` operand written as `|x|` fails the sampled differential, naming `sinh`, with
   4101 mismatches (the fixed vectors and the reference evaluator fail as well). Otherwise than
   its sheet: nothing in the design; `task_new.sh --part` needed `--base origin/master`.
+- 357b2 (29 November 2026, built on `varka-357b2-flags`, PR #<n> open): `mathPortSinh` and
+  `mathPortCosh` (`Reason.MACHINE`, off, tags `portSinh` and `portCosh`), `VarkaMathPort.of` and
+  the gate `answersSparksCall`, `VarkaMathCompiler.portOrCall` with `DeclineSink.options()` and
+  `twoLaneMasksFallBack()`, the matrix lists (`C2_OPTIONS`, `COMPILED_NODE_KINDS`), the four
+  `VarkaMathCompilerSuite` tests, `VarkaMathExactSuite`'s two port tests, the gate test and the
+  coverage port-arm test. Planted check: building `cosh`'s port for `sinh` in `portOrCall` fails
+  `portSampledDifferential`, naming `sinh(x) (port)`, with 13079268 mismatches (and 13076318 for
+  `sinh(x) * 2.0D + 1.0D`). Otherwise than its sheet: B0's `chainCapLongBits` grep prints a
+  message line, since the record's last component is `decimalCheckShuffleFree`, after which the
+  two flags are appended; `VarkaMathExactSuite` has 6 tests, not 5, and sits in `codegen/varka/`;
+  `task_new.sh --part` needed `--base origin/master`.

@@ -28,7 +28,8 @@ import java.util.Set;
  * (VARKA-104) and the day-time interval arithmetic (VARKA-612) - are
  * refused on an x86 host whose 64-bit species
  * have two lanes or fewer (VARKA-503, {@link VarkaKernelPlan#admit}). Neither setting is an
- * emit option - neither changes a kernel's bytes -
+ * emit option - neither changes how a tree is emitted, only which trees are built: the second
+ * also keeps a math function's per-lane call where a port's masks would box (VARKA-636) -
  * and the compile at planning, EXPLAIN and the evaluator's compile in a task must admit
  * alike, so both travel with the plan in sql/core's session record, whose
  * {@code VarkaSessionEmit.admission()} every production caller passes. No predicate entry point
@@ -40,7 +41,9 @@ import java.util.Set;
  *        over a decimal column, and the measured checked operations on a 64-bit lane, whose
  *        overflow test is a long-lane mask that host does not lower either (VARKA-104,
  *        VARKA-612), are left to the row engine; the projection compile reads the checks through
- *        {@code DeclineSink.declinesTwoLaneChecks}
+ *        {@code DeclineSink.declinesTwoLaneChecks}, and the math compiler, which keeps the
+ *        per-lane call of {@code sinh} and {@code cosh} under {@code mathPortSinh} and
+ *        {@code mathPortCosh} where it holds, through {@code DeclineSink.twoLaneMasksFallBack}
  */
 public record VarkaAdmission(Set<VarkaFamily> familiesOff, boolean declineTwoLaneConditions) {
 

@@ -70,8 +70,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lit
  * {@code input[1, int, true]}; the child's attributes go back in before the text is kept, so a
  * reason reads in the query's own column names.
  *
- * <p>It also carries the compile options the arms read - {@code rangeSets} and the two fault
- * injectors, {@link #floatingFault} and {@link #intervalFault} - for the same reason as the long
+ * <p>It also carries the compile options the arms read - {@code rangeSets}, the two fault
+ * injectors, {@link #floatingFault} and {@link #intervalFault}, and the options a math port is
+ * chosen and budgeted under, {@link #options} - for the same reason as the long
  * table: every arm already has the sink in hand. A fault travels this way rather than as a
  * JVM-wide static, so a compile under one keys apart from a clean compile and no other compile
  * in the process sees it (VARKA-548); and, for the same reason, the families the session has
@@ -93,6 +94,7 @@ final class DeclineSink {
   }
 
   private final Seq<Attribute> childOutput;
+  private final VarkaEmitOptions options;
   private final boolean rangeSets;
   private final FloatingFault floatingFault;
   private final IntervalFault intervalFault;
@@ -131,6 +133,7 @@ final class DeclineSink {
    */
   DeclineSink(Seq<Attribute> childOutput, VarkaEmitOptions options, VarkaAdmission admission) {
     this.childOutput = childOutput;
+    this.options = options;
     this.rangeSets = options.rangeSets();
     this.floatingFault = options.floatingFault();
     this.intervalFault = options.intervalFault();
@@ -140,6 +143,15 @@ final class DeclineSink {
 
   boolean rangeSets() {
     return rangeSets;
+  }
+
+  /**
+   * The options the compile runs under: the math compiler reads a port's flag
+   * ({@code mathPortSinh}, {@code mathPortCosh}) and checks the port's tree against the budgets
+   * they set.
+   */
+  VarkaEmitOptions options() {
+    return options;
   }
 
   /** The floating arithmetic's fault injector the compile runs under (VARKA-548). */
@@ -161,6 +173,17 @@ final class DeclineSink {
    * the range lattice took off and the bit operations make no such mask and stay fused.
    */
   boolean declinesTwoLaneChecks() {
+    return declinesTwoLaneChecks;
+  }
+
+  /**
+   * Whether the session's host runs every 64-bit mask as the Vector API's Java fallback, x86 at
+   * two 64-bit lanes or fewer ({@code VarkaKernelPlan.twoLaneMasksFallBack}), the reading
+   * {@link #declinesTwoLaneChecks} keys on. A math port's blends are such masks, so the compiler
+   * keeps a function's per-lane call there (VARKA-636). The same admission travels with the plan
+   * to every compile of it, so each builds the same form.
+   */
+  boolean twoLaneMasksFallBack() {
     return declinesTwoLaneChecks;
   }
 

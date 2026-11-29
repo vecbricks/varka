@@ -43,6 +43,12 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 
+import scala.jdk.javaapi.CollectionConverters;
+
+import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.NamedExpression;
+import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.FloatingFault;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtures.Col;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtures.Output;
@@ -55,6 +61,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.types.DataTypes;
 
 /**
  * The math functions' exact forms against Spark's generated code (VARKA-356, {@code VARKA-345.md}
@@ -78,6 +85,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
  *
  * <p>The log family's domain null is checked as a null: a lane Spark's code nulls must come back
  * null, and a lane it answers must come back valid with Spark's bits.
+ *
+ * <p>{@code sinh} and {@code cosh} have a second exact form, their fdlibm ports, which the
+ * compiler builds under {@code mathPortSinh} and {@code mathPortCosh} where the port is Spark's
+ * bits on this JVM ({@link VarkaMathPort#answersSparksCall(MathFn)}): the port's tests compile the
+ * SQL under the flags and run the tree and the long literal table the compiler built, through the
+ * same differential and fixed vectors.
  *
  * <p>Every answer is compared by its raw bits, a NaN's too: a NaN passed through from the input
  * keeps its payload, and one the function makes from a number ({@code asin(2.0)}) is the bits the
@@ -215,6 +228,77 @@ public final class VarkaMathExactSuite {
   }
 
   private static final List<Fn> FUNCTIONS = functions(FloatingFault.NONE);
+
+  // -------------------------------------------------------------------------------------------
+  // sinh's and cosh's ports, as the compiler builds them
+  // -------------------------------------------------------------------------------------------
+
+  /**
+   * The matrix base with what the port's size needs put back ({@code VarkaMathPortSuite}'s
+   * {@code portBase}), and both port arms on: an option arm of a smaller chain cap or byte
+   * budget, or of {@code cse} off, makes the compiler keep the call, which the compiler suite
+   * states.
+   */
+  private static VarkaEmitOptions portOptions() {
+    return VarkaMatrixRuns.BASE.withMaxChainDepth(VarkaEmitBudget.AUTO_CHAIN_DEPTH)
+        .withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget())
+        .withCse(true)
+        .withMathPortSinh(true)
+        .withMathPortCosh(true);
+  }
+
+  /**
+   * {@code sql} over a {@code DOUBLE} column {@code x}, compiled under {@link #portOptions}: the
+   * tree and the long literal table the compiler built, which must hold the port (a lane's bits
+   * read, which no call does) and read no int literal.
+   */
+  private static Fn compiledPort(String sql, MathFn fn, Code spark) {
+    var columns = CollectionConverters.asScala(
+        List.<Attribute>of(VarkaSqlResolve.column("x", DataTypes.DoubleType))).toSeq();
+    var entries = CollectionConverters.asScala(List.<NamedExpression>of(
+        VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, columns), "o"))).toSeq();
+    // Compiled at the host's lane count: at a lanesOverride of 1 or 2 the compiler keeps the
+    // call (VarkaMathCompilerSuite), and the tree, which no lane count shapes otherwise, is then
+    // emitted at the arm's lanes by the checks below, as an answer check.
+    CompiledVarkaProjection p = VarkaExpressionCompiler.compile(entries, columns,
+        portOptions().withLanesOverride(0))
+        .orElseThrow(() -> new AssertionError(sql + " did not fuse under its port flag"));
+    VarkaVectorIR root = p.outputs().get(0);
+    assertTrue(holdsPort(root), sql + ": the compiler built no port");
+    assertEquals(List.of(), p.literals(), sql + ": an int literal");
+    long[] lits = p.longLiterals().stream().mapToLong(Long::longValue).toArray();
+    return new Fn(sql + " (port)", root, lits, 1, spark, Domain.HYPER, fn, false);
+  }
+
+  private static boolean holdsPort(VarkaVectorIR node) {
+    if (node instanceof VarkaVectorIR.ReinterpretLane) {
+      return true;
+    }
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      if (holdsPort(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * {@code sinh} and {@code cosh} alone and under arithmetic, each as its port, against the
+   * method Spark's code calls; only the cells whose function's port is Spark's bits on this JVM
+   * (the gate), since the compiler builds the call elsewhere.
+   */
+  private static List<Fn> ports() {
+    var cells = new ArrayList<Fn>();
+    if (VarkaMathPort.answersSparksCall(MathFn.SINH)) {
+      cells.add(compiledPort("sinh(x)", MathFn.SINH, (c, b) -> Math.sinh(c)));
+      cells.add(compiledPort("sinh(x) * 2.0D + 1.0D", MathFn.SINH,
+          (c, b) -> Math.sinh(c) * 2.0 + 1.0));
+    }
+    if (VarkaMathPort.answersSparksCall(MathFn.COSH)) {
+      cells.add(compiledPort("cosh(x)", MathFn.COSH, (c, b) -> Math.cosh(c)));
+    }
+    return cells;
+  }
 
   // -------------------------------------------------------------------------------------------
   // The comparison
@@ -518,6 +602,22 @@ public final class VarkaMathExactSuite {
     assertEquals(List.of(), failures);
   }
 
+  @Test
+  @DisplayName("sinh's and cosh's ports as the compiler builds them answer Spark's bits on every "
+      + "sampled input")
+  void portSampledDifferential() {
+    assumeTrue(!ports().isEmpty(), "no port is exact on this JVM");
+    var failures = new ArrayList<String>();
+    for (Fn f : ports()) {
+      var firstFew = new ArrayList<String>();
+      long n = sampledMismatches(f, portOptions(), SAMPLES, firstFew);
+      if (n != 0) {
+        failures.add(f.name() + ": " + n + " mismatches, " + firstFew);
+      }
+    }
+    assertEquals(List.of(), failures);
+  }
+
   // -------------------------------------------------------------------------------------------
   // The fixed vectors
   // -------------------------------------------------------------------------------------------
@@ -569,23 +669,37 @@ public final class VarkaMathExactSuite {
     assumeTrue(Lane.emitLanes(VarkaMatrixRuns.BASE, Lane.DOUBLE) != 0, "no baked lane count");
     var failures = new ArrayList<String>();
     for (Fn f : FUNCTIONS) {
-      failures.addAll(fixedVectorFailures(f));
+      failures.addAll(fixedVectorFailures(f, VarkaMatrixRuns.BASE));
+    }
+    assertEquals(List.of(), failures.subList(0, Math.min(10, failures.size())));
+  }
+
+  @Test
+  @DisplayName("sinh's and cosh's ports as the compiler builds them answer Spark's bits on the "
+      + "fixed vectors, over nulls, lengths and both widths")
+  void portFixedVectors() {
+    assumeTrue(!ports().isEmpty(), "no port is exact on this JVM");
+    assumeTrue(Lane.emitLanes(VarkaMatrixRuns.BASE, Lane.DOUBLE) != 0, "no baked lane count");
+    var failures = new ArrayList<String>();
+    for (Fn f : ports()) {
+      failures.addAll(fixedVectorFailures(f, portOptions()));
     }
     assertEquals(List.of(), failures.subList(0, Math.min(10, failures.size())));
   }
 
   /**
    * {@code f}'s mismatches on the fixed vectors, over every null pattern, three lengths and two
-   * and eight lanes. A second column, the base of {@code log(b, x)} or {@code y} of {@code pow},
+   * and eight lanes, emitted under {@code base} at each. A second column, the base of
+   * {@code log(b, x)} or {@code y} of {@code pow},
    * holds the vectors in reverse, nulled by the same pattern one row on, so each edge meets the
    * others as the second operand.
    */
-  private static List<String> fixedVectorFailures(Fn f) {
+  private static List<String> fixedVectorFailures(Fn f, VarkaEmitOptions base) {
     long[] vectors = fixedVectors();
     var failures = new ArrayList<String>();
     for (int lanes : new int[] {2, 8}) {
       var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(List.of(f.root()),
-          f.columns(), f.lits().length, VarkaMatrixRuns.BASE.withLanesOverride(lanes)));
+          f.columns(), f.lits().length, base.withLanesOverride(lanes)));
       try {
         for (int length : new int[] {1, 7, vectors.length}) {
           for (int p = 0; p < NULL_PATTERNS.size(); p++) {
@@ -754,7 +868,7 @@ public final class VarkaMathExactSuite {
   void domainAtLessThanIsCaught() {
     assumeTrue(Lane.emitLanes(VarkaMatrixRuns.BASE, Lane.DOUBLE) != 0, "no baked lane count");
     for (Fn f : functions(FloatingFault.MATH_DOMAIN_LT)) {
-      int n = fixedVectorFailures(f).size();
+      int n = fixedVectorFailures(f, VarkaMatrixRuns.BASE).size();
       assertTrue(f.logNull() ? n > 0 : n == 0, f.name() + " under the planted null: " + n
           + " mismatches");
     }

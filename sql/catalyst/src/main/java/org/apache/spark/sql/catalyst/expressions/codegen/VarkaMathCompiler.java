@@ -24,7 +24,10 @@ import javax.annotation.Nullable;
 
 import scala.util.control.NonFatal;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathDomain;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathPort;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
@@ -90,7 +93,8 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * {@code StrictMath.log(c) / StrictMath.log(2)} and {@code StrictMath.log(x) / StrictMath.log(b)},
  * each logarithm under its null and the divide Java's, a constant divisor folded to the double
  * Spark computes a row. {@code sinh}, {@code cosh} and {@code tanh} (row 357) fuse as a call of
- * {@code java.lang.Math}'s methods, the class Spark's code names.
+ * {@code java.lang.Math}'s methods, the class Spark's code names; {@code sinh} and {@code cosh}
+ * take their fdlibm ports under their flags ({@link #portOrCall}).
  */
 final class VarkaMathCompiler {
 
@@ -172,8 +176,8 @@ final class VarkaMathCompiler {
       case Exp f -> () -> call(MathFn.EXP, f.child(), inputs, literals, sink);
       case Expm1 f -> () -> call(MathFn.EXPM1, f.child(), inputs, literals, sink);
       case Cbrt f -> () -> call(MathFn.CBRT, f.child(), inputs, literals, sink);
-      case Sinh f -> () -> call(MathFn.SINH, f.child(), inputs, literals, sink);
-      case Cosh f -> () -> call(MathFn.COSH, f.child(), inputs, literals, sink);
+      case Sinh f -> () -> portOrCall(MathFn.SINH, f.child(), inputs, literals, sink);
+      case Cosh f -> () -> portOrCall(MathFn.COSH, f.child(), inputs, literals, sink);
       case Tanh f -> () -> call(MathFn.TANH, f.child(), inputs, literals, sink);
       case Log f -> () -> logOf(MathFn.LOG, 0.0, f.child(), inputs, literals, sink);
       case Log10 f -> () -> logOf(MathFn.LOG10, 0.0, f.child(), inputs, literals, sink);
@@ -195,6 +199,65 @@ final class VarkaMathCompiler {
   private static Optional<VarkaVectorIR> call(MathFn fn, Expression x, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
     return operand(x, inputs, literals, sink).map(v -> new MathUnary(fn, v));
+  }
+
+  /**
+   * {@code fn(x)} for the hyperbolic sine or cosine: the per-lane {@code Math} call, or under
+   * the function's flag ({@code mathPortSinh}, {@code mathPortCosh}) its fdlibm port,
+   * {@link VarkaMathPort#of}, {@code e_sinh.c}'s or {@code e_cosh.c}'s sequence as IR nodes
+   * inline in the kernel ({@code VARKA-357.md} 12.3). Where built, both answer the bits of
+   * Spark's call in every lane ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the
+   * choice is speed alone, and it is made here, where the node is built, never in the emitter:
+   * the port is another tree, so it keys apart from the call by construction. The call stays in
+   * four cases.
+   *
+   * <ul>
+   *   <li>Where the function's flag is off.</li>
+   *   <li>Where the port is not Spark's bits on this JVM
+   *   ({@link VarkaMathPort#answersSparksCall(MathFn)}): a JDK feature version other than 25.
+   *   It reads the running JVM, so each compile chooses for the host that runs the kernel.</li>
+   *   <li>Where the port's blends would box: the session's host runs every 64-bit mask as the
+   *   Vector API's Java fallback, x86 at two 64-bit lanes or fewer
+   *   ({@code DeclineSink.twoLaneMasksFallBack}, VARKA-636), or the options bake two 64-bit
+   *   lanes or fewer ({@code lanesOverride} 1 or 2), which boxes on every x86 host.</li>
+   *   <li>Where the port with its operand does not fit the budgets by itself: an explicit
+   *   {@code maxChainDepth} below its depth with the operand's, or {@code methodByteBudget} 0,
+   *   refuses it; the check builds the port over a table of its own, so a port not taken leaves
+   *   no literal in the kernel's. With {@code cse} off, a reference form, the port's shared
+   *   words are expanded at each use, into methods past the byte budget HotSpot compiles, so
+   *   the call stays there too.</li>
+   * </ul>
+   */
+  private static Optional<VarkaVectorIR> portOrCall(MathFn fn, Expression x,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return operand(x, inputs, literals, sink).map(v -> {
+      VarkaEmitOptions options = sink.options();
+      if (!flagged(fn, options) || !VarkaMathPort.answersSparksCall(fn)
+          || sink.twoLaneMasksFallBack() || bakesTwoLongLanes(options) || !options.cse()
+          || !VarkaLoopEmitter.fitsBudgets(
+              List.of(new VarkaMathPort(new VarkaMathPort.Table()).of(fn, v)), inputs.size(),
+              options)) {
+        return new MathUnary(fn, v);
+      }
+      return new VarkaMathPort(sink::longSlot).of(fn, v);
+    });
+  }
+
+  /** Whether the port flag of {@code fn} is on in {@code options}. */
+  private static boolean flagged(MathFn fn, VarkaEmitOptions options) {
+    return switch (fn) {
+      case SINH -> options.mathPortSinh();
+      case COSH -> options.mathPortCosh();
+      default -> false;
+    };
+  }
+
+  /**
+   * Whether {@code options} bake two 64-bit lanes or fewer: a {@code lanesOverride} of 1 or 2,
+   * the lane count of the kernel's drive lane, which is the long lane for a port.
+   */
+  private static boolean bakesTwoLongLanes(VarkaEmitOptions options) {
+    return options.lanesOverride() != 0 && options.lanesOverride() <= 2;
   }
 
   /** {@code fn(x, y)}, a per-lane call over the two double operands in Spark's order. */

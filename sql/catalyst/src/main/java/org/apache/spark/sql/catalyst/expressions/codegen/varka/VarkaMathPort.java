@@ -60,6 +60,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
@@ -955,5 +956,42 @@ public final class VarkaMathPort {
     r = blend(small, blend(hiBelow(absBits, HX_TINY_55), w1, add(lit(ONE), q)), r);
     // Line 59: x*x for a non-finite x.
     return blend(hiAtLeast(absBits, HX_NON_FINITE), mul(x, x), r);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Which port answers a function, and where it is Spark's bits
+  // -------------------------------------------------------------------------------------------
+
+  /**
+   * The port of {@code fn} over {@code x}: {@link #sinh} for {@code SINH}, {@link #cosh} for
+   * {@code COSH}. Any other function has no port here.
+   */
+  public VarkaVectorIR of(MathFn fn, VarkaVectorIR x) {
+    return switch (fn) {
+      case SINH -> sinh(x);
+      case COSH -> cosh(x);
+      default -> throw VarkaErrors.illegalArgument("no port of " + fn);
+    };
+  }
+
+  /** The JDK feature version these ports were compared with Spark's methods on. */
+  static final int PORTS_EXACT_ON_JDK = 25;
+
+  /**
+   * Whether the port of fn answers the bits of the method Spark's code calls on a JVM of
+   * feature version jdk on os.arch arch: sinh and cosh on JDK 25, where Math delegates to
+   * StrictMath (on JDK 26 Math.sinh has its own x86 routine); m8/PLAN.md 2.7.1 keeps every
+   * port off any other version. VARKA-357.md 12.3.4.
+   */
+  static boolean answersSparksCall(MathFn fn, int jdk, String arch) {
+    return switch (fn) {
+      case SINH, COSH -> jdk == PORTS_EXACT_ON_JDK;
+      default -> false;
+    };
+  }
+
+  /** {@link #answersSparksCall(MathFn, int, String)} for the running JVM. */
+  public static boolean answersSparksCall(MathFn fn) {
+    return answersSparksCall(fn, Runtime.version().feature(), VarkaHostIsa.host().arch());
   }
 }
