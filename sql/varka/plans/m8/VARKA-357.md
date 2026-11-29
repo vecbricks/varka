@@ -1687,7 +1687,7 @@ otherwise than its sheet.
   for `thresholdMoved` and `twoOneUlpOff`, L23 in two parts with its hinge tests in `TanhTest`,
   and no `nanLanesAreStrictMathInEveryJitMode`; 12.5.5 records each. Not yet in `nightly.yml`'s
   `all`. Left: the owner's 0.3.2 release.
-- 357b1 (29 November 2026, built on `varka-357b1-ports`, PR #<n> open): `VarkaMathPort.sinh`,
+- 357b1 (29 November 2026, built on `varka-357b1-ports`, PR #1878 open): `VarkaMathPort.sinh`,
   `cosh` and `expm1Core` from 12.3.1, `Fault.SPLIT_MOVED`, the constants and the 1993 notice;
   `VarkaMathPortSuite` gains `SINH` and `COSH` in `FUNCTIONS`, their fixed vectors and the two
   constants checks, and no test method, so its eleven tests run both. Result: `Failed 0, Errors 0`,
