@@ -27,17 +27,17 @@ import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.util.QueryExecutionListener
 
 /**
- * The decline of a projection that fuses in part under a row consumer (VARKA-613), over the
- * day-time baseline's table and the probe's four shapes: (a) `extract(DAY)` fused beside three
- * extracts of the same column on the row path, (b) the same with the three over another column,
- * (c) three fused arithmetic entries beside a residual extract of their column, and (d) the same
- * three beside a residual over other columns. Under a row consumer the shapes whose residual
- * entries outnumber their fused ones, a and b, plan Spark's own projection, the plan of the
- * session without Varka, and c and d keep their `VarkaColumnarToRowExec`; under a
- * columnar consumer, a `noop` write, every shape keeps its `VarkaProjectExec`. A projection that
- * fuses whole is unchanged. So the suite fails a rule that fires on an all-fused projection,
- * reaches a columnar consumer, or keeps a shape it should decline, at the unnamed emit level and
- * the named ones the runners and the laptop resolve; and both sessions answer every shape alike.
+ * The decline of a projection that fuses in part (VARKA-613), over the day-time baseline's table
+ * and the probe's four shapes: (a) `extract(DAY)` fused beside three extracts of the same column
+ * on the row path, (b) the same with the three over another column, (c) three fused arithmetic
+ * entries beside a residual extract of their column, and (d) the same three beside a residual
+ * over other columns. The shapes whose residual entries outnumber their fused ones, a and b,
+ * plan Spark's own projection, the plan of the session without Varka, under a row consumer and
+ * under a columnar one, a `noop` write; c and d keep their kernel, as a `VarkaColumnarToRowExec`
+ * under the first and a `VarkaProjectExec` under the second. A projection that fuses whole is
+ * unchanged. So the suite fails a rule that fires on an all-fused projection, or keeps a shape it
+ * should decline under either consumer, at the unnamed emit level and the named ones the runners
+ * and the laptop resolve; and both sessions answer every shape alike.
  */
 class VarkaPartialDeclineSuite extends QueryTest with VarkaSharedSessions {
 
@@ -113,7 +113,7 @@ class VarkaPartialDeclineSuite extends QueryTest with VarkaSharedSessions {
     executedPlan
   }
 
-  test("a projection that fuses in part under a row consumer is left to Spark when its " +
+  test("a row consumer's projection that fuses in part is left to Spark when its " +
       "residual entries outnumber its fused ones", PinsDefaults) {
     withTable {
       forEachLevel { _ =>
@@ -174,7 +174,7 @@ class VarkaPartialDeclineSuite extends QueryTest with VarkaSharedSessions {
   test("a declined projection over a declined projection leaves both to Spark", PinsDefaults) {
     withTable {
       // The blend over the output of shape b's projection, built by hand since the optimizer
-      // collapses two projections: both are residual-heavy, and both are under a row consumer.
+      // collapses two projections: both are residual-heavy, so the pre stage declines both.
       def projection(query: String): ProjectExec = varkaSpark.sql(query).queryExecution
         .sparkPlan.collectFirst { case p: ProjectExec => p }.get
       val inner0 = projection(shapes(1)._2)
@@ -188,9 +188,13 @@ class VarkaPartialDeclineSuite extends QueryTest with VarkaSharedSessions {
         case a: AttributeReference if byName.contains(a.name) => byName(a.name)
       }.asInstanceOf[NamedExpression]), inner)
       val pre = varkaSpark.withActive(VarkaColumnarRule.preColumnarTransitions(outer))
-      assert(pre.collect { case p: VarkaProjectExec => p }.size === 2, pre.treeString)
+      assert(varkaNodes(pre).isEmpty, pre.treeString)
+      // Varka nodes built by hand, as no stage now builds them, so the post stage's own
+      // guard (`projectionToRows`, `declinedChild`) is still run.
+      val handBuilt = varkaSpark.withActive(
+        VarkaProjectExec(outer.projectList, VarkaProjectExec(inner.projectList, scan)))
       val post = varkaSpark.withActive(
-        VarkaColumnarRule.postColumnarTransitions(ColumnarToRowExec(pre)))
+        VarkaColumnarRule.postColumnarTransitions(ColumnarToRowExec(handBuilt)))
       assert(varkaNodes(post).isEmpty, post.treeString)
       assert(post.isInstanceOf[ProjectExec] && post.children.head.isInstanceOf[ProjectExec],
         post.treeString)
@@ -205,11 +209,11 @@ class VarkaPartialDeclineSuite extends QueryTest with VarkaSharedSessions {
           Seq(("all fused", allFused, false),
             ("one heavy fused entry", heavyFusedOneEntry, false))) {
         withClue(title) {
-          // The classification the rule reads, made on the plan the pre stage builds.
+          // The classification the rule reads, on a node over the planner's projection.
           val planned = varkaSpark.sql(query).queryExecution.sparkPlan
-          val pre = varkaSpark.withActive(VarkaColumnarRule.preColumnarTransitions(planned))
-          val node = pre.collectFirst { case p: VarkaProjectExec => p }
-            .getOrElse(fail(s"the pre stage planned no Varka projection:\n${pre.treeString}"))
+          val project = planned.collectFirst { case p: ProjectExec => p }
+            .getOrElse(fail(s"no projection planned:\n${planned.treeString}"))
+          val node = varkaSpark.withActive(VarkaProjectExec(project.projectList, project.child))
           val options = VarkaColumnarToRowExec.emitOptions(node.sessionEmit)
           val reason = VarkaPartialDecline.reason(node.classification.get,
             node.projectList.asJava, options)
@@ -249,14 +253,20 @@ class VarkaPartialDeclineSuite extends QueryTest with VarkaSharedSessions {
     }
   }
 
-  test("a columnar consumer keeps every partial projection's kernel") {
+  test("a columnar consumer declines the same shapes and keeps the others' kernel",
+      PinsDefaults) {
     withTable {
       forEachLevel { _ =>
-        for ((title, query, _) <- shapes) {
+        for ((title, query, declines) <- shapes) {
           withClue(title) {
             val plan = writeToNoop(varkaSpark, query)
-            assert(plan.exists(_.isInstanceOf[VarkaProjectExec]), plan.treeString)
             assert(!plan.exists(_.isInstanceOf[VarkaColumnarToRowExec]), plan.treeString)
+            if (declines) {
+              assert(varkaNodes(plan).isEmpty, plan.treeString)
+              assert(shape(plan) === shape(writeToNoop(disabledSpark, query)), plan.treeString)
+            } else {
+              assert(plan.exists(_.isInstanceOf[VarkaProjectExec]), plan.treeString)
+            }
           }
         }
       }

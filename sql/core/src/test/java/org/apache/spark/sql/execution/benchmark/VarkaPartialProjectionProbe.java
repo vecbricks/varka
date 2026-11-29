@@ -27,24 +27,24 @@ import org.apache.spark.sql.execution.QueryExecution;
 import org.apache.spark.sql.execution.SparkPlan;
 import org.apache.spark.sql.execution.VarkaColumnarToRowExec;
 import org.apache.spark.sql.execution.VarkaFusionReport;
+import org.apache.spark.sql.execution.VarkaProjectExec;
 import org.apache.spark.sql.util.QueryExecutionListener;
 
 /**
- * The cost of a projection that fuses in part under a row consumer (VARKA-613), over the day-time
- * baseline's table at each null density, each query timed on both sessions. Four shapes tell the
- * candidate decline rules apart: (a) the baseline's blend, {@code extract(DAY)} fused beside
- * {@code HOUR}, {@code MINUTE} and {@code SECOND} of the same column on the row path; (b) the same
- * with the three residual extracts over the other column {@code dt2}; (c) three fused arithmetic
- * entries, {@code -dt}, {@code abs(dt)} and {@code dt * 3}, beside the residual {@code
- * extract(HOUR FROM dt)} of their column; and (d) the same three beside {@code make_dt_interval(i,
- * i2, i3)}, which reads none of their columns. The control is {@code extract(DAY FROM dt)} alone,
- * which fuses whole. Each query's plan on the Varka session is written to the results file with
- * the Varka node's line per entry, so the output shows each shape is the split it is named for.
- * The plan is the {@code noop} write's, the one the arms time: the decline rule of {@code
- * VarkaPartialDecline} reads the consumer, and a plain query's plan is a row consumer's, where a
- * residual-heavy shape declines that the write keeps fused. A diagnosis probe, not a baseline: its
- * output is committed under {@code sql/varka/plans/m8/results/}, and nothing checks its plans'
- * classes.
+ * The cost of a projection that fuses in part under a columnar consumer, a {@code noop} write
+ * (VARKA-613), over the day-time baseline's table at each null density, each query timed on both
+ * sessions. Four shapes tell the candidate decline rules apart: (a) the baseline's blend,
+ * {@code extract(DAY)} fused beside {@code HOUR}, {@code MINUTE} and {@code SECOND} of the same
+ * column on the row path; (b) the same with the three residual extracts over the other column
+ * {@code dt2}; (c) three fused arithmetic entries, {@code -dt}, {@code abs(dt)} and {@code dt *
+ * 3}, beside the residual {@code extract(HOUR FROM dt)} of their column; and (d) the same three
+ * beside {@code make_dt_interval(i, i2, i3)}, which reads none of their columns. The control is
+ * {@code extract(DAY FROM dt)} alone, which fuses whole. Each query's plan on the Varka session
+ * is written to the results file with the Varka node's line per entry, so the output shows each
+ * shape is the split it is named for.
+ * The plan is the {@code noop} write's, the one the arms time; a declined shape has no Varka node
+ * there, and the others list their entries. A diagnosis probe, not a baseline: its output is
+ * committed under {@code sql/varka/plans/m8/results/}, and nothing checks its plans' classes.
  */
 public class VarkaPartialProjectionProbe extends VarkaSqlBenchmarkBase {
 
@@ -77,6 +77,9 @@ public class VarkaPartialProjectionProbe extends VarkaSqlBenchmarkBase {
     var out = new StringBuilder(plan.treeString());
     for (SparkPlan p : operators(plan)) {
       if (p instanceof VarkaColumnarToRowExec node) {
+        out.append("  entries: ").append(VarkaFusionReport.lines(node.classification(),
+            node.projectList(), node.child().output()).mkString("; ")).append('\n');
+      } else if (p instanceof VarkaProjectExec node) {
         out.append("  entries: ").append(VarkaFusionReport.lines(node.classification(),
             node.projectList(), node.child().output()).mkString("; ")).append('\n');
       }

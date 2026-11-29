@@ -59,9 +59,12 @@ import org.apache.spark.sql.vectorized.ArrowColumnVector
  *  - after transitions, a to-row transition that did get inserted above such a node is fused with
  *    it into a [[VarkaColumnarToRowExec]], which runs the same kernels and converts their output
  *    to rows in one node. That is the plan a row consumer got before this two-stage split existed,
- *    unchanged, except that a projection whose residual entries outnumber its fused ones is left
- *    to Spark there ([[VarkaPartialDecline]]), since only there is the consumer known to want
- *    rows.
+ *    unchanged.
+ *
+ * A projection that fuses in part and whose residual entries outnumber and outweigh its fused
+ * ones ([[VarkaPartialDecline]]) gets no Varka node under any consumer: the pre stage leaves it
+ * to Spark, where the transition rule gives it rows as it would without Varka, and the post
+ * stage leaves one it meets as it is.
  *
  * The post stage also still matches a plain projection over a to-row transition, for a projection
  * the pre stage did not see - another columnar rule may have introduced it, and post rules run in
@@ -74,11 +77,19 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
       plan.transformUp {
         case project @ ProjectExec(projectList, child)
             if isVarkaEligible(projectList, child.output) =>
-          if (child.supportsColumnar) {
-            VarkaProjectExec(projectList, child)
-          } else {
+          if (!child.supportsColumnar) {
             leftToSpark("projection", child)
             project
+          } else {
+            // A residual-heavy partial projection is left to Spark under every consumer
+            // (`VarkaPartialDecline`); the consumer is not known yet, so this decides for all.
+            val session = VarkaSessionEmit.of(SQLConf.get)
+            if (partialDecline(compilePartial(projectList, child.output, session), projectList,
+                session).isDefined) {
+              project
+            } else {
+              VarkaProjectExec(projectList, child)
+            }
           }
         // A projection that only narrows a Varka filter's output. It fuses nothing, so the
         // arm above declines it, and the node that performs it decides where the plan's row
@@ -110,15 +121,16 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
             if isForwardedNarrowing(projectList, filter.output) =>
           VarkaFilterColumnarToRowExec(filter.condition, filter.child, Some(projectList),
             filter.wholeCondition, filter.sessionEmit)
-        // A projection that fuses in part is left whole to Spark under a row consumer when its
-        // residual entries outnumber its fused ones (`VarkaPartialDecline`): Spark's projection
-        // over its child's rows (`declinedChild`).
+        // The pre stage asked `VarkaPartialDecline` before it built this node; `projectionToRows`
+        // asks again, for a node built elsewhere, and gives a declined one Spark's projection
+        // over its child's rows.
         case ColumnarToRowExec(varka: VarkaProjectExec) => projectionToRows(varka)
         case ColumnarToRowExec(varka: VarkaFilterExec) =>
           VarkaFilterColumnarToRowExec(varka.condition, varka.child,
             wholeCondition = varka.wholeCondition, sessionEmit = varka.sessionEmit)
         // The same decline guards this arm, which a declined projection reaches as
-        // `ProjectExec(ColumnarToRowExec(child))` on any later pass: it stays the projection.
+        // `ProjectExec(ColumnarToRowExec(child))` or over its columnar child: it stays the
+        // projection.
         case project @ ProjectExec(projectList, child)
             if isVarkaEligible(projectList, child.output) =>
           val columnarChild = child match {
@@ -259,9 +271,10 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
       VarkaColumnarToRowExec.emitOptions(session), session.admission).toScala
 
   /**
-   * A Varka projection under a row consumer: Spark's projection when the rule declines it, else
-   * its row node. A declined projection's own child may be a Varka projection, which the
-   * transition rule never wrapped, so [[declinedChild]] asks again there.
+   * A Varka projection under a row consumer, one the pre stage did not build: Spark's projection
+   * when the rule declines it, else its row node. A declined projection's own child may be a
+   * Varka projection, which the transition rule never wrapped, so [[declinedChild]] asks again
+   * there.
    */
   private def projectionToRows(varka: VarkaProjectExec): SparkPlan =
     partialDecline(varka.classification.toScala, varka.projectList, varka.sessionEmit) match {
@@ -289,7 +302,7 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
   }
 
   /**
-   * Why a projection, classified as `partial`, is left whole to Spark under a row consumer, or
+   * Why a projection, classified as `partial`, is left whole to Spark under every consumer, or
    * None when it keeps its kernel ([[VarkaPartialDecline]]). The reason is logged at DEBUG, as a
    * filter left to Spark is: the plan holds no Varka node to show it in `EXPLAIN`.
    */
