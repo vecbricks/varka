@@ -1,5 +1,7 @@
 # Investigating PR CI Failures
 
+A branch of `vecbricks/varka`, the fork Varka lives in: read `sql/varka/.agents/ci-triage.md` instead of this file.
+
 Enumerate all failing check runs first, then drill into each by type. Do not assume a single failure: a PR can fail tests, linters, and the build at once, and these surface through different channels.
 
 Step 1 — Get the fork owner and the latest commit SHA of the PR:

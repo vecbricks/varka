@@ -64,8 +64,10 @@ The cases it refuses are in `plans/README.md`, "A task's plan file".
    `configuration|module|suite,suite,...`. A *bin* is one CI job, named "Option matrix: <bin>"
    (`b021`), that runs several units, two at a time. The definitions are in the header of
    `dev/varka_matrix_bins.py`.
-2. Find the failing unit. The "Option matrix: report" job's summary lists each configuration's
-   result. The red bin's artifact `varka-option-matrix-<bin>`
+2. Find the failing unit. A failed step that is no test (a straggler, a download, a cancel), the
+   `gh` commands for a branch's runs and a worked skip: `.agents/ci-triage.md`. The "Option
+   matrix: report" job's summary lists each configuration's result. The red bin's artifact
+   `varka-option-matrix-<bin>`
    (`gh run download <run id> -R <repo> -n varka-option-matrix-<bin>`, `<repo>` the one in the
    run link `matrix-link.sh` posts on the pull request: `vecbricks/varka` or the fork; its runs:
    `gh run list -R <repo> --workflow varka-option-matrix.yml`) holds
@@ -109,6 +111,8 @@ Each line names when to read a file; the file holds the rules for that case.
   incubator-module or Class-File API type across a module or into Scala: read `.agents/java.md`.
 - Before citing or adding a paper under `papers/`: read `.agents/papers.md`.
 - Before merging, or when master's run is red: read `.agents/master-green.md`.
+- Before reading a red CI run of a Varka branch: read `.agents/ci-triage.md`.
+- Before reviewing a branch, your own or another's: read `.agents/review.md`.
 - Before you look for, run or add a `dev/varka*` tool: read `.agents/tools.md`, the index of
   them all. The scripts that gate, push and watch a pull request are in `dev/varka_ops/`; read
   its `INDEX.md` and `AGENTS.md` first. Worktrees are listed and the merged ones removed with
@@ -244,12 +248,13 @@ loads, benchmarks. So:
 * **Before naming a branch, writing a pull request's title, pushing or merging: read
   `.agents/pull-requests.md`** (the remotes, branch names, title forms, the gate, who merges).
 * **Review your own diff before opening the pull request**, with the review the owner runs
-  (`/code-review high` on the diff), fix every finding you verify, and say in the description
-  what the review found and what you changed. On 13 October 2026 six pull requests were reviewed
-  after their CI, and every one had seven to ten findings - a suite that could overwrite Spark's
-  golden files, a circular fault check, a benchmark that split shapes unlike the compiler, a tier
-  witness that dropped traps - each costing a second CI round and a second agent run. The owner's
-  review after CI is then the second look, not the first.
+  (`/code-review high` on the diff, however small it looks: `.agents/review.md`), fix every
+  finding you verify, and say in the description what the review found and what you changed. On
+  13 October 2026 six pull requests were reviewed after their CI, and every one had seven to ten
+  findings - a suite that could overwrite Spark's golden files, a circular fault check, a
+  benchmark that split shapes unlike the compiler, a tier witness that dropped traps - each
+  costing a second CI round and a second agent run. The owner's review after CI is then the
+  second look, not the first.
 * **A pull request stays under 1000 changed lines** of hand-written files - source, plans and
   notes, and hand-curated data such as `census_curated.txt` - added plus removed against its merge
   base. Generated and results files, the papers under `sql/varka/papers/` and the `READING_*.md`

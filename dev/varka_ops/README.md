@@ -35,9 +35,9 @@ arguments.
    `VarkaEmitOption.java`, `VarkaEmitOptions.java` or `VarkaMatrixRuns.java` name (below). On
    success either mode stamps HEAD in `stamps/<worktree-dir>` and appends it, with the mode
    (`smoke`, `full`, `merge-only` or `tree-equal:<sha>`), to that file's `.history`.
-2. **Review.** `/code-review high` on the branch, one triaged fix round, then
-   `mark-reviewed.sh <worktree> high [findings-file]`, which stamps the reviewed HEAD. A fix
-   commit makes the gate's stamp stale, so gate again after it.
+2. **Review.** `/code-review high` on the branch, however small the diff, one triaged fix
+   round, then `mark-reviewed.sh <worktree> high [findings-file]`, which stamps the reviewed
+   HEAD. A fix commit makes the gate's stamp stale, so gate again after it.
 3. **Push.** `open-pr.sh` for a new pull request, `push-ci.sh` for a fix push with CI, and
    `push-no-ci.sh` for a push whose CI is not wanted yet. All three refuse a head without both
    stamps. `review-covers.sh` decides whether the review still covers HEAD: only merges and the
