@@ -492,19 +492,19 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
   }
 
   test("the fixture holds every column of coverage.json its draws read, at its type") {
-    // The draws leave out the rows over a BOOLEAN, narrow or DECIMAL column
+    // The draws leave out the rows over a DECIMAL column
     // (`VarkaSparkFuzz.leftOut`), so the fixture builds only the other columns, by design.
     val wanted =
       VarkaCoverageRows.columns(getWorkspaceFilePath("sql", "varka", "coverage.json"))
         .filterNot(a => leftOut(a.name))
     val schema =
-      spark.sql(fixtureSql(drawData(new Random(495), 1, safe = true))).schema
+      spark.sql(fixtureSql(drawData(new Random(495), 1, safe = true, None, new Random(496)))).schema
     wanted.foreach { a =>
       assert(schema.find(_.name == a.name).map(_.dataType) === Some(a.dataType),
         s"fixture.${a.name}")
     }
     // The count guards the filter: one that left out every column would pass the loop above.
-    assert(wanted.size === 18, s"${wanted.map(_.name).mkString(" ")}: the columns the draws " +
+    assert(wanted.size === 24, s"${wanted.map(_.name).mkString(" ")}: the columns the draws " +
       "read changed (the table or `VarkaSparkFuzz.leftOut`); update the count with them")
   }
 
