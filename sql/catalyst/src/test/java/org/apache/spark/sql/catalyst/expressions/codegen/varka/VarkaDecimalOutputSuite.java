@@ -204,9 +204,9 @@ public final class VarkaDecimalOutputSuite {
   }
 
   @Test
-  @DisplayName("an output whose type passes 18 digits is the lane pair's: where the pair has no "
-      + "form of its value yet, it declines naming that form's row, 359's rescale or 360's sum, "
-      + "and a sum of two 64-bit values at one scale is stored from its two words")
+  @DisplayName("an output whose type passes 18 digits is the lane pair's: a choice or a sum "
+      + "whose operand is rescaled up past a long is stored over a constant WideMul, and a sum of "
+      + "two 64-bit values at one scale from its two words")
   void wideOutputDeclines() {
     var wide = new DecimalType(18, 0);
     for (Shape s : List.of(new Shape("coalesce(a, b)", wide, D18),
@@ -214,11 +214,11 @@ public final class VarkaDecimalOutputSuite {
       List<Attribute> columns = columns(s);
       Expression e = VarkaSqlResolve.parse(s.sql(), seq(columns));
       assertTrue(((DecimalType) e.dataType()).precision() > 18, () -> s + ": " + e.dataType());
-      String reason = decline(e, columns);
-      // The pair builds no rescale up past a long (row 359's comparison form widens only at one
-      // scale, and row 360's sum rescales an operand only within a long), so each shape declines
-      // naming its value's row.
-      assertTrue(reason.matches("(?s).*\\b(359|360)\\b.*"), () -> s + ": " + reason);
+      // The rescale up past a long is a WideMul (VARKA-360b2), so the options are DEEP.
+      CompiledVarkaProjection rescaled = VarkaExpressionCompiler.compile(out(e), seq(columns),
+          VarkaDecimalPairSuite.DEEP).orElseThrow(() -> new AssertionError(s + " does not fuse"));
+      assertInstanceOf(VarkaVectorIR.InterleaveDecimal.class, rescaled.outputs().get(0),
+          () -> rescaled.toString());
     }
     // DECIMAL(18, 2) + DECIMAL(18, 2) is DECIMAL(19, 2), the pair's sum (VARKA-360), whose
     // answers VarkaDecimalPairSuite.storedSumsAndDifferences holds to Spark.

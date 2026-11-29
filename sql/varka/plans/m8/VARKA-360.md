@@ -747,6 +747,35 @@ the test of the decline above, which goes: the forms it held fuse, and
    row 597, which owned the decline in the readers, moved to milestone 10 (`m10/SCOPE.md` item
    140).
 
+### 10.6 360b2: the rescales (28 November 2026)
+
+Built as the sheet of `VARKA-360.md` 11.5 writes it, first on a local branch stacked on 360b1
+and the three pieces of 360a (11.1), then applied to master once those merged (#1834, #1856,
+#1829), so its counted size is read against master.
+
+- **What fuses.** Every class U sum: `uncappedSum` is the type rule alone. An operand of a smaller
+  scale is rescaled by `wideRescale` (a 64-bit value or a `BIGINT` under coercion's cast, by at
+  most `10^18`, both words of one `WideMul`), `longTimesTwoWords` (a 64-bit value by `10^19` to
+  `10^37`, the constant's two words) or `pairTimesWord` (a pair by at most `10^18`). The
+  infallible rescaling cast into a pair goes through the same `atPairScale`, and `bigintPair`
+  rescales a `BIGINT` cast into a type of 19 integral digits, to a scale of 19. A pair rescaled
+  by more than 18 digits declines by name, and every form that builds a `WideMul` declines with
+  `TWO_LANE_WIDE_REASON` under the two-lane admission, `bigintPair`'s rescale included (11.3
+  decision 4: each new arm).
+- **The reasons** moved as step 4's table says. One ordering the table did not state: a rescale
+  that keeps every digit is no longer a reason of its own beside an arithmetic, so in
+  `wideReason` the rows of the arithmetic below a choice (`wideArithmeticBelow`) come before the
+  rescale's two-words text; `IF(a > b, a * b, x) > 0.0000` names row 361 where it named rows 359
+  and 360.
+- **Tests.** `VarkaDecimalPairSuite` 24 to 28, `VarkaTwoLaneConditionSuite` 9 to 10. Expectations
+  of a decline that now fuses moved by the table, each to a compile under `DEEP`:
+  `VarkaDecimalOutputSuite.wideOutputDeclines`, `VarkaDecimalInSuite.wideCommonType`,
+  `VarkaDecimalArithmeticSuite` (the type-rule sweep's `pairSum` is the rule alone, as on the old
+  branch), `VarkaDecimalValueSuite` (`nineteenDigitsFuse`, `wideChoiceOfARescaleFuses`, the null
+  family's `nullif(a, e) IS NULL`, and the lowering cast's rows 350 and 364). Test 6 asserts
+  that a rescaling cast under `CAST(... AS BIGINT)` declines with the reason the uncapped sum
+  gives there (row 364's integral cast), and that under a negation both fuse.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New section, written on 28 November 2026 by a planner that built nothing. Sections 0 to 10 above
