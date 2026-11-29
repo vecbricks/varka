@@ -774,7 +774,7 @@ generated plan.
 | G4 nanoseconds | 660 to 662, 673 to 675, 681 and 699 |
 | G5 cheaper models | 653, 696, 658, 659, 590, the fan-out rows (667 to 669 and 672 to 674), the library's functions (679), and 642 and 646 under them |
 | G6 the post | 676 |
-| G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers (its speed is the owner's question there), and a benchmark section in every `TIMESTAMP_LTZ` row |
+| G7 speed | 655, 678, 657, 685 to 687, 689, 691, 692, 680, 712 for the Arm host's answers, 713 for the two-lane shapes' speed on Arm, and a benchmark section in every `TIMESTAMP_LTZ` row |
 
 ### 3.2 What the carried rows hold
 
