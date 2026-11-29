@@ -83,6 +83,15 @@ public final class VarkaDecimalPairSuite {
   private static final BigInteger TWO_63 = BigInteger.ONE.shiftLeft(63);
   private static final BigInteger TWO_64 = BigInteger.ONE.shiftLeft(64);
 
+  /** The options of a kernel test of a wide decimal shape. A tree deeper than the long
+   *  lane's cap of 16 (VARKA-360.md 11.3 decision 5); more than MAX_FUSED_NODES = 64
+   *  distinct ops, the emitter's cap on a kernel where the byte budget is off (the matrix
+   *  configuration methodByteBudget=0); and a body past the method budget where sharing
+   *  is off (cse=false). #1798's suites pin the last two for the same reasons. */
+  static final VarkaEmitOptions DEEP = VarkaMatrixRuns.BASE.withMaxChainDepth(64)
+      .withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget())
+      .withCse(VarkaEmitOptions.DEFAULTS.cse());
+
   /** A row of the two columns: each one's unscaled value, or null. */
   private record Row(BigInteger a, BigInteger b) { }
 
@@ -160,7 +169,7 @@ public final class VarkaDecimalPairSuite {
    * {@code b} at {@code lanes}, and returns per row 1, 0, or null where it is unknown.
    */
   private static Long[] answers(CompiledVarkaPredicate compiled, List<Row> rows, DecimalType ta,
-      DecimalType tb, int lanes) {
+      DecimalType tb, VarkaEmitOptions options, int lanes) {
     var fused = compiled.fused();
     assertEquals(1, fused.outputs().size());
     long[] lits = new long[fused.longLiterals().size()];
@@ -170,7 +179,7 @@ public final class VarkaDecimalPairSuite {
     VarkaVectorIR root = new CondValue((Cond) fused.outputs().get(0), LaneType.LONG);
     List<Integer> ordinals = fused.inputOrdinals();
     var emitted = VarkaEmitterFixtures.emit(List.of(root), ordinals.size(), lits.length,
-        VarkaMatrixRuns.BASE.withLanesOverride(lanes));
+        options.withLanesOverride(lanes));
     VarkaFusedKernel kernel = VarkaEmitterFixtures.load(emitted).kernel();
     int length = rows.size();
     int inputs = ordinals.size();
@@ -219,20 +228,30 @@ public final class VarkaDecimalPairSuite {
    * their own.
    */
   private static void check(String sql, DecimalType ta, DecimalType tb) {
+    check(sql, ta, tb, VarkaMatrixRuns.BASE);
+  }
+
+  private static void check(String sql, DecimalType ta, DecimalType tb,
+      VarkaEmitOptions options) {
     List<Attribute> columns =
         List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
-    CompiledVarkaPredicate compiled = compile(sql, columns);
-    Expression bound = VarkaSqlResolve.bind(
-        VarkaSqlResolve.replaced(VarkaSqlResolve.parse(sql, seq(columns))), seq(columns));
+    Expression e = VarkaSqlResolve.parse(sql, seq(columns));
+    CompiledVarkaPredicate compiled = VarkaExpressionCompiler.compilePredicate(e, seq(columns),
+            options, VarkaAdmission.NO_HOST_REFUSAL)
+        .orElseThrow(() -> new AssertionError(sql + " does not fuse: "
+            + VarkaExpressionCompiler.explainPredicate(e, seq(columns), options,
+                VarkaAdmission.NO_HOST_REFUSAL)));
+    assertTrue(compiled.residualConjuncts().isEmpty(), () -> sql + " leaves a residual");
+    Expression bound = VarkaSqlResolve.bind(VarkaSqlResolve.replaced(e), seq(columns));
     for (List<Row> rows : List.of(rows(ta, tb), denseRows(ta, tb))) {
-      checkRows(sql, compiled, bound, rows, ta, tb);
+      checkRows(sql, compiled, bound, rows, ta, tb, options);
     }
   }
 
   private static void checkRows(String sql, CompiledVarkaPredicate compiled, Expression bound,
-      List<Row> rows, DecimalType ta, DecimalType tb) {
+      List<Row> rows, DecimalType ta, DecimalType tb, VarkaEmitOptions options) {
     for (int lanes : WIDTHS) {
-      Long[] got = answers(compiled, rows, ta, tb, lanes);
+      Long[] got = answers(compiled, rows, ta, tb, options, lanes);
       for (int i = 0; i < rows.size(); i++) {
         Row r = rows.get(i);
         Object spark = bound.eval(new GenericInternalRow(new Object[] {decimal(r.a(), ta),
@@ -564,14 +583,13 @@ public final class VarkaDecimalPairSuite {
   }
 
   @Test
-  @DisplayName("two wide scales decline naming the rescale's rows: up 360's, down 363's")
+  @DisplayName("two wide scales compare by the rescale up, and decline naming row 363 where "
+      + "the common type cuts a scale")
   void unequalScalesDecline() {
-    record Case(DecimalType ta, DecimalType tb, String row) { }
-    for (Case c : List.of(new Case(new DecimalType(20, 2), new DecimalType(20, 4), "360"),
-        new Case(new DecimalType(38, 10), new DecimalType(38, 2), "363"))) {
-      String reason = decline("a < b", c.ta(), c.tb());
-      assertTrue(reason.contains(c.row()), () -> c + ": " + reason);
-    }
+    // DECIMAL(22, 4) keeps every digit of both, so coercion's cast up is pair's rescale.
+    check("a < b", new DecimalType(20, 2), new DecimalType(20, 4), DEEP);
+    String reason = decline("a < b", new DecimalType(38, 10), new DecimalType(38, 2));
+    assertTrue(reason.contains("363"), reason);
   }
 
   /** Runs {@code body} with {@code spark.sql.ansi.enabled} set to {@code ansi}. */
@@ -629,7 +647,7 @@ public final class VarkaDecimalPairSuite {
 
   @Test
   @DisplayName("a 64-bit operand or a constant of a smaller scale is rescaled within a long, then "
-      + "sign-extended into the sum; one whose rescale leaves the long declines naming row 360")
+      + "sign-extended into the sum; one whose rescale leaves the long takes a constant WideMul")
   void narrowOperandsRescaled() {
     record Types(DecimalType ta, DecimalType tb) { }
     for (Types t : List.of(new Types(new DecimalType(20, 2), new DecimalType(9, 0)),
@@ -643,11 +661,9 @@ public final class VarkaDecimalPairSuite {
         });
       }
     }
-    String past = decline("a + b > a", new DecimalType(20, 2), new DecimalType(17, 0));
-    assertTrue(past.contains("WideMul, row 360"), past);
-    String bigint = decline("CAST(a AS BIGINT) + b > b", new DecimalType(9, 0),
-        new DecimalType(20, 2));
-    assertTrue(bigint.contains("360"), bigint);
+    // A rescale past a long, of a 64-bit decimal and of a BIGINT, is a WideMul (rescaledSums).
+    check("a + b > a", new DecimalType(20, 2), new DecimalType(17, 0), DEEP);
+    check("CAST(a AS BIGINT) + b > b", new DecimalType(9, 0), new DecimalType(20, 2), DEEP);
   }
 
   @Test
@@ -665,7 +681,7 @@ public final class VarkaDecimalPairSuite {
   }
 
   @Test
-  @DisplayName("a wide sum Spark caps at 38 digits, or over two scales, declines naming its rows")
+  @DisplayName("a wide sum Spark caps at 38 digits declines naming its rows")
   void cappedAndRescaledSumsDecline() {
     var t38 = new DecimalType(38, 2);
     for (String sql : List.of("a + b < b", "try_subtract(a, b) > b", "(a + b) IS NULL")) {
@@ -676,8 +692,6 @@ public final class VarkaDecimalPairSuite {
     var t3810 = new DecimalType(38, 10);
     String worked = decline("a + b > a", t3810, t3810);
     assertTrue(worked.contains("rows 360 and 363"), worked);
-    String rescaled = decline("a - b < 0", new DecimalType(20, 2), new DecimalType(20, 4));
-    assertTrue(rescaled.contains("360"), rescaled);
   }
 
   /**
@@ -767,52 +781,130 @@ public final class VarkaDecimalPairSuite {
 
   @Test
   @DisplayName("a wide sum as an output declines where it declines under a comparison: capped at "
-      + "38 digits, where it could overflow, and over an operand rescaled past a long")
+      + "38 digits, where it could overflow")
   void cappedAndRescaledSumsDeclineAsOutputs() {
     var t38 = new DecimalType(38, 2);
     for (String sql : List.of("a + b", "a - b", "try_add(a, b)", "-(a + b)")) {
       String reason = outputDecline(sql, t38, t38);
       assertTrue(reason.contains("rows 360 and 363"), () -> sql + ": " + reason);
     }
-    String rescaled = outputDecline("a - b", new DecimalType(20, 2), new DecimalType(20, 4));
-    assertTrue(rescaled.contains("360"), rescaled);
-    String past = outputDecline("a + b", new DecimalType(20, 2), new DecimalType(17, 0));
-    assertTrue(past.contains("WideMul, row 360"), past);
-    String bigint = outputDecline("CAST(a AS BIGINT) + b", new DecimalType(9, 0),
-        new DecimalType(20, 2));
-    assertTrue(bigint.contains("360"), bigint);
   }
 
+  /**
+   * The rescales up of class U (`VARKA-360.md` 11.3 decision 6): a pair by one limb and by two,
+   * a 64-bit value by one limb, by two and by both words of {@code 10^25} and {@code 10^36},
+   * each form under a comparison and stored, held to Spark's own expression under ANSI and
+   * LEGACY. Every operand's bound leaves the rescale no room to wrap, so the word edges and the
+   * bounds themselves are among the rows.
+   */
   @Test
-  @DisplayName("a wide sum over an operand rescaled past a long declines with one reason, the "
-      + "constant WideMul's, bare and under a negation, abs, a cast or a null test")
-  void rescaledSumsDeclineWithOneReason() {
+  @DisplayName("a wide sum over an operand of a smaller scale rescales it by a constant WideMul "
+      + "and answers as Spark's: a pair by one limb or two, a 64-bit value by up to 10^36")
+  void rescaledSums() {
     record Types(DecimalType ta, DecimalType tb) { }
-    // A wide operand beside one whose rescale leaves the long, and two 64-bit operands.
-    for (Types t : List.of(new Types(new DecimalType(20, 2), new DecimalType(17, 0)),
-        new Types(new DecimalType(18, 2), new DecimalType(18, 0)))) {
-      String bare = decline("a + b > a", t.ta(), t.tb());
-      assertTrue(bare.contains("takes a constant WideMul, row 360's"), () -> t + ": " + bare);
-      for (String sql : List.of("-(a + b) > 0", "abs(a + b) > 0", "(a + b) IS NULL",
-          "CAST(a + b AS DECIMAL(38, 2)) > 0")) {
-        assertEquals(bare, decline(sql, t.ta(), t.tb()), () -> t + ": " + sql);
-      }
-      for (String sql : List.of("a + b", "-(a + b)")) {
-        assertEquals(bare, outputDecline(sql, t.ta(), t.tb()), () -> t + ": " + sql);
+    var forms = List.of("a + b", "a - b", "b - a", "try_add(a, b)", "-(a - b)");
+    for (Types t : List.of(new Types(new DecimalType(20, 2), new DecimalType(20, 4)),
+        new Types(new DecimalType(20, 0), new DecimalType(19, 12)),
+        new Types(new DecimalType(18, 0), new DecimalType(18, 4)),
+        new Types(new DecimalType(18, 2), new DecimalType(20, 4)),
+        new Types(new DecimalType(18, 0), new DecimalType(20, 12)),
+        new Types(new DecimalType(5, 0), new DecimalType(30, 25)),
+        new Types(new DecimalType(1, 0), new DecimalType(37, 36)))) {
+      for (boolean ansi : new boolean[] {true, false}) {
+        inMode(ansi, () -> {
+          for (String sql : forms) {
+            check(sql + " < a", t.ta(), t.tb(), DEEP);
+            checkStored(sql, t.ta(), t.tb(), DEEP);
+          }
+        });
       }
     }
   }
 
   @Test
-  @DisplayName("a BIGINT cast into a wide decimal of nonzero scale names the constant WideMul, "
-      + "and row 350's guard as well where fewer than 19 integral digits let it overflow")
-  void bigintRescaleNamesItsRows() {
-    var t = new DecimalType(9, 0);
-    String guarded = outputDecline("CAST(CAST(a AS BIGINT) AS DECIMAL(20, 5))", t, t);
-    assertTrue(guarded.contains("row 360's constant WideMul")
-        && guarded.contains("row 350's guard"), guarded);
-    String exact = outputDecline("CAST(CAST(a AS BIGINT) AS DECIMAL(38, 5))", t, t);
-    assertTrue(exact.contains("row 360's constant WideMul") && !exact.contains("350"), exact);
+  @DisplayName("a BIGINT rescaled into the pair answers as Spark's, in a sum and cast alone to a "
+      + "scale of up to 19, and with fewer than 19 integral digits declines naming row 350")
+  void bigintRescales() {
+    var whole = new DecimalType(18, 0);
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> {
+        for (DecimalType tb : List.of(new DecimalType(9, 2), new DecimalType(18, 4),
+            new DecimalType(20, 2))) {
+          for (String sql : List.of("CAST(a AS BIGINT) + b", "b - CAST(a AS BIGINT)")) {
+            checkStored(sql, whole, tb, DEEP);
+          }
+        }
+        for (String sql : List.of("CAST(CAST(a AS BIGINT) AS DECIMAL(38, 19))",
+            "CAST(CAST(a AS BIGINT) AS DECIMAL(30, 4))")) {
+          checkStored(sql, whole, whole, DEEP);
+        }
+      });
+    }
+    String fewer = outputDecline("CAST(CAST(a AS BIGINT) AS DECIMAL(20, 5))", whole, whole);
+    assertEquals("a BIGINT cast into a decimal with fewer than 19 integral digits can overflow, "
+        + "which takes row 350's guard", fewer);
+  }
+
+  @Test
+  @DisplayName("an infallible rescaling cast into a wide decimal answers as Spark's stored and "
+      + "compared, and one that lowers the scale of a wide value declines naming rows 350 and 364")
+  void rescalingCasts() {
+    record Rescale(String sql, DecimalType from, DecimalType to) { }
+    for (Rescale c : List.of(
+        new Rescale("CAST(a AS DECIMAL(38, 10))", new DecimalType(18, 4),
+            new DecimalType(38, 10)),
+        new Rescale("CAST(a AS DECIMAL(36, 29))", new DecimalType(16, 9),
+            new DecimalType(36, 29)),
+        new Rescale("CAST(a AS DECIMAL(38, 4))", new DecimalType(20, 2),
+            new DecimalType(38, 4)))) {
+      checkStored(c.sql(), c.from(), c.to(), DEEP);
+      check(c.sql() + " < b", c.from(), c.to(), DEEP);
+    }
+    var t382 = new DecimalType(38, 2);
+    String want = "rows 350 and 364's";
+    String stored = outputDecline("CAST(a AS DECIMAL(38, 4))", t382, t382);
+    assertTrue(stored.contains(want), stored);
+    String compared = decline("CAST(a AS DECIMAL(38, 4)) < 0", t382, t382);
+    assertTrue(compared.contains(want), compared);
+  }
+
+  @Test
+  @DisplayName("with the bitmap validity pass off, a stored sum over a rescaled pair has both "
+      + "words valid on the same rows (validityOrFirst either way)")
+  void rescaledSumsWithoutTheBitmapPass() {
+    // The rescale's words are WideMul's and the high word's correction terms: each must be null
+    // exactly where the low word is, as storedSumsWithoutTheBitmapPass holds for the carry.
+    for (boolean first : new boolean[] {false, true}) {
+      VarkaEmitOptions options = DEEP.toBuilder().validityByBitmap(false)
+          .denseValidityOnce(false).validityOrFirst(first).build();
+      for (String sql : List.of("a + b", "a - b", "b - a", "try_add(a, b)", "-(a - b)")) {
+        checkStored(sql, new DecimalType(20, 2), new DecimalType(20, 4), options);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("the null test of a BIGINT cast into the pair declines: its validity is left to the "
+      + "row engine")
+  void bigintCastNullTestDeclines() {
+    var whole = new DecimalType(18, 0);
+    assertEquals("the validity of a cast to a decimal from a BIGINT is left to the row engine "
+        + "(row 350's integral sources)",
+        decline("CAST(CAST(a AS BIGINT) AS DECIMAL(20, 0)) IS NULL", whole, whole));
+  }
+
+  @Test
+  @DisplayName("a rescaling cast into a wide decimal under a consumer of one long declines as an "
+      + "uncapped sum does there, and fuses under a negation as the sum does")
+  void oneReasonForAOneLongConsumer() {
+    var t = new DecimalType(18, 4);
+    var tb = new DecimalType(30, 10);
+    String sum = outputDecline("CAST(a + b AS BIGINT)", t, tb);
+    assertTrue(!sum.equals("fused"), sum);
+    assertEquals(sum, outputDecline("CAST(CAST(a AS DECIMAL(38, 10)) AS BIGINT)", t, tb));
+    for (String sql : List.of("-CAST(a AS DECIMAL(38, 10)) > 0", "-(a + b) > 0")) {
+      check(sql, t, new DecimalType(30, 10), DEEP);
+    }
   }
 
   @Test

@@ -670,11 +670,13 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
             + " has no cast type, so its cast section has nothing to cast to"));
         // A decimal value within 18 digits is an output through the decimal store (VARKA-348b),
         // a value root and no condition, so it fuses whole in either session: the choice at
-        // precisions 9 and 18, and the cast from 9 to DECIMAL(18, 4), which only rescales.
+        // precisions 9 and 18, and the cast from 9 to DECIMAL(18, 4), which only rescales. The
+        // cast from 18 to DECIMAL(38, 10) is an infallible rescale into the pair (VARKA-360b2),
+        // stored as the pair's choice is.
         boolean longLane = p.precision() <= 18;
         out.add(new Section(type + " cast to " + castTo + ", " + density,
             "SELECT CAST(" + x + " AS " + castTo + ") AS a FROM varka_decimal",
-            p.precision() == 9 ? Fusion.WHOLE : Fusion.NONE));
+            p.precision() == 9 ? Fusion.WHOLE : p.precision() == 18 ? fusedFilter : Fusion.NONE));
         // Past 18 digits the choice as an output fuses over the lane pair's words and its store
         // (VARKA-359), and declines at two long lanes as every pair output does.
         Fusion choice = longLane ? Fusion.WHOLE : fusedFilter;
@@ -851,8 +853,9 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * filter, then row 361's four products and its filter. Row 360's sum of two columns of one
    * scale, within 38 digits, fuses whole as the filter and as the value, {@code fused}, the value
    * through the pair's store, which a session at two long lanes declines as it declines the
-   * condition. Its other sums are {@code NONE}: {@code x - w} and the two {@code BIGINT} sums
-   * rescale an operand past a long and the {@code DECIMAL(38, 2)} sum is capped at 38 digits.
+   * condition, and so do {@code x - w} and the two {@code BIGINT} sums, which rescale an operand
+   * by a constant {@code WideMul} (VARKA-360b2). The {@code DECIMAL(38, 2)} sum, capped at 38
+   * digits, is {@code NONE}.
    * Row 361's sections are {@code NONE}, a product past a long being no lowering's yet: of its
    * filter only the null tests Spark infers would fuse, and such a filter stays whole on the row
    * path (VARKA-598).
@@ -878,13 +881,13 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     out.add(new Section(d20 + "x + y as a value" + tail,
         "SELECT " + x20 + " + " + y20 + value, fused));
     out.add(new Section(d20 + "x - w as a value, w a DECIMAL(20, 4)" + tail,
-        "SELECT " + x20 + " - " + y20s4 + value, Fusion.NONE));
+        "SELECT " + x20 + " - " + y20s4 + value, fused));
     out.add(new Section("DECIMAL(38, 2) x + y as a value" + tail,
         "SELECT " + x38s2 + " + " + y38s2 + value, Fusion.NONE));
     out.add(new Section("BIGINT l + x as a value, x a DECIMAL(9, 2)" + tail,
-        "SELECT " + l + " + " + x9 + value, Fusion.NONE));
+        "SELECT " + l + " + " + x9 + value, fused));
     out.add(new Section("BIGINT l + x as a value, x a DECIMAL(18, 4)" + tail,
-        "SELECT " + l + " + " + x18 + value, Fusion.NONE));
+        "SELECT " + l + " + " + x18 + value, fused));
     out.add(new Section(d20 + "x + y < z filter" + tail,
         "SELECT " + x20 + filter + x20 + " + " + y20 + " < " + z20, fused));
     out.add(new Section(d15 + "x * y as a value" + tail,

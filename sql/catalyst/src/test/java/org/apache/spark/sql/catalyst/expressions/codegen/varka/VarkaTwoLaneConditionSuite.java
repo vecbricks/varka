@@ -23,10 +23,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import scala.jdk.javaapi.CollectionConverters;
+
+import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan.Kind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan.Refusal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
@@ -42,6 +47,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
+import org.apache.spark.sql.types.DecimalType;
 
 /**
  * The compiler's refusal of a condition in a kernel driven at a 64-bit lane, long or
@@ -215,5 +221,30 @@ public final class VarkaTwoLaneConditionSuite {
     assertEquals(VarkaKernelPlan.TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON,
         admit(sum, true).orElseThrow().reason());
     assertTrue(admit(sum, false).isEmpty(), sum.toString());
+  }
+
+  @Test
+  @DisplayName("a decimal rescale into the pair declines in the compiler on the two-lane "
+      + "admission, as a value and as a decimal condition under a value root, and fuses elsewhere")
+  void wideRescaleDeclinesAtTwoLanes() {
+    // CAST(a - b < a AS INT) is a value root over a decimal condition, which hostRefusal does not
+    // refuse, so the rescale's arm declines itself (VARKA-360.md 11.3 decision 4). The text is
+    // VarkaDecimalCompiler.TWO_LANE_WIDE_REASON, a constant of a class this package cannot see.
+    String reason = "a decimal rescale, checked sum or product past 18 digits, on an x86 host "
+        + "whose 64-bit species have two lanes or fewer: a pair is loaded and stored by "
+        + "two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698)";
+    List<Attribute> columns = List.of(VarkaSqlResolve.column("a", new DecimalType(20, 2)),
+        VarkaSqlResolve.column("b", new DecimalType(20, 4)));
+    var cols = CollectionConverters.asScala(columns).toSeq();
+    for (String sql : List.of("a - b", "CAST(a - b < a AS INT)")) {
+      var entries = CollectionConverters.asScala(
+          List.of(VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, cols), "c"))).toSeq();
+      var declines = VarkaExpressionCompiler.declines(entries, cols, VarkaMatrixRuns.BASE,
+          new VarkaAdmission(Set.of(), true));
+      assertEquals(1, declines.size(), sql);
+      assertEquals(reason, declines.get(declines.firstKey()).reason(), sql);
+      assertTrue(VarkaExpressionCompiler.compile(entries, cols, VarkaDecimalPairSuite.DEEP)
+          .isPresent(), sql);
+    }
   }
 }

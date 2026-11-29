@@ -62,7 +62,7 @@ import org.apache.spark.sql.util.ArrowUtils;
  * The decimal values of {@code VarkaDecimalCompiler} compiled from SQL, run as kernels, and held
  * to {@link BigDecimal} (VARKA-348 3 item 2): the rescale at {@code p + k = 18} at its extremes,
  * operands equal after the rescale and one unit apart, and the common type of 19 digits, which
- * declines naming rows 359 and 360.
+ * fuses by a constant WideMul (VARKA-360b2).
  */
 @VarkaSuite
 public final class VarkaDecimalValueSuite {
@@ -135,27 +135,25 @@ public final class VarkaDecimalValueSuite {
   }
 
   @Test
-  @DisplayName("p + k = 19 declines at compile time naming rows 359 and 360, whichever side "
-      + "carries the rescale")
-  void nineteenDigitsDecline() {
+  @DisplayName("p + k = 19 fuses through the pair's constant WideMul (VARKA-360b2), whichever "
+      + "side carries the rescale")
+  void nineteenDigitsFuse() {
     List<Attribute> columns = List.of(VarkaSqlResolve.column("a", new DecimalType(18, 0)),
         VarkaSqlResolve.column("b", new DecimalType(18, 1)));
     for (String sql : List.of("a < b", "b < a")) {
       Expression e = VarkaSqlResolve.parse(sql, seq(columns));
       List<VarkaConjunctSpec> specs =
-          VarkaExpressionCompiler.explainPredicate(e, seq(columns), VarkaMatrixRuns.BASE,
+          VarkaExpressionCompiler.explainPredicate(e, seq(columns), VarkaDecimalPairSuite.DEEP,
               VarkaAdmission.NO_HOST_REFUSAL);
       assertEquals(1, specs.size());
-      String reason = specs.get(0).decline().map(d -> d.reason()).orElse("fused");
-      assertTrue(reason.contains("359") && reason.contains("360"),
-          () -> sql + " declined: " + reason);
+      assertEquals("fused", specs.get(0).decline().map(d -> d.reason()).orElse("fused"), sql);
     }
   }
 
   @Test
-  @DisplayName("a choice of a wide type whose branch is rescaled up declines naming rows 359 and "
-      + "360, whichever side of the comparison it is on, and under a negation or abs")
-  void wideChoiceOfARescaleDeclines() {
+  @DisplayName("a choice of a wide type whose branch is rescaled up fuses, the branch rescaled by "
+      + "a constant WideMul, on either side of the comparison, and under a negation or abs")
+  void wideChoiceOfARescaleFuses() {
     // The branches' common type is DECIMAL(20, 4): coercion casts a up by two digits of scale.
     List<Attribute> columns = List.of(VarkaSqlResolve.column("a", new DecimalType(18, 2)),
         VarkaSqlResolve.column("b", new DecimalType(9, 4)),
@@ -166,19 +164,17 @@ public final class VarkaDecimalValueSuite {
       for (String sql : List.of(choice + " < c", "c < " + choice)) {
         Expression e = VarkaSqlResolve.parse(sql, seq(columns));
         List<VarkaConjunctSpec> specs =
-            VarkaExpressionCompiler.explainPredicate(e, seq(columns), VarkaMatrixRuns.BASE,
+            VarkaExpressionCompiler.explainPredicate(e, seq(columns), VarkaDecimalPairSuite.DEEP,
                 VarkaAdmission.NO_HOST_REFUSAL);
         assertEquals(1, specs.size());
-        String reason = specs.get(0).decline().map(d -> d.reason()).orElse("fused");
-        assertTrue(reason.contains("359") && reason.contains("360") && !reason.contains("350"),
-            () -> sql + " declined: " + reason);
+        assertEquals("fused", specs.get(0).decline().map(d -> d.reason()).orElse("fused"), sql);
       }
     }
   }
 
   @Test
   @DisplayName("a cast that lowers the scale of a wide choice whose branch is rescaled up declines "
-      + "naming rows 350, 359 and 360, alone or under coercion's rescale")
+      + "naming rows 350 and 364, alone or under coercion's rescale")
   void loweringCastOfAWideRescaleDeclines() {
     // IF(c > 0.0, a, b) is DECIMAL(20, 4), its a branch rescaled up; the cast to DECIMAL(20, 2)
     // lowers that by two digits of scale. Against d it is the side as written; against c
@@ -196,8 +192,7 @@ public final class VarkaDecimalValueSuite {
               VarkaAdmission.NO_HOST_REFUSAL);
       assertEquals(1, specs.size());
       String reason = specs.get(0).decline().map(d -> d.reason()).orElse("fused");
-      assertTrue(reason.contains("350") && reason.contains("359") && reason.contains("360"),
-          () -> sql + " declined: " + reason);
+      assertTrue(reason.contains("rows 350 and 364's"), () -> sql + " declined: " + reason);
     }
   }
 
@@ -263,7 +258,7 @@ public final class VarkaDecimalValueSuite {
 
   @Test
   @DisplayName("the null family over a decimal past 18 digits fuses under a null test and as a "
-      + "compared value, the null as two null words, and declines naming 360 for a rescale")
+      + "compared value, the null as two null words, a rescale into it included")
   void wideNullFamilyFusesOrDeclines() {
     // c and d are DECIMAL(20, 2), row 359's pair; nullif(a, e) compares at DECIMAL(25, 9), and
     // zeroifnull(e) and nvl(e, 0) coalesce e with the int zero's DECIMAL(10, 0) at DECIMAL(19, 9).
@@ -275,7 +270,8 @@ public final class VarkaDecimalValueSuite {
     // and a missing ELSE are never valid, so those fuse beside the comparisons and <=> of row
     // 359's pair (VarkaDecimalPairSuite holds their answers to Spark's). A wide choice as a
     // compared value is chosen word by word, the null constant being a null in each word, and a
-    // rescale into the wide type is row 360's. An IN over columns has no constant list.
+    // rescale into the wide type is a constant WideMul (360b2). An IN over columns has no
+    // constant list.
     String fused = "fused";
     record Want(String sql, String reason) { }
     for (Want w : List.of(
@@ -291,7 +287,7 @@ public final class VarkaDecimalValueSuite {
         new Want("nullif(c, d) <=> c", fused),
         new Want("nullif(c, d) IN (c, d)", "IN list has a null or non-literal element"),
         new Want("c < CAST(NULL AS DECIMAL(20, 2))", fused),
-        new Want("nullif(a, e) IS NULL", "rows 359 and 360's"))) {
+        new Want("nullif(a, e) IS NULL", fused))) {
       if (w.reason().equals(fused)) {
         compile(w.sql(), columns);
       } else {

@@ -1739,14 +1739,21 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // compare made a value. The exact result fits its type, so the check
     // never fires, the three modes answer alike, and one kernel serves all three; no row names a
     // domain. A BIGINT joins under coercion's cast to DECIMAL(20, 0) as its long and its sign
-    // extension. The family below holds the same sums as outputs.
+    // extension. An operand of a smaller scale is rescaled up by a constant WideMul, which its
+    // own bound keeps from wrapping, and so is a cast that keeps every digit (VARKA-360b2). The
+    // family below holds the same sums as outputs.
     Family("DECIMAL wide add", predicates = true, Seq(
       Row("d19 + d19 < d38", "DECIMAL(20, 2): the low words' carry an unsigned compare"),
       Row("d19 - d18b >= d38", "a 64-bit operand sign-extended into the pair, its borrow"),
       Row("d18 + d18b < d19", "two 64-bit operands into DECIMAL(19, 2), each sign-extended"),
       Row("try_add(d19, d18b) <= d38", "TRY's kernel is LEGACY's and ANSI's"),
       Row("CAST(l AS DECIMAL(20, 0)) - CAST(l2 AS DECIMAL(20, 0)) < CAST(l AS DECIMAL(20, 0))",
-        "two BIGINTs under coercion's cast, at DECIMAL(21, 0)"))),
+        "two BIGINTs under coercion's cast, at DECIMAL(21, 0)"),
+      Row("d19 + d9s4 < d19", "DECIMAL(22, 4): the pair times 10^2, a one-limb WideMul of its "
+        + "low word"),
+      Row("l + d9 < d19", "DECIMAL(23, 2): the BIGINT times 10^2 into the pair"),
+      Row("CAST(d18 AS DECIMAL(38, 10)) > d3810", "the infallible rescaling cast, a 64-bit "
+        + "value times 10^8"))),
 
     // The same sums and differences as a projection's output (VARKA-360): the sum's two words
     // under the lane pair's store (VARKA-359), in every mode, since none can overflow. At two
@@ -1757,7 +1764,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("d18 + d18b", "DECIMAL(19, 2) from two 64-bit operands"),
       Row("try_subtract(d19, d18b)", "TRY's kernel is LEGACY's and ANSI's"),
       Row("CAST(l AS DECIMAL(20, 0)) + CAST(l2 AS DECIMAL(20, 0))",
-        "two BIGINTs under coercion's cast, at DECIMAL(21, 0)"))),
+        "two BIGINTs under coercion's cast, at DECIMAL(21, 0)"),
+      Row("d19 - d9s4", "DECIMAL(22, 4): the pair rescaled by 10^2 before the borrow"),
+      Row("l + d18", "DECIMAL(23, 2): the BIGINT times 10^2, both words of one WideMul"),
+      Row("CAST(d18 AS DECIMAL(38, 10))", "a 64-bit value times 10^8 into the pair"),
+      Row("CAST(d16s9 AS DECIMAL(36, 29))", "a 64-bit value times 10^20, the constant's two "
+        + "words"),
+      Row("CAST(l AS DECIMAL(38, 4))", "a BIGINT times 10^4, its 19 integral digits kept"))),
 
     // Decimal +, - and * whose result stays within 18 digits (VARKA-349), under a comparison:
     // a sum or difference is one long add or subtract of the operands rescaled to the result's

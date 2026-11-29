@@ -8,10 +8,10 @@ VarkaCastWithAnsiOffSuite	bigint	bool	BIGINT	BOOLEAN	legacy	fused
 VarkaCastWithAnsiOffSuite	bigint	byte	BIGINT	TINYINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(10,0)	legacy	declined	a cast from bigint to a decimal is row 350's
 VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(2,0)	legacy	declined	a cast from bigint to a decimal is row 350's
-VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(20,5)	legacy	declined	a BIGINT rescaled into a decimal wider than 18 digits is row 360's constant WideMul, and with fewer than 19 integral digits it can overflow, which takes row 350's guard as well
+VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(20,5)	legacy	declined	a BIGINT cast into a decimal with fewer than 19 integral digits can overflow, which takes row 350's guard
 VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(3,0)	legacy	declined	a cast from bigint to a decimal is row 350's
 VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(3,1)	legacy	declined	a cast from bigint to a decimal is row 350's
-VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(38,18)	legacy	declined	a BIGINT rescaled into a decimal wider than 18 digits is row 360's constant WideMul
+VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(38,18)	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	double	BIGINT	DOUBLE	legacy	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
 VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL DAY	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL HOUR	legacy	declined	unsupported expression
@@ -77,11 +77,11 @@ VarkaCastWithAnsiOffSuite	dec	byte	DECIMAL(2,1)	TINYINT	legacy	declined	a cast o
 VarkaCastWithAnsiOffSuite	dec	byte	DECIMAL(20,5)	TINYINT	legacy	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaCastWithAnsiOffSuite	dec	byte	DECIMAL(38,18)	TINYINT	legacy	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(10,0)	DECIMAL(10,0)	legacy	fused	
-VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(10,0)	DECIMAL(20,5)	legacy	declined	a rescale to a decimal wider than 18 digits is rows 359 and 360's
-VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(10,0)	DECIMAL(38,18)	legacy	declined	a rescale to a decimal wider than 18 digits is rows 359 and 360's
+VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(10,0)	DECIMAL(20,5)	legacy	fused	
+VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(10,0)	DECIMAL(38,18)	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(20,5)	DECIMAL(10,0)	legacy	declined	a cast, a negation, a choice or a pick over decimals wider than 18 digits is rows 350, 359 and 363's
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(20,5)	DECIMAL(20,5)	legacy	fused	
-VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(20,5)	DECIMAL(38,18)	legacy	declined	a rescale to a decimal wider than 18 digits is rows 359 and 360's
+VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(20,5)	DECIMAL(38,18)	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(3,0)	DECIMAL(1,-2)	legacy	declined	a decimal(1,-2) output: a negative scale is declined everywhere (the milestone plan's 2.8)
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(3,0)	DECIMAL(2,-1)	legacy	declined	a decimal(2,-1) output: a negative scale is declined everywhere (the milestone plan's 2.8)
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(3,0)	DECIMAL(2,-2)	legacy	declined	a decimal(2,-2) output: a negative scale is declined everywhere (the milestone plan's 2.8)
@@ -97,7 +97,7 @@ VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(4,0)	DECIMAL(2,-1)	legacy	declined	a d
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(4,0)	DECIMAL(2,-2)	legacy	declined	a decimal(2,-2) output: a negative scale is declined everywhere (the milestone plan's 2.8)
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(4,0)	DECIMAL(3,-1)	legacy	declined	a decimal(3,-1) output: a negative scale is declined everywhere (the milestone plan's 2.8)
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(4,0)	DECIMAL(3,0)	legacy	fused	
-VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(4,0)	DECIMAL(38,18)	legacy	declined	a rescale to a decimal wider than 18 digits is rows 359 and 360's
+VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(4,0)	DECIMAL(38,18)	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(4,0)	DECIMAL(4,0)	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(4,2)	DECIMAL(3,1)	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(4,2)	DECIMAL(3,2)	legacy	fused	
@@ -365,9 +365,9 @@ VarkaCastWithAnsiOnSuite	bigint	bigint	BIGINT	BIGINT	ansi	declined	unsupported e
 VarkaCastWithAnsiOnSuite	bigint	bool	BIGINT	BOOLEAN	ansi	fused	
 VarkaCastWithAnsiOnSuite	bigint	byte	BIGINT	TINYINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	bigint	dec	BIGINT	DECIMAL(10,0)	ansi	declined	a cast from bigint to a decimal is row 350's
-VarkaCastWithAnsiOnSuite	bigint	dec	BIGINT	DECIMAL(20,5)	ansi	declined	a BIGINT rescaled into a decimal wider than 18 digits is row 360's constant WideMul, and with fewer than 19 integral digits it can overflow, which takes row 350's guard as well
+VarkaCastWithAnsiOnSuite	bigint	dec	BIGINT	DECIMAL(20,5)	ansi	declined	a BIGINT cast into a decimal with fewer than 19 integral digits can overflow, which takes row 350's guard
 VarkaCastWithAnsiOnSuite	bigint	dec	BIGINT	DECIMAL(3,0)	ansi	declined	a cast from bigint to a decimal is row 350's
-VarkaCastWithAnsiOnSuite	bigint	dec	BIGINT	DECIMAL(38,18)	ansi	declined	a BIGINT rescaled into a decimal wider than 18 digits is row 360's constant WideMul
+VarkaCastWithAnsiOnSuite	bigint	dec	BIGINT	DECIMAL(38,18)	ansi	fused	
 VarkaCastWithAnsiOnSuite	bigint	double	BIGINT	DOUBLE	ansi	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
 VarkaCastWithAnsiOnSuite	bigint	float	BIGINT	FLOAT	ansi	declined	a BIGINT conversion to FLOAT at an unknown emit level, which may be a host's without AVX512DQ (row 343)
 VarkaCastWithAnsiOnSuite	bigint	int	BIGINT	INT	ansi	fused	
@@ -418,11 +418,11 @@ VarkaCastWithAnsiOnSuite	dec	byte	DECIMAL(20,5)	TINYINT	ansi	declined	a cast of 
 VarkaCastWithAnsiOnSuite	dec	byte	DECIMAL(3,0)	TINYINT	ansi	declined	a cast of a decimal to TINYINT, SMALLINT or INT narrows the decimal slots' long lane, and is row 350's next part (350a1n)
 VarkaCastWithAnsiOnSuite	dec	byte	DECIMAL(38,18)	TINYINT	ansi	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(10,0)	DECIMAL(10,0)	ansi	fused	
-VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(10,0)	DECIMAL(20,5)	ansi	declined	a rescale to a decimal wider than 18 digits is rows 359 and 360's
-VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(10,0)	DECIMAL(38,18)	ansi	declined	a rescale to a decimal wider than 18 digits is rows 359 and 360's
+VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(10,0)	DECIMAL(20,5)	ansi	fused	
+VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(10,0)	DECIMAL(38,18)	ansi	fused	
 VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(20,5)	DECIMAL(10,0)	ansi	declined	a cast, a negation, a choice or a pick over decimals wider than 18 digits is rows 350, 359 and 363's
 VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(20,5)	DECIMAL(20,5)	ansi	fused	
-VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(20,5)	DECIMAL(38,18)	ansi	declined	a rescale to a decimal wider than 18 digits is rows 359 and 360's
+VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(20,5)	DECIMAL(38,18)	ansi	fused	
 VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(38,18)	DECIMAL(10,0)	ansi	declined	a cast, a negation, a choice or a pick over decimals wider than 18 digits is rows 350, 359 and 363's
 VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(38,18)	DECIMAL(20,5)	ansi	declined	a cast, a negation, a choice or a pick over decimals wider than 18 digits is rows 350, 359 and 363's
 VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(38,18)	DECIMAL(38,18)	ansi	fused	
@@ -628,9 +628,9 @@ VarkaTryCastSuite	bigint	bigint	BIGINT	BIGINT	try	declined	unsupported expressio
 VarkaTryCastSuite	bigint	bool	BIGINT	BOOLEAN	try	fused	
 VarkaTryCastSuite	bigint	byte	BIGINT	TINYINT	try	fused	
 VarkaTryCastSuite	bigint	dec	BIGINT	DECIMAL(10,0)	try	declined	a cast from bigint to a decimal is row 350's
-VarkaTryCastSuite	bigint	dec	BIGINT	DECIMAL(20,5)	try	declined	a BIGINT rescaled into a decimal wider than 18 digits is row 360's constant WideMul, and with fewer than 19 integral digits it can overflow, which takes row 350's guard as well
+VarkaTryCastSuite	bigint	dec	BIGINT	DECIMAL(20,5)	try	declined	a BIGINT cast into a decimal with fewer than 19 integral digits can overflow, which takes row 350's guard
 VarkaTryCastSuite	bigint	dec	BIGINT	DECIMAL(3,0)	try	declined	a cast from bigint to a decimal is row 350's
-VarkaTryCastSuite	bigint	dec	BIGINT	DECIMAL(38,18)	try	declined	a BIGINT rescaled into a decimal wider than 18 digits is row 360's constant WideMul
+VarkaTryCastSuite	bigint	dec	BIGINT	DECIMAL(38,18)	try	fused	
 VarkaTryCastSuite	bigint	double	BIGINT	DOUBLE	try	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
 VarkaTryCastSuite	bigint	float	BIGINT	FLOAT	try	declined	a BIGINT conversion to FLOAT at an unknown emit level, which may be a host's without AVX512DQ (row 343)
 VarkaTryCastSuite	bigint	int	BIGINT	INT	try	fused	
@@ -681,11 +681,11 @@ VarkaTryCastSuite	dec	byte	DECIMAL(20,5)	TINYINT	try	declined	a cast of a decima
 VarkaTryCastSuite	dec	byte	DECIMAL(3,0)	TINYINT	try	declined	a cast of a decimal to TINYINT, SMALLINT or INT narrows the decimal slots' long lane, and is row 350's next part (350a1n)
 VarkaTryCastSuite	dec	byte	DECIMAL(38,18)	TINYINT	try	declined	a cast of a decimal wider than 18 digits to an integral type is row 364's
 VarkaTryCastSuite	dec	dec	DECIMAL(10,0)	DECIMAL(10,0)	try	fused	
-VarkaTryCastSuite	dec	dec	DECIMAL(10,0)	DECIMAL(20,5)	try	declined	a rescale to a decimal wider than 18 digits is rows 359 and 360's
-VarkaTryCastSuite	dec	dec	DECIMAL(10,0)	DECIMAL(38,18)	try	declined	a rescale to a decimal wider than 18 digits is rows 359 and 360's
+VarkaTryCastSuite	dec	dec	DECIMAL(10,0)	DECIMAL(20,5)	try	fused	
+VarkaTryCastSuite	dec	dec	DECIMAL(10,0)	DECIMAL(38,18)	try	fused	
 VarkaTryCastSuite	dec	dec	DECIMAL(20,5)	DECIMAL(10,0)	try	declined	a cast, a negation, a choice or a pick over decimals wider than 18 digits is rows 350, 359 and 363's
 VarkaTryCastSuite	dec	dec	DECIMAL(20,5)	DECIMAL(20,5)	try	fused	
-VarkaTryCastSuite	dec	dec	DECIMAL(20,5)	DECIMAL(38,18)	try	declined	a rescale to a decimal wider than 18 digits is rows 359 and 360's
+VarkaTryCastSuite	dec	dec	DECIMAL(20,5)	DECIMAL(38,18)	try	fused	
 VarkaTryCastSuite	dec	dec	DECIMAL(38,18)	DECIMAL(10,0)	try	declined	a cast, a negation, a choice or a pick over decimals wider than 18 digits is rows 350, 359 and 363's
 VarkaTryCastSuite	dec	dec	DECIMAL(38,18)	DECIMAL(20,5)	try	declined	a cast, a negation, a choice or a pick over decimals wider than 18 digits is rows 350, 359 and 363's
 VarkaTryCastSuite	dec	dec	DECIMAL(38,18)	DECIMAL(38,18)	try	fused	
