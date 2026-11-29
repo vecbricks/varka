@@ -41,6 +41,7 @@ import org.apache.spark.sql.catalyst.expressions.Divide;
 import org.apache.spark.sql.catalyst.expressions.EqualNullSafe;
 import org.apache.spark.sql.catalyst.expressions.EqualTo;
 import org.apache.spark.sql.catalyst.expressions.EvalMode$;
+import org.apache.spark.sql.catalyst.expressions.ExprUtils;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.GreaterThan;
 import org.apache.spark.sql.catalyst.expressions.GreaterThanOrEqual;
@@ -68,6 +69,7 @@ import org.apache.spark.sql.types.LongType$;
 import org.apache.spark.sql.types.Metadata;
 import org.apache.spark.sql.types.ShortType$;
 import org.apache.spark.sql.types.StringType$;
+import org.apache.spark.sql.types.TimestampNTZType$;
 import org.apache.spark.sql.types.TimestampType$;
 import org.apache.spark.sql.types.YearMonthIntervalType;
 
@@ -343,6 +345,37 @@ public final class VarkaConjunctOrderSuite {
     assertEquals(List.of(0),
         List.copyOf(VarkaConjunctOrder.behindRaising(conjuncts, List.of(true, false, false),
             output).keySet()));
+  }
+
+  @Test
+  @DisplayName("a fused conjunct that may raise after a NULL conjunct is demoted for the null test "
+      + "it takes ahead of a raising residual conjunct, though it reads no column of it")
+  void precedingNullTestPuller() {
+    // The nightly composition fuzzer's seed 20261128, iteration 99, shrunk. The conjuncts are
+    // isnotnull(l), NOT (year(d) = 2021 AND i > 0), which can be NULL, coalesce(l2 + 1, 0) >= 0
+    // (fused) and year(CAST(ntz AS DATE)) = 2021. Codegen runs the NOT first; the coalesce may
+    // raise, so after that NULL-able conjunct it takes the null test written before it along:
+    // the order is 1, 0, 2, 3, and a row whose l is null never reaches
+    // year(CAST(ntz AS DATE)) = 2021. Varka counts that conjunct able to raise, but Spark does not
+    // (its cast is total), so the residual filter, without the coalesce, leaves isnotnull(l) to
+    // the end. The coalesce reads no l, so only its place in codegen's order shows that it moved
+    // the null test; it is demoted, and the others stay where they were.
+    var ntz = column("ntz", TimestampNTZType$.MODULE$);
+    Expression raising = new EqualTo(new Year(cast(ntz, DateType$.MODULE$, ANSI)),
+        lit(2021, IntegerType$.MODULE$));
+    assertTrue(VarkaConjunctOrder.canRaise(raising));
+    assertTrue(ExprUtils.canEvaluateUnconditionally(raising));
+    Expression puller = new GreaterThanOrEqual(new Coalesce(seq(new Add(l2,
+        lit(1L, LongType$.MODULE$), ctx(ANSI)), lit(0L, LongType$.MODULE$))),
+        lit(0L, LongType$.MODULE$));
+    List<Expression> conjuncts = List.of(new IsNotNull(l), notBoth(), puller, raising);
+    assertEquals(steps(1, 0, 2, 3),
+        VarkaConjunctOrder.codegenOrder(conjuncts, seq(d, i, l, l2, ntz), false));
+    var late = VarkaConjunctOrder.behindRaising(conjuncts, List.of(false, false, true, false),
+        seq(d, i, l, l2, ntz));
+    assertEquals(java.util.Set.of(2), late.keySet());
+    assertTrue(late.get(2).contains("tests l for null")
+        && late.get(2).contains(VarkaConjunctOrder.OUT_OF_ORDER), late.get(2));
   }
 
   @Test
