@@ -27,8 +27,10 @@ import org.apache.spark.sql.types.DataType;
  * overflow whatever the mode, so its LEGACY forms decline the batches Spark raises on as the ANSI
  * ones do. The null handling check's {@code x + y} therefore draws half the int range, whose
  * sums all fit: over the extremes nearly every batch raises and its null patterns go unread.
+ * The casts to {@code BIGINT} fuse as a long kernel beside the int-lane column, a second lane
+ * width, so the suite runs in a JVM of its own (VARKA-246, VARKA-499).
  */
-@VarkaSuite
+@VarkaSuite(ownJvm = true)
 public final class VarkaYearMonthIntervalConformanceSuite extends VarkaTypeConformance {
 
   @Override

@@ -74,8 +74,17 @@ their output. A variable is checked by name, `echo "$VARKA_HEAVY_LOCK"`.
   files or the generated blocks of `docs/sql-varka.md` by hand. A sheet that expects one to change
   names the regeneration command and the expected diff.
 - After any merge of master into your branch, or any rebase, run
-  `dev/varka_regen_generated.sh --all` (bare). If its first line says "no JVM regeneration owed"
-  after a rebase, report it: the files were not regenerated.
+  `dev/varka_regen_generated.sh --all` (bare). Its first line is "running the JVM steps" or
+  "skipping the JVM steps: <why>", the second followed by "no JVM regeneration owed". If it skips
+  after a rebase, report it with its reason: the files were not regenerated.
+- `width_audit.json` is regenerated only on the CPU its `host.cpu` names, the owner's laptop
+  (the header of `dev/varka_regen_generated.sh`, and the file's `generated_by`). On any other
+  machine the script prints "skipping width_audit.json, owed on its host", regenerates the rest
+  and ends "done but for width_audit.json, still owed on its host", or "done; the width audit,
+  not owed, was skipped on this CPU" when no merge owed it. Commit the rest and leave the audit as
+  it is. Report it owed in the first case, and in the second when the branch changes what the
+  emitter emits, which may move the audit: the lead regenerates it on that host before the merge. CI does not catch it, since `VarkaWidthAuditSuite`
+  compares with the committed file on that CPU only.
 - A suite that reads a generated file (`VarkaCoverageSuite`, `VarkaWidthAuditSuite`,
   `VarkaEmittedBytesSuite`, the census check and the like) fails on a change that moves the
   file until `dev/varka_regen_generated.sh --all` has run on it. Run the regeneration before such

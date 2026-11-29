@@ -47,11 +47,11 @@ The script reads the row from `origin/master`. Two cases it does not cover:
 
 A plan that hands a part to another agent gives it a build sheet: the part's branch, title,
 builder, size, steps and commands in order (`m8/BUILD_SHEETS.md` holds the rules milestone 8's
-sheets share; `m8/VARKA-357.md` 5 is a sheet of the later form). The cold builder of part 357a1,
-on 28 November 2026, lost time on six slips (`m8/results/VARKA-708-sheet-sweep.txt` lists them and
-the sweep that fixed them in milestone 8's sheets), its pull request, #1847, on two more
-(rules 7 and 8, which that sweep predates), and part 332c's builder, that evening, on one
-more (rule 9), so a sheet:
+sheets share; `m8/VARKA-711.md` 8.1 is a compact sheet of the later form, the model to copy, and
+`m8/VARKA-357.md` 5 a long one). The cold builder of part 357a1, on 28 November 2026, lost time
+on six slips (`m8/results/VARKA-708-sheet-sweep.txt` lists them and the sweep that fixed them in
+milestone 8's sheets), its pull request, #1847, on two more (rules 7 and 8, which that sweep
+predates), and part 332c's builder, that evening, on one more (rule 9), so a sheet:
 
 1. **Regenerates before it reads.** A suite that reads a generated file (`coverage.json`,
    `emitted_bytes.json`, `width_audit.json`, `types.tsv`, the census and cast tables, the

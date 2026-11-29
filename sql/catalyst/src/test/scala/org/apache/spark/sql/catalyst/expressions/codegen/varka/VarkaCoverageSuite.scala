@@ -254,6 +254,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * guard admits `|micros| <= 2^52 - 1`, the bound of the exact-division lowering.
    */
   private val intervalCastMicros = VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND - 1
+  /** The largest day count `CAST(i AS INTERVAL DAY)` multiplies without overflow. */
+  private val intervalDays = Long.MaxValue / MICROS_PER_DAY
+  /** The largest second count `CAST(l AS INTERVAL SECOND)` multiplies without overflow. */
+  private val secondBound = Long.MaxValue / MICROS_PER_SECOND
+  /** The largest year count a cast to `INTERVAL YEAR` multiplies without overflow. */
+  private val maxYears = Int.MaxValue / 12
   /** `INTERVAL 'd hh:mm:ss.ffffff' DAY TO SECOND` for a microsecond count, sign included. */
   private def daySecond(micros: Long): String = {
     val magnitude = math.abs(micros)
@@ -1033,6 +1039,45 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(dt AS BIGINT)", "the whole seconds of a DAY TO SECOND interval: a truncating "
         + "division by 10^6 under a guard of 2^52 microseconds, past which the row engine "
         + "divides; the DAY end is exact over every long",
+        domain = Some(intervalCastDomain)),
+      // The other casts between an integral type and an interval (VARKA-332,
+      // VarkaIntervalCastCompiler): times the unit under multiplyExact's guard, or the whole
+      // units under the target's range guard; Spark raises both in every mode, TRY nulls.
+      Row("CAST(y1 AS INTERVAL YEAR)", "the byte widened and times twelve, which cannot "
+        + "overflow; differential"),
+      Row("CAST(y1 AS INTERVAL MINUTE)", "the byte widened to the long lane, times a minute's "
+        + "microseconds; differential"),
+      Row("CAST(s1 AS INTERVAL MONTH)", "the short widened, the count unchanged; differential"),
+      Row("CAST(s1 AS INTERVAL DAY)", "the short widened to the long lane, times a day's "
+        + "microseconds, which cannot overflow; differential"),
+      Row("CAST(i AS INTERVAL HOUR)", "the int widened, times an hour's microseconds, exact for "
+        + "every int; differential"),
+      Row("CAST(i AS INTERVAL DAY)", "guarded at Long.MaxValue / 86400000000 days, past which "
+        + "the row engine raises CAST_OVERFLOW; differential",
+        domain = Some(s"i BETWEEN ${-intervalDays} AND $intervalDays")),
+      Row("CAST(l AS INTERVAL MONTH)", "the bigint guarded to the int range and narrowed; "
+        + "differential", domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue}")),
+      Row("CAST(l AS INTERVAL YEAR)", "guarded at Int.MaxValue / 12, narrowed, times twelve; "
+        + "differential", domain = Some(s"l BETWEEN ${-maxYears} AND $maxYears")),
+      Row("CAST(l AS INTERVAL SECOND)", "guarded at Long.MaxValue / 1000000, times a second's "
+        + "microseconds; differential",
+        domain = Some(s"l BETWEEN ${-secondBound} AND $secondBound")),
+      Row("try_cast(l AS INTERVAL DAY)", "the same guard nulling the lane; differential"),
+      Row("CAST(ym AS INT)", "a YEAR TO MONTH interval's months, the count unchanged; "
+        + "differential"),
+      Row("CAST(ymy AS BIGINT)", "the whole years, widened; differential"),
+      Row("CAST(ymy AS SMALLINT)", "the whole years under the short's range guard; differential",
+        domain = Some(s"CAST(ymy AS INT) BETWEEN ${Short.MinValue} AND ${Short.MaxValue}")),
+      Row("CAST(ym AS TINYINT)", "the months under the byte's range guard; differential",
+        domain = Some(s"CAST(ym AS INT) BETWEEN ${Byte.MinValue} AND ${Byte.MaxValue}")),
+      Row("CAST(dt AS INT)", "the whole seconds under the int's range guard, beside the 2^52 "
+        + "microsecond guard of the division; differential", domain = Some(s"$intervalCastDomain "
+          + s"AND CAST(dt AS BIGINT) BETWEEN ${Int.MinValue} AND ${Int.MaxValue}")),
+      Row("CAST(dt AS SMALLINT)", "the whole seconds under the short's range guard; "
+        + "differential", domain = Some(s"$intervalCastDomain "
+          + s"AND CAST(dt AS BIGINT) BETWEEN ${Short.MinValue} AND ${Short.MaxValue}")),
+      Row("try_cast(dt AS TINYINT)", "the whole seconds, null past the byte's range; the "
+        + "division's 2^52 guard still declines; differential",
         domain = Some(intervalCastDomain)))),
 
     Family("Integral cast predicates", predicates = true, Seq(
@@ -1516,6 +1561,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("log(x2, x)", "StrictMath.log(x) / StrictMath.log(x2), null where either is at or "
         + "below 0.0", math = Some(MathCell(exactForms.head))),
       Row("exp(x) * 2.0D + 1.0D", "the arithmetic around the call in the kernel",
+        math = Some(MathCell(exactForms.head))),
+      Row("pow(x, x2)", "exact: a per-lane StrictMath.pow call, as Spark's code makes, "
+        + "fdlibm's weak branch included",
+        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.POW)))),
+      Row("IF(x2 IS NULL, 0.0D, pow(x, x2))", "a choice over the call, which reads the call's "
+        + "validity, both operands' AND, inside the kernel",
         math = Some(MathCell(exactForms.head))))),
     Family("Math functions as conditions", predicates = true, Seq(
       Row("sin(x) < 0.5D", "the call, then the floating compare in Spark's order",
