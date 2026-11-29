@@ -54,13 +54,12 @@ object VarkaSparkFuzz {
 
   /**
    * A case. `data` is a list of rows of eighteen SQL literals, the `VALUES` columns of
-   * [[fixtureRows]] in their order. `op` is
-   * `AND` or `OR`, joining the conjuncts. A `pivot` is one of the rows `data` holds, which the
-   * conjuncts have been rectified to select (VARKA-297): the filtered query must return it. A
-   * `force` is the output forced to decline in a third run on Varka (VARKA-296). `trees` maps the
-   * text of each output or conjunct drawn from `VarkaCatalystGrammar` to its tree (VARKA-298),
-   * which is what lets the shrinker reduce inside it; an output or conjunct not in it is a coverage
-   * row, reduced only as a whole.
+   * [[fixtureRows]] in their order. `op` is `AND` or `OR`, joining the conjuncts. A `pivot` is one
+   * of the rows `data` holds, which the conjuncts have been rectified to select (VARKA-297): the
+   * filtered query must return it. A `force` is the output forced to decline in a third run on
+   * Varka (VARKA-296). `trees` maps the text of each output or conjunct drawn from
+   * `VarkaCatalystGrammar` to its tree (VARKA-298), which is what lets the shrinker reduce inside
+   * it; an output or conjunct not in it is a coverage row, reduced only as a whole.
    */
   final case class Case(
       outputs: Vector[String],

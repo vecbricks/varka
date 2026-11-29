@@ -657,7 +657,7 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
       .contains("pivot row not selected by the row engine"))
     assert(pivotMissing(Left("X"), Left("Y"), Right(Seq("b"))).isEmpty)
     val c = rectify(draw(rows, seed, 1)).copy(pivot = None)
-    val data = Vector.tabulate(8)(k => Vector.fill(12)(k.toString))
+    val data = Vector.tabulate(8)(k => Vector.fill(18)(k.toString))
     val withPivot = c.copy(data = data, pivot = Some(data(5)))
     val kept = shrink(withPivot, "values differ", _ => Some("values differ"))
     assert(kept.data.contains(data(5)) && kept.data.size == 1, kept.data)
