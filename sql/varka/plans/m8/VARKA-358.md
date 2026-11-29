@@ -1682,7 +1682,7 @@ To be written by each part: the builder writes "built on `<branch>`, PR #<n> ope
 "merged as #<n>"; each part adds what it measured, each prediction scored, and anything that went
 otherwise than its sheet.
 
-- **358f1** (29 November 2026, built on `varka-358f1-finish`, PR #<n> open): `MathFinish`, the
+- **358f1** (29 November 2026, built on `varka-358f1-finish`, PR #1883 open): `MathFinish`, the
   node of 12.3.3, with its record, the registries `MathBinary` is in, its lowering and its
   reference arm, and two tests in `VarkaMathExactSuite` (`finishReplacesItsRareLanes`,
   `finishWithNoRareLaneIsItsVector`). The registry suites of the sheet's command 2 (13 suites)
