@@ -6,8 +6,9 @@ regeneration and the closing flow. Words such as *lane*, *word* and *morsel* are
 `## Glossary` section of `docs/sql-varka.md`; read that section alone, not the page.
 
 Every `build/sbt` command and every `dev/` script marked **JVM** starts a JVM and takes minutes;
-JDK 25 is required. The rest are Python or `grep` and take seconds. An sbt command is done when
-its last lines read `[success]`; `[error]` lines name what failed.
+JDK 25 is required: the build refuses any other (`checkJavaVersion` in `project/SparkBuild.scala`)
+from the first compile. The rest are Python or `grep` and take seconds. An sbt command is done
+when its last lines read `[success]`; `[error]` lines name what failed.
 
 Where the code is:
 

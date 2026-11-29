@@ -2709,8 +2709,10 @@
                   <requireMavenVersion>
                     <version>${maven.version}</version>
                   </requireMavenVersion>
+                  <!-- VARKA-357: JDK 25 only, not 26 or later; see checkJavaVersion in
+                       project/SparkBuild.scala for why. -->
                   <requireJavaVersion>
-                    <version>${java.version}</version>
+                    <version>[25,26)</version>
                   </requireJavaVersion>
                   <bannedDependencies>
                     <excludes>
