@@ -966,7 +966,8 @@ final class VarkaChronoCompiler {
           VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _, VarkaVectorIR.MathBinary _,
           VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
           VarkaVectorIR.CondValue _, VarkaVectorIR.BoolOutput _, VarkaVectorIR.CanonicalFloat _,
-          VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _ ->
+          VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _, VarkaVectorIR.WideMul _,
+          VarkaVectorIR.WordConst _ ->
           new Rebuilt(node, false, false);
     };
     VarkaValueRange.Range range =
