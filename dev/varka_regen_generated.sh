@@ -29,12 +29,12 @@
 # above its owed_live says how, and what it cannot see). This script turns those files
 # into steps and runs them in the order the files read each other: types.tsv, fuzz/types.tsv,
 # casts_fused.tsv and casts_suites.tsv (whose suites read it), then coverage.json and the docs
-# blocks where owed, the width audit (it reads coverage.json), the bytes file (likewise),
-# coverage again after an audit that ran (the docs
-# read the width audit, and nothing else of coverage's reads the other two), and last the
-# census, which reads them all, rewrites the docs' support table and costs a second; a merge
-# that owed that block alone owes the census, never docs/sql-varka.md, and so no coverage run
-# (the driver's block_debt). The JVM steps run in one sbt call,
+# blocks or the two-lane census where owed, the width audit (it reads coverage.json), the bytes
+# file (likewise), coverage again after an audit that ran (the docs read the width audit, and
+# nothing else of coverage's reads the other two), and last the census, which reads them all,
+# rewrites the docs' support table and costs a second; a merge that owed that block alone owes
+# the census, never docs/sql-varka.md, and so no coverage run (the driver's block_debt). The JVM
+# steps run in one sbt call,
 # under the heavy slot's lock, VARKA_HEAVY_LOCK or else ~/proj/.varka-locks/heavy.lock (made if
 # missing), with SPARK_LOCAL_IP=127.0.0.1. On a CPU that is not the width audit's host the audit
 # is skipped and left owed, since its census is that CPU's (VarkaWidthAuditSuite), and the rest
@@ -117,8 +117,10 @@ fi
 # coverage.json, and again after a width audit that ran, since the docs blocks it writes read
 # the audit. Nothing the coverage suite writes reads emitted_bytes.json, so the bytes file alone
 # owes no coverage run, and a skipped audit owes none either.
+# The two-lane census (VARKA-612-refused.txt) is the coverage suite's too, rendered whole.
 coverage=0
-if want sql/varka/coverage.json || want docs/sql-varka.md; then coverage=1; fi
+if want sql/varka/coverage.json || want docs/sql-varka.md \
+  || want sql/varka/plans/m8/results/VARKA-612-refused.txt; then coverage=1; fi
 if [ $coverage = 1 ] || [ $audit = 1 ]; then envs+=(VARKA_COVERAGE_REGEN=true); fi
 if [ $coverage = 1 ]; then steps+=("catalyst/testOnly *VarkaCoverageSuite"); fi
 if [ $audit = 1 ]; then
