@@ -954,7 +954,6 @@ FUSED_MODES = ["legacy", "ansi", "try"]
 # the coverage row that shows it. The probe must say the pair declines; one that starts to fuse
 # bare leaves this list.
 CONTEXT_CASTS = {
-    ("int", "dt"): "only as date_add's offset: d + CAST(i AS INTERVAL DAY)",
     # A decimal value has no output of its own until row 157's store admits it (348b), so a cast
     # into a decimal fuses only as a comparison's operand (VARKA-348, VARKA-350).
     ("dec", "dec"): "only a comparison's operand: widened at one scale (d9 < d18, d9 = 0.42), "

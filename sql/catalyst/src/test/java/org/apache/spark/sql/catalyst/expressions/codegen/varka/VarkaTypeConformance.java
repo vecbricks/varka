@@ -31,6 +31,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -56,6 +57,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.CallHook;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.LongBatch;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.SparkAnswers;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes.IntegralRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.internal.SQLConf;
@@ -64,6 +66,7 @@ import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
+import org.apache.spark.sql.types.IntegralType;
 
 /**
  * The conformance contract a type is held to (VARKA-484, `VARKA-475.md` 3.1): seven checks -
@@ -466,12 +469,57 @@ public abstract class VarkaTypeConformance {
         continue;
       }
       String sql = (mode == Mode.TRY ? "try_cast" : "CAST") + "(x AS " + target + ")";
-      forms.add(new Form(sql, toBoolean ? Kind.CONDITION : Kind.VALUE, "cast:" + to, mode,
-          false).over(castValues(to)));
+      Form f = new Form(sql, toBoolean ? Kind.CONDITION : Kind.VALUE, "cast:" + to, mode,
+          false).over(castValues(to));
+      // An ANSI narrowing raises on the type's values, and so does an interval cast under
+      // LEGACY too; TRY never raises.
+      Optional<Form> twin = mode == Mode.TRY ? Optional.empty()
+          : inRange(f, DataType.fromDDL(target));
+      forms.add(twin.isPresent() ? f.raising() : f);
+      twin.ifPresent(forms::add);
     }
     assumeTrue(!forms.isEmpty(), "Spark's analyzer rejects the cast from " + type().census()
         + " to " + to + " in every mode");
     run(forms);
+  }
+
+  /**
+   * The cast {@code f} over the values Spark answers it on: those of its fixture, and for an
+   * integral source and target the ends of the target's range and their neighbours inside it
+   * ({@link #integralValues}), kept where Spark's cast does not raise. Over the whole fixture an
+   * ANSI narrowing, or an interval cast in either mode, raises on a row of every batch but a lone
+   * null one, so the kernel declines them all and no answer is compared; over these values it
+   * declines none, and every row is held to Spark's (VARKA-332 3.6). Empty when Spark raises on
+   * no value of the fixture, whose form is then compared already.
+   */
+  private Optional<Form> inRange(Form f, DataType target) {
+    var candidates = new LinkedHashSet<Long>();
+    for (long v : f.values() != null ? f.values() : type().values()) {
+      candidates.add(v);
+    }
+    if (type().spark() instanceof IntegralType && target instanceof IntegralType) {
+      IntegralRange source = VarkaTypes.integralRange(type().lane());
+      IntegralRange to = VarkaTypes.integralRange(VarkaTypes.lane(target).orElseThrow());
+      for (long v : integralValues(Math.max(to.min(), source.min()),
+          Math.min(to.max(), source.max()))) {
+        candidates.add(v);
+      }
+    }
+    var oracle = new VarkaSparkOracle(CollectionConverters.asScala(List.of(resolve(f))).toSeq(),
+        CollectionConverters.asScala(List.of(columns().get(0))).toSeq());
+    var answered = new ArrayList<Long>();
+    for (long v : candidates) {
+      if (!(spark(oracle, 0, new long[] {v}, new boolean[] {false})
+          instanceof VarkaSparkOracle.Raised)) {
+        answered.add(v);
+      }
+    }
+    if (answered.size() == candidates.size()) {
+      return Optional.empty();
+    }
+    assertTrue(!answered.isEmpty(), f + ": Spark raises on every value of the fixture, so no "
+        + "answer of it can be compared: give the suite's castValues an in-range set");
+    return Optional.of(f.inRange(answered.stream().mapToLong(Long::longValue).toArray()));
   }
 
   /**
@@ -543,9 +591,9 @@ public abstract class VarkaTypeConformance {
    * ({@code null} for the type's own).
    */
   private record Form(String sql, Kind kind, String register, Mode mode, boolean overflowing,
-      long[] values) {
+      boolean raises, boolean inRange, long[] values) {
     Form(String sql, Kind kind, String register, Mode mode, boolean overflowing) {
-      this(sql, kind, register, mode, overflowing, null);
+      this(sql, kind, register, mode, overflowing, false, false, null);
     }
 
     Form legacy() {
@@ -553,36 +601,48 @@ public abstract class VarkaTypeConformance {
     }
 
     Form in(Mode m) {
-      return new Form(sql, kind, register, m, overflowing, values);
+      return new Form(sql, kind, register, m, overflowing, raises, inRange, values);
     }
 
     Form reachingOverflow() {
-      return new Form(sql, kind, register, mode, true, values);
+      return new Form(sql, kind, register, mode, true, raises, inRange, values);
     }
 
     /** This form over {@code v} rather than the type's values; {@code null} keeps them. */
     Form over(long[] v) {
-      return new Form(sql, kind, register, mode, overflowing, v);
+      return new Form(sql, kind, register, mode, overflowing, raises, inRange, v);
+    }
+
+    /** This cast over {@code v}, values on none of which Spark raises: its answers compared. */
+    Form inRange(long[] v) {
+      return new Form(sql, kind, register, mode, overflowing, false, true, v);
+    }
+
+    /** This cast, which Spark raises on over its fixture: held to declining those batches. */
+    Form raising() {
+      return new Form(sql, kind, register, mode, overflowing, true, inRange, values);
     }
 
     /**
      * Whether Spark raising on the fixture is the point of the form, so that the batches the
-     * kernel answers need not discriminate it: an overflow form, and an ANSI cast, which raises
-     * on the values outside its target's range. Over the type's extremes a narrowing one raises
-     * on a row of every batch but a tail of one null row, so it is held to declining them; its
-     * LEGACY and TRY twins answer the same fixture and are held to the rule.
+     * kernel answers need not discriminate it: an overflow form, and a cast Spark raises on over
+     * its fixture (an ANSI narrowing, an interval cast in LEGACY too). Over the type's extremes
+     * such a cast raises on a row of every batch but a tail of one null row, so it is held to
+     * declining them; its twin over the values Spark answers declines no batch and is held to
+     * the rule, as is every cast Spark does not raise on.
      */
     boolean meantToRaise() {
-      return overflowing || (mode == Mode.ANSI && register != null && register.startsWith("cast:"));
+      return overflowing || raises;
     }
 
     /** The same expression as a projection output: a condition's BOOLEAN column (VARKA-27). */
     Form asValue() {
-      return new Form(sql, Kind.VALUE, register, mode, overflowing, values);
+      return new Form(sql, Kind.VALUE, register, mode, overflowing, raises, inRange, values);
     }
 
     @Override public String toString() {
-      return sql + " (" + mode + (kind == Kind.VALUE ? ", value" : "") + ")";
+      return sql + " (" + mode + (kind == Kind.VALUE ? ", value" : "")
+          + (inRange ? ", in range" : "") + ")";
     }
   }
 
