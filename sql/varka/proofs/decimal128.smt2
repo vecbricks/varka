@@ -2232,3 +2232,43 @@
 (assert (not (= (w.val (jlong.add (jlong.add H 0) (jlong.mul x 542101086242752217)) (c.lo L)) (* x 10000000000000000000000000000000000000))))
 (check-sat)
 (pop 1)
+
+; The check layer (VARKA-360c1): w is a + b or a - b reduced into [-2^127, 2^127), the
+; value the wrapped words hold, and C = 10^38 - 1.
+(define-fun k.wrap ((v Int)) Int (- (mod (+ v 170141183460469231731687303715884105728) 340282366920938463463374607431768211456) 170141183460469231731687303715884105728))
+
+(echo "a + b over operands within 10^38 - 1: the wrapped value is within 10^38 - 1 exactly where the exact one is: expect unsat")
+(push 1)
+(declare-const a Int)
+(declare-const b Int)
+(assert (and (<= (abs a) 99999999999999999999999999999999999999) (<= (abs b) 99999999999999999999999999999999999999)))
+(assert (not (= (<= (abs (k.wrap (+ a b))) 99999999999999999999999999999999999999) (<= (abs (+ a b)) 99999999999999999999999999999999999999))))
+(check-sat)
+(pop 1)
+
+(echo "a - b over operands within 10^38 - 1: the wrapped value is within 10^38 - 1 exactly where the exact one is: expect unsat")
+(push 1)
+(declare-const a Int)
+(declare-const b Int)
+(assert (and (<= (abs a) 99999999999999999999999999999999999999) (<= (abs b) 99999999999999999999999999999999999999)))
+(assert (not (= (<= (abs (k.wrap (- a b))) 99999999999999999999999999999999999999) (<= (abs (- a b)) 99999999999999999999999999999999999999))))
+(check-sat)
+(pop 1)
+
+(echo "the check over the words as Java longs fires exactly outside +-(10^38 - 1): expect unsat")
+(push 1)
+(declare-const xh Int)
+(declare-const xl Int)
+(assert (and (jlong.in xh) (jlong.in xl)))
+(assert (not (= (or (or (> xh 5421010862427522170) (and (= xh 5421010862427522170) (< (c.flip 687399551400673279) (c.flip xl)))) (or (< xh (- 5421010862427522171)) (and (= xh (- 5421010862427522171)) (< (c.flip xl) (c.flip (- 687399551400673279)))))) (> (abs (w.val xh (c.lo xl))) 99999999999999999999999999999999999999))))
+(check-sat)
+(pop 1)
+
+(echo "and with GE for GT it fires on 10^38 - 1 itself: expect sat")
+(push 1)
+(declare-const xh Int)
+(declare-const xl Int)
+(assert (and (jlong.in xh) (jlong.in xl)))
+(assert (not (= (or (or (> xh 5421010862427522170) (and (= xh 5421010862427522170) (<= (c.flip 687399551400673279) (c.flip xl)))) (or (< xh (- 5421010862427522171)) (and (= xh (- 5421010862427522171)) (< (c.flip xl) (c.flip (- 687399551400673279)))))) (> (abs (w.val xh (c.lo xl))) 99999999999999999999999999999999999999))))
+(check-sat)
+(pop 1)

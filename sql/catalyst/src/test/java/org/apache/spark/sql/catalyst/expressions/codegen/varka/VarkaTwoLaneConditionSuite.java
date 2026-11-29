@@ -70,6 +70,12 @@ public final class VarkaTwoLaneConditionSuite {
   private static final ColumnRef F = new ColumnRef(6, LaneType.FLOAT);
   private static final ColumnRef F2 = new ColumnRef(7, LaneType.FLOAT);
 
+  /** VarkaDecimalCompiler.TWO_LANE_WIDE_REASON, a constant of a class this package cannot see. */
+  private static final String TWO_LANE_WIDE_REASON = "a decimal rescale, checked sum or product "
+      + "past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is "
+      + "loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, "
+      + "VARKA-698)";
+
   private static Optional<Refusal> admit(VarkaVectorIR root, boolean twoLaneHost) {
     return VarkaKernelPlan.admit(List.of(root), VarkaMatrixRuns.BASE, twoLaneHost);
   }
@@ -228,11 +234,7 @@ public final class VarkaTwoLaneConditionSuite {
       + "admission, as a value and as a decimal condition under a value root, and fuses elsewhere")
   void wideRescaleDeclinesAtTwoLanes() {
     // CAST(a - b < a AS INT) is a value root over a decimal condition, which hostRefusal does not
-    // refuse, so the rescale's arm declines itself (VARKA-360.md 11.3 decision 4). The text is
-    // VarkaDecimalCompiler.TWO_LANE_WIDE_REASON, a constant of a class this package cannot see.
-    String reason = "a decimal rescale, checked sum or product past 18 digits, on an x86 host "
-        + "whose 64-bit species have two lanes or fewer: a pair is loaded and stored by "
-        + "two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698)";
+    // refuse, so the rescale's arm declines itself (VARKA-360.md 11.3 decision 4).
     List<Attribute> columns = List.of(VarkaSqlResolve.column("a", new DecimalType(20, 2)),
         VarkaSqlResolve.column("b", new DecimalType(20, 4)));
     var cols = CollectionConverters.asScala(columns).toSeq();
@@ -242,9 +244,25 @@ public final class VarkaTwoLaneConditionSuite {
       var declines = VarkaExpressionCompiler.declines(entries, cols, VarkaMatrixRuns.BASE,
           new VarkaAdmission(Set.of(), true));
       assertEquals(1, declines.size(), sql);
-      assertEquals(reason, declines.get(declines.firstKey()).reason(), sql);
+      assertEquals(TWO_LANE_WIDE_REASON, declines.get(declines.firstKey()).reason(), sql);
       assertTrue(VarkaExpressionCompiler.compile(entries, cols, VarkaDecimalPairSuite.DEEP)
           .isPresent(), sql);
     }
+  }
+
+  @Test
+  @DisplayName("a decimal sum capped at 38 digits declines in the compiler on the two-lane "
+      + "admission: its check is a 64-bit condition over the pair")
+  void cappedSumDeclinesAtTwoLanes() {
+    var t = new DecimalType(38, 2);
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", t), VarkaSqlResolve.column("b", t));
+    var cols = CollectionConverters.asScala(columns).toSeq();
+    var entries = CollectionConverters.asScala(
+        List.of(VarkaSqlResolve.named(VarkaSqlResolve.parse("a + b", cols), "c"))).toSeq();
+    var declines = VarkaExpressionCompiler.declines(entries, cols, VarkaMatrixRuns.BASE,
+        new VarkaAdmission(Set.of(), true));
+    assertEquals(1, declines.size());
+    assertEquals(TWO_LANE_WIDE_REASON, declines.get(declines.firstKey()).reason());
   }
 }

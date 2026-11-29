@@ -776,6 +776,34 @@ and the three pieces of 360a (11.1), then applied to master once those merged (#
   that a rescaling cast under `CAST(... AS BIGINT)` declines with the reason the uncapped sum
   gives there (row 364's integral cast), and that under a negation both fuse.
 
+### 10.7 360c1: class K at one scale (28 November 2026)
+
+Built on 360b2's commit, as 11.2 allows the lead, so its counted size is read against it.
+
+- **What fuses.** A sum or difference Spark caps at 38 digits with its scale kept, each operand at
+  that scale or a constant (`cappedKeepingScale`): its wrapped words, as class U builds them,
+  checked against `10^38 - 1` (`outside38`) and put behind `guardedPair` in the mode
+  `decimalOverflow(evalModeOf(whole))` gives: `NULL` under LEGACY and TRY, `FAIL` under ANSI. The
+  four helpers are 11.4's, word for word; `VarkaDecimalCastCompiler.intoDecimal` calls
+  `decimalOverflow` in place of its inline idiom. Its validity is not its operands', so `valid`
+  declines it, and with it the null tests, `coalesce` and the picks over it.
+- **The reasons** of step 3's table: a capped sum with its scale cut names row 363, one over an
+  operand of another scale row 360's guarded rescale (360c2), and "rows 360 and 363" is gone from
+  every decline an analysed sum gives (a hand-built sum typed other than Spark's rule keeps it).
+- **One expectation outside the sheet's suites moved**: `VarkaExpressionCompilerSuite`'s "a
+  decimal output above precision 18 is the lane pair's" held `DECIMAL(38, 2) + DECIMAL(38, 2)` to
+  decline; it fuses now, and the test holds `DECIMAL(38, 10) + DECIMAL(38, 10)` to row 363.
+- **Tests.** `VarkaDecimalPairSuite` 28 to 36, not 37: test 8, `decimalOverflow` by mode, is in
+  `VarkaDecimalCastTableSuite` (2 to 3), since `VarkaDecimalCompiler` is package-private to
+  `codegen` and the pair suite is in `codegen.varka`. `VarkaTwoLaneConditionSuite` 10 to 11.
+  `cappedAndRescaledSumsDecline` and its output twin, which held the capped sums at one scale to
+  "rows 360 and 363", hold the scale cut and the rescaled operand instead;
+  `VarkaDecimalArithmeticSuite.wideArithmeticReasons` holds `DECIMAL(38, 0)` sums to fuse.
+- **The proof** (`decimal128.smt2`'s check layer): for operands within `10^38 - 1` the wrapped
+  sum and difference are within the bound exactly where the exact ones are, the check over the
+  words as Java longs fires exactly outside `+-(10^38 - 1)`, and with `GE` for `GT` it fires on
+  the bound itself (`sat`).
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New section, written on 28 November 2026 by a planner that built nothing. Sections 0 to 10 above

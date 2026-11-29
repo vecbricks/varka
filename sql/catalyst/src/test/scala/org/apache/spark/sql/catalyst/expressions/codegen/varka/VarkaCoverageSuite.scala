@@ -1753,7 +1753,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "low word"),
       Row("l + d9 < d19", "DECIMAL(23, 2): the BIGINT times 10^2 into the pair"),
       Row("CAST(d18 AS DECIMAL(38, 10)) > d3810", "the infallible rescaling cast, a 64-bit "
-        + "value times 10^8"))),
+        + "value times 10^8"),
+      Row("d38 - d38b < d38", "capped at DECIMAL(38, 2): the wrapped words checked against "
+        + "10^38 - 1, null under LEGACY, a declined batch under ANSI (VARKA-360c1)",
+        domain = Some(tryDomain("try_subtract(d38, d38b)", "d38", "d38b"))),
+      Row("try_add(d38, d38b) <= d38", "the capped sum's TRY form, null past 10^38 - 1"))),
 
     // The same sums and differences as a projection's output (VARKA-360): the sum's two words
     // under the lane pair's store (VARKA-359), in every mode, since none can overflow. At two
@@ -1770,7 +1774,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(d18 AS DECIMAL(38, 10))", "a 64-bit value times 10^8 into the pair"),
       Row("CAST(d16s9 AS DECIMAL(36, 29))", "a 64-bit value times 10^20, the constant's two "
         + "words"),
-      Row("CAST(l AS DECIMAL(38, 4))", "a BIGINT times 10^4, its 19 integral digits kept"))),
+      Row("CAST(l AS DECIMAL(38, 4))", "a BIGINT times 10^4, its 19 integral digits kept"),
+      Row("d38 + d38b", "capped at DECIMAL(38, 2): both words behind the 10^38 - 1 check",
+        domain = Some(tryDomain("try_add(d38, d38b)", "d38", "d38b"))),
+      Row("try_subtract(d38, d38b)", "the capped difference's TRY form, null past 10^38 - 1"))),
 
     // Decimal +, - and * whose result stays within 18 digits (VARKA-349), under a comparison:
     // a sum or difference is one long add or subtract of the operands rescaled to the result's
