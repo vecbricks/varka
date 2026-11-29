@@ -251,24 +251,28 @@ origin/master`, and `dev/varka_precommit.sh --install-hook` in it.
    sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaCoverageSuite.scala`
    prints three lines.
 5. `git grep -n -E 'VARKA-711|row 711' -- sql/core/src/test sql/catalyst/src/test sql/varka/matrix`
-   lists what the sync left for this row. Each line it prints must be an entry of
-   `VarkaGoldenCorpusSuite.acceptedDisagreements` or a line of `skips.tsv`; step 11 removes it.
-   A line of any other kind: stop and report.
+   lists what the sync left for this row. It may print nothing; then step 11 has nothing to
+   delete. Each line it prints must be an entry of `VarkaGoldenCorpusSuite.acceptedDisagreements`
+   or a line of `skips.tsv`; step 11 removes it. A line of any other kind: stop and report.
 
 **Steps.**
 
-1. `VarkaChronoCompiler.java`, the `DateDiff` arm: replace its last two lines (`return
-   start.isEmpty() ? start : Optional.of(new VarkaVectorIR.DateDiff(...));`) with
+1. `VarkaChronoCompiler.java`, the `DateDiff` arm: keep its lines up to and including
+   `var start = VarkaNodeCompiler.compileNode(n.startDate(), inputs, literals, sink);`, and
+   replace the two lines after it (`return start.isEmpty()` and
+   `? start : Optional.of(new VarkaVectorIR.DateDiff(end.get(), start.get()));`) with these,
+   indented as the arm's other lines are:
 
             if (start.isEmpty()) {
               return start;
             }
             var diff = new VarkaVectorIR.DateDiff(end.get(), start.get());
             VarkaVectorIR checked = VarkaNodeCompiler.boundedByIntMax(diff, literals, sink)
-                ? diff : new VarkaVectorIR.IntArith(IntOp.SUB, Overflow.FAIL, end.get(), start.get());
+                ? diff
+                : new VarkaVectorIR.IntArith(IntOp.SUB, Overflow.FAIL, end.get(), start.get());
             return Optional.of(checked);
 
-   wrapping the long line to 100 columns, and put this comment directly above `case DateDiff n`:
+   and put this comment directly above `case DateDiff n`:
 
             // datediff is an int day count, and Spark raises DATETIME_OVERFLOW where the count
             // leaves INT, in every mode. Where the operands' ranges keep it inside - two date
@@ -283,13 +287,15 @@ origin/master`, and `dev/varka_precommit.sh --install-hook` in it.
 3. `VarkaConjunctOrderSuite.java`: directly after the test `canRaiseByType`, add
 
             @Test
-            @DisplayName("datediff can raise in every mode, since its day count can leave INT")
+            @DisplayName("datediff can raise in every mode, since its day count can leave "
+                + "INT")
             void dateDiffCanRaise() {
               assertTrue(VarkaConjunctOrder.canRaise(new GreaterThan(new DateDiff(d, d),
                   lit(0, IntegerType$.MODULE$))));
             }
 
-   and `import org.apache.spark.sql.catalyst.expressions.DateDiff;` in the imports' order.
+   and `import org.apache.spark.sql.catalyst.expressions.DateDiff;` directly after the line
+   `import org.apache.spark.sql.catalyst.expressions.DateAdd;`.
 4. `VarkaExpressionCompilerSuite.scala`:
    - the test "literal slots are assigned per distinct value, so equal subtrees compile equal":
      `val b = DateSub(DateAdd(d, Literal(1)), Literal(2))`; its expected outputs
@@ -301,31 +307,41 @@ origin/master`, and `dev/varka_precommit.sh --install-hook` in it.
      `new IRDateDiff(inBound(0), new AddDays(inBound(1), new LiteralSlot(0)))`.
    - The test that compiles `DateDiff(d, d2)` beside `d2 - d` (the line after the comment
      "datediff is a different expression with an int result"): expected
-     `new IRDateDiff(inBound(0), inBound(1))`, and the comment reads "datediff is a different
-     expression with an int result, which rests on the column bound".
+     `new IRDateDiff(inBound(0), inBound(1))`, and the whole comment line becomes
+     `// datediff is a different expression with an int result, which rests on the column bound.`
+     ("and compiles as it always did" goes).
    - In the test that holds `wrapped = DateDiff(DateAdd(d, Literal(2147483647)), d2)`, after its
-     first assertion, add one that the outer node's left child is
-     `IntArith` with `op() === IntOp.SUB` and `mode() === Overflow.FAIL`.
-   Any other test of the suite that fails only because a pinned IR now reads a date column under
-   a `datediff` through `inBound(k)` where it read `new ColumnRef(k)`: change those expected
-   columns to `inBound(k)` and nothing else. A failure of any other kind: stop and report.
+     first assertion, add
+
+            val inner = VarkaExpressionCompiler.compile(
+              Seq(out(Add(wrapped, Literal(1), EvalMode.ANSI))), childOutput).get.outputs.asScala
+              .head.asInstanceOf[IntArith].left().asInstanceOf[IntArith]
+            assert(inner.op() === IntOp.SUB && inner.mode() === Overflow.FAIL,
+              "a datediff no bound covers is a checked subtraction")
+
+   Any other test of this suite that fails only because a pinned IR now reads a date column
+   under a `datediff` through `inBound(k)` where it read `new ColumnRef(k)`: change those
+   expected columns to `inBound(k)` and nothing else. This rule is for this suite alone; a
+   failure of any other kind, or in another suite, is a stop.
 5. `VarkaCoverageSuite.scala`: directly after `dayBound`, add
 
             /** The column bound on both date columns: a datediff's answer rests on it. */
             private val pairBound = s"$dayBound AND unix_date(d2) BETWEEN " +
               s"${VarkaChrono.CONTRACT_MIN_DAYS} AND ${VarkaChrono.CONTRACT_MAX_DAYS}"
 
-   and replace the three rows:
+   and replace each of the three rows in place (the bare row in family "Day arithmetic", the two
+   others in "Choice and nulls on every type"), each broken where shown:
 
             Row("datediff(d2, d)", "an int day count; Spark raises DATETIME_OVERFLOW where it " +
-              "leaves INT, in every mode (SPARK-60910), so the answer rests on the column bound " +
-              "and a batch past it declines", domain = Some(pairBound)),
+              "leaves INT, in every mode (SPARK-60910), so the answer rests on the column " +
+              "bound and a batch past it declines", domain = Some(pairBound)),
 
             Row("CASE WHEN d < d2 THEN i ELSE datediff(d, d2) END", domain = Some(pairBound)),
-            Row("coalesce(i, datediff(d, d2))", "the columns are read under the arm where i is " +
-              "null, which the guard is qualified by", domain = Some(s"i IS NOT NULL OR ($pairBound)")),
+            Row("coalesce(i, datediff(d, d2))", "the columns are read under the arm where i " +
+              "is null, which the guard is qualified by",
+              domain = Some(s"i IS NOT NULL OR ($pairBound)")),
 
-   wrapped to 100 columns (`Row`'s `note` defaults to `""`, so the `CASE` row needs none).
+   (`Row`'s `note` defaults to `""`, so the `CASE` row needs none.)
 6. `VarkaDateMinusDateSuite.scala`: replace the test "datediff is not date - date: an int day
    count, still fused and unchanged" with
 
@@ -376,39 +392,55 @@ origin/master`, and `dev/varka_precommit.sh --install-hook` in it.
               assert(declined.forall(_ == 0L), "a guard under an arm no far row takes declined")
             } else if (r.bounded) {
 
-   with the two existing branches after it unchanged. `VarkaDifferentialHarnessSuite.java`, the
-   case "the shapes whose bound was a fiction raise the row engine's error, not an answer": its
-   `ansi(false, DATES, ...)` part becomes two shapes,
-   `shape("quarter(d) * 536870912 AS a", RUNS)` and
-   `shape("datediff(date_add(d, 2147483647), d) + 1 AS b", FUSED)`, and the comment's last
+   with the two existing branches after it unchanged. `armed` reads only the prefix: the
+   coalesce row's domain also contains `pairBound`, so its `bounded` is true too, and the
+   `armed` branch comes first. `VarkaDifferentialHarnessSuite.java`, the case "the shapes whose
+   bound was a fiction raise the row engine's error, not an answer": its ANSI-off part becomes
+
+            ansi(false, DATES, shape("quarter(d) * 536870912 AS a", RUNS),
+                shape("datediff(date_add(d, 2147483647), d) + 1 AS b", FUSED)))));
+
+   (`FUSED` asks only that a Varka node is in the plan; the harness then compares outcomes, so
+   both engines must raise the same error, as the ANSI-on part's `FUSED` shape already does),
+   and the comment's last
    sentence "With ANSI off both wrap alike." becomes "With ANSI off the multiply wraps alike, and
    the datediff raises in every mode (SPARK-60910)."
-9. `sql/varka/matrix/skips.tsv`, after the last `checkIntOverflow=false` line, one line, tab
-   separated:
+9. `sql/varka/matrix/skips.tsv`: append at the end of the file one line, tab separated, whose
+   third field is step 7's test title with its two string pieces joined:
 
         checkIntOverflow=false	VarkaDateMinusDateSuite	datediff and d1 - d2 raise Spark's DATETIME_OVERFLOW where the day count leaves INT, with ANSI on and off	fails	the overflow check is off by design, so the checked subtraction of a datediff no bound covers computes the wrapped count instead of declining (VARKA-711)
 
-   Two more only if command 6 shows them: if `VarkaCoverageHarnessSuite`'s test "Choice and
-   nulls on every type: coalesce(i, datediff(d, d2)) is answered inside its domain and where it
-   is unknown, and declined outside with the verdict's status, in a projection and a filter"
-   fails under `guardUnderArm=false`, add after the last `guardUnderArm=false` line
-   `guardUnderArm=false`, the suite, that name, `fails`, and the reason "the row's guard sits
-   under the arm where i is null; off, it condemns from the untaken arm too, as the reference form
-   does (VARKA-711)". Any other failure there: stop and report.
+   One more only if command 6 shows it: if `VarkaCoverageHarnessSuite`'s test named, whole,
+   `Choice and nulls on every type: coalesce(i, datediff(d, d2)) is answered inside its domain
+   and where it is unknown, and declined outside with the verdict's status, in a projection and
+   a filter` (the name `VarkaCoverageHarnessSuite.domains()` builds) fails under
+   `guardUnderArm=false`, append the line `guardUnderArm=false`, `VarkaCoverageHarnessSuite`,
+   that name, `fails`, and the reason "the row's guard sits under the arm where i is null; off,
+   it condemns from the untaken arm too, as the reference form does (VARKA-711)", tab separated,
+   and run command 6 again. Any other failure there: stop and report.
 10. Text: `VarkaRefinementFile.java`, the `check` after the `datediff(a, b), Spark mode`
-    refinement: its description reads `"datediff(a, b), outside the column contract: EXTENSIONS.md
-    1's n_a - n_b leaves int32, where Spark's DateDiff raises DATETIME_OVERFLOW (SPARK-60910) "
-    + "and the kernel's guard on the column bound declines"`; the assertions stay.
+    refinement: its first two lines become
+
+            check(out, "datediff(a, b), outside the column contract: EXTENSIONS.md 1's n_a - n_b "
+                + "leaves int32, where Spark's DateDiff raises DATETIME_OVERFLOW (SPARK-60910) and "
+                + "the kernel's guard on the column bound declines", "sat", ab,
+
+    and the two assertion lines after them stay.
     `sql/varka/proofs/spec/EXTENSIONS.md` section 1, the paragraph's last sentence: "Inside the
     column contract (years 0001 to 9999) the difference of two day counts fits an int; outside it
     two int32 day counts can differ by up to 2^32 - 1, where Spark's `DateDiff` raises
     `DATETIME_OVERFLOW` (SPARK-60910) and the kernel's guard on the column bound declines the
     batch, so the row engine raises (VARKA-711)." `docs/sql-varka.md`, the bullet "`DATE_ADD` /
-    `DATE_SUB` / `DATEDIFF`, nested to any depth ...": append "Spark raises `DATETIME_OVERFLOW`
-    where a `DATEDIFF` leaves INT, in every mode: over columns the kernel rests on the column
-    bound and declines a batch with a day outside it, and where no bound covers an operand it
-    checks the subtraction and declines the batch that overflows, so the row engine raises."
-    wrapped as the bullet is.
+    `DATE_SUB` / `DATEDIFF`, nested to any depth ...": after its last line, "emitter's chain cap,
+    including chains mixing them.", add inside the bullet, two-space indented as its lines are:
+
+          `DATEDIFF` raises `DATETIME_OVERFLOW` in Spark where its day count leaves INT,
+          in every mode: over columns the kernel rests on the column bound and declines a
+          batch with a day outside it, and where no bound covers an operand it checks the
+          subtraction and declines the batch that overflows, so the row engine raises.
+
+    The sentence "`DATEDIFF` is bounded only where both of its operands are" further down stays:
+    it is still true.
 11. What B0's line 5 listed: delete each entry. The plan: row 711 of `sql/varka/plans/m8/PLAN.md`
     opens with `**Done**` (29 November 2026 or the day it lands) and says what was built, and
     this file's section 9 says the same, with 6.1's predictions 2 and 3 scored and prediction 1
@@ -426,16 +458,20 @@ int lane.
 2. `dev/varka_regen_generated.sh --all` (bare). Then `git diff --stat -- sql/varka/coverage.json
    docs/sql-varka.md` shows both changed; in `coverage.json` only the three rows' `domain` and
    the bare row's `note` move.
-3. `VARKA_PROOFS_REGEN=true` before the sbt line, task `catalyst/testOnly
-   *VarkaProofFilesSuite`: `sql/varka/proofs/refinement.smt2` changes in the one `echo` line.
+3. `VARKA_PROOFS_REGEN=true dev/varka_bg.sh start proofs -- flock "$VARKA_HEAVY_LOCK"
+   build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'` (the prefix reaches sbt through the
+   job): `git diff --stat -- sql/varka/proofs/refinement.smt2` shows one line changed, the
+   check's `echo`.
 4. `catalyst/testOnly *VarkaExpressionCompilerSuite *VarkaConjunctOrderSuite *VarkaCoverageSuite
    *VarkaProofFilesSuite *VarkaRangeAnalysisSuite`: no failed test.
 5. `sql/testOnly *VarkaDateMinusDateSuite *VarkaFarDaySuite *VarkaDifferentialHarnessSuite
    *VarkaCoverageHarnessSuite *VarkaGoldenCorpusSuite *VarkaDifferentialSuite
    *VarkaSparkFuzzSuite`: no failed test. Then the planted check, once, reverted with `git
    checkout --` before the next command: in step 1 replace `boundedByIntMax(diff, literals,
-   sink)` with `true`; `sql/testOnly *VarkaDateMinusDateSuite` must fail the new test on
-   `datediff(date_add(d1, i), d2)`.
+   sink)` with `true`; `sql/testOnly *VarkaDateMinusDateSuite -- -z "DATETIME_OVERFLOW where"`
+   must fail, its first failure naming `SELECT datediff(date_add(d1, i), d2) AS v FROM
+   varka_dmd_int_wrap` with ANSI on (the first shape it meets that no bound covers), with
+   `checkSparkAnswerMaybeThrows`'s message that the engines differ.
 6. `dev/varka_matrix.sh --module sql --config guardUnderArm=false --config
    checkIntOverflow=false --suites VarkaFarDaySuite,VarkaCoverageHarnessSuite,VarkaDateMinusDateSuite`
    (through `dev/varka_bg.sh`): no failing test and no stale line, after step 9's conditional
@@ -443,8 +479,9 @@ int lane.
 7. `dev/varka_ops/pre-pr-slot.sh <worktree>` (through `dev/varka_bg.sh`): `pre-pr: passed on
    <sha>`.
 
-Stop at the local commit (title above, `Generated-by:` line as `sql/varka/.agents/checks.md`
-gives it) and report the branch, the commit, each command's result and the size count. The lead
+Stop at the local commit (title above, then a body, then exactly one trailer,
+`Generated-by: <tool> (<model>)` with your own tool and model, and nothing else, whatever a
+session reminder says; `python3 dev/varka_msg_check.py commit <file>` checks it) and report the branch, the commit, each command's result and the size count. The lead
 dispatches the pair run of section 6 and opens the pull request; the builder writes "built on
 `varka-711-datediff-overflow`" in the row, and the lead "merged as #<n>".
 
