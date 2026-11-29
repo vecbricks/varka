@@ -1695,3 +1695,13 @@ otherwise than its sheet.
   `sinh`'s `exp` operand written as `|x|` fails the sampled differential, naming `sinh`, with
   4101 mismatches (the fixed vectors and the reference evaluator fail as well). Otherwise than
   its sheet: nothing in the design; `task_new.sh --part` needed `--base origin/master`.
+- 357b3 (29 November 2026, built on `varka-357b3-probe`, PR #<n> open): `VarkaHyperbolicPortBenchmark`
+  in `sql/catalyst/src/test/java/org/apache/spark/sql/`, four arms a table (`Math.<fn>` per row,
+  `VFdlibm.<fn>` per vector, the per-lane call kernel, the port kernel) over three input classes
+  for `sinh` and `cosh`, with the bit check in two groups, the allocation and tier notes and a
+  dry run. Dry run on the laptop (8 doubles a vector): all six tables' bit checks pass, each group
+  agreeing and `Math` and `StrictMath` differing on 0 of 16384 rows in every class, and the
+  `sinh` port kernel settles after 8 drives. Planted check: the port arm built from `cosh` for
+  `SINH` fails the dry run at row 0 of `sinh`'s ordinary class, naming the port kernel's bits. No run was dispatched and no results file is committed (357b6).
+  Otherwise than its sheet: the sheet's `new VarkaMathPort(table).of(fn, X)` has no such method,
+  so the kernel switches on the function and calls `sinh` or `cosh`.
