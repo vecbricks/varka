@@ -231,8 +231,8 @@ Each prints its usage when run with no argument. `<w>` is the worktree's directo
    polled in short calls: `sql/varka/AGENTS.md`, "Processes"), a smoke test that stamps the
    head; what else a push needs locally: `dev/varka_ops/AGENTS.md`, "CI is the gate, not the
    laptop".
-4. **Review.** `/code-review high` on the branch, one round of fixes for the findings you
-   verify, step 3 again if that round committed, then
+4. **Review.** `/code-review high` on the branch, however small the diff, one round of fixes for
+   the findings you verify, step 3 again if that round committed, then
    `dev/varka_ops/mark-reviewed.sh <w> high <findings-file>`.
 5. **Open the pull request.** Never `git push` by hand.
    `dev/varka_ops/open-pr.sh <w> <branch> <absolute-body-file> <lock-name> "[VARKA-<n>] <goal>"`

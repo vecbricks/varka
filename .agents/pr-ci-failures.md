@@ -26,3 +26,5 @@ Step 3 — Drill into each failure according to its kind:
       gh api repos/<OWNER>/spark/actions/jobs/<JOB_ID>/logs
 
 Avoid downloading the large per-shard *test* job logs — they are very large and slow; use the annotations for those. Lint, license, dependency, and build job logs are small and fine to read directly when a step fails.
+
+A branch of `vecbricks/varka`, the fork Varka lives in: read `sql/varka/.agents/ci-triage.md` instead.

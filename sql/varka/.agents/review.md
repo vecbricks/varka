@@ -1,0 +1,32 @@
+# Reviewing a Varka change
+
+**Run `/code-review high` on every branch before it opens**, the author's own included, however
+small the diff looks: one review, one triaged fix round (`dev/varka_ops/AGENTS.md`, "Review once,
+then stamp"). A reviewer asked to review a branch runs it too, before its own pass: the cold
+review trial of 29 November 2026 skipped it because the diff looked small.
+
+Beside the tool's findings, check these, which a diff does not show by itself:
+
+- **The oracle.** What the test compares the kernel with: Spark's own row engine, the
+  `VarkaReferenceEvaluator`, or a reference library (`vfdlibm`, `StrictMath`). An exact-parity
+  claim needs bit equality against the code Spark runs, on inputs that reach every branch of it
+  (the special values, the boundaries of each reduction, a sample beyond them), not a tolerance.
+- **The planted fault.** A test of a test's power plants a fault (a `FloatingFault`, the other
+  class's method) and asserts the differential fails. Check what it does when its premise is
+  false, when the planted fault changes no answer on this JVM: it must fail, or name the case it
+  has no power over, never pass by finding nothing to catch. The 29 November review found that
+  `tanh`'s planted call differs only with the libm intrinsic on (`-XX:-UseLibmIntrinsic` gives 0
+  diffs). Plant the fault, or revert the fix, yourself and rerun the one test.
+- **The environment, probed, not assumed.** A test that depends on the JDK's version, the CPU
+  and its instruction set, the JIT tier, an intrinsic (`-XX:-UseLibmIntrinsic` moves `Math`'s
+  answers) or the vector width derives the fact at run time, or names what it is pinned to and
+  fails clearly elsewhere. #1847 hard-coded which functions' `Math` and `StrictMath` differ
+  (`classesDiffer`): right on JDK 25, wrong for `sinh` on JDK 26. `VarkaMathExactSuite`'s
+  `otherClassIsCaught` now compares the two methods on the sampled inputs and asserts against
+  that (`plans/README.md`, "A part's build sheet", rule 7).
+- **Generated files, by regenerating.** `coverage.json`, `emitted_bytes.json`,
+  `width_audit.json`, the census and cast tables and the docs blocks are checked by running
+  `dev/varka_regen_generated.sh --all` on the branch and reading `git diff`, not by reading the
+  committed diff; `width_audit.json` only on its own host (`.agents/tools.md`).
+- **Hand-kept lists.** The tables and prose that list what fuses (`plans/README.md`, rules 4 and
+  8), and `skips.tsv` lines against the failures they cancel (`.agents/option-matrix.md`).

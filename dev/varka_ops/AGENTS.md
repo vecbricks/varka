@@ -14,7 +14,8 @@ These add to `sql/varka/AGENTS.md`. The tools are listed in `INDEX.md` and the f
   `dev/varka_regen_generated.sh --all`. `--full`, the full gate, is for when CI cannot run or
   the owner asks.
 - **Review once, then stamp.** `/code-review high` with the branch name, one triaged fix round,
-  then `mark-reviewed.sh` on that round's head. Do not review to zero findings.
+  then `mark-reviewed.sh` on that round's head. Never skip it for a small diff, nor review to
+  zero findings.
 - **Never `git push` by hand.** Use `open-pr.sh`, `push-ci.sh` or `push-no-ci.sh`; they check
   both stamps and push to the fork remote only.
 - **Two full gates at a time.** `PRE_PR_SLOTS` is 2 and the width audit's probes get 2400 s
