@@ -1726,7 +1726,7 @@ otherwise than its sheet.
   the measured weight; the test of each lane's bit is a scalar `long` op that the weights do
   not count. (4) `VarkaMathExactSuite`'s `run` gained an overload taking the name and the
   literals, so the helper builds no `Fn`.
-- **358f2** (30 November 2026, built on `varka-358f2-port`, PR #<n> open): `VarkaMathPort.pow`
+- **358f2** (30 November 2026, built on `varka-358f2-port`, PR #1901 open): `VarkaMathPort.pow`
   (12.3.1's expansion over `MathFinish`), `powFinishesEveryLane`, the two `Fault` values,
   `VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH` (128, read where a tree holds a `MathFinish`:
   `VarkaVectorIR.holdsFinish`), `VarkaPowPortSuite` (7 tests; the other four are 358f2b's), and
