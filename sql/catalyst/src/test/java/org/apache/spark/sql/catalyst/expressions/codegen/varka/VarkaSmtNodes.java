@@ -96,6 +96,8 @@ final class VarkaSmtNodes {
       entry(Fma.class, "a fused multiply-add: the prelude has no double as a value"),
       entry(MathBinary.class, "a floating function of two operands: the prelude has no double as a "
           + "value"),
+      entry(MathFinish.class, "a floating function finished per lane by a call of two operands: "
+          + "the prelude has no double as a value"),
       entry(RoundToIntegral.class, "a rounding of the double lane: the prelude has no double"),
       entry(RoundToScale.class, "a rounding of the double lane: the prelude has no double"),
       entry(CanonicalFloat.class, "a floating canonicalisation: the prelude has no float"),
@@ -278,7 +280,8 @@ final class VarkaSmtNodes {
           ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _, DayOfYear _, LastDay _,
           TruncDate _, TruncDateDynamic _, WeekOfYear _, AddMonths _, MakeDate _, GuardedDay _,
           ConstDivide _, BoundedDivide _, BitCount _, MathUnary _, Fma _, MathBinary _,
-          RoundToIntegral _, RoundToScale _, ConvertLane _, ReinterpretLane _, InterleaveDecimal _,
+          MathFinish _, RoundToIntegral _, RoundToScale _, ConvertLane _, ReinterpretLane _,
+          InterleaveDecimal _,
           CrossLane _, InRanges _, BoolCompare _, BoolNullSafeEq _, CanonicalFloat _,
           CanonicalBits _, HashStep _, WideMul _, WordConst _ ->
           throw refused(node);

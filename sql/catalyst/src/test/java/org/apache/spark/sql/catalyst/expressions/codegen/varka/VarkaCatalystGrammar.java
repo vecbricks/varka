@@ -48,7 +48,8 @@ import java.util.Random;
  * <p>The column names and types are the view's ({@code VarkaSparkFuzz.fixtureSql}): {@code d},
  * {@code d2} DATE; {@code i} INT; {@code l}, {@code l2} BIGINT; {@code t}, {@code t2} TIME(6);
  * {@code dt}, {@code dt2} INTERVAL DAY TO SECOND; {@code ymm}, {@code ymy}, {@code ym} the three
- * year-month units; {@code ntz}, {@code ntz2} TIMESTAMP_NTZ.
+ * year-month units; {@code ntz}, {@code ntz2} TIMESTAMP_NTZ; {@code y1}, {@code y2} TINYINT;
+ * {@code s1}, {@code s2} SMALLINT; {@code b}, {@code b2} BOOLEAN (VARKA-352).
  */
 public final class VarkaCatalystGrammar {
 
@@ -64,7 +65,7 @@ public final class VarkaCatalystGrammar {
     YEAR_MONTH,
     /** A TIMESTAMP_NTZ. */
     NTZ,
-    BOOLEAN
+    BOOLEAN, TINYINT, SMALLINT
   }
 
   /**
@@ -120,12 +121,15 @@ public final class VarkaCatalystGrammar {
       Type.DAY_TIME, List.of("dt", "dt2"),
       Type.YEAR_MONTH, List.of("ym", "ymm", "ymy"),
       Type.NTZ, List.of("ntz", "ntz2"),
-      Type.BOOLEAN, List.of()));
+      Type.BOOLEAN, List.of("b", "b2"),
+      Type.TINYINT, List.of("y1", "y2"),
+      Type.SMALLINT, List.of("s1", "s2")));
 
   /**
    * The literals of each type. The INT ones include a TINYINT ({@code 3Y}) and a SMALLINT
    * ({@code 2S}) that the analyzer widens, and the interval ones a spread of units and fields;
-   * a negative literal is parenthesised, since {@code - -1} without its space is a comment.
+   * a negative literal is parenthesised, since {@code - -1} without its space is a comment. A
+   * boolean has none: a constant condition is folded away before any compiler sees it.
    */
   private static final Map<Type, List<String>> LITERALS = new EnumMap<>(Map.of(
       Type.DATE, List.of("DATE'2021-06-01'", "DATE'2000-02-29'"),
@@ -138,17 +142,19 @@ public final class VarkaCatalystGrammar {
           "INTERVAL '1-2' YEAR TO MONTH"),
       Type.NTZ, List.of("TIMESTAMP_NTZ'2021-06-01 12:00:00'",
           "TIMESTAMP_NTZ'1969-12-31 18:00:00.000001'"),
-      Type.BOOLEAN, List.of()));
+      Type.BOOLEAN, List.of(),
+      Type.TINYINT, List.of("5Y", "(-2Y)"),
+      Type.SMALLINT, List.of("7S", "(-42S)")));
 
   /** The non-boolean types, which an output and a comparison's operands draw from. */
   public static final List<Type> VALUE_TYPES = List.of(Type.DATE, Type.INT, Type.BIGINT,
-      Type.TIME, Type.DAY_TIME, Type.YEAR_MONTH, Type.NTZ);
+      Type.TIME, Type.DAY_TIME, Type.YEAR_MONTH, Type.NTZ, Type.TINYINT, Type.SMALLINT);
 
   private static final List<Production> PRODUCTIONS = productions();
 
   /**
    * The boolean productions a forced leaf may take: comparisons, null tests and {@code IN}, whose
-   * children are drawn as leaves. A boolean has no column of its own to stop at.
+   * children are drawn as leaves, in three of four boolean leaves; the fourth is a boolean column.
    */
   private static boolean isAtom(Production p) {
     return p.type() == Type.BOOLEAN && !p.operands().contains(Type.BOOLEAN);
@@ -164,6 +170,8 @@ public final class VarkaCatalystGrammar {
     final Type y = Type.YEAR_MONTH;
     final Type n = Type.NTZ;
     final Type b = Type.BOOLEAN;
+    final Type by = Type.TINYINT;
+    final Type sh = Type.SMALLINT;
     // INT: the calendar fields, the day counts, the time fields, the year-month extracts, and
     // int arithmetic and choice.
     for (String f : List.of("year", "month", "day", "quarter", "dayofyear", "dayofweek",
@@ -283,6 +291,23 @@ public final class VarkaCatalystGrammar {
     out.add(new Production(n, "($0 - $1)", List.of(n, y), 1));
     out.add(new Production(n, "($0 + INTERVAL '1' MONTH)", List.of(n), 1));
     choices(out, n, n, 1);
+    // TINYINT and SMALLINT (VARKA-352): the narrow types' own arithmetic, a TINYINT beside a
+    // SMALLINT and either beside an INT or a BIGINT, where both modes widen it. No product: a tree
+    // of the safe pool's values (within 11 and 127 of zero) sums inside the type to the deepest
+    // the grammar goes, and a product of three would not.
+    out.add(new Production(by, "($0 + $1)", List.of(by, by), 2));
+    out.add(new Production(by, "($0 - $1)", List.of(by, by), 1));
+    out.add(new Production(by, "(- $0)", List.of(by), 1));
+    out.add(new Production(by, "abs($0)", List.of(by), 1));
+    choices(out, by, by, 1);
+    out.add(new Production(sh, "($0 + $1)", List.of(sh, by), 2));
+    out.add(new Production(sh, "($0 - $1)", List.of(by, sh), 1));
+    out.add(new Production(sh, "(- $0)", List.of(sh), 1));
+    choices(out, sh, by, 1);
+    out.add(new Production(i, "($0 + $1)", List.of(i, sh), 1));
+    out.add(new Production(i, "($0 - $1)", List.of(by, i), 1));
+    out.add(new Production(d, "date_add($0, $1)", List.of(d, sh), 1));
+    out.add(new Production(l, "greatest($0, $1)", List.of(l, by), 1));
     // BOOLEAN: comparisons of one type, of an INT with a BIGINT, and of a DATE with a date
     // string; null tests; IN lists that widen; and the connectives.
     for (Type v : VALUE_TYPES) {
@@ -300,6 +325,13 @@ public final class VarkaCatalystGrammar {
     }
     out.add(new Production(b, "($0 IN (1, 5000000000))", List.of(i), 1));
     out.add(new Production(b, "($0 IN (DATE'2021-01-01', DATE'2021-06-01'))", List.of(d), 1));
+    // A literal past a narrow type's range or at its bound, which UnwrapCastInBinaryComparison
+    // rewrites, and two booleans compared.
+    out.add(new Production(b, "($0 > 200)", List.of(by), 1));
+    out.add(new Production(b, "($0 = 127)", List.of(by), 1));
+    out.add(new Production(b, "($0 < -40000)", List.of(sh), 1));
+    out.add(new Production(b, "($0 = -32768)", List.of(sh), 1));
+    out.add(new Production(b, "($0 = $1)", List.of(b, b), 1));
     out.add(new Production(b, "(NOT $0)", List.of(b), 3));
     out.add(new Production(b, "($0 AND $1)", List.of(b, b), 4));
     out.add(new Production(b, "($0 OR $1)", List.of(b, b), 4));
@@ -317,9 +349,9 @@ public final class VarkaCatalystGrammar {
   }
 
   /**
-   * The deepest a drawn operation goes, the root being at depth 0. A boolean due at this depth,
-   * which has no column to stop at, is a comparison, a null test or an {@code IN} over leaves, so
-   * a tree's leaves can sit one level deeper.
+   * The deepest a drawn operation goes, the root being at depth 0. A boolean due at this depth is
+   * a boolean column one time in four, else a comparison, a null test or an {@code IN} over
+   * leaves, so a tree's leaves can sit one level deeper.
    */
   public static final int MAX_DEPTH = 3;
 
@@ -340,7 +372,7 @@ public final class VarkaCatalystGrammar {
 
   private static Node draw(Random rnd, Type type, int depth, int maxDepth) {
     boolean leaf = depth >= maxDepth || (depth > 0 && rnd.nextDouble() < 0.2 + 0.2 * depth);
-    if (leaf && type != Type.BOOLEAN) {
+    if (leaf && (type != Type.BOOLEAN || rnd.nextInt(4) == 0)) {
       return leaf(rnd, type);
     }
     var candidates = new ArrayList<Production>();
@@ -369,18 +401,19 @@ public final class VarkaCatalystGrammar {
     return new Node(type, chosen.template(), children);
   }
 
-  /** A leaf of {@code type}: a column two times in three, else a literal. */
+  /** A leaf of {@code type}: a column two times in three, else a literal; a boolean's a column. */
   private static Node leaf(Random rnd, Type type) {
     List<String> columns = COLUMNS.get(type);
-    List<String> pool = rnd.nextInt(3) < 2 ? columns : LITERALS.get(type);
+    List<String> literals = LITERALS.get(type);
+    List<String> pool = literals.isEmpty() || rnd.nextInt(3) < 2 ? columns : literals;
     return new Node(type, pool.get(rnd.nextInt(pool.size())), List.of());
   }
 
   /**
    * The smaller trees the shrinker tries in {@code node}'s place, all of {@code node}'s type so the
    * parent still types: each column of the type and its first literal (for a boolean, a null test
-   * of the first date column), unless {@code node} is a leaf already; then each child of the same
-   * type.
+   * of the first date column and each boolean column), unless {@code node} is a leaf already; then
+   * each child of the same type.
    */
   public static List<Node> replacements(Node node) {
     var out = new ArrayList<Node>();
@@ -390,6 +423,9 @@ public final class VarkaCatalystGrammar {
             List.of(new Node(Type.DATE, "d", List.of())));
         if (!test.equals(node)) {
           out.add(test);
+        }
+        for (String c : COLUMNS.get(Type.BOOLEAN)) {
+          out.add(new Node(Type.BOOLEAN, c, List.of()));
         }
       } else {
         for (String c : COLUMNS.get(node.type())) {

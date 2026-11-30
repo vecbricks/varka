@@ -128,7 +128,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     // floating (VARKA-343), as is the reinterpretation's (VARKA-345). The wide product and the
     // word constant are on the long lane by their records (VARKA-360).
     assert(everyIntNode.map(_.getClass).toSet + classOf[WidenLane] + classOf[MathUnary] +
-      classOf[MathBinary] + classOf[Fma] + classOf[RoundToIntegral] + classOf[RoundToScale] +
+      classOf[MathBinary] + classOf[MathFinish] + classOf[Fma] + classOf[RoundToIntegral] +
+      classOf[RoundToScale] +
       classOf[CanonicalFloat] +
       classOf[DecimalColumn] + classOf[DecimalWord] + classOf[WidenDecimal] +
       classOf[VarkaVectorIR.InterleaveDecimal] + classOf[ConvertLane] + classOf[ReinterpretLane] +
@@ -520,6 +521,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "MathUnary" => new MathUnary(MathFn.SQRT, c)
         case "Fma" => new Fma(c, l, c)
         case "MathBinary" => new MathBinary(MathFn.POW, c, c)
+        case "MathFinish" =>
+          new MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT, c, c), c, c, c)
         case "RoundToIntegral" => new RoundToIntegral(RoundMode.RINT, c)
         case "RoundToScale" => new RoundToScale(ScaleMode.HALF_UP, 2, c, ScaleOut.DOUBLE)
         case "CanonicalFloat" => CanonicalFloat.of(c)
@@ -567,7 +570,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     }
     val atLong = buildable.filter(_._1 == LaneType.LONG).map(_._2).toSet
     val atInt = buildable.filter(_._1 == LaneType.INT).map(_._2).toSet
-    assert(atInt + "MathUnary" + "MathBinary" + "Fma" + "RoundToIntegral" + "RoundToScale" +
+    assert(atInt + "MathUnary" + "MathBinary" + "MathFinish" + "Fma" + "RoundToIntegral" +
+      "RoundToScale" +
       "CanonicalFloat" ===
       types.map(_.getSimpleName).toSet - "DecimalColumn" - "DecimalWord" - "WideMul" -
         "WordConst",
@@ -586,15 +590,21 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     // an option that bakes none (validityByWidth=false) the plan refuses the call, as
     // `VarkaMathExactSuite`'s emitting tests assume, and only the emission is passed over.
     val pow = new MathBinary(MathFn.POW, fd, new ColumnRef(1, LaneType.DOUBLE))
+    val finish = new MathFinish(MathFn.POW,
+      new Compare(CompareOp.IEEE_LT, fd, new ColumnRef(1, LaneType.DOUBLE)), pow, fd,
+      new ColumnRef(1, LaneType.DOUBLE))
     val powOptions = VarkaMatrix.base.withLanesOverride(8)
     if (Lane.emitLanes(powOptions, Lane.DOUBLE) != 0) {
       val powBytes = VarkaLoopEmitter.emit("VarkaReachMathBinaryDOUBLE",
         java.util.List.of[VarkaVectorIR](pow), 2, 0, null, null, powOptions)
       assert(VarkaEmitterTestSupport.verify(powBytes).isEmpty, "MathBinary at DOUBLE verifies")
+      val finishBytes = VarkaLoopEmitter.emit("VarkaReachMathFinishDOUBLE",
+        java.util.List.of[VarkaVectorIR](finish), 2, 0, null, null, powOptions)
+      assert(VarkaEmitterTestSupport.verify(finishBytes).isEmpty, "MathFinish at DOUBLE verifies")
     }
     // The floating records, which the loop cannot build at an integral lane: their validity's
     // and overflow check's shapes at DOUBLE (VARKA-489).
-    Seq[VarkaVectorIR](sqrt, new Fma(fd, fd, new ColumnRef(1, LaneType.DOUBLE)), pow,
+    Seq[VarkaVectorIR](sqrt, new Fma(fd, fd, new ColumnRef(1, LaneType.DOUBLE)), pow, finish,
       new RoundToIntegral(RoundMode.RINT, fd), CanonicalFloat.of(fd),
       new RoundToScale(ScaleMode.HALF_UP, 2, fd, ScaleOut.DOUBLE))
       .foreach { n =>

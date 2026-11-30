@@ -21,6 +21,7 @@ import java.util.List;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
@@ -59,8 +60,10 @@ import org.apache.spark.sql.types.TimeType;
  * <p>A baseline is only one while nothing fuses: before anything is timed, the run checks each
  * section's plan on the Varka session against the section's {@code fuses} flag, the list of the
  * sections a step of VARKA-340 has fused, and fails when an unlisted section fuses or a listed one
- * does not ({@link VarkaSqlBenchmarkBase#requireBaseline}). No section is listed today; each step
- * lists the sections it fuses, so the same class and the same labels time the fused code. A listed
+ * does not ({@link VarkaSqlBenchmarkBase#requireBaseline}). Each step of VARKA-340 listed the
+ * sections it fused, and every section is listed, so the same class and the same labels time the
+ * fused code; under a session that declines two-lane checks
+ * {@code make_timestamp_ntz(d, tm)} is not (VARKA-710). A listed
  * section must also run as a kernel over every batch, none handed back to the row path
  * ({@link VarkaSqlBenchmarkBase#requireKernel}, made by the fuse check), or the run fails rather
  * than time the row path under the {@code varka on} label. With
@@ -185,8 +188,12 @@ public class VarkaTimestampNtzFieldsBaselineBenchmark extends VarkaSqlBenchmarkB
         + "from range(0, " + rows + "))";
   }
 
-  /** Every section, in the order they run: each null density, then each form. */
-  static List<Section> sections() {
+  /**
+   * Every section, in the order they run: each null density, then each form.
+   * {@code make_timestamp_ntz(d, tm)} is listed fused only where the session does not decline
+   * two-lane checks (VARKA-710).
+   */
+  static List<Section> sections(boolean declinesTwoLaneChecks) {
     List<Section> out = new ArrayList<>();
     DataType integer = DataTypes.IntegerType;
     DataType ntzType = DataTypes.TimestampNTZType;
@@ -213,7 +220,8 @@ public class VarkaTimestampNtzFieldsBaselineBenchmark extends VarkaSqlBenchmarkB
       out.add(new Section("TIMESTAMP_NTZ CAST(tm AS TIMESTAMP_NTZ)" + density,
           "SELECT CAST(" + tm + " AS TIMESTAMP_NTZ)" + from, ntzType, one, true, true));
       out.add(new Section("TIMESTAMP_NTZ make_timestamp_ntz(d, tm)" + density,
-          "SELECT make_timestamp_ntz(" + d + ", " + tm + ")" + from, ntzType, two, false, true));
+          "SELECT make_timestamp_ntz(" + d + ", " + tm + ")" + from, ntzType, two, false,
+          !declinesTwoLaneChecks));
     }
     return out;
   }
@@ -233,11 +241,13 @@ public class VarkaTimestampNtzFieldsBaselineBenchmark extends VarkaSqlBenchmarkB
         session.sql(tableSql(NUM_ROWS)).createOrReplaceTempView(VIEW);
         VarkaArrowSessions.cache(session, VIEW);
       }
+      List<Section> sections = sections(
+          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions());
       // A section fuses exactly when it is listed, and a listed one runs every batch as a kernel.
-      for (Section s : sections()) {
+      for (Section s : sections) {
         requireBaseline(varka, s.title(), s.query(), s.fuses() ? Fusion.WHOLE : Fusion.NONE);
       }
-      for (Section s : sections()) {
+      for (Section s : sections) {
         section(s.title(), () -> {
           VarkaBenchmark benchmark = benchmark(
               s.title() + " over " + NUM_ROWS + " Arrow-cached rows", NUM_ROWS).timed().build();

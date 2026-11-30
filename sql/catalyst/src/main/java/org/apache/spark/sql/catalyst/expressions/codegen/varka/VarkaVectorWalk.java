@@ -71,6 +71,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lea
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
@@ -297,6 +298,7 @@ final class VarkaVectorWalk {
       case MathUnary n -> emitMathUnary(cb, n, dense, analysis, s, computed);
       case Fma n -> emitFma(cb, n, dense, analysis, s, computed);
       case MathBinary n -> emitMathBinary(cb, n, dense, analysis, s, computed);
+      case MathFinish n -> emitMathFinish(cb, n, dense, analysis, s, computed);
       case RoundToIntegral n ->
           VarkaRoundingLowering.emitRint(cb, n, dense, analysis, s, computed);
       case RoundToScale n ->
@@ -1554,6 +1556,74 @@ final class VarkaVectorWalk {
     if (!dense && s.ownWord.contains(n)) {
       emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.left()), s.wordRef.get(n.right()));
     }
+  }
+
+  /**
+   * {@code MathFinish}: {@code [] -> [r]}, the vector {@code r} whose lane {@code k} is the scalar
+   * {@code fn(left.lane(k), right.lane(k))} where the finish's condition is known true and the
+   * vector is valid, and the vector's own lane elsewhere. The operands go to scratch locals, so
+   * the vector rides on the stack as the accumulator the calls rebuild, and every lane index is a
+   * constant (a finish at a variable index boxes in the library). The calling lanes are one
+   * {@code long}: the dense body's condition mask (every lane is valid there), the masked body's
+   * known-true word ANDed with the vector's word, so a lane whose vector is null is never
+   * called. A batch with no such lane pays one compare and one branch. No word is stored: the
+   * node's word is the vector's.
+   */
+  private static void emitMathFinish(CodeBuilder cb, MathFinish n, boolean dense,
+      Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    int[] tmp = Objects.requireNonNull(s.finishTmp.get(n), "the finish's scratch locals");
+    emitCond(cb, n.rare(), dense, analysis, s, computed);
+    emitValue(cb, n.left(), dense, analysis, s, computed);
+    cb.astore(tmp[1]);                                          // []
+    emitValue(cb, n.right(), dense, analysis, s, computed);
+    cb.astore(tmp[2]);                                          // []
+    emitValue(cb, n.vector(), dense, analysis, s, computed);    // [acc]
+    line(cb, analysis, n);
+    Lane lane = analysis.laneOf(n);
+    if (lane != Lane.DOUBLE || analysis.lanes == 0 || analysis.lane.bits != Long.SIZE) {
+      throw VarkaErrors.illegalState("a finish of " + n.fn() + " needs a double vector at a "
+          + "baked lane count of a 64-bit drive lane, not " + lane + " at " + analysis.lanes);
+    }
+    String called =
+        analysis.options.floatingFault() == VarkaEmitOptions.FloatingFault.MATH_OTHER_CLASS
+            ? otherClass(n.fn().owner()) : n.fn().owner();
+    ClassDesc owner = ClassDesc.ofInternalName(called);
+    if (dense) {
+      cb.aload(s.condMask.get(n.rare()));
+      cb.invokevirtual(VECTOR_MASK, "toLong", TO_LONG);
+    } else {
+      cb.lload(s.kt.get(n.rare()));                             // known true
+      loadWord(cb, s, s.wordRef.get(n.vector()));               // and the vector valid
+      cb.land();
+    }
+    cb.lstore(tmp[0]);                                          // [acc]
+    Label done = cb.newLabel();
+    cb.lload(tmp[0]);
+    cb.lconst_0();
+    cb.lcmp();
+    cb.ifeq(done);                                              // no rare lane: one branch
+    for (int k = 0; k < analysis.lanes; k++) {
+      Label skip = cb.newLabel();
+      cb.lload(tmp[0]);
+      cb.loadConstant(1L << k);
+      cb.land();
+      cb.lconst_0();
+      cb.lcmp();
+      cb.ifeq(skip);                                            // [acc]
+      cb.aload(tmp[1]);
+      cb.loadConstant(k);
+      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [acc, x]
+      cb.aload(tmp[2]);
+      cb.loadConstant(k);
+      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [acc, x, y]
+      cb.invokestatic(owner, n.fn().method(), DOUBLE_FN2);      // [acc, r]
+      cb.loadConstant(k);                                       // [acc, r, k]
+      cb.dup_x2();                                              // [acc, k, r, k]
+      cb.pop();                                                 // [acc, k, r]
+      cb.invokevirtual(lane.vector, "withLane", DOUBLE_WITH_LANE);  // [acc']
+      cb.labelBinding(skip);
+    }
+    cb.labelBinding(done);                                      // [r]
   }
 
   /** The other of {@code java.lang.Math} and {@code StrictMath}, for the planted fault. */

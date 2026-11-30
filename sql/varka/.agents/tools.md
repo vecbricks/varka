@@ -213,7 +213,12 @@ fanned-out run in CI.
   `dev/varka_regen_inputs.py GENERATED_FILE...`
 - `dev/varka_generated_merge.py`: the git merge driver of the generated files, which records
   what a merge owes; `--check` fails on a generated file that lacks a coverage row. It prints
-  the sbt commands and runs none. `[no JVM]` `dev/varka_generated_merge.py --check`
+  the sbt commands and runs none. `sql/varka/.gitattributes` names the files (`--list` prints
+  them), and `dev/varka_precommit.sh --install-hook`, which `dev/varka_task_new.sh` runs, writes
+  the driver into the clone's config, which every worktree of it shares; without it a merge
+  leaves markers in them. A file rendered whole (the two-lane census
+  `plans/m8/results/VARKA-612-refused.txt`) takes the side merged in when both sides changed it,
+  and is owed. `[no JVM]` `dev/varka_generated_merge.py --check`
 - `dev/varka_bytes_moved.py`: which pinned digests of `emitted_bytes.json` moved against a base.
   `[no JVM]` `dev/varka_bytes_moved.py origin/master --ignore option_arms`
 - `dev/varka_toc.py`: rewrite or check the generated contents block of a long Markdown file.

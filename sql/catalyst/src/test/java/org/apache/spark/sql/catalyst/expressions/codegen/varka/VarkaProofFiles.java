@@ -4477,7 +4477,57 @@ final class VarkaProofFiles {
     }
     decimal128Carry(out, two64);
     decimal128Sum(out, two64);
+    decimal128Rescale(out, two64);
     return out.toString();
+  }
+
+  /**
+   * {@code decimal128.smt2}'s rescale layer (VARKA-360b2): the rescales up into a pair built over
+   * a {@code WideMul}'s two words, {@code H} and {@code L} with {@code H * 2^64 + L} the signed
+   * product, which the product layer proves. Per {@code k} from 1 to 18 the pair's rescale
+   * ({@code VarkaDecimalCompiler.pairTimesWord}) gives {@code v * 10^k} exactly for
+   * {@code |v| <= 10^(38 - k) - 1}: a sum's operand has {@code p + k <= 37} and a rescaling
+   * cast's {@code p + k <= 38}. Per {@code k} from 19 to 37 a long's rescale by the constant's
+   * two words ({@code longTimesTwoWords}) gives {@code x * 10^k} exactly for
+   * {@code |x| <= 10^(38 - k) - 1}.
+   */
+  private static void decimal128Rescale(StringBuilder out, String two64) {
+    out.append("""
+
+        ; The rescale layer (VARKA-360b2): H and L are a WideMul's words, H * 2^64 + L the signed
+        ; product of its operands. A pair times c = 10^k, k <= 18: lo' = L of xl * c, hi' = H +
+        ; (xl < 0 ? c : 0) + xh * c. A long times 10^k = ch * 2^64 + cl, k >= 19: lo' = L of
+        ; x * cl, cl read signed, hi' = H + (cl < 0 ? x : 0) + x * ch. Each word a wrapping long.
+        """);
+    for (int k = 1; k <= 18; k++) {
+      long ck = BigInteger.TEN.pow(k).longValueExact();
+      BigInteger bound = BigInteger.TEN.pow(38 - k).subtract(BigInteger.ONE);
+      var body = new ArrayList<>(List.of("(declare-const xh Int)", "(declare-const xl Int)",
+          "(declare-const H Int)", "(declare-const L Int)",
+          "(assert (and (jlong.in xh) (jlong.in xl) (jlong.in H) (jlong.in L)))",
+          "(assert (= (+ (* H " + two64 + ") (c.lo L)) (* xl " + ck + ")))",
+          "(assert (<= (abs (w.val xh (c.lo xl))) " + lit(bound) + "))"));
+      String hi = "(jlong.add (jlong.add H (ite (< xl 0) " + ck + " 0)) (jlong.mul xh " + ck
+          + "))";
+      body.add("(assert (not (= (w.val " + hi + " (c.lo L)) (* (w.val xh (c.lo xl)) " + ck
+          + "))))");
+      check(out, "k = " + k + ": a pair within 10^" + (38 - k) + " - 1 times 10^" + k + " is "
+          + "its words' rescale, exact", "unsat", body);
+    }
+    for (int k = 19; k <= 37; k++) {
+      DecimalWords c = DecimalWords.of(BigInteger.TEN.pow(k));
+      BigInteger bound = BigInteger.TEN.pow(38 - k).subtract(BigInteger.ONE);
+      var body = new ArrayList<>(List.of("(declare-const x Int)", "(declare-const H Int)",
+          "(declare-const L Int)", "(assert (and (jlong.in x) (jlong.in H) (jlong.in L)))",
+          "(assert (= (+ (* H " + two64 + ") (c.lo L)) (* x " + lit(c.lo()) + ")))",
+          "(assert (<= (abs x) " + lit(bound) + "))"));
+      String hi = "(jlong.add (jlong.add H " + (c.lo() < 0 ? "x" : "0") + ") (jlong.mul x "
+          + lit(c.hi()) + "))";
+      body.add("(assert (not (= (w.val " + hi + " (c.lo L)) (* x " + lit(BigInteger.TEN.pow(k))
+          + "))))");
+      check(out, "k = " + k + ": a long within 10^" + (38 - k) + " - 1 times 10^" + k + " is its "
+          + "rescale by the constant's two words, exact", "unsat", body);
+    }
   }
 
   /**

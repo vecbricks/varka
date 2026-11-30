@@ -3623,7 +3623,11 @@ object SQLConf {
         " there too, its decimal load being slower than the row engine at two lanes. On the" +
         " same hosts a projection's checked BIGINT +, -, *, negation or abs, one that raises or" +
         " nulls on overflow, declines too, its overflow test being a 64-bit vector mask; the" +
-        " LEGACY forms stay fused. A test that checks two-lane kernels' answers sets it false.")
+        " LEGACY forms stay fused. The day-time interval forms measured slower there decline" +
+        " too: the checked sum, difference, abs and product, the quotient by a literal whose" +
+        " reciprocal's denominator is not a power of two (dt / 24, dt / 1.5), and" +
+        " make_timestamp_ntz over a date that is not a literal. A test that checks two-lane" +
+        " kernels' answers sets it false.")
       .version("5.0.0")
       // A planning choice of which conjuncts fuse: it never changes an answer or what a view
       // body resolves to.

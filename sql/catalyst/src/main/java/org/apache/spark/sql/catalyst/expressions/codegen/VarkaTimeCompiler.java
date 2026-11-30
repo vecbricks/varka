@@ -58,6 +58,7 @@ import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConstDivide;
@@ -923,6 +924,12 @@ final class VarkaTimeCompiler {
         && !VarkaNodeCompiler.hasNtzMidnight(day)) {
       return sink.decline(label + ": the date's midnight is not a long count of microseconds, so "
           + "the row engine answers it, raising where Spark does", si);
+    }
+    // A date that is not a literal is range-guarded on the long lane, and that form ran slower
+    // than the row path at two 64-bit lanes (VARKA-710). A date literal, the form a rewritten
+    // CAST(time AS TIMESTAMP_NTZ) carries, has no guard, did not lose, and stays fused.
+    if (!(date instanceof Literal) && sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON, si);
     }
     Optional<VarkaVectorIR> d = VarkaNodeCompiler.compileNode(date, inputs, literals, sink);
     if (d.isEmpty()) {

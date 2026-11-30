@@ -78,7 +78,8 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
     // which the fdlibm ports build.
     val undrawn = permitted -- seen - "NullSafeEqual" - "BoolColumn" - "CondConst" -
       "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" - "BoolOutput" - "DecimalColumn" -
-      "DecimalWord" - "MathUnary" - "MathBinary" - "Fma" - "RoundToIntegral" - "RoundToScale" -
+      "DecimalWord" - "MathUnary" - "MathBinary" - "MathFinish" - "Fma" - "RoundToIntegral" -
+      "RoundToScale" -
       "CanonicalFloat" - "ConvertLane" -
       "HashStep" - "CanonicalBits" - "ReinterpretLane" - "InterleaveDecimal" -
       "CrossLane" // the crossing is drawn from 343a5
@@ -197,6 +198,18 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
     assert(VarkaVectorIR.withChildren(pow, VarkaVectorIR.childrenOf(pow): _*) == pow)
     assert(VarkaVectorIR.withChildren(pow, y, x) == new MathBinary(MathFn.POW, y, x))
     intercept[Exception](VarkaVectorIR.withChildren(pow, x, new ColumnRef(0)))
+  }
+
+  test("a finish is rebuilt over its own children, in order, its condition a condition") {
+    val x = new ColumnRef(0, LaneType.DOUBLE)
+    val y = new ColumnRef(1, LaneType.DOUBLE)
+    val rare = new Compare(CompareOp.IEEE_LT, x, y)
+    val vector = new MathBinary(MathFn.POW, x, y)
+    val finish = new MathFinish(MathFn.POW, rare, vector, x, y)
+    assert(VarkaVectorIR.withChildren(finish, VarkaVectorIR.childrenOf(finish): _*) == finish)
+    assert(VarkaVectorIR.withChildren(finish, vector, rare, y, x) ==
+      new MathFinish(MathFn.POW, rare, vector, y, x))
+    intercept[Exception](VarkaVectorIR.withChildren(finish, vector, x, x, y))
   }
 
   test("a floating conversion is rebuilt over its own child and keeps its target") {

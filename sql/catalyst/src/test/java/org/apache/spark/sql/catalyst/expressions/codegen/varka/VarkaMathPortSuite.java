@@ -26,6 +26,7 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -54,9 +55,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
 /**
  * The {@code PORT} form's frame and its ports (`VARKA-345.md` 2.2, 2.3, 3.2): the word helpers
  * of {@link VarkaMathPort} against their definitions on the raw bits, and each port's expansion,
- * {@code exp}'s, {@code expm1}'s, {@code log}'s and {@code log10}'s, emitted as a kernel, against
- * its {@code StrictMath} method and against the vector fdlibm library's {@code VFdlibm} method
- * and blended arm on the same inputs, bit for bit.
+ * {@code exp}'s, {@code expm1}'s, {@code log}'s, {@code log10}'s, {@code log1p}'s, {@code sinh}'s
+ * and {@code cosh}'s, emitted as a kernel, against its {@code StrictMath} method and against the
+ * vector fdlibm library's {@code VFdlibm} method and blended arm on the same inputs, bit for bit.
  *
  * <p>The library is {@code io.github.vecbricks:vfdlibm}, a test-scope dependency: the
  * reference and the oracle, never a kernel's run-time call. The sampled draws are 2.3's four over
@@ -148,6 +149,11 @@ public final class VarkaMathPortSuite {
       List.of(VarkaMathPort.Fault.DROP_CORRECTION, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
           VarkaMathPort.Fault.THRESHOLD_MOVED, VarkaMathPort.Fault.SUBNORMAL_THRESHOLD_MOVED));
 
+  private static final Fn LOG1P = new Fn("log1p", (p, f) -> p.log1p(X, f), StrictMath::log1p,
+      VFdlibm::log1p, blendedArm("Log1p", "log1pBlended"), log1pFixedVectors(), -1.0, 4.0,
+      List.of(VarkaMathPort.Fault.DROP_CORRECTION, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
+          VarkaMathPort.Fault.THRESHOLD_MOVED, VarkaMathPort.Fault.FOLD_SHORT_PATH));
+
   private static final Fn SINH = new Fn("sinh", (p, f) -> p.sinh(X, f), StrictMath::sinh,
       VFdlibm::sinh, blendedArm("Sinh", "sinh"), sinhFixedVectors(), -711, 711,
       List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
@@ -158,7 +164,7 @@ public final class VarkaMathPortSuite {
       List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
           VarkaMathPort.Fault.DROP_CORRECTION));
 
-  private static final List<Fn> FUNCTIONS = List.of(EXP, EXPM1, LOG, LOG10, SINH, COSH);
+  private static final List<Fn> FUNCTIONS = List.of(EXP, EXPM1, LOG, LOG10, LOG1P, SINH, COSH);
 
   private static String hex(double v) {
     return String.format(Locale.ROOT, "%s (0x%016x)", v, Double.doubleToRawLongBits(v));
@@ -242,6 +248,7 @@ public final class VarkaMathPortSuite {
     words.put(VarkaMathPort.IVLN10, 0x3FDBCB7B_1526E50EL);
     words.put(VarkaMathPort.LOG10_2HI, 0x3FD34413_509F6000L);
     words.put(VarkaMathPort.LOG10_2LO, 0x3D59FEF3_11F12B36L);
+    words.put(VarkaMathPort.TWO_THIRDS, 0x3FE55555_55555555L);
     for (var e : words.entrySet()) {
       assertEquals(e.getValue(), Double.doubleToRawLongBits(e.getKey()), hex(e.getKey()));
     }
@@ -286,6 +293,14 @@ public final class VarkaMathPortSuite {
   private static final int[] THRESHOLDS = {0, 0x3e300000, 0x3fd62e42, 0x40862E42, 0x7fefffff,
       0x7ff00000, 0x7ff00001, 0x7fffffff};
 
+  /**
+   * The signed high words the raw-bit compares are tried at: s_log1p.c's, among them the negative
+   * {@code 0xbfd2bec3 + 1}, and the ends of the int range.
+   */
+  private static final int[] SIGNED_THRESHOLDS = {1, VarkaMathPort.HX_BELOW_SQRT2_M1,
+      VarkaMathPort.HX_NEGATIVE_K_ZERO + 1, VarkaMathPort.HX_HUGE, VarkaMathPort.HX_NON_FINITE,
+      Integer.MIN_VALUE, Integer.MAX_VALUE};
+
   private static List<Helper> helpers() {
     long low = 0xffff_ffffL;
     var list = new ArrayList<Helper>();
@@ -312,17 +327,32 @@ public final class VarkaMathPortSuite {
             (x, y) -> hx(x) > h ? 1 : 0));
       }
     }
+    for (int h : SIGNED_THRESHOLDS) {
+      list.add(helper("signedHiBelow " + Integer.toHexString(h),
+          p -> asLong(p, p.signedHiBelow(VarkaMathPort.bits(X), h)),
+          (x, y) -> (int) (x >> 32) < h ? 1 : 0));
+      if (h != Integer.MIN_VALUE) {
+        list.add(helper("signedHiAtLeast " + Integer.toHexString(h),
+            p -> asLong(p, p.signedHiAtLeast(VarkaMathPort.bits(X), h)),
+            (x, y) -> (int) (x >> 32) >= h ? 1 : 0));
+      }
+    }
     return list;
   }
 
   /**
    * The x lanes of the helpers' draw {@code i}: uniform bit patterns, each tested threshold's
-   * high word and its two neighbours each way in both signs, and every exponent in both signs
-   * with its word's neighbours, NaNs included.
+   * high word and its two neighbours each way in both signs, each signed threshold and its two
+   * neighbours each way (wrapping at the int range's ends, which are thresholds themselves), and
+   * every exponent in both signs with its word's neighbours, NaNs included.
    */
   private static long helperInput(SplittableRandom rnd, int i) {
     if (i % 4 == 0) {
       return rnd.nextLong();
+    }
+    if (i % 8 == 3) {
+      int word = SIGNED_THRESHOLDS[rnd.nextInt(SIGNED_THRESHOLDS.length)] + rnd.nextInt(-2, 3);
+      return ((long) word << 32) | (rnd.nextLong() & 0xffff_ffffL);
     }
     if (i % 4 == 1) {
       long word = THRESHOLDS[rnd.nextInt(THRESHOLDS.length)] + rnd.nextInt(-2, 3);
@@ -338,7 +368,7 @@ public final class VarkaMathPortSuite {
   void helpersMatchTheirDefinitions() {
     var failures = new ArrayList<String>();
     for (Helper h : helpers()) {
-      // 2^24 lanes a word helper; a compare, of which there are 23, an eighth of that each.
+      // 2^24 lanes a word helper; a compare, of which there are 36, an eighth of that each.
       int batches = Math.max(1, SAMPLES / BATCH / (h.name().contains(" ") ? 8 : 1));
       var rnd = new SplittableRandom(0x345bL + h.name().hashCode());
       try (Kernel k = new Kernel(new Built(h.root(), h.lits()), 0);
@@ -567,6 +597,28 @@ public final class VarkaMathPortSuite {
         fromHi(0x3fe6a09c), fromHi(0x3ff00002), fromHi(0x3feffffe), fromHi(0x3fe00002),
         fromHi(0x3fdffffe), fromHi(0x000fffff), fromHi(0x7fefffff), 2.0, 0.5, 10.0, 0.1,
         Math.sqrt(2.0), 0x1p-1060);
+  }
+
+  /**
+   * The words s_log1p.c branches on, in both signs with their 64 neighbours each way: {@code
+   * sqrt(2)-1}, the {@code k = 0} path's negative end, {@code 2^-29}, {@code 2^-54} and {@code
+   * 2^53}, and the {@code x} whose {@code u = 1+x} sits at {@code u}'s {@code sqrt(2)} split
+   * (below 1, and in {@code [2, 4)} on the general path) or at a power of two, and {@code
+   * vfdlibm}'s four L12 witnesses, where the {@code hu == 0} short path and the general path
+   * differ - with the special values, which give {@code -1} (from {@code +-1}) and the non-finite
+   * bound ({@code +inf}, beside {@code DBL_MAX}).
+   */
+  static long[] log1pFixedVectors() {
+    return fixedVectors(fromHi(VarkaMathPort.HX_BELOW_SQRT2_M1),
+        fromHi(VarkaMathPort.HX_NEGATIVE_K_ZERO), fromHi(VarkaMathPort.AX_TINY),
+        fromHi(VarkaMathPort.AX_TINIEST), fromHi(VarkaMathPort.HX_HUGE),
+        fromHi(0x7fefffff), fromHi(0x3ff6a09e) - 1.0, fromHi(0x3fe6a09e) - 1.0,
+        fromHi(0x4006a09e) - 1.0, 3.0, 7.0,
+        0.5, 0x1p52, Math.sqrt(2.0) - 1.0,
+        Double.longBitsToDouble(0x3feffffd_05263833L),
+        Double.longBitsToDouble(0x3ff00001_6fcd0162L),
+        Double.longBitsToDouble(0xbfe00001_2cac6e81L),
+        Double.longBitsToDouble(0xbfdffffe_92ae1567L));
   }
 
   /**
@@ -802,9 +854,13 @@ public final class VarkaMathPortSuite {
   @DisplayName("each of vfdlibm's planted faults, built into each expansion, fails the "
       + "differential")
   void plantedFaultsAreCaught() {
+    var listed = EnumSet.noneOf(VarkaMathPort.Fault.class);
     for (Fn fn : FUNCTIONS) {
+      listed.addAll(fn.faults());
       plantedFaultsAreCaught(fn);
     }
+    // Each fault is built into some port: one a port's list left out would go unseen.
+    assertEquals(EnumSet.complementOf(EnumSet.of(VarkaMathPort.Fault.NONE)), listed);
   }
 
   private static void plantedFaultsAreCaught(Fn fn) {
