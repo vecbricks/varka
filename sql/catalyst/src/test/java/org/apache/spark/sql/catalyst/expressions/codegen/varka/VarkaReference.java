@@ -187,6 +187,8 @@ public final class VarkaReference {
           "a finish of " + n.fn() + " takes DOUBLE operands only, which are no int-lane value");
       case RoundToIntegral n -> throw VarkaErrors.illegalArgument(
           "a rounding takes a double child, which is no int-lane value: " + n);
+      case FloatRemainder n -> throw VarkaErrors.illegalArgument(
+          "a floating remainder answers a double, which is no int-lane value: " + n);
       case RoundToScale n -> throw VarkaErrors.illegalArgument(
           "a rounding to a scale answers a double, which is no int-lane value: " + n);
       // Spark's own normaliser, NormalizeNaNAndZero's, so the reference is not the lowering.
@@ -559,6 +561,7 @@ public final class VarkaReference {
             mathDouble(n.fn(), Double.longBitsToDouble(c.getAsLong()))));
       }
       case Fma n -> doubleFma(n, row, isNull, lits);
+      case FloatRemainder n -> doubleRemainder(n, row, isNull, lits);
       case MathBinary n -> {
         var l = longValue(n.left(), row, isNull, lits);
         if (l.isEmpty()) {
@@ -846,6 +849,22 @@ public final class VarkaReference {
     }
     return OptionalInt.of(Float.floatToRawIntBits(Math.fma(Float.intBitsToFloat(a.getAsInt()),
         Float.intBitsToFloat(b.getAsInt()), Float.intBitsToFloat(c.getAsInt()))));
+  }
+
+  /**
+   * A {@code FloatRemainder}: Java's {@code %} over doubles, as Spark's {@code Remainder}
+   * computes it. A lane in the node's band is one whose batch the kernel declines, answered here
+   * as the row engine answers it. Null where either operand is.
+   */
+  private static OptionalLong doubleRemainder(FloatRemainder n, long[] row, boolean[] isNull,
+      long[] lits) {
+    var a = longValue(n.dividend(), row, isNull, lits);
+    var b = longValue(n.divisor(), row, isNull, lits);
+    if (a.isEmpty() || b.isEmpty()) {
+      return OptionalLong.empty();
+    }
+    return OptionalLong.of(Double.doubleToRawLongBits(Double.longBitsToDouble(a.getAsLong())
+        % Double.longBitsToDouble(b.getAsLong())));
   }
 
   /** An {@code Fma} at the {@code DOUBLE} lane: {@code Math.fma}. Null where any operand is. */

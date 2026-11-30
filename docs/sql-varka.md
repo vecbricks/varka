@@ -290,7 +290,7 @@ An entry is a function or operator of the census; a type counts *fused* for it o
 | `IntegerType` (`int`) | INT | 92 | 68 | 2 | plumbing 4, semantics 18 | 0 | 141 |
 | `LongType` (`bigint`) | LONG | 87 | 62 | 3 | plumbing 5, semantics 17 | 0 | 106 |
 | `FloatType` (`float`) | FLOAT | 68 | 38 | 2 | plumbing 5, semantics 23 | 0 | 66 |
-| `DoubleType` (`double`) | DOUBLE | 104 | 69 | 2 | plumbing 4, semantics 24, ulp 5 | 0 | 102 |
+| `DoubleType` (`double`) | DOUBLE | 104 | 69 | 2 | plumbing 4, semantics 24, ulp 5 | 0 | 107 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 36 | plumbing 3, semantics 25 | 3 | 133: 90 to precision 18, 43 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 51 | 0 | plumbing 1, semantics 2 | 0 | 77 |
@@ -1375,6 +1375,16 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `signum(ym)` | `floatingArithmetic` |  | the months' sign as a double: (m > 0) - (m < 0) on the int lane, then I2D, so a zero is +0.0 and a null null | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
 | `signum(dt)` | `floatingArithmetic` |  | the microseconds' sign on the long lane, narrowed to the int lane, then I2D: no conversion from a long | per-lane: compare to mask, masked operation, mask cast, mask broadcast, other, mask logic, load or store, mask test |
 
+#### Floating remainder
+
+| Expression | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `x % x2` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
+| `x % 2.5D` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN 2.5D <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(2.5D) >= 9007199254740992.0D) END` | a non-zero literal divisor has no zero test | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
+| `mod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | the same remainder | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
+| `try_mod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | null on a zero divisor in every mode | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
+| `pmod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | MathUtils.pmod: a negative remainder plus the divisor, then its remainder again | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
+
 #### Rounding
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
@@ -1752,7 +1762,7 @@ operands (a row counts once for each type it reads):
 | `byte` | 62 | 0 | 0 | 0 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
 | `dec` | 137 | 1 | 50 | 33 | 0 | 0 | 53 |
-| `double` | 117 | 0 | 0 | 1 | 0 | 0 | 116 |
+| `double` | 122 | 0 | 0 | 1 | 0 | 5 | 116 |
 | `dt` | 44 | 2 | 0 | 7 | 0 | 0 | 35 |
 | `float` | 67 | 0 | 0 | 0 | 0 | 0 | 67 |
 | `int` | 199 | 14 | 0 | 5 | 1 | 1 | 178 |
@@ -2209,8 +2219,8 @@ VARKA-22 extends the account to the SQL UI and to JDK Flight Recorder:
 * **Declines by reason, rows and time by path (VARKA-313).** Each refusal
   reason has its own metric, `numDeclinedBatches[<reason>]` (`day-producer`,
   `month-count`, `make-date`, `int-overflow`, `day-range`, `value-range`,
-  `decimal-slot`, `divide-by-zero`, `rounding-band`, `input-bound`, `derived-input`,
-  `forced`, and `unrecognised` for a status
+  `decimal-slot`, `divide-by-zero`, `rounding-band`, `remainder-band`, `input-bound`,
+  `derived-input`, `forced`, and `unrecognised` for a status
   bit no name covers). A reason reads as a count, 0 included, where every
   declined batch that named it named it exactly, and as "not reported" where
   a batch named it among others: under the default emit options a loop
@@ -2261,7 +2271,8 @@ VARKA-22 extends the account to the SQL UI and to JDK Flight Recorder:
   `STATUS_DECIMAL_SLOT` for a decimal column's slot that holds no value of
   its type, `STATUS_DIVIDE_BY_ZERO` for a floating division by zero under
   ANSI, `STATUS_ROUNDING_BAND` for a `round`, `bround` or `truncate` of a
-  double in its scale's declined band), above them the evaluator's own
+  double in its scale's declined band, `STATUS_REMAINDER_BAND` for a floating remainder whose
+  quotient reaches `2^53`), above them the evaluator's own
   (input bound, derived input), and the debug line and the `Fallback` event
   carry the word. A loop method whose guards share one
   reason reports exactly it; one that holds guards of several reasons folds

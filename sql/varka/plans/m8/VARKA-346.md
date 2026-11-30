@@ -641,6 +641,20 @@ fused paths once they land rather than a declined band. The queries suites check
 regions and that both sessions answer every section alike (50 and 30 sections). The runner results
 at 256 and 128 bits are owed: no benchmark runs in this window.
 
+### 346a built (1 December 2026, built on `varka-346a-remainder-r`, PR #<n> open)
+
+The node `FloatRemainder(dividend, divisor)` at the double lane, with its `props()`, its lowering
+`VarkaFloatRemainderLowering` (one floor of the quotient and one FMA, `WEIGHT = 25`), the refusal
+`REMAINDER_BAND` at status bit 9 (the runner's bits are 10, 11 and 12), the arms for `%`, `mod`,
+`try_mod` and `pmod` over `DOUBLE` and `FLOAT` in `VarkaFloatingCompiler`, five coverage rows in
+the family "Floating remainder", and the four baseline sections fusing as `WHOLE`. Its tests:
+`VarkaEmitterFloatRemainderSuite` (5) and `VarkaFloatRemainderQuerySuite` (3). Otherwise than the
+sheet: the weight is 25, not 24, since the floor's `rint` is two lane calls
+(`VarkaEmitterBudgetSuite` recounted it); a Catalyst `Remainder` or `Pmod` is `Step.Unfixed` in `VarkaSameAnswer.openNaN`, as
+`FloatRemainder` is in the IR, because the lowering's NaN carries the dividend's sign and Java's
+does not (`VarkaFloatingLaneSuite` caught it at the row level); and two cases of that suite that
+named `x1 % 2.5D` and `pmod(f1, 2.5F)` as declined now run as fused, under both ANSI modes.
+
 ## 11. What is left, cut into parts (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `6dafb8bd2f6` and on the local branches

@@ -78,6 +78,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lea
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
@@ -397,7 +398,14 @@ final class Analysis {
      * the operand (VARKA-346). The node's own correctness, so never behind an option. It reads
      * the magnitude out of its own scratch locals, so it parks nothing.
      */
-    ROUNDING_BAND(Family.SELF, false, VarkaFusedKernel.STATUS_ROUNDING_BAND);
+    ROUNDING_BAND(Family.SELF, false, VarkaFusedKernel.STATUS_ROUNDING_BAND),
+    /**
+     * {@link FloatRemainder}: a live lane whose quotient's magnitude reaches {@code 2^53}, with a
+     * finite dividend and a non-zero divisor, past which the lowering's one FMA is not exact
+     * (VARKA-346). The node's own correctness, so never behind an option. It reads its operands
+     * out of its own scratch locals, so it parks nothing.
+     */
+    REMAINDER_BAND(Family.SELF, false, VarkaFusedKernel.STATUS_REMAINDER_BAND);
 
     final Family family;
     final boolean parksValue;
@@ -1029,6 +1037,7 @@ final class Analysis {
         case BitCount n -> { }
         case MathUnary n -> { }
         case Fma n -> { }
+        case FloatRemainder n -> refuse(node, Refusal.REMAINDER_BAND);
         case MathBinary n -> { }
         case MathFinish n -> { }
         case RoundToIntegral n -> { }
@@ -1788,6 +1797,7 @@ final class Analysis {
       case MathUnary n -> analyzeOp(node, false, n.child());
       // So does the fused multiply-add, over its three operands.
       case Fma n -> analyzeOp(node, false, n.a(), n.b(), n.c());
+      case FloatRemainder n -> analyzeOp(node, false, n.dividend(), n.divisor());
       // And the two-operand call, over both.
       case MathBinary n -> analyzeOp(node, false, n.left(), n.right());
       // The finish, over its vector, its condition and its two call operands.

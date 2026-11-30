@@ -97,8 +97,8 @@ public sealed interface VarkaVectorIR
             VarkaVectorIR.IntArith, VarkaVectorIR.IntNeg, VarkaVectorIR.WideMul,
             VarkaVectorIR.ConstDivide,
             VarkaVectorIR.BoundedDivide, VarkaVectorIR.BitOp, VarkaVectorIR.BitCount,
-            VarkaVectorIR.MathUnary, VarkaVectorIR.Fma, VarkaVectorIR.MathBinary,
-            VarkaVectorIR.MathFinish, VarkaVectorIR.RoundToIntegral,
+            VarkaVectorIR.MathUnary, VarkaVectorIR.Fma, VarkaVectorIR.FloatRemainder,
+            VarkaVectorIR.MathBinary, VarkaVectorIR.MathFinish, VarkaVectorIR.RoundToIntegral,
             VarkaVectorIR.RoundToScale, VarkaVectorIR.Cond,
             VarkaVectorIR.CanonicalFloat, VarkaVectorIR.CanonicalBits, VarkaVectorIR.HashStep,
             VarkaVectorIR.GuardedDay, VarkaVectorIR.GuardedRange, VarkaVectorIR.WidenLane,
@@ -200,6 +200,7 @@ public sealed interface VarkaVectorIR
       case BitCount n -> n.child().laneType();
       case MathUnary n -> n.child().laneType();
       case Fma n -> n.a().laneType();
+      case FloatRemainder n -> n.dividend().laneType();
       case MathBinary n -> LaneType.DOUBLE;
       case MathFinish n -> LaneType.DOUBLE;
       case RoundToIntegral n -> n.child().laneType();
@@ -385,9 +386,9 @@ public sealed interface VarkaVectorIR
           DateDiff _, Greatest _, Least _, IfElse _, CondValue _, BoolOutput _, DayOfWeek _,
           WeekDay _, DayOfWeekIso _, ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _,
           DayOfYear _, LastDay _, TruncDate _, WeekOfYear _, ConstDivide _, BoundedDivide _,
-          BitOp _, BitCount _, MathUnary _, Fma _, MathBinary _, MathFinish _,
-          RoundToIntegral _, RoundToScale _, Compare _, NullSafeEqual _, BoolCompare _, CondIf _,
-          BoolNullSafeEq _,
+          BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _, MathBinary _,
+          MathFinish _, RoundToIntegral _, RoundToScale _, Compare _, NullSafeEqual _,
+          BoolCompare _, CondIf _, BoolNullSafeEq _,
           And _, Or _, Not _, CrossLane _, InRanges _, CanonicalFloat _, CanonicalBits _,
           HashStep _ -> {
         for (VarkaVectorIR child : childrenOf(node)) {
@@ -436,8 +437,8 @@ public sealed interface VarkaVectorIR
           Least _, IfElse _, CondValue _, BoolOutput _, DayOfWeek _, WeekDay _, DayOfWeekIso _,
           ThursdayOf _, Year _,
           Month _, DayOfMonth _, Quarter _, DayOfYear _, LastDay _, TruncDate _, WeekOfYear _,
-          ConstDivide _, BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, MathBinary _,
-          MathFinish _, RoundToIntegral _, RoundToScale _,
+          ConstDivide _, BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _,
+          MathBinary _, MathFinish _, RoundToIntegral _, RoundToScale _,
           Compare _, NullSafeEqual _, BoolCompare _, CondIf _, BoolNullSafeEq _, And _, Or _, Not _,
           CrossLane _, InRanges _, CanonicalFloat _, CanonicalBits _, HashStep _ -> {
         boolean any = false;
@@ -2080,6 +2081,46 @@ public sealed interface VarkaVectorIR
   }
 
   /**
+   * Java's floating remainder {@code dividend % divisor} over the double lane, Spark's
+   * {@code %}, {@code mod} and {@code try_mod} and each step of its {@code pmod}: the truncating
+   * remainder, exact, with the dividend's sign, a zero result included; NaN for a NaN operand or
+   * an infinite dividend; a finite dividend over an infinite divisor is the dividend (JLS
+   * 15.17.3). The lowering ({@code VarkaFloatRemainderLowering}) is one floor of the quotient's
+   * magnitude and one FMA, exact while {@code |dividend / divisor| < 2^53}; a batch holding a
+   * live lane past that, a finite dividend over a non-zero divisor, declines
+   * ({@code Analysis.Refusal.REMAINDER_BAND}). A zero divisor's lane answers NaN here: Spark's
+   * zero test, which nulls it or raises, is the compiler's, around the node. Its NaN answers are
+   * computed ones, compared by NaN-ness. Null-intolerant: the validity is the operands' AND.
+   */
+  record FloatRemainder(VarkaVectorIR dividend, VarkaVectorIR divisor, int hash)
+      implements VarkaVectorIR {
+    public FloatRemainder {
+      requireSameLane("a floating remainder", dividend, divisor);
+      if (dividend.laneType() != LaneType.DOUBLE) {
+        throw VarkaErrors.illegalArgument("a floating remainder takes double operands, not "
+            + dividend.laneType() + ", from a " + dividend.getClass().getSimpleName());
+      }
+      hash = hashOf(dividend, divisor);
+    }
+
+    public FloatRemainder(VarkaVectorIR dividend, VarkaVectorIR divisor) {
+      this(dividend, divisor, 0);
+    }
+    @Override public int hashCode() { return hash; }
+
+    @Override
+    public VarkaNodeProps props() {
+      // VarkaFloatRemainderLowering.WEIGHT's lane calls: two magnitudes, the division, the
+      // floor's rint (two calls), step and blend, the FMA's negation and FMA, the correction's
+      // compare, add and blend, the sign's reinterpretations, AND and OR, the small dividend's
+      // compare and blend, and the band's three compares. Null where either operand is.
+      return new VarkaNodeProps(NEVER, false, STRICT, VarkaFloatRemainderLowering.WEIGHT,
+          getClass().getSimpleName() + '/' + laneType(), FILLS_NOTHING, RESTRICTS_NOTHING,
+          LongNarrowReader.NONE);
+    }
+  }
+
+  /**
    * {@code fn(left, right)} over two {@code DOUBLE} operands, a per-lane call of the scalar
    * {@code (DD)D} method Spark's generated code names ({@link MathFn#binary}): Spark's
    * {@code pow(x, y)}, operands in Spark's order. Null-intolerant: the validity is the AND of the
@@ -3463,6 +3504,8 @@ public sealed interface VarkaVectorIR
       case MathUnary n -> "(math:" + n.fn().name() + " " + kid.apply(n.child()) + ")";
       case Fma n -> "(fma " + kid.apply(n.a()) + " " + kid.apply(n.b()) + " "
           + kid.apply(n.c()) + ")";
+      case FloatRemainder n -> "(frem " + kid.apply(n.dividend()) + " "
+          + kid.apply(n.divisor()) + ")";
       case MathBinary n -> "(math2:" + n.fn().name() + " " + kid.apply(n.left()) + " "
           + kid.apply(n.right()) + ")";
       case MathFinish n -> "(finish:" + n.fn().name() + " " + kid.apply(n.vector()) + " "
@@ -3594,6 +3637,8 @@ public sealed interface VarkaVectorIR
       case MathUnary n -> "(math:" + n.fn().name() + " " + lineOf.applyAsInt(n.child()) + ")";
       case Fma n -> "(fma " + lineOf.applyAsInt(n.a()) + " " + lineOf.applyAsInt(n.b()) + " "
           + lineOf.applyAsInt(n.c()) + ")";
+      case FloatRemainder n -> "(frem " + lineOf.applyAsInt(n.dividend()) + " "
+          + lineOf.applyAsInt(n.divisor()) + ")";
       case MathBinary n -> "(math2:" + n.fn().name() + " " + lineOf.applyAsInt(n.left()) + " "
           + lineOf.applyAsInt(n.right()) + ")";
       case MathFinish n -> "(finish:" + n.fn().name() + " " + lineOf.applyAsInt(n.vector()) + " "
@@ -3903,6 +3948,7 @@ public sealed interface VarkaVectorIR
       case BitCount n -> new VarkaVectorIR[] {n.child()};
       case MathUnary n -> new VarkaVectorIR[] {n.child()};
       case Fma n -> new VarkaVectorIR[] {n.a(), n.b(), n.c()};
+      case FloatRemainder n -> new VarkaVectorIR[] {n.dividend(), n.divisor()};
       case MathBinary n -> new VarkaVectorIR[] {n.left(), n.right()};
       case MathFinish n ->
           new VarkaVectorIR[] {n.vector(), n.rare(), n.left(), n.right()};
@@ -3995,6 +4041,7 @@ public sealed interface VarkaVectorIR
       case BitCount n -> new BitCount(children[0]);
       case MathUnary n -> new MathUnary(n.fn(), children[0]);
       case Fma n -> new Fma(children[0], children[1], children[2]);
+      case FloatRemainder n -> new FloatRemainder(children[0], children[1]);
       case MathBinary n -> new MathBinary(n.fn(), children[0], children[1]);
       case MathFinish n ->
           new MathFinish(n.fn(), asCond(children[1]), children[0], children[2], children[3]);

@@ -83,6 +83,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lea
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
@@ -1083,6 +1084,13 @@ final class Slots {
           if (node instanceof RoundToIntegral) {
             s.roundTmp.put(node, new int[] {slot++});
           }
+          if (node instanceof FloatRemainder) {
+            int[] tmp = new int[VarkaFloatRemainderLowering.SCRATCH];
+            for (int k = 0; k < tmp.length; k++) {
+              tmp[k] = slot++;
+            }
+            s.roundTmp.put(node, tmp);
+          }
           if (node instanceof RoundToScale) {
             int[] tmp = new int[VarkaScaleRoundingLowering.SCRATCH];
             for (int k = 0; k < tmp.length; k++) {
@@ -1775,6 +1783,7 @@ final class Slots {
         case BitCount x -> { }
         case MathUnary x -> { }
         case Fma x -> { }
+        case FloatRemainder x -> { }
         case MathBinary x -> { }
         // The finish ANDs the vector's word with the known-true word of its condition to pick
         // the lanes it calls, so the vector's word has to survive.

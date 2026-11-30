@@ -464,6 +464,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
         case x: BitCount => value(x.child(), Kind.INT)
         case x: MathUnary => value(x.child(), Kind.INT)
         case x: Fma => value(x.a(), Kind.INT); value(x.b(), Kind.INT); value(x.c(), Kind.INT)
+        case x: FloatRemainder => value(x.dividend(), Kind.INT); value(x.divisor(), Kind.INT)
         case x: MathBinary => value(x.left(), Kind.INT); value(x.right(), Kind.INT)
         case x: MathFinish =>
           cond(x.rare()); value(x.vector(), Kind.INT); value(x.left(), Kind.INT)
@@ -581,6 +582,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
       case _: WordConst => true
       case x: MathUnary => go(x.child(), armed)
       case x: Fma => go(x.a(), armed) && go(x.b(), armed) && go(x.c(), armed)
+      case x: FloatRemainder => go(x.dividend(), armed) && go(x.divisor(), armed)
       case x: MathBinary => go(x.left(), armed) && go(x.right(), armed)
       case x: MathFinish =>
         goCond(x.rare(), armed) && go(x.vector(), armed) && go(x.left(), armed) &&

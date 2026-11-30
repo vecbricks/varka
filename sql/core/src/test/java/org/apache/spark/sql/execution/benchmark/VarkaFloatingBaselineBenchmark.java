@@ -56,8 +56,8 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * ({@code declinesLongConditions}, VARKA-503), the 128-bit companion's host by default, leaves the
  * four DOUBLE filter sections to the row path, so they are {@code NONE} there; the FLOAT ones, at
  * 32 bits, stay {@code WHOLE}. A row that fuses more of a section sets its new class, so that its
- * fusion cannot turn a baseline section into a fused one unnoticed. The sections of row 346 are
- * {@code NONE} until its parts land.
+ * fusion cannot turn a baseline section into a fused one unnoticed. Row 346's remainders are
+ * {@code WHOLE} since its part 346a; its cast is {@code NONE} until part 346c.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -162,15 +162,15 @@ public class VarkaFloatingBaselineBenchmark extends VarkaSqlBenchmarkBase {
       String density = nulls.isEmpty() ? "no nulls" : "one row in ten null";
       String from = " AS a FROM varka_floating";
       out.add(new Section("DOUBLE x % w, " + density,
-          "SELECT " + x + " % " + w + from, Fusion.NONE));
+          "SELECT " + x + " % " + w + from, Fusion.WHOLE));
       out.add(new Section("DOUBLE x % 2.5, " + density,
-          "SELECT " + x + " % 2.5D" + from, Fusion.NONE));
+          "SELECT " + x + " % 2.5D" + from, Fusion.WHOLE));
       out.add(new Section("DOUBLE pmod(x, w), " + density,
-          "SELECT pmod(" + x + ", " + w + ")" + from, Fusion.NONE));
+          "SELECT pmod(" + x + ", " + w + ")" + from, Fusion.WHOLE));
       out.add(new Section("DOUBLE cast to DECIMAL(10, 2), " + density,
           "SELECT CAST(" + x + " AS DECIMAL(10, 2))" + from, Fusion.NONE));
       out.add(new Section("FLOAT f % wf, " + density,
-          "SELECT " + f + " % " + wf + from, Fusion.NONE));
+          "SELECT " + f + " % " + wf + from, Fusion.WHOLE));
     }
     return out;
   }
