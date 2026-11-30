@@ -744,6 +744,10 @@ To be written by each part.
   depth table held as written: `inverseTreesFitTheChainCap` read `asinh 3`, `acosh 4`,
   `atanh 12` the first time, and the past-the-cap test saw the emitter's reason, so none of the
   three cases of 5.2's paragraph "When a function does not come out as planned" happened.
+  The plants: `MATH_EDGE_2P28` fails the fixed vectors of `asinh` and `acosh` and of no other
+  function (`edgeOf2p28IsCaught`); `asinh`'s first compare written `lt` for `le`, and `over2`
+  written `le` for `lt`, each left `VarkaMathExactSuite` passing (12 of 12), as the sheet
+  expected: the two branches agree at `2^-28` and at `2.0`.
   Where master's code differed from the sheet: `Fn` has a `base` call and no `classesDiffer`, so
   a tree cell carries `differsAt`, the test of whether the other class changes the answer,
   computed from Spark's own branches and not hard-coded (build-sheet rule 7); the two suites
