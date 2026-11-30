@@ -219,7 +219,7 @@ final class VarkaFloatingCompiler {
    * the lane or declines the batch exactly where the divisor is zero, so the value there is the
    * division's and everywhere else the remainder's. A non-zero literal divisor drops the test, as
    * in Spark, and a literal zero declines by name. A {@code FLOAT} pair is the double form over
-   * its widened operands, narrowed at the end, which is exact (`VARKA-346.md` 2.5).
+   * its widened operands, narrowed at the end, which is exact ({@code VARKA-346.md} 2.5).
    */
   private static Optional<VarkaVectorIR> remainder(Expression e, Expression left,
       Expression right, boolean positive, LaneType lane, boolean ansi, VarkaSlotTable inputs,

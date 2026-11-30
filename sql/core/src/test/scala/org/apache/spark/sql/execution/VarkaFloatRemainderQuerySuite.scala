@@ -115,5 +115,13 @@ class VarkaFloatRemainderQuerySuite extends VarkaMaybeThrows with VarkaTestWatch
         withClue(s"$mode: $query")(checkSparkAnswerMaybeThrows(query))
       }
     }
+    // The batches the guard declined are counted under the band's own reason.
+    val df = varkaSpark.sql(s"SELECT w % 1.0E-10D AS a, pmod(w, 3.0D) AS b FROM $view")
+    df.collect()
+    val node = collectFirst(df.queryExecution.executedPlan) { case v if isVarkaNode(v) => v }
+      .getOrElse(fail(s"no Varka node in:\n${df.queryExecution.executedPlan.treeString}"))
+    val declined = node.metrics("numFallbackBatchesDeclined").value
+    assert(declined > 0L, s"nothing declined:\n${node.treeString}")
+    assert(VarkaFallbackReasons.counts(node).get("remainder-band") === declined)
   }
 }

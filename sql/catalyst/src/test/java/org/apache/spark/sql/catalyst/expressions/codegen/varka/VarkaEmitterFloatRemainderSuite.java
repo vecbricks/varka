@@ -95,12 +95,20 @@ public final class VarkaEmitterFloatRemainderSuite {
 
     /** Runs the kernel, every row valid; the status, and each row's bits or null in out. */
     int run(double[] xs, double[] ys, Long[] out) {
+      return run(xs, ys, out, i -> false);
+    }
+
+    /**
+     * Runs the kernel with the rows {@code isNull} holds of null in both columns, their data the
+     * given values, not poison; the status, and each row's bits or null in out.
+     */
+    int run(double[] xs, double[] ys, Long[] out, java.util.function.IntPredicate isNull) {
       int n = xs.length;
       try (Arena arena = Arena.ofConfined()) {
-        var a = VarkaEmitterFixtures.makeLongInput(arena, n, i -> false,
-            i -> Double.doubleToRawLongBits(xs[i]), true);
-        var b = VarkaEmitterFixtures.makeLongInput(arena, n, i -> false,
-            i -> Double.doubleToRawLongBits(ys[i]), true);
+        var a = VarkaEmitterFixtures.makeLongInput(arena, n, isNull,
+            i -> Double.doubleToRawLongBits(xs[i]), false);
+        var b = VarkaEmitterFixtures.makeLongInput(arena, n, isNull,
+            i -> Double.doubleToRawLongBits(ys[i]), false);
         var o = VarkaEmitterFixtures.makeLongOutput(arena, n);
         int status = loaded.kernel().run(new long[] {a.data().address(), b.data().address()},
             new long[] {a.validityAddress(n), b.validityAddress(n)},
@@ -303,6 +311,41 @@ public final class VarkaEmitterFloatRemainderSuite {
           // Under ANSI the division's zero test shares the band's accumulator and its bit.
           assertTrue((status & VarkaFusedKernel.STATUS_REMAINDER_BAND) != 0,
               c.name() + " over (" + v[0] + ", " + v[1] + "): " + status);
+        }
+      } finally {
+        c.release();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a null row's band value declines nothing, and a null row stays null")
+  void nullRowsNeitherDeclineNorAnswer() {
+    // 37 rows, so the last group is partial: a band pair on every row that is null, and the
+    // cells of 3.1 on the others.
+    double[][] cells = cells();
+    int n = 37;
+    double[] xs = new double[n];
+    double[] ys = new double[n];
+    for (int i = 0; i < n; i++) {
+      boolean isNull = i % 3 == 1;
+      xs[i] = isNull ? 1.0E300 : cells[i % cells.length][0];
+      ys[i] = isNull ? 1.0E-10 : cells[i % cells.length][1];
+    }
+    for (Case c : forms()) {
+      try {
+        Long[] got = new Long[n];
+        int status = c.run(xs, ys, got, i -> i % 3 == 1);
+        assertEquals(0, status, c.name() + " declined over a band pair on a null row");
+        for (int i = 0; i < n; i++) {
+          if (i % 3 == 1) {
+            assertEquals(null, got[i], c.name() + ": the null row " + i);
+          } else {
+            Long want = c.spark(xs[i], ys[i]);
+            int k = i;
+            assertTrue(same(want, got[i]), () -> c.name() + " over (" + xs[k] + ", " + ys[k]
+                + "): Spark " + bits(want) + ", the kernel " + bits(got[k]));
+          }
         }
       } finally {
         c.release();

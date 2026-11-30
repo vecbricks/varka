@@ -56,8 +56,8 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * ({@code declinesLongConditions}, VARKA-503), the 128-bit companion's host by default, leaves the
  * four DOUBLE filter sections to the row path, so they are {@code NONE} there; the FLOAT ones, at
  * 32 bits, stay {@code WHOLE}. A row that fuses more of a section sets its new class, so that its
- * fusion cannot turn a baseline section into a fused one unnoticed. Row 346's remainders are
- * {@code WHOLE} since its part 346a; its cast is {@code NONE} until part 346c.
+ * fusion cannot turn a baseline section into a fused one unnoticed. The remainders are
+ * {@code WHOLE}; the cast to a decimal is {@code NONE}, still the row path.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>

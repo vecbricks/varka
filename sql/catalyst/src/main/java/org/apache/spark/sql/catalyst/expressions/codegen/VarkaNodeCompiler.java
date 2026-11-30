@@ -394,7 +394,7 @@ final class VarkaNodeCompiler {
    * equals NaN and is greater than every other value and {@code -0.0} equals {@code 0.0}, not
    * the vector compare's or {@code max}'s. The arithmetic the floating family lowers is named
    * here too, as are the floating casts family's pairs and a floating value's cast to BOOLEAN;
-   * the other casts, the remainders and the interval forms by a floating factor are not. So the
+   * the other casts and the interval forms by a floating factor are not. So the
    * list is of what is served, not of what is refused, and a node no one has thought of declines.
    * Both compile entries ask it before any arm claims, so no arm sees a floating operand it was
    * not written for. A {@link RuntimeReplaceable} passes, to be asked again as its replacement.
