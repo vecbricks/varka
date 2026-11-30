@@ -66,9 +66,10 @@ public final class VarkaCastMatrixSuite {
 
   /**
    * Each census type as a Spark type, in every form it has: a decimal's precision and scale (the
-   * registry's two and {@link #WIDE_SCALE_0}), a time's precision (three), an interval's start and
-   * end fields (all of them). A pair within one type casts between two of its forms, since
-   * Spark's cast there is a real one, and the file's same-type row stands for it. The fusion test
+   * registry's two, {@link #WIDE_SCALE_0} and {@link #WIDE_PAST_BIGINT}), a time's precision
+   * (three), an interval's start and end fields (all of them). A pair within one type casts
+   * between two of its forms, since Spark's cast there is a real one, and the file's same-type
+   * row stands for it. The fusion test
    * reads every form, since the compiler's answer depends on the form: it fuses a day-time cast
    * whose target ends in {@code SECOND} and no other.
    */
@@ -81,6 +82,14 @@ public final class VarkaCastMatrixSuite {
    */
   static final DataType WIDE_SCALE_0 = DataTypes.createDecimalType(20, 0);
 
+  /**
+   * A decimal past 18 digits with fifteen integral digits, fewer than a {@code BIGINT}'s nineteen:
+   * the one target no integral or {@code BOOLEAN} cast fuses into, so that a pair from such a
+   * type into a decimal is not recorded as fusing in every form, as Spark's own suites'
+   * {@code DECIMAL(20,5)} shows (VARKA-350).
+   */
+  static final DataType WIDE_PAST_BIGINT = DataTypes.createDecimalType(20, 5);
+
   // The type registry's census types and forms, in its order (VARKA-494).
   static {
     for (VarkaTypes.Info i : VarkaTypes.all()) {
@@ -88,6 +97,7 @@ public final class VarkaCastMatrixSuite {
         var forms = new ArrayList<DataType>(i.forms());
         if (forms.stream().anyMatch(f -> f instanceof DecimalType)) {
           forms.add(WIDE_SCALE_0);
+          forms.add(WIDE_PAST_BIGINT);
         }
         TYPES.put(i.census(), forms.toArray(new DataType[0]));
       }
