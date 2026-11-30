@@ -125,6 +125,21 @@ row in 64 special`, `every row special`):
 Part 715c adds `pow`'s two arms (the port of 358f2 with its `MathFinish`, and the per-lane
 `StrictMath.pow` call) on 358f4's four classes.
 
+**Two library arms, at vfdlibm's request** (its comment of 30 November on #202): `vfdlibm
+VFdlibm.atan2` and `vfdlibm Atan2.atan2Guarded`, each a plain loop over the buffer of `y` and `x`
+vectors, as 357b3's library arm loops, swept on one class of their own, `atan2 common` (`y` and
+`x` uniform in `[-4, 4)`, seeded), at 256 bits only. On vfdlibm's laptop the public path read
+about twice the guarded one on the same data; no hosted run has seen it, so this pair is a
+candidate positive control, and the sweep gives vfdlibm its first hosted reading of its own
+kernels. The public entry is in vfdlibm 0.2.0, Varka's test dependency (`VFdlibm.atan2(DoubleVector,
+DoubleVector)`); `atan2Guarded` is package-private there, so the arm reaches it through a `static
+final MethodHandle` from `MethodHandles.privateLookupIn` (both jars are on the classpath, one
+unnamed module), which C2 inlines as a constant. Both arms need the probe's inline flag,
+`-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*`, which 715b's 256-bit lines pass.
+vfdlibm's other control, its old per-lane `tanh` arm, is in no released jar (`Tanh` ships first in
+0.3.2, after its fix), so it is not swept. The two arms read in the report and the verdict like a
+kernel, and decide no default.
+
 ### 3.3 The rule for a default
 
 The rules of 357b6 and 358f5 (`VARKA-357.md` 12.6, `VARKA-358.md` 12.6) are read from the sweep's
@@ -201,8 +216,11 @@ lead's mechanism.
    `ordinary` than the per-lane call. Window values are on the timing lines.
 5. 357b6 reaches the same verdict for `sinh` and for `cosh` from the sweep's medians as from
    the probe's best times: windows cover too few depths to move a median.
+6. At 256 bits, `vfdlibm VFdlibm.atan2` has more windows on `atan2 common` than `vfdlibm
+   Atan2.atan2Guarded`, and its median is above the guarded arm's (vfdlibm's laptop read about
+   twice, at one depth).
 
-715b scores 1 to 4 in 9, and 357b6 scores 5.
+715b scores 1 to 4 and 6 in 9, and 357b6 scores 5.
 
 ## 7. Risks
 
@@ -224,7 +242,7 @@ lead's mechanism.
 
 | part | repository, branch, base | what | size | waits on | builder |
 |---|---|---|---|---|---|
-| 715a | Varka, `varka-715a-sweep`, master after 357b3 | `VarkaStackSweepBenchmark`, its dry run and self-check; 357b3's classes package-visible | about 290 | 357b3 (#1889) | Sonnet-class |
+| 715a | Varka, `varka-715a-sweep`, master after 357b3 | `VarkaStackSweepBenchmark`, its dry run and self-check, vfdlibm's two `atan2` arms; 357b3's classes package-visible | about 470 | 357b3 (#1889) | Sonnet-class |
 | 715b | Varka, `varka-715b-runs`, master after 715a | the EPYC 7763 runs, the verdict, the lesson, the measurement paragraph | about 90 | 715a | the lead dispatches; Sonnet-class |
 | 715c | Varka, `varka-715c-pow`, master after 715a and 358f4 | `pow`'s two arms in the sweep, on 358f4's classes | about 150 | 715a, 358f4 | Sonnet-class |
 
@@ -237,8 +255,8 @@ lead's mechanism.
 - **Title:** `[VARKA-715] Time Varka's math kernels at every stack depth in one JVM`
 - **Branch:** `varka-715a-sweep`, from `origin/master` after 357b3 merged. **Builder:**
   Sonnet-class.
-- **Size:** about 420 counted lines (`dev/varka_msg_check.py size`): step 1 about 6, step 2
-  about 400, of them about 70 of Javadoc, and the plan's row and 9 about 12.
+- **Size:** about 470 counted lines (`dev/varka_msg_check.py size`): step 1 about 6, step 2
+  about 450, the library arms about 50 of them, of them about 70 of Javadoc, and the plan's row and 9 about 12.
 
 Every sbt line below runs from the worktree's root as
 
@@ -376,7 +394,16 @@ none). It is done when the log (`target/bg/<name>.log`) prints `[success]`.
        timings of 1.0) reads no slow depth. The same series with index 5 at 1.3 reads one, `A:5`
        at 1.30; with index 5 at 1.2 it reads none; with `depths` 4 and index 6 at 2.0 it reads
        `B:2`. Any other reading fails the run.
-   13. **The dry run** (`dryRun()`): depths 0 to 3 of each helper, one pass, `reps` 1, and no
+   13. **The library arms** (3.2): after the six kernels' sections, a section `atan2 common` with
+       the two arms, built only where the lane count is 4 (256 bits); elsewhere one note says
+       why. The guarded arm's handle: `MethodHandles.privateLookupIn(Class.forName(
+       "io.github.vecbricks.vfdlibm.Atan2"), MethodHandles.lookup()).findStatic(...,
+       "atan2Guarded", methodType(DoubleVector.class, DoubleVector.class, DoubleVector.class,
+       VectorMask.class))`, held in a `static final` field and called with `invokeExact` and the
+       species' all-true mask. Before timing, the two arms' raw bits must agree on every row of
+       the class, or the run fails. A timed run fails at setup without the inline flag, as the
+       probe's does, but only where the library arms are built.
+   14. **The dry run** (`dryRun()`): depths 0 to 3 of each helper, one pass, `reps` 1, and no
        flag needed. It prints the same sections.
 3. **The dry run on the laptop:**
 
@@ -407,7 +434,7 @@ predictions in 9 as "registered". Then:
 
 1. At each of 256 and 128 bits twice, on the EPYC 7763:
 
-        gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*"
+        gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend* -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
         gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:MaxVectorSize=16 -XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*"
 
    Each is dispatched again after it has finished. A run that drew another CPU fails at the
