@@ -310,7 +310,8 @@ public final class VarkaIntervalCompiler {
    * The largest count of years whose months fit an int: {@code Int.MaxValue / 12}. Spark's
    * {@code intToYearMonthInterval} multiplies with {@code Math.multiplyExact}, so a year count
    * outside {@code [-MAX_YEARS, MAX_YEARS]} raises {@code CAST_OVERFLOW}; the bounds are
-   * symmetric because 12 does not divide {@code 2^31} (`VARKA-332.md` 0.5).
+   * symmetric because 12 does not divide {@code 2^31} (`VARKA-332.md` 0.5). It is public so
+   * that {@code casts.smt2}'s renderer, in another package, reads the bound the kernel uses.
    */
   public static final long MAX_YEARS = Integer.MAX_VALUE / 12;
 

@@ -861,8 +861,10 @@ Built in the owner's absence, in one branch of two commits.
 for each day-time unit (day, hour, minute, second), the guard of a bigint holds exactly where
 Spark raises `CAST_OVERFLOW`, the wrapped product inside it is the exact one, and the bound one
 higher and one lower are each wrong (four checks for the year end, sixteen for the four units).
-The bounds are read from the compiler, not retyped: `VarkaIntervalCompiler.MAX_YEARS` (now
-`public`) and `Long.MAX_VALUE / unit` from `DateTimeConstants`. Z3 and cvc5 both hold all 38
+The year bound is read from the compiler, `VarkaIntervalCompiler.MAX_YEARS` (now `public`);
+the day-time bounds are `Long.MAX_VALUE / unit` over `DateTimeConstants`, the kernel's own
+formula written again in the renderer, so a change to the kernel's formula is not seen by the
+proof until the renderer follows it. Z3 and cvc5 both hold all 38
 checks (`dev/varka_prove.sh --solver both casts.smt2`, 0.03 s and 0.05 s). A bound planted one
 too high in a scratch copy of the year check made z3 report `sat where unsat was expected`.
 The month end is covered by the existing int-guard check, and the day-time narrowings to `INT`,
@@ -1140,6 +1142,7 @@ green. **Not here:** a proof file, a sweep, `PLAN.md`, and the Spark-level fuzze
 
 **Title:** `[VARKA-332] Prove the bigint casts to intervals in casts.smt2`.
 **Branch:** `varka-332p-interval-proof`, from master after 332c merged. **Builder:** Sonnet-class.
+**Built:** see 10.5. The B0 count of 18 below is the value before this part; the file now holds 38.
 
 **B0.**
 
