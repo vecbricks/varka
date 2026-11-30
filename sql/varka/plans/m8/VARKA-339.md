@@ -1220,7 +1220,7 @@ suites.
 
 ### 339d1 as built (30 November 2026)
 
-339d1 built on `varka-339d1-bucket-proofs`, PR #1899 open. The branch's `timeBucket` method
+339d1 merged as #1899. The branch's `timeBucket` method
 (14 checks: 15 minutes, 7, 30 and 365 days, seven hours) and its javadoc paragraph came over
 word for word from `6476788b31a`; both hunks of `VarkaProofFiles` applied clean. The three
 divisors (15 minutes, 30, seven hours) are in `LONG_DIVISORS` and, until 339d2, in
