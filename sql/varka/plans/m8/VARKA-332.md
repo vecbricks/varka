@@ -853,6 +853,22 @@ Built in the owner's absence, in one branch of two commits.
 
 *Landed on 28 November 2026 or later by cherry-pick onto master (`VARKA-332.md` 11.4).*
 
+### 10.5 The 64-bit sources' proof (30 November 2026, branch `varka-332p-interval-proof`)
+
+332p built on `varka-332p-interval-proof`, PR #<n> open.
+
+`casts.smt2` holds twenty new checks, 38 in all (16 `unsat`, 22 `sat`): for `INTERVAL YEAR` and
+for each day-time unit (day, hour, minute, second), the guard of a bigint holds exactly where
+Spark raises `CAST_OVERFLOW`, the wrapped product inside it is the exact one, and the bound one
+higher and one lower are each wrong (four checks for the year end, sixteen for the four units).
+The bounds are read from the compiler, not retyped: `VarkaIntervalCompiler.MAX_YEARS` (now
+`public`) and `Long.MAX_VALUE / unit` from `DateTimeConstants`. Z3 and cvc5 both hold all 38
+checks (`dev/varka_prove.sh --solver both casts.smt2`, 0.03 s and 0.05 s). A bound planted one
+too high in a scratch copy of the year check made z3 report `sat where unsat was expected`.
+The month end is covered by the existing int-guard check, and the day-time narrowings to `INT`,
+`SMALLINT` and `TINYINT` by the existing narrowing checks over `long_divide.smt2`'s quotient
+(11.3 decision 2).
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branch

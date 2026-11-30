@@ -312,7 +312,7 @@ public final class VarkaIntervalCompiler {
    * outside {@code [-MAX_YEARS, MAX_YEARS]} raises {@code CAST_OVERFLOW}; the bounds are
    * symmetric because 12 does not divide {@code 2^31} (`VARKA-332.md` 0.5).
    */
-  static final long MAX_YEARS = Integer.MAX_VALUE / 12;
+  public static final long MAX_YEARS = Integer.MAX_VALUE / 12;
 
   /**
    * {@code 12 * i} for {@code CAST(i AS INTERVAL YEAR)}: this family's arm, and the calendar
