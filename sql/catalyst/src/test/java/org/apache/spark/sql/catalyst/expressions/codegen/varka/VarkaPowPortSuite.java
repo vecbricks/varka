@@ -554,7 +554,7 @@ public final class VarkaPowPortSuite {
         && d <= VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH, "the pow port's depth is " + d);
     var emitted = VarkaEmitterFixtures.emit(List.of(root), 2, built.lits().length, portBase());
     int largest = VarkaEmittedClass.measure(emitted.bytes()).codeLength().values().stream()
-        .mapToInt(Integer::intValue).max().orElse(0);
+        .mapToInt(Integer::intValue).max().orElseThrow();
     assertTrue(largest < portBase().methodByteBudget(),
         "height " + d + ", largest method " + largest + " bytes");
   }
@@ -569,19 +569,22 @@ public final class VarkaPowPortSuite {
     int added = 0;
     var options = portBase();
     // Add one level at a time until the compiler's mirror declines: the stop is the cap.
-    while (true) {
+    boolean declined = false;
+    for (int i = 0; i <= 2 * VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH && !declined; i++) {
       VarkaVectorIR next = VarkaMathPort.add(root, port.lit(1.0));
-      if (!VarkaLoopEmitter.fitsBudgets(List.of(next), 2, options)) {
-        break;
+      declined = !VarkaLoopEmitter.fitsBudgets(List.of(next), 2, options);
+      if (!declined) {
+        root = next;
+        added++;
       }
-      root = next;
-      added++;
     }
+    assertTrue(declined, "the compiler's mirror never declined");
     assertEquals(VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH, d + added);
     VarkaVectorIR over = VarkaMathPort.add(root, port.lit(1.0));
     var e = assertThrows(IllegalArgumentException.class,
         () -> VarkaEmitterFixtures.emit(List.of(over), 2, table.values().length, options));
-    assertTrue(e.getMessage().contains("MAX_CHAIN_DEPTH=128"), e.getMessage());
+    assertTrue(e.getMessage().contains("MAX_CHAIN_DEPTH="
+        + VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH), e.getMessage());
   }
 
   @Test
@@ -593,7 +596,8 @@ public final class VarkaPowPortSuite {
     assertFalse(VarkaLoopEmitter.fitsBudgets(List.of(built.root()), 2, options));
     var e = assertThrows(IllegalArgumentException.class, () -> VarkaEmitterFixtures.emit(
         List.of(built.root()), 2, built.lits().length, options));
-    assertTrue(e.getMessage().contains("MAX_FUSED_NODES=64"), e.getMessage());
+    assertTrue(e.getMessage().contains("MAX_FUSED_NODES="
+        + VarkaEmitBudget.MAX_FUSED_NODES), e.getMessage());
   }
 
   // -------------------------------------------------------------------------------------------
@@ -601,19 +605,24 @@ public final class VarkaPowPortSuite {
   // -------------------------------------------------------------------------------------------
 
   @Test
-  @DisplayName("the reference evaluator answers StrictMath.pow's bits on the pow port's tree")
+  @DisplayName("the reference evaluator answers StrictMath.pow's bits on the pow port's tree, "
+      + "rare lanes included")
   void referenceEvaluatesThePort() {
     Built built = build();
     var rnd = new SplittableRandom(0x358fL);
     var failures = new ArrayList<String>();
-    for (int i = 0; i < 4096 && failures.size() < 10; i++) {
-      double[] pair = draw(1, rnd);
+    Pairs fixed = fixedPairs();
+    // The four draws, then every 16th fixed pair: the guard's rare lanes as well as the common.
+    for (int i = 0; i < 4096 + fixed.size() / 16 && failures.size() < 10; i++) {
+      double[] pair = i < 4096 ? draw(i % 4, rnd)
+          : new double[] {Double.longBitsToDouble(fixed.xs()[(i - 4096) * 16]),
+              Double.longBitsToDouble(fixed.ys()[(i - 4096) * 16])};
       long x = Double.doubleToRawLongBits(pair[0]);
       long y = Double.doubleToRawLongBits(pair[1]);
       var got = VarkaReference.mixedValue(built.root(), new long[] {x, y},
           new boolean[] {false, false}, new int[0], built.lits());
       long want = Double.doubleToRawLongBits(StrictMath.pow(pair[0], pair[1]));
-      if (got.isEmpty() || got.getAsLong() != want) {
+      if (got.isEmpty() || !same(x, y, want, got.getAsLong())) {
         failures.add("pow(" + hex(pair[0]) + ", " + hex(pair[1]) + "): want "
             + hex(Double.longBitsToDouble(want)) + ", reference " + got);
       }
@@ -626,7 +635,6 @@ public final class VarkaPowPortSuite {
       assertTrue(none.isEmpty(), "pow of a null is null, not " + none);
     }
   }
-
 
   // -------------------------------------------------------------------------------------------
   // The planted faults
