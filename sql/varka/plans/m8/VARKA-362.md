@@ -1288,13 +1288,13 @@ only one settles.*
 
 - **Title:** `[VARKA-362] Add the pair product's node, the low 128 bits of two pairs`
 - **Branch:** `varka-362a1-pairmul-node`, from master. **Builder:** Sonnet-class.
-- **Waits:** 360b1, merged as #1829. **The file queue, which is the lead's to waive:**
-  `VARKA-360.md` 11.2 puts 361b before this part in the queue of `VarkaDecimalLowering.java` and
-  `VarkaVectorIR.java`, and 361b waits on 361a, which waits on 360b1p and 360c1 (none merged). The
-  wait is for the queue alone: 361b's options are read by `productWord`, which this part calls
-  with its existing signature, and `PairMul` does not read them (11.3 decision 7). Start this part
-  only with the lead's word that the queue is waived for it. 361b, when it comes, merges master
-  into its branch and meets this part's lines in `VarkaDecimalLowering.java`.
+- **Waits:** 360b1, merged as #1829. **The file queue is waived, by the owner's decision of 30
+  November 2026:** `VARKA-360.md` 11.2 puts 361b before this part in the queue of
+  `VarkaDecimalLowering.java` and `VarkaVectorIR.java`, and 361b waits on 361a, which waits on
+  360b1p and 360c1 (none merged); this part starts now. The wait was for the queue alone: 361b's
+  options are read by `productWord`, which this part calls with its existing signature, and
+  `PairMul` does not read them (11.3 decision 7). Whichever of 362a1 and 361b merges second
+  merges master into its branch and hand-merges `VarkaDecimalLowering.java`.
 - **Open pull requests on these files** on 30 November 2026: #1896, #1901, #1902 and #1903 edit
   `VarkaVectorIR.java`; #1896 and #1902 also `Analysis.java`, `Slots.java`, `VarkaVectorWalk.java`
   and some of the test registries named below. Each adds arms beside the ones this part adds, so
@@ -1372,7 +1372,10 @@ Paths: `C` is `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressi
      rule of `VARKA-362.md` 11.3 decision 11, and **not** the narrowed rule of the old branch's
      last commit `b4d6e14e166`; and under `rightLong` the caller passes as `yHi` the sign
      extension of `yLo`, `new BitOp(BitOpKind.SHR, yLo, new WordConst(63))`, never a constant and
-     never another node, since its validity is then `yLo`'s. The record's body:
+     never another node, since its validity is then `yLo`'s. The old javadoc's last sentences,
+     "Null-intolerant over the words a word reads; it never overflows" or the like, become the
+     one sentence "Null where any of its four operand words is null, whether the word reads it or
+     not; it never overflows." The record's body:
 
          record PairMul(VarkaVectorIR xLo, VarkaVectorIR xHi, VarkaVectorIR yLo,
              VarkaVectorIR yHi, int words, int word, boolean rightLong, int hash)
@@ -1544,7 +1547,7 @@ Paths: `C` is `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressi
 
    4. `VarkaGuardSpecs.java` (567): `VarkaVectorIR.PairMul _` after `VarkaVectorIR.WideMul _` in the
       list that throws "no guard spec".
-   5. `VarkaIrGrammar.java`: the import `...VarkaVectorIR.PairMul;` before `WideMul`'s; in
+   5. `VarkaIrGrammar.java`: the import `...VarkaVectorIR.PairMul;` directly after `Overflow`'s (line 83); in
       `boundsOf`, after the `case WideMul n -> new Bounds(Long.MAX_VALUE, guard(n.left(),
       n.right()));` arm: `case PairMul n -> new Bounds(Long.MAX_VALUE, guard(n.xLo(), n.xHi(),
       n.yLo(), n.yHi()));` (`guard(VarkaVectorIR... ns)` is variadic);
@@ -1566,7 +1569,7 @@ Paths: `C` is `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressi
       leaves,". The draw changes the sequence of seed `WIDE_PRODUCT_FUZZ_SEED`, which nothing pins
       (its javadoc says so); the committed corpora do not draw the node.
    6. `VarkaReference.java`: in the int-lane `case VarkaVectorIR.WideMul m -> throw
-      IllegalArgumentException("a wide product is on the long lane: " + m)` (103), add the same
+      IllegalArgumentException("a wide product is on the long lane: " + m)` (105), add the same
       for `PairMul` ("a pair product is on the long lane"); in the long-lane evaluation (525),
       before the `WideMul` arm, the old branch's arm, with `import java.math.BigInteger;` added
       to the file's imports:
@@ -1595,10 +1598,13 @@ Paths: `C` is `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressi
       VarkaVectorIR.Word.LOW, 38), new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38),
       x, new BitOp(BitOpKind.SHR, x, new VarkaVectorIR.WordConst(63)), 2, 1, true),` with the
       comment "A pair product's high word over a pair and a long (VARKA-362a)."
-   8. `VarkaSmtNodes.java`: the import `...VarkaVectorIR.PairMul;` where `WideMul`'s is; in
-      `REFUSED`, after `entry(WideMul.class, ...)`:
-      `entry(PairMul.class, "a composite, whose lowering (VarkaDecimalLowering) the printer renders
-      in row 506c, as WideMul's"),`; and `PairMul _` after `WideMul _` in the arm list ending
+   8. `VarkaSmtNodes.java` imports `VarkaVectorIR.*` (line 43): no import to add. In `REFUSED`,
+      after `entry(WideMul.class, ...)`:
+
+          entry(PairMul.class, "a composite, whose lowering (VarkaDecimalLowering) the printer "
+              + "renders in row 506c, as WideMul's"),
+
+      and `PairMul _` after `WideMul _` in the arm list ending
       `-> throw refused(node)` (286). Write the name unqualified: rule R1 of
       `dev/varka_push_check.py` finds it only as `entry(PairMul.class` (`VARKA-360.md` 15, item 1).
    9. `VarkaWordCensus.java`, after the `WideMul` arm (165): `case VarkaVectorIR.PairMul x ->
@@ -1634,7 +1640,11 @@ Paths: `C` is `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressi
      branch's counter: `var pairProducts = 0`, `if (text.contains("(pmul")) pairProducts += 1`,
      `assert(products > 0 && pairProducts > 0 && constants > 0, s"drew $products products,
      $pairProducts pair products and $constants constants")`, and `t.contains("(pmul")` in the
-     `committed.exists` check. `VarkaWithChildrenSuite.scala` needs nothing: it draws
+     `committed.exists` check: on master the lines to edit are `var constants = 0` (2445, add
+     `var pairProducts = 0` before it), `if (text.contains("(wmul:")) products += 1` (2449, add
+     the `pmul` line after it), `assert(products > 0 && constants > 0, s"drew $products products
+     and $constants constants")` (2454) and `assert(!committed.exists(t =>
+     t.contains("(wmul:") || t.contains("wconst:")),` (2457). `VarkaWithChildrenSuite.scala` needs nothing: it draws
      `drawWideProductShape`, which now draws the node, and R1 finds `new PairMul(` in the grammar.
 6. **`TJ/VarkaPairMulSuite.java`**, new, JUnit 5 under `@VarkaSuite` (no `ownJvm`: the kernel
    test emits at the default lane count only; `git grep -c 'ownJvm' -- <the file>` prints
@@ -1642,6 +1652,10 @@ Paths: `C` is `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressi
    varka-362b-column-sum:TJ/VarkaPairMulSuite.java` (219 lines). Take from it, cut to
    `words = 2`: the class comment (reworded to form N and to no form C), `TWO64`, `edges()`,
    `draw`, `signed`, `operands()`, `words(...)`, `eval(...)`, with the Apache licence header.
+   The imports: static `assertEquals` and `assertTrue`; `java.math.BigInteger`,
+   `java.util.ArrayList`, `java.util.List`, `java.util.Random`, `java.util.Set`;
+   `org.junit.jupiter.api.DisplayName` and `Test`; and, from `...codegen.varka.VarkaVectorIR`,
+   `BitOp`, `BitOpKind`, `ColumnRef`, `LaneType`, `PairMul` and `WordConst`.
    Leave out `columnSumWords`, `plantedColumnOne`, `plantCaught` and `columnSumHeight`, and the
    import of `PlantedFault`: they are part 362b1's. Then write:
 
@@ -1697,6 +1711,25 @@ Paths: `C` is `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressi
                  + nullAt, e.className(), e.bytes(), roots, 4, new long[0], batch, false, null));
            }
          }
+         // A long right: word 1, the null rule over yHi = yLo >> 63 (valid where yLo is), with the
+         // null in each of the three real columns in turn.
+         for (int nullAt : new int[] {0, 1, 2}) {
+           List<VarkaVectorIR> roots = List.of(node(1, true));
+           int length = 24;
+           boolean[][] nulls = new boolean[4][length];
+           long[][] data = new long[4][length];
+           var random = new Random(100 + nullAt);
+           for (int i = 0; i < length; i++) {
+             for (int col = 0; col < 4; col++) {
+               data[col][i] = random.nextLong();
+             }
+             nulls[nullAt][i] = i % 3 != 2;
+           }
+           var batch = new VarkaKernelChecks.LongBatch(length, nulls, data, false);
+           var e = VarkaEmitterFixtures.emit(roots, 4, 0, VarkaDecimalPairSuite.DEEP);
+           assertTrue(VarkaKernelChecks.runAndCompareLong("long right, null in column "
+               + nullAt, e.className(), e.bytes(), roots, 4, new long[0], batch, false, null));
+         }
          // And the reference: one null operand word nulls the word, whichever it is.
          for (int nullAt = 0; nullAt < 4; nullAt++) {
            boolean[] isNull = new boolean[4];
@@ -1745,10 +1778,13 @@ sql/varka/proofs` exits 0 (`decimal128.smt2` moves only with part 362a3).
 
 ### 13.3 The commands, in order
 
+Write steps 1 to 6 with the loop over the four children left out of `lower(PairMul ...)` (step
+2): compile, run command 2 and expect its one failure; then add the loop and continue from
+command 1 onward.
+
 1. `catalyst/Test/compile`: `[success]`. **Stop rule:** if it passes while a file of 13.2's
    tables does not name `PairMul`, or fails in a file those tables do not hold, stop and report.
-2. **Before step 2's null rule is in** (write the lowering first without the loop over the four
-   children, compile), `catalyst/testOnly *VarkaPairMulSuite` must fail in the test "a word is
+2. **With the null rule's loop left out** (see above), `catalyst/testOnly *VarkaPairMulSuite` must fail in the test "a word is
    null where any of the four operand words is, read by it or not" and in it alone, its message
    naming `word 0, null in column 1` or `column 3` (the high words word 0 does not read); add
    the loop, and it passes. This is the part's planted check, for the one failure
@@ -1770,7 +1806,7 @@ sql/varka/proofs` exits 0 (`decimal128.smt2` moves only with part 362a3).
 7. A second planted check, once, on a copy: `cp C/VarkaDecimalLowering.java <scratch>/`; in
    `lower(PairMul ...)` drop the `cross(n.yHi(), n.yLo(), n.xLo())` term; `catalyst/testOnly
    *VarkaPairMulSuite` must fail in "form N's two words are the product modulo 2^128, a pair by a
-   pair" on its first pair; copy the file back.
+   pair" on some pair, the message naming a `lowered word 1`; copy the file back.
 8. The checks of `m8/BUILD_SHEETS.md` section 6, steps 1 to 5 (the Java lints, the Scala lint,
    `dev/varka_errorprone.sh`), the commit, `python3 dev/varka_push_check.py` and
    `dev/varka_ops/pre-pr-slot.sh <worktree>` through `dev/varka_bg.sh`.
