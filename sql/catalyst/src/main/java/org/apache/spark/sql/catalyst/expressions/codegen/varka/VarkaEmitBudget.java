@@ -320,7 +320,7 @@ final class VarkaEmitBudget {
    * The auto cap of an output whose tree holds {@code pow}'s port. e_pow.c is two functions in
    * sequence, a base-2 logarithm to extra precision and then an exponential of its product with
    * {@code y}, and its expansion stands 109 levels high over two columns (the vector 106, the
-   * guard 107; {@code VarkaPowPortSuite.depthIsWithinThePowCap} reads the height as built), over
+   * guard 107; {@code VarkaPowPortSuite}'s depth tests read the height as built), over
    * {@link #PORT_MAX_CHAIN_DEPTH}. Like that cap this one only keeps a runaway expansion from
    * being emitted; the method byte budget bounds the size. Only {@code VarkaMathPort.pow} builds
    * a {@link VarkaVectorIR.MathFinish}, so a tree holds this port exactly when it holds one, and

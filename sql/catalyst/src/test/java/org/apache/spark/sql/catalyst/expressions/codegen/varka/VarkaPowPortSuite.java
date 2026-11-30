@@ -500,6 +500,20 @@ public final class VarkaPowPortSuite {
     assertEquals(List.of(), failures);
   }
 
+  @Test
+  @DisplayName("a tree that holds the pow port takes the cap of 128, which no other port's does")
+  void powTakesItsOwnCap() {
+    var defaults = VarkaEmitOptions.DEFAULTS;
+    VarkaVectorIR root = build().root();
+    assertEquals(VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH,
+        VarkaEmitBudget.chainDepthCap(defaults, root));
+    assertEquals(16, VarkaEmitBudget.chainDepthCap(defaults.withMaxChainDepth(16), root));
+    assertEquals(VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH, VarkaEmitBudget.chainDepthCap(defaults,
+        new VarkaMathPort(new VarkaMathPort.Table()).exp(X)));
+    assertTrue(VarkaLoopEmitter.fitsBudgets(List.of(root), 2, portBase()));
+    assertFalse(VarkaLoopEmitter.fitsBudgets(List.of(root), 2, defaults.withMaxChainDepth(64)));
+  }
+
   // -------------------------------------------------------------------------------------------
   // The planted faults
   // -------------------------------------------------------------------------------------------

@@ -1729,7 +1729,7 @@ otherwise than its sheet.
 - **358f2** (30 November 2026, built on `varka-358f2-port`, PR #<n> open): `VarkaMathPort.pow`
   (12.3.1's expansion over `MathFinish`), `powFinishesEveryLane`, the two `Fault` values,
   `VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH` (128, read where a tree holds a `MathFinish`:
-  `VarkaVectorIR.holdsFinish`), `VarkaPowPortSuite` (6 tests; the other four are 358f2b's), and
+  `VarkaVectorIR.holdsFinish`), `VarkaPowPortSuite` (7 tests; the other four are 358f2b's), and
   the oracle moved from `vfdlibm` 0.2.0 to 0.3.1. B0 printed what the sheet says.
 
   Measured (prediction 6): height **109**; largest emitted method **4647 bytes**
@@ -1747,6 +1747,9 @@ otherwise than its sheet.
   `plantedFaultsAreCaught` leaves the two guard faults out of its every-fault assertion; they
   are `pow`'s, listed by `VarkaPowPortSuite`. (4) The two `j` split words (`0x3988E`, `0xBB67A`)
   are taken from the C's text, which is all there is to check them against.
+
+  The committed `VarkaMathPortBenchmark` results files still label their library arm
+  `vfdlibm 0.2.0`; the next run's labels name 0.3.1 and are new cases to `varka_bench_diff`.
 
   Split: the part counted 1063 lines, over the cap of 1000, so its four cap and depth tests
   (`depthIsWithinThePowCap`, `powStopsAtItsCap`, `declinedWithoutAByteBudget`,
