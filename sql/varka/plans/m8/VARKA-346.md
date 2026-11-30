@@ -630,6 +630,17 @@ The owner was away and no lead could be asked; each decision below is the option
    emitted byte; reusing `VALUE_RANGE`, as the bounded `L2D` does, would have kept the bits but
    lost the band's own name in the fallback counts, which 2.7 asks for.
 
+### 346b1b built: the compiler arm (1 December 2026)
+
+346b1b built on `varka-346b1b-round-arm`, PR #<n> open. `round`, `bround` and `truncate` over a
+`DOUBLE` at a constant scale from 0 to 22 compile to one `RoundToScale` (`VarkaRoundingCompiler.
+toScale`); a negative scale, one above 22, a null or non-constant scale and a `FLOAT` operand
+decline by name. The family "Shortest decimal" (four coverage rows) and the four baseline
+sections fuse, and the session tests pass (3076 tests of the harness, differential, fallback
+and baseline suites). The harness's edges fixture holds no `x` in the band, so `VarkaDomains.TOTAL`
+lists the three banded rows with that reason; the guard itself is `VarkaEmitterScaleRoundingSuite`'s
+`declinesTheBand`. Left: 346b2, 346a, 346c, 346p1 and 346m.
+
 ### The baseline, built 20 November 2026
 
 `VarkaRoundingBaselineBenchmark` gains `round(x, 2)`, `bround(x, 2)`, `truncate(x, 2)`,

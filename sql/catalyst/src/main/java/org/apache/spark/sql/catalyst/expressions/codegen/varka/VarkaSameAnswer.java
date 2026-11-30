@@ -40,6 +40,7 @@ import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.NaNvl;
 import org.apache.spark.sql.catalyst.expressions.Pow;
 import org.apache.spark.sql.catalyst.expressions.Rint;
+import org.apache.spark.sql.catalyst.expressions.RoundBase;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero;
 import org.apache.spark.sql.types.DataType;
@@ -366,6 +367,10 @@ public final class VarkaSameAnswer {
         // The IR front's MathBinary rule: fdlibm answers the sum of two NaN operands.
         if (n instanceof Pow p) {
           return new Step.Arith<>(p.left(), p.right(), true);
+        }
+        // round, bround and truncate return a NaN operand as it is; the scale is an int.
+        if (n instanceof RoundBase r) {
+          return new Step.Pass<>(r.left());
         }
         if (children.size() == 1) {
           return new Step.Pass<>(children.get(0));

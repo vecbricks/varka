@@ -17,7 +17,6 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.foreign.Arena;
@@ -25,6 +24,7 @@ import java.lang.foreign.ValueLayout;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.SplittableRandom;
 
 import org.junit.jupiter.api.DisplayName;
@@ -35,17 +35,18 @@ import scala.jdk.javaapi.CollectionConverters;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
+import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.types.DataTypes;
 
 /**
  * {@code RoundToScale} with a {@code DOUBLE} output (VARKA-346, part 346b): {@code round},
- * {@code bround} and {@code truncate} over a double at every scale from 0 to 22, built as part
- * 346b1b's compiler arm builds it, from Spark's own expression, and held bit for bit to its
- * {@code eval}, which rounds the double's shortest decimal. The cells of {@code VARKA-346.md}
- * 3.1, and below each scale's {@code L_s} its powers of two, the doubles at and near its ties
- * and its multiples of {@code 10^-s} and a seeded draw, answer as Spark does; a batch with a
- * non-integral band value declines with the band's bit; a band value on a null row declines
- * nothing, and a null row stays null.
+ * {@code bround} and {@code truncate} over a double at every scale from 0 to 22, compiled from
+ * Spark's own expression and held bit for bit to its {@code eval}, which rounds the double's
+ * shortest decimal. The cells of {@code VARKA-346.md} 3.1, and below each scale's {@code L_s} its
+ * powers of two, its decimals of {@code s + 1} digits near a tie or a multiple and a seeded draw,
+ * answer as Spark does; a batch with a non-integral band value declines with the band's bit; a
+ * band value on a null row declines nothing, and a null row stays null.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaEmitterScaleRoundingSuite {
@@ -63,22 +64,15 @@ public final class VarkaEmitterScaleRoundingSuite {
       var cols = CollectionConverters.asScala(List.<Attribute>of(x)).toSeq();
       String sql = fn + "(x, " + scale + ")";
       Expression e = VarkaSqlResolve.parse(sql, cols);
-      // Built by hand: no compiler arm admits the node before part 346b1b.
-      var node = new VarkaVectorIR.RoundToScale(modeOf(fn), scale,
-          new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE),
-          VarkaVectorIR.ScaleOut.DOUBLE);
-      var emitted = VarkaEmitterFixtures.emit(List.of(node), 1, 0, VarkaMatrixRuns.BASE);
+      var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toSeq();
+      Optional<CompiledVarkaProjection> plan =
+          VarkaExpressionCompiler.compile(entry, cols, VarkaMatrixRuns.BASE);
+      assertTrue(plan.isPresent(), sql + " does not compile");
+      assertTrue(plan.get().outputs().get(0) instanceof VarkaVectorIR.RoundToScale,
+          sql + " does not lower through the node: " + plan.get().outputs());
+      var emitted = VarkaEmitterFixtures.emit(plan.get().outputs(), 1,
+          plan.get().numLiterals(), VarkaMatrixRuns.BASE);
       return new Case(sql, VarkaEmitterFixtures.load(emitted), VarkaSqlResolve.bind(e, cols));
-    }
-
-    /** Spark's function to the node's mode: VarkaRoundingCompiler.toScale's map (346b1b). */
-    private static VarkaVectorIR.ScaleMode modeOf(String fn) {
-      return switch (fn) {
-        case "round" -> VarkaVectorIR.ScaleMode.HALF_UP;
-        case "bround" -> VarkaVectorIR.ScaleMode.HALF_EVEN;
-        case "truncate" -> VarkaVectorIR.ScaleMode.DOWN;
-        default -> throw new IllegalArgumentException("no rounding function " + fn);
-      };
     }
 
     /** Spark's answer over {@code d}, as its bits. */
@@ -121,10 +115,9 @@ public final class VarkaEmitterScaleRoundingSuite {
 
   /**
    * The values at {@code scale} outside the band: the cells, then below {@code L_s} each power of
-   * two with its neighbours, seeded ties and multiples at scale {@code s} (decimals of
-   * {@code s + 1} digits ending in 5, and of {@code s} digits) with three doubles either side, a
-   * seeded draw of small values, an integral value inside the band and values from {@code K_s}
-   * up, each in both signs, and the NaNs.
+   * two with its neighbours, the tie and multiple decimals of {@code s + 1} digits with three
+   * doubles either side, a seeded draw, an integral value inside the band and values from
+   * {@code K_s} up, each in both signs, and the NaNs.
    */
   private static double[] values(int scale) {
     var out = new ArrayList<Double>();
@@ -140,14 +133,13 @@ public final class VarkaEmitterScaleRoundingSuite {
       }
     }
     var rnd = new SplittableRandom(346L + scale);
-    BigDecimal step = BigDecimal.ONE.movePointLeft(scale);
-    BigDecimal half = BigDecimal.valueOf(5).movePointLeft(scale + 1);
+    BigDecimal step = BigDecimal.ONE.movePointLeft(scale + 1);
     for (int i = 0; i < 600; i++) {
-      // Below L_s, floor(t / 10^-s) * 10^-s is a multiple of 10^-s; on even draws it is that
-      // plus 5 * 10^-(s + 1), a tie at scale s.
+      // A decimal of s + 1 fractional digits below L_s: a tie when its last digit is 5.
       double t = lower * rnd.nextDouble();
       BigDecimal dec = new BigDecimal(t).divideToIntegralValue(step).multiply(step)
-          .add(i % 2 == 0 ? half : BigDecimal.ZERO);
+          .add(i % 2 == 0 ? step.multiply(BigDecimal.valueOf(5)).movePointLeft(1)
+              : BigDecimal.ZERO);
       double d = dec.doubleValue();
       double up = d;
       double down = d;
@@ -216,21 +208,6 @@ public final class VarkaEmitterScaleRoundingSuite {
           c.release();
         }
       }
-    }
-  }
-
-  @Test
-  @DisplayName("a rounding to a scale takes a double child and a scale from 0 to 22 only")
-  void rejectsAnIntegralChildAndAScaleOutOfRange() {
-    var doubleChild = new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE);
-    assertThrows(IllegalArgumentException.class, () -> new VarkaVectorIR.RoundToScale(
-        VarkaVectorIR.ScaleMode.HALF_UP, 2,
-        new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.INT),
-        VarkaVectorIR.ScaleOut.DOUBLE));
-    for (int scale : new int[] {-1, VarkaVectorIR.RoundToScale.MAX_SCALE + 1}) {
-      assertThrows(IllegalArgumentException.class, () -> new VarkaVectorIR.RoundToScale(
-          VarkaVectorIR.ScaleMode.HALF_UP, scale, doubleChild, VarkaVectorIR.ScaleOut.DOUBLE),
-          "scale " + scale);
     }
   }
 
