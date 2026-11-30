@@ -164,7 +164,7 @@ Every sbt line runs as `sql/varka/CLAUDE.md` says: `dev/varka_bg.sh start <name>
    Revert the line; the test passes and prints no block. Quote both outputs in the report.
 7. Run `build/sbt 'catalyst/testOnly *VarkaMathPortSuite'` under the defaults: all pass.
 8. The plan: row 716 of `m8/PLAN.md` opens with **Started** and "716b built on
-   `varka-716b-diagnostics`, PR #<n> open"; section 9 the same.
+   `varka-716b-diagnostics`, PR #1897 open"; section 9 the same.
 
 **Not here:** no change to what the test checks, its inputs, its count or its message.
 
@@ -179,7 +179,7 @@ passed. Run 46456724203, the test beside a heavy unit (`VarkaIrFuzzSuite` and
 jobs (9 on the EPYC 9V74), all passed. On the laptop, with C2 off (`-XX:TieredStopAtLevel=1`)
 under `useAVX=3`, the test passed too. 716b records the next natural failure (3.1b).
 
-**Started** (30 November 2026): 716b built on `varka-716b-diagnostics`, PR #<n> open. The
+**Started** (30 November 2026): 716b built on `varka-716b-diagnostics`, PR #1897 open. The
 sampled differential keeps failing as before and, on a mismatch, prints one block between
 `VARKA-716 EVIDENCE <fn>` and `VARKA-716 END <fn>` (3.1b). A planted wrong lane (draw 1, batch 3,
 lane 0) printed one block whose re-runs read right; the clean suite printed none.
