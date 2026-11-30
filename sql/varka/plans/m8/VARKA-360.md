@@ -776,6 +776,27 @@ and the three pieces of 360a (11.1), then applied to master once those merged (#
   that a rescaling cast under `CAST(... AS BIGINT)` declines with the reason the uncapped sum
   gives there (row 364's integral cast), and that under a negation both fuse.
 
+### 10.7 360b1p: the product's proof and the planted middle column
+
+Built on `varka-360b1p-product-proofs` as the sheet of 16 writes it. No prediction of this row is
+scored by this part.
+
+- **The product layer** of `decimal128.smt2` (`VarkaProofFiles.decimal128Product`): `WideMul` by
+  `10^0` to `10^18`, a limb of `2^32 - 1` and `Long.MAX_VALUE`, equal to the exact signed product
+  with no sum wrapping, and the planted middle column's sum shown to wrap. The file went from 195
+  to 228 `check-sat` (33 new checks), insertions only; Z3 and cvc5 each print `228 checks` and
+  `holds`, in 3 and 2 seconds.
+- **Three tests** in `VarkaWideMulSuite`, now 5: the flags test moved from 360b1, the planted
+  middle column's test (its reference and its emitted kernel both fail where a negative operand
+  meets two large limbs, the default kernel passes) and the sharing test (the two words build one
+  set of four limb products, a tree without a product is kept, and the composite's plan is the
+  lowered graph's). `catalyst/testOnly *VarkaProofFilesSuite *VarkaWideMulSuite`: Passed: Total 6.
+- **The script** `results/VARKA-360-verify.py`: `OK: 5231755 checks, 0 failures`.
+- **The planted checks.** With `planted` fixed to `false` in `productWord`, the planted test fails
+  first at the `assertNotEquals` "planted at -1" and no other test fails; restored, the suite
+  passes. With the product proof's sign term `String sign = "0"`, the Z3 run prints FAILED lines
+  for `WideMul by <c>` that read `sat where unsat was expected`.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New section, written on 28 November 2026 by a planner that built nothing. Sections 0 to 10 above
