@@ -29,7 +29,9 @@ A quote is a number with two or more integer digits and one to three decimals
 (3452.2, 481.7, 4785.665) that is not a percentage, a ratio suffixed with x,
 part of a version, or the seconds of a clock time after a colon. That shape is
 what benchmark rates and JMH scores look like and what section numbers,
-versions and op counts do not. Each one must appear
+versions and op counts do not. A number cited as a section after a plan file or the word
+"section" ("`VARKA-361.md` 10.3", "sections 12.6 and 14.2") is a heading and is skipped.
+Each one must appear
 in a results file under sql/*/benchmarks/ or sql/varka/engine/benchmarks/ (or a
 demo's committed output under sql/varka/demo/, or a spike's under sql/varka/spikes/*/results/),
 or among a plan's own measurements under sql/varka/plans/*/results/, either as
@@ -100,10 +102,19 @@ PERCENT = re.compile(r"(?<![\w.\-:])(\d+(?:\.\d+)?)%")
 ONE_DIGIT = re.compile(r"(?<![\w.\-:])(\d\.\d{1,3})(?![\w.%]|\s*x\b|\s*x\)|\s*x,|\s*x\.)")
 ANY_NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)")
 # A section number cited after a plan file or the word "section" ("`VARKA-361.md` 10.3",
-# "sections 12.6 and 14.2") names a heading, not a measurement: blank it before the scan.
+# "sections 12.6 and 14.2") names a heading, not a measurement: blank it before the scan. A
+# section number has components of one or two digits and no unit after it, so a rate that
+# follows a cite ("sections 12.6 and 14.2, 472.2 ms", "section 4 and 35.30 ns") is still read.
+# Cites are matched within one line; one wrapped between "section" and its number is not.
+_SECTION_NO = (
+    r"\d{1,2}(?:\.\d{1,2})*"
+    r"(?![\w.%]|\s*(?:x\b|[num]?s\b|ns\b|rows\b|ops\b|[KMG]?B\b))"
+)
 SECTION_CITE = re.compile(
-    r"((?:`[^`\s]+\.md`|\bsections?)\s+)"
-    r"(\d+(?:\.\d+)*(?:(?:,\s*|\s+and\s+|\s+to\s+)\d+(?:\.\d+)*)*)"
+    r"((?:`(?:[\w./-]*/)?(?:VARKA-\d+[a-z]?|PLAN|SCOPE|BUILD_SHEETS|README)\.md`"
+    r"|(?<![\w-])sections?)\s+)"
+    rf"({_SECTION_NO}(?:(?:,\s*|\s+and\s+|\s+to\s+){_SECTION_NO})*)",
+    re.IGNORECASE,
 )
 
 
@@ -341,6 +352,19 @@ def self_test():
         "a section cited after a plan file or the word is no quote",
         verdicts("| 361 | `VARKA-361.md` 10.3 and sections 12.6 and 14.2; 472.2 |"),
         [("472.2", "committed", True)],
+    )
+    expect(
+        "a rate after a section cite or a plan file is still read",
+        verdicts(
+            "sections 12.6 and 14.2, 472.2 rows/ms; Section 4 and 35.30 ns;"
+            " `VARKA-509.md` 472.2 ms; cross-section 12.75"
+        ),
+        [
+            ("472.2", "committed", True),
+            ("35.30", "committed", True),
+            ("472.2", "committed", True),
+            ("12.75", None, True),
+        ],
     )
     expect(
         "a fragment of a name cites nothing",
