@@ -500,7 +500,12 @@ sql/catalyst/src/main` prints the port's entry, whose signature step 2 uses.
 
 ## 9. Outcome
 
-Planned (29 November 2026). Nothing is built yet.
+Planned (29 November 2026).
+
+**Started** (30 November 2026): 715a built on `varka-715a-sweep`, PR #<n> open. It holds
+`VarkaStackSweepBenchmark`, with its dry run and its self-check, and vfdlibm's two `atan2` arms;
+357b3's `CHUNK`, `BUFFER_ROWS`, `Inputs` and `inputs()` are package-visible. 715b and 715c are not
+built.
 
 ## 10. Questions for the owner
 
