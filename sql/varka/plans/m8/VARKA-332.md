@@ -853,6 +853,27 @@ Built in the owner's absence, in one branch of two commits.
 
 *Landed on 28 November 2026 or later by cherry-pick onto master (`VARKA-332.md` 11.4).*
 
+### 10.6 The 32-bit sources, exhausted (30 November 2026, branch `varka-332s-sweeps`)
+
+Part 332s of section 11.6. `VarkaEmitterIntegralCastSuite` gained 24 sweeps, one a cast tree over
+a 32-bit source (`INT` and the year-month intervals as month counts) at the native arm: each is
+a template slice of 2^24 rows on every build, and one opt-in test of all 2^32 (`-Dvarka.sweep=true`),
+registered in four rows of `sql/varka/ci/sweeps.tsv`. A guarded sweep (ANSI narrowings and the
+interval targets) also runs `[lo, hi]` alone in an in-range pass, because under ANSI the in-range
+values share each aligned batch with values Spark raises on, and no answer would be compared.
+
+- The slices print the counts the sheet predicted (257 batches answered for an unguarded sweep;
+  258, 0, 1 for the ANSI narrowings; 259, 21, 23 for `INT` to `INTERVAL YEAR`; 259, 13, 14 for
+  `INT` to `INTERVAL DAY`; 260, 2, 2 for `INTERVAL YEAR` to `SMALLINT`).
+- Cost: the suite ran 103.5 s against 23.4 s in `suite-times.tsv`, the 24 slices about 55 s of it
+  (prediction: under 120 s).
+- Timed full sweeps on the laptop: `INT` to `TINYINT` in TRY, 65536 batches all answered, 338 s,
+  16842752 rows held to Spark; `INT` to `INTERVAL YEAR` in ANSI, 65536 batches, 5460 answered,
+  5462 in-range batches, 124 s. The other 22 sweeps were not run whole here.
+- Shards: `T = 338 <= 600`, so the four rows stay, noted at 2028, 2704, 1690 and 1690 s.
+- A planted widening of one guard (`INT` to `INTERVAL YEAR`, `hi` one too high) fails its slice
+  at the in-range pass: "the kernel declined the batch".
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branch
@@ -906,7 +927,7 @@ What master changed under the branch's files since `767dcddce50` (`git log --one
 |---|---|---|---|---|---|
 | 332c | the remaining integral-interval casts and the in-range conformance twins | about 650 | Sonnet-class | master, one cherry-pick | nothing |
 | 332p | `casts.smt2`'s twenty checks of the 64-bit sources' interval guards | about 110 | Sonnet-class | master after 332c | 332c |
-| 332s | the 24 sweeps of 2^32 of the 32-bit sources, opt-in, on the weekly sweep job, with a 2^24 slice of each on every build | about 420 (11.6's code is 406 lines) | Sonnet-class | master after 332c | 332c |
+| 332s | the 24 sweeps of 2^32 of the 32-bit sources, opt-in, on the weekly sweep job, with a 2^24 slice of each on every build | **Built** on `varka-332s-sweeps`, PR #<n> open; about 420 (11.6's code is 406 lines) | Sonnet-class | master after 332c | 332c |
 | 332m | the baseline's sections measured fused on the EPYC 7763 at 256 and 128 bits, the predictions scored, the row's record | about 120, results files apart | Sonnet-class; the lead dispatches | master after 332p and 332s | 332p, 332s |
 
 **No part is full strength**, and none is deferred by the owner's decision E1 of 28 November

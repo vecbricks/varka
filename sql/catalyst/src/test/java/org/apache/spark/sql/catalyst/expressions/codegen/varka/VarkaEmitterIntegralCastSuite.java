@@ -22,13 +22,19 @@ import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntPredicate;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import scala.Enumeration;
 import scala.Option;
@@ -702,5 +708,414 @@ public final class VarkaEmitterIntegralCastSuite {
       }
     }
     assumeTrue(cancelled.isEmpty(), "declined by width: " + cancelled);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The 32-bit sources, exhausted (opt-in)
+  // -------------------------------------------------------------------------------------------
+
+  /** The sweeps' interval targets; a target's column is never read. */
+  private static final Type TO_YEAR = type("INTERVAL YEAR", new YearMonthIntervalType(
+      YearMonthIntervalType.YEAR(), YearMonthIntervalType.YEAR()), "swty");
+  private static final Type TO_DAY = type("INTERVAL DAY", new DayTimeIntervalType(
+      DayTimeIntervalType.DAY(), DayTimeIntervalType.DAY()), "swtd");
+  private static final Type TO_HOUR = type("INTERVAL HOUR", new DayTimeIntervalType(
+      DayTimeIntervalType.HOUR(), DayTimeIntervalType.HOUR()), "swth");
+  private static final Type TO_MINUTE = type("INTERVAL MINUTE", new DayTimeIntervalType(
+      DayTimeIntervalType.MINUTE(), DayTimeIntervalType.MINUTE()), "swtm");
+  private static final Type TO_SECOND = type("INTERVAL SECOND", new DayTimeIntervalType(
+      DayTimeIntervalType.SECOND(), DayTimeIntervalType.SECOND()), "swts");
+
+  /** The sweeps' year-month sources: a column of month counts, each an int. */
+  private static final Type YEARS = type("INTERVAL YEAR", new YearMonthIntervalType(
+      YearMonthIntervalType.YEAR(), YearMonthIntervalType.YEAR()), "swfy");
+  private static final Type MONTHS = type("INTERVAL MONTH", new YearMonthIntervalType(
+      YearMonthIntervalType.MONTH(), YearMonthIntervalType.MONTH()), "swfm");
+
+  /**
+   * One sweep: a cast tree over every value of a 32-bit source. Spark raises on a valid row
+   * exactly when its value is outside {@code [lo, hi]}; a sweep whose interval is the whole int
+   * range is unguarded.
+   */
+  private record Sweep(Type from, Type to, Mode mode, long lo, long hi) {
+    String name() {
+      return "every " + from.sql() + " value casts to " + to.sql() + " in " + mode.name();
+    }
+
+    boolean raises(long v) {
+      return v < lo || v > hi;
+    }
+
+    boolean guarded() {
+      return lo > Integer.MIN_VALUE || hi < Integer.MAX_VALUE;
+    }
+
+    @Override
+    public String toString() {
+      return name();
+    }
+  }
+
+  private static final List<Sweep> SWEEPS = sweeps();
+
+  private static List<Sweep> sweeps() {
+    long all = Integer.MIN_VALUE;
+    long top = Integer.MAX_VALUE;
+    return List.of(
+        new Sweep(INT, TINYINT, LEGACY, all, top), new Sweep(INT, TINYINT, ANSI, -128, 127),
+        new Sweep(INT, TINYINT, TRY, all, top),
+        new Sweep(INT, SMALLINT, LEGACY, all, top), new Sweep(INT, SMALLINT, ANSI, -32768, 32767),
+        new Sweep(INT, SMALLINT, TRY, all, top),
+        new Sweep(INT, BOOLEAN, LEGACY, all, top),
+        new Sweep(INT, TO_YEAR, ANSI, -178956970, 178956970),
+        new Sweep(INT, TO_YEAR, TRY, all, top),
+        new Sweep(INT, TO_DAY, ANSI, -106751991, 106751991), new Sweep(INT, TO_DAY, TRY, all, top),
+        new Sweep(INT, TO_HOUR, LEGACY, all, top), new Sweep(INT, TO_MINUTE, LEGACY, all, top),
+        new Sweep(INT, TO_SECOND, LEGACY, all, top),
+        new Sweep(YEARS, TINYINT, ANSI, -1547, 1535), new Sweep(YEARS, TINYINT, TRY, all, top),
+        new Sweep(YEARS, SMALLINT, ANSI, -393227, 393215),
+        new Sweep(YEARS, SMALLINT, TRY, all, top),
+        new Sweep(MONTHS, TINYINT, ANSI, -128, 127), new Sweep(MONTHS, TINYINT, TRY, all, top),
+        new Sweep(MONTHS, SMALLINT, ANSI, -32768, 32767),
+        new Sweep(MONTHS, SMALLINT, TRY, all, top),
+        new Sweep(YEARS, BIGINT, LEGACY, all, top), new Sweep(MONTHS, BIGINT, LEGACY, all, top));
+  }
+
+  private static final int SWEEP_ROWS = 1 << 16;
+  private static final int SWEEP_BATCHES = 1 << 16;
+
+  /** {@code length} consecutive values from {@code start}; every seventh row null if masked. */
+  private static LongBatch consecutive(long start, int length, boolean masked) {
+    var data = new long[1][length];
+    var nulls = new boolean[1][length];
+    for (int i = 0; i < length; i++) {
+      data[0][i] = start + i;
+      nulls[0][i] = masked && i % 7 == 3;
+    }
+    return new LongBatch(length, nulls, data, false);
+  }
+
+  /** Batch {@code k} of the main pass: 2^16 ints from MIN_VALUE + k * 2^16; odd ones masked. */
+  private static LongBatch sweepBatch(int k) {
+    return consecutive(Integer.MIN_VALUE + (long) k * SWEEP_ROWS, SWEEP_ROWS, (k & 1) == 1);
+  }
+
+  /**
+   * The batches of a guarded sweep's in-range pass, 0 for an unguarded one. The main pass's
+   * batches are aligned to 2^16, so under ANSI a narrowing's in-range values share each batch
+   * with values Spark raises on and are never answered there; this pass answers them.
+   */
+  private static int inRangeBatches(Sweep s) {
+    return s.guarded() ? (int) ((s.hi() - s.lo()) / SWEEP_ROWS + 1) : 0;
+  }
+
+  /** Batch {@code j} of the in-range pass: up to 2^16 values from lo + j * 2^16, to hi. */
+  private static LongBatch inRangeBatch(Sweep s, int j) {
+    long start = s.lo() + (long) j * SWEEP_ROWS;
+    return consecutive(start, (int) Math.min(SWEEP_ROWS, s.hi() - start + 1), (j & 1) == 1);
+  }
+
+  /** The main-pass batches that hold lo - 1, lo, hi or hi + 1, where those are ints. */
+  private static Set<Integer> endBatches(Sweep s) {
+    var ks = new TreeSet<Integer>();
+    for (long v : new long[] {s.lo() - 1, s.lo(), s.hi(), s.hi() + 1}) {
+      if (v >= Integer.MIN_VALUE && v <= Integer.MAX_VALUE) {
+        ks.add((int) ((v - Integer.MIN_VALUE) / SWEEP_ROWS));
+      }
+    }
+    return ks;
+  }
+
+  /**
+   * One batch of {@code s} through the loaded kernel, compared row by row with the reference,
+   * and with Spark when {@code spark}. It must decline when a valid row holds a value Spark
+   * raises on, and answer when no row holds one; a batch where only a null row does may do
+   * either (the guard reads stored slots, `VARKA-332.md` 10.3). Returns the kernel's status.
+   */
+  private static int sweepOne(Sweep s, Kernel k, VarkaEmitterFixtures.Loaded loaded,
+      LongBatch batch, String where, boolean spark) {
+    boolean must = false;
+    boolean may = false;
+    for (int i = 0; i < batch.length(); i++) {
+      boolean out = s.raises(batch.data()[0][i]);
+      may |= out;
+      must |= out && !batch.nulls()[0][i];
+    }
+    String ctx = s.name() + " " + where;
+    SparkAnswers answers = spark ? answers(k.oracle()) : null;
+    int status = k.longLane()
+        ? VarkaKernelChecks.runLoadedLong(ctx, loaded.kernel(), k.roots(), k.numInputs(),
+            k.longLits(), k.lits(), batch, may, answers, CallHook.NONE)
+        : VarkaKernelChecks.runLoadedNarrow(ctx, loaded.kernel(), k.roots(), k.numInputs(),
+            k.lits(), intBatch(batch), may, answers, CallHook.NONE);
+    if (must) {
+      assertTrue(status != 0, ctx + ": answered a batch holding a value Spark raises on");
+    }
+    if (!may) {
+      assertEquals(0, status, ctx + ": declined a batch Spark answers");
+    }
+    return status;
+  }
+
+  /**
+   * Runs {@code s} at the native arm, every batch when {@code full}, else the slice: every
+   * 256th main-pass batch, the last one and the end batches, and every 256th in-range batch
+   * with the first and the last. Spark checks the end batches, the in-range pass's first and
+   * last, and every 256th batch of a full sweep or every 16384th of a slice. Prints one line.
+   */
+  private static void sweep(Sweep s, boolean full) {
+    Object compiled = compile(cast(s.from().column(), s.to(), s.mode()),
+        List.of(s.from().column()), ARMS.get(0).options());
+    if (compiled instanceof String reason) {
+      // A configuration that cannot load the column at its width cancels, as this class's
+      // other tests do; any other decline is a failure.
+      assumeTrue(!widthDecline(reason), s.name() + ": " + reason);
+      fail(s.name() + " declined: " + reason);
+    }
+    Kernel k = (Kernel) compiled;
+    Set<Integer> ends = endBatches(s);
+    int sparkEvery = full ? 256 : 16384;
+    var loaded = VarkaEmitterFixtures.load(new VarkaEmitterFixtures.Emitted(k.name(),
+        k.bytes()));
+    long started = System.nanoTime();
+    long sparkBefore = VarkaKernelChecks.SPARK_COMPARISONS.get();
+    int run = 0;
+    int answered = 0;
+    int inRange = 0;
+    try {
+      for (int b = 0; b < SWEEP_BATCHES; b++) {
+        boolean end = ends.contains(b);
+        if (!full && b % 256 != 0 && !end && b != SWEEP_BATCHES - 1) {
+          continue;
+        }
+        boolean spark = end || b % sparkEvery == 0;
+        int status = sweepOne(s, k, loaded, sweepBatch(b), "batch " + b, spark);
+        run++;
+        answered += status == 0 ? 1 : 0;
+      }
+      int last = inRangeBatches(s) - 1;
+      for (int j = 0; j <= last; j++) {
+        boolean edge = j == 0 || j == last;
+        if (!full && j % 256 != 0 && !edge) {
+          continue;
+        }
+        boolean spark = edge || (full && j % 256 == 0);
+        sweepOne(s, k, loaded, inRangeBatch(s, j), "in-range batch " + j, spark);
+        inRange++;
+      }
+    } finally {
+      loaded.loader().release();
+    }
+    long seconds = (System.nanoTime() - started) / 1_000_000_000L;
+    long rows = VarkaKernelChecks.SPARK_COMPARISONS.get() - sparkBefore;
+    // Printed rather than logged: an own-JVM class's child prints to the parent's output.
+    System.out.println(s.name() + ": " + run + " batches, " + answered + " answered, "
+        + inRange + " in-range batches, in " + seconds + " s, " + rows
+        + " rows held to Spark");
+  }
+
+  /** Whether {@code -Dvarka.sweep.filter} is unset or holds a text {@code name} contains. */
+  private static boolean selected(String name) {
+    String filters = System.getProperty("varka.sweep.filter");
+    return filters == null || Arrays.stream(filters.split(",")).anyMatch(name::contains);
+  }
+
+  /** The opt-in sweep named {@code name}, over every value of its source. */
+  private static void sweepAll(String name) {
+    assumeTrue("true".equals(System.getProperty("varka.sweep")),
+        "set -Dvarka.sweep=true to sweep every value of the source");
+    assumeTrue(selected(name), "-Dvarka.sweep.filter does not name '" + name + "'");
+    Sweep s = SWEEPS.stream().filter(w -> w.name().equals(name)).findFirst()
+        .orElseThrow(() -> new AssertionError("no sweep is named '" + name + "'"));
+    sweep(s, true);
+  }
+
+  static Stream<Sweep> sweepCases() {
+    return SWEEPS.stream();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("sweepCases")
+  @DisplayName("a 2^24-row slice:")
+  public void slice(Sweep s) {
+    sweep(s, false);
+  }
+
+  @Test
+  @DisplayName("each sweep has one full-sweep test, named by the sweep")
+  public void eachSweepHasOneFullSweepTest() {
+    String tail = ", all 2^32 (opt-in: -Dvarka.sweep=true)";
+    List<String> tests = Arrays.stream(VarkaEmitterIntegralCastSuite.class.getDeclaredMethods())
+        .map(m -> m.getAnnotation(DisplayName.class))
+        .filter(d -> d != null && d.value().endsWith(tail))
+        .map(d -> d.value().substring(0, d.value().length() - tail.length()))
+        .sorted().toList();
+    List<String> names = SWEEPS.stream().map(Sweep::name).sorted().toList();
+    assertEquals(names, tests);
+  }
+
+  // The 2^32 sweeps stay one method each: dev/varka_sweeps.py's shards select an opt-in test by
+  // the display name in the source, which a template's generated names are not.
+
+
+  @Test
+  @DisplayName("every INT value casts to TINYINT in LEGACY, all 2^32 (opt-in: -Dvarka.sweep=true)")
+  public void everyIntValueCastsToTinyintInLegacyAll() {
+    sweepAll("every INT value casts to TINYINT in LEGACY");
+  }
+
+  @Test
+  @DisplayName("every INT value casts to TINYINT in ANSI, all 2^32 (opt-in: -Dvarka.sweep=true)")
+  public void everyIntValueCastsToTinyintInAnsiAll() {
+    sweepAll("every INT value casts to TINYINT in ANSI");
+  }
+
+  @Test
+  @DisplayName("every INT value casts to TINYINT in TRY, all 2^32 (opt-in: -Dvarka.sweep=true)")
+  public void everyIntValueCastsToTinyintInTryAll() {
+    sweepAll("every INT value casts to TINYINT in TRY");
+  }
+
+  @Test
+  @DisplayName("every INT value casts to SMALLINT in LEGACY, all 2^32 (opt-in: -Dvarka.sweep=true)")
+  public void everyIntValueCastsToSmallintInLegacyAll() {
+    sweepAll("every INT value casts to SMALLINT in LEGACY");
+  }
+
+  @Test
+  @DisplayName("every INT value casts to SMALLINT in ANSI, all 2^32 (opt-in: -Dvarka.sweep=true)")
+  public void everyIntValueCastsToSmallintInAnsiAll() {
+    sweepAll("every INT value casts to SMALLINT in ANSI");
+  }
+
+  @Test
+  @DisplayName("every INT value casts to SMALLINT in TRY, all 2^32 (opt-in: -Dvarka.sweep=true)")
+  public void everyIntValueCastsToSmallintInTryAll() {
+    sweepAll("every INT value casts to SMALLINT in TRY");
+  }
+
+  @Test
+  @DisplayName("every INT value casts to BOOLEAN in LEGACY, all 2^32 (opt-in: -Dvarka.sweep=true)")
+  public void everyIntValueCastsToBooleanInLegacyAll() {
+    sweepAll("every INT value casts to BOOLEAN in LEGACY");
+  }
+
+  @Test
+  @DisplayName("every INT value casts to INTERVAL YEAR in ANSI, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntValueCastsToIntervalYearInAnsiAll() {
+    sweepAll("every INT value casts to INTERVAL YEAR in ANSI");
+  }
+
+  @Test
+  @DisplayName("every INT value casts to INTERVAL YEAR in TRY, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntValueCastsToIntervalYearInTryAll() {
+    sweepAll("every INT value casts to INTERVAL YEAR in TRY");
+  }
+
+  @Test
+  @DisplayName("every INT value casts to INTERVAL DAY in ANSI, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntValueCastsToIntervalDayInAnsiAll() {
+    sweepAll("every INT value casts to INTERVAL DAY in ANSI");
+  }
+
+  @Test
+  @DisplayName("every INT value casts to INTERVAL DAY in TRY, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntValueCastsToIntervalDayInTryAll() {
+    sweepAll("every INT value casts to INTERVAL DAY in TRY");
+  }
+
+  @Test
+  @DisplayName("every INT value casts to INTERVAL HOUR in LEGACY, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntValueCastsToIntervalHourInLegacyAll() {
+    sweepAll("every INT value casts to INTERVAL HOUR in LEGACY");
+  }
+
+  @Test
+  @DisplayName("every INT value casts to INTERVAL MINUTE in LEGACY, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntValueCastsToIntervalMinuteInLegacyAll() {
+    sweepAll("every INT value casts to INTERVAL MINUTE in LEGACY");
+  }
+
+  @Test
+  @DisplayName("every INT value casts to INTERVAL SECOND in LEGACY, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntValueCastsToIntervalSecondInLegacyAll() {
+    sweepAll("every INT value casts to INTERVAL SECOND in LEGACY");
+  }
+
+  @Test
+  @DisplayName("every INTERVAL YEAR value casts to TINYINT in ANSI, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntervalYearValueCastsToTinyintInAnsiAll() {
+    sweepAll("every INTERVAL YEAR value casts to TINYINT in ANSI");
+  }
+
+  @Test
+  @DisplayName("every INTERVAL YEAR value casts to TINYINT in TRY, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntervalYearValueCastsToTinyintInTryAll() {
+    sweepAll("every INTERVAL YEAR value casts to TINYINT in TRY");
+  }
+
+  @Test
+  @DisplayName("every INTERVAL YEAR value casts to SMALLINT in ANSI, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntervalYearValueCastsToSmallintInAnsiAll() {
+    sweepAll("every INTERVAL YEAR value casts to SMALLINT in ANSI");
+  }
+
+  @Test
+  @DisplayName("every INTERVAL YEAR value casts to SMALLINT in TRY, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntervalYearValueCastsToSmallintInTryAll() {
+    sweepAll("every INTERVAL YEAR value casts to SMALLINT in TRY");
+  }
+
+  @Test
+  @DisplayName("every INTERVAL MONTH value casts to TINYINT in ANSI, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntervalMonthValueCastsToTinyintInAnsiAll() {
+    sweepAll("every INTERVAL MONTH value casts to TINYINT in ANSI");
+  }
+
+  @Test
+  @DisplayName("every INTERVAL MONTH value casts to TINYINT in TRY, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntervalMonthValueCastsToTinyintInTryAll() {
+    sweepAll("every INTERVAL MONTH value casts to TINYINT in TRY");
+  }
+
+  @Test
+  @DisplayName("every INTERVAL MONTH value casts to SMALLINT in ANSI, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntervalMonthValueCastsToSmallintInAnsiAll() {
+    sweepAll("every INTERVAL MONTH value casts to SMALLINT in ANSI");
+  }
+
+  @Test
+  @DisplayName("every INTERVAL MONTH value casts to SMALLINT in TRY, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntervalMonthValueCastsToSmallintInTryAll() {
+    sweepAll("every INTERVAL MONTH value casts to SMALLINT in TRY");
+  }
+
+  @Test
+  @DisplayName("every INTERVAL YEAR value casts to BIGINT in LEGACY, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntervalYearValueCastsToBigintInLegacyAll() {
+    sweepAll("every INTERVAL YEAR value casts to BIGINT in LEGACY");
+  }
+
+  @Test
+  @DisplayName("every INTERVAL MONTH value casts to BIGINT in LEGACY, all 2^32 "
+      + "(opt-in: -Dvarka.sweep=true)")
+  public void everyIntervalMonthValueCastsToBigintInLegacyAll() {
+    sweepAll("every INTERVAL MONTH value casts to BIGINT in LEGACY");
   }
 }
