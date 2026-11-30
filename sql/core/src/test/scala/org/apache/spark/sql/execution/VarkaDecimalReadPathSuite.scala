@@ -30,7 +30,8 @@ import org.apache.spark.sql.{QueryTest, SparkSession}
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.{Alias, Attribute, AttributeReference, Cast,
   DateAdd, EvalMode, Expression}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaFamily, VarkaTestWatchdog}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaEmitOptions, VarkaFamily,
+  VarkaMatrix, VarkaTestWatchdog}
 import org.apache.spark.sql.execution.adaptive.{AdaptiveSparkPlanExec, QueryStageExec,
   TableCacheQueryStageExec}
 import org.apache.spark.sql.execution.columnar.{ArrowCachedBatch, ArrowCachedBatchSerializer,
@@ -286,7 +287,8 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
       shape: QueryShape,
       declineAll: Boolean,
       check: SparkPlan => Unit,
-      read: Read = AsRows)
+      read: Read = AsRows,
+      emit: VarkaEmitOptions => VarkaEmitOptions = identity)
 
   /** A query around a cast, given the table, and whether the cast is tested in a filter. */
   private case class QueryShape(build: (String, Table) => String, inFilter: Boolean)
@@ -310,6 +312,7 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
     def run(cast: String): String = answer(path.read.values(session, query(cast)))
     val readings = if (path.shape.inFilter) path.table.asFilter else path.table.asValue
     VarkaColumnarToRowExec.setDeclineKernelForTesting(path.declineAll)
+    VarkaColumnarToRowExec.setEmitOptionsForTesting(path.emit(VarkaMatrix.base))
     try withConfs(session, path.confs) {
       val probe = path.read.probe(session, query("try_cast(a AS INT)"))
       path.check(probe)
@@ -328,6 +331,7 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
         .getOrElse(fail(s"the casts answered $seen, by none of ${readings.map(_.name)}"))
     } finally {
       VarkaColumnarToRowExec.setDeclineKernelForTesting(false)
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(VarkaMatrix.base)
     }
   }
 
@@ -464,6 +468,13 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
    */
   private val decimalCastOff = Seq(VarkaFamily.DECIMAL_CAST.switchKey() -> "false")
 
+  /**
+   * The emit options of a path that needs the cast and its neighbour fused in kernels of their
+   * own: the decimal cast is a long-lane entry and `date_add` an int-lane one, which one kernel
+   * cannot hold, so `severalKernels=false` leaves the cast to Spark by design.
+   */
+  private val twoKernels: VarkaEmitOptions => VarkaEmitOptions = _.withSeveralKernels(true)
+
   /** A plan whose Varka nodes leave no entry to Spark: the cast is computed in the kernel. */
   private val noResidual: SparkPlan => Unit = { plan =>
     served(plan)
@@ -497,7 +508,8 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
         served),
       ExactRule),
     ("Varka on, the cast fused, the kernel reading the cache",
-      Path(() => varkaSpark, fused, Nil, besideFused, declineAll = false, noResidual),
+      Path(() => varkaSpark, fused, Nil, besideFused, declineAll = false, noResidual,
+        emit = twoKernels),
       ExactRule),
     ("Varka on, the fallback over the batch's own rows",
       Path(() => varkaSpark, fused, Nil, besideFused, declineAll = true, declined),
@@ -546,7 +558,7 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
     // every other path here.
     ("malformed slots: Varka on, the cast fused, the kernel declining the slots",
       Path(() => varkaSpark, bad, Nil, besideFused, declineAll = false,
-        projectionDeclinedBySlots), LowWords),
+        projectionDeclinedBySlots, emit = twoKernels), LowWords),
     ("malformed slots: Varka on, the fallback over the batch's own rows",
       Path(() => varkaSpark, bad, Nil, besideFused, declineAll = true, declined), LowWords),
     ("malformed slots: Varka on, the fallback over a copied row, a column read twice",
@@ -588,10 +600,10 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
         selectsArray(served)), LowWords),
     ("Varka on, the cast fused beside an array, the kernel reading the cache",
       Path(() => varkaSpark, array, Nil, besideArray, declineAll = false,
-        selectsArray(served)), ExactRule),
+        selectsArray(served), emit = twoKernels), ExactRule),
     ("malformed slots beside an array: Varka on, the cast fused, the kernel declining the slots",
       Path(() => varkaSpark, badArray, Nil, besideFusedAndArray, declineAll = false,
-        selectsArray(projectionDeclinedBySlots)), LowWords))
+        selectsArray(projectionDeclinedBySlots), emit = twoKernels), LowWords))
 
   paths.foreach { case (name, path, expected) =>
     test(s"$name: the decimal-to-INT casts follow $expected") {
