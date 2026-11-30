@@ -935,7 +935,7 @@ What master changed under the branch's files since `767dcddce50` (`git log --one
 |---|---|---|---|---|---|
 | 332c | the remaining integral-interval casts and the in-range conformance twins | about 650 | Sonnet-class | master, one cherry-pick | nothing |
 | 332p | `casts.smt2`'s twenty checks of the 64-bit sources' interval guards | about 110 | Sonnet-class | master after 332c | 332c |
-| 332s | the 24 sweeps of 2^32 of the 32-bit sources, opt-in, on the weekly sweep job, with a 2^24 slice of each on every build | **Built** on `varka-332s-sweeps`, PR #<n> open; about 420 (11.6's code is 406 lines) | Sonnet-class | master after 332c | 332c |
+| 332s | the 24 sweeps of 2^32 of the 32-bit sources, opt-in, on the weekly sweep job, with a 2^24 slice of each on every build | **Built** on `varka-332s-sweeps`, PR #1906 open; about 420 (11.6's code is 406 lines) | Sonnet-class | master after 332c | 332c |
 | 332m | the baseline's sections measured fused on the EPYC 7763 at 256 and 128 bits, the predictions scored, the row's record | about 120, results files apart | Sonnet-class; the lead dispatches | master after 332p and 332s | 332p, 332s |
 
 **No part is full strength**, and none is deferred by the owner's decision E1 of 28 November
