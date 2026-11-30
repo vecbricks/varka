@@ -154,10 +154,10 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   static final String INLINE_FLAG = "-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*";
 
   /** Spark's {@code COLUMN_BATCH_SIZE}: the chunk the kernels are driven in. */
-  private static final int CHUNK = 4096;
+  static final int CHUNK = 4096;
 
   /** The buffer every arm re-drives: four chunks, 128 KB of doubles, inside a core's L2. */
-  private static final int BUFFER_ROWS = 4 * CHUNK;
+  static final int BUFFER_ROWS = 4 * CHUNK;
 
   /**
    * The rows of a timed iteration: 256 passes over the buffer, so the fastest arm's iteration is
@@ -190,7 +190,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   private enum Fn { SINH, COSH }
 
   /** A class of inputs: its label, as a table's title holds it, and its rows. */
-  private record Inputs(String label, double[] xs) {}
+  record Inputs(String label, double[] xs) {}
 
   /**
    * One function's kernel in one form, with its long literals and class bytes. {@code inline}
@@ -226,8 +226,11 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     };
   }
 
-  /** The three classes, the same for both functions. */
-  private static List<Inputs> inputs() {
+  /**
+   * The three classes, the same for both functions. Package-visible:
+   * {@code VarkaStackSweepBenchmark} sweeps the same classes.
+   */
+  static List<Inputs> inputs() {
     var rnd = new SplittableRandom(0x357L);
     double[] ordinary = new double[BUFFER_ROWS];
     double[] sparse = new double[BUFFER_ROWS];
