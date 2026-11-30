@@ -47,6 +47,29 @@ adds `-XX:+PrintCompilation`, a JIT log of the failing kernel's class, and `-XX:
 the default, to tell a C2 code-generation fault on that CPU from an emitter fault that only eight
 lanes reach. What 716a finds goes in 9, and the fix is planned there as part 716b.
 
+### 3.1b Part 716b: the test records a failure's evidence (30 November 2026)
+
+716a's two runs did not reproduce it: 144 isolated runs and 192 runs beside a heavy unit, on 24
+runner jobs each, 132 of them on the EPYC 9V74, all passed (9). The failures themselves say
+more: 66 and 11 wrong lanes of the 16,777,216 a port's differential checks (1,024 batches of
+16,384), so one kernel in one JVM answered right on all but a few batches. That points to a
+state that changes during a run, such as the kernel's compiled tier, more than to a wrong
+emission. The owner chose, on 30 November 2026, to make the next natural failure diagnosable
+rather than repeat blind: `sampledDifferential` keeps failing exactly as it does, and on a
+mismatch it also prints, into the run's log the matrix uploads:
+
+1. **Is it transient?** Each batch with a wrong lane is run twice more on the same inputs; for
+   each wrong lane, whether each re-run answered `StrictMath`'s bits.
+2. **Where?** The draw, the batch index and the lane index of each wrong lane, the first 64.
+3. **The kernel's compile history:** every `jdk.Compilation` and `jdk.Deoptimization` event of
+   the kernel's class during the test, from a `jdk.jfr.consumer.RecordingStream` started before
+   the kernel is loaded, with each event's time against the batch it fell in.
+4. **The context:** the CPU model (`/proc/cpuinfo`'s first `model name`), `java.vm.version`, the
+   JVM's input arguments, the lane count, and the emitted class's bytes as one base64 line.
+
+A passing run prints nothing more and costs only the recording stream. 716b decides nothing; 9
+reads the first failure it catches.
+
 ### 3.2 What is deliberately unchanged
 
 No default is set from a port's measurement (357b6, 358f5) before 716a reads. The ports' flags
@@ -85,10 +108,72 @@ None: this row is about answers, not speed.
 | part | where | what | waits on | builder |
 |---|---|---|---|---|
 | 716a | fork branch `varka-716-port-repeat-diag` | the repeat and its reading | nothing | the lead |
-| 716b | planned in 9 from 716a's reading | the fix | 716a | to be decided |
+| 716b | Varka, `varka-716b-diagnostics`, master | the differential records a failure's evidence (3.1b) | about 150 | 716a's two runs | Sonnet-class |
+| 716c | planned in 9 from what 716b catches | the fix | 716b | to be decided |
 
 357b6 and 358f5 wait on 716a's reading.
 
+### 8.1 Part 716b, the build sheet
+
+- **Title:** `[VARKA-716] Record a port differential's failure in enough detail to diagnose it`
+- **Branch:** `varka-716b-diagnostics`, from `origin/master`. **Builder:** Sonnet-class.
+- **Size:** about 150 counted lines, nearly all in `VarkaMathPortSuite.java`.
+
+Every sbt line runs as `sql/varka/CLAUDE.md` says: `dev/varka_bg.sh start <name> -- flock
+/home/max/varka-ops/locks/heavy.lock build/sbt ...`, then `dev/varka_bg.sh wait <name> 100` until
+"<name>: exited N", with `SPARK_LOCAL_IP=127.0.0.1` and `JAVA_HOME` the JDK 25.
+
+**B0, the premises.** Each prints what it says, or stop and report:
+
+1. `grep -c 'private static long sampledMismatches(Fn fn, Built built, List<String> firstFew)'
+   sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMathPortSuite.java`
+   prints `1`.
+2. `grep -c 'public record Loaded(VarkaFusedKernel kernel, VarkaGeneratedClassLoader loader)'
+   sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaEmitterFixtures.java`
+   prints `1`.
+
+**Steps,** all in `VarkaMathPortSuite.java` unless said:
+
+1. `Kernel` keeps its `Emitted` (the class name and bytes) beside `loaded`, so step 5 can print
+   them; `VarkaEmitterFixtures.emit` returns it already.
+2. A small record `Evidence` collects, for one function: the wrong lanes (draw, batch, lane,
+   input bits, the kernel's bits, `StrictMath`'s bits), the re-run results, the JFR events, and
+   the kernel's `Emitted`. `sampledMismatches` takes it as a parameter (the other callers pass
+   none, so give it an overload) and fills it; the count and `firstFew` stay as they are.
+3. **The re-runs.** When a batch has any wrong lane, run `k.run` on the same `x`, `y` and
+   `length` twice more, and for each of that batch's wrong lanes record whether each re-run's
+   bits equal the reference. Keep at most 64 wrong lanes in total.
+4. **The recording.** In `sampledDifferential`, before each function's kernel is built, start a
+   `jdk.jfr.consumer.RecordingStream` enabled for `jdk.Compilation` and `jdk.Deoptimization`
+   (with `withoutThreshold()` on `jdk.Compilation`), `startAsync()`, and keep the events whose
+   method's type name is the kernel's class name (the `method` field's `type.name`); record the
+   batch counter at the time of each event through a volatile field the loop updates. Close the
+   stream after the function's differential. A stream that cannot start (JFR off) is noted in the
+   evidence, not a failure.
+5. **The print.** Only when `n != 0`, before the `assertEquals`, print to `System.out` one block
+   that opens with the line `VARKA-716 EVIDENCE <fn>` and closes with `VARKA-716 END <fn>`: the
+   CPU model (the first `model name` line of `/proc/cpuinfo`, or `os.arch` where there is none),
+   `System.getProperty("java.vm.version")`, `ManagementFactory.getRuntimeMXBean().getInputArguments()`,
+   the lane count, each recorded wrong lane on one line, the re-run results, the JFR events in
+   order with their batch, and the class name and its bytes as one base64 line
+   (`Base64.getEncoder()`). Then the `assertEquals` fails as today.
+6. **A planted check, run once and reverted:** in `compare`, treat the first lane of batch 3 of
+   draw 1 as wrong (one line), run the test, and see that it fails with one block between the
+   two marker lines, whose wrong lane is draw 1, batch 3, lane 0, and whose re-runs read right.
+   Revert the line; the test passes and prints no block. Quote both outputs in the report.
+7. Run `build/sbt 'catalyst/testOnly *VarkaMathPortSuite'` under the defaults: all pass.
+8. The plan: row 716 of `m8/PLAN.md` opens with **Started** and "716b built on
+   `varka-716b-diagnostics`, PR #<n> open"; section 9 the same.
+
+**Not here:** no change to what the test checks, its inputs, its count or its message.
+
 ## 9. Outcome
 
-Planned (30 November 2026); 716a's first run is dispatched.
+Planned (30 November 2026). 716a ran twice on MaxGekk/spark, never to merge (branch
+`varka-716-port-repeat-diag`). Run 46380605245, the test alone, three fresh JVMs per configuration
+(the defaults, `useAVX=3`, `truncDate=RECOMPOSE`): 144 runs on 24 jobs (10 on the EPYC 9V74,
+7 and 1 on two Intel Xeon 6900-series models, 4 on the EPYC 7763, 2 on the EPYC 9V45), all
+passed. Run 46456724203, the test beside a heavy unit (`VarkaIrFuzzSuite` and
+`VarkaOperatorCensusSuite`) as a matrix bin runs two JVMs on the runner's cores: 192 runs on 24
+jobs (9 on the EPYC 9V74), all passed. On the laptop, with C2 off (`-XX:TieredStopAtLevel=1`)
+under `useAVX=3`, the test passed too. 716b records the next natural failure (3.1b).
