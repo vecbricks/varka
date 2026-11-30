@@ -76,6 +76,14 @@ import org.apache.spark.sql.types.TimeType;
  * {@code int_mulhi_divide.smt2} proves the lanes' arithmetic for a sample of them. The calendar's
  * divisions ({@code chrono_divide.smt2}) are a closed table, {@code ChronoDivide}, which the proof
  * iterates whole. A proof of the int lane for any divisor is {@code m10/SCOPE.md} item 116.
+ *
+ * <p>One long-lane division is open too: {@code time_bucket} over a {@code TIMESTAMP_NTZ} divides
+ * by its width, or by its number of days, both the query's own literal (VARKA-339,
+ * {@code VarkaTimeCompiler.bucketStart}). The coverage rows' widths are held here like any other
+ * divisor; what makes every width exact is {@link ConstDivide}'s bound, which its javadoc derives
+ * for any divisor (a true divide's relative error cannot carry truncation across an integer
+ * under {@code 2^53}, nor break the magic form's identity under {@code 2^52}) and which the
+ * compiler states on each of these divisions. A proof for any long divisor is item 116's too.
  */
 @VarkaSuite
 public final class VarkaDivisorProofSuite {
@@ -84,9 +92,12 @@ public final class VarkaDivisorProofSuite {
    * The proof's divisors that no compiled kernel divides by, each on purpose: -60 is there for
    * the sign branch a negative divisor takes and a positive one does not. A proof divisor that
    * stops being collected and is not named here fails, so the list cannot keep a divisor the
-   * compiler has dropped.
+   * compiler has dropped. time_bucket's three divisors (VARKA-339: 15 minutes, 30 days, seven
+   * hours) are proven before the kernel that divides by them; part 339d2 compiles them and
+   * takes them out of this set.
    */
-  private static final Set<Long> PROVEN_ONLY = Set.of(-60L);
+  private static final Set<Long> PROVEN_ONLY =
+      Set.of(-60L, 900_000_000L, 30L, 25_200_000_000L);
 
   /** The long-lane divisors of a corpus, each with the first source that divides by it. */
   private record Collected(Map<Long, String> divisors) {
