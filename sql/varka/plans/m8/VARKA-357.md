@@ -737,7 +737,7 @@ To be written by each part.
   routine on x86 (30292 of 200000 HYPER draws differ under 26.0.2), so the check now derives
   which classes differ from the sampled inputs themselves.
 
-- **357a2** (30 November 2026, branch `varka-357a2-inverse`, PR #<n> open): `asinh`, `acosh` and
+- **357a2** (30 November 2026, branch `varka-357a2-inverse`, PR #1912 open): `asinh`, `acosh` and
   `atanh` fuse as Spark writes them, the trees of 4.3 in `VarkaMathHyperbolic`. The emitter's
   table (`dev/varka_emit.sh "<f>(x)" --columns x:double --table`) counts 66 operations for
   `asinh`, 63 for `acosh` and 38 for `atanh` at the defaults; it prints no depth. Section 4.3's
