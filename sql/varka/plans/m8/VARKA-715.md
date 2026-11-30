@@ -502,10 +502,14 @@ sql/catalyst/src/main` prints the port's entry, whose signature step 2 uses.
 
 Planned (29 November 2026).
 
-**Started** (30 November 2026): 715a built on `varka-715a-sweep`, PR #1895 open. It holds
+**Started** (30 November 2026): 715a merged as #1895. It holds
 `VarkaStackSweepBenchmark`, with its dry run and its self-check, and vfdlibm's two `atan2` arms;
-357b3's `CHUNK`, `BUFFER_ROWS`, `Inputs` and `inputs()` are package-visible. 715b and 715c are not
-built.
+357b3's `CHUNK`, `BUFFER_ROWS`, `Inputs` and `inputs()` are package-visible. 715c is not built.
+
+**715b, the runs** (30 November 2026): 6.1's predictions 1 to 4 and 6 are registered as written
+there, before any run. The runs are dispatched on this plan's pull request at master
+`1d7591928bc`: twice at 256 bits with the exclude and inline flags, twice at 128 bits with the
+exclude flag (8.2 step 1); the files and the verdict follow in this section.
 
 ## 10. Questions for the owner
 
