@@ -183,7 +183,7 @@ final class VarkaDecimalCastCompiler {
         && (integralLane(from).isPresent() || DataTypes.BooleanType.equals(from));
   }
 
-  /** The digits of an integral type's widest value, DecimalType.forType's precision. */
+  /** The precision {@code DecimalType.forType} gives an integral type. */
   private static int integralDigits(LaneType lane) {
     return switch (lane) {
       case BYTE -> 3;
@@ -383,7 +383,7 @@ final class VarkaDecimalCastCompiler {
     return integralOperand(c, lane.get(), inputs, literals, sink).map(IsNotNull::new);
   }
 
-  /** Whether a cast from an integral type or BOOLEAN into `to` can overflow. */
+  /** Whether a cast from an integral type or {@code BOOLEAN} into {@code to} can overflow. */
   static boolean sourceCanOverflow(DataType from, DecimalType to) {
     if (DataTypes.BooleanType.equals(from)) {
       return to.precision() == to.scale();

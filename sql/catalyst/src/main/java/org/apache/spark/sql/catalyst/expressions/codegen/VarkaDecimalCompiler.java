@@ -1391,7 +1391,7 @@ final class VarkaDecimalCompiler {
       // decimal, whose validity this method cannot derive, so its null test declines.
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
           sink.decline("the validity of a cast to a decimal from a BIGINT is left to the row "
-              + "engine (row 350's integral sources)", c);
+              + "engine (VARKA-350)", c);
       case Cast c -> sink.decline("the validity of a decimal cast that can overflow: its null "
           + "test is left to the row engine (VARKA-350)", c);
       case UnaryMinus m -> valid(m.child(), inputs, literals, sink);
