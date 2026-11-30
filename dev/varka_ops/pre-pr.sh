@@ -320,6 +320,19 @@ if [ $FULL = 0 ]; then
   [ $sq = 0 ] || cmds+=(sql/Test/compile)
   [ -z "$cat_s" ] || cmds+=("catalyst/testOnly $(echo "$cat_s" | sed 's/^/*./; s/,/ *./g')")
   [ -z "$sql_s" ] || cmds+=("sql/testOnly $(echo "$sql_s" | sed 's/^/*./; s/,/ *./g')")
+  # 4b. the coverage table's readers. A row added to VarkaCoverageSuite is checked by another
+  # suite that reads the same table: #1907 (1 Dec 2026) broke VarkaCoverageCompositionFuzzSuite's
+  # one-filtered-type rule, and only CI's Build ran that suite. So a branch that changes the
+  # table runs that suite's per-row tests, about 15 s on CI, in this same session; its four
+  # sampled kernel tests (about 100 s) stay CI's. The whole suite runs when the branch changes it.
+  if echo "$ch" | grep -qE '/VarkaCoverage(Suite|Rows)\.scala$|^sql/varka/coverage\.json$' \
+    && ! echo ",$cat_s," | grep -q ',VarkaCoverageCompositionFuzzSuite,'; then
+    cmds+=("catalyst/testOnly *.VarkaCoverageCompositionFuzzSuite -- -z \"every coverage row\"\
+ -z \"coverage rows are fused or declined in bytes\" -z \"coverage predicates are fused\"\
+ -z \"decimal slots\" -z \"every known composition failure\"")
+    [ $cat = 1 ] || { cat=1; cmds=(catalyst/Test/compile "${cmds[@]}"); }
+    say "coverage rows changed: VarkaCoverageCompositionFuzzSuite's per-row tests join the run"
+  fi
   if [ ${#cmds[@]} = 0 ]; then
     say "no module of catalyst, sql or the engine changed and no suite: nothing compiled or run"
   elif [ "$DRY" = 1 ]; then
