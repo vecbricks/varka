@@ -357,7 +357,10 @@ public final class VarkaEmitterWideConversionSuite {
     return Float.intBitsToFloat((b + 0xFFF + ((b >>> 13) & 1)) & ~0x1FFF);
   }
 
-  /** L2F's rounding to odd at half width: an unsigned m to 11 bits through binary32. */
+  /**
+   * L2F's rounding to odd at half width: an unsigned m, its low 9 bits folded into a sticky bit
+   * (the rounding to odd), then rounded to nearest even at 11 bits through binary32.
+   */
   static float roundToOddTwin(int m) {
     long u = Integer.toUnsignedLong(m);
     if (u < (1L << 23)) {
