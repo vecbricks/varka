@@ -1164,3 +1164,10 @@ functions of the row fuse; left: 356c, the Arm runner's cell, 356b unless it mer
 runner measurement, part 358r of `VARKA-358.md`; moved to `m10/SCOPE.md` item 140: the four ports)";
 the lead writes "merged as #<n>" in place of "PR #<n> open" at the merge. 356c writes here the test
 counts its oracle asks for. 356b writes here which shapes' bytes moved.
+
+**356b** (*30 November 2026*), built on `varka-356b-math-calls`, PR #<n> open, by the default of
+12.7, question 1. `ASIN`, `ACOS` and `ATAN` name `java/lang/Math`; the three coverage rows and the
+three census notes read "exact: a per-lane Math.<fn> call, as Spark's code makes" with
+`exactForms(2)`. The bytes that moved in `emitted_bytes.json`: the coverage shapes `asin(x)`,
+`acos(x)` and `atan(x)` at 4 and 16 lanes, and the option arms' digests, which fold in the whole
+coverage list; no other coverage shape moved.
