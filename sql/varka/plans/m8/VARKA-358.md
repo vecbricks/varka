@@ -1154,7 +1154,7 @@ exact nodes for `y == 2`, `0.5` and `+-1` belong to the opt-in ULP mode, not to 
 | 358f2 | Varka, `varka-358f2-port`, master after 358f1 | `VarkaMathPort.pow`, its cap, `VarkaPowPortSuite`, the oracle to 0.3.1 | about 760 | 358f1, 358f0 merged | Sonnet-class |
 | 358f3 | Varka, `varka-358f3-flag`, master after 358f2 and 357b2 | `mathPortPow`, the gate, `portOrCall2`, the literal rule, the suites, the allocation windows | about 430 | 358f2, 357b2 | Sonnet-class |
 | 358f4 | Varka, `varka-358f4-probe`, master after 358f2 | `VarkaPowPortBenchmark`, the probe, with a dry run | about 620 | 358f2 (beside 358f3) | Sonnet-class |
-| 358f5 | Varka, `varka-358f5-default`, master after 358f3 and 358f4 | the EPYC runs, the rule's verdict, the default; a pair run if it flips | about 90 | 358f3, 358f4 | the lead dispatches; Sonnet-class |
+| 358f5 | Varka, `varka-358f5-default`, master after 358f3, 358f4 and 715c | the EPYC runs and two stack sweeps, the rule's verdict from the sweeps' medians, the default; a pair run if it flips | about 90 | 358f3, 358f4, 715c (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
 
 The counts are what `dev/varka_msg_check.py size` counts, each the sum of its sheet's steps;
 358f0 is a `vfdlibm` change counted the same way. Every part is under 900. 358f3 and 358f4 touch
@@ -1557,6 +1557,10 @@ is new, so no base exists to pair it with; 358f5's runs are its record.
 
 **Done when** merged with a green Build. **Not here:** no dispatch, no results file.
 
+*Amended 29 November 2026* (`VARKA-715.md` 8.3): 358f4 names its classes `record
+PairInputs(String label, double[] xs, double[] ys)`, built by `static List<PairInputs> inputs()`,
+with `CHUNK` and `BUFFER_ROWS` as in 357b3's probe, so that part 715c can sweep the same classes.
+
 #### 12.5.6 358f5: the measurement and the default
 
 The lead's to dispatch (`m8/BUILD_SHEETS.md` section 7). It opens a plan-only pull request
@@ -1570,11 +1574,19 @@ first, so that the runs have a number `<n>`, registers 12.6's predictions in 12.
 
    the first dispatched again after it finished, for the re-run. A run that drew another CPU
    fails at the CPU probe with `CPU mismatch!`; do not dispatch again (5.2 step 2's rule).
+   Beside them, the stack sweep of `VARKA-715.md`, with 715c's `pow` arms, twice at 256 bits:
+
+        gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*"
+
+   committed in step 2 as `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-358f5-results.txt` and
+   `-runner-epyc7763-358f5-2-results.txt`, each with its provenance file.
 2. Each run's artifact into a new empty directory, as 5.2 step 3, then under
    `sql/catalyst/benchmarks/` as `VarkaPowPortBenchmark-jdk25-runner-epyc7763-results.txt`,
    `-runner-epyc7763-2-results.txt` (the re-run) and `-runner-epyc7763-128bit-results.txt`, each
    with its provenance file; read every provenance's `cpu:` line before committing.
-3. Apply 12.6's rule, computing from the files, and write the verdict and its numbers in 12.9;
+3. Apply 12.6's rule, computing from the files (from the two sweep files' medians, as 12.6's
+   amendment reads it, with the probe's own verdict beside), and write the verdict and its
+   numbers in 12.9;
    score 12.6's predictions, the allocation readings beside them: the call arms' bytes a row are
    the "before" of `results/VARKA-358-pow-allocation.txt` measured on the runner, and the port's
    the "after".
@@ -1605,6 +1617,15 @@ and on `every pair special` the port's is at most 1.3 times the call's. Otherwis
 reading within 1.3x is a tie, and a tie keeps the call. The 128-bit run and the `negative x, y =
 3` table decide nothing: at two lanes the compiler keeps the call (12.3.5 item 3), and the
 negative-x table is what 12.8.2's question 1 reads.
+
+*Amended 29 November 2026* (`VARKA-715.md` 3.3, by the owner's word "D1. b" on
+vecbricks/vfdlibm#202): the three conditions are read from the medians of the two 256-bit stack
+sweeps 358f5 dispatches (12.5.6 item 1), the per-lane call's median against the port's on each
+class, in place of the probe's best times, as `VARKA-357.md` 12.6's amendment reads `sinh`'s. The
+port finishes its rare lanes by calls (`MathFinish`), the shape vfdlibm moved `tanh` away from.
+The probe's runs are still committed and their verdict is written beside the sweep's; where the
+two disagree, the sweep's decides (the owner's answer to `VARKA-715.md` 10's question 1, 30
+November 2026).
 
 **Registered predictions** (scored by 358f5):
 
