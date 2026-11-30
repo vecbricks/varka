@@ -1814,6 +1814,10 @@ otherwise than its sheet.
   (`depthIsWithinThePowCap`, `powStopsAtItsCap`, `declinedWithoutAByteBudget`,
   `referenceEvaluatesThePort`) are part 358f2b, on `varka-358f2b-cap-tests` from this part's
   commit.
+- **358f2b** (9 December 2026, built on `varka-358f2b-cap-tests` from master `8b323869c4c`): the
+  four tests split out of 358f2, `depthIsWithinThePowCap` (height in (64, 128], the largest
+  method under the byte budget; the cap's own values are 358f2's `powTakesItsOwnCap`),
+  `powStopsAtItsCap`, `declinedWithoutAByteBudget` and `referenceEvaluatesThePort`.
 - **358f4** (3 December 2026, built on `varka-358f4-probe`, merged as #1935 (`aed099ec921`)): `VarkaPowPortBenchmark`, the probe
   of 12.5.5, `sql/catalyst/src/test/java/org/apache/spark/sql/`: four arms over each of four
   input classes. The arms are `StrictMath.pow` per row (the base of `Relative`), `vfdlibm`
