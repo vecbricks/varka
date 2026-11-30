@@ -1710,8 +1710,9 @@ final class Analysis {
       case GuardedRange n -> {
         // At a narrow or the int lane the bounds have to be what the lane can compare against;
         // the long lane holds any bound. Refused here, where the tree is, rather than at the
-        // push, which would narrow a bound silently.
-        if (n.laneType() != VarkaVectorIR.LaneType.LONG) {
+        // push, which would narrow a bound silently. A floating lane's bounds are its own
+        // values, which the node's constructor checks.
+        if (n.laneType() != VarkaVectorIR.LaneType.LONG && !n.laneType().isFloating()) {
           Lane of = Lane.of(n.laneType());
           if (n.lo() < of.mostNegative() || n.hi() > of.mostPositive()) {
             String name = switch (n.laneType()) {

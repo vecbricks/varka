@@ -3063,3 +3063,19 @@ conversion on the runners. The unknown level still declines them, as it declines
   which this window could not run; the C2 reading under `-XX:UseAVX=2` (`dev/varka_emit.sh
   --asm`) to confirm both forms are `ymm` code with no call; and 2.3's measurement on the EPYC
   runners, the assembly against the truncated magic by 4.4's rule.
+
+### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
+
+- **Built:** the floating `GuardedRange` of A.4.1 at the IR (`floating`, `loValue`, `hiValue`, the
+  constructor's ordered-bounds test), the emitter (`emitFloatingRangeMask`, the complement of
+  `v >= lo & v <= hi`, so a NaN lane is outside), the range analysis (`UNKNOWN` at a floating
+  lane), the bounds-fit check (skipped at a floating lane) and the reference evaluator
+  (`VarkaReference.outside`). No compiler arm: no SQL fuses because of it. The code is the
+  branch `varka-343b2a-r2`'s hunks, in master's names; the `props()` conflict of A.3 resolved
+  by keeping master's first.
+- **Suite:** `VarkaEmitterFloatingGuardSuite`, six tests, `Passed: Total 6, Failed 0`, 1.6 s of
+  test time (13 s of sbt) on the laptop. The neighbours (`VarkaRangeAnalysisSuite`,
+  `VarkaIrFuzzSuite`, `VarkaEmitterLongLaneSuite`, `VarkaEmitterFloatingCastSuite`,
+  `VarkaEmittedBytesSuite`): 131 passed, 0 failed, 5 canceled (opt-in tests).
+- **A.7's predictions:** `emitted_bytes.json` and `coverage.json` do not move: right. The suite
+  under 15 s: right (1.6 s).
