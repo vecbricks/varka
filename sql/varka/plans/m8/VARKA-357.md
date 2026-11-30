@@ -1729,7 +1729,7 @@ otherwise than its sheet.
   357b6 dispatches and commits them.
   Otherwise than its sheet: the sheet's `new VarkaMathPort(table).of(fn, X)` has no such method,
   so the kernel switches on the function and calls `sinh` or `cosh`.
-- 357b5 (30 November 2026, built on `varka-357b5-tanh`, PR #<n> open): the oracle to vfdlibm
+- 357b5 (30 November 2026, built on `varka-357b5-tanh`, PR #1914 open): the oracle to vfdlibm
   0.3.2 (`sql/catalyst/pom.xml` and both probes' `VFDLIBM_VERSION`; the committed results files
   keep their 0.2.0 names), `VarkaMathPort.tanh` with three planted faults, `SPLIT_MOVED`,
   `CONSTANT_OFF_BY_ONE_ULP` and `THRESHOLD_MOVED`, `of`'s `TANH` case, the gate's `TANH` case
