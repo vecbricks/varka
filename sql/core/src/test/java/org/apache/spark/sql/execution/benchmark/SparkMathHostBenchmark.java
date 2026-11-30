@@ -101,7 +101,7 @@ public class SparkMathHostBenchmark extends VarkaSqlBenchmarkBase {
       new Fn("cot(x)", (x, y) -> 1 / StrictMath.tan(x)),
       new Fn("tanh(x)", (x, y) -> StrictMath.tanh(x)),
       new Fn("cbrt(x)", (x, y) -> StrictMath.cbrt(x)),
-      new Fn("asin(x)", (x, y) -> StrictMath.asin(x)),
+      new Fn("asin(x)", (x, y) -> Math.asin(x)),
       new Fn("atan2(x, y)", (x, y) -> StrictMath.atan2(x + 0.0, y + 0.0)),
       new Fn("exp(x)", (x, y) -> StrictMath.exp(x)),
       new Fn("ln(x)", (x, y) -> x <= 0.0 ? Double.NaN : StrictMath.log(x)),
