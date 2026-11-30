@@ -785,7 +785,7 @@ scored by this part.
   `10^0` to `10^18`, a limb of `2^32 - 1` and `Long.MAX_VALUE`, equal to the exact signed product
   with no sum wrapping, and the planted middle column's sum shown to wrap. The file went from 195
   to 228 `check-sat` (33 new checks), insertions only; Z3 and cvc5 each print `228 checks` and
-  `holds`, in 3 and 2 seconds.
+  `holds`, each in a few seconds.
 - **Three tests** in `VarkaWideMulSuite`, now 5: the flags test moved from 360b1, the planted
   middle column's test (its reference and its emitted kernel both fail where a negative operand
   meets two large limbs, the default kernel passes) and the sharing test (the two words build one

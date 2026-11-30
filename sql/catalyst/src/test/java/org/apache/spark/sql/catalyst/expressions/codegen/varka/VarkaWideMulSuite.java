@@ -46,10 +46,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wid
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
 
 /**
- * {@link WideMul} by a constant multiplier (`VARKA-360.md` 3 item 9, 11.5 part 360b1): its two
- * words from the lowered limb network against {@link BigInteger}'s product, through the reference
- * and through emitted kernels at one, two, four and eight long lanes, both bodies, every null
- * pattern the harness draws; and the network's helper under each reading of its operands. The
+ * {@link WideMul} by a constant multiplier (`VARKA-360.md` 3 item 9, 11.5 parts 360b1 and 360b1p):
+ * its two words from the lowered limb network against {@link BigInteger}'s product, through the
+ * reference and through emitted kernels at one, two, four and eight long lanes, both bodies, every
+ * null pattern the harness draws; and the network's helper under each reading of its operands. The
  * constants are {@code 10^k} for {@code k = 0..18}, which the rescale up takes, a limb of exactly
  * {@code 2^32 - 1}, {@code Long.MAX_VALUE}, whose two limbs are both large, and negative ones,
  * which only the second sign correction answers. In a JVM of its own: several species of the long
@@ -158,7 +158,7 @@ public final class VarkaWideMulSuite {
     VarkaVectorIR real = VarkaDecimalLowering.lower(hi, VarkaMatrixRuns.BASE, Set.of());
     VarkaVectorIR planted = VarkaDecimalLowering.lower(hi, VarkaMatrixRuns.BASE, faults);
     // Pinned draws: the planted order loses the carry at each, the real one does not
-    // (results/VARKA-361-planted-carry.txt, VARKA-360-verify.py).
+    // (`VARKA-360.md` 16.4: Python replays both draws).
     for (long x : new long[] {-1L, -774389111720876485L}) {
       assertEquals(exact(x, c, Word.HIGH), eval(real, x, c), "real order at " + x);
       assertNotEquals(exact(x, c, Word.HIGH), eval(planted, x, c), "planted at " + x);

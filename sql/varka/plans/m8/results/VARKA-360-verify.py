@@ -391,7 +391,7 @@ for loss in (True, False):
                         ok(s <= 6, "class K under precision loss keeps a scale of 6 or less")
                     if cls == "C":
                         ok(loss and s > 6, "class C needs precision loss and S > 6")
-ok(counts[(False, "C")] if (False, "C") in counts else 0 == 0, "no class C without loss")
+ok((False, "C") not in counts, "no class C without loss")
 print("classes (allowPrecisionLoss, class) -> type pairs:", dict(sorted(counts.items())))
 
 
