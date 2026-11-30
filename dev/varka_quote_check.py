@@ -303,7 +303,10 @@ def self_test():
         where = where_found(current, historical)
         return [r[1:4] for r in check_doc(text.splitlines(), where, files)]
 
+    cases = []
+
     def expect(name, got, want):
+        cases.append(name)
         if got != want:
             failures.append(f"{name}: got {got}, want {want}")
 
@@ -346,7 +349,7 @@ def self_test():
     )
     for f in failures:
         print("FAIL", f)
-    print(f"self-test: {6 - len(failures)} of 6 passed")
+    print(f"self-test: {len(cases) - len(failures)} of {len(cases)} passed")
     return len(failures)
 
 
