@@ -865,12 +865,20 @@ values share each aligned batch with values Spark raises on, and no answer would
 - The slices print the counts the sheet predicted (257 batches answered for an unguarded sweep;
   258, 0, 1 for the ANSI narrowings; 259, 21, 23 for `INT` to `INTERVAL YEAR`; 259, 13, 14 for
   `INT` to `INTERVAL DAY`; 260, 2, 2 for `INTERVAL YEAR` to `SMALLINT`).
-- Cost: the suite ran 103.5 s against 23.4 s in `suite-times.tsv`, the 24 slices about 55 s of it
+- Cost: the suite ran 103.5 s (111.9 s after the review round) against 23.4 s in `suite-times.tsv`, the 24 slices about 55 s of it
   (prediction: under 120 s).
-- Timed full sweeps on the laptop: `INT` to `TINYINT` in TRY, 65536 batches all answered, 338 s,
-  16842752 rows held to Spark; `INT` to `INTERVAL YEAR` in ANSI, 65536 batches, 5460 answered,
-  5462 in-range batches, 124 s. The other 22 sweeps were not run whole here.
-- Shards: `T = 338 <= 600`, so the four rows stay, noted at 2028, 2704, 1690 and 1690 s.
+- Timed full sweeps on the laptop (alone on the heavy lock, other builders' JVMs beside it):
+  `INT` to `TINYINT` in TRY, 65536 batches all answered, 338 s; `INT` to `INTERVAL YEAR` in ANSI,
+  5460 answered and 5462 in-range batches, 124 s; `INT` to `TINYINT` in ANSI, none answered, 161 s;
+  `INTERVAL YEAR` to `BIGINT` in LEGACY (the long lane), 1046 s, 16842752 rows held to Spark. The
+  TRY sweep is therefore not the costliest kind: the long-lane ones are about three times it. The
+  other 20 sweeps were not run whole here.
+- Shards: `T = 1046`, so `600 < T <= 1200`: eight rows of at most four sweeps (the sheet's second
+  case), noted at `k x 1046` s. A runner at 3.7 times the laptop puts the longest shard at about
+  4 x 1046 x 3.7 s, under the 300-minute cap per test and 350 per job.
+- The review found the null masks aliasing with the slice stride (masked only on odd batch
+  indexes, sampled only on multiples of 256, so the slice ran dense batches only); masked batches
+  now alternate by runs of 256.
 - A planted widening of one guard (`INT` to `INTERVAL YEAR`, `hi` one too high) fails its slice
   at the in-range pass: "the kernel declined the batch".
 
