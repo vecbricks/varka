@@ -42,15 +42,18 @@ import org.apache.spark.sql.types.Decimal;
  *       where the magnitude form runs, the logical shift and the division by {@code 5^k} with the
  *       sign put back, and where its shifted magnitude can reach {@code 2^52}, the guard needed
  *       and one wider wrong;
- *   <li>the rescale down's precision check dead exactly where {@code p - k < P}, and the rescale
- *       up's input guard the target's precision check with no wrap under it;
+ *   <li>the rescale down's precision check dead exactly where {@code p - k < P}, the rescale up's
+ *       input guard the target's precision check with no wrap under it, and the range guard of a
+ *       narrowing to {@code TINYINT}, {@code SMALLINT} or {@code INT} dead where the truncated
+ *       value's digits fit;
  *   <li>the other order of the rescale up, the multiply first and the check after (Trino's),
  *       wrong at Trino's value.
  * </ul>
  *
- * <p>The casts to {@code TINYINT}, {@code SMALLINT} and {@code INT} and the casts into a decimal
- * from an integral type or {@code BOOLEAN} decline in this part; their claims join this file with
- * the parts that build them ({@code VARKA-350.md} 10.4).
+ * <p>The narrowing of the truncated long, {@code L2I} and the narrow wrap, and the range guard of
+ * an ANSI or TRY narrowing are {@code casts.smt2}'s claims. The casts into a decimal from an
+ * integral type or {@code BOOLEAN} decline in this part; their claims join this file with the
+ * part that builds them ({@code VARKA-350.md} 10.4).
  */
 public final class VarkaDecimalCastProofFile {
 
@@ -161,9 +164,11 @@ public final class VarkaDecimalCastProofFile {
         ;   rescale up:     GuardedRange(u, +-(10^(P - k) - 1)) * 10^k    guard-the-inputs
         ;   rescale down:   GuardedRange(HALF_UP(u, k), +-(10^P - 1))     dead where p - k < P
         ;
-        ; The constant divisions are exact below 2^52 in both lowered forms: long_divide.smt2 for
-        ; its divisors, decimal_divide.smt2 for the others. The sat checks are each guard needed
-        ; and one wider wrong, the bounds reached, and the check after the multiply wrong.
+        ; and a narrowing to INT, SMALLINT or TINYINT checks the truncated value against the
+        ; target's range (casts.smt2) except where its p - s digits fit. The constant divisions
+        ; are exact below 2^52 in both lowered forms: long_divide.smt2 for its divisors,
+        ; decimal_divide.smt2 for the others. The sat checks are each guard needed and one wider
+        ; wrong, the bounds reached, and the check after the multiply wrong.
         """);
     out.append(VarkaProofFiles.rendered("QF_NIA"));
     out.append("""
@@ -272,7 +277,7 @@ public final class VarkaDecimalCastProofFile {
     }
   }
 
-  /** The rescales' guards, and the rescale up's other order refuted. */
+  /** The rescales' guards, the narrowings' exemptions, and the rescale up's other order. */
   private static void rescales(StringBuilder out, long[] pow) {
     out.append("\n; The rescale down: |HALF_UP(u, k)| <= 10^(p - k), reached, so the precision "
         + "check into P digits\n; is dead exactly where p - k < P.\n");
@@ -302,6 +307,15 @@ public final class VarkaDecimalCastProofFile {
         check(out, "P = " + target + ", k = " + k + ": |u| <= " + (guard + 1) + " admits a "
             + "product past " + target + " digits", "sat", U, "(assert (dec.in u " + (guard + 1)
             + "))", "(assert (not " + product + "))");
+      }
+    }
+    out.append("\n; A narrowing's guard is dead where the truncated value's p - s digits fit the "
+        + "target:\n; |u / 10^s| <= 10^(p - s) - 1.\n");
+    for (int p = 1; p <= MAX; p++) {
+      for (int s = 1; s <= p; s++) {
+        check(out, "p = " + p + ", s = " + s + ": the truncated value has " + (p - s)
+            + " digits", "unsat", U, in(pow[p] - 1),
+            "(assert (not (dec.in (jlong.div u " + pow[s] + ") " + (pow[p - s] - 1) + ")))");
       }
     }
     long trino = 184467440737095517L;

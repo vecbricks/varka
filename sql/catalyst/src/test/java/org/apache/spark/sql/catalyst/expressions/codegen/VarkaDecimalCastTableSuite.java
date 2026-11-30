@@ -39,6 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalCastP
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalCastProofFile.Division;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
@@ -60,11 +61,12 @@ import org.apache.spark.sql.types.DecimalType;
  * source type can overflow the target, which Spark's {@code Decimal.changePrecision} decides over
  * the source's widest values, and wherever Spark's {@code Cast.canNullSafeCastToDecimal} says
  * the cast cannot fail. A pure function over every {@code (p, s)} into every {@code (P, S)} up to
- * 18 digits; the integral sources and the narrow targets join it with the parts that build them.
- * It also holds the divisions the compiler builds to the table {@code decimal_casts.smt2} is
- * rendered from ({@link VarkaDecimalCastProofFile#divisions()}), so the proof cannot go on stating
- * a division, a bound or a guard the compiler no longer builds. Both tests read types and IR
- * built before any emit option chooses a lowering, so they run at the defaults only.
+ * 18 digits, and from every {@code (p, s)} to {@code TINYINT}, {@code SMALLINT} and {@code INT};
+ * the integral sources join it with the part that builds them. It also holds the divisions the
+ * compiler builds to the table {@code decimal_casts.smt2} is rendered from
+ * ({@link VarkaDecimalCastProofFile#divisions()}), so the proof cannot go on stating a division,
+ * a bound or a guard the compiler no longer builds. The tests read types and IR built before any
+ * emit option chooses a lowering, so they run at the defaults only.
  */
 @VarkaSuite
 public final class VarkaDecimalCastTableSuite {
@@ -126,6 +128,26 @@ public final class VarkaDecimalCastTableSuite {
     }
     assertEquals(List.of(), failures);
     assertEquals(189 * 189, pairs);
+  }
+
+  @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
+  @DisplayName("a narrowing of a decimal's truncation is range-checked exactly where the "
+      + "source's widest integral part leaves the target's range")
+  void narrowTargets() {
+    var failures = new ArrayList<String>();
+    for (DecimalType from : types()) {
+      for (LaneType target : List.of(LaneType.BYTE, LaneType.SHORT, LaneType.INT)) {
+        boolean checked = !VarkaDecimalCastCompiler.fits(from, target);
+        long integral = widest(from).toBigInteger().longValueExact();
+        VarkaTypes.IntegralRange range = VarkaTypes.integralRange(target);
+        boolean leaves = integral > range.max() || -integral < range.min();
+        if (checked != leaves) {
+          failures.add(from + " to " + target + ": checked " + checked + ", leaves " + leaves);
+        }
+      }
+    }
+    assertEquals(List.of(), failures);
   }
 
   /** The nodes under {@code root}, each once. */
