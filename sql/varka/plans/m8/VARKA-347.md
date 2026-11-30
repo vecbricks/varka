@@ -1300,6 +1300,26 @@ step 2. `VarkaKernelPlan.of` and `VarkaLoopEmitter.emit` each gain one call of
 the call goes at the head of the method that builds the plan from the roots, in both, so that the
 plan's drive and the emitted kernel agree.
 
+**Master has moved under this pick (30 November 2026; read against master with 347b's PR #1896
+merged, by a trial merge of the pick).** Three places conflict, and the rest of the pick applies.
+(1) `VarkaLoopEmitter.emit` now holds, just before `analyze(`, the line `outputs =
+VarkaDecimalLowering.lowerAll(outputs, options, faults);` (row 361's lowering of the composite
+nodes): keep it, and put the pick's `outputs = VarkaDecimalIntArm.apply(outputs, options);` with
+its comment on the line after it. The two do not interact: `lowerAll` rewrites only a `WideMul`
+tree, and the arm's `qualifies` declines a root with any node but comparisons, null tests and
+decimal leaves, so a lowered tree stays as it is. The plan's call stays at the head of
+`VarkaKernelPlan.of`, which applied cleanly. (2) `VarkaEmitOptions` and `VarkaEmitOption`:
+`LAST` is now `mathPortCosh`, not `decimalCheckShuffleFree` (`mathPortTanh` and `mathPortPow` may
+be after it by the time this part starts: the `sed` line prints it); the arm's field goes after
+whatever it prints. (3) `VarkaEmitOptionSuite`: its lists of options now carry `mathPortSinh` and
+`mathPortCosh` beside `decimalCheckShuffleFree` (lines about 115 to 175); the pick's
+`"decimalIntLane"` entries go into each list after `decimalCheckShuffleFree`'s, beside the
+others, and a sentence that counts the options ("Seven options change only a shape ...") is
+re-counted from the list it sits over. Master's `VarkaLoopEmitter` also has other entry points
+that call its `lowered(outputs, options)` before `analyze`; the pick does not touch them. If a
+flag-on test of step 3 fails with a plan and a kernel that disagree on the lane, stop and report
+which entry point the test went through; do not add the call there on your own.
+
 **Step 2, the test of `dc86eb421c9`.** Add to `T` the test that commit adds, as it is there:
 
     git show dc86eb421c9 -- sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaDecimalLoadTables.java
@@ -1474,7 +1494,7 @@ green. **Not here:** any change to a default (347f), any code.
 ### 11.9 Part 347f: the default flips, only if the verdict says so
 
 **Title:** `[VARKA-347] Make the measured decimal load form the default`.
-**Branch:** `varka-347f-default`. **Builder:** Sonnet-class. **Only if** the last line of
+**Branch:** `varka-347f-default`, from master after 347m merged. **Builder:** Sonnet-class. **Only if** the last line of
 `R/VARKA-347/verdict.txt` names a form other than `REARRANGE`.
 
 1. In `C/varka/VarkaEmitOption.java`, the `decimalLoad` entry's default becomes the verdict's
