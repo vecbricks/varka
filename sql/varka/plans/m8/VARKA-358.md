@@ -1524,6 +1524,16 @@ docs' math paragraph and `VarkaFamily.MATH`: stay; step 8 of `ADDING_AN_OPTION.m
 - **B0.** `git ls-files | grep -c VarkaPowPortBenchmark` prints `0`; `grep -c 'public
   VarkaVectorIR pow(VarkaVectorIR x, VarkaVectorIR y)'` on `VarkaMathPort.java` prints `1`.
 
+**The lane count (30 November 2026, from PR #1901).** `VarkaMathPort.pow` builds `MathFinish`,
+which unrolls its calls over a baked lane count, and emitted at none it throws "a per-lane math
+call needs a baked lane count" (`lanesOverride=16` with `validityByWidth=false` leaves the long
+lane's count unbaked). The probe emits at the benchmark base's default options, where the count
+is baked, so the port arm needs no gate; a dry run that throws this message means the options
+were changed: stop and report them, do not catch the exception. The library arm's label names
+`vfdlibm` 0.3.1 (`VarkaMathPortBenchmark.VFDLIBM_VERSION`, moved by #1901): take the constant,
+not a literal. Part 358f2b (the four cap and depth tests, `varka-358f2b-cap-tests`) is separate
+and 358f4 does not wait for it.
+
 **Steps.**
 
 1. New file `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaPowPortBenchmark.java`
@@ -1562,6 +1572,11 @@ PairInputs(String label, double[] xs, double[] ys)`, built by `static List<PairI
 with `CHUNK` and `BUFFER_ROWS` as in 357b3's probe, so that part 715c can sweep the same classes.
 
 #### 12.5.6 358f5: the measurement and the default
+
+**Title:** `[VARKA-358] Decide pow's default from the runner sweeps and the probe`.
+**Branch:** `varka-358f5-default`, from master after 358f3, 358f4 and 715c merged. The lead
+dispatches the runs; the builder commits the files and writes the verdict (added 30 November 2026,
+so that `dev/varka_task_new.sh 358 --part 358f5` reads it).
 
 The lead's to dispatch (`m8/BUILD_SHEETS.md` section 7). It opens a plan-only pull request
 first, so that the runs have a number `<n>`, registers 12.6's predictions in 12.9 as
