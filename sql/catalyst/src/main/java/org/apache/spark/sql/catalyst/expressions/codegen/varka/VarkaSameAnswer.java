@@ -285,6 +285,10 @@ public final class VarkaSameAnswer {
           // fdlibm's pow answers the sum of two NaN operands, whose payload the same method gave
           // as either operand's on one JVM (VARKA-358).
           case VarkaVectorIR.MathBinary m -> new Step.Arith<>(m.left(), m.right(), true);
+          // A finished lane is the call's, two NaN operands open as MathBinary's; any other lane
+          // is the vector's.
+          case VarkaVectorIR.MathFinish m -> row.holds(m.rare())
+              ? new Step.Arith<>(m.left(), m.right(), true) : new Step.Pick<>(m.vector());
           // Listed, not defaulted, so that a new value node is a compile error here until it says
           // how its value is made from its children's (a condition or a calendar node, never
           // floating, is matched by its family).

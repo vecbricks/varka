@@ -98,7 +98,8 @@ public sealed interface VarkaVectorIR
             VarkaVectorIR.ConstDivide,
             VarkaVectorIR.BoundedDivide, VarkaVectorIR.BitOp, VarkaVectorIR.BitCount,
             VarkaVectorIR.MathUnary, VarkaVectorIR.Fma, VarkaVectorIR.MathBinary,
-            VarkaVectorIR.RoundToIntegral, VarkaVectorIR.RoundToScale, VarkaVectorIR.Cond,
+            VarkaVectorIR.MathFinish, VarkaVectorIR.RoundToIntegral,
+            VarkaVectorIR.RoundToScale, VarkaVectorIR.Cond,
             VarkaVectorIR.CanonicalFloat, VarkaVectorIR.CanonicalBits, VarkaVectorIR.HashStep,
             VarkaVectorIR.GuardedDay, VarkaVectorIR.GuardedRange, VarkaVectorIR.WidenLane,
             VarkaVectorIR.ConvertLane, VarkaVectorIR.ReinterpretLane,
@@ -200,6 +201,7 @@ public sealed interface VarkaVectorIR
       case MathUnary n -> n.child().laneType();
       case Fma n -> n.a().laneType();
       case MathBinary n -> LaneType.DOUBLE;
+      case MathFinish n -> LaneType.DOUBLE;
       case RoundToIntegral n -> n.child().laneType();
       case RoundToScale n -> LaneType.DOUBLE;
       case CanonicalFloat n -> n.child().laneType();
@@ -383,8 +385,9 @@ public sealed interface VarkaVectorIR
           DateDiff _, Greatest _, Least _, IfElse _, CondValue _, BoolOutput _, DayOfWeek _,
           WeekDay _, DayOfWeekIso _, ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _,
           DayOfYear _, LastDay _, TruncDate _, WeekOfYear _, ConstDivide _, BoundedDivide _,
-          BitOp _, BitCount _, MathUnary _, Fma _, MathBinary _, RoundToIntegral _,
-          RoundToScale _, Compare _, NullSafeEqual _, BoolCompare _, CondIf _, BoolNullSafeEq _,
+          BitOp _, BitCount _, MathUnary _, Fma _, MathBinary _, MathFinish _,
+          RoundToIntegral _, RoundToScale _, Compare _, NullSafeEqual _, BoolCompare _, CondIf _,
+          BoolNullSafeEq _,
           And _, Or _, Not _, CrossLane _, InRanges _, CanonicalFloat _, CanonicalBits _,
           HashStep _ -> {
         for (VarkaVectorIR child : childrenOf(node)) {
@@ -434,7 +437,7 @@ public sealed interface VarkaVectorIR
           ThursdayOf _, Year _,
           Month _, DayOfMonth _, Quarter _, DayOfYear _, LastDay _, TruncDate _, WeekOfYear _,
           ConstDivide _, BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, MathBinary _,
-          RoundToIntegral _, RoundToScale _,
+          MathFinish _, RoundToIntegral _, RoundToScale _,
           Compare _, NullSafeEqual _, BoolCompare _, CondIf _, BoolNullSafeEq _, And _, Or _, Not _,
           CrossLane _, InRanges _, CanonicalFloat _, CanonicalBits _, HashStep _ -> {
         boolean any = false;
@@ -2111,6 +2114,54 @@ public sealed interface VarkaVectorIR
   }
 
   /**
+   * A {@code DOUBLE} vector whose rare lanes a per-lane call finishes: a lane where
+   * {@code vector} is null is null; a valid lane of {@code vector} where {@code rare} is known
+   * true is {@code fn(left[k], right[k])}, the call {@link MathBinary} makes; every other lane
+   * is {@code vector}'s. Its validity is the vector's, so no precondition ties {@code rare}'s
+   * operands to {@code left} and {@code right}: the lowering ANDs the known-true word with the
+   * vector's, and a lane whose vector is null is never called. The node exists so that the call
+   * is made only on the rare lanes, which an {@link IfElse} over a {@link MathBinary} arm would
+   * not say: every reader of the IR (the reference evaluator, the range analysis, the SMT walk)
+   * then sees that meaning. {@code fn} takes two operands; {@code vector}, {@code left} and
+   * {@code right} are {@code DOUBLE}; {@code rare} is read at the {@code DOUBLE} lane.
+   */
+  record MathFinish(MathFn fn, Cond rare, VarkaVectorIR vector, VarkaVectorIR left,
+      VarkaVectorIR right, int hash) implements VarkaVectorIR {
+    public MathFinish {
+      if (!fn.binary()) {
+        throw VarkaErrors.illegalArgument(fn + " takes one operand, a MathUnary's");
+      }
+      if (vector.laneType() != LaneType.DOUBLE || left.laneType() != LaneType.DOUBLE
+          || right.laneType() != LaneType.DOUBLE) {
+        throw VarkaErrors.illegalArgument(fn + " takes DOUBLE operands, as Spark's function "
+            + "does, not " + left.laneType() + " and " + right.laneType() + ", and a DOUBLE "
+            + "vector, not " + vector.laneType());
+      }
+      if (rare.laneType() != LaneType.DOUBLE) {
+        throw VarkaErrors.illegalArgument(
+            "a finish's condition is read at the DOUBLE lane, not " + rare.laneType());
+      }
+      hash = hashOf(fn, rare, vector, left, right);
+    }
+
+    public MathFinish(MathFn fn, Cond rare, VarkaVectorIR vector, VarkaVectorIR left,
+        VarkaVectorIR right) {
+      this(fn, rare, vector, left, right, 0);
+    }
+    @Override public int hashCode() { return hash; }
+
+    @Override
+    public VarkaNodeProps props() {
+      // Two extracts and an insert a lane, as a call's; the test of each lane's bit is a scalar
+      // long op, which the weights do not count (the budget suite's measure). Its word is the
+      // vector's: the finish calls only where the vector is valid.
+      return new VarkaNodeProps(NEVER, false, new Validity.Operand(0), 24,
+          getClass().getSimpleName() + '/' + fn + '/' + laneType(), FILLS_NOTHING,
+          RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+  }
+
+  /**
    * Spark's {@code rint(child)} over the double lane ({@code MathUtils.rint}): the nearest
    * integer-valued double, a tie going to the even one, with the operand's sign kept on a zero
    * result ({@code rint(-0.3)} is {@code -0.0}), the infinities returned as they are, and every
@@ -3414,6 +3465,8 @@ public sealed interface VarkaVectorIR
           + kid.apply(n.c()) + ")";
       case MathBinary n -> "(math2:" + n.fn().name() + " " + kid.apply(n.left()) + " "
           + kid.apply(n.right()) + ")";
+      case MathFinish n -> "(finish:" + n.fn().name() + " " + kid.apply(n.vector()) + " "
+          + kid.apply(n.rare()) + " " + kid.apply(n.left()) + " " + kid.apply(n.right()) + ")";
       case RoundToIntegral n -> "(round:" + n.mode().name() + " " + kid.apply(n.child()) + ")";
       case RoundToScale n -> "(roundScale:" + n.mode().name() + ":" + n.scale() + ":"
           + n.out().name() + " " + kid.apply(n.child()) + ")";
@@ -3542,6 +3595,9 @@ public sealed interface VarkaVectorIR
       case Fma n -> "(fma " + lineOf.applyAsInt(n.a()) + " " + lineOf.applyAsInt(n.b()) + " "
           + lineOf.applyAsInt(n.c()) + ")";
       case MathBinary n -> "(math2:" + n.fn().name() + " " + lineOf.applyAsInt(n.left()) + " "
+          + lineOf.applyAsInt(n.right()) + ")";
+      case MathFinish n -> "(finish:" + n.fn().name() + " " + lineOf.applyAsInt(n.vector()) + " "
+          + lineOf.applyAsInt(n.rare()) + " " + lineOf.applyAsInt(n.left()) + " "
           + lineOf.applyAsInt(n.right()) + ")";
       case RoundToIntegral n ->
           "(round:" + n.mode().name() + " " + lineOf.applyAsInt(n.child()) + ")";
@@ -3848,6 +3904,8 @@ public sealed interface VarkaVectorIR
       case MathUnary n -> new VarkaVectorIR[] {n.child()};
       case Fma n -> new VarkaVectorIR[] {n.a(), n.b(), n.c()};
       case MathBinary n -> new VarkaVectorIR[] {n.left(), n.right()};
+      case MathFinish n ->
+          new VarkaVectorIR[] {n.vector(), n.rare(), n.left(), n.right()};
       case RoundToIntegral n -> new VarkaVectorIR[] {n.child()};
       case RoundToScale n -> new VarkaVectorIR[] {n.child()};
       case CanonicalFloat n -> new VarkaVectorIR[] {n.child()};
@@ -3938,6 +3996,8 @@ public sealed interface VarkaVectorIR
       case MathUnary n -> new MathUnary(n.fn(), children[0]);
       case Fma n -> new Fma(children[0], children[1], children[2]);
       case MathBinary n -> new MathBinary(n.fn(), children[0], children[1]);
+      case MathFinish n ->
+          new MathFinish(n.fn(), asCond(children[1]), children[0], children[2], children[3]);
       case RoundToIntegral n -> new RoundToIntegral(n.mode(), children[0]);
       case RoundToScale n -> new RoundToScale(n.mode(), n.scale(), children[0], n.out());
       case CanonicalFloat n -> CanonicalFloat.of(children[0]);
