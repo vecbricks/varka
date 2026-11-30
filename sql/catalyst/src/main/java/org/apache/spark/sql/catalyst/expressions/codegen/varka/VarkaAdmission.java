@@ -25,7 +25,9 @@ import java.util.Set;
  * 64-bit lane (one reading a column of any type on the long or the {@code DOUBLE} lane), a
  * projection's {@code BOOLEAN} output over a decimal column (VARKA-596) and a checked operation
  * on a 64-bit lane the 128-bit baselines measured slower - a checked {@code BIGINT} operation
- * (VARKA-104) and the day-time interval arithmetic (VARKA-612) - are
+ * (VARKA-104) and the day-time interval arithmetic (VARKA-612), and the forms of VARKA-710 (a
+ * day-time interval divided by a literal whose reciprocal's denominator is not a power of two,
+ * {@code make_timestamp_ntz} over a date that is not a literal) - are
  * refused on an x86 host whose 64-bit species
  * have two lanes or fewer (VARKA-503, {@link VarkaKernelPlan#admit}). Neither setting is an
  * emit option - neither changes a kernel's bytes -
@@ -39,8 +41,10 @@ import java.util.Set;
  * @param declineTwoLaneConditions whether a filter's 64-bit-lane condition, a boolean output
  *        over a decimal column, and the measured checked operations on a 64-bit lane, whose
  *        overflow test is a long-lane mask that host does not lower either (VARKA-104,
- *        VARKA-612), are left to the row engine; the projection compile reads the checks through
- *        {@code DeclineSink.declinesTwoLaneChecks}
+ *        VARKA-612) and the forms of VARKA-710 (a day-time interval divided by a literal whose
+ *        reciprocal's denominator is not a power of two, {@code make_timestamp_ntz} over a date
+ *        that is not a literal), are left to the row engine; the projection compile reads the
+ *        checks through {@code DeclineSink.declinesTwoLaneChecks}
  */
 public record VarkaAdmission(Set<VarkaFamily> familiesOff, boolean declineTwoLaneConditions) {
 
