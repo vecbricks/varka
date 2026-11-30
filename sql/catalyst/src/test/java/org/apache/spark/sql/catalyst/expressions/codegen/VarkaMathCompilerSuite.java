@@ -205,11 +205,12 @@ public final class VarkaMathCompilerSuite {
   @DisplayName("asinh and acosh over an operand past the chain cap decline naming the "
       + "emitter's budget")
   void inverseHyperbolicPastTheCapDeclines() {
-    // Pinned to the default cap of a double-lane tree, 16, and to a width that bakes a lane
-    // count: the matrix also runs maxChainDepth=32, validityByWidth=false and lanesOverride=16,
-    // each of which gives another outcome.
-    VarkaEmitOptions options = VarkaMatrixRuns.BASE.withMaxChainDepth(16)
-        .withValidityByWidth(true).withLanesOverride(0);
+    // Pinned to the default cap of a double-lane tree, 16 (VarkaEmitBudget is package-private,
+    // and VarkaMathExactSuite's inverseTreesFitTheChainCap holds the heights), and to a width
+    // that bakes a lane count: the matrix also runs maxChainDepth=32, validityByWidth=false and
+    // lanesOverride=16, each of which gives another outcome.
+    VarkaEmitOptions options = VarkaMatrixRuns.BASE
+        .withMaxChainDepth(16).withValidityByWidth(true).withLanesOverride(0);
     // Eight sums: an operand of height 8, past both functions' room (3 and 4).
     String deep = "x + y + x + y + x + y + x + y + x";
     for (String f : List.of("asinh", "acosh")) {

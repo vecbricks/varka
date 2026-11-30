@@ -263,7 +263,7 @@ per fused spelling. An entry absent from the census is out of scope with a recor
 `tan`, `sec`, `csc`, `cot`, `asin`, `acos` and `atan`; `sinh`, `cosh` and `tanh`; `asinh`, `acosh`
 and `atanh`; and `exp`, `expm1`, `cbrt`, `ln`, `log`, `log10`, `log1p`, `log2` and `pow`. The other
 two (`atan2` and `hypot`) decline to the row engine until their ports land. Every math function Varka fuses returns Spark's answer bit for bit. Spark computes `exp`,
-`log`, `pow` and their neighbours with `StrictMath`, fdlibm's answer on every host, and `sin`,
+`log`, `pow` and their neighbours with `StrictMath`, fdlibm's answer on every host (`asinh`, `acosh` and `atanh` compose its `log` and `log1p` with the exact square root, so they too are the same on every host), and `sin`,
 `cos`, `tan`, `sinh`, `cosh`, `tanh` and `cbrt` with `Math`, which Java specifies only to within one ulp of the
 exact result: their last bit is the host JVM's choice inside that bound, and the default
 reproduces that choice rather than relying on the bound. `spark.sql.codegen.varka.math.ulpContract.enabled`, off by default,

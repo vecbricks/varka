@@ -759,7 +759,10 @@ public final class VarkaMathExactSuite {
    * reduction changes, the log family's asymptotes {@code 0.0}, {@code -0.0} and {@code -1.0}, and
    * {@code exp}'s overflow threshold, its subnormal edge and its underflow to zero,
    * {@code tanh}'s saturation at {@code +-22} and {@code sinh}'s and {@code cosh}'s overflow at
-   * {@code +-710.4758600739439}), and NaN payloads of both signs, quiet and signalling.
+   * {@code +-710.4758600739439}, and {@code asinh}'s and {@code acosh}'s {@code 2^28},
+   * {@code 2^-28} and {@code -2.0}; the planted {@code 2^28} test is caught there:
+   * {@code asinh} differs at {@code 2^28} itself, {@code acosh} at the double below it, one of
+   * the 64 neighbours), and NaN payloads of both signs, quiet and signalling.
    */
   static long[] fixedVectors() {
     double[] edges = {0.0, -0.0, 1.0, -1.0, Double.MAX_VALUE, -Double.MAX_VALUE,
@@ -1106,8 +1109,9 @@ public final class VarkaMathExactSuite {
   }
 
   /**
-   * The {@code 2^28} test of {@code asinh} and {@code acosh} one double low: at {@code 2^28}
-   * itself the neighbouring branch answers one step away, which the fixed vectors hold. Those two
+   * The {@code 2^28} test of {@code asinh} and {@code acosh} one double low: {@code asinh}'s
+   * neighbouring branch answers one step away at {@code 2^28} itself and {@code acosh}'s at the
+   * double below it, which the fixed vectors hold through their neighbour windows. Those two
    * must fail them, and every other function must not move.
    */
   @Test
