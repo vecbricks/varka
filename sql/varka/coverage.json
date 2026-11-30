@@ -8342,9 +8342,9 @@
     "operands" : [ "Sinh:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.sinh call, as Spark's code makes",
+    "note" : "exact: a per-lane Math.sinh call, as Spark's code makes; under mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: per-lane Math call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "cosh(x)",
     "executable" : "cosh(x)",
@@ -8355,9 +8355,9 @@
     "operands" : [ "Cosh:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.cosh call, as Spark's code makes",
+    "note" : "exact: a per-lane Math.cosh call, as Spark's code makes; under mathPortCosh, e_cosh.c's sequence as IR nodes, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: per-lane Math call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "tanh(x)",
     "executable" : "tanh(x)",

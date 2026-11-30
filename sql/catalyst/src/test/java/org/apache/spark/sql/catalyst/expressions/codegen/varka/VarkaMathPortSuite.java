@@ -51,6 +51,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtu
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 
 /**
  * The {@code PORT} form's frame and its ports (`VARKA-345.md` 2.2, 2.3, 3.2): the word helpers
@@ -734,6 +735,23 @@ public final class VarkaMathPortSuite {
     }
     // A tree without a port keeps the lane's cap.
     assertEquals(VarkaEmitBudget.MAX_CHAIN_DEPTH, VarkaEmitBudget.chainDepthCap(defaults, X));
+  }
+
+  @Test
+  @DisplayName("sinh's and cosh's ports are Spark's bits on JDK 25 and on no other version")
+  void answersSparksCallIsTheGate() {
+    // Planted JDKs and architectures only: no other test names a JDK number or an architecture.
+    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH)) {
+      assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "amd64"), fn + " on 25, amd64");
+      assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "aarch64"), fn + " on 25, aarch64");
+      assertFalse(VarkaMathPort.answersSparksCall(fn, 26, "amd64"), fn + " on 26, amd64");
+      assertFalse(VarkaMathPort.answersSparksCall(fn, 21, "aarch64"), fn + " on 21, aarch64");
+    }
+    // tanh has no port yet: the gate is closed everywhere.
+    assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 25, "amd64"));
+    assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 25, "aarch64"));
+    assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 26, "amd64"));
+    assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 21, "aarch64"));
   }
 
   @Test

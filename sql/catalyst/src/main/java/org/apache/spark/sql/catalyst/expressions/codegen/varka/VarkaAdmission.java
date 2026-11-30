@@ -30,7 +30,8 @@ import java.util.Set;
  * {@code make_timestamp_ntz} over a date that is not a literal) - are
  * refused on an x86 host whose 64-bit species
  * have two lanes or fewer (VARKA-503, {@link VarkaKernelPlan#admit}). Neither setting is an
- * emit option - neither changes a kernel's bytes -
+ * emit option - neither changes how a tree is emitted, only which trees are built: the second
+ * also keeps a math function's per-lane call where a port's masks would box (VARKA-636) -
  * and the compile at planning, EXPLAIN and the evaluator's compile in a task must admit
  * alike, so both travel with the plan in sql/core's session record, whose
  * {@code VarkaSessionEmit.admission()} every production caller passes. No predicate entry point
@@ -44,7 +45,9 @@ import java.util.Set;
  *        VARKA-612) and the forms of VARKA-710 (a day-time interval divided by a literal whose
  *        reciprocal's denominator is not a power of two, {@code make_timestamp_ntz} over a date
  *        that is not a literal), are left to the row engine; the projection compile reads the
- *        checks through {@code DeclineSink.declinesTwoLaneChecks}
+ *        checks through {@code DeclineSink.declinesTwoLaneChecks}, and the math compiler, which
+ *        keeps the per-lane call of {@code sinh} and {@code cosh} under {@code mathPortSinh} and
+ *        {@code mathPortCosh} where it holds, through {@code DeclineSink.twoLaneMasksFallBack}
  */
 public record VarkaAdmission(Set<VarkaFamily> familiesOff, boolean declineTwoLaneConditions) {
 

@@ -1537,10 +1537,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.EXPM1)))),
       Row("cbrt(x)", "exact: a per-lane Math.cbrt call, the host's answer as Spark's",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.CBRT)))),
-      Row("sinh(x)", "exact: a per-lane Math.sinh call, as Spark's code makes",
-        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.SINH)))),
-      Row("cosh(x)", "exact: a per-lane Math.cosh call, as Spark's code makes",
-        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.COSH)))),
+      Row("sinh(x)", "exact: a per-lane Math.sinh call, as Spark's code makes; under "
+        + "mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25",
+        math = Some(MathCell(exactForms(2), portArm = true,
+          operator = Some(VarkaMathBinding.Operator.SINH)))),
+      Row("cosh(x)", "exact: a per-lane Math.cosh call, as Spark's code makes; under "
+        + "mathPortCosh, e_cosh.c's sequence as IR nodes, the same bits on JDK 25",
+        math = Some(MathCell(exactForms(2), portArm = true,
+          operator = Some(VarkaMathBinding.Operator.COSH)))),
       Row("tanh(x)", "exact: a per-lane Math.tanh call, the host's answer as Spark's",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.TANH)))),
       Row("ln(x)", "exact: a per-lane StrictMath.log call, null at x <= 0.0 by Java's <=, "
@@ -2171,6 +2175,27 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // No operator, so no contract entry a later row commits can change the rendering.
     assert(MathCell(exactForms(1), portArm = true).render ===
       "exact: fdlibm port emitted as IR; port arm: fdlibm emitted as IR")
+  }
+
+  test("a math row names a port arm exactly when its port flag builds the port") {
+    // The port's trees read a lane's bits (ReinterpretLane), which no call form holds. With every
+    // port flag on, a row whose cell names the arm must compile to one, and no other math row may.
+    // The compiler builds a port only where it is Spark's bits on this JVM (the gate), so where
+    // the gate is closed no row may build one.
+    val gateOpen = VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.SINH) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.COSH)
+    val ports = VarkaEmitOptions.DEFAULTS.withMathPortSinh(true).withMathPortCosh(true)
+    def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
+      VarkaVectorIR.childrenOf(ir).exists(holdsPort)
+    val findings = families.filterNot(_.predicates).flatMap(_.rows).filter(_.math.isDefined)
+      .flatMap { row =>
+        val built = VarkaExpressionCompiler.compile(Seq(out(expressionOf(row))), columns, ports)
+          .toScala.exists(_.outputs.asScala.exists(holdsPort))
+        val expected = row.math.get.portArm && gateOpen
+        if (built == expected) None
+        else Some(s"${row.sql}: port arm ${row.math.get.portArm}, port built $built")
+      }
+    assert(findings.isEmpty, findings.mkString("\n  "))
   }
 
   test("every operand the compiler builds in a restricted position is one the position admits") {

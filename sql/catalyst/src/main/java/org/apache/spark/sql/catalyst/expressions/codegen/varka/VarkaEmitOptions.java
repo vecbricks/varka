@@ -590,6 +590,18 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        compare. False, the shuffle, is the default; true is the arm kept to be measured
  *        against it. Either declines exactly the batches with a valid slot whose high word is not
  *        its low word's sign.
+ * @param mathPortSinh whether the compiler builds {@code sinh} as its fdlibm port,
+ *        {@code VarkaMathPort.sinh}: {@code e_sinh.c}'s sequence as ordinary IR nodes inline in
+ *        the kernel, rather than a per-lane {@code Math.sinh} call. Both are {@code Math.sinh}'s
+ *        bits wherever the compiler builds the port, JDK 25, where {@code Math.sinh} is
+ *        {@code StrictMath}'s fdlibm. Read by the compiler when it builds the node, never by the
+ *        emitter, so the two forms are two trees and key apart by construction. False, the
+ *        default, the call, until the port measures faster on the EPYC runners; the compiler
+ *        keeps the call where the port would box, not fit the budgets, or not be Spark's bits
+ *        ({@code VARKA-357.md} 12.3.4). One flag per built port, not a set of functions (the
+ *        owner, 22 November 2026).
+ * @param mathPortCosh the same for {@code cosh}: {@code VarkaMathPort.cosh}, {@code e_cosh.c}'s
+ *        sequence as IR nodes, in place of the per-lane {@code Math.cosh} call.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -655,7 +667,9 @@ public record VarkaEmitOptions(
     boolean uncountedMainLoop,
     int chainCapLongBits,
     DecimalLoad decimalLoad,
-    boolean decimalCheckShuffleFree) {
+    boolean decimalCheckShuffleFree,
+    boolean mathPortSinh,
+    boolean mathPortCosh) {
 
   /**
    * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -924,7 +938,7 @@ public record VarkaEmitOptions(
           false, false, false, DecimalStore.REARRANGE, WideConversionForm.XOR_SPLIT, false,
           NarrowConversionForm.ROUND_TO_ODD, false, NarrowGroupStore.MASKED, FloatingFault.NONE,
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
-          false);
+          false, false, false);
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {
@@ -1071,6 +1085,8 @@ public record VarkaEmitOptions(
       b.chainCapLongBits = chainCapLongBits;
       b.decimalLoad = decimalLoad;
       b.decimalCheckShuffleFree = decimalCheckShuffleFree;
+      b.mathPortSinh = mathPortSinh;
+      b.mathPortCosh = mathPortCosh;
     return b;
   }
 
@@ -1140,6 +1156,8 @@ public record VarkaEmitOptions(
     private int chainCapLongBits;
     private DecimalLoad decimalLoad;
     private boolean decimalCheckShuffleFree;
+    private boolean mathPortSinh;
+    private boolean mathPortCosh;
 
     private Builder() {
     }
@@ -1464,6 +1482,16 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder mathPortSinh(boolean port) {
+      this.mathPortSinh = port;
+      return this;
+    }
+
+    public Builder mathPortCosh(boolean port) {
+      this.mathPortCosh = port;
+      return this;
+    }
+
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
           groupBudget, fusedCeiling, cse, shareChronoPrefix, denseValidityOnce,
@@ -1482,7 +1510,7 @@ public record VarkaEmitOptions(
           mathUlpContract,
           narrowGroupStore,
           floatingFault, intervalFault, maxChainDepth, uncountedMainLoop, chainCapLongBits,
-          decimalLoad, decimalCheckShuffleFree);
+          decimalLoad, decimalCheckShuffleFree, mathPortSinh, mathPortCosh);
     }
   }
 
@@ -1505,6 +1533,14 @@ public record VarkaEmitOptions(
 
   public VarkaEmitOptions withMaxChainDepth(int depth) {
     return toBuilder().maxChainDepth(depth).build();
+  }
+
+  public VarkaEmitOptions withMathPortSinh(boolean port) {
+    return toBuilder().mathPortSinh(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortCosh(boolean port) {
+    return toBuilder().mathPortCosh(port).build();
   }
 
   public VarkaEmitOptions withChainCapLongBits(int bits) {

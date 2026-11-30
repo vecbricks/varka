@@ -40,6 +40,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.WideConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
@@ -709,7 +710,19 @@ public sealed interface VarkaEmitOption
       new Flag("decimalCheckShuffleFree", Reason.MACHINE, false,
           VarkaEmitOptions::decimalCheckShuffleFree, Builder::decimalCheckShuffleFree,
           new FlagTag("decimalCheckShuffleFree", true), Subject.DEFAULTS,
-          Optional.of(DecimalColumn.class)));
+          Optional.of(DecimalColumn.class)),
+      // Machine choices (VARKA-357.md 12.1): sinh's and cosh's fdlibm ports as IR or their
+      // per-lane calls, both Math's bits on JDK 25, whichever measures faster on the host. One
+      // flag per port. The compiler reads each where it builds the function's MathUnary, so
+      // each is read by that node kind alone, and the option matrix runs it as a node the
+      // compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Their tags keep the default's
+      // rendering empty.
+      new Flag("mathPortSinh", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortSinh, Builder::mathPortSinh,
+          new FlagTag("portSinh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortCosh", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortCosh, Builder::mathPortCosh,
+          new FlagTag("portCosh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)));
 
   /** The option with this name. */
   static VarkaEmitOption named(String name) {
