@@ -1223,7 +1223,7 @@ word for word from `6476788b31a`; both hunks of `VarkaProofFiles` applied clean.
 divisors (15 minutes, 30, seven hours) are in `LONG_DIVISORS` and, until 339d2, in
 `PROVEN_ONLY`. `long_divide.smt2` was regenerated: 2841 checks. Under the pinned solvers on
 the laptop: Z3 144 s, cvc5 43 s, both `holds`. Suites: `VarkaDivisorProofSuite` and
-`VarkaProofFilesSuite` green. The planted fault (`lit(-window)`) fails under cvc5 as the sheet says; reverted.
+`VarkaProofFilesSuite` green. The planted fault (`lit(-window)`) fails under cvc5 as the sheet says (`unsat` where `sat` was expected); Z3 was not run on it. Reverted.
 
 ### Decisions taken while the owner was away (20 November 2026)
 

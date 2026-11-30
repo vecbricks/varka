@@ -490,8 +490,10 @@ final class VarkaProofFiles {
   /**
    * {@code time_bucket}'s remainder {@code r = floorMod(x, b)} of the difference {@code x} of an
    * NTZ count and the origin, in the three forms {@code VarkaTimeCompiler.bucketStart} builds
-   * (VARKA-339, `VARKA-339.md` 2.5), each at the coverage table's widths and the integer identity
-   * only, the divisions being the sections' above. A width that divides a day: the time of day
+   * (VARKA-339, {@code VARKA-339.md} 2.5), each at sample widths (15 minutes, seven hours, and
+   * 7, 30 and 365 days) and the integer identity only; the divisions are exact by the sections'
+   * above where the width's divisor is in {@code LONG_DIVISORS}, and by {@code ConstDivide}'s
+   * bound otherwise. A width that divides a day: the time of day
    * {@code r1 = floorMod(x, D)} (proven above) less its truncating quotient by {@code b} times
    * {@code b}. Whole days {@code n}: the day {@code q1 = floorDiv(x, D)} moved down by
    * {@code n - 1} when negative, so the truncating division by {@code n} is
