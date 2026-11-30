@@ -194,12 +194,12 @@ public final class VarkaDecimalInSuite {
   }
 
   @Test
-  @DisplayName("a common type past 18 digits fuses over the value's two words, and declines "
-      + "naming rows 359 and 360 where the value is rescaled into it")
+  @DisplayName("a common type past 18 digits fuses over the value's two words, the value "
+      + "rescaled into it by a constant WideMul included")
   void wideCommonType() {
     List<Attribute> eighteen = columns(new DecimalType(18, 0));
-    String rescaled = decline(VarkaSqlResolve.parse("a IN (0.5, 1)", seq(eighteen)), eighteen);
-    assertTrue(rescaled.contains("359") && rescaled.contains("360"), rescaled);
+    assertEquals("fused", decline(VarkaSqlResolve.parse("a IN (0.5, 1)", seq(eighteen)),
+        eighteen, VarkaDecimalPairSuite.DEEP));
     List<Attribute> twenty = columns(new DecimalType(20, 2));
     assertEquals("fused",
         decline(VarkaSqlResolve.parse("a IN (0.50, 1.00)", seq(twenty)), twenty));
@@ -274,8 +274,13 @@ public final class VarkaDecimalInSuite {
   }
 
   private static String decline(Expression e, List<Attribute> columns) {
+    return decline(e, columns, VarkaMatrixRuns.BASE);
+  }
+
+  private static String decline(Expression e, List<Attribute> columns,
+      VarkaEmitOptions options) {
     List<VarkaConjunctSpec> specs = VarkaExpressionCompiler.explainPredicate(e, seq(columns),
-        VarkaMatrixRuns.BASE, VarkaAdmission.NO_HOST_REFUSAL);
+        options, VarkaAdmission.NO_HOST_REFUSAL);
     assertEquals(1, specs.size(), () -> "the specs: " + specs);
     return specs.get(0).decline().map(d -> d.reason()).orElse("fused");
   }

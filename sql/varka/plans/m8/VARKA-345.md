@@ -1594,12 +1594,17 @@ asks it of every port, so it is done, by the lead (11.6). One question is left.
 ### 11.8 Outcome of the parts of this section
 
 To be written by each part. 345e opens row 345's text in `PLAN.md` with: "**Started** (*<date>*:
-345e built on `varka-345e-log1p-r2`, PR #<n> open: `log1p`'s port, `VarkaMathPort.log1p`, bit for
+345e built on `varka-345e-log1p-r2`, PR #1877 open: `log1p`'s port, `VarkaMathPort.log1p`, bit for
 bit `StrictMath.log1p` and `vfdlibm` 0.2.0 at 2, 4 and 8 lanes; five ports exist; left: the binding
 check's runs recorded, 345f)"; the lead writes "merged as #<n>" in place of "PR #<n> open" at the
 merge. The lead adds two lines: the summary of the 512-bit run of `VarkaMathPortSuite` on 345e's
 head (11.3, command 2), and the count of fused multiply-add instructions in the five ports' loops
 (11.6, item 2).
+
+**345e (29 November 2026).** Built on `varka-345e-log1p-r2`: the branch's two
+code files, `VarkaMathPort.java` and `VarkaMathPortSuite.java`, taken as they were (B0 held: the
+files had not moved). The 512-bit run and the fused-multiply-add count are the lead's and are
+not written here yet.
 
 ### 11.9 What in this plan and in the row's note is stale against the tree
 

@@ -84,6 +84,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
@@ -224,6 +225,8 @@ final class Slots {
 
   /** The scratch local of a {@link CanonicalFloat}: its operand, read by the add and the test. */
   final Map<VarkaVectorIR, int[]> canonTmp = new HashMap<>();
+  /** The scratch locals of a {@link MathFinish}: its calling lanes, then its two operands. */
+  final Map<VarkaVectorIR, int[]> finishTmp = new HashMap<>();
   /** Per DayOfWeek/WeekDay/NextDay: {@code emitFloorMod7}'s own original-value and fold
    * temporaries. NextDay needs no third slot for the date it reuses after the mod - its
    * emitValue arm keeps that copy on the operand stack instead (dup/swap). */
@@ -1090,6 +1093,12 @@ final class Slots {
           if (node instanceof CanonicalFloat) {
             s.canonTmp.put(node, new int[] {slot++});
           }
+          // A finish keeps its calling lanes (a long, two slots) and its two operands (two
+          // references); its vector rides on the stack.
+          if (node instanceof MathFinish) {
+            s.finishTmp.put(node, new int[] {slot, slot + 2, slot + 3});
+            slot += 4;
+          }
           // The multiply-high form reads its dividend three times - two halves and the sign
           // bit - so it parks the vector in one slot rather than juggling the stack.
           if (node instanceof ConstDivide n
@@ -1767,6 +1776,9 @@ final class Slots {
         case MathUnary x -> { }
         case Fma x -> { }
         case MathBinary x -> { }
+        // The finish ANDs the vector's word with the known-true word of its condition to pick
+        // the lanes it calls, so the vector's word has to survive.
+        case MathFinish x -> demand(analysis.wordOwner.get(x.vector()));
         case RoundToIntegral x -> { }
         case RoundToScale x -> { }
         case CanonicalFloat x -> { }

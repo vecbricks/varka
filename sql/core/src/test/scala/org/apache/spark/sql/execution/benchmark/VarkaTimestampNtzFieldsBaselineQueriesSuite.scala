@@ -150,7 +150,7 @@ class VarkaTimestampNtzFieldsBaselineQueriesSuite extends QueryTest with VarkaSh
       assert(long("ntz_nulls") === rows / 10 && long("tm_nulls") === rows / 10)
       assert(long("d_nulls") === rows / 10 && long("tm_and_d_nulls") === 0)
 
-      for (s <- sections().asScala) {
+      for (s <- sections(false).asScala) {
         withClue(s.title) {
           val schema = spark.sql(s.query).schema
           assert(schema.map(f => f.name -> f.dataType) === Seq("v" -> s.resultType))
@@ -164,7 +164,8 @@ class VarkaTimestampNtzFieldsBaselineQueriesSuite extends QueryTest with VarkaSh
   test("a section of the TIMESTAMP_NTZ fields baseline fuses only when it is listed",
       PinsDefaults) {
     // The listing holds with the two-lane condition refusal (VARKA-503) off, as the shared
-    // sessions leave it, and on, as the benchmark's 128-bit companion runs, so both are checked.
+    // sessions leave it, and on, as the benchmark's 128-bit companion runs, so both are checked;
+    // the list differs by make_timestamp_ntz(d, tm) (VARKA-710).
     assume(VarkaSqlBenchmarkBase.fuseCheck(),
       s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")
     withView(tableSql(100)) {
@@ -177,7 +178,7 @@ class VarkaTimestampNtzFieldsBaselineQueriesSuite extends QueryTest with VarkaSh
         // the refusal off: the setting took effect, or the sections were not checked under it.
         assert(VarkaSqlBenchmarkBase.fusedPlan(varkaSpark,
           s"SELECT ntz FROM $VIEW WHERE ntz < ntzn").isPresent === !declines)
-        for (s <- sections().asScala) {
+        for (s <- sections(declines).asScala) {
           withClue(s"${s.title}, refusal $declines") {
             val fusion = if (s.fuses) Fusion.WHOLE else Fusion.NONE
             VarkaSqlBenchmarkBase.requireSection(varkaSpark, s.title, s.query, fusion)
@@ -209,7 +210,7 @@ class VarkaTimestampNtzFieldsBaselineQueriesSuite extends QueryTest with VarkaSh
     val table = (columns ++ columns.map(c => s"case when id >= 2 then null else $c end as ${c}n"))
       .mkString("select ", ", ", s" from ($rowsSql)")
     withView(table) {
-      for (s <- sections().asScala) {
+      for (s <- sections(false).asScala) {
         withClue(s.title) {
           val nulls = answerOnBoth(s).count(_.isNullAt(0))
           assert(nulls === (if (s.nullColumns > 0) 2 else 0))

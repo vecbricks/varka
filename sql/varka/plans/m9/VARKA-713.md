@@ -65,7 +65,8 @@ beside each results file (`benchmark.yml:407-447`) whose `cpu:` line is read fro
 `/proc/cpuinfo`, which an aarch64 kernel does not have: both committed Arm provenance files hold
 `cpu:` and spaces alone, and the harness prints `Unknown processor` in each section. The CPU is
 the probe's annotation, as row 584's record took it. Row 689's part c premise (`VARKA-689.md`
-section 3, fact 10) greps that `cpu:` line as it is, so this row does not change it (question 4).
+section 3, fact 10) greps that `cpu:` line as it is, so this row does not change it; row 714
+does, after that part (question 4).
 
 **4. Where the files go.** `dev/varka_bench_sections.py restore` splices only into a runner file
 of a CPU in its `RUNNER_SLUGS`, which holds the EPYC 7763 alone (`:147`), and refuses a run of a
@@ -190,8 +191,8 @@ when the reading asks for it, and none is built here.
 | every fused section `win` or `clear` | not run | Nothing. G7 holds on the N2 for every shape read; the record says so in row 713's state. The `TWO_LANE_*` reasons' "on an x86 host" stays true. |
 | a section `tie` | `win`, `clear` or `tie` | Nothing: a tie is not "slower" (G7), and a decline would trade nothing for nothing. |
 | a section `loss` | `loss` too | A later row adds an aarch64 arm to the refusal of that section's family alone, at the site that declines it on x86 (`hostRefusal`'s kind, or the `declinesTwoLaneChecks` site), keyed by `VarkaHostIsa.Reading.arch()` (it has `x86()` and no aarch64 test yet), with its own reason text, a test on a planted aarch64 reading, and the class's section list taking it, as row 612's did. |
-| a section `loss` | `win`, `clear` or `tie` | The owner's (question 3): the shape loses on the free runner and not on the host Spark users rent. Recommended: no decline, and a note in the class's javadoc; a decline by CPU part would need a key no Varka code has. |
-| any | `loss` on a shape the N2 scored `win` or `clear` | The same as row 3, read on the V2 alone: a later row declines it on aarch64 if the owner wants the V2 to decide (question 3). |
+| a section `loss` | `win`, `clear` or `tie` | No decline: the V2 decides (question 3, answered), and the shape loses on the free runner alone, not on the host Spark users rent. A note in the class's javadoc says so; a decline by CPU part would need a key no Varka code has. |
+| any | `loss` on a shape the N2 scored `win` or `clear` | The same as row 3, read on the V2 alone: a later row declines it on aarch64, since the V2 decides (question 3). |
 
 A family is the reason that declines a section on x86: one of `TWO_LANE_CONDITION_REASON`,
 `TWO_LANE_DECIMAL_VALUE_REASON`, `TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON`, `TWO_LANE_CHECK_REASON`,
@@ -200,13 +201,15 @@ family from the class's section list when the later row is filed.
 
 The 1.3X rule ties in through the verdicts: a gain under 1.3X is stated from the minimums of two
 runs, never one, and a ratio within `n` of 1 is called a tie and not a gain or a loss. Row 680's
-gate is the EPYC 7763's; an Arm gate is not this row's (question 5).
+gate is the EPYC 7763's, and takes no Arm arm unless this row reads a `loss` (question 5); a loss
+puts that arm to row 680's plan.
 
 ### 3.4 What is deliberately unchanged
 
 - Every compiler arm, the refusal and the session's default: this row emits nothing.
 - `benchmark.yml`'s provenance `cpu:` line on aarch64 (2, item 3): row 689's part c greps it as
-  it is; changing it is question 4.
+  it is; row 714 changes it after that part (question 4), and until then 3.1's hand line names
+  the CPU.
 - The x86 files of the nine classes, and row 584's Arm file.
 - The zone conversions' Arm reading: row 689's part d, over classes this row does not run.
 - The option matrix's `isa=arm` platform, which checks the answers, not the speed.
@@ -598,6 +601,12 @@ spelling, and section 9 names the row of 3.3 that follows.
 Not built.
 
 ## 10. Questions for the owner
+
+*Answered by the owner on 29 November 2026:* (1) all nine classes; (2) two runs from the start;
+(3) where the N2 and the V2 disagree, the V2 (Graviton4) decides; (4) yes, the blank `cpu:` line
+of an Arm run's provenance is fixed in a row of its own, row 714 of `m9/PLAN.md`; (5) no Arm arm
+for row 680's gate until this row shows a loss. 3.3 and 3.4 now say so; the questions stay as
+they were asked.
 
 1. **The nine classes.** Recommended: all nine, the conditions of rows 503, 596 and 359 with the
    checks of rows 104, 612 and 710 and the decimal casts, since each is a `TWO_LANE_*` shape that

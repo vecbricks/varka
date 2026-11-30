@@ -276,6 +276,12 @@ public final class VarkaCanonicalIr {
       case "math" -> new MathUnary(MathFn.valueOf(parts[1]), node());
       case "fma" -> new Fma(node(), node(), node());
       case "math2" -> new MathBinary(MathFn.valueOf(parts[1]), node(), node());
+      case "finish" -> {
+        VarkaVectorIR vector = node();
+        Cond rare = cond();
+        VarkaVectorIR left = node();
+        yield new MathFinish(MathFn.valueOf(parts[1]), rare, vector, left, node());
+      }
       case "round" -> new RoundToIntegral(RoundMode.valueOf(parts[1]), node());
       case "roundScale" -> new RoundToScale(ScaleMode.valueOf(parts[1]),
           Integer.parseInt(parts[2]), node(), ScaleOut.valueOf(parts[3]));

@@ -141,6 +141,12 @@ public final class VarkaReproductionSuite {
         // A two-operand per-lane math call over two double columns (VARKA-358).
         new VarkaVectorIR.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
             new ColumnRef(2, LaneType.DOUBLE)),
+        // A vector finished per lane by the two-operand call (VARKA-358).
+        new VarkaVectorIR.MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT,
+            new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(2, LaneType.DOUBLE)),
+            new VarkaVectorIR.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
+                new ColumnRef(2, LaneType.DOUBLE)),
+            new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(2, LaneType.DOUBLE)),
         // The rint construction's node over a double column (VARKA-344).
         new VarkaVectorIR.RoundToIntegral(VarkaVectorIR.RoundMode.RINT,
             new ColumnRef(0, LaneType.DOUBLE)),

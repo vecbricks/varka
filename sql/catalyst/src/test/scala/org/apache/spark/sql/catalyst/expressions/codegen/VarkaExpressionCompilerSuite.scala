@@ -3701,6 +3701,54 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(reasons(MultiplyDTInterval(SubtractTimestamps(ntz, ntz), Literal(1)), twoLane).isEmpty)
   }
 
+  test("a day-time quotient by a divisor that is not a power of two and " +
+      "make_timestamp_ntz over a date decline on a two-lane host") {
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), withLong, VarkaEmitOptions.DEFAULTS,
+        admission).asScala.values.map(_.reason).toSeq
+    def dec(v: String): Literal = Literal(BigDecimal(v))
+    // A divisor, integral or decimal, whose reciprocal in lowest terms has a denominator that
+    // is not a power of two divides by a long constant twice: 1 / 24.0 is 1 / 24, 1 / 1.5 is
+    // 2 / 3 and 1 / 2.5 is 2 / 5.
+    val divides = Seq(DivideDTInterval(dt, Literal(24)),
+      DivideDTInterval(dt, Literal(-24.toShort)), DivideDTInterval(dt, Literal(3)),
+      DivideDTInterval(dt, Literal(86400000000L)), DivideDTInterval(dt, dec("24.0")),
+      DivideDTInterval(dt, dec("1.5")), DivideDTInterval(dt, dec("2.5")))
+    for (e <- divides) {
+      assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_DAY_TIME_DIVIDE_REASON), e)
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+    // A power of two, one among them and 1 / 2.0 = 1 / 2, divides once; the products are
+    // twoLaneMeasured's. All fuse.
+    val fused = Seq(DivideDTInterval(dt, Literal(1)), DivideDTInterval(dt, Literal(2)),
+      DivideDTInterval(dt, Literal(-1024.toShort)), DivideDTInterval(dt, dec("2.0")),
+      DivideDTInterval(dt, dec("-4.00")), MultiplyDTInterval(dt, dec("1.5")),
+      MultiplyDTInterval(dt, Literal(1)))
+    for (e <- fused) {
+      assert(reasons(e, twoLane).isEmpty, e)
+    }
+    // A divisor that does not divide a day, -1, or one under one in magnitude, 0.5 (whose
+    // reciprocal 2 / 1 would fuse), keeps its own reason at both widths.
+    for (e <- Seq(DivideDTInterval(dt, Literal(7)), DivideDTInterval(dt, Literal(-1)),
+        DivideDTInterval(dt, dec("0.5")))) {
+      val old = reasons(e, VarkaAdmission.NO_HOST_REFUSAL)
+      assert(old.size === 1 && reasons(e, twoLane) === old, e)
+    }
+    val column = MakeTimestampNTZ(d, t6)
+    assert(reasons(column, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON))
+    assert(reasons(column, VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
+    // The form a rewritten CAST(time AS TIMESTAMP_NTZ) takes: a date literal fuses at both
+    // widths. A literal day whose midnight is not a long keeps its own reason at both.
+    val literal = MakeTimestampNTZ(Literal.create(18000, DateType), t6)
+    assert(reasons(literal, twoLane).isEmpty)
+    assert(reasons(literal, VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
+    val outOfRange = MakeTimestampNTZ(Literal.create(Int.MaxValue, DateType), t6)
+    val old = reasons(outOfRange, VarkaAdmission.NO_HOST_REFUSAL)
+    assert(old.size === 1 && reasons(outOfRange, twoLane) === old)
+    assert(old.head != VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON)
+  }
+
   test("a two-lane admission refuses a checked bigint and a decimal boolean in one projection") {
     // The two refusals share the session's one setting but reach the projection compile by two
     // roads: the checked operation through the entry pass's decline sink (VARKA-104), the
