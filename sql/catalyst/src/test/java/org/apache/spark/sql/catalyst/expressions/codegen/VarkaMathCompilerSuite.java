@@ -231,11 +231,17 @@ public final class VarkaMathCompilerSuite {
   }
 
   // -------------------------------------------------------------------------------------------
-  // sinh's and cosh's port arms (mathPortSinh, mathPortCosh)
+  // the port arms of sinh, cosh and tanh (mathPortSinh, mathPortCosh, mathPortTanh)
   // -------------------------------------------------------------------------------------------
 
-  /** The functions that have a port flag. */
+  /**
+   * The functions whose port is Spark's bits on every host a JDK 25 runs on, which the tests of
+   * the port's form assume; {@code tanh}'s is Spark's on aarch64 alone.
+   */
   private static final List<MathFn> PORTED = List.of(MathFn.SINH, MathFn.COSH);
+
+  /** The functions that have a port flag. */
+  private static final List<MathFn> FLAGGED = List.of(MathFn.SINH, MathFn.COSH, MathFn.TANH);
 
   private static String name(MathFn fn) {
     return fn.name().toLowerCase(Locale.ROOT);
@@ -248,7 +254,12 @@ public final class VarkaMathCompilerSuite {
 
   /** The options with only {@code fn}'s port flag on. */
   private static VarkaEmitOptions flagOn(VarkaEmitOptions options, MathFn fn, boolean on) {
-    return fn == MathFn.SINH ? options.withMathPortSinh(on) : options.withMathPortCosh(on);
+    return switch (fn) {
+      case SINH -> options.withMathPortSinh(on);
+      case COSH -> options.withMathPortCosh(on);
+      case TANH -> options.withMathPortTanh(on);
+      default -> throw new IllegalArgumentException("no port flag of " + fn);
+    };
   }
 
   /**
@@ -265,6 +276,7 @@ public final class VarkaMathCompilerSuite {
         .withCse(true)
         .withMathPortSinh(false)
         .withMathPortCosh(false)
+        .withMathPortTanh(false)
         .withLanesOverride(base.lanesOverride() == 1 || base.lanesOverride() == 2
             ? 0 : base.lanesOverride());
   }
@@ -323,10 +335,10 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("under its flag sinh or cosh compiles to its fdlibm port where the port is "
-      + "Spark's bits, and without it to the call; each flag builds its own function's port")
+  @DisplayName("under its flag sinh, cosh or tanh compiles to its fdlibm port where the port is "
+      + "Spark's bits, and without it to the call")
   void portFlagSelectsTheForm() {
-    for (MathFn fn : PORTED) {
+    for (MathFn fn : FLAGGED) {
       for (String sql : shapes(fn)) {
         CompiledVarkaProjection on = compiled(sql, flagOn(portBase(), fn, true),
             VarkaAdmission.NO_HOST_REFUSAL).orElseThrow(() -> new AssertionError(sql));
@@ -335,10 +347,6 @@ public final class VarkaMathCompilerSuite {
         assertEquals(!port, holds(on.outputs(), n -> callOf(n, fn)), sql);
         assertCall(fn, sql, flagOn(portBase(), fn, false), VarkaAdmission.NO_HOST_REFUSAL);
       }
-      // The other function's flag leaves this one on its call.
-      MathFn other = fn == MathFn.SINH ? MathFn.COSH : MathFn.SINH;
-      assertCall(fn, name(fn) + "(x)", flagOn(portBase(), other, true),
-          VarkaAdmission.NO_HOST_REFUSAL);
     }
   }
 
@@ -388,11 +396,16 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("tanh keeps its call under the sinh and cosh flags")
-  void tanhIgnoresTheSinhAndCoshFlags() {
-    VarkaEmitOptions options = portBase().withMathPortSinh(true).withMathPortCosh(true);
-    for (String sql : List.of("tanh(x)", "tanh(x) * 2.0D + 1.0D")) {
-      assertCall(MathFn.TANH, sql, options, VarkaAdmission.NO_HOST_REFUSAL);
+  @DisplayName("each port flag builds only its own function's port")
+  void eachFlagBuildsOnlyItsOwnPort() {
+    for (MathFn flag : FLAGGED) {
+      for (MathFn fn : FLAGGED) {
+        if (fn != flag) {
+          for (String sql : shapes(fn)) {
+            assertCall(fn, sql, flagOn(portBase(), flag, true), VarkaAdmission.NO_HOST_REFUSAL);
+          }
+        }
+      }
     }
   }
 }

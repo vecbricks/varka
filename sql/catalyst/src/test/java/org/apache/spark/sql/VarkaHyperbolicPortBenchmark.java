@@ -53,15 +53,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 
 /**
- * What Varka's fdlibm ports of {@code sinh} and {@code cosh} are worth in speed against the
- * per-lane calls Varka emits without them (row 357, part 357b3): four arms over the same inputs,
- * so the tables compare speed only.
+ * What Varka's fdlibm ports of {@code sinh}, {@code cosh} and {@code tanh} are worth in speed
+ * against the per-lane calls Varka emits without them (row 357, parts 357b3 and 357b5): four
+ * arms over the same inputs, so the tables compare speed only.
  *
  * <ul>
  *   <li>{@code Math.<fn>, one call per row}: the call Spark's row path makes for each row, in a
  *       plain loop. It is the first case of every table, so the {@code Relative} column reads
  *       against it.</li>
- *   <li>{@code vfdlibm 0.2.0 VFdlibm.<fn>, one call per vector}: the library's public entry over
+ *   <li>{@code vfdlibm 0.3.2 VFdlibm.<fn>, one call per vector}: the library's public entry over
  *       the same buffer. It finishes the lanes outside its common range with one
  *       {@code StrictMath} call each, so a vector holding such a lane costs more.</li>
  *   <li>{@code Varka kernel, the per-lane call}: {@code new MathUnary(MathFn.SINH, x)} emitted
@@ -104,9 +104,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
  * agree (both are {@code Math.<fn>}), and {@code StrictMath.<fn>} per row (computed once, not
  * timed), {@code vfdlibm} and the port kernel must agree; any difference inside a group fails
  * the run, as does an invalid kernel row. Then a note per table says on how many rows the two
- * groups differ: 0 is the expected reading on JDK 25, where {@code Math.sinh} and
- * {@code Math.cosh} delegate to {@code StrictMath}, and it is a reading, not a check, since
- * another JDK may give another count. After the table, notes record the bytes each arm allocated
+ * groups differ: 0 is the expected reading on JDK 25 for {@code sinh} and {@code cosh}, where
+ * {@code Math.sinh} and {@code Math.cosh} delegate to {@code StrictMath}, and for {@code tanh}
+ * on aarch64, where {@code Math.tanh} is fdlibm; on x86 {@code Math.tanh} is Intel's stub, and
+ * its count of rows is not 0. It is a reading, not a check, since another JDK may give another
+ * count. After the table, notes record the bytes each arm allocated
  * in a warmed pass, the least of several, and each kernel's tier state as
  * {@link VarkaTierWitness} read it after the settle. A vector arm that allocates is boxing its
  * vectors, but not always the harness's doing: at two 64-bit lanes on x86 the JVM lowers no
@@ -148,7 +150,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
   /** The vfdlibm release the labels name; setup checks the jar on the classpath is this one. */
-  static final String VFDLIBM_VERSION = "0.2.0";
+  static final String VFDLIBM_VERSION = "0.3.2";
 
   /** The JVM flag that inlines vfdlibm's bodies into the library arm's loops. */
   static final String INLINE_FLAG = "-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*";
@@ -186,8 +188,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   /** Passes of each per-row and library loop over each class before any table is timed. */
   private static final int WARM_ROUNDS = 200;
 
-  /** The two functions; the per-row and library arms switch on it outside their loops. */
-  private enum Fn { SINH, COSH }
+  /** The three functions; the per-row and library arms switch on it outside their loops. */
+  private enum Fn { SINH, COSH, TANH }
 
   /** A class of inputs: its label, as a table's title holds it, and its rows. */
   record Inputs(String label, double[] xs) {}
@@ -227,7 +229,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   }
 
   /**
-   * The three classes, the same for both functions. Package-visible:
+   * The three classes, the same for every function. Package-visible:
    * {@code VarkaStackSweepBenchmark} sweeps the same classes.
    */
   static List<Inputs> inputs() {
@@ -296,6 +298,13 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     }
   }
 
+  private static void mathTanh(MemorySegment in, MemorySegment out) {
+    for (int i = 0; i < BUFFER_ROWS; i++) {
+      long at = i * 8L;
+      out.set(ValueLayout.JAVA_DOUBLE, at, Math.tanh(in.get(ValueLayout.JAVA_DOUBLE, at)));
+    }
+  }
+
   private static void strictSinh(MemorySegment in, MemorySegment out) {
     for (int i = 0; i < BUFFER_ROWS; i++) {
       long at = i * 8L;
@@ -307,6 +316,13 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     for (int i = 0; i < BUFFER_ROWS; i++) {
       long at = i * 8L;
       out.set(ValueLayout.JAVA_DOUBLE, at, StrictMath.cosh(in.get(ValueLayout.JAVA_DOUBLE, at)));
+    }
+  }
+
+  private static void strictTanh(MemorySegment in, MemorySegment out) {
+    for (int i = 0; i < BUFFER_ROWS; i++) {
+      long at = i * 8L;
+      out.set(ValueLayout.JAVA_DOUBLE, at, StrictMath.tanh(in.get(ValueLayout.JAVA_DOUBLE, at)));
     }
   }
 
@@ -326,10 +342,19 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     }
   }
 
+  private static void libraryTanh(MemorySegment in, MemorySegment out) {
+    for (int i = 0; i < BUFFER_ROWS; i += SPECIES.length()) {
+      long at = i * 8L;
+      VFdlibm.tanh(DoubleVector.fromMemorySegment(SPECIES, in, at, ORDER))
+          .intoMemorySegment(out, at, ORDER);
+    }
+  }
+
   private static void math(Fn fn, Buffers b) {
     switch (fn) {
       case SINH -> mathSinh(b.in(), b.math());
       case COSH -> mathCosh(b.in(), b.math());
+      case TANH -> mathTanh(b.in(), b.math());
     }
   }
 
@@ -337,6 +362,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     switch (fn) {
       case SINH -> strictSinh(b.in(), b.strict());
       case COSH -> strictCosh(b.in(), b.strict());
+      case TANH -> strictTanh(b.in(), b.strict());
     }
   }
 
@@ -344,6 +370,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     switch (fn) {
       case SINH -> librarySinh(b.in(), b.library());
       case COSH -> libraryCosh(b.in(), b.library());
+      case TANH -> libraryTanh(b.in(), b.library());
     }
   }
 
@@ -410,9 +437,14 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       root = switch (fn) {
         case SINH -> port.sinh(x);
         case COSH -> port.cosh(x);
+        case TANH -> port.tanh(x);
       };
     } else {
-      root = new MathUnary(fn == Fn.SINH ? MathFn.SINH : MathFn.COSH, x);
+      root = new MathUnary(switch (fn) {
+        case SINH -> MathFn.SINH;
+        case COSH -> MathFn.COSH;
+        case TANH -> MathFn.TANH;
+      }, x);
     }
     long[] lits = table.values();
     int id = nextId++;
@@ -511,7 +543,10 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   /** The note on how many rows {@code Math} and {@code StrictMath} differ on. */
   private static String groupsNote(Fn fn, Inputs in, int differ) {
     return "Math." + fn.name().toLowerCase(Locale.ROOT) + " and StrictMath differ on " + differ
-        + " of " + BUFFER_ROWS + " rows, " + in.label() + " (0 is the reading on JDK 25)";
+        + " of " + BUFFER_ROWS + " rows, " + in.label() + (fn == Fn.TANH
+            ? " (0 is the reading on JDK 25 on aarch64; on x86 Math.tanh is Intel's stub, and "
+                + "a nonzero count is)"
+            : " (0 is the reading on JDK 25)");
   }
 
   /**
@@ -560,7 +595,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       // One pair of kernels a function: the per-lane call, then the port.
       List<Kernel[]> pairs = List.of(
           new Kernel[] {kernel(Fn.SINH, false, loader), kernel(Fn.SINH, true, loader)},
-          new Kernel[] {kernel(Fn.COSH, false, loader), kernel(Fn.COSH, true, loader)});
+          new Kernel[] {kernel(Fn.COSH, false, loader), kernel(Fn.COSH, true, loader)},
+          new Kernel[] {kernel(Fn.TANH, false, loader), kernel(Fn.TANH, true, loader)});
       int lanes = lanes(pairs.get(0)[0]);
       for (Kernel[] pair : pairs) {
         for (Kernel k : pair) {

@@ -1729,3 +1729,22 @@ otherwise than its sheet.
   357b6 dispatches and commits them.
   Otherwise than its sheet: the sheet's `new VarkaMathPort(table).of(fn, X)` has no such method,
   so the kernel switches on the function and calls `sinh` or `cosh`.
+- 357b5 (30 November 2026, built on `varka-357b5-tanh`, PR #<n> open): the oracle to vfdlibm
+  0.3.2 (`sql/catalyst/pom.xml` and both probes' `VFDLIBM_VERSION`; the committed results files
+  keep their 0.2.0 names), `VarkaMathPort.tanh` with three planted faults, `SPLIT_MOVED`,
+  `CONSTANT_OFF_BY_ONE_ULP` and `THRESHOLD_MOVED`, `of`'s `TANH` case, the gate's `TANH` case
+  (JDK 25 on aarch64), `mathPortTanh` (`Reason.MACHINE`, off, tag `portTanh`) with
+  `portOrCall` for `Tanh`, the probe's `tanh` with its loops. Tests: `VarkaMathPortSuite` 12 of
+  12 (`TANH` in `FUNCTIONS`), `VarkaMathExactSuite` 11 of 11 (the new
+  `tanhPortIsNotSparksOnX86` ran and passed), `VarkaMathCompilerSuite` 12 of 12, no test
+  cancelled in them; the option matrix `mathPortTanh=true` over the four suites 3078 ok, 0 fail
+  in the configuration and in the defaults; the probe's dry run passes, `Math.tanh` and
+  `StrictMath.tanh` differing on 926 of 16384 rows of the ordinary class and 909 of the sparse
+  one on this x86 laptop. Planted check: the gate's `TANH` case without the architecture test
+  fails `portSampledDifferential` and `portFixedVectors`, naming `tanh(x) (port)`, with 1727545
+  mismatches. The generated files moved in the `tanh(x)` row's note only. Otherwise than its
+  sheet: `IntNeg` takes a third argument (`abs`), so the port writes `new IntNeg(Overflow.WRAP,
+  t, false)`; `tanh` joins `portFlagSelectsTheForm` through a list of its own (`FLAGGED`), since
+  `PORTED` feeds tests that `assumeTrue` the gate, which would cancel on x86; the cross-flag
+  check moved into `eachFlagBuildsOnlyItsOwnPort`; the line references (the probe's `Inputs`,
+  `inputs()` as package-visible) are master's.

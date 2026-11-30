@@ -90,11 +90,12 @@ import org.apache.spark.sql.types.DataTypes;
  * <p>The log family's domain null is checked as a null: a lane Spark's code nulls must come back
  * null, and a lane it answers must come back valid with Spark's bits.
  *
- * <p>{@code sinh} and {@code cosh} have a second exact form, their fdlibm ports, which the
- * compiler builds under {@code mathPortSinh} and {@code mathPortCosh} where the port is Spark's
- * bits on this JVM ({@link VarkaMathPort#answersSparksCall(MathFn)}): the port's tests compile the
- * SQL under the flags and run the tree and the long literal table the compiler built, through the
- * same differential and fixed vectors.
+ * <p>{@code sinh}, {@code cosh} and {@code tanh} have a second exact form, their fdlibm ports,
+ * which the compiler builds under {@code mathPortSinh}, {@code mathPortCosh} and
+ * {@code mathPortTanh} where the port is Spark's bits on this JVM
+ * ({@link VarkaMathPort#answersSparksCall(MathFn)}): the port's tests compile the SQL under the
+ * flags and run the tree and the long literal table the compiler built, through the same
+ * differential and fixed vectors.
  *
  * <p>Every answer is compared by its raw bits, a NaN's too: a NaN passed through from the input
  * keeps its payload, and one the function makes from a number ({@code asin(2.0)}) is the bits the
@@ -234,7 +235,7 @@ public final class VarkaMathExactSuite {
   private static final List<Fn> FUNCTIONS = functions(FloatingFault.NONE);
 
   // -------------------------------------------------------------------------------------------
-  // sinh's and cosh's ports, as the compiler builds them
+  // sinh's, cosh's and tanh's ports, as the compiler builds them
   // -------------------------------------------------------------------------------------------
 
   /**
@@ -248,7 +249,8 @@ public final class VarkaMathExactSuite {
         .withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget())
         .withCse(true)
         .withMathPortSinh(true)
-        .withMathPortCosh(true);
+        .withMathPortCosh(true)
+        .withMathPortTanh(true);
   }
 
   /**
@@ -287,9 +289,10 @@ public final class VarkaMathExactSuite {
   }
 
   /**
-   * {@code sinh} and {@code cosh} alone and under arithmetic, each as its port, against the
-   * method Spark's code calls; only the cells whose function's port is Spark's bits on this JVM
-   * (the gate), since the compiler builds the call elsewhere.
+   * {@code sinh}, {@code cosh} and {@code tanh} alone and under arithmetic, each as its port,
+   * against the method Spark's code calls; only the cells whose function's port is Spark's bits
+   * on this JVM (the gate), since the compiler builds the call elsewhere: on x86 {@code tanh}'s
+   * is not, and its cell is absent.
    */
   private static List<Fn> ports() {
     var cells = new ArrayList<Fn>();
@@ -300,6 +303,9 @@ public final class VarkaMathExactSuite {
     }
     if (VarkaMathPort.answersSparksCall(MathFn.COSH)) {
       cells.add(compiledPort("cosh(x)", MathFn.COSH, (c, b) -> Math.cosh(c)));
+    }
+    if (VarkaMathPort.answersSparksCall(MathFn.TANH)) {
+      cells.add(compiledPort("tanh(x)", MathFn.TANH, (c, b) -> Math.tanh(c)));
     }
     return cells;
   }
@@ -612,8 +618,8 @@ public final class VarkaMathExactSuite {
   }
 
   @Test
-  @DisplayName("sinh's and cosh's ports as the compiler builds them answer Spark's bits on every "
-      + "sampled input")
+  @DisplayName("the ports as the compiler builds them answer Spark's bits on every sampled "
+      + "input")
   void portSampledDifferential() {
     assumeTrue(!ports().isEmpty(), "no port is exact on this JVM");
     var failures = new ArrayList<String>();
@@ -625,6 +631,26 @@ public final class VarkaMathExactSuite {
       }
     }
     assertEquals(List.of(), failures);
+  }
+
+  @Test
+  @DisplayName("on x86 tanh's port is StrictMath's bits and not Math.tanh's, so its gate is shut")
+  void tanhPortIsNotSparksOnX86() {
+    assumeTrue(VarkaHostIsa.host().x86(), "Math.tanh is fdlibm on this host");
+    var table = new VarkaMathPort.Table();
+    VarkaVectorIR root = new VarkaMathPort(table).tanh(X);
+    long[] lits = table.values();
+    // The port's tree built directly, as no compile builds it here: against the method Spark's
+    // code calls it differs, and against StrictMath, fdlibm itself, it does not.
+    Fn asSpark = new Fn("tanh port", root, lits, 1, (c, b) -> Math.tanh(c), Domain.HYPER,
+        MathFn.TANH, false);
+    Fn asStrict = new Fn("tanh port", root, lits, 1, (c, b) -> StrictMath.tanh(c), Domain.HYPER,
+        MathFn.TANH, false);
+    var firstFew = new ArrayList<String>();
+    assertEquals(0L, sampledMismatches(asStrict, portOptions(), SAMPLES, firstFew),
+        "against StrictMath: " + firstFew);
+    assertTrue(sampledMismatches(asSpark, portOptions(), SAMPLES, new ArrayList<>()) > 0,
+        "the port equals Math.tanh on every sampled input: the gate may open on this host");
   }
 
   // -------------------------------------------------------------------------------------------
@@ -684,8 +710,8 @@ public final class VarkaMathExactSuite {
   }
 
   @Test
-  @DisplayName("sinh's and cosh's ports as the compiler builds them answer Spark's bits on the "
-      + "fixed vectors, over nulls, lengths and both widths")
+  @DisplayName("the ports as the compiler builds them answer Spark's bits on the fixed vectors, "
+      + "over nulls, lengths and both widths")
   void portFixedVectors() {
     assumeTrue(!ports().isEmpty(), "no port is exact on this JVM");
     assumeTrue(Lane.emitLanes(VarkaMatrixRuns.BASE, Lane.DOUBLE) != 0, "no baked lane count");
