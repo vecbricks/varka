@@ -195,7 +195,7 @@ public class VarkaMathBaselineBenchmark extends VarkaSqlBenchmarkBase {
       new Form("DOUBLE log(p)", "log(P)", Fusion.WHOLE),
       new Form("DOUBLE log10(p)", "log10(P)", Fusion.WHOLE),
       new Form("DOUBLE pow(p, y)", "pow(P, Y)", Fusion.WHOLE),
-      new Form("DOUBLE atan2(y, x)", "atan2(Y, X)", Fusion.NONE),
+      new Form("DOUBLE atan2(y, x)", "atan2(Y, X)", Fusion.WHOLE),
       new Form("DOUBLE sinh(x)", "sinh(X)", Fusion.WHOLE),
       new Form("DOUBLE hypot(x, y)", "hypot(X, Y)", Fusion.NONE),
       new Form("DOUBLE sec(x)", "sec(X)", Fusion.WHOLE),

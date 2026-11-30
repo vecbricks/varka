@@ -626,7 +626,9 @@ public sealed interface VarkaVectorIR
    * JDK 26 on x86 {@code sinh} is the host's answer too. Which methods differ from
    * {@code StrictMath}'s is not fixed here: {@code VarkaMathExactSuite} derives it at runtime.
    * {@code POW} takes two operands, a {@link MathBinary}'s: {@code StrictMath.pow}, the method
-   * Spark's generated code names. These take {@code DOUBLE} operands only, as Spark does.
+   * Spark's generated code names. {@code ATAN2} takes two operands too, and names
+   * {@code java.lang.Math}, the class Spark's code names, which on JDK 25 is
+   * fdlibm's. These take {@code DOUBLE} operands only, as Spark does.
    */
   enum MathFn {
     SQRT(null, null),
@@ -645,7 +647,8 @@ public sealed interface VarkaVectorIR
     SINH("java/lang/Math", "sinh"),
     COSH("java/lang/Math", "cosh"),
     TANH("java/lang/Math", "tanh"),
-    POW("java/lang/StrictMath", "pow", true);
+    POW("java/lang/StrictMath", "pow", true),
+    ATAN2("java/lang/Math", "atan2", true);
 
     private final @Nullable String owner;
     private final @Nullable String method;

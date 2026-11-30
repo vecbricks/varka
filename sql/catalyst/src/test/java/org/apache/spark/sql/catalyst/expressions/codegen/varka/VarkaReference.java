@@ -922,17 +922,19 @@ public final class VarkaReference {
       case SINH -> Math.sinh(v);
       case COSH -> Math.cosh(v);
       case TANH -> Math.tanh(v);
-      case POW -> throw VarkaErrors.illegalArgument(fn + " takes two operands");
+      case POW, ATAN2 -> throw VarkaErrors.illegalArgument(fn + " takes two operands");
     };
   }
 
   /**
-   * A two-operand {@code fn} as Spark's generated code computes it: {@code StrictMath.pow}.
+   * A two-operand {@code fn} as Spark's generated code computes it: {@code StrictMath.pow},
+   * {@code Math.atan2}.
    * Called by name, as {@link #mathDouble} is.
    */
   private static double mathDouble2(MathFn fn, double x, double y) {
     return switch (fn) {
       case POW -> StrictMath.pow(x, y);
+      case ATAN2 -> Math.atan2(x, y);
       case SQRT, SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT, SINH, COSH,
            TANH -> throw VarkaErrors.illegalArgument(fn + " takes one operand");
     };
@@ -943,7 +945,7 @@ public final class VarkaReference {
     return switch (fn) {
       case SQRT -> (float) Math.sqrt(v);
       case SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT, SINH, COSH,
-           TANH, POW ->
+           TANH, POW, ATAN2 ->
           throw VarkaErrors.illegalArgument(fn + " takes a DOUBLE operand only");
     };
   }

@@ -69,7 +69,7 @@ acosh|double|double||ulp|367,357|Spark's log-and-sqrt formula over StrictMath.lo
 asin|double|double|double|done|356|exact: a per-lane StrictMath.asin call, which Math.asin delegates to (VARKA-356)
 asinh|double|double||ulp|367,357|Spark's log-and-sqrt formula over StrictMath.log
 atan|double|double|double|done|356|exact: a per-lane StrictMath.atan call (VARKA-356)
-atan2|double|double||ulp|367,356|Math
+atan2|double|double|double|done|356|exact: a per-lane Math.atan2 call over y + 0.0 and x + 0.0, as Spark writes it (VARKA-356)
 atanh|double|double||ulp|367,357|Spark's formula over StrictMath.log
 bround|NUM|same|byte,short,int,bigint|semantics|344,346,351,363|HALF_EVEN; integral and decimal are semantics, double as round (346); bigint fused at a scale of 0 or more only, a negative scale is 344a3
 cbrt|double|double|double|done|358|exact: a per-lane Math.cbrt call (VARKA-358)

@@ -1164,3 +1164,12 @@ functions of the row fuse; left: 356c, the Arm runner's cell, 356b unless it mer
 runner measurement, part 358r of `VARKA-358.md`; moved to `m10/SCOPE.md` item 140: the four ports)";
 the lead writes "merged as #<n>" in place of "PR #<n> open" at the merge. 356c writes here the test
 counts its oracle asks for. 356b writes here which shapes' bytes moved.
+
+**356a2** (*1 December 2026*, built on `varka-356a2-atan2`): `ATAN2` is a `MathFn` member naming
+`java/lang/Math`; `VarkaMathDomain.atan2` builds `MathBinary(ATAN2, y + 0.0, x + 0.0)`, the sum an
+`IntArith` over a literal slot holding `0.0`, and `FloatingFault.MATH_ATAN2_BARE` leaves it out.
+Adapted to master: `hypot` is not on `MathBinary` yet (it is row 358's later part), so the cell
+follows `pow`'s; `Fn` has a `base` component, so the cell names `MathFn.ATAN2` there; the
+plant's message names the pair as `atan2(-0.0 (0x8000000000000000), -1.0`, the form `mismatch`
+prints. The admission check's line 5 prints `varka-356b-math-calls`, the branch of the open
+356b part, and this part's own.

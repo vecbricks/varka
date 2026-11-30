@@ -816,7 +816,12 @@ public record VarkaEmitOptions(
      * ({@link VarkaMathDomain}): {@code ln(0.0)} answers {@code -inf} where Spark answers null, and
      * every other input agrees.
      */
-    MATH_DOMAIN_LT;
+    MATH_DOMAIN_LT,
+    /**
+     * Spark's {@code atan2} without its {@code + 0.0}: {@code atan2(-0.0, -1.0)} answers
+     * {@code -pi} where Spark answers {@code pi}.
+     */
+    MATH_ATAN2_BARE;
   }
 
   /**

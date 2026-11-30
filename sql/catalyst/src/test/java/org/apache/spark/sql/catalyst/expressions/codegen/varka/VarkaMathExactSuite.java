@@ -228,7 +228,9 @@ public final class VarkaMathExactSuite {
             (c, b) -> c <= 0.0 || b <= 0.0 ? null : StrictMath.log(c) / StrictMath.log(b),
             Domain.LOG, MathFn.LOG, true),
         new Fn("pow", new MathBinary(MathFn.POW, X, B), new long[0], 2,
-            (c, y) -> StrictMath.pow(c, y), Domain.POW, MathFn.POW, false));
+            (c, y) -> StrictMath.pow(c, y), Domain.POW, MathFn.POW, false),
+        new Fn("atan2", VarkaMathDomain.atan2(X, B, lit(0), fault), bits(0.0), 2,
+            (c, b) -> Math.atan2(c + 0.0, b + 0.0), Domain.PLAIN, MathFn.ATAN2, false));
   }
 
   private static final List<Fn> FUNCTIONS = functions(FloatingFault.NONE);
@@ -341,6 +343,13 @@ public final class VarkaMathExactSuite {
       double b) {
     return new VarkaSameAnswer.IrRow() {
       @Override public OptionalLong value(VarkaVectorIR node) {
+        // atan2's operands are the two sums of a column and 0.0.
+        if (node instanceof IntArith sum && sum.left().equals(X)) {
+          return OptionalLong.of(Double.doubleToRawLongBits(x + 0.0));
+        }
+        if (node instanceof IntArith sum && sum.left().equals(B)) {
+          return OptionalLong.of(Double.doubleToRawLongBits(b + 0.0));
+        }
         return node.equals(root) ? OptionalLong.of(Double.doubleToRawLongBits(want))
             : node.equals(X) ? OptionalLong.of(Double.doubleToRawLongBits(x))
             : node.equals(B) ? OptionalLong.of(Double.doubleToRawLongBits(b))
@@ -826,6 +835,88 @@ public final class VarkaMathExactSuite {
       }
     }
     assertEquals(List.of(), failures);
+  }
+
+  /**
+   * The pairs {@code (y, x)} of {@code atan2}'s zero and sign cells, which the reversed second
+   * column of the fixed vectors never pairs: every pair of the two zeros with the zeros, the ones
+   * and the infinities, the same with the operands swapped for the four non-zero values, and two
+   * pairs of infinities.
+   */
+  private static double[][] atan2Pairs() {
+    double[] zeros = {0.0, -0.0};
+    double[] others = {1.0, -1.0, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+    var pairs = new ArrayList<double[]>();
+    for (double z : zeros) {
+      for (double v : zeros) {
+        pairs.add(new double[] {z, v});
+      }
+      for (double v : others) {
+        pairs.add(new double[] {z, v});
+        pairs.add(new double[] {v, z});
+      }
+    }
+    pairs.add(new double[] {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY});
+    pairs.add(new double[] {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY});
+    return pairs.toArray(double[][]::new);
+  }
+
+  /** {@code f}'s mismatches on {@link #atan2Pairs} at two and eight lanes, none of them null. */
+  private static List<String> atan2PairFailures(Fn f) {
+    double[][] pairs = atan2Pairs();
+    int n = pairs.length;
+    var failures = new ArrayList<String>();
+    for (int lanes : new int[] {2, 8}) {
+      var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(List.of(f.root()), 2,
+          f.lits().length, VarkaMatrixRuns.BASE.withLanesOverride(lanes)));
+      try (Arena arena = Arena.ofConfined()) {
+        Col[] cols = {
+            VarkaEmitterFixtures.makeLongInput(arena, n, i -> false,
+                i -> Double.doubleToRawLongBits(pairs[i][0]), true),
+            VarkaEmitterFixtures.makeLongInput(arena, n, i -> false,
+                i -> Double.doubleToRawLongBits(pairs[i][1]), true)};
+        Output out = VarkaEmitterFixtures.makeLongOutput(arena, n);
+        run(loaded.kernel(), f, cols, out, n);
+        for (int i = 0; i < n; i++) {
+          String why = mismatch(f, pairs[i][0], pairs[i][1], validAt(out, i),
+              out.data().get(ValueLayout.JAVA_LONG, i * 8L));
+          if (why != null) {
+            failures.add(why);
+          }
+        }
+      } finally {
+        loaded.loader().release();
+      }
+    }
+    return failures;
+  }
+
+  private static Fn atan2Cell(FloatingFault fault) {
+    return functions(fault).stream().filter(f -> f.name().equals("atan2")).findFirst()
+        .orElseThrow();
+  }
+
+  @Test
+  @DisplayName("atan2 answers Spark's bits on every pairing of the zeros with the zeros, the "
+      + "ones and the infinities")
+  void atan2SpecialPairs() {
+    assumeTrue(Lane.emitLanes(VarkaMatrixRuns.BASE, Lane.DOUBLE) != 0, "no baked lane count");
+    assertEquals(List.of(), atan2PairFailures(atan2Cell(FloatingFault.NONE)));
+  }
+
+  /**
+   * Spark's {@code + 0.0} left out of {@code atan2}: {@code (-0.0, -1.0)} answers {@code -pi}
+   * where Spark answers {@code pi}, which the zero and sign cells hold.
+   */
+  @Test
+  @DisplayName("atan2 without its + 0.0 fails the zero and sign cells")
+  void atan2BareIsCaught() {
+    assumeTrue(Lane.emitLanes(VarkaMatrixRuns.BASE, Lane.DOUBLE) != 0, "no baked lane count");
+    List<String> failures = atan2PairFailures(atan2Cell(FloatingFault.MATH_ATAN2_BARE));
+    assertTrue(!failures.isEmpty(), "the planted atan2 answered Spark's bits on every pair");
+    // Looked for among all of them: the first mismatch in the pairs' order is (+0.0, -0.0)'s.
+    assertTrue(failures.stream().anyMatch(
+        why -> why.startsWith("atan2(-0.0 (0x8000000000000000), -1.0")), failures.toString());
   }
 
   // -------------------------------------------------------------------------------------------
