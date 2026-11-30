@@ -471,7 +471,7 @@ each is about the spike or the build; these are the row-path times its predictio
 against when 362a lands. The baseline step is complete. The spike (step 2) and the kernels, 362a to
 362c, are not built.
 
-### 10.3 362a1: the pair product's node (1 December 2026)
+### 10.3 362a1: the pair product's node
 
 Part 362a1 added `PairMul`, form N: the low 128 bits of the product of two pairs, word 0 or word 1,
 over four long-lane operand words, with `rightLong` for a pair by a long. It is a composite like

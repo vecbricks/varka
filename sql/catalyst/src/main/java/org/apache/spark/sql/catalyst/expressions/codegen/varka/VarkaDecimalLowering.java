@@ -184,7 +184,10 @@ final class VarkaDecimalLowering {
    * of {@link #productWord} over the low words, and for word 1 the cross terms added into
    * its high word (`VARKA-362.md` 11.4.2). The word is null where any of the four operand
    * words is (11.3 decision 11): a child the word's graph does not reach is ANDed with
-   * zero and ORed in, which changes no bit and joins its validity.
+   * zero and ORed in, which changes no bit and joins its validity. A child counts as reached
+   * where it is in the graph at all, so the four words must be strict expressions of the pair's
+   * columns, as the compiler builds them: a null-absorbing node ({@code IfElse}, a coalesce)
+   * over one word and another word would let the second's null go unseen.
    */
   static VarkaVectorIR lower(PairMul n, VarkaEmitOptions options, Set<PlantedFault> faults) {
     VarkaVectorIR word;
