@@ -18,3 +18,4 @@ VarkaTimestampNtzMonthSuite	java	varka.sweep	class	-	varka-sweeps	the NTZ month 
 VarkaEmitterCanonicalFloatSuite	java	varka.sweep	class	-	varka-sweeps	every FLOAT pattern through the canonicalisation, once and over its own output; the whole class 4.2 s on the laptop
 VarkaEmitterHashSuite	java	varka.sweep	class	-	varka-sweeps	every INT and every FLOAT pattern through hash and xxhash64 against Spark's functions
 VarkaDecimalFloatingCastSweepSuite	java	varka.sweep	class	-	varka-sweeps	every unscaled value of precision 7 or less to FLOAT as a double quotient narrowed; not yet timed
+VarkaEmitterWideConversionSuite	java	varka.sweep	class	-	varka-sweeps	the split and the rounding to odd at half width over every int; 7 s with the suite
