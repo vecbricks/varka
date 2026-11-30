@@ -81,7 +81,7 @@ bigint	int	BIGINT	INT	fused	fused	fused
 bigint	float	BIGINT	FLOAT	declined	declined	declined
 bigint	double	BIGINT	DOUBLE	declined	declined	declined
 bigint	dec	BIGINT	DECIMAL(10,2)	declined	declined	declined
-bigint	dec	BIGINT	DECIMAL(30,4)	declined	declined	declined
+bigint	dec	BIGINT	DECIMAL(30,4)	fused	fused	fused
 bigint	dec	BIGINT	DECIMAL(20,0)	fused	fused	fused
 bigint	ym	BIGINT	INTERVAL YEAR	fused	fused	fused
 bigint	ym	BIGINT	INTERVAL YEAR TO MONTH	fused	fused	fused
@@ -135,12 +135,12 @@ dec	float	DECIMAL(20,0)	FLOAT	declined	declined	declined
 dec	double	DECIMAL(10,2)	DOUBLE	declined	declined	declined
 dec	double	DECIMAL(30,4)	DOUBLE	declined	declined	declined
 dec	double	DECIMAL(20,0)	DOUBLE	declined	declined	declined
-dec	dec	DECIMAL(10,2)	DECIMAL(30,4)	declined	declined	declined
+dec	dec	DECIMAL(10,2)	DECIMAL(30,4)	fused	fused	fused
 dec	dec	DECIMAL(10,2)	DECIMAL(20,0)	declined	declined	declined
 dec	dec	DECIMAL(30,4)	DECIMAL(10,2)	declined	declined	declined
 dec	dec	DECIMAL(30,4)	DECIMAL(20,0)	declined	declined	declined
 dec	dec	DECIMAL(20,0)	DECIMAL(10,2)	declined	declined	declined
-dec	dec	DECIMAL(20,0)	DECIMAL(30,4)	declined	declined	declined
+dec	dec	DECIMAL(20,0)	DECIMAL(30,4)	fused	fused	fused
 dec	ym	DECIMAL(10,2)	INTERVAL YEAR	declined	declined	declined
 dec	ym	DECIMAL(10,2)	INTERVAL YEAR TO MONTH	declined	declined	declined
 dec	ym	DECIMAL(10,2)	INTERVAL MONTH	declined	declined	declined

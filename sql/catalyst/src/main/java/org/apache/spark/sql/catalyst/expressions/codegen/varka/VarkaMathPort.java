@@ -17,8 +17,8 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 /*
- * The exp, expm1, log and log10 expansions below follow fdlibm 5.3's e_exp.c, s_expm1.c, e_log.c
- * and e_log10.c, which carry this notice:
+ * The exp, expm1, log, log10 and log1p expansions below follow fdlibm 5.3's e_exp.c, s_expm1.c,
+ * e_log.c, e_log10.c and s_log1p.c, which carry this notice:
  *
  * ====================================================
  * Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
@@ -88,8 +88,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wid
  * its arm with every branch blended ({@code Exp.expBlended}), so no lane is finished by a call.
  * {@link #expm1} follows it, on the same reduction, from {@code Expm1.expm1Blended}, and
  * {@link #log} and {@link #log10} from {@code Log.logBlended} and {@code Log10.log10Blended}, on
- * e_log.c's common path ({@link #logCore}). {@link #sinh} and {@link #cosh} follow e_sinh.c and
- * e_cosh.c over {@link #expm1} and {@link #exp}.
+ * e_log.c's common path ({@link #logCore}), and {@link #log1p} from {@code Log1p.log1pBlended}.
+ * {@link #sinh} and {@link #cosh} follow e_sinh.c and e_cosh.c over {@link #expm1} and
+ * {@link #exp}.
  */
 public final class VarkaMathPort {
 
@@ -129,12 +130,12 @@ public final class VarkaMathPort {
    * A fault an expansion can be built with, for the cross-checks to catch: {@code vfdlibm}'s own
    * planted faults of each function ({@code Exp.DROP_CORRECTION}, {@code CONSTANT_OFF_BY_ONE_ULP},
    * {@code THRESHOLD_MOVED}, and {@code Expm1}'s, {@code Log}'s and {@code Log10}'s of the same
-   * names, with {@code Log10}'s fourth), here as arguments of a package-private overload, so the
-   * production expansion has none. {@code Sinh}'s are {@code splitMoved}, {@code halfOneUlpOff}
-   * and {@code thresholdMoved}, here {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and
-   * {@link #THRESHOLD_MOVED}; {@code Cosh}'s are {@code splitMoved}, {@code halfOneUlpOff} and
-   * {@code dropHalfOverT}, here {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and
-   * {@link #DROP_CORRECTION}.
+   * names, with {@code Log10}'s fourth, and {@code Log1p}'s with its fifth), here as arguments
+   * of a package-private overload, so the production expansion has none. {@code Sinh}'s are
+   * {@code splitMoved}, {@code halfOneUlpOff} and {@code thresholdMoved}, here
+   * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #THRESHOLD_MOVED};
+   * {@code Cosh}'s are {@code splitMoved}, {@code halfOneUlpOff} and {@code dropHalfOverT}, here
+   * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #DROP_CORRECTION}.
    */
   enum Fault {
     NONE, DROP_CORRECTION, CONSTANT_OFF_BY_ONE_ULP, THRESHOLD_MOVED,
@@ -144,7 +145,12 @@ public final class VarkaMathPort {
      */
     SPLIT_MOVED,
     /** {@code Log10.SUBNORMAL_THRESHOLD_MOVED}: line 80's subnormal bound one high word down. */
-    SUBNORMAL_THRESHOLD_MOVED
+    SUBNORMAL_THRESHOLD_MOVED,
+    /**
+     * {@code Log1p.FOLD_SHORT_PATH}: the lanes with {@code hu == 0} and {@code f != 0} take the
+     * general path, which differs there on about one input in 2^29 ({@code vfdlibm}'s L12).
+     */
+    FOLD_SHORT_PATH
   }
 
   /** fdlibm's {@code __LO} word of a long lane, its low 32 bits. */
@@ -288,6 +294,23 @@ public final class VarkaMathPort {
       throw VarkaErrors.illegalArgument("no high word of |x| is above 0x7fffffff");
     }
     return hiAtLeast(absBits, h + 1);
+  }
+
+  /**
+   * fdlibm's {@code hx < h} for the signed high word {@code hx} of the raw {@code bits}, one
+   * signed 64-bit compare, for every int {@code h}: {@code bits = hx * 2^32 + lo} with
+   * {@code 0 <= lo < 2^32}, so {@code hx < h} iff {@code bits < h * 2^32} ({@code vfdlibm}'s L18).
+   */
+  Cond signedHiBelow(VarkaVectorIR bits, int h) {
+    return new Compare(CompareOp.LT, bits, lit(fromHiBits(h)));
+  }
+
+  /** fdlibm's {@code hx >= h} for the signed high word of the raw {@code bits}, as above (L18). */
+  Cond signedHiAtLeast(VarkaVectorIR bits, int h) {
+    if (h == Integer.MIN_VALUE) {
+      throw VarkaErrors.illegalArgument("every high word is at least 0x80000000");
+    }
+    return new Compare(CompareOp.GT, bits, lit(fromHiBits(h) - 1));
   }
 
   /**
@@ -847,6 +870,142 @@ public final class VarkaMathPort {
     result = blend(new Compare(CompareOp.GT, xsBits, lit(COMMON_HI - 1)), add(x, x), result);
     result = blend(new Compare(CompareOp.LT, xsBits, lit(0L)), div(sub(x, x), lit(0.0)), result);
     return blend(new Compare(CompareOp.IEEE_EQ, x, lit(0.0)), lit(-TWO54 / 0.0), result);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // log1p, from s_log1p.c
+  // -------------------------------------------------------------------------------------------
+
+  // The constants of s_log1p.c that e_log.c does not share, the double in its shortest decimal
+  // form; its ln2_hi, ln2_lo and two54 are e_exp.c's LN2HI_0 and LN2LO_0 and e_log.c's TWO54,
+  // and its Lp1..Lp7 are e_log.c's Lg1..Lg7.
+  /** Line 156's {@code 0.66666666666666666}, the double 0x3fe5555555555555. */
+  static final double TWO_THIRDS = 0.6666666666666666;
+
+  /** {@code hx < 0x3FDA827A}: {@code x < sqrt(2)-1} (line 113). */
+  static final int HX_BELOW_SQRT2_M1 = 0x3FDA827A;
+  /** {@code ax >= 0x3ff00000}: {@code x <= -1.0} among those (line 114). */
+  static final int AX_MINUS_ONE = 0x3ff00000;
+  /** {@code ax < 0x3e200000}: {@code |x| < 2^-29} (line 118). */
+  static final int AX_TINY = 0x3e200000;
+  /** {@code ax < 0x3c900000}: {@code |x| < 2^-54}, which returns {@code x} (line 120). */
+  static final int AX_TINIEST = 0x3c900000;
+  /** {@code hx <= 0xbfd2bec3}, signed: with {@code hx > 0}, the lanes of k = 0 (line 125). */
+  static final int HX_NEGATIVE_K_ZERO = 0xbfd2bec3;
+  /** {@code hx >= 0x43400000}: {@code x >= 2^53}, where {@code u = x} (line 130). */
+  static final int HX_HUGE = 0x43400000;
+  /** {@code hu < 0x6a09e}: {@code u}'s significand below {@code sqrt(2)}'s (line 143). */
+  static final long HU_SQRT2 = 0x6a09e;
+  /** {@code __HI(0.5)}, the high word a halved {@code u} takes (line 147). */
+  static final long HALF_HI = 0x3fe00000L;
+
+  /** {@code StrictMath.log1p(x)} in every lane of the double node {@code x}, bit for bit. */
+  public VarkaVectorIR log1p(VarkaVectorIR x) {
+    return log1p(x, Fault.NONE);
+  }
+
+  /**
+   * The expansion, node for node {@code vfdlibm}'s {@code Log1p.log1pBlended}, with its line
+   * references to s_log1p.c. The library holds the C's {@code int} words in int lanes; here they
+   * are long lanes, as in {@link #logCore}. The tests of the signed {@code hx} are signed compares
+   * of the raw bits ({@link #signedHiBelow}), those of {@code ax} compares of {@code |x|}'s bits
+   * (L3), and {@code u}'s words are read by logical shifts, the C's arithmetic ones on every lane
+   * whose result is kept, where {@code u = 1+x} is positive. {@code k} stays a long lane and
+   * {@code (double)k} is L7's exact add and subtract of {@code 0x1.8p52}, where the library
+   * writes an exact {@code I2D}.
+   *
+   * <p>A null {@code x} answers null: every condition reads {@code x}, so each blend takes its
+   * {@code otherwise} arm, and those arms end in the general form, which reads {@code x}.
+   */
+  VarkaVectorIR log1p(VarkaVectorIR x, Fault fault) {
+    if (x.laneType() != LaneType.DOUBLE) {
+      throw VarkaErrors.illegalArgument("log1p takes a DOUBLE operand, not " + x.laneType());
+    }
+    double lp1 = fault == Fault.CONSTANT_OFF_BY_ONE_ULP ? Math.nextUp(LG1) : LG1;
+    int hxHuge = fault == Fault.THRESHOLD_MOVED ? 0x43300000 : HX_HUGE;
+    // Lines 109-110: hx = __HI(x), ax = hx&0x7fffffff.
+    VarkaVectorIR bits = bits(x);
+    VarkaVectorIR absBits = absBits(bits);
+    // Every branch on hx and ax. Line 113: hx < 0x3FDA827A. Line 114: of those, ax >= 0x3ff00000.
+    // Line 118: of those, ax < 0x3e200000. Line 125: hx > 0 or hx <= (int)0xbfd2bec3, k = 0.
+    // Line 128: hx >= 0x7ff00000. Line 130: hx >= 0x43400000, u = x.
+    Cond below = signedHiBelow(bits, HX_BELOW_SQRT2_M1);
+    Cond atMostMinusOne = new VarkaVectorIR.And(below, hiAtLeast(absBits, AX_MINUS_ONE));
+    Cond tiny = new VarkaVectorIR.And(below, hiBelow(absBits, AX_TINY));
+    Cond kZeroPath = new VarkaVectorIR.And(below, new VarkaVectorIR.Or(
+        signedHiAtLeast(bits, 1), signedHiBelow(bits, HX_NEGATIVE_K_ZERO + 1)));
+    Cond nonFinite = signedHiAtLeast(bits, HX_NON_FINITE);
+    Cond huge = signedHiAtLeast(bits, hxHuge);
+
+    // Lines 131 and 137: u = 1.0+x, or u = x for x >= 2^53. Lines 132-133 and 138-139:
+    // hu = __HI(u); k = (hu>>20)-1023.
+    VarkaVectorIR u = blend(huge, x, add(lit(ONE), x));
+    VarkaVectorIR uBits = bits(u);
+    VarkaVectorIR hu = new BitOp(BitOpKind.USHR, uBits, lit(32L));
+    VarkaVectorIR k = sub(new BitOp(BitOpKind.USHR, hu, lit(20L)), lit(1023L));
+    // Lines 134-135: c = (k>0)? 1.0-(u-x):x-(u-1.0); c /= u. Line 140: c = 0 for x >= 2^53.
+    VarkaVectorIR c = fault == Fault.DROP_CORRECTION ? lit(0.0)
+        : blend(huge, lit(0.0), div(blend(new Compare(CompareOp.GT, k, lit(0L)),
+            sub(lit(ONE), sub(u, x)), sub(x, sub(u, lit(ONE)))), u));
+    // Lines 142-149: hu &= 0x000fffff; below sqrt(2), __HI(u) = hu|0x3ff00000; at or above it,
+    // k += 1, __HI(u) = hu|0x3fe00000 and hu = (0x00100000-hu)>>2.
+    VarkaVectorIR hum = new BitOp(BitOpKind.AND, hu, lit(HI_SIGNIFICAND));
+    Cond halve = new Compare(CompareOp.GE, hum, lit(HU_SQRT2));
+    k = blend(halve, add(k, lit(1L)), k);
+    VarkaVectorIR uHi = blend(halve, new BitOp(BitOpKind.OR, hum, lit(HALF_HI)),
+        new BitOp(BitOpKind.OR, hum, lit(ONE_HI)));
+    VarkaVectorIR huQuarter = blend(halve,
+        new BitOp(BitOpKind.USHR, sub(lit(0x00100000L), hum), lit(2L)), hum);
+    VarkaVectorIR uNormal = fromBits(new BitOp(BitOpKind.OR,
+        new BitOp(BitOpKind.AND, uBits, lit(LOW_WORD)),
+        new BitOp(BitOpKind.SHL, uHi, lit(32L))));
+    // Line 150: f = u-1.0. Line 126: the k = 0 lanes take k = 0, f = x and hu = 1.
+    VarkaVectorIR f = blend(kZeroPath, x, sub(uNormal, lit(ONE)));
+    k = blend(kZeroPath, lit(0L), k);
+    VarkaVectorIR huFinal = blend(kZeroPath, lit(1L), huQuarter);
+    VarkaVectorIR dk = dk(add(k, lit(DK_MAGIC_BITS)));
+    Cond kIsZero = new Compare(CompareOp.EQ, k, lit(0L));
+    Cond huIsZero = new Compare(CompareOp.EQ, huFinal, lit(0L));
+    // Line 152: hfsq = 0.5*f*f, and k*ln2 in two parts, the low one with c.
+    VarkaVectorIR hfsq = mul(mul(f, lit(0.5)), f);
+    VarkaVectorIR kLn2Hi = mul(dk, lit(LN2HI_0));
+    VarkaVectorIR kLn2LoPlusC = add(mul(dk, lit(LN2LO_0)), c);
+    // Lines 160-162: s = f/(2.0+f); z = s*s; R = z*(Lp1+z*(Lp2+z*(Lp3+z*(Lp4+z*(Lp5+z*(Lp6+
+    // z*Lp7)))))), each product z times its sum, as the library writes it.
+    VarkaVectorIR s = div(f, add(lit(2.0), f));
+    VarkaVectorIR z = mul(s, s);
+    VarkaVectorIR p = add(mul(z, lit(LG7)), lit(LG6));
+    for (double lp : new double[] {LG5, LG4, LG3, LG2, lp1}) {
+      p = add(mul(z, p), lit(lp));
+    }
+    VarkaVectorIR r = mul(z, p);
+    // Lines 163-164: k == 0 gives f-(hfsq-s*(hfsq+R)); otherwise
+    // k*ln2_hi-((hfsq-(s*(hfsq+R)+(k*ln2_lo+c)))-f).
+    VarkaVectorIR sTimes = mul(s, add(hfsq, r));
+    VarkaVectorIR result = blend(kIsZero, sub(f, sub(hfsq, sTimes)),
+        sub(kLn2Hi, sub(sub(hfsq, add(sTimes, kLn2LoPlusC)), f)));
+    // Lines 153-159, |f| < 2^-20: R = hfsq*(1.0-0.66666666666666666*f); k == 0 gives f-R,
+    // otherwise k*ln2_hi-((R-(k*ln2_lo+c))-f); and for f == 0, zero when k == 0, otherwise
+    // c += k*ln2_lo, k*ln2_hi+c.
+    VarkaVectorIR rNear = mul(hfsq, sub(lit(ONE), mul(f, lit(TWO_THIRDS))));
+    VarkaVectorIR near = blend(kIsZero, sub(f, rNear),
+        sub(kLn2Hi, sub(sub(rNear, kLn2LoPlusC), f)));
+    VarkaVectorIR exact = blend(kIsZero, lit(0.0), add(kLn2Hi, kLn2LoPlusC));
+    Cond fIsZero = new Compare(CompareOp.IEEE_EQ, f, lit(0.0));
+    near = blend(fIsZero, exact, near);
+    // The fold keeps lines 154-155's f == 0 returns and sends the other hu == 0 lanes down the
+    // general path. A condition joins lanes of one type only, so the f == 0 test nests.
+    result = blend(huIsZero, fault == Fault.FOLD_SHORT_PATH ? blend(fIsZero, exact, result)
+        : near, result);
+    // The early returns, lines 114-128; their masks are disjoint. Line 128: x+x.
+    result = blend(nonFinite, add(x, x), result);
+    // Lines 119-123: x for |x| < 2^-54, else x - x*x*0.5.
+    result = blend(tiny, blend(hiBelow(absBits, AX_TINIEST), x,
+        sub(x, mul(mul(x, x), lit(0.5)))), result);
+    // Lines 115-116: -two54/zero for x == -1.0, else Double.NaN, StrictMath.log1p's NaN for
+    // every such lane (the library's Log1pTest checks it at every width).
+    return blend(atMostMinusOne, blend(new Compare(CompareOp.IEEE_EQ, x, lit(-1.0)),
+        lit(-TWO54 / 0.0), lit(Double.NaN)), result);
   }
 
   // -------------------------------------------------------------------------------------------

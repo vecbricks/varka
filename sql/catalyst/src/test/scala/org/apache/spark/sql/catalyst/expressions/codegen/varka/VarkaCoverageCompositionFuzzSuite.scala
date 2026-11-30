@@ -23,7 +23,7 @@ import scala.util.Random
 
 import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeReference, DateAdd, Expression, NamedExpression}
-import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaProjection, PartialVarkaProjection, VarkaConjunctOrder, VarkaExpressionCompiler}
+import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaProjection, PartialVarkaProjection, VarkaConjunctOrder, VarkaConjunctSpec, VarkaExpressionCompiler}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{FusedOutput, KernelOutput}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaCompositionCase.Entry
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType
@@ -41,11 +41,16 @@ import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DayTimeInter
  * `CASE WHEN` that failed to emit (`VARKA-169.md`), and nothing drew it at random.
  *
  * Each iteration composes a projection of one to three hundred entries drawn from the table's
- * projection rows, or a filter of one to sixty-four of its predicate rows, resolves them against
- * the table's own columns, and asks the compiler what the planner asks. The property is the
+ * projection rows, or a filter of one to sixty-four of its predicate rows, resolves them (the
+ * compile-only tests against every column of the table, the kernel tests against the int, long
+ * and floating ones), and asks the compiler what the planner asks. The property is the
  * milestone's (`m6/PLAN.md` 1.3): every entry is fused or declined with a reason, the
- * compiler throws nothing, and a decline of an entry the table says fuses alone is one of the
- * two the record knows, a size decline naming the budget or the one-lane rule. Emit options
+ * compiler throws nothing, and a decline of an entry the table says fuses alone is one the
+ * record knows (`isCompositionDecline`): a size decline naming the budget, the one-lane rule and
+ * its narrow form, or the conjunct order rule. These two tests draw every row of the table
+ * that the configuration does not decline alone (`unbakedAloneAll`); the tests that run
+ * kernels leave out the rows over the column types their batches do not build
+ * (`VarkaCoverageRows.compositionFilters`). Emit options
  * alternate between the default width and four lanes, the two the emitted-bytes oracle pins,
  * and the exact grouping (`VARKA-200.md`) is on or off at random, since the wide projections
  * drawn here are where it changes the partition.
@@ -76,9 +81,10 @@ class VarkaCoverageCompositionFuzzSuite
     c.dataType == org.apache.spark.sql.types.BooleanType ||
       c.dataType == org.apache.spark.sql.types.ByteType ||
       c.dataType == org.apache.spark.sql.types.ShortType)
-  // The rows that read a BOOLEAN column are out of this fuzzer: its batches draw int columns and
-  // its oracle builds int attributes, and a boolean input is a bitmap. They are held to the row
-  // engine by `VarkaCoverageDifferentialSuite` and to the reference by `VarkaEmitterBoolSuite`.
+  // The rows that read a BOOLEAN, narrow or DECIMAL column are out of the tests that run kernels:
+  // their batches draw int, long and floating columns, and a boolean input is a bitmap, a narrow
+  // one a byte or two a row and a decimal one Arrow's sixteen-byte slot. They are held to the row
+  // engine by `VarkaCoverageDifferentialSuite` and to the reference by the type's own suites.
   private def readsOtherColumns(executable: String): Boolean =
     VarkaCoverageRows.compositionFilters.exists(_.reads(executable))
   private def projections = table.projections.filterNot(r => readsOtherColumns(r.executable) ||
@@ -93,12 +99,19 @@ class VarkaCoverageCompositionFuzzSuite
   // fuses alone nowhere in this JVM and is no entry of the property's. Under the defaults, and
   // under any configuration that bakes the lane, the set is empty and every row is drawn.
   private lazy val unbakedAlone: Set[String] =
-    (table.projections ++ table.predicates).map(_.executable).filterNot(readsOtherColumns)
-      .filter { sql =>
-        VarkaExpressionCompiler.declines(Seq(Alias(resolve(sql), "c")()), columns,
-          VarkaMatrix.base).asScala.values
-          .exists(d => VarkaMatrixRuns.isUnbakedWidthDecline(VarkaMatrix.base, d.reason))
-      }.toSet
+    unbakedAloneOver((table.projections ++ table.predicates).map(_.executable)
+      .filterNot(readsOtherColumns), columns)
+
+  /** [[unbakedAlone]] over every row of the table, resolved against every column. */
+  private lazy val unbakedAloneAll: Set[String] =
+    unbakedAloneOver((table.projections ++ table.predicates).map(_.executable), allColumns)
+
+  private def unbakedAloneOver(rows: Seq[String], over: Seq[Attribute]): Set[String] =
+    rows.filter { sql =>
+      VarkaExpressionCompiler.declines(Seq(Alias(VarkaCoverageRows.resolve(sql, over), "c")()),
+        over, VarkaMatrix.base).asScala.values
+        .exists(d => VarkaMatrixRuns.isUnbakedWidthDecline(VarkaMatrix.base, d.reason))
+    }.toSet
 
   // The rows whose output is the lane pair's store (`InterleaveDecimal`, VARKA-359). The DECIMAL
   // filter leaves out every pair over a decimal column, so only one built from BIGINT casts gets
@@ -112,6 +125,15 @@ class VarkaCoverageCompositionFuzzSuite
         VarkaMatrix.base).toScala.exists(_.outputs.asScala.exists(
           _.isInstanceOf[VarkaVectorIR.InterleaveDecimal]))
     }.toSet
+
+  // The random projections and conjunctions only compile and need no batch, so they
+  // draw the rows over every column of the table (VARKA-352), the filtered ones too, less
+  // those this configuration declines alone.
+  private def allColumns = table.columns
+  private def compileProjections =
+    table.projections.filterNot(r => unbakedAloneAll(r.executable))
+  private def compilePredicates =
+    table.predicates.filterNot(r => unbakedAloneAll(r.executable))
 
   /**
    * The rows `filters` leave out by a filter that names no row owing them, counted by the
@@ -144,15 +166,34 @@ class VarkaCoverageCompositionFuzzSuite
    * reason names a budget; the one-lane rule under `severalKernels=false` - a kernel holds one
    * lane, so a projection that mixes the int and the long lane fuses the first lane it meets and
    * leaves the other, which `VARKA-29.md` pins and which the default answers with a kernel per
-   * lane (VARKA-480); and, for a conjunct,
-   * the order rule of VARKA-380, which demotes one Spark evaluates after a residual conjunct
-   * that can raise, and the null-test rule of VARKA-598, which leaves a filter to Spark when
-   * only its IS NOT NULL tests would fuse. Any other reason on an admitted row is a finding.
+   * lane (VARKA-480), and its narrow form, a TINYINT or SMALLINT entry that joining drives at a
+   * lane a narrow value has no lowering at (VARKA-329, row 343), which a projection's reason names
+   * as joining; and, for a conjunct, the order rule of VARKA-380, which demotes one Spark
+   * evaluates after a residual conjunct that can raise, and the null-test rule of VARKA-598,
+   * which leaves a filter to Spark when only its IS NOT NULL tests would fuse. Any other reason
+   * on an admitted row is a finding; a conjunct's narrow refusal is checked apart
+   * (`narrowJoinDecline`).
    */
   private def isCompositionDecline(reason: String, laneRule: Boolean = true): Boolean =
-    reason.contains("budget") || (laneRule && reason.contains("one kernel holds one lane")) ||
+    reason.contains("budget") || (laneRule && laneRuleReasons.exists(reason.contains)) ||
       reason.contains(VarkaConjunctOrder.OUT_OF_ORDER) ||
       reason.contains(VarkaExpressionCompiler.ONLY_NULL_TESTS)
+
+  private val laneRuleReasons =
+    Seq("one kernel holds one lane", "joining drives the kernel's narrow entries")
+
+  /**
+   * Whether a conjunct's decline is the narrow lane rule (VARKA-352): its reason is a narrow
+   * value's refusal at the lane the other conjuncts drive (no lowering there, or no baked lane
+   * count to widen it to), which a conjunct's reason does not prefix as joining, so the conjunct
+   * is planned alone under the case's own options and must fuse there.
+   */
+  private def narrowJoinDecline(spec: VarkaConjunctSpec, reason: String,
+      c: VarkaCompositionCase): Boolean =
+    (reason.contains("a narrow value under a") ||
+      VarkaMatrixRuns.isUnbakedWidthDecline(c.options, reason)) &&
+      VarkaExpressionCompiler.explainPredicate(spec.conjunct, allColumns, c.options,
+        VarkaAdmission.NO_HOST_REFUSAL).asScala.forall(_.fused)
 
   /**
    * A projection's entries: the one-lane rule holds only with several kernels off, since with
@@ -178,8 +219,10 @@ class VarkaCoverageCompositionFuzzSuite
   /** The case drawn for `iteration`, with its label naming the seed, the iteration and the rows. */
   private def drawProjection(seed: Long, iteration: Int): VarkaCompositionCase = {
     val rnd = new Random(seed * 1000003L + iteration)
-    val picked = Seq.fill(width(rnd, 300))(projections(rnd.nextInt(projections.size)))
-    val entries = picked.map(row => Entry(row.executable, resolve(row.executable))).toVector
+    val pool = compileProjections
+    val picked = Seq.fill(width(rnd, 300))(pool(rnd.nextInt(pool.size)))
+    val entries = picked.map(row =>
+      Entry(row.executable, VarkaCoverageRows.resolve(row.executable, allColumns))).toVector
     val opts = options(rnd, seed, iteration)
     val c = VarkaCompositionCase("projection", entries, opts, 0L, "")
     c.copy(label = whereOf(seed, iteration, c, "entries", picked.map(_.executable)))
@@ -191,13 +234,13 @@ class VarkaCoverageCompositionFuzzSuite
     }
     val (fused, declined) = try {
       // A further kernel's entry is fused too (VARKA-190's `severalKernels`, on by default).
-      val fused = VarkaExpressionCompiler.compilePartial(list, columns, c.options).toScala
+      val fused = VarkaExpressionCompiler.compilePartial(list, allColumns, c.options).toScala
         .map(_.specs.asScala.toSeq.zipWithIndex.collect {
           case (_: FusedOutput, i) => i
           case (_: KernelOutput, i) => i
         }.toSet)
         .getOrElse(Set.empty[Int])
-      (fused, VarkaExpressionCompiler.declines(list, columns, c.options).asScala
+      (fused, VarkaExpressionCompiler.declines(list, allColumns, c.options).asScala
         .map { case (k, v) => k.intValue -> v }.toMap)
     } catch {
       case e: Exception => fail(finding(s"the compiler threw ${threw(e)}", c), e)
@@ -218,8 +261,10 @@ class VarkaCoverageCompositionFuzzSuite
 
   private def drawPredicate(seed: Long, iteration: Int): VarkaCompositionCase = {
     val rnd = new Random(seed * 1000003L + 500000L + iteration)
-    val picked = Seq.fill(width(rnd, 64))(predicates(rnd.nextInt(predicates.size)))
-    val entries = picked.map(row => Entry(row.executable, resolve(row.executable))).toVector
+    val pool = compilePredicates
+    val picked = Seq.fill(width(rnd, 64))(pool(rnd.nextInt(pool.size)))
+    val entries = picked.map(row =>
+      Entry(row.executable, VarkaCoverageRows.resolve(row.executable, allColumns))).toVector
     val opts = options(rnd, seed, iteration)
     val c = VarkaCompositionCase("predicate", entries, opts, 0L, "")
     c.copy(label = whereOf(seed, iteration, c, "conjuncts", picked.map(_.executable)))
@@ -228,7 +273,7 @@ class VarkaCoverageCompositionFuzzSuite
   private def checkPredicate(c: VarkaCompositionCase): Unit = {
     val condition = c.entries.map(_.expr).reduceLeft(And)
     val specs = try {
-      VarkaExpressionCompiler.explainPredicate(condition, columns, c.options,
+      VarkaExpressionCompiler.explainPredicate(condition, allColumns, c.options,
         VarkaAdmission.NO_HOST_REFUSAL).asScala.toSeq
     } catch {
       case e: Exception => fail(finding(s"the compiler threw ${threw(e)}", c), e)
@@ -240,7 +285,7 @@ class VarkaCoverageCompositionFuzzSuite
       assert(spec.fused || spec.decline.toScala.exists(_.reason.nonEmpty),
         finding(s"conjunct $i neither fused nor declined with a reason", c))
       spec.decline.toScala.filterNot(_ => spec.fused).foreach { d =>
-        assert(isCompositionDecline(d.reason),
+        assert(isCompositionDecline(d.reason) || narrowJoinDecline(spec, d.reason, c),
           finding(s"conjunct $i, which fuses alone, declined for '${d.reason}'", c))
       }
     }
@@ -1448,12 +1493,24 @@ class VarkaCoverageCompositionFuzzSuite
     val drawn = projections.size + predicates.size
     val alone = rows.count(r => !readsOtherColumns(r.executable) && unbakedAlone(r.executable))
     val stored = rows.count(r => !r.predicate && pairStored(r.executable))
-    // The pools the tests draw from against the oracle: every row of no filtered type, less
-    // those this configuration declines alone and those that store a pair.
+    // The pools the kernel tests draw from against the oracle: every row of no filtered type, less
+    // those this configuration declines alone and those that store a pair; the compile-only
+    // tests' pools hold every row but those declined alone.
     assert(drawn + alone + stored == untyped,
       s"$drawn drawn + $alone alone + $stored a pair's store, $untyped of no filtered type")
+    val compiled = compileProjections.size + compilePredicates.size
+    val compilePool = (compileProjections ++ compilePredicates).map(_.executable).toSet
+    val filteredDrawn = rows.filter(r => readsOtherColumns(r.executable))
+      .count(r => compilePool(r.executable))
+    val aloneAll = rows.count(r => unbakedAloneAll(r.executable))
+    assert(compiled + aloneAll == rows.size,
+      s"$compiled compiled + $aloneAll declined alone, ${rows.size} rows")
+    assert((projections ++ predicates).forall(r => compilePool(r.executable)),
+      "a row the kernel tests draw is not in the compile-only pools")
     info(s"coverage accounting: ${rows.size} rows, $drawn drawn, $filtered left out by a filter, " +
       s"$alone declined alone by this configuration, $stored a pair's store, owed by VARKA-359")
+    info(s"coverage accounting: the compile-only tests draw $compiled rows, $filteredDrawn of " +
+      s"them left out by a filter above, and $aloneAll are declined alone by this configuration")
     for (f <- filters) {
       val n = leftOut.getOrElse(Some(f.name), Nil).size
       info(s"coverage accounting: left out, ${f.name}: $n rows, owed by " +

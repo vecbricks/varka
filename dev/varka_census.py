@@ -954,11 +954,8 @@ FUSED_MODES = ["legacy", "ansi", "try"]
 # the coverage row that shows it. The probe must say the pair declines; one that starts to fuse
 # bare leaves this list.
 CONTEXT_CASTS = {
-    # A decimal value has no output of its own until row 157's store admits it (348b), so a cast
-    # into a decimal fuses only as a comparison's operand (VARKA-348, VARKA-350).
-    ("dec", "dec"): "only a comparison's operand: widened at one scale (d9 < d18, d9 = 0.42), "
-    "rounded down to a lower scale or cut to a lower precision (CAST(d9s4 AS DECIMAL(9, 2)) < d9), "
-    "or raised in scale behind its precision guard (CAST(d9 AS DECIMAL(9, 4)) > 0)",
+    # Empty since VARKA-332 (#1858) fused CAST(int AS INTERVAL DAY) bare and VARKA-360 (360b2) the
+    # decimal rescale; a pair that fuses only inside another operator goes here again.
 }
 
 # The pairs that fuse only from a form the coverage table has no column of, so that no row over
@@ -1538,15 +1535,17 @@ def cast_cell(probe, shown, src, dst, mode):
     `fused`, `declined` or `k of n` forms.
 
     >>> probe = {("dt", "dt"): ({"ansi": 2}, {"ansi": 1}), ("date", "int"): ({"legacy": 1}, {}),
-    ...          ("dec", "dec"): ({"ansi": 2, "try": 2}, {"ansi": 0, "try": 0})}
-    >>> shown = {("dec", "dec", "ansi")}
+    ...          ("int", "dt"): ({"ansi": 2, "try": 2}, {"ansi": 0, "try": 0})}
+    >>> shown = {("int", "dt", "ansi")}
+    >>> CONTEXT_CASTS[("int", "dt")] = "a context-only pair, for this example"
     >>> [cast_cell(probe, shown, *p) for p in [("dt", "dt", "ansi"), ("date", "int", "legacy")]]
     ['1 of 2', 'declined']
     >>> [cast_cell(probe, shown, "date", "int", m) for m in ("ansi", "try")]
     ['', '']
-    >>> [cast_cell(probe, shown, *p) for p in [("int", "int", "try"), ("dec", "dec", "ansi"),
-    ...                                        ("dec", "dec", "try")]]
+    >>> [cast_cell(probe, shown, *p) for p in [("int", "int", "try"), ("int", "dt", "ansi"),
+    ...                                        ("int", "dt", "try")]]
     ['=', 'context', 'declined']
+    >>> del CONTEXT_CASTS[("int", "dt")]
     >>> cast_cell({}, shown, "int", "bigint", "ansi")
     Traceback (most recent call last):
     SystemExit: census: cast int to bigint is legal under ansi and the probe has no form of it

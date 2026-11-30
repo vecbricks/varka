@@ -183,6 +183,8 @@ public final class VarkaReference {
       case Fma n -> floatFma(n, row, isNull, lits);
       case MathBinary n -> throw VarkaErrors.illegalArgument(
           n.fn() + " takes DOUBLE operands only, which are no int-lane value");
+      case MathFinish n -> throw VarkaErrors.illegalArgument(
+          "a finish of " + n.fn() + " takes DOUBLE operands only, which are no int-lane value");
       case RoundToIntegral n -> throw VarkaErrors.illegalArgument(
           "a rounding takes a double child, which is no int-lane value: " + n);
       case RoundToScale n -> throw VarkaErrors.illegalArgument(
@@ -565,6 +567,15 @@ public final class VarkaReference {
         var r = longValue(n.right(), row, isNull, lits);
         yield r.isEmpty() ? r : OptionalLong.of(Double.doubleToRawLongBits(mathDouble2(n.fn(),
             Double.longBitsToDouble(l.getAsLong()), Double.longBitsToDouble(r.getAsLong()))));
+      }
+      // A null vector lane is null; where the condition holds, the call's answer, else the
+      // vector's own lane (VarkaVectorIR.MathFinish).
+      case MathFinish n -> {
+        var v = longValue(n.vector(), row, isNull, lits);
+        if (v.isEmpty() || !longCond(n.rare(), row, isNull, lits).isTrue()) {
+          yield v;
+        }
+        yield longValue(new MathBinary(n.fn(), n.left(), n.right()), row, isNull, lits);
       }
       // StrictMath's rint, never the lowering's construction, so the reference stays independent
       // of the code it checks, and the canonical NaN for a NaN, as Spark's MathUtils.rint.

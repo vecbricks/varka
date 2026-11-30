@@ -6,6 +6,12 @@ then stamp"). An agent asked to review a branch runs it too, before its own pass
 itself running inside `/code-review`, which never starts another: the cold review trial of 29
 November 2026 skipped it because the diff looked small.
 
+**Name the target.** From a worktree, pass `/code-review high` the worktree's path, its branch
+and its base (`origin/master`): run bare from another directory, it reviews that directory's
+checkout, the main one's `master`, and finds nothing (part 357b1's builder, 29 November 2026).
+After the fix round, stamp the head it produced:
+`~/varka-ops/mark-reviewed.sh <worktree-dir> high "<summary>"`.
+
 Beside the tool's findings, check these, which a diff does not show by itself:
 
 - **The oracle.** What the test compares the kernel with: Spark's own row engine, the

@@ -10279,6 +10279,42 @@
     "note" : "two BIGINTs under coercion's cast, at DECIMAL(21, 0)",
     "verified" : "proof: decimal128.smt2"
   }, {
+    "sql" : "d19 + d9s4 < d19",
+    "executable" : "d19 + d9s4 < d19",
+    "family" : "DECIMAL wide add",
+    "form" : "predicate",
+    "catalyst" : [ "Add", "Cast", "LessThan" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Add:dec", "Cast:dec", "LessThan:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(22, 4): the pair times 10^2, a one-limb WideMul of its low word",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "l + d9 < d19",
+    "executable" : "l + d9 < d19",
+    "family" : "DECIMAL wide add",
+    "form" : "predicate",
+    "catalyst" : [ "Add", "Cast", "LessThan" ],
+    "casts" : [ "bigint>dec:ansi", "dec>dec:ansi" ],
+    "operands" : [ "Add:dec", "Cast:bigint", "Cast:dec", "LessThan:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(23, 2): the BIGINT times 10^2 into the pair",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "CAST(d18 AS DECIMAL(38, 10)) > d3810",
+    "executable" : "CAST(d18 AS DECIMAL(38, 10)) > d3810",
+    "family" : "DECIMAL wide add",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "GreaterThan" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "GreaterThan:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "the infallible rescaling cast, a 64-bit value times 10^8",
+    "verified" : "proof: decimal128.smt2"
+  }, {
     "sql" : "d19 + d19",
     "executable" : "d19 + d19",
     "family" : "DECIMAL wide add values",
@@ -10337,6 +10373,66 @@
     "switches" : [ ],
     "domain" : "",
     "note" : "two BIGINTs under coercion's cast, at DECIMAL(21, 0)",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "d19 - d9s4",
+    "executable" : "d19 - d9s4",
+    "family" : "DECIMAL wide add values",
+    "form" : "projection",
+    "catalyst" : [ "Subtract" ],
+    "casts" : [ ],
+    "operands" : [ "Subtract:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(22, 4): the pair rescaled by 10^2 before the borrow",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "l + d18",
+    "executable" : "l + d18",
+    "family" : "DECIMAL wide add values",
+    "form" : "projection",
+    "catalyst" : [ "Add", "Cast" ],
+    "casts" : [ "bigint>dec:ansi" ],
+    "operands" : [ "Add:dec", "Cast:bigint" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(23, 2): the BIGINT times 10^2, both words of one WideMul",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "CAST(d18 AS DECIMAL(38, 10))",
+    "executable" : "CAST(d18 AS DECIMAL(38, 10))",
+    "family" : "DECIMAL wide add values",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "a 64-bit value times 10^8 into the pair",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "CAST(d16s9 AS DECIMAL(36, 29))",
+    "executable" : "CAST(d16s9 AS DECIMAL(36, 29))",
+    "family" : "DECIMAL wide add values",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "a 64-bit value times 10^20, the constant's two words",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "CAST(l AS DECIMAL(38, 4))",
+    "executable" : "CAST(l AS DECIMAL(38, 4))",
+    "family" : "DECIMAL wide add values",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "bigint>dec:ansi" ],
+    "operands" : [ "Cast:bigint" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "a BIGINT times 10^4, its 19 integral digits kept",
     "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "d9 + d9b < d18",

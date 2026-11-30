@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.OptionalLong;
 import java.util.SplittableRandom;
+import java.util.function.DoubleBinaryOperator;
 import java.util.function.IntPredicate;
 
 import javax.annotation.Nullable;
@@ -53,11 +54,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtures.Col;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtures.Output;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -572,6 +576,11 @@ public final class VarkaMathExactSuite {
   }
 
   private static void run(VarkaFusedKernel kernel, Fn f, Col[] cols, Output out, int length) {
+    run(kernel, f.name(), f.lits(), cols, out, length);
+  }
+
+  private static void run(VarkaFusedKernel kernel, String name, long[] lits, Col[] cols,
+      Output out, int length) {
     long[] data = new long[cols.length];
     long[] validity = new long[cols.length];
     int[] nulls = new int[cols.length];
@@ -581,10 +590,10 @@ public final class VarkaMathExactSuite {
       nulls[c] = cols[c].nullCount();
     }
     int status = kernel.run(data, validity, nulls, new long[] {out.data().address()},
-        new long[] {out.validity().address()}, new int[0], f.lits(), length,
+        new long[] {out.validity().address()}, new int[0], lits, length,
         VarkaEmitterTestSupport.scratch(kernel, length));
     if (status != 0) {
-      fail(f.name() + ": the kernel declined a batch, status " + status);
+      fail(name + ": the kernel declined a batch, status " + status);
     }
   }
 
@@ -817,6 +826,105 @@ public final class VarkaMathExactSuite {
       }
     }
     assertEquals(List.of(), failures);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The finish node
+  // -------------------------------------------------------------------------------------------
+
+  /**
+   * The failing rows of {@code root}, a tree over two double columns, at two, four and eight
+   * lanes and over every null pattern: column 0 nulled by the pattern and column 1 by the pattern
+   * one row on, as {@link #fixedVectorFailures} nulls them. Row {@code i} is null where either
+   * operand is, else {@code want} of the two values, by raw bits (the inputs hold no NaN pair, so
+   * no lane needs the two-NaN rule).
+   */
+  private static List<String> finishFailures(VarkaVectorIR root, long[] lits, double[] xs,
+      double[] ys, DoubleBinaryOperator want) {
+    var failures = new ArrayList<String>();
+    int length = xs.length;
+    for (int lanes : List.of(2, 4, 8)) {
+      int before = failures.size();
+      VarkaEmitOptions options = VarkaMatrixRuns.BASE.withLanesOverride(lanes);
+      if (Lane.emitLanes(options, Lane.DOUBLE) == 0) {
+        continue;
+      }
+      var loaded = VarkaEmitterFixtures.load(
+          VarkaEmitterFixtures.emit(List.of(root), 2, lits.length, options));
+      try {
+        for (int p = 0; p < NULL_PATTERNS.size(); p++) {
+          IntPredicate isNull = NULL_PATTERNS.get(p);
+          IntPredicate yNull = i -> isNull.test(i + 1);
+          try (Arena arena = Arena.ofConfined()) {
+            Col[] cols = {
+                VarkaEmitterFixtures.makeLongInput(arena, length, isNull,
+                    i -> Double.doubleToRawLongBits(xs[i]), true),
+                VarkaEmitterFixtures.makeLongInput(arena, length, yNull,
+                    i -> Double.doubleToRawLongBits(ys[i]), true)};
+            Output out = VarkaEmitterFixtures.makeLongOutput(arena, length);
+            run(loaded.kernel(), "a finish", lits, cols, out, length);
+            for (int i = 0; i < length; i++) {
+              String where = lanes + " lanes, pattern " + p + ", row " + i;
+              boolean valid = validAt(out, i);
+              if (isNull.test(i) || yNull.test(i)) {
+                if (valid) {
+                  failures.add(where + ": a null operand answered valid");
+                }
+                continue;
+              }
+              long expected = Double.doubleToRawLongBits(want.applyAsDouble(xs[i], ys[i]));
+              long got = out.data().get(ValueLayout.JAVA_LONG, i * 8L);
+              if (!valid) {
+                failures.add(where + ": want " + hex(Double.longBitsToDouble(expected))
+                    + ", got null");
+              } else if (got != expected) {
+                failures.add(where + ": want " + hex(Double.longBitsToDouble(expected))
+                    + ", got " + hex(Double.longBitsToDouble(got)));
+              }
+            }
+          }
+        }
+      } finally {
+        loaded.loader().release();
+      }
+      // The first three of each lane count, so that a message names every width that fails.
+      while (failures.size() > before + 3) {
+        failures.remove(failures.size() - 1);
+      }
+    }
+    return failures;
+  }
+
+  /** {@code finish(x < 0, x * y, x, y)} with {@code pow} as the call, and its zero literal. */
+  private static VarkaVectorIR finishOfProduct() {
+    return new MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT, X, lit(0)),
+        new IntArith(IntOp.MUL, Overflow.WRAP, X, B), X, B);
+  }
+
+  @Test
+  @DisplayName("a finish replaces exactly its rare lanes by the call")
+  void finishReplacesItsRareLanes() {
+    double[] xs = new double[64];
+    double[] ys = new double[64];
+    for (int i = 0; i < 64; i++) {
+      xs[i] = -2.0 + i / 16.0;
+      ys[i] = 1.0 + (i % 5) * 0.5;
+    }
+    assertEquals(List.of(), finishFailures(finishOfProduct(), bits(0.0), xs, ys,
+        (x, y) -> x < 0 ? StrictMath.pow(x, y) : x * y));
+  }
+
+  @Test
+  @DisplayName("a finish with no rare lane is its vector")
+  void finishWithNoRareLaneIsItsVector() {
+    double[] xs = new double[64];
+    double[] ys = new double[64];
+    for (int i = 0; i < 64; i++) {
+      xs[i] = i / 16.0;
+      ys[i] = 1.0 + (i % 5) * 0.5;
+    }
+    assertEquals(List.of(), finishFailures(finishOfProduct(), bits(0.0), xs, ys,
+        (x, y) -> x * y));
   }
 
   // -------------------------------------------------------------------------------------------

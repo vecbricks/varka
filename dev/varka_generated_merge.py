@@ -37,9 +37,13 @@ list keeps its sides' order. What it cannot compute - a digest over every row (`
 a docs block both sides changed, two rows added at the same place in a list whose order the
 suite's source decides, a value list inside one row that both sides changed, a TSV header both
 sides changed, a file whose keys repeat - it writes from one side, chosen so that the result
-is the same whichever side is "ours", and lists as owed. A JSON file whose rows were computed
-from code both sides changed (`code_both_sides`) is merged per key as a best guess and listed
-as owed too. The list goes to stderr and to
+is the same whichever side is "ours", and lists as owed. A file no part of which merges per
+key (`WHOLE`: the two-lane census, whose count line every added row moves) is written whole
+from git's "theirs" (master's in a merge of master, the branch's commit in a rebase), and owed
+whenever both sides changed it: the one result that depends on which side is "ours", which the
+regeneration replaces anyway. A JSON file whose rows were computed from code both sides changed
+(`code_both_sides`) is merged per key as a best guess and listed as owed too. The list goes to
+stderr and to
 `$(git rev-parse --git-path varka-regen-owed)`, tagged with the merge that owed them, which
 `dev/varka_regen_generated.sh` reads (through `--owed`, which skips the entries of an aborted
 or unrelated merge) to run only the owed regenerations, in order.
@@ -335,6 +339,31 @@ TSV_KEYS = {
 # the fuzz descriptor's table (`VarkaFuzzTypesSuite`) is a types.tsv too, keyed by its path.
 PATH_NAMES = {"sql/varka/fuzz/types.tsv": "fuzz/types.tsv"}
 TSV_KEYS["fuzz/types.tsv"] = 1
+
+
+# Files a suite renders whole from the coverage rows and the compiler, with no per-row part to
+# merge: the two-lane census of `VarkaCoverageSuite` (VARKA-612) has no header line, and its
+# comment "# <refused> of <rows> value rows refused" changes with every row either side adds, so
+# a per-key merge would owe it on nearly every merge anyway. One side's change against an
+# unchanged other side is taken (exact, but where both sides changed its suite's code, which
+# `code_both_sides` owes); a change on both sides takes theirs (master's in a `git merge
+# origin/master` and in the gate's merge, the replayed commit in a rebase) and owes the file,
+# which `dev/varka_regen_generated.sh` rebuilds with the coverage suite.
+WHOLE = {"VARKA-612-refused.txt"}
+
+
+def merge_whole(base_text, ours_text, theirs_text, owed):
+    """The merge of a `WHOLE` file: one side's text, never a mix.
+
+    >>> o = Owed(); merge_whole("b", "b", "t", o), merge_whole("b", "o", "t", o), o.paths
+    ('t', 't', ['the file, rendered whole by its suite (theirs taken)'])
+    """
+    if ours_text == theirs_text or base_text == theirs_text:
+        return ours_text
+    if base_text == ours_text:
+        return theirs_text
+    owed.add("the file, rendered whole by its suite (theirs taken)")
+    return theirs_text
 
 
 def rule_name(repo_path):
@@ -925,6 +954,8 @@ FEEDERS = {
         ("width_audit.json", r"(VarkaWidthAudit\w*|VarkaProbeOutput|VarkaTestUse)"),
     )
 }
+# The two-lane census is rendered by the coverage suite from the same rows and compiler.
+FEEDERS["VARKA-612-refused.txt"] = FEEDERS["coverage.json"]
 
 
 def code_both_sides(name):
@@ -977,6 +1008,11 @@ def driver(base_path, ours_path, theirs_path, repo_path):
         if name.endswith(".json") or name in TSV_KEYS:
             text = merge_text(name, read(base_path), read(ours_path), read(theirs_path), owed)
             # The per-key text stays the best guess; the reason owes its regeneration.
+            reason = code_both_sides(name)
+            if reason:
+                owed.add(reason)
+        elif name in WHOLE:
+            text = merge_whole(read(base_path), read(ours_path), read(theirs_path), owed)
             reason = code_both_sides(name)
             if reason:
                 owed.add(reason)
@@ -1710,7 +1746,13 @@ def review_cases(expect, merged):
             with open(info, "w", encoding="utf-8") as f:
                 f.write(f"processor\t: 0\nmodel name\t: {cpu}\n")
             run = subprocess.run(
-                [os.path.join(root, "dev", "varka_regen_generated.sh"), "--all", "--dry-run"],
+                # --full, or a branch equal to master would skip every JVM step.
+                [
+                    os.path.join(root, "dev", "varka_regen_generated.sh"),
+                    "--all",
+                    "--full",
+                    "--dry-run",
+                ],
                 cwd=root,
                 env={**os.environ, "VARKA_CPUINFO": info},
                 capture_output=True,
@@ -1764,10 +1806,18 @@ def review_cases(expect, merged):
             f"{run.stdout}{run.stderr}",
         )
         # 25. The coverage suite runs only where it is owed and after a width audit that ran:
-        # the bytes file alone owes none, and with coverage.json owed too it runs once.
+        # the bytes file alone owes none, and with coverage.json owed too it runs once. The
+        # two-lane census, which it renders, owes it once.
         for owed_files, runs in (
             (["sql/varka/emitted_bytes.json"], 0),
             (["sql/varka/coverage.json", "sql/varka/emitted_bytes.json"], 1),
+            (
+                [
+                    "sql/varka/plans/m8/results/VARKA-612-refused.txt",
+                    "sql/varka/emitted_bytes.json",
+                ],
+                1,
+            ),
         ):
             # A stub driver whose --owed lists the files.
             with open(os.path.join(tmp, "dev", "varka_generated_merge.py"), "w") as f:
@@ -1842,7 +1892,8 @@ def end_to_end(expect):
         write(
             ".gitattributes",
             "c/coverage.json merge=varka-generated\n"
-            "c/types.tsv merge=varka-generated\nd/doc.md merge=varka-generated\n",
+            "c/types.tsv merge=varka-generated\nd/doc.md merge=varka-generated\n"
+            "r/VARKA-612-refused.txt merge=varka-generated\n",
         )
         write("c/coverage.json", cov(["a", "z"]))
         write("c/types.tsv", "id\tx\nA\t1\nZ\t1\n")
@@ -1950,6 +2001,28 @@ def end_to_end(expect):
             )
             if os.path.exists(owed_list):
                 os.remove(owed_list)
+        # 26. Both sides change a file the coverage suite renders whole: the merge takes the
+        # side merged in, leaves no markers, and owes the file to the regeneration.
+        refused = "r/VARKA-612-refused.txt"
+        write(refused, "# 1 of 2 value rows refused\nF\ta\treason\n")
+        git("add", "-A")
+        git("commit", "-qm", "w0")
+        for name, rows in (("w1", "b"), ("w2", "c")):
+            git("checkout", "-qb", name, "HEAD" if name == "w1" else "w1~1")
+            write(refused, f"# 2 of 3 value rows refused\nF\ta\treason\nF\t{rows}\treason\n")
+            git("commit", "-qam", name)
+        whole = git("merge", "--no-edit", "w1", check=False)
+        with open(os.path.join(tmp, refused), encoding="utf-8") as f:
+            text = f.read()
+        expect(
+            whole.returncode == 0
+            and text == "# 2 of 3 value rows refused\nF\ta\treason\nF\tb\treason\n"
+            and "regeneration owed for the file, rendered whole" in whole.stderr
+            and refused in owed_now(),
+            f"26: the whole file merged as {text!r}, owed {owed_now()}: {whole.stderr}",
+        )
+        if os.path.exists(owed_list):
+            os.remove(owed_list)
         # 22. Called outside a merge, with no GITHEAD_ variable, the driver cannot see the
         # other side's code and owes the file.
         paths = [os.path.join(tmp, "c", n) for n in ("b.json", "o.json", "t.json")]
