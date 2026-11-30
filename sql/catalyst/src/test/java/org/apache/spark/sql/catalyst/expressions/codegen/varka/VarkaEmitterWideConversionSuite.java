@@ -19,13 +19,17 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.Random;
 import java.util.function.IntPredicate;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowConversionForm;
@@ -335,5 +339,79 @@ public final class VarkaEmitterWideConversionSuite {
         }
       }
     }
+  }
+
+  /** 2.3's split at half width: an int to float by 16-bit halves, as L2D by 32-bit ones. */
+  static float splitTwin(int v) {
+    float m = 0x1.8p23f;
+    int hi = v >> 16;
+    int lo = v & 0xFFFF;
+    float dh = (Float.intBitsToFloat(Float.floatToRawIntBits(m) + hi) - m) * 0x1p16f;
+    float dl = Float.intBitsToFloat(lo | Float.floatToRawIntBits(0x1p23f)) - 0x1p23f;
+    return dh + dl;
+  }
+
+  /** f's significand rounded to 11 bits, ties to even, on its bits (binary16's precision). */
+  static float round11(float f) {
+    int b = Float.floatToRawIntBits(f);
+    return Float.intBitsToFloat((b + 0xFFF + ((b >>> 13) & 1)) & ~0x1FFF);
+  }
+
+  /** L2F's rounding to odd at half width: an unsigned m to 11 bits through binary32. */
+  static float roundToOddTwin(int m) {
+    long u = Integer.toUnsignedLong(m);
+    if (u < (1L << 23)) {
+      return round11((float) u);
+    }
+    long t9 = (u >>> 9) | (((u & 0x1FF) + 0x1FF) >>> 9);
+    return round11((float) t9 * 0x1p9f);
+  }
+
+  /** u rounded to 11 significant bits, ties to even, in integers. */
+  static long round11Exact(long u) {
+    int n = 64 - Long.numberOfLeadingZeros(u);
+    if (n <= 11) {
+      return u;
+    }
+    int shift = n - 11;
+    long q = u >>> shift;
+    long rem = u & ((1L << shift) - 1);
+    long half = 1L << (shift - 1);
+    if (rem > half || (rem == half && (q & 1) == 1)) {
+      q++;
+    }
+    return q << shift;
+  }
+
+  /** Both twins over every {@code every}-th int, failing with the first bad input in hex. */
+  private static void twins(int every) {
+    OptionalLong bad = LongStream.range(0, ((1L << 32) + every - 1) / every).parallel()
+        .map(k -> k * every).filter(k -> {
+          int v = (int) k;
+          return splitTwin(v) != (float) v
+              || roundToOddTwin(v) != (float) round11Exact(Integer.toUnsignedLong(v));
+        }).findFirst();
+    if (bad.isPresent()) {
+      int v = (int) bad.getAsLong();
+      fail("twin differs at 0x" + Integer.toHexString(v) + ": split " + splitTwin(v)
+          + " against " + (float) v + ", rounding to odd " + roundToOddTwin(v) + " against "
+          + (float) round11Exact(Integer.toUnsignedLong(v)));
+    }
+  }
+
+  @Test
+  @DisplayName("the split and the rounding to odd at half width are Java's cast and the integer "
+      + "rounding over every 97th int")
+  void twinSlices() {
+    twins(97);
+  }
+
+  @Test
+  @DisplayName("the split and the rounding to odd at half width over every int "
+      + "(opt-in: -Dvarka.sweep=true)")
+  void twinsWhole() {
+    assumeTrue("true".equals(System.getProperty("varka.sweep")),
+        "set -Dvarka.sweep=true to run the twins over every int");
+    twins(1);
   }
 }
