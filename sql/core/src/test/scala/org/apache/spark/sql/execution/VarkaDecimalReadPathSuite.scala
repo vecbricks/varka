@@ -311,8 +311,9 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
     def query(cast: String): String = path.shape.build(cast, path.table)
     def run(cast: String): String = answer(path.read.values(session, query(cast)))
     val readings = if (path.shape.inFilter) path.table.asFilter else path.table.asValue
+    val emitOptions = path.emit(VarkaMatrix.base)
     VarkaColumnarToRowExec.setDeclineKernelForTesting(path.declineAll)
-    VarkaColumnarToRowExec.setEmitOptionsForTesting(path.emit(VarkaMatrix.base))
+    VarkaColumnarToRowExec.setEmitOptionsForTesting(emitOptions)
     try withConfs(session, path.confs) {
       val probe = path.read.probe(session, query("try_cast(a AS INT)"))
       path.check(probe)
@@ -471,7 +472,8 @@ class VarkaDecimalReadPathSuite extends QueryTest with VarkaSharedSessions
   /**
    * The emit options of a path that needs the cast and its neighbour fused in kernels of their
    * own: the decimal cast is a long-lane entry and `date_add` an int-lane one, which one kernel
-   * cannot hold, so `severalKernels=false` leaves the cast to Spark by design.
+   * cannot hold, so `severalKernels=false` leaves the cast to Spark by design. The pin is a no-op
+   * under the defaults and deliberately overrides that option matrix axis.
    */
   private val twoKernels: VarkaEmitOptions => VarkaEmitOptions = _.withSeveralKernels(true)
 
