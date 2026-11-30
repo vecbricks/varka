@@ -1077,7 +1077,7 @@ decision 3).
 ### 11.6 Part 352d: the decimal columns at the Spark level
 
 **Title:** `[VARKA-352] Draw DECIMAL columns in the Spark-level fuzzer`.
-**Branch:** `varka-352d-spark-decimal`, from master after 352b merged. **Builder:** Sonnet-class.
+**Branch:** `varka-352d-spark-decimal`, from master after 352b and 347d merged. **Builder:** Sonnet-class.
 
 **B0.**
 
@@ -1186,7 +1186,7 @@ and the `DECIMAL` entry becomes
         new Present<>(DECIMAL_VALUES));
 
 replacing `case DECIMAL -> entry(id, new Present<>(DECIMAL_LEAF), new Owed<>("347"), new
-Owed<>("347"));`, which names row 347 (row 347's plan no longer changes it, review 1, M1).
+Owed<>("347"));` (on master it is two lines, `FT` 376 and 377), which names row 347 (row 347's plan no longer changes it, review 1, M1).
 The SQL type strings are `DataType.sql` of each, which `FS`'s test "each column the fuzz descriptor
 puts in the fixture is one of the view's, of its type" compares: `DecimalType(9, 2).sql` is
 `DECIMAL(9,2)`, with no space.
@@ -1232,7 +1232,7 @@ operand types from Spark's rules"), the composition fuzzer's kernel tests (11.3 
 ### 11.7 Part 352z: the row's close
 
 **Title:** `[VARKA-352] Plan: close the fuzzers' type row and move its later steps`.
-**Branch:** `varka-352z-close`. **Builder:** the lead, or Sonnet-class. Plan-only.
+**Branch:** `varka-352z-close`, from master after 352d merged. **Builder:** the lead, or Sonnet-class. Plan-only.
 
 1. `sql/varka/plans/m10/SCOPE.md` item 140 gains these eight lines (fix round of 28 November
    2026, review 1, L4), inserted in its table in task order (after the last line whose task is
