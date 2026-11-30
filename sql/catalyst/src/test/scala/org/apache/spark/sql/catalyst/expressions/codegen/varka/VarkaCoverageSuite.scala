@@ -1547,6 +1547,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           operator = Some(VarkaMathBinding.Operator.COSH)))),
       Row("tanh(x)", "exact: a per-lane Math.tanh call, the host's answer as Spark's",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.TANH)))),
+      Row("asinh(x)", "Spark's five branches as blends over StrictMath.log, log1p and sqrt, "
+        + "the sign the operand's", math = Some(MathCell(exactForms.head))),
+      Row("acosh(x)", "Spark's five branches as blends; NaN below 1.0, as Spark answers",
+        math = Some(MathCell(exactForms.head))),
+      Row("atanh(x)", "0.5 * (StrictMath.log1p(x) - StrictMath.log1p(-x)) as Spark writes it, "
+        + "with no domain null", math = Some(MathCell(exactForms.head))),
       Row("ln(x)", "exact: a per-lane StrictMath.log call, null at x <= 0.0 by Java's <=, "
         + "so at -0.0 and not at NaN",
         math = Some(MathCell(exactForms.head,

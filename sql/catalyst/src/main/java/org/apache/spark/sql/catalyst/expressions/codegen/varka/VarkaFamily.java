@@ -110,9 +110,8 @@ public enum VarkaFamily {
   MATH("math", "math", "the math functions over double operands (sin, cos, tan, asin, acos,"
       + " atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln,"
       + " log, log10, log1p, log2, pow, hypot and cbrt), each bit for bit Spark's unless"
-      + " spark.sql.codegen.varka.math.ulpContract.enabled is true; all fuse but atan2, asinh,"
-      + " acosh, atanh and hypot, each of which declines naming the row of the plan that fuses"
-      + " it"),
+      + " spark.sql.codegen.varka.math.ulpContract.enabled is true; all fuse but atan2 and hypot,"
+      + " each of which declines naming the row of the plan that fuses it"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
       + " double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or"
