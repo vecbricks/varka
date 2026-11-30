@@ -905,6 +905,54 @@ precision 15 and the magnitude's half at 18; the divisor suite names `decimal_di
 lint's time is restated where the minute was claimed. Kept: the 24 s cvc5 figure, measured with
 nothing else running (only the 24-divisor re-measure overlapped an sbt run).
 
+### 10.5 Step 3, part 350a1n: the narrow targets
+
+*29 November 2026, on branch `varka-350a1n-r3`, from master after #1700, #1707 and #1708; the
+code is the commits of `varka-350a1n-r2`.* The casts from a decimal of precision 18 or less to `TINYINT`,
+`SMALLINT` and `INT` fuse again in LEGACY, ANSI and TRY, as decision 1 and the first item of "What
+was built" in 10.3 describe: `NarrowLane(t)` under LEGACY, `NarrowLane(GuardedRange(t, MIN, MAX))`
+under ANSI and TRY, the guard left out where `p - s` digits fit the target. The code, its five
+coverage rows, the `VarkaAnsiForm` entries, the query suite's `INT` cases of section 3 item 2 and
+`CAST_OVERFLOW`, the two-lane test case and the benchmark's fusion classes come back as they were
+before the split (the reverse of `d50691dd624`, `362654c26ca` and `c63e2eebf2d`), and
+`NARROW_REASON` and its test are gone.
+
+**What the split was for: the decimal slot check.** `VarkaKernelChecks.runLoadedDecimal` refused
+a `NarrowLane` root and any kernel holding both lanes. It now lays out a narrowing root's output
+at its target's width, one byte a row for `TINYINT`, two for `SMALLINT`, four for `INT`, with the
+mixed lane's own helpers (`MixedLane.laidOut`, `putAt`, `getAt`, the sentinel), and its reference
+keeps the low bits of that width, as the store and Spark's LEGACY cast do; under ANSI and TRY the
+guard below leaves only values that fit. The decimal slot lane was extended rather than the kernel
+routed through `MixedLane`, since its columns are indices into the slot values and the mixed lane
+has no such columns. It still refuses a kernel holding an int value anywhere but at a narrowing
+root. The conformance suite's cast row now runs every narrow form against Spark: its cancel list
+at the defaults names only the floating targets (rows 350, 364 and 366) and the interval targets
+(row 103). With the reference's truncation removed on purpose, the row fails at
+`CAST(x AS TINYINT)` (LEGACY), reference -99999999 against Spark's 1, so the forms are compared,
+not skipped.
+
+**The order tests.** With `CAST(x AS INT)` fused at precision 18, the residual cast of
+`VarkaDifferentialSuite`'s order test and of `VarkaConjunctOrderSuite.castInBeforeDateAdd` fused
+too. Run first at precision 18 with only the fusion premises relaxed, every condition answered or
+raised on both engines alike, so the order rule held and only the premise was stale. The residual
+columns move past 18 digits with their integer digits kept: `DECIMAL(19, 19)` for no integer digit
+and `DECIMAL(19, 9)` for ten, whose casts decline as row 364's and stay residual.
+
+**The proofs.** `decimal_casts.smt2` gains the narrowing's dead guard, `|u / 10^s| <= 10^(p - s) - 1`
+for each `(p, s)` with `1 <= s <= p <= 18`, 171 checks, now 1280 in all: Z3 5.7 s and cvc5 6.7 s on
+the laptop (`dev/varka_prove.sh --solver z3|cvc5`). The wrap and the range guard of the narrowing
+of the truncated long are `casts.smt2`'s bigint narrowings. `VarkaDecimalCastTableSuite` gains the
+narrow-target table test: the guard is kept exactly where the source's widest integral part
+leaves the target's range, over every `(p, s)` to each of the three targets. No new divisor.
+
+The decline of a computed decimal of 17 or 18 digits was dropped, since #1708 Spark truncates
+both backings exactly; step 1's test holds 127.999999999999999 to 127 with Varka on and off.
+
+`VarkaDecimalReadPathSuite` (VARKA-365) built its Varka-on paths on these casts being residual; with
+the casts fused they were not, so each path that is the cast left to Spark now switches the
+decimal cast family off, and two new paths, "the cast fused, the kernel reading the cache" and its
+malformed-slot twin, test the fused cast over the cache's slots.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `6dafb8bd2f6` and on the local branches
