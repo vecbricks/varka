@@ -120,8 +120,7 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
       arm: VarkaEmitOptions => VarkaEmitOptions): VarkaEmitOptions = {
     val laneCount =
       // Half the lanes at every 64-bit drive, DOUBLE's included.
-      if (VarkaKernelPlan.driveOf(roots.asJava, VarkaMatrix.base)
-          .filter(_.bits() == java.lang.Long.SIZE).isPresent) {
+      if (longDrive(roots)) {
         lanes / 2
       } else {
         lanes
@@ -209,13 +208,19 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
             s"of ${file.getName}: ${e.getMessage}", e)
         }
       val claimed = VarkaSqlResolve.inSetAsClaimed(resolved, catalyst.contains("InSet"))
-      val compiled =
+      // The defaults' IR where the defaults fuse the row, so the oracle pins what production
+      // emits; a row only the credit level fuses (VARKA-343, part 343L: a BIGINT conversion
+      // to or from a floating lane, refused at the unknown level) takes its IR from that
+      // level, and the oracle's unknown-level emissions record the plan's refusal of it.
+      def compileAt(options: VarkaEmitOptions) =
         if (form == "predicate") {
-          VarkaExpressionCompiler.compilePredicate(claimed, cols, VarkaEmitOptions.DEFAULTS,
+          VarkaExpressionCompiler.compilePredicate(claimed, cols, options,
             VarkaAdmission.NO_HOST_REFUSAL).toScala.map(_.fused)
         } else {
-          VarkaExpressionCompiler.compile(Seq(Alias(claimed, "c")()), cols).toScala
+          VarkaExpressionCompiler.compile(Seq(Alias(claimed, "c")()), cols, options).toScala
         }
+      val compiled = compileAt(VarkaEmitOptions.DEFAULTS)
+        .orElse(compileAt(VarkaMatrixRuns.CREDIT))
       compiled match {
         case Some(c) =>
           CoverageShape(sql, c.outputs.asScala.toSeq, c.inputOrdinals.size, c.numLiterals)
@@ -496,7 +501,15 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
    * preferred species' emission again rather than 64 bits of its lane.
    */
   private def pinsAt(roots: Seq[VarkaVectorIR], lanes: Int): Boolean =
-    widths.contains(lanes) || !VarkaKernelPlan.driveOf(roots.asJava, VarkaMatrix.base)
+    widths.contains(lanes) || !longDrive(roots)
+
+  /**
+   * Whether a shape's kernel drives a 64-bit lane. Read at the credit level where the base names
+   * no level: a row the unknown level refuses alone (VARKA-343, part 343L) has no drive there,
+   * and an arm that names a level emits it at its own lane's width.
+   */
+  private def longDrive(roots: Seq[VarkaVectorIR]): Boolean =
+    VarkaKernelPlan.driveOf(roots.asJava, VarkaMatrixRuns.credited(VarkaMatrix.base))
       .filter(_.bits() == java.lang.Long.SIZE).isPresent
 
   /**
@@ -504,11 +517,12 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
    * the time each shape group took added to `times`.
    */
   private def armDigest(arm: VarkaEmitOptions => VarkaEmitOptions, lanes: Int,
-      times: GroupTimes = new GroupTimes): String = {
+      times: GroupTimes = new GroupTimes,
+      admits: Seq[VarkaVectorIR] => Boolean = _ => true): String = {
     // One line per shape, each computed on the pool and joined in the order they were before.
     def line(label: String, roots: Seq[VarkaVectorIR], numInputs: Int, numLiterals: Int):
         String = {
-      if (!pinsAt(roots, lanes)) return ""
+      if (!pinsAt(roots, lanes) || !admits(roots)) return ""
       val sb = new StringBuilder(label)
       methodHashes(roots, numInputs, numLiterals, lanes, arm).foreach { case (m, h) =>
         sb.append(' ').append(m).append('=').append(h)
@@ -1037,13 +1051,19 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
       assert(armDigest(_.withUseAVX(level), w) !== armDigest(identity, w),
         s"useAVX=$level emits the defaults' bytes at $w lanes")
     }
-    // Level 3 keys apart from the unknown level only by the BIGINT conversions to FLOAT and
-    // DOUBLE it admits, and no oracle shape holds one, so over the oracle the two emit the same
-    // bytes. The day such a shape joins the oracle, the unknown level records its refusal and
-    // level 3 its bytes, and this must narrow to the shapes both admit.
+    // Level 3 keys apart from the unknown level by the BIGINT conversions to and from the
+    // floating lanes it admits. The oracle holds such rows since part 343L of VARKA-343,
+    // which the unknown level records as refused, so the two emit the same bytes over the
+    // shapes both admit, and only there.
+    def bothAdmit(roots: Seq[VarkaVectorIR]): Boolean =
+      Seq(VarkaMatrix.base.withUseAVX(3),
+        VarkaMatrix.base.withUseAVX(VarkaEmitOptions.USE_AVX_UNKNOWN)).forall(o =>
+        VarkaKernelPlan.refusalOf(roots.asJava, o).isEmpty)
+    assert(coverage.exists(r => !bothAdmit(r.roots)),
+      "no coverage row is refused at the unknown level alone, so the narrowing is moot")
     widths.foreach { w =>
-      assert(armDigest(_.withUseAVX(3), w) ===
-        armDigest(_.withUseAVX(VarkaEmitOptions.USE_AVX_UNKNOWN), w),
+      assert(armDigest(_.withUseAVX(3), w, admits = bothAdmit) ===
+        armDigest(_.withUseAVX(VarkaEmitOptions.USE_AVX_UNKNOWN), w, admits = bothAdmit),
         s"useAVX=3 emits other bytes than the unknown level at $w lanes")
     }
   }

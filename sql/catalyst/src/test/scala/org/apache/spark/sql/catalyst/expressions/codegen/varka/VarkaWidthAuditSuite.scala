@@ -580,7 +580,10 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     // census records that decline for this width. No width records one since the part-form
     // widening load (VARKA-329), so every decline fails.
     val recorded = recordedDeclines(census.preferredBits)
+    // A row only an x86 session's level fuses (VARKA-343, part 343L) declines at the
+    // defaults' unknown level, which the audit emits at: the known limit, not a width's.
     val unexplained = unexplainedDeclines(census.declined, recorded)
+      .filterNot { case (_, reason) => VarkaMatrixRuns.isUnknownLevelDecline(reason) }
     assert(unexplained.isEmpty,
       s"on $cpuModel at ${census.preferredBits} bits (UseAVX ${census.useAVX}), the emitter " +
         s"declined ${census.declined.size} shape(s), and the committed census records " +

@@ -2707,6 +2707,19 @@ PR build and the option matrix pass; the measurement is committed with its predi
 
 ## 10. Outcome
 
+### 343L as built (1 December 2026)
+
+343L built on `varka-343L-credit-level`, PR #<n> open, by its sheet (A.5) on `9ca6b57ca20`:
+`VarkaMatrixRuns.CREDIT` (level 2) and its helpers, read by the readers of steps 2 to 10.
+Command 4 printed what it says, but the two-lane census reads `44 of 586` (master's `44 of 584`
+and the two rows); bytes: 0 moved, 4 added. Commands 6 and 7 pass: catalyst 241, sql 3660 JUnit
+and 681 ScalaTest. Otherwise than the sheet: `VarkaWarmupReachSuite` also compiles the table
+under each matrix configuration, and at `useAVX=2` the `L2F` forms call four methods the
+warm-up never did (a gap since 343b1); a second commit adds them to `VarkaVectorTemplateWarmup`,
+the one production change. The coverage suite's `CREDIT` count is 20 (master's sinh and cosh
+test); the bytes oracle reads a drive at `credited(base)`; the curated header's lines follow
+the type list.
+
 ### 343t as built (30 November 2026)
 
 343t built on `varka-343t-twins`, PR #1900 open. `VarkaEmitterWideConversionSuite` gains the two
