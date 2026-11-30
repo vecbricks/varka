@@ -1879,6 +1879,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // division by 10^k one constant division below 2^52 and the magnitude shifted by k and
     // divided by 5^k above it, guarded below 2^(52 + k) where the shifted magnitude still
     // reaches 2^52 (precision 16 to 18 at the small k).
+    // A cast to a floating type of a decimal converts its unscaled long, a BIGINT conversion
+    // too, so the rows of CAST(d9 AS DOUBLE) are not listed either (VARKA-350;
+    // VarkaDecimalCastQuerySuite runs them at the host's emit level).
     Family("Decimal casts", predicates = false, Seq(
       Row("CAST(d9 AS BIGINT)", "the unscaled long divided by 10^2, truncating toward zero as "
         + "Decimal.toLong does, one constant division"),

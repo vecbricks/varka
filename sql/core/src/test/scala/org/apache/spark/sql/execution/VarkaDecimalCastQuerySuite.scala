@@ -20,6 +20,7 @@ package org.apache.spark.sql.execution
 import org.apache.spark.sql.Row
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.execution.VarkaMaybeThrows.{Answered, Raised}
+import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{DataType, DecimalType, StructField, StructType}
 
 /**
@@ -83,7 +84,14 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
     Column("g", DecimalType(10, 0), decimals(0, "2147483647", "-2147483648", "2147483648",
       "-2147483649", "32767", "-32768", "32768", "127", "-128", "128", "-129")),
     Column("h", DecimalType(3, 2), decimals(2, "9.99", "-9.99", "9.95", "9.94", "0.05",
-      "-0.05", "1")))
+      "-0.05", "1")),
+    // The floating targets' precisions: 7 and 15 are the widest each divides at, 16 is past both,
+    // and 64.00001907348633 is where the double quotient narrowed to FLOAT is wrong.
+    Column("n7", DecimalType(7, 4), decimals(4, "999.9999", "-999.9999", "0.0001", "-0.0001",
+      "0", "838.8608", "167.7215")),
+    Column("n15", DecimalType(15, 14), decimals(14, "9.99999999999999", "-9.99999999999999",
+      "0.00000000000001", "1.00000000000001", "4.50359962737049")),
+    Column("n16", DecimalType(16, 14), decimals(14, "64.00001907348633")))
 
   private val decimalColumns = columns.filter(_.dataType.isInstanceOf[DecimalType]).map(_.name)
 
@@ -113,6 +121,11 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
     }
   }
 
+  // A named emit level, 2: the shared sessions have the unknown one, where a conversion from a
+  // BIGINT, which a decimal's unscaled long is, declines (the kernel plan, row 343). Level 2 is
+  // the AVX2 form every host lowers, so the cast fuses here as on any runner.
+  private val AVX2_LEVEL = "2"
+
   private val modes = Seq("LEGACY" -> "false", "ANSI" -> "true")
 
   /**
@@ -135,6 +148,24 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
     }
   }
 
+  /**
+   * Checks `cast AS a` over the view in every mode: both engines alike, and the entry not fused,
+   * the cast declining to the row engine.
+   */
+  private def checkDeclined(cast: String): Unit = {
+    for ((mode, ansi) <- modes) {
+      withAnsi(ansi.toBoolean) {
+        val query = s"SELECT $cast AS a FROM $view"
+        withClue(s"$mode: $query") {
+          checkSparkAnswerMaybeThrows(query)
+          val explained = varkaSpark.sql(query).queryExecution
+            .explainString(org.apache.spark.sql.execution.ExplainMode.fromString("formatted"))
+          assert(!explained.contains("a: fused"), explained)
+        }
+      }
+    }
+  }
+
   /** Checks the filter `WHERE condition` in every mode: both engines alike, and a Varka node. */
   private def checkFilter(condition: String): Unit = {
     for ((mode, ansi) <- modes) {
@@ -152,6 +183,32 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
       "targets checked under ANSI and TRY by the exact rule at every precision") {
     for (c <- decimalColumns; target <- Seq("BIGINT", "INT", "SMALLINT", "TINYINT")) {
       checkProjection(s"CAST($c AS $target)")
+    }
+  }
+
+  test("a decimal cast to DOUBLE divides two exact doubles to precision 15, and at scale 0 " +
+      "converts the unscaled long, in every mode") {
+    // VARKA-350.md 11.6. d holds 2^53 - 1, 2^53 and 10^18 - 1 at scale 0: the conversion's
+    // rounding cells. n16 is past precision 15 at a scale of 1 or more and declines.
+    withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, AVX2_LEVEL) {
+      for (c <- Seq("c", "d", "n7", "n15")) {
+        checkProjection(s"CAST($c AS DOUBLE)")
+      }
+      checkDeclined("CAST(n16 AS DOUBLE)")
+    }
+  }
+
+  test("a decimal cast to FLOAT divides at precision 7 and converts at scale 0, and declines " +
+      "between, in every mode") {
+    // VARKA-350.md 11.6. 64.00001907348633 at FLOAT is the value on which the double quotient
+    // narrowed is wrong: this test fails if EXACT_FLOAT_PRECISION is raised.
+    withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, AVX2_LEVEL) {
+      for (c <- Seq("d", "n7")) {
+        checkProjection(s"CAST($c AS FLOAT)")
+      }
+      for (c <- Seq("c", "n15", "n16")) {
+        checkDeclined(s"CAST($c AS FLOAT)")
+      }
     }
   }
 

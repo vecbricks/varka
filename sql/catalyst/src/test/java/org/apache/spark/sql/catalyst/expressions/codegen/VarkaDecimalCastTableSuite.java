@@ -18,6 +18,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -227,5 +228,23 @@ public final class VarkaDecimalCastTableSuite {
     }
     assertEquals(List.of(), failures);
     assertEquals(2 * 171, VarkaDecimalCastProofFile.divisions().size());
+  }
+
+  @Test
+  @DisplayName("every unscaled value is exact in the target up to the two precisions the "
+      + "floating casts divide at, and not one digit past them")
+  void exactFloatingPrecisions() {
+    long d = Decimal.POW_10()[VarkaDecimalCastCompiler.EXACT_DOUBLE_PRECISION] - 1L;
+    assertEquals(d, (long) (double) d);
+    long d1 = Decimal.POW_10()[VarkaDecimalCastCompiler.EXACT_DOUBLE_PRECISION + 1] - 1L;
+    assertNotEquals(d1, (long) (double) d1);
+    long f = Decimal.POW_10()[VarkaDecimalCastCompiler.EXACT_FLOAT_PRECISION] - 1L;
+    assertEquals(f, (long) (float) f);
+    long f1 = Decimal.POW_10()[VarkaDecimalCastCompiler.EXACT_FLOAT_PRECISION + 1] - 1L;
+    assertNotEquals(f1, (long) (float) f1);
+    for (int s = 1; s <= VarkaDecimalCastCompiler.EXACT_DOUBLE_PRECISION; s++) {
+      assertEquals(new BigDecimal(Decimal.POW_10()[s]),
+          new BigDecimal((double) Decimal.POW_10()[s]));
+    }
   }
 }
