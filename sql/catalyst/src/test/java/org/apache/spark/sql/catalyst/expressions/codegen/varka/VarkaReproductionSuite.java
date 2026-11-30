@@ -495,6 +495,10 @@ public final class VarkaReproductionSuite {
     // Two spaces read as one token boundary, and the re-rendering catches the difference.
     assertThrows(IllegalArgumentException.class,
         () -> VarkaCanonicalIr.parse("(addDays  col:0 lit:0)"));
+    // The int arm's leaf renders its lane, which the default lane's tag would elide.
+    var intArm = new VarkaVectorIR.DecimalColumn(0, VarkaVectorIR.LaneType.INT, 9);
+    assertEquals("dec:0:int:p9", VarkaVectorIR.canonicalOneLine(intArm));
+    assertEquals(intArm, VarkaCanonicalIr.parse("dec:0:int:p9"));
     // A decimal leaf names its lane and precision: from 1 to 18 on the long lane, to 9 on the
     // int lane (VARKA-347 2.3), and on no other lane.
     assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:long"));

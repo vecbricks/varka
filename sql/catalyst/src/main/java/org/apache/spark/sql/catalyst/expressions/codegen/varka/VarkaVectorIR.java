@@ -867,7 +867,7 @@ public sealed interface VarkaVectorIR
       int widest = lane == LaneType.INT ? MAX_INT_PRECISION : MAX_LONG_PRECISION;
       if (precision < 1 || precision > widest) {
         throw VarkaErrors.illegalArgument("a decimal column on the " + lane.name()
-            .toLowerCase(java.util.Locale.ROOT) + " lane has a precision from 1 to " + widest
+            .toLowerCase(Locale.ROOT) + " lane has a precision from 1 to " + widest
             + ", not " + precision);
       }
     }

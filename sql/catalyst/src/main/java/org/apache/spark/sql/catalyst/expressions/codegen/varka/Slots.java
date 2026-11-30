@@ -372,11 +372,11 @@ final class Slots {
   /**
    * Per {@link DecimalColumn}: the two vectors of sixteen-byte slots a lane group loads, each
    * holding half the group's rows as low and high words, parked because both shuffles read both.
-   * The low words the shuffle takes are parked in {@link #guardTmp}. On the int lane, the four
-   * long vectors of slots a group of int rows loads, then the low words of its two halves. Per
-   * 128-bit column, keyed
+   * The low words the shuffle takes are parked in {@link #guardTmp}. Per 128-bit column, keyed
    * by its {@link DecimalWord#low()} word: the same two vectors, then the low and the high words
-   * the two shuffles take, which the check and every visit of either word read.
+   * the two shuffles take, which the check and every visit of either word read. On the int lane
+   * the entry is instead the four long vectors of slots a group of int rows loads, then the low
+   * words of its two halves, which are parked here and not in {@code guardTmp}.
    */
   final Map<VarkaVectorIR, int[]> decimalTmp = new HashMap<>();
 
