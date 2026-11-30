@@ -407,7 +407,8 @@ fused below the row path's sum or product, and `NONE` where the session refuses 
 condition, the 128-bit companion's host. `VarkaDecimalBaselineQueriesSuite` pins the new
 columns' types, every result type, the two filters' comparison types and their operands' no
 null, and the classes with the refusal off and on. Left: the EPYC 7763 runner results at 256
-and 128 bits, committed in the class's two results files; then step 3, the spike loops, and
+and 128 bits, committed in the class's two results files; then step 3, the spike loops (built as
+361s, below), and
 361a, which rests on row 360's 360b for the `WideMul` node (5, step 4).
 
 ### 10.3 361s: the spike loops (30 November 2026)
@@ -463,7 +464,7 @@ same path under `src/test/scala`. `DC` is `CODEGEN/VarkaDecimalCompiler.java`.
 |---|---|---|
 | step 1, the reachability reading | master, `results/VARKA-361-reachability.txt` | done; section 10, step 1 |
 | step 2, the baseline's five sections and their runner results | master (#1460, #1475, #1797) | done; 10.2. Every section runs the row path on both arms |
-| step 3, the spike loops 14 to 16 | `varka-361-widening-multiply` | built on 20 November, compiled, never run; not a pull request |
+| step 3, the spike loops 14 to 16 | `varka-361-widening-multiply` | built as part 361s, `varka-361s-spike-loops`, 10.3 above; never run, timing is part 361c's |
 | 361a, the column product in the compiler | `varka-361a-column-product` | built on 20 November on top of row 362's old stack; one suite run once |
 | the option `decimalWideMulLow` | `varka-361a2-mul-low-option` | built, compiled only; its review found `VarkaEmitOptionSuite` failing |
 | `WideMul` on master | none | `VARKA-360.md` 11, part 360b1, lands it |
