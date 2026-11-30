@@ -2396,7 +2396,8 @@ and `TJ` is
      (the rescale layer proves its rescales over a `WideMul`'s words and so comes after).
    - Directly after the closing brace of `decimal128()` and before the javadoc of
      `decimal128Rescale` ("{@code decimal128.smt2}'s rescale layer (VARKA-360b2)"), add the
-     82 lines this command prints, a blank line after them:
+     81 lines this command prints and a closing `  }` (82 lines), with one blank line on each
+     side of them:
 
          P=sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka
          git show varka-360b-widemul:$P/VarkaProofFiles.java \
@@ -2404,7 +2405,7 @@ and `TJ` is
          # then one more line, "  }": the sed ends at the last statement of decimal128Product
 
      The first line it prints is the javadoc of `wideMulConstants()`, the last `planted);`;
-     `wc -l` of it is 81, and the closing brace makes 82. It is the old branch's text word for
+     `wc -l` of it is 81, plus the line `  }`. It is the old branch's text word for
      word. The old hunk's context does not apply to master (`git apply` fails): master's only
      change at that place is the rescale layer, which 360b2 added right after the sum layer, so
      the insertion is by hand. The imports `ArrayList`, `BigInteger` and `List`, the helper
@@ -2567,29 +2568,30 @@ sql/varka/plans/m8/census.tsv` exits 0.
    file test and the five of the suite), no failure.
 4. `python3 -I sql/varka/plans/m8/results/VARKA-360-verify.py | tail -1`:
    `OK: 5231755 checks, 0 failures`.
-5. **The planted checks**, each on a copy (rule 12), run once:
-   a. `cp C/VarkaDecimalLowering.java <scratch>/`; in `productWord` replace the line
-      `boolean planted = faults.contains(PlantedFault.MIDDLE_COLUMN_ONE_WORD);` with
-      `boolean planted = false;`; `catalyst/testOnly *VarkaWideMulSuite`
-      must fail in the test "the planted middle column misses the carry of a negative operand"
-      and in it alone, its first failure the `assertNotEquals` "planted at -1"; copy the file back
-      and run the same command: it passes.
-   b. Commit first (16.3), then in `decimal128Product` replace `String sign = "(ite (< x 0) " + c
-      + " 0)";` with `String sign = "0";`, regenerate as in step 2 and run `dev/varka_prove.sh
-      --solver z3 decimal128.smt2`: it prints `FAILED` for a line that begins "WideMul by 1,
-      one limb," (the exact-product check turns `sat`); then
-      `git checkout -- $P/VarkaProofFiles.java sql/varka/proofs/decimal128.smt2` (`P` as in
-      step 1; committed, so nothing of the part's own is lost) and `git status --short` prints
-      nothing.
+5. **The first planted check**, on a copy (rule 12), run once: `cp C/VarkaDecimalLowering.java
+   <scratch>/`; in `productWord` replace the line
+   `boolean planted = faults.contains(PlantedFault.MIDDLE_COLUMN_ONE_WORD);` with
+   `boolean planted = false;`; `catalyst/testOnly *VarkaWideMulSuite` must fail in the test "the
+   planted middle column misses the carry of a negative operand" and in it alone, its first
+   failure the `assertNotEquals` "planted at -1"; copy the file back and run the same command:
+   it passes.
 6. The checks of `m8/BUILD_SHEETS.md` section 6, steps 1 to 5 on the final tree (the Java
-   lints, `dev/lint-java`, `dev/varka_errorprone.sh`; no Scala), then the commit, then
-   `python3 dev/varka_push_check.py` (bare) and `dev/varka_ops/pre-pr-slot.sh <worktree>` through
-   `dev/varka_bg.sh`.
+   lints, `dev/lint-java`, `dev/varka_errorprone.sh`; no Scala), then the commit (16.3).
+7. **The second planted check**, on the commit, once: in `decimal128Product` replace
+   `String sign = "(ite (< x 0) " + c + " 0)";` with `String sign = "0";`, regenerate as in step
+   2 and run `dev/varka_prove.sh --solver z3 decimal128.smt2`. It prints FAILED lines, each
+   holding `"WideMul by <c>,` and reading `sat where unsat was expected: "WideMul by ...`; the
+   first is `WideMul by 1, two limbs,`. Then `git checkout -- $P/VarkaProofFiles.java
+   sql/varka/proofs/decimal128.smt2` (`P` as in step 1; committed, so nothing of the part's own
+   is lost) and `git status --short` prints nothing.
+8. `python3 dev/varka_push_check.py` (bare) and `dev/varka_ops/pre-pr-slot.sh <worktree>`
+   through `dev/varka_bg.sh`.
 
 ### 16.3 Stop rules, done when, not here
 
 **Stop rules,** beside `m8/BUILD_SHEETS.md` section 8's: a B0 line that does not print what it
-says; the prove script printing `FAILED` for any check but step 5b's; the check count not 228;
+says; the prove script printing `FAILED` for a check whose text does not begin `WideMul by` or
+for any run but step 7's; the check count not 228;
 the verification script's last line not the one above; a size count over 900; a planted check
 that does not fail as written; the `@Test` count of `VarkaWideMulSuite` after step 3 not `5`.
 If the sharing test's last two assertions (the composite's plan against the lowered one's) fail,
