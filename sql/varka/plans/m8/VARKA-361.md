@@ -1093,3 +1093,273 @@ each row lands its own loops of the spike file, 361s here, since 361c's rule nee
    `broadcast(c).and(0xFFFFFFFF)` so C2 selects `vpmuludq`": true of the mask, which is the
    constant; the limb's source is a slot.
 
+
+## 14. Part 361s, the build sheet of the later form (30 November 2026)
+
+*Written on 30 November 2026 by a planner that built nothing, on master `1d7591928bc`. It
+replaces 11.5's older text for 361s, "361s: the spike loops 14 to 16", which stays as the record;
+where the two differ this sheet holds. 11.2's wait, #1799, is on master. What it adds: the port,
+hunk by hunk, of the one commit `14ec20087d1` onto a spike that has loops 1 to 10 and none of row
+362's (checked: `git apply --reject` of the commit on master's two files applies 2 of its 15
+benchmark hunks and none of its 3 suite hunks, so 14.2 lists the other 13 and the 3 by hand). No
+JVM was started; 14.4 lists what only one settles.*
+
+### 14.1 Part 361s
+
+- **Title:** `[VARKA-361] Add the widening product's loops to the decimal pair spike`
+- **Branch:** `varka-361s-spike-loops`, from master. **Builder:** Sonnet-class.
+- **Waits:** #1799, merged (`8bc2e89811b`). Nothing else: no part of rows 360 to 363 edits the two
+  files, and none of the open pull requests of 30 November 2026 does.
+- **Size:** about 525 counted lines (`dev/varka_msg_check.py size`): the benchmark about 440 (the
+  loops 283, the enums and arms about 50, the columns and the row value about 60, the answers 8,
+  the javadoc about 40), the suite about 45, the plan's subsection and row about 40.
+
+Every sbt line below runs from the worktree's root as
+
+    export SPARK_LOCAL_IP=127.0.0.1 JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64
+    dev/varka_bg.sh start <name> -- flock "$VARKA_HEAVY_LOCK" build/sbt '<task>'
+    dev/varka_bg.sh wait <name> 100      # again, in a new call, until "<name>: exited N"
+
+with `VARKA_HEAVY_LOCK` the slot the lead gave you (`/home/max/varka-ops/locks/heavy.lock` if
+none), done when the log (`target/bg/<name>.log`) prints `[success]`. Read `m8/BUILD_SHEETS.md`
+sections 1 to 6 and 8 first; this sheet stops at the local commit (14.3, last paragraph).
+
+`B` and `Q` are shell variables, exported in every shell that uses them:
+
+    export B=sql/catalyst/src/test/java/org/apache/spark/sql/VarkaDecimalPairSpikeBenchmark.java
+    export Q=sql/catalyst/src/test/java/org/apache/spark/sql/VarkaDecimalPairSpikeSuite.java
+
+(`$B` and `$Q` in the commands below; in prose, `B` and `Q`.)
+
+**B0, the premises, before any edit.** Each prints what it says, or stop and report:
+
+1. `grep -c '^    ADD_CHECK(' $B` prints `1` and `grep -c 'WIDE_BY_LONG' $B` prints `0`.
+2. `grep -c 'enum Input { X, Y, WILD, PRODUCT, X20, Y20 }' $B` prints `1`;
+   `grep -c 'Columns362\|columns362' $B` prints `0`.
+3. `grep -c 'record Data(' $B` prints `1`, and `grep -c 'private static void storePair' $B` prints
+   `1`, and `grep -c 'private static final VectorShuffle<Long> EVEN' $B` prints `1`: the helpers
+   the commit's loops call (`storePair`, `load`, `EVEN`, `VB`, `ZERO`, `MASK32`, `setSlot`,
+   `WORD`) are on master.
+4. `git cat-file -t 14ec20087d1` prints `commit` (the one commit of `varka-361-widening-multiply`,
+   local only).
+5. `git log origin/master --oneline | grep -c '#1799'` prints `1`.
+
+### 14.2 Steps
+
+1. Make the patch and apply what applies, in the scratch directory, not committed:
+
+       git show 14ec20087d1 -- $B $Q > <scratch>/361s.patch
+       git apply --reject <scratch>/361s.patch
+
+   It prints errors: expected. Benchmark hunks 1 (the import of `Decimal`) and 5 (the 283 lines
+   of loops 14 to 16, `storeWide` and `storeWideS`, before the section "The operations, the forms
+   and the arms") apply; `git status --short` then lists `B.rej` and `Q.rej`. Port the rest by
+   hand as steps 2 to 4 say, then `rm B.rej Q.rej`. Never commit a `.rej` file.
+2. `B`, the other benchmark hunks, read from `B.rej` (hunk numbers are the order in the patch):
+   - **Hunk 2, the class comment.** After the paragraph that ends "so the earlier columns hold the
+     values the committed results were measured on." add the paragraph the hunk gives
+     ("Row 361's loops (`VARKA-361.md` 2.1) ... Row 361's columns come from a generator of their
+     own as well."), its list starting `<ol start="14">`. Master has no sentence about row 362's
+     columns, so the hunk's context is not there.
+   - **Hunks 3 and 4, the memory paragraphs.** Ignore the digits in `B.rej` (`840`, `2656`: they
+     are the old stack's) and write the sheet's. In "A rung allocates more native memory than its
+     largest arm touches, 336 bytes a row": `336` becomes `520`; the sentence piece "and the
+     {@code BigInteger} answer of each of those six, 16 bytes a row each (96). The outputs and
+     answers live until the rung's cases have run, so at 4194304 rows the rung holds 1344 MB."
+     becomes "and the {@code BigInteger} answer of each of those six, 16 bytes a row each (96);
+     and row 361's columns, {@code x15}, {@code y15} and {@code y18} of 16 bytes a row and
+     {@code l} of 8 (56), with an output and an answer of 16 bytes a row for each of its four
+     operations (128). The outputs and answers live until the rung's cases have run, so at
+     4194304 rows the rung holds 2080 MB." In the heap paragraph, "an estimate from the objects'
+     layout under compressed references, not a measurement. The rungs run one after another"
+     becomes "an estimate from the objects' layout under compressed references, not a
+     measurement, and row 361's four arrays of longs, 32 bytes a row, add 128 MB. The rungs run
+     one after another".
+   - **Hunk 6, `Input` and its comments.** `enum Input { X, Y, WILD, PRODUCT, X20, Y20 }` becomes
+     `enum Input { X, Y, WILD, PRODUCT, X20, Y20, X15, Y15, Y18, L }`; its comment gains "and row
+     361's two {@code DECIMAL(15, 2)}, its {@code DECIMAL(18, 4)} and a {@code BIGINT} of eight
+     bytes a row"; the comment of `Op` reads "then row 360's and row 361's".
+   - **Hunk 7, `Op`.** The `;` ending `ADD_CHECK(...)` becomes `,`, and after it, as the hunk has
+     them, `WIDE`, `WIDE_K2`, `WIDE_K12` and `WIDE_BY_LONG` (the last ends the list with `;`).
+   - **Hunk 8, `arms()`.** The last arm `new Arm(Op.ADD_CHECK, Form.S,
+     VarkaDecimalPairSpikeBenchmark::loopAddCheckS));` loses its second `)` and a `,` is
+     added; then the 24 arms of the hunk, ending `loopWideByLongS));`. Six arms a loop: L under
+     `ASHR`, `NEG_LSHR` and `BLEND`, `L+M`, `E` and S.
+   - **Hunks 9 and 10, `Data`.** `BigInteger[] x20s, BigInteger[] y20s)` becomes
+     `BigInteger[] x20s, BigInteger[] y20s, Columns361 c361)`; in `input(Input in)`, after
+     `case Y20 -> y20;`: `case X15 -> c361.x15(); case Y15 -> c361.y15(); case Y18 -> c361.y18();
+     case L -> c361.l();` (each on its own line).
+   - **Hunk 11, the row value, which master lacks.** The hunk adds arms to a `value(Input, int)`
+     method of the old base's `Data`; master's `Data` has none. Add to `Data`, after `input`:
+
+         /** Row {@code i}'s value in {@code in}, for the inputs row 361's loops read. */
+         BigInteger value(Input in, int i) {
+           return switch (in) {
+             case X15 -> BigInteger.valueOf(c361.x15s()[i]);
+             case Y15 -> BigInteger.valueOf(c361.y15s()[i]);
+             case Y18 -> BigInteger.valueOf(c361.y18s()[i]);
+             case L -> BigInteger.valueOf(c361.ls()[i]);
+             case X, Y, WILD, PRODUCT, X20, Y20 ->
+                 throw new IllegalArgumentException(in + " has no row value here");
+           };
+         }
+
+   - **Hunk 12, the columns.** Directly before the javadoc of `static Data data(Arena arena,
+     int n)`: the hunk's `record Columns361`, with a fourth segment and fourth array for the
+     `BIGINT`, its `columnWithin(int, Random, int)` as the hunk has it (`import
+     org.apache.spark.sql.types.Decimal;` is hunk 1), and `columnL` from the commit's base:
+
+         /**
+          * Row {@code i}'s {@code l}: {@code Long.MIN_VALUE}, {@code Long.MAX_VALUE}, zero, -1 and
+          * the limb edges {@code 2^32 - 1} and {@code -2^32} among every 67 rows, and otherwise a
+          * random long shifted right by 0 to 63, so the magnitudes spread over every bit length
+          * at both signs.
+          */
+         private static long columnL(int i, Random r) {
+           return switch (i % 67) {
+             case 0 -> Long.MIN_VALUE;
+             case 1 -> Long.MAX_VALUE;
+             case 2 -> 0;
+             case 3 -> -1;
+             case 4 -> 0xFFFF_FFFFL;
+             case 5 -> -(1L << 32);
+             default -> r.nextLong() >> r.nextInt(64);
+           };
+         }
+
+     with the record `Columns361(MemorySegment x15, MemorySegment y15, MemorySegment y18,
+     MemorySegment l, long[] x15s, long[] y15s, long[] y18s, long[] ls) {}` and
+
+         /** Row 361's columns of {@code n} rows, from a generator of their own. */
+         private static Columns361 columns361(Arena arena, int n) {
+           var r = new Random(361);
+           var c = new Columns361(arena.allocate(n * 16L + 64, 64),
+               arena.allocate(n * 16L + 64, 64), arena.allocate(n * 16L + 64, 64),
+               arena.allocate(n * 8L + 64, 64), new long[n], new long[n], new long[n],
+               new long[n]);
+           for (int i = 0; i < n; i++) {
+             c.x15s()[i] = columnWithin(i, r, 15);
+             c.y15s()[i] = columnWithin(i, r, 15);
+             c.y18s()[i] = columnWithin(i, r, 18);
+             c.ls()[i] = columnL(i, r);
+             setSlot(c.x15(), i, BigInteger.valueOf(c.x15s()[i]));
+             setSlot(c.y15(), i, BigInteger.valueOf(c.y15s()[i]));
+             setSlot(c.y18(), i, BigInteger.valueOf(c.y18s()[i]));
+             c.l().set(WORD, i * 8L, c.ls()[i]);
+           }
+           return c;
+         }
+
+   - **Hunk 13, `data(...)`.** `return new Data(n, x, y, wild, product, x20, y20, xs, ys, wilds,
+     x20s, y20s);` gains `, columns361(arena, n)` before the `)`.
+   - **Hunks 14 and 15, `expected(...)`.** In the `WORDS` switch, `case NEG, ABS, CHOICE,
+     PRODUCT, RESCALE, ADD, SUB ->` becomes `case NEG, ABS, CHOICE, PRODUCT, RESCALE, ADD, SUB,
+     WIDE, WIDE_K2, WIDE_K12, WIDE_BY_LONG ->` (break the line as it was broken); in the `SLOTS`
+     switch add, before `case CHECK, LT, ...`: `case WIDE, WIDE_BY_LONG -> d.value(op.input,
+     i).multiply(d.value(op.second, i));`, `case WIDE_K2 -> d.value(op.input,
+     i).multiply(BigInteger.valueOf(TEN2));` and `case WIDE_K12 -> d.value(op.input,
+     i).multiply(BigInteger.valueOf(TEN12));`.
+3. `Q`, the suite, by hand (its three hunks do not apply):
+   - In `armsCoverThePlan`'s `switch (op)`, a last arm `case WIDE, WIDE_K2, WIDE_K12,
+     WIDE_BY_LONG -> List.of("P L ASHR", "P L NEG_LSHR", "P L BLEND", "P L+M", "P E", "S");` and
+     the comment above it extended by "row 361's loops are L in its three sign words, L+M, E and
+     S (`VARKA-361.md` 2.1)".
+   - In `dataReachesEveryOutcome`, at the end of the `try` block, the hunk's check of the new
+     columns, with `d.c361()` (the hunk's text: `var w = d.c361();` through `assertTrue(pastLong
+     > n / 8, ...)`), and before its closing, for the `BIGINT` column the hunk's base had in
+     another place:
+
+         boolean minLong = false;
+         boolean maxLong = false;
+         for (int i = 0; i < n; i++) {
+           minLong |= w.ls()[i] == Long.MIN_VALUE;
+           maxLong |= w.ls()[i] == Long.MAX_VALUE;
+         }
+         assertTrue(minLong && maxLong, "the BIGINT column misses an extreme");
+
+     (`BigInteger` and `VarkaDecimalPairSpikeBenchmark.slot` are used already in that test.)
+4. The inlining sentence, closed by words and not by a test, which `VarkaDecimalPairSpikeSuite`
+   has no helper to read a method's bytecode for: add to `B`'s class javadoc, in the paragraph of
+   step 2's hunk 2, "Whether {@code storeWide} is inlined into the loops 14 to 16 is read from
+   {@code -XX:+PrintInlining} in part 361c, and a loop where it is not is not scored." (its own
+   sentence, same words in the plan's subsection).
+5. The plan. `sql/varka/plans/m8/VARKA-361.md`: after "### 10.2 Step 2: the baseline addition, with
+   row 360's" (its last paragraph) and directly above "## 11. What is left, cut into parts a
+   Sonnet-class agent can build (28 November 2026)", add "### 10.3 361s: the spike loops (30
+   November 2026)", from the commit's own subsection: `git show
+   14ec20087d1:sql/varka/plans/m8/VARKA-361.md`, the text from "### 10.3 Step 3: the spike loops
+   (20 November 2026)" up to the line before "## Decisions taken while the owner was away". Change
+   "Built on branch `varka-361-widening-multiply`, cut from row 362's unmerged
+   `varka-362a2-pairmul` at `b4d6e14e166` (decision 1 below)" to "Built on branch
+   `varka-361s-spike-loops`, from master, by hand from the commit `14ec20087d1` of
+   `varka-361-widening-multiply`, which was cut on row 362's old stack"; keep the sentence "a
+   generator of their own (seed 361), so no earlier column moves" (true: `columns361` has its own
+   `Random(361)`), the table of the three loops, and "Not run, so 2.1's verdict and predictions 1
+   to 4 are not scored", rewording its sentence to "no timing is taken in this part: the laptop
+   and runner readings are part 361c's" (the commit's text about this window and other agents'
+   JVMs is stale); delete the commit's sentence "each loop is short, far from the parse-time inlining cutoff the
+   class's javadoc records for the 256-bit loops" (step 4's sentence replaces it); add step 4's
+   `storeWide` sentence. A number with
+   two integer digits and a decimal point goes in as an integer or not at all
+   (`dev/varka_quote_check.py`). `sql/varka/plans/m8/PLAN.md`, row 361: inside its opening
+   parenthesis, before `*28 November 2026,` (the first italic date), "*30 November 2026*: part 361s, loops 14 to 16 of
+   the decimal pair spike (the widening product in `L` under three sign words, `L+M`, `E` and
+   `S`), built on `varka-361s-spike-loops`, not run, `VARKA-361.md` 10.3;". The lead adds the pull
+   request's number; do not write "merged".
+
+**Hand-kept lists (rules 4 and 8 of `plans/README.md`).** No node, option or expression is
+added: every list stays. `docs/sql-varka.md`, `coverage.json`, `emitted_bytes.json`,
+`width_audit.json`, the census and the proof files stay unchanged: after the last run `git diff
+--exit-code -- sql/varka docs` shows only the two plan files of step 5. The benchmark's committed
+results files (`sql/catalyst/benchmarks/`) are not touched: nothing is timed here.
+
+### 14.3 The commands, in order
+
+1. `catalyst/Test/compile`: `[success]`.
+2. `catalyst/testOnly *VarkaDecimalPairSpikeSuite`: `Passed: Total 4`, no failure. It runs
+   `checkAll(64 * 97)`: every one of the 24 new arms against `BigInteger`, in whatever code the JVM
+   runs the loops in.
+3. **The planted check**, on a copy: `cp B <scratch>/`; in `storeWideS` swap the two stores' values
+   (`out.set(WORD, i * 16L, Math.multiplyHigh(a, b))` and `out.set(WORD, i * 16L + 8, a * b)`);
+   `catalyst/testOnly *VarkaDecimalPairSpikeSuite` must fail in "every loop in every form agrees
+   with BigInteger", its
+   message naming a `WIDE` arm of form S and a row; copy the file back and run the same command:
+   it passes.
+4. The dry run, which builds every arm and times none:
+
+       dev/varka_bg.sh start dry -- flock "$VARKA_HEAVY_LOCK" build/sbt \
+         'set LocalProject("catalyst") / Test / javaOptions += "-Dvarka.bench.dryRun=true"' \
+         'catalyst/Test/runMain org.apache.spark.sql.VarkaDecimalPairSpikeBenchmark'
+       dev/varka_bg.sh wait dry 100       # until "dry: exited 0"; the log is target/bg/dry.log
+
+   exits 0 with no stack trace in `target/bg/<name>.log`, and writes no results file
+   (`git status --short` lists only the part's own files).
+5. The checks of `m8/BUILD_SHEETS.md` section 6, steps 1 to 5 (the Java lints, `dev/lint-java`,
+   `dev/varka_errorprone.sh`), the commit, `python3 dev/varka_push_check.py` and
+   `dev/varka_ops/pre-pr-slot.sh <worktree>` through `dev/varka_bg.sh`.
+
+**Stop rules,** beside `m8/BUILD_SHEETS.md` section 8's: a B0 line that does not print what it
+says; `git apply --reject` applying more or fewer than hunks 1 and 5 of the benchmark (master
+moved: report which); a result file that changes; the planted check that does not fail as written;
+a size count over 790 (the estimate and a half) or 900.
+
+**Done when** the commands pass and the option matrix passes on the pull request: 24 new arms
+agree with `BigInteger` before timing, the three new loops are in the suite's table, and nothing
+is timed.
+
+**Not here:** any timing, loops 11 to 13 (row 362's, not on master), loop 7b, any compiler arm,
+the options `decimalSignWord` and `decimalWideMulLow` (361b). The commit: title above, a body,
+exactly one `Generated-by: <tool> (<model>)` line with your own tool and model. Stop at the local
+commit, and report the branch, the commit, each command's result and the size count. The lead
+opens the pull request.
+
+### 14.4 What only a JVM settles
+
+- That the commit's loops compile against master's `storePair` and `load` helpers, and the `lowWords`
+  and `storeWide` the applied loops hunk brings (signatures were read, not compiled): `catalyst/Test/compile`. A compile error in a loop
+  is a stop; do not edit the loops' bodies beyond the names.
+- That `columnWithin`'s `Decimal.POW_10()` resolves from Java on the test classpath: it did in the
+  commit's base (`catalyst/Test/compile`).
+- That `checkAll(64 * 97)` passes the `E` arm (its mask and shift count from a static array):
+  `catalyst/testOnly *VarkaDecimalPairSpikeSuite`.
+  (A JUnit suite takes no `-z` through sbt; the name of the test that fails is in the log.)
