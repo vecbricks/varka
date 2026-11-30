@@ -956,7 +956,7 @@ malformed-slot twin, test the fused cast over the cache's slots.
 ### 10.6 Step 3, part 350a1b: into a decimal from the integral types and `BOOLEAN`
 
 *30 November 2026, on branch `varka-350a1b-r2`, from master after #1884; 350a1b built on
-`varka-350a1b-r2`, PR #<n> open.* The casts into a `DECIMAL(P, S)` with `P <= 18` from `TINYINT`,
+`varka-350a1b-r2`, PR #1907 open.* The casts into a `DECIMAL(P, S)` with `P <= 18` from `TINYINT`,
 `SMALLINT`, `INT`, `BIGINT` and `BOOLEAN` fuse in LEGACY, ANSI and TRY, the code of `2b2ee08070b`
 ported by hand: the value on the long lane (a narrow one under `WidenLane`) behind
 `|v| <= 10^(P - S) - 1`, times `10^S`, the guard left out where the type's digits (3, 5, 10, 20)
