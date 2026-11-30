@@ -855,7 +855,7 @@ Built in the owner's absence, in one branch of two commits.
 
 ### 10.5 The 64-bit sources' proof (30 November 2026, branch `varka-332p-interval-proof`)
 
-332p built on `varka-332p-interval-proof`, PR #<n> open.
+332p built on `varka-332p-interval-proof`, PR #1904 open.
 
 `casts.smt2` holds twenty new checks, 38 in all (16 `unsat`, 22 `sat`): for `INTERVAL YEAR` and
 for each day-time unit (day, hour, minute, second), the guard of a bigint holds exactly where
