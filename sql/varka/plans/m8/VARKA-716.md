@@ -177,3 +177,8 @@ passed. Run 46456724203, the test beside a heavy unit (`VarkaIrFuzzSuite` and
 `VarkaOperatorCensusSuite`) as a matrix bin runs two JVMs on the runner's cores: 192 runs on 24
 jobs (9 on the EPYC 9V74), all passed. On the laptop, with C2 off (`-XX:TieredStopAtLevel=1`)
 under `useAVX=3`, the test passed too. 716b records the next natural failure (3.1b).
+
+**Started** (30 November 2026): 716b built on `varka-716b-diagnostics`, PR #<n> open. The
+sampled differential keeps failing as before and, on a mismatch, prints one block between
+`VARKA-716 EVIDENCE <fn>` and `VARKA-716 END <fn>` (3.1b). A planted wrong lane (draw 1, batch 3,
+lane 0) printed one block whose re-runs read right; the clean suite printed none.
