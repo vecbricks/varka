@@ -1218,6 +1218,16 @@ What is owed: the measurement (step 5, 4.1 to 4.3 scored there), on the runners'
 and 128 bits, which the coordinator dispatches; and the option matrix over the new and changed
 suites.
 
+### 339d1 as built (30 November 2026)
+
+339d1 built on `varka-339d1-bucket-proofs`, PR #1899 open. The branch's `timeBucket` method
+(14 checks: 15 minutes, 7, 30 and 365 days, seven hours) and its javadoc paragraph came over
+word for word from `6476788b31a`; both hunks of `VarkaProofFiles` applied clean. The three
+divisors (15 minutes, 30, seven hours) are in `LONG_DIVISORS` and, until 339d2, in
+`PROVEN_ONLY`. `long_divide.smt2` was regenerated: 2841 checks. Under the pinned solvers on
+the laptop: Z3 144 s, cvc5 43 s, both `holds`. Suites: `VarkaDivisorProofSuite` and
+`VarkaProofFilesSuite` green. The planted fault (`lit(-window)`) fails under cvc5 as the sheet says (`unsat` where `sat` was expected); Z3 was not run on it. Reverted.
+
 ### Decisions taken while the owner was away (20 November 2026)
 
 1. **A new branch from master, not `varka-339-step3`.** Its diff from its merge base is #1442's,
