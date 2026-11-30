@@ -344,10 +344,10 @@ public final class VarkaMathExactSuite {
     return new VarkaSameAnswer.IrRow() {
       @Override public OptionalLong value(VarkaVectorIR node) {
         // atan2's operands are the two sums of a column and 0.0.
-        if (node instanceof IntArith sum && sum.left().equals(X)) {
+        if (node instanceof IntArith sum && sum.op() == IntOp.ADD && sum.left().equals(X)) {
           return OptionalLong.of(Double.doubleToRawLongBits(x + 0.0));
         }
-        if (node instanceof IntArith sum && sum.left().equals(B)) {
+        if (node instanceof IntArith sum && sum.op() == IntOp.ADD && sum.left().equals(B)) {
           return OptionalLong.of(Double.doubleToRawLongBits(b + 0.0));
         }
         return node.equals(root) ? OptionalLong.of(Double.doubleToRawLongBits(want))

@@ -2085,8 +2085,9 @@ public sealed interface VarkaVectorIR
   /**
    * {@code fn(left, right)} over two {@code DOUBLE} operands, a per-lane call of the scalar
    * {@code (DD)D} method Spark's generated code names ({@link MathFn#binary}): Spark's
-   * {@code pow(x, y)}, operands in Spark's order. Null-intolerant: the validity is the AND of the
-   * operands', and no input nulls a lane ({@code pow(-1.0, 0.5)} is a NaN, not a null).
+   * {@code pow(x, y)} ({@code StrictMath}) and {@code atan2(y, x)} ({@code Math}), operands in
+   * Spark's order. Null-intolerant: the validity is the AND of the operands', and no input nulls
+   * a lane ({@code pow(-1.0, 0.5)} is a NaN, not a null).
    */
   record MathBinary(MathFn fn, VarkaVectorIR left, VarkaVectorIR right, int hash)
       implements VarkaVectorIR {

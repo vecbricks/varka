@@ -259,12 +259,12 @@ result can all be one of those types, and from the coverage table of the next se
 per fused spelling. An entry absent from the census is out of scope with a recorded reason: a
 `STRING`, a nested type, an aggregate or a nondeterministic function, say.
 
-**Math functions are exact by default.** Today Varka fuses twenty math functions: `sin`, `cos`,
+**Math functions are exact by default.** Today Varka fuses twenty-two math functions: `sin`, `cos`,
 `tan`, `sec`, `csc`, `cot`, `asin`, `acos` and `atan`; `sinh`, `cosh` and `tanh`; and `exp`,
-`expm1`, `cbrt`, `ln`, `log`, `log10`, `log1p` and `log2`. The other six (`atan2`, `asinh`,
-`acosh`, `atanh`, `pow` and `hypot`) decline to the row engine until their ports land. Every math function Varka fuses returns Spark's answer bit for bit. Spark computes `exp`,
+`expm1`, `cbrt`, `ln`, `log`, `log10`, `log1p` and `log2`; and the two-operand `pow` and
+`atan2`. The other four (`asinh`, `acosh`, `atanh` and `hypot`) decline to the row engine until their ports land. Every math function Varka fuses returns Spark's answer bit for bit. Spark computes `exp`,
 `log`, `pow` and their neighbours with `StrictMath`, fdlibm's answer on every host, and `sin`,
-`cos`, `tan`, `sinh`, `cosh`, `tanh` and `cbrt` with `Math`, which Java specifies only to within one ulp of the
+`cos`, `tan`, `sinh`, `cosh`, `tanh`, `cbrt` and `atan2` with `Math`, which Java specifies only to within one ulp of the
 exact result: their last bit is the host JVM's choice inside that bound, and the default
 reproduces that choice rather than relying on the bound. `spark.sql.codegen.varka.math.ulpContract.enabled`, off by default,
 lets a function compute with the JDK's vector math library where the function's bound is
