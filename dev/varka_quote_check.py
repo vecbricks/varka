@@ -99,6 +99,16 @@ QUOTE = re.compile(r"(?<![\w.\-:])(\d{2,}\.\d{1,3})(?![\w.%]|\s*x\b|\s*x\)|\s*x,
 PERCENT = re.compile(r"(?<![\w.\-:])(\d+(?:\.\d+)?)%")
 ONE_DIGIT = re.compile(r"(?<![\w.\-:])(\d\.\d{1,3})(?![\w.%]|\s*x\b|\s*x\)|\s*x,|\s*x\.)")
 ANY_NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)")
+# A section number cited after a plan file or the word "section" ("`VARKA-361.md` 10.3",
+# "sections 12.6 and 14.2") names a heading, not a measurement: blank it before the scan.
+SECTION_CITE = re.compile(
+    r"((?:`[^`\s]+\.md`|\bsections?)\s+)"
+    r"(\d+(?:\.\d+)*(?:(?:,\s*|\s+and\s+|\s+to\s+)\d+(?:\.\d+)*)*)"
+)
+
+
+def without_section_cites(line):
+    return SECTION_CITE.sub(lambda m: m.group(1) + "#" * len(m.group(2)), line)
 
 
 def root():
@@ -259,7 +269,7 @@ def check_doc(lines, where, result_files, shape=QUOTE):
     for i, (line, unit) in enumerate(zip(lines, units(lines)), 1):
         if unit not in cited:
             cited[unit] = cited_files(unit, names)
-        for n in shape.findall(line):
+        for n in shape.findall(without_section_cites(line)):
             out.append((i, n, *classify(n, cited[unit], where)))
     return out
 
@@ -323,6 +333,11 @@ def self_test():
         "a cited file's history counts",
         verdicts(f"| 2 | 12.25 (`{step4}`) |"),
         [("12.25", "historical", False)],
+    )
+    expect(
+        "a section cited after a plan file or the word is no quote",
+        verdicts("| 361 | `VARKA-361.md` 10.3 and sections 12.6 and 14.2; 472.2 |"),
+        [("472.2", "committed", True)],
     )
     expect(
         "a fragment of a name cites nothing",
