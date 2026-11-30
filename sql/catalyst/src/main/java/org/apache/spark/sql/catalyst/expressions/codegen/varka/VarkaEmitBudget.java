@@ -317,6 +317,18 @@ final class VarkaEmitBudget {
   public static final int PORT_MAX_CHAIN_DEPTH = 64;
 
   /**
+   * The auto cap of an output whose tree holds {@code pow}'s port. e_pow.c is two functions in
+   * sequence, a base-2 logarithm to extra precision and then an exponential of its product with
+   * {@code y}, and its expansion stands 109 levels high over two columns (the vector 106, the
+   * guard 107; {@code VarkaPowPortSuite.depthIsWithinThePowCap} reads the height as built), over
+   * {@link #PORT_MAX_CHAIN_DEPTH}. Like that cap this one only keeps a runaway expansion from
+   * being emitted; the method byte budget bounds the size. Only {@code VarkaMathPort.pow} builds
+   * a {@link VarkaVectorIR.MathFinish}, so a tree holds this port exactly when it holds one, and
+   * no other tree's cap moves.
+   */
+  public static final int POW_PORT_MAX_CHAIN_DEPTH = 128;
+
+  /**
    * The deepest op path {@code root} may have under {@code options}: its {@code maxChainDepth}
    * where one is set, on every lane and at every width, which lowers a 64 as well as raising a
    * 16, and where it is auto 64 for a tree that holds the int lane alone, 64 for a tree that holds
@@ -329,21 +341,30 @@ final class VarkaEmitBudget {
    * each reading is of one lane alone. So do the narrow lanes and {@code FLOAT}, which no depth
    * benchmark has measured, and {@code DOUBLE}: its vector is as wide as the long one, but the
    * 64-bit reading is of BIGINT arithmetic, not of floating operations. A tree that holds a port
-   * takes {@link #PORT_MAX_CHAIN_DEPTH} by auto, whatever its lanes.
+   * takes {@link #PORT_MAX_CHAIN_DEPTH} by auto, whatever its lanes, and a tree that holds
+   * {@code pow}'s port, a {@link VarkaVectorIR.MathFinish}, takes
+   * {@link #POW_PORT_MAX_CHAIN_DEPTH}.
    *
    * <p>This is the cap of a value root, a projection's entry. A condition root, a filter's fold
    * of conjuncts, is held to it conjunct by conjunct ({@link #chainDepthExcess}).
    */
   public static int chainDepthCap(VarkaEmitOptions options, VarkaVectorIR root) {
-    return capOf(options, VarkaVectorIR.lanesIn(root), VarkaVectorIR.holdsReinterpret(root));
+    return capOf(options, VarkaVectorIR.lanesIn(root), VarkaVectorIR.holdsReinterpret(root),
+        VarkaVectorIR.holdsFinish(root));
   }
 
-  /** {@link #chainDepthCap} of a tree that holds {@code lanes}, and a port where {@code port}. */
+  /**
+   * {@link #chainDepthCap} of a tree that holds {@code lanes}, a port where {@code port}, and
+   * {@code pow}'s port where {@code finish}.
+   */
   private static int capOf(VarkaEmitOptions options, Set<VarkaVectorIR.LaneType> lanes,
-      boolean port) {
+      boolean port, boolean finish) {
     int set = options.maxChainDepth();
     if (set != AUTO_CHAIN_DEPTH) {
       return set;
+    }
+    if (finish) {
+      return POW_PORT_MAX_CHAIN_DEPTH;
     }
     if (port) {
       return PORT_MAX_CHAIN_DEPTH;
@@ -444,12 +465,14 @@ final class VarkaEmitBudget {
     }
     Set<VarkaVectorIR.LaneType> lanes = EnumSet.noneOf(VarkaVectorIR.LaneType.class);
     boolean port = false;
+    boolean finish = false;
     for (VarkaVectorIR value : values) {
       VarkaVectorIR own = VarkaVectorIR.unwidened(value);
       lanes.addAll(VarkaVectorIR.lanesIn(own));
       port |= VarkaVectorIR.holdsReinterpret(own);
+      finish |= VarkaVectorIR.holdsFinish(own);
     }
-    int cap = capOf(options, lanes, port);
+    int cap = capOf(options, lanes, port, finish);
     return liftedHeight(cond, height, new HashMap<>()) > cap ? cap : 0;
   }
 

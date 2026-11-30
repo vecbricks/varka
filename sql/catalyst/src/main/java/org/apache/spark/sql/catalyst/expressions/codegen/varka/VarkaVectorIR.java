@@ -313,6 +313,26 @@ public sealed interface VarkaVectorIR
     return holdsReinterpret(root, new HashSet<>());
   }
 
+  /** Whether {@code root}'s tree holds a {@link MathFinish}, built by {@code pow}'s port only. */
+  static boolean holdsFinish(VarkaVectorIR root) {
+    return holdsFinish(root, new HashSet<>());
+  }
+
+  private static boolean holdsFinish(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
+    if (!seen.add(node)) {
+      return false;
+    }
+    if (node instanceof MathFinish) {
+      return true;
+    }
+    for (VarkaVectorIR child : childrenOf(node)) {
+      if (holdsFinish(child, seen)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private static boolean holdsReinterpret(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
     if (!seen.add(node)) {
       return false;

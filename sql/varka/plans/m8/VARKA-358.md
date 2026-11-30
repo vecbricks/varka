@@ -1152,6 +1152,7 @@ exact nodes for `y == 2`, `0.5` and `+-1` belong to the opt-in ULP mode, not to 
 | 358f0 | `vfdlibm`, `varka-pow-long-words`, `main` | `PROOFS.md` L25 and its hinge tests in `ProofsTest`, no library code | about 220 | vecbricks/vfdlibm#197 (L24) merged, for the number | Sonnet-class |
 | 358f1 | Varka, `varka-358f1-finish`, master after #1833 | the node `MathFinish`: record, registries, lowering, reference, its tests | about 460 | #1833 | Sonnet-class |
 | 358f2 | Varka, `varka-358f2-port`, master after 358f1 | `VarkaMathPort.pow`, its cap, `VarkaPowPortSuite`, the oracle to 0.3.1 | about 760 | 358f1, 358f0 merged | Sonnet-class |
+| 358f2b | Varka, `varka-358f2b-cap-tests`, master after 358f2 | the four cap and depth tests of `VarkaPowPortSuite`: height, the stop at 128, the op cap without a byte budget, the reference evaluator | about 130 | 358f2 | Sonnet-class |
 | 358f3 | Varka, `varka-358f3-flag`, master after 358f2 and 357b2 | `mathPortPow`, the gate, `portOrCall2`, the literal rule, the suites, the allocation windows | about 430 | 358f2, 357b2 | Sonnet-class |
 | 358f4 | Varka, `varka-358f4-probe`, master after 358f2 | `VarkaPowPortBenchmark`, the probe, with a dry run | about 620 | 358f2 (beside 358f3) | Sonnet-class |
 | 358f5 | Varka, `varka-358f5-default`, master after 358f3, 358f4 and 715c | the EPYC runs and two stack sweeps, the rule's verdict from the sweeps' medians, the default; a pair run if it flips | about 90 | 358f3, 358f4, 715c (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
@@ -1725,3 +1726,29 @@ otherwise than its sheet.
   the measured weight; the test of each lane's bit is a scalar `long` op that the weights do
   not count. (4) `VarkaMathExactSuite`'s `run` gained an overload taking the name and the
   literals, so the helper builds no `Fn`.
+- **358f2** (30 November 2026, built on `varka-358f2-port`, PR #<n> open): `VarkaMathPort.pow`
+  (12.3.1's expansion over `MathFinish`), `powFinishesEveryLane`, the two `Fault` values,
+  `VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH` (128, read where a tree holds a `MathFinish`:
+  `VarkaVectorIR.holdsFinish`), `VarkaPowPortSuite` (6 tests; the other four are 358f2b's), and
+  the oracle moved from `vfdlibm` 0.2.0 to 0.3.1. B0 printed what the sheet says.
+
+  Measured (prediction 6): height **109**; largest emitted method **4647 bytes**
+  (`epilogueMasked0`), inside 3500 to 6000. The sampled differential ran 2^24 pairs against
+  `StrictMath.pow` and `VFdlibm.pow`: 0 mismatches. The sheet's planted check, `ushr` for `sar`
+  in `jz`, does not fail the differential: the guard then finishes more lanes, each still
+  `StrictMath`'s (slower, same bits). The same slip in `late`'s `(jr>>20) <= 0` gives 93
+  mismatches and fails the fixed vectors; that is the check recorded. Command 4 was read on the
+  bytecode: no `fma`, the 32 `StrictMath.pow` calls all behind the finish's one `lcmp`/`ifeq`;
+  C2's assembly needs `mathPortPow` (358f3).
+
+  Otherwise than the sheet: (1) the suite is `@VarkaSuite(ownJvm = true)`: its tests run at 2, 4
+  and 8 lanes (VARKA-246). (2) `LG2` is e_log.c's, so e_pow.c's ln2 terms are `POW_LG2`,
+  `POW_LG2_H`, `POW_LG2_L`, and `L1` to `L6` are `POW_L1` to `POW_L6`. (3) `VarkaMathPortSuite`'s
+  `plantedFaultsAreCaught` leaves the two guard faults out of its every-fault assertion; they
+  are `pow`'s, listed by `VarkaPowPortSuite`. (4) The two `j` split words (`0x3988E`, `0xBB67A`)
+  are taken from the C's text, which is all there is to check them against.
+
+  Split: the part counted 1063 lines, over the cap of 1000, so its four cap and depth tests
+  (`depthIsWithinThePowCap`, `powStopsAtItsCap`, `declinedWithoutAByteBudget`,
+  `referenceEvaluatesThePort`) are part 358f2b, on `varka-358f2b-cap-tests` from this part's
+  commit.
