@@ -1124,16 +1124,20 @@ with `VARKA_HEAVY_LOCK` the slot the lead gave you (`/home/max/varka-ops/locks/h
 none), done when the log (`target/bg/<name>.log`) prints `[success]`. Read `m8/BUILD_SHEETS.md`
 sections 1 to 6 and 8 first; this sheet stops at the local commit (14.3, last paragraph).
 
-`B` is `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaDecimalPairSpikeBenchmark.java`
-and `Q` the same directory's `VarkaDecimalPairSpikeSuite.java`.
+`B` and `Q` are shell variables, exported in every shell that uses them:
+
+    export B=sql/catalyst/src/test/java/org/apache/spark/sql/VarkaDecimalPairSpikeBenchmark.java
+    export Q=sql/catalyst/src/test/java/org/apache/spark/sql/VarkaDecimalPairSpikeSuite.java
+
+(`$B` and `$Q` in the commands below; in prose, `B` and `Q`.)
 
 **B0, the premises, before any edit.** Each prints what it says, or stop and report:
 
-1. `grep -c '^    ADD_CHECK(' B` prints `1` and `grep -c 'WIDE_BY_LONG' B` prints `0`.
-2. `grep -c 'enum Input { X, Y, WILD, PRODUCT, X20, Y20 }' B` prints `1`;
-   `grep -c 'Columns362\|columns362' B` prints `0`.
-3. `grep -c 'record Data(' B` prints `1`, and `grep -c 'private static void storePair' B` prints
-   `1`, and `grep -c 'private static final VectorShuffle<Long> EVEN' B` prints `1`: the helpers
+1. `grep -c '^    ADD_CHECK(' $B` prints `1` and `grep -c 'WIDE_BY_LONG' $B` prints `0`.
+2. `grep -c 'enum Input { X, Y, WILD, PRODUCT, X20, Y20 }' $B` prints `1`;
+   `grep -c 'Columns362\|columns362' $B` prints `0`.
+3. `grep -c 'record Data(' $B` prints `1`, and `grep -c 'private static void storePair' $B` prints
+   `1`, and `grep -c 'private static final VectorShuffle<Long> EVEN' $B` prints `1`: the helpers
    the commit's loops call (`storePair`, `load`, `EVEN`, `VB`, `ZERO`, `MASK32`, `setSlot`,
    `WORD`) are on master.
 4. `git cat-file -t 14ec20087d1` prints `commit` (the one commit of `varka-361-widening-multiply`,
@@ -1144,7 +1148,7 @@ and `Q` the same directory's `VarkaDecimalPairSpikeSuite.java`.
 
 1. Make the patch and apply what applies, in the scratch directory, not committed:
 
-       git show 14ec20087d1 -- B Q > <scratch>/361s.patch
+       git show 14ec20087d1 -- $B $Q > <scratch>/361s.patch
        git apply --reject <scratch>/361s.patch
 
    It prints errors: expected. Benchmark hunks 1 (the import of `Decimal`) and 5 (the 283 lines
@@ -1157,14 +1161,20 @@ and `Q` the same directory's `VarkaDecimalPairSpikeSuite.java`.
      ("Row 361's loops (`VARKA-361.md` 2.1) ... Row 361's columns come from a generator of their
      own as well."), its list starting `<ol start="14">`. Master has no sentence about row 362's
      columns, so the hunk's context is not there.
-   - **Hunks 3 and 4, the memory paragraphs.** In "A rung allocates more native memory than its
-     largest arm touches, 336 bytes a row": `336` becomes `520`, and after "(96)" and before "The
-     outputs and answers live until the rung's cases have run" add "; and row 361's columns,
-     {@code x15}, {@code y15} and {@code y18} of 16 bytes a row and {@code l} of 8 (56), with an
-     output and an answer of 16 bytes a row for each of its four operations (128)"; "1344 MB"
-     becomes "2080 MB". In the heap paragraph, after "an estimate from the objects' layout under
-     compressed references, not a measurement" add ", and row 361's four arrays of longs, 32
-     bytes a row, add 128 MB".
+   - **Hunks 3 and 4, the memory paragraphs.** Ignore the digits in `B.rej` (`840`, `2656`: they
+     are the old stack's) and write the sheet's. In "A rung allocates more native memory than its
+     largest arm touches, 336 bytes a row": `336` becomes `520`; the sentence piece "and the
+     {@code BigInteger} answer of each of those six, 16 bytes a row each (96). The outputs and
+     answers live until the rung's cases have run, so at 4194304 rows the rung holds 1344 MB."
+     becomes "and the {@code BigInteger} answer of each of those six, 16 bytes a row each (96);
+     and row 361's columns, {@code x15}, {@code y15} and {@code y18} of 16 bytes a row and
+     {@code l} of 8 (56), with an output and an answer of 16 bytes a row for each of its four
+     operations (128). The outputs and answers live until the rung's cases have run, so at
+     4194304 rows the rung holds 2080 MB." In the heap paragraph, "an estimate from the objects'
+     layout under compressed references, not a measurement. The rungs run one after another"
+     becomes "an estimate from the objects' layout under compressed references, not a
+     measurement, and row 361's four arrays of longs, 32 bytes a row, add 128 MB. The rungs run
+     one after another".
    - **Hunk 6, `Input` and its comments.** `enum Input { X, Y, WILD, PRODUCT, X20, Y20 }` becomes
      `enum Input { X, Y, WILD, PRODUCT, X20, Y20, X15, Y15, Y18, L }`; its comment gains "and row
      361's two {@code DECIMAL(15, 2)}, its {@code DECIMAL(18, 4)} and a {@code BIGINT} of eight
@@ -1173,7 +1183,7 @@ and `Q` the same directory's `VarkaDecimalPairSpikeSuite.java`.
      them, `WIDE`, `WIDE_K2`, `WIDE_K12` and `WIDE_BY_LONG` (the last ends the list with `;`).
    - **Hunk 8, `arms()`.** The last arm `new Arm(Op.ADD_CHECK, Form.S,
      VarkaDecimalPairSpikeBenchmark::loopAddCheckS));` loses its second `)` and a `,` is
-     added; then the 28 arms of the hunk, ending `loopWideByLongS));`. Six arms a loop: L under
+     added; then the 24 arms of the hunk, ending `loopWideByLongS));`. Six arms a loop: L under
      `ASHR`, `NEG_LSHR` and `BLEND`, `L+M`, `E` and S.
    - **Hunks 9 and 10, `Data`.** `BigInteger[] x20s, BigInteger[] y20s)` becomes
      `BigInteger[] x20s, BigInteger[] y20s, Columns361 c361)`; in `input(Input in)`, after
@@ -1285,10 +1295,14 @@ and `Q` the same directory's `VarkaDecimalPairSpikeSuite.java`.
    `varka-361-widening-multiply`, which was cut on row 362's old stack"; keep the sentence "a
    generator of their own (seed 361), so no earlier column moves" (true: `columns361` has its own
    `Random(361)`), the table of the three loops, and "Not run, so 2.1's verdict and predictions 1
-   to 4 are not scored" with its sentence; add the `storeWide` sentence of step 4. A number with
+   to 4 are not scored", rewording its sentence to "no timing is taken in this part: the laptop
+   and runner readings are part 361c's" (the commit's text about this window and other agents'
+   JVMs is stale); delete the commit's sentence "each loop is short, far from the parse-time inlining cutoff the
+   class's javadoc records for the 256-bit loops" (step 4's sentence replaces it); add step 4's
+   `storeWide` sentence. A number with
    two integer digits and a decimal point goes in as an integer or not at all
    (`dev/varka_quote_check.py`). `sql/varka/plans/m8/PLAN.md`, row 361: inside its opening
-   parenthesis, before the first italic date, "*30 November 2026*: part 361s, loops 14 to 16 of
+   parenthesis, before `*28 November 2026,` (the first italic date), "*30 November 2026*: part 361s, loops 14 to 16 of
    the decimal pair spike (the widening product in `L` under three sign words, `L+M`, `E` and
    `S`), built on `varka-361s-spike-loops`, not run, `VARKA-361.md` 10.3;". The lead adds the pull
    request's number; do not write "merged".
@@ -1303,7 +1317,7 @@ results files (`sql/catalyst/benchmarks/`) are not touched: nothing is timed her
 
 1. `catalyst/Test/compile`: `[success]`.
 2. `catalyst/testOnly *VarkaDecimalPairSpikeSuite`: `Passed: Total 4`, no failure. It runs
-   `checkAll(64 * 97)`: every one of the 28 new arms against `BigInteger`, in whatever code the JVM
+   `checkAll(64 * 97)`: every one of the 24 new arms against `BigInteger`, in whatever code the JVM
    runs the loops in.
 3. **The planted check**, on a copy: `cp B <scratch>/`; in `storeWideS` swap the two stores' values
    (`out.set(WORD, i * 16L, Math.multiplyHigh(a, b))` and `out.set(WORD, i * 16L + 8, a * b)`);
@@ -1313,9 +1327,10 @@ results files (`sql/catalyst/benchmarks/`) are not touched: nothing is timed her
    it passes.
 4. The dry run, which builds every arm and times none:
 
-       flock "$VARKA_HEAVY_LOCK" build/sbt \
+       dev/varka_bg.sh start dry -- flock "$VARKA_HEAVY_LOCK" build/sbt \
          'set LocalProject("catalyst") / Test / javaOptions += "-Dvarka.bench.dryRun=true"' \
          'catalyst/Test/runMain org.apache.spark.sql.VarkaDecimalPairSpikeBenchmark'
+       dev/varka_bg.sh wait dry 100       # until "dry: exited 0"; the log is target/bg/dry.log
 
    exits 0 with no stack trace in `target/bg/<name>.log`, and writes no results file
    (`git status --short` lists only the part's own files).
@@ -1328,7 +1343,7 @@ says; `git apply --reject` applying more or fewer than hunks 1 and 5 of the benc
 moved: report which); a result file that changes; the planted check that does not fail as written;
 a size count over 790 (the estimate and a half) or 900.
 
-**Done when** the commands pass and the option matrix passes on the pull request: 28 new arms
+**Done when** the commands pass and the option matrix passes on the pull request: 24 new arms
 agree with `BigInteger` before timing, the three new loops are in the suite's table, and nothing
 is timed.
 
@@ -1340,8 +1355,8 @@ opens the pull request.
 
 ### 14.4 What only a JVM settles
 
-- That the commit's loops compile against master's `storePair`, `load` and `lowWords` helpers
-  (their signatures were read, not compiled): `catalyst/Test/compile`. A compile error in a loop
+- That the commit's loops compile against master's `storePair` and `load` helpers, and the `lowWords`
+  and `storeWide` the applied loops hunk brings (signatures were read, not compiled): `catalyst/Test/compile`. A compile error in a loop
   is a stop; do not edit the loops' bodies beyond the names.
 - That `columnWithin`'s `Decimal.POW_10()` resolves from Java on the test classpath: it did in the
   commit's base (`catalyst/Test/compile`).
