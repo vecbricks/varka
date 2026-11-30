@@ -1435,6 +1435,12 @@ every width).
   `VarkaMathExactSuite.java`; note it. Before the first edit, the `@Test` counts of
   `VarkaMathCompilerSuite.java`, `VarkaMathExactSuite.java` and `VarkaPowPortSuite.java`.
 
+**The lane count.** `MathFinish` unrolls its calls over a baked lane count, which
+`lanesOverride=16` and `validityByWidth=false` leave unbaked (`VarkaMathPort.pow` emitted
+there throws "a per-lane math call needs a baked lane count", VarkaPowPortSuite's matrix
+failure of 30 November 2026). So `portOrCall2`'s gate must decline the port, keeping the call,
+where `Lane.emitLanes` for the long lane is 0, and a test must run it at those two options.
+
 **Steps** (the model for each is the file 357b2 changed for `mathPortSinh`):
 
 1. The flag `mathPortPow`, at 357b2's steps 1, 2, 6 and 7: the component after the last
