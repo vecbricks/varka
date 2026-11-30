@@ -787,8 +787,9 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * are {@code fused}: whole (VARKA-350), but {@code NONE} on a session that refuses a 64-bit
    * kernel's masks, where a decimal cast's value declines too. The rescale of {@code x18} to
    * {@code DECIMAL(18, 2)} times the fallback, its division's guard declining every batch of
-   * the column's values. A cast to a floating type, or of a
-   * BIGINT into a decimal, runs on the row path, {@code NONE}. The ANSI
+   * the column's values. A cast to a floating type, but {@code DECIMAL(9, 2)}'s to {@code DOUBLE}
+   * where {@code fusesLongCasts} holds, or of a BIGINT into a decimal, runs on the row path,
+   * {@code NONE}. The ANSI
    * and LEGACY sections name their mode, and the filter runs with constraint propagation off, so
    * that it is the cast alone.
    */

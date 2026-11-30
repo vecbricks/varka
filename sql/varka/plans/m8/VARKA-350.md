@@ -987,6 +987,9 @@ targets are built. The builder's own emit lines: `CAST(x AS DOUBLE)` over `dec9s
   (and reuses its `fusesLongCasts`); `DECIMAL(9, 2) CAST(x AS DOUBLE)` is `fused` where it holds
   and `NONE` where it does not. `VarkaDecimalBaselineQueriesSuite`'s fusion-class test runs at
   levels -1, 2 and 3.
+- `casts_suites.tsv` reads the decline of a `FLOAT` cast at the unknown level as "a BIGINT
+  conversion to DOUBLE", the plan's refusal for the unscaled long's conversion, which the `FLOAT`
+  tree also holds; the wording is the kernel plan's, not this part's.
 - The sweep suite registers in `sql/varka/ci/sweeps.tsv`; its `FLOAT` half takes every 97th
   unscaled value without `-Dvarka.sweep=true`.
 
@@ -1058,9 +1061,9 @@ the planted fault's home, row 504's planted-fault harness, left the milestone.
 | 350a1n | the casts to `TINYINT`, `SMALLINT` and `INT`; first, the gate test of #1708's answer | about 435 (the picks count 422 and 13; the deleted decline and the new test about even) | Sonnet-class | `varka-350a1n-r2`, two cherry-picks | nothing |
 | 350a1b | the casts into a decimal from the integral types and `BOOLEAN` | about 620 | Sonnet-class | master, by hand from `2b2ee08070b` | 350a1n |
 | 350b1 | the casts to `DOUBLE` at precision 15 or less and to `FLOAT` at 7 or less, and both at scale 0 | about 450 | Sonnet-class | master | 350a1n, and the two checks of 11.9 |
+| 350m | the measurement, the predictions scored, the row marked | about 120, results files apart | Sonnet-class | master | the three above, and row 597's part 597b if it merged |
 
 *350b1: built on `varka-350b1-floating-targets`, PR #<n> open (30 November 2026); section 10.7 is its record.*
-| 350m | the measurement, the predictions scored, the row marked | about 120, results files apart | Sonnet-class | master | the three above, and row 597's part 597b if it merged |
 
 **The order and its reason.** 350a1n first: it is built, and it rewrites the class javadoc and
 `toIntegral`, which the other two extend. 350a1b second: row 346's part 346c edits the same arm

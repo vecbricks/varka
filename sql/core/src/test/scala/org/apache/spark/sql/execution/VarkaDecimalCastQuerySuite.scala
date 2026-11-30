@@ -201,7 +201,9 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
   test("a decimal cast to FLOAT divides at precision 7 and converts at scale 0, and declines " +
       "between, in every mode") {
     // VARKA-350.md 11.6. 64.00001907348633 at FLOAT is the value on which the double quotient
-    // narrowed is wrong: this test fails if EXACT_FLOAT_PRECISION is raised.
+    // narrowed is wrong: this test fails if EXACT_FLOAT_PRECISION is raised to 16, and n15's
+    // declining holds it below 15; the table suite's exactFloatingPrecisions holds the constant
+    // itself, whatever the columns.
     withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, AVX2_LEVEL) {
       for (c <- Seq("d", "n7")) {
         checkProjection(s"CAST($c AS FLOAT)")
