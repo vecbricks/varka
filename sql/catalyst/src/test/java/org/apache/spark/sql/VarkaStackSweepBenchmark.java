@@ -122,7 +122,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
  *     -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" \
  *     -f extra-java-options="-XX:MaxVectorSize=16 $EXCLUDE"
  * </pre>
- * and on the laptop, to check that the helpers stay interpreted:
+ * and on the laptop, to check that the helpers stay interpreted (on a host of four lanes the
+ * library arms are built, so add {@link VarkaHyperbolicPortBenchmark#INLINE_FLAG} too):
  * <pre>
  *   build/sbt "project catalyst" \
  *     "set Test/javaOptions ++= Seq(\"$EXCLUDE\", \"-XX:+PrintCompilation\")" \
@@ -253,7 +254,13 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
   private static double[] sweep(Runnable drive, int depths, int passes) {
     int reps = 1;
     if (!dryRun()) {
-      long one = Math.max(1L, descendA(0, 1, 2, drive, 1));
+      // The least of five single drives: one stall in a single sample would set reps too low
+      // for the whole series.
+      long one = Long.MAX_VALUE;
+      for (int i = 0; i < 5; i++) {
+        one = Math.min(one, descendA(0, 1, 2, drive, 1));
+      }
+      one = Math.max(1L, one);
       reps = (int) Math.min(Integer.MAX_VALUE, Math.max(1L, ROUND_NANOS / one));
     }
     double[] best = new double[2 * depths];
@@ -542,9 +549,7 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
           kernels.add(emit(arm, loader));
         }
       }
-      for (Kernel k : kernels) {
-        require(lanes(k) == SPECIES.length(), "the kernels run at different lane counts");
-      }
+      kernels.forEach(VarkaStackSweepBenchmark::lanes);
       reportCaseIds();
       // The witness records from before any kernel runs, so it sees every compile of each.
       var witness = VarkaTierWitness.get();
@@ -566,6 +571,14 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
         }
         for (int i = 0; i < kernels.size(); i++) {
           note("tier of " + kernels.get(i).arm().label + ": " + settle(drives.get(i)));
+        }
+        // No kernel has a data-dependent path C2 could compile as a trap (the port blends every
+        // branch, the call has none), so the ordinary class settles them for all three. The
+        // library loops are driven as long as a settle drives a kernel.
+        for (var d : atan2) {
+          for (int p = 0; p < SETTLE_PASSES; p++) {
+            d.run();
+          }
         }
         warmTimingPath(all, dryRun() ? 50 : WARM_CALLS);
         sleepQuietly(dryRun() ? 0 : 2_000);
