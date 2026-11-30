@@ -1095,8 +1095,7 @@ public sealed interface VarkaVectorIR
    * <p>At a floating lane the bounds are the lane's own bits, a float's sign-extended, built by
    * {@link #floating} and read back by {@link #loValue} and {@link #hiValue}: an IEEE value, never
    * a NaN, compared by IEEE, so that a NaN lane is outside every bound and both zeros are inside
-   * any bound that holds one (`VARKA-343.md` 2.4). The integral lanes' bytes and renderings are
-   * the ones they were.
+   * any bound that holds one ({@code VARKA-343.md} 2.4).
    */
   record GuardedRange(VarkaVectorIR child, long lo, long hi, Overflow mode, int hash)
       implements VarkaVectorIR {

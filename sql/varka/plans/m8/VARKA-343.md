@@ -3073,9 +3073,10 @@ conversion on the runners. The unknown level still declines them, as it declines
   (`VarkaReference.outside`). No compiler arm: no SQL fuses because of it. The code is the
   branch `varka-343b2a-r2`'s hunks, in master's names; the `props()` conflict of A.3 resolved
   by keeping master's first.
-- **Suite:** `VarkaEmitterFloatingGuardSuite`, six tests, `Passed: Total 6, Failed 0`, 1.6 s of
-  test time (13 s of sbt) on the laptop. The neighbours (`VarkaRangeAnalysisSuite`,
-  `VarkaIrFuzzSuite`, `VarkaEmitterLongLaneSuite`, `VarkaEmitterFloatingCastSuite`,
-  `VarkaEmittedBytesSuite`): 131 passed, 0 failed, 5 canceled (opt-in tests).
+- **Suite:** `VarkaEmitterFloatingGuardSuite`, seven tests (the sheet's six and one on zero and
+  infinite bounds, added after the review), `Passed: Total 7, Failed 0`, under 2 s of test time
+  (13 s of sbt) on the laptop. The neighbours (`VarkaRangeAnalysisSuite`, `VarkaIrFuzzSuite`,
+  `VarkaEmitterLongLaneSuite`, `VarkaEmitterFloatingCastSuite`, `VarkaEmittedBytesSuite`): 131
+  passed, 0 failed, 5 canceled (opt-in tests). The three planted faults each fail the suite.
 - **A.7's predictions:** `emitted_bytes.json` and `coverage.json` do not move: right. The suite
   under 15 s: right (1.6 s).

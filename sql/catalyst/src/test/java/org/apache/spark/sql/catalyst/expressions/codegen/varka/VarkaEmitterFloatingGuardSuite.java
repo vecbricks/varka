@@ -168,6 +168,19 @@ public final class VarkaEmitterFloatingGuardSuite {
   }
 
   @Test
+  @DisplayName("NULL: bounds at a zero or an infinity null the lanes outside them, NaN included")
+  void zeroAndInfiniteBounds() {
+    double inf = Double.POSITIVE_INFINITY;
+    double[][] bounds = {{-0.0, 0.0}, {0.0, -0.0}, {0.0, inf}, {-inf, 0.0}, {-inf, inf}};
+    for (double[] b : bounds) {
+      for (VarkaVectorIR root : roots(b[0], b[1], Overflow.NULL)) {
+        check("NULL " + VarkaVectorIR.canonical(root), root, cells(sourceOf(root)),
+            VarkaMatrixRuns.BASE, false);
+      }
+    }
+  }
+
+  @Test
   @DisplayName("FAIL: a batch with a live lane outside the bounds or NaN declines, the "
       + "others answer")
   void failGuard() {
