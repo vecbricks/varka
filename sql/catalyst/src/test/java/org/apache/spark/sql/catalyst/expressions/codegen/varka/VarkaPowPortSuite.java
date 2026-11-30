@@ -83,9 +83,10 @@ public final class VarkaPowPortSuite {
   /**
    * The matrix's configuration with what the port needs put back: its size (the arms that cap
    * the depth, the ops or the bytes decline it by design, and {@code cse} off expands it), and a
-   * baked lane count, which {@code MathFinish} unrolls its calls over. An arm that unbakes the
-   * count, {@code validityByWidth} off or a {@code lanesOverride} with no species or validity
-   * helpers (16 longs), is pinned back to the defaults' width.
+   * baked lane count, which {@code MathFinish} unrolls its calls over. The arms that unbake the
+   * count, {@code validityByWidth} off and a {@code lanesOverride} with no species or validity
+   * helpers (16 longs), are not run as such here: the port is built only where the count is
+   * baked, which the compiler's gate (358f3) must decide.
    */
   private static VarkaEmitOptions portBase() {
     var base = VarkaMatrixRuns.BASE.withMaxChainDepth(VarkaEmitBudget.AUTO_CHAIN_DEPTH)
@@ -510,15 +511,17 @@ public final class VarkaPowPortSuite {
   @Test
   @DisplayName("a tree that holds the pow port takes the cap of 128, which no other port's does")
   void powTakesItsOwnCap() {
-    var options = portBase();
+    var defaults = VarkaEmitOptions.DEFAULTS;
     VarkaVectorIR root = build().root();
     assertEquals(VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH,
-        VarkaEmitBudget.chainDepthCap(options, root));
-    assertEquals(16, VarkaEmitBudget.chainDepthCap(options.withMaxChainDepth(16), root));
-    assertEquals(VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH, VarkaEmitBudget.chainDepthCap(options,
+        VarkaEmitBudget.chainDepthCap(defaults, root));
+    assertEquals(16, VarkaEmitBudget.chainDepthCap(defaults.withMaxChainDepth(16), root));
+    assertEquals(VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH, VarkaEmitBudget.chainDepthCap(defaults,
         new VarkaMathPort(new VarkaMathPort.Table()).exp(X)));
+    // The budgets' mirror needs a baked lane count, which portBase pins.
     assertTrue(VarkaLoopEmitter.fitsBudgets(List.of(root), 2, portBase()));
-    assertFalse(VarkaLoopEmitter.fitsBudgets(List.of(root), 2, options.withMaxChainDepth(64)));
+    assertFalse(VarkaLoopEmitter.fitsBudgets(List.of(root), 2,
+        portBase().withMaxChainDepth(64)));
   }
 
   // -------------------------------------------------------------------------------------------
