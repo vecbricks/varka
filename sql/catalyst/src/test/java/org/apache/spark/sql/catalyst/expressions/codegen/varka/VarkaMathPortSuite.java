@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
 import java.lang.management.ManagementFactory;
@@ -477,8 +478,8 @@ public final class VarkaMathPortSuite {
   // A failure's evidence (VARKA-716 3.1b)
   // -------------------------------------------------------------------------------------------
 
-  /** A wrong lane, and whether each of two re-runs of its batch answered {@code StrictMath}'s. */
-  private record WrongLane(int draw, int batch, int lane, long input, long kernel, long strict,
+  /** A wrong lane, with each oracle's bits and whether each of two re-runs matched all three. */
+  private record WrongLane(int draw, int batch, int lane, long input, long kernel, long[] refs,
       boolean rerun1, boolean rerun2) {}
 
   /** A compilation or deoptimization of the kernel's class, with the batch it fell in. */
@@ -496,7 +497,8 @@ public final class VarkaMathPortSuite {
     final List<JitEvent> events = new ArrayList<>();
     final List<Instant> batchStarts = new ArrayList<>();
     volatile VarkaEmitterFixtures.Emitted emitted;
-    volatile int batch;
+    volatile int batch = -1;
+    volatile boolean rerunning;
     int perDraw = 1;
     private RecordingStream stream;
     private String streamNote = "";
@@ -522,7 +524,8 @@ public final class VarkaMathPortSuite {
           || !m.getType().getName().replace('/', '.').equals(kernel.className())) {
         return;
       }
-      var text = new StringBuilder(event.getEventType().getName());
+      var text = new StringBuilder(rerunning ? "[re-run] " : "")
+          .append(event.getEventType().getName());
       for (String field : List.of("compileId", "compileLevel", "succeeded", "isOsr", "codeSize",
           "reason", "action", "lineNumber", "bci")) {
         if (event.hasField(field)) {
@@ -571,12 +574,13 @@ public final class VarkaMathPortSuite {
           .append(ManagementFactory.getRuntimeMXBean().getInputArguments()).append('\n');
       sb.append("lanes: ").append(laneCount).append('\n');
       sb.append("wrong lanes recorded (at most ").append(MAX_LANES).append("), each re-run")
-          .append(" twice on the same inputs; rerun=true: answered StrictMath's bits\n");
+          .append(" twice on the same inputs; rerun=true: matched all three oracles\n");
       for (WrongLane w : lanes) {
         sb.append(String.format(Locale.ROOT,
-            "draw %d batch %d lane %d x=0x%016x kernel=0x%016x strict=0x%016x rerun1=%b "
-                + "rerun2=%b%n", w.draw(), w.batch(), w.lane(), w.input(), w.kernel(),
-            w.strict(), w.rerun1(), w.rerun2()));
+            "draw %d batch %d lane %d x=0x%016x kernel=0x%016x strict=0x%016x "
+                + "vfdlibm=0x%016x blended=0x%016x rerun1=%b rerun2=%b%n", w.draw(), w.batch(),
+            w.lane(), w.input(), w.kernel(), w.refs()[0], w.refs()[1], w.refs()[2], w.rerun1(),
+            w.rerun2()));
       }
       sb.append("jit events of the kernel's class, in order (the batch each fell in by time, ")
           .append("and the one running at receipt)")
@@ -602,7 +606,7 @@ public final class VarkaMathPortSuite {
             return line.substring(line.indexOf(':') + 1).strip();
           }
         }
-      } catch (java.io.IOException | RuntimeException e) {
+      } catch (IOException | RuntimeException e) {
         // no /proc/cpuinfo here: the architecture below names the host
       }
       return System.getProperty("os.arch");
@@ -681,7 +685,7 @@ public final class VarkaMathPortSuite {
             }
           }
           if (evidence != null && !wrong.isEmpty()) {
-            record(evidence, k, x, y, out, d, b, wrong, xs, refs[0]);
+            record(evidence, k, x, y, out, d, b, wrong, xs, refs);
           }
         }
       }
@@ -695,7 +699,7 @@ public final class VarkaMathPortSuite {
    * same inputs to see whether the wrong answer stays.
    */
   private static void record(Evidence evidence, Kernel k, Col x, Col y, Output out, int d, int b,
-      List<Integer> wrong, long[] xs, long[] strict) {
+      List<Integer> wrong, long[] xs, long[][] refs) {
     int room = Evidence.MAX_LANES - evidence.lanes.size();
     if (room <= 0) {
       return;
@@ -706,15 +710,20 @@ public final class VarkaMathPortSuite {
       first[j] = out.data().get(ValueLayout.JAVA_LONG, lanes[j] * 8L);
     }
     var again = new boolean[2][lanes.length];
+    evidence.rerunning = true;
     for (int r = 0; r < 2; r++) {
       k.run(x, y, out, BATCH);
       for (int j = 0; j < lanes.length; j++) {
-        again[r][j] = out.data().get(ValueLayout.JAVA_LONG, lanes[j] * 8L) == strict[lanes[j]];
+        long bits = out.data().get(ValueLayout.JAVA_LONG, lanes[j] * 8L);
+        again[r][j] = bits == refs[0][lanes[j]] && bits == refs[1][lanes[j]]
+            && bits == refs[2][lanes[j]];
       }
     }
+    evidence.rerunning = false;
     for (int j = 0; j < lanes.length; j++) {
       evidence.lanes.add(new WrongLane(d, b, lanes[j], xs[lanes[j]], first[j],
-          strict[lanes[j]], again[0][j], again[1][j]));
+          new long[] {refs[0][lanes[j]], refs[1][lanes[j]], refs[2][lanes[j]]}, again[0][j],
+          again[1][j]));
     }
   }
 
@@ -726,7 +735,12 @@ public final class VarkaMathPortSuite {
       long n;
       try (Evidence evidence = new Evidence()) {
         evidence.start();
-        n = sampledMismatches(fn, fn.build(), firstFew, evidence);
+        try {
+          n = sampledMismatches(fn, fn.build(), firstFew, evidence);
+        } catch (RuntimeException | Error e) {
+          System.out.println(evidence.report(fn.name(), SPECIES.length()));
+          throw e;
+        }
         if (n != 0) {
           System.out.println(evidence.report(fn.name(), SPECIES.length()));
         }
