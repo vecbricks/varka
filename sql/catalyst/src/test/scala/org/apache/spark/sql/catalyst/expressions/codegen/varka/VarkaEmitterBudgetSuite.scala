@@ -476,6 +476,12 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
         VarkaMatrix.base),
       (new WideMul(lc, new LiteralSlot(0, LaneType.LONG), Word.LOW, true), 1, 1,
         VarkaMatrix.base),
+      // A pair product's two words (VARKA-362a): the lowered network, the cross terms and, for
+      // word 0, the null rule's AND and OR for the two high words it does not read.
+      (new PairMul(lc, new BitOp(BitOpKind.SHR, lc, new WordConst(63)), lc,
+        new LiteralSlot(0, LaneType.LONG), 2, 1, false), 1, 1, VarkaMatrix.base),
+      (new PairMul(lc, lc1, lc, new LiteralSlot(0, LaneType.LONG), 2, 0, false), 2, 1,
+        VarkaMatrix.base),
       // A 128-bit output stored from its two words (VARKA-359).
       (new VarkaVectorIR.InterleaveDecimal(new DecimalWord(0, Word.LOW, 38),
         new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base))

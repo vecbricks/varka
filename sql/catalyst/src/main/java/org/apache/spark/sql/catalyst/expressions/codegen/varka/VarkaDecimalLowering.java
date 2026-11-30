@@ -29,6 +29,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Bit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.PairMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WordConst;
@@ -41,7 +42,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
  * the reference see the composite, and the analysis, the grouping, the cost model's tallies and
  * the walk see the lowered network.
  *
- * <p>{@link WideMul}, the one composite so far, is 32-bit limbs in the carry-free order of
+ * <p>{@link WideMul} is 32-bit limbs in the carry-free order of
  * `VARKA-361.md` 2.3, built by {@link #productWord}. With {@code M = 2^32 - 1}:
  *
  * <pre>
@@ -61,6 +62,19 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
  * one {@code vpmuludq}. With {@code rightOneLimb}, {@code yh}, {@code p2}, {@code p3} and the
  * second correction are zero. {@code VarkaWideMulSuite} holds both forms of the signed product
  * against {@code BigInteger}.
+ *
+ * <p>{@link PairMul}'s two words, form N (`VARKA-362.md` 2.1), are the low 128 bits of the
+ * product of two pairs. Each operand is {@code v = H * 2^64 + l}, {@code l} its low word read
+ * signed and {@code H = hi + (lo >>> 63)}, so modulo {@code 2^128}
+ * {@code x * y = lx * ly + 2^64 (Hx * ly + Hy * lx)}:
+ *
+ * <pre>
+ *   lo = WideMul(lx, ly).lo
+ *   hi = WideMul(lx, ly).hi + (xh + (xl &gt;&gt;&gt; 63)) * yl + (yh + (yl &gt;&gt;&gt; 63)) * xl
+ * </pre>
+ *
+ * every operation wrapping, the last term dropped under {@code rightLong}, where {@code y} is a
+ * long and its {@code H} zero.
  */
 final class VarkaDecimalLowering {
 
@@ -121,7 +135,7 @@ final class VarkaDecimalLowering {
   }
 
   private static boolean holdsComposite(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
-    if (node instanceof WideMul) {
+    if (node instanceof WideMul || node instanceof PairMul) {
       return true;
     }
     if (!seen.add(node)) {
@@ -149,7 +163,8 @@ final class VarkaDecimalLowering {
       children[i] = c;
     }
     VarkaVectorIR rebuilt = changed ? VarkaVectorIR.withChildren(node, children) : node;
-    VarkaVectorIR out = rebuilt instanceof WideMul m ? lower(m, options, faults) : rebuilt;
+    VarkaVectorIR out = rebuilt instanceof WideMul m ? lower(m, options, faults)
+        : rebuilt instanceof PairMul p ? lower(p, options, faults) : rebuilt;
     memo.put(node, out);
     return out;
   }
@@ -162,6 +177,48 @@ final class VarkaDecimalLowering {
   static VarkaVectorIR lower(WideMul n, VarkaEmitOptions options, Set<PlantedFault> faults) {
     return productWord(options, n.left(), n.right(), n.word(), n.rightOneLimb(), true, true,
         faults);
+  }
+
+  /**
+   * {@code n}'s word as primitive long-lane nodes, every operation wrapping: the network
+   * of {@link #productWord} over the low words, and for word 1 the cross terms added into
+   * its high word (`VARKA-362.md` 11.4.2). The word is null where any of the four operand
+   * words is (11.3 decision 11): a child the word's graph does not reach is ANDed with
+   * zero and ORed in, which changes no bit and joins its validity.
+   */
+  static VarkaVectorIR lower(PairMul n, VarkaEmitOptions options, Set<PlantedFault> faults) {
+    VarkaVectorIR word;
+    if (n.word() == 0) {
+      word = productWord(options, n.xLo(), n.yLo(), Word.LOW, false, true, true, faults);
+    } else {
+      word = add(productWord(options, n.xLo(), n.yLo(), Word.HIGH, false, true, true, faults),
+          cross(n.xHi(), n.xLo(), n.yLo()));
+      if (!n.rightLong()) {
+        word = add(word, cross(n.yHi(), n.yLo(), n.xLo()));
+      }
+    }
+    Set<VarkaVectorIR> reached = new HashSet<>();
+    reach(word, reached);
+    for (VarkaVectorIR child : new VarkaVectorIR[] {n.xLo(), n.xHi(), n.yLo(), n.yHi()}) {
+      if (!reached.contains(child)) {
+        word = bit(BitOpKind.OR, word, bit(BitOpKind.AND, child, new WordConst(0)));
+      }
+    }
+    return word;
+  }
+
+  /** The low word of {@code (hi + (lo >>> 63)) * other}: a pair's high part times a word. */
+  private static VarkaVectorIR cross(VarkaVectorIR hi, VarkaVectorIR lo, VarkaVectorIR other) {
+    return mul(add(hi, bit(BitOpKind.USHR, lo, SIGN)), other);
+  }
+
+  /** Every node of the graph under {@code node}, each once. */
+  private static void reach(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
+    if (seen.add(node)) {
+      for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+        reach(child, seen);
+      }
+    }
   }
 
   /**
@@ -234,6 +291,16 @@ final class VarkaDecimalLowering {
       case HIGH -> HIGH_CALLS;
     };
     return counts[n.rightOneLimb() ? 1 : 0];
+  }
+
+  /**
+   * The lane calls {@code n}'s word lowers to, each operator once and its four children
+   * not counted: its budget weight. It lowers under the default options and never asks a
+   * node for its properties, since {@link PairMul#props} calls this.
+   */
+  static int laneCalls(PairMul n) {
+    Set<VarkaVectorIR> seen = new HashSet<>(List.of(n.xLo(), n.xHi(), n.yLo(), n.yHi()));
+    return calls(lower(n, VarkaEmitOptions.DEFAULTS, Set.of()), seen);
   }
 
   /** {@link #laneCalls} of each word, two limbs first, then one. */

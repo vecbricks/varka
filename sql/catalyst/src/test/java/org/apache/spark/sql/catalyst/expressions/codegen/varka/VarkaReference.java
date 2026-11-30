@@ -17,6 +17,7 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import java.math.BigInteger;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.temporal.IsoFields;
@@ -104,6 +105,8 @@ public final class VarkaReference {
           throw new IllegalArgumentException("a word constant is on the long lane: " + w);
       case VarkaVectorIR.WideMul m ->
           throw new IllegalArgumentException("a wide product is on the long lane: " + m);
+      case VarkaVectorIR.PairMul m ->
+          throw new IllegalArgumentException("a pair product is on the long lane: " + m);
       case AddDays(var days, var offset, _) ->
           both(days, offset, row, isNull, lits, (d, o) -> d + o);
       case SubDays(var days, var offset, _) ->
@@ -521,6 +524,23 @@ public final class VarkaReference {
               : row[c.ordinal()] >> 63);
       case LiteralSlot l -> OptionalLong.of(lits[l.index()]);
       case VarkaVectorIR.WordConst w -> OptionalLong.of(w.value());
+      // The words of the two pairs' BigInteger product modulo 2^128, the low one unsigned.
+      // Null where any of the four operand words is (11.3 decision 11).
+      case VarkaVectorIR.PairMul m -> {
+        long[] w = new long[4];
+        VarkaVectorIR[] in = {m.xLo(), m.xHi(), m.yLo(), m.yHi()};
+        for (int i = 0; i < 4; i++) {
+          var v = longValue(in[i], row, isNull, lits);
+          if (v.isEmpty()) {
+            yield v;
+          }
+          w[i] = v.getAsLong();
+        }
+        BigInteger x = new DecimalWords(w[0], w[1]).value();
+        BigInteger y = m.rightLong() ? BigInteger.valueOf(w[2])
+            : new DecimalWords(w[2], w[3]).value();
+        yield OptionalLong.of(x.multiply(y).shiftRight(64 * m.word()).longValue());
+      }
       // The exact product's word, as Math.multiplyHigh and the wrapping multiply give them.
       case VarkaVectorIR.WideMul m -> {
         var l = longValue(m.left(), row, isNull, lits);

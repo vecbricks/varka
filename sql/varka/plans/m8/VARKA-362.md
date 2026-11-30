@@ -471,6 +471,32 @@ each is about the spike or the build; these are the row-path times its predictio
 against when 362a lands. The baseline step is complete. The spike (step 2) and the kernels, 362a to
 362c, are not built.
 
+### 10.3 362a1: the pair product's node (1 December 2026)
+
+Part 362a1 added `PairMul`, form N: the low 128 bits of the product of two pairs, word 0 or word 1,
+over four long-lane operand words, with `rightLong` for a pair by a long. It is a composite like
+`WideMul`: `VarkaDecimalLowering.lower(PairMul)` builds the `productWord` network over the low words
+and, for word 1, the two cross terms `(hi + (lo >>> 63)) * other`, and a word is null where any of
+its four operand words is, a child the word does not read being ANDed with zero and ORed in. No SQL
+shape fuses through it yet; no generated file moved. The commands of 13.3, in the order run:
+
+1. `catalyst/Test/compile`, the null rule's loop left out: `[success]`.
+2. `catalyst/testOnly *VarkaPairMulSuite`, loop left out: Total 4, Failed 1, in the null test
+   alone, "word 0, null in column 1 (output validity pre-filled 0x00): validity of output 0 row 0
+   differs": a kernel that answered a value where the node says null. With the loop added: Total 4,
+   Passed 4 (the emitter keeps `x & 0`, as 13.4 asked).
+3. The registry and node-walking suites (`VarkaNodePropsSuite`, `VarkaLaneTypeSuite`,
+   `VarkaIrFuzzSuite`, `VarkaWithChildrenSuite`, `VarkaSmtNodesSuite`, `VarkaEmitCostSuite`,
+   `VarkaEmitterBudgetSuite`, `VarkaRangeAnalysisSuite`, `VarkaReproductionSuite`,
+   `VarkaVectorIRSharingSuite`, `VarkaFuzzTypesSuite`, `VarkaWideMulSuite`): Total 194, Passed 194,
+   Canceled 2 (the two opt-in tests).
+4. `dev/varka_push_check.py`: R1 names no registry missing the node; its suites passed.
+5. `dev/varka_regen_generated.sh --all`: `varka regen: done`; `coverage.json`, `emitted_bytes.json`,
+   `width_audit.json`, the census and the proof files did not move.
+6. The second planted check, on a copy of the lowering with the `yHi` cross term dropped: "form N's
+   two words are the product modulo 2^128, a pair by a pair" fails with "lowered word 1 at 1 *
+   18446744073709551616 ==> expected: <1> but was: <0>"; the file was copied back.
+
 ## Decisions taken while the owner was away (20 November 2026)
 
 1. **The checked sections read narrower columns than section 4 names.** Section 4 names

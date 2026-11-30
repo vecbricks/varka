@@ -272,6 +272,15 @@ public final class VarkaCanonicalIr {
         yield new VarkaVectorIR.WideMul(node(), node(),
             parts[1].equals("lo") ? VarkaVectorIR.Word.LOW : VarkaVectorIR.Word.HIGH, oneLimb);
       }
+      case "pmul2" -> {
+        boolean rightLong = parts.length == 3 && parts[2].equals("l");
+        if (!(parts.length == 2 || rightLong)) {
+          throw new IllegalArgumentException("a pair product is pmul2:<word>, then :l for a "
+              + "long right, not '" + head + "'");
+        }
+        yield new VarkaVectorIR.PairMul(node(), node(), node(), node(), 2,
+            Integer.parseInt(parts[1]), rightLong);
+      }
       case "bitCount" -> new BitCount(node());
       case "math" -> new MathUnary(MathFn.valueOf(parts[1]), node());
       case "fma" -> new Fma(node(), node(), node());
