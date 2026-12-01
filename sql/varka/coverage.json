@@ -10876,7 +10876,7 @@
     "operands" : [ "Cast:dec", "Cast:short", "GreaterThan:dec" ],
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "",
-    "note" : "the smallint twin, five digits into five",
+    "note" : "the smallint twin, five digits into five, compared with a negative literal",
     "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "CAST(b AS DECIMAL(3, 2)) < 0.50",
@@ -10888,7 +10888,7 @@
     "operands" : [ "Cast:bool", "Cast:dec", "LessThan:dec" ],
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "",
-    "note" : "the condition as 1 or 0 on the long lane, times 100",
+    "note" : "the condition as 1 or 0 on the long lane, times 100, compared with a literal",
     "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "t - t2",

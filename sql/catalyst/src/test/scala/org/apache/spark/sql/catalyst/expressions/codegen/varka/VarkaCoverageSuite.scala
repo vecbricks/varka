@@ -1926,9 +1926,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(y1 AS DECIMAL(5, 2)) < 1.25", "a tinyint's three digits fit three integral "
         + "digits, so no guard: the byte widened to the long lane, times 100, compared with a "
         + "literal"),
-      Row("CAST(s1 AS DECIMAL(7, 2)) > -3.50", "the smallint twin, five digits into five"),
+      Row("CAST(s1 AS DECIMAL(7, 2)) > -3.50", "the smallint twin, five digits into five, compared "
+        + "with a negative literal"),
       Row("CAST(b AS DECIMAL(3, 2)) < 0.50", "the condition as 1 or 0 on the long lane, times "
-        + "100"))),
+        + "100, compared with a literal"))),
 
     Family("Time arithmetic", predicates = false, Seq(
       Row("t - t2", "a day-time interval, the nanosecond difference divided by a thousand"),

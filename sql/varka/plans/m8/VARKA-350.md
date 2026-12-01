@@ -979,7 +979,10 @@ the integral sources fused, `BIGINT` into every form of the matrix (`DECIMAL(10,
 `BIGINT` into `DECIMAL(20, 5)` declined (fewer than 19 integral digits, a wide target); the new form
 is that decline. Under `lanesOverride=16` and `validityByWidth=false` a narrow column beside the
 long-lane decimal has no kernel by design, as in 350a1n: the `TINYINT` and `SMALLINT` rows and the
-narrow-column test are in `skips.tsv`.
+narrow-column test are in `skips.tsv`. The three cast predicate rows compare with a literal, so
+they sit beside no decimal column: they pass under `lanesOverride=16`, and only the `y1` and `s1`
+rows' null-test condition test keeps a `validityByWidth=false` skip (a narrow column widened to the
+long lane has no widening load there).
 
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
