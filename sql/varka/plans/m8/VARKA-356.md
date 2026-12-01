@@ -1158,7 +1158,7 @@ question 1, applies the default that it is built).
 ### 12.8 Outcome of the parts of this section
 
 To be written by each part. 356a2 opens row 356's text in `PLAN.md` with: "**Done in part**
-(*<date>*: 356a2 built on `varka-356a2-atan2`, PR #<n> open: `atan2` fuses as `Math.atan2(y + 0.0, x
+(*<date>*: 356a2 built on `varka-356a2-atan2`: `atan2` fuses as `Math.atan2(y + 0.0, x
 + 0.0)` over the two-operand call node, bit for bit, a lane of two different NaNs open; all ten
 functions of the row fuse; left: 356c, the Arm runner's cell, 356b unless it merged first, and the
 runner measurement, part 358r of `VARKA-358.md`; moved to `m10/SCOPE.md` item 140: the four ports)";
