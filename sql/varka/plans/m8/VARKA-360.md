@@ -797,6 +797,34 @@ scored by this part.
   passes. With the product proof's sign term `String sign = "0"`, the Z3 run prints FAILED lines
   for `WideMul by <c>` that read `sat where unsat was expected`.
 
+### 10.8 360s: the spike on the EPYC 7763 (1 December 2026)
+
+360s built on `varka-360s-spike-runner`. `benchmark.yml` runs 46084701494 and 46084708544 of
+vecbricks/varka (28 November 2026) are committed as the class's runner files: 46084701494's
+second line reads `decimal lane pair hand loops at 256 bits, forms [a, p, s]`, so it is
+`...-runner-epyc7763-results.txt`; 46084708544's reads `at 128 bits` and its provenance names
+`-XX:MaxVectorSize=16`, so it is the `-128bit` companion. Both name `AMD EPYC 7763 64-Core
+Processor`. `results/VARKA-360-arm-rule.py` on the 256-bit file, arms `"P COMPARE"` and
+`"P BITS"`, printed (exit status 0):
+
+```
+block 0     4096 rows  10. DECIMAL(38, 2) x + y and its 10^38 check         P BITS / P COMPARE = 1.0008
+block 0     4096 rows  8. DECIMAL(20, 2) x + y stored                       P BITS / P COMPARE = 1.0246
+block 0     4096 rows  9. DECIMAL(20, 2) x - y stored                       P BITS / P COMPARE = 1.0355
+block 0   262144 rows  10. DECIMAL(38, 2) x + y and its 10^38 check         P BITS / P COMPARE = 1.0026
+block 0   262144 rows  8. DECIMAL(20, 2) x + y stored                       P BITS / P COMPARE = 1.0403
+block 0   262144 rows  9. DECIMAL(20, 2) x - y stored                       P BITS / P COMPARE = 1.0397
+block 0  4194304 rows  10. DECIMAL(38, 2) x + y and its 10^38 check         P BITS / P COMPARE = 1.0351
+block 0  4194304 rows  8. DECIMAL(20, 2) x + y stored                       P BITS / P COMPARE = 1.0858
+block 0  4194304 rows  9. DECIMAL(20, 2) x - y stored                       P BITS / P COMPARE = 1.0318
+block 0: cells 9, P BITS ahead by 1.3x in 0, P COMPARE ahead by 1.3x in 0. VERDICT: P COMPARE
+```
+
+On the `-128bit` file it printed one `REFUSED:` line and exit status 2. The verdict is `COMPARE`:
+no cell reaches 1.3 either way (the largest, 1.0858, is `BITS` at loop 8 and 4194304 rows), so by
+11.3 decision 1 360a's `carry` and `borrow` stay, no `decimalCarry` option is made, and part 360e
+is not built.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New section, written on 28 November 2026 by a planner that built nothing. Sections 0 to 10 above
