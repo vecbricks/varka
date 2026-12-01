@@ -2709,7 +2709,7 @@ PR build and the option matrix pass; the measurement is committed with its predi
 
 ### 343L as built (1 December 2026)
 
-343L built on `varka-343L-credit-level`, PR #<n> open, by its sheet (A.5) on `9ca6b57ca20`:
+343L built on `varka-343L-credit-level`, by its sheet (A.5) on `9ca6b57ca20`:
 `VarkaMatrixRuns.CREDIT` (level 2) and its helpers, read by the readers of steps 2 to 10.
 Command 4 printed what it says, but the two-lane census reads `44 of 586` (master's `44 of 584`
 and the two rows); bytes: 0 moved, 4 added. Commands 6 and 7 pass: catalyst 241, sql 3660 JUnit
