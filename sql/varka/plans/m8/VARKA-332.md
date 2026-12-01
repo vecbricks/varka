@@ -853,6 +853,24 @@ Built in the owner's absence, in one branch of two commits.
 
 *Landed on 28 November 2026 or later by cherry-pick onto master (`VARKA-332.md` 11.4).*
 
+### 10.5 The 64-bit sources' proof (30 November 2026, branch `varka-332p-interval-proof`)
+
+332p built on `varka-332p-interval-proof`, PR #1904 open.
+
+`casts.smt2` holds twenty new checks, 38 in all (16 `unsat`, 22 `sat`): for `INTERVAL YEAR` and
+for each day-time unit (day, hour, minute, second), the guard of a bigint holds exactly where
+Spark raises `CAST_OVERFLOW`, the wrapped product inside it is the exact one, and the bound one
+higher and one lower are each wrong (four checks for the year end, sixteen for the four units).
+The year bound is read from the compiler, `VarkaIntervalCompiler.MAX_YEARS` (now `public`);
+the day-time bounds are `Long.MAX_VALUE / unit` over `DateTimeConstants`, the kernel's own
+formula written again in the renderer, so a change to the kernel's formula is not seen by the
+proof until the renderer follows it. Z3 and cvc5 both hold all 38
+checks (`dev/varka_prove.sh --solver both casts.smt2`, 0.03 s and 0.05 s). A bound planted one
+too high in a scratch copy of the year check made z3 report `sat where unsat was expected`.
+The month end is covered by the existing int-guard check, and the day-time narrowings to `INT`,
+`SMALLINT` and `TINYINT` by the existing narrowing checks over `long_divide.smt2`'s quotient
+(11.3 decision 2).
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branch
@@ -1124,6 +1142,7 @@ green. **Not here:** a proof file, a sweep, `PLAN.md`, and the Spark-level fuzze
 
 **Title:** `[VARKA-332] Prove the bigint casts to intervals in casts.smt2`.
 **Branch:** `varka-332p-interval-proof`, from master after 332c merged. **Builder:** Sonnet-class.
+**Built:** see 10.5. The B0 count of 18 below is the value before this part; the file now holds 38.
 
 **B0.**
 
@@ -1866,8 +1885,15 @@ here:** a sweep of a 64-bit source (332p proves those), the other arm (the owner
 ### 11.7 Part 332m: the measurement and the row's record
 
 **Title:** `[VARKA-332] Measure the fused integral casts on the EPYC 7763 and score the plan`.
-**Branch:** `varka-332m-measure`. **Builder:** Sonnet-class. The lead dispatches; the builder
+**Branch:** `varka-332m-measure`, from master after 332p and 332s merged. **Builder:** Sonnet-class. The lead dispatches; the builder
 splices, scores and writes.
+
+**B0** (added 30 November 2026; the sheet had none, and its base line named no part). Run it on
+master after 332p (#1904) and 332s (#1906) merged:
+
+    grep -c '(check-sat)' sql/varka/proofs/casts.smt2                          -> 38 (332p merged)
+    grep -c 'VarkaEmitterIntegralCastSuite' sql/varka/ci/sweeps.tsv            -> 8 (332s merged)
+    git ls-files | grep -c 'VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-results.txt' -> 1
 
 *Steps 2 and 3 rewritten in the fix round of 28 November 2026 (review 1, M7, L4).*
 
