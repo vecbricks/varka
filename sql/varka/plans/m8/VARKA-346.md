@@ -1062,6 +1062,9 @@ is a refusal, not a value status: Spark never raises on it); the results files.
 
 *[E1 rework, 28 November 2026: the second half of the old sheet 346b1.]*
 
+**Title:** `[VARKA-346] Fuse round, bround and truncate over a DOUBLE as one RoundToScale`
+**Branch:** `varka-346b1b-round-arm`, from master after 346b1a merged.
+
 **Builder: Sonnet-class, on the condition of 346b1a** (the line "Registry run on 346b1a" reads
 "passed"). Branch `varka-346b1b-round-arm` from master once 346b1a is merged. Source: the
 compiler and test hunks of `0345dd29a53`. This part admits the node 346b1a built: from it on,
@@ -1155,6 +1158,9 @@ tables above.
 
 #### 346b2: the probes, the twins and the sampling of `RoundToScale` (finished sheet)
 
+**Title:** `[VARKA-346] Probe and sample RoundToScale against its twins`
+**Branch:** `varka-346b2-round-twins`, from master after 346b1b merged.
+
 **Builder: Sonnet-class.** Branch `varka-346b2-round-twins` from master once 346b1b is merged
 *[E1 rework, 28 November 2026: 346b1b, which restores the cells suite to the branch's text]*.
 Tests and two manifest rows only; no main code. Source: two commits on `varka-346b3-sweeps-r`,
@@ -1218,6 +1224,9 @@ which 346c adds overloads that take the node.
 346b1a bug, reported, not a test to change).
 
 #### 346a: the floating remainder and `pmod` (finished sheet)
+
+**Title:** `[VARKA-346] Fuse the floating remainder and pmod over DOUBLE and FLOAT`
+**Branch:** `varka-346a-remainder-r`, from master after 346b1a merged.
 
 **Builder: Sonnet-class, with 346b1a's merged pull request open beside the sheet as the worked
 example** (the same kind of record, refusal and status bit, one bit up; 346b1b's, if merged,
@@ -1378,6 +1387,9 @@ test reuses as they are; the cast sections of the benchmark (346c's).
 
 #### 346c: the cast of `DOUBLE` and `FLOAT` into a decimal of 18 digits or fewer (finished sheet)
 
+**Title:** `[VARKA-346] Fuse the casts of DOUBLE and FLOAT into a decimal of up to 18 digits`
+**Branch:** `varka-346c-decimal-cast-r`, from master after 346b1a and 350a1b merged.
+
 **Builder: Sonnet-class.** Branch `varka-346c-decimal-cast-r` from master once 346b1a and row
 350's part 350a1b are merged (346a, 346b1b and 346b2 need not be; *[E1 rework, 28 November
 2026: it waited on 346b1; it reads the node, its lowering and its refusal, all 346b1a's]*).
@@ -1396,12 +1408,23 @@ on `6dafb8bd2f6` too; a different answer to e7 is allowed, as said).
 | e2 | 350a1b's decline of a floating source | `grep -c "(floating ? \"row 346's\"" C/VarkaDecimalCompiler.java` | `1` |
 | e3 | 350a1b's claim | `grep -c '&& (integralLane(from).isPresent() \|\| DataTypes.BooleanType.equals(from));' C/VarkaDecimalCastCompiler.java` | `1` |
 | e4 | 350a1b's overflow test | `grep -c 'static boolean sourceCanOverflow(DataType from, DecimalType to)' C/VarkaDecimalCastCompiler.java` | `1` |
-| e5 | 350a1b's boolean arm in `intoDecimal` | `grep -c 'if (DataTypes.BooleanType.equals(from)) {' C/VarkaDecimalCastCompiler.java` | `1` |
+| e5 | 350a1b's boolean arm in `intoDecimal`, and `sourceCanOverflow`'s own test (PR #1907 has the pattern twice) | `grep -c 'if (DataTypes.BooleanType.equals(from)) {' C/VarkaDecimalCastCompiler.java` | `2` |
 | e6 | the guard's lane, which this part widens | `grep -c 'return analysis.laneOf(node instanceof ConvertLane c ? c.child() : node);' V/VarkaVectorWalk.java` | `1` |
 | e7 | `floatingDecline`'s cast text | `grep -c '+ "346, 350, 364 and 366)";' C/VarkaNodeCompiler.java` | `1`; `0` if row 350's part 350b1 merged first, which rewords it "a cast of a floating value to a decimal (row 346)" |
 | e8 | the benchmark's cast section | `grep -c '"SELECT CAST(" + x + " AS DECIMAL(10, 2))" + from, Fusion.NONE));' B/VarkaFloatingBaselineBenchmark.java` | `1` |
 | e9 | the node compiler's floating test | `grep -c 'private static boolean isFloating(org.apache.spark.sql.types.DataType t)' C/VarkaNodeCompiler.java` | `1` |
 | e10 | the tests that read e2's text | `grep -rln "row 346's" sql/catalyst/src/test sql/core/src/test` | the files to change in step 6 |
+
+**What 350a1b's pull request (#1907, 30 November 2026) adds to the tree this part builds on.**
+`VarkaCastMatrixSuite` gains a decimal form, `DECIMAL(20, 5)`, whose integral sources decline as
+a wide target; a floating source into it stays a decline here too (the arm's precision test is
+`to.precision() <= 18`), so `casts_fused.tsv` gains only the narrow forms, and a `double` or
+`float` row of the matrix that the regeneration moves for `DECIMAL(20, 5)` is a stop. Under
+`lanesOverride=16` and `validityByWidth=false` a narrow column beside a long-lane decimal has no
+kernel by design (`sql/varka/matrix/skips.tsv` carries the integral rows 350a1b added): a floating
+source's rows that the matrix reports skipped for the same reason are added there in the same
+form, by the lead's review of the first matrix run, not on a guess. The text of e7 is `0` once
+350b1 (#1898) has merged: take its second form.
 
 **The record change**, `V/VarkaVectorIR.java`, the branch's hunks re-typed onto 346b1a's record:
 
@@ -1539,6 +1562,9 @@ boolean arms 350a1b wrote; `decimal_casts.smt2`; the `DOUBLE` output of `RoundTo
 *[E1 rework, 28 November 2026: the old sheet 346p split by the owner's decision E1 (a). Claims
 A, B and D stay here, Sonnet-class, buildable now; claim C is part 346p2, January 2027.]*
 
+**Title:** `[VARKA-346] Prove the 2^52 conversion, the float sum and the stepped floor`
+**Branch:** `varka-346p1-proofs`, from master after 346a and 346c merged.
+
 **Builder: Sonnet-class.** Branch `varka-346p1-proofs` from master once 346a (for the float sum
 and the remainder's floor) and 346c (for the conversion) are merged; the checks of claim A need
 only 346c, those of claims B and D only 346a, so if one of the two is late the builder may land
@@ -1643,6 +1669,9 @@ band, at binary16 and binary32 (VARKA-346, part 346p2)".
 **Must not touch:** the lowerings; claims A, B and D.
 
 #### 346m: the measurement, the census's bands and the row marked (finished sheet)
+
+**Title:** `[VARKA-346] Measure the floating casts, round and remainder; close the row`
+**Branch:** `varka-346m-close`, from master after 346b1a, 346b1b, 346b2, 346a, 346c and 346p1 merged.
 
 **Builder: Sonnet-class.** Branch `varka-346m-close` from master once 346b1a, 346b1b, 346b2,
 346a, 346c and 346p1 are merged *[E1 rework, 28 November 2026: not 346p2, January 2027's, by

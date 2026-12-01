@@ -25,3 +25,4 @@ VarkaTimestampNtzCastSuite	java	varka.sweep	class	-	varka-sweeps	the NTZ fields'
 VarkaTimestampNtzMonthSuite	java	varka.sweep	class	-	varka-sweeps	the NTZ month shift, scalar and emitted, over every day the date guard admits at three times of day; not yet run: the emitted half's pull-request rate, about 12 us a row, puts it at hours
 VarkaEmitterCanonicalFloatSuite	java	varka.sweep	class	-	varka-sweeps	every FLOAT pattern through the canonicalisation, once and over its own output; the whole class 4.2 s on the laptop
 VarkaEmitterHashSuite	java	varka.sweep	class	-	varka-sweeps	every INT and every FLOAT pattern through hash and xxhash64 against Spark's functions
+VarkaEmitterWideConversionSuite	java	varka.sweep	class	-	varka-sweeps	the split and the rounding to odd at half width over every int; 7 s with the suite

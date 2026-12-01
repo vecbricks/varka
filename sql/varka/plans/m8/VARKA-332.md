@@ -1895,8 +1895,15 @@ here:** a sweep of a 64-bit source (332p proves those), the other arm (the owner
 ### 11.7 Part 332m: the measurement and the row's record
 
 **Title:** `[VARKA-332] Measure the fused integral casts on the EPYC 7763 and score the plan`.
-**Branch:** `varka-332m-measure`. **Builder:** Sonnet-class. The lead dispatches; the builder
+**Branch:** `varka-332m-measure`, from master after 332p and 332s merged. **Builder:** Sonnet-class. The lead dispatches; the builder
 splices, scores and writes.
+
+**B0** (added 30 November 2026; the sheet had none, and its base line named no part). Run it on
+master after 332p (#1904) and 332s (#1906) merged:
+
+    grep -c '(check-sat)' sql/varka/proofs/casts.smt2                          -> 38 (332p merged)
+    grep -c 'VarkaEmitterIntegralCastSuite' sql/varka/ci/sweeps.tsv            -> 8 (332s merged)
+    git ls-files | grep -c 'VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-results.txt' -> 1
 
 *Steps 2 and 3 rewritten in the fix round of 28 November 2026 (review 1, M7, L4).*
 
