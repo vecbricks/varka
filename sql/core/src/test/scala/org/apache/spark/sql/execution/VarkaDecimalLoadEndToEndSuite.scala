@@ -84,13 +84,14 @@ class VarkaDecimalLoadEndToEndSuite extends QueryTest with VarkaSharedSessions {
    * Vanilla's answer and Varka's over `child`, and the batches Varka's kernel served, which a
    * task that raises does not report.
    */
-  private def bothAnswers(child: DecimalBatchPlan): (String, String, Long) = {
-    val d = child.output.head
+  private def bothAnswers(newChild: => DecimalBatchPlan): (String, String, Long) = {
+    // A plan node takes its session when it is built, so each session builds its own child.
+    val d = DecimalAttr
     val projectList =
       Seq(Alias(LessThan(d, Literal(Decimal(500L, Precision, Scale), d.dataType)), "r")())
-    val vanilla = spark.withActive(answer(
-      CollapseCodegenStages().apply(ProjectExec(projectList, ColumnarToRowExec(child)))))
-    val node = varkaSpark.withActive(VarkaColumnarToRowExec(projectList, child))
+    val vanilla = spark.withActive(answer(CollapseCodegenStages().apply(
+      ProjectExec(projectList, ColumnarToRowExec(newChild)))))
+    val node = varkaSpark.withActive(VarkaColumnarToRowExec(projectList, newChild))
     val varka = varkaSpark.withActive(answer(node))
     (vanilla, varka, node.metrics("numVarkaBatches").value)
   }
@@ -110,11 +111,12 @@ class VarkaDecimalLoadEndToEndSuite extends QueryTest with VarkaSharedSessions {
     for (slot <- bad; row <- Seq(0, Rows / 2, Rows - 1)) {
       val planted = column(nulls = false).updated(row, Some(slot))
       val (vanilla, varka, _) = bothAnswers(DecimalBatchPlan(planted, 128, Scale))
-      assert(vanilla === "NUMERIC_VALUE_OUT_OF_RANGE", s"$slot at row $row")
+      // Spark names the condition with a sub-class (`.WITHOUT_SUGGESTION`); Varka's must equal it.
+      assert(vanilla.startsWith("NUMERIC_VALUE_OUT_OF_RANGE"), s"$slot at row $row: $vanilla")
       assert(varka === vanilla, s"$slot at row $row")
       // Under a null the slot's bytes stay, and neither reader reads them.
-      val underNull = DecimalBatchPlan(planted, 128, Scale, nullRows = Set(row))
-      val (vanillaNull, varkaNull, batches) = bothAnswers(underNull)
+      val (vanillaNull, varkaNull, batches) =
+        bothAnswers(DecimalBatchPlan(planted, 128, Scale, nullRows = Set(row)))
       assert(varkaNull === vanillaNull, s"$slot under a null at row $row")
       assertServed(batches, s"$slot under a null at row $row")
     }
@@ -133,6 +135,9 @@ class VarkaDecimalLoadEndToEndSuite extends QueryTest with VarkaSharedSessions {
 
 private object VarkaDecimalLoadEndToEndSuite {
 
+  /** The one column every plan node of the suite outputs, so both sessions' plans share it. */
+  val DecimalAttr: AttributeReference = AttributeReference("d", DecimalType(9, 2))()
+
   /** One slot as Arrow holds it: the low word, then the high word. */
   case class Slot(lo: Long, hi: Long)
 
@@ -146,7 +151,7 @@ private object VarkaDecimalLoadEndToEndSuite {
       bitWidth: Int,
       fieldScale: Int,
       nullRows: Set[Int] = Set.empty) extends LeafExecNode {
-    override val output: Seq[Attribute] = Seq(AttributeReference("d", DecimalType(9, 2))())
+    override val output: Seq[Attribute] = Seq(DecimalAttr)
     override def supportsColumnar: Boolean = true
     override protected def doExecute(): RDD[InternalRow] =
       throw new UnsupportedOperationException("columnar only")

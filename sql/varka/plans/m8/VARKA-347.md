@@ -862,6 +862,44 @@ lane past precision 9, a third lane, and the int arm in a kernel driven at the l
 
 *Landed by cherry-pick, with `dc86eb421c9`'s `Lane.INT` argument (11.5 step 2).*
 
+### 10.6 Step 6, part 347c: the measurement's class and the end-to-end test, written
+
+*20 November 2026, on `varka-347c-decimal-bench`, stacked on part 347b. Neither is run: the
+benchmark's results come from `benchmark.yml` on the runners, and the suite is owed to the test
+phase.*
+
+**`VarkaDecimalLoadBenchmark`** (catalyst tests) is section 4.1 as planned, over one
+`DECIMAL(9, 2)` column so the int arm reads the same slots: per form of the load (the six of
+`decimalLoad` by `decimalCheckShuffleFree`), the load-only kernel and chains of 1, 4 and 16 long
+adds; the same four kernels over a `BIGINT` column of the same values (the cache layout's kernel
+side, question 1's threshold) and on the int arm with int adds; and the scalar pre-pass that
+de-interleaves and checks the slots into a long column. Every arm is checked against the values on
+every row before and after it is driven to C2 code, and its tier state is noted beside the table,
+as `VarkaDecimalStoreBenchmark` does. Rungs at 8,192, 262,144 and 8,388,608 rows. Departure from
+4.1: the column is at precision 9, not 18, so that one column serves every arm; the leaf's bound
+is a constant whatever the precision, so the long forms' cost does not depend on it.
+
+**The predictions of 4.2 to 4.4 stand unscored** until the runners' files are committed.
+
+**`VarkaDecimalLoadEndToEndSuite`** (sql/core) is section 3 item 2: a columnar leaf that is not
+the Arrow cache hands a batch of one `DECIMAL(9, 2)` column, written slot by slot, to a
+projection of `d < 5.00`, Varka off (whole-stage code over `ColumnarToRowExec`, reading through
+the accessor) and on (`VarkaColumnarToRowExec`). A well-formed column is served by the kernel and
+answers as vanilla does, with nulls and without; `+-10^9` and three wrong high words, planted in
+the first, a middle and the last row, raise `NUMERIC_VALUE_OUT_OF_RANGE` in vanilla and Varka on
+answers the same, and under a null neither raises and the kernel serves the batch; a field
+declared 64 bits wide or at scale 1 is served by no kernel and answered as vanilla does. Departure
+from 3 item 2: no `Decimal256Vector` case, since `ArrowColumnVector` refuses one when it is built
+(`_LEGACY_ERROR_TEMP_3160`, `VarkaRowView`'s class comment), so no columnar batch can carry one;
+and the suite asserts Varka's answer equal to vanilla's rather than naming the reading, so it
+holds whichever reader the row path takes.
+
+*Landed on 1 December 2026 by cherry-pick onto master after 347b: 347c built on
+`varka-347c-bench`. Adapted to master in the suite: a plan node takes its session when it is
+built, so each session builds its own child (the column's attribute is shared in the companion),
+and Spark's condition now carries a sub-class (`NUMERIC_VALUE_OUT_OF_RANGE.WITHOUT_SUGGESTION`),
+so the suite asserts the prefix and still asserts Varka's condition equal to vanilla's.*
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branches
