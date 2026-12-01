@@ -516,6 +516,14 @@ public sealed interface VarkaVectorIR
     return lane == LaneType.INT ? "" : ":" + lane.name().toLowerCase(Locale.ROOT);
   }
 
+  /**
+   * A {@link DecimalColumn}'s lane in its rendering, named on either lane: {@code :long}, or
+   * {@code :int} for the int arm (VARKA-347 2.3), which {@link #laneTag} would elide.
+   */
+  private static String decimalLaneTag(LaneType lane) {
+    return ":" + lane.name().toLowerCase(Locale.ROOT);
+  }
+
   /** A {@link DecimalWord}'s rendering: {@code decw:<ordinal>:lo:p<precision>}, or {@code :hi:}. */
   private static String wordTag(DecimalWord n) {
     return "decw:" + n.ordinal() + (n.word() == Word.LOW ? ":lo" : ":hi") + ":p" + n.precision();
@@ -614,9 +622,10 @@ public sealed interface VarkaVectorIR
    * named by {@link #owner} and {@link #method}, and written back, so its bits are that method's
    * on every input. The owner is the class Spark's generated code reaches: {@code java.lang.Math}
    * for {@code sin}, {@code cos} and {@code tan}, whose answer is the host's intrinsic and differs
-   * from {@code StrictMath}'s on x86, and {@code java.lang.StrictMath} for {@code asin},
-   * {@code acos} and {@code atan}, which {@code Math} delegates to on every host
-   * ({@code VARKA-356.md} item 0.3). The exponential, logarithmic and root members are the ones
+   * from {@code StrictMath}'s on x86, and for {@code asin}, {@code acos} and {@code atan}, which
+   * {@code Math} delegates to {@code StrictMath} on JDK 25 and so is fdlibm's there
+   * ({@code VARKA-356.md} 12.7); the call names Spark's class, so it stays exact on a JDK where
+   * that changes. The exponential, logarithmic and root members are the ones
    * Spark's generated code names: {@code StrictMath}'s {@code exp}, {@code expm1}, {@code log},
    * {@code log10} and {@code log1p}, and {@code Math.cbrt}, the host's answer, which on x86
    * differs from {@code StrictMath}'s. {@code sinh}, {@code cosh} and {@code tanh} are the methods
@@ -633,9 +642,9 @@ public sealed interface VarkaVectorIR
     SIN("java/lang/Math", "sin"),
     COS("java/lang/Math", "cos"),
     TAN("java/lang/Math", "tan"),
-    ASIN("java/lang/StrictMath", "asin"),
-    ACOS("java/lang/StrictMath", "acos"),
-    ATAN("java/lang/StrictMath", "atan"),
+    ASIN("java/lang/Math", "asin"),
+    ACOS("java/lang/Math", "acos"),
+    ATAN("java/lang/Math", "atan"),
     EXP("java/lang/StrictMath", "exp"),
     EXPM1("java/lang/StrictMath", "expm1"),
     LOG("java/lang/StrictMath", "log"),
@@ -815,6 +824,10 @@ public sealed interface VarkaVectorIR
    * lane (VARKA-347). Arrow holds every decimal in a sixteen-byte slot, the low word first and its
    * sign extension next, so the leaf loads two vectors of slots per lane group and keeps the low
    * words. The scale is not here: the values are unscaled, and the nodes above carry the scale.
+   * With {@code p <= 9} it can also be read on the int lane, twice the rows a register for every
+   * node above it: the int arm (VARKA-347 2.3), which loads the slots as long vectors, checks
+   * them there and narrows the low words into one int vector. The check bounds every value
+   * within 9 digits, so the narrowing is exact.
    *
    * <p>The leaf also checks every valid slot for one that does not hold a value of the type: a
    * high word that is not the low word's sign (the value is then at least 2^63 in magnitude), or
@@ -840,15 +853,23 @@ public sealed interface VarkaVectorIR
      */
     public static final int MAX_LONG_PRECISION = Decimal.MAX_LONG_DIGITS();
 
+    /**
+     * The widest precision whose unscaled values fit an int, {@code 10^9 - 1 < 2^31}: the
+     * precision up to which the int arm reads the column on the int lane (VARKA-347 2.3).
+     */
+    public static final int MAX_INT_PRECISION = 9;
+
     public DecimalColumn {
       Objects.requireNonNull(lane, "lane");
-      if (lane != LaneType.LONG) {
-        throw VarkaErrors.illegalArgument("a decimal column is read on the long lane, not "
-            + lane);
+      if (lane != LaneType.LONG && lane != LaneType.INT) {
+        throw VarkaErrors.illegalArgument("a decimal column is read on the long or the int lane, "
+            + "not " + lane);
       }
-      if (precision < 1 || precision > MAX_LONG_PRECISION) {
-        throw VarkaErrors.illegalArgument("a decimal column on the long lane has a precision "
-            + "from 1 to " + MAX_LONG_PRECISION + ", not " + precision);
+      int widest = lane == LaneType.INT ? MAX_INT_PRECISION : MAX_LONG_PRECISION;
+      if (precision < 1 || precision > widest) {
+        throw VarkaErrors.illegalArgument("a decimal column on the " + lane.name()
+            .toLowerCase(Locale.ROOT) + " lane has a precision from 1 to " + widest
+            + ", not " + precision);
       }
     }
 
@@ -866,10 +887,12 @@ public sealed interface VarkaVectorIR
       // the two shuffles that take the low and the high words, the sign shift and its
       // compare, and the add and unsigned compare of the digit check. The OR that gathers
       // the compares is a mask call, not a lane call. An unscaled decimal is no day count,
-      // month count, weekday or level.
-      return new VarkaNodeProps(NEVER, false, new Validity.Input(ordinal), 7,
-          getClass().getSimpleName() + '/' + lane, FILLS_NOTHING, RESTRICTS_NOTHING,
-          LongNarrowReader.NONE);
+      // month count, weekday or level. On the int lane (VARKA-347 2.3): the three loads past
+      // the first, the four shuffles, the sign shift, its compare, the add and the unsigned
+      // compare of each half, the two L2I and the OR that splices them.
+      return new VarkaNodeProps(NEVER, false, new Validity.Input(ordinal),
+          lane == LaneType.INT ? 18 : 7, getClass().getSimpleName() + '/' + lane,
+          FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }
 
@@ -3385,7 +3408,8 @@ public sealed interface VarkaVectorIR
       java.util.function.Function<VarkaVectorIR, String> kid) {
     return switch (node) {
       case ColumnRef n -> "col:" + n.ordinal() + laneTag(n.lane());
-      case DecimalColumn n -> "dec:" + n.ordinal() + laneTag(n.lane()) + ":p" + n.precision();
+      case DecimalColumn n ->
+          "dec:" + n.ordinal() + decimalLaneTag(n.lane()) + ":p" + n.precision();
       case DecimalWord n -> wordTag(n);
       case LiteralSlot n -> "lit:" + n.index() + laneTag(n.lane());
       case WordConst n -> constTag(n);
@@ -3502,7 +3526,8 @@ public sealed interface VarkaVectorIR
   static String canonicalShallow(VarkaVectorIR node, ToIntFunction<VarkaVectorIR> lineOf) {
     return switch (node) {
       case ColumnRef n -> "col:" + n.ordinal() + laneTag(n.lane());
-      case DecimalColumn n -> "dec:" + n.ordinal() + laneTag(n.lane()) + ":p" + n.precision();
+      case DecimalColumn n ->
+          "dec:" + n.ordinal() + decimalLaneTag(n.lane()) + ":p" + n.precision();
       case DecimalWord n -> wordTag(n);
       case LiteralSlot n -> "lit:" + n.index() + laneTag(n.lane());
       case WordConst n -> constTag(n);

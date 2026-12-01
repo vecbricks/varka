@@ -38,11 +38,11 @@ rand	Rand	mathExpressions	out	nondeterministic: seeded per partition, its answer
 random	Rand	mathExpressions	out	nondeterministic: seeded per partition, its answer depends on row order								
 randn	Randn	mathExpressions	out	nondeterministic: seeded per partition, its answer depends on row order								
 uniform	Uniform	mathExpressions	out	nondeterministic: seeded per partition, its answer depends on row order								
-acos	Acos	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane StrictMath.acos call (VARKA-356)	
+acos	Acos	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.acos call, as Spark's code makes (VARKA-356)	
 acosh	Acosh	mathExpressions	in		double	double		double	ulp	367,357	Spark's log-and-sqrt formula over StrictMath.log	
-asin	Asin	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane StrictMath.asin call, which Math.asin delegates to (VARKA-356)	
+asin	Asin	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.asin call, as Spark's code makes (VARKA-356)	
 asinh	Asinh	mathExpressions	in		double	double		double	ulp	367,357	Spark's log-and-sqrt formula over StrictMath.log	
-atan	Atan	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane StrictMath.atan call (VARKA-356)	
+atan	Atan	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.atan call, as Spark's code makes (VARKA-356)	
 atan2	Atan2	mathExpressions	in		double	double		double	ulp	367,356	Math	
 atanh	Atanh	mathExpressions	in		double	double		double	ulp	367,357	Spark's formula over StrictMath.log	
 bin	Bin	mathExpressions	out	STRING input or output: owner's decision, 14 October 2026								
