@@ -641,7 +641,7 @@ fused paths once they land rather than a declined band. The queries suites check
 regions and that both sessions answer every section alike (50 and 30 sections). The runner results
 at 256 and 128 bits are owed: no benchmark runs in this window.
 
-### 346a built (1 December 2026, built on `varka-346a-remainder-r`, PR #<n> open)
+### 346a built (1 December 2026, built on `varka-346a-remainder-r`)
 
 The node `FloatRemainder(dividend, divisor)` at the double lane, with its `props()`, its lowering
 `VarkaFloatRemainderLowering` (one floor of the quotient and one FMA, `WEIGHT = 25`), the refusal
