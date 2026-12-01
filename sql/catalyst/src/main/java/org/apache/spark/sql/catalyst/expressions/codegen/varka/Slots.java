@@ -375,7 +375,9 @@ final class Slots {
    * holding half the group's rows as low and high words, parked because both shuffles read both.
    * The low words the shuffle takes are parked in {@link #guardTmp}. Per 128-bit column, keyed
    * by its {@link DecimalWord#low()} word: the same two vectors, then the low and the high words
-   * the two shuffles take, which the check and every visit of either word read.
+   * the two shuffles take, which the check and every visit of either word read. On the int lane
+   * the entry is instead the four long vectors of slots a group of int rows loads, then the low
+   * words of its two halves, which are parked here and not in {@code guardTmp}.
    */
   final Map<VarkaVectorIR, int[]> decimalTmp = new HashMap<>();
 
@@ -930,7 +932,7 @@ final class Slots {
         // under the default form numbers every later local as it did (VARKA-347 2.2).
         boolean leaf = false;
         for (VarkaVectorIR node : body) {
-          leaf |= node instanceof DecimalColumn;
+          leaf |= node instanceof DecimalColumn d && d.lane() == VarkaVectorIR.LaneType.LONG;
         }
         VarkaEmitOptions.DecimalLoad form = analysis.options.decimalLoad();
         if (leaf && (form == VarkaEmitOptions.DecimalLoad.COMPRESS
@@ -1143,7 +1145,10 @@ final class Slots {
           if (node instanceof GuardedRange g && g.mode() == Overflow.NULL) {
             s.guardTmp.put(node, slot++);
           }
-          if (node instanceof DecimalColumn) {
+          if (node instanceof DecimalColumn d && d.lane() == VarkaVectorIR.LaneType.INT) {
+            // The int arm's four long vectors of slots and its two halves' low words.
+            s.decimalTmp.put(node, new int[] {slot++, slot++, slot++, slot++, slot++, slot++});
+          } else if (node instanceof DecimalColumn) {
             s.decimalTmp.put(node, new int[] {slot++, slot++});
           }
           if (node instanceof DecimalWord w && !s.decimalTmp.containsKey(w.low())) {

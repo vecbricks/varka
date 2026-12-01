@@ -1646,6 +1646,14 @@ final class Analysis {
         valueInputs |= 1L << c.ordinal();
       }
       case DecimalColumn c -> {
+        // The int arm loads the slots as long vectors of the int species' width and narrows them
+        // into one int vector (VARKA-347 2.3): a kernel driven at the int lane. In a kernel
+        // driven at the long lane its rows would sit in the low half of the int species, a load
+        // not built.
+        if (c.lane() == VarkaVectorIR.LaneType.INT && lane != Lane.INT) {
+          throw VarkaErrors.illegalArgument("a decimal column on the int lane in a kernel "
+              + "driven at the " + lane + " lane: " + VarkaVectorIR.canonical(c));
+        }
         registerInput(node, c.ordinal(), c.lane());
         decimalInputs |= 1L << c.ordinal();
         longDecimalInputs |= 1L << c.ordinal();

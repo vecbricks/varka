@@ -319,7 +319,8 @@ public final class VarkaCanonicalIr {
 
   /**
    * {@code col:N}, {@code lit:N} or {@code bool:N}, each with {@code :long} on the long lane, or
-   * {@code dec:N:long:pP}, a decimal column, which always names its lane and its precision, or
+   * {@code dec:N:long:pP} or {@code dec:N:int:pP}, a decimal column, which always names its lane
+   * and its precision, or
    * {@code decw:N:lo:pP} and {@code decw:N:hi:pP}, the two words of a 128-bit one, or
    * {@code wconst:V:long}, a lowering's word constant.
    */
@@ -347,7 +348,8 @@ public final class VarkaCanonicalIr {
       if (parts.length != 4 || !parts[3].startsWith("p")) {
         throw new IllegalArgumentException("not a decimal leaf: '" + token + "'");
       }
-      // The record refuses a lane other than the long one and a precision outside 1 to 18.
+      // The record refuses a lane other than the long or the int one, and a precision outside 1 to
+      // 18 (9 on the int lane).
       return new DecimalColumn(Integer.parseInt(parts[1]),
           LaneType.valueOf(parts[2].toUpperCase(Locale.ROOT)),
           Integer.parseInt(parts[3].substring(1)));
