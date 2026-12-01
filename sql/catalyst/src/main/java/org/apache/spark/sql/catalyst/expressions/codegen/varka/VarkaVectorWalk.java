@@ -690,6 +690,10 @@ final class VarkaVectorWalk {
    */
   private static void emitDecimalLoad(CodeBuilder cb, DecimalColumn c, boolean dense,
       Analysis analysis, Slots s) {
+    if (c.lane() == VarkaVectorIR.LaneType.INT) {
+      emitDecimalIntLoad(cb, c, dense, analysis, s);
+      return;
+    }
     Lane lane = Lane.LONG;
     int[] halves = s.decimalTmp.get(c);
     Integer low = s.guardTmp.get(c);
@@ -733,6 +737,117 @@ final class VarkaVectorWalk {
       cb.invokevirtual(VECTOR_MASK, "or", MASK_BINARY);
     }
     emitGuardCollect(cb, c, dense ? null : s.wordRef.get(c), dense, analysis, s);
+  }
+
+  /**
+   * {@code [] -> [species]}: the long species of the int species' width, as its class's constant -
+   * half the baked int lanes, or the preferred species where none is baked - which the int arm's
+   * loads, shuffles and checks run at in a kernel driven at the int lane.
+   */
+  static void emitIntArmSpecies(CodeBuilder cb, Analysis analysis) {
+    int longLanes = analysis.lanesOf(Lane.INT) / 2;
+    cb.getstatic(Lane.LONG.vector, Lane.LONG.speciesField(longLanes), VECTOR_SPECIES);
+  }
+
+  /**
+   * The int arm of a {@link DecimalColumn} (VARKA-347 2.3), in a kernel driven at the int lane:
+   * the group's unscaled values as one int vector, left on the operand stack, with its slots
+   * checked. A group of {@code n} int rows is {@code 2n} longs of slots, four long vectors of
+   * {@code m = n / 2} lanes at the int species' width: the first two hold rows {@code 0} to
+   * {@code m - 1}, the last two rows {@code m} to {@code n - 1}. Each pair de-interleaves as the
+   * long leaf's two vectors do, by the prologue's even and odd shuffles (of the long species
+   * here), and is checked as the long leaf is: a high word that is not the low word's sign, or a
+   * low word outside the precision. The two halves' masks become one mask of the group's rows,
+   * {@code mA.toLong() | mB.toLong() << m} through {@link #emitMaskOfWord}, which
+   * {@link #emitGuardCollect} qualifies by the column's validity word and the epilogue's bounds.
+   * The value is {@code L2I} of the first half's low words into the low half of the int species
+   * and of the second's into the high half, ORed: exact, since the check bounds every valid row
+   * within 9 digits, and a row the check condemns declines the batch. In the epilogue the four
+   * loads are masked to the remaining rows' longs, so none reads past the batch, and an unloaded
+   * lane is zero in both words and never condemns.
+   */
+  private static void emitDecimalIntLoad(CodeBuilder cb, DecimalColumn c, boolean dense,
+      Analysis analysis, Slots s) {
+    Lane lane = Lane.LONG;
+    int[] t = s.decimalTmp.get(c);
+    if (analysis.lane != Lane.INT) {
+      throw VarkaErrors.illegalState("a decimal column on the int lane read in a "
+          + analysis.lane + " emission: " + VarkaVectorIR.canonical(c));
+    }
+    if (t == null || t.length != 6 || s.decimalShuffle == null) {
+      // Refused by name: without its locals the check would be dropped silently.
+      throw VarkaErrors.illegalState("a decimal column with no locals planned: "
+          + VarkaVectorIR.canonical(c));
+    }
+    line(cb, analysis, c);
+    for (int k = 0; k < 4; k++) {
+      emitIntArmSpecies(cb, analysis);
+      cb.aload(s.srcSeg(c.ordinal()));
+      cb.iload(s.iVar);
+      cb.i2l();
+      cb.loadConstant(DECIMAL_SLOT_BYTES);
+      cb.lmul();
+      if (k > 0) {
+        cb.aload(s.species);
+        cb.invokeinterface(VECTOR_SPECIES, "vectorByteSize", SPECIES_LENGTH);
+        cb.i2l();
+        cb.loadConstant((long) k);
+        cb.lmul();
+        cb.ladd();
+      }
+      cb.getstatic(BYTE_ORDER, "LITTLE_ENDIAN", BYTE_ORDER);
+      if (s.epilogue) {
+        // indexInRange(k * m, 2 * remaining): the remaining rows' longs this vector holds.
+        emitIntArmSpecies(cb, analysis);
+        emitIntArmSpecies(cb, analysis);
+        cb.invokeinterface(VECTOR_SPECIES, "length", SPECIES_LENGTH);
+        cb.loadConstant(k);
+        cb.imul();
+        cb.iload(s.lanes);
+        cb.iconst_1();
+        cb.ishl();
+        cb.invokeinterface(VECTOR_SPECIES, "indexInRange", INDEX_IN_RANGE);
+      }
+      cb.invokestatic(lane.vector, "fromMemorySegment",
+          s.epilogue ? lane.fromMemorySegmentMasked : lane.fromMemorySegmentDense);
+      cb.astore(t[k]);
+    }
+    for (int h = 0; h < 2; h++) {
+      emitRearrange(cb, new int[] {t[2 * h], t[2 * h + 1]}, s.decimalShuffle[0]);
+      cb.astore(t[4 + h]);
+    }
+    // The check: [int species, mA.toLong() | mB.toLong() << m] -> one mask of the group's rows.
+    cb.aload(s.species);
+    for (int h = 0; h < 2; h++) {
+      emitRearrange(cb, new int[] {t[2 * h], t[2 * h + 1]}, s.decimalShuffle[1]);
+      cb.getstatic(VECTOR_OPERATORS, "NE", VO_COMPARISON);
+      emitSignOf(cb, t[4 + h]);
+      cb.invokevirtual(lane.vector, "compare", lane.compareVV);
+      // The fault injector dropDecimalBound leaves the digit check out (VARKA-348 3 item 1).
+      if (!analysis.options.dropDecimalBound()) {
+        emitDecimalBound(cb, c, t[4 + h], analysis, s);
+        cb.invokevirtual(VECTOR_MASK, "or", MASK_BINARY);
+      }
+      cb.invokevirtual(VECTOR_MASK, "toLong", TO_LONG);
+      if (h == 1) {
+        emitIntArmSpecies(cb, analysis);
+        cb.invokeinterface(VECTOR_SPECIES, "length", SPECIES_LENGTH);
+        cb.lshl();
+        cb.lor();
+      }
+    }
+    emitMaskOfWord(cb, Lane.INT, analysis);
+    emitGuardCollect(cb, c, dense ? null : s.wordRef.get(c), dense, analysis, s);
+    // The value: L2I of each half's low words, into the int species' low and high halves.
+    for (int h = 0; h < 2; h++) {
+      cb.aload(t[4 + h]);
+      cb.getstatic(VECTOR_OPERATORS, "L2I", VO_CONVERSION);
+      emitConstantSpecies(cb, Lane.INT, analysis);
+      cb.loadConstant(-h);
+      cb.invokevirtual(VECTOR, "convertShape", CONVERT_SHAPE);
+      cb.checkcast(Lane.INT.vector);
+    }
+    cb.invokevirtual(Lane.INT.vector, "or", LANEWISE_VV);
   }
 
   /** {@code [] -> [lo >> 63]}: the sign of each low word parked in {@code low}. */
