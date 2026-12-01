@@ -604,6 +604,14 @@ public final class VarkaMathExactSuite {
   }
 
   @Test
+  @DisplayName("asin, acos and atan name Math, the class Spark's code calls")
+  void inverseTrigNamesMath() {
+    for (MathFn f : List.of(MathFn.ASIN, MathFn.ACOS, MathFn.ATAN)) {
+      assertEquals("java/lang/Math", f.owner(), f.name());
+    }
+  }
+
+  @Test
   @DisplayName("each function's kernel answers Spark's bits on every sampled input")
   void sampledDifferential() {
     var failures = new ArrayList<String>();

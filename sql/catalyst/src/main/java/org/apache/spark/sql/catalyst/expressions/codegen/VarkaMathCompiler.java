@@ -80,7 +80,8 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * logarithmic, power and root ones ({@code VARKA-356.md} 2.1).
  *
  * <p>Fused: {@code sin}, {@code cos}, {@code tan}, {@code asin}, {@code acos} and {@code atan},
- * each a {@link MathUnary} whose lanes call the method Spark's code calls; and {@code sec},
+ * each a {@link MathUnary} whose lanes call the method Spark's code calls (for the inverse
+ * three, {@code java.lang.Math}'s, which on JDK 25 is fdlibm's); and {@code sec},
  * {@code csc} and {@code cot} as Spark writes them, {@code 1 / Math.cos(c)} and the rest: Java's
  * division of doubles, never Spark's {@code Divide}, so a zero divisor answers an infinity and is
  * no null, which is the floating division in {@code WRAP} over the call.
