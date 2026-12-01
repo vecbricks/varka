@@ -823,6 +823,7 @@ hand-built `Case.of`, the registry list and the lead's run.]*
 
 **Builder: Sonnet-class, on one condition: the lead's registry run below has passed.** Until
 the line "Registry run on 346b1a" below reads "passed", no builder starts 346b1a or 346b1b.
+**Title:** `[VARKA-346] Add the RoundToScale node, its lowering and the band's refusal`.
 **Branch:** `varka-346b1a-lead-run`, from master (the branch it merged from; this sheet first named
 `varka-346b1a-round-node`). Source: `0345dd29a53` on `varka-346b3-sweeps-r`;
 read it with `git show 0345dd29a53 -- <path>`. Short names beside `C`, `V` and `CT`: `VT` is
@@ -1626,8 +1627,8 @@ waits for a full-strength builder, back in January 2027. Nothing waits on it: 34
 it with its differential tests, 346p1 and 346m do not read it, and the row is marked by 346m
 without it (346m step 6). Its text is the old sheet's, kept for January.]*
 
-**Builder: January 2027, full strength; not a gate before then.** **Branch:**
-`varka-346p2-remainder-proof`, from master after 346p1 merged (it adds claim C to the
+**Builder: January 2027, full strength; not a gate before then.** Branch
+`varka-346p2-remainder-proof` from master once 346p1 is merged (it adds claim C to the
 `fp_remainder.smt2` that 346p1 creates).
 
 **What was run here, with no JVM.** Claim C did not decide. cvc5 (`--fp-exp`, 280 s a check):
