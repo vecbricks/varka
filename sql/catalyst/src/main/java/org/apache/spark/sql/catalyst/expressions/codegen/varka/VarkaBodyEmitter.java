@@ -265,14 +265,20 @@ final class VarkaBodyEmitter {
    * The decimal load's two shuffles, once a body: lanes {@code 0, 2, 4, ...} and
    * {@code 1, 3, 5, ...} of two vectors, by {@code VectorShuffle.iota} with no wrap, so an index
    * past the first vector selects from the second ({@code VarkaVectorWalk.emitDecimalLoad}).
-   * Nothing is emitted in a body with no decimal column.
+   * Nothing is emitted in a body with no decimal column. They shuffle long vectors, so in a kernel
+   * driven at the int lane, whose decimal columns are the int arm's (VARKA-347 2.3), they are of
+   * the long species of the int species' width ({@code VarkaVectorWalk.emitIntArmSpecies}).
    */
   private static void emitDecimalShuffles(CodeBuilder cb, Analysis analysis, Slots s) {
     if (s.decimalShuffle == null) {
       return;
     }
     for (int start = 0; start < 2; start++) {
-      cb.aload(s.species);
+      if (analysis.lane == Lane.LONG) {
+        cb.aload(s.species);
+      } else {
+        VarkaVectorWalk.emitIntArmSpecies(cb, analysis);
+      }
       cb.loadConstant(start);
       cb.iconst_2();
       cb.iconst_0();
