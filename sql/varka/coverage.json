@@ -8247,9 +8247,9 @@
     "operands" : [ "Asin:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.asin call, which Math.asin delegates to",
+    "note" : "exact: a per-lane Math.asin call, as Spark's code makes",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane Math call"
   }, {
     "sql" : "acos(x)",
     "executable" : "acos(x)",
@@ -8260,9 +8260,9 @@
     "operands" : [ "Acos:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.acos call",
+    "note" : "exact: a per-lane Math.acos call, as Spark's code makes",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane Math call"
   }, {
     "sql" : "atan(x)",
     "executable" : "atan(x)",
@@ -8273,9 +8273,9 @@
     "operands" : [ "Atan:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.atan call",
+    "note" : "exact: a per-lane Math.atan call, as Spark's code makes",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane Math call"
   }, {
     "sql" : "sec(x)",
     "executable" : "sec(x)",
