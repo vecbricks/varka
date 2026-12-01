@@ -1748,3 +1748,8 @@ otherwise than its sheet.
   `PORTED` feeds tests that `assumeTrue` the gate, which would cancel on x86; the cross-flag
   check moved into `eachFlagBuildsOnlyItsOwnPort`; the line references (the probe's `Inputs`,
   `inputs()` as package-visible) are master's.
+  Fix round (1 December 2026): the matrix's `lanesOverride=16` and `validityByWidth=false` failed
+  `portFlagSelectsTheForm` at `tanh(x)`, since the test insisted the flag-on tanh compile where
+  x86 keeps the call, and under those options the call declines for want of a baked lane count
+  (`NO_BAKED_LANES_FOR_A_CALL`), which `assertCall` allows; the test now checks the call case
+  through `assertCall`. The compiler is unchanged.

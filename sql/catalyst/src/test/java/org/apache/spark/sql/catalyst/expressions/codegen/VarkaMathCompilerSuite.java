@@ -340,11 +340,17 @@ public final class VarkaMathCompilerSuite {
   void portFlagSelectsTheForm() {
     for (MathFn fn : FLAGGED) {
       for (String sql : shapes(fn)) {
-        CompiledVarkaProjection on = compiled(sql, flagOn(portBase(), fn, true),
-            VarkaAdmission.NO_HOST_REFUSAL).orElseThrow(() -> new AssertionError(sql));
-        boolean port = VarkaMathPort.answersSparksCall(fn);
-        assertEquals(port, holds(on.outputs(), VarkaMathCompilerSuite::portNode), sql);
-        assertEquals(!port, holds(on.outputs(), n -> callOf(n, fn)), sql);
+        VarkaEmitOptions on = flagOn(portBase(), fn, true);
+        if (VarkaMathPort.answersSparksCall(fn)) {
+          CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
+              .orElseThrow(() -> new AssertionError(sql));
+          assertTrue(holds(p.outputs(), VarkaMathCompilerSuite::portNode), sql);
+          assertFalse(holds(p.outputs(), n -> callOf(n, fn)), sql);
+        } else {
+          // The call stays, and under an option that bakes no lane count (the call needs one,
+          // the port does not) it declines, as assertCall allows.
+          assertCall(fn, sql, on, VarkaAdmission.NO_HOST_REFUSAL);
+        }
         assertCall(fn, sql, flagOn(portBase(), fn, false), VarkaAdmission.NO_HOST_REFUSAL);
       }
     }
