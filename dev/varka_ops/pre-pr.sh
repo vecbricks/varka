@@ -32,8 +32,9 @@
 #      sql for sql/core/src), then
 #   4. in that session, testOnly, once, under the defaults, of the suites the branch adds or
 #      changes, picked as the full gate's sweep picks them (VarkaMatrixSuite included), and of
-#      those the push check's R1 and R2 choose. Plain sbt: the matrix runner's memory sanitizer
-#      and both-bodies check stay CI's
+#      those the push check's R1 and R2 choose, and, when the branch changes the coverage rows,
+#      VarkaCoverageCompositionFuzzSuite's per-row tests (coverage_reader_cmd). Plain sbt: the
+#      matrix runner's memory sanitizer and both-bodies check stay CI's
 #   5. no regeneration: when the branch changes an input of the generated files, a line names the
 #      command to run if CI's Build reports them stale (dev/varka_regen_generated.sh --all) and
 #      the subject its commit takes
@@ -60,6 +61,8 @@
 #  4b. the skip-line recheck: every line of sql/varka/matrix/skips.tsv added or deleted since the
 #      last stamp (or the merge base) reruns its suite under its configuration, and a change to
 #      sql/varka/coverage.json reruns the suites drawn from it (below)
+#  4c. when the branch changes the coverage rows, VarkaCoverageCompositionFuzzSuite's per-row
+#      tests (coverage_reader_cmd), as in the smoke test
 #   5. the arm sweep: every test suite the branch adds or changes, under the defaults, useAVX=2,
 #      useAVX=3 and each configuration with an option a changed line of VarkaEmitOption.java,
 #      VarkaEmitOptions.java or VarkaMatrixRuns.java names (23 Nov 2026: the sweep of every
@@ -182,6 +185,25 @@ pick_suites() {
 suites() {
   echo "$ch" | grep -E "^$1/.*Suite\.(scala|java)$" | sed -E 's#.*/##; s#\.(scala|java)$##' \
     | sort -u | paste -sd, -
+}
+
+# coverage_reader_cmd <changed files> <catalyst suites already picked>: the testOnly command for
+# VarkaCoverageCompositionFuzzSuite's per-row tests when the branch changes the coverage rows, or
+# nothing. A row added to VarkaCoverageSuite is checked by other suites that read the same table:
+# #1907 (1 Dec 2026) broke this suite's one-filtered-type rule, and only CI's Build ran it. It is
+# one of about a dozen readers (VarkaGroupingBoundSuite, VarkaFarDaySuite, the differential and
+# golden-corpus suites, ...), all still CI's; this one is run because its checks are table-wide
+# rules a new row can break whatever its kernel does. The filters pick the rule tests, the random
+# projections' and conjunctions' fuse-or-decline checks and VARKA-276's per-row kernel check.
+# The suite also runs all of its tests once in a JVM of its own, whatever the filters, so the
+# command costs about 85 s of the laptop's time end to end (339d2's run, 1 Dec 2026), most of it
+# the suite's C2 and wide random-projection kernel tests.
+coverage_reader_cmd() {
+  echo "$1" | grep -qE '/VarkaCoverage(Suite|Rows)\.scala$|^sql/varka/coverage\.json$' || return 0
+  echo ",$2," | grep -q ',VarkaCoverageCompositionFuzzSuite,' && return 0
+  echo "catalyst/testOnly *.VarkaCoverageCompositionFuzzSuite -- -z \"every coverage row\"\
+ -z \"coverage rows are fused or declined in bytes\" -z \"coverage predicates are fused\"\
+ -z \"decimal slots\" -z \"every known composition failure\""
 }
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
@@ -320,6 +342,13 @@ if [ $FULL = 0 ]; then
   [ $sq = 0 ] || cmds+=(sql/Test/compile)
   [ -z "$cat_s" ] || cmds+=("catalyst/testOnly $(echo "$cat_s" | sed 's/^/*./; s/,/ *./g')")
   [ -z "$sql_s" ] || cmds+=("sql/testOnly $(echo "$sql_s" | sed 's/^/*./; s/,/ *./g')")
+  # 4, the coverage reader: see coverage_reader_cmd
+  cov=$(coverage_reader_cmd "$own" "$cat_s")
+  if [ -n "$cov" ]; then
+    cmds+=("$cov")
+    [ $cat = 1 ] || { cat=1; cmds=(catalyst/Test/compile "${cmds[@]}"); }
+    say "coverage rows changed: VarkaCoverageCompositionFuzzSuite's per-row tests join the run"
+  fi
   if [ ${#cmds[@]} = 0 ]; then
     say "no module of catalyst, sql or the engine changed and no suite: nothing compiled or run"
   elif [ "$DRY" = 1 ]; then
@@ -485,6 +514,18 @@ stamp() {
   say "passed on $(git rev-parse --short HEAD)"
   exit 0
 }
+# 4c. the coverage reader (coverage_reader_cmd), in its own sbt session, in a merge-only
+# re-gate too: master's rows can meet the branch's.
+cov=$(coverage_reader_cmd "$own" "")
+if [ -n "$cov" ]; then
+  if [ "$DRY" = 1 ]; then would "run: build/sbt -batch '$cov'"
+  else
+    say "coverage rows changed: $cov"
+    build/sbt -batch "$cov" >> "$L" 2>&1 \
+      || { grep -E "\*\*\* FAILED|\[error\]" "$L" | head -20; die "coverage reader (see $L)"; }
+  fi
+fi
+
 if [ $mode = merge-only ]; then say "arm sweep skipped: merge-only since $prev"; stamp; fi
 
 # 5. the arm sweep
