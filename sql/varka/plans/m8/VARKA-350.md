@@ -1808,8 +1808,28 @@ is row 366 of `m9/PLAN.md`.
 ### 11.7 Part 350m: the measurement and the close of the row
 
 **Title:** `[VARKA-350] Measure the 64-bit decimal casts on the EPYC 7763 and score the plan`.
-**Branch:** `varka-350m-measure`. **Builder:** Sonnet-class. The lead dispatches; the builder
-splices, scores and writes.
+**Branch:** `varka-350m-measure`, from master after 350a1b and 350b1 merged. **Builder:**
+Sonnet-class. The lead dispatches; the builder splices, scores and writes.
+
+**B0** (added 30 November 2026; run it on master with #1898 and #1907 merged):
+
+    git grep -c 'FLOATING_EXACT_REASON' -- sql/catalyst/src/main                     -> 1 or more (350b1 merged)
+    git grep -c 'sourceCanOverflow' -- sql/catalyst/src/main                         -> 1 or more (350a1b merged)
+    git ls-files | grep -c 'VarkaDecimalFloatingCastSweepSuite'                      -> 1
+
+**What 350b1's pull request changed for this part** (read from #1898, 30 November 2026). The
+`DECIMAL(9, 2) CAST(x AS DOUBLE)` section of `VarkaDecimalBaselineBenchmark` is `fused` where the
+session's emit level admits a `BIGINT` conversion and `NONE` (both arms on the row path) where it
+does not: the unscaled long's conversion to `DOUBLE` declines at an unnamed emit level
+(`VarkaDecimalBaselineBenchmark.sections` takes the level as its second argument, as
+`VarkaFloatingCastBaselineBenchmark.fusesLongCasts` answers it). The 256-bit runners resolve a
+named level and fuse it; the 128-bit runners resolve the unnamed one and do not. So the 256-bit
+file's section is a fused one, which prediction 2 reads, and the 128-bit file's is `NONE`, which
+is prediction 5's 0.9X to 1.1X. If the 256-bit file's section reads about 1.0X, the runner's
+session ran at an unnamed level: report it to the lead and do not score prediction 2 from that
+file. 350a1b's pull request (#1907) adds the integral-into-decimal sections (`BIGINT CAST(l AS
+DECIMAL(18, 2))` and the like) as fused too: prediction 1's "every fused integer cast section"
+includes them.
 
 1. The lead dispatches `benchmark.yml` for `VarkaDecimalBaselineBenchmark` at 256 bits and at
    128 bits (the second with `-f extra-java-options=-XX:MaxVectorSize=16`), as
