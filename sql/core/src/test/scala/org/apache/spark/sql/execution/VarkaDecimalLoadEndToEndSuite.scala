@@ -124,9 +124,11 @@ class VarkaDecimalLoadEndToEndSuite extends QueryTest with VarkaSharedSessions {
 
   test("a field declared 64 bits wide or at another scale is not read by the kernel, and the " +
       "row path answers as vanilla does") {
+    // Small values, so that the read at scale 1 rescaled to scale 2 fits and vanilla answers.
+    val small = column(nulls = true).map(_.map(s => slotOf(s.lo % 1000000L)))
     for ((bitWidth, fieldScale) <- Seq((64, Scale), (128, Scale - 1))) {
       val (vanilla, varka, batches) =
-        bothAnswers(DecimalBatchPlan(column(nulls = true), bitWidth, fieldScale))
+        bothAnswers(DecimalBatchPlan(small, bitWidth, fieldScale))
       assert(varka === vanilla, s"Decimal($Precision, $fieldScale, $bitWidth)")
       assert(batches === 0, s"Decimal($Precision, $fieldScale, $bitWidth): the kernel read it")
     }

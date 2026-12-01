@@ -389,8 +389,9 @@ public class VarkaDecimalLoadBenchmark extends VarkaBenchmarkBase {
     Class<?> kernelClass = prePass ? Buffers.class : b.arm().kernel().getClass();
     var settle = new Settle(
         kernelClass,
-        prePass ? Set.of() : VarkaEmitterTestSupport.loopLevels(kernelClass).keySet(),
-        prePass ? Map.of(Buffers.class, Set.of("deinterleave")) : Map.of(),
+        prePass ? Set.of("deinterleave")
+            : VarkaEmitterTestSupport.loopLevels(kernelClass).keySet(),
+        Map.of(),
         () -> b.drive(reps),
         new Settle.Bounds(MIN_WARM_DRIVES, STEADY_FRACTION, WARM_WAIT_MILLIS),
         true);
@@ -399,8 +400,8 @@ public class VarkaDecimalLoadBenchmark extends VarkaBenchmarkBase {
 
   private static String describe(TierState t, boolean prePass) {
     return (t.settled() ? "settled" : "not settled" + t.why()) + " after " + t.drives()
-        + " drives, " + (prePass ? "deinterleave C2 " + (t.alsoC2().containsKey("deinterleave")
-            ? t.alsoC2().get("deinterleave") : "unread")
+        + " drives, " + (prePass ? "deinterleave C2 " + (t.loopsC2().containsKey("deinterleave")
+            ? t.loopsC2().get("deinterleave") : "unread")
         : "loops C2 " + t.loopsC2() + ", kernel code " + t.kernelLevels());
   }
 }
