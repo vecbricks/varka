@@ -2724,7 +2724,7 @@ declines, and the two-lane census names its level (the rule's refusals at level 
 
 ### 343t as built (30 November 2026)
 
-343t built on `varka-343t-twins`, PR #1900 open. `VarkaEmitterWideConversionSuite` gains the two
+343t merged as #1900. `VarkaEmitterWideConversionSuite` gains the two
 twins 343b1 owes, at half width, and the corrected second one (3.2's `binary16` form tests
 nothing above `2^23`, see the part's sheet): `splitTwin`, an int to float by 16-bit halves, and
 `roundToOddTwin`, an unsigned int to 11 bits through `binary32` against `round11Exact`, the same
