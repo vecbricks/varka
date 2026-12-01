@@ -713,11 +713,10 @@ public sealed interface VarkaEmitOption
           Optional.of(DecimalColumn.class)),
       // Machine choices (VARKA-357.md 12.1): sinh's, cosh's and tanh's fdlibm ports as IR or
       // their per-lane calls, Math's bits on JDK 25 (tanh's on aarch64 only), whichever
-      // measures faster on the host. One
-      // flag per port. The compiler reads each where it builds the function's MathUnary, so
-      // each is read by that node kind alone, and the option matrix runs it as a node the
-      // compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Their tags keep the default's
-      // rendering empty.
+      // measures faster on the host; tanh's flag builds nothing elsewhere. One flag per port.
+      // The compiler reads each where it builds the function's MathUnary, so each is read by
+      // that node kind alone, and the option matrix runs it as a node the compiler builds
+      // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Their tags keep the default's rendering empty.
       new Flag("mathPortSinh", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortSinh, Builder::mathPortSinh,
           new FlagTag("portSinh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
