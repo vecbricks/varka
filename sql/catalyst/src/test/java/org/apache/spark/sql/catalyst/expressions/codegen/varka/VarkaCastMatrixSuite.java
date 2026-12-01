@@ -202,7 +202,7 @@ public final class VarkaCastMatrixSuite {
    * {@link VarkaMatrixRuns#CREDIT}, the defaults at the emit level of an x86 session without
    * AVX512DQ, and not the matrix's: a cell of the file means fused on an x86 host at that level
    * (part 343L of `VARKA-343.md`). At the defaults' unknown level a {@code BIGINT} conversion to
-   * or from a floating lane declines, which {@code VarkaEmitterFloatingCastSuite} holds.
+   * a floating lane declines, which {@code VarkaEmitterFloatingCastSuite} holds.
    *
    * <p>A {@code BOOLEAN} target is one answer for both forms, since {@code VarkaTypeConformance}
    * holds a cast's condition form and its value twin, the {@code BOOLEAN} output column, to the

@@ -81,10 +81,10 @@ trait VarkaSuiteArm extends SparkFunSuite with ExpressionEvalHelper {
     }
   }
 
-  // The verdicts this trait records and the fused checks it runs are taken at the level
-  // the records are written at (VarkaMatrixRuns.CREDIT's, VARKA-343 part 343L), so that
-  // casts_suites.tsv agrees with casts_fused.tsv; a configuration that names a level
-  // keeps its own. Put back after the suite.
+  // The verdicts this trait records and the fused checks it runs are taken under the options
+  // the test hook holds as the suite starts, at the level the records are written at where
+  // those name none (VarkaMatrixRuns.CREDIT's, VARKA-343 part 343L), so that casts_suites.tsv
+  // agrees with casts_fused.tsv. Put back after the suite.
   private var emitOptionsBefore: VarkaEmitOptions = _
 
   override protected def beforeAll(): Unit = {

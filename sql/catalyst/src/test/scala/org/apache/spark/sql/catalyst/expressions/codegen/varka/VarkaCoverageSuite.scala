@@ -2393,11 +2393,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   // --- the two-lane census (VARKA-612) --------------------------------------------------------
 
   /**
-   * The value rows a host whose 64-bit masks fall back leaves to the row engine, one line each
-   * with its family and reason, under the defaults the table documents: every value row compiled
+   * The value rows a host whose 64-bit masks fall back leaves to the row engine by the two-lane
+   * rule, one line each with its family and reason, under the options the table documents
+   * (`VarkaMatrixRuns.CREDIT`, emit level 2): every value row compiled
    * as a projection entry with the two-lane refusal on, against the fused kernel it compiles to
    * with it off, which the first test checks. The reasoning of row 612 refuses an entry by its
-   * tree, so which rows it reaches is this file's, not a reading of the compiler's.
+   * tree, so which rows it reaches is this file's, not a reading of the compiler's. A two-lane
+   * host without AVX512DQ resolves to the unknown level, which also declines the BIGINT
+   * conversions to FLOAT and DOUBLE (VARKA-343, part 343L); that refusal is not the rule's, and
+   * the file does not list it.
    */
   private def renderTwoLaneCensus(): String = {
     val twoLane = new VarkaAdmission(java.util.Set.of(), true)
@@ -2408,8 +2412,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         .map(d => s"${family.title}\t${row.sql}\t${d.reason}")
     }
     val header = Seq(
-      "# The coverage table's value rows a two-lane x86 host refuses as projection entries",
-      "# (VARKA-612), rendered by VarkaCoverageSuite; regenerate with",
+      "# The coverage table's value rows the two-lane rule refuses as projection entries at",
+      "# emit level 2 (VARKA-612), rendered by VarkaCoverageSuite; regenerate with",
       "#   VARKA_COVERAGE_REGEN=true build/sbt 'catalyst/testOnly *VarkaCoverageSuite'",
       s"# ${refused.size} of ${valueRows.size} value rows refused; family, row, reason:")
     (header ++ refused).mkString("", "\n", "\n")
@@ -3049,8 +3053,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       "description" -> ("Every expression the Varka compiler fuses, with the Catalyst " +
         "expression classes each one resolves to. Anything absent runs on Spark's row engine. " +
         "The rows compile at emit level 2, the level an x86 session without AVX512DQ resolves " +
-        "to; at an unknown level, a host the session cannot read, a BIGINT conversion to or from " +
-        "a floating type declines. " +
+        "to at a 64-bit species of 256 bits or more; at an unknown level (a host the session " +
+        "cannot read, or a narrower species without AVX512DQ) a BIGINT conversion to FLOAT or " +
+        "DOUBLE declines. " +
         "A row whose kernel can decline a batch names its domain, the predicate inside which " +
         "the kernel answers (under ANSI where the modes differ); outside it the batch goes to " +
         "the row engine. An empty domain means every input of the column types is answered. " +

@@ -305,7 +305,7 @@ public final class VarkaMatrixRuns {
    * session without AVX512DQ resolves to at a 256-bit species, as the runners' EPYC 7763
    * does ({@code VarkaSessionEmit.FALLBACK_LEVEL}). A record's "fused" means fused on an
    * x86 host at this level. The defaults' unknown level, which a session keeps on a host
-   * it cannot read, still declines a {@code BIGINT} conversion to or from a floating lane
+   * it cannot read, still declines a {@code BIGINT} conversion to a floating lane
    * (`VARKA-343.md` A.4.5, part 343L). Production code does not read it.
    */
   public static final int CREDIT_USE_AVX = FALLBACK_USE_AVX;

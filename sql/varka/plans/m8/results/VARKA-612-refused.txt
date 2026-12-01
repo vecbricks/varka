@@ -1,5 +1,5 @@
-# The coverage table's value rows a two-lane x86 host refuses as projection entries
-# (VARKA-612), rendered by VarkaCoverageSuite; regenerate with
+# The coverage table's value rows the two-lane rule refuses as projection entries at
+# emit level 2 (VARKA-612), rendered by VarkaCoverageSuite; regenerate with
 #   VARKA_COVERAGE_REGEN=true build/sbt 'catalyst/testOnly *VarkaCoverageSuite'
 # 44 of 586 value rows refused; family, row, reason:
 Day-time interval arithmetic	dt + dt2	a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback

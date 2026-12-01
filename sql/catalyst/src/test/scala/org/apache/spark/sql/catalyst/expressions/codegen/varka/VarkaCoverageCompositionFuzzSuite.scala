@@ -96,9 +96,9 @@ class VarkaCoverageCompositionFuzzSuite
   // `CAST(i AS TINYINT)`, reads no narrow column and so passes the filter above, but its store
   // needs a narrow species named at a baked lane count, which `validityByWidth=false` leaves
   // none of (`VarkaMatrixRuns.isUnbakedWidthDecline`). The row engine answers such a row, so it
-  // fuses alone nowhere in this JVM and is no entry of the property's. So does a row the unknown
-  // emit level refuses alone, a BIGINT conversion to or from a floating lane (VARKA-343, part
-  // 343L), wherever the configuration names no level. Under a configuration that bakes the lane
+  // fuses alone nowhere in this JVM and is no entry of the property's. So is a row the unknown
+  // emit level refuses alone, a BIGINT conversion to a floating lane (VARKA-343, part 343L),
+  // wherever the configuration names no level. Under a configuration that bakes the lane
   // and names a level, the set is empty and every row is drawn.
   private lazy val unbakedAlone: Set[String] =
     unbakedAloneOver((table.projections ++ table.predicates).map(_.executable)

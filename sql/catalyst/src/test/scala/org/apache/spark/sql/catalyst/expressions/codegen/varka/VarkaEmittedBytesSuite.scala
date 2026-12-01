@@ -210,7 +210,7 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
       val claimed = VarkaSqlResolve.inSetAsClaimed(resolved, catalyst.contains("InSet"))
       // The defaults' IR where the defaults fuse the row, so the oracle pins what production
       // emits; a row only the credit level fuses (VARKA-343, part 343L: a BIGINT conversion
-      // to or from a floating lane, refused at the unknown level) takes its IR from that
+      // to a floating lane, refused at the unknown level) takes its IR from that
       // level, and the oracle's unknown-level emissions record the plan's refusal of it.
       def compileAt(options: VarkaEmitOptions) =
         if (form == "predicate") {
@@ -1052,9 +1052,9 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
         s"useAVX=$level emits the defaults' bytes at $w lanes")
     }
     // Level 3 keys apart from the unknown level by the BIGINT conversions to and from the
-    // floating lanes it admits. The oracle holds such rows since part 343L of VARKA-343,
-    // which the unknown level records as refused, so the two emit the same bytes over the
-    // shapes both admit, and only there.
+    // floating lanes it admits. The oracle holds such rows (VARKA-343, part 343L), which the
+    // unknown level records as refused, so the two emit the same bytes over the shapes both
+    // admit, and only there.
     def bothAdmit(roots: Seq[VarkaVectorIR]): Boolean =
       Seq(VarkaMatrix.base.withUseAVX(3),
         VarkaMatrix.base.withUseAVX(VarkaEmitOptions.USE_AVX_UNKNOWN)).forall(o =>

@@ -20,7 +20,7 @@
 # declined by the compiler for every entry below and is not a type of its own here (m8/PLAN.md 2.8).
 # A fused type is fused at emit level 2, an x86 session's without AVX512DQ: the cast
 # matrix and the coverage table compile there (VARKA-343 part 343L); an unknown level
-# declines a BIGINT conversion to or from FLOAT or DOUBLE.
+# declines a BIGINT conversion to FLOAT or DOUBLE.
 # A fused type marked ~ is fused in a coverage row whose operand of
 # that type is derived (a literal or another expression's result), and its note quotes that row.
 # A fused type marked ^ is fused in part: one band or form of it fuses (dec at one scale, to 38

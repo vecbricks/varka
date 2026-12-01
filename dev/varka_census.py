@@ -42,7 +42,7 @@ curated: VarkaCastMatrixSuite asks the compiler and writes m8/casts_fused.tsv, f
 casts.tsv's fused_today is derived (VARKA-486). Both the cast matrix and the coverage table
 compile at emit level 2, an x86 session's (VarkaMatrixRuns.CREDIT, VARKA-343 part 343L), so a
 fused cell or row means fused on an x86 host at that level; the unknown level still declines a
-BIGINT conversion to or from a floating type. A type marked `~` is fused only
+BIGINT conversion to a floating type. A type marked `~` is fused only
 over a derived operand, and its note must quote the coverage row that shows it. A type marked
 `^` is fused in part: one band or one form of it fuses (DECIMAL at one scale, say, while two
 scales wait for a rescale), which a coverage row must show, but it is not counted as fused. It
@@ -1602,7 +1602,7 @@ def support_block(out, cov, probe, forms):
         " without AVX512DQ resolves to; level 3 converts in one instruction what level 2"
         " converts by exact forms. A session whose level is unknown (another architecture, an"
         " unread CPU feature list, or a 64-bit species under 256 bits without AVX512DQ) declines"
-        " a BIGINT conversion to or from FLOAT or DOUBLE unless it names a level with"
+        " a BIGINT conversion to FLOAT or DOUBLE unless it names a level with"
         " `spark.sql.codegen.varka.emit.useAVX`. "
         "An entry is a function or operator of the census; a type counts *fused* for it only"
         " when every form of the entry over that type fuses, and *in part* when some form does."
