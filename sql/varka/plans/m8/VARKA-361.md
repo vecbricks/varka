@@ -667,8 +667,11 @@ CI's Build and option matrix, and `dev/varka_ops/pre-pr.sh` the local check befo
 
 #### 361a: the widening product in the compiler
 
-Title: `[VARKA-361] Fuse the product of two 64-bit decimals past 18 digits`.
-Branch `varka-361a-widening-product`. Hunks to read first, then apply by hand:
+**Title:** `[VARKA-361] Fuse the product of two 64-bit decimals past 18 digits`.
+**Branch:** `varka-361a-widening-product`, from master after 360b1, 360b2 and 360b1p merged. Row 360's
+part 360c1 (full strength, not yet built on 30 November 2026) edits the same compiler file: if it merges
+first, its hunks are in master and B0's counts below hold as they are; the hunks apply by hand either
+way. Hunks to read first, then apply by hand:
 `git -C /home/max/proj/vecbricks-varka diff varka-361-widening-multiply
 varka-361a-column-product -- <DC>`.
 
@@ -847,8 +850,8 @@ varka-361a-column-product -- <DC>`.
 
 #### 361p: the column product's proof, and its planted carry
 
-Title: `[VARKA-361] Prove the column product's carry network and fail its planted carry`.
-Branch `varka-361p-column-proofs`.
+**Title:** `[VARKA-361] Prove the column product's carry network and fail its planted carry`.
+**Branch:** `varka-361p-column-proofs`, from master after 361a and 360b1p merged.
 
 - **B0.** `grep -c 'wideningProduct' DC` prints at least 2; `ls
   sql/varka/plans/m8/results/VARKA-360-verify.py` lists it (360b1p merged).
@@ -880,8 +883,8 @@ Branch `varka-361p-column-proofs`.
 
 #### 361b: the options `decimalWideMulLow` and `decimalSignWord`
 
-Title: `[VARKA-361] Put the wide product's low word and sign word behind emit options`.
-Branch `varka-361b-product-options`. Template: the choice option `decimalStore`; every site is
+**Title:** `[VARKA-361] Put the wide product's low word and sign word behind emit options`.
+**Branch:** `varka-361b-product-options`, from master after 361p merged. Template: the choice option `decimalStore`; every site is
 `grep -rn 'decimalStore\|DecimalStore' sql/catalyst/src dev sql/varka/matrix` (on master:
 `VarkaEmitOption`, `VarkaEmitOptions`, `VarkaMatrixRuns`, `VarkaSteering`, `VarkaEmitOptionSuite`,
 `VarkaIrFuzzSuite`, `VarkaEmitterBudgetSuite` and the matrix's timing tables, which a matrix run
@@ -973,8 +976,8 @@ VarkaDecimalPairSpikeBenchmark.java` and `VarkaDecimalPairSpikeSuite.java`.
 
 #### 361c: the readings, the defaults, the close
 
-Title: `[VARKA-361] Measure the widening product and set its options' defaults`.
-Branch `varka-361c-measure`.
+**Title:** `[VARKA-361] Measure the widening product and set its options' defaults`.
+**Branch:** `varka-361c-measure`, from master after 361b and 361s merged.
 
 - **The lead's steps:** dispatch `benchmark.yml` on vecbricks/varka for
   `*.VarkaDecimalPairSpikeBenchmark` (with the class's `dontinline` option) and for
