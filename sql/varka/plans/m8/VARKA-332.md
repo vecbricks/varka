@@ -857,8 +857,8 @@ Built in the owner's absence, in one branch of two commits.
 
 Part 332s of section 11.6. `VarkaEmitterIntegralCastSuite` gained 24 sweeps, one a cast tree over
 a 32-bit source (`INT` and the year-month intervals as month counts) at the native arm: each is
-a template slice of 2^24 rows on every build, and one opt-in test of all 2^32 (`-Dvarka.sweep=true`),
-registered in four rows of `sql/varka/ci/sweeps.tsv`. A guarded sweep (ANSI narrowings and the
+a template sample of every 4096th batch on every build, and one opt-in test of all 2^32
+(`-Dvarka.sweep=true`), registered in four rows of `sql/varka/ci/sweeps.tsv`. A guarded sweep (ANSI narrowings and the
 interval targets) also runs `[lo, hi]` alone in an in-range pass, because under ANSI the in-range
 values share each aligned batch with values Spark raises on, and no answer would be compared.
 
@@ -881,6 +881,13 @@ values share each aligned batch with values Spark raises on, and no answer would
   now alternate by runs of 256.
 - A planted widening of one guard (`INT` to `INTERVAL YEAR`, `hi` one too high) fails its slice
   at the in-range pass: "the kernel declined the batch".
+- The default run's sample was thinned from every 256th batch to every 4096th (`SAMPLE_EVERY`,
+  2^20 rows), the test renamed `sample` (key `a sample of every 4096th batch: `), because the
+  option matrix runs the suite in every configuration and about 200 s a unit ran out the first
+  stage's bins (fork run 46500036203). The masks alternate on bit 12 of the batch index for a
+  sample, on bit 8 for a full sweep, which is unchanged; the in-range pass of a sample masks
+  every batch but the first. A sample runs 17 main-pass batches (the end batches and the last
+  add up to three), not the 257 above.
 
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
