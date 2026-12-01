@@ -1379,10 +1379,10 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `x % x2` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
 | `x % 2.5D` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN 2.5D <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(2.5D) >= 9007199254740992.0D) END` | a non-zero literal divisor has no zero test | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
+| `x % x2` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
 | `mod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | the same remainder | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
-| `try_mod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | null on a zero divisor in every mode | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
+| `try_mod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 = 0.0D OR NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | null on a zero divisor in every mode | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
 | `pmod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | MathUtils.pmod: a negative remainder plus the divisor, then its remainder again | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
 
 #### Rounding

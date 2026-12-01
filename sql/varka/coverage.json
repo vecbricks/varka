@@ -7887,18 +7887,6 @@
     "note" : "the microseconds' sign on the long lane, narrowed to the int lane, then I2D: no conversion from a long",
     "verified" : "differential"
   }, {
-    "sql" : "x % x2",
-    "executable" : "x % x2",
-    "family" : "Floating remainder",
-    "form" : "projection",
-    "catalyst" : [ "Remainder" ],
-    "casts" : [ ],
-    "operands" : [ "Remainder:double" ],
-    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
-    "domain" : "CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
-    "note" : "Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI",
-    "verified" : "owed: row 346"
-  }, {
     "sql" : "x % 2.5D",
     "executable" : "x % 2.5D",
     "family" : "Floating remainder",
@@ -7909,6 +7897,18 @@
     "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
     "domain" : "CASE WHEN x IS NOT NULL THEN 2.5D <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(2.5D) >= 9007199254740992.0D) END",
     "note" : "a non-zero literal divisor has no zero test",
+    "verified" : "owed: row 346"
+  }, {
+    "sql" : "x % x2",
+    "executable" : "x % x2",
+    "family" : "Floating remainder",
+    "form" : "projection",
+    "catalyst" : [ "Remainder" ],
+    "casts" : [ ],
+    "operands" : [ "Remainder:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
+    "note" : "Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI",
     "verified" : "owed: row 346"
   }, {
     "sql" : "mod(x, x2)",
@@ -7931,7 +7931,7 @@
     "casts" : [ ],
     "operands" : [ "Remainder:double", "TryMod:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
-    "domain" : "CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
+    "domain" : "CASE WHEN x IS NOT NULL THEN x2 = 0.0D OR NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
     "note" : "null on a zero divisor in every mode",
     "verified" : "owed: row 346"
   }, {

@@ -152,11 +152,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     y1, y2, s1, s2, ntz, ntz2, x, x2, f, f2, d9, d9b, d18, d18b,
     d9s4, d16s9, d8, d19, d38, d38b, d3810)
 
-  // Where a floating remainder fuses: a non-zero divisor, and a quotient's magnitude below 2^53
-  // where the dividend is finite.
-  private def remainderDomain(y: String): String =
-    s"CASE WHEN x IS NOT NULL THEN $y <> 0.0D AND NOT (abs(x) < double('Infinity') AND " +
-      s"abs(x) / abs($y) >= 9007199254740992.0D) END"
+  // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
+  // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
+  private def remainderDomain(y: String, zeroAnswers: Boolean = false): String = {
+    val band = s"NOT (abs(x) < double('Infinity') AND abs(x) / abs($y) >= 9007199254740992.0D)"
+    if (zeroAnswers) s"CASE WHEN x IS NOT NULL THEN $y = 0.0D OR $band END"
+    else s"CASE WHEN x IS NOT NULL THEN $y <> 0.0D AND $band END"
+  }
 
   /**
    * One documented expression. `sql` is both what the table prints and what the check
@@ -1478,13 +1480,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // quotient's magnitude is below 2^53, past which the batch declines; the zero divisor is the
     // division's test, null under the legacy mode and TRY and raised under ANSI.
     Family("Floating remainder", predicates = false, Seq(
-      Row("x % x2", "Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI",
-        domain = Some(remainderDomain("x2"))),
+      // The family's first row runs through a session over x2's zero: it cannot raise.
       Row("x % 2.5D", "a non-zero literal divisor has no zero test",
         domain = Some(remainderDomain("2.5D"))),
+      Row("x % x2", "Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI",
+        domain = Some(remainderDomain("x2"))),
       Row("mod(x, x2)", "the same remainder", domain = Some(remainderDomain("x2"))),
       Row("try_mod(x, x2)", "null on a zero divisor in every mode",
-        domain = Some(remainderDomain("x2"))),
+        domain = Some(remainderDomain("x2", zeroAnswers = true))),
       Row("pmod(x, x2)", "MathUtils.pmod: a negative remainder plus the divisor, then its "
         + "remainder again", domain = Some(remainderDomain("x2"))))),
     // The rounding functions (VARKA-344): rint is the 2^52 construction, exact in every mode;
