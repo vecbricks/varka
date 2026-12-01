@@ -486,14 +486,14 @@ class VarkaCoverageCompositionFuzzSuite
   /** Whether the reference puts a remainder's lane in its band (long harness only). */
   private def inBand(r: VarkaVectorIR.FloatRemainder, values: Array[Long],
       isNull: Array[Boolean], long: Boolean, lits: Array[Long], intLits: Array[Int]): Boolean =
-    long && (try {
-      val v = Seq(r.dividend, r.divisor).map(n => VarkaReference.mixedValue(n, values, isNull,
-        intLits, lits)).map(o => o.isPresent -> java.lang.Double.longBitsToDouble(o.orElse(0L)))
-      v.forall(_._1) && math.abs(v.head._2) < Double.PositiveInfinity && v(1)._2 != 0.0 &&
-        math.abs(v.head._2) / math.abs(v(1)._2) >= 9007199254740992.0
-    } catch {
-      case _: Exception => false
-    })
+    long && {
+      try {
+        val v = Seq(r.dividend, r.divisor).map(n => VarkaReference.mixedValue(n, values, isNull,
+          intLits, lits)).map(o => o.isPresent -> java.lang.Double.longBitsToDouble(o.orElse(0L)))
+        v.forall(_._1) && math.abs(v.head._2) < Double.PositiveInfinity && v(1)._2 != 0.0 &&
+          math.abs(v.head._2) / math.abs(v(1)._2) >= 9007199254740992.0
+      } catch { case _: Exception => false }
+    }
 
   /**
    * Whether the reference evaluator gives `divisor` the value `+0.0` or `-0.0` on a row; a null,
