@@ -511,6 +511,14 @@ there, before any run. The runs are dispatched on this plan's pull request at ma
 `1d7591928bc`: twice at 256 bits with the exclude and inline flags, twice at 128 bits with the
 exclude flag (8.2 step 1); the files and the verdict follow in this section.
 
+*1 December 2026:* the two 256-bit runs drew the EPYC 7763 and are committed:
+46495134006 as `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-results.txt` and 46494810073 as
+`-2-results.txt`, each with its provenance (`cpu: AMD EPYC 7763 64-Core Processor`, Zulu25.38+201,
+no `MaxVectorSize`). The two 128-bit runs, 46494899492 and 46494928508, drew an AMD EPYC 9V74 on
+all six attempts of the wrong-CPU rerunner and failed at the CPU probe, so three new 128-bit runs
+are dispatched on this pull request (46599313747, 46599326319 and 46599340771); the first two that
+draw the 7763 become the `-128bit` files. The verdict waits for them.
+
 ## 10. Questions for the owner
 
 *Answered 30 November 2026:* the owner took both recommendations, (a) and (a): the sweep's
