@@ -101,10 +101,10 @@ final class VarkaFloatRemainderLowering {
     emitValue(cb, n.divisor(), dense, analysis, s, computed);
     line(cb, analysis, n);
     if (!dense && s.ownWord.contains(n)) {
-      loadWord(cb, s, s.wordRef.get(n.dividend()));
-      loadWord(cb, s, s.wordRef.get(n.divisor()));
+      loadWord(cb, s, Objects.requireNonNull(s.wordRef.get(n.dividend())));
+      loadWord(cb, s, Objects.requireNonNull(s.wordRef.get(n.divisor())));
       cb.land();
-      storeWord(cb, s, s.wordRef.get(n));
+      storeWord(cb, s, Objects.requireNonNull(s.wordRef.get(n)));
     }
     cb.astore(y);
     cb.astore(x);
