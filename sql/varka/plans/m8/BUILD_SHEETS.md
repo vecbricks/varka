@@ -188,9 +188,9 @@ changed files: `git diff --name-only --diff-filter=ACM origin/master...HEAD | xa
 - A pull request body, where the task grants one or the lead asks for a draft: the five headings
   of `.github/PULL_REQUEST_TEMPLATE` verbatim and in order, each paragraph on one line, "Why are
   the changes needed?" opening with the reason rather than a row id, and the one `Generated-by`
-  line. In the plan, write "PR #<n> open" with `<n>` left for the lead
-  (`plans/README.md`, rule 3). `dev/varka_msg_check.py pr --title "<t>" --body-file <f>` checks
-  it.
+  line. In the plan, write "built on `<branch>`" with no pull request number, even where an
+  older sheet says "PR #<n> open" (`plans/README.md`, rule 3).
+  `dev/varka_msg_check.py pr --title "<t>" --body-file <f>` checks it.
 
 ## 8. Stopping
 
