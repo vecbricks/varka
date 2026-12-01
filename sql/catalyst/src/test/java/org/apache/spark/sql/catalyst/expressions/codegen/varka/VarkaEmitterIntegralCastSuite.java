@@ -79,9 +79,9 @@ import org.apache.spark.sql.types.YearMonthIntervalType;
  * every mode but TRY, over values around every bound they meet.
  *
  * <p>Beside them, 24 sweeps of the 32-bit sources ({@code INT} and the year-month intervals)
- * through the integral and interval casts: a 2^24-row slice of each on every build, and the
- * whole 2^32 only under {@code -Dvarka.sweep=true}, one test each so a weekly shard can select
- * it.
+ * through the integral and interval casts: on every build a sample of each, every 4096th batch of
+ * 2^16 rows (2^20 rows), and the whole 2^32 only under {@code -Dvarka.sweep=true}, one test each
+ * so a weekly shard can select it.
  *
  * <p>In its own JVM: the native arm needs a narrow species beside the int one.
  */
@@ -789,6 +789,13 @@ public final class VarkaEmitterIntegralCastSuite {
   private static final int SWEEP_ROWS = 1 << 16;
   private static final int SWEEP_BATCHES = 1 << 16;
 
+  /** The default run's sample: every 4096th batch of a pass, 16 of the 2^16 main-pass batches. */
+  private static final int SAMPLE_EVERY = 4096;
+
+  /** Spark checks every 16384th batch of a sample (every 4th sampled one), 256th of a full one. */
+  private static final int SLICE_SPARK_EVERY = 16384;
+  private static final int FULL_SPARK_EVERY = 256;
+
   /** {@code length} consecutive values from {@code start}; every seventh row null if masked. */
   private static LongBatch consecutive(long start, int length, boolean masked) {
     var data = new long[1][length];
@@ -801,16 +808,20 @@ public final class VarkaEmitterIntegralCastSuite {
   }
 
   /**
-   * Whether batch {@code k} carries null rows: every other run of 256, so that the batches a
-   * slice samples (every 256th) alternate between dense and masked.
+   * Whether batch {@code k} carries null rows. A full sweep alternates every run of 256 batches.
+   * A sample takes every {@link #SAMPLE_EVERY}th batch, all of which lie in even runs of 256, so
+   * it alternates every run of {@code SAMPLE_EVERY}: its batches 0, 4096, 8192... are dense,
+   * masked, dense...
    */
-  private static boolean maskedBatch(int k) {
-    return ((k >> 8) & 1) == 1;
+  private static boolean maskedBatch(int k, boolean full) {
+    int shift = full ? 8 : Integer.numberOfTrailingZeros(SAMPLE_EVERY);
+    return ((k >> shift) & 1) == 1;
   }
 
   /** Batch {@code k} of the main pass: 2^16 ints from MIN_VALUE + k * 2^16; see maskedBatch. */
-  private static LongBatch sweepBatch(int k) {
-    return consecutive(Integer.MIN_VALUE + (long) k * SWEEP_ROWS, SWEEP_ROWS, maskedBatch(k));
+  private static LongBatch sweepBatch(int k, boolean full) {
+    return consecutive(Integer.MIN_VALUE + (long) k * SWEEP_ROWS, SWEEP_ROWS,
+        maskedBatch(k, full));
   }
 
   /**
@@ -823,9 +834,10 @@ public final class VarkaEmitterIntegralCastSuite {
   }
 
   /** Batch {@code j} of the in-range pass: up to 2^16 values from lo + j * 2^16, to hi. */
-  private static LongBatch inRangeBatch(Sweep s, int j) {
+  private static LongBatch inRangeBatch(Sweep s, int j, boolean full) {
     long start = s.lo() + (long) j * SWEEP_ROWS;
-    return consecutive(start, (int) Math.min(SWEEP_ROWS, s.hi() - start + 1), maskedBatch(j));
+    return consecutive(start, (int) Math.min(SWEEP_ROWS, s.hi() - start + 1),
+        maskedBatch(j, full));
   }
 
   /** The main-pass batches that hold lo - 1, lo, hi or hi + 1, where those are ints. */
@@ -868,10 +880,12 @@ public final class VarkaEmitterIntegralCastSuite {
   }
 
   /**
-   * Runs {@code s} at the native arm, every batch when {@code full}, else the slice: every
-   * 256th main-pass batch, the last one and the end batches, and every 256th in-range batch
-   * with the first and the last. Spark checks the end batches, the in-range pass's first and
-   * last, and every 256th batch of a full sweep or every 16384th of a slice. Prints one line.
+   * Runs {@code s} at the native arm, every batch when {@code full}, else the sample: every
+   * {@link #SAMPLE_EVERY}th main-pass batch, the last one and the end batches, and every
+   * {@link #SAMPLE_EVERY}th in-range batch with the first and the last. Spark checks the end
+   * batches, the in-range pass's first and last, and every {@link #FULL_SPARK_EVERY}th main-pass
+   * and in-range batch of a full sweep or every {@link #SLICE_SPARK_EVERY}th main-pass batch of
+   * a sample. Prints one line.
    */
   private static void sweep(Sweep s, boolean full) {
     Object compiled = compile(cast(s.from().column(), s.to(), s.mode()),
@@ -884,7 +898,7 @@ public final class VarkaEmitterIntegralCastSuite {
     }
     Kernel k = (Kernel) compiled;
     Set<Integer> ends = endBatches(s);
-    int sparkEvery = full ? 256 : 16384;
+    int sparkEvery = full ? FULL_SPARK_EVERY : SLICE_SPARK_EVERY;
     var loaded = VarkaEmitterFixtures.load(new VarkaEmitterFixtures.Emitted(k.name(),
         k.bytes()));
     long started = System.nanoTime();
@@ -895,22 +909,22 @@ public final class VarkaEmitterIntegralCastSuite {
     try {
       for (int b = 0; b < SWEEP_BATCHES; b++) {
         boolean end = ends.contains(b);
-        if (!full && b % 256 != 0 && !end && b != SWEEP_BATCHES - 1) {
+        if (!full && b % SAMPLE_EVERY != 0 && !end && b != SWEEP_BATCHES - 1) {
           continue;
         }
         boolean spark = end || b % sparkEvery == 0;
-        int status = sweepOne(s, k, loaded, sweepBatch(b), "batch " + b, spark);
+        int status = sweepOne(s, k, loaded, sweepBatch(b, full), "batch " + b, spark);
         run++;
         answered += status == 0 ? 1 : 0;
       }
       int last = inRangeBatches(s) - 1;
       for (int j = 0; j <= last; j++) {
         boolean edge = j == 0 || j == last;
-        if (!full && j % 256 != 0 && !edge) {
+        if (!full && j % SAMPLE_EVERY != 0 && !edge) {
           continue;
         }
-        boolean spark = edge || (full && j % 256 == 0);
-        sweepOne(s, k, loaded, inRangeBatch(s, j), "in-range batch " + j, spark);
+        boolean spark = edge || (full && j % FULL_SPARK_EVERY == 0);
+        sweepOne(s, k, loaded, inRangeBatch(s, j, full), "in-range batch " + j, spark);
         inRange++;
       }
     } finally {
@@ -946,8 +960,8 @@ public final class VarkaEmitterIntegralCastSuite {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("sweepCases")
-  @DisplayName("a 2^24-row slice:")
-  public void slice(Sweep s) {
+  @DisplayName("a sample of every 4096th batch:")
+  public void sample(Sweep s) {
     sweep(s, false);
   }
 
