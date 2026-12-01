@@ -2707,6 +2707,24 @@ PR build and the option matrix pass; the measurement is committed with its predi
 
 ## 10. Outcome
 
+### 343t as built (30 November 2026)
+
+343t merged as #1900. `VarkaEmitterWideConversionSuite` gains the two
+twins 343b1 owes, at half width, and the corrected second one (3.2's `binary16` form tests
+nothing above `2^23`, see the part's sheet): `splitTwin`, an int to float by 16-bit halves, and
+`roundToOddTwin`, an unsigned int to 11 bits through `binary32` against `round11Exact`, the same
+rounding in integers. `twinSlices` runs both over every 97th int on every build; `twinsWhole`
+runs every int under `-Dvarka.sweep=true`, and the suite has its line in `ci/sweeps.tsv`.
+
+- **Results.** Both tests pass, and the whole suite takes 7 s with the sweep on: 11 tests with
+  none failed or canceled, against 10 and one canceled without it. The sheet's Python check
+  gave the same, 0 differ on 787212 ints.
+- **Planted fault.** With the sticky term dropped (`t9 = u >>> 9`), `twinSlices` fails at
+  `0x80101b`: 8388608 against 8396800.
+- **Otherwise than the sheet.** The inputs are `range(0, ceil(2^32 / every)) * every`, not a
+  filter over all `2^32`, so the slice run costs 1/97 of the whole one. Not here: any emitted
+  code.
+
 ### 343a3 as built (3 November 2026)
 
 Cut from #1303's final tree, without its `BIGINT` conversions (343a4), sweeps and fuzz (343a5).
