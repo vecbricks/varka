@@ -3036,6 +3036,18 @@ final class VarkaProofFiles {
   private static final List<VarkaVectorIR.LaneType> CAST_TARGETS = List.of(
       VarkaVectorIR.LaneType.BYTE, VarkaVectorIR.LaneType.SHORT, VarkaVectorIR.LaneType.INT);
 
+  /** The day-time units a bigint casts to, whose guards {@code casts.smt2} states. */
+  private static final List<Map.Entry<String, Long>> DAY_TIME_UNITS = List.of(
+      Map.entry("day", DateTimeConstants.MICROS_PER_DAY),
+      Map.entry("hour", DateTimeConstants.MICROS_PER_HOUR),
+      Map.entry("minute", DateTimeConstants.MICROS_PER_MINUTE),
+      Map.entry("second", DateTimeConstants.MICROS_PER_SECOND));
+
+  /** {@code x} outside {@code [-b, b]}: an interval cast's guard on its bigint operand. */
+  private static String outside(long b) {
+    return "(or (< x " + lit(-b) + ") (> x " + lit(b) + "))";
+  }
+
   /** {@code v} reduced to the low {@code w} bits and sign-extended, over the integers. */
   private static String wrapTo(String v, int w) {
     long half = 1L << (w - 1);
@@ -3069,6 +3081,15 @@ final class VarkaProofFiles {
         ; reduction of x mod 2^w, and the guard holds exactly where x differs from it. The sat
         ; checks place both ends of the range inside it and one past each, and the long's ends,
         ; outside; the neighbours move a compare's end by one, which is wrong there.
+        ;
+        ; The interval casts of a bigint (VARKA-332.md 10.4, VarkaIntervalCastCompiler): Spark
+        ; raises CAST_OVERFLOW where toIntExact or multiplyExact overflows
+        ; (IntervalUtils.longToYearMonthInterval, longToDayTimeInterval), in every mode. The
+        ; kernel guards the operand to [-b, b] and multiplies with wrapping: b is MAX_YEARS
+        ; (VarkaIntervalCompiler) for a YEAR end, and Long.MAX_VALUE / unit for a day-time end.
+        ; The claims: the guard holds exactly where Spark raises, the wrapped product is exact
+        ; inside it, and either bound moved by one is wrong. A MONTH end's guard is the int range,
+        ; which the int guard above proves.
         """);
     out.append(RENDERED);
     for (VarkaVectorIR.LaneType target : CAST_TARGETS) {
@@ -3104,6 +3125,34 @@ final class VarkaProofFiles {
       check(out, "casts: with the top compare one lower the " + kind + " guard is wrong",
           "sat", List.of(decl, in, "(assert (not (= (or (< x " + lit(range.min())
               + ") (> x " + lit(range.max() - 1) + ")) (not (= x " + wrapTo("x", w) + ")))))"));
+    }
+    String decl = "(declare-const x Int)";
+    String in = "(assert (jlong.in x))";
+    long years = VarkaIntervalCompiler.MAX_YEARS;
+    String yearRaise = "(or (not (jint.in x)) (not (jint.in (* 12 x))))";
+    check(out, "casts: a bigint's INTERVAL YEAR guard holds exactly where Spark raises", "unsat",
+        List.of(decl, in, "(assert (not (= " + outside(years) + " " + yearRaise + ")))"));
+    check(out, "casts: inside the guard the wrapped int product by 12 is the exact month count",
+        "unsat", List.of(decl, in, "(assert (not " + outside(years) + "))",
+            "(assert (not (= (jint.wrap (* 12 (l2i x))) (* 12 x))))"));
+    check(out, "casts: with the year bound one higher the guard is wrong", "sat",
+        List.of(decl, in, "(assert (not (= " + outside(years + 1) + " " + yearRaise + ")))"));
+    check(out, "casts: with the year bound one lower the guard is wrong", "sat",
+        List.of(decl, in, "(assert (not (= " + outside(years - 1) + " " + yearRaise + ")))"));
+    for (Map.Entry<String, Long> e : DAY_TIME_UNITS) {
+      long unit = e.getValue();
+      long b = Long.MAX_VALUE / unit;
+      String raise = "(not (jlong.in (* x " + unit + ")))";
+      check(out, "casts: a bigint's day-time " + e.getKey() + " guard holds exactly where Spark "
+          + "raises", "unsat",
+          List.of(decl, in, "(assert (not (= " + outside(b) + " " + raise + ")))"));
+      check(out, "casts: inside the " + e.getKey() + " guard the wrapped long product is the "
+          + "exact one", "unsat", List.of(decl, in, "(assert (not " + outside(b) + "))",
+              "(assert (not (= (jlong.wrap (* x " + unit + ")) (* x " + unit + "))))"));
+      check(out, "casts: with the " + e.getKey() + " bound one higher the guard is wrong", "sat",
+          List.of(decl, in, "(assert (not (= " + outside(b + 1) + " " + raise + ")))"));
+      check(out, "casts: with the " + e.getKey() + " bound one lower the guard is wrong", "sat",
+          List.of(decl, in, "(assert (not (= " + outside(b - 1) + " " + raise + ")))"));
     }
     return out.toString();
   }

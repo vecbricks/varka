@@ -27,6 +27,15 @@
 ; checks place both ends of the range inside it and one past each, and the long's ends,
 ; outside; the neighbours move a compare's end by one, which is wrong there.
 ;
+; The interval casts of a bigint (VARKA-332.md 10.4, VarkaIntervalCastCompiler): Spark
+; raises CAST_OVERFLOW where toIntExact or multiplyExact overflows
+; (IntervalUtils.longToYearMonthInterval, longToDayTimeInterval), in every mode. The
+; kernel guards the operand to [-b, b] and multiplies with wrapping: b is MAX_YEARS
+; (VarkaIntervalCompiler) for a YEAR end, and Long.MAX_VALUE / unit for a day-time end.
+; The claims: the guard holds exactly where Spark raises, the wrapped product is exact
+; inside it, and either bound moved by one is wrong. A MONTH end's guard is the int range,
+; which the int guard above proves.
+;
 ; Rendered by VarkaProofFiles. VarkaProofFilesSuite fails when this file differs from its
 ; rendering, and VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'
 ; rewrites it. Run by dev/varka_prove.sh, which inserts java.smt2 after the set-logic line.
@@ -198,5 +207,170 @@
 (declare-const x Int)
 (assert (jlong.in x))
 (assert (not (= (or (< x (- 2147483648)) (> x 2147483646)) (not (= x (- (mod (+ x 2147483648) 4294967296) 2147483648))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: a bigint's INTERVAL YEAR guard holds exactly where Spark raises: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 178956970)) (> x 178956970)) (or (not (jint.in x)) (not (jint.in (* 12 x)))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: inside the guard the wrapped int product by 12 is the exact month count: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (or (< x (- 178956970)) (> x 178956970))))
+(assert (not (= (jint.wrap (* 12 (l2i x))) (* 12 x))))
+(check-sat)
+(pop 1)
+
+(echo "casts: with the year bound one higher the guard is wrong: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 178956971)) (> x 178956971)) (or (not (jint.in x)) (not (jint.in (* 12 x)))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: with the year bound one lower the guard is wrong: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 178956969)) (> x 178956969)) (or (not (jint.in x)) (not (jint.in (* 12 x)))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: a bigint's day-time day guard holds exactly where Spark raises: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 106751991)) (> x 106751991)) (not (jlong.in (* x 86400000000))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: inside the day guard the wrapped long product is the exact one: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (or (< x (- 106751991)) (> x 106751991))))
+(assert (not (= (jlong.wrap (* x 86400000000)) (* x 86400000000))))
+(check-sat)
+(pop 1)
+
+(echo "casts: with the day bound one higher the guard is wrong: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 106751992)) (> x 106751992)) (not (jlong.in (* x 86400000000))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: with the day bound one lower the guard is wrong: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 106751990)) (> x 106751990)) (not (jlong.in (* x 86400000000))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: a bigint's day-time hour guard holds exactly where Spark raises: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 2562047788)) (> x 2562047788)) (not (jlong.in (* x 3600000000))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: inside the hour guard the wrapped long product is the exact one: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (or (< x (- 2562047788)) (> x 2562047788))))
+(assert (not (= (jlong.wrap (* x 3600000000)) (* x 3600000000))))
+(check-sat)
+(pop 1)
+
+(echo "casts: with the hour bound one higher the guard is wrong: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 2562047789)) (> x 2562047789)) (not (jlong.in (* x 3600000000))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: with the hour bound one lower the guard is wrong: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 2562047787)) (> x 2562047787)) (not (jlong.in (* x 3600000000))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: a bigint's day-time minute guard holds exactly where Spark raises: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 153722867280)) (> x 153722867280)) (not (jlong.in (* x 60000000))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: inside the minute guard the wrapped long product is the exact one: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (or (< x (- 153722867280)) (> x 153722867280))))
+(assert (not (= (jlong.wrap (* x 60000000)) (* x 60000000))))
+(check-sat)
+(pop 1)
+
+(echo "casts: with the minute bound one higher the guard is wrong: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 153722867281)) (> x 153722867281)) (not (jlong.in (* x 60000000))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: with the minute bound one lower the guard is wrong: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 153722867279)) (> x 153722867279)) (not (jlong.in (* x 60000000))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: a bigint's day-time second guard holds exactly where Spark raises: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 9223372036854)) (> x 9223372036854)) (not (jlong.in (* x 1000000))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: inside the second guard the wrapped long product is the exact one: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (or (< x (- 9223372036854)) (> x 9223372036854))))
+(assert (not (= (jlong.wrap (* x 1000000)) (* x 1000000))))
+(check-sat)
+(pop 1)
+
+(echo "casts: with the second bound one higher the guard is wrong: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 9223372036855)) (> x 9223372036855)) (not (jlong.in (* x 1000000))))))
+(check-sat)
+(pop 1)
+
+(echo "casts: with the second bound one lower the guard is wrong: expect sat")
+(push 1)
+(declare-const x Int)
+(assert (jlong.in x))
+(assert (not (= (or (< x (- 9223372036853)) (> x 9223372036853)) (not (jlong.in (* x 1000000))))))
 (check-sat)
 (pop 1)
