@@ -159,8 +159,8 @@ final class VarkaTimeCompiler {
   static final long BUCKET_WINDOW_MAX_WIDTH = 1L << 51;
 
   /**
-   * One past the magnitude of the day of every long count of microseconds,
-   * {@code -floorDiv(Long.MIN_VALUE, D)}: the floor division by a day leaves a quotient in
+   * One past {@code -floorDiv(Long.MIN_VALUE, D)}, the magnitude of the day of every long count
+   * of microseconds: the floor division by a day leaves a quotient in
    * {@code [-106,751,992, 106,751,991]}.
    */
   private static final long DAY_QUOTIENT_MAGNITUDE =
