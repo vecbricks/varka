@@ -1834,6 +1834,32 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "words"),
       Row("CAST(l AS DECIMAL(38, 4))", "a BIGINT times 10^4, its 19 integral digits kept"))),
 
+    // Decimal * of two 64-bit values whose product passes 18 digits and whose scale Spark keeps
+    // (VARKA-361): each a decimal within 18 digits or a BIGINT under coercion's cast, so the
+    // product is below 2^126, exact in 128 bits and within Spark's type, the check never fires
+    // and one kernel serves the three modes; no row names a domain. The words are one WideMul,
+    // four limb products with both sign corrections, two of them dropped for a constant below
+    // 2^32. The family below holds the same products as outputs.
+    Family("DECIMAL widening multiply", predicates = true, Seq(
+      Row("d9 * d9b > 0.0000", "DECIMAL(19, 4), the narrowest widening product"),
+      Row("d18 * d18b >= d18 * d9", "DECIMAL(37, 4) against DECIMAL(28, 4): two products in "
+        + "one kernel, each one WideMul"),
+      Row("l * d9 < 0.00", "DECIMAL(30, 2): the BIGINT under its cast, a 64-bit value"),
+      Row("CAST(l AS DECIMAL(20, 0)) * CAST(l2 AS DECIMAL(20, 0)) <= 0.0", "DECIMAL(38, 0) capped "
+        + "from 41 digits, two BIGINTs, the product within 2^126"),
+      Row("d18 * 3.0 > d18", "DECIMAL(21, 3): a constant below 2^32, one limb"),
+      Row("try_multiply(d16s9, d9) <= 0.00", "TRY's kernel is LEGACY's and ANSI's"))),
+
+    // The same products as a projection's output (VARKA-361): the product's two words under the
+    // lane pair's store (VARKA-359), in every mode, since none can overflow. At two long lanes on
+    // x86 the product declines, as every form of the pair that multiplies does.
+    Family("DECIMAL widening multiply values", predicates = false, Seq(
+      Row("d9 * d9b", "DECIMAL(19, 4): both words of one WideMul in Arrow's sixteen-byte slot"),
+      Row("d18 * d18b", "DECIMAL(37, 4), the widest product of two decimals"),
+      Row("l * d18", "DECIMAL(39, 2) capped to DECIMAL(38, 2), the scale kept"),
+      Row("try_multiply(d18, d18b)", "TRY's kernel is LEGACY's and ANSI's"),
+      Row("d18 * 3.0", "DECIMAL(21, 3): a constant below 2^32, one limb"))),
+
     // Decimal +, - and * whose result stays within 18 digits (VARKA-349), under a comparison:
     // a sum or difference is one long add or subtract of the operands rescaled to the result's
     // scale, a product one long multiply. Within 18 digits the exact result always fits Spark's

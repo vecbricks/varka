@@ -410,6 +410,39 @@ null, and the classes with the refusal off and on. Left: the EPYC 7763 runner re
 and 128 bits, committed in the class's two results files; then step 3, the spike loops, and
 361a, which rests on row 360's 360b for the `WideMul` node (5, step 4).
 
+### 10.3 361a: the widening product (1 December 2026)
+
+361a built on `varka-361a-widening-product`. The compiler's arm is the sheet's: `longValued`,
+`pairWidening`, `longOperand`, `oneLimb` and `wideningProduct`, the `Multiply` case in `pair`, and
+`pairWidening` added wherever `uncappedSum(x)` decides that a value is a pair's. One row of the
+sheet's step 3 table is wrong: `CAST(a * b AS BIGINT)` declines by the cast's own row, 364's, not
+by 359's; under a cast, a choice or a pick the product's two words are 359's, as a sum's are, and
+the test records both.
+
+**What the commands say.** `VarkaWideningProductSuite` 6 of 6 and `VarkaWideMulSuite` 7 of 7; the
+catalyst batch 429 passed, 0 failed, 29 cancelled (the cancellations are the `assumeTrue`s the
+two-lane and unbaked-width checks already carry); the sql batch passes; `dev/varka_census.py
+--check` passes; the AVX2 run's 6 pass. `typeRule` takes 6.5 s of the suite's 13.2 s on the
+laptop: 190 types, 36,100 ordered pairs, both settings of `allowPrecisionLoss`.
+
+**The conformance suite's new entry.** The census now marks `dec` fused in part for `*` and
+`try_multiply`, and `VarkaDecimalConformanceSuite`'s fixture, two `DECIMAL(30, 4)` operands whose
+exact product is 61 digits, capped at 38 with the scale cut, declines by row 363's. The suite
+lists both in `declinesInPart()`; an entry there must name a fused-in-part census row and see one
+of its forms decline, so it cannot outlive the decline it excuses.
+
+**The planted check.** With `Word.LOW` and `Word.HIGH` swapped in `wideningProduct`,
+`wideningProducts` fails at row 12 (`a * b < b` over `(15, 2)` and `(15, 2)`, `Row[a=1, b=1]`),
+and `constantMultipliers` and `oneKernelInEveryMode` fail beside it; reverted.
+
+**Also moved.** The two coverage families; `*` and `try_multiply` marked `dec^` in
+`census_curated.txt` and `VARKA-612-refused.txt`'s five value rows; the baseline's sections
+and the queries suite; the regeneration's diffs to `coverage.json`, `emitted_bytes.json`,
+`width_audit.json`, `VARKA-612-refused.txt` and `docs/sql-varka.md`.
+
+**Owed after this part**, in place of 11.2's list: 361p, the proof layer and its planted carry;
+row 362's pair operand; row 363's cut scale; 361b's two options.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New section, written on 28 November 2026 by a planner that built nothing. Sections 0 to 10 above

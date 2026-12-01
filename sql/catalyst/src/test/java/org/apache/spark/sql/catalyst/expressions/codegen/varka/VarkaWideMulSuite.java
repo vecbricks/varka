@@ -46,7 +46,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wid
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
 
 /**
- * {@link WideMul} by a constant multiplier (`VARKA-360.md` 3 item 9, 11.5 parts 360b1 and 360b1p):
+ * {@link WideMul} by a constant multiplier (`VARKA-360.md` 3 item 9, 11.5 parts 360b1 and 360b1p),
+ * and of two long columns (`VARKA-361.md` 3 items 1 and 2, 361a):
  * its two words from the lowered limb network against {@link BigInteger}'s product, through the
  * reference and through emitted kernels at one, two, four and eight long lanes, both bodies, every
  * null pattern the harness draws; and the network's helper under each reading of its operands. The
@@ -279,6 +280,72 @@ public final class VarkaWideMulSuite {
         at(4));
     assertEquals(composite.drive(), lowered.drive());
     assertEquals(composite.refusal(), lowered.refusal());
+  }
+
+  /** The column product {@code x * y} of two long columns (row 361a), both corrections live. */
+  private static WideMul columns(Word word) {
+    return new WideMul(new ColumnRef(0, LaneType.LONG), new ColumnRef(1, LaneType.LONG), word,
+        false);
+  }
+
+  /** {@code node}'s value on one row of two long columns. */
+  private static long eval2(VarkaVectorIR node, long x, long y) {
+    return VarkaReference.longValue(node, new long[] {x, y}, new boolean[2], new long[0])
+        .orElseThrow();
+  }
+
+  @Test
+  @DisplayName("a column product's reference and lowered network give BigInteger's two words, "
+      + "and the planted middle column fails both sign classes' witnesses")
+  void columnProductIsExact() {
+    long[] xs = operands(600, 11L);
+    long[] ys = operands(600, 12L);
+    for (Word word : Word.values()) {
+      WideMul n = columns(word);
+      VarkaVectorIR lowered = VarkaDecimalLowering.lower(n, VarkaMatrixRuns.BASE, Set.of());
+      for (long x : xs) {
+        for (long y : ys) {
+          long want = exact(x, y, word);
+          assertEquals(want, eval2(n, x, y), () -> "reference " + n + " at " + x + ", " + y);
+          assertEquals(want, eval2(lowered, x, y), () -> "lowered at " + x + " * " + y);
+        }
+      }
+    }
+    VarkaVectorIR planted = VarkaDecimalLowering.lower(columns(Word.HIGH), VarkaMatrixRuns.BASE,
+        Set.of(PlantedFault.MIDDLE_COLUMN_ONE_WORD));
+    // The first witness of each sign class in results/VARKA-361-planted-carry.txt is caught, in
+    // either operand order; -(10^18 - 1) squared, the row text's draw, is not.
+    for (long[] w : VarkaWideningProductSuite.WITNESSES) {
+      for (long[] pair : new long[][] {w, {w[1], w[0]}}) {
+        boolean caught = eval2(planted, pair[0], pair[1]) != exact(pair[0], pair[1], Word.HIGH);
+        assertEquals(w[0] != w[1], caught, () -> "the planted order at " + pair[0] + " * "
+            + pair[1]);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("both words of a column product fuse at every width, length and body")
+  void columnKernelsAgreeWithTheReference() {
+    List<VarkaVectorIR> roots = List.of(columns(Word.LOW), columns(Word.HIGH));
+    long seed = 100;
+    for (int lanes : WIDTHS) {
+      var e = VarkaEmitterFixtures.emit(roots, 2, 0, at(lanes));
+      assertTrue(VarkaEmitterTestSupport.verify(e.bytes()).isEmpty(), "the class verifies");
+      for (int length : LENGTHS) {
+        var random = new Random(++seed);
+        boolean[][] nulls = {new boolean[length], new boolean[length]};
+        for (int c = 0; c < 2; c++) {
+          for (int i = 0; i < length; i++) {
+            nulls[c][i] = random.nextInt(4) == 0;
+          }
+        }
+        var batch = new VarkaKernelChecks.LongBatch(length, nulls,
+            new long[][] {operands(length, seed), operands(length, seed + 7)}, false);
+        assertTrue(VarkaKernelChecks.runAndCompareLong(label(lanes) + ", length " + length
+            + ", columns", e.className(), e.bytes(), roots, 2, new long[0], batch, false, null));
+      }
+    }
   }
 
   /** The distinct multiplies under {@code node}, {@code seen} shared across calls. */
