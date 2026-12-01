@@ -964,7 +964,7 @@ fit `P - S`; a boolean is `VarkaIntegralCastCompiler.select` at the long lane ti
 a guard of 0 into `DECIMAL(P, P)`. A null test over an unguarded cast reads the column's own
 validity (`operandValid`, a bare column only); over a guarded one, or a computed or boolean
 operand, it declines as before. `DC.cast` names row 346 for a floating source and "not fused" for
-any other. Type coercion's `i < d9` and `CAST(y1 AS DECIMAL(5, 2)) < d9` now fuse whole.
+any other. Type coercion's `i < d9` and `CAST(y1 AS DECIMAL(5, 2)) < 1.25` now fuse whole.
 
 **What the tests hold.** `VarkaDecimalCastQuerySuite` gains the five columns `l`, `i`, `s`, `y`
 and `bo`, the guard view (`2^(52 + k) - 1` and `2^(52 + k)` at `(16, 1)`, `(17, 3)` and `(18, 7)`,
@@ -1586,8 +1586,8 @@ it by hand on master; every hunk still has its anchor but the three named below.
 
    - `CS/varka/VarkaCoverageSuite.scala`: `CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)` with the
      domain `l > -10000000000000000 AND l < 10000000000000000` joins "Decimal casts"; `i < d9`,
-     `CAST(y1 AS DECIMAL(5, 2)) < d9`, `CAST(s1 AS DECIMAL(7, 2)) > d9` and
-     `CAST(b AS DECIMAL(3, 2)) < d9` join "Decimal cast predicates". In `familyVerified` add
+     `CAST(y1 AS DECIMAL(5, 2)) < 1.25`, `CAST(s1 AS DECIMAL(7, 2)) > -3.50` and
+     `CAST(b AS DECIMAL(3, 2)) < 0.50` join "Decimal cast predicates". In `familyVerified` add
      `"Decimal casts" -> Proved("decimal_casts.smt2")` and the same for "Decimal cast
      predicates"; if `VarkaCoverageSuite` then fails on the two `BOOLEAN` rows, give those two
      rows `Differential` in `rowVerified`.

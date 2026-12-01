@@ -1923,10 +1923,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "half added to the magnitude, shifted by 7 and divided by 5^7, the sign put back"),
       Row("i < d9", "type coercion's int into DECIMAL(10, 0) needs no guard, ten digits holding "
         + "every int, then the widening rescale to DECIMAL(12, 2)"),
-      Row("CAST(y1 AS DECIMAL(5, 2)) < d9", "a tinyint's three digits fit three integral "
-        + "digits, so no guard: the byte widened to the long lane, times 100"),
-      Row("CAST(s1 AS DECIMAL(7, 2)) > d9", "the smallint twin, five digits into five"),
-      Row("CAST(b AS DECIMAL(3, 2)) < d9", "the condition as 1 or 0 on the long lane, times "
+      Row("CAST(y1 AS DECIMAL(5, 2)) < 1.25", "a tinyint's three digits fit three integral "
+        + "digits, so no guard: the byte widened to the long lane, times 100, compared with a "
+        + "literal"),
+      Row("CAST(s1 AS DECIMAL(7, 2)) > -3.50", "the smallint twin, five digits into five"),
+      Row("CAST(b AS DECIMAL(3, 2)) < 0.50", "the condition as 1 or 0 on the long lane, times "
         + "100"))),
 
     Family("Time arithmetic", predicates = false, Seq(

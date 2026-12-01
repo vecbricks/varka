@@ -10855,8 +10855,8 @@
     "note" : "type coercion's int into DECIMAL(10, 0) needs no guard, ten digits holding every int, then the widening rescale to DECIMAL(12, 2)",
     "verified" : "proof: decimal_casts.smt2"
   }, {
-    "sql" : "CAST(y1 AS DECIMAL(5, 2)) < d9",
-    "executable" : "CAST(y1 AS DECIMAL(5, 2)) < d9",
+    "sql" : "CAST(y1 AS DECIMAL(5, 2)) < 1.25",
+    "executable" : "CAST(y1 AS DECIMAL(5, 2)) < 1.25",
     "family" : "Decimal cast predicates",
     "form" : "predicate",
     "catalyst" : [ "Cast", "LessThan" ],
@@ -10864,11 +10864,11 @@
     "operands" : [ "Cast:byte", "Cast:dec", "LessThan:dec" ],
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "",
-    "note" : "a tinyint's three digits fit three integral digits, so no guard: the byte widened to the long lane, times 100",
+    "note" : "a tinyint's three digits fit three integral digits, so no guard: the byte widened to the long lane, times 100, compared with a literal",
     "verified" : "proof: decimal_casts.smt2"
   }, {
-    "sql" : "CAST(s1 AS DECIMAL(7, 2)) > d9",
-    "executable" : "CAST(s1 AS DECIMAL(7, 2)) > d9",
+    "sql" : "CAST(s1 AS DECIMAL(7, 2)) > -3.50",
+    "executable" : "CAST(s1 AS DECIMAL(7, 2)) > -3.50",
     "family" : "Decimal cast predicates",
     "form" : "predicate",
     "catalyst" : [ "Cast", "GreaterThan" ],
@@ -10879,8 +10879,8 @@
     "note" : "the smallint twin, five digits into five",
     "verified" : "proof: decimal_casts.smt2"
   }, {
-    "sql" : "CAST(b AS DECIMAL(3, 2)) < d9",
-    "executable" : "CAST(b AS DECIMAL(3, 2)) < d9",
+    "sql" : "CAST(b AS DECIMAL(3, 2)) < 0.50",
+    "executable" : "CAST(b AS DECIMAL(3, 2)) < 0.50",
     "family" : "Decimal cast predicates",
     "form" : "predicate",
     "catalyst" : [ "Cast", "LessThan" ],
