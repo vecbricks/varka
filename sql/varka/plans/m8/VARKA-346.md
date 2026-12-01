@@ -632,7 +632,7 @@ The owner was away and no lead could be asked; each decision below is the option
 
 ### 346b1b built: the compiler arm (1 December 2026)
 
-346b1b built on `varka-346b1b-round-arm`, PR #<n> open. `round`, `bround` and `truncate` over a
+346b1b built on `varka-346b1b-round-arm`. `round`, `bround` and `truncate` over a
 `DOUBLE` at a constant scale from 0 to 22 compile to one `RoundToScale` (`VarkaRoundingCompiler.
 toScale`); a negative scale, one above 22, a null or non-constant scale and a `FLOAT` operand
 decline by name. The family "Shortest decimal" (four coverage rows) and the four baseline
