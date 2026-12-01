@@ -182,7 +182,7 @@ Other suites read the same rows. One of them, `VarkaCoverageCompositionFuzzSuite
 over the whole table, among them that a row reads at most one of the filtered column types
 (BOOLEAN, TINYINT or SMALLINT, DECIMAL): `CAST(y1 AS DECIMAL(5, 2)) < d9` fails it and
 `CAST(y1 AS DECIMAL(5, 2)) < 1.25` does not. `dev/varka_ops/pre-pr.sh` runs its per-row tests,
-about 15 s, whenever the coverage rows change (`coverage_reader_cmd` there has the command); the
+about a minute and a half, whenever the coverage rows change (`coverage_reader_cmd` there has the command); the
 other readers run on CI.
 
 **8. Add a benchmark case,** if the function is meant to be fast: a performance claim traces to

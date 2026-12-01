@@ -194,9 +194,10 @@ suites() {
 # one of about a dozen readers (VarkaGroupingBoundSuite, VarkaFarDaySuite, the differential and
 # golden-corpus suites, ...), all still CI's; this one is run because its checks are table-wide
 # rules a new row can break whatever its kernel does. The filters pick the rule tests, the random
-# projections' and conjunctions' fuse-or-decline checks and VARKA-276's per-row kernel check:
-# about 15 s on CI. The C2 and wide random-projection kernel tests (about 90 s) stay CI's. The
-# whole suite runs instead when the branch changes it.
+# projections' and conjunctions' fuse-or-decline checks and VARKA-276's per-row kernel check.
+# The suite also runs all of its tests once in a JVM of its own, whatever the filters, so the
+# command costs about 85 s of the laptop's time end to end (339d2's run, 1 Dec 2026), most of it
+# the suite's C2 and wide random-projection kernel tests.
 coverage_reader_cmd() {
   echo "$1" | grep -qE '/VarkaCoverage(Suite|Rows)\.scala$|^sql/varka/coverage\.json$' || return 0
   echo ",$2," | grep -q ',VarkaCoverageCompositionFuzzSuite,' && return 0
