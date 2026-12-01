@@ -839,7 +839,9 @@ hand-built `Case.of`, the registry list and the lead's run.]*
 
 **Builder: Sonnet-class, on one condition: the lead's registry run below has passed.** Until
 the line "Registry run on 346b1a" below reads "passed", no builder starts 346b1a or 346b1b.
-Branch `varka-346b1a-round-node` from master. Source: `0345dd29a53` on `varka-346b3-sweeps-r`;
+**Title:** `[VARKA-346] Add the RoundToScale node, its lowering and the band's refusal`.
+**Branch:** `varka-346b1a-lead-run`, from master (the branch it merged from; this sheet first named
+`varka-346b1a-round-node`). Source: `0345dd29a53` on `varka-346b3-sweeps-r`;
 read it with `git show 0345dd29a53 -- <path>`. Short names beside `C`, `V` and `CT`: `VT` is
 `CT/varka`, `ST` is `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/
 codegen/varka`, `E` is `sql/core/src/main/java/org/apache/spark/sql/execution/varka`, `B` is

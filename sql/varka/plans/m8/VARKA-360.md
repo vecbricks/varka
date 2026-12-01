@@ -776,6 +776,27 @@ and the three pieces of 360a (11.1), then applied to master once those merged (#
   that a rescaling cast under `CAST(... AS BIGINT)` declines with the reason the uncapped sum
   gives there (row 364's integral cast), and that under a negation both fuse.
 
+### 10.7 360b1p: the product's proof and the planted middle column
+
+Built on `varka-360b1p-product-proofs` as the sheet of 16 writes it. No prediction of this row is
+scored by this part.
+
+- **The product layer** of `decimal128.smt2` (`VarkaProofFiles.decimal128Product`): `WideMul` by
+  `10^0` to `10^18`, a limb of `2^32 - 1` and `Long.MAX_VALUE`, equal to the exact signed product
+  with no sum wrapping, and the planted middle column's sum shown to wrap. The file went from 195
+  to 228 `check-sat` (33 new checks), insertions only; Z3 and cvc5 each print `228 checks` and
+  `holds`, each in a few seconds.
+- **Three tests** in `VarkaWideMulSuite`, now 5: the flags test moved from 360b1, the planted
+  middle column's test (its reference and its emitted kernel both fail where a negative operand
+  meets two large limbs, the default kernel passes) and the sharing test (the two words build one
+  set of four limb products, a tree without a product is kept, and the composite's plan is the
+  lowered graph's). `catalyst/testOnly *VarkaProofFilesSuite *VarkaWideMulSuite`: Passed: Total 6.
+- **The script** `results/VARKA-360-verify.py`: `OK: 5231755 checks, 0 failures`.
+- **The planted checks.** With `planted` fixed to `false` in `productWord`, the planted test fails
+  first at the `assertNotEquals` "planted at -1" and no other test fails; restored, the suite
+  passes. With the product proof's sign term `String sign = "0"`, the Z3 run prints FAILED lines
+  for `WideMul by <c>` that read `sat where unsat was expected`.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New section, written on 28 November 2026 by a planner that built nothing. Sections 0 to 10 above
@@ -872,7 +893,7 @@ do not wait on it go ahead. Nothing is built against an unmerged branch.
 
 0. **The lead's merges.** #1799 (`varka-360a-spike`), then the pull requests of
    `varka-360a-sums` and `varka-360a-bigint-cast`, in that order. And row 697's #1798 (the
-   long-lane chain cap, branch `varka-long-lane-chain-cap`, built, not merged), any time before
+   long-lane chain cap, branch `varka-long-lane-chain-cap`, merged), any time before
    step 8.
 1. **360b1** (the lead). Waits on nothing; it can start before step 0 ends.
 2. **360b1p**. Waits on 360b1 and on the three merges of step 0: both edit
@@ -1291,7 +1312,8 @@ option matrix, and `dev/varka_ops/pre-pr.sh` the local check before the push:
 #### 360s: the runner's reading of the spike, and the carry rule
 
 Title: `[VARKA-360] Record the wide sum spike's EPYC 7763 reading and fix the carry form`.
-Branch `varka-360s-spike-runner`.
+Branch `varka-360s-spike-runner`, from master once the lead has downloaded the two runs (no
+branch line for the task script until then, as for 360e).
 
 - **B0.** `git log --oneline origin/master | grep -c '#1799'` prints 1.
   `ls sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-results.txt`
@@ -1327,8 +1349,8 @@ Branch `varka-360s-spike-runner`.
 
 #### 360b1: `WordConst`, `WideMul`, `VarkaDecimalLowering` (full strength)
 
-Title: `[VARKA-360] Multiply a long by a long into 128 bits as a lowered limb network`.
-Branch `varka-360b1-widemul`. Source of every file below:
+**Title:** `[VARKA-360] Multiply two 64-bit lanes into 128 bits for wide decimals`.
+**Branch:** `varka-360b1-widemul`, from master. Source of every file below:
 `git -C /home/max/proj/vecbricks-varka show varka-360b-widemul:<path>`, and its change against
 its base, `git diff 73a64c3333e varka-360b-widemul -- <path>`.
 
@@ -1593,8 +1615,8 @@ of step 0 of 11.2's chain (#1799, `varka-360a-sums`, `varka-360a-bigint-cast`): 
 
 #### 360b2: the rescales up of class U, and the infallible rescaling casts
 
-Title: `[VARKA-360] Fuse decimal sums of two scales and the widening casts that rescale`.
-Branch `varka-360b2-rescales`. Hunks to read first:
+**Title:** `[VARKA-360] Fuse decimal sums of two scales and the widening casts that rescale`.
+**Branch:** `varka-360b2-rescale-m`, from master after 360b1 merged. Hunks to read first:
 `git diff varka-360b-widemul varka-360b2-rescale -- <DC>` (the old part), then apply by hand:
 the compiler changed under it in 360a.
 
@@ -1786,8 +1808,9 @@ the compiler changed under it in 360a.
 
 #### 360c1: class K at one scale (full strength)
 
-Title: `[VARKA-360] Fuse a decimal sum capped at 38 digits, its overflow a null or a decline`.
-Branch `varka-360c1-capped-sum`.
+**Title:** `[VARKA-360] Fuse a capped decimal sum, its overflow a null or a declined batch`.
+**Branch:** `varka-360c1-capped-sum-m`, from master after 360b2 merged. Built by the lead on
+29 November 2026.
 
 What makes it full strength: it is the first decimal value that can be null where its operands
 are not, so every reader of validity must be found and held; and it is the first use of a
@@ -1972,8 +1995,9 @@ handles in both bodies and with `validityByBitmap` off.
 
 #### 360c2: class K over a rescaled operand
 
-Title: `[VARKA-360] Guard the rescale of a capped decimal sum's operand`.
-Branch `varka-360c2-capped-rescale`.
+**Title:** `[VARKA-360] Guard the rescale of a capped decimal sum's operand`.
+**Branch:** `varka-360c2-capped-rescale`, from master after 360c1 merged. Row 697's chain
+cap (`varka-long-lane-chain-cap`, #1798) has merged.
 
 - **B0**, on master after 360b2, 360c1 and row 697: `grep -c 'cappedKeepingScale(' DC` prints
   at least 3; `grep -c 'longTimesTwoWords(' DC` prints at least 3; `grep -c 'chainCapLongBits'
@@ -2056,8 +2080,8 @@ Branch `varka-360c2-capped-rescale`.
 
 #### 360d: the measurement
 
-Title: `[VARKA-360] Measure the wide decimal sums against the baseline on the EPYC 7763`.
-Branch `varka-360d-measure`.
+**Title:** `[VARKA-360] Measure the wide decimal sums against the baseline on the EPYC 7763`.
+**Branch:** `varka-360d-measure`, from master after 360c2 merged.
 
 - **The lead's step:** dispatch `benchmark.yml` on vecbricks/varka for
   `*.VarkaDecimalBaselineBenchmark`, `jdk=25`, `expected-cpu="AMD EPYC 7763"`, once alone and
