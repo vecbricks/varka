@@ -17,8 +17,9 @@
 #
 """A spike arm against another, by the house's band of 1.3 (VARKA-360.md 11.3 decision 1).
 
-  python3 arm_rule.py <results file> "<arm A>" "<arm B>"           the rule
-  python3 arm_rule.py --record <results file> "<arm A>" "<arm B>"  a reading that decides nothing
+  python3 VARKA-360-arm-rule.py <results file> "<arm A>" "<arm B>"   the rule
+  python3 VARKA-360-arm-rule.py --record <results file> "<arm A>" "<arm B>"
+      a reading that decides nothing
 
 The rule reads one file of VarkaDecimalPairSpikeBenchmark from the EPYC 7763 runner at 256 bits
 and nothing else. It refuses (exit status 2, no VERDICT line) a file whose title line is not
@@ -56,6 +57,9 @@ for line in lines:
     if m and rung is not None and m.group(2) in (arm_a, arm_b):
         blocks[-1][(rung, m.group(1), m.group(2))] = float(m.group(3))
 blocks = [b for b in blocks if b]
+if not blocks:
+    print(f"REFUSED: {path} has no line with the arms {arm_a!r} or {arm_b!r}")
+    sys.exit(2)
 if not record:
     why = None
     if len(titles) != 1 or not titles[0].startswith("decimal lane pair hand loops at 256 bits"):
@@ -75,6 +79,10 @@ for n, rate in enumerate(blocks):
             print(f"block {n} {r:>8} rows  {loop:<52} {arm_b} / {arm_a} = {cells[-1]:.4f}")
     if not cells:
         print(f"REFUSED: block {n} of {path} has no loop with both arms")
+        sys.exit(2)
+    if not record and len(cells) != 9:
+        # 11.3 decision 1 reads nine cells: loops 8, 9 and 10 at three rungs.
+        print(f"REFUSED: block {n} of {path} has {len(cells)} cells, not the rule's nine")
         sys.exit(2)
     b_ahead = sum(c >= 1.3 for c in cells)
     a_ahead = sum(c <= 1 / 1.3 for c in cells)
