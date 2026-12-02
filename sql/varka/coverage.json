@@ -10687,6 +10687,18 @@
     "note" : "the unscaled long divided by 10^2, truncating toward zero as Decimal.toLong does, one constant division",
     "verified" : "differential"
   }, {
+    "sql" : "CAST(d9 AS DOUBLE)",
+    "executable" : "CAST(d9 AS DOUBLE)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>double:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "",
+    "note" : "the unscaled long as a double and one division by 10^2, both exact for nine digits, which fit the target's significand (VARKA-350)",
+    "verified" : "differential"
+  }, {
     "sql" : "CAST(d16s9 AS BIGINT)",
     "executable" : "CAST(d16s9 AS BIGINT)",
     "family" : "Decimal casts",

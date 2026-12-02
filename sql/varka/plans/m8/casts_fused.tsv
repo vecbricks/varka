@@ -132,7 +132,7 @@ dec	bigint	DECIMAL(20,0)	BIGINT	declined	declined	declined
 dec	float	DECIMAL(10,2)	FLOAT	declined	declined	declined
 dec	float	DECIMAL(30,4)	FLOAT	declined	declined	declined
 dec	float	DECIMAL(20,0)	FLOAT	declined	declined	declined
-dec	double	DECIMAL(10,2)	DOUBLE	declined	declined	declined
+dec	double	DECIMAL(10,2)	DOUBLE	fused	fused	fused
 dec	double	DECIMAL(30,4)	DOUBLE	declined	declined	declined
 dec	double	DECIMAL(20,0)	DOUBLE	declined	declined	declined
 dec	dec	DECIMAL(10,2)	DECIMAL(30,4)	fused	fused	fused

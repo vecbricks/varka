@@ -102,8 +102,8 @@ VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(4,0)	DECIMAL(4,0)	legacy	fused
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(4,2)	DECIMAL(3,1)	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(4,2)	DECIMAL(3,2)	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	dec	DECIMAL(5,2)	DECIMAL(3,2)	legacy	fused	
-VarkaCastWithAnsiOffSuite	dec	double	DECIMAL(10,0)	DOUBLE	legacy	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
-VarkaCastWithAnsiOffSuite	dec	double	DECIMAL(2,1)	DOUBLE	legacy	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
+VarkaCastWithAnsiOffSuite	dec	double	DECIMAL(10,0)	DOUBLE	legacy	fused	
+VarkaCastWithAnsiOffSuite	dec	double	DECIMAL(2,1)	DOUBLE	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	double	DECIMAL(20,5)	DOUBLE	legacy	declined	a cast of a decimal wider than 18 digits to a floating type is row 364's
 VarkaCastWithAnsiOffSuite	dec	double	DECIMAL(38,18)	DOUBLE	legacy	declined	a cast of a decimal wider than 18 digits to a floating type is row 364's
 VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(10,1)	INTERVAL HOUR	ansi	declined	unsupported expression
@@ -113,8 +113,8 @@ VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(10,6)	INTERVAL DAY TO SECOND	ansi	decli
 VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(18,6)	INTERVAL HOUR TO SECOND	ansi	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(6,0)	INTERVAL SECOND	ansi	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	dec	dt	DECIMAL(8,2)	INTERVAL MINUTE	ansi	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	dec	float	DECIMAL(10,0)	FLOAT	legacy	declined	a BIGINT conversion to FLOAT at an unknown emit level, which may be a host's without AVX512DQ (row 343)
-VarkaCastWithAnsiOffSuite	dec	float	DECIMAL(2,1)	FLOAT	legacy	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
+VarkaCastWithAnsiOffSuite	dec	float	DECIMAL(10,0)	FLOAT	legacy	fused	
+VarkaCastWithAnsiOffSuite	dec	float	DECIMAL(2,1)	FLOAT	legacy	fused	
 VarkaCastWithAnsiOffSuite	dec	float	DECIMAL(20,5)	FLOAT	legacy	declined	a cast of a decimal wider than 18 digits to a floating type is row 364's
 VarkaCastWithAnsiOffSuite	dec	float	DECIMAL(38,18)	FLOAT	legacy	declined	a cast of a decimal wider than 18 digits to a floating type is row 364's
 VarkaCastWithAnsiOffSuite	dec	int	DECIMAL(10,0)	INT	legacy	fused	
@@ -427,8 +427,8 @@ VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(38,18)	DECIMAL(10,0)	ansi	declined	a ca
 VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(38,18)	DECIMAL(20,5)	ansi	declined	a cast, a negation, a choice or a pick over decimals wider than 18 digits is rows 350, 359 and 363's
 VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(38,18)	DECIMAL(38,18)	ansi	fused	
 VarkaCastWithAnsiOnSuite	dec	dec	DECIMAL(5,2)	DECIMAL(3,2)	ansi	fused	
-VarkaCastWithAnsiOnSuite	dec	double	DECIMAL(10,0)	DOUBLE	ansi	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
-VarkaCastWithAnsiOnSuite	dec	double	DECIMAL(2,1)	DOUBLE	ansi	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
+VarkaCastWithAnsiOnSuite	dec	double	DECIMAL(10,0)	DOUBLE	ansi	fused	
+VarkaCastWithAnsiOnSuite	dec	double	DECIMAL(2,1)	DOUBLE	ansi	fused	
 VarkaCastWithAnsiOnSuite	dec	double	DECIMAL(20,5)	DOUBLE	ansi	declined	a cast of a decimal wider than 18 digits to a floating type is row 364's
 VarkaCastWithAnsiOnSuite	dec	double	DECIMAL(38,18)	DOUBLE	ansi	declined	a cast of a decimal wider than 18 digits to a floating type is row 364's
 VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(10,1)	INTERVAL HOUR	ansi	declined	unsupported expression
@@ -438,8 +438,8 @@ VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(10,6)	INTERVAL DAY TO SECOND	ansi	declin
 VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(18,6)	INTERVAL HOUR TO SECOND	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(6,0)	INTERVAL SECOND	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	dec	dt	DECIMAL(8,2)	INTERVAL MINUTE	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	dec	float	DECIMAL(10,0)	FLOAT	ansi	declined	a BIGINT conversion to FLOAT at an unknown emit level, which may be a host's without AVX512DQ (row 343)
-VarkaCastWithAnsiOnSuite	dec	float	DECIMAL(2,1)	FLOAT	ansi	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
+VarkaCastWithAnsiOnSuite	dec	float	DECIMAL(10,0)	FLOAT	ansi	fused	
+VarkaCastWithAnsiOnSuite	dec	float	DECIMAL(2,1)	FLOAT	ansi	fused	
 VarkaCastWithAnsiOnSuite	dec	float	DECIMAL(20,5)	FLOAT	ansi	declined	a cast of a decimal wider than 18 digits to a floating type is row 364's
 VarkaCastWithAnsiOnSuite	dec	float	DECIMAL(38,18)	FLOAT	ansi	declined	a cast of a decimal wider than 18 digits to a floating type is row 364's
 VarkaCastWithAnsiOnSuite	dec	int	DECIMAL(1,0)	INT	ansi	fused	
@@ -690,8 +690,8 @@ VarkaTryCastSuite	dec	dec	DECIMAL(38,18)	DECIMAL(10,0)	try	declined	a cast, a ne
 VarkaTryCastSuite	dec	dec	DECIMAL(38,18)	DECIMAL(20,5)	try	declined	a cast, a negation, a choice or a pick over decimals wider than 18 digits is rows 350, 359 and 363's
 VarkaTryCastSuite	dec	dec	DECIMAL(38,18)	DECIMAL(38,18)	try	fused	
 VarkaTryCastSuite	dec	dec	DECIMAL(5,2)	DECIMAL(3,2)	try	fused	
-VarkaTryCastSuite	dec	double	DECIMAL(10,0)	DOUBLE	try	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
-VarkaTryCastSuite	dec	double	DECIMAL(2,1)	DOUBLE	try	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
+VarkaTryCastSuite	dec	double	DECIMAL(10,0)	DOUBLE	try	fused	
+VarkaTryCastSuite	dec	double	DECIMAL(2,1)	DOUBLE	try	fused	
 VarkaTryCastSuite	dec	double	DECIMAL(20,5)	DOUBLE	try	declined	a cast of a decimal wider than 18 digits to a floating type is row 364's
 VarkaTryCastSuite	dec	double	DECIMAL(38,18)	DOUBLE	try	declined	a cast of a decimal wider than 18 digits to a floating type is row 364's
 VarkaTryCastSuite	dec	dt	DECIMAL(10,1)	INTERVAL HOUR	ansi	declined	unsupported expression
@@ -701,8 +701,8 @@ VarkaTryCastSuite	dec	dt	DECIMAL(10,6)	INTERVAL DAY TO SECOND	ansi	declined	unsu
 VarkaTryCastSuite	dec	dt	DECIMAL(18,6)	INTERVAL HOUR TO SECOND	ansi	declined	unsupported expression
 VarkaTryCastSuite	dec	dt	DECIMAL(6,0)	INTERVAL SECOND	ansi	declined	unsupported expression
 VarkaTryCastSuite	dec	dt	DECIMAL(8,2)	INTERVAL MINUTE	ansi	declined	unsupported expression
-VarkaTryCastSuite	dec	float	DECIMAL(10,0)	FLOAT	try	declined	a BIGINT conversion to FLOAT at an unknown emit level, which may be a host's without AVX512DQ (row 343)
-VarkaTryCastSuite	dec	float	DECIMAL(2,1)	FLOAT	try	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
+VarkaTryCastSuite	dec	float	DECIMAL(10,0)	FLOAT	try	fused	
+VarkaTryCastSuite	dec	float	DECIMAL(2,1)	FLOAT	try	fused	
 VarkaTryCastSuite	dec	float	DECIMAL(20,5)	FLOAT	try	declined	a cast of a decimal wider than 18 digits to a floating type is row 364's
 VarkaTryCastSuite	dec	float	DECIMAL(38,18)	FLOAT	try	declined	a cast of a decimal wider than 18 digits to a floating type is row 364's
 VarkaTryCastSuite	dec	int	DECIMAL(1,0)	INT	try	fused	
