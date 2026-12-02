@@ -978,10 +978,12 @@ targets are built. The builder's own emit lines: `CAST(x AS DOUBLE)` over `dec9s
 
 - The conversion declines at the unknown emit level, which is what a session has unless
   `spark.sql.codegen.varka.emit.useAVX` names the host's (`-2`) or a level. So the three coverage
-  rows the sheet adds cannot compile in `VarkaCoverageSuite`, which compiles at the defaults, as its
-  note on the `BIGINT` casts of the floating family says; the rows are not added, and a note in the
-  decimal casts family says so. `VarkaDecimalCastQuerySuite`'s two tests pin
-  `useAVX=2` with `withBothConf`, so they run on every host.
+  rows the sheet adds cannot compile there, as its note on the `BIGINT` casts of the floating
+  family says; when this part was built `VarkaCoverageSuite` compiled at the defaults and the rows
+  were not added. 343L's credited level has since let `CAST(d9 AS DOUBLE)` join the decimal casts
+  family: the census refuses the fused pair without a row, and the width audit records the three
+  declines. `VarkaDecimalCastQuerySuite`'s two tests pin `useAVX=2` with `withBothConf`, so they
+  run on every host.
 - For the same reason `VarkaDecimalBaselineBenchmark.sections` takes a second argument, whether
   the session's level admits a `BIGINT` conversion, as `VarkaFloatingCastBaselineBenchmark` does
   (and reuses its `fusesLongCasts`); `DECIMAL(9, 2) CAST(x AS DOUBLE)` is `fused` where it holds
