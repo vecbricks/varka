@@ -1505,10 +1505,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("truncate(s1, -2)"))),
     // The math functions (VARKA-345, VARKA-356, VARKA-357, VARKA-358), exact by default: each
     // lane is passed to the scalar method Spark's generated code calls, so the bits are that
-    // method's on this host - Math's for sin, cos, tan, cbrt, sinh, cosh and tanh, which the
-    // running JVM may answer as fdlibm or as the host's own routine, StrictMath's for asin, acos
-    // and atan, which Math delegates to, and for the exponentials and logarithms, which Spark's
-    // code names - and the work around the call stays in the kernel.
+    // method's on this host - Math's for sin, cos, tan, asin, acos, atan, cbrt, sinh, cosh and
+    // tanh, which the running JVM may answer as fdlibm or as the host's own routine, and
+    // StrictMath's for the exponentials and logarithms, which Spark's code names - and
+    // the work around the call stays in the kernel.
     Family("Math functions", predicates = false, Seq(
       Row("sin(x)", "exact: a per-lane Math.sin call, the host's answer as Spark's",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.SIN)))),
@@ -1516,15 +1516,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.COS)))),
       Row("tan(x)", "exact: a per-lane Math.tan call",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.TAN)))),
-      Row("asin(x)", "exact: a per-lane StrictMath.asin call, which Math.asin delegates to",
-        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.ASIN)))),
-      Row("acos(x)", "exact: a per-lane StrictMath.acos call",
-        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.ACOS)))),
-      Row("atan(x)", "exact: a per-lane StrictMath.atan call",
-        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.ATAN)))),
+      Row("asin(x)", "exact: a per-lane Math.asin call, as Spark's code makes",
+        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ASIN)))),
+      Row("acos(x)", "exact: a per-lane Math.acos call, as Spark's code makes",
+        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ACOS)))),
+      Row("atan(x)", "exact: a per-lane Math.atan call, as Spark's code makes",
+        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ATAN)))),
       Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
         + "a -0.0 operand +0.0 before the call",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ATAN2)))),
+
       Row("sec(x)", "1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine "
         + "is an infinity and no null", math = Some(MathCell(exactForms(2)))),
       Row("csc(x)", "1 / Math.sin(x): csc(0.0) is +inf and csc(-0.0) -inf",

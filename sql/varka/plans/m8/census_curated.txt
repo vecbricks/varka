@@ -64,11 +64,11 @@ or|bool|bool|bool|done|331,27|fused as a condition, over a BOOLEAN column too (3
 abs|NUM,IVL|same|byte,short,int,bigint,ym,dt,float,double,dec^|semantics|330,104,103,342,348,359,621|the minimum value overflows: wraps or throws; not for dec, whose unscaled value within 18 digits is never the minimum: dec to precision 18 fuses under a comparison or a null test (348) and as an output (348b), and counts fused with 359 (2.8)
 greatest|ALL|same|int,date,bigint,time,ym,dt,byte,short,ntz,float,double,dec^|semantics|341,348,359,329|NaN is the greatest float; dec to precision 18 fuses at every scale under a comparison or a null test (348) and as an output (348b), and past 18 digits at one scale over the lane pair, as an output too (359b), and counts fused with 360 and 363 (2.8)
 least|ALL|same|int,date,bigint,time,ym,dt,byte,short,ntz,float,double,dec^|semantics|341,348,359,329|NaN is the greatest float; dec to precision 18 fuses at every scale under a comparison or a null test (348) and as an output (348b), and counts fused with 359, 360 and 363 (2.8)
-acos|double|double|double|done|356|exact: a per-lane StrictMath.acos call (VARKA-356)
+acos|double|double|double|done|356|exact: a per-lane Math.acos call, as Spark's code makes (VARKA-356)
 acosh|double|double||ulp|367,357|Spark's log-and-sqrt formula over StrictMath.log
-asin|double|double|double|done|356|exact: a per-lane StrictMath.asin call, which Math.asin delegates to (VARKA-356)
+asin|double|double|double|done|356|exact: a per-lane Math.asin call, as Spark's code makes (VARKA-356)
 asinh|double|double||ulp|367,357|Spark's log-and-sqrt formula over StrictMath.log
-atan|double|double|double|done|356|exact: a per-lane StrictMath.atan call (VARKA-356)
+atan|double|double|double|done|356|exact: a per-lane Math.atan call, as Spark's code makes (VARKA-356)
 atan2|double|double|double|done|356|exact: a per-lane Math.atan2 call over y + 0.0 and x + 0.0, as Spark writes it (VARKA-356)
 atanh|double|double||ulp|367,357|Spark's formula over StrictMath.log
 bround|NUM|same|byte,short,int,bigint|semantics|344,346,351,363|HALF_EVEN; integral and decimal are semantics, double as round (346); bigint fused at a scale of 0 or more only, a negative scale is 344a3

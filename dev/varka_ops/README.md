@@ -18,7 +18,9 @@ arguments.
    branch touches (the engine for its tests; catalyst for its tests; catalyst and sql for
    catalyst's or the engine's main code or a build file; sql for `sql/core/src`) and `testOnly`,
    once, under the defaults, of the suites it adds or changes and of those the push check's R1
-   and R2 choose. Plain sbt runs them without the matrix runner's memory sanitizer and
+   and R2 choose, and, when it changes the coverage rows, of the per-row tests of
+   `VarkaCoverageCompositionFuzzSuite` (the full gate runs those too, as its step 4c).
+   Plain sbt runs them without the matrix runner's memory sanitizer and
    both-bodies check, which CI's runs keep. It regenerates nothing: when the branch changes an
    input of the generated files, it names `dev/varka_regen_generated.sh --all` as the command to
    run if CI's Build reports them stale, and the subject its commit takes so that the review

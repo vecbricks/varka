@@ -806,9 +806,10 @@ public record VarkaEmitOptions(
     CANONICAL_ZERO_DROPPED,
     /**
      * A math function's per-lane call of the other class's method, {@code StrictMath.sin} for
-     * Spark's {@code Math.sin} and {@code Math.asin} for {@code StrictMath.asin}: on x86 the
-     * first differs from Spark's answer for {@code sin}, {@code cos} and {@code tan} on thousands
-     * of inputs in a million, and the second never does, since {@code Math} delegates there.
+     * Spark's {@code Math.sin} and {@code StrictMath.asin} for Spark's {@code Math.asin}: on x86
+     * the first differs from Spark's answer for {@code sin}, {@code cos} and {@code tan} on
+     * thousands of inputs in a million, and the second never does on JDK 25, where {@code Math}
+     * delegates to {@code StrictMath} for {@code asin}, {@code acos} and {@code atan}.
      */
     MATH_OTHER_CLASS,
     /**
