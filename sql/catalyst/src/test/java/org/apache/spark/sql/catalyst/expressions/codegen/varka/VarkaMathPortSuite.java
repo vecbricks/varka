@@ -21,14 +21,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Method;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -568,7 +566,7 @@ public final class VarkaMathPortSuite {
         }
       }
       var sb = new StringBuilder("VARKA-716 EVIDENCE ").append(fn).append('\n');
-      sb.append("cpu: ").append(cpuModel()).append('\n');
+      sb.append("cpu: ").append(VarkaRow716Host.cpuModel()).append('\n');
       sb.append("java.vm.version: ").append(System.getProperty("java.vm.version")).append('\n');
       sb.append("jvm arguments: ")
           .append(ManagementFactory.getRuntimeMXBean().getInputArguments()).append('\n');
@@ -597,19 +595,6 @@ public final class VarkaMathPortSuite {
           .append(kernel == null ? "" : Base64.getEncoder().encodeToString(kernel.bytes()))
           .append('\n');
       return sb.append("VARKA-716 END ").append(fn).toString();
-    }
-
-    private static String cpuModel() {
-      try {
-        for (String line : Files.readAllLines(Path.of("/proc/cpuinfo"))) {
-          if (line.startsWith("model name")) {
-            return line.substring(line.indexOf(':') + 1).strip();
-          }
-        }
-      } catch (IOException | RuntimeException e) {
-        // no /proc/cpuinfo here: the architecture below names the host
-      }
-      return System.getProperty("os.arch");
     }
 
     @Override
@@ -730,6 +715,7 @@ public final class VarkaMathPortSuite {
   @Test
   @DisplayName("each port's kernel answers StrictMath's and vfdlibm's bits on every sampled input")
   void sampledDifferential() {
+    assumeTrue(!VarkaRow716Host.skip(portBase()), VarkaRow716Host.MESSAGE);
     for (Fn fn : FUNCTIONS) {
       var firstFew = new ArrayList<String>();
       long n;
@@ -1107,8 +1093,12 @@ public final class VarkaMathPortSuite {
       listed.addAll(fn.faults());
       plantedFaultsAreCaught(fn);
     }
-    // Each fault is built into some port: one a port's list left out would go unseen.
-    assertEquals(EnumSet.complementOf(EnumSet.of(VarkaMathPort.Fault.NONE)), listed);
+    // Each fault is built into some port: one a port's list left out would go unseen. The two
+    // guard faults are pow's, listed by VarkaPowPortSuite, whose binary port this suite's unary
+    // Fn does not take.
+    assertEquals(EnumSet.complementOf(EnumSet.of(VarkaMathPort.Fault.NONE,
+        VarkaMathPort.Fault.GUARD_ADMITS_NEGATIVE_X,
+        VarkaMathPort.Fault.GUARD_MISSES_SUBNORMAL)), listed);
   }
 
   private static void plantedFaultsAreCaught(Fn fn) {

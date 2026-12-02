@@ -587,7 +587,8 @@ is not on master. A part that lands a branch's code brings that branch's paragra
    decided below from committed readings or from counts, and `varka-362-spike` carries four
    unfixed findings (its gate arms time the wrong thing, `decimal-chain.md` section 2). The
    readings used, AMD EPYC 7763, ns a row, in L2 to past L3
-   (`sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-results.txt`):
+   (`sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-results.txt`
+   as committed at `9c9f6ef5895`):
    form C under `TWOS` 5.4 to 5.6 against the scalar loop's 7.1 to 10.9, and the product's check
    0.8 to 1.0 against 2.1 to 6.2. Spark's row path pays 499.7 ns a row for
    `DECIMAL(38, 2) x * w as a value` and 372.1 for `DECIMAL(20, 2) x * y as a value, y a

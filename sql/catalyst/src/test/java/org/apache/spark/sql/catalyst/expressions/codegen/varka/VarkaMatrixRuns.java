@@ -299,6 +299,36 @@ public final class VarkaMatrixRuns {
   static final int FALLBACK_USE_AVX = 2;
 
   /**
+   * The emit level the generated records that credit a fused form are written at
+   * ({@code casts_fused.tsv}, {@code casts_suites.tsv}, the coverage table and the census
+   * read from them), and the harnesses that hold those rows run at: the level an x86
+   * session without AVX512DQ resolves to at a 256-bit species, as the runners' EPYC 7763
+   * does ({@code VarkaSessionEmit.FALLBACK_LEVEL}). A record's "fused" means fused on an
+   * x86 host at this level. The defaults' unknown level, which a session keeps on a host
+   * it cannot read, still declines a {@code BIGINT} conversion to a floating lane
+   * (`VARKA-343.md` A.4.5, part 343L). Production code does not read it.
+   */
+  public static final int CREDIT_USE_AVX = FALLBACK_USE_AVX;
+
+  /**
+   * {@code options} at {@link #CREDIT_USE_AVX} where they name no level, and unchanged
+   * where they name one (a matrix configuration of {@code useAVX}).
+   */
+  public static VarkaEmitOptions credited(VarkaEmitOptions options) {
+    return options.levelUnknown() ? options.withUseAVX(CREDIT_USE_AVX) : options;
+  }
+
+  /** The defaults at {@link #CREDIT_USE_AVX}: what the records compile under. */
+  public static final VarkaEmitOptions CREDIT = credited(VarkaEmitOptions.DEFAULTS);
+
+  /**
+   * Whether {@code reason} is the kernel plan's refusal of a conversion at the unknown level.
+   */
+  public static boolean isUnknownLevelDecline(String reason) {
+    return reason.contains("at an unknown emit level");
+  }
+
+  /**
    * {@code options} as the compiler and the emitter can tell them apart. {@code useAVX} reaches
    * them through two predicates of the level: {@link VarkaEmitOptions#convertsFallBack}, which
    * picks the 64-bit constant division's form and a {@code BIGINT} conversion's AVX2 form and so
