@@ -183,3 +183,33 @@ under `useAVX=3`, the test passed too. 716b records the next natural failure (3.
 sampled differential keeps failing as before and, on a mismatch, prints one block between
 `VARKA-716 EVIDENCE <fn>` and `VARKA-716 END <fn>` (3.1b). A planted wrong lane (draw 1, batch 3,
 lane 0) printed one block whose re-runs read right; the clean suite printed none.
+
+*2 December 2026: 716b's record catches two failures.* The option matrices of 1 December failed
+this differential in several bins; two printed 716b's block (the runs' artifacts carry them):
+
+| run | bin | host | the record |
+|---|---|---|---|
+| MaxGekk/spark 46595029738, #1917 | b185 | AMD EPYC 9V74, 8 double lanes | `sinh`: 75 mismatches, the first in draw 3 batch 246 |
+| MaxGekk/spark 46583575043, #1920 | b191 | AMD EPYC 9V74, 8 double lanes | `sinh`: 52 mismatches, the first in draw 3 |
+
+Every recorded lane prints `rerun1=true rerun2=true`: run again at once on the same inputs, each
+lane answered `StrictMath`'s and vfdlibm's bits. Each block also lists the kernel's class
+compiling during the run, `loopDense0` by OSR at level 3 and again at level 4. The same test
+failed in three more bins that day (b169 of #1907, b168 of #1924 and b190 of #1912), whose heads
+predate 716b and so print only the mismatch counts.
+
+So the wrong answers belong to one intermediate state of the kernel's code, not to a wrong
+emission: 716a's 336 isolated runs, 19 of them on this CPU model, passed, and at eight lanes the
+emitter writes the same kernel on every host.
+
+*The exclusion* (2 December 2026, the owner's word of that day: "exclude them"): until 716c names
+the cause, the three port differentials, `VarkaMathPortSuite.sampledDifferential`,
+`VarkaMathExactSuite.portSampledDifferential` and `VarkaPowPortSuite.sampledDifferential`, skip
+themselves at eight double lanes on the AMD EPYC 9V74 through `VarkaRow716Host`, an `assumeTrue`
+naming this row (branch `varka-716-host-skip`, not a part id: 716c stays the fix). The lanes it
+reads are the kernel's own, `lanesOverride` or the JVM's preferred species, so a bin that bakes
+another count runs its differential. A skipped test records as `*` in the reach line, so where
+the Build records on that host a bin on another CPU runs the differential under every
+configuration; the suite takes 30.8 s by `results/suite-times.tsv`, and the differential most of
+it. The ports' flags are off, so no production path reaches these kernels there, and 357b6 and
+358f5 stay held (8).
