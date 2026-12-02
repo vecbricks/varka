@@ -284,11 +284,11 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 
 | Type | Lanes | Entries | Fused | In part | Left, by need | Declined | Coverage rows |
 | :--- | :--- | ---: | ---: | ---: | :--- | ---: | :--- |
-| `BooleanType` (`bool`) | bitmap | 41 | 31 | 2 | plumbing 4, semantics 4 | 0 | 43 |
-| `ByteType` (`byte`) | BYTE, INT | 77 | 54 | 2 | plumbing 4, semantics 17 | 0 | 62 |
-| `ShortType` (`short`) | SHORT, INT | 77 | 54 | 2 | plumbing 4, semantics 17 | 0 | 60 |
-| `IntegerType` (`int`) | INT | 92 | 68 | 2 | plumbing 4, semantics 18 | 0 | 141 |
-| `LongType` (`bigint`) | LONG | 87 | 64 | 3 | plumbing 5, semantics 15 | 0 | 108 |
+| `BooleanType` (`bool`) | bitmap | 41 | 31 | 3 | plumbing 4, semantics 3 | 0 | 44 |
+| `ByteType` (`byte`) | BYTE, INT | 77 | 54 | 3 | plumbing 4, semantics 16 | 0 | 63 |
+| `ShortType` (`short`) | SHORT, INT | 77 | 54 | 3 | plumbing 4, semantics 16 | 0 | 61 |
+| `IntegerType` (`int`) | INT | 92 | 68 | 3 | plumbing 4, semantics 17 | 0 | 142 |
+| `LongType` (`bigint`) | LONG | 87 | 64 | 3 | plumbing 5, semantics 15 | 0 | 109 |
 | `FloatType` (`float`) | FLOAT | 68 | 38 | 2 | plumbing 5, semantics 23 | 0 | 66 |
 | `DoubleType` (`double`) | DOUBLE | 104 | 69 | 2 | plumbing 4, semantics 24, ulp 5 | 0 | 102 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 36 | plumbing 3, semantics 25 | 3 | 134: 91 to precision 18, 43 at precision 19 to 38 |
@@ -341,7 +341,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `byte` | fused | = | fused | fused | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
 | `short` | fused | fused | = | fused | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
-| `bigint` | fused | fused | fused | fused | = | declined | declined | 3 of 4 |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 3 of 4 |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
 | `dec` | 1 of 4 | 1 of 4 | 1 of 4 | 1 of 4 | 1 of 4 | declined | declined | 3 of 12 |  |  |  | declined | declined |
@@ -378,7 +378,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `byte` | fused | = | fused | fused | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
 | `short` | fused | fused | = | fused | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
-| `bigint` | fused | fused | fused | fused | = | declined | declined | 3 of 4 |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 3 of 4 |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
 | `dec` | 1 of 4 | 1 of 4 | 1 of 4 | 1 of 4 | 1 of 4 | declined | declined | 3 of 12 |  |  |  | declined | declined |
@@ -415,7 +415,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `byte` | fused | = | fused | fused | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
 | `short` | fused | fused | = | fused | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
-| `bigint` | fused | fused | fused | fused | = | declined | declined | 3 of 4 |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 3 of 4 |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
 | `dec` | 1 of 4 | 1 of 4 | 1 of 4 | 1 of 4 | 1 of 4 | declined | declined | 3 of 12 |  |  |  | declined | declined |
@@ -1766,7 +1766,7 @@ operands (a row counts once for each type it reads):
 <!-- BEGIN generated verification counts -->
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 119 | 0 | 0 | 8 | 0 | 2 | 109 |
+| `bigint` | 121 | 0 | 0 | 8 | 0 | 2 | 111 |
 | `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
