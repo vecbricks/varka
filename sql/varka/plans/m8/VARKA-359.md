@@ -474,7 +474,8 @@ scored; and the PR build and the option matrix pass.
 to the four fast cores, both heavy locks held, canary ok) at `-XX:MaxVectorSize=64`, `32` and
 `16`, written to `sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-laptop-results.txt`
 and its `-laptop-256bit` and `-laptop-128bit` companions, each with a provenance file. The EPYC
-7763 columns are the two `-runner-epyc7763` files of #1250. The laptop's datapath is 256 bits
+7763 columns are the two `-runner-epyc7763` files of #1250, as committed at `9c9f6ef5895` (360s replaced them on 1
+December 2026). The laptop's datapath is 256 bits
 wide (`dev/varka_datapath.sh` read 512:256 as 1.14 against a 256:128 control of 2.01), so its
 512-bit column is eight long lanes issued as two 256-bit halves: double-pumped, not a wider
 machine. The canary and the datapath probe ran once, before the three widths; each width's provenance file
@@ -1228,7 +1229,7 @@ start the moment the reading lands, and refreshed on 7 November 2026 against mas
    becomes this one.
 3. **The spike's EPYC 7763 readings for 359a's two operators** (ns a row, P / A / S, from
    `sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-results.txt` and
-   its `-128bit` companion, runs 41239460136 and 41264904788 on `3acae72d6df`):
+   its `-128bit` companion, runs 41239460136 and 41264904788 on `3acae72d6df`, as committed at `9c9f6ef5895`):
 
    | width | rung | the load and its 10^38 check | `x < y` into a selection word |
    |---|---|---|---|
