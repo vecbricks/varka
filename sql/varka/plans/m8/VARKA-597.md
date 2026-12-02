@@ -98,7 +98,7 @@ run; 597a's dry run (5 item 1) checks each one.
      check's compares among them. None is refused at 256 or 512.
    - **Spike.** `VarkaDecimalPairSpikeBenchmark` at 128 bits on the EPYC 7763
      (`sql/catalyst/benchmarks/...-runner-epyc7763-128bit-results.txt`, MaxGekk/spark run
-     41264904788) has the pair's load and check alone at 135.3 ns a row in P and 1.6 in S, the
+     41264904788, as committed at `9c9f6ef5895`) has the pair's load and check alone at 135.3 ns a row in P and 1.6 in S, the
      scalar loop. The kernel costs more than the spike's loop: 435.4 ns a row for the fused
      `x < y` at `(38, 10)`, against the spike's 165.2 to 168.7 for the same compare into a word.
    - **What is directional.** "The load, not the compare" rests on the laptop's ladder (#1478's
