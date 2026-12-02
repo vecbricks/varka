@@ -99,7 +99,7 @@ public final class VarkaFamilySwitchSuite {
   private record Outcome(
       Optional<String> kernel, List<VarkaFamily> families, Optional<String> reason) {}
 
-  private static final VarkaEmitOptions OPTIONS = VarkaMatrixRuns.BASE;
+  private static final VarkaEmitOptions OPTIONS = VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE);
 
   /**
    * The families whose arm fuses nothing yet, each with an expression of the family that a row of

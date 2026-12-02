@@ -180,6 +180,7 @@ the pre-commit hook also checks. Groups below are in file order.
 * [A forked JVM keeps printing after its last marker line](sql/varka/skills/the-jit.md#a-forked-jvm-keeps-printing-after-its-last-marker-line)
 * [Watching what C2 compiled, at runtime, with no flags](sql/varka/skills/the-jit.md#watching-what-c2-compiled-at-runtime-with-no-flags)
 * [A bimodal kernel is usually the register allocator, and here is how to prove it](sql/varka/skills/the-jit.md#a-bimodal-kernel-is-usually-the-register-allocator-and-here-is-how-to-prove-it)
+* [A kernel can run twice as slowly at some stack depths on AVX2, with the same code](sql/varka/skills/the-jit.md#a-kernel-can-run-twice-as-slowly-at-some-stack-depths-on-avx2-with-the-same-code)
 * [Two things share the name `uncommon_trap`, and only one of them happened](sql/varka/skills/the-jit.md#two-things-share-the-name-uncommon_trap-and-only-one-of-them-happened)
 * [Calling into an uncompilable method costs something even when it does nothing](sql/varka/skills/the-jit.md#calling-into-an-uncompilable-method-costs-something-even-when-it-does-nothing)
 * [A hand-written comparison kernel needs every fast path the real one has](sql/varka/skills/the-jit.md#a-hand-written-comparison-kernel-needs-every-fast-path-the-real-one-has)
