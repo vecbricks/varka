@@ -1629,8 +1629,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(f AS BOOLEAN) OR f > 1.5F", "the float's test in a disjunction at its lane"))),
     // The casts to a floating type (VARKA-343): Java's primitive cast, which never raises, so
     // TRY's answer is LEGACY's. A 32-bit value beside a 64-bit one fills the low half of its
-    // species, and a narrow one is widened at its load. A BIGINT's cast is not listed: the rows
-    // compile at the defaults' unknown emit level, where the plan declines L2F and L2D.
+    // species, and a narrow one is widened at its load. A BIGINT's cast takes the exact AVX2
+    // forms at emit level 2, which the rows compile at (VarkaMatrixRuns.CREDIT, VARKA-343 part
+    // 343L), and declines at an unknown level.
     Family("Floating casts", predicates = false, Seq(
       Row("CAST(i AS FLOAT)", "rounded once to nearest, ties to even, as the JVM converts"),
       Row("try_cast(i AS FLOAT)", "the same rounding: a cast to a floating type never fails"),
@@ -1655,6 +1656,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(CAST(l AS INT) AS FLOAT)", "the bigint narrowed to INT, checked under ANSI, then "
         + "I2F, a float value in a long kernel",
         domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue}")),
+      Row("CAST(l AS DOUBLE)", "the long split into exact halves at emit level 2, one "
+        + "convertShape at level 3; declined at an unknown level"),
+      Row("CAST(l AS FLOAT)", "rounded to odd without a mask at emit level 2, one "
+        + "convertShape at level 3; declined at an unknown level"),
       // A choice's condition of the other kind than its values, crossed to their lane (2.2.1).
       Row("CASE WHEN f > 1.5F THEN i END", "the float condition crossed to the int values' lane"),
       Row("IF(i > 3, x, x2)", "the int condition crossed up to the double values by its word"),
@@ -1983,7 +1988,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           if (family.predicates) {
             // Every conjunct has to fuse, not just one: the table documents the predicate as
             // written, and a residual conjunct runs in a row filter above the Varka node.
-            VarkaExpressionCompiler.compilePredicate(expr, columns, VarkaEmitOptions.DEFAULTS,
+            VarkaExpressionCompiler.compilePredicate(expr, columns, VarkaMatrixRuns.CREDIT,
               VarkaAdmission.NO_HOST_REFUSAL).toScala match {
               case Some(p) if p.specs.asScala.forall(_.fused) => None
               case Some(p) =>
@@ -1991,10 +1996,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
               case None => Some("the predicate compiled to nothing")
             }
           } else {
-            VarkaExpressionCompiler.compile(Seq(out(expr)), columns).toScala match {
+            VarkaExpressionCompiler.compile(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT)
+              .toScala match {
               case Some(_) => None
               case None =>
-                val partial = VarkaExpressionCompiler.compilePartial(Seq(out(expr)), columns)
+                val partial = VarkaExpressionCompiler.compilePartial(Seq(out(expr)), columns,
+                  VarkaMatrixRuns.CREDIT)
                 Some(partial.map(_.declines.asScala.values.map(_.reason).mkString("; "))
                   .orElse("no entry fused"))
             }
@@ -2020,16 +2027,18 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val failures = rows.flatMap { row =>
       expressionOf(row) match {
         case _: AttributeReference =>
-          VarkaExpressionCompiler.compilePartial(Seq(out(expressionOf(row))), columns).toScala
+          VarkaExpressionCompiler.compilePartial(Seq(out(expressionOf(row))), columns,
+            VarkaMatrixRuns.CREDIT).toScala
             .map(p => s"${row.sql}: a bare column compiled to $p").toSeq
         case expr =>
-          VarkaExpressionCompiler.compile(Seq(out(expr)), columns).toScala match {
+          VarkaExpressionCompiler.compile(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT)
+            .toScala match {
             case Some(p) if p.outputs.asScala.forall(_.isInstanceOf[VarkaVectorIR.BoolOutput])
                 && p.outputTypes.asScala.forall(_ == BooleanType) => None
             case Some(p) => Some(s"${row.sql}: compiled to ${p.outputs.asScala.mkString(", ")}")
             case None => Some(s"${row.sql}: declines as an output: " +
-              VarkaExpressionCompiler.declines(Seq(out(expr)), columns).asScala.values
-                .map(_.reason).mkString("; "))
+              VarkaExpressionCompiler.declines(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT)
+                .asScala.values.map(_.reason).mkString("; "))
           }
       }
     }
@@ -2044,9 +2053,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * The guards a row's kernels carry, by name: each node the emitter refuses a batch at, by its
    * reason, and `INPUT_BOUND` where the compiler records a per-batch bound on an input column,
    * which the evaluator checks before the kernel runs (VARKA-279). Read under
-   * `VarkaEmitOptions.DEFAULTS`, the options the rest of this suite compiles under, and not the
-   * matrix's base: the table documents the engine as shipped, and a configuration that turns a
-   * check off does not take a row's domain away.
+   * `VarkaMatrixRuns.CREDIT`, the options the rest of this suite compiles under: the defaults at
+   * an x86 session's emit level (VARKA-343, part 343L), and not the matrix's base: the table
+   * documents the engine as an x86 session runs it, and a configuration that turns a check off
+   * does not take a row's domain away.
    */
   private def guardsOf(family: Family, row: Row): Seq[String] = {
     kernelsOf(family, row).flatMap { k =>
@@ -2054,19 +2064,19 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       // type can be - Spark's reader raises on it, and Spark's writer never writes one - so it
       // has no domain inside the type to name, and is left out here.
       val refusals = VarkaLoopEmitter.guardsForTest(k.outputs, k.inputOrdinals.size,
-        k.numLiterals, VarkaEmitOptions.DEFAULTS).asScala.values.map(_.reason.toString).toSeq
+        k.numLiterals, VarkaMatrixRuns.CREDIT).asScala.values.map(_.reason.toString).toSeq
         .filterNot(_ == "DECIMAL_SLOT")
       refusals ++ k.inputBounds.asScala.map(_ => "INPUT_BOUND")
     }.distinct.sorted
   }
 
   /**
-   * A row's kernels under `VarkaEmitOptions.DEFAULTS`: a predicate row's fused kernel, a
+   * A row's kernels under `VarkaMatrixRuns.CREDIT`: a predicate row's fused kernel, a
    * projection row's every kernel.
    */
   private def kernelsOf(family: Family, row: Row): Seq[CompiledVarkaProjection] = {
     val expr = expressionOf(row)
-    val options = VarkaEmitOptions.DEFAULTS
+    val options = VarkaMatrixRuns.CREDIT
     if (family.predicates) {
       VarkaExpressionCompiler.compilePredicate(expr, columns, options,
         VarkaAdmission.NO_HOST_REFUSAL).toScala.map(_.fused).toSeq
@@ -2187,7 +2197,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.COSH)
     // mathPortTanh stays off: tanh's port is Spark's bits on aarch64 alone, so on an x86 reading,
     // which the generated table is, the flag builds nothing and its row names no port arm.
-    val ports = VarkaEmitOptions.DEFAULTS.withMathPortSinh(true).withMathPortCosh(true)
+    val ports = VarkaMatrixRuns.CREDIT.withMathPortSinh(true).withMathPortCosh(true)
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
       VarkaVectorIR.childrenOf(ir).exists(holdsPort)
     val findings = families.filterNot(_.predicates).flatMap(_.rows).filter(_.math.isDefined)
@@ -2224,11 +2234,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         val expr = expressionOf(row)
         val outputs =
           if (family.predicates) {
-            VarkaExpressionCompiler.compilePredicate(expr, columns, VarkaEmitOptions.DEFAULTS,
+            VarkaExpressionCompiler.compilePredicate(expr, columns, VarkaMatrixRuns.CREDIT,
               VarkaAdmission.NO_HOST_REFUSAL).toScala.toSeq
               .flatMap(_.fused.outputs.asScala)
           } else {
-            VarkaExpressionCompiler.compilePartial(Seq(out(expr)), columns).toScala.toSeq
+            VarkaExpressionCompiler.compilePartial(Seq(out(expr)), columns,
+              VarkaMatrixRuns.CREDIT).toScala.toSeq
               .flatMap(p => (p.fused +: p.more.asScala.toSeq).flatMap(_.outputs.asScala))
           }
         outputs.foreach(walk(_, row.sql))
@@ -2252,7 +2263,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "ExtractANSIIntervalMonths" => ExtractANSIIntervalMonths(ym)
         case other => fail(s"no expression built for $other")
       }
-      VarkaExpressionCompiler.compile(Seq(out(expr)), columns).isPresent
+      VarkaExpressionCompiler.compile(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT).isPresent
     }
     assert(stillDeclining.isEmpty,
       "listed as matched-only-to-decline, but it fuses now - move it into the table:\n  " +
@@ -2311,7 +2322,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val months = GreaterThan(ExtractANSIIntervalMonths(ym), Literal(0.toByte))
     val split = And(GreaterThan(Coalesce(Seq(i, Literal(0))), Literal(0)), months)
     val specs = VarkaExpressionCompiler.explainPredicate(split, columns,
-      VarkaEmitOptions.DEFAULTS, VarkaAdmission.NO_HOST_REFUSAL).asScala
+      VarkaMatrixRuns.CREDIT, VarkaAdmission.NO_HOST_REFUSAL).asScala
     assert(specs.map(_.fused) == Seq(true, false), "the planted predicate no longer splits: " +
       specs.map(s => s"${s.fused} ${s.decline.toScala.map(_.reason)}").mkString("; "))
     val predicates = Family("Planted predicates", predicates = true, Seq(Row("i > 0"),
@@ -2385,23 +2396,27 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   // --- the two-lane census (VARKA-612) --------------------------------------------------------
 
   /**
-   * The value rows a host whose 64-bit masks fall back leaves to the row engine, one line each
-   * with its family and reason, under the defaults the table documents: every value row compiled
+   * The value rows a host whose 64-bit masks fall back leaves to the row engine by the two-lane
+   * rule, one line each with its family and reason, under the options the table documents
+   * (`VarkaMatrixRuns.CREDIT`, emit level 2): every value row compiled
    * as a projection entry with the two-lane refusal on, against the fused kernel it compiles to
    * with it off, which the first test checks. The reasoning of row 612 refuses an entry by its
-   * tree, so which rows it reaches is this file's, not a reading of the compiler's.
+   * tree, so which rows it reaches is this file's, not a reading of the compiler's. A two-lane
+   * host without AVX512DQ resolves to the unknown level, which also declines the BIGINT
+   * conversions to FLOAT and DOUBLE (VARKA-343, part 343L); that refusal is not the rule's, and
+   * the file does not list it.
    */
   private def renderTwoLaneCensus(): String = {
     val twoLane = new VarkaAdmission(java.util.Set.of(), true)
     val valueRows = families.filterNot(_.predicates).flatMap(f => f.rows.map(f -> _))
     val refused = valueRows.flatMap { case (family, row) =>
       VarkaExpressionCompiler.declines(Seq(out(expressionOf(row))), columns,
-        VarkaEmitOptions.DEFAULTS, twoLane).asScala.values.headOption
+        VarkaMatrixRuns.CREDIT, twoLane).asScala.values.headOption
         .map(d => s"${family.title}\t${row.sql}\t${d.reason}")
     }
     val header = Seq(
-      "# The coverage table's value rows a two-lane x86 host refuses as projection entries",
-      "# (VARKA-612), rendered by VarkaCoverageSuite; regenerate with",
+      "# The coverage table's value rows the two-lane rule refuses as projection entries at",
+      "# emit level 2 (VARKA-612), rendered by VarkaCoverageSuite; regenerate with",
       "#   VARKA_COVERAGE_REGEN=true build/sbt 'catalyst/testOnly *VarkaCoverageSuite'",
       s"# ${refused.size} of ${valueRows.size} value rows refused; family, row, reason:")
     (header ++ refused).mkString("", "\n", "\n")
@@ -2434,7 +2449,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * there as `VarkaCoverageSuite.md`.
    */
   test("the emitter mechanisms the table's kernels reach, and the ones they never do") {
-    val options = VarkaEmitOptions.DEFAULTS
+    val options = VarkaMatrixRuns.CREDIT
     val trace = new VarkaEmitTrace
     val reach = VarkaEmitReach.attach(trace, "coverage table")
     var compilations = 0
@@ -3040,6 +3055,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "build/sbt 'catalyst/testOnly *VarkaCoverageSuite'"),
       "description" -> ("Every expression the Varka compiler fuses, with the Catalyst " +
         "expression classes each one resolves to. Anything absent runs on Spark's row engine. " +
+        "The rows compile at emit level 2, the level an x86 session without AVX512DQ resolves " +
+        "to at a 64-bit species of 256 bits or more; at an unknown level (a host the session " +
+        "cannot read, or a narrower species without AVX512DQ) a BIGINT conversion to FLOAT or " +
+        "DOUBLE declines. " +
         "A row whose kernel can decline a batch names its domain, the predicate inside which " +
         "the kernel answers (under ANSI where the modes differ); outside it the batch goes to " +
         "the row engine. An empty domain means every input of the column types is answered. " +
@@ -3139,7 +3158,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         s"in=${p.inputOrdinals.asScala.mkString(",")} lit=${p.literals.asScala.mkString(",")} " +
         s"bounds=${bounds.mkString("|")} derived=${derived.mkString("|")} " +
         s"longs=${p.longLiterals.asScala.mkString(",")} " +
-        s"lane=${p.lane(VarkaEmitOptions.DEFAULTS)} n=${p.numLiterals} " +
+        s"lane=${p.lane(VarkaMatrixRuns.CREDIT)} n=${p.numLiterals} " +
         s"derivedAt=${derivedAt.mkString("|")}"
     }
     def spec(s: VarkaOutputSpec): String = s match {
@@ -3171,7 +3190,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         s"fused=${projection(x.fused)} fc=${x.fusedConjuncts.asScala.mkString("|")} " +
         s"rc=${x.residualConjuncts.asScala.mkString("|")}"
     }
-    val base = VarkaEmitOptions.DEFAULTS
+    val base = VarkaMatrixRuns.CREDIT
     val optionSets = Seq("defaults" -> base) ++ Seq(120, 250, 500, 1000).flatMap { b =>
       Seq(s"budget$b" -> base.toBuilder().methodByteBudget(b).build(),
         s"several$b" -> base.toBuilder().severalKernels(true).methodByteBudget(b).build(),
