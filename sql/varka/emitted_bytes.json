@@ -19764,99 +19764,99 @@
   },
   "option_arms" : {
     "useAVX=-1" : {
-      "4" : "7c5571d28c014d9c",
-      "16" : "80582537c4b86b14"
+      "4" : "be0a91aba05f0f5e",
+      "16" : "1961c25f41072dbc"
     },
     "useAVX=0" : {
-      "4" : "49b99ad6ba2afde8",
-      "16" : "55aff7207ac0f049"
+      "4" : "e7712b6000afb62a",
+      "16" : "eca4189452db36e5"
     },
     "useAVX=1" : {
-      "4" : "49b99ad6ba2afde8",
-      "16" : "55aff7207ac0f049"
+      "4" : "e7712b6000afb62a",
+      "16" : "eca4189452db36e5"
     },
     "useAVX=2" : {
-      "4" : "49b99ad6ba2afde8",
-      "16" : "55aff7207ac0f049"
+      "4" : "e7712b6000afb62a",
+      "16" : "eca4189452db36e5"
     },
     "useAVX=3" : {
-      "4" : "7c5571d28c014d9c",
-      "16" : "80582537c4b86b14"
+      "4" : "be0a91aba05f0f5e",
+      "16" : "1961c25f41072dbc"
     },
     "validityOrFirst=true over denseValidityOnce=false,validityByBitmap=false" : {
-      "4" : "60f68b2b0a45a0e2",
-      "16" : "386ea2550bd8e5fe"
+      "4" : "24acf15c10d79b48",
+      "16" : "f6a2ac94b008c7d7"
     },
     "validityOrFirst=false over denseValidityOnce=false,validityByBitmap=false" : {
-      "4" : "26660ff95336a57c",
-      "16" : "605ba8d9d6e2c563"
+      "4" : "25c65469715b84b7",
+      "16" : "7a7a452da6eb99a3"
     },
     "wideConversionForm=SPLIT over useAVX=2" : {
-      "4" : "49b99ad6ba2afde8",
-      "16" : "55aff7207ac0f049"
+      "4" : "e7712b6000afb62a",
+      "16" : "eca4189452db36e5"
     },
     "wideConversionForm=MAGIC over useAVX=2" : {
-      "4" : "49b99ad6ba2afde8",
-      "16" : "55aff7207ac0f049"
+      "4" : "e7712b6000afb62a",
+      "16" : "eca4189452db36e5"
     },
     "wideConversionForm=XOR_SPLIT over useAVX=2" : {
-      "4" : "49b99ad6ba2afde8",
-      "16" : "55aff7207ac0f049"
+      "4" : "e7712b6000afb62a",
+      "16" : "eca4189452db36e5"
     },
     "roundToOddByShifts=true over useAVX=2" : {
-      "4" : "49b99ad6ba2afde8",
-      "16" : "55aff7207ac0f049"
+      "4" : "e7712b6000afb62a",
+      "16" : "eca4189452db36e5"
     },
     "roundToOddByShifts=false over useAVX=2" : {
-      "4" : "49b99ad6ba2afde8",
-      "16" : "55aff7207ac0f049"
+      "4" : "e7712b6000afb62a",
+      "16" : "eca4189452db36e5"
     },
     "narrowConversionForm=ROUND_TO_ODD over useAVX=2" : {
-      "4" : "49b99ad6ba2afde8",
-      "16" : "55aff7207ac0f049"
+      "4" : "e7712b6000afb62a",
+      "16" : "eca4189452db36e5"
     },
     "narrowConversionForm=WINDOWED over useAVX=2" : {
-      "4" : "49b99ad6ba2afde8",
-      "16" : "55aff7207ac0f049"
+      "4" : "e7712b6000afb62a",
+      "16" : "eca4189452db36e5"
     },
     "narrowConversionForm=SCALAR over useAVX=2" : {
-      "4" : "49b99ad6ba2afde8",
-      "16" : "55aff7207ac0f049"
+      "4" : "e7712b6000afb62a",
+      "16" : "eca4189452db36e5"
     },
     "narrowGroupStore=MASKED over lanesOverride=4" : {
-      "4" : "8d0c259180126c12"
+      "4" : "05424e35ee2e3529"
     },
     "narrowGroupStore=COMBINED over lanesOverride=4" : {
-      "4" : "0960cab2e8dc4e2f"
+      "4" : "5ebdcac264b95a6b"
     },
     "narrowLanes=true" : {
-      "4" : "7c5571d28c014d9c",
-      "16" : "80582537c4b86b14"
+      "4" : "be0a91aba05f0f5e",
+      "16" : "1961c25f41072dbc"
     },
     "narrowLanes=false" : {
-      "4" : "7cde24435143e3ea",
-      "16" : "30605e82bb3ade38"
+      "4" : "2062e386925421ac",
+      "16" : "9d2e71e842ad8a77"
     },
     "narrowGroupStore=COMBINED" : {
       "2" : "272e79bde66a500b",
-      "4" : "570b69cfd83135c3",
-      "16" : "80582537c4b86b14"
+      "4" : "14889970bca466ee",
+      "16" : "1961c25f41072dbc"
     },
     "groupLocalSlots=false" : {
-      "4" : "569f4edcbf8d92ce",
-      "16" : "5d8213b6fd1bbc15"
+      "4" : "662cd1f9013ad906",
+      "16" : "762c72fedae74481"
     },
     "methodByteBudget=0" : {
-      "4" : "757af5e3d40d16b6",
-      "16" : "363f246904c347da"
+      "4" : "46b6be37e8f39fef",
+      "16" : "34d5546bbdc255a6"
     },
     "mathUlpContract=true" : {
-      "4" : "7c5571d28c014d9c",
-      "16" : "80582537c4b86b14"
+      "4" : "be0a91aba05f0f5e",
+      "16" : "1961c25f41072dbc"
     },
     "maskFromWord=true" : {
-      "4" : "4c8d13f2c6c3dfbc",
-      "16" : "171b935548f2ac94"
+      "4" : "23e43add980062de",
+      "16" : "774d4a5e7afaf262"
     }
   }
 }
