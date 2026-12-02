@@ -899,7 +899,7 @@ public final class VarkaReference {
 
   /**
    * {@code fn} as Spark's generated code computes it: {@code java.lang.Math}'s method, which for
-   * {@code asin}, {@code acos} and {@code atan} is {@code StrictMath}'s on every host, and
+   * {@code asin}, {@code acos} and {@code atan} is {@code StrictMath}'s on JDK 25, and
    * {@code StrictMath}'s for the exponentials and logarithms, which Spark's code calls. Called by
    * name here, never by the class a lowering names, so a lowering calling the wrong class is
    * caught.

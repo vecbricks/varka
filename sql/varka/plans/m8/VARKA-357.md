@@ -1540,6 +1540,14 @@ is what keeps x86 on Spark's bits.
 
 #### 12.5.7 357b6 and 357b7: the measurements and the defaults
 
+**357b6.** **Title:** `[VARKA-357] Decide the sinh and cosh defaults from the runner sweeps`.
+**Branch:** `varka-357b6-defaults`, from master after 357b2, 357b3 and 715b merged. **Held** by the owner's word of 30 November 2026 ("Hold") until row 716 names the cause of the ports' intermittent wrong bits (`VARKA-716.md`); the lead dispatches nothing for it before then. The lead
+dispatches the runs; the builder commits the files and writes the verdicts (added 30 November
+2026, so that `dev/varka_task_new.sh 357 --part 357b6` reads it).
+
+**357b7.** **Title:** `[VARKA-357] Decide the tanh default from the Arm runner`.
+**Branch:** `varka-357b7-tanh-default`, from master after 357b5 and 357b6 merged. **Held** by the owner's word of 30 November 2026 ("Hold") until row 716 names the cause of the ports' intermittent wrong bits (`VARKA-716.md`); the lead dispatches nothing for it before then. The same.
+
 These are the lead's to dispatch (`m8/BUILD_SHEETS.md` section 7: a builder dispatches
 nothing). Each
 opens a plan-only pull request first, so that the runs have a number `<n>`, registers 12.6's
