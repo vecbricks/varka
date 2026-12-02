@@ -29,6 +29,7 @@ import org.apache.spark.{SparkFunSuite, SparkThrowable}
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.analysis.ResolveTimeZone
 import org.apache.spark.sql.catalyst.expressions.{Expression, ExpressionEvalHelper}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaEmitOptions, VarkaMatrixRuns}
 
 /**
  * Runs each check of a Spark expression suite a second time through the Varka evaluator, after
@@ -80,6 +81,19 @@ trait VarkaSuiteArm extends SparkFunSuite with ExpressionEvalHelper {
     }
   }
 
+  // The verdicts this trait records and the fused checks it runs are taken under the options
+  // the test hook holds as the suite starts, at the level the records are written at where
+  // those name none (VarkaMatrixRuns.CREDIT's, VARKA-343 part 343L), so that casts_suites.tsv
+  // agrees with casts_fused.tsv. Put back after the suite.
+  private var emitOptionsBefore: VarkaEmitOptions = _
+
+  override protected def beforeAll(): Unit = {
+    super.beforeAll()
+    emitOptionsBefore = VarkaColumnarToRowExec.currentEmitOptions
+    VarkaColumnarToRowExec.setEmitOptionsForTesting(
+      VarkaMatrixRuns.credited(emitOptionsBefore))
+  }
+
   override protected def afterAll(): Unit = {
     try {
       val problems = VarkaSuiteRecord.finish(varkaSuite)
@@ -87,6 +101,9 @@ trait VarkaSuiteArm extends SparkFunSuite with ExpressionEvalHelper {
         fail(problems)
       }
     } finally {
+      if (emitOptionsBefore != null) {
+        VarkaColumnarToRowExec.setEmitOptionsForTesting(emitOptionsBefore)
+      }
       super.afterAll()
     }
   }
