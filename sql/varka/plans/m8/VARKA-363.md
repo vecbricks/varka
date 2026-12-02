@@ -678,7 +678,8 @@ decisions) is not on master; a part that lands a branch's code brings those para
 
 1. **The spike of step 2 is closed, and loop 7b is not landed.** The reading that exists, AMD EPYC
    7763 at 256 bits, ns a row, in L2 to past L3
-   (`sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-results.txt`):
+   (`sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-results.txt`
+   as committed at `9c9f6ef5895`):
    form M at `k = 6` over a 128-bit dividend 5.5 to 5.6 against the scalar loop's 7.0 to 14.0.
    Spark's row path pays 566.0 ns a row for `DECIMAL(19, 8) x * y as a value, its scale cut`,
    716.0 for `DECIMAL(38, 10) x * y as a value, its scale cut` and 586.7 for

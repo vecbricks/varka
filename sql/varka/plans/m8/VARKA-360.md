@@ -14,7 +14,8 @@ taking a part (`sql/varka/AGENTS.md`, "A row that already has a plan"):
   branches `varka-360b2-stack` and `varka-360c1-check` exist with no pull request: ask whose
   they are before taking 360b2 or 360c1. The older branches are 11.1's second table; the
   `git branch --list` above decides.
-- Not on master: 360s, 360b1p, 360b2, 360c1, 360c2, 360d and 360e.
+- Not on master: 360c1, 360c2 and 360d. 360b1p and 360b2 have merged, 360s lands with this
+  mark (10.8), and 360e is not built: the carry's verdict is `COMPARE`.
 
 ## 0. What exists now (admission check)
 
@@ -797,6 +798,46 @@ scored by this part.
   passes. With the product proof's sign term `String sign = "0"`, the Z3 run prints FAILED lines
   for `WideMul by <c>` that read `sat where unsat was expected`.
 
+### 10.8 360s: the spike on the EPYC 7763 (1 December 2026)
+
+360s built on `varka-360s-spike-runner`. `benchmark.yml` runs 46084701494 and 46084708544 of
+vecbricks/varka (28 November 2026) are committed as the class's runner files: 46084701494's
+second line reads `decimal lane pair hand loops at 256 bits, forms [a, p, s]`, so it is
+`...-runner-epyc7763-results.txt`; 46084708544's reads `at 128 bits` and its provenance names
+`-XX:MaxVectorSize=16`, so it is the `-128bit` companion. Both name `AMD EPYC 7763 64-Core
+Processor`. `results/VARKA-360-arm-rule.py` on the 256-bit file, arms `"P COMPARE"` and
+`"P BITS"`, printed (exit status 0):
+
+```
+block 0     4096 rows  10. DECIMAL(38, 2) x + y and its 10^38 check         P BITS / P COMPARE = 1.0008
+block 0     4096 rows  8. DECIMAL(20, 2) x + y stored                       P BITS / P COMPARE = 1.0246
+block 0     4096 rows  9. DECIMAL(20, 2) x - y stored                       P BITS / P COMPARE = 1.0355
+block 0   262144 rows  10. DECIMAL(38, 2) x + y and its 10^38 check         P BITS / P COMPARE = 1.0026
+block 0   262144 rows  8. DECIMAL(20, 2) x + y stored                       P BITS / P COMPARE = 1.0403
+block 0   262144 rows  9. DECIMAL(20, 2) x - y stored                       P BITS / P COMPARE = 1.0397
+block 0  4194304 rows  10. DECIMAL(38, 2) x + y and its 10^38 check         P BITS / P COMPARE = 1.0351
+block 0  4194304 rows  8. DECIMAL(20, 2) x + y stored                       P BITS / P COMPARE = 1.0858
+block 0  4194304 rows  9. DECIMAL(20, 2) x - y stored                       P BITS / P COMPARE = 1.0318
+block 0: cells 9, P BITS ahead by 1.3x in 0, P COMPARE ahead by 1.3x in 0. VERDICT: P COMPARE
+```
+
+On the `-128bit` file it printed one `REFUSED:` line and exit status 2. The verdict is `COMPARE`:
+no cell reaches 1.3 either way (the largest, 1.0858, is `BITS` at loop 8 and 4194304 rows), so by
+11.3 decision 1 360a's `carry` and `borrow` stay, no `decimalCarry` option is made, and part 360e
+is not built.
+
+The runner changed between the files: the old ones are runs 41239460136 and 41264904788 of
+31 October 2026 on `3acae72d6df` (Zulu25.38+109, kernel `7.0.0-1017-azure`), the new ones
+were built from #1799's head `c6b81a85ced` on 28 November (Zulu25.38+201, kernel
+`7.0.0-1020-azure`); the datapath probe reads the same (256:128 = 2.00, 512:256 = 1.00). The
+controls moved where the code of loops 1 to 7 did not: at 256 bits in L2, A's load and check
+went from 664.6 to 535.9 M/s and A's `x < y` from 1039.5 to 707.9, while P and S on those two
+loops held within 1%; at 128 bits P's load and check in L2 went from 135.3 to 156.5 ns a row. So A against P on
+`x < y` in L2 has turned, and the readings of rows 359, 362, 363, 540 and 597 that quote loops
+1 to 7 now say they are read from the files as committed at `9c9f6ef5895`. The verdict reads
+only `P BITS` against `P COMPARE` on loops 8 to 10 of one run, so a shift across runs does not
+touch it.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New section, written on 28 November 2026 by a planner that built nothing. Sections 0 to 10 above
@@ -874,7 +915,7 @@ Estimates are the old branch's counted lines adjusted for what 11.5 adds or drop
 | 360c1 | class K at one scale: the `10^38` check, its null or decline, and the chain's overflow helpers | 500 to 650 | **full strength, before 1 December** | master | 360b2 |
 | 360c2 | class K over a rescaled operand: the guard, the planted order, Trino's vectors | 400 to 550 | Sonnet-class | master | 360c1, row 697 |
 | 360d | the measurement against the baseline, the predictions scored, the row closed | 60 to 120, and results files | Sonnet-class, after the lead's dispatch | master | 360c2 |
-| 360e | `decimalCarry`, only if 360s's rule says `BITS` | 500 to 700 | the lead; not a builder's part (11.5) | master | 360s, 360b1 |
+| 360e | `decimalCarry`, only if 360s's rule says `BITS`; **not built**, the verdict is `COMPARE` (10.8) | 500 to 700 | the lead; not a builder's part (11.5) | master | 360s, 360b1 |
 
 **The order and why.** 360b1 first: it is the largest risk, it touches no file the 360a pull
 requests touch, and rows 361, 362 and 363 stand on its node. 360b2 before 360c1: 360b2 adds
@@ -932,7 +973,8 @@ Beside the queue, since they touch no file a code part of the list touches:
 - the measurements: **360s** (after #1799 and the lead's download), **361s** (after #1799),
   **361c** (after 361b, 361s and the lead's dispatches), **360d** (after 360c2), **362c**
   (after 362b2), **363d** (after 363b2 and 363c3);
-- **360e**, the lead's, only if 360s prints `VERDICT: P BITS`.
+- **360e**, the lead's, only if 360s prints `VERDICT: P BITS`. It printed `VERDICT: P COMPARE`
+  (10.8): 360e is not built.
 
 **The parts over 16 levels**, which wait on row 697 because the long lane's cap is 16 on master
 and their shapes are taller: 360c2 (19 to 27 by the model), 362b2 (29 and 30), 363a3 (36 to
@@ -952,6 +994,7 @@ request for a file at a time. `VarkaDecimalCompiler.java`: 360b2, 360c1, 361a, 3
    all 18 cells at 512 and 256 bits are under 1.3x (10.1). Two runner readings ended in success
    on 28 November 2026, `benchmark.yml` runs 46084701494 and 46084708544 of vecbricks/varka;
    their files are on no branch yet. Part 360s commits them and applies the rule.
+   *[1 December 2026: 360s committed them; the verdict is `COMPARE`, 10.8, so 360e is not built.]*
    **The rule reads one file and no other: the 256-bit EPYC 7763 file**, the results file whose
    second line is `decimal lane pair hand loops at 256 bits, forms [...]` and whose CPU line is
    `AMD EPYC 7763 64-Core Processor`. The script 360s commits refuses every other file with a
@@ -1313,7 +1356,8 @@ option matrix, and `dev/varka_ops/pre-pr.sh` the local check before the push:
 
 Title: `[VARKA-360] Record the wide sum spike's EPYC 7763 reading and fix the carry form`.
 Branch `varka-360s-spike-runner`, from master once the lead has downloaded the two runs (no
-branch line for the task script until then, as for 360e).
+branch line for the task script, as for 360e). *[1 December 2026: the two runs are downloaded and
+the part is built; 10.8 holds its reading.]*
 
 - **B0.** `git log --oneline origin/master | grep -c '#1799'` prints 1.
   `ls sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-results.txt`
@@ -2100,6 +2144,9 @@ cap (`varka-long-lane-chain-cap`, #1798) has merged.
 - **Not here:** code.
 
 #### 360e: `decimalCarry`, only on the verdict `BITS` (the lead's, not a builder's)
+
+*[1 December 2026: 360s printed `VERDICT: P COMPARE` (10.8), so this part is not built. The text
+below is kept as the plan of record.]*
 
 It exists only if 360s's script prints `VERDICT: P BITS`, which the laptop's reading says is
 not to be expected (no cell at 1.3 at 512 or 256 bits). It is the lead's part and no builder
