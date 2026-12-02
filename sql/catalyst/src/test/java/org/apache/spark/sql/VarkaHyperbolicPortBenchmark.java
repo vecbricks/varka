@@ -61,7 +61,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
  *   <li>{@code Math.<fn>, one call per row}: the call Spark's row path makes for each row, in a
  *       plain loop. It is the first case of every table, so the {@code Relative} column reads
  *       against it.</li>
- *   <li>{@code vfdlibm 0.2.0 VFdlibm.<fn>, one call per vector}: the library's public entry over
+ *   <li>{@code vfdlibm 0.3.1 VFdlibm.<fn>, one call per vector}: the library's public entry over
  *       the same buffer. It finishes the lanes outside its common range with one
  *       {@code StrictMath} call each, so a vector holding such a lane costs more.</li>
  *   <li>{@code Varka kernel, the per-lane call}: {@code new MathUnary(MathFn.SINH, x)} emitted
@@ -148,7 +148,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
   /** The vfdlibm release the labels name; setup checks the jar on the classpath is this one. */
-  static final String VFDLIBM_VERSION = "0.2.0";
+  static final String VFDLIBM_VERSION = "0.3.1";
 
   /** The JVM flag that inlines vfdlibm's bodies into the library arm's loops. */
   static final String INLINE_FLAG = "-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*";
