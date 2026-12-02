@@ -1,6 +1,6 @@
 {
   "generated_by" : "VarkaCoverageSuite; regenerate with VARKA_COVERAGE_REGEN=true build/sbt 'catalyst/testOnly *VarkaCoverageSuite'",
-  "description" : "Every expression the Varka compiler fuses, with the Catalyst expression classes each one resolves to. Anything absent runs on Spark's row engine. A row whose kernel can decline a batch names its domain, the predicate inside which the kernel answers (under ANSI where the modes differ); outside it the batch goes to the row engine. An empty domain means every input of the column types is answered. The switches are the family settings that keep the row off Varka, the families whose nodes its kernel holds; empty for a row that compiles to a bare column read.",
+  "description" : "Every expression the Varka compiler fuses, with the Catalyst expression classes each one resolves to. Anything absent runs on Spark's row engine. The rows compile at emit level 2, the level an x86 session without AVX512DQ resolves to at a 64-bit species of 256 bits or more; at an unknown level (a host the session cannot read, or a narrower species without AVX512DQ) a BIGINT conversion to FLOAT or DOUBLE declines. A row whose kernel can decline a batch names its domain, the predicate inside which the kernel answers (under ANSI where the modes differ); outside it the batch goes to the row engine. An empty domain means every input of the column types is answered. The switches are the family settings that keep the row off Varka, the families whose nodes its kernel holds; empty for a row that compiles to a bare column read.",
   "columns" : {
     "d" : "date",
     "d2" : "date",
@@ -9281,6 +9281,30 @@
     "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled", "spark.sql.codegen.varka.family.floatingCast.enabled" ],
     "domain" : "l BETWEEN -2147483648 AND 2147483647",
     "note" : "the bigint narrowed to INT, checked under ANSI, then I2F, a float value in a long kernel",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(l AS DOUBLE)",
+    "executable" : "CAST(l AS DOUBLE)",
+    "family" : "Floating casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "bigint>double:ansi" ],
+    "operands" : [ "Cast:bigint" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "",
+    "note" : "the long split into exact halves at emit level 2, one convertShape at level 3; declined at an unknown level",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(l AS FLOAT)",
+    "executable" : "CAST(l AS FLOAT)",
+    "family" : "Floating casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "bigint>float:ansi" ],
+    "operands" : [ "Cast:bigint" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "",
+    "note" : "rounded to odd without a mask at emit level 2, one convertShape at level 3; declined at an unknown level",
     "verified" : "differential"
   }, {
     "sql" : "CASE WHEN f > 1.5F THEN i END",
