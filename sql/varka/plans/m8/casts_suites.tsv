@@ -12,12 +12,12 @@ VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(20,5)	legacy	declined	a BIGI
 VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(3,0)	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(3,1)	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	dec	BIGINT	DECIMAL(38,18)	legacy	fused	
-VarkaCastWithAnsiOffSuite	bigint	double	BIGINT	DOUBLE	legacy	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
+VarkaCastWithAnsiOffSuite	bigint	double	BIGINT	DOUBLE	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL DAY	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL HOUR	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL MINUTE	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	dt	BIGINT	INTERVAL SECOND	legacy	fused	
-VarkaCastWithAnsiOffSuite	bigint	float	BIGINT	FLOAT	legacy	declined	a BIGINT conversion to FLOAT at an unknown emit level, which may be a host's without AVX512DQ (row 343)
+VarkaCastWithAnsiOffSuite	bigint	float	BIGINT	FLOAT	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	int	BIGINT	INT	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	short	BIGINT	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	bigint	ym	BIGINT	INTERVAL MONTH	legacy	fused	
@@ -368,8 +368,8 @@ VarkaCastWithAnsiOnSuite	bigint	dec	BIGINT	DECIMAL(10,0)	ansi	fused
 VarkaCastWithAnsiOnSuite	bigint	dec	BIGINT	DECIMAL(20,5)	ansi	declined	a BIGINT cast into a decimal with fewer than 19 integral digits can overflow, which takes row 350's guard
 VarkaCastWithAnsiOnSuite	bigint	dec	BIGINT	DECIMAL(3,0)	ansi	fused	
 VarkaCastWithAnsiOnSuite	bigint	dec	BIGINT	DECIMAL(38,18)	ansi	fused	
-VarkaCastWithAnsiOnSuite	bigint	double	BIGINT	DOUBLE	ansi	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
-VarkaCastWithAnsiOnSuite	bigint	float	BIGINT	FLOAT	ansi	declined	a BIGINT conversion to FLOAT at an unknown emit level, which may be a host's without AVX512DQ (row 343)
+VarkaCastWithAnsiOnSuite	bigint	double	BIGINT	DOUBLE	ansi	fused	
+VarkaCastWithAnsiOnSuite	bigint	float	BIGINT	FLOAT	ansi	fused	
 VarkaCastWithAnsiOnSuite	bigint	int	BIGINT	INT	ansi	fused	
 VarkaCastWithAnsiOnSuite	bigint	short	BIGINT	SMALLINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	byte	-	TINYINT	STRING	ansi	declined	unsupported expression
@@ -631,8 +631,8 @@ VarkaTryCastSuite	bigint	dec	BIGINT	DECIMAL(10,0)	try	fused
 VarkaTryCastSuite	bigint	dec	BIGINT	DECIMAL(20,5)	try	declined	a BIGINT cast into a decimal with fewer than 19 integral digits can overflow, which takes row 350's guard
 VarkaTryCastSuite	bigint	dec	BIGINT	DECIMAL(3,0)	try	fused	
 VarkaTryCastSuite	bigint	dec	BIGINT	DECIMAL(38,18)	try	fused	
-VarkaTryCastSuite	bigint	double	BIGINT	DOUBLE	try	declined	a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343)
-VarkaTryCastSuite	bigint	float	BIGINT	FLOAT	try	declined	a BIGINT conversion to FLOAT at an unknown emit level, which may be a host's without AVX512DQ (row 343)
+VarkaTryCastSuite	bigint	double	BIGINT	DOUBLE	try	fused	
+VarkaTryCastSuite	bigint	float	BIGINT	FLOAT	try	fused	
 VarkaTryCastSuite	bigint	int	BIGINT	INT	try	fused	
 VarkaTryCastSuite	bigint	short	BIGINT	SMALLINT	try	fused	
 VarkaTryCastSuite	byte	-	TINYINT	STRING	try	declined	unsupported expression
