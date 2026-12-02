@@ -36,6 +36,12 @@ To show that a change made a kernel no slower, pair it against the merge base:
 `skills/benchmarking.md`, "Start here", point 4, which also gives the threshold. The classes that
 time a function, with their results files: `git grep -l '<f>(' -- 'sql/*Varka*Benchmark*'`.
 
+To set a default from a 256-bit reading on an AVX2 host, read a stack-depth sweep of the arms,
+by their medians, not one stack position: with the same machine code a kernel's timing can sit
+1.3 to 1.7 times its median at particular depths, and a single reading can land in one
+(`plans/m8/VARKA-715.md` 3.3 and 9; `skills/the-jit.md`, "A kernel can run twice as slowly at
+some stack depths on AVX2, with the same code").
+
 To dispatch `benchmark.yml` for a runner results file: `skills/benchmarking.md`, "Start here",
 points 1 and 2 (the `expected-cpu` check and `varka-bench-cpu-retry.yml`'s reruns, the provenance
 file, the file names). A run lands in the committed files through

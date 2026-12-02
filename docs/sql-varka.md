@@ -280,7 +280,7 @@ Written by `dev/varka_census.py` from the census (`sql/varka/plans/m8/census.tsv
 
 #### By type
 
-An entry is a function or operator of the census; a type counts *fused* for it only when every form of the entry over that type fuses, and *in part* when some form does. *Left, by need* is the rest by what fusing it takes (`plumbing`, a compiler arm and IR on lanes that exist; `semantics`, Spark's overflow, NaN, rounding or scale rules; `ulp`, a math function exact to Spark's answer); the family table names the plan rows that owe them. *Declined* are the entries the owner's decision keeps off the type. *Coverage rows* are the rows of the coverage table below that read a column of the type; a row reading decimals of both bands counts at 19 to 38, whose lane pair it needs.
+A form is *fused* where the compiler fuses it at emit level 2, the level an x86 session without AVX512DQ resolves to; level 3 converts in one instruction what level 2 converts by exact forms. A session whose level is unknown (another architecture, an unread CPU feature list, or a 64-bit species under 256 bits without AVX512DQ) declines a BIGINT conversion to FLOAT or DOUBLE unless it names a level with `spark.sql.codegen.varka.emit.useAVX`. An entry is a function or operator of the census; a type counts *fused* for it only when every form of the entry over that type fuses, and *in part* when some form does. *Left, by need* is the rest by what fusing it takes (`plumbing`, a compiler arm and IR on lanes that exist; `semantics`, Spark's overflow, NaN, rounding or scale rules; `ulp`, a math function exact to Spark's answer); the family table names the plan rows that owe them. *Declined* are the entries the owner's decision keeps off the type. *Coverage rows* are the rows of the coverage table below that read a column of the type; a row reading decimals of both bands counts at 19 to 38, whose lane pair it needs.
 
 | Type | Lanes | Entries | Fused | In part | Left, by need | Declined | Coverage rows |
 | :--- | :--- | ---: | ---: | ---: | :--- | ---: | :--- |
@@ -288,7 +288,7 @@ An entry is a function or operator of the census; a type counts *fused* for it o
 | `ByteType` (`byte`) | BYTE, INT | 77 | 54 | 2 | plumbing 4, semantics 17 | 0 | 62 |
 | `ShortType` (`short`) | SHORT, INT | 77 | 54 | 2 | plumbing 4, semantics 17 | 0 | 60 |
 | `IntegerType` (`int`) | INT | 92 | 68 | 2 | plumbing 4, semantics 18 | 0 | 141 |
-| `LongType` (`bigint`) | LONG | 87 | 62 | 3 | plumbing 5, semantics 17 | 0 | 106 |
+| `LongType` (`bigint`) | LONG | 87 | 64 | 3 | plumbing 5, semantics 15 | 0 | 108 |
 | `FloatType` (`float`) | FLOAT | 68 | 38 | 2 | plumbing 5, semantics 23 | 0 | 66 |
 | `DoubleType` (`double`) | DOUBLE | 104 | 70 | 2 | plumbing 4, semantics 24, ulp 4 | 0 | 103 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 36 | plumbing 3, semantics 25 | 3 | 133: 90 to precision 18, 43 at precision 19 to 38 |
@@ -329,7 +329,7 @@ The math functions that do not fuse yet, by the plan row that fuses them (the on
 
 #### Casts by mode
 
-One matrix per evaluation mode, rows the source type and columns the target, each cell by that mode's own legality: blank where the mode rejects the cast, `=` for an identity the analyzer removes, `context` where the cast fuses only inside another operator, as a coverage row (compiled under ANSI) shows, and otherwise how many of the probe's forms (interval unit pairs, decimal precisions and scales) fuse. LEGACY is the mode with `spark.sql.ansi.enabled` false, ANSI with it true, and TRY is `try_cast`.
+One matrix per evaluation mode, rows the source type and columns the target, each cell by that mode's own legality: blank where the mode rejects the cast, `=` for an identity the analyzer removes, `context` where the cast fuses only inside another operator, as a coverage row (compiled under ANSI) shows, and otherwise how many of the probe's forms (interval unit pairs, decimal precisions and scales) fuse. LEGACY is the mode with `spark.sql.ansi.enabled` false, ANSI with it true, and TRY is `try_cast`. A fused cell is fused on an x86 host at emit level 2, as above.
 
 <details markdown="1">
 <summary>LEGACY</summary>
@@ -340,7 +340,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | fused | fused |
 | `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | fused |
-| `bigint` | fused | fused | fused | fused | = | declined | declined | 2 of 3 |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 2 of 3 |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
 | `dec` | 1 of 3 | 1 of 3 | 1 of 3 | 1 of 3 | 1 of 3 | declined | declined | 2 of 6 |  |  |  | declined | declined |
@@ -373,7 +373,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | fused | fused |
 | `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | fused |
-| `bigint` | fused | fused | fused | fused | = | declined | declined | 2 of 3 |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 2 of 3 |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
 | `dec` | 1 of 3 | 1 of 3 | 1 of 3 | 1 of 3 | 1 of 3 | declined | declined | 2 of 6 |  |  |  | declined | declined |
@@ -406,7 +406,7 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | fused | fused |
 | `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | fused |
-| `bigint` | fused | fused | fused | fused | = | declined | declined | 2 of 3 |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 2 of 3 |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
 | `dec` | 1 of 3 | 1 of 3 | 1 of 3 | 1 of 3 | 1 of 3 | declined | declined | 2 of 6 |  |  |  | declined | declined |
@@ -1519,6 +1519,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `f + x` | `floatingArithmetic`, `floatingCast` |  | the float widened exactly to meet the double | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `i / 2.0D` | `floatingArithmetic`, `floatingCast` |  | an int division is a double division over its cast | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
 | `CAST(CAST(l AS INT) AS FLOAT)` | `intArithmetic`, `floatingCast` | `l BETWEEN -2147483648 AND 2147483647` | the bigint narrowed to INT, checked under ANSI, then I2F, a float value in a long kernel | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `CAST(l AS DOUBLE)` | `floatingCast` |  | the long split into exact halves at emit level 2, one convertShape at level 3; declined at an unknown level | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
+| `CAST(l AS FLOAT)` | `floatingCast` |  | rounded to odd without a mask at emit level 2, one convertShape at level 3; declined at an unknown level | not emitted: a BIGINT conversion to FLOAT at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `CASE WHEN f > 1.5F THEN i END` | `predicate`, `condition` |  | the float condition crossed to the int values' lane | vector |
 | `IF(i > 3, x, x2)` | `predicate`, `condition` |  | the int condition crossed up to the double values by its word | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `CASE WHEN x > 1.5D THEN i END` | `predicate`, `condition` |  | a 64-bit mask's word read by the int species | per-lane: compare to mask, mask cast, mask broadcast, other, mask logic, load or store, mask test |
@@ -1747,7 +1749,7 @@ operands (a row counts once for each type it reads):
 <!-- BEGIN generated verification counts -->
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 118 | 0 | 0 | 7 | 0 | 2 | 109 |
+| `bigint` | 120 | 0 | 0 | 7 | 0 | 2 | 111 |
 | `bool` | 42 | 0 | 0 | 0 | 13 | 0 | 29 |
 | `byte` | 62 | 0 | 0 | 0 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |

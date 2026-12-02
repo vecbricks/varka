@@ -78,8 +78,8 @@ bigint	bool	BIGINT	BOOLEAN	fused	fused	fused
 bigint	byte	BIGINT	TINYINT	fused	fused	fused
 bigint	short	BIGINT	SMALLINT	fused	fused	fused
 bigint	int	BIGINT	INT	fused	fused	fused
-bigint	float	BIGINT	FLOAT	declined	declined	declined
-bigint	double	BIGINT	DOUBLE	declined	declined	declined
+bigint	float	BIGINT	FLOAT	fused	fused	fused
+bigint	double	BIGINT	DOUBLE	fused	fused	fused
 bigint	dec	BIGINT	DECIMAL(10,2)	declined	declined	declined
 bigint	dec	BIGINT	DECIMAL(30,4)	fused	fused	fused
 bigint	dec	BIGINT	DECIMAL(20,0)	fused	fused	fused
