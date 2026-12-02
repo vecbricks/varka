@@ -6379,6 +6379,7 @@ and 646 (`m9/PLAN.md` 3.2). Row 544 was withdrawn, overtaken by #1708.
 | 641 | The bounded magic `BIGINT` to `DOUBLE` form at two long lanes | `m8/VARKA-641.md` | an opt-in form's speed, which milestone 9's row 680 reads; nothing built, no branch |
 | 643 | `VarkaFallbackReasonSuite`'s random red bin: a failure message that shows the cause, then the cause and its fix | the row | **the cause is unknown and the bin can still fail at random in any option matrix**; it moves no census cell; nothing built, no branch |
 | 645 | Share one value for Spark-equivalent floating subexpressions instead of declining | the row | item 4 holds by row 341's decline (#1681); an option arm; nothing built, no branch |
+| 646 | An emitter that keeps fewer live 256-bit vectors on AVX2, and puts rare lanes in blends a port can compute (as vfdlibm did for `tanh`) | `m8/VARKA-715.md` 9, 3.4 and 8.2 step 6 | an emitter change is milestone 10's (row 715's owner answer of 30 November, question 2); the sweep exposed `sinh`'s per-lane call at 8 windows of 1,024 depths (1.35 to 1.37 times the median), `cosh`'s at 8 on the ordinary class (1.40 to 1.41) and 6 on every-row-special (1.51 to 1.71), and vfdlibm's public `atan2` at 16 (1.26 to 1.47), while no port shows a window; its cheap exposure check is a count of spill copies in the loop, from the disassembly `VarkaAssemblySuite` already reads |
 
 Leftovers of rows marked done the same day come here too, since none is in its row's done-when:
 

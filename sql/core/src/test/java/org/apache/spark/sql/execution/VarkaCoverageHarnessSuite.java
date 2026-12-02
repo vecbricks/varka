@@ -135,7 +135,8 @@ public final class VarkaCoverageHarnessSuite {
 
   @BeforeAll
   static void matrixOptions() {
-    VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(VarkaMatrixRuns.BASE);
+    VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
+        VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE));
   }
 
   @AfterAll
@@ -667,7 +668,7 @@ public final class VarkaCoverageHarnessSuite {
       Expression condition = VarkaHarnessPlans.condition("i + 1 > 0", fixture.columns());
       try {
         VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
-            VarkaMatrixRuns.BASE.withCheckIntOverflow(false));
+            VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE).withCheckIntOverflow(false));
         VarkaExpressionHarness.Outcome planted =
             VarkaExpressionHarness.filter("planted", condition, fixture, conf);
         assertTrue(planted.answered > 0, "the planted filter kernel answered no batch");
@@ -675,7 +676,8 @@ public final class VarkaCoverageHarnessSuite {
             && f.contains("ARITHMETIC_OVERFLOW")), "the harness missed the planted filter: "
             + planted.findings);
       } finally {
-        VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(VarkaMatrixRuns.BASE);
+        VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
+            VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE));
       }
       return null;
     });
@@ -689,12 +691,12 @@ public final class VarkaCoverageHarnessSuite {
     // checkIntOverflow=false configuration as at the defaults.
     try {
       VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
-          VarkaMatrixRuns.BASE.withCheckIntOverflow(true));
+          VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE).withCheckIntOverflow(true));
       VarkaExpressionHarness.Outcome checked =
           VarkaExpressionHarness.projection("checked", list, fixture, conf);
       assertTrue(checked.ok(), String.join("\n", checked.findings));
       VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
-          VarkaMatrixRuns.BASE.withCheckIntOverflow(false));
+          VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE).withCheckIntOverflow(false));
       VarkaExpressionHarness.Outcome planted =
           VarkaExpressionHarness.projection("planted", list, fixture, conf);
       assertTrue(planted.answered > 0, "the planted kernel answered no batch");
@@ -702,7 +704,8 @@ public final class VarkaCoverageHarnessSuite {
           && f.contains("ARITHMETIC_OVERFLOW")), "the harness missed the planted answer: "
           + planted.findings);
     } finally {
-      VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(VarkaMatrixRuns.BASE);
+      VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
+          VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE));
     }
   }
 
@@ -730,10 +733,11 @@ public final class VarkaCoverageHarnessSuite {
           VarkaDomains.Result result;
           try {
             VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
-                VarkaMatrixRuns.BASE.withExactRefusalStatus(true));
+                VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE).withExactRefusalStatus(true));
             result = withConf(conf, () -> VarkaDomains.check(row, EDGES, conf));
           } finally {
-            VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(VarkaMatrixRuns.BASE);
+            VarkaColumnarToRowExec$.MODULE$.setEmitOptionsForTesting(
+                VarkaMatrixRuns.credited(VarkaMatrixRuns.BASE));
           }
           assertTrue(result.findings().isEmpty(), result.report());
         }));
