@@ -317,7 +317,7 @@ coverage row, the census. `PROVEN_ONLY` holds the three divisors only until 339d
 #### Part 339d2: the kernel (build sheet, fix round)
 
 - **Title:** `[VARKA-339] Fuse time_bucket of a TIMESTAMP_NTZ by a day-time width`.
-  **Branch:** `varka-339d2-time-bucket` from master after 339d1 merged. **Builder:**
+  **Branch:** `varka-339d2-time-bucket`, from master after 339d1 merged. **Builder:**
   Sonnet-class. **Size:** about 710 counted lines (the suite is 374). Follow `BUILD_SHEETS.md`.
   Between 901 and 999 counted lines, report the count and go on; do not trim tests.
 
@@ -380,9 +380,12 @@ coverage row, the census. `PROVEN_ONLY` holds the three divisors only until 339d
    m9/PLAN.md")`.
 3. The list files, by hand:
    1. `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaAnsiForm.java`: in the list
-      that ends `"CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)")) {` add `,
-      "time_bucket(INTERVAL '7' HOUR, ntz)"` after that last element (the false-AND list:
-      each entry gets `FALSE_AND`).
+      that opens `for (String sql : List.of("make_date(2021, i, 1)", ...` (about line 282) and ends
+      `"try_cast(dt AS TINYINT)")) {` (about line 302 on master of 30 November 2026; the
+      list's tail had ended `"CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)")) {` until rows 332
+      and 350 appended to it, and a second list at about line 310 ends with the same words and
+      is not this one) add `, "time_bucket(INTERVAL '7' HOUR, ntz)"` after that last element
+      (the false-AND list: each entry gets `FALSE_AND`).
    2. `$BJ/VarkaTimestampNtzArithmeticBaselineBenchmark.java`:
       the two `time_bucket` sections' `Fusion.NONE` become `Fusion.WHOLE`; in the class
       javadoc the three sentences that begin "Step 2 fuses the chain" and end "time the fused
@@ -1217,7 +1220,7 @@ suites.
 
 ### 339d1 as built (30 November 2026)
 
-339d1 built on `varka-339d1-bucket-proofs`, PR #1899 open. The branch's `timeBucket` method
+339d1 merged as #1899. The branch's `timeBucket` method
 (14 checks: 15 minutes, 7, 30 and 365 days, seven hours) and its javadoc paragraph came over
 word for word from `6476788b31a`; both hunks of `VarkaProofFiles` applied clean. The three
 divisors (15 minutes, 30, seven hours) are in `LONG_DIVISORS` and, until 339d2, in
