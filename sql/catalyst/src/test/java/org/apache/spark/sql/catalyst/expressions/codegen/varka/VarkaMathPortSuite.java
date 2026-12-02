@@ -1107,8 +1107,12 @@ public final class VarkaMathPortSuite {
       listed.addAll(fn.faults());
       plantedFaultsAreCaught(fn);
     }
-    // Each fault is built into some port: one a port's list left out would go unseen.
-    assertEquals(EnumSet.complementOf(EnumSet.of(VarkaMathPort.Fault.NONE)), listed);
+    // Each fault is built into some port: one a port's list left out would go unseen. The two
+    // guard faults are pow's, listed by VarkaPowPortSuite, whose binary port this suite's unary
+    // Fn does not take.
+    assertEquals(EnumSet.complementOf(EnumSet.of(VarkaMathPort.Fault.NONE,
+        VarkaMathPort.Fault.GUARD_ADMITS_NEGATIVE_X,
+        VarkaMathPort.Fault.GUARD_MISSES_SUBNORMAL)), listed);
   }
 
   private static void plantedFaultsAreCaught(Fn fn) {
