@@ -65,8 +65,10 @@ predates), part 332c's builder, that evening, on one more (rule 9), and eight co
    `VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'`.
 2. **Asks only for what master lacks.** Before handing the sheet out, check each "add this file"
    and each edit it names against `origin/master`; drop or reword what is already there.
-3. **Leaves "merged as #n" to the lead.** The builder writes "built on `<branch>`, PR #<n> open"
-   once the pull request exists; the lead writes "merged as #<n>" at the merge.
+3. **Leaves "merged as #n" to the lead.** The builder writes "built on `<branch>`" and no pull
+   request number: the branch finds the pull request, and filling the number in later costs a
+   commit and a whole CI build. The lead writes "merged as #<n>" at the merge. An older sheet's
+   "PR #<n> open" is read the same way: the builder leaves it out.
 4. **Names every hand-kept list the change touches**, or says the list stays: the tables of
    `sql/varka/ADDING_AN_EXPRESSION.md` ("What a port touches") and `ADDING_AN_OPTION.md` (step
    5), and, for a new IR record, the suites that walk every node type

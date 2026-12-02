@@ -734,7 +734,10 @@ final class VarkaVectorTemplateWarmup {
             + a.and(1L).lane(0) + a.mul(4L).lane(0) + a.or(4L).lane(0)
             + a.lanewise(VectorOperators.NEG, m).lane(0) + a.add(1L, m).lane(0)
             + a.lanewise(VectorOperators.BIT_COUNT).lane(0) + masks(s, m, tail, acc)
-            + longWordMask(s, acc);
+            + longWordMask(s, acc)
+            // A BIGINT conversion to FLOAT below level 3 (VARKA-343 343b1): the rounding to
+            // odd's scalar subtractions, and the windowed form's OR over the lanes.
+            + a.sub(4L).lane(0) + a.reduceLanes(VectorOperators.OR);
         a.intoMemorySegment(seg, 128, ByteOrder.LITTLE_ENDIAN);
         a.intoMemorySegment(seg, 256, ByteOrder.LITTLE_ENDIAN, tail);
         acc += LongVector.fromMemorySegment(s, seg, 128, ByteOrder.LITTLE_ENDIAN).lane(0)
@@ -855,6 +858,9 @@ final class VarkaVectorTemplateWarmup {
         acc += (long) x.add(0.0f).blend(Float.NaN, x.test(VectorOperators.IS_NAN)).lane(0);
         // A hash reads a canonical float's bits as ints.
         acc += x.viewAsIntegralLanes().lane(0);
+        // A BIGINT conversion to FLOAT below level 3 in its scalar form (VARKA-343 343b1): the
+        // float vector built one lane at a time.
+        acc += (long) FloatVector.zero(s).withLane(1, 3.0f).lane(1);
       }
       return acc;
     }
