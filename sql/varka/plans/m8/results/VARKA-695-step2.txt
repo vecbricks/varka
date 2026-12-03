@@ -82,3 +82,64 @@
 #   processors; setup 28, emit 4, first phase 0 (compiling 0), second phase 265 (compiling 148),
 #   over 691 shapes
 
+## 3. Identity check 2 (C, each probe's shapes over shards): differ
+
+# Commit 3 of the branch. A regeneration with the shapes split over two JVMs:
+#
+#   VARKA_AUDIT_REGEN=true JDK_JAVA_OPTIONS="-Dvarka.widthAudit.shards=2" \
+#     build/sbt 'catalyst/testOnly *VarkaWidthAuditSuite'
+#
+# The run was green (9 tests), the shard lines printed `, shard 1 of 2` and `, shard 2 of 2`, and
+# their `over N shapes` counts add to the unsharded 931. The comparison of the plan's section 5.2
+# printed `differ`, on one shape at 128 bits: `CAST(y1 AS FLOAT)` loses
+# `not supported: arity=1 op=cast#513/4 vlen1=2 etype2=byte ismask=0`, the same line check 1 lost.
+#
+# A control regeneration on the same commit at the default settings (`both`, `shards = 1`), with
+# no JDK_JAVA_OPTIONS, printed `same`: its widths are byte-identical to the committed file, and
+# the census check in a check-mode run of the same commit also passed. So the loss belongs to the
+# two treatments and not to a flaky line under a regeneration. That falsifies the census's
+# premise for this shape - that a shape's lines do not depend on what ran before it in its JVM
+# (risk 2) - which is a finding about the census, not only about C. By section 6's rule a
+# `differ` in check 2 keeps `shards = 1`; `shards = 3` and check 3b were not run, since check 2
+# had already fixed the default and E (check 3b's ragged form) was stopped by check 1.
+#
+# VARKA-AUDIT-PROBE the audit probe at the host's preferred width, shard 2 of 2 took 176 s on 24
+#   processors; setup 37, emit 5, first phase 82 (compiling 62), second phase 50 (compiling 37),
+#   over 465 shapes
+# VARKA-AUDIT-PROBE the audit probe at the host's preferred width, shard 1 of 2 took 177 s on 24
+#   processors; setup 37, emit 5, first phase 83 (compiling 63), second phase 50 (compiling 38),
+#   over 466 shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=32 (256 bits), shard 1 of 2 took
+#   191 s on 24 processors; setup 37, emit 5, first phase 98 (compiling 74), second phase 49
+#   (compiling 37), over 466 shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=16 (128 bits), shard 1 of 2 took
+#   231 s on 24 processors; setup 29, emit 4, first phase 121 (compiling 63), second phase 76
+#   (compiling 28), over 344 shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=16 (128 bits), shard 2 of 2 took
+#   234 s on 24 processors; setup 28, emit 3, first phase 123 (compiling 65), second phase 77
+#   (compiling 28), over 347 shapes
+# VARKA-AUDIT-PROBE the second audit probe at the host's preferred width, shard 1 of 2 took 155 s
+#   on 24 processors; setup 39, emit 5, first phase 67 (compiling 51), second phase 41 (compiling
+#   31), over 466 shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=32 (256 bits), shard 2 of 2 took
+#   168 s on 24 processors; setup 39, emit 4, first phase 82 (compiling 61), second phase 41
+#   (compiling 30), over 465 shapes
+# VARKA-AUDIT-PROBE the second audit probe at the host's preferred width, shard 2 of 2 took 153 s
+#   on 24 processors; setup 40, emit 4, first phase 66 (compiling 49), second phase 40 (compiling
+#   30), over 465 shapes
+#
+# The control run, whose widths are `same`:
+#
+# VARKA-AUDIT-PROBE the second audit probe at the host's preferred width took 285 s on 24
+#   processors; setup 34, emit 7, first phase 151 (compiling 113), second phase 90 (compiling 67),
+#   over 931 shapes
+# VARKA-AUDIT-PROBE the audit probe at the host's preferred width took 285 s on 24 processors;
+#   setup 34, emit 7, first phase 151 (compiling 114), second phase 90 (compiling 67), over 931
+#   shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=32 (256 bits) took 308 s on 24
+#   processors; setup 33, emit 7, first phase 176 (compiling 131), second phase 88 (compiling 65),
+#   over 931 shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=16 (128 bits) took 376 s on 24
+#   processors; setup 26, emit 5, first phase 210 (compiling 111), second phase 132 (compiling
+#   49), over 691 shapes
+

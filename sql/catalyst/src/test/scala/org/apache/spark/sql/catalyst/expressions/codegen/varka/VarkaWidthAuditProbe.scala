@@ -91,6 +91,8 @@ object VarkaWidthAuditProbe {
    */
   val TIMES_PREFIX = "VARKA_AUDIT_TIMES "
   val TIMES_END = " VARKA_AUDIT_TIMES_END"
+  /** The shard this probe runs as `k/n`, printed so the parent checks it ran what it asked for. */
+  val SHARD_PREFIX = "VARKA_AUDIT_SHARD="
 
   /** The prefix every emitted class is named with; the `PrintIntrinsics` directive matches it. */
   val CLASS_PREFIX = "org.apache.spark.sql.varka.execution.VarkaAudit"
@@ -115,6 +117,8 @@ object VarkaWidthAuditProbe {
     println(CONVERSIONS_FALL_BACK_PREFIX + VarkaHostIsa.conversionsFallBack())
     println(FEATURES_PREFIX + VarkaHostIsa.features())
     println(featuresFailureLine(VarkaHostIsa.host().failure()))
+    val (shard, shards) = parseShard(sys.props.getOrElse("varka.audit.shard", "0/1"))
+    println(SHARD_PREFIX + s"$shard/$shards")
     val entries: Seq[Entry] = VarkaWidthAuditShapes.all(new File(args(0)))
       .filter(s => args.length == 1 || s.name.contains(args(1)))
     // The JVM's start plus the build of every audited shape, before the first one runs: the
@@ -123,7 +127,8 @@ object VarkaWidthAuditProbe {
     System.out.flush()
     val loader = new VarkaGeneratedClassLoader(getClass.getClassLoader)
     try {
-      entries.zipWithIndex.foreach { case (entry, k) =>
+      entries.zipWithIndex.filter { case (_, index) => inShard(index, shard, shards) }
+        .foreach { case (entry, k) =>
         // The name holds spaces, so it is closed with a mark the reader stops at: a compiler
         // thread's record can run into the line (`VarkaProbeOutput`).
         println(SHAPE_BEGIN_PREFIX + entry.name + SHAPE_NAME_END)
@@ -171,6 +176,29 @@ object VarkaWidthAuditProbe {
         Some(rest.substring(0, at).trim).filter(_.nonEmpty)
       }
     }
+
+  /**
+   * `text` read as a shard `k/n`, `k` counted from zero: (k, n) for `1 <= n <= 8` and
+   * `0 <= k < n`, and an `IllegalArgumentException` quoting `text` otherwise.
+   */
+  private[varka] def parseShard(text: String): (Int, Int) = {
+    val parts = text.split("/", -1)
+    val parsed =
+      if (parts.length == 2) {
+        for {
+          k <- parts(0).trim.toIntOption
+          n <- parts(1).trim.toIntOption
+          if 1 <= n && n <= 8 && 0 <= k && k < n
+        } yield (k, n)
+      } else {
+        None
+      }
+    parsed.getOrElse(throw new IllegalArgumentException(
+      s"'$text' is not a shard of the form k/n with 1 <= n <= 8 and 0 <= k < n"))
+  }
+
+  /** Whether the shape at `index` (its index after the name filter) runs in shard `k` of `n`. */
+  private[varka] def inShard(index: Int, k: Int, n: Int): Boolean = index % n == k
 
   /**
    * `text` with its backslashes, line breaks and other control characters written as escapes,

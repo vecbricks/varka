@@ -137,6 +137,31 @@ class VarkaProbeOutputSuite extends SparkFunSuite with VarkaMatrixTests {
     assert(VarkaWidthAuditProbe.timesIn(record).isEmpty)
   }
 
+  test("a shard names every n-th shape from its index, and the shards of a count cover the " +
+      "audit once") {
+    assert(VarkaWidthAuditProbe.parseShard("0/1") === ((0, 1)))
+    assert(VarkaWidthAuditProbe.parseShard("1/2") === ((1, 2)))
+    assert(VarkaWidthAuditProbe.parseShard("2/3") === ((2, 3)))
+    // A shard of its own size, a negative index, a zero count, no numbers and no slash.
+    Seq("2/2", "-1/2", "0/0", "a/b", "1").foreach { text =>
+      val e = intercept[IllegalArgumentException](VarkaWidthAuditProbe.parseShard(text))
+      assert(e.getMessage.contains(text), e.getMessage)
+    }
+    // For n from 1 to 4 over 886 indices, the n shards are disjoint and cover every index: an
+    // off-by-one here would drop or double a shape, which no census check sees off the laptop.
+    for (n <- 1 to 4) {
+      val assigned = (0 until n).map { k =>
+        (0 until 886).filter(i => VarkaWidthAuditProbe.inShard(i, k, n)).toSet
+      }
+      assert(assigned.foldLeft(Set.empty[Int])(_ ++ _) === (0 until 886).toSet, s"n = $n")
+      assigned.indices.foreach { a =>
+        ((a + 1) until n).foreach { b =>
+          assert(assigned(a).intersect(assigned(b)).isEmpty, s"n = $n, shards $a and $b")
+        }
+      }
+    }
+  }
+
   test("the text after a prefix keeps the payload's fields, with a glued record after them") {
     val line = record + "VARKA_X_BEGIN=probe pid=41 outputs=16 ceiling=400" + record
     val payload = VarkaProbeOutput.after(line, "VARKA_X_BEGIN=").get
