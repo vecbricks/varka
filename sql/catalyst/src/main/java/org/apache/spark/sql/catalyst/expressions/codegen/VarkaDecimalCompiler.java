@@ -384,9 +384,10 @@ final class VarkaDecimalCompiler {
   private static boolean longValued(Expression e) {
     // A BIGINT under its cast is a long only where the cast is wide: a target within 18 digits
     // is row 350's cast, which the product's operand compiler does not build.
-    return e.dataType() instanceof DecimalType t && (t.precision() <= MAX_PRECISION
-        || e instanceof Cast c && DataTypes.LongType.equals(c.child().dataType())
-            && t.scale() == 0 && isWide(e));
+    return e.dataType() instanceof DecimalType t
+        && (t.precision() <= MAX_PRECISION
+            || (e instanceof Cast c && DataTypes.LongType.equals(c.child().dataType())
+                && t.scale() == 0 && isWide(e)));
   }
 
   /**
