@@ -72,7 +72,7 @@ acosh|double|double|double|done|357|exact: Spark's branches as blends over per-l
 asin|double|double|double|done|356|exact: a per-lane Math.asin call, as Spark's code makes (VARKA-356)
 asinh|double|double|double|done|357|exact: Spark's branches as blends over per-lane StrictMath.log and log1p calls and sqrt (VARKA-357)
 atan|double|double|double|done|356|exact: a per-lane Math.atan call, as Spark's code makes (VARKA-356)
-atan2|double|double||ulp|367,356|Math
+atan2|double|double|double|done|356|exact: a per-lane Math.atan2 call over y + 0.0 and x + 0.0, as Spark writes it (VARKA-356)
 atanh|double|double|double|done|357|exact: 0.5 * (log1p(x) - log1p(-x)) over per-lane StrictMath.log1p calls, as Spark writes it (VARKA-357)
 bround|NUM|same|byte,short,int,bigint|semantics|344,346,351,363|HALF_EVEN; integral and decimal are semantics, double as round (346); bigint fused at a scale of 0 or more only, a negative scale is 344a3
 cbrt|double|double|double|done|358|exact: a per-lane Math.cbrt call (VARKA-358)
