@@ -2173,6 +2173,10 @@ final class VarkaVectorWalk {
   private static void emitRangeMask(CodeBuilder cb, VarkaVectorIR node, int guardTmp,
       Analysis analysis, long lo, long hi) {
     Lane lane = guardLane(node, analysis);
+    if (lane.laneType.isFloating()) {
+      emitFloatingRangeMask(cb, (GuardedRange) node, guardTmp, lane);
+      return;
+    }
     cb.dup();
     cb.astore(guardTmp);
     cb.aload(guardTmp);
@@ -2184,6 +2188,34 @@ final class VarkaVectorWalk {
     lane.pushScalar(cb, hi);
     cb.invokevirtual(lane.vector, "compare", lane.compareVI);
     cb.invokevirtual(VECTOR_MASK, "or", MASK_BINARY);
+  }
+
+  /**
+   * {@link #emitRangeMask} at a floating lane: the lanes not inside {@code [lo, hi]}, as the
+   * complement of {@code v >= lo & v <= hi} under IEEE, so that a NaN, which compares false to
+   * either bound, is outside, where {@code v < lo | v > hi} would let it through. The bounds are
+   * the lane's own values ({@link GuardedRange#floating}). The complement also sets the lanes past
+   * the group's rows that a 32-bit value has in a 64-bit kernel; every reader takes the group's
+   * lanes alone - the collect crosses to the drive through the mask's word, and the word the
+   * nulling arm narrows is read as a mask of the drive's lanes, its higher bits unread.
+   */
+  private static void emitFloatingRangeMask(CodeBuilder cb, GuardedRange node, int guardTmp,
+      Lane lane) {
+    cb.dup();
+    cb.astore(guardTmp);
+    for (int k = 0; k < 2; k++) {
+      cb.aload(guardTmp);
+      cb.getstatic(VECTOR_OPERATORS, k == 0 ? "GE" : "LE", VO_COMPARISON);
+      double bound = k == 0 ? node.loValue() : node.hiValue();
+      if (lane.laneType == VarkaVectorIR.LaneType.FLOAT) {
+        cb.loadConstant((float) bound);
+      } else {
+        cb.loadConstant(bound);
+      }
+      cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+    }
+    cb.invokevirtual(VECTOR_MASK, "and", MASK_BINARY);
+    cb.invokevirtual(VECTOR_MASK, "not", MASK_UNARY);
   }
 
   /**

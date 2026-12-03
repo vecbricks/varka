@@ -900,7 +900,7 @@ public final class VarkaDecimalPairSuite {
   void bigintCastNullTestDeclines() {
     var whole = new DecimalType(18, 0);
     assertEquals("the validity of a cast to a decimal from a BIGINT is left to the row engine "
-        + "(row 350's integral sources)",
+        + "(VARKA-350)",
         decline("CAST(CAST(a AS BIGINT) AS DECIMAL(20, 0)) IS NULL", whole, whole));
   }
 

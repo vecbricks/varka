@@ -152,10 +152,11 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "decimalLoad" -> classOf[VarkaVectorIR.DecimalColumn],
         "decimalCheckShuffleFree" -> classOf[VarkaVectorIR.DecimalColumn],
         "mathPortSinh" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortCosh" -> classOf[VarkaVectorIR.MathUnary]))
+        "mathPortCosh" -> classOf[VarkaVectorIR.MathUnary],
+        "mathPortTanh" -> classOf[VarkaVectorIR.MathUnary]))
     for (name <- Seq("decimalAbsLanewise", "decimalStore", "wideConversionForm",
         "roundToOddByShifts", "narrowConversionForm", "decimalLoad",
-        "decimalCheckShuffleFree", "mathPortSinh", "mathPortCosh")) {
+        "decimalCheckShuffleFree", "mathPortSinh", "mathPortCosh", "mathPortTanh")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
       assert(!VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named(name)), name)
     }
@@ -165,14 +166,16 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("decimal")) ===
       Seq("decimalStore=SELECT_FROM", "decimalLoad=COMPRESS", "decimalLoad=SELECT_FROM",
         "decimalCheckShuffleFree=true"))
-    // And sinh's and cosh's ports, whose call node is every such row's (VARKA-357 357b2); off by
-    // default, their tags keeping the defaults' rendering empty.
+    // And the hyperbolic ports, whose call node is every such row's (VARKA-357 357b2, 357b5);
+    // off by default, their tags keeping the defaults' rendering empty.
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("mathPort")) ===
-      Seq("mathPortSinh=true", "mathPortCosh=true"))
+      Seq("mathPortSinh=true", "mathPortCosh=true", "mathPortTanh=true"))
     assert(!VarkaEmitOptions.DEFAULTS.mathPortSinh())
     assert(!VarkaEmitOptions.DEFAULTS.mathPortCosh())
+    assert(!VarkaEmitOptions.DEFAULTS.mathPortTanh())
     assert(VarkaEmitOptions.DEFAULTS.withMathPortSinh(true).canonical().endsWith("|portSinh)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortCosh(true).canonical().endsWith("|portCosh)"))
+    assert(VarkaEmitOptions.DEFAULTS.withMathPortTanh(true).canonical().endsWith("|portTanh)"))
   }
 
   test("an option is found by name, and an enum constant by its name or not at all") {
