@@ -46,8 +46,9 @@ import java.util.Set;
  *        reciprocal's denominator is not a power of two, {@code make_timestamp_ntz} over a date
  *        that is not a literal), are left to the row engine; the projection compile reads the
  *        checks through {@code DeclineSink.declinesTwoLaneChecks}, and the math compiler, which
- *        keeps the per-lane call of {@code sinh} and {@code cosh} under {@code mathPortSinh} and
- *        {@code mathPortCosh} where it holds, through {@code DeclineSink.twoLaneMasksFallBack}
+ *        keeps the per-lane call of {@code sinh}, {@code cosh} and {@code tanh} under
+ *        {@code mathPortSinh}, {@code mathPortCosh} and {@code mathPortTanh} where it holds,
+ *        through {@code DeclineSink.twoLaneMasksFallBack}
  */
 public record VarkaAdmission(Set<VarkaFamily> familiesOff, boolean declineTwoLaneConditions) {
 

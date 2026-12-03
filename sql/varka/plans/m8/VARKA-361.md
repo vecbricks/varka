@@ -407,8 +407,40 @@ fused below the row path's sum or product, and `NONE` where the session refuses 
 condition, the 128-bit companion's host. `VarkaDecimalBaselineQueriesSuite` pins the new
 columns' types, every result type, the two filters' comparison types and their operands' no
 null, and the classes with the refusal off and on. Left: the EPYC 7763 runner results at 256
-and 128 bits, committed in the class's two results files; then step 3, the spike loops, and
+and 128 bits, committed in the class's two results files; then step 3, the spike loops (built as
+361s, below), and
 361a, which rests on row 360's 360b for the `WideMul` node (5, step 4).
+
+### 10.3 361s: the spike loops (30 November 2026)
+
+Built on branch `varka-361s-spike-loops`, from master, by hand from the commit `14ec20087d1` of
+`varka-361-widening-multiply`, which was cut on row 362's old stack.
+`VarkaDecimalPairSpikeBenchmark` gains loops 14 to 16, 2.1's three, every arm checked against
+`BigInteger` before it is timed and again in compiled code, over a generator of their own (seed
+361), so no earlier column moves:
+
+| loop | over | arms |
+|---|---|---|
+| 14, WIDE | `DECIMAL(15, 2) * DECIMAL(15, 2)`, both from slots | L `ASHR`, L `NEG_LSHR`, L `BLEND`, L+M, E, S |
+| 15, WIDE_K2 and WIDE_K12 | `DECIMAL(15, 2)` times `10^2` (one limb) and `10^12` (two) | the same six |
+| 16, WIDE_BY_LONG | `BIGINT * DECIMAL(18, 4)`, the `BIGINT` from its eight-byte column | the same six |
+
+L is `WideMul`'s lowering (`VarkaDecimalLowering.lower`) written by hand, the pair stored by the
+spike's zip; the constant loops write each limb as `broadcast(c).and(M)` or its shift, as the
+emitter's `WordConst` leaves give C2. L+M takes the low word as one `MulVL`; E reads its mask and
+shift count from a `static final long[]`, whose elements C2 does not fold, so no limb product
+meets `MulVLNode::has_uint_inputs` (0 item 7) and each is the emulation; both under `ASHR`. The
+three sign words differ only in how `x >> 63` is made: `ASHR` itself, `-(x >>> 63)`, and a
+compare against zero blended into all ones. The loops share one helper per lane group,
+`storeWide`, its form chosen by constant arguments, which C2 folds after inlining. Whether
+`storeWide` is inlined into the loops 14 to 16 is read from `-XX:+PrintInlining` in part 361c, and
+a loop where it is not is not scored.
+
+`VarkaDecimalPairSpikeSuite` holds the arms to this table and the new columns to their precisions,
+their slots and every sign pair of the product, more than an eighth of the products past a long.
+
+**Not run, so 2.1's verdict and predictions 1 to 4 are not scored**: no timing is taken in this
+part: the laptop and runner readings are part 361c's, with the command in the class's javadoc.
 
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
@@ -432,7 +464,7 @@ same path under `src/test/scala`. `DC` is `CODEGEN/VarkaDecimalCompiler.java`.
 |---|---|---|
 | step 1, the reachability reading | master, `results/VARKA-361-reachability.txt` | done; section 10, step 1 |
 | step 2, the baseline's five sections and their runner results | master (#1460, #1475, #1797) | done; 10.2. Every section runs the row path on both arms |
-| step 3, the spike loops 14 to 16 | `varka-361-widening-multiply` | built on 20 November, compiled, never run; not a pull request |
+| step 3, the spike loops 14 to 16 | `varka-361-widening-multiply` | built as part 361s, `varka-361s-spike-loops`, 10.3 above; never run, timing is part 361c's |
 | 361a, the column product in the compiler | `varka-361a-column-product` | built on 20 November on top of row 362's old stack; one suite run once |
 | the option `decimalWideMulLow` | `varka-361a2-mul-low-option` | built, compiled only; its review found `VarkaEmitOptionSuite` failing |
 | `WideMul` on master | none | `VARKA-360.md` 11, part 360b1, lands it |
