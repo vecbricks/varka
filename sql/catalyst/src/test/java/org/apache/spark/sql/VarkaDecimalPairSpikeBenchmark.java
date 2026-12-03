@@ -45,6 +45,7 @@ import jdk.incubator.vector.VectorShuffle;
 import jdk.incubator.vector.VectorSpecies;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport;
+import org.apache.spark.sql.types.Decimal;
 
 /**
  * What a {@code DECIMAL} of precision 19 to 38 costs in a Vector API loop under the three ways
@@ -107,6 +108,23 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestS
  * </ol>
  * The {@code DECIMAL(20, 2)} columns are drawn from a generator of their own, so the earlier
  * columns hold the values the committed results were measured on.
+ *
+ * <p>Row 361's loops (`VARKA-361.md` 2.1), the 64 by 64 product of two 64-bit values into 128
+ * bits, the pair stored: P in L, the limb network of {@code WideMul}'s lowering, under each of the
+ * three sign words of the option {@code decimalSignWord} ({@code ASHR}, {@code NEG_LSHR},
+ * {@code BLEND}); in L+M, the low word one {@code MulVL} (the option {@code decimalWideMulLow}'s
+ * {@code MULVL}); in E, L with its mask and shift count read from a table, the emulated control
+ * that prices C2's {@code vpmuludq} rule; and S, {@code Math.multiplyHigh} and a long multiply:
+ * <ol start="14">
+ *   <li>WIDE: {@code DECIMAL(15, 2) * DECIMAL(15, 2)}, q6's types, read from slots;</li>
+ *   <li>WIDE_K2 and WIDE_K12: {@code DECIMAL(15, 2)} times {@code 10^2}, one limb, and
+ *       {@code 10^12}, two, the rescale's constant multiplier;</li>
+ *   <li>WIDE_BY_LONG: {@code BIGINT * DECIMAL(18, 4)}, the {@code BIGINT} read from its column of
+ *       eight bytes a row.</li>
+ * </ol>
+ * Row 361's columns come from a generator of their own as well. Whether {@code storeWide} is
+ * inlined into the loops 14 to 16 is read from {@code -XX:+PrintInlining} in part 361c, and a
+ * loop where it is not is not scored.
  *
  * <p>The two arithmetic loops of P are long enough that C2 passes its parse-time node cutoff
  * for inlining ({@code NodeCountInliningCutoff}, 18000 nodes, a develop flag) partway through
@@ -172,14 +190,16 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
    * EPYC 7763 core complex and at the edge of the laptop's 16 MB; of 4194304 rows 256 MB, past
    * either.
    *
-   * <p>A rung allocates more native memory than its largest arm touches, 336 bytes a row: the
+   * <p>A rung allocates more native memory than its largest arm touches, 520 bytes a row: the
    * columns {@code x}, {@code y}, {@code wild}, {@code x20} and {@code y20} of 16 bytes a row and
    * the product's four words of 32 (112 in all); one output for each operation that stores,
    * reused by its arms, 16 bytes a row for each of the six that store slots and 32 for PRODUCT
-   * (128); and the {@code BigInteger} answer of each of those six, 16 bytes a row each (96). The
-   * outputs and answers live until the rung's cases have run, so at 4194304 rows the rung holds
-   * 1344 MB. Arena memory counts against {@code -XX:MaxDirectMemorySize}, which defaults to the
-   * heap's maximum, {@code -Xmx}.
+   * (128); the {@code BigInteger} answer of each of those six, 16 bytes a row each (96); and
+   * row 361's columns, {@code x15}, {@code y15} and {@code y18} of 16 bytes a row and
+   * {@code l} of 8 (56), with an output and an answer of 16 bytes a row for each of its four
+   * operations (128). The outputs and answers live until the rung's cases have run, so at
+   * 4194304 rows the rung holds 2080 MB. Arena memory counts against
+   * {@code -XX:MaxDirectMemorySize}, which defaults to the heap's maximum, {@code -Xmx}.
    *
    * <p>The heap separately holds the rung's values as {@code BigInteger}s, the arrays {@code xs},
    * {@code ys} and {@code wilds}. A {@code y} is {@code x}'s own object one row in eight and a
@@ -189,8 +209,9 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
    * is {@code x20}'s own object one row in eight, so about two more objects of the same 72 bytes
    * (a magnitude of up to 67 bits is three ints, an array of 32 bytes too) and two references,
    * 152 bytes a row, about 640 MB. So the five arrays hold about 1.3 GB at that rung, an
-   * estimate from the objects' layout under compressed references, not a measurement. The rungs
-   * run one after another, each in an arena closed before the next, so that rung is the peak.
+   * estimate from the objects' layout under compressed references, not a measurement, and row
+   * 361's four arrays of longs, 32 bytes a row, add 128 MB. The rungs run one after another,
+   * each in an arena closed before the next, so that rung is the peak.
    * The catalyst test fork that {@code Test/runMain} starts runs at {@code -Xmx4g} (the build's
    * {@code HEAP_SIZE} default) with no {@code MaxDirectMemorySize} set, so it has 4 GB of heap
    * and 4 GB of direct memory, room for both.
@@ -1104,6 +1125,289 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
     }
   }
 
+  // Row 361's loops (`VARKA-361.md` 2.1): the 64 by 64 product into 128 bits, the pair stored, in
+  // L, the limb network of row 360b's WideMul lowering, with each of the three sign words of the
+  // option decimalSignWord; L+M, the low word one MulVL (decimalWideMulLow MULVL); E, L with its
+  // masks and shift counts loaded from a table, so C2 sees no constant and no limb product is a
+  // vpmuludq; and S, Math.multiplyHigh and a long multiply a row.
+
+  /** The sign word of the option {@code decimalSignWord}: {@code v >> 63}. */
+  private static final int ASHR = 0;
+
+  /** {@code -(v >>> 63)}: a logical shift and a subtraction from zero. */
+  private static final int NEG_LSHR = 1;
+
+  /** All ones blended in where {@code v < 0}: a compare and a blend. */
+  private static final int BLEND = 2;
+
+  /** E's mask and shift count, read from an array so that C2 folds neither. */
+  private static final long[] EMULATED = {MASK32, 32};
+
+  private static final long TEN2 = 100L;
+  private static final long TEN12 = 1_000_000_000_000L;
+
+  private static LongVector signWord(LongVector v, int form) {
+    if (form == ASHR) {
+      return v.lanewise(VectorOperators.ASHR, 63);
+    }
+    if (form == NEG_LSHR) {
+      return ZERO.sub(v.lanewise(VectorOperators.LSHR, 63));
+    }
+    return ZERO.blend(-1L, v.compare(VectorOperators.LT, 0L));
+  }
+
+  /** The low words of a lane group of slots: the even lanes of two vectors. */
+  private static LongVector lowWords(MemorySegment s, long at) {
+    return load(s, at).rearrange(EVEN, load(s, at + VB));
+  }
+
+  /**
+   * The exact signed product {@code x * y} of a lane group into 128 bits, stored as the pair at
+   * {@code at}: the limb network of `VARKA-361.md` 2.3 with the mask {@code m} and the shift
+   * count {@code h}, constants in L and table loads in E. {@code mulvl} takes the low word as one
+   * {@code MulVL}; {@code oneLimb} drops {@code y}'s high limb, for a constant below {@code 2^32}.
+   */
+  private static void storeWide(MemorySegment out, long at, LongVector x, LongVector y,
+      int sign, boolean mulvl, boolean oneLimb, long m, int h) {
+    var xl = x.and(m);
+    var xh = x.lanewise(VectorOperators.LSHR, h);
+    var yl = y.and(m);
+    var p0 = xl.mul(yl);
+    var t = xh.mul(yl).add(p0.lanewise(VectorOperators.LSHR, h));
+    if (oneLimb) {
+      var lo = mulvl ? x.mul(y) : t.lanewise(VectorOperators.LSHL, h).or(p0.and(m));
+      storePair(out, at, lo, t.lanewise(VectorOperators.LSHR, h).sub(y.and(signWord(x, sign))));
+      return;
+    }
+    var yh = y.lanewise(VectorOperators.LSHR, h);
+    var u = xl.mul(yh).add(t.and(m));
+    var lo = mulvl ? x.mul(y) : u.lanewise(VectorOperators.LSHL, h).or(p0.and(m));
+    var hi = xh.mul(yh).add(t.lanewise(VectorOperators.LSHR, h))
+        .sub(y.and(signWord(x, sign)).add(x.and(signWord(y, sign))))
+        .add(u.lanewise(VectorOperators.LSHR, h));
+    storePair(out, at, lo, hi);
+  }
+
+  private static void storeWideS(MemorySegment out, int i, long a, long b) {
+    out.set(WORD, i * 16L, a * b);
+    out.set(WORD, i * 16L + 8, Math.multiplyHigh(a, b));
+  }
+
+  // Loop 14, WIDE: DECIMAL(15, 2) * DECIMAL(15, 2), q6's types, both read from slots.
+
+  static void loopWideAshrP(MemorySegment x, MemorySegment y, MemorySegment out, long[] words,
+      int n) {
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), lowWords(y, at), ASHR, false, false, MASK32, 32);
+    }
+  }
+
+  static void loopWideNegLshrP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), lowWords(y, at), NEG_LSHR, false, false, MASK32, 32);
+    }
+  }
+
+  static void loopWideBlendP(MemorySegment x, MemorySegment y, MemorySegment out, long[] words,
+      int n) {
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), lowWords(y, at), BLEND, false, false, MASK32, 32);
+    }
+  }
+
+  static void loopWideMulvlP(MemorySegment x, MemorySegment y, MemorySegment out, long[] words,
+      int n) {
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), lowWords(y, at), ASHR, true, false, MASK32, 32);
+    }
+  }
+
+  static void loopWideEmulatedP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    long m = EMULATED[0];
+    int h = (int) EMULATED[1];
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), lowWords(y, at), ASHR, false, false, m, h);
+    }
+  }
+
+  static void loopWideS(MemorySegment x, MemorySegment y, MemorySegment out, long[] words,
+      int n) {
+    for (int i = 0; i < n; i++) {
+      storeWideS(out, i, x.get(WORD, i * 16L), y.get(WORD, i * 16L));
+    }
+  }
+
+  // Loop 15, WIDE_K2 and WIDE_K12: DECIMAL(15, 2) times 10^2 (one limb) and 10^12 (two limbs),
+  // the constant a broadcast, so each limb is broadcast(c).and(m) or its shift, row 360's
+  // rescale.
+
+  static void loopWideK2AshrP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    var c = LongVector.broadcast(LS, TEN2);
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), c, ASHR, false, true, MASK32, 32);
+    }
+  }
+
+  static void loopWideK2NegLshrP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    var c = LongVector.broadcast(LS, TEN2);
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), c, NEG_LSHR, false, true, MASK32, 32);
+    }
+  }
+
+  static void loopWideK2BlendP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    var c = LongVector.broadcast(LS, TEN2);
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), c, BLEND, false, true, MASK32, 32);
+    }
+  }
+
+  static void loopWideK2MulvlP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    var c = LongVector.broadcast(LS, TEN2);
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), c, ASHR, true, true, MASK32, 32);
+    }
+  }
+
+  static void loopWideK2EmulatedP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    long m = EMULATED[0];
+    int h = (int) EMULATED[1];
+    var c = LongVector.broadcast(LS, TEN2);
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), c, ASHR, false, true, m, h);
+    }
+  }
+
+  static void loopWideK2S(MemorySegment x, MemorySegment y, MemorySegment out, long[] words,
+      int n) {
+    for (int i = 0; i < n; i++) {
+      storeWideS(out, i, x.get(WORD, i * 16L), TEN2);
+    }
+  }
+
+  static void loopWideK12AshrP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    var c = LongVector.broadcast(LS, TEN12);
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), c, ASHR, false, false, MASK32, 32);
+    }
+  }
+
+  static void loopWideK12NegLshrP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    var c = LongVector.broadcast(LS, TEN12);
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), c, NEG_LSHR, false, false, MASK32, 32);
+    }
+  }
+
+  static void loopWideK12BlendP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    var c = LongVector.broadcast(LS, TEN12);
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), c, BLEND, false, false, MASK32, 32);
+    }
+  }
+
+  static void loopWideK12MulvlP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    var c = LongVector.broadcast(LS, TEN12);
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), c, ASHR, true, false, MASK32, 32);
+    }
+  }
+
+  static void loopWideK12EmulatedP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    long m = EMULATED[0];
+    int h = (int) EMULATED[1];
+    var c = LongVector.broadcast(LS, TEN12);
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, lowWords(x, at), c, ASHR, false, false, m, h);
+    }
+  }
+
+  static void loopWideK12S(MemorySegment x, MemorySegment y, MemorySegment out, long[] words,
+      int n) {
+    for (int i = 0; i < n; i++) {
+      storeWideS(out, i, x.get(WORD, i * 16L), TEN12);
+    }
+  }
+
+  // Loop 16, WIDE_BY_LONG: BIGINT * DECIMAL(18, 4), the BIGINT read from its column of eight
+  // bytes a row as coercion's DECIMAL(20, 0) cast leaves it, a 64-bit value.
+
+  static void loopWideByLongAshrP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, load(x, i * 8L), lowWords(y, at), ASHR, false, false, MASK32, 32);
+    }
+  }
+
+  static void loopWideByLongNegLshrP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, load(x, i * 8L), lowWords(y, at), NEG_LSHR, false, false, MASK32, 32);
+    }
+  }
+
+  static void loopWideByLongBlendP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, load(x, i * 8L), lowWords(y, at), BLEND, false, false, MASK32, 32);
+    }
+  }
+
+  static void loopWideByLongMulvlP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, load(x, i * 8L), lowWords(y, at), ASHR, true, false, MASK32, 32);
+    }
+  }
+
+  static void loopWideByLongEmulatedP(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    long m = EMULATED[0];
+    int h = (int) EMULATED[1];
+    for (int i = 0; i < n; i += L) {
+      long at = i * 16L;
+      storeWide(out, at, load(x, i * 8L), lowWords(y, at), ASHR, false, false, m, h);
+    }
+  }
+
+  static void loopWideByLongS(MemorySegment x, MemorySegment y, MemorySegment out,
+      long[] words, int n) {
+    for (int i = 0; i < n; i++) {
+      storeWideS(out, i, x.get(WORD, i * 8L), y.get(WORD, i * 16L));
+    }
+  }
+
   // ---------------------------------------------------------------------------------------
   // The operations, the forms and the arms
   // ---------------------------------------------------------------------------------------
@@ -1113,13 +1417,14 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
 
   /**
    * A column a loop reads: the in-precision {@code x} and {@code y}, the wild one, the product,
-   * and row 360's two {@code DECIMAL(20, 2)} columns.
+   * row 360's two {@code DECIMAL(20, 2)} columns, and row 361's two {@code DECIMAL(15, 2)}, its
+   * {@code DECIMAL(18, 4)} and a {@code BIGINT} of eight bytes a row.
    */
-  enum Input { X, Y, WILD, PRODUCT, X20, Y20 }
+  enum Input { X, Y, WILD, PRODUCT, X20, Y20, X15, Y15, Y18, L }
 
   /**
-   * The loops of section 2.1, by the number the plan gives them, then row 360's; {@code input}
-   * is the loop's {@code x} and {@code second} its {@code y}.
+   * The loops of section 2.1, by the number the plan gives them, then row 360's and row 361's;
+   * {@code input} is the loop's {@code x} and {@code second} its {@code y}.
    */
   enum Op {
     CHECK("1. the load and its 10^38 check", Input.WILD, Output.WORDS),
@@ -1132,7 +1437,13 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
     RESCALE("7. HALF_UP of x / 10^6 stored", Input.X, Output.SLOTS),
     ADD("8. DECIMAL(20, 2) x + y stored", Input.X20, Input.Y20, Output.SLOTS),
     SUB("9. DECIMAL(20, 2) x - y stored", Input.X20, Input.Y20, Output.SLOTS),
-    ADD_CHECK("10. DECIMAL(38, 2) x + y and its 10^38 check", Input.X, Input.Y, Output.WORDS);
+    ADD_CHECK("10. DECIMAL(38, 2) x + y and its 10^38 check", Input.X, Input.Y, Output.WORDS),
+    WIDE("14. DECIMAL(15, 2) * DECIMAL(15, 2) into 128 bits, stored", Input.X15, Input.Y15,
+        Output.SLOTS),
+    WIDE_K2("15. DECIMAL(15, 2) * 10^2 into 128 bits, stored", Input.X15, Output.SLOTS),
+    WIDE_K12("15. DECIMAL(15, 2) * 10^12 into 128 bits, stored", Input.X15, Output.SLOTS),
+    WIDE_BY_LONG("16. BIGINT * DECIMAL(18, 4) into 128 bits, stored", Input.L, Input.Y18,
+        Output.SLOTS);
 
     final String title;
     final Input input;
@@ -1223,7 +1534,52 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
         new Arm(Op.ADD_CHECK, Form.P, "COMPARE",
             VarkaDecimalPairSpikeBenchmark::loopAddCheckCompareP),
         new Arm(Op.ADD_CHECK, Form.P, "BITS", VarkaDecimalPairSpikeBenchmark::loopAddCheckBitsP),
-        new Arm(Op.ADD_CHECK, Form.S, VarkaDecimalPairSpikeBenchmark::loopAddCheckS));
+        new Arm(Op.ADD_CHECK, Form.S, VarkaDecimalPairSpikeBenchmark::loopAddCheckS),
+        // Row 361's: L in the three sign words, L+M and E, both under ASHR, and S.
+        new Arm(Op.WIDE, Form.P, "L ASHR",
+            VarkaDecimalPairSpikeBenchmark::loopWideAshrP),
+        new Arm(Op.WIDE, Form.P, "L NEG_LSHR",
+            VarkaDecimalPairSpikeBenchmark::loopWideNegLshrP),
+        new Arm(Op.WIDE, Form.P, "L BLEND",
+            VarkaDecimalPairSpikeBenchmark::loopWideBlendP),
+        new Arm(Op.WIDE, Form.P, "L+M",
+            VarkaDecimalPairSpikeBenchmark::loopWideMulvlP),
+        new Arm(Op.WIDE, Form.P, "E",
+            VarkaDecimalPairSpikeBenchmark::loopWideEmulatedP),
+        new Arm(Op.WIDE, Form.S, VarkaDecimalPairSpikeBenchmark::loopWideS),
+        new Arm(Op.WIDE_K2, Form.P, "L ASHR",
+            VarkaDecimalPairSpikeBenchmark::loopWideK2AshrP),
+        new Arm(Op.WIDE_K2, Form.P, "L NEG_LSHR",
+            VarkaDecimalPairSpikeBenchmark::loopWideK2NegLshrP),
+        new Arm(Op.WIDE_K2, Form.P, "L BLEND",
+            VarkaDecimalPairSpikeBenchmark::loopWideK2BlendP),
+        new Arm(Op.WIDE_K2, Form.P, "L+M",
+            VarkaDecimalPairSpikeBenchmark::loopWideK2MulvlP),
+        new Arm(Op.WIDE_K2, Form.P, "E",
+            VarkaDecimalPairSpikeBenchmark::loopWideK2EmulatedP),
+        new Arm(Op.WIDE_K2, Form.S, VarkaDecimalPairSpikeBenchmark::loopWideK2S),
+        new Arm(Op.WIDE_K12, Form.P, "L ASHR",
+            VarkaDecimalPairSpikeBenchmark::loopWideK12AshrP),
+        new Arm(Op.WIDE_K12, Form.P, "L NEG_LSHR",
+            VarkaDecimalPairSpikeBenchmark::loopWideK12NegLshrP),
+        new Arm(Op.WIDE_K12, Form.P, "L BLEND",
+            VarkaDecimalPairSpikeBenchmark::loopWideK12BlendP),
+        new Arm(Op.WIDE_K12, Form.P, "L+M",
+            VarkaDecimalPairSpikeBenchmark::loopWideK12MulvlP),
+        new Arm(Op.WIDE_K12, Form.P, "E",
+            VarkaDecimalPairSpikeBenchmark::loopWideK12EmulatedP),
+        new Arm(Op.WIDE_K12, Form.S, VarkaDecimalPairSpikeBenchmark::loopWideK12S),
+        new Arm(Op.WIDE_BY_LONG, Form.P, "L ASHR",
+            VarkaDecimalPairSpikeBenchmark::loopWideByLongAshrP),
+        new Arm(Op.WIDE_BY_LONG, Form.P, "L NEG_LSHR",
+            VarkaDecimalPairSpikeBenchmark::loopWideByLongNegLshrP),
+        new Arm(Op.WIDE_BY_LONG, Form.P, "L BLEND",
+            VarkaDecimalPairSpikeBenchmark::loopWideByLongBlendP),
+        new Arm(Op.WIDE_BY_LONG, Form.P, "L+M",
+            VarkaDecimalPairSpikeBenchmark::loopWideByLongMulvlP),
+        new Arm(Op.WIDE_BY_LONG, Form.P, "E",
+            VarkaDecimalPairSpikeBenchmark::loopWideByLongEmulatedP),
+        new Arm(Op.WIDE_BY_LONG, Form.S, VarkaDecimalPairSpikeBenchmark::loopWideByLongS));
   }
 
   // ---------------------------------------------------------------------------------------
@@ -1239,7 +1595,8 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
   /** The columns of one rung, in native memory as a kernel finds them, and their values. */
   record Data(int numRows, MemorySegment x, MemorySegment y, MemorySegment wild,
       MemorySegment product, MemorySegment x20, MemorySegment y20, BigInteger[] xs,
-      BigInteger[] ys, BigInteger[] wilds, BigInteger[] x20s, BigInteger[] y20s) {
+      BigInteger[] ys, BigInteger[] wilds, BigInteger[] x20s, BigInteger[] y20s,
+      Columns361 c361) {
 
     MemorySegment input(Input in) {
       return switch (in) {
@@ -1249,6 +1606,22 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
         case PRODUCT -> product;
         case X20 -> x20;
         case Y20 -> y20;
+        case X15 -> c361.x15();
+        case Y15 -> c361.y15();
+        case Y18 -> c361.y18();
+        case L -> c361.l();
+      };
+    }
+
+    /** Row {@code i}'s value in {@code in}, for the inputs row 361's loops read. */
+    BigInteger value(Input in, int i) {
+      return switch (in) {
+        case X15 -> BigInteger.valueOf(c361.x15s()[i]);
+        case Y15 -> BigInteger.valueOf(c361.y15s()[i]);
+        case Y18 -> BigInteger.valueOf(c361.y18s()[i]);
+        case L -> BigInteger.valueOf(c361.ls()[i]);
+        case X, Y, WILD, PRODUCT, X20, Y20 ->
+            throw new IllegalArgumentException(in + " has no row value here");
       };
     }
   }
@@ -1370,6 +1743,73 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
         .or(new BigInteger(Long.toUnsignedString(s.get(WORD, row * 16L))));
   }
 
+  /**
+   * Row 361's columns, each value a long in slots, except {@code l}, a {@code BIGINT} of eight
+   * bytes a row: {@code x15} and {@code y15} within {@code DECIMAL(15)}, {@code y18} within
+   * {@code DECIMAL(18)}.
+   */
+  record Columns361(MemorySegment x15, MemorySegment y15, MemorySegment y18, MemorySegment l,
+      long[] x15s, long[] y15s, long[] y18s, long[] ls) {}
+
+  /**
+   * Row {@code i}'s value within {@code digits} digits: the extremes {@code +-(10^digits - 1)},
+   * zero, -1 and the limb edges {@code 2^32 - 1} and {@code -2^32} among every 71 rows, and
+   * otherwise any digit count of 1 to {@code digits} at either sign.
+   */
+  private static long columnWithin(int i, Random r, int digits) {
+    long max = Decimal.POW_10()[digits] - 1;
+    return switch (i % 71) {
+      case 0 -> max;
+      case 1 -> -max;
+      case 2 -> 0;
+      case 3 -> -1;
+      case 4 -> 0xFFFF_FFFFL;
+      case 5 -> -(1L << 32);
+      default -> {
+        long v = Math.floorMod(r.nextLong(), Decimal.POW_10()[1 + r.nextInt(digits)]);
+        yield r.nextBoolean() ? -v : v;
+      }
+    };
+  }
+
+  /**
+   * Row {@code i}'s {@code l}: {@code Long.MIN_VALUE}, {@code Long.MAX_VALUE}, zero, -1 and
+   * the limb edges {@code 2^32 - 1} and {@code -2^32} among every 67 rows, and otherwise a
+   * random long shifted right by 0 to 63, so the magnitudes spread over every bit length
+   * at both signs.
+   */
+  private static long columnL(int i, Random r) {
+    return switch (i % 67) {
+      case 0 -> Long.MIN_VALUE;
+      case 1 -> Long.MAX_VALUE;
+      case 2 -> 0;
+      case 3 -> -1;
+      case 4 -> 0xFFFF_FFFFL;
+      case 5 -> -(1L << 32);
+      default -> r.nextLong() >> r.nextInt(64);
+    };
+  }
+
+  /** Row 361's columns of {@code n} rows, from a generator of their own. */
+  private static Columns361 columns361(Arena arena, int n) {
+    var r = new Random(361);
+    var c = new Columns361(arena.allocate(n * 16L + 64, 64),
+        arena.allocate(n * 16L + 64, 64), arena.allocate(n * 16L + 64, 64),
+        arena.allocate(n * 8L + 64, 64), new long[n], new long[n], new long[n],
+        new long[n]);
+    for (int i = 0; i < n; i++) {
+      c.x15s()[i] = columnWithin(i, r, 15);
+      c.y15s()[i] = columnWithin(i, r, 15);
+      c.y18s()[i] = columnWithin(i, r, 18);
+      c.ls()[i] = columnL(i, r);
+      setSlot(c.x15(), i, BigInteger.valueOf(c.x15s()[i]));
+      setSlot(c.y15(), i, BigInteger.valueOf(c.y15s()[i]));
+      setSlot(c.y18(), i, BigInteger.valueOf(c.y18s()[i]));
+      c.l().set(WORD, i * 8L, c.ls()[i]);
+    }
+    return c;
+  }
+
   /** The columns of {@code n} rows, a multiple of 64, with a vector of padding past the end. */
   static Data data(Arena arena, int n) {
     require(n % 64 == 0, n + " rows is not a multiple of 64");
@@ -1402,7 +1842,8 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
         product.set(WORD, k * n * 8L + i * 8L, p.shiftRight(64 * k).longValue());
       }
     }
-    return new Data(n, x, y, wild, product, x20, y20, xs, ys, wilds, x20s, y20s);
+    return new Data(n, x, y, wild, product, x20, y20, xs, ys, wilds, x20s, y20s,
+        columns361(arena, n));
   }
 
   /** {@code HALF_UP} of {@code v / 10^6}: half away from zero. */
@@ -1425,7 +1866,8 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
             case LT -> d.xs()[i].compareTo(d.ys()[i]) < 0;
             case PRODUCT_CHECK -> d.xs()[i].multiply(d.ys()[i]).abs().compareTo(TEN38) >= 0;
             case ADD_CHECK -> d.xs()[i].add(d.ys()[i]).abs().compareTo(TEN38) >= 0;
-            case NEG, ABS, CHOICE, PRODUCT, RESCALE, ADD, SUB ->
+            case NEG, ABS, CHOICE, PRODUCT, RESCALE, ADD, SUB, WIDE, WIDE_K2, WIDE_K12,
+                WIDE_BY_LONG ->
                 throw new IllegalStateException(op + " writes no words");
           };
           words[i >>> 6] |= (bit ? 1L : 0L) << (i & 63);
@@ -1443,6 +1885,9 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
             case RESCALE -> halfUp(xv);
             case ADD -> d.x20s()[i].add(d.y20s()[i]);
             case SUB -> d.x20s()[i].subtract(d.y20s()[i]);
+            case WIDE, WIDE_BY_LONG -> d.value(op.input, i).multiply(d.value(op.second, i));
+            case WIDE_K2 -> d.value(op.input, i).multiply(BigInteger.valueOf(TEN2));
+            case WIDE_K12 -> d.value(op.input, i).multiply(BigInteger.valueOf(TEN12));
             case CHECK, LT, PRODUCT, PRODUCT_CHECK, ADD_CHECK ->
                 throw new IllegalStateException(op + " writes no slots");
           };
