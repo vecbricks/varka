@@ -112,24 +112,28 @@ class VarkaFusedCountSuite extends QueryTest with VarkaSharedSessions with Varka
 
   test("with the switch off, one partition plans one Complete aggregate over the same " +
       "shape") {
-    cacheOne(1024)
-    // The switch defaults to false, so the session reads that default: off.
-    assert(varkaSpark.conf.get(key) === "false")
-    assert(partitions === 1)
-    val plan = varkaSpark.sql(Q).queryExecution.executedPlan
-    val aggregates = collect(plan) { case a: BaseAggregateExec => a }
-    assert(aggregates.size === 1, plan.treeString)
-    val agg = aggregates.head
-    assert(agg.aggregateExpressions.map(_.mode) === Seq(Complete), plan.treeString)
-    assert(agg.requiredChildDistributionExpressions === Some(Nil), plan.treeString)
-    assert(agg.initialInputBufferOffset === 0 && agg.aggregateAttributes.size === 1)
-    val count = agg.aggregateAttributes.head
-    assert(count.dataType === LongType && !count.nullable)
-    assert(agg.resultExpressions.forall(_.references.forall(_.exprId == count.exprId)))
-    agg.child match {
-      case ProjectExec(Seq(), InputAdapter(_: VarkaFilterColumnarToRowExec)) =>
-      case ProjectExec(Seq(), _: VarkaFilterColumnarToRowExec) =>
-      case _ => fail("not the shape VARKA-651.md 3 (F8, F10) plans for:\n" + plan.treeString)
+    // The shape this test asserts is the one Spark's merge rule makes of the two aggregates;
+    // pin the rule on, so a changed default shows as itself rather than as a plan regression.
+    withBothConf(SQLConf.COMBINE_ADJACENT_AGGREGATION_ENABLED.key, "true") {
+      cacheOne(1024)
+      // The switch defaults to false, so the session reads that default: off.
+      assert(varkaSpark.conf.get(key) === "false")
+      assert(partitions === 1)
+      val plan = varkaSpark.sql(Q).queryExecution.executedPlan
+      val aggregates = collect(plan) { case a: BaseAggregateExec => a }
+      assert(aggregates.size === 1, plan.treeString)
+      val agg = aggregates.head
+      assert(agg.aggregateExpressions.map(_.mode) === Seq(Complete), plan.treeString)
+      assert(agg.requiredChildDistributionExpressions === Some(Nil), plan.treeString)
+      assert(agg.initialInputBufferOffset === 0 && agg.aggregateAttributes.size === 1)
+      val count = agg.aggregateAttributes.head
+      assert(count.dataType === LongType && !count.nullable)
+      assert(agg.resultExpressions.forall(_.references.forall(_.exprId == count.exprId)))
+      agg.child match {
+        case ProjectExec(Seq(), InputAdapter(_: VarkaFilterColumnarToRowExec)) =>
+        case ProjectExec(Seq(), _: VarkaFilterColumnarToRowExec) =>
+        case _ => fail("not the shape VARKA-651.md 3 (F8, F10) plans for:\n" + plan.treeString)
+      }
     }
   }
 

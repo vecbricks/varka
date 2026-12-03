@@ -191,6 +191,13 @@ class VarkaFilterCountExecSuite extends QueryTest with SharedSparkSession with V
     assert(countNode(plant(partialCount(rowFilter.copy(narrowing = Some(Seq(attrD)))))).child
       === scan)
 
+    // The fallback's condition and the emit settings are carried from the row filter node: a
+    // non-folding condition evaluates as Spark's filter would on a batch the kernel declines.
+    val withWhole = rowFilter.copy(wholeCondition = Some(dLess10))
+    val plantedWhole = countNode(plant(partialCount(withWhole)))
+    assert(plantedWhole.wholeCondition === Some(dLess10))
+    assert(plantedWhole.sessionEmit === withWhole.sessionEmit)
+
     // Everything the match refuses.
     assertUnchanged(plant(partialCount(rowFilter, function = Count(intAttr))))
     assertUnchanged(plant(partialCount(rowFilter,

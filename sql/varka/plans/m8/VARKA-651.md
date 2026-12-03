@@ -1734,6 +1734,15 @@ suite of that name, so its run reported no tests); the registry suites named in 
 with the switch off - and the two tests still assert the same shapes. Part 3a's step 2, which
 replaces that line with `withBothConf(key, "false")`, applies to the line as it now reads.
 
+The first review round returned no correctness finding. Of its nits, the fix round pinned
+`spark.sql.execution.combineAdjacentAggregation` on in the one-partition admission test, added a
+case to the rule test that the count node carries the row filter node's `wholeCondition` and
+`sessionEmit`, added `fusedCount.enabled` to the configuration list of `docs/sql-varka.md`, and
+added `VarkaFilterCountExec.scala` to the two lists of `sql/varka/MAP.md`. Two nits are left to
+the parts the sheet names: teaching `VarkaSharedSessions.isVarkaNode` the count node is part 2's
+step 1, and the `fusedToday` helper is part 2's test input. The configuration row's sentence
+stays as the conf's own doc, describing the partial aggregate it replaces; part 1b extends both.
+
 No generated file moved: the change adds no kernel, no coverage row and no emit option.
 
 ## 12. Questions for the owner

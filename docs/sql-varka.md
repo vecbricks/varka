@@ -2583,8 +2583,9 @@ descriptors (strings), so a missing engine jar degrades to the fallback.
   away by overflowing.
 * **No unused configuration.** Every `spark.sql.codegen.varka.*` entry must be
   consumed. Today `enabled`, `classDumpDirectory`, `cache.maxEntries`,
-  `compilationWatch.enabled`, `emit.useAVX` and `warmup.enabled` exist, and
-  each is read on the execution path that documents it.
+  `compilationWatch.enabled`, `emit.useAVX`, `warmup.enabled` and
+  `fusedCount.enabled` exist, and each is read on the execution path that documents
+  it.
 
 ## Module and file layout
 
