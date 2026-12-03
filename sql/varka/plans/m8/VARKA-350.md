@@ -953,6 +953,37 @@ the casts fused they were not, so each path that is the cast left to Spark now s
 decimal cast family off, and two new paths, "the cast fused, the kernel reading the cache" and its
 malformed-slot twin, test the fused cast over the cache's slots.
 
+### 10.6 Step 3, part 350a1b: into a decimal from the integral types and `BOOLEAN`
+
+*30 November 2026, on branch `varka-350a1b-r2`, from master after #1884; 350a1b built on
+`varka-350a1b-r2`, PR #1907 open.* The casts into a `DECIMAL(P, S)` with `P <= 18` from `TINYINT`,
+`SMALLINT`, `INT`, `BIGINT` and `BOOLEAN` fuse in LEGACY, ANSI and TRY, the code of `2b2ee08070b`
+ported by hand: the value on the long lane (a narrow one under `WidenLane`) behind
+`|v| <= 10^(P - S) - 1`, times `10^S`, the guard left out where the type's digits (3, 5, 10, 20)
+fit `P - S`; a boolean is `VarkaIntegralCastCompiler.select` at the long lane times `10^S`, behind
+a guard of 0 into `DECIMAL(P, P)`. A null test over an unguarded cast reads the column's own
+validity (`operandValid`, a bare column only); over a guarded one, or a computed or boolean
+operand, it declines as before. `DC.cast` names row 346 for a floating source and "not fused" for
+any other. Type coercion's `i < d9` and `CAST(y1 AS DECIMAL(5, 2)) < 1.25` now fuse whole.
+
+**What the tests hold.** `VarkaDecimalCastQuerySuite` gains the five columns `l`, `i`, `s`, `y`
+and `bo`, the guard view (`2^(52 + k) - 1` and `2^(52 + k)` at `(16, 1)`, `(17, 3)` and `(18, 7)`,
+and `2^54 - 51` and `2^54` at `(18, 2)`) and four tests, each batch inside a guard checked to run
+in the kernel; `VarkaDecimalCastTableSuite.sourceGuards` holds the guard to the type's widest
+value at every `(p, s)`; five coverage rows join "Decimal casts" and "Decimal cast predicates",
+both now `Proved("decimal_casts.smt2")`, which does not move.
+
+**Otherwise than the sheet.** `VarkaCastMatrixSuite` gains a decimal form, `DECIMAL(20, 5)`: with
+the integral sources fused, `BIGINT` into every form of the matrix (`DECIMAL(10, 2)`,
+`(30, 4)`, `(20, 0)`) fused, so `casts.tsv` claimed "all", and the census check found the suites'
+`BIGINT` into `DECIMAL(20, 5)` declined (fewer than 19 integral digits, a wide target); the new form
+is that decline. Under `lanesOverride=16` and `validityByWidth=false` a narrow column beside the
+long-lane decimal has no kernel by design, as in 350a1n: the `TINYINT` and `SMALLINT` rows and the
+narrow-column test are in `skips.tsv`. The three cast predicate rows compare with a literal, so
+they sit beside no decimal column: they pass under `lanesOverride=16`, and only the `y1` and `s1`
+rows' null-test condition test keeps a `validityByWidth=false` skip (a narrow column widened to the
+long lane has no widening load there).
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `6dafb8bd2f6` and on the local branches
@@ -1558,8 +1589,8 @@ it by hand on master; every hunk still has its anchor but the three named below.
 
    - `CS/varka/VarkaCoverageSuite.scala`: `CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)` with the
      domain `l > -10000000000000000 AND l < 10000000000000000` joins "Decimal casts"; `i < d9`,
-     `CAST(y1 AS DECIMAL(5, 2)) < d9`, `CAST(s1 AS DECIMAL(7, 2)) > d9` and
-     `CAST(b AS DECIMAL(3, 2)) < d9` join "Decimal cast predicates". In `familyVerified` add
+     `CAST(y1 AS DECIMAL(5, 2)) < 1.25`, `CAST(s1 AS DECIMAL(7, 2)) > -3.50` and
+     `CAST(b AS DECIMAL(3, 2)) < 0.50` join "Decimal cast predicates". In `familyVerified` add
      `"Decimal casts" -> Proved("decimal_casts.smt2")` and the same for "Decimal cast
      predicates"; if `VarkaCoverageSuite` then fails on the two `BOOLEAN` rows, give those two
      rows `Differential` in `rowVerified`.
