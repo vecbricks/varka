@@ -1706,7 +1706,35 @@ transition; match on the final aggregate; look through a projection that has ent
 
 ## 11. Outcome
 
-To be written when the row closes.
+### Part 1, built on `varka-651a-filter-count`
+
+Part 1 landed the switch `spark.sql.codegen.varka.fusedCount.enabled` (internal, default false,
+`ConfigBindingPolicy.NOT_APPLICABLE`), the node `VarkaFilterCountExec` with its `Partial` and
+`Complete` modes, its per-partition evaluator, the `VarkaColumnarRule.postColumnarTransitions`
+arm that replaces a partial ungrouped `count(*)` over a row filter node, its docs row, and the two
+new suites. The row filter node's `fallbackCondition` and `fusionLines` were widened to
+`private[sql]` so the node can ask them through a row filter node it builds on the fly.
+
+The two admission tests of part 1's step 7 pass on master `66fb475e2fa`, so facts F8 (the partial
+aggregate over an empty projection over the row filter node) and F10/F11 (the merged `Complete`
+aggregate over one partition) hold on this master in both modes.
+
+Tests run (all from the worktree): `VarkaFilterCountExecSuite` 11 succeeded; `VarkaFusedCountSuite`
+3 succeeded (the two admission tests plus the switched-on answer test); `VarkaFilterExecSuite` and
+`VarkaColumnarToRowExecSuite` 51 succeeded; `SQLConfSuite` 42 succeeded (the catalyst module has no
+suite of that name, so its run reported no tests); the registry suites named in the row's brief
+(`VarkaNodePropsSuite`, `VarkaReproductionSuite`, `VarkaSmtNodesSuite`, `VarkaVectorIRSharingSuite`,
+`VarkaEmitCostSuite`, `VarkaEmitterBudgetSuite`, `VarkaLaneTypeSuite`, `VarkaWithChildrenSuite`)
+74 succeeded. The row adds no IR node, so no IR registry entry changed.
+
+**Went differently from the sheet.** The two admission tests' `assert(varkaSpark.conf.getOption(key)
+.isEmpty)` cannot hold for a switch defined with `.createWithDefault(false)`: `RuntimeConfig
+.getOption` reports the default, so it answers `Some("false")`. The assertion now reads
+`assert(varkaSpark.conf.get(key) === "false")`, which is the sheet's intent - the session plans
+with the switch off - and the two tests still assert the same shapes. Part 3a's step 2, which
+replaces that line with `withBothConf(key, "false")`, applies to the line as it now reads.
+
+No generated file moved: the change adds no kernel, no coverage row and no emit option.
 
 ## 12. Questions for the owner
 
