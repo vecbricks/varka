@@ -143,3 +143,17 @@
 #   processors; setup 26, emit 5, first phase 210 (compiling 111), second phase 132 (compiling
 #   49), over 691 shapes
 
+## 4. Identity check 4 and the defaults
+
+# Section 6's rule, with `o` = 36 s, check 1 `differ` and check 2 `differ`:
+#
+#   forcedPhases = both, shards = 1
+#
+# The control of section 3 is a plain regeneration at those settings, and comparing it with the
+# committed census gives identical widths, host block and `generated_by`; the description differs
+# by the one sentence for `both`, "Each shape runs a batch every lane count divides and then one
+# none divides, so every width's column includes the epilogue's refusals." That file is the
+# commit's regenerated census, and `git diff sql/varka/width_audit.json` shows that line alone.
+# No width lost its epilogue column, since both phases still run at every width.
+
+
