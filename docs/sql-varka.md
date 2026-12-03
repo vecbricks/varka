@@ -1778,9 +1778,9 @@ operands (a row counts once for each type it reads):
 | `double` | 117 | 0 | 0 | 1 | 0 | 0 | 116 |
 | `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
 | `float` | 67 | 0 | 0 | 0 | 0 | 0 | 67 |
-| `int` | 199 | 14 | 0 | 5 | 1 | 1 | 178 |
+| `int` | 200 | 14 | 0 | 6 | 1 | 1 | 178 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
-| `short` | 60 | 0 | 0 | 0 | 0 | 8 | 52 |
+| `short` | 61 | 0 | 0 | 1 | 0 | 8 | 52 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
 | `ym` | 46 | 7 | 0 | 2 | 0 | 2 | 35 |
 <!-- END generated verification counts -->
