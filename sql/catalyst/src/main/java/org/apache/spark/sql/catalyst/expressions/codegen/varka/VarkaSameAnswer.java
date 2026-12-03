@@ -29,6 +29,7 @@ import scala.Tuple2;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.InternalRow;
+import org.apache.spark.sql.catalyst.expressions.Atan2;
 import org.apache.spark.sql.catalyst.expressions.BinaryArithmetic;
 import org.apache.spark.sql.catalyst.expressions.CaseWhen;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
@@ -372,6 +373,9 @@ public final class VarkaSameAnswer {
         // round, bround and truncate return a NaN operand as it is; the scale is an int.
         if (n instanceof RoundBase r) {
           return new Step.Pass<>(r.left());
+        }
+        if (n instanceof Atan2 a) {
+          return new Step.Arith<>(a.left(), a.right(), true);
         }
         if (children.size() == 1) {
           return new Step.Pass<>(children.get(0));
