@@ -29,6 +29,7 @@ import scala.Tuple2;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.InternalRow;
+import org.apache.spark.sql.catalyst.expressions.Atan2;
 import org.apache.spark.sql.catalyst.expressions.BinaryArithmetic;
 import org.apache.spark.sql.catalyst.expressions.CaseWhen;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
@@ -376,6 +377,9 @@ public final class VarkaSameAnswer {
         // The IR front's MathBinary rule: fdlibm answers the sum of two NaN operands.
         if (n instanceof Pow p) {
           return new Step.Arith<>(p.left(), p.right(), true);
+        }
+        if (n instanceof Atan2 a) {
+          return new Step.Arith<>(a.left(), a.right(), true);
         }
         if (children.size() == 1) {
           return new Step.Pass<>(children.get(0));
