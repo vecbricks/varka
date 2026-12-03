@@ -961,7 +961,10 @@ final class VarkaDecimalCompiler {
   /**
    * The pair (lo, hi) behind a guard on over, a long that is 0 exactly where the value fits:
    * under NULL a lane where over is not 0 is null in both words, under FAIL the batch
-   * declines. The guard is 0 on every lane it leaves, so the adds change no word.
+   * declines. The guard is 0 on every lane it leaves, so the adds change no word. A choice
+   * builds every branch's pair before it blends them, so under FAIL a guard in a branch the
+   * condition never takes still declines the batch; the row engine then answers, so only the
+   * fused kernel is lost.
    */
   static Pair guardedPair(VarkaVectorIR over, VarkaVectorIR lo, VarkaVectorIR hi,
       Overflow mode, DecimalType type) {
@@ -1393,8 +1396,10 @@ final class VarkaDecimalCompiler {
    * constant, a cast that keeps every digit, a choice (a {@code CASE} without an {@code ELSE}
    * included) and a pick, under its family's switch, and an uncapped sum, which {@link #pair}
    * builds only where it cannot overflow; {@code -x} and {@code abs(x)}, which Spark computes
-   * exactly, reach {@link #pair} by the default arm. Everything else declines naming its row: a
-   * capped sum, a product or a lowering cast can overflow.
+   * exactly, reach {@link #pair} by the default arm. A capped sum at one scale
+   * ({@link #cappedKeepingScale}) builds too, its check the pair's; its validity is not its
+   * leaves', so {@link #valid} declines the consumers that read it. Everything else declines
+   * naming its row: a product or a lowering cast can overflow.
    */
   private static Optional<DecimalType> wideProbe(Expression e, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
@@ -1460,7 +1465,10 @@ final class VarkaDecimalCompiler {
    * ({@link #nullValue}); the choice's condition picking its branches' validity for {@code If}
    * and {@code CASE}, whose unknown condition takes the ELSE as {@link VarkaVectorIR.CondIf}
    * does, a missing ELSE being the null; and any child's for {@code coalesce}, {@code greatest}
-   * and {@code least}, which are null only where every child is. Every condition here is total.
+   * and {@code least}, which are null only where every child is. A capped sum at one scale
+   * ({@link #cappedKeepingScale}) declines: its own overflow nulls or fails rows its leaves do
+   * not, so every consumer that reads its validity - a null test, a {@code coalesce} or a pick -
+   * is left to the row engine. Every condition here is total.
    */
   static Optional<Cond> valid(Expression e, VarkaSlotTable inputs, VarkaSlotTable literals,
       DeclineSink sink) {
@@ -1541,7 +1549,7 @@ final class VarkaDecimalCompiler {
       case RuntimeReplaceable r -> valid(r.replacement(), inputs, literals, sink);
       case Expression a when cappedKeepingScale(a) -> sink.decline("the validity of a decimal "
           + "sum Spark caps at 38 digits: its overflow nulls or fails rows its operands do "
-          + "not, so its null test is left to the row engine (VARKA-360)", a);
+          + "not, so its null test, coalesce or pick is left to the row engine (VARKA-360)", a);
       case Add a -> allValid(List.of(a.left(), a.right()), inputs, literals, sink);
       case Subtract a -> allValid(List.of(a.left(), a.right()), inputs, literals, sink);
       case Multiply m -> allValid(List.of(m.left(), m.right()), inputs, literals, sink);

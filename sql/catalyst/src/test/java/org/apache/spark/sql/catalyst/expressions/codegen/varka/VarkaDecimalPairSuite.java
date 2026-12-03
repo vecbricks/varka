@@ -1103,7 +1103,8 @@ public final class VarkaDecimalPairSuite {
   void cappedSumNullTestsDecline() {
     var t = new DecimalType(38, 2);
     String want = "the validity of a decimal sum Spark caps at 38 digits: its overflow nulls or "
-        + "fails rows its operands do not, so its null test is left to the row engine (VARKA-360)";
+        + "fails rows its operands do not, so its null test, coalesce or pick is left to the row "
+        + "engine (VARKA-360)";
     for (String sql : List.of("(a + b) IS NULL", "-(a + b) IS NOT NULL")) {
       assertEquals(want, decline(sql, t, t), sql);
     }
