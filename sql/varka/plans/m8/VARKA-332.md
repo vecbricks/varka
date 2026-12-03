@@ -871,6 +871,42 @@ The month end is covered by the existing int-guard check, and the day-time narro
 `SMALLINT` and `TINYINT` by the existing narrowing checks over `long_divide.smt2`'s quotient
 (11.3 decision 2).
 
+### 10.6 The 32-bit sources, exhausted (30 November 2026, branch `varka-332s-sweeps`)
+
+Part 332s of section 11.6. `VarkaEmitterIntegralCastSuite` gained 24 sweeps, one a cast tree over
+a 32-bit source (`INT` and the year-month intervals as month counts) at the native arm: each is
+a template sample of every 4096th batch on every build, and one opt-in test of all 2^32
+(`-Dvarka.sweep=true`), registered in four rows of `sql/varka/ci/sweeps.tsv`. A guarded sweep (ANSI narrowings and the
+interval targets) also runs `[lo, hi]` alone in an in-range pass, because under ANSI the in-range
+values share each aligned batch with values Spark raises on, and no answer would be compared.
+
+- The slices print the counts the sheet predicted (257 batches answered for an unguarded sweep;
+  258, 0, 1 for the ANSI narrowings; 259, 21, 23 for `INT` to `INTERVAL YEAR`; 259, 13, 14 for
+  `INT` to `INTERVAL DAY`; 260, 2, 2 for `INTERVAL YEAR` to `SMALLINT`).
+- Cost: the suite ran 103.5 s (111.9 s after the review round) against 23.4 s in `suite-times.tsv`, the 24 slices about 55 s of it
+  (prediction: under 120 s).
+- Timed full sweeps on the laptop (alone on the heavy lock, other builders' JVMs beside it):
+  `INT` to `TINYINT` in TRY, 65536 batches all answered, 338 s; `INT` to `INTERVAL YEAR` in ANSI,
+  5460 answered and 5462 in-range batches, 124 s; `INT` to `TINYINT` in ANSI, none answered, 161 s;
+  `INTERVAL YEAR` to `BIGINT` in LEGACY (the long lane), 1046 s, 16842752 rows held to Spark. The
+  TRY sweep is therefore not the costliest kind: the long-lane ones are about three times it. The
+  other 20 sweeps were not run whole here.
+- Shards: `T = 1046`, so `600 < T <= 1200`: eight rows of at most four sweeps (the sheet's second
+  case), noted at `k x 1046` s. A runner at 3.7 times the laptop puts the longest shard at about
+  4 x 1046 x 3.7 s, under the 300-minute cap per test and 350 per job.
+- The review found the null masks aliasing with the slice stride (masked only on odd batch
+  indexes, sampled only on multiples of 256, so the slice ran dense batches only); masked batches
+  now alternate by runs of 256.
+- A planted widening of one guard (`INT` to `INTERVAL YEAR`, `hi` one too high) fails its slice
+  at the in-range pass: "the kernel declined the batch".
+- The default run's sample was thinned from every 256th batch to every 4096th (`SAMPLE_EVERY`,
+  2^20 rows), the test renamed `sample` (key `a sample of every 4096th batch: `), because the
+  option matrix runs the suite in every configuration and about 200 s a unit ran out the first
+  stage's bins (fork run 46500036203). The masks alternate on bit 12 of the batch index for a
+  sample, on bit 8 for a full sweep, which is unchanged; the in-range pass of a sample masks
+  every batch but the first. A sample runs 17 main-pass batches (the end batches and the last
+  add up to three), not the 257 above.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branch
@@ -924,7 +960,7 @@ What master changed under the branch's files since `767dcddce50` (`git log --one
 |---|---|---|---|---|---|
 | 332c | the remaining integral-interval casts and the in-range conformance twins | about 650 | Sonnet-class | master, one cherry-pick | nothing |
 | 332p | `casts.smt2`'s twenty checks of the 64-bit sources' interval guards | about 110 | Sonnet-class | master after 332c | 332c |
-| 332s | the 24 sweeps of 2^32 of the 32-bit sources, opt-in, on the weekly sweep job, with a 2^24 slice of each on every build | about 420 (11.6's code is 406 lines) | Sonnet-class | master after 332c | 332c |
+| 332s | the 24 sweeps of 2^32 of the 32-bit sources, opt-in, on the weekly sweep job, with a 2^24 slice of each on every build | **Built** on `varka-332s-sweeps`, PR #1906 open; about 420 (11.6's code is 406 lines) | Sonnet-class | master after 332c | 332c |
 | 332m | the baseline's sections measured fused on the EPYC 7763 at 256 and 128 bits, the predictions scored, the row's record | about 120, results files apart | Sonnet-class; the lead dispatches | master after 332p and 332s | 332p, 332s |
 
 **No part is full strength**, and none is deferred by the owner's decision E1 of 28 November
