@@ -116,6 +116,27 @@ class VarkaProbeOutputSuite extends SparkFunSuite with VarkaMatrixTests {
     assert(VarkaWidthAuditProbe.featuresFailureIn(record).isEmpty)
   }
 
+  test("a probe's times line is read between its marks, and a garbled one is not read") {
+    // The line VarkaWidthAuditProbe.runHot prints inside a shape's markers: emit, the first
+    // phase, its compiling, the second phase and its compiling, in ms.
+    val clean = s"${VarkaWidthAuditProbe.TIMES_PREFIX}3 100 80 140 120" +
+      VarkaWidthAuditProbe.TIMES_END
+    val times = Some(Seq(3L, 100L, 80L, 140L, 120L))
+    Seq(clean, record + clean, clean + record).foreach { line =>
+      assert(VarkaWidthAuditProbe.timesIn(line) === times, line)
+    }
+    // Four numbers, a non-number, and no end mark are not a times line.
+    assert(VarkaWidthAuditProbe.timesIn(
+      s"${VarkaWidthAuditProbe.TIMES_PREFIX}3 100 80 140" + VarkaWidthAuditProbe.TIMES_END)
+      .isEmpty)
+    assert(VarkaWidthAuditProbe.timesIn(
+      s"${VarkaWidthAuditProbe.TIMES_PREFIX}3 100 80 140 x" + VarkaWidthAuditProbe.TIMES_END)
+      .isEmpty)
+    assert(VarkaWidthAuditProbe.timesIn(s"${VarkaWidthAuditProbe.TIMES_PREFIX}3 100 80 140 120")
+      .isEmpty)
+    assert(VarkaWidthAuditProbe.timesIn(record).isEmpty)
+  }
+
   test("the text after a prefix keeps the payload's fields, with a glued record after them") {
     val line = record + "VARKA_X_BEGIN=probe pid=41 outputs=16 ceiling=400" + record
     val payload = VarkaProbeOutput.after(line, "VARKA_X_BEGIN=").get

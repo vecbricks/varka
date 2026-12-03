@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka
 
 import java.io.File
 import java.lang.foreign.{Arena, ValueLayout}
+import java.lang.management.ManagementFactory
 
 import scala.jdk.CollectionConverters._
 
@@ -79,6 +80,15 @@ object VarkaWidthAuditProbe {
    * code a batch of [[raggedRows]] reaches and a batch of [[rows]] does not, the epilogue's.
    */
   val EPILOGUE_PHASE = "VARKA_AUDIT_EPILOGUE_PHASE"
+  /** The JVM's uptime once every audited shape is built, in ms: its start plus the shape build. */
+  val SETUP_MS_PREFIX = "VARKA_AUDIT_SETUP_MS="
+  /**
+   * One shape's five times in ms, inside the shape's markers: emit, the first phase, its
+   * compiling, the second phase and its compiling. The end mark keeps a compile record glued
+   * after the line out of the numbers (`VarkaProbeOutput`).
+   */
+  val TIMES_PREFIX = "VARKA_AUDIT_TIMES "
+  val TIMES_END = " VARKA_AUDIT_TIMES_END"
 
   /** The prefix every emitted class is named with; the `PrintIntrinsics` directive matches it. */
   val CLASS_PREFIX = "org.apache.spark.sql.varka.execution.VarkaAudit"
@@ -105,6 +115,10 @@ object VarkaWidthAuditProbe {
     println(featuresFailureLine(VarkaHostIsa.host().failure()))
     val entries: Seq[Entry] = VarkaWidthAuditShapes.all(new File(args(0)))
       .filter(s => args.length == 1 || s.name.contains(args(1)))
+    // The JVM's start plus the build of every audited shape, before the first one runs: the
+    // setup a shard JVM pays whatever shapes it then runs (VARKA-695).
+    println(SETUP_MS_PREFIX + ManagementFactory.getRuntimeMXBean.getUptime)
+    System.out.flush()
     val loader = new VarkaGeneratedClassLoader(getClass.getClassLoader)
     try {
       entries.zipWithIndex.foreach { case (entry, k) =>
@@ -190,7 +204,35 @@ object VarkaWidthAuditProbe {
     roots.flatMap(walk).toSet
   }
 
+  /**
+   * `line` read as a times line: the five numbers between [[TIMES_PREFIX]] and [[TIMES_END]], or
+   * None for a line without the marks or with anything but five whole numbers between them.
+   */
+  private[varka] def timesIn(line: String): Option[Seq[Long]] =
+    if (!line.contains(TIMES_END)) {
+      None
+    } else {
+      VarkaProbeOutput.between(line, TIMES_PREFIX, TIMES_END).flatMap { text =>
+        val numbers = text.split("\\s+").filter(_.nonEmpty).map(_.toLongOption)
+        if (numbers.length == 5 && numbers.forall(_.isDefined)) Some(numbers.map(_.get).toSeq)
+        else None
+      }
+    }
+
+  /** The JVM's cumulative compilation time in ms, or -1 where the JVM does not report one. */
+  private def compileTimeMs: Long = {
+    val mx = ManagementFactory.getCompilationMXBean
+    if (mx.isCompilationTimeMonitoringSupported) mx.getTotalCompilationTime else -1L
+  }
+
+  /** `to` minus `from` in ms, or -1 where the JVM does not report compilation time. */
+  private def compileElapsed(from: Long, to: Long): Long = if (from < 0) -1L else to - from
+
+  /** Nanoseconds as whole milliseconds, truncated. */
+  private def ms(nanos: Long): Long = nanos / 1000000L
+
   private def runHot(shape: Shape, k: Int, loader: VarkaGeneratedClassLoader): Unit = {
+    val w0 = System.nanoTime()
     val className = CLASS_PREFIX + k
     // A shape a width has no lowering for is a `Declined` entry, decided by the compiler before
     // this probe runs; one that reaches the emitter and still declines is a budget the forced
@@ -272,12 +314,23 @@ object VarkaWidthAuditProbe {
           n += 1
         }
       }
+      val w1 = System.nanoTime()
+      val c1 = compileTimeMs
       phase(rows)
+      val w2 = System.nanoTime()
+      val c2 = compileTimeMs
       // scalastyle:off println
       println(EPILOGUE_PHASE)
       // scalastyle:on println
       System.out.flush()
       phase(raggedRows)
+      val w3 = System.nanoTime()
+      val c3 = compileTimeMs
+      // scalastyle:off println
+      println(s"$TIMES_PREFIX${ms(w1 - w0)} ${ms(w2 - w1)} ${compileElapsed(c1, c2)} " +
+        s"${ms(w3 - w2)} ${compileElapsed(c2, c3)}$TIMES_END")
+      // scalastyle:on println
+      System.out.flush()
       // Keeps the calls' results live; a status of 42 does not exist.
       if (sink == 42) throw new IllegalStateException("unreachable: status 42")
     } finally {

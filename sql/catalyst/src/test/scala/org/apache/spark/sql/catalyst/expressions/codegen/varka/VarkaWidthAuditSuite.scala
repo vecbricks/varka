@@ -92,6 +92,14 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
   private val widthsBytes = Seq(16, 32, 64)
 
   /**
+   * What a probe's own clock and the JVM's compiler account say the run cost: `setupMs` is the
+   * sum of each JVM's one setup line, the next five are the sums of the shapes' times lines, and
+   * `shapesTimed` is how many such lines there were. Nothing rendered from the census reads it.
+   */
+  private case class ProbeTimes(setupMs: Long, emitMs: Long, firstMs: Long,
+      firstCompileMs: Long, secondMs: Long, secondCompileMs: Long, shapesTimed: Int)
+
+  /**
    * One width's answers: what C2 refused per shape, and what the compiler declined before C2
    * saw it, keyed by the same shape name. The two are different kinds of answer - a decline is
    * no lowering at all, a refusal is a per-lane fallback - and both are pinned (VARKA-329).
@@ -99,7 +107,8 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
   private case class Census(preferredBits: Int, useAVX: Int, conversionsFallBack: Boolean,
       featuresFailure: Option[String], refusals: Map[String, Seq[String]],
       declined: Map[String, String], unattributed: Seq[String],
-      epilogueOnly: Map[String, Set[String]], subwordMasksFallBack: Boolean)
+      epilogueOnly: Map[String, Set[String]], subwordMasksFallBack: Boolean,
+      times: ProbeTimes)
 
   private val cpuModel: String = {
     val info = new File("/proc/cpuinfo")
@@ -147,6 +156,13 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     var featuresFailure: Option[Option[String]] = None
     var features = ""
     var done = false
+    var setupMs = 0L
+    var emitMs = 0L
+    var firstMs = 0L
+    var firstCompileMs = 0L
+    var secondMs = 0L
+    var secondCompileMs = 0L
+    var shapesTimed = 0
     val child = s"${probe.name} ($suiteName)"
     val run = VarkaChildProcess.run(child, new ProcessBuilder(command), childTimeoutSeconds, {
       line =>
@@ -164,6 +180,16 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         VarkaProbeOutput.after(line, FEATURES_PREFIX).foreach { f =>
           features = f.trim
           logInfo(s"the audit probe's JVM reports the features: $features")
+        }
+        // The JVM's setup, once a probe, and one times line a shape it ran.
+        VarkaProbeOutput.longAfter(line, SETUP_MS_PREFIX).foreach(ms => setupMs += ms)
+        timesIn(line).foreach { t =>
+          emitMs += t(0)
+          firstMs += t(1)
+          firstCompileMs += t(2)
+          secondMs += t(3)
+          secondCompileMs += t(4)
+          shapesTimed += 1
         }
         VarkaProbeOutput.between(line, SHAPE_BEGIN_PREFIX, SHAPE_NAME_END).foreach { name =>
           current = Some(name)
@@ -206,7 +232,9 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     Census(bits, useAVX, fallsBack.get, featuresFailure.get,
       refusals.map { case (k, v) => k -> v.toSeq }.toMap, declined.toMap, unattributed.toSeq,
       epilogueOnly.map { case (k, v) => k -> v.toSet }.toMap,
-      subwordMasksFallBack(featuresFailure.get, features))
+      subwordMasksFallBack(featuresFailure.get, features),
+      ProbeTimes(setupMs, emitMs, firstMs, firstCompileMs, secondMs, secondCompileMs,
+        shapesTimed))
   }
 
   private val preferredProbe = Probe("the audit probe at the host's preferred width", None)
@@ -340,10 +368,20 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
             val begun = System.nanoTime()
             val result = Try(audit(probe))
             val seconds = (System.nanoTime() - begun) / 1000000000L
+            // Whole seconds, truncated as the wall time is; a compilation time the JVM does not
+            // report stays -1.
+            def secs(ms: Long): String = if (ms < 0) "-1" else (ms / 1000).toString
+            val detail = result.toOption.map { c =>
+              val t = c.times
+              s"; setup ${secs(t.setupMs)}, emit ${secs(t.emitMs)}, " +
+                s"first phase ${secs(t.firstMs)} (compiling ${secs(t.firstCompileMs)}), " +
+                s"second phase ${secs(t.secondMs)} (compiling ${secs(t.secondCompileMs)}), " +
+                s"over ${t.shapesTimed} shapes"
+            }.getOrElse("")
             // On stdout too, which a unit's run.log keeps and the unit tests' log does not, so
             // that the next probe to pass its budget can be read against the others.
             report(s"${probe.name} took $seconds s on " +
-              s"${Runtime.getRuntime.availableProcessors()} processors")
+              s"${Runtime.getRuntime.availableProcessors()} processors$detail")
             probe -> result
           }
         })
