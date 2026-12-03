@@ -103,7 +103,7 @@ final class VarkaIntegralCastCompiler {
     return switch (kind) {
       case WIDEN -> () -> widen(c, inputs, literals, sink);
       case NARROW -> () -> narrow(c, inputs, literals, sink);
-      case SELECT -> () -> select(c, inputs, literals, sink);
+      case SELECT -> () -> select(c.child(), laneOf(c.dataType()), c, inputs, literals, sink);
       case TEST -> throw VarkaErrors.illegalState("a test is a condition");
     };
   }
@@ -227,16 +227,16 @@ final class VarkaIntegralCastCompiler {
   }
 
   /**
-   * The condition as a number. A condition built of boolean leaves alone - a {@code BOOLEAN}
-   * column and the connectives over it - names the target's lane, so {@code CAST(b AS TINYINT)}
-   * computes in the byte lane under the native arm. Any other condition is on its operands'
-   * lane: its value is taken there and converted, a widening or the narrowing of a 0 or a 1.
+   * The condition {@code bool} as a number on the {@code target} lane, for the cast {@code c}. A
+   * condition built of boolean leaves alone - a {@code BOOLEAN} column and the connectives over
+   * it - names the target's lane, so {@code CAST(b AS TINYINT)} computes in the byte lane under
+   * the native arm. Any other condition is on its operands' lane: its value is taken there and
+   * converted, a widening or the narrowing of a 0 or a 1. The decimal cast family takes it at
+   * the long lane for a {@code BOOLEAN} cast into a decimal (VARKA-350).
    */
-  private static Optional<VarkaVectorIR> select(
-      Cast c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    LaneType target = laneOf(c.dataType());
-    Optional<Cond> compiled = VarkaConditionCompiler.compileCond(c.child(), inputs, literals,
-        sink);
+  static Optional<VarkaVectorIR> select(Expression bool, LaneType target, Cast c,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    Optional<Cond> compiled = VarkaConditionCompiler.compileCond(bool, inputs, literals, sink);
     if (compiled.isEmpty()) {
       return Optional.empty();
     }

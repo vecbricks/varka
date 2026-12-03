@@ -130,10 +130,11 @@ import org.apache.spark.sql.internal.SQLConf;
  * {@code l16}, below {@code 10^16} in magnitude, {@code CAST(l AS DECIMAL(18, 2))} under LEGACY
  * and ANSI. Their columns come after {@code l}. The casts to an integral type, the casts
  * between decimals and the filter fuse whole (VARKA-350) where the session takes a 64-bit
- * kernel's masks; the floating targets and the BIGINT casts into a decimal run on the
- * row path. Of the fused ones, {@code CAST(x AS DECIMAL(18, 2))} at {@code DECIMAL(18, 4)} times
- * the fallback: its rounding division guards the magnitude below {@code 2^54}, which most of
- * {@code x18}'s values lie past, so its kernel declines every batch to the row engine.
+ * kernel's masks, and so do the {@code BIGINT} casts into a decimal; the floating targets run
+ * on the row path. Of the fused ones, {@code CAST(x AS DECIMAL(18, 2))} at
+ * {@code DECIMAL(18, 4)} times the fallback: its rounding division guards the magnitude below
+ * {@code 2^54}, which most of {@code x18}'s values lie past, so its kernel declines every batch
+ * to the row engine.
  *
  * <p>Eight more sections time the decimal products past a long whose scale Spark keeps
  * (VARKA-362), each with no nulls and with one row in ten null: {@code x20 * y17s2}, a
@@ -188,11 +189,11 @@ import org.apache.spark.sql.internal.SQLConf;
  * decimal value (VARKA-348b), so the choice at precisions 9 and 18, the cast from 9 to
  * {@code DECIMAL(18, 4)} and the three arithmetic projections at precision 9 are {@code WHOLE}
  * as well, in either session, since a value root is no condition.
- * The cast sections to an integral type (VARKA-350), their {@code CAST(x AS BOOLEAN)}
- * filter and the two casts between decimals are {@code WHOLE} where the session takes a 64-bit
- * condition and {@code NONE} where it refuses one, a decimal cast's value declining there with
- * the condition; the cast to {@code DECIMAL(18, 2)} times the fallback (above), so its kernel
- * check is that no batch runs as a kernel. Every
+ * The cast sections to an integral type and from a {@code BIGINT} (VARKA-350), their
+ * {@code CAST(x AS BOOLEAN)} filter and the two casts between decimals are {@code WHOLE} where
+ * the session takes a 64-bit condition and {@code NONE} where it refuses one, a decimal cast's
+ * value declining there with the condition; the cast to {@code DECIMAL(18, 2)} times the
+ * fallback (above), so its kernel check is that no batch runs as a kernel. Every
  * other section is {@code NONE}. A row that fuses more of a section sets its new class,
  * so that its fusion cannot turn a baseline section into a fused one unnoticed, and the results
  * file notes the class of each section that fuses.
@@ -782,8 +783,7 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * are {@code fused}: whole (VARKA-350), but {@code NONE} on a session that refuses a 64-bit
    * kernel's masks, where a decimal cast's value declines too. The rescale of {@code x18} to
    * {@code DECIMAL(18, 2)} times the fallback, its division's guard declining every batch of
-   * the column's values. A cast to a floating type, or of a
-   * BIGINT into a decimal, runs on the row path, {@code NONE}. The ANSI
+   * the column's values. A cast to a floating type runs on the row path, {@code NONE}. The ANSI
    * and LEGACY sections name their mode, and the filter runs with constraint propagation off, so
    * that it is the cast alone.
    */
@@ -844,9 +844,9 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     out.add(new Section(d18s14 + "CAST(x AS FLOAT)" + tail,
         "SELECT CAST(" + x18s14 + " AS FLOAT)" + value, Fusion.NONE));
     out.add(new Section("BIGINT CAST(l AS DECIMAL(18, 2)), LEGACY" + tail,
-        "SELECT CAST(" + l16 + " AS DECIMAL(18, 2))" + value, Fusion.NONE, legacy));
+        "SELECT CAST(" + l16 + " AS DECIMAL(18, 2))" + value, fused, legacy));
     out.add(new Section("BIGINT CAST(l AS DECIMAL(18, 2)), ANSI" + tail,
-        "SELECT CAST(" + l16 + " AS DECIMAL(18, 2))" + value, Fusion.NONE, ansi));
+        "SELECT CAST(" + l16 + " AS DECIMAL(18, 2))" + value, fused, ansi));
   }
 
   /**
