@@ -381,7 +381,10 @@ of 4.1, and 650b repeats #1635.
 passed, and the dry check (5, step 4) exited 0 on the laptop, so `x * x + y * y < 1` fuses whole
 there. The four baseline files are owed: the two `benchmark.yml` runs of 5, step 5, need the
 branch pushed, and the branch is not pushed. Predictions 1 to 3 and the files are scored when
-those runs land; 650b, the stock arm, is not built here.
+those runs land; 650b, the stock arm, is not built here. The branch is
+`varka-650a-pi-baseline`, not the name the part's heading gives it; that name is stale. The
+part's four files come from two runs, the 256-bit one and the 128-bit companion (5, step 6), so
+the row's "one EPYC 7763 run" is read as that pair.
 
 ## 10. Risks and house rules
 

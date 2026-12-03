@@ -18,6 +18,7 @@
 package org.apache.spark.sql.execution.benchmark;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
@@ -32,9 +33,8 @@ import org.apache.spark.sql.VarkaBenchmark;
  * the filter estimates pi. The query is one fused filter under a {@code count(*)}, the shape row
  * 651 fuses the count into; this benchmark measures it before that change. The pi table is two
  * columns of uniform values in [0, 1), hashed from the row id, because an inline {@code rand()}
- * is nondeterministic and the compiler declines it. It has ten times the rows of the date table,
- * since its kernel does so little per row that at two million rows the job's fixed cost would be
- * most of the time.
+ * is nondeterministic and the compiler declines it. Its row count is the plan's choice
+ * ({@code VARKA-650.md} 4.1 and 11, question 2), ten times the date table's.
  *
  * <p>The three sections are:
  * <ul>
@@ -52,7 +52,7 @@ import org.apache.spark.sql.VarkaBenchmark;
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
- *   gh workflow run benchmark.yml -f class=VarkaCountBenchmark -f jdk=25 \
+ *   gh workflow run benchmark.yml -f pr=<n> -f class=VarkaCountBenchmark -f jdk=25 \
  *     -f expected-cpu="AMD EPYC 7763"
  *   (and again with -f extra-java-options=-XX:MaxVectorSize=16 for the 128-bit companion)
  * </pre>
@@ -82,8 +82,7 @@ public class VarkaCountBenchmark extends VarkaSqlBenchmarkBase {
                cast(id as int) as i
         from range(0, %d)""".formatted(DATE_ROWS))
         .createOrReplaceTempView("varka_dates");
-    session.catalog().cacheTable("varka_dates");
-    session.sql("select count(*) from varka_dates").collect();
+    VarkaArrowSessions.cache(session, "varka_dates");
   }
 
   private static String cutoff(int days) {
@@ -91,7 +90,7 @@ public class VarkaCountBenchmark extends VarkaSqlBenchmarkBase {
   }
 
   private static String predicate(int days) {
-    return days == 0 ? "d > date'2020-01-05' AND d < date'2020-01-06'" : "d < " + cutoff(days);
+    return "d < " + cutoff(days);
   }
 
   private static String countQuery(int days) {
@@ -138,10 +137,12 @@ public class VarkaCountBenchmark extends VarkaSqlBenchmarkBase {
       cacheUnit(varka);
       cacheDates(baseline);
       cacheDates(varka);
-      // The date sections are INT-lane kernels, so they fuse at every width; a host that leaves
-      // one to Spark would make the class time the row path under a kernel's section title.
-      require(holdsVarkaNode(varka.sql(countQuery(219)).queryExecution().executedPlan()),
-          "the 15% section must fuse on every host: " + countQuery(219));
+      // The date sections are INT-lane kernels, so they fuse at every width; a host that left
+      // one to Spark would record a row-path arm under a section the plan expects fused.
+      for (int days : List.of(219, 1241)) {
+        require(holdsVarkaNode(varka.sql(countQuery(days)).queryExecution().executedPlan()),
+            "the COUNT(*) sections must fuse on every host: " + countQuery(days));
+      }
 
       double pi = ((Number) varka.sql(PI_QUERY).collectAsList().get(0).get(0)).doubleValue();
       require(Math.abs(pi - Math.PI) < 0.01, "the pi table estimates " + pi);
