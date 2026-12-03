@@ -222,4 +222,14 @@ the row's text, so this row does not edit `floor`'s line (section 4).
 
 ## 7. Outcome
 
-To be written when the row closes.
+Built on `varka-622a-census-reasons`. The three curated lines of section 4 are in (`ceil` and
+`ceiling` take `int~` with the quoted row `ceil(i)`; `positive` stays in scope, uncounted, its
+reason in its note), and `python3 dev/varka_census.py` moved the census by one pair. The second
+premise of section 5 printed 0, as it allows: other rows had landed, and the summary before this
+edit read 896 pairs, 602 fused and `int` 68 of 92, so the after figures are one fused pair above
+the section 4 table: 603 fused, `int` 69 of 92, entries fused for every type 90, and by need done
+90, plumbing 27, semantics 60, ulp 5. The generated files moved as predicted: `census.tsv`'s three
+lines, and the docs support table's `IntegerType` row (fused and left by need) and its `math` row
+(rows gain 622). `m8/PLAN.md` row 622 is marked `**Done**`, and `m10/SCOPE.md` item 140's line for
+row 344 now reads 12 pairs. No compiler change, no coverage row, no JVM;
+`python3 dev/varka_census.py --check` exits 0.
