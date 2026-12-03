@@ -1044,6 +1044,7 @@ final class Analysis {
         // nothing.
         case VarkaVectorIR.WideMul n -> { }
         case VarkaVectorIR.ScaleDown n -> { }
+        case VarkaVectorIR.PairMul n -> { }
         case VarkaVectorIR.WordConst n -> { }
         case Compare n -> { }
         case NullSafeEqual n -> { }
@@ -1811,6 +1812,8 @@ final class Analysis {
       case VarkaVectorIR.WideMul n -> throw VarkaErrors.illegalArgument("a wide product reaches "
           + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
       case VarkaVectorIR.ScaleDown n -> throw VarkaErrors.illegalArgument("a scale-down reaches "
+          + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
+      case VarkaVectorIR.PairMul n -> throw VarkaErrors.illegalArgument("a pair product reaches "
           + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
       case ConstDivide n -> {
         // A division by a non-zero constant cannot overflow or null a lane, so it carries no

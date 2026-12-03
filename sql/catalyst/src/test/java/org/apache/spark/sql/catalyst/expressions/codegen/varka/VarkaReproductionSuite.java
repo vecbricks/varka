@@ -133,6 +133,10 @@ public final class VarkaReproductionSuite {
         // (VARKA-363).
         new ScaleDown(List.of(x, new ColumnRef(2, LaneType.LONG)), 6,
             BigInteger.TEN.pow(19), ScaleRound.HALF_UP, 0),
+        // A pair product's high word over a pair and a long (VARKA-362a).
+        new VarkaVectorIR.PairMul(new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
+            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38), x,
+            new BitOp(BitOpKind.SHR, x, new VarkaVectorIR.WordConst(63)), 2, 1, true),
         // An int column converted to the float lane, at the int lane's count.
         new ConvertLane(new ColumnRef(0), LaneType.FLOAT),
         // A double column's bits at the long lane, an fdlibm port's word access (VARKA-345).

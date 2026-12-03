@@ -171,6 +171,9 @@ public final class VarkaWordCensus {
         }
         yield w;
       }
+      case VarkaVectorIR.PairMul x -> andW(
+          andW(pure(x.xLo(), coalesce, absorb), pure(x.xHi(), coalesce, absorb), absorb),
+          andW(pure(x.yLo(), coalesce, absorb), pure(x.yHi(), coalesce, absorb), absorb), absorb);
       case MathUnary x -> pure(x.child(), coalesce, absorb);
       case Fma x -> andW(andW(pure(x.a(), coalesce, absorb), pure(x.b(), coalesce, absorb),
           absorb), pure(x.c(), coalesce, absorb), absorb);

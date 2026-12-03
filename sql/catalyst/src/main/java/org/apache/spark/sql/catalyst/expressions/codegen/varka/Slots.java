@@ -1794,6 +1794,8 @@ final class Slots {
             throw VarkaErrors.illegalState("WideMul is lowered before the analysis");
         case VarkaVectorIR.ScaleDown x ->
             throw VarkaErrors.illegalState("ScaleDown is lowered before the analysis");
+        case VarkaVectorIR.PairMul x ->
+            throw VarkaErrors.illegalState("PairMul is lowered before the analysis");
         case IfElse x -> { }
         // Its word is the condition's two known words ORed, and the condition demands its
         // operands' words in its own arms; its own word is demanded like any value node's.

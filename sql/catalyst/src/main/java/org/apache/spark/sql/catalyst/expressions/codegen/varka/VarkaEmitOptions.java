@@ -823,7 +823,13 @@ public record VarkaEmitOptions(
      * ({@link VarkaMathDomain}): {@code ln(0.0)} answers {@code -inf} where Spark answers null, and
      * every other input agrees.
      */
-    MATH_DOMAIN_LT;
+    MATH_DOMAIN_LT,
+    /**
+     * The {@code 2^28} test of {@code asinh} and {@code acosh} ({@link VarkaMathHyperbolic}) one
+     * double low: {@code asinh}'s neighbouring branch answers one step away at {@code 2^28} itself
+     * and {@code acosh}'s at the double below it, which the fixed vectors hold.
+     */
+    MATH_EDGE_2P28;
   }
 
   /**

@@ -1281,7 +1281,9 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       "Fma" - "RoundToIntegral" - "RoundToScale" - "InterleaveDecimal" - "CanonicalFloat" -
       "HashStep" - "CanonicalBits" - "ConvertLane" - "CrossLane" - "ReinterpretLane" -
       "MathBinary" - "MathFinish" -
-      "WideMul" - "WordConst" - "ScaleDown" // their own long draws (VARKA-360, VARKA-363)
+      "WideMul" - "WordConst" - // their own long draws (VARKA-360)
+      "ScaleDown" - // the scale-down's own draw (VARKA-363)
+      "PairMul" // in the wide products' draw (VARKA-362a)
     assert(missing.isEmpty,
       s"the generator never built: ${missing.toSeq.sorted.mkString(", ")} - add an arm, or " +
         "state here why the node type is deliberately out of the fuzzer's reach")
@@ -1300,7 +1302,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     "BoolCompare", "CondIf", "BoolNullSafeEq", "CondValue", "BoolOutput", "WidenDecimal",
     "NullValue", "InterleaveDecimal",
     "WideMul", "WordConst", // the wide products' own draw (VARKA-360)
-    "ScaleDown") // the scale-down's own draw (VARKA-363)
+    "ScaleDown", // the scale-down's own draw (VARKA-363)
+    "PairMul") // in the wide products' draw (VARKA-362a)
 
   test("the long-lane generator reaches every node type that admits 64-bit lanes") {
     // The same assertion for the second corpus, against the set the IR itself defines: a node
@@ -2444,19 +2447,23 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       s"(seed $wideProductSeed, $iterations iterations)") {
     val ks = only.map(Seq(_)).getOrElse(0 until iterations)
     var products = 0
+    var pairProducts = 0
     var constants = 0
     for (k <- ks) {
       val c = drawLong(k, wideProductSeed, wideProducts = true)
       val text = c.roots.asScala.map(r => VarkaVectorIR.canonical(r)).mkString
       if (text.contains("(wmul:")) products += 1
+      if (text.contains("(pmul")) pairProducts += 1
       if (text.contains("wconst:")) constants += 1
       runChecked(c)
     }
     if (only.isEmpty) {
-      assert(products > 0 && constants > 0, s"drew $products products and $constants constants")
+      assert(products > 0 && pairProducts > 0 && constants > 0,
+        s"drew $products products, $pairProducts pair products and $constants constants")
       val committed = (0 until 200).map(k => drawLong(k)).flatMap(_.roots.asScala)
         .map(r => VarkaVectorIR.canonical(r))
-      assert(!committed.exists(t => t.contains("(wmul:") || t.contains("wconst:")),
+      assert(!committed.exists(t => t.contains("(wmul:") || t.contains("(pmul") ||
+        t.contains("wconst:")),
         "the committed long draw reaches a wide product or a word constant")
     }
     reportSkipped()

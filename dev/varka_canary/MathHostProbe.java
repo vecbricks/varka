@@ -85,8 +85,10 @@ public class MathHostProbe {
       Map.entry("sinh", "Math: sinh"), Map.entry("cosh", "Math: cosh"),
       Map.entry("atan2", "Math: atan2"), Map.entry("hypot", "Math: hypot"),
       Map.entry("exp", "StrictMath: exp"), Map.entry("expm1", "StrictMath: expm1"),
-      Map.entry("log", "StrictMath: ln, log2, log"), Map.entry("log10", "StrictMath: log10"),
-      Map.entry("log1p", "StrictMath: log1p, atanh"), Map.entry("pow", "StrictMath: pow"));
+      Map.entry("log", "StrictMath: ln, log2, log, asinh, acosh"),
+      Map.entry("log10", "StrictMath: log10"),
+      Map.entry("log1p", "StrictMath: log1p, atanh, asinh, acosh"),
+      Map.entry("pow", "StrictMath: pow"));
   /**
    * A child JVM: its name in the report, its JVM flags, and whether its Math digests are expected
    * to equal this JVM's Math ({@code true}) or StrictMath ({@code false}).

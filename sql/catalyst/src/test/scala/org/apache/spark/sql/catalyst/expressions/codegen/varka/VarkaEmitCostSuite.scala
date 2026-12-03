@@ -87,9 +87,10 @@ class VarkaEmitCostSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     // floating node too
     // (VARKA-337 2.6), priced per floating lane at that refit, and so are a canonical value's
     // bits and the hash steps, per step, and the reinterpretation, whose one side is floating
-    // too (`VARKA-345.md` 10.2). The word constant and the wide product (VARKA-360): the
-    // grouping walks a product's lowered network, word constants and all; the scale-down
-    // (VARKA-363) is a composite the grouping likewise only meets lowered.
+    // too (`VARKA-345.md` 10.2). The word constant and the wide product (VARKA-360), and the
+    // pair product's two words (VARKA-362a): the grouping walks a product's lowered network,
+    // word constants and all; the scale-down (VARKA-363) is a composite the grouping likewise
+    // only meets lowered.
     val awaitingRefit = Set("NullSafeEqual", "BoolColumn", "CondConst", "BoolCompare", "CondIf",
       "BoolNullSafeEq", "CondValue", "BoolOutput", "DecimalColumn", "DecimalWord", "NullValue",
       "WidenDecimal", "InterleaveDecimal", "MathUnary", "MathBinary", "MathFinish", "Fma",
@@ -97,7 +98,7 @@ class VarkaEmitCostSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       "RoundToScale", "CanonicalFloat", "ConvertLane",
       "CrossLane", "CanonicalBits", "HashStep", "ReinterpretLane", "Compare/ULT",
       "Compare/ULE", "Compare/UGT", "Compare/UGE", "WordConst", "WideMul",
-      "ScaleDown")
+      "ScaleDown", "PairMul")
     assert(awaitingRefit.forall(t => !expected.exists(f => f == t || f.startsWith(t + "/"))),
       s"${awaitingRefit.toSeq.sorted} is priced: take it off the list of nodes awaiting a refit")
     val unnamed = irTypes().filterNot(awaitingRefit.contains)

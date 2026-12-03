@@ -283,6 +283,8 @@ final class VarkaVectorWalk {
           "a wide product reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
       case VarkaVectorIR.ScaleDown n -> throw VarkaErrors.illegalState(
           "a scale-down reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
+      case VarkaVectorIR.PairMul n -> throw VarkaErrors.illegalState(
+          "a pair product reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
       case ConstDivide n ->
           VarkaDivisionLowering.emitConstDivide(cb, n, dense, analysis, s, computed);
       case BoundedDivide n -> {
