@@ -1793,8 +1793,8 @@ public sealed interface VarkaVectorIR
       // Null where any magnitude word is; the weight is its lowered network's lane calls, for a
       // caller weighing the composite, since the emitter's grouping runs on the lowered graph.
       return new VarkaNodeProps(NEVER, false, STRICT, VarkaDecimalLowering.laneCalls(this),
-          getClass().getSimpleName() + magnitude.size() + ":r"
-              + VarkaDecimalScale.BOUNDS.indexOf(bound),
+          getClass().getSimpleName() + "/" + magnitude.size() + "/r"
+              + VarkaDecimalScale.BOUNDS.indexOf(bound) + "/k" + k + "/" + round + "/" + word,
           FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }

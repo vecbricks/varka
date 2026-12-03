@@ -25,6 +25,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
@@ -312,6 +313,11 @@ final class VarkaDecimalLowering {
     if (first > top) {
       word = bit(BitOpKind.AND, m.get(0), new WordConst(0));
     } else {
+      if (terms.get(0).isEmpty()) {
+        // The constant's low limb is zero, so no product lands in column 0. A zero term, null
+        // where the first magnitude word is, keeps the carry chain defined.
+        terms.get(0).add(bit(BitOpKind.AND, m.get(0), new WordConst(0)));
+      }
       VarkaVectorIR[] carried = new VarkaVectorIR[top + 1];
       for (int t = 0; t <= top; t++) {
         VarkaVectorIR sum = balanced(terms.get(t));
@@ -416,13 +422,21 @@ final class VarkaDecimalLowering {
    * shares by identity, as the emitter's does: the lowering reuses the nodes it holds in
    * variables, while equal nodes it builds for two uses are two emissions. A word constant is an
    * immediate where a bitwise operation takes it, but a broadcast where any other node does, so
-   * the one the column sum of {@code 2^L} adds is one call.
+   * the one the column sum of {@code 2^L} adds is one call. The count depends on the shape's
+   * entry, not its magnitude nodes, so it is computed once per entry.
    */
   static int laneCalls(ScaleDown n) {
-    Set<VarkaVectorIR> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-    seen.addAll(n.magnitude());
-    return emittedCalls(lower(n, VarkaEmitOptions.DEFAULTS, Set.of()), seen);
+    String key = n.magnitude().size() + ":" + n.k() + ":" + n.round() + ":" + n.word() + ":r"
+        + VarkaDecimalScale.BOUNDS.indexOf(n.bound());
+    return SCALE_DOWN_CALLS.computeIfAbsent(key, k -> {
+      Set<VarkaVectorIR> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+      seen.addAll(n.magnitude());
+      return emittedCalls(lower(n, VarkaEmitOptions.DEFAULTS, Set.of()), seen);
+    });
   }
+
+  /** {@link #laneCalls(ScaleDown)}'s entry weights, by the fields that choose the network. */
+  private static final Map<String, Integer> SCALE_DOWN_CALLS = new ConcurrentHashMap<>();
 
   /** {@link #calls}'s count of what {@code node} emits, its word constants counted. */
   private static int emittedCalls(VarkaVectorIR node, Set<VarkaVectorIR> seen) {

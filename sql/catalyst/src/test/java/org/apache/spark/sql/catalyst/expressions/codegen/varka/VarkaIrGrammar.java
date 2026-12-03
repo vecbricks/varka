@@ -1565,7 +1565,7 @@ public final class VarkaIrGrammar {
   /**
    * Shape {@code k} of {@link #SCALE_DOWN_FUZZ_SEED}'s sequence: {@link #drawLongShape}'s draw
    * with a value one time in three a {@link ScaleDown} of two leaves masked to 32 bits each, so
-   * the magnitude is below {@code 2^64}, the first rung's bound, at any {@code k} and either
+   * the magnitude is below {@code 2^96}, the second rung's bound, at any {@code k} and either
    * rounding.
    */
   public static DrawnLong drawScaleDownShape(Random rnd) {
@@ -1876,9 +1876,9 @@ public final class VarkaIrGrammar {
 
     /**
      * A scale-down whose magnitude is one of these leaves masked to 32 bits per word: below
-     * {@code 2^96}, whose rung covers every value two such words can hold, so the lowering's
-     * premise holds for every draw. {@code k} is any the table has, either rounding and either
-     * word.
+     * {@code 2^96}, the second rung's bound, whose rung covers every value two such words can
+     * hold, so the lowering's premise holds for every draw. {@code k} is any the table has,
+     * either rounding and either word.
      */
     private Gen scaleDown() {
       VarkaVectorIR lo = new BitOp(BitOpKind.AND, leaf().node(), new WordConst(0xFFFFFFFFL));
