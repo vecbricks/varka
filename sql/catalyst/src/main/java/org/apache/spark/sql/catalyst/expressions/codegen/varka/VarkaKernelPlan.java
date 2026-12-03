@@ -276,6 +276,15 @@ public final class VarkaKernelPlan {
       + "row path there (VARKA-710)";
 
   /**
+   * The refusal of a TIMESTAMP_NTZ cast to a TIME of precision below the microsecond, which
+   * truncates by a long constant division, at two long lanes (VARKA-709).
+   */
+  public static final String TWO_LANE_NTZ_TIME_TRUNCATE_REASON = "a TIMESTAMP_NTZ cast to a "
+      + "TIME below microsecond precision, on an x86 host whose 64-bit species have two lanes or "
+      + "fewer: the fused form divides by a long constant to truncate, and that form ran slower "
+      + "than the row path there (VARKA-709)";
+
+  /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector
    * API's Java fallback: {@link #twoLaneMasksFallBack(VarkaHostIsa.Reading, int)} of the reading
    * and this JVM's preferred long species. The lane count is the running JVM's own,
