@@ -113,6 +113,8 @@ final class VarkaSmtNodes {
       entry(BoolNullSafeEq.class, "a boolean <=>; no decimal shape builds one"),
       entry(WideMul.class, "a composite, whose lowering (VarkaDecimalLowering) the printer "
           + "renders in row 506c (m10/SCOPE.md item 140)"),
+      entry(ScaleDown.class,
+          "a composite; its constants are decimal_scale.smt2's, its carry network row 363a's"),
       entry(WordConst.class, "a lowering's constant, rendered with 506c's"));
 
   private final int[] intLits;
@@ -283,7 +285,7 @@ final class VarkaSmtNodes {
           MathFinish _, RoundToIntegral _, RoundToScale _, ConvertLane _, ReinterpretLane _,
           InterleaveDecimal _,
           CrossLane _, InRanges _, BoolCompare _, BoolNullSafeEq _, CanonicalFloat _,
-          CanonicalBits _, HashStep _, WideMul _, WordConst _ ->
+          CanonicalBits _, HashStep _, WideMul _, ScaleDown _, WordConst _ ->
           throw refused(node);
     };
   }

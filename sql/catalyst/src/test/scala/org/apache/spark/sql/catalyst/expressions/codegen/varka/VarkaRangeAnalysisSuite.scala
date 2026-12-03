@@ -22,6 +22,7 @@ import java.util.Random
 import java.util.function.{IntConsumer, IntUnaryOperator}
 
 import scala.collection.mutable
+import scala.jdk.CollectionConverters._
 
 import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar._
@@ -421,6 +422,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
         case _: WordConst =>
         // A product word of the long lane, which no range rule reads.
         case x: WideMul => value(x.left(), Kind.INT); value(x.right(), Kind.INT)
+        case x: ScaleDown => x.magnitude().asScala.foreach(value(_, Kind.INT))
         // A typed null reads no column, so it gives no column a role; its range at the int lane
         // is the zero its vector holds.
         case _: NullValue =>
@@ -578,6 +580,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
       case x: BitOp => go(x.left(), armed) && go(x.right(), armed)
       case x: BitCount => go(x.child(), armed)
       case x: WideMul => go(x.left(), armed) && go(x.right(), armed)
+      case x: ScaleDown => x.magnitude().asScala.forall(go(_, armed))
       case _: WordConst => true
       case x: MathUnary => go(x.child(), armed)
       case x: Fma => go(x.a(), armed) && go(x.b(), armed) && go(x.c(), armed)

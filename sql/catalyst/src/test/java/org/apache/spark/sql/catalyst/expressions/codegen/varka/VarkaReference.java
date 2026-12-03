@@ -17,6 +17,7 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import java.math.BigInteger;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.temporal.IsoFields;
@@ -104,6 +105,8 @@ public final class VarkaReference {
           throw new IllegalArgumentException("a word constant is on the long lane: " + w);
       case VarkaVectorIR.WideMul m ->
           throw new IllegalArgumentException("a wide product is on the long lane: " + m);
+      case ScaleDown d ->
+          throw new IllegalArgumentException("a scale-down is on the long lane: " + d);
       case AddDays(var days, var offset, _) ->
           both(days, offset, row, isNull, lits, (d, o) -> d + o);
       case SubDays(var days, var offset, _) ->
@@ -540,6 +543,23 @@ public final class VarkaReference {
               : row[c.ordinal()] >> 63);
       case LiteralSlot l -> OptionalLong.of(lits[l.index()]);
       case VarkaVectorIR.WordConst w -> OptionalLong.of(w.value());
+      // The quotient's word from BigInteger division, not the table: the magnitude words read
+      // unsigned, n / 10^k rounded half up as floor((n + 10^k / 2) / 10^k), or down. Null where
+      // any word is.
+      case ScaleDown d -> {
+        BigInteger n = BigInteger.ZERO;
+        for (int i = 0; i < d.magnitude().size(); i++) {
+          var v = longValue(d.magnitude().get(i), row, isNull, lits);
+          if (v.isEmpty()) {
+            yield v;
+          }
+          n = n.or(new BigInteger(Long.toUnsignedString(v.getAsLong())).shiftLeft(64 * i));
+        }
+        BigInteger ten = BigInteger.TEN.pow(d.k());
+        BigInteger q = (d.round() == ScaleRound.HALF_UP ? n.add(ten.shiftRight(1)) : n)
+            .divide(ten);
+        yield OptionalLong.of(q.shiftRight(64 * d.word()).longValue());
+      }
       // The exact product's word, as Math.multiplyHigh and the wrapping multiply give them.
       case VarkaVectorIR.WideMul m -> {
         var l = longValue(m.left(), row, isNull, lits);

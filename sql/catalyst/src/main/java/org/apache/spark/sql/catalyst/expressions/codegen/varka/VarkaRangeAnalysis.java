@@ -417,6 +417,7 @@ public final class VarkaRangeAnalysis {
       // Not tracked: a product word spans its whole long lane, and a word constant is a
       // lowering's mask or count, which no compiled range reads.
       case VarkaVectorIR.WideMul n -> VarkaValueRange.UNKNOWN;
+      case VarkaVectorIR.ScaleDown n -> VarkaValueRange.UNKNOWN;
       case VarkaVectorIR.WordConst n -> VarkaValueRange.UNKNOWN;
       // A condition as a value is 0 or 1 where it is known; an unknown row is null, whose value
       // no consumer reads.

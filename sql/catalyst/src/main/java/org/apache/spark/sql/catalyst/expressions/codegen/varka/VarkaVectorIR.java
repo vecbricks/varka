@@ -27,6 +27,7 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeP
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity.SKIPS_NULL;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity.STRICT;
 
+import java.math.BigInteger;
 import java.util.EnumSet;
 import java.util.Collections;
 import java.util.HashSet;
@@ -35,6 +36,7 @@ import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.ToIntFunction;
 
 import javax.annotation.Nullable;
@@ -95,7 +97,7 @@ public sealed interface VarkaVectorIR
             VarkaVectorIR.NextDay, VarkaVectorIR.ThursdayOf, VarkaVectorIR.Chrono,
             VarkaVectorIR.AddMonths, VarkaVectorIR.MakeDate,
             VarkaVectorIR.IntArith, VarkaVectorIR.IntNeg, VarkaVectorIR.WideMul,
-            VarkaVectorIR.ConstDivide,
+            VarkaVectorIR.ScaleDown, VarkaVectorIR.ConstDivide,
             VarkaVectorIR.BoundedDivide, VarkaVectorIR.BitOp, VarkaVectorIR.BitCount,
             VarkaVectorIR.MathUnary, VarkaVectorIR.Fma, VarkaVectorIR.MathBinary,
             VarkaVectorIR.MathFinish, VarkaVectorIR.RoundToIntegral,
@@ -193,6 +195,7 @@ public sealed interface VarkaVectorIR
       case WordConst n -> n.lane();
       case IntArith n -> n.left().laneType();
       case WideMul n -> LaneType.LONG;
+      case ScaleDown n -> LaneType.LONG;
       case IntNeg n -> n.child().laneType();
       case ConstDivide n -> n.child().laneType();
       case BoundedDivide n -> LaneType.INT;
@@ -400,8 +403,8 @@ public sealed interface VarkaVectorIR
       case WidenLane _, NarrowLane _, ConvertLane _, WidenDecimal _, InterleaveDecimal _,
           AddDays _, SubDays _,
           ReinterpretLane _, AddMonths _,
-          MakeDate _, IntArith _, IntNeg _, WideMul _, GuardedDay _, GuardedRange _, NextDay _,
-          TruncDateDynamic _,
+          MakeDate _, IntArith _, IntNeg _, WideMul _, ScaleDown _, GuardedDay _,
+          GuardedRange _, NextDay _, TruncDateDynamic _,
           DateDiff _, Greatest _, Least _, IfElse _, CondValue _, BoolOutput _, DayOfWeek _,
           WeekDay _, DayOfWeekIso _, ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _,
           DayOfYear _, LastDay _, TruncDate _, WeekOfYear _, ConstDivide _, BoundedDivide _,
@@ -451,7 +454,7 @@ public sealed interface VarkaVectorIR
       case WidenLane _, ConvertLane _, WidenDecimal _, InterleaveDecimal _, AddDays _, SubDays _,
           AddMonths _,
           ReinterpretLane _, MakeDate _,
-          IntArith _, IntNeg _, WideMul _,
+          IntArith _, IntNeg _, WideMul _, ScaleDown _,
           GuardedDay _, GuardedRange _, NextDay _, TruncDateDynamic _, DateDiff _, Greatest _,
           Least _, IfElse _, CondValue _, BoolOutput _, DayOfWeek _, WeekDay _, DayOfWeekIso _,
           ThursdayOf _, Year _,
@@ -557,6 +560,25 @@ public sealed interface VarkaVectorIR
   /** A {@link WideMul}'s head: {@code wmul:lo} or {@code wmul:hi}, then {@code :1} for one limb. */
   private static String mulTag(WideMul n) {
     return "wmul:" + (n.word() == Word.LOW ? "lo" : "hi") + (n.rightOneLimb() ? ":1" : "");
+  }
+
+  /**
+   * A {@link ScaleDown}'s head, {@code sdown<words>:<k>:<round>:<word>:r<rung>}, the rung the
+   * index of its bound in {@code VarkaDecimalScale.BOUNDS}: the bound's width class, which picks
+   * the constant and so the code.
+   */
+  private static String scaleDownTag(ScaleDown n) {
+    return "sdown" + n.magnitude().size() + ":" + n.k() + ":" + n.round() + ":" + n.word() + ":r"
+        + VarkaDecimalScale.BOUNDS.indexOf(n.bound());
+  }
+
+  /** A {@link ScaleDown}'s magnitude words, each rendered by {@code render} after a space. */
+  private static String words(ScaleDown n, Function<VarkaVectorIR, String> render) {
+    var out = new StringBuilder();
+    for (VarkaVectorIR w : n.magnitude()) {
+      out.append(' ').append(render.apply(w));
+    }
+    return out.toString();
   }
 
   /**
@@ -1709,6 +1731,71 @@ public sealed interface VarkaVectorIR
       return new VarkaNodeProps(NEVER, false, STRICT, VarkaDecimalLowering.laneCalls(this),
           getClass().getSimpleName() + '/' + word + (rightOneLimb ? "/1" : ""), FILLS_NOTHING,
           RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+  }
+
+  /** How a {@link ScaleDown} rounds its quotient: half away from zero, or toward zero. */
+  enum ScaleRound { HALF_UP, DOWN }
+
+  /**
+   * Word {@code word} of {@code n / 10^k} rounded by {@code round}, {@code n} the unsigned value
+   * of the {@code magnitude} words, least significant first, two or four of them, and every
+   * {@code n} at most {@code bound} (`VARKA-363.md` 2.2). Word {@code i} holds bits {@code 64 i}
+   * to {@code 64 i + 63} of the quotient, read unsigned: the sign is outside the node, the
+   * compiler taking the magnitude first and negating the quotient after. {@code HALF_UP} is
+   * Spark's rescale, {@code DOWN} a truncation's.
+   *
+   * <p>The bound is held as the least rung of {@code VarkaDecimalScale.BOUNDS} at or above the one
+   * given, since the rung picks the constant and so the code: two nodes whose bounds share a rung
+   * are one shape. A magnitude past the bound answers a wrong quotient, so only the compiler
+   * builds the node, over values whose bound it knows. Java has no wide multiply, so the node is
+   * a composite: {@code VarkaDecimalLowering} lowers it before the analysis to a pre-shift and a
+   * column sum of 32-bit limb products by the table's constant, and the words of one quotient
+   * share that network as nodes equal by value. The reference answers with {@code BigInteger}.
+   * Null where any magnitude word is; it never overflows.
+   */
+  record ScaleDown(List<VarkaVectorIR> magnitude, int k, BigInteger bound, ScaleRound round,
+      int word, int hash) implements VarkaVectorIR {
+    public ScaleDown {
+      magnitude = List.copyOf(magnitude);
+      Objects.requireNonNull(round, "round");
+      if (magnitude.size() != 2 && magnitude.size() != 4) {
+        throw VarkaErrors.illegalArgument("a scale-down divides two words or four, not "
+            + magnitude.size());
+      }
+      for (VarkaVectorIR w : magnitude) {
+        if (w.laneType() != LaneType.LONG) {
+          throw VarkaErrors.illegalArgument("a scale-down's words are on the long lane, not "
+              + w.laneType());
+        }
+      }
+      if (word < 0 || word >= magnitude.size()) {
+        throw VarkaErrors.illegalArgument("a scale-down of " + magnitude.size()
+            + " words has no word " + word);
+      }
+      bound = VarkaDecimalScale.of(k, bound).bound();
+      if (bound.bitLength() > 64 * magnitude.size()) {
+        throw VarkaErrors.illegalArgument("a bound of " + bound.bitLength() + " bits does not "
+            + "fit " + magnitude.size() + " words");
+      }
+      hash = hashOf(magnitude, k, bound, round, word);
+    }
+
+    public ScaleDown(List<VarkaVectorIR> magnitude, int k, BigInteger bound, ScaleRound round,
+        int word) {
+      this(magnitude, k, bound, round, word, 0);
+    }
+
+    @Override public int hashCode() { return hash; }
+
+    @Override
+    public VarkaNodeProps props() {
+      // Null where any magnitude word is; the weight is its lowered network's lane calls, for a
+      // caller weighing the composite, since the emitter's grouping runs on the lowered graph.
+      return new VarkaNodeProps(NEVER, false, STRICT, VarkaDecimalLowering.laneCalls(this),
+          getClass().getSimpleName() + magnitude.size() + ":r"
+              + VarkaDecimalScale.BOUNDS.indexOf(bound),
+          FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }
 
@@ -3559,6 +3646,7 @@ public sealed interface VarkaVectorIR
           + kid.apply(n.left()) + " " + kid.apply(n.right()) + ")";
       case WideMul n -> "(" + mulTag(n) + " " + kid.apply(n.left()) + " "
           + kid.apply(n.right()) + ")";
+      case ScaleDown n -> "(" + scaleDownTag(n) + words(n, kid) + ")";
       case IntNeg n -> "(" + (n.abs() ? "abs:" : "neg:") + n.mode().name() + " "
           + kid.apply(n.child()) + ")";
       case ConstDivide n -> "(divc:" + n.divisor() + " " + kid.apply(n.child()) + ")";
@@ -3691,6 +3779,8 @@ public sealed interface VarkaVectorIR
           + lineOf.applyAsInt(n.left()) + " " + lineOf.applyAsInt(n.right()) + ")";
       case WideMul n -> "(" + mulTag(n) + " " + lineOf.applyAsInt(n.left()) + " "
           + lineOf.applyAsInt(n.right()) + ")";
+      case ScaleDown n -> "(" + scaleDownTag(n)
+          + words(n, w -> String.valueOf(lineOf.applyAsInt(w))) + ")";
       case IntNeg n -> "(" + (n.abs() ? "abs:" : "neg:") + n.mode().name() + " "
           + lineOf.applyAsInt(n.child()) + ")";
       case ConstDivide n -> "(divc:" + n.divisor() + " " + lineOf.applyAsInt(n.child()) + ")";
@@ -4004,6 +4094,7 @@ public sealed interface VarkaVectorIR
       case InRanges n -> new VarkaVectorIR[] {n.child()};
       case IntArith n -> new VarkaVectorIR[] {n.left(), n.right()};
       case WideMul n -> new VarkaVectorIR[] {n.left(), n.right()};
+      case ScaleDown n -> n.magnitude().toArray(new VarkaVectorIR[0]);
       case IntNeg n -> new VarkaVectorIR[] {n.child()};
       case ConstDivide n -> new VarkaVectorIR[] {n.child()};
       case BoundedDivide n -> new VarkaVectorIR[] {n.child()};
@@ -4095,6 +4186,7 @@ public sealed interface VarkaVectorIR
       case InRanges n -> new InRanges(children[0], n.bounds());
       case IntArith n -> new IntArith(n.op(), n.mode(), children[0], children[1]);
       case WideMul n -> new WideMul(children[0], children[1], n.word(), n.rightOneLimb());
+      case ScaleDown n -> new ScaleDown(List.of(children), n.k(), n.bound(), n.round(), n.word());
       case IntNeg n -> new IntNeg(n.mode(), children[0], n.abs());
       case ConstDivide n -> new ConstDivide(children[0], n.divisor(), n.dividendBound());
       case BoundedDivide n -> new BoundedDivide(

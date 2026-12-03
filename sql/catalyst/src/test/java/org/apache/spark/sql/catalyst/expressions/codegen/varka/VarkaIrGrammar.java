@@ -74,6 +74,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Rei
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MakeDate;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleDown;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleRound;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NextDay;
@@ -206,6 +208,14 @@ public final class VarkaIrGrammar {
    * {@code VarkaIrFuzzSuite} runs it against the reference evaluator; nothing pins its bytes.
    */
   public static final long WIDE_PRODUCT_FUZZ_SEED = 20261113L;
+
+  /**
+   * The seed of {@link #drawScaleDownShape}, the scale-down's sequence (VARKA-363): a sequence
+   * of its own for the reason {@link #NARROW_FUZZ_SEED} gives, so the committed corpora draw no
+   * {@code ScaleDown}. {@code VarkaIrFuzzSuite} runs it at the long lane's cap of 64
+   * ({@code VARKA-697}) against the reference evaluator; nothing pins its bytes.
+   */
+  public static final long SCALE_DOWN_FUZZ_SEED = 20261203L;
 
   /**
    * The seeds of the narrow sequences, {@code fuzz_byte} and {@code fuzz_short}
@@ -427,6 +437,8 @@ public final class VarkaIrGrammar {
       case BitCount n -> new Bounds(Long.SIZE, guard(n.child()));
       // Either word of a product reaches any long.
       case WideMul n -> new Bounds(Long.MAX_VALUE, guard(n.left(), n.right()));
+      case ScaleDown n -> new Bounds(Long.MAX_VALUE,
+          guard(n.magnitude().toArray(new VarkaVectorIR[0])));
       // The grammar draws no floating tree, whose values have no integer bound.
       case MathUnary n -> throw new IllegalArgumentException("a floating node: " + n);
       case Fma n -> throw new IllegalArgumentException("a floating node: " + n);
@@ -1550,6 +1562,16 @@ public final class VarkaIrGrammar {
     return drawLaneShape(rnd, LaneType.LONG, false, false, true);
   }
 
+  /**
+   * Shape {@code k} of {@link #SCALE_DOWN_FUZZ_SEED}'s sequence: {@link #drawLongShape}'s draw
+   * with a value one time in three a {@link ScaleDown} of two leaves masked to 32 bits each, so
+   * the magnitude is below {@code 2^64}, the first rung's bound, at any {@code k} and either
+   * rounding.
+   */
+  public static DrawnLong drawScaleDownShape(Random rnd) {
+    return drawLaneShape(rnd, LaneType.LONG, false, false, false, true);
+  }
+
   private static DrawnLong drawLongShape(Random rnd, boolean nullingGuards) {
     return drawLongShape(rnd, nullingGuards, false);
   }
@@ -1578,11 +1600,17 @@ public final class VarkaIrGrammar {
 
   private static DrawnLong drawLaneShape(Random rnd, LaneType lane, boolean nullingGuards,
       boolean unsignedCompares, boolean wideProducts) {
+    return drawLaneShape(rnd, lane, nullingGuards, unsignedCompares, wideProducts, false);
+  }
+
+  private static DrawnLong drawLaneShape(Random rnd, LaneType lane, boolean nullingGuards,
+      boolean unsignedCompares, boolean wideProducts, boolean scaleDowns) {
     int numInputs = 1 + rnd.nextInt(3);
     int numLiterals = rnd.nextInt(3);
     var shapes = new LongShapes(rnd, numInputs, numLiterals, nullingGuards, unsignedCompares,
         lane);
     shapes.wideProducts = wideProducts;
+    shapes.scaleDowns = scaleDowns;
     int depth = 1 + rnd.nextInt(4);
     List<VarkaVectorIR> roots;
     if (rnd.nextInt(5) == 0) {
@@ -1840,9 +1868,26 @@ public final class VarkaIrGrammar {
     private int budget = 20;
     /** Whether a value may be a wide product or a {@code WordConst} operation (VARKA-360). */
     private boolean wideProducts;
+    /** Whether a value may be a scale-down of two masked leaves (VARKA-363). */
+    private boolean scaleDowns;
 
     private static final long[] WORD_COUNTS = {0, 1, 31, 32, 63};
     private static final long[] WORD_MASKS = {0xFFFFFFFFL, 0, -1};
+
+    /**
+     * A scale-down whose magnitude is one of these leaves masked to 32 bits per word: below
+     * {@code 2^96}, whose rung covers every value two such words can hold, so the lowering's
+     * premise holds for every draw. {@code k} is any the table has, either rounding and either
+     * word.
+     */
+    private Gen scaleDown() {
+      VarkaVectorIR lo = new BitOp(BitOpKind.AND, leaf().node(), new WordConst(0xFFFFFFFFL));
+      VarkaVectorIR hi = new BitOp(BitOpKind.AND, leaf().node(), new WordConst(0xFFFFFFFFL));
+      return new Gen(new ScaleDown(List.of(lo, hi), 1 + rnd.nextInt(VarkaDecimalScale.MAX_K),
+          VarkaDecimalScale.BOUNDS.get(1),
+          rnd.nextBoolean() ? ScaleRound.HALF_UP : ScaleRound.DOWN, rnd.nextInt(2)),
+          Long.MAX_VALUE);
+    }
 
     /**
      * A value of the wide product's draw: every result reaches any long, and none checks. A
@@ -1944,6 +1989,9 @@ public final class VarkaIrGrammar {
         return leaf();
       }
       budget -= 1;
+      if (scaleDowns && rnd.nextInt(3) == 0) {
+        return scaleDown();
+      }
       if (wideProducts && rnd.nextInt(3) == 0) {
         return wideProduct(depth);
       }

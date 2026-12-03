@@ -30,6 +30,7 @@ import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.RecordComponent;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -128,6 +129,10 @@ public final class VarkaReproductionSuite {
         // A wide product's high word by a right operand masked to one limb (VARKA-360).
         new VarkaVectorIR.WideMul(x, new BitOp(BitOpKind.AND, new LiteralSlot(0, LaneType.LONG),
             new VarkaVectorIR.WordConst(0xFFFFFFFFL)), VarkaVectorIR.Word.HIGH, true),
+        // A scale-down's word over two long columns, its k and rung carried in the rendering
+        // (VARKA-363).
+        new ScaleDown(List.of(x, new ColumnRef(2, LaneType.LONG)), 6,
+            BigInteger.TEN.pow(19), ScaleRound.HALF_UP, 0),
         // An int column converted to the float lane, at the int lane's count.
         new ConvertLane(new ColumnRef(0), LaneType.FLOAT),
         // A double column's bits at the long lane, an fdlibm port's word access (VARKA-345).

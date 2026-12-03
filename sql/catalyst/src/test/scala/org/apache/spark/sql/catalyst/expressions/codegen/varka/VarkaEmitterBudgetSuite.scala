@@ -478,6 +478,11 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
         VarkaMatrix.base),
       (new WideMul(lc, new LiteralSlot(0, LaneType.LONG), Word.LOW, true), 1, 1,
         VarkaMatrix.base),
+      // A scale-down's word emits its lowered network (VARKA-363); k = 6 over the first rung
+      // keeps it inside the 16-deep budget every host has.
+      (new ScaleDown(java.util.List.of(lc, lc1), 6,
+        java.math.BigInteger.ONE.shiftLeft(64).subtract(java.math.BigInteger.ONE),
+        ScaleRound.HALF_UP, 0), 2, 0, VarkaMatrix.base),
       // A 128-bit output stored from its two words (VARKA-359).
       (new VarkaVectorIR.InterleaveDecimal(new DecimalWord(0, Word.LOW, 38),
         new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base))
