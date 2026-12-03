@@ -308,6 +308,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Row(s"timestampadd($unit, $q, ntz)", domain = Some(s"$ntzFieldDays AND $q BETWEEN " +
       s"${Math.ceilDiv(minMonths, k)} AND ${Math.floorDiv(maxMonths, k)}"))
 
+  /** The epoch as an NTZ literal, the default origin of `time_bucket`. */
+  private val ntzEpoch = "TIMESTAMP_NTZ '1970-01-01 00:00:00'"
+
+  /** How far before the epoch the first 15-minute bucket that starts at a long starts. */
+  private val firstQuarterHour = daySecond(-(Math.ceilDiv(Long.MinValue, 15 * MICROS_PER_MINUTE)
+    * 15 * MICROS_PER_MINUTE))
+
+  /** The differences from the origin the windowed arm of a seven-hour bucket admits. */
+  private val bucketWindow = (1L << 52) - 7 * MICROS_PER_HOUR
+
   /** The least day-time interval, the one `negateExact` refuses. */
   private val leastInterval = "INTERVAL '-106751991 04:00:54.775808' DAY TO SECOND"
 
@@ -1269,7 +1279,25 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       timestampAddMonths("QUARTER", 3, "i"),
       timestampAddMonths("QUARTER", 3, "l"),
       timestampAddMonths("YEAR", 12, "i"),
-      timestampAddMonths("YEAR", 12, "l"))),
+      timestampAddMonths("YEAR", 12, "l"),
+      // time_bucket by a day-time width: the start of the bucket the count falls in, by its
+      // remainder, the raise points Spark's checked: the product past the long and, from a day
+      // up, the next bucket's start past it, both guards.
+      Row("time_bucket(INTERVAL '15' MINUTE, ntz)", "a width that divides a day takes the " +
+        "remainder through the time of day, exact over every long",
+        domain = Some(s"ntz >= $ntzEpoch - INTERVAL '$firstQuarterHour' DAY TO SECOND")),
+      Row("time_bucket(INTERVAL '1' DAY, ntz, TIMESTAMP_NTZ '1970-01-01 06:00:00')", "a width " +
+        "of whole days through the day, an origin's start checked, the next bucket's guarded",
+        domain = Some("ntz >= CAST(date_from_unix_date(-106751991) AS TIMESTAMP_NTZ) + " +
+          "INTERVAL '6' HOUR AND ntz < CAST(date_from_unix_date(106751990) AS TIMESTAMP_NTZ) + " +
+          "INTERVAL '6' HOUR")),
+      Row("time_bucket(INTERVAL '30' DAY, ntz)", "the day's floor division by the days",
+        domain = Some("ntz >= CAST(date_from_unix_date(-106751970) AS TIMESTAMP_NTZ) AND " +
+          "ntz < CAST(date_from_unix_date(106751970) AS TIMESTAMP_NTZ)")),
+      Row("time_bucket(INTERVAL '7' HOUR, ntz)", "any other width by one division, the " +
+        "difference from the origin held to the window that division is exact over",
+        domain = Some(s"ntz - $ntzEpoch BETWEEN INTERVAL '${daySecond(-bucketWindow)}' DAY TO " +
+          s"SECOND AND INTERVAL '${daySecond(bucketWindow)}' DAY TO SECOND")))),
 
     // The decomposition of a TIMESTAMP_NTZ (VARKA-340): the count is read at UTC, so its date is
     // an exact floor division by a day and its time of day the remainder. The calendar fields
@@ -1522,6 +1550,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ACOS)))),
       Row("atan(x)", "exact: a per-lane Math.atan call, as Spark's code makes",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ATAN)))),
+      Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
+        + "a -0.0 operand +0.0 before the call",
+        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ATAN2)))),
+
       Row("sec(x)", "1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine "
         + "is an infinity and no null", math = Some(MathCell(exactForms(2)))),
       Row("csc(x)", "1 / Math.sin(x): csc(0.0) is +inf and csc(-0.0) -inf",
@@ -1545,8 +1577,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "mathPortCosh, e_cosh.c's sequence as IR nodes, the same bits on JDK 25",
         math = Some(MathCell(exactForms(2), portArm = true,
           operator = Some(VarkaMathBinding.Operator.COSH)))),
-      Row("tanh(x)", "exact: a per-lane Math.tanh call, the host's answer as Spark's",
+      Row("tanh(x)", "exact: a per-lane Math.tanh call, the host's answer as Spark's; under "
+        + "mathPortTanh on aarch64, s_tanh.c's sequence as IR nodes, the same bits",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.TANH)))),
+      Row("asinh(x)", "Spark's five branches as blends over StrictMath.log, log1p and sqrt, "
+        + "the sign the operand's", math = Some(MathCell(exactForms.head))),
+      Row("acosh(x)", "Spark's five branches as blends; NaN below 1.0, as Spark answers",
+        math = Some(MathCell(exactForms.head))),
+      Row("atanh(x)", "0.5 * (StrictMath.log1p(x) - StrictMath.log1p(-x)) as Spark writes it, "
+        + "with no domain null", math = Some(MathCell(exactForms.head))),
       Row("ln(x)", "exact: a per-lane StrictMath.log call, null at x <= 0.0 by Java's <=, "
         + "so at -0.0 and not at NaN",
         math = Some(MathCell(exactForms.head,
@@ -1913,7 +1952,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "mode and TRY, then the truncation", domain = Some("abs(d18) < 10000000000")),
       Row("CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)", "a rescale up guarded before its "
         + "multiply: the target's precision check moved onto the operand, so the multiply "
-        + "never wraps", domain = Some("abs(d9) < 100000")))),
+        + "never wraps", domain = Some("abs(d9) < 100000")),
+      Row("CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)", "the bigint guarded below 10^16, then "
+        + "times 100", domain = Some("l > -10000000000000000 AND l < 10000000000000000")))),
 
     Family("Decimal cast predicates", predicates = true, Seq(
       Row("CAST(d9 AS BOOLEAN)", "the unscaled value against zero, which cannot fail"),
@@ -1923,7 +1964,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "the half added with the value's sign, then one constant division; seven integral "
         + "digits always fit, so no check"),
       Row("CAST(d16s9 AS DECIMAL(10, 2)) > d9", "a rescale down by seven digits at sixteen: the "
-        + "half added to the magnitude, shifted by 7 and divided by 5^7, the sign put back"))),
+        + "half added to the magnitude, shifted by 7 and divided by 5^7, the sign put back"),
+      Row("i < d9", "type coercion's int into DECIMAL(10, 0) needs no guard, ten digits holding "
+        + "every int, then the widening rescale to DECIMAL(12, 2)"),
+      Row("CAST(y1 AS DECIMAL(5, 2)) < 1.25", "a tinyint's three digits fit three integral "
+        + "digits, so no guard: the byte widened to the long lane, times 100, compared with a "
+        + "literal"),
+      Row("CAST(s1 AS DECIMAL(7, 2)) > -3.50", "the smallint twin, five digits into five, compared "
+        + "with a negative literal"),
+      Row("CAST(b AS DECIMAL(3, 2)) < 0.50", "the condition as 1 or 0 on the long lane, times "
+        + "100, compared with a literal"))),
 
     Family("Time arithmetic", predicates = false, Seq(
       Row("t - t2", "a day-time interval, the nanosecond difference divided by a thousand"),
@@ -2194,6 +2244,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // the gate is closed no row may build one.
     val gateOpen = VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.SINH) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.COSH)
+    // mathPortTanh stays off: tanh's port is Spark's bits on aarch64 alone, so on an x86 reading,
+    // which the generated table is, the flag builds nothing and its row names no port arm.
     val ports = VarkaMatrixRuns.CREDIT.withMathPortSinh(true).withMathPortCosh(true)
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
       VarkaVectorIR.childrenOf(ir).exists(holdsPort)
@@ -2657,7 +2709,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // The 64-bit decimal rows, each refined whole from the IR the compiler builds (VARKA-506).
     "DECIMAL columns" -> Rendered,
     "DECIMAL arithmetic" -> Rendered,
-    "DECIMAL values" -> Rendered)
+    "DECIMAL values" -> Rendered,
+    // The decimal cast family's guards and divisions, proven once in decimal_casts.smt2.
+    "Decimal casts" -> Proved("decimal_casts.smt2"),
+    "Decimal cast predicates" -> Proved("decimal_casts.smt2"))
 
   // The pair's null tests and its null-safe equality: decimal128.smt2 models the words' values,
   // not their validity, so these rows are checked by the differential suites alone.
@@ -2748,6 +2803,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "CAST(ntz AS TIME(6))" -> Proved("long_divide.smt2"),
     "CAST(ntz AS TIME(3))" -> Proved("long_divide.smt2"),
     "CAST(ntz AS TIME(0))" -> Proved("long_divide.smt2"),
+    // time_bucket (VARKA-339): each remainder form proven for its width beside the divisions it
+    // runs and the window's bound; VarkaTimestampNtzBucketSuite holds the arms to Spark.
+    "time_bucket(INTERVAL '15' MINUTE, ntz)" -> Proved("long_divide.smt2"),
+    "time_bucket(INTERVAL '1' DAY, ntz, TIMESTAMP_NTZ '1970-01-01 06:00:00')" ->
+      Proved("long_divide.smt2"),
+    "time_bucket(INTERVAL '30' DAY, ntz)" -> Proved("long_divide.smt2"),
+    "time_bucket(INTERVAL '7' HOUR, ntz)" -> Proved("long_divide.smt2"),
     "b" -> connectives,
     "NOT b" -> connectives,
     // A boolean beside a date, int or long comparison: the connective is swept over the

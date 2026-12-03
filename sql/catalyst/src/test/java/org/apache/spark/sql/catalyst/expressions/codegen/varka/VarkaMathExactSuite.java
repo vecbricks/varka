@@ -29,12 +29,17 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.OptionalLong;
 import java.util.SplittableRandom;
+import java.util.function.BiFunction;
 import java.util.function.DoubleBinaryOperator;
+import java.util.function.DoubleFunction;
+import java.util.function.DoublePredicate;
 import java.util.function.IntPredicate;
+import java.util.function.UnaryOperator;
 
 import javax.annotation.Nullable;
 
@@ -47,6 +52,7 @@ import org.junit.jupiter.api.TestMethodOrder;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.ExpressionImplUtils;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
@@ -90,11 +96,19 @@ import org.apache.spark.sql.types.DataTypes;
  * <p>The log family's domain null is checked as a null: a lane Spark's code nulls must come back
  * null, and a lane it answers must come back valid with Spark's bits.
  *
- * <p>{@code sinh} and {@code cosh} have a second exact form, their fdlibm ports, which the
- * compiler builds under {@code mathPortSinh} and {@code mathPortCosh} where the port is Spark's
- * bits on this JVM ({@link VarkaMathPort#answersSparksCall(MathFn)}): the port's tests compile the
- * SQL under the flags and run the tree and the long literal table the compiler built, through the
- * same differential and fixed vectors.
+ * <p>{@code sinh}, {@code cosh} and {@code tanh} have a second exact form, their fdlibm ports,
+ * which the compiler builds under {@code mathPortSinh}, {@code mathPortCosh} and
+ * {@code mathPortTanh} where the port is Spark's bits on this JVM
+ * ({@link VarkaMathPort#answersSparksCall(MathFn)}): the port's tests compile the SQL under the
+ * flags and run the tree and the long literal table the compiler built, through the same
+ * differential and fixed vectors.
+ *
+ * <p>{@code asinh}, {@code acosh} and {@code atanh} are trees of blends over {@code log},
+ * {@code log1p} and the square root ({@link VarkaMathHyperbolic}, built here as the compiler
+ * builds them, with a literal table of their own) against {@code ExpressionImplUtils}' code and
+ * {@code atanh}'s expression; a third planted fault, the {@code 2^28} test one double low, must
+ * fail the fixed vectors of {@code asinh} and {@code acosh} alone, and the tree's depth is held
+ * against the chain cap.
  *
  * <p>Every answer is compared by its raw bits, a NaN's too: a NaN passed through from the input
  * keeps its payload, and one the function makes from a number ({@code asin(2.0)}) is the bits the
@@ -127,7 +141,7 @@ public final class VarkaMathExactSuite {
   private static final ColumnRef B = new ColumnRef(1, LaneType.DOUBLE);
 
   /** The inputs a function's own draw takes, and its fixed vectors' extra edges. */
-  private enum Domain { TRIG, UNIT, PLAIN, EXP, LOG, LOG1P, HYPER, POW }
+  private enum Domain { TRIG, UNIT, PLAIN, EXP, LOG, LOG1P, HYPER, POW, ASINH, ACOSH }
 
   /**
    * Spark's generated code for a function, evaluated by scalar Java: its answer for the operand
@@ -143,10 +157,17 @@ public final class VarkaMathExactSuite {
    * A function as the kernel computes it and as Spark's generated code does. {@code columns} is 1,
    * or 2 for {@code log(b, x)} and {@code pow}; {@code base} is the per-lane call the function is
    * built over, whose other class the planted fault calls; {@code logNull} whether the function
-   * carries the log family's domain null.
+   * carries the log family's domain null; {@code differsAt}, for a tree of several calls, whether
+   * the classes' methods differ on the operand of the call Spark's code makes for {@code x}
+   * (null: the base call's own operand is {@code x}).
    */
   private record Fn(String name, VarkaVectorIR root, long[] lits, int columns, Code spark,
-      Domain domain, MathFn base, boolean logNull) {}
+      Domain domain, MathFn base, boolean logNull, @Nullable DoublePredicate differsAt) {
+    Fn(String name, VarkaVectorIR root, long[] lits, int columns, Code spark, Domain domain,
+        MathFn base, boolean logNull) {
+      this(name, root, lits, columns, spark, domain, base, logNull, null);
+    }
+  }
 
   private static long[] bits(double... values) {
     long[] out = new long[values.length];
@@ -182,6 +203,79 @@ public final class VarkaMathExactSuite {
     var root = new IntArith(IntOp.DIV, Overflow.WRAP,
         VarkaMathDomain.nullAtOrBelow(MathFn.LOG, X, lit(0), fault), lit(1));
     return new Fn(name, root, bits(0.0, divisor), 1, spark, Domain.LOG, MathFn.LOG, true);
+  }
+
+  /**
+   * A cell over a tree {@code build} makes of the column, with a literal table of its own;
+   * {@code differsAt} says where the planted other class changes the tree's answer.
+   */
+  private static Fn tree(String name,
+      BiFunction<VarkaVectorIR, DoubleFunction<VarkaVectorIR>, VarkaVectorIR> build, Code spark,
+      Domain domain, DoublePredicate differsAt) {
+    var values = new ArrayList<Long>();
+    DoubleFunction<VarkaVectorIR> literal = v -> {
+      long raw = Double.doubleToRawLongBits(v);
+      int at = values.indexOf(raw);
+      if (at < 0) {
+        at = values.size();
+        values.add(raw);
+      }
+      return lit(at);
+    };
+    VarkaVectorIR root = build.apply(X, literal);
+    return new Fn(name, root, values.stream().mapToLong(Long::longValue).toArray(), 1, spark,
+        domain, MathFn.LOG, false, differsAt);
+  }
+
+  private static final MethodHandle MATH_LOG = handle(Math.class, MathFn.LOG);
+  private static final MethodHandle STRICT_LOG = handle(StrictMath.class, MathFn.LOG);
+  private static final MethodHandle MATH_LOG1P = handle(Math.class, MathFn.LOG1P);
+  private static final MethodHandle STRICT_LOG1P = handle(StrictMath.class, MathFn.LOG1P);
+
+  /** Whether {@code Math.log(v)} and {@code StrictMath.log(v)} answer different raw bits. */
+  private static boolean logDiffers(double v) {
+    return differ(MATH_LOG, STRICT_LOG, v);
+  }
+
+  /** Whether {@code Math.log1p(v)} and {@code StrictMath.log1p(v)} differ in raw bits. */
+  private static boolean log1pDiffers(double v) {
+    return differ(MATH_LOG1P, STRICT_LOG1P, v);
+  }
+
+  /**
+   * Whether the planted other class changes {@code asinh}'s answer for {@code x}: the call of the
+   * branch Spark's code takes ({@code ExpressionImplUtils.asinh}) gets an operand on which the
+   * classes differ. The first two branches call nothing.
+   */
+  private static boolean asinhDiffers(double x) {
+    double ax = Math.abs(x);
+    if (Double.isInfinite(ax) || Double.isNaN(ax) || ax < 1.0 / (1 << 28)) {
+      return false;
+    } else if (ax > (1 << 28)) {
+      return logDiffers(ax);
+    } else if (ax > 2.0) {
+      return logDiffers(2.0 * ax + 1.0 / (Math.sqrt(x * x + 1.0) + ax));
+    }
+    double t = x * x;
+    return log1pDiffers(ax + t / (1.0 + Math.sqrt(1.0 + t)));
+  }
+
+  /** Whether the planted other class changes {@code acosh}'s answer for {@code x}. */
+  private static boolean acoshDiffers(double x) {
+    if (x < 1.0 || x == 1.0) {
+      return false;
+    } else if (x >= (1 << 28)) {
+      return logDiffers(x);
+    } else if (x > 2.0) {
+      return logDiffers(2.0 * x - 1.0 / (x + Math.sqrt(x * x - 1.0)));
+    }
+    double t = x - 1.0;
+    return log1pDiffers(t + Math.sqrt(2.0 * t + t * t));
+  }
+
+  /** Whether the planted other class changes {@code atanh}'s answer for {@code x}. */
+  private static boolean atanhDiffers(double x) {
+    return log1pDiffers(x) || log1pDiffers(-x);
   }
 
   /** Spark's {@code if (c <= t) null else v}, Java's {@code <=}. */
@@ -228,13 +322,24 @@ public final class VarkaMathExactSuite {
             (c, b) -> c <= 0.0 || b <= 0.0 ? null : StrictMath.log(c) / StrictMath.log(b),
             Domain.LOG, MathFn.LOG, true),
         new Fn("pow", new MathBinary(MathFn.POW, X, B), new long[0], 2,
-            (c, y) -> StrictMath.pow(c, y), Domain.POW, MathFn.POW, false));
+            (c, y) -> StrictMath.pow(c, y), Domain.POW, MathFn.POW, false),
+        tree("asinh", (x, l) -> VarkaMathHyperbolic.asinh(x, l, fault),
+            (c, b) -> ExpressionImplUtils.asinh(c), Domain.ASINH,
+            VarkaMathExactSuite::asinhDiffers),
+        tree("acosh", (x, l) -> VarkaMathHyperbolic.acosh(x, l, fault),
+            (c, b) -> ExpressionImplUtils.acosh(c), Domain.ACOSH,
+            VarkaMathExactSuite::acoshDiffers),
+        tree("atanh", (x, l) -> VarkaMathHyperbolic.atanh(x, l),
+            (c, b) -> 0.5 * (StrictMath.log1p(c) - StrictMath.log1p(-c)), Domain.UNIT,
+            VarkaMathExactSuite::atanhDiffers),
+        new Fn("atan2", VarkaMathDomain.atan2(X, B, lit(0), fault), bits(0.0), 2,
+            (c, b) -> Math.atan2(c + 0.0, b + 0.0), Domain.PLAIN, MathFn.ATAN2, false));
   }
 
   private static final List<Fn> FUNCTIONS = functions(FloatingFault.NONE);
 
   // -------------------------------------------------------------------------------------------
-  // sinh's and cosh's ports, as the compiler builds them
+  // sinh's, cosh's and tanh's ports, as the compiler builds them
   // -------------------------------------------------------------------------------------------
 
   /**
@@ -248,7 +353,8 @@ public final class VarkaMathExactSuite {
         .withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget())
         .withCse(true)
         .withMathPortSinh(true)
-        .withMathPortCosh(true);
+        .withMathPortCosh(true)
+        .withMathPortTanh(true);
   }
 
   /**
@@ -287,9 +393,10 @@ public final class VarkaMathExactSuite {
   }
 
   /**
-   * {@code sinh} and {@code cosh} alone and under arithmetic, each as its port, against the
-   * method Spark's code calls; only the cells whose function's port is Spark's bits on this JVM
-   * (the gate), since the compiler builds the call elsewhere.
+   * {@code sinh}, {@code cosh} and {@code tanh} alone and under arithmetic, each as its port,
+   * against the method Spark's code calls; only the cells whose function's port is Spark's bits
+   * on this JVM (the gate), since the compiler builds the call elsewhere: on x86 {@code tanh}'s
+   * is not, and its cell is absent.
    */
   private static List<Fn> ports() {
     var cells = new ArrayList<Fn>();
@@ -300,6 +407,9 @@ public final class VarkaMathExactSuite {
     }
     if (VarkaMathPort.answersSparksCall(MathFn.COSH)) {
       cells.add(compiledPort("cosh(x)", MathFn.COSH, (c, b) -> Math.cosh(c)));
+    }
+    if (VarkaMathPort.answersSparksCall(MathFn.TANH)) {
+      cells.add(compiledPort("tanh(x)", MathFn.TANH, (c, b) -> Math.tanh(c)));
     }
     return cells;
   }
@@ -341,6 +451,13 @@ public final class VarkaMathExactSuite {
       double b) {
     return new VarkaSameAnswer.IrRow() {
       @Override public OptionalLong value(VarkaVectorIR node) {
+        // atan2's operands are the two sums of a column and 0.0.
+        if (node instanceof IntArith sum && sum.op() == IntOp.ADD && sum.left().equals(X)) {
+          return OptionalLong.of(Double.doubleToRawLongBits(x + 0.0));
+        }
+        if (node instanceof IntArith sum && sum.op() == IntOp.ADD && sum.left().equals(B)) {
+          return OptionalLong.of(Double.doubleToRawLongBits(b + 0.0));
+        }
         return node.equals(root) ? OptionalLong.of(Double.doubleToRawLongBits(want))
             : node.equals(X) ? OptionalLong.of(Double.doubleToRawLongBits(x))
             : node.equals(B) ? OptionalLong.of(Double.doubleToRawLongBits(b))
@@ -421,6 +538,23 @@ public final class VarkaMathExactSuite {
       case HYPER -> rnd.nextBoolean()
           ? rnd.nextDouble(-HYPER_OVERFLOW_BAND, HYPER_OVERFLOW_BAND)
           : rnd.nextDouble(-TANH_SATURATION_BAND, TANH_SATURATION_BAND);
+      // asinh's edges: 2^-28, near 0, 2^28 and a wide range of magnitudes, both signs.
+      case ASINH -> {
+        double sign = rnd.nextBoolean() ? 1.0 : -1.0;
+        yield switch (rnd.nextInt(4)) {
+          case 0 -> sign * 0x1p-28 * (1.0 + (rnd.nextDouble() - 0.5) * 1e-6);
+          case 1 -> rnd.nextDouble(-3.0, 3.0);
+          case 2 -> sign * 0x1p28 * (1.0 + (rnd.nextDouble() - 0.5) * 1e-6);
+          default -> sign * Math.scalb(1.0 + rnd.nextDouble(), rnd.nextInt(-40, 41));
+        };
+      }
+      // acosh's edges: [1, 3), 2^28, just above 1, and below 1, where it is a NaN.
+      case ACOSH -> switch (rnd.nextInt(4)) {
+        case 0 -> rnd.nextDouble(1.0, 3.0);
+        case 1 -> 0x1p28 * (1.0 + (rnd.nextDouble() - 0.5) * 1e-6);
+        case 2 -> 1.0 + Math.scalb(rnd.nextDouble(), -rnd.nextInt(53));
+        default -> rnd.nextDouble(-2.0, 1.0);
+      };
       // The same about log1p's asymptote, -1.
       case LOG1P -> switch (rnd.nextInt(4)) {
         case 0 -> -1.0 + Math.scalb(rnd.nextDouble(), -rnd.nextInt(53));
@@ -509,7 +643,8 @@ public final class VarkaMathExactSuite {
               firstFew.add(why);
             }
             if (countClassesDiffer && f.spark().eval(x, baseOperand) != null
-                && (f.base().binary() ? differ2(f, math, strict, x, baseOperand)
+                && (f.differsAt() != null ? f.differsAt().test(x)
+                    : f.base().binary() ? differ2(f, math, strict, x, baseOperand)
                     : differ(math, strict, x)
                         || (cols.length == 2 && differ(math, strict, baseOperand)))) {
               classesDiffer++;
@@ -620,8 +755,8 @@ public final class VarkaMathExactSuite {
   }
 
   @Test
-  @DisplayName("sinh's and cosh's ports as the compiler builds them answer Spark's bits on every "
-      + "sampled input")
+  @DisplayName("the ports as the compiler builds them answer Spark's bits on every sampled "
+      + "input")
   void portSampledDifferential() {
     assumeTrue(!ports().isEmpty(), "no port is exact on this JVM");
     assumeTrue(!VarkaRow716Host.skip(portOptions()), VarkaRow716Host.MESSAGE);
@@ -636,6 +771,26 @@ public final class VarkaMathExactSuite {
     assertEquals(List.of(), failures);
   }
 
+  @Test
+  @DisplayName("on x86 tanh's port is StrictMath's bits and not Math.tanh's, so its gate is shut")
+  void tanhPortIsNotSparksOnX86() {
+    assumeTrue(VarkaHostIsa.host().x86(), "Math.tanh is fdlibm on this host");
+    var table = new VarkaMathPort.Table();
+    VarkaVectorIR root = new VarkaMathPort(table).tanh(X);
+    long[] lits = table.values();
+    // The port's tree built directly, as no compile builds it here: against the method Spark's
+    // code calls it differs, and against StrictMath, fdlibm itself, it does not.
+    Fn asSpark = new Fn("tanh port", root, lits, 1, (c, b) -> Math.tanh(c), Domain.HYPER,
+        MathFn.TANH, false);
+    Fn asStrict = new Fn("tanh port", root, lits, 1, (c, b) -> StrictMath.tanh(c), Domain.HYPER,
+        MathFn.TANH, false);
+    var firstFew = new ArrayList<String>();
+    assertEquals(0L, sampledMismatches(asStrict, portOptions(), SAMPLES, firstFew),
+        "against StrictMath: " + firstFew);
+    assertTrue(sampledMismatches(asSpark, portOptions(), SAMPLES, new ArrayList<>()) > 0,
+        "the port equals Math.tanh on every sampled input: the gate may open on this host");
+  }
+
   // -------------------------------------------------------------------------------------------
   // The fixed vectors
   // -------------------------------------------------------------------------------------------
@@ -648,7 +803,10 @@ public final class VarkaMathExactSuite {
    * reduction changes, the log family's asymptotes {@code 0.0}, {@code -0.0} and {@code -1.0}, and
    * {@code exp}'s overflow threshold, its subnormal edge and its underflow to zero,
    * {@code tanh}'s saturation at {@code +-22} and {@code sinh}'s and {@code cosh}'s overflow at
-   * {@code +-710.4758600739439}), and NaN payloads of both signs, quiet and signalling.
+   * {@code +-710.4758600739439}, and {@code asinh}'s and {@code acosh}'s {@code 2^28},
+   * {@code 2^-28} and {@code -2.0}; the planted {@code 2^28} test is caught there:
+   * {@code asinh} differs at {@code 2^28} itself, {@code acosh} at the double below it, one of
+   * the 64 neighbours), and NaN payloads of both signs, quiet and signalling.
    */
   static long[] fixedVectors() {
     double[] edges = {0.0, -0.0, 1.0, -1.0, Double.MAX_VALUE, -Double.MAX_VALUE,
@@ -656,7 +814,7 @@ public final class VarkaMathExactSuite {
         Math.PI / 2, -Math.PI / 2, Math.PI, -Math.PI, 3 * Math.PI / 2, 0x1p20, -0x1p20,
         Math.PI / 4, 0x1p-28, 1e300, -1e300, 709.782712893384, -708.0498449419841,
         -745.1332191019411, 2.0, 0.5, 0x1p31, -0x1p31, TANH_SATURATION, -TANH_SATURATION,
-        HYPER_OVERFLOW, -HYPER_OVERFLOW};
+        HYPER_OVERFLOW, -HYPER_OVERFLOW, 0x1p28, -0x1p28, -0x1p-28, -2.0};
     var bits = new ArrayList<Long>();
     for (double e : edges) {
       long b = Double.doubleToRawLongBits(e);
@@ -693,8 +851,8 @@ public final class VarkaMathExactSuite {
   }
 
   @Test
-  @DisplayName("sinh's and cosh's ports as the compiler builds them answer Spark's bits on the "
-      + "fixed vectors, over nulls, lengths and both widths")
+  @DisplayName("the ports as the compiler builds them answer Spark's bits on the fixed vectors, "
+      + "over nulls, lengths and both widths")
   void portFixedVectors() {
     assumeTrue(!ports().isEmpty(), "no port is exact on this JVM");
     assumeTrue(Lane.emitLanes(VarkaMatrixRuns.BASE, Lane.DOUBLE) != 0, "no baked lane count");
@@ -837,6 +995,88 @@ public final class VarkaMathExactSuite {
     assertEquals(List.of(), failures);
   }
 
+  /**
+   * The pairs {@code (y, x)} of {@code atan2}'s zero and sign cells, which the reversed second
+   * column of the fixed vectors never pairs: every pair of the two zeros with the zeros, the ones
+   * and the infinities, the same with the operands swapped for the four non-zero values, and two
+   * pairs of infinities.
+   */
+  private static double[][] atan2Pairs() {
+    double[] zeros = {0.0, -0.0};
+    double[] others = {1.0, -1.0, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+    var pairs = new ArrayList<double[]>();
+    for (double z : zeros) {
+      for (double v : zeros) {
+        pairs.add(new double[] {z, v});
+      }
+      for (double v : others) {
+        pairs.add(new double[] {z, v});
+        pairs.add(new double[] {v, z});
+      }
+    }
+    pairs.add(new double[] {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY});
+    pairs.add(new double[] {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY});
+    return pairs.toArray(double[][]::new);
+  }
+
+  /** {@code f}'s mismatches on {@link #atan2Pairs} at two and eight lanes, none of them null. */
+  private static List<String> atan2PairFailures(Fn f) {
+    double[][] pairs = atan2Pairs();
+    int n = pairs.length;
+    var failures = new ArrayList<String>();
+    for (int lanes : new int[] {2, 8}) {
+      var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(List.of(f.root()), 2,
+          f.lits().length, VarkaMatrixRuns.BASE.withLanesOverride(lanes)));
+      try (Arena arena = Arena.ofConfined()) {
+        Col[] cols = {
+            VarkaEmitterFixtures.makeLongInput(arena, n, i -> false,
+                i -> Double.doubleToRawLongBits(pairs[i][0]), true),
+            VarkaEmitterFixtures.makeLongInput(arena, n, i -> false,
+                i -> Double.doubleToRawLongBits(pairs[i][1]), true)};
+        Output out = VarkaEmitterFixtures.makeLongOutput(arena, n);
+        run(loaded.kernel(), f, cols, out, n);
+        for (int i = 0; i < n; i++) {
+          String why = mismatch(f, pairs[i][0], pairs[i][1], validAt(out, i),
+              out.data().get(ValueLayout.JAVA_LONG, i * 8L));
+          if (why != null) {
+            failures.add(why);
+          }
+        }
+      } finally {
+        loaded.loader().release();
+      }
+    }
+    return failures;
+  }
+
+  private static Fn atan2Cell(FloatingFault fault) {
+    return functions(fault).stream().filter(f -> f.name().equals("atan2")).findFirst()
+        .orElseThrow();
+  }
+
+  @Test
+  @DisplayName("atan2 answers Spark's bits on every pairing of the zeros with the zeros, the "
+      + "ones and the infinities")
+  void atan2SpecialPairs() {
+    assumeTrue(Lane.emitLanes(VarkaMatrixRuns.BASE, Lane.DOUBLE) != 0, "no baked lane count");
+    assertEquals(List.of(), atan2PairFailures(atan2Cell(FloatingFault.NONE)));
+  }
+
+  /**
+   * Spark's {@code + 0.0} left out of {@code atan2}: {@code (-0.0, -1.0)} answers {@code -pi}
+   * where Spark answers {@code pi}, which the zero and sign cells hold.
+   */
+  @Test
+  @DisplayName("atan2 without its + 0.0 fails the zero and sign cells")
+  void atan2BareIsCaught() {
+    assumeTrue(Lane.emitLanes(VarkaMatrixRuns.BASE, Lane.DOUBLE) != 0, "no baked lane count");
+    List<String> failures = atan2PairFailures(atan2Cell(FloatingFault.MATH_ATAN2_BARE));
+    assertTrue(!failures.isEmpty(), "the planted atan2 answered Spark's bits on every pair");
+    // Looked for among all of them: the first mismatch in the pairs' order is (+0.0, -0.0)'s.
+    assertTrue(failures.stream().anyMatch(
+        why -> why.startsWith("atan2(-0.0 (0x8000000000000000), -1.0")), failures.toString());
+  }
+
   // -------------------------------------------------------------------------------------------
   // The finish node
   // -------------------------------------------------------------------------------------------
@@ -955,6 +1195,9 @@ public final class VarkaMathExactSuite {
    * ({@code VARKA-356.md} item 0.3, {@code VARKA-357.md} 4.2), while {@code asin}, {@code acos},
    * {@code atan}, {@code expm1}, {@code log1p}, {@code sinh} and {@code cosh} delegate to
    * {@code StrictMath}; on JDK 26 on x86 {@code Math.sinh} has its own routine too and differs.
+   * A tree of several calls ({@code asinh}, {@code acosh}, {@code atanh}) differs where the call
+   * its branch makes gets an operand on which the two classes' {@code log} or {@code log1p}
+   * differ, which {@link Fn#differsAt} computes from Spark's own branches.
    */
   @Test
   @DisplayName("a call of the other class's method fails the differential where the classes "
@@ -989,6 +1232,53 @@ public final class VarkaMathExactSuite {
       assertTrue(f.logNull() ? n > 0 : n == 0, f.name() + " under the planted null: " + n
           + " mismatches");
     }
+  }
+
+  /**
+   * The {@code 2^28} test of {@code asinh} and {@code acosh} one double low: {@code asinh}'s
+   * neighbouring branch answers one step away at {@code 2^28} itself and {@code acosh}'s at the
+   * double below it, which the fixed vectors hold through their neighbour windows. Those two
+   * must fail them, and every other function must not move.
+   */
+  @Test
+  @DisplayName("the 2^28 test of asinh and acosh one double low fails the fixed vectors")
+  void edgeOf2p28IsCaught() {
+    assumeTrue(Lane.emitLanes(VarkaMatrixRuns.BASE, Lane.DOUBLE) != 0, "no baked lane count");
+    for (Fn f : functions(FloatingFault.MATH_EDGE_2P28)) {
+      int n = fixedVectorFailures(f, VarkaMatrixRuns.BASE).size();
+      boolean planted = f.name().equals("asinh") || f.name().equals("acosh");
+      assertTrue(planted ? n > 0 : n == 0, f.name() + " under the planted edge: " + n
+          + " mismatches");
+    }
+  }
+
+  @Test
+  @DisplayName("each inverse hyperbolic tree fits the chain cap up to the operand height the "
+      + "plan counts, and no further")
+  void inverseTreesFitTheChainCap() {
+    // The cap is pinned: the option matrix also runs maxChainDepth=32, which admits deeper trees.
+    VarkaEmitOptions options =
+        VarkaMatrixRuns.BASE.withMaxChainDepth(VarkaEmitBudget.MAX_CHAIN_DEPTH);
+    assumeTrue(Lane.emitLanes(options, Lane.DOUBLE) != 0, "no baked lane count");
+    // Height does not depend on a literal's value, so one slot serves every literal.
+    DoubleFunction<VarkaVectorIR> slot = v -> lit(0);
+    var trees = new LinkedHashMap<String, UnaryOperator<VarkaVectorIR>>();
+    trees.put("asinh", x -> VarkaMathHyperbolic.asinh(x, slot, FloatingFault.NONE));
+    trees.put("acosh", x -> VarkaMathHyperbolic.acosh(x, slot, FloatingFault.NONE));
+    trees.put("atanh", x -> VarkaMathHyperbolic.atanh(x, slot));
+    var deepest = new ArrayList<String>();
+    trees.forEach((name, build) -> {
+      // The operand grows one sum a step: height 0, 1, 2 and so on.
+      VarkaVectorIR operand = X;
+      int height = 0;
+      while (height <= 20 && VarkaLoopEmitter.fitsBudgets(
+          List.of(build.apply(operand)), 1, options)) {
+        operand = new IntArith(IntOp.ADD, Overflow.WRAP, operand, X);
+        height++;
+      }
+      deepest.add(name + " " + (height - 1));
+    });
+    assertEquals(List.of("asinh 3", "acosh 4", "atanh 12"), deepest);
   }
 
   // -------------------------------------------------------------------------------------------

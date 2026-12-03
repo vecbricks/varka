@@ -602,6 +602,11 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        owner, 22 November 2026).
  * @param mathPortCosh the same for {@code cosh}: {@code VarkaMathPort.cosh}, {@code e_cosh.c}'s
  *        sequence as IR nodes, in place of the per-lane {@code Math.cosh} call.
+ * @param mathPortTanh the same for {@code tanh}: {@code VarkaMathPort.tanh}, {@code s_tanh.c}'s
+ *        sequence as IR nodes, in place of the per-lane {@code Math.tanh} call. It is
+ *        {@code StrictMath.tanh}'s bits in every lane, and {@code Math.tanh}'s only where the
+ *        JVM's {@code Math.tanh} is fdlibm, JDK 25 on aarch64: on x86 it is an Intel stub, so
+ *        the compiler keeps the call there whatever the flag.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -669,7 +674,8 @@ public record VarkaEmitOptions(
     DecimalLoad decimalLoad,
     boolean decimalCheckShuffleFree,
     boolean mathPortSinh,
-    boolean mathPortCosh) {
+    boolean mathPortCosh,
+    boolean mathPortTanh) {
 
   /**
    * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -817,7 +823,18 @@ public record VarkaEmitOptions(
      * ({@link VarkaMathDomain}): {@code ln(0.0)} answers {@code -inf} where Spark answers null, and
      * every other input agrees.
      */
-    MATH_DOMAIN_LT;
+    MATH_DOMAIN_LT,
+    /**
+     * Spark's {@code atan2} without its {@code + 0.0}: {@code atan2(-0.0, -1.0)} answers
+     * {@code -pi} where Spark answers {@code pi}.
+     */
+    MATH_ATAN2_BARE,
+    /**
+     * The {@code 2^28} test of {@code asinh} and {@code acosh} ({@link VarkaMathHyperbolic}) one
+     * double low: {@code asinh}'s neighbouring branch answers one step away at {@code 2^28} itself
+     * and {@code acosh}'s at the double below it, which the fixed vectors hold.
+     */
+    MATH_EDGE_2P28;
   }
 
   /**
@@ -939,7 +956,7 @@ public record VarkaEmitOptions(
           false, false, false, DecimalStore.REARRANGE, WideConversionForm.XOR_SPLIT, false,
           NarrowConversionForm.ROUND_TO_ODD, false, NarrowGroupStore.MASKED, FloatingFault.NONE,
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
-          false, false, false);
+          false, false, false, false);
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {
@@ -1088,6 +1105,7 @@ public record VarkaEmitOptions(
       b.decimalCheckShuffleFree = decimalCheckShuffleFree;
       b.mathPortSinh = mathPortSinh;
       b.mathPortCosh = mathPortCosh;
+      b.mathPortTanh = mathPortTanh;
     return b;
   }
 
@@ -1159,6 +1177,7 @@ public record VarkaEmitOptions(
     private boolean decimalCheckShuffleFree;
     private boolean mathPortSinh;
     private boolean mathPortCosh;
+    private boolean mathPortTanh;
 
     private Builder() {
     }
@@ -1493,6 +1512,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder mathPortTanh(boolean port) {
+      this.mathPortTanh = port;
+      return this;
+    }
+
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
           groupBudget, fusedCeiling, cse, shareChronoPrefix, denseValidityOnce,
@@ -1511,7 +1535,8 @@ public record VarkaEmitOptions(
           mathUlpContract,
           narrowGroupStore,
           floatingFault, intervalFault, maxChainDepth, uncountedMainLoop, chainCapLongBits,
-          decimalLoad, decimalCheckShuffleFree, mathPortSinh, mathPortCosh);
+          decimalLoad, decimalCheckShuffleFree, mathPortSinh, mathPortCosh,
+          mathPortTanh);
     }
   }
 
@@ -1542,6 +1567,10 @@ public record VarkaEmitOptions(
 
   public VarkaEmitOptions withMathPortCosh(boolean port) {
     return toBuilder().mathPortCosh(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortTanh(boolean port) {
+    return toBuilder().mathPortTanh(port).build();
   }
 
   public VarkaEmitOptions withChainCapLongBits(int bits) {

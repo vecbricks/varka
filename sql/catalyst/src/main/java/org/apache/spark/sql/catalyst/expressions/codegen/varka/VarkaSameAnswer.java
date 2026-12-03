@@ -29,6 +29,7 @@ import scala.Tuple2;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.InternalRow;
+import org.apache.spark.sql.catalyst.expressions.Atan2;
 import org.apache.spark.sql.catalyst.expressions.BinaryArithmetic;
 import org.apache.spark.sql.catalyst.expressions.CaseWhen;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
@@ -295,6 +296,7 @@ public final class VarkaSameAnswer {
           case VarkaVectorIR.ColumnRef _, VarkaVectorIR.DecimalColumn _,
               VarkaVectorIR.DecimalWord _,
               VarkaVectorIR.LiteralSlot _, VarkaVectorIR.WordConst _, VarkaVectorIR.WideMul _,
+              VarkaVectorIR.PairMul _,
               VarkaVectorIR.NullValue _, VarkaVectorIR.AddDays _,
               VarkaVectorIR.SubDays _, VarkaVectorIR.DateDiff _, VarkaVectorIR.CondValue _,
               VarkaVectorIR.BoolOutput _, VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _,
@@ -366,6 +368,9 @@ public final class VarkaSameAnswer {
         // The IR front's MathBinary rule: fdlibm answers the sum of two NaN operands.
         if (n instanceof Pow p) {
           return new Step.Arith<>(p.left(), p.right(), true);
+        }
+        if (n instanceof Atan2 a) {
+          return new Step.Arith<>(a.left(), a.right(), true);
         }
         if (children.size() == 1) {
           return new Step.Pass<>(children.get(0));

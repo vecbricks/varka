@@ -79,25 +79,22 @@ public final class VarkaMathCompilerSuite {
       VarkaSqlResolve.column("i", DataTypes.IntegerType))).toSeq();
 
   /**
-   * The functions that fuse, as SQL: row 356's one-argument functions, row 357's {@code sinh},
-   * {@code cosh} and {@code tanh}, row 358's but {@code hypot}, {@code log} with a constant and
+   * The functions that fuse, as SQL: row 356's one-argument functions, row 357's six hyperbolic
+   * functions, row 358's but {@code hypot}, {@code log} with a constant and
    * with a column base, and two int operands, which reach the call through their cast to double,
    * lowered by the floating casts family.
    */
   private static final List<String> FUSED = Stream.concat(Stream.of("sin", "cos", "tan", "asin",
       "acos", "atan", "sec", "csc", "cot", "exp", "expm1", "ln", "log", "log10", "log1p", "log2",
-      "cbrt", "sinh", "cosh", "tanh").map(f -> f + "(x)"),
-      Stream.of("log(2.0D, x)", "log(y, x)", "pow(x, y)", "sin(i)", "exp(i)")).toList();
+      "cbrt", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh").map(f -> f + "(x)"),
+      Stream.of("log(2.0D, x)", "log(y, x)", "pow(x, y)", "atan2(y, x)", "sin(i)", "exp(i)"))
+      .toList();
 
   /** Each other function as SQL, with the name its reason gives and the row that fuses it. */
   private static final Map<String, String> FUNCTIONS = functions();
 
   private static Map<String, String> functions() {
     var m = new LinkedHashMap<String, String>();
-    m.put("atan2(y, x)", "atan2 is row 356's");
-    for (String f : List.of("asinh", "acosh", "atanh")) {
-      m.put(f + "(x)", f + " is row 357's");
-    }
     m.put("hypot(x, y)", "hypot is row 358's");
     return Collections.unmodifiableMap(m);
   }
@@ -205,6 +202,24 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
+  @DisplayName("asinh and acosh over an operand past the chain cap decline naming the "
+      + "emitter's budget")
+  void inverseHyperbolicPastTheCapDeclines() {
+    // Pinned to the default cap of a double-lane tree, 16 (VarkaEmitBudget is package-private,
+    // and VarkaMathExactSuite's inverseTreesFitTheChainCap holds the heights), and to a width
+    // that bakes a lane count: the matrix also runs maxChainDepth=32, validityByWidth=false and
+    // lanesOverride=16, each of which gives another outcome.
+    VarkaEmitOptions options = VarkaMatrixRuns.BASE
+        .withMaxChainDepth(16).withValidityByWidth(true).withLanesOverride(0);
+    // Eight sums: an operand of height 8, past both functions' room (3 and 4).
+    String deep = "x + y + x + y + x + y + x + y + x";
+    for (String f : List.of("asinh", "acosh")) {
+      String why = reason(f + "(" + deep + ")", Set.of(), options);
+      assertTrue(why.contains("exceeds the emitter's fused budget"), why);
+    }
+  }
+
+  @Test
   @DisplayName("with the math family switched off every math function names the switch")
   void switchedOffNamesTheSwitch() {
     var failures = new ArrayList<String>();
@@ -231,11 +246,17 @@ public final class VarkaMathCompilerSuite {
   }
 
   // -------------------------------------------------------------------------------------------
-  // sinh's and cosh's port arms (mathPortSinh, mathPortCosh)
+  // the port arms of sinh, cosh and tanh (mathPortSinh, mathPortCosh, mathPortTanh)
   // -------------------------------------------------------------------------------------------
 
-  /** The functions that have a port flag. */
+  /**
+   * The functions whose port is Spark's bits on every host a JDK 25 runs on, which the tests of
+   * the port's form assume; {@code tanh}'s is Spark's on aarch64 alone.
+   */
   private static final List<MathFn> PORTED = List.of(MathFn.SINH, MathFn.COSH);
+
+  /** The functions that have a port flag. */
+  private static final List<MathFn> FLAGGED = List.of(MathFn.SINH, MathFn.COSH, MathFn.TANH);
 
   private static String name(MathFn fn) {
     return fn.name().toLowerCase(Locale.ROOT);
@@ -248,7 +269,12 @@ public final class VarkaMathCompilerSuite {
 
   /** The options with only {@code fn}'s port flag on. */
   private static VarkaEmitOptions flagOn(VarkaEmitOptions options, MathFn fn, boolean on) {
-    return fn == MathFn.SINH ? options.withMathPortSinh(on) : options.withMathPortCosh(on);
+    return switch (fn) {
+      case SINH -> options.withMathPortSinh(on);
+      case COSH -> options.withMathPortCosh(on);
+      case TANH -> options.withMathPortTanh(on);
+      default -> throw new IllegalArgumentException("no port flag of " + fn);
+    };
   }
 
   /**
@@ -265,6 +291,7 @@ public final class VarkaMathCompilerSuite {
         .withCse(true)
         .withMathPortSinh(false)
         .withMathPortCosh(false)
+        .withMathPortTanh(false)
         .withLanesOverride(base.lanesOverride() == 1 || base.lanesOverride() == 2
             ? 0 : base.lanesOverride());
   }
@@ -323,22 +350,24 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("under its flag sinh or cosh compiles to its fdlibm port where the port is "
-      + "Spark's bits, and without it to the call; each flag builds its own function's port")
+  @DisplayName("under its flag sinh, cosh or tanh compiles to its fdlibm port where the port is "
+      + "Spark's bits, and without it to the call")
   void portFlagSelectsTheForm() {
-    for (MathFn fn : PORTED) {
+    for (MathFn fn : FLAGGED) {
       for (String sql : shapes(fn)) {
-        CompiledVarkaProjection on = compiled(sql, flagOn(portBase(), fn, true),
-            VarkaAdmission.NO_HOST_REFUSAL).orElseThrow(() -> new AssertionError(sql));
-        boolean port = VarkaMathPort.answersSparksCall(fn);
-        assertEquals(port, holds(on.outputs(), VarkaMathCompilerSuite::portNode), sql);
-        assertEquals(!port, holds(on.outputs(), n -> callOf(n, fn)), sql);
+        VarkaEmitOptions on = flagOn(portBase(), fn, true);
+        if (VarkaMathPort.answersSparksCall(fn)) {
+          CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
+              .orElseThrow(() -> new AssertionError(sql));
+          assertTrue(holds(p.outputs(), VarkaMathCompilerSuite::portNode), sql);
+          assertFalse(holds(p.outputs(), n -> callOf(n, fn)), sql);
+        } else {
+          // The call stays, and under an option that bakes no lane count (the call needs one,
+          // the port does not) it declines, as assertCall allows.
+          assertCall(fn, sql, on, VarkaAdmission.NO_HOST_REFUSAL);
+        }
         assertCall(fn, sql, flagOn(portBase(), fn, false), VarkaAdmission.NO_HOST_REFUSAL);
       }
-      // The other function's flag leaves this one on its call.
-      MathFn other = fn == MathFn.SINH ? MathFn.COSH : MathFn.SINH;
-      assertCall(fn, name(fn) + "(x)", flagOn(portBase(), other, true),
-          VarkaAdmission.NO_HOST_REFUSAL);
     }
   }
 
@@ -388,11 +417,16 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("tanh keeps its call under the sinh and cosh flags")
-  void tanhIgnoresTheSinhAndCoshFlags() {
-    VarkaEmitOptions options = portBase().withMathPortSinh(true).withMathPortCosh(true);
-    for (String sql : List.of("tanh(x)", "tanh(x) * 2.0D + 1.0D")) {
-      assertCall(MathFn.TANH, sql, options, VarkaAdmission.NO_HOST_REFUSAL);
+  @DisplayName("each port flag builds only its own function's port")
+  void eachFlagBuildsOnlyItsOwnPort() {
+    for (MathFn flag : FLAGGED) {
+      for (MathFn fn : FLAGGED) {
+        if (fn != flag) {
+          for (String sql : shapes(fn)) {
+            assertCall(fn, sql, flagOn(portBase(), flag, true), VarkaAdmission.NO_HOST_REFUSAL);
+          }
+        }
+      }
     }
   }
 }

@@ -281,6 +281,8 @@ final class VarkaVectorWalk {
       case IntNeg n -> emitIntNeg(cb, n, dense, analysis, s, computed);
       case VarkaVectorIR.WideMul n -> throw VarkaErrors.illegalState(
           "a wide product reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
+      case VarkaVectorIR.PairMul n -> throw VarkaErrors.illegalState(
+          "a pair product reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
       case ConstDivide n ->
           VarkaDivisionLowering.emitConstDivide(cb, n, dense, analysis, s, computed);
       case BoundedDivide n -> {
@@ -1562,7 +1564,7 @@ final class VarkaVectorWalk {
     String operator = switch (n.fn()) {
       case SQRT -> "SQRT";
       case SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT, SINH, COSH,
-           TANH, POW ->
+           TANH, POW, ATAN2 ->
           throw VarkaErrors.illegalState(n.fn() + " is a per-lane call");
     };
     cb.getstatic(VECTOR_OPERATORS, operator, VO_UNARY);
