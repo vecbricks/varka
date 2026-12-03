@@ -346,7 +346,19 @@ public final class VarkaGuardSpecs {
   private static Verdict rowVerdict(Guards g, Values values, List<Shift> shifts) {
     var v = Verdict.ANSWER;
     Set<VarkaVectorIR> live = null;
-    for (var guarded : g.guards()) {
+    // The guards the row fires, read first: a guard above one of them reads a value the
+    // reference has none for and may fire itself (VARKA-339).
+    var fired = new boolean[g.guards().size()];
+    var refused = new HashSet<VarkaVectorIR>();
+    for (int i = 0; i < g.guards().size(); i++) {
+      var guarded = g.guards().get(i);
+      fired[i] = fires(guarded.node(), guarded.reason(), values, g.isLong(), shifts);
+      if (fired[i]) {
+        refused.add(guarded.node());
+      }
+    }
+    for (int i = 0; i < g.guards().size(); i++) {
+      var guarded = g.guards().get(i);
       if (guarded.node() instanceof GuardedRange range && Analysis.guardsStoredValues(range)
           && values.value(range.child()) == null) {
         // The column bound reads the day stored under a null row, which the reference has no
@@ -357,12 +369,13 @@ public final class VarkaGuardSpecs {
         }
         continue;
       }
-      boolean fired = fires(guarded.node(), guarded.reason(), values, g.isLong(), shifts);
-      // Below a FAIL node that overflowed, the kernel's lane holds the wrapped value and stays
-      // valid - the batch is condemned for the overflow anyway - so a guard above it reads that
-      // value and may fire, where the reference has no value and fires() sees a null.
-      boolean wrapped = !fired && overflowedBelow(guarded.node(), values, g.isLong());
-      if (!fired && !wrapped) {
+      // Below a FAIL node that overflowed, or a guard that fired, the kernel's lane holds a
+      // value the reference has none for - a guard refuses the row but leaves the lane the
+      // child's value - and the batch is condemned by that guard or overflow anyway, so a guard
+      // above it may fire where the reference has no value and fires() sees a null.
+      boolean below = !fired[i] && (overflowedBelow(guarded.node(), values, g.isLong())
+          || refusedBelow(guarded.node(), refused, values));
+      if (!fired[i] && !below) {
         continue;
       }
       int bit = guarded.reason().status;
@@ -378,16 +391,33 @@ public final class VarkaGuardSpecs {
           selected |= all;
         }
         if (selected) {
-          v = v.or(fired ? must : may);
+          v = v.or(fired[i] ? must : may);
         }
       } else {
         if (live == null) {
           live = reached(g.roots(), values);
         }
-        v = v.or(fired && live.contains(guarded.node()) ? must : may);
+        v = v.or(fired[i] && live.contains(guarded.node()) ? must : may);
       }
     }
     return v;
+  }
+
+  /** Whether a guard on a node below {@code node} fired on the row: the lanes it reads hold a
+   * value the reference has none for. Through an {@code IfElse}, only the taken arm counts, as
+   * in {@link #overflowedBelow}: the blend hands the guard above the taken arm's value, and a
+   * guard the row never reaches has not condemned it. */
+  private static boolean refusedBelow(VarkaVectorIR node, Set<VarkaVectorIR> refused,
+      Values values) {
+    VarkaVectorIR[] below = node instanceof IfElse n
+        ? new VarkaVectorIR[] {n.cond(), values.holds(n.cond()) ? n.thenNode() : n.elseNode()}
+        : VarkaVectorIR.childrenOf(node);
+    for (var child : below) {
+      if (refused.contains(child) || refusedBelow(child, refused, values)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
