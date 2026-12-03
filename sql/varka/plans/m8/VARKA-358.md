@@ -1776,3 +1776,29 @@ otherwise than its sheet.
   (`depthIsWithinThePowCap`, `powStopsAtItsCap`, `declinedWithoutAByteBudget`,
   `referenceEvaluatesThePort`) are part 358f2b, on `varka-358f2b-cap-tests` from this part's
   commit.
+- **358f4** (3 December 2026, built on `varka-358f4-probe`): `VarkaPowPortBenchmark`, the probe
+  of 12.5.5, `sql/catalyst/src/test/java/org/apache/spark/sql/`: four arms over each of four
+  input classes. The arms are `StrictMath.pow` per row (the base of `Relative`), `vfdlibm`
+  0.3.1's `VFdlibm.pow` per vector, the per-lane call (`MathBinary`'s `POW`) and the port inline
+  (`VarkaMathPort.pow`); the classes are the math baseline's `ordinary` pairs (`x` in
+  `[1e-6, 1e6)`, `y` in `[-10, 10)`), one pair in 64 special, every pair special, and
+  `negative x, y = 3`, whose half of negative lanes the guard finishes. Before any timing, all
+  four arms are held bit for bit to `StrictMath.pow` per row, a lane of two NaNs with different
+  bits by `VarkaSameAnswer`'s rule; after each table, notes read the bytes each arm allocated in
+  a pass and both kernels' tiers. The dry run emits both kernels and prints the bit check passing
+  for all four classes at the laptop's 8 lanes. B0 printed `0` for the new file's name and `1`
+  for `VarkaMathPort.pow`'s signature.
+
+  The dry run printed `2 cases, ids 0,1`, the four "16384 rows give the same bits by all four
+  arms" lines, and the port kernel `settled after 8 drives`. No timing is quoted from the laptop:
+  358f5's EPYC 7763 runs are this part's record.
+
+  The planted check, once and reverted, fails the dry run at the bit check: with the port built
+  through `Fault.DROP_CORRECTION` the port kernel's bits differ from `StrictMath.pow` on the
+  ordinary class at row 0, and the run ends on the `requirement failed: pow, ordinary ...` line.
+
+  Otherwise than the sheet: `VarkaMathPort.Fault` and `pow(x, y, Fault)` are package-private in
+  `...codegen.varka`, so a benchmark in `org.apache.spark.sql` cannot build the faulted port;
+  the plant made the public `pow(x, y)` pass `Fault.DROP_CORRECTION` and was reverted from a
+  copy. Both kernels are timer cases and the tier notes name both, since the port's branch and
+  the call are the two shapes the probe prices.
