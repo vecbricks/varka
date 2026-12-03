@@ -737,6 +737,22 @@ To be written by each part.
   routine on x86 (30292 of 200000 HYPER draws differ under 26.0.2), so the check now derives
   which classes differ from the sampled inputs themselves.
 
+- **357a2** (30 November 2026, branch `varka-357a2-inverse`, PR #1912 open): `asinh`, `acosh` and
+  `atanh` fuse as Spark writes them, the trees of 4.3 in `VarkaMathHyperbolic`. The emitter's
+  table (`dev/varka_emit.sh "<f>(x)" --columns x:double --table`) counts 66 operations for
+  `asinh`, 63 for `acosh` and 38 for `atanh` at the defaults; it prints no depth. Section 4.3's
+  depth table held as written: `inverseTreesFitTheChainCap` read `asinh 3`, `acosh 4`,
+  `atanh 12` the first time, and the past-the-cap test saw the emitter's reason, so none of the
+  three cases of 5.2's paragraph "When a function does not come out as planned" happened.
+  The plants: `MATH_EDGE_2P28` fails the fixed vectors of `asinh` and `acosh` and of no other
+  function (`edgeOf2p28IsCaught`); `asinh`'s first compare written `lt` for `le`, and `over2`
+  written `le` for `lt`, each left `VarkaMathExactSuite` passing (12 of 12), as the sheet
+  expected: the two branches agree at `2^-28` and at `2.0`.
+  Where master's code differed from the sheet: `Fn` has a `base` call and no `classesDiffer`, so
+  a tree cell carries `differsAt`, the test of whether the other class changes the answer,
+  computed from Spark's own branches and not hard-coded (build-sheet rule 7); the two suites
+  held 10 and 12 tests before the part, not 5 and 8; the docs paragraph said `pow` declined, and
+  it now lists it among the fused.
 - 357a1 opens row 357's text in `PLAN.md` with: "**Started** (*<date>*: 357a1 merged as #<n>:
   `sinh`, `cosh` and `tanh` fuse as per-lane calls of `Math`'s methods, the class Spark's code
   names, `VARKA-357.md`; left: 357a2, the three inverse functions; the baseline is merged as
