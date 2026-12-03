@@ -95,7 +95,8 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * each logarithm under its null and the divide Java's, a constant divisor folded to the double
  * Spark computes a row. {@code sinh}, {@code cosh} and {@code tanh} (row 357) fuse as a call of
  * {@code java.lang.Math}'s methods, the class Spark's code names; {@code sinh} and {@code cosh}
- * take their fdlibm ports under their flags ({@link #portOrCall}).
+ * take their fdlibm ports under their flags ({@link #portOrCall}), {@code tanh} too, though on
+ * x86 the call stays whatever its flag says.
  */
 final class VarkaMathCompiler {
 
@@ -179,7 +180,7 @@ final class VarkaMathCompiler {
       case Cbrt f -> () -> call(MathFn.CBRT, f.child(), inputs, literals, sink);
       case Sinh f -> () -> portOrCall(MathFn.SINH, f.child(), inputs, literals, sink);
       case Cosh f -> () -> portOrCall(MathFn.COSH, f.child(), inputs, literals, sink);
-      case Tanh f -> () -> call(MathFn.TANH, f.child(), inputs, literals, sink);
+      case Tanh f -> () -> portOrCall(MathFn.TANH, f.child(), inputs, literals, sink);
       case Log f -> () -> logOf(MathFn.LOG, 0.0, f.child(), inputs, literals, sink);
       case Log10 f -> () -> logOf(MathFn.LOG10, 0.0, f.child(), inputs, literals, sink);
       case Log1p f -> () -> logOf(MathFn.LOG1P, -1.0, f.child(), inputs, literals, sink);
@@ -203,9 +204,10 @@ final class VarkaMathCompiler {
   }
 
   /**
-   * {@code fn(x)} for the hyperbolic sine or cosine: the per-lane {@code Math} call, or under
-   * the function's flag ({@code mathPortSinh}, {@code mathPortCosh}) its fdlibm port,
-   * {@link VarkaMathPort#of}, {@code e_sinh.c}'s or {@code e_cosh.c}'s sequence as IR nodes
+   * {@code fn(x)} for a hyperbolic function: the per-lane {@code Math} call, or under the
+   * function's flag ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh}) its
+   * fdlibm port, {@link VarkaMathPort#of}, {@code e_sinh.c}'s, {@code e_cosh.c}'s or
+   * {@code s_tanh.c}'s sequence as IR nodes
    * inline in the kernel ({@code VARKA-357.md} 12.3). Where built, both answer the bits of
    * Spark's call in every lane ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the
    * choice is speed alone, and it is made here, where the node is built, never in the emitter:
@@ -215,7 +217,8 @@ final class VarkaMathCompiler {
    * <ul>
    *   <li>Where the function's flag is off.</li>
    *   <li>Where the port is not Spark's bits on this JVM
-   *   ({@link VarkaMathPort#answersSparksCall(MathFn)}): a JDK feature version other than 25.
+   *   ({@link VarkaMathPort#answersSparksCall(MathFn)}): a JDK feature version other than 25,
+   *   or {@code tanh} on any host but aarch64, where {@code Math.tanh} is an Intel stub.
    *   It reads the running JVM, so each compile chooses for the host that runs the kernel.</li>
    *   <li>Where the port's blends would box: the session's host runs every 64-bit mask as the
    *   Vector API's Java fallback, x86 at two 64-bit lanes or fewer
@@ -249,6 +252,7 @@ final class VarkaMathCompiler {
     return switch (fn) {
       case SINH -> options.mathPortSinh();
       case COSH -> options.mathPortCosh();
+      case TANH -> options.mathPortTanh();
       default -> false;
     };
   }

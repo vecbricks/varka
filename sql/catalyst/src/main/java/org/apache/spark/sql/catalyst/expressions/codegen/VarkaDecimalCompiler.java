@@ -74,6 +74,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wid
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
+import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
@@ -129,10 +130,11 @@ import org.apache.spark.sql.types.DecimalType;
  * negative scale (the milestone plan's 2.8); and every operator no arm here claims yet. One
  * decline names no row, as no row of this milestone owns it: a wide value rescaled by more than
  * 18 digits ({@link #atPairScale}), which a cast keeping every digit can ask for.
- * A cast between two decimals that rounds or can overflow is {@link VarkaDecimalCastCompiler}'s,
- * under its family's switch (VARKA-350), but one that keeps every digit into a type wider than
- * 18 digits, which {@link #pair} rescales; one from an integral type or {@code BOOLEAN} declines
- * naming row 350, but a {@code BIGINT}'s into a wide type of 19 integral digits
+ * A cast into a decimal within 18 digits that rounds or can overflow, or one from an integral
+ * type or {@code BOOLEAN}, is {@link VarkaDecimalCastCompiler}'s, under its family's switch
+ * (VARKA-350), but one that keeps every digit into a type wider than 18 digits, which
+ * {@link #pair} rescales; one from an integral type or {@code BOOLEAN} into such a wide type
+ * declines naming row 350, but a {@code BIGINT}'s into a wide type of 19 integral digits
  * ({@link #bigintPair}).
  *
  * <p>A decimal-valued output root is compiled by {@link #output}, which the projection's root
@@ -1382,12 +1384,14 @@ final class VarkaDecimalCompiler {
       // TRY the guard nulls lanes this validity would not see, and under ANSI the guard's
       // failure, the error Spark raises, is in the value the null test does not keep (VARKA-350).
       case Cast c when VarkaDecimalCastCompiler.unguardedIntoDecimal(c) ->
-          valid(c.child(), inputs, literals, sink);
+          c.child().dataType() instanceof DecimalType
+              ? valid(c.child(), inputs, literals, sink)
+              : VarkaDecimalCastCompiler.operandValid(c, inputs, literals, sink);
       // A BIGINT's cast into a pair (bigintPair) cannot null a valid row, but its operand is no
       // decimal, whose validity this method cannot derive, so its null test declines.
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
           sink.decline("the validity of a cast to a decimal from a BIGINT is left to the row "
-              + "engine (row 350's integral sources)", c);
+              + "engine (VARKA-350)", c);
       case Cast c -> sink.decline("the validity of a decimal cast that can overflow: its null "
           + "test is left to the row engine (VARKA-350)", c);
       case UnaryMinus m -> valid(m.child(), inputs, literals, sink);
@@ -1656,14 +1660,22 @@ final class VarkaDecimalCompiler {
    * {@code 10^(S - s)} and its precision check passes; within 18 digits that is
    * {@link #rescale}. Such a cast is the only one type coercion puts over a decimal operand of a
    * comparison or a choice within 18 digits, and it is no family's. Every other cast from a
-   * decimal is the decimal cast family's ({@link VarkaDecimalCastCompiler#intoDecimal}); a cast
-   * from any other type declines naming its row.
+   * decimal, and one from an integral type or {@code BOOLEAN}, is the decimal cast family's
+   * ({@link VarkaDecimalCastCompiler#intoDecimal}); a cast from any other type declines naming
+   * its row.
    */
   private static Optional<Scaled> cast(Cast c, DecimalType to, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
     if (!(c.child().dataType() instanceof DecimalType from)) {
-      return sink.decline("a cast from " + c.child().dataType().simpleString()
-          + " to a decimal is row 350's", c);
+      if (VarkaDecimalCastCompiler.claimsIntoDecimal(c)) {
+        return VarkaNodeCompiler.inFamily(VarkaFamily.DECIMAL_CAST,
+            () -> VarkaDecimalCastCompiler.intoDecimal(c, to, inputs, literals, sink), c, sink);
+      }
+      DataType source = c.child().dataType();
+      boolean floating = DataTypes.FloatType.equals(source)
+          || DataTypes.DoubleType.equals(source);
+      return sink.decline("a cast from " + source.simpleString() + " to a decimal is "
+          + (floating ? "row 346's" : "not fused; `VARKA-350.md` 7 names its row"), c);
     }
     int k = to.scale() - from.scale();
     // A cast down from a wide value names the wide rows as a wide cast does, 363 for a lower
