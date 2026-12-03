@@ -10697,7 +10697,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "",
     "note" : "the unscaled long as a double and one division by 10^2, both exact for nine digits, which fit the target's significand (VARKA-350)",
-    "verified" : "differential"
+    "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "CAST(d16s9 AS BIGINT)",
     "executable" : "CAST(d16s9 AS BIGINT)",
