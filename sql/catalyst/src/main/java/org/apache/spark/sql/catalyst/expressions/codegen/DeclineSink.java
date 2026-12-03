@@ -128,10 +128,11 @@ final class DeclineSink {
 
   /**
    * A projection's sink under the session's admission settings: its families off, and whether a
-   * checked {@code BIGINT} operation, the measured day-time interval arithmetic and the forms of
+   * checked {@code BIGINT} operation, the measured day-time interval arithmetic, the forms of
    * VARKA-710 (a day-time interval divided by a literal whose reciprocal's denominator is not a
-   * power of two, {@code make_timestamp_ntz} over a date that is not a literal) decline on a host
-   * whose 64-bit species have two lanes ({@link #declinesTwoLaneChecks}).
+   * power of two, {@code make_timestamp_ntz} over a date that is not a literal) and a
+   * {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709)
+   * decline on a host whose 64-bit species have two lanes ({@link #declinesTwoLaneChecks}).
    */
   DeclineSink(Seq<Attribute> childOutput, VarkaEmitOptions options, VarkaAdmission admission) {
     this.childOutput = childOutput;
@@ -170,7 +171,8 @@ final class DeclineSink {
    * Whether a checked {@code BIGINT} operation - one that raises or nulls on overflow - and the
    * checked day-time interval arithmetic measured slower there (VARKA-612) decline, with the
    * forms of VARKA-710 (a day-time interval divided by a literal whose reciprocal's denominator
-   * is not a power of two, {@code make_timestamp_ntz} over a date that is not a literal), on an
+   * is not a power of two, {@code make_timestamp_ntz} over a date that is not a literal) and a
+   * {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709), on an
    * x86 host whose 64-bit species have two lanes or fewer (VARKA-104, the setting row 503 keys
    * its filter refusal on). A check's overflow test is a long-lane mask, which C2 does not lower
    * there, so the kernel would run the Vector API's Java fallback; a wrapping operation, a check

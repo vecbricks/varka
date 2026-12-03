@@ -412,9 +412,9 @@ final class VarkaTimeCompiler {
     if (n.isEmpty() || to.precision() >= TimeType.MICROS_PRECISION()) {
       return n;
     }
-    // The truncation is a division by a long constant, which at two long lanes lowers to the
-    // conversion form and ran slower than the row path there (VARKA-709). The untruncated forms
-    // above have no such division and stay fused.
+    // The truncation adds a second division by a long constant, which at two long lanes lowers
+    // to the conversion form and ran slower than the row path there (VARKA-709). The untruncated
+    // forms keep only the day's floor division, which measured a win there, and stay fused.
     if (sink.declinesTwoLaneChecks()) {
       return sink.decline(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON, c);
     }

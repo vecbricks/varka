@@ -3750,9 +3750,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   }
 
   test("a truncated NTZ-to-TIME cast declines on a two-lane host, the untruncated forms fuse") {
-    // Below the microsecond the cast truncates by a long constant division, which at two long
+    // Below the microsecond the cast adds a second long constant division, which at two long
     // lanes lowers to the conversion form and ran slower than the row path (VARKA-709). At and
-    // above the microsecond there is no division, so those forms fuse at every width.
+    // above the microsecond the truncation adds no division, so those forms fuse at every width.
     val twoLane = new VarkaAdmission(java.util.Set.of(), true)
     def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
       VarkaExpressionCompiler.declines(Seq(out(e)), withLong, VarkaEmitOptions.DEFAULTS,

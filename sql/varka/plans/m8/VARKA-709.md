@@ -192,4 +192,41 @@ with no nulls and with one row in ten null, at both widths.
 
 ## 9. Outcome
 
-To be filled when the work lands.
+Built on `varka-709`, not pushed. The node that costs the time is the truncation's
+`ConstDivide`: at width 16 `CAST(ntz AS TIME(3))` carries one more `divc` than
+`CAST(ntz AS TIME)` and the emitter's table shows the extra conversion form (`DoubleVector` 1 to
+2, `convert` 2 to 4). The truncated form declines where the session declines two-lane checks,
+with `VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON`; `CAST(ntz AS TIME)` and
+`CAST(ntz AS TIME(6))`, which keep only the day's floor division that measured a win, stay fused.
+
+The fix is the row's first option, so no new benchmark run was dispatched: under the refusal both
+arms of the section run the row path, and its 128-bit companion file is row 612's second run
+(row 710b). The 128-bit evidence stays
+`sql/core/benchmarks/VarkaTimestampNtzFieldsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`
+(run 46137364599), where the section fuses and reads 0.68x and 0.72x, more than 1.3x slower, and
+the 256-bit file (run 46055743205) still reads 3.7X and 4.6X. `CAST(ntz AS TIME)` keeps 1.15x and
+1.25x at 128 bits and 4.4X and 5.7X at 256.
+
+6.1's predictions, scored:
+
+1. The 128-bit section declines, so its two arms time the row path. **Right** in direction; the
+   new 128-bit file is 710b's and reads 1.0X by the decline.
+2. The 256-bit section still fuses. **Right**: the refusal is conditioned on
+   `declinesTwoLaneChecks`, and the queries suite's fuse check under `sections(false)` and the
+   unchanged `emitted_bytes.json` hold it.
+3. `CAST(ntz AS TIME)` and `CAST(ntz AS TIME(6))` still fuse at both widths. **Right**, asserted
+   by the new compiler test and the queries suite's two refusal settings.
+
+What moved that the plan did not list: nothing beyond section 4. `dev/varka_regen_generated.sh
+--all` moved `sql/varka/width_audit.json` (the `128` entries of `CAST(ntz AS TIME(0))` and
+`CAST(ntz AS TIME(3))`, each now one `declined:` line), `docs/sql-varka.md` (the two rows' last
+cell reads `not emitted: ...`) and the two-lane census `VARKA-612-refused.txt` (two rows added,
+`46 of 586`).
+
+Tests: `catalyst/testOnly *VarkaExpressionCompilerSuite` ran 194, all passed;
+`sql/testOnly *VarkaTimestampNtzFieldsBaselineQueriesSuite` ran 3, all passed. A planted fault
+(`false && sink.declinesTwoLaneChecks()`) failed the new test. The review added a case at the
+production default in `VarkaTwoLaneDefault128Suite` and the new form to the javadoc lists that
+enumerate what the setting refuses.
+
+Left for later: none. The section's new 128-bit reading is row 612's second run (row 710b).
