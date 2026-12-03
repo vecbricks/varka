@@ -1545,7 +1545,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "mathPortCosh, e_cosh.c's sequence as IR nodes, the same bits on JDK 25",
         math = Some(MathCell(exactForms(2), portArm = true,
           operator = Some(VarkaMathBinding.Operator.COSH)))),
-      Row("tanh(x)", "exact: a per-lane Math.tanh call, the host's answer as Spark's",
+      Row("tanh(x)", "exact: a per-lane Math.tanh call, the host's answer as Spark's; under "
+        + "mathPortTanh on aarch64, s_tanh.c's sequence as IR nodes, the same bits",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.TANH)))),
       Row("ln(x)", "exact: a per-lane StrictMath.log call, null at x <= 0.0 by Java's <=, "
         + "so at -0.0 and not at NaN",
@@ -2205,6 +2206,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // the gate is closed no row may build one.
     val gateOpen = VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.SINH) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.COSH)
+    // mathPortTanh stays off: tanh's port is Spark's bits on aarch64 alone, so on an x86 reading,
+    // which the generated table is, the flag builds nothing and its row names no port arm.
     val ports = VarkaMatrixRuns.CREDIT.withMathPortSinh(true).withMathPortCosh(true)
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
       VarkaVectorIR.childrenOf(ir).exists(holdsPort)

@@ -8368,7 +8368,7 @@
     "operands" : [ "Tanh:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.tanh call, the host's answer as Spark's",
+    "note" : "exact: a per-lane Math.tanh call, the host's answer as Spark's; under mathPortTanh on aarch64, s_tanh.c's sequence as IR nodes, the same bits",
     "verified" : "differential",
     "math_form" : "exact: per-lane Math call"
   }, {
