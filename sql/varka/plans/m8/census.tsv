@@ -39,12 +39,12 @@ random	Rand	mathExpressions	out	nondeterministic: seeded per partition, its answ
 randn	Randn	mathExpressions	out	nondeterministic: seeded per partition, its answer depends on row order								
 uniform	Uniform	mathExpressions	out	nondeterministic: seeded per partition, its answer depends on row order								
 acos	Acos	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.acos call, as Spark's code makes (VARKA-356)	
-acosh	Acosh	mathExpressions	in		double	double		double	ulp	367,357	Spark's log-and-sqrt formula over StrictMath.log	
+acosh	Acosh	mathExpressions	in		double	double	double	double	done	357	exact: Spark's branches as blends over per-lane StrictMath.log and log1p calls and sqrt (VARKA-357)	
 asin	Asin	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.asin call, as Spark's code makes (VARKA-356)	
-asinh	Asinh	mathExpressions	in		double	double		double	ulp	367,357	Spark's log-and-sqrt formula over StrictMath.log	
+asinh	Asinh	mathExpressions	in		double	double	double	double	done	357	exact: Spark's branches as blends over per-lane StrictMath.log and log1p calls and sqrt (VARKA-357)	
 atan	Atan	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.atan call, as Spark's code makes (VARKA-356)	
 atan2	Atan2	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.atan2 call over y + 0.0 and x + 0.0, as Spark writes it (VARKA-356)	
-atanh	Atanh	mathExpressions	in		double	double		double	ulp	367,357	Spark's formula over StrictMath.log	
+atanh	Atanh	mathExpressions	in		double	double	double	double	done	357	exact: 0.5 * (log1p(x) - log1p(-x)) over per-lane StrictMath.log1p calls, as Spark writes it (VARKA-357)	
 bin	Bin	mathExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 bround	BRound	mathExpressions	in		byte,short,int,bigint,float,double,dec	byte,short,int,bigint,float,double,dec	byte,short,int,bigint	byte,short,float,double,dec	semantics	344,346,351,363	HALF_EVEN; integral and decimal are semantics, double as round (346); bigint fused at a scale of 0 or more only, a negative scale is 344a3	
 cbrt	Cbrt	mathExpressions	in		double	double	double	double	done	358	exact: a per-lane Math.cbrt call (VARKA-358)	

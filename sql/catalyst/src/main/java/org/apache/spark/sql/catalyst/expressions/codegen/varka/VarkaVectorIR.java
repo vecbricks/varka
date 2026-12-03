@@ -95,6 +95,7 @@ public sealed interface VarkaVectorIR
             VarkaVectorIR.NextDay, VarkaVectorIR.ThursdayOf, VarkaVectorIR.Chrono,
             VarkaVectorIR.AddMonths, VarkaVectorIR.MakeDate,
             VarkaVectorIR.IntArith, VarkaVectorIR.IntNeg, VarkaVectorIR.WideMul,
+            VarkaVectorIR.PairMul,
             VarkaVectorIR.ConstDivide,
             VarkaVectorIR.BoundedDivide, VarkaVectorIR.BitOp, VarkaVectorIR.BitCount,
             VarkaVectorIR.MathUnary, VarkaVectorIR.Fma, VarkaVectorIR.MathBinary,
@@ -193,6 +194,7 @@ public sealed interface VarkaVectorIR
       case WordConst n -> n.lane();
       case IntArith n -> n.left().laneType();
       case WideMul n -> LaneType.LONG;
+      case PairMul n -> LaneType.LONG;
       case IntNeg n -> n.child().laneType();
       case ConstDivide n -> n.child().laneType();
       case BoundedDivide n -> LaneType.INT;
@@ -400,7 +402,8 @@ public sealed interface VarkaVectorIR
       case WidenLane _, NarrowLane _, ConvertLane _, WidenDecimal _, InterleaveDecimal _,
           AddDays _, SubDays _,
           ReinterpretLane _, AddMonths _,
-          MakeDate _, IntArith _, IntNeg _, WideMul _, GuardedDay _, GuardedRange _, NextDay _,
+          MakeDate _, IntArith _, IntNeg _, WideMul _, PairMul _, GuardedDay _, GuardedRange _,
+          NextDay _,
           TruncDateDynamic _,
           DateDiff _, Greatest _, Least _, IfElse _, CondValue _, BoolOutput _, DayOfWeek _,
           WeekDay _, DayOfWeekIso _, ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _,
@@ -451,7 +454,7 @@ public sealed interface VarkaVectorIR
       case WidenLane _, ConvertLane _, WidenDecimal _, InterleaveDecimal _, AddDays _, SubDays _,
           AddMonths _,
           ReinterpretLane _, MakeDate _,
-          IntArith _, IntNeg _, WideMul _,
+          IntArith _, IntNeg _, WideMul _, PairMul _,
           GuardedDay _, GuardedRange _, NextDay _, TruncDateDynamic _, DateDiff _, Greatest _,
           Least _, IfElse _, CondValue _, BoolOutput _, DayOfWeek _, WeekDay _, DayOfWeekIso _,
           ThursdayOf _, Year _,
@@ -557,6 +560,13 @@ public sealed interface VarkaVectorIR
   /** A {@link WideMul}'s head: {@code wmul:lo} or {@code wmul:hi}, then {@code :1} for one limb. */
   private static String mulTag(WideMul n) {
     return "wmul:" + (n.word() == Word.LOW ? "lo" : "hi") + (n.rightOneLimb() ? ":1" : "");
+  }
+
+  /**
+   * A {@link PairMul}'s head: {@code pmul<words>:<word>}, then {@code :l} for a long right.
+   */
+  private static String pairMulTag(PairMul n) {
+    return "pmul" + n.words() + ":" + n.word() + (n.rightLong() ? ":l" : "");
   }
 
   /**
@@ -1712,6 +1722,64 @@ public sealed interface VarkaVectorIR
       return new VarkaNodeProps(NEVER, false, STRICT, VarkaDecimalLowering.laneCalls(this),
           getClass().getSimpleName() + '/' + word + (rightOneLimb ? "/1" : ""), FILLS_NOTHING,
           RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+  }
+
+  /**
+   * Word {@code word} of the product of two 128-bit values held as lane pairs, {@code x} as
+   * {@code (xLo, xHi)} and {@code y} as {@code (yLo, yHi)}, each {@code v = hi * 2^64 + lo}
+   * with {@code hi} signed and {@code lo} read unsigned (`VARKA-362.md` 2.2). {@code words} is
+   * the product's width in words: 2 is form N, the product modulo {@code 2^128}, which is the
+   * product itself where it fits 128 bits, as the compiler's shortcut guarantees; word 0 is its
+   * low 64 bits and word 1 its high 64 bits, signed. Form C, the four-word column sum, is part
+   * 362b1's.
+   *
+   * <p>{@code rightLong} says {@code y} is a 64-bit value and {@code yHi} its sign extension, so
+   * the product is 128 by 64: the term of {@code y}'s high part is zero and dropped. The caller
+   * passes as {@code yHi} the sign extension of {@code yLo}, {@code new BitOp(BitOpKind.SHR,
+   * yLo, new WordConst(63))}, never a constant and never another node, since its validity is then
+   * {@code yLo}'s. Only the compiler sets the flag, over a value it knows within a long; it is
+   * in the shape. Java has no vector multiply-high, so the node is a composite, as
+   * {@link WideMul} is: {@code VarkaDecimalLowering} lowers it before the analysis to
+   * {@link WideMul}'s network over the low words and the cross terms' long products, and the
+   * words of one product share that network as nodes equal by value. The reference answers the
+   * words of the {@code BigInteger} product modulo {@code 2^128}. Null where any of its four
+   * operand words is null, whether the word reads it or not; it never overflows.
+   */
+  record PairMul(VarkaVectorIR xLo, VarkaVectorIR xHi, VarkaVectorIR yLo, VarkaVectorIR yHi,
+      int words, int word, boolean rightLong, int hash) implements VarkaVectorIR {
+    public PairMul {
+      for (VarkaVectorIR w : new VarkaVectorIR[] {xLo, xHi, yLo, yHi}) {
+        if (w.laneType() != LaneType.LONG) {
+          throw VarkaErrors.illegalArgument("a pair product's words are on the long lane, not "
+              + w.laneType());
+        }
+      }
+      if (words != 2) {
+        throw VarkaErrors.illegalArgument("a pair product has two words, form N; form C is part "
+            + "362b1's, not " + words);
+      }
+      if (word < 0 || word >= words) {
+        throw VarkaErrors.illegalArgument("a pair product of " + words + " words has no word "
+            + word);
+      }
+      hash = hashOf(xLo, xHi, yLo, yHi, words, word, rightLong);
+    }
+
+    public PairMul(VarkaVectorIR xLo, VarkaVectorIR xHi, VarkaVectorIR yLo, VarkaVectorIR yHi,
+        int words, int word, boolean rightLong) {
+      this(xLo, xHi, yLo, yHi, words, word, rightLong, 0);
+    }
+
+    @Override public int hashCode() { return hash; }
+
+    @Override
+    public VarkaNodeProps props() {
+      // Null where any operand word is; the weight is its lowered network's lane calls, for a
+      // caller weighing the composite, since the grouping runs on the lowered graph.
+      return new VarkaNodeProps(NEVER, false, STRICT, VarkaDecimalLowering.laneCalls(this),
+          getClass().getSimpleName() + '/' + words + '/' + word + (rightLong ? "/l" : ""),
+          FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }
 
@@ -3563,6 +3631,8 @@ public sealed interface VarkaVectorIR
           + kid.apply(n.left()) + " " + kid.apply(n.right()) + ")";
       case WideMul n -> "(" + mulTag(n) + " " + kid.apply(n.left()) + " "
           + kid.apply(n.right()) + ")";
+      case PairMul n -> "(" + pairMulTag(n) + " " + kid.apply(n.xLo()) + " " + kid.apply(n.xHi())
+          + " " + kid.apply(n.yLo()) + " " + kid.apply(n.yHi()) + ")";
       case IntNeg n -> "(" + (n.abs() ? "abs:" : "neg:") + n.mode().name() + " "
           + kid.apply(n.child()) + ")";
       case ConstDivide n -> "(divc:" + n.divisor() + " " + kid.apply(n.child()) + ")";
@@ -3695,6 +3765,9 @@ public sealed interface VarkaVectorIR
           + lineOf.applyAsInt(n.left()) + " " + lineOf.applyAsInt(n.right()) + ")";
       case WideMul n -> "(" + mulTag(n) + " " + lineOf.applyAsInt(n.left()) + " "
           + lineOf.applyAsInt(n.right()) + ")";
+      case PairMul n -> "(" + pairMulTag(n) + " " + lineOf.applyAsInt(n.xLo()) + " "
+          + lineOf.applyAsInt(n.xHi()) + " " + lineOf.applyAsInt(n.yLo()) + " "
+          + lineOf.applyAsInt(n.yHi()) + ")";
       case IntNeg n -> "(" + (n.abs() ? "abs:" : "neg:") + n.mode().name() + " "
           + lineOf.applyAsInt(n.child()) + ")";
       case ConstDivide n -> "(divc:" + n.divisor() + " " + lineOf.applyAsInt(n.child()) + ")";
@@ -4008,6 +4081,7 @@ public sealed interface VarkaVectorIR
       case InRanges n -> new VarkaVectorIR[] {n.child()};
       case IntArith n -> new VarkaVectorIR[] {n.left(), n.right()};
       case WideMul n -> new VarkaVectorIR[] {n.left(), n.right()};
+      case PairMul n -> new VarkaVectorIR[] {n.xLo(), n.xHi(), n.yLo(), n.yHi()};
       case IntNeg n -> new VarkaVectorIR[] {n.child()};
       case ConstDivide n -> new VarkaVectorIR[] {n.child()};
       case BoundedDivide n -> new VarkaVectorIR[] {n.child()};
@@ -4099,6 +4173,8 @@ public sealed interface VarkaVectorIR
       case InRanges n -> new InRanges(children[0], n.bounds());
       case IntArith n -> new IntArith(n.op(), n.mode(), children[0], children[1]);
       case WideMul n -> new WideMul(children[0], children[1], n.word(), n.rightOneLimb());
+      case PairMul n -> new PairMul(children[0], children[1], children[2], children[3],
+          n.words(), n.word(), n.rightLong());
       case IntNeg n -> new IntNeg(n.mode(), children[0], n.abs());
       case ConstDivide n -> new ConstDivide(children[0], n.divisor(), n.dividendBound());
       case BoundedDivide n -> new BoundedDivide(

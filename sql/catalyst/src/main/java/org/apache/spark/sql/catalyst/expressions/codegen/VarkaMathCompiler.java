@@ -27,6 +27,7 @@ import scala.util.control.NonFatal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathDomain;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathHyperbolic;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathPort;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
@@ -99,7 +100,9 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * Spark computes a row. {@code sinh}, {@code cosh} and {@code tanh} (row 357) fuse as a call of
  * {@code java.lang.Math}'s methods, the class Spark's code names; {@code sinh} and {@code cosh}
  * take their fdlibm ports under their flags ({@link #portOrCall}), {@code tanh} too, though on
- * x86 the call stays whatever its flag says.
+ * x86 the call stays whatever its flag says; {@code asinh}, {@code acosh} and {@code atanh}
+ * (row 357) fuse as Spark writes them, blends over {@code StrictMath.log}, {@code log1p} and
+ * the square root ({@link VarkaMathHyperbolic}).
  */
 final class VarkaMathCompiler {
 
@@ -184,6 +187,14 @@ final class VarkaMathCompiler {
       case Sinh f -> () -> portOrCall(MathFn.SINH, f.child(), inputs, literals, sink);
       case Cosh f -> () -> portOrCall(MathFn.COSH, f.child(), inputs, literals, sink);
       case Tanh f -> () -> portOrCall(MathFn.TANH, f.child(), inputs, literals, sink);
+      case Asinh f -> () -> operand(f.child(), inputs, literals, sink).map(v ->
+          VarkaMathHyperbolic.asinh(v, d -> VarkaNodeCompiler.doubleSlot(d, sink),
+              sink.floatingFault()));
+      case Acosh f -> () -> operand(f.child(), inputs, literals, sink).map(v ->
+          VarkaMathHyperbolic.acosh(v, d -> VarkaNodeCompiler.doubleSlot(d, sink),
+              sink.floatingFault()));
+      case Atanh f -> () -> operand(f.child(), inputs, literals, sink).map(v ->
+          VarkaMathHyperbolic.atanh(v, d -> VarkaNodeCompiler.doubleSlot(d, sink)));
       case Log f -> () -> logOf(MathFn.LOG, 0.0, f.child(), inputs, literals, sink);
       case Log10 f -> () -> logOf(MathFn.LOG10, 0.0, f.child(), inputs, literals, sink);
       case Log1p f -> () -> logOf(MathFn.LOG1P, -1.0, f.child(), inputs, literals, sink);
