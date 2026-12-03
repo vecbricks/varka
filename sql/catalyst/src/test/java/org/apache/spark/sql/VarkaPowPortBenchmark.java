@@ -103,20 +103,23 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
  * </ul>
  * A special pair is one of nine kinds, equally likely: a negative {@code x} with an integer
  * {@code y}, a negative {@code x} with a non-integer one, a zero or subnormal {@code x}, an
- * infinite or NaN {@code x}, {@code x = 1}, a special {@code y} (0, {@code +-1}, 2, 0.5),
+ * infinite or NaN {@code x} (sometimes beside a NaN {@code y}), {@code x = 1}, a special
+ * {@code y} (0, {@code +-1}, 2, 0.5),
  * {@code |y|} above {@code 2^31}, a pair whose {@code y*log2(x)} is past 1024 or -1075, and a
  * pair whose result is subnormal.
  *
- * <p><b>Before timing</b>, each class runs all four arms and their raw bits are compared row by
- * row, with each kernel's validity checked all set; any difference fails the run. A lane of two
- * NaNs with different bits is compared by {@link VarkaSameAnswer}'s row level, since fdlibm's
- * {@code pow} answers their sum and the same method answered either payload on one JVM. Then the
- * two scalar loops are warmed over all four classes, so no table depends on the order the classes
- * run in. After a table, notes record the bytes each arm allocated in a warmed pass, the least of
- * several passes, and both kernels' tier states as {@link VarkaTierWitness} read them after the
- * settle. A vector arm that allocates is boxing its vectors, and the note is how a reader of the
- * file sees it. That is a reading, not a check that fails the run, because it can be the code's
- * own behaviour at a width rather than the harness's: at two 64-bit lanes the JVM lowers no mask
+ * <p><b>Once both kernels are settled</b>, each class runs all four arms and their raw bits are
+ * compared row by row, with each kernel's validity checked all set; any difference fails the run.
+ * The check waits for the settle because a port kernel has answered wrong bits while its class
+ * compiled by OSR on the host row 716 names (VARKA-716). A lane of two NaNs with different bits
+ * is compared by {@link VarkaSameAnswer}'s row level, since fdlibm's {@code pow} answers their
+ * sum and the same method answered either payload on one JVM. Then the two scalar loops are
+ * warmed over all four classes, so no table depends on the order the classes run in. After a
+ * table, notes record the bytes each arm allocated in a warmed pass, the least of several passes,
+ * and both kernels' tier states as {@link VarkaTierWitness} read them after the settle. A vector
+ * arm that allocates is boxing its vectors, and the note is how a reader of the file sees it.
+ * That is a reading, not a check that fails the run, because it can be the code's own behaviour
+ * at a width rather than the harness's: at two 64-bit lanes the JVM lowers no mask
  * ({@code sql/varka/skills/the-jit.md}), and both forms are made of masks. The file names the
  * vfdlibm jar it ran against, and setup fails unless its version is {@link #VFDLIBM_VERSION}.
  *
@@ -131,11 +134,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
- *   gh workflow run benchmark.yml -f class=VarkaPowPortBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" \
+ *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
+ *     -f class=VarkaPowPortBenchmark -f expected-cpu="AMD EPYC 7763" \
  *     -f extra-java-options="-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
- *   gh workflow run benchmark.yml -f class=VarkaPowPortBenchmark -f jdk=25 \
- *     -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:MaxVectorSize=16 \
+ *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
+ *     -f class=VarkaPowPortBenchmark -f expected-cpu="AMD EPYC 7763" \
+ *     -f extra-java-options="-XX:MaxVectorSize=16 \
  *     -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
  * </pre>
  * and on the laptop:
@@ -153,11 +157,15 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
   /** The JVM flag that inlines vfdlibm's bodies into the library arm's loop. */
   static final String INLINE_FLAG = "-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*";
 
-  /** Spark's {@code COLUMN_BATCH_SIZE}: the chunk the kernels are driven in. */
-  private static final int CHUNK = 4096;
+  /**
+   * Spark's {@code COLUMN_BATCH_SIZE}: the chunk the kernels are driven in. Package-visible, like
+   * {@link #BUFFER_ROWS}, {@link PairInputs} and {@link #inputs()}, so that part 715c's stack
+   * sweep drives this probe's own four classes ({@code VARKA-715.md} 8.3).
+   */
+  static final int CHUNK = 4096;
 
   /** The buffer every arm re-drives: four chunks, 128 KB a column, inside a core's L2. */
-  private static final int BUFFER_ROWS = 4 * CHUNK;
+  static final int BUFFER_ROWS = 4 * CHUNK;
 
   /**
    * The rows of a timed iteration: 256 passes over the buffer, so the fastest arm's iteration is
@@ -191,16 +199,22 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
   private static final VarkaVectorIR CALL = new MathBinary(MathFn.POW, X, Y);
 
   /** A class of input pairs: its label, as a table's title holds it, and its two columns. */
-  private record Inputs(String label, double[] xs, double[] ys) {}
+  record PairInputs(String label, double[] xs, double[] ys) {}
 
-  /** A kernel, its long literals and its class bytes. */
-  private record Port(VarkaFusedKernel kernel, long[] lits, byte[] bytes) {}
+  /** A kernel, its label, its long literals and its class bytes. */
+  private record Port(String label, VarkaFusedKernel kernel, long[] lits, byte[] bytes) {}
 
   private int nextId = 0;
 
   // ---------------------------------------------------------------------------------------
   // The inputs
   // ---------------------------------------------------------------------------------------
+
+  /** A quiet NaN of the given sign and a random payload. */
+  private static double nan(SplittableRandom rnd, double sign) {
+    return Double.longBitsToDouble(0x7ff8000000000000L | rnd.nextLong(1L << 51)
+        | (sign < 0 ? Long.MIN_VALUE : 0L));
+  }
 
   /** One special pair: a kind drawn evenly from the nine the class Javadoc lists. */
   private static double[] special(SplittableRandom rnd) {
@@ -214,12 +228,14 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
       case 2 -> new double[] {
           sign * Double.longBitsToDouble(rnd.nextLong(1L << 52)),
           rnd.nextDouble(-10.0, 10.0)};
-      // An infinite or NaN x.
-      case 3 -> new double[] {
-          rnd.nextBoolean() ? sign * Double.POSITIVE_INFINITY
-              : Double.longBitsToDouble(0x7ff8000000000000L | rnd.nextLong(1L << 51)
-                  | (sign < 0 ? Long.MIN_VALUE : 0L)),
-          rnd.nextDouble(-10.0, 10.0)};
+      // An infinite or NaN x, sometimes beside a NaN y of the other sign: the only pairs whose
+      // answer the two-NaN rule opens, since fdlibm's pow answers their sum.
+      case 3 -> {
+        boolean nanX = rnd.nextBoolean();
+        double x = nanX ? nan(rnd, sign) : sign * Double.POSITIVE_INFINITY;
+        double y = nanX && rnd.nextBoolean() ? nan(rnd, -sign) : rnd.nextDouble(-10.0, 10.0);
+        yield new double[] {x, y};
+      }
       // x = 1.
       case 4 -> new double[] {1.0, rnd.nextDouble(-10.0, 10.0)};
       // A special y: 0, -0, 1, -1, 2, 0.5.
@@ -242,7 +258,7 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
   }
 
   /** The four classes, the same for both kernels. */
-  private static List<Inputs> inputs() {
+  static List<PairInputs> inputs() {
     var rnd = new SplittableRandom(0x635L);
     double[] ordinaryX = new double[BUFFER_ROWS];
     double[] ordinaryY = new double[BUFFER_ROWS];
@@ -275,10 +291,10 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
     require(specials > BUFFER_ROWS / SPARSE / 2,
         "the sparse class drew only " + specials + " special rows");
     return List.of(
-        new Inputs("ordinary, x in [1e-6, 1e6), y in [-10, 10)", ordinaryX, ordinaryY),
-        new Inputs("one pair in " + SPARSE + " special", sparseX, sparseY),
-        new Inputs("every pair special", denseX, denseY),
-        new Inputs("negative x, y = 3", negativeX, three));
+        new PairInputs("ordinary, x in [1e-6, 1e6), y in [-10, 10)", ordinaryX, ordinaryY),
+        new PairInputs("one pair in " + SPARSE + " special", sparseX, sparseY),
+        new PairInputs("every pair special", denseX, denseY),
+        new PairInputs("negative x, y = 3", negativeX, three));
   }
 
   // ---------------------------------------------------------------------------------------
@@ -299,7 +315,7 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
           arena.allocate(BUFFER_ROWS / 8 + 8, 64));
     }
 
-    void fill(Inputs in) {
+    void fill(PairInputs in) {
       for (int i = 0; i < BUFFER_ROWS; i++) {
         long at = i * 8L;
         inX.set(ValueLayout.JAVA_DOUBLE, at, in.xs()[i]);
@@ -377,22 +393,23 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
 
   /** Emits and loads the per-lane call's kernel, {@code MathBinary} over the two columns. */
   private Port callKernel(VarkaGeneratedClassLoader loader) {
-    return emit(new MathBinary(MathFn.POW, X, Y), new long[0], loader);
+    return emit("the per-lane call kernel", new MathBinary(MathFn.POW, X, Y), new long[0], loader);
   }
 
   /** Emits and loads the port's kernel, {@code VarkaMathPort.pow} over the two columns. */
   private Port portKernel(VarkaGeneratedClassLoader loader) {
     var table = new VarkaMathPort.Table();
-    return emit(new VarkaMathPort(table).pow(X, Y), table.values(), loader);
+    return emit("the port kernel", new VarkaMathPort(table).pow(X, Y), table.values(), loader);
   }
 
-  private Port emit(VarkaVectorIR root, long[] lits, VarkaGeneratedClassLoader loader) {
+  private Port emit(String label, VarkaVectorIR root, long[] lits,
+      VarkaGeneratedClassLoader loader) {
     int id = nextId++;
     claimCaseId(id);
     String name = "org.apache.spark.sql.varka.execution.VarkaPowPortBench" + id;
     byte[] bytes = VarkaLoopEmitter.emit(name, List.of(root), 2, lits.length, null, null,
         VarkaEmitOptions.DEFAULTS);
-    return new Port(defineKernel(loader, name, bytes), lits, bytes);
+    return new Port(label, defineKernel(loader, name, bytes), lits, bytes);
   }
 
   /**
@@ -414,9 +431,9 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
         }
       }
     }
-    require(!read.isEmpty(), "a kernel reads no species constant");
-    require(read.values().stream().allMatch(n -> n == SPECIES.vectorBitSize()), "a kernel's "
-        + "species, by bits, " + read + " and the library's " + SPECIES.vectorBitSize()
+    require(!read.isEmpty(), port.label() + " reads no species constant");
+    require(read.values().stream().allMatch(n -> n == SPECIES.vectorBitSize()), port.label()
+        + "'s species, by bits, " + read + " and the library's " + SPECIES.vectorBitSize()
         + " bits differ");
     require(CHUNK % SPECIES.length() == 0, SPECIES.length() + " lanes do not divide " + CHUNK);
     return SPECIES.length();
@@ -464,7 +481,7 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
   }
 
   /** Runs all four arms once over {@code in} and fails on any row one kernel got differently. */
-  private static void checkBits(KernelDrive call, KernelDrive port, Buffers b, Inputs in) {
+  private static void checkBits(KernelDrive call, KernelDrive port, Buffers b, PairInputs in) {
     b.fill(in);
     b.call().fill((byte) 0x5A);
     b.callValidity().fill((byte) 0);
@@ -505,7 +522,7 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
    * The bytes each arm allocates in a pass over {@code in}, the least of
    * {@link #ALLOCATION_PASSES}, as a line for the results file.
    */
-  private static String allocation(Buffers b, KernelDrive call, KernelDrive port, Inputs in) {
+  private static String allocation(Buffers b, KernelDrive call, KernelDrive port, PairInputs in) {
     b.fill(in);
     return "allocated in one pass, pow, " + in.label() + ": StrictMath "
         + allocated(() -> strict(b)) + " B, vfdlibm " + allocated(() -> library(b)) + " B, "
@@ -548,18 +565,23 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
       var witness = VarkaTierWitness.get();
       witness.watch(call.kernel().getClass().getName());
       witness.watch(port.kernel().getClass().getName());
-      List<Inputs> classes = inputs();
+      List<PairInputs> classes = inputs();
       Buffers b = Buffers.of(arena);
       var callDrive = new KernelDrive(call, b, b.call(), b.callValidity());
       var portDrive = new KernelDrive(port, b, b.port(), b.portValidity());
       if (dryRun()) {
-        for (Inputs in : classes) {
+        // The port is settled before its bits are checked: at eight lanes on the host row 716
+        // names, a port's kernel has answered wrong bits while its class compiled by OSR
+        // (VARKA-716), and only settled code is the probe's to hold to StrictMath.
+        b.fill(classes.get(0));
+        String tier = settle(portDrive, numRows / BUFFER_ROWS);
+        for (PairInputs in : classes) {
           checkBits(callDrive, portDrive, b, in);
           System.out.println("dry run, pow, " + in.label() + ": " + BUFFER_ROWS
               + " rows give the same bits by all four arms");
         }
         System.out.println("dry run, " + lanes + " lanes, " + jar
-            + "; tier of the pow port kernel: " + settle(portDrive, numRows / BUFFER_ROWS));
+            + "; tier of the pow port kernel: " + tier);
         return;
       }
       // Both scalar loops see every class before any is timed, so a table does not depend on the
@@ -567,7 +589,7 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
       // special lanes' paths as traps, and the first special lane would deoptimize it. The
       // kernels have no such path on the ordinary class; their port blends every branch.
       for (int round = 0; round < WARM_ROUNDS; round++) {
-        for (Inputs in : classes) {
+        for (PairInputs in : classes) {
           b.fill(in);
           strict(b);
           library(b);
@@ -577,7 +599,7 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
           + ", Varka's per-lane call and its port", () -> {
             note(lanes + " doubles a vector (" + lanes * 64 + "-bit) for both Varka kernels and "
                 + "vfdlibm alike; vfdlibm from " + jar + ", its bodies inlined by " + INLINE_FLAG);
-            for (Inputs in : classes) {
+            for (PairInputs in : classes) {
               runClass(b, callDrive, portDrive, in);
             }
           });
@@ -587,9 +609,8 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
     }
   }
 
-  /** One class: the bit check, the four arms timed, and the notes. */
-  private void runClass(Buffers b, KernelDrive call, KernelDrive port, Inputs in) {
-    checkBits(call, port, b, in);
+  /** One class: the four arms timed, the bit check on the settled kernels, and the notes. */
+  private void runClass(Buffers b, KernelDrive call, KernelDrive port, PairInputs in) {
     String[] callTier = {"not run"};
     String[] portTier = {"not run"};
     boolean[] callSettled = {false};
@@ -612,8 +633,6 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
       if (!callSettled[0]) {
         callSettled[0] = true;
         callTier[0] = settle(call, passes);
-        // The bits are checked again on the settled code: the first check ran before C2 had it.
-        checkBits(call, port, b, in);
       }
       timer.startTiming();
       for (int p = 0; p < passes; p++) {
@@ -625,6 +644,8 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
       if (!portSettled[0]) {
         portSettled[0] = true;
         portTier[0] = settle(port, passes);
+        // Both kernels are settled now, the call by its own case: the check holds settled code
+        // to StrictMath, not a class still compiling by OSR (VARKA-716).
         checkBits(call, port, b, in);
       }
       timer.startTiming();
