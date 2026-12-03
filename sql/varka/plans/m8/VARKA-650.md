@@ -375,7 +375,13 @@ of 4.1, and 650b repeats #1635.
 
 ## 9. Outcome
 
-To be written when the row closes: the runs, the files, the four predictions scored.
+**650a built on `varka-650a-pi-baseline`** (3 December 2026): `VarkaCountBenchmark`, in
+`sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/`, with the pi table, the two
+`COUNT(*)` sections and the guards of 4.1. `sql/Test/compile` ended `[success]`, `dev/lint-java`
+passed, and the dry check (5, step 4) exited 0 on the laptop, so `x * x + y * y < 1` fuses whole
+there. The four baseline files are owed: the two `benchmark.yml` runs of 5, step 5, need the
+branch pushed, and the branch is not pushed. Predictions 1 to 3 and the files are scored when
+those runs land; 650b, the stock arm, is not built here.
 
 ## 10. Risks and house rules
 
