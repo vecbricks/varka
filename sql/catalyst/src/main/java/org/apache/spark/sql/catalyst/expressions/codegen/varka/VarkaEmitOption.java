@@ -30,6 +30,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Builder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalLoad;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalStore;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Division;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.FloorMod7;
@@ -39,6 +40,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.WideConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
@@ -696,7 +698,31 @@ public sealed interface VarkaEmitOption
       // rendering empty.
       new Count("chainCapLongBits", Reason.MACHINE, 0,
           VarkaEmitOptions::chainCapLongBits, Builder::chainCapLongBits,
-          new CountTag("chainCapLongBits="), List.of(128, 256), List.of(128)));
+          new CountTag("chainCapLongBits="), List.of(128, 256), List.of(128)),
+      // Machine choices of the decimal load (`VARKA-347.md` 2.2): which de-interleave, and whether
+      // the high-word check takes a shuffle, is native and fastest depends on the host, so the
+      // arms that lose stay behind the options. Their tags keep the default's rendering empty.
+      // Only a shape over a 64-bit decimal column reads them, so the decimal value draw varies
+      // them, each from a stream of its own, and the general draws leave them out.
+      new Choice<>("decimalLoad", Reason.MACHINE, DecimalLoad.class, DecimalLoad.REARRANGE,
+          VarkaEmitOptions::decimalLoad, Builder::decimalLoad,
+          new ChoiceTag("decimalLoad="), Optional.of(DecimalColumn.class)),
+      new Flag("decimalCheckShuffleFree", Reason.MACHINE, false,
+          VarkaEmitOptions::decimalCheckShuffleFree, Builder::decimalCheckShuffleFree,
+          new FlagTag("decimalCheckShuffleFree", true), Subject.DEFAULTS,
+          Optional.of(DecimalColumn.class)),
+      // Machine choices (VARKA-357.md 12.1): sinh's and cosh's fdlibm ports as IR or their
+      // per-lane calls, both Math's bits on JDK 25, whichever measures faster on the host. One
+      // flag per port. The compiler reads each where it builds the function's MathUnary, so
+      // each is read by that node kind alone, and the option matrix runs it as a node the
+      // compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Their tags keep the default's
+      // rendering empty.
+      new Flag("mathPortSinh", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortSinh, Builder::mathPortSinh,
+          new FlagTag("portSinh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortCosh", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortCosh, Builder::mathPortCosh,
+          new FlagTag("portCosh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)));
 
   /** The option with this name. */
   static VarkaEmitOption named(String name) {

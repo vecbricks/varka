@@ -627,6 +627,170 @@ boolean conformance suites read their values from the descriptor.
   `Present` through the cast sequence and now name their own; the `BOOLEAN`, `BYTE` and `SHORT`
   Spark sites stay owed to this row for the next part.
 
+### 10.3 Step 2 of 352a, its second part: the landed types at the Spark level (20 November 2026)
+
+*Where it is cut.* 10.2 named this part as the Spark-level half: the fixture columns and their
+pools, the coverage-row filters gone at the Spark level and in the composition fuzzer, the
+catalyst grammar's new types and the TLP shapes. The composition fuzzer's half is cut from it
+(the decisions below): its kernels run against the reference over batches the harness builds of
+int, long and floating inputs only, and teaching it narrow and boolean inputs is a part of its
+own.
+
+*Predictions, written before the first run.*
+
+1. No composition of the default 200 at the default seed disagrees, and the 149 rows the filters
+   left out (over `y1`, `y2`, `s1`, `s2`, `b`, `b2` and no decimal column) analyze in the fixture
+   with no change to the expected-errors list.
+2. The main test's time stays within a fifth of VARKA-381's 48 s at a like load: the new rows
+   are a quarter of the table, drawn in place of others, not beside them.
+3. The new tests cost under 5 s together: draws and analyses, no kernel compile but the grammar
+   tests' own.
+
+*What this part builds.* `VarkaSparkFuzz`'s fixture gains six `VALUES` columns, `y1`, `y2`
+(TINYINT), `s1`, `s2` (SMALLINT), `b`, `b2` (BOOLEAN), filled by `narrowCells` from a stream of
+their own (seeded `seed * 1000003 + iteration + NarrowSalt`, and in the warmed arm's later data
+from one the suite passes), so the twelve older columns' cells take no draw from it. The safe pool
+keeps a TINYINT within 11 and a SMALLINT within 127 of zero, where every sum, product, negation,
+`abs`, `round` and SMALLINT-to-TINYINT cast of the table's rows stays inside the type in both
+modes; the wider pool draws uniformly over the same span; a hostile row puts, one time in two,
+one of its four narrow cells at an end of the type or past it. `coverageRows` drops only the rows
+over a DECIMAL column, so the 149 rows over the narrow and boolean columns are drawn. The catalyst
+grammar gains `TINYINT` and `SMALLINT` (columns, literals, their own sums, negation and choices, a
+TINYINT beside a SMALLINT and either beside an INT or BIGINT, the out-of-range comparisons that
+`UnwrapCastInBinaryComparison` rewrites) and the boolean columns, a boolean leaf being a column one
+time in four. The descriptor's `BOOLEAN`, `BYTE` and `SHORT` Spark sites are `Present`, and every
+type with Spark columns carries 2.4's `tlpShapes`, held by a new test to analyze over the view
+under both modes and to read a column of their type. The three stored reproducers with a pivot
+carry the six new cells as typed NULLs (their queries read none of them).
+
+#### Decisions taken while the owner was away (20 November 2026)
+
+- **The composition fuzzer's filters stay, owed to a part of their own (352a step 2c).** Lifting
+  them there is not a filter change: the suite's `columns` drops the boolean and narrow attributes,
+  and its kernel checks (`checkKernel`, the compiled check, every coverage row's kernel against the
+  reference) draw int, long and floating inputs only. Teaching them narrow and bitmap inputs is the
+  size of this part again; the 1000-line cap and 10.2's cut at the seam between the fuzzers favour
+  a part of its own. `VarkaCoverageRows.compositionFilters` keeps naming VARKA-352 for them.
+- **The new columns are `VALUES` columns, not derived.** A derived narrow column (`pmod` of `l`,
+  as the floating ones are picked) would put the type's ends in the safe pool, where `y1 + y2`
+  raises under ANSI; its own cells keep the pools' promises. The cost is the three stored pivots,
+  padded with typed NULLs, and the README says so.
+- **The TLP shapes are filled for every type with Spark columns**, not only the three this part
+  lands: they are 2.4's lists, data no composition reads until step 3 draws them, and holding them
+  to the view now is what keeps a later step from finding a shape that does not analyze.
+- **The grammar's draws move.** New productions and the boolean leaf's coin change every nested
+  tree a seed draws; nothing pins them (a reproducer stores its own text), and 2.2's rule 1 is for
+  the IR corpora. The data cells of the older columns do not move.
+
+*What the first runs found.*
+
+- **A filter that is one boolean column did not parse as one.** `WHERE` is a non-reserved word,
+  so `SELECT ... FROM fz WHERE (b)` read as the table alias `WHERE` with one column name for the
+  view's columns (`ASSIGNMENT_ARITY_MISMATCH`), thrown by the analyzer outside the outcome's
+  `Try`; four tests failed on it. `querySql` now writes `FROM fz AS fz`. No coverage row had been
+  a bare column before the boolean ones were drawn.
+- **A Varka bug, row 619.** At the default seed, iteration 153 (ANSI on), the filter
+  `NOT (coalesce(b, b2)) OR (y1 IS NOT NULL) OR (dt IN (...))` makes Varka raise
+  `INTERNAL_ERROR`: the compiler admits `isNotNull(widen:LONG (widen:INT col:byte))` and the
+  emitter's `IsNotNull` case peels one `WidenLane` only (`Analysis.java:1903`), so emission
+  fails at plan time and the failure-fallback contract (VARKA-275) raises where the row engine
+  answers. The fix is in the emitter or the compiler, which other rows are editing, so it is a
+  row of its own; the reproducer is kept as `known VARKA-619`. Until 619 lands,
+  `VarkaSparkFuzzSuite`'s main test fails at its default seed on this branch, so the branch
+  cannot merge before it: the owner decides whether it waits or the seed's iteration is skipped.
+- The other 199 compositions of the default run agreed; the warmed arm's 8 agreed. A run of 700
+  at the default seed, so that each of the table's rows is drawn at least once, found row 619
+  again at iteration 568 (`NOT (... OR NOT ((s2 + (y1 - y2)) <= (-42S)))`, a SMALLINT this time)
+  and nothing else; the reproducer suite passed with the known file (5 min 28 s, load about 30).
+- *Correction, 20 November 2026:* this branch now sits on row 619's branch, which fixes the
+  emitter and turns the reproducer into a `regression` (`VARKA-619.md`); the branch's own `known`
+  copy of the file, its README line and its row 619 were dropped in the rebase. The main test at
+  the default seed is owed a re-run on the rebased branch.
+
+*Predictions, scored.* 1: wrong, and usefully so: one Varka disagreement in 200 (row 619) and
+one harness fault; the expected-errors list needed no change. 2: the main test took 102 s at a
+load of about 30, against VARKA-381's 48 s; the calibration table's VARKA-298 row says a run's
+time here is the machine's load, so it is not scored as a ratio. 3: held: the four new or changed
+tests took under 1 s together (the shapes' analyses 0.47 s, the stream test 0.09 s).
+
+*The final review* (`/code-review high` on the fixed branch) found that a hostile narrow cell
+overflows into `BINARY_ARITHMETIC_OVERFLOW`, which ANSI's TINYINT and SMALLINT arithmetic raises
+in place of `ARITHMETIC_OVERFLOW` (`VARKA-481.md` 0 item 3) and the expected-errors list lacked
+(added: both sides, ANSI); that a hostile narrow cell could be nulled by the case's null coin
+(now never NULL, as the older columns' hostile spots are not); and that the shapes' test wrote its
+own query text rather than `querySql`'s (now `querySql`'s). Kept: the narrow cell draw stays in
+`VarkaSparkFuzz`'s Scala beside the twelve columns' draws it belongs with, rather than a Java
+helper of a dozen lines; and the branch's main test stays red at its default seed until row 619
+lands, by the decision above. Re-run: 32 of 33 passed, the one failure row 619 at iteration 153.
+
+*Landed on 28 November 2026 or later by cherry-pick onto master, without row 619's commits, which merged as #1676; `leftOut` kept and narrowed to the decimal columns (`VARKA-352.md` 11.4).*
+
+### 10.4 Step 2c of 352a: the composition fuzzer's compile-only tests over every row (20 November 2026)
+
+*Where it is cut.* The composition fuzzer's filters (`VarkaCoverageRows.compositionFilters`, row
+602) leave 226 of the table's 765 rows out of every test of `VarkaCoverageCompositionFuzzSuite`.
+Three of its tests only compile: the random projections and the random conjunctions, and the
+forced-decline check, whose draws this part leaves as they are; the others run kernels over
+batches its harness builds of int, long and floating inputs only. This part
+lifts the filters for the two that compile and keeps them for the kernel tests, which draw a
+narrow, boolean or decimal input only once the harness builds one: owed, step 2d. It is cut from
+master, apart from the Spark-level part (10.3), so it does not wait on row 619.
+
+*What it builds.* The two compile-only tests draw from `compileProjections` and
+`compilePredicates`, every row of the table resolved against every column, less those the
+configuration declines alone; the kernel tests' pools are as they were, so their draws do not
+move. The accounting test holds the compile-only pools to hold every row the kernel tests
+draw, and prints how many rows are declined alone, how many rows they draw and how many of
+those a filter leaves out of the kernel tests. A composition may now decline a narrow entry that joining
+puts under a bigint or floating kernel (`joining drives the kernel's narrow entries ...`, `a
+narrow value under a ... kernel has no lowering`): the narrow form of the one-lane rule, accepted
+where that rule is.
+
+*Decisions taken while the owner was away (20 November 2026).* The decimal filter is lifted for
+the compile-only tests with the other two, though the Spark-level decimal columns are owed to
+347: compiling needs no batch, and 2.10 asks that each type be drawn by both fuzzers as soon as
+its coverage rows exist. The two tests' draws move for every seed (their pools grew); no known
+failure names either test (`known_failures.tsv` is empty).
+
+*Predictions, written before the first run.* 1. No finding at the default 40 compositions. 2. No
+finding at 400 compositions at the defaults or under `severalKernels=false`, once the narrow lane
+rule is accepted.
+
+*Measured.* The suite at its defaults: 20 tests passed; the accounting lines read `765 rows, 539
+drawn, 226 left out by a filter, 0 declined alone`, and the compile-only tests draw all 765.
+Prediction 1 held. After the review's fixes, the two compile-only tests at 400 compositions each:
+at the defaults both passed (the suite's child ran 20 tests, 373 s at a load of about 30), and
+under `-Dvarka.matrix.config=severalKernels=false` both passed (17 tests passed, 3 canceled by
+their own assumptions). Prediction 2 held; whether the narrow lane rule was met in either run is
+not counted, since the check accepts it silently as it does the one-lane rule.
+
+*Review.* `/code-review high` on the WIP commit found that a narrow conjunct or projection entry
+joined under a bigint or floating kernel declines for a reason the check did not accept (fixed:
+the narrow form of the lane rule above), that the accounting assertion held by construction
+(replaced by one that can: the kernel pools are inside the compile pools), two wordings that said
+every row is drawn where a configuration may decline some alone, and a block placed between a
+section and the comment that explains it (moved).
+
+*The final review* (`/code-review high` on the fixed branch) found that a conjunct's narrow refusal
+was accepted on its text alone, which a conjunct that refuses even alone under the drawn options
+also prints, and that under `lanesOverride=16` a narrow conjunct beside a bigint one declines for
+want of a baked long lane count, a reason the check did not know. Both are now one check: a
+conjunct declined for a narrow value's refusal, or for an unbaked width, is planned alone under
+the case's own options and must fuse there (`narrowJoinDecline`); a projection's narrow decline
+is accepted only under its "joining drives" prefix. The class header now lists the accepted
+declines. Left as they are: the forced-decline check's filtered draws, recorded above.
+Re-run after those fixes: the suite at its defaults, 20 tests passed (210 s); the two
+compile-only tests at 400 compositions under `-Dvarka.matrix.config=lanesOverride=16`, both
+passed (the accounting reads 755 rows drawn, 216 of them filtered from the kernel tests, 10
+declined alone by that configuration).
+
+*Rebuilt on master (29 November 2026, part 352c, branch `varka-352c-r2`).* The four code commits
+were picked onto `95464d0da56`; master's `pairStored` (row 359's pair store, left out of the kernel
+pools) sits beside the compile-only pools, which still draw it. The suite at its defaults: 20 tests
+passed, the accounting reads `881 rows, 599 drawn, 281 left out by a filter, 0 declined alone`
+and the compile-only tests draw all 881, the count `coverage.json` holds. The regeneration
+changed nothing.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branches
@@ -913,7 +1077,7 @@ decision 3).
 ### 11.6 Part 352d: the decimal columns at the Spark level
 
 **Title:** `[VARKA-352] Draw DECIMAL columns in the Spark-level fuzzer`.
-**Branch:** `varka-352d-spark-decimal`, from master after 352b merged. **Builder:** Sonnet-class.
+**Branch:** `varka-352d-spark-decimal`, from master after 352b and 347d merged. **Builder:** Sonnet-class.
 
 **B0.**
 
@@ -1022,7 +1186,7 @@ and the `DECIMAL` entry becomes
         new Present<>(DECIMAL_VALUES));
 
 replacing `case DECIMAL -> entry(id, new Present<>(DECIMAL_LEAF), new Owed<>("347"), new
-Owed<>("347"));`, which names row 347 (row 347's plan no longer changes it, review 1, M1).
+Owed<>("347"));` (on master it is two lines, `FT` 376 and 377), which names row 347 (row 347's plan no longer changes it, review 1, M1).
 The SQL type strings are `DataType.sql` of each, which `FS`'s test "each column the fuzz descriptor
 puts in the fixture is one of the view's, of its type" compares: `DecimalType(9, 2).sql` is
 `DECIMAL(9,2)`, with no space.
@@ -1068,7 +1232,7 @@ operand types from Spark's rules"), the composition fuzzer's kernel tests (11.3 
 ### 11.7 Part 352z: the row's close
 
 **Title:** `[VARKA-352] Plan: close the fuzzers' type row and move its later steps`.
-**Branch:** `varka-352z-close`. **Builder:** the lead, or Sonnet-class. Plan-only.
+**Branch:** `varka-352z-close`, from master after 352d merged. **Builder:** the lead, or Sonnet-class. Plan-only.
 
 1. `sql/varka/plans/m10/SCOPE.md` item 140 gains these eight lines (fix round of 28 November
    2026, review 1, L4), inserted in its table in task order (after the last line whose task is

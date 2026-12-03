@@ -83,6 +83,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lea
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
@@ -223,6 +225,8 @@ final class Slots {
 
   /** The scratch local of a {@link CanonicalFloat}: its operand, read by the add and the test. */
   final Map<VarkaVectorIR, int[]> canonTmp = new HashMap<>();
+  /** The scratch locals of a {@link MathFinish}: its calling lanes, then its two operands. */
+  final Map<VarkaVectorIR, int[]> finishTmp = new HashMap<>();
   /** Per DayOfWeek/WeekDay/NextDay: {@code emitFloorMod7}'s own original-value and fold
    * temporaries. NextDay needs no third slot for the date it reuses after the mod - its
    * emitValue arm keeps that copy on the operand stack instead (dup/swap). */
@@ -370,7 +374,9 @@ final class Slots {
    * holding half the group's rows as low and high words, parked because both shuffles read both.
    * The low words the shuffle takes are parked in {@link #guardTmp}. Per 128-bit column, keyed
    * by its {@link DecimalWord#low()} word: the same two vectors, then the low and the high words
-   * the two shuffles take, which the check and every visit of either word read.
+   * the two shuffles take, which the check and every visit of either word read. On the int lane
+   * the entry is instead the four long vectors of slots a group of int rows loads, then the low
+   * words of its two halves, which are parked here and not in {@code guardTmp}.
    */
   final Map<VarkaVectorIR, int[]> decimalTmp = new HashMap<>();
 
@@ -382,9 +388,26 @@ final class Slots {
   int[] decimalShuffle;
 
   /**
+   * In a body that loads a {@link DecimalColumn} under a non-default form of
+   * {@code VarkaEmitOptions#decimalLoad} or under {@code decimalCheckShuffleFree}, three lane
+   * masks built once in its prologue, which {@code compress} and the shuffle-free check read: the
+   * even lanes, the odd lanes, and the lanes of a group's second vector that hold high words -
+   * the odd ones, and at one long lane its one lane. Null otherwise, so the default form's locals
+   * are numbered as they were.
+   */
+  int[] decimalLaneMasks;
+
+  /**
+   * In a body that loads a {@link DecimalColumn} under {@code decimalLoad=SELECT_FROM}, the two
+   * index vectors built once in its prologue: {@code 0, 2, 4, ...}, which picks the slots' low
+   * words out of two vectors, and {@code 1, 3, 5, ...}, their high words. Null otherwise.
+   */
+  int[] decimalIndex;
+
+  /**
    * In a body that stores a {@link WidenDecimal} or an {@link InterleaveDecimal} root, the
-   * decimal store's two interleaves built
-   * once in its prologue: the shuffles {@code Z0} and {@code Z1}, or under
+   * decimal store's two interleaves built once in its
+   * prologue: the shuffles {@code Z0} and {@code Z1}, or under
    * {@code decimalStore=SELECT_FROM} the index vectors {@code I0} and {@code I1}
    * ({@code VarkaBodyEmitter.emitDecimalStore}). Null in every other body, which keeps its locals
    * numbered as they were.
@@ -904,6 +927,20 @@ final class Slots {
       }
       if (reasons.contains(Analysis.Refusal.DECIMAL_SLOT)) {
         s.decimalShuffle = new int[] {slot++, slot++};
+        // The decimal load's other forms take their constants after the shuffles, so that a body
+        // under the default form numbers every later local as it did (VARKA-347 2.2).
+        boolean leaf = false;
+        for (VarkaVectorIR node : body) {
+          leaf |= node instanceof DecimalColumn d && d.lane() == VarkaVectorIR.LaneType.LONG;
+        }
+        VarkaEmitOptions.DecimalLoad form = analysis.options.decimalLoad();
+        if (leaf && (form == VarkaEmitOptions.DecimalLoad.COMPRESS
+            || analysis.options.decimalCheckShuffleFree())) {
+          s.decimalLaneMasks = new int[] {slot++, slot++, slot++};
+        }
+        if (leaf && form == VarkaEmitOptions.DecimalLoad.SELECT_FROM) {
+          s.decimalIndex = new int[] {slot++, slot++};
+        }
       }
     }
     var families = EnumSet.noneOf(Analysis.Refusal.Family.class);
@@ -1058,6 +1095,12 @@ final class Slots {
           if (node instanceof CanonicalFloat) {
             s.canonTmp.put(node, new int[] {slot++});
           }
+          // A finish keeps its calling lanes (a long, two slots) and its two operands (two
+          // references); its vector rides on the stack.
+          if (node instanceof MathFinish) {
+            s.finishTmp.put(node, new int[] {slot, slot + 2, slot + 3});
+            slot += 4;
+          }
           // The multiply-high form reads its dividend three times - two halves and the sign
           // bit - so it parks the vector in one slot rather than juggling the stack.
           if (node instanceof ConstDivide n
@@ -1094,7 +1137,10 @@ final class Slots {
           if (node instanceof GuardedRange g && g.mode() == Overflow.NULL) {
             s.guardTmp.put(node, slot++);
           }
-          if (node instanceof DecimalColumn) {
+          if (node instanceof DecimalColumn d && d.lane() == VarkaVectorIR.LaneType.INT) {
+            // The int arm's four long vectors of slots and its two halves' low words.
+            s.decimalTmp.put(node, new int[] {slot++, slot++, slot++, slot++, slot++, slot++});
+          } else if (node instanceof DecimalColumn) {
             s.decimalTmp.put(node, new int[] {slot++, slot++});
           }
           if (node instanceof DecimalWord w && !s.decimalTmp.containsKey(w.low())) {
@@ -1734,6 +1780,10 @@ final class Slots {
         case BitCount x -> { }
         case MathUnary x -> { }
         case Fma x -> { }
+        case MathBinary x -> { }
+        // The finish ANDs the vector's word with the known-true word of its condition to pick
+        // the lanes it calls, so the vector's word has to survive.
+        case MathFinish x -> demand(analysis.wordOwner.get(x.vector()));
         case RoundToIntegral x -> { }
         case RoundToScale x -> { }
         case CanonicalFloat x -> { }

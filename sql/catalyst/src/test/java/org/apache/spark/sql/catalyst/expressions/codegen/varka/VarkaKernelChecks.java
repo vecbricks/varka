@@ -666,18 +666,20 @@ public final class VarkaKernelChecks {
    * {@code values}, the unscaled values its rows hold, and each slot is written as their low and
    * high words, so a 128-bit column's two words both carry bits. The reference reads a
    * {@link DecimalWord}'s word of the row, and {@code spark} is handed the indices, which its
-   * caller turns back into values.
+   * caller turns back into values. A narrowing root, a decimal's cast to {@code TINYINT},
+   * {@code SMALLINT} or {@code INT} (VARKA-350), is stored at its target's width and its
+   * reference keeps the low bits of that width, as the store does.
    */
   public static int runLoadedDecimal(String context, VarkaFusedKernel kernel,
       List<VarkaVectorIR> roots, int numInputs, long[] lits, int[] intLits, LongBatch batch,
       BigInteger[] values, boolean declineAllowed, SparkAnswers spark, CallHook hook) {
-    // The slot lane writes long and one-word decimal-store outputs and conditions: a pair store,
-    // a narrowing root and a kernel of both lanes need the long lane's handling of them, which it
-    // does not carry yet.
-    if (holdsBothLanes(roots) || roots.stream().anyMatch(r -> r instanceof NarrowLane
-        || r instanceof VarkaVectorIR.InterleaveDecimal)) {
+    // The slot lane writes long, narrowed and one-word decimal-store outputs and conditions: a
+    // pair store, and a kernel that holds an int value anywhere but at a narrowing root, need
+    // the long lane's handling of them, which it does not carry yet.
+    if (holdsBothLanes(roots.stream().map(r -> r instanceof NarrowLane n ? n.child() : r)
+        .toList()) || roots.stream().anyMatch(r -> r instanceof VarkaVectorIR.InterleaveDecimal)) {
       throw new IllegalArgumentException(context + ": the decimal slot lane checks long, "
-          + "one-word decimal-store and condition outputs only, not " + roots);
+          + "narrowed, one-word decimal-store and condition outputs only, not " + roots);
     }
     return runLoaded(context, kernel, roots, numInputs,
         new DecimalSlotLane(batch, lits, intLits, values, numInputs, new IdentityHashMap<>()),
@@ -1204,16 +1206,25 @@ public final class VarkaKernelChecks {
       return out;
     }
 
+    /**
+     * A narrowing root's reference is its child's value, which the store keeps the low bits of:
+     * Spark's LEGACY cast does too, and under ANSI and TRY the child's range guard leaves only
+     * values that fit.
+     */
     @Override public OptionalLong reference(VarkaVectorIR root, long[] row, boolean[] isNull) {
-      return VarkaReference.longValue(asColumns(root), words(row), twice(isNull), lits);
+      OptionalLong v = VarkaReference.longValue(asColumns(root), words(row), twice(isNull), lits);
+      return root instanceof NarrowLane n && v.isPresent()
+          ? OptionalLong.of(MixedLane.narrowed(n.target(), v.getAsLong())) : v;
     }
 
     @Override public VarkaReference.Truth reference(Cond cond, long[] row, boolean[] isNull) {
       return VarkaReference.longCond((Cond) asColumns(cond), words(row), twice(isNull), lits);
     }
 
+    // An output is a decimal slot, a long, or a narrowing root's value at its target's width:
+    // one byte a row for TINYINT, two for SMALLINT, four for INT, as the mixed lane lays it out.
     @Override public long outputStride(VarkaVectorIR root, VarkaVectorIR.LaneType rootLane) {
-      return root instanceof WidenDecimal ? DECIMAL_SLOT : stride();
+      return root instanceof WidenDecimal ? DECIMAL_SLOT : width(MixedLane.laidOut(rootLane));
     }
 
     @Override public void putOutput(VarkaVectorIR root, VarkaVectorIR.LaneType rootLane,
@@ -1221,15 +1232,23 @@ public final class VarkaKernelChecks {
       if (root instanceof WidenDecimal) {
         putSlot(d, i, v);
       } else {
-        put(d, i, v);
+        MixedLane.putAt(rootLane, d, i, v);
       }
+    }
+
+    // A narrow sentinel off the targets' bounds: the casts' cases answer -128 and -32768, the
+    // mixed lane's sentinels, and an unwritten lane holding one would pass as that answer.
+    @Override public long sentinelOutput(VarkaVectorIR root, VarkaVectorIR.LaneType rootLane) {
+      return switch (MixedLane.laidOut(rootLane)) {
+        case BYTE -> 0x55;
+        case SHORT -> 0x5555;
+        case INT, LONG, FLOAT, DOUBLE -> MixedLane.sentinelAt(rootLane);
+      };
     }
 
     @Override public long got(MemorySegment out, int i, VarkaVectorIR root,
         VarkaVectorIR.LaneType rootLane) {
-      // runLoadedDecimal refuses a narrowing root, so an output is a decimal slot or a long.
-      return root instanceof WidenDecimal ? slot(out, i)
-          : out.get(ValueLayout.JAVA_LONG, i * 8L);
+      return root instanceof WidenDecimal ? slot(out, i) : MixedLane.getAt(rootLane, out, i);
     }
   }
 
@@ -1409,11 +1428,16 @@ public final class VarkaKernelChecks {
     }
 
     @Override public long sentinelOutput(VarkaVectorIR root, VarkaVectorIR.LaneType rootLane) {
-      return switch (laidOut(rootLane)) {
+      return sentinelAt(rootLane);
+    }
+
+    /** What an output of {@code lane} holds before the kernel writes, at its laid-out width. */
+    private static long sentinelAt(VarkaVectorIR.LaneType lane) {
+      return switch (laidOut(lane)) {
         case BYTE -> Byte.MIN_VALUE;
         case SHORT -> Short.MIN_VALUE;
         case INT -> 0xDEADBEEF;
-        case LONG, FLOAT, DOUBLE -> sentinel();
+        case LONG, FLOAT, DOUBLE -> 0xDEADBEEFCAFEBABEL;
       };
     }
 

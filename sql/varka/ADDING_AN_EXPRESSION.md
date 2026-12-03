@@ -178,6 +178,12 @@ section.
 Check (**JVM**): `build/sbt 'catalyst/testOnly *VarkaCoverageSuite'` with no environment
 variable, then `python3 dev/varka_census.py --check`. The suite fails while an expression class
 the compiler matches has no documented row, so this step cannot be skipped.
+Other suites read the same rows. One of them, `VarkaCoverageCompositionFuzzSuite`, checks rules over
+the whole table, among them that a row reads at most one of the filtered column types (BOOLEAN,
+TINYINT or SMALLINT, DECIMAL): `CAST(y1 AS DECIMAL(5, 2)) < d9` fails it and `CAST(y1 AS DECIMAL(5,
+2)) < 1.25` does not. `dev/varka_ops/pre-pr.sh` runs its per-row tests, about a minute and a half,
+whenever the coverage rows change (`coverage_reader_cmd` there has the command); the other readers
+run on CI.
 
 **8. Add a benchmark case,** if the function is meant to be fast: a performance claim traces to
 a committed results file. `dev/varka_bench_ids.sh <Class>` (**JVM**) prints the taken case ids
@@ -231,8 +237,8 @@ Each prints its usage when run with no argument. `<w>` is the worktree's directo
    polled in short calls: `sql/varka/AGENTS.md`, "Processes"), a smoke test that stamps the
    head; what else a push needs locally: `dev/varka_ops/AGENTS.md`, "CI is the gate, not the
    laptop".
-4. **Review.** `/code-review high` on the branch, one round of fixes for the findings you
-   verify, step 3 again if that round committed, then
+4. **Review.** `/code-review high` on the branch, however small the diff, one round of fixes for
+   the findings you verify, step 3 again if that round committed, then
    `dev/varka_ops/mark-reviewed.sh <w> high <findings-file>`.
 5. **Open the pull request.** Never `git push` by hand.
    `dev/varka_ops/open-pr.sh <w> <branch> <absolute-body-file> <lock-name> "[VARKA-<n>] <goal>"`

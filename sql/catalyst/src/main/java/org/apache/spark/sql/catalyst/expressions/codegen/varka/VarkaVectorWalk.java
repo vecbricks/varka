@@ -70,6 +70,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Las
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
@@ -295,6 +297,8 @@ final class VarkaVectorWalk {
       case BitCount n -> emitBitCount(cb, n, dense, analysis, s, computed);
       case MathUnary n -> emitMathUnary(cb, n, dense, analysis, s, computed);
       case Fma n -> emitFma(cb, n, dense, analysis, s, computed);
+      case MathBinary n -> emitMathBinary(cb, n, dense, analysis, s, computed);
+      case MathFinish n -> emitMathFinish(cb, n, dense, analysis, s, computed);
       case RoundToIntegral n ->
           VarkaRoundingLowering.emitRint(cb, n, dense, analysis, s, computed);
       case RoundToScale n ->
@@ -676,9 +680,18 @@ final class VarkaVectorWalk {
    * the second unsigned, ORed into one mask, which {@link #emitGuardCollect} qualifies by the
    * column's validity word in a masked body, so a null slot never declines, and folds into the
    * body's accumulator, tested once the body is done.
+   *
+   * <p>That is the default form. {@code decimalLoad} takes the words by {@code compress} or the
+   * two-vector {@code selectFrom} instead ({@link #emitDecimalWords}), and
+   * {@code decimalCheckShuffleFree} checks the high words with no shuffle at all
+   * ({@link #emitShuffleFreeCheck}); every form declines the same batches.
    */
   private static void emitDecimalLoad(CodeBuilder cb, DecimalColumn c, boolean dense,
       Analysis analysis, Slots s) {
+    if (c.lane() == VarkaVectorIR.LaneType.INT) {
+      emitDecimalIntLoad(cb, c, dense, analysis, s);
+      return;
+    }
     Lane lane = Lane.LONG;
     int[] halves = s.decimalTmp.get(c);
     Integer low = s.guardTmp.get(c);
@@ -691,37 +704,290 @@ final class VarkaVectorWalk {
       throw VarkaErrors.illegalState("a decimal column with no locals planned: "
           + VarkaVectorIR.canonicalBrief(c));
     }
+    VarkaEmitOptions.DecimalLoad form = analysis.options.decimalLoad();
+    boolean shuffleFree = analysis.options.decimalCheckShuffleFree();
+    if (((form == VarkaEmitOptions.DecimalLoad.COMPRESS || shuffleFree)
+        && s.decimalLaneMasks == null)
+        || (form == VarkaEmitOptions.DecimalLoad.SELECT_FROM && s.decimalIndex == null)) {
+      throw VarkaErrors.illegalState("a decimal column's load form with no constants planned: "
+          + VarkaVectorIR.canonical(c));
+    }
     line(cb, analysis, c);
     emitDecimalSlotLoads(cb, s, c.ordinal(), halves);
-    // lo = a.rearrange(EVEN, b), parked for the check and left on the stack for the parent.
-    emitRearrange(cb, halves, s.decimalShuffle[0]);
+    // lo, by the load's form, parked for the check and left on the stack for the parent.
+    emitDecimalWords(cb, s, halves, form, true);
     cb.dup();
     cb.astore(low);
+    if (shuffleFree) {
+      emitDecimalBound(cb, c, low, analysis, s);
+      emitGuardCollect(cb, c, dense ? null : s.wordRef.get(c), dense, analysis, s);
+      emitShuffleFreeCheck(cb, c, halves, dense, analysis, s);
+      return;
+    }
     // hi.compare(NE, lo >> 63)
-    emitRearrange(cb, halves, s.decimalShuffle[1]);
+    emitDecimalWords(cb, s, halves, form, false);
     cb.getstatic(VECTOR_OPERATORS, "NE", VO_COMPARISON);
-    cb.aload(low);
-    cb.getstatic(VECTOR_OPERATORS, "ASHR", VO_BINARY);
-    cb.loadConstant((long) (Long.SIZE - 1));
-    cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseBinaryI());
-    cb.invokevirtual(lane.vector, "compare", lane.compareVV);
-    // | (lo + B) UGT 2B, with B = 10^p - 1: lo outside [-B, B] in one unsigned compare. A lo
-    // inside moves to [0, 2B]; one above B lands past 2B, wrapping or not, and one below -B
-    // wraps to at least 2^63 + B, past 2B too. It holds for any bound that is a non-negative
-    // long (decimal_slot.smt2), and 2B fits one at precision 18 or less.
+    emitSignOf(cb, low);
+    cb.invokevirtual(Lane.LONG.vector, "compare", Lane.LONG.compareVV);
     // The fault injector dropDecimalBound leaves the digit check out (VARKA-348 3 item 1).
     if (!analysis.options.dropDecimalBound()) {
-      long bound = c.bound();
-      cb.aload(low);
-      cb.getstatic(VECTOR_OPERATORS, "ADD", VO_ASSOCIATIVE);
-      cb.loadConstant(bound);
-      cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseBinaryI());
-      cb.getstatic(VECTOR_OPERATORS, "UGT", VO_COMPARISON);
-      cb.loadConstant(2 * bound);
-      cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+      emitDecimalBound(cb, c, low, analysis, s);
       cb.invokevirtual(VECTOR_MASK, "or", MASK_BINARY);
     }
     emitGuardCollect(cb, c, dense ? null : s.wordRef.get(c), dense, analysis, s);
+  }
+
+  /**
+   * {@code [] -> [species]}: the long species of the int species' width, as its class's constant -
+   * half the baked int lanes, or the preferred species where none is baked - which the int arm's
+   * loads, shuffles and checks run at in a kernel driven at the int lane.
+   */
+  static void emitIntArmSpecies(CodeBuilder cb, Analysis analysis) {
+    int longLanes = analysis.lanesOf(Lane.INT) / 2;
+    cb.getstatic(Lane.LONG.vector, Lane.LONG.speciesField(longLanes), VECTOR_SPECIES);
+  }
+
+  /**
+   * The int arm of a {@link DecimalColumn} (VARKA-347 2.3), in a kernel driven at the int lane:
+   * the group's unscaled values as one int vector, left on the operand stack, with its slots
+   * checked. A group of {@code n} int rows is {@code 2n} longs of slots, four long vectors of
+   * {@code m = n / 2} lanes at the int species' width: the first two hold rows {@code 0} to
+   * {@code m - 1}, the last two rows {@code m} to {@code n - 1}. Each pair de-interleaves as the
+   * long leaf's two vectors do, by the prologue's even and odd shuffles (of the long species
+   * here), and is checked as the long leaf is: a high word that is not the low word's sign, or a
+   * low word outside the precision. The two halves' masks become one mask of the group's rows,
+   * {@code mA.toLong() | mB.toLong() << m} through {@link #emitMaskOfWord}, which
+   * {@link #emitGuardCollect} qualifies by the column's validity word and the epilogue's bounds.
+   * The value is {@code L2I} of the first half's low words into the low half of the int species
+   * and of the second's into the high half, ORed: exact, since the check bounds every valid row
+   * within 9 digits, and a row the check condemns declines the batch. In the epilogue the four
+   * loads are masked to the remaining rows' longs, so none reads past the batch, and an unloaded
+   * lane is zero in both words and never condemns.
+   */
+  private static void emitDecimalIntLoad(CodeBuilder cb, DecimalColumn c, boolean dense,
+      Analysis analysis, Slots s) {
+    Lane lane = Lane.LONG;
+    int[] t = s.decimalTmp.get(c);
+    if (analysis.lane != Lane.INT) {
+      throw VarkaErrors.illegalState("a decimal column on the int lane read in a "
+          + analysis.lane + " emission: " + VarkaVectorIR.canonical(c));
+    }
+    if (t == null || t.length != 6 || s.decimalShuffle == null) {
+      // Refused by name: without its locals the check would be dropped silently.
+      throw VarkaErrors.illegalState("a decimal column with no locals planned: "
+          + VarkaVectorIR.canonical(c));
+    }
+    line(cb, analysis, c);
+    for (int k = 0; k < 4; k++) {
+      emitIntArmSpecies(cb, analysis);
+      cb.aload(s.srcSeg(c.ordinal()));
+      cb.iload(s.iVar);
+      cb.i2l();
+      cb.loadConstant(DECIMAL_SLOT_BYTES);
+      cb.lmul();
+      if (k > 0) {
+        cb.aload(s.species);
+        cb.invokeinterface(VECTOR_SPECIES, "vectorByteSize", SPECIES_LENGTH);
+        cb.i2l();
+        cb.loadConstant((long) k);
+        cb.lmul();
+        cb.ladd();
+      }
+      cb.getstatic(BYTE_ORDER, "LITTLE_ENDIAN", BYTE_ORDER);
+      if (s.epilogue) {
+        // indexInRange(k * m, 2 * remaining): the remaining rows' longs this vector holds.
+        emitIntArmSpecies(cb, analysis);
+        emitIntArmSpecies(cb, analysis);
+        cb.invokeinterface(VECTOR_SPECIES, "length", SPECIES_LENGTH);
+        cb.loadConstant(k);
+        cb.imul();
+        cb.iload(s.lanes);
+        cb.iconst_1();
+        cb.ishl();
+        cb.invokeinterface(VECTOR_SPECIES, "indexInRange", INDEX_IN_RANGE);
+      }
+      cb.invokestatic(lane.vector, "fromMemorySegment",
+          s.epilogue ? lane.fromMemorySegmentMasked : lane.fromMemorySegmentDense);
+      cb.astore(t[k]);
+    }
+    for (int h = 0; h < 2; h++) {
+      emitRearrange(cb, new int[] {t[2 * h], t[2 * h + 1]}, s.decimalShuffle[0]);
+      cb.astore(t[4 + h]);
+    }
+    // The check: [int species, mA.toLong() | mB.toLong() << m] -> one mask of the group's rows.
+    cb.aload(s.species);
+    for (int h = 0; h < 2; h++) {
+      emitRearrange(cb, new int[] {t[2 * h], t[2 * h + 1]}, s.decimalShuffle[1]);
+      cb.getstatic(VECTOR_OPERATORS, "NE", VO_COMPARISON);
+      emitSignOf(cb, t[4 + h]);
+      cb.invokevirtual(lane.vector, "compare", lane.compareVV);
+      // The fault injector dropDecimalBound leaves the digit check out (VARKA-348 3 item 1).
+      if (!analysis.options.dropDecimalBound()) {
+        emitDecimalBound(cb, c, t[4 + h], analysis, s);
+        cb.invokevirtual(VECTOR_MASK, "or", MASK_BINARY);
+      }
+      cb.invokevirtual(VECTOR_MASK, "toLong", TO_LONG);
+      if (h == 1) {
+        emitIntArmSpecies(cb, analysis);
+        cb.invokeinterface(VECTOR_SPECIES, "length", SPECIES_LENGTH);
+        cb.lshl();
+        cb.lor();
+      }
+    }
+    emitMaskOfWord(cb, Lane.INT, analysis);
+    emitGuardCollect(cb, c, dense ? null : s.wordRef.get(c), dense, analysis, s);
+    // The value: L2I of each half's low words, into the int species' low and high halves.
+    for (int h = 0; h < 2; h++) {
+      cb.aload(t[4 + h]);
+      cb.getstatic(VECTOR_OPERATORS, "L2I", VO_CONVERSION);
+      emitConstantSpecies(cb, Lane.INT, analysis);
+      cb.loadConstant(-h);
+      cb.invokevirtual(VECTOR, "convertShape", CONVERT_SHAPE);
+      cb.checkcast(Lane.INT.vector);
+    }
+    cb.invokevirtual(Lane.INT.vector, "or", LANEWISE_VV);
+  }
+
+  /** {@code [] -> [lo >> 63]}: the sign of each low word parked in {@code low}. */
+  private static void emitSignOf(CodeBuilder cb, int low) {
+    cb.aload(low);
+    cb.getstatic(VECTOR_OPERATORS, "ASHR", VO_BINARY);
+    cb.loadConstant((long) (Long.SIZE - 1));
+    cb.invokevirtual(Lane.LONG.vector, "lanewise", Lane.LONG.integral().lanewiseBinaryI());
+  }
+
+  /**
+   * {@code [] -> [mask]}: the lanes whose low word, parked in {@code low}, lies outside the
+   * column's precision, as {@code (lo + B) UGT 2B} with {@code B = 10^p - 1}. A lo inside moves to
+   * {@code [0, 2B]}; one above B lands past 2B, wrapping or not, and one below -B wraps to at
+   * least {@code 2^63 + B}, past 2B too. It holds for any bound that is a non-negative long
+   * (decimal_slot.smt2), and 2B fits one at precision 18 or less. Under the fault injector
+   * {@code dropDecimalBound} (VARKA-348 3 item 1) the mask no lane sets, in a body whose check
+   * would otherwise be the bound alone.
+   */
+  private static void emitDecimalBound(CodeBuilder cb, DecimalColumn c, int low,
+      Analysis analysis, Slots s) {
+    if (analysis.options.dropDecimalBound()) {
+      cb.aload(s.species);
+      cb.loadConstant(0L);
+      emitFromLong(cb, Lane.LONG, analysis);
+      return;
+    }
+    long bound = c.bound();
+    cb.aload(low);
+    cb.getstatic(VECTOR_OPERATORS, "ADD", VO_ASSOCIATIVE);
+    cb.loadConstant(bound);
+    cb.invokevirtual(Lane.LONG.vector, "lanewise", Lane.LONG.integral().lanewiseBinaryI());
+    cb.getstatic(VECTOR_OPERATORS, "UGT", VO_COMPARISON);
+    cb.loadConstant(2 * bound);
+    cb.invokevirtual(Lane.LONG.vector, "compare", Lane.LONG.compareVI);
+  }
+
+  /**
+   * {@code [] -> [words]}: the group's low words ({@code low}) or high words of the two parked
+   * halves {@code a} and {@code b}, in row order, by the load's form
+   * ({@link VarkaEmitOptions.DecimalLoad}). {@code REARRANGE} is {@code a.rearrange(S, b)} under
+   * the prologue's even or odd shuffle; {@code SELECT_FROM} is {@code I.selectFrom(a, b)} under
+   * its index vector; {@code COMPRESS} packs {@code a}'s words to the bottom and places
+   * {@code b}'s after them, {@code a.compress(Ma).or(b.compress(Mb).unslice(k))}, with {@code k}
+   * the number of {@code a}'s lanes {@code Ma} selects: for the low words the even mask in both
+   * and {@code k = n - n / 2}, for the high words the odd mask, the second vector's high lanes
+   * and {@code k = n / 2}. At one long lane {@code a} is the row's low word and {@code b} its high
+   * word, which those masks and origins select.
+   */
+  private static void emitDecimalWords(CodeBuilder cb, Slots s, int[] halves,
+      VarkaEmitOptions.DecimalLoad form, boolean low) {
+    switch (form) {
+      case REARRANGE -> emitRearrange(cb, halves, s.decimalShuffle[low ? 0 : 1]);
+      case SELECT_FROM -> {
+        cb.aload(s.decimalIndex[low ? 0 : 1]);
+        cb.aload(halves[0]);
+        cb.aload(halves[1]);
+        cb.invokevirtual(LONG_VECTOR, "selectFrom", SELECT_FROM_TWO);
+      }
+      case COMPRESS -> {
+        cb.aload(halves[0]);
+        cb.aload(s.decimalLaneMasks[low ? 0 : 1]);
+        cb.invokevirtual(LONG_VECTOR, "compress", LONG_COMPRESS);
+        cb.aload(halves[1]);
+        cb.aload(s.decimalLaneMasks[low ? 0 : 2]);
+        cb.invokevirtual(LONG_VECTOR, "compress", LONG_COMPRESS);
+        cb.aload(s.species);
+        cb.invokeinterface(VECTOR_SPECIES, "length", SPECIES_LENGTH);
+        if (low) {
+          cb.dup();
+          cb.iconst_1();
+          cb.ishr();
+          cb.isub();
+        } else {
+          cb.iconst_1();
+          cb.ishr();
+        }
+        cb.invokevirtual(LONG_VECTOR, "unslice", LONG_UNSLICE);
+        cb.invokevirtual(LONG_VECTOR, "or", LONG_VV);
+      }
+    }
+  }
+
+  /**
+   * The shuffle-free high-word check ({@code decimalCheckShuffleFree}, VARKA-347 2.2), folded into
+   * the body's accumulator. A second load of the first half eight bytes on, {@code a8}, holds at
+   * each even lane the high word of the low word {@code a} holds there, and a second load of the
+   * second half eight bytes back, {@code b8}, holds at each of {@code b}'s high-word lanes that
+   * row's low word. So {@code a8 != a >> 63} under the even mask and {@code b != b8 >> 63} under
+   * the second vector's high lanes check every row's high word with no cross-lane operation. Both
+   * loads stay inside the group's slots, so neither reads past the batch, and in the epilogue each
+   * is masked to the remaining rows' longs, where an unloaded lane is zero in both operands and
+   * never condemns. The masks are in slot positions, not row positions, so they are qualified here
+   * rather than by {@link #emitGuardCollect}: in a masked body by the column's validity word with
+   * each row's bit spread to its lane, {@code Long.expand(word, EVEN)} for the first half and
+   * {@code Long.expand(word >>> n / 2, ODD)} for the second, through {@link #emitMaskOfWord}. The
+   * column sits under no arm ({@code Analysis#armChainsOf}), so no arm qualifies it.
+   */
+  private static void emitShuffleFreeCheck(CodeBuilder cb, DecimalColumn c, int[] halves,
+      boolean dense, Analysis analysis, Slots s) {
+    Lane lane = Lane.LONG;
+    Integer word = dense ? null : s.wordRef.get(c);
+    boolean qualify = word != null && word != WORD_ALL_TRUE;
+    for (int half = 0; half < 2; half++) {
+      int shift = half == 0 ? 1 : -1;
+      // The two operands in slot positions: a8 against a's sign, b against b8's.
+      if (half == 0) {
+        emitDecimalSlotShifted(cb, s, c.ordinal(), half, shift);
+        cb.getstatic(VECTOR_OPERATORS, "NE", VO_COMPARISON);
+        emitSignOf(cb, halves[0]);
+      } else {
+        cb.aload(halves[1]);
+        cb.getstatic(VECTOR_OPERATORS, "NE", VO_COMPARISON);
+        emitDecimalSlotShifted(cb, s, c.ordinal(), half, shift);
+        cb.getstatic(VECTOR_OPERATORS, "ASHR", VO_BINARY);
+        cb.loadConstant((long) (Long.SIZE - 1));
+        cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseBinaryI());
+      }
+      cb.invokevirtual(lane.vector, "compare", lane.compareVV);
+      cb.aload(s.decimalLaneMasks[half == 0 ? 0 : 2]);
+      cb.invokevirtual(VECTOR_MASK, "and", MASK_BINARY);
+      if (qualify) {
+        cb.aload(s.species);
+        loadWord(cb, s, word);
+        if (half == 1) {
+          cb.aload(s.species);
+          cb.invokeinterface(VECTOR_SPECIES, "length", SPECIES_LENGTH);
+          cb.iconst_1();
+          cb.ishr();
+          cb.lushr();
+        }
+        cb.loadConstant(half == 0 ? VarkaBodyEmitter.EVEN_LANE_BITS
+            : ~VarkaBodyEmitter.EVEN_LANE_BITS);
+        cb.invokestatic(BOXED_LONG, "expand", LONG_EXPAND);
+        emitMaskOfWord(cb, Lane.LONG, analysis);
+        cb.invokevirtual(VECTOR_MASK, "and", MASK_BINARY);
+      }
+      int acc = guardAcc(c, analysis, s);
+      cb.aload(acc);
+      cb.invokevirtual(VECTOR_MASK, "or", MASK_BINARY);
+      cb.astore(acc);
+    }
   }
 
   /**
@@ -835,6 +1101,31 @@ final class VarkaVectorWalk {
    * slots here.
    */
   static void emitDecimalSlotHalf(CodeBuilder cb, Slots s, int segment, int half) {
+    emitDecimalSlotAt(cb, s, segment, half, 0);
+  }
+
+  /**
+   * {@code [] -> [long vector]}: half {@code half} of a lane group's slots of column
+   * {@code ordinal} loaded {@code shift} longs off, for the shuffle-free check: masked in the
+   * epilogue to the remaining rows' longs, as {@link #emitDecimalSlotHalf} masks each half.
+   */
+  private static void emitDecimalSlotShifted(CodeBuilder cb, Slots s, int ordinal, int half,
+      int shift) {
+    Lane lane = Lane.LONG;
+    cb.aload(s.species);
+    emitDecimalSlotAt(cb, s, s.srcSeg(ordinal), half, shift);
+    cb.invokestatic(lane.vector, "fromMemorySegment",
+        s.epilogue ? lane.fromMemorySegmentMasked : lane.fromMemorySegmentDense);
+  }
+
+  /**
+   * {@link #emitDecimalSlotHalf}'s operands for the vector {@code shift} longs off half
+   * {@code half}: its byte offset moved by {@code 8 * shift} and its epilogue mask's first lane by
+   * {@code shift}, so the mask still covers exactly the remaining rows' longs. A shift of zero is
+   * {@code emitDecimalSlotHalf} itself, byte for byte.
+   */
+  private static void emitDecimalSlotAt(CodeBuilder cb, Slots s, int segment, int half,
+      int shift) {
     cb.aload(segment);
     cb.iload(s.iVar);
     cb.i2l();
@@ -846,16 +1137,24 @@ final class VarkaVectorWalk {
       cb.i2l();
       cb.ladd();
     }
+    if (shift != 0) {
+      cb.loadConstant((long) shift * Long.BYTES);
+      cb.ladd();
+    }
     cb.getstatic(BYTE_ORDER, "LITTLE_ENDIAN", BYTE_ORDER);
     if (!s.epilogue) {
       return;
     }
     cb.aload(s.species);
     if (half == 0) {
-      cb.loadConstant(0);
+      cb.loadConstant(shift);
     } else {
       cb.aload(s.species);
       cb.invokeinterface(VECTOR_SPECIES, "length", SPECIES_LENGTH);
+      if (shift != 0) {
+        cb.loadConstant(shift);
+        cb.iadd();
+      }
     }
     cb.iload(s.lanes);
     cb.iconst_1();
@@ -1262,7 +1561,8 @@ final class VarkaVectorWalk {
     }
     String operator = switch (n.fn()) {
       case SQRT -> "SQRT";
-      case SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT ->
+      case SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT, SINH, COSH,
+           TANH, POW ->
           throw VarkaErrors.illegalState(n.fn() + " is a per-lane call");
     };
     cb.getstatic(VECTOR_OPERATORS, operator, VO_UNARY);
@@ -1324,6 +1624,121 @@ final class VarkaVectorWalk {
       cb.pop();                                                 // [v, k, r]
       cb.invokevirtual(lane.vector, "withLane", DOUBLE_WITH_LANE);
     }
+  }
+
+  /**
+   * {@code MathBinary}: {@code [] -> [r]}, each lane {@code k} of {@code r} the scalar
+   * {@code fn(a.lane(k), b.lane(k))} Spark's code calls, unrolled over the baked lane count as
+   * {@link #emitMathLaneCall} is. No local is taken: {@code b} rides under the vector being
+   * rebuilt, which starts as {@code a} and is still {@code a} at lane {@code k} when lane
+   * {@code k} is read. Per lane, from {@code [b, acc]}: both vectors copied, {@code acc[k]} read,
+   * moved under the copy of {@code b} by {@code dup2_x1} and {@code pop2}, {@code b[k]} read, the
+   * call, then {@code acc.withLane(k, r)} as the one-operand call writes it. Null-intolerant, so
+   * a node that owns its word stores the operands' AND; a null lane is called too, the call being
+   * pure.
+   */
+  private static void emitMathBinary(CodeBuilder cb, MathBinary n, boolean dense,
+      Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    emitValue(cb, n.left(), dense, analysis, s, computed);
+    emitValue(cb, n.right(), dense, analysis, s, computed);
+    line(cb, analysis, n);
+    Lane lane = analysis.laneOf(n);
+    if (lane != Lane.DOUBLE || analysis.lanes == 0 || analysis.lane.bits != Long.SIZE) {
+      throw VarkaErrors.illegalState("a per-lane " + n.fn() + " needs a double vector at a "
+          + "baked lane count of a 64-bit drive lane, not " + lane + " at " + analysis.lanes);
+    }
+    String called =
+        analysis.options.floatingFault() == VarkaEmitOptions.FloatingFault.MATH_OTHER_CLASS
+            ? otherClass(n.fn().owner()) : n.fn().owner();
+    ClassDesc owner = ClassDesc.ofInternalName(called);
+    cb.swap();                                                  // [b, a]
+    for (int k = 0; k < analysis.lanes; k++) {
+      cb.dup2();                                                // [b, acc, b, acc]
+      cb.loadConstant(k);
+      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [b, acc, b, x]
+      cb.dup2_x1();                                             // [b, acc, x, b, x]
+      cb.pop2();                                                // [b, acc, x, b]
+      cb.loadConstant(k);
+      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [b, acc, x, y]
+      cb.invokestatic(owner, n.fn().method(), DOUBLE_FN2);      // [b, acc, r]
+      cb.loadConstant(k);                                       // [b, acc, r, k]
+      cb.dup_x2();                                              // [b, acc, k, r, k]
+      cb.pop();                                                 // [b, acc, k, r]
+      cb.invokevirtual(lane.vector, "withLane", DOUBLE_WITH_LANE);  // [b, acc']
+    }
+    cb.swap();                                                  // [r, b]
+    cb.pop();                                                   // [r]
+    if (!dense && s.ownWord.contains(n)) {
+      emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.left()), s.wordRef.get(n.right()));
+    }
+  }
+
+  /**
+   * {@code MathFinish}: {@code [] -> [r]}, the vector {@code r} whose lane {@code k} is the scalar
+   * {@code fn(left.lane(k), right.lane(k))} where the finish's condition is known true and the
+   * vector is valid, and the vector's own lane elsewhere. The operands go to scratch locals, so
+   * the vector rides on the stack as the accumulator the calls rebuild, and every lane index is a
+   * constant (a finish at a variable index boxes in the library). The calling lanes are one
+   * {@code long}: the dense body's condition mask (every lane is valid there), the masked body's
+   * known-true word ANDed with the vector's word, so a lane whose vector is null is never
+   * called. A batch with no such lane pays one compare and one branch. No word is stored: the
+   * node's word is the vector's.
+   */
+  private static void emitMathFinish(CodeBuilder cb, MathFinish n, boolean dense,
+      Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    int[] tmp = Objects.requireNonNull(s.finishTmp.get(n), "the finish's scratch locals");
+    emitCond(cb, n.rare(), dense, analysis, s, computed);
+    emitValue(cb, n.left(), dense, analysis, s, computed);
+    cb.astore(tmp[1]);                                          // []
+    emitValue(cb, n.right(), dense, analysis, s, computed);
+    cb.astore(tmp[2]);                                          // []
+    emitValue(cb, n.vector(), dense, analysis, s, computed);    // [acc]
+    line(cb, analysis, n);
+    Lane lane = analysis.laneOf(n);
+    if (lane != Lane.DOUBLE || analysis.lanes == 0 || analysis.lane.bits != Long.SIZE) {
+      throw VarkaErrors.illegalState("a finish of " + n.fn() + " needs a double vector at a "
+          + "baked lane count of a 64-bit drive lane, not " + lane + " at " + analysis.lanes);
+    }
+    String called =
+        analysis.options.floatingFault() == VarkaEmitOptions.FloatingFault.MATH_OTHER_CLASS
+            ? otherClass(n.fn().owner()) : n.fn().owner();
+    ClassDesc owner = ClassDesc.ofInternalName(called);
+    if (dense) {
+      cb.aload(s.condMask.get(n.rare()));
+      cb.invokevirtual(VECTOR_MASK, "toLong", TO_LONG);
+    } else {
+      cb.lload(s.kt.get(n.rare()));                             // known true
+      loadWord(cb, s, s.wordRef.get(n.vector()));               // and the vector valid
+      cb.land();
+    }
+    cb.lstore(tmp[0]);                                          // [acc]
+    Label done = cb.newLabel();
+    cb.lload(tmp[0]);
+    cb.lconst_0();
+    cb.lcmp();
+    cb.ifeq(done);                                              // no rare lane: one branch
+    for (int k = 0; k < analysis.lanes; k++) {
+      Label skip = cb.newLabel();
+      cb.lload(tmp[0]);
+      cb.loadConstant(1L << k);
+      cb.land();
+      cb.lconst_0();
+      cb.lcmp();
+      cb.ifeq(skip);                                            // [acc]
+      cb.aload(tmp[1]);
+      cb.loadConstant(k);
+      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [acc, x]
+      cb.aload(tmp[2]);
+      cb.loadConstant(k);
+      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [acc, x, y]
+      cb.invokestatic(owner, n.fn().method(), DOUBLE_FN2);      // [acc, r]
+      cb.loadConstant(k);                                       // [acc, r, k]
+      cb.dup_x2();                                              // [acc, k, r, k]
+      cb.pop();                                                 // [acc, k, r]
+      cb.invokevirtual(lane.vector, "withLane", DOUBLE_WITH_LANE);  // [acc']
+      cb.labelBinding(skip);
+    }
+    cb.labelBinding(done);                                      // [r]
   }
 
   /** The other of {@code java.lang.Math} and {@code StrictMath}, for the planted fault. */
@@ -1756,6 +2171,10 @@ final class VarkaVectorWalk {
   private static void emitRangeMask(CodeBuilder cb, VarkaVectorIR node, int guardTmp,
       Analysis analysis, long lo, long hi) {
     Lane lane = guardLane(node, analysis);
+    if (lane.laneType.isFloating()) {
+      emitFloatingRangeMask(cb, (GuardedRange) node, guardTmp, lane);
+      return;
+    }
     cb.dup();
     cb.astore(guardTmp);
     cb.aload(guardTmp);
@@ -1767,6 +2186,34 @@ final class VarkaVectorWalk {
     lane.pushScalar(cb, hi);
     cb.invokevirtual(lane.vector, "compare", lane.compareVI);
     cb.invokevirtual(VECTOR_MASK, "or", MASK_BINARY);
+  }
+
+  /**
+   * {@link #emitRangeMask} at a floating lane: the lanes not inside {@code [lo, hi]}, as the
+   * complement of {@code v >= lo & v <= hi} under IEEE, so that a NaN, which compares false to
+   * either bound, is outside, where {@code v < lo | v > hi} would let it through. The bounds are
+   * the lane's own values ({@link GuardedRange#floating}). The complement also sets the lanes past
+   * the group's rows that a 32-bit value has in a 64-bit kernel; every reader takes the group's
+   * lanes alone - the collect crosses to the drive through the mask's word, and the word the
+   * nulling arm narrows is read as a mask of the drive's lanes, its higher bits unread.
+   */
+  private static void emitFloatingRangeMask(CodeBuilder cb, GuardedRange node, int guardTmp,
+      Lane lane) {
+    cb.dup();
+    cb.astore(guardTmp);
+    for (int k = 0; k < 2; k++) {
+      cb.aload(guardTmp);
+      cb.getstatic(VECTOR_OPERATORS, k == 0 ? "GE" : "LE", VO_COMPARISON);
+      double bound = k == 0 ? node.loValue() : node.hiValue();
+      if (lane.laneType == VarkaVectorIR.LaneType.FLOAT) {
+        cb.loadConstant((float) bound);
+      } else {
+        cb.loadConstant(bound);
+      }
+      cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+    }
+    cb.invokevirtual(VECTOR_MASK, "and", MASK_BINARY);
+    cb.invokevirtual(VECTOR_MASK, "not", MASK_UNARY);
   }
 
   /**

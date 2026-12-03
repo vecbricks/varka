@@ -474,7 +474,8 @@ scored; and the PR build and the option matrix pass.
 to the four fast cores, both heavy locks held, canary ok) at `-XX:MaxVectorSize=64`, `32` and
 `16`, written to `sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-laptop-results.txt`
 and its `-laptop-256bit` and `-laptop-128bit` companions, each with a provenance file. The EPYC
-7763 columns are the two `-runner-epyc7763` files of #1250. The laptop's datapath is 256 bits
+7763 columns are the two `-runner-epyc7763` files of #1250, as committed at `9c9f6ef5895` (360s replaced them on 1
+December 2026). The laptop's datapath is 256 bits
 wide (`dev/varka_datapath.sh` read 512:256 as 1.14 against a 256:128 control of 2.01), so its
 512-bit column is eight long lanes issued as two 256-bit halves: double-pumped, not a wider
 machine. The canary and the datapath probe ran once, before the three widths; each width's provenance file
@@ -1155,6 +1156,14 @@ is called a regression or noise.
 
 Left in the row: the pair-load node (deferred), the planted faults and the op-count test.
 
+*29 November 2026:* apache/spark `09c2936165f`, SPARK-62352 ("Compare decimals without building a
+Scala BigDecimal"), makes the stock row engine's `Decimal.compare` faster with the same answers;
+it is stock-side only, and Varka's answers and code are unchanged. Once an upstream sync brings it
+to the fork, the row-path arm of `VarkaDecimalBaselineBenchmark` and the stock arm of 359's pair
+runs (`results/VARKA-359-pair-1610/`) time the faster comparison, so a later in-fork stock
+baseline of the decimal comparisons is not comparable with the runs above, and Varka's speed-up
+over it on the `IN` lists and range checks reads smaller across the sync.
+
 ### Decisions taken while the owner was away (20 November 2026)
 
 1. **359b before the pair-load node.** 10.5 names the node as the next part, but its only proof is
@@ -1220,7 +1229,7 @@ start the moment the reading lands, and refreshed on 7 November 2026 against mas
    becomes this one.
 3. **The spike's EPYC 7763 readings for 359a's two operators** (ns a row, P / A / S, from
    `sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-results.txt` and
-   its `-128bit` companion, runs 41239460136 and 41264904788 on `3acae72d6df`):
+   its `-128bit` companion, runs 41239460136 and 41264904788 on `3acae72d6df`, as committed at `9c9f6ef5895`):
 
    | width | rung | the load and its 10^38 check | `x < y` into a selection word |
    |---|---|---|---|

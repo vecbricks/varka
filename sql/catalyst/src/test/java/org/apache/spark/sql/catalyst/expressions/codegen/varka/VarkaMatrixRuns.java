@@ -141,10 +141,13 @@ public final class VarkaMatrixRuns {
    * which C2 compiles otherwise (VARKA-375). The narrow store's form changes which calls a
    * kernel makes, not the species or the instructions; its configuration reaches C2 through its
    * table subject's {@code lanesOverride=4} ({@code VarkaEmitOption.TABLE}). Whether C2 counts
-   * the main loop ({@code uncountedMainLoop}, VARKA-383) decides the loop nest and its traps.
+   * the main loop ({@code uncountedMainLoop}, VARKA-383) decides the loop nest and its traps. A
+   * math port ({@code mathPortSinh}, {@code mathPortCosh}) is a sequence of Vector API calls in
+   * place of a per-lane call: its int lanes add the half-width int species to a 64-bit kernel,
+   * and its blends are masks, which box where C2 lowers none (VARKA-636).
    */
   public static final Set<String> C2_OPTIONS = Set.of("lanesOverride", "narrowHalfSpecies",
-      "useAVX", "maskFromWord", "uncountedMainLoop");
+      "useAVX", "maskFromWord", "uncountedMainLoop", "mathPortSinh", "mathPortCosh");
 
   /** Whether {@code config} sets an option of {@link #C2_OPTIONS}. */
   public static boolean changesC2(String config) {
@@ -266,22 +269,64 @@ public final class VarkaMatrixRuns {
    * {@code decimalStore=SELECT_FROM} runs; a {@code ConvertLane} is every floating cast's, so
    * {@code wideConversionForm}'s two other arms, {@code roundToOddByShifts} and
    * {@code narrowConversionForm}'s two other arms run, over {@code useAVX=2}, where the forms are
-   * read.
+   * read; and a {@code MathUnary} is every math row's, so {@code mathPortSinh=true} and
+   * {@code mathPortCosh=true} run, the compiler building the function's port in its place.
    */
-  static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS =
-      Set.of(VarkaVectorIR.WidenDecimal.class, VarkaVectorIR.ConvertLane.class);
+  static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS = Set.of(
+      VarkaVectorIR.WidenDecimal.class, VarkaVectorIR.ConvertLane.class,
+      VarkaVectorIR.MathUnary.class);
+
+  /**
+   * The options of a {@code DecimalColumn} the matrix runs: the decimal load's forms, which every
+   * kernel over a 64-bit decimal column reads, so every decimal coverage row reruns under each
+   * (VARKA-347 3 item 3). The column's other option, {@code decimalAbsLanewise}, is read only by
+   * an {@code abs} over its value, and stays out.
+   */
+  static final Set<String> DECIMAL_LOAD_FORMS = Set.of("decimalLoad", "decimalCheckShuffleFree");
 
   /**
    * Whether {@code option} is one of a node kind's own (it is not {@code drawnInGeneral}) whose
-   * node the compiler builds ({@link #COMPILED_NODE_KINDS}), with a drawn reason.
+   * node the compiler builds ({@link #COMPILED_NODE_KINDS}), or one of the decimal load's forms
+   * ({@link #DECIMAL_LOAD_FORMS}), with a drawn reason.
    */
   static boolean compiledNodeReads(VarkaEmitOption option) {
-    return option.reason().drawn() && VarkaEmitOption.readOnlyBy(option)
-        .map(COMPILED_NODE_KINDS::contains).orElse(false);
+    return option.reason().drawn() && (VarkaEmitOption.readOnlyBy(option)
+        .map(COMPILED_NODE_KINDS::contains).orElse(false)
+        || DECIMAL_LOAD_FORMS.contains(option.name()));
   }
 
   /** The {@code -XX:UseAVX} level that stands for every level whose converts fall back. */
   static final int FALLBACK_USE_AVX = 2;
+
+  /**
+   * The emit level the generated records that credit a fused form are written at
+   * ({@code casts_fused.tsv}, {@code casts_suites.tsv}, the coverage table and the census
+   * read from them), and the harnesses that hold those rows run at: the level an x86
+   * session without AVX512DQ resolves to at a 256-bit species, as the runners' EPYC 7763
+   * does ({@code VarkaSessionEmit.FALLBACK_LEVEL}). A record's "fused" means fused on an
+   * x86 host at this level. The defaults' unknown level, which a session keeps on a host
+   * it cannot read, still declines a {@code BIGINT} conversion to a floating lane
+   * (`VARKA-343.md` A.4.5, part 343L). Production code does not read it.
+   */
+  public static final int CREDIT_USE_AVX = FALLBACK_USE_AVX;
+
+  /**
+   * {@code options} at {@link #CREDIT_USE_AVX} where they name no level, and unchanged
+   * where they name one (a matrix configuration of {@code useAVX}).
+   */
+  public static VarkaEmitOptions credited(VarkaEmitOptions options) {
+    return options.levelUnknown() ? options.withUseAVX(CREDIT_USE_AVX) : options;
+  }
+
+  /** The defaults at {@link #CREDIT_USE_AVX}: what the records compile under. */
+  public static final VarkaEmitOptions CREDIT = credited(VarkaEmitOptions.DEFAULTS);
+
+  /**
+   * Whether {@code reason} is the kernel plan's refusal of a conversion at the unknown level.
+   */
+  public static boolean isUnknownLevelDecline(String reason) {
+    return reason.contains("at an unknown emit level");
+  }
 
   /**
    * {@code options} as the compiler and the emitter can tell them apart. {@code useAVX} reaches

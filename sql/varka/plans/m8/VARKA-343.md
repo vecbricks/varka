@@ -2707,6 +2707,39 @@ PR build and the option matrix pass; the measurement is committed with its predi
 
 ## 10. Outcome
 
+### 343L as built (1 December 2026)
+
+343L built on `varka-343L-credit-level`, by its sheet (A.5) on `9ca6b57ca20`:
+`VarkaMatrixRuns.CREDIT` (level 2) and its helpers, read by the readers of steps 2 to 10.
+Command 4 printed what it says, but the two-lane census reads `44 of 586` (master's `44 of 584`
+and the two rows); bytes: 0 moved, 4 added. Commands 6 and 7 pass: catalyst 241, sql 3660 JUnit
+and 681 ScalaTest. Otherwise than the sheet: `VarkaWarmupReachSuite` also compiles the table
+under each matrix configuration, and at `useAVX=2` the `L2F` forms call four methods the
+warm-up never did (a gap since 343b1); a second commit adds them to `VarkaVectorTemplateWarmup`,
+the one production change. The coverage suite's `CREDIT` count is 20 (master's sinh and cosh
+test); the bytes oracle reads a drive at `credited(base)`. After the review, the captions say
+"a BIGINT conversion to FLOAT or DOUBLE", not "to or from" (a floating source to BIGINT declines
+at every level until 343b2b, which widens them), the width audit relies on its recorded
+declines, and the two-lane census names its level (the rule's refusals at level 2).
+
+### 343t as built (30 November 2026)
+
+343t merged as #1900. `VarkaEmitterWideConversionSuite` gains the two
+twins 343b1 owes, at half width, and the corrected second one (3.2's `binary16` form tests
+nothing above `2^23`, see the part's sheet): `splitTwin`, an int to float by 16-bit halves, and
+`roundToOddTwin`, an unsigned int to 11 bits through `binary32` against `round11Exact`, the same
+rounding in integers. `twinSlices` runs both over every 97th int on every build; `twinsWhole`
+runs every int under `-Dvarka.sweep=true`, and the suite has its line in `ci/sweeps.tsv`.
+
+- **Results.** Both tests pass, and the whole suite takes 7 s with the sweep on: 11 tests with
+  none failed or canceled, against 10 and one canceled without it. The sheet's Python check
+  gave the same, 0 differ on 787212 ints.
+- **Planted fault.** With the sticky term dropped (`t9 = u >>> 9`), `twinSlices` fails at
+  `0x80101b`: 8388608 against 8396800.
+- **Otherwise than the sheet.** The inputs are `range(0, ceil(2^32 / every)) * every`, not a
+  filter over all `2^32`, so the slice run costs 1/97 of the whole one. Not here: any emitted
+  code.
+
 ### 343a3 as built (3 November 2026)
 
 Cut from #1303's final tree, without its `BIGINT` conversions (343a4), sweeps and fuzz (343a5).
@@ -3063,3 +3096,20 @@ conversion on the runners. The unknown level still declines them, as it declines
   which this window could not run; the C2 reading under `-XX:UseAVX=2` (`dev/varka_emit.sh
   --asm`) to confirm both forms are `ymm` code with no call; and 2.3's measurement on the EPYC
   runners, the assembly against the truncated magic by 4.4's rule.
+
+### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
+
+- **Built:** the floating `GuardedRange` of A.4.1 at the IR (`floating`, `loValue`, `hiValue`, the
+  constructor's ordered-bounds test), the emitter (`emitFloatingRangeMask`, the complement of
+  `v >= lo & v <= hi`, so a NaN lane is outside), the range analysis (`UNKNOWN` at a floating
+  lane), the bounds-fit check (skipped at a floating lane) and the reference evaluator
+  (`VarkaReference.outside`). No compiler arm: no SQL fuses because of it. The code is the
+  branch `varka-343b2a-r2`'s hunks, in master's names; the `props()` conflict of A.3 resolved
+  by keeping master's first.
+- **Suite:** `VarkaEmitterFloatingGuardSuite`, seven tests (the sheet's six and one on zero and
+  infinite bounds, added after the review), `Passed: Total 7, Failed 0`, under 2 s of test time
+  (13 s of sbt) on the laptop. The neighbours (`VarkaRangeAnalysisSuite`, `VarkaIrFuzzSuite`,
+  `VarkaEmitterLongLaneSuite`, `VarkaEmitterFloatingCastSuite`, `VarkaEmittedBytesSuite`): 131
+  passed, 0 failed, 5 canceled (opt-in tests). The three planted faults each fail the suite.
+- **A.7's predictions:** `emitted_bytes.json` and `coverage.json` do not move: right. The suite
+  under 15 s: right (1.6 s).

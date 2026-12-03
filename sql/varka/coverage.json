@@ -1,6 +1,6 @@
 {
   "generated_by" : "VarkaCoverageSuite; regenerate with VARKA_COVERAGE_REGEN=true build/sbt 'catalyst/testOnly *VarkaCoverageSuite'",
-  "description" : "Every expression the Varka compiler fuses, with the Catalyst expression classes each one resolves to. Anything absent runs on Spark's row engine. A row whose kernel can decline a batch names its domain, the predicate inside which the kernel answers (under ANSI where the modes differ); outside it the batch goes to the row engine. An empty domain means every input of the column types is answered. The switches are the family settings that keep the row off Varka, the families whose nodes its kernel holds; empty for a row that compiles to a bare column read.",
+  "description" : "Every expression the Varka compiler fuses, with the Catalyst expression classes each one resolves to. Anything absent runs on Spark's row engine. The rows compile at emit level 2, the level an x86 session without AVX512DQ resolves to at a 64-bit species of 256 bits or more; at an unknown level (a host the session cannot read, or a narrower species without AVX512DQ) a BIGINT conversion to FLOAT or DOUBLE declines. A row whose kernel can decline a batch names its domain, the predicate inside which the kernel answers (under ANSI where the modes differ); outside it the batch goes to the row engine. An empty domain means every input of the column types is answered. The switches are the family settings that keep the row off Varka, the families whose nodes its kernel holds; empty for a row that compiles to a bare column read.",
   "columns" : {
     "d" : "date",
     "d2" : "date",
@@ -4095,6 +4095,210 @@
     "note" : "the whole seconds of a DAY TO SECOND interval: a truncating division by 10^6 under a guard of 2^52 microseconds, past which the row engine divides; the DAY end is exact over every long",
     "verified" : "proof: long_divide.smt2"
   }, {
+    "sql" : "CAST(y1 AS INTERVAL YEAR)",
+    "executable" : "CAST(y1 AS INTERVAL YEAR)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "byte>ym:ansi" ],
+    "operands" : [ "Cast:byte" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "the byte widened and times twelve, which cannot overflow; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(y1 AS INTERVAL MINUTE)",
+    "executable" : "CAST(y1 AS INTERVAL MINUTE)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "byte>dt:ansi" ],
+    "operands" : [ "Cast:byte" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "",
+    "note" : "the byte widened to the long lane, times a minute's microseconds; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(s1 AS INTERVAL MONTH)",
+    "executable" : "CAST(s1 AS INTERVAL MONTH)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "short>ym:ansi" ],
+    "operands" : [ "Cast:short" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "the short widened, the count unchanged; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(s1 AS INTERVAL DAY)",
+    "executable" : "CAST(s1 AS INTERVAL DAY)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "short>dt:ansi" ],
+    "operands" : [ "Cast:short" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "",
+    "note" : "the short widened to the long lane, times a day's microseconds, which cannot overflow; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(i AS INTERVAL HOUR)",
+    "executable" : "CAST(i AS INTERVAL HOUR)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "int>dt:ansi" ],
+    "operands" : [ "Cast:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "",
+    "note" : "the int widened, times an hour's microseconds, exact for every int; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(i AS INTERVAL DAY)",
+    "executable" : "CAST(i AS INTERVAL DAY)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "int>dt:ansi" ],
+    "operands" : [ "Cast:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "i BETWEEN -106751991 AND 106751991",
+    "note" : "guarded at Long.MaxValue / 86400000000 days, past which the row engine raises CAST_OVERFLOW; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(l AS INTERVAL MONTH)",
+    "executable" : "CAST(l AS INTERVAL MONTH)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "bigint>ym:ansi" ],
+    "operands" : [ "Cast:bigint" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "l BETWEEN -2147483648 AND 2147483647",
+    "note" : "the bigint guarded to the int range and narrowed; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(l AS INTERVAL YEAR)",
+    "executable" : "CAST(l AS INTERVAL YEAR)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "bigint>ym:ansi" ],
+    "operands" : [ "Cast:bigint" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "l BETWEEN -178956970 AND 178956970",
+    "note" : "guarded at Int.MaxValue / 12, narrowed, times twelve; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(l AS INTERVAL SECOND)",
+    "executable" : "CAST(l AS INTERVAL SECOND)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "bigint>dt:ansi" ],
+    "operands" : [ "Cast:bigint" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "l BETWEEN -9223372036854 AND 9223372036854",
+    "note" : "guarded at Long.MaxValue / 1000000, times a second's microseconds; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_cast(l AS INTERVAL DAY)",
+    "executable" : "try_cast(l AS INTERVAL DAY)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "bigint>dt:try" ],
+    "operands" : [ "Cast:bigint" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "",
+    "note" : "the same guard nulling the lane; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(ym AS INT)",
+    "executable" : "CAST(ym AS INT)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "ym>int:ansi" ],
+    "operands" : [ "Cast:ym" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "a YEAR TO MONTH interval's months, the count unchanged; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(ymy AS BIGINT)",
+    "executable" : "CAST(ymy AS BIGINT)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "ym>bigint:ansi" ],
+    "operands" : [ "Cast:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "the whole years, widened; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(ymy AS SMALLINT)",
+    "executable" : "CAST(ymy AS SMALLINT)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "ym>short:ansi" ],
+    "operands" : [ "Cast:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "CAST(ymy AS INT) BETWEEN -32768 AND 32767",
+    "note" : "the whole years under the short's range guard; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(ym AS TINYINT)",
+    "executable" : "CAST(ym AS TINYINT)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "ym>byte:ansi" ],
+    "operands" : [ "Cast:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "CAST(ym AS INT) BETWEEN -128 AND 127",
+    "note" : "the months under the byte's range guard; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(dt AS INT)",
+    "executable" : "CAST(dt AS INT)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dt>int:ansi" ],
+    "operands" : [ "Cast:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND AND CAST(dt AS BIGINT) BETWEEN -2147483648 AND 2147483647",
+    "note" : "the whole seconds under the int's range guard, beside the 2^52 microsecond guard of the division; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(dt AS SMALLINT)",
+    "executable" : "CAST(dt AS SMALLINT)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dt>short:ansi" ],
+    "operands" : [ "Cast:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND AND CAST(dt AS BIGINT) BETWEEN -32768 AND 32767",
+    "note" : "the whole seconds under the short's range guard; differential",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_cast(dt AS TINYINT)",
+    "executable" : "try_cast(dt AS TINYINT)",
+    "family" : "Integral casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dt>byte:try" ],
+    "operands" : [ "Cast:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND",
+    "note" : "the whole seconds, null past the byte's range; the division's 2^52 guard still declines; differential",
+    "verified" : "differential"
+  }, {
     "sql" : "CAST(y1 AS BOOLEAN)",
     "executable" : "CAST(y1 AS BOOLEAN)",
     "family" : "Integral cast predicates",
@@ -7995,9 +8199,9 @@
     "operands" : [ "Asin:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.asin call, which Math.asin delegates to",
+    "note" : "exact: a per-lane Math.asin call, as Spark's code makes",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane Math call"
   }, {
     "sql" : "acos(x)",
     "executable" : "acos(x)",
@@ -8008,9 +8212,9 @@
     "operands" : [ "Acos:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.acos call",
+    "note" : "exact: a per-lane Math.acos call, as Spark's code makes",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane Math call"
   }, {
     "sql" : "atan(x)",
     "executable" : "atan(x)",
@@ -8021,9 +8225,9 @@
     "operands" : [ "Atan:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.atan call",
+    "note" : "exact: a per-lane Math.atan call, as Spark's code makes",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane Math call"
   }, {
     "sql" : "sec(x)",
     "executable" : "sec(x)",
@@ -8129,6 +8333,45 @@
     "verified" : "differential",
     "math_form" : "exact: per-lane Math call"
   }, {
+    "sql" : "sinh(x)",
+    "executable" : "sinh(x)",
+    "family" : "Math functions",
+    "form" : "projection",
+    "catalyst" : [ "Sinh" ],
+    "casts" : [ ],
+    "operands" : [ "Sinh:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
+    "domain" : "",
+    "note" : "exact: a per-lane Math.sinh call, as Spark's code makes; under mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25",
+    "verified" : "differential",
+    "math_form" : "exact: per-lane Math call; port arm: fdlibm emitted as IR"
+  }, {
+    "sql" : "cosh(x)",
+    "executable" : "cosh(x)",
+    "family" : "Math functions",
+    "form" : "projection",
+    "catalyst" : [ "Cosh" ],
+    "casts" : [ ],
+    "operands" : [ "Cosh:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
+    "domain" : "",
+    "note" : "exact: a per-lane Math.cosh call, as Spark's code makes; under mathPortCosh, e_cosh.c's sequence as IR nodes, the same bits on JDK 25",
+    "verified" : "differential",
+    "math_form" : "exact: per-lane Math call; port arm: fdlibm emitted as IR"
+  }, {
+    "sql" : "tanh(x)",
+    "executable" : "tanh(x)",
+    "family" : "Math functions",
+    "form" : "projection",
+    "catalyst" : [ "Tanh" ],
+    "casts" : [ ],
+    "operands" : [ "Tanh:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
+    "domain" : "",
+    "note" : "exact: a per-lane Math.tanh call, the host's answer as Spark's",
+    "verified" : "differential",
+    "math_form" : "exact: per-lane Math call"
+  }, {
     "sql" : "ln(x)",
     "executable" : "ln(x)",
     "family" : "Math functions",
@@ -8230,6 +8473,32 @@
     "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled", "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
     "note" : "the arithmetic around the call in the kernel",
+    "verified" : "differential",
+    "math_form" : "exact: per-lane StrictMath call"
+  }, {
+    "sql" : "pow(x, x2)",
+    "executable" : "pow(x, x2)",
+    "family" : "Math functions",
+    "form" : "projection",
+    "catalyst" : [ "Pow" ],
+    "casts" : [ ],
+    "operands" : [ "Pow:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
+    "domain" : "",
+    "note" : "exact: a per-lane StrictMath.pow call, as Spark's code makes, fdlibm's weak branch included",
+    "verified" : "differential",
+    "math_form" : "exact: per-lane StrictMath call"
+  }, {
+    "sql" : "IF(x2 IS NULL, 0.0D, pow(x, x2))",
+    "executable" : "IF(x2 IS NULL, 0.0D, pow(x, x2))",
+    "family" : "Math functions",
+    "form" : "projection",
+    "catalyst" : [ "If", "IsNull", "Pow" ],
+    "casts" : [ ],
+    "operands" : [ "If:double", "IsNull:double", "Pow:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.condition.enabled", "spark.sql.codegen.varka.family.math.enabled" ],
+    "domain" : "",
+    "note" : "a choice over the call, which reads the call's validity, both operands' AND, inside the kernel",
     "verified" : "differential",
     "math_form" : "exact: per-lane StrictMath call"
   }, {
@@ -8964,6 +9233,30 @@
     "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled", "spark.sql.codegen.varka.family.floatingCast.enabled" ],
     "domain" : "l BETWEEN -2147483648 AND 2147483647",
     "note" : "the bigint narrowed to INT, checked under ANSI, then I2F, a float value in a long kernel",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(l AS DOUBLE)",
+    "executable" : "CAST(l AS DOUBLE)",
+    "family" : "Floating casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "bigint>double:ansi" ],
+    "operands" : [ "Cast:bigint" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "",
+    "note" : "the long split into exact halves at emit level 2, one convertShape at level 3; declined at an unknown level",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(l AS FLOAT)",
+    "executable" : "CAST(l AS FLOAT)",
+    "family" : "Floating casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "bigint>float:ansi" ],
+    "operands" : [ "Cast:bigint" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "",
+    "note" : "rounded to odd without a mask at emit level 2, one convertShape at level 3; declined at an unknown level",
     "verified" : "differential"
   }, {
     "sql" : "CASE WHEN f > 1.5F THEN i END",
@@ -10466,6 +10759,18 @@
     "note" : "at (18, 2) the magnitude is guarded below 2^54 before its shift, past which the row engine divides",
     "verified" : "differential"
   }, {
+    "sql" : "CAST(d9 AS INT)",
+    "executable" : "CAST(d9 AS INT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>int:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "",
+    "note" : "truncated, then narrowed: seven integral digits always fit an int, so no mode checks it",
+    "verified" : "differential"
+  }, {
     "sql" : "CAST(-d9 AS BIGINT)",
     "executable" : "CAST(-d9 AS BIGINT)",
     "family" : "Decimal casts",
@@ -10476,6 +10781,54 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "",
     "note" : "the cast of a computed value, the negation's unscaled long divided as a column's is",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(d18 AS INT)",
+    "executable" : "CAST(d18 AS INT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>int:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "d18 > -2147483649 AND d18 < 2147483648",
+    "note" : "the low bits under the legacy mode; under ANSI and TRY the exact rule, the truncated long checked against the int range, as Spark answers a decimal of eighteen digits read from the cache",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(d9 AS SMALLINT)",
+    "executable" : "CAST(d9 AS SMALLINT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>short:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "d9 > -32769 AND d9 < 32768",
+    "note" : "the short twin",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(d9s4 AS TINYINT)",
+    "executable" : "CAST(d9s4 AS TINYINT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>byte:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "d9s4 > -129 AND d9s4 < 128",
+    "note" : "the byte twin, at scale 4",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_cast(d18 AS INT)",
+    "executable" : "try_cast(d18 AS INT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>int:try" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "abs(d18) * 100 < 18014398509481984",
+    "note" : "the range guard's nulling mode; only the division's guard declines a batch",
     "verified" : "differential"
   }, {
     "sql" : "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)",
@@ -10742,5 +11095,5 @@
     "note" : "a DECIMAL(8, 6), s * 10^6 + (n % 10^9) / 1000; Spark rounds a Double back to six digits, which lands on the same value for every (s, g)",
     "verified" : "exhaustive: VarkaTimeFractionSuite, the fraction agrees with Spark's double round trip on every (s, g) of TIME(0) "
   } ],
-  "catalyst_classes_admitted" : [ "Abs", "Acos", "Add", "AddMonths", "And", "Asin", "Atan", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "Cos", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalMonths", "ExtractANSIIntervalYears", "Floor", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "If", "In", "InSet", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDate", "MakeYMInterval", "Minute", "Month", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NextDay", "Not", "Or", "Quarter", "Rint", "Sec", "Second", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "ToDegrees", "ToRadians", "TruncDate", "UnaryMinus", "UnixDate", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
+  "catalyst_classes_admitted" : [ "Abs", "Acos", "Add", "AddMonths", "And", "Asin", "Atan", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "Cos", "Cosh", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalMonths", "ExtractANSIIntervalYears", "Floor", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "If", "In", "InSet", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDate", "MakeYMInterval", "Minute", "Month", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NextDay", "Not", "Or", "Pow", "Quarter", "Rint", "Sec", "Second", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sinh", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "Tanh", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "ToDegrees", "ToRadians", "TruncDate", "UnaryMinus", "UnixDate", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
 }

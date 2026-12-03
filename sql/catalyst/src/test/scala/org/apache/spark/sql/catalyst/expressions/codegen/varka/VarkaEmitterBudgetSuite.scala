@@ -384,6 +384,12 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       // A per-lane call weighs its larger form, an extract and an insert of each of eight lanes.
       (new MathUnary(MathFn.SIN, dc), 1, 0, VarkaMatrix.base.withLanesOverride(8)),
       (new Fma(dc, dc, dc), 1, 0, VarkaMatrix.base),
+      // A two-operand call extracts both operands' lanes and inserts the result's: 24 at eight.
+      (new MathBinary(MathFn.POW, dc, dc1), 2, 0, VarkaMatrix.base.withLanesOverride(8)),
+      // A finish weighs a call's lanes (the tests of each lane's bit are scalar ops): 24 at eight.
+      (new MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT, dc, dc1),
+        new MathBinary(MathFn.POW, dc, dc1), dc, dc1), 2, 0,
+        VarkaMatrix.base.withLanesOverride(8)),
       (new RoundToIntegral(RoundMode.RINT, dc), 1, 0, VarkaMatrix.base),
       // An operand that is never a NaN, or already the canonical one, takes no NaN blend.
       (new RoundToIntegral(RoundMode.RINT, new ConvertLane(c, LaneType.DOUBLE)), 1, 0,
@@ -455,6 +461,8 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
         VarkaMatrix.base),
       (new CrossLane(new Compare(CompareOp.LT, c, c1), LaneType.LONG), 2, 0, VarkaMatrix.base),
       (new DecimalColumn(0, LaneType.LONG, 9), 1, 0, VarkaMatrix.base),
+      // The int arm, in a kernel driven at the int lane (VARKA-347 2.3).
+      (new DecimalColumn(0, LaneType.INT, 9), 1, 0, VarkaMatrix.base),
       // A 128-bit column's two words, which share one load and check a body (VARKA-359).
       (new IntArith(IntOp.ADD, Overflow.WRAP, new DecimalWord(0, Word.LOW, 38),
         new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base),

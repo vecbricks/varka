@@ -120,15 +120,17 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     // every type: a node type added without a lane rule would otherwise go unchecked here even
     // though the emitter walks it.
     // The widening is absent: its value is on the long lane by definition, over an int child
-    // (VARKA-28). So are the math function and the FMA, which exist at a floating lane only
+    // (VARKA-28). So are the math functions and the FMA, which exist at a floating lane only
     // (VARKA-342), the
-    // decimal column, an unscaled long whose constructor refuses the int lane until the int arm
-    // of VARKA-347 2.3 is built, the decimal output, which widens a long value into a decimal
+    // decimal column, an unscaled long, on the int lane only up to 9 digits
+    // (VARKA-347 2.3), the decimal output, which widens a long value into a decimal
     // slot and refuses an int child (VARKA-157), and the conversion, one side of which is
     // floating (VARKA-343), as is the reinterpretation's (VARKA-345). The wide product and the
     // word constant are on the long lane by their records (VARKA-360).
     assert(everyIntNode.map(_.getClass).toSet + classOf[WidenLane] + classOf[MathUnary] +
-      classOf[Fma] + classOf[RoundToIntegral] + classOf[RoundToScale] + classOf[CanonicalFloat] +
+      classOf[MathBinary] + classOf[MathFinish] + classOf[Fma] + classOf[RoundToIntegral] +
+      classOf[RoundToScale] +
+      classOf[CanonicalFloat] +
       classOf[DecimalColumn] + classOf[DecimalWord] + classOf[WidenDecimal] +
       classOf[VarkaVectorIR.InterleaveDecimal] + classOf[ConvertLane] + classOf[ReinterpretLane] +
       classOf[WideMul] + classOf[WordConst] ===
@@ -448,7 +450,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       val l = new LiteralSlot(0, lane)
       try Some(cls.getSimpleName match {
         case "ColumnRef" => c
-        // Refused off the long lane by its constructor (VARKA-347).
+        // Refused off the long and the int lane by its constructor, and on the int lane past 9
+        // digits (VARKA-347 2.3).
         case "DecimalColumn" => new DecimalColumn(0, lane, 9)
         // A long-lane leaf by its record (VARKA-359), so refused at every other lane here.
         case "DecimalWord" =>
@@ -518,6 +521,9 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         // A floating lane's only: refused at both integral lanes, and emitted at DOUBLE below.
         case "MathUnary" => new MathUnary(MathFn.SQRT, c)
         case "Fma" => new Fma(c, l, c)
+        case "MathBinary" => new MathBinary(MathFn.POW, c, c)
+        case "MathFinish" =>
+          new MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT, c, c), c, c, c)
         case "RoundToIntegral" => new RoundToIntegral(RoundMode.RINT, c)
         case "RoundToScale" => new RoundToScale(ScaleMode.HALF_UP, 2, c, ScaleOut.DOUBLE)
         case "CanonicalFloat" => CanonicalFloat.of(c)
@@ -565,11 +571,12 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     }
     val atLong = buildable.filter(_._1 == LaneType.LONG).map(_._2).toSet
     val atInt = buildable.filter(_._1 == LaneType.INT).map(_._2).toSet
-    assert(atInt + "MathUnary" + "Fma" + "RoundToIntegral" + "RoundToScale" + "CanonicalFloat" ===
-      types.map(_.getSimpleName).toSet - "DecimalColumn" - "DecimalWord" - "WideMul" -
-        "WordConst",
-      "every integral node type is emittable at INT but the decimal column, the decimal word, " +
-        "the wide product and the word constant")
+    assert(atInt + "MathUnary" + "MathBinary" + "MathFinish" + "Fma" + "RoundToIntegral" +
+      "RoundToScale" +
+      "CanonicalFloat" ===
+      types.map(_.getSimpleName).toSet - "DecimalWord" - "WideMul" - "WordConst",
+      "every integral node type is emittable at INT but the decimal word, the wide product " +
+        "and the word constant")
     val sqrt = new MathUnary(MathFn.SQRT, new ColumnRef(0, LaneType.DOUBLE))
     val sqrtBytes = VarkaLoopEmitter.emit("VarkaReachMathUnaryDOUBLE",
       java.util.List.of[VarkaVectorIR](sqrt), 1, 0, null, null, VarkaMatrix.base)
@@ -579,9 +586,25 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       java.util.List.of[VarkaVectorIR](new Fma(fd, fd, new ColumnRef(1, LaneType.DOUBLE))), 2, 0,
       null, null, VarkaMatrix.base)
     assert(VarkaEmitterTestSupport.verify(fmaBytes).isEmpty, "Fma at DOUBLE verifies")
+    // A two-operand call unrolls over a baked lane count, so it is emitted at eight lanes; under
+    // an option that bakes none (validityByWidth=false) the plan refuses the call, as
+    // `VarkaMathExactSuite`'s emitting tests assume, and only the emission is passed over.
+    val pow = new MathBinary(MathFn.POW, fd, new ColumnRef(1, LaneType.DOUBLE))
+    val finish = new MathFinish(MathFn.POW,
+      new Compare(CompareOp.IEEE_LT, fd, new ColumnRef(1, LaneType.DOUBLE)), pow, fd,
+      new ColumnRef(1, LaneType.DOUBLE))
+    val powOptions = VarkaMatrix.base.withLanesOverride(8)
+    if (Lane.emitLanes(powOptions, Lane.DOUBLE) != 0) {
+      val powBytes = VarkaLoopEmitter.emit("VarkaReachMathBinaryDOUBLE",
+        java.util.List.of[VarkaVectorIR](pow), 2, 0, null, null, powOptions)
+      assert(VarkaEmitterTestSupport.verify(powBytes).isEmpty, "MathBinary at DOUBLE verifies")
+      val finishBytes = VarkaLoopEmitter.emit("VarkaReachMathFinishDOUBLE",
+        java.util.List.of[VarkaVectorIR](finish), 2, 0, null, null, powOptions)
+      assert(VarkaEmitterTestSupport.verify(finishBytes).isEmpty, "MathFinish at DOUBLE verifies")
+    }
     // The floating records, which the loop cannot build at an integral lane: their validity's
     // and overflow check's shapes at DOUBLE (VARKA-489).
-    Seq[VarkaVectorIR](sqrt, new Fma(fd, fd, new ColumnRef(1, LaneType.DOUBLE)),
+    Seq[VarkaVectorIR](sqrt, new Fma(fd, fd, new ColumnRef(1, LaneType.DOUBLE)), pow, finish,
       new RoundToIntegral(RoundMode.RINT, fd), CanonicalFloat.of(fd),
       new RoundToScale(ScaleMode.HALF_UP, 2, fd, ScaleOut.DOUBLE))
       .foreach { n =>

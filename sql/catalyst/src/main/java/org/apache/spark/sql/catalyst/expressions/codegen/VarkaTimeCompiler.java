@@ -58,6 +58,7 @@ import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConstDivide;
@@ -175,7 +176,7 @@ final class VarkaTimeCompiler {
   }
 
   /** Microseconds in one unit of a day-time interval's end field. */
-  private static long unitMicros(byte endField) {
+  static long unitMicros(byte endField) {
     if (endField == DayTimeIntervalType.DAY()) {
       return DateTimeConstants.MICROS_PER_DAY;
     }
@@ -192,7 +193,7 @@ final class VarkaTimeCompiler {
   }
 
   /** {@code CAST(dt AS BIGINT)}; see the arm in {@link #arm}. */
-  private static Optional<VarkaVectorIR> dayTimeToLong(
+  static Optional<VarkaVectorIR> dayTimeToLong(
       Cast c,
       DayTimeIntervalType from,
       VarkaSlotTable inputs,
@@ -294,6 +295,12 @@ final class VarkaTimeCompiler {
       case Cast c when c.dataType().equals(DataTypes.LongType)
           && c.child().dataType() instanceof DayTimeIntervalType from ->
           () -> dayTimeToLong(c, from, inputs, literals, sink);
+      // The other casts between a day-time interval and an integral type: any of them to one,
+      // and one to TINYINT, SMALLINT or INT, the quotient above range-checked (VARKA-332).
+      case Cast c when VarkaIntervalCastCompiler.claims(c)
+          && (c.dataType() instanceof DayTimeIntervalType
+              || c.child().dataType() instanceof DayTimeIntervalType) ->
+          () -> VarkaIntervalCastCompiler.compile(c, inputs, literals, sink);
       // A TIME expression, which arrives as the StaticInvoke its RuntimeReplaceable rewrote
       // itself into (see `TIME_TARGETS`). The lowered ones are matched by the method they
       // invoke; the rest decline by name through the same table.
@@ -917,6 +924,12 @@ final class VarkaTimeCompiler {
         && !VarkaNodeCompiler.hasNtzMidnight(day)) {
       return sink.decline(label + ": the date's midnight is not a long count of microseconds, so "
           + "the row engine answers it, raising where Spark does", si);
+    }
+    // A date that is not a literal is range-guarded on the long lane, and that form ran slower
+    // than the row path at two 64-bit lanes (VARKA-710). A date literal, the form a rewritten
+    // CAST(time AS TIMESTAMP_NTZ) carries, has no guard, did not lose, and stays fused.
+    if (!(date instanceof Literal) && sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON, si);
     }
     Optional<VarkaVectorIR> d = VarkaNodeCompiler.compileNode(date, inputs, literals, sink);
     if (d.isEmpty()) {

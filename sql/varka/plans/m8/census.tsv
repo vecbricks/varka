@@ -38,11 +38,11 @@ rand	Rand	mathExpressions	out	nondeterministic: seeded per partition, its answer
 random	Rand	mathExpressions	out	nondeterministic: seeded per partition, its answer depends on row order								
 randn	Randn	mathExpressions	out	nondeterministic: seeded per partition, its answer depends on row order								
 uniform	Uniform	mathExpressions	out	nondeterministic: seeded per partition, its answer depends on row order								
-acos	Acos	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane StrictMath.acos call (VARKA-356)	
+acos	Acos	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.acos call, as Spark's code makes (VARKA-356)	
 acosh	Acosh	mathExpressions	in		double	double		double	ulp	367,357	Spark's log-and-sqrt formula over StrictMath.log	
-asin	Asin	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane StrictMath.asin call, which Math.asin delegates to (VARKA-356)	
+asin	Asin	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.asin call, as Spark's code makes (VARKA-356)	
 asinh	Asinh	mathExpressions	in		double	double		double	ulp	367,357	Spark's log-and-sqrt formula over StrictMath.log	
-atan	Atan	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane StrictMath.atan call (VARKA-356)	
+atan	Atan	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.atan call, as Spark's code makes (VARKA-356)	
 atan2	Atan2	mathExpressions	in		double	double		double	ulp	367,356	Math	
 atanh	Atanh	mathExpressions	in		double	double		double	ulp	367,357	Spark's formula over StrictMath.log	
 bin	Bin	mathExpressions	out	STRING input or output: owner's decision, 14 October 2026								
@@ -52,7 +52,7 @@ ceil	CeilExpressionBuilder	mathExpressions	in		byte,short,int,bigint,float,doubl
 ceiling	CeilExpressionBuilder	mathExpressions	in		byte,short,int,bigint,float,double,dec	bigint,dec	bigint	byte,short,float,double,dec	semantics	344,351,363	alias of ceil	
 cos	Cos	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.cos call (VARKA-356)	
 sec	Sec	mathExpressions	in		double	double	double	double	done	356	1 / Math.cos, Java's division over the per-lane call (VARKA-356)	
-cosh	Cosh	mathExpressions	in		double	double		double	ulp	367,357	Math	
+cosh	Cosh	mathExpressions	in		double	double	double	double	done	357	exact: a per-lane Math.cosh call, as Spark's code makes (VARKA-357)	
 conv	Conv	mathExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 degrees	ToDegrees	mathExpressions	in		double	double	double	double	done	342	Math.toDegrees is one multiply, bit-exact	
 e	EulerNumber	mathExpressions	out	a constant per query: folded to a literal before Varka sees it								
@@ -72,8 +72,8 @@ negative	UnaryMinus	mathExpressions	in		byte,short,int,bigint,float,double,dec,y
 pi	Pi	mathExpressions	out	a constant per query: folded to a literal before Varka sees it								
 pmod	Pmod	mathExpressions	in		byte,short,int,bigint,float,double,dec	byte,short,int,bigint,float,double,dec		byte,short,float,double,dec	semantics	30,346,577	integral is semantics (item 33's sign rule; pmod(-1, Int.MinValue) is Int.MaxValue, SPARK-59934); floating by the one-FMA remainder (346); decimal: a remainder by a variable divisor, row 577	
 positive	UnaryPositive	mathExpressions	in		byte,short,int,bigint,float,double,dec,ym,dt	byte,short,int,bigint,float,double,dec,ym,dt		byte,short,float,double,dec	plumbing	333	rewritten to its child	
-pow	Pow	mathExpressions	in		double	double		double	ulp	367,358	StrictMath; fused behind the guard on fdlibm's weak branch, its exact exponents as exact nodes (358)	
-power	Pow	mathExpressions	in		double	double		double	ulp	367,358	alias of pow	
+pow	Pow	mathExpressions	in		double	double	double	double	done	358	exact: a per-lane StrictMath.pow call, fdlibm's weak branch included; the guard and exact nodes are the opt-in form's (VARKA-358)	
+power	Pow	mathExpressions	in		double	double	double	double	done	358	exact: a per-lane StrictMath.pow call, fdlibm's weak branch included; the guard and exact nodes are the opt-in form's (VARKA-358)	
 radians	ToRadians	mathExpressions	in		double	double	double	double	done	342	Math.toRadians is one multiply, bit-exact	
 rint	Rint	mathExpressions	in		double	double	double	double	done	344	round half even to an integer, the 2^52 construction	
 round	Round	mathExpressions	in		byte,short,int,bigint,float,double,dec	byte,short,int,bigint,float,double,dec	byte,short,int,bigint	byte,short,float,double,dec	semantics	344,346,351,363	HALF_UP; integral and decimal are semantics, double by the tie test over the shortest decimal for scales 0 to 22, a band declined (346); bigint fused at a scale of 0 or more only, a negative scale is 344a3	
@@ -82,11 +82,11 @@ sign	Signum	mathExpressions	in		double,ym,dt	double	double,ym,dt	double	done	342
 signum	Signum	mathExpressions	in		double,ym,dt	double	double,ym,dt	double	done	342	alias of sign	
 sin	Sin	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.sin call, the host's answer as Spark's (VARKA-356)	
 csc	Csc	mathExpressions	in		double	double	double	double	done	356	1 / Math.sin, Java's division over the per-lane call (VARKA-356)	
-sinh	Sinh	mathExpressions	in		double	double		double	ulp	367,357	Math	
+sinh	Sinh	mathExpressions	in		double	double	double	double	done	357	exact: a per-lane Math.sinh call, as Spark's code makes (VARKA-357)	
 sqrt	Sqrt	mathExpressions	in		double	double	double	double	done	342	IEEE 754 rounds sqrt correctly, so a lane is bit-exact	
 tan	Tan	mathExpressions	in		double	double	double	double	done	356	exact: a per-lane Math.tan call (VARKA-356)	
 cot	Cot	mathExpressions	in		double	double	double	double	done	356	1 / Math.tan, Java's division over the per-lane call (VARKA-356)	
-tanh	Tanh	mathExpressions	in		double	double		double	ulp	367,357	Math	
+tanh	Tanh	mathExpressions	in		double	double	double	double	done	357	exact: a per-lane Math.tanh call, the host's answer as Spark's (VARKA-357)	
 width_bucket	WidthBucket	mathExpressions	in		double,time,ym,dt	bigint		double	semantics	344	bucket arithmetic over doubles	
 +	Add	mathExpressions	in		byte,short,int,bigint,float,double,dec,ym,dt	byte,short,int,bigint,float,double,dec,ym,dt	byte,short,int,bigint,float,double,ym,dt	byte,short,float,double,dec	semantics	330,104,103,342,349,360	integral overflow modes; decimal result scale; date and timestamp sums are other classes; decimal: fused where the result is within 18 digits (349a; as an output, 348b), and past 18 within 38 at every scale, and capped at 38 with the scale kept, at one scale, under a comparison or as an output (360a, 360b2, 360c1); the pair counts with 360 at every precision to 38	dec
 -	Subtract	mathExpressions	in		byte,short,int,bigint,float,double,dec,ym,dt	byte,short,int,bigint,float,double,dec,ym,dt	byte,short,int,bigint,float,double,ym,dt	byte,short,float,double,dec	semantics	330,104,103,342,349,360	date, timestamp and time differences are other classes; decimal: fused where the result is within 18 digits (349a; as an output, 348b), and past 18 within 38 at every scale, and capped at 38 with the scale kept, at one scale, under a comparison or as an output (360a, 360b2, 360c1); the pair counts with 360 at every precision to 38	dec
@@ -449,12 +449,12 @@ posexplode_outer	PosExplodeExpressionBuilder	generatorExpressions	out	generator:
 stack	Stack	generatorExpressions	out	generator: Varka fuses scalar projections and filters								
 cast	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,ntz,time,ym,dt	bool,byte,short,int,bigint,float,double,dec,date,ntz,time,ym,dt	ntz	bool,byte,short,float,double,dec,ntz	semantics	332,343,350,338,28,364,365,366,368	the matrix in m8/PLAN.md 2.2	bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt
 boolean	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date	bool	bool,byte,short,int,bigint,float,double	bool,byte,short,float,double,dec	semantics	332,343,350,364	cast alias	dec
-tinyint	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	byte	bool,byte,short,int,bigint	bool,byte,short,float,double,dec	semantics	332,343,350,364,365	cast alias	
-smallint	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	short	bool,byte,short,int,bigint	bool,byte,short,float,double,dec	semantics	332,343,350,364,365	cast alias	
-int	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	int	bool,byte,short,int,bigint	bool,byte,short,float,double,dec	semantics	332,343,350,364,365	cast alias	ym
-bigint	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	bigint	bool,byte,short,int,bigint,dt	bool,byte,short,float,double,dec	semantics	332,343,350,28,364	cast alias	dec
-float	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date	float	bool,byte,short,int,float,double	bool,byte,short,float,double,dec	semantics	343,364,366	cast alias	
-double	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date	double	bool,byte,short,int,float,double	bool,byte,short,float,double,dec	semantics	343,364,366	cast alias	
+tinyint	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	byte	bool,byte,short,int,bigint,ym,dt	bool,byte,short,float,double,dec	semantics	332,343,350,364,365	cast alias	dec
+smallint	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	short	bool,byte,short,int,bigint,ym,dt	bool,byte,short,float,double,dec	semantics	332,343,350,364,365	cast alias	dec
+int	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	int	bool,byte,short,int,bigint,ym,dt	bool,byte,short,float,double,dec	semantics	332,343,350,364,365	cast alias	dec
+bigint	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	bigint	bool,byte,short,int,bigint,ym,dt	bool,byte,short,float,double,dec	semantics	332,343,350,28,364	cast alias	dec
+float	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date	float	bool,byte,short,int,bigint,float,double	bool,byte,short,float,double,dec	semantics	343,364,366	cast alias	
+double	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date	double	bool,byte,short,int,bigint,float,double	bool,byte,short,float,double,dec	semantics	343,364,366	cast alias	
 decimal	Cast	conversionExpressions	in		bool,byte,short,int,bigint,float,double,dec,date,time,ym,dt	dec		bool,byte,short,float,double,dec	semantics	350,364,366	cast alias; DECIMAL(10,0) by default	bigint,dec
 date	Cast	conversionExpressions	in		date,ntz	date	date,ntz	ntz	done	340	cast alias	
 timestamp	Cast	conversionExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026								

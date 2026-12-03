@@ -57,6 +57,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lea
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
@@ -341,6 +343,8 @@ public final class VarkaRangeAnalysis {
       // one alike; the popcount's bound below is the int lane's alone.
       // Under a NULL guard the bounds hold on live lanes only: a lane outside them is null and
       // keeps its value, which a consumer's validity hides and a guard's word AND excludes.
+      // At a floating lane the bounds are IEEE bits, which bound no integer.
+      case GuardedRange n when n.laneType().isFloating() -> VarkaValueRange.UNKNOWN;
       case GuardedRange n -> VarkaValueRange.of(n.lo(), n.hi());
       // A conversion with a floating side: the lattice tracks no floating value (VARKA-343).
       case ConvertLane _, ReinterpretLane _ -> VarkaValueRange.UNKNOWN;
@@ -402,6 +406,8 @@ public final class VarkaRangeAnalysis {
       // A floating value has no integer range.
       case MathUnary n -> VarkaValueRange.UNKNOWN;
       case Fma n -> VarkaValueRange.UNKNOWN;
+      case MathBinary n -> VarkaValueRange.UNKNOWN;
+      case MathFinish n -> VarkaValueRange.UNKNOWN;
       case RoundToIntegral n -> VarkaValueRange.UNKNOWN;
       case RoundToScale n -> VarkaValueRange.UNKNOWN;
       case CanonicalFloat n -> VarkaValueRange.UNKNOWN;

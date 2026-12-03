@@ -47,23 +47,28 @@ The script reads the row from `origin/master`. Two cases it does not cover:
 
 A plan that hands a part to another agent gives it a build sheet: the part's branch, title,
 builder, size, steps and commands in order (`m8/BUILD_SHEETS.md` holds the rules milestone 8's
-sheets share; `m8/VARKA-357.md` 5 is a sheet of the later form). The cold builder of part 357a1,
-on 28 November 2026, lost time on six slips (`m8/results/VARKA-708-sheet-sweep.txt` lists them and
-the sweep that fixed them in milestone 8's sheets), its pull request, #1847, on two more
-(rules 7 and 8, which that sweep predates), and part 332c's builder, that evening, on one
-more (rule 9), so a sheet:
+sheets share; `m8/VARKA-711.md` 8.1 is a compact sheet of the later form, the model to copy, and
+`m8/VARKA-357.md` 5 a long one). The cold builder of part 357a1, on 28 November 2026, lost time
+on six slips (`m8/results/VARKA-708-sheet-sweep.txt` lists them and the sweep that fixed them in
+milestone 8's sheets), its pull request, #1847, on two more (rules 7 and 8, which that sweep
+predates), part 332c's builder, that evening, on one more (rule 9), and eight cold builders on
+29 November on three more (rules 10 to 12; the rules every builder follows are in
+`m8/BUILD_SHEETS.md`), so a sheet:
 
 1. **Regenerates before it reads.** A suite that reads a generated file (`coverage.json`,
    `emitted_bytes.json`, `width_audit.json`, `types.tsv`, the census and cast tables, the
-   generated blocks of `docs/sql-varka.md`; `dev/varka_regen_generated.sh` lists them in its
-   order) fails until `dev/varka_regen_generated.sh --all` has run on the change. The sheet runs
-   that command before such a suite, or says the suite passes only after it. It does not write
-   the proof files of `sql/varka/proofs/`: those take
+   generated blocks of `docs/sql-varka.md`, the two-lane census
+   `m8/results/VARKA-612-refused.txt`; `python3 dev/varka_generated_merge.py --list` lists them)
+   fails until `dev/varka_regen_generated.sh --all` has run on the change. The sheet runs that
+   command before such a suite, or says the suite passes only after it. It does not write the
+   proof files of `sql/varka/proofs/`: those take
    `VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'`.
 2. **Asks only for what master lacks.** Before handing the sheet out, check each "add this file"
    and each edit it names against `origin/master`; drop or reword what is already there.
-3. **Leaves "merged as #n" to the lead.** The builder writes "built on `<branch>`, PR #<n> open"
-   once the pull request exists; the lead writes "merged as #<n>" at the merge.
+3. **Leaves "merged as #n" to the lead.** The builder writes "built on `<branch>`" and no pull
+   request number: the branch finds the pull request, and filling the number in later costs a
+   commit and a whole CI build. The lead writes "merged as #<n>" at the merge. An older sheet's
+   "PR #<n> open" is read the same way: the builder leaves it out.
 4. **Names every hand-kept list the change touches**, or says the list stays: the tables of
    `sql/varka/ADDING_AN_EXPRESSION.md` ("What a port touches") and `ADDING_AN_OPTION.md` (step
    5), and, for a new IR record, the suites that walk every node type
@@ -91,3 +96,22 @@ more (rule 9), so a sheet:
    -- <suite file>` prints nothing for a suite without it. Part 332c's builder met it only as a
    failed run of `VarkaYearMonthIntervalConformanceSuite`, once `YEAR TO MONTH` to `BIGINT` fused
    as a long kernel.
+10. **Writes its branch so `dev/varka_task_new.sh --part` reads it.** The script takes the first
+    line ``**Branch:** `varka-<part>-<topic>` `` and the clause after it, up to the next bold, `(`,
+    `;` or blank line. It refuses a clause that does not say `from master` (`master after
+    #1833`), or whose words after `after` are not part ids alone (`357b0`, `343b2a1 and 343L`;
+    not `after #1847 and 357b0 merged`), with "the sheet's base is ..., which this script cannot
+    check"; a sheet with no such line makes it ask for `--branch` and `--base` (parts 358f1, 357b1
+    and 345e). Other words after `from master` pass unchecked, so the clause is `from master` or
+    `from master after <part ids> merged`, and a wait on a pull request goes in the sheet's
+    waits, outside the branch line.
+    `dev/varka_task_new.sh <n> --part <part-id> --dry-run` shows what it read.
+11. **Reads another repository at `origin/main`.** A B0 line over `vfdlibm` fetches first and
+    reads `git -C <vfdlibm checkout> show origin/main:<path>`, never the local branch,
+    which can lag: part 357b1's B0 grep printed 0 on a local `main` four commits behind and 1 on
+    `origin/main`.
+12. **Plants on a copy, and caps what a planted failure prints.** A planted check copies the file
+    to the scratch directory, plants, runs, and copies it back (or runs after a commit); never
+    `git checkout -- <file>` on uncommitted work, which wipes the part's own edits with the plant
+    (part 710a's builder caught it). A test a plant should fail reports a few failing rows per
+    lane count, not all of them: JUnit's report cuts a long assertion message (part 358f1).

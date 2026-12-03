@@ -70,11 +70,22 @@ public final class VarkaDecimalLoadSuite extends VarkaDecimalLoadTables {
   }
 
   @Test
-  @DisplayName("a decimal column is refused off the long lane, past precision 18, and beside a "
-      + "long read of the same column")
+  @DisplayName("a decimal column is refused off the long and int lanes, past precision 18 (9 on "
+      + "the int lane), on the int lane in a kernel driven at the long lane, and beside a long "
+      + "read of the same column")
   void refusals() {
+    assertEquals(9, new DecimalColumn(0, LaneType.INT, 9).precision());
     assertThrows(IllegalArgumentException.class,
-        () -> new DecimalColumn(0, LaneType.INT, 9));
+        () -> new DecimalColumn(0, LaneType.INT, 10));
+    assertThrows(IllegalArgumentException.class,
+        () -> new DecimalColumn(0, LaneType.SHORT, 4));
+    var widened = List.<VarkaVectorIR>of(new IntArith(IntOp.ADD, Overflow.WRAP,
+        new VarkaVectorIR.WidenLane(new DecimalColumn(0, LaneType.INT, 9)),
+        new ColumnRef(1, LaneType.LONG)));
+    IllegalArgumentException offDrive = assertThrows(IllegalArgumentException.class,
+        () -> VarkaEmitterFixtures.emit(widened, 2, 0, VarkaMatrixRuns.BASE));
+    assertTrue(offDrive.getMessage().contains("on the int lane in a kernel driven at the"),
+        offDrive.getMessage());
     assertThrows(IllegalArgumentException.class,
         () -> new DecimalColumn(0, LaneType.LONG, 19));
     assertThrows(IllegalArgumentException.class,

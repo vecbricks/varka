@@ -97,10 +97,6 @@ public final class VarkaIntervalCompiler {
   private static final YearMonthIntervalType YEAR_INTERVAL = new YearMonthIntervalType(
       YearMonthIntervalType.YEAR(), YearMonthIntervalType.YEAR());
 
-  /** {@code INTERVAL MONTH}, the interval whose value is the month count unchanged. */
-  private static final YearMonthIntervalType MONTH_INTERVAL = new YearMonthIntervalType(
-      YearMonthIntervalType.MONTH(), YearMonthIntervalType.MONTH());
-
   private VarkaIntervalCompiler() {
   }
 
@@ -183,9 +179,9 @@ public final class VarkaIntervalCompiler {
                 literals, mark);
           };
       // `CAST(ymy AS INT)`, the inbound half of the YEAR unit: `yearMonthIntervalToInt` is
-      // `v / 12` for a YEAR end field, the same node `extract(YEAR FROM ym)` builds. Only a
-      // single-field interval casts to an integral type, so a YEAR end field is a YEAR-only
-      // interval.
+      // `v / 12` for a YEAR end field, the same node `extract(YEAR FROM ym)` builds. A YEAR end
+      // field is a YEAR-only interval; `YEAR TO MONTH` ends in MONTH, whose count is the int
+      // unchanged, the arm after this one.
       case Cast c when c.dataType().equals(DataTypes.IntegerType)
           && c.child().dataType() instanceof YearMonthIntervalType ym
           && ym.endField() == YearMonthIntervalType.YEAR() ->
@@ -197,8 +193,15 @@ public final class VarkaIntervalCompiler {
                 literals, mark);
           };
       case Cast c when c.dataType().equals(DataTypes.IntegerType)
-          && c.child().dataType().equals(MONTH_INTERVAL) ->
+          && c.child().dataType() instanceof YearMonthIntervalType ym
+          && ym.endField() == YearMonthIntervalType.MONTH() ->
           () -> VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
+      // The other casts between a year-month interval and an integral type: a TINYINT, SMALLINT
+      // or BIGINT to one, and one to TINYINT, SMALLINT or BIGINT (VARKA-332).
+      case Cast c when VarkaIntervalCastCompiler.claims(c)
+          && (c.dataType() instanceof YearMonthIntervalType
+              || c.child().dataType() instanceof YearMonthIntervalType) ->
+          () -> VarkaIntervalCastCompiler.compile(c, inputs, literals, sink);
       // Group A: the year-month interval algebra, on the int32 arithmetic nodes with an
       // interval-typed output. The int arms keep their `IntegerType` gate and these are siblings
       // rather than a widening of it, because int arithmetic is an int-typed concept and a
@@ -224,6 +227,8 @@ public final class VarkaIntervalCompiler {
       // engine, which raises each form's own error class.
       // The add, subtract, abs and product below are the forms measured slower than the row
       // path on the two-lane host (VARKA-612), so there a checked one declines (twoLaneMeasured).
+      // A quotient whose fraction's denominator is not a power of two declines in
+      // dayTimeDivide itself (VARKA-710).
       case Add a when a.dataType() instanceof DayTimeIntervalType -> () -> twoLaneMeasured(() ->
           dayTimeArith(IntOp.ADD, a.left(), a.right(), a, inputs, literals, sink), IntOp.ADD, a,
           literals, sink);
@@ -305,9 +310,10 @@ public final class VarkaIntervalCompiler {
    * The largest count of years whose months fit an int: {@code Int.MaxValue / 12}. Spark's
    * {@code intToYearMonthInterval} multiplies with {@code Math.multiplyExact}, so a year count
    * outside {@code [-MAX_YEARS, MAX_YEARS]} raises {@code CAST_OVERFLOW}; the bounds are
-   * symmetric because 12 does not divide {@code 2^31} (`VARKA-332.md` 0.5).
+   * symmetric because 12 does not divide {@code 2^31} (`VARKA-332.md` 0.5). It is public so
+   * that {@code casts.smt2}'s renderer, in another package, reads the bound the kernel uses.
    */
-  static final long MAX_YEARS = Integer.MAX_VALUE / 12;
+  public static final long MAX_YEARS = Integer.MAX_VALUE / 12;
 
   /**
    * {@code 12 * i} for {@code CAST(i AS INTERVAL YEAR)}: this family's arm, and the calendar
@@ -661,7 +667,9 @@ public final class VarkaIntervalCompiler {
    * an add or subtract whose check the range lattice took off wraps and stays fused; {@code abs}
    * and the product build theirs whatever the range. A decimal factor's product, {@code dt * 1.5},
    * and the divide, {@code dt / 1.5}, keep their operand's range guard under the half-up divide,
-   * which is not the product's own node: unmeasured, they fuse at both widths.
+   * which is not the product's own node: the product, unmeasured, fuses at both widths. A
+   * quotient whose fraction's denominator is not a power of two, {@code dt / 1.5} among them,
+   * declines in {@link #dayTimeDivide}, which does not ask this method (VARKA-710).
    */
   private static Optional<VarkaVectorIR> twoLaneMeasured(Supplier<Optional<VarkaVectorIR>> form,
       @Nullable IntOp op, Expression whole, VarkaSlotTable literals, DeclineSink sink) {
@@ -746,8 +754,12 @@ public final class VarkaIntervalCompiler {
    * is {@code LongMath.divide(micros, k, HALF_UP)}: {@code k = 0} raises on every row and
    * declines here, {@code k = 1} is the operand, a divisor of a day is
    * {@link VarkaNodeCompiler#halfUpDivLong}, exact over every long, and any other divisor
-   * declines naming row 30, whose constant division claims it. A decimal {@code k} is
-   * {@link #dayTimeByRatio} over {@code 1 / k}.
+   * declines naming row 30, whose constant division claims it. On a host whose 64-bit species
+   * have two lanes or fewer ({@link DeclineSink#declinesTwoLaneChecks}) a divisor, integral or
+   * decimal, whose fraction {@code 1 / k} in lowest terms has a denominator that is not a power
+   * of two declines with {@link VarkaKernelPlan#TWO_LANE_DAY_TIME_DIVIDE_REASON}: {@code dt / 24},
+   * {@code dt / 24.0} and {@code dt / 1.5} decline, {@code dt / 2} and {@code dt / 2.0} fuse
+   * (VARKA-710). A decimal {@code k} is {@link #dayTimeByRatio} over {@code 1 / k}.
    *
    * <p>A quotient that can leave the long declines, for {@code k = -1} and for a decimal whose
    * magnitude is under one: the batch a fused kernel declined would fall back to a projection
@@ -797,6 +809,19 @@ public final class VarkaIntervalCompiler {
       return sink.decline("day-time interval divisor under one in magnitude, or -1, gives a "
           + "quotient that can leave the long, and a declined batch's fallback would raise it "
           + "without its SQL context (VARKA-414)", m);
+    }
+    // A divisor whose fraction 1 / k, in lowest terms, has a denominator that is not a power
+    // of two makes halfUpDivLong divide by a long constant twice, by a day's odd part and by
+    // that denominator, and dt / 24 ran slower than the row path at two 64-bit lanes
+    // (VARKA-710), where dt * 1.5, which divides once, did not. The rule reads the fraction,
+    // not the literal's spelling: dt / 24.0 and dt / 1.5 (2 / 3) decline with dt / 24, and
+    // dt / 2 and dt / 2.0 stay fused. Only the quotient is declined: a decimal product whose
+    // fraction divides twice, dt * 0.2, is unmeasured and keeps fusing (VARKA-710.md 3.4).
+    if (sink.declinesTwoLaneChecks()) {
+      long[] fraction = dayTimeFraction(num, den);
+      if (fraction != null && Long.bitCount(fraction[1]) > 1) {
+        return sink.decline(VarkaKernelPlan.TWO_LANE_DAY_TIME_DIVIDE_REASON, m);
+      }
     }
     return dayTimeByRatio(m.interval(), num, den, m, inputs, literals, sink);
   }

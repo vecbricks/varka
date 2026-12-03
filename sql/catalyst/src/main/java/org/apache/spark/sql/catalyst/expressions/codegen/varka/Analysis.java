@@ -78,6 +78,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lea
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
@@ -1027,6 +1029,8 @@ final class Analysis {
         case BitCount n -> { }
         case MathUnary n -> { }
         case Fma n -> { }
+        case MathBinary n -> { }
+        case MathFinish n -> { }
         case RoundToIntegral n -> { }
         case RoundToScale n -> {
           if (VarkaScaleRoundingLowering.hasBand(n.scale())) {
@@ -1633,6 +1637,14 @@ final class Analysis {
         valueInputs |= 1L << c.ordinal();
       }
       case DecimalColumn c -> {
+        // The int arm loads the slots as long vectors of the int species' width and narrows them
+        // into one int vector (VARKA-347 2.3): a kernel driven at the int lane. In a kernel
+        // driven at the long lane its rows would sit in the low half of the int species, a load
+        // not built.
+        if (c.lane() == VarkaVectorIR.LaneType.INT && lane != Lane.INT) {
+          throw VarkaErrors.illegalArgument("a decimal column on the int lane in a kernel "
+              + "driven at the " + lane + " lane: " + VarkaVectorIR.canonical(c));
+        }
         registerInput(node, c.ordinal(), c.lane());
         decimalInputs |= 1L << c.ordinal();
         longDecimalInputs |= 1L << c.ordinal();
@@ -1706,8 +1718,9 @@ final class Analysis {
       case GuardedRange n -> {
         // At a narrow or the int lane the bounds have to be what the lane can compare against;
         // the long lane holds any bound. Refused here, where the tree is, rather than at the
-        // push, which would narrow a bound silently.
-        if (n.laneType() != VarkaVectorIR.LaneType.LONG) {
+        // push, which would narrow a bound silently. A floating lane's bounds are its own
+        // values, which the node's constructor checks.
+        if (n.laneType() != VarkaVectorIR.LaneType.LONG && !n.laneType().isFloating()) {
           Lane of = Lane.of(n.laneType());
           if (n.lo() < of.mostNegative() || n.hi() > of.mostPositive()) {
             String name = switch (n.laneType()) {
@@ -1784,6 +1797,10 @@ final class Analysis {
       case MathUnary n -> analyzeOp(node, false, n.child());
       // So does the fused multiply-add, over its three operands.
       case Fma n -> analyzeOp(node, false, n.a(), n.b(), n.c());
+      // And the two-operand call, over both.
+      case MathBinary n -> analyzeOp(node, false, n.left(), n.right());
+      // The finish, over its vector, its condition and its two call operands.
+      case MathFinish n -> analyzeOp(node, false, n.vector(), n.rare(), n.left(), n.right());
       case RoundToIntegral n -> analyzeOp(node, false, n.child());
       case RoundToScale n -> analyzeOp(node, false, n.child());
       case CanonicalFloat n -> analyzeOp(node, false, n.child());
@@ -1923,6 +1940,17 @@ final class Analysis {
   }
 
   /**
+   * Whether {@code child} is {@code node}'s finish condition, the one child of a {@code MathFinish}
+   * that is a condition by design. The test is identity, not {@code equals}: a record compares by
+   * value, so a vector or an operand equal in value to the condition must still be checked.
+   */
+  // Identity on purpose: the exempt child is that very node, not one equal to it in value.
+  @SuppressWarnings("ReferenceEquality")
+  private static boolean isFinishCondition(VarkaVectorIR node, VarkaVectorIR child) {
+    return node instanceof MathFinish f && child == f.rare();
+  }
+
+  /**
    * Common op bookkeeping. Value-typed children are checked against condition nodes here;
    * condition-typed children ({@code IfElse.cond}, the connectives') are enforced by the
    * record types themselves.
@@ -1946,7 +1974,8 @@ final class Analysis {
           && !(node instanceof CrossLane)
           && !(node instanceof BoolCompare) && !(node instanceof CondIf)
           && !(node instanceof BoolNullSafeEq) && !(node instanceof CondValue)
-          && !(node instanceof BoolOutput)) {
+          && !(node instanceof BoolOutput)
+          && !isFinishCondition(node, child)) {
         requireValue(child, "child of " + node.getClass().getSimpleName());
       }
       // A boolean output writes the output's two bitmaps itself, so it is a root or nothing.

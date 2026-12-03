@@ -18,7 +18,9 @@ arguments.
    branch touches (the engine for its tests; catalyst for its tests; catalyst and sql for
    catalyst's or the engine's main code or a build file; sql for `sql/core/src`) and `testOnly`,
    once, under the defaults, of the suites it adds or changes and of those the push check's R1
-   and R2 choose. Plain sbt runs them without the matrix runner's memory sanitizer and
+   and R2 choose, and, when it changes the coverage rows, of the per-row tests of
+   `VarkaCoverageCompositionFuzzSuite` (the full gate runs those too, as its step 4c).
+   Plain sbt runs them without the matrix runner's memory sanitizer and
    both-bodies check, which CI's runs keep. It regenerates nothing: when the branch changes an
    input of the generated files, it names `dev/varka_regen_generated.sh --all` as the command to
    run if CI's Build reports them stale, and the subject its commit takes so that the review
@@ -35,9 +37,9 @@ arguments.
    `VarkaEmitOption.java`, `VarkaEmitOptions.java` or `VarkaMatrixRuns.java` name (below). On
    success either mode stamps HEAD in `stamps/<worktree-dir>` and appends it, with the mode
    (`smoke`, `full`, `merge-only` or `tree-equal:<sha>`), to that file's `.history`.
-2. **Review.** `/code-review high` on the branch, one triaged fix round, then
-   `mark-reviewed.sh <worktree> high [findings-file]`, which stamps the reviewed HEAD. A fix
-   commit makes the gate's stamp stale, so gate again after it.
+2. **Review.** `/code-review high` on the branch, however small the diff, one triaged fix
+   round, then `mark-reviewed.sh <worktree> high [findings-file]`, which stamps the reviewed
+   HEAD. A fix commit makes the gate's stamp stale, so gate again after it.
 3. **Push.** `open-pr.sh` for a new pull request, `push-ci.sh` for a fix push with CI, and
    `push-no-ci.sh` for a push whose CI is not wanted yet. All three refuse a head without both
    stamps. `review-covers.sh` decides whether the review still covers HEAD: only merges and the

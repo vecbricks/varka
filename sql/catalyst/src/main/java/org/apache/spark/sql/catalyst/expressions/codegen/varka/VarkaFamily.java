@@ -98,10 +98,9 @@ public enum VarkaFamily {
       + " to smallint or bigint, a number cast to boolean and a boolean cast to a number"),
   /** {@code VarkaDecimalCastCompiler}, its condition arm reached from {@code compileCond}. */
   DECIMAL_CAST("decimal cast", "decimalCast", "the casts of a decimal of precision 18 or less to"
-      + " bigint and boolean, and into such a decimal from another,"
+      + " tinyint, smallint, int, bigint and boolean, and into such a decimal from another,"
       + " rounding half up where the scale drops (checked under ANSI, null on overflow under"
-      + " LEGACY and TRY); the casts to tinyint, smallint and int are claimed and decline, naming"
-      + " row 350's next part; the widening rescale between two decimals that type coercion puts"
+      + " LEGACY and TRY); the widening rescale between two decimals that type coercion puts"
       + " under a comparison is not the family's"),
   /** {@code VarkaRoundingCompiler}. */
   ROUNDING("rounding", "rounding", "rint over a double; floor, ceil and ceiling over bigint"
@@ -111,8 +110,9 @@ public enum VarkaFamily {
   MATH("math", "math", "the math functions over double operands (sin, cos, tan, asin, acos,"
       + " atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln,"
       + " log, log10, log1p, log2, pow, hypot and cbrt), each bit for bit Spark's unless"
-      + " spark.sql.codegen.varka.math.ulpContract.enabled is true; none fuses yet, and each"
-      + " declines naming the row of the plan that fuses it"),
+      + " spark.sql.codegen.varka.math.ulpContract.enabled is true; all fuse but atan2, asinh,"
+      + " acosh, atanh and hypot, each of which declines naming the row of the plan that fuses"
+      + " it"),
   /** {@code VarkaHashCompiler}. */
   HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
       + " double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or"

@@ -17,19 +17,19 @@ byte	double	TINYINT	DOUBLE	fused	fused	fused
 byte	dec	TINYINT	DECIMAL(10,2)	declined	declined	declined
 byte	dec	TINYINT	DECIMAL(30,4)	declined	declined	declined
 byte	dec	TINYINT	DECIMAL(20,0)	declined	declined	declined
-byte	ym	TINYINT	INTERVAL YEAR	declined	declined	declined
-byte	ym	TINYINT	INTERVAL YEAR TO MONTH	declined	declined	declined
-byte	ym	TINYINT	INTERVAL MONTH	declined	declined	declined
-byte	dt	TINYINT	INTERVAL DAY	declined	declined	declined
-byte	dt	TINYINT	INTERVAL DAY TO HOUR	declined	declined	declined
-byte	dt	TINYINT	INTERVAL DAY TO MINUTE	declined	declined	declined
-byte	dt	TINYINT	INTERVAL DAY TO SECOND	declined	declined	declined
-byte	dt	TINYINT	INTERVAL HOUR	declined	declined	declined
-byte	dt	TINYINT	INTERVAL HOUR TO MINUTE	declined	declined	declined
-byte	dt	TINYINT	INTERVAL HOUR TO SECOND	declined	declined	declined
-byte	dt	TINYINT	INTERVAL MINUTE	declined	declined	declined
-byte	dt	TINYINT	INTERVAL MINUTE TO SECOND	declined	declined	declined
-byte	dt	TINYINT	INTERVAL SECOND	declined	declined	declined
+byte	ym	TINYINT	INTERVAL YEAR	fused	fused	fused
+byte	ym	TINYINT	INTERVAL YEAR TO MONTH	fused	fused	fused
+byte	ym	TINYINT	INTERVAL MONTH	fused	fused	fused
+byte	dt	TINYINT	INTERVAL DAY	fused	fused	fused
+byte	dt	TINYINT	INTERVAL DAY TO HOUR	fused	fused	fused
+byte	dt	TINYINT	INTERVAL DAY TO MINUTE	fused	fused	fused
+byte	dt	TINYINT	INTERVAL DAY TO SECOND	fused	fused	fused
+byte	dt	TINYINT	INTERVAL HOUR	fused	fused	fused
+byte	dt	TINYINT	INTERVAL HOUR TO MINUTE	fused	fused	fused
+byte	dt	TINYINT	INTERVAL HOUR TO SECOND	fused	fused	fused
+byte	dt	TINYINT	INTERVAL MINUTE	fused	fused	fused
+byte	dt	TINYINT	INTERVAL MINUTE TO SECOND	fused	fused	fused
+byte	dt	TINYINT	INTERVAL SECOND	fused	fused	fused
 short	bool	SMALLINT	BOOLEAN	fused	fused	fused
 short	byte	SMALLINT	TINYINT	fused	fused	fused
 short	int	SMALLINT	INT	fused	fused	fused
@@ -39,19 +39,19 @@ short	double	SMALLINT	DOUBLE	fused	fused	fused
 short	dec	SMALLINT	DECIMAL(10,2)	declined	declined	declined
 short	dec	SMALLINT	DECIMAL(30,4)	declined	declined	declined
 short	dec	SMALLINT	DECIMAL(20,0)	declined	declined	declined
-short	ym	SMALLINT	INTERVAL YEAR	declined	declined	declined
-short	ym	SMALLINT	INTERVAL YEAR TO MONTH	declined	declined	declined
-short	ym	SMALLINT	INTERVAL MONTH	declined	declined	declined
-short	dt	SMALLINT	INTERVAL DAY	declined	declined	declined
-short	dt	SMALLINT	INTERVAL DAY TO HOUR	declined	declined	declined
-short	dt	SMALLINT	INTERVAL DAY TO MINUTE	declined	declined	declined
-short	dt	SMALLINT	INTERVAL DAY TO SECOND	declined	declined	declined
-short	dt	SMALLINT	INTERVAL HOUR	declined	declined	declined
-short	dt	SMALLINT	INTERVAL HOUR TO MINUTE	declined	declined	declined
-short	dt	SMALLINT	INTERVAL HOUR TO SECOND	declined	declined	declined
-short	dt	SMALLINT	INTERVAL MINUTE	declined	declined	declined
-short	dt	SMALLINT	INTERVAL MINUTE TO SECOND	declined	declined	declined
-short	dt	SMALLINT	INTERVAL SECOND	declined	declined	declined
+short	ym	SMALLINT	INTERVAL YEAR	fused	fused	fused
+short	ym	SMALLINT	INTERVAL YEAR TO MONTH	fused	fused	fused
+short	ym	SMALLINT	INTERVAL MONTH	fused	fused	fused
+short	dt	SMALLINT	INTERVAL DAY	fused	fused	fused
+short	dt	SMALLINT	INTERVAL DAY TO HOUR	fused	fused	fused
+short	dt	SMALLINT	INTERVAL DAY TO MINUTE	fused	fused	fused
+short	dt	SMALLINT	INTERVAL DAY TO SECOND	fused	fused	fused
+short	dt	SMALLINT	INTERVAL HOUR	fused	fused	fused
+short	dt	SMALLINT	INTERVAL HOUR TO MINUTE	fused	fused	fused
+short	dt	SMALLINT	INTERVAL HOUR TO SECOND	fused	fused	fused
+short	dt	SMALLINT	INTERVAL MINUTE	fused	fused	fused
+short	dt	SMALLINT	INTERVAL MINUTE TO SECOND	fused	fused	fused
+short	dt	SMALLINT	INTERVAL SECOND	fused	fused	fused
 int	bool	INT	BOOLEAN	fused	fused	fused
 int	byte	INT	TINYINT	fused	fused	fused
 int	short	INT	SMALLINT	fused	fused	fused
@@ -64,38 +64,38 @@ int	dec	INT	DECIMAL(20,0)	declined	declined	declined
 int	ym	INT	INTERVAL YEAR	fused	fused	fused
 int	ym	INT	INTERVAL YEAR TO MONTH	fused	fused	fused
 int	ym	INT	INTERVAL MONTH	fused	fused	fused
-int	dt	INT	INTERVAL DAY	declined	declined	declined
-int	dt	INT	INTERVAL DAY TO HOUR	declined	declined	declined
-int	dt	INT	INTERVAL DAY TO MINUTE	declined	declined	declined
-int	dt	INT	INTERVAL DAY TO SECOND	declined	declined	declined
-int	dt	INT	INTERVAL HOUR	declined	declined	declined
-int	dt	INT	INTERVAL HOUR TO MINUTE	declined	declined	declined
-int	dt	INT	INTERVAL HOUR TO SECOND	declined	declined	declined
-int	dt	INT	INTERVAL MINUTE	declined	declined	declined
-int	dt	INT	INTERVAL MINUTE TO SECOND	declined	declined	declined
-int	dt	INT	INTERVAL SECOND	declined	declined	declined
+int	dt	INT	INTERVAL DAY	fused	fused	fused
+int	dt	INT	INTERVAL DAY TO HOUR	fused	fused	fused
+int	dt	INT	INTERVAL DAY TO MINUTE	fused	fused	fused
+int	dt	INT	INTERVAL DAY TO SECOND	fused	fused	fused
+int	dt	INT	INTERVAL HOUR	fused	fused	fused
+int	dt	INT	INTERVAL HOUR TO MINUTE	fused	fused	fused
+int	dt	INT	INTERVAL HOUR TO SECOND	fused	fused	fused
+int	dt	INT	INTERVAL MINUTE	fused	fused	fused
+int	dt	INT	INTERVAL MINUTE TO SECOND	fused	fused	fused
+int	dt	INT	INTERVAL SECOND	fused	fused	fused
 bigint	bool	BIGINT	BOOLEAN	fused	fused	fused
 bigint	byte	BIGINT	TINYINT	fused	fused	fused
 bigint	short	BIGINT	SMALLINT	fused	fused	fused
 bigint	int	BIGINT	INT	fused	fused	fused
-bigint	float	BIGINT	FLOAT	declined	declined	declined
-bigint	double	BIGINT	DOUBLE	declined	declined	declined
+bigint	float	BIGINT	FLOAT	fused	fused	fused
+bigint	double	BIGINT	DOUBLE	fused	fused	fused
 bigint	dec	BIGINT	DECIMAL(10,2)	declined	declined	declined
 bigint	dec	BIGINT	DECIMAL(30,4)	fused	fused	fused
 bigint	dec	BIGINT	DECIMAL(20,0)	fused	fused	fused
-bigint	ym	BIGINT	INTERVAL YEAR	declined	declined	declined
-bigint	ym	BIGINT	INTERVAL YEAR TO MONTH	declined	declined	declined
-bigint	ym	BIGINT	INTERVAL MONTH	declined	declined	declined
-bigint	dt	BIGINT	INTERVAL DAY	declined	declined	declined
-bigint	dt	BIGINT	INTERVAL DAY TO HOUR	declined	declined	declined
-bigint	dt	BIGINT	INTERVAL DAY TO MINUTE	declined	declined	declined
-bigint	dt	BIGINT	INTERVAL DAY TO SECOND	declined	declined	declined
-bigint	dt	BIGINT	INTERVAL HOUR	declined	declined	declined
-bigint	dt	BIGINT	INTERVAL HOUR TO MINUTE	declined	declined	declined
-bigint	dt	BIGINT	INTERVAL HOUR TO SECOND	declined	declined	declined
-bigint	dt	BIGINT	INTERVAL MINUTE	declined	declined	declined
-bigint	dt	BIGINT	INTERVAL MINUTE TO SECOND	declined	declined	declined
-bigint	dt	BIGINT	INTERVAL SECOND	declined	declined	declined
+bigint	ym	BIGINT	INTERVAL YEAR	fused	fused	fused
+bigint	ym	BIGINT	INTERVAL YEAR TO MONTH	fused	fused	fused
+bigint	ym	BIGINT	INTERVAL MONTH	fused	fused	fused
+bigint	dt	BIGINT	INTERVAL DAY	fused	fused	fused
+bigint	dt	BIGINT	INTERVAL DAY TO HOUR	fused	fused	fused
+bigint	dt	BIGINT	INTERVAL DAY TO MINUTE	fused	fused	fused
+bigint	dt	BIGINT	INTERVAL DAY TO SECOND	fused	fused	fused
+bigint	dt	BIGINT	INTERVAL HOUR	fused	fused	fused
+bigint	dt	BIGINT	INTERVAL HOUR TO MINUTE	fused	fused	fused
+bigint	dt	BIGINT	INTERVAL HOUR TO SECOND	fused	fused	fused
+bigint	dt	BIGINT	INTERVAL MINUTE	fused	fused	fused
+bigint	dt	BIGINT	INTERVAL MINUTE TO SECOND	fused	fused	fused
+bigint	dt	BIGINT	INTERVAL SECOND	fused	fused	fused
 float	bool	FLOAT	BOOLEAN	fused	fused	fused
 float	byte	FLOAT	TINYINT	declined	declined	declined
 float	short	FLOAT	SMALLINT	declined	declined	declined
@@ -117,13 +117,13 @@ double	dec	DOUBLE	DECIMAL(20,0)	declined	declined	declined
 dec	bool	DECIMAL(10,2)	BOOLEAN	fused	fused	fused
 dec	bool	DECIMAL(30,4)	BOOLEAN	declined	declined	declined
 dec	bool	DECIMAL(20,0)	BOOLEAN	declined	declined	declined
-dec	byte	DECIMAL(10,2)	TINYINT	declined	declined	declined
+dec	byte	DECIMAL(10,2)	TINYINT	fused	fused	fused
 dec	byte	DECIMAL(30,4)	TINYINT	declined	declined	declined
 dec	byte	DECIMAL(20,0)	TINYINT	declined	declined	declined
-dec	short	DECIMAL(10,2)	SMALLINT	declined	declined	declined
+dec	short	DECIMAL(10,2)	SMALLINT	fused	fused	fused
 dec	short	DECIMAL(30,4)	SMALLINT	declined	declined	declined
 dec	short	DECIMAL(20,0)	SMALLINT	declined	declined	declined
-dec	int	DECIMAL(10,2)	INT	declined	declined	declined
+dec	int	DECIMAL(10,2)	INT	fused	fused	fused
 dec	int	DECIMAL(30,4)	INT	declined	declined	declined
 dec	int	DECIMAL(20,0)	INT	declined	declined	declined
 dec	bigint	DECIMAL(10,2)	BIGINT	fused	fused	fused
@@ -225,18 +225,18 @@ time	time	TIME(3)	TIME(0)	declined	declined	declined
 time	time	TIME(3)	TIME(6)	fused	fused	fused
 time	time	TIME(6)	TIME(0)	declined	declined	declined
 time	time	TIME(6)	TIME(3)	declined	declined	declined
-ym	byte	INTERVAL YEAR	TINYINT	declined	declined	declined
-ym	byte	INTERVAL YEAR TO MONTH	TINYINT	declined	declined	declined
-ym	byte	INTERVAL MONTH	TINYINT	declined	declined	declined
-ym	short	INTERVAL YEAR	SMALLINT	declined	declined	declined
-ym	short	INTERVAL YEAR TO MONTH	SMALLINT	declined	declined	declined
-ym	short	INTERVAL MONTH	SMALLINT	declined	declined	declined
+ym	byte	INTERVAL YEAR	TINYINT	fused	fused	fused
+ym	byte	INTERVAL YEAR TO MONTH	TINYINT	fused	fused	fused
+ym	byte	INTERVAL MONTH	TINYINT	fused	fused	fused
+ym	short	INTERVAL YEAR	SMALLINT	fused	fused	fused
+ym	short	INTERVAL YEAR TO MONTH	SMALLINT	fused	fused	fused
+ym	short	INTERVAL MONTH	SMALLINT	fused	fused	fused
 ym	int	INTERVAL YEAR	INT	fused	fused	fused
-ym	int	INTERVAL YEAR TO MONTH	INT	declined	declined	declined
+ym	int	INTERVAL YEAR TO MONTH	INT	fused	fused	fused
 ym	int	INTERVAL MONTH	INT	fused	fused	fused
-ym	bigint	INTERVAL YEAR	BIGINT	declined	declined	declined
-ym	bigint	INTERVAL YEAR TO MONTH	BIGINT	declined	declined	declined
-ym	bigint	INTERVAL MONTH	BIGINT	declined	declined	declined
+ym	bigint	INTERVAL YEAR	BIGINT	fused	fused	fused
+ym	bigint	INTERVAL YEAR TO MONTH	BIGINT	fused	fused	fused
+ym	bigint	INTERVAL MONTH	BIGINT	fused	fused	fused
 ym	dec	INTERVAL YEAR	DECIMAL(10,2)	declined	declined	declined
 ym	dec	INTERVAL YEAR	DECIMAL(30,4)	declined	declined	declined
 ym	dec	INTERVAL YEAR	DECIMAL(20,0)	declined	declined	declined
@@ -252,36 +252,36 @@ ym	ym	INTERVAL YEAR TO MONTH	INTERVAL YEAR	fused	fused	fused
 ym	ym	INTERVAL YEAR TO MONTH	INTERVAL MONTH	fused	fused	fused
 ym	ym	INTERVAL MONTH	INTERVAL YEAR	fused	fused	fused
 ym	ym	INTERVAL MONTH	INTERVAL YEAR TO MONTH	fused	fused	fused
-dt	byte	INTERVAL DAY	TINYINT	declined	declined	declined
-dt	byte	INTERVAL DAY TO HOUR	TINYINT	declined	declined	declined
-dt	byte	INTERVAL DAY TO MINUTE	TINYINT	declined	declined	declined
-dt	byte	INTERVAL DAY TO SECOND	TINYINT	declined	declined	declined
-dt	byte	INTERVAL HOUR	TINYINT	declined	declined	declined
-dt	byte	INTERVAL HOUR TO MINUTE	TINYINT	declined	declined	declined
-dt	byte	INTERVAL HOUR TO SECOND	TINYINT	declined	declined	declined
-dt	byte	INTERVAL MINUTE	TINYINT	declined	declined	declined
-dt	byte	INTERVAL MINUTE TO SECOND	TINYINT	declined	declined	declined
-dt	byte	INTERVAL SECOND	TINYINT	declined	declined	declined
-dt	short	INTERVAL DAY	SMALLINT	declined	declined	declined
-dt	short	INTERVAL DAY TO HOUR	SMALLINT	declined	declined	declined
-dt	short	INTERVAL DAY TO MINUTE	SMALLINT	declined	declined	declined
-dt	short	INTERVAL DAY TO SECOND	SMALLINT	declined	declined	declined
-dt	short	INTERVAL HOUR	SMALLINT	declined	declined	declined
-dt	short	INTERVAL HOUR TO MINUTE	SMALLINT	declined	declined	declined
-dt	short	INTERVAL HOUR TO SECOND	SMALLINT	declined	declined	declined
-dt	short	INTERVAL MINUTE	SMALLINT	declined	declined	declined
-dt	short	INTERVAL MINUTE TO SECOND	SMALLINT	declined	declined	declined
-dt	short	INTERVAL SECOND	SMALLINT	declined	declined	declined
-dt	int	INTERVAL DAY	INT	declined	declined	declined
-dt	int	INTERVAL DAY TO HOUR	INT	declined	declined	declined
-dt	int	INTERVAL DAY TO MINUTE	INT	declined	declined	declined
-dt	int	INTERVAL DAY TO SECOND	INT	declined	declined	declined
-dt	int	INTERVAL HOUR	INT	declined	declined	declined
-dt	int	INTERVAL HOUR TO MINUTE	INT	declined	declined	declined
-dt	int	INTERVAL HOUR TO SECOND	INT	declined	declined	declined
-dt	int	INTERVAL MINUTE	INT	declined	declined	declined
-dt	int	INTERVAL MINUTE TO SECOND	INT	declined	declined	declined
-dt	int	INTERVAL SECOND	INT	declined	declined	declined
+dt	byte	INTERVAL DAY	TINYINT	fused	fused	fused
+dt	byte	INTERVAL DAY TO HOUR	TINYINT	fused	fused	fused
+dt	byte	INTERVAL DAY TO MINUTE	TINYINT	fused	fused	fused
+dt	byte	INTERVAL DAY TO SECOND	TINYINT	fused	fused	fused
+dt	byte	INTERVAL HOUR	TINYINT	fused	fused	fused
+dt	byte	INTERVAL HOUR TO MINUTE	TINYINT	fused	fused	fused
+dt	byte	INTERVAL HOUR TO SECOND	TINYINT	fused	fused	fused
+dt	byte	INTERVAL MINUTE	TINYINT	fused	fused	fused
+dt	byte	INTERVAL MINUTE TO SECOND	TINYINT	fused	fused	fused
+dt	byte	INTERVAL SECOND	TINYINT	fused	fused	fused
+dt	short	INTERVAL DAY	SMALLINT	fused	fused	fused
+dt	short	INTERVAL DAY TO HOUR	SMALLINT	fused	fused	fused
+dt	short	INTERVAL DAY TO MINUTE	SMALLINT	fused	fused	fused
+dt	short	INTERVAL DAY TO SECOND	SMALLINT	fused	fused	fused
+dt	short	INTERVAL HOUR	SMALLINT	fused	fused	fused
+dt	short	INTERVAL HOUR TO MINUTE	SMALLINT	fused	fused	fused
+dt	short	INTERVAL HOUR TO SECOND	SMALLINT	fused	fused	fused
+dt	short	INTERVAL MINUTE	SMALLINT	fused	fused	fused
+dt	short	INTERVAL MINUTE TO SECOND	SMALLINT	fused	fused	fused
+dt	short	INTERVAL SECOND	SMALLINT	fused	fused	fused
+dt	int	INTERVAL DAY	INT	fused	fused	fused
+dt	int	INTERVAL DAY TO HOUR	INT	fused	fused	fused
+dt	int	INTERVAL DAY TO MINUTE	INT	fused	fused	fused
+dt	int	INTERVAL DAY TO SECOND	INT	fused	fused	fused
+dt	int	INTERVAL HOUR	INT	fused	fused	fused
+dt	int	INTERVAL HOUR TO MINUTE	INT	fused	fused	fused
+dt	int	INTERVAL HOUR TO SECOND	INT	fused	fused	fused
+dt	int	INTERVAL MINUTE	INT	fused	fused	fused
+dt	int	INTERVAL MINUTE TO SECOND	INT	fused	fused	fused
+dt	int	INTERVAL SECOND	INT	fused	fused	fused
 dt	bigint	INTERVAL DAY	BIGINT	fused	fused	fused
 dt	bigint	INTERVAL DAY TO HOUR	BIGINT	fused	fused	fused
 dt	bigint	INTERVAL DAY TO MINUTE	BIGINT	fused	fused	fused

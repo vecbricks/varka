@@ -181,6 +181,10 @@ public final class VarkaReference {
       case MathUnary n -> map(n.child(), row, isNull, lits,
           v -> Float.floatToRawIntBits(mathFloat(n.fn(), Float.intBitsToFloat(v))));
       case Fma n -> floatFma(n, row, isNull, lits);
+      case MathBinary n -> throw VarkaErrors.illegalArgument(
+          n.fn() + " takes DOUBLE operands only, which are no int-lane value");
+      case MathFinish n -> throw VarkaErrors.illegalArgument(
+          "a finish of " + n.fn() + " takes DOUBLE operands only, which are no int-lane value");
       case RoundToIntegral n -> throw VarkaErrors.illegalArgument(
           "a rounding takes a double child, which is no int-lane value: " + n);
       case RoundToScale n -> throw VarkaErrors.illegalArgument(
@@ -368,9 +372,28 @@ public final class VarkaReference {
         : OptionalInt.of((int) exact);
   }
 
-  /** Whether {@code g} nulls a lane holding {@code v}: a {@code NULL} guard, and outside. */
+  /**
+   * Whether {@code g} nulls a lane holding {@code v}: a {@code NULL} guard, and outside. At a
+   * floating lane {@code v} is the lane's bits and the bounds its values, compared by IEEE, so a
+   * NaN is outside.
+   */
   private static boolean nulls(GuardedRange g, long v) {
-    return g.mode() == Overflow.NULL && (v < g.lo() || v > g.hi());
+    return g.mode() == Overflow.NULL && outside(g, v);
+  }
+
+  /** Whether {@code v}, a row of {@code g}'s child's lane, is outside {@code g}'s bounds. */
+  static boolean outside(GuardedRange g, long v) {
+    return switch (g.laneType()) {
+      case FLOAT -> {
+        float f = Float.intBitsToFloat((int) v);
+        yield !(f >= g.loValue() && f <= g.hiValue());
+      }
+      case DOUBLE -> {
+        double d = Double.longBitsToDouble(v);
+        yield !(d >= g.loValue() && d <= g.hiValue());
+      }
+      case BYTE, SHORT, INT, LONG -> v < g.lo() || v > g.hi();
+    };
   }
 
   private static long laneMin(LaneType lane) {
@@ -555,6 +578,24 @@ public final class VarkaReference {
             mathDouble(n.fn(), Double.longBitsToDouble(c.getAsLong()))));
       }
       case Fma n -> doubleFma(n, row, isNull, lits);
+      case MathBinary n -> {
+        var l = longValue(n.left(), row, isNull, lits);
+        if (l.isEmpty()) {
+          yield l;
+        }
+        var r = longValue(n.right(), row, isNull, lits);
+        yield r.isEmpty() ? r : OptionalLong.of(Double.doubleToRawLongBits(mathDouble2(n.fn(),
+            Double.longBitsToDouble(l.getAsLong()), Double.longBitsToDouble(r.getAsLong()))));
+      }
+      // A null vector lane is null; where the condition holds, the call's answer, else the
+      // vector's own lane (VarkaVectorIR.MathFinish).
+      case MathFinish n -> {
+        var v = longValue(n.vector(), row, isNull, lits);
+        if (v.isEmpty() || !longCond(n.rare(), row, isNull, lits).isTrue()) {
+          yield v;
+        }
+        yield longValue(new MathBinary(n.fn(), n.left(), n.right()), row, isNull, lits);
+      }
       // StrictMath's rint, never the lowering's construction, so the reference stays independent
       // of the code it checks, and the canonical NaN for a NaN, as Spark's MathUtils.rint.
       case RoundToIntegral n -> {
@@ -877,7 +918,7 @@ public final class VarkaReference {
 
   /**
    * {@code fn} as Spark's generated code computes it: {@code java.lang.Math}'s method, which for
-   * {@code asin}, {@code acos} and {@code atan} is {@code StrictMath}'s on every host, and
+   * {@code asin}, {@code acos} and {@code atan} is {@code StrictMath}'s on JDK 25, and
    * {@code StrictMath}'s for the exponentials and logarithms, which Spark's code calls. Called by
    * name here, never by the class a lowering names, so a lowering calling the wrong class is
    * caught.
@@ -897,6 +938,22 @@ public final class VarkaReference {
       case LOG10 -> StrictMath.log10(v);
       case LOG1P -> StrictMath.log1p(v);
       case CBRT -> Math.cbrt(v);
+      case SINH -> Math.sinh(v);
+      case COSH -> Math.cosh(v);
+      case TANH -> Math.tanh(v);
+      case POW -> throw VarkaErrors.illegalArgument(fn + " takes two operands");
+    };
+  }
+
+  /**
+   * A two-operand {@code fn} as Spark's generated code computes it: {@code StrictMath.pow}.
+   * Called by name, as {@link #mathDouble} is.
+   */
+  private static double mathDouble2(MathFn fn, double x, double y) {
+    return switch (fn) {
+      case POW -> StrictMath.pow(x, y);
+      case SQRT, SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT, SINH, COSH,
+           TANH -> throw VarkaErrors.illegalArgument(fn + " takes one operand");
     };
   }
 
@@ -904,7 +961,8 @@ public final class VarkaReference {
   private static float mathFloat(MathFn fn, float v) {
     return switch (fn) {
       case SQRT -> (float) Math.sqrt(v);
-      case SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT ->
+      case SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT, SINH, COSH,
+           TANH, POW ->
           throw VarkaErrors.illegalArgument(fn + " takes a DOUBLE operand only");
     };
   }

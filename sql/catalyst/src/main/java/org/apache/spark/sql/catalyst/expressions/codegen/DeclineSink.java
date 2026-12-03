@@ -70,8 +70,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lit
  * {@code input[1, int, true]}; the child's attributes go back in before the text is kept, so a
  * reason reads in the query's own column names.
  *
- * <p>It also carries the compile options the arms read - {@code rangeSets} and the two fault
- * injectors, {@link #floatingFault} and {@link #intervalFault} - for the same reason as the long
+ * <p>It also carries the compile options the arms read - {@code rangeSets}, the two fault
+ * injectors, {@link #floatingFault} and {@link #intervalFault}, and the options a math port is
+ * chosen and budgeted under, {@link #options} - for the same reason as the long
  * table: every arm already has the sink in hand. A fault travels this way rather than as a
  * JVM-wide static, so a compile under one keys apart from a clean compile and no other compile
  * in the process sees it (VARKA-548); and, for the same reason, the families the session has
@@ -93,6 +94,7 @@ final class DeclineSink {
   }
 
   private final Seq<Attribute> childOutput;
+  private final VarkaEmitOptions options;
   private final boolean rangeSets;
   private final FloatingFault floatingFault;
   private final IntervalFault intervalFault;
@@ -126,11 +128,14 @@ final class DeclineSink {
 
   /**
    * A projection's sink under the session's admission settings: its families off, and whether a
-   * checked {@code BIGINT} operation and the measured day-time interval arithmetic decline on a
-   * host whose 64-bit species have two lanes ({@link #declinesTwoLaneChecks}).
+   * checked {@code BIGINT} operation, the measured day-time interval arithmetic and the forms of
+   * VARKA-710 (a day-time interval divided by a literal whose reciprocal's denominator is not a
+   * power of two, {@code make_timestamp_ntz} over a date that is not a literal) decline on a host
+   * whose 64-bit species have two lanes ({@link #declinesTwoLaneChecks}).
    */
   DeclineSink(Seq<Attribute> childOutput, VarkaEmitOptions options, VarkaAdmission admission) {
     this.childOutput = childOutput;
+    this.options = options;
     this.rangeSets = options.rangeSets();
     this.floatingFault = options.floatingFault();
     this.intervalFault = options.intervalFault();
@@ -140,6 +145,15 @@ final class DeclineSink {
 
   boolean rangeSets() {
     return rangeSets;
+  }
+
+  /**
+   * The options the compile runs under: the math compiler reads a port's flag
+   * ({@code mathPortSinh}, {@code mathPortCosh}) and checks the port's tree against the budgets
+   * they set.
+   */
+  VarkaEmitOptions options() {
+    return options;
   }
 
   /** The floating arithmetic's fault injector the compile runs under (VARKA-548). */
@@ -154,13 +168,27 @@ final class DeclineSink {
 
   /**
    * Whether a checked {@code BIGINT} operation - one that raises or nulls on overflow - and the
-   * checked day-time interval arithmetic measured slower there (VARKA-612) decline, on an x86
-   * host whose 64-bit species have two lanes or fewer (VARKA-104, the setting row 503 keys its
-   * filter refusal on). Its overflow test is a long-lane mask, which C2 does not lower
+   * checked day-time interval arithmetic measured slower there (VARKA-612) decline, with the
+   * forms of VARKA-710 (a day-time interval divided by a literal whose reciprocal's denominator
+   * is not a power of two, {@code make_timestamp_ntz} over a date that is not a literal), on an
+   * x86 host whose 64-bit species have two lanes or fewer (VARKA-104, the setting row 503 keys
+   * its filter refusal on). A check's overflow test is a long-lane mask, which C2 does not lower
    * there, so the kernel would run the Vector API's Java fallback; a wrapping operation, a check
    * the range lattice took off and the bit operations make no such mask and stay fused.
    */
   boolean declinesTwoLaneChecks() {
+    return declinesTwoLaneChecks;
+  }
+
+  /**
+   * Whether the session resolved that its host runs every 64-bit mask as the Vector API's Java
+   * fallback, x86 at two 64-bit lanes or fewer ({@code VarkaKernelPlan.twoLaneMasksFallBack}),
+   * the reading {@link #declinesTwoLaneChecks} keys on. The session's setting, whose default is
+   * the host's fact, may override it. A math port's blends are such masks, so the compiler
+   * keeps a function's per-lane call there (VARKA-636). The same admission travels with the plan
+   * to every compile of it, so each builds the same form.
+   */
+  boolean twoLaneMasksFallBack() {
     return declinesTwoLaneChecks;
   }
 

@@ -376,13 +376,21 @@ jobs:
             || { cat target/varka-bins/plan.txt; exit 1; }
         fi
         cat target/varka-bins/plan.txt | tee -a "$GITHUB_STEP_SUMMARY"
-        echo "first=$(jq -c .first target/varka-bins/plan.json)" >> "$GITHUB_OUTPUT"
-        echo "rest=$(jq -c .rest target/varka-bins/plan.json)" >> "$GITHUB_OUTPUT"
+        echo "first=$(jq -c '[.first[] | del(.units)]' target/varka-bins/plan.json)" \
+          >> "$GITHUB_OUTPUT"
+        echo "rest=$(jq -c '[.rest[] | del(.units)]' target/varka-bins/plan.json)" \
+          >> "$GITHUB_OUTPUT"
     # Every entry of the test classpath, the build's class directories and the dependencies' jars
     # alike, archived at its absolute path, which is the same on every runner, with the classpath
-    # and JVM options the bins read.
+    # and JVM options the bins read, and the plan, which each bin reads its units from. The
+    # units stay out of the job's outputs, which GitHub caps at 1 MiB: run 46207272498's 4,245
+    # units broke the cap, where a list's bins without them, at most 256, take about 20 kB. The
+    # plan is appended here, not by the archive script, so that with `pr` the pull request's
+    # script need not know it; every version of `unpack` extracts it into the build directory.
     - name: Archive the classpath
-      run: ./dev/varka_matrix_archive.sh pack target/varka-matrix target/varka-build.tar
+      run: |
+        ./dev/varka_matrix_archive.sh pack target/varka-matrix target/varka-build.tar
+        tar -rPf target/varka-build.tar -C target/varka-bins plan.json
     - name: Upload the classpath
       uses: actions/upload-artifact@v4
       with:
@@ -525,7 +533,6 @@ jobs:
     # and never by a pattern. dev/varka_bin_units_test.py runs this text.
     - name: Run this bin's units
       env:
-        UNITS: ${{ matrix.units }}
         BIN: ${{ matrix.bin }}
         REACH: ${{ matrix.reach }}
         PLAN_SECONDS: ${{ matrix.seconds }}
@@ -533,6 +540,23 @@ jobs:
         DEADLINE_FLOOR: '1920'
         GRACE: '30'
       run: |
+        # The bin's units, one line each, from the plan the classpath's archive carries, in Python,
+        # which both the x86 and the Arm runner images have. A plan that lists the bin other than
+        # once with units fails the step with a setup record, which the report prints.
+        plan=target/varka-matrix/plan.json
+        if ! UNITS=$(python3 -c 'import json, sys
+        plan = json.load(open(sys.argv[1]))
+        mine = [b["units"] for b in plan["first"] + plan["rest"] if b["bin"] == sys.argv[2]]
+        if len(mine) != 1 or not mine[0]:
+            sys.exit(f"{len(mine)} entries for the bin, or no units")
+        print(mine[0])
+        ' "$plan" "$BIN" 2>&1); then
+          why="$BIN plan: no units read from $plan: ${UNITS##*$'\n'}"
+          mkdir -p "target/varka-units/$BIN/$BIN-setup"
+          echo "$why, not run" >> "target/varka-units/$BIN/$BIN-setup/retries.txt"
+          echo "::error::$why"
+          exit 1
+        fi
         out=target/varka-units/$BIN
         strag=$out/$BIN-straggler
         mkdir -p "$out"

@@ -37,9 +37,10 @@ object VarkaCoverageRows {
   private val booleanColumn = "\\bb2?\\b".r
 
   /**
-   * Whether an executable row reads one of the table's BOOLEAN columns, `b` or `b2`. The fuzzers
-   * that draw int columns leave these rows out: a boolean input is a bitmap their batches and
-   * oracles do not build.
+   * Whether an executable row reads one of the table's BOOLEAN columns, `b` or `b2`. The
+   * composition fuzzer (`VarkaCoverageCompositionFuzzSuite`) leaves these rows out: a boolean
+   * input is a bitmap its batches and oracles do not build (drawing them there is VARKA-352's
+   * step 2c).
    */
   def readsBoolean(executable: String): Boolean = booleanColumn.findFirstIn(executable).isDefined
 
@@ -47,9 +48,9 @@ object VarkaCoverageRows {
 
   /**
    * Whether an executable row reads one of the table's narrow columns, `y1` and `y2` (TINYINT) or
-   * `s1` and `s2` (SMALLINT, VARKA-329). The fuzzers that draw int and long columns leave these
-   * rows out for {@link #readsBoolean}'s reason and one more: a narrow column is one or two bytes
-   * a row, which their batches and oracles do not build. Drawing the narrow types is VARKA-352's.
+   * `s1` and `s2` (SMALLINT, VARKA-329). The composition fuzzer leaves these rows out for
+   * {@link #readsBoolean}'s reason and one more: a narrow column is one or two bytes a row, which
+   * its batches and oracles do not build; the Spark-level fuzzer draws them (VARKA-352).
    */
   def readsNarrow(executable: String): Boolean = narrowColumn.findFirstIn(executable).isDefined
 
@@ -66,9 +67,11 @@ object VarkaCoverageRows {
   def readsDecimal(executable: String): Boolean = decimalColumn.findFirstIn(executable).isDefined
 
   /**
-   * A filter the composition fuzzer applies to the coverage rows: `name` says what a row it leaves
-   * out reads, `owedBy` the plan row whose work draws such rows (`None` when no row owes it, which
-   * the fuzzer's accounting test fails on), and `reads` whether an executable row is left out.
+   * A filter the composition fuzzer's kernel tests and forced-decline check apply to the coverage
+   * rows (its random projections and conjunctions draw the rows it leaves out): `name` says what
+   * a row it leaves out reads, `owedBy` the plan row whose work draws such rows (`None` when no
+   * row owes it, which the fuzzer's accounting test fails on), and `reads` whether an executable
+   * row is left out.
    */
   case class Filter(name: String, owedBy: Option[String], reads: String => Boolean)
 

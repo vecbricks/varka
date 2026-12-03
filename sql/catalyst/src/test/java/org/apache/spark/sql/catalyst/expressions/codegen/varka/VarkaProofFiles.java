@@ -271,7 +271,12 @@ final class VarkaProofFiles {
       // 5^k (VARKA-350): the coverage rows' k = 2, 7 and 9.
       25L,
       78_125L,
-      1_953_125L);
+      1_953_125L,
+      // time_bucket's divisions (VARKA-339): a 15-minute width's remainder of the time of day,
+      // 30 days' division of the day, and a seven-hour width's under its window.
+      15 * DateTimeConstants.MICROS_PER_MINUTE,
+      30L,
+      7 * DateTimeConstants.MICROS_PER_HOUR);
 
   /**
    * The divisors of {@link #LONG_DIVISORS} that only the day split divides by: their dividend is
@@ -376,6 +381,7 @@ final class VarkaProofFiles {
     }
     floorDivDay(out);
     truncDivDay(out);
+    timeBucket(out);
     return out.toString();
   }
 
@@ -479,6 +485,87 @@ final class VarkaProofFiles {
         magnitude);
     magnitude.add("(assert (not (= x " + lit(Long.MIN_VALUE) + ")))");
     check(out, "and Long.MIN_VALUE is the only long where it differs", "unsat", magnitude);
+  }
+
+  /**
+   * {@code time_bucket}'s remainder {@code r = floorMod(x, b)} of the difference {@code x} of an
+   * NTZ count and the origin, in the three forms {@code VarkaTimeCompiler.bucketStart} builds
+   * (VARKA-339, {@code VARKA-339.md} 2.5), each at sample widths (15 minutes, seven hours, and
+   * 7, 30 and 365 days) and the integer identity only; the divisions are exact by the sections'
+   * above where the width's divisor is in {@code LONG_DIVISORS}, and by {@code ConstDivide}'s
+   * bound otherwise. A width that divides a day: the time of day
+   * {@code r1 = floorMod(x, D)} (proven above) less its truncating quotient by {@code b} times
+   * {@code b}. Whole days {@code n}: the day {@code q1 = floorDiv(x, D)} moved down by
+   * {@code n - 1} when negative, so the truncating division by {@code n} is
+   * {@code floorDiv(x, n * D)}, its dividend under the bound the compiler states, and the
+   * remainder {@code x - k * n * D} in wrapping arithmetic. Any other width: the difference inside
+   * the window {@code +-(2^52 - b)}, moved down by {@code b - 1} when negative and so still under
+   * {@code 2^52}, which one past the window is not. The start's checked {@code x - r} is then
+   * {@code floorDiv(x, b) * b} as an integer, so it overflows where Spark's {@code multiplyExact}
+   * does.
+   */
+  private static void timeBucket(StringBuilder out) {
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    out.append("\n; time_bucket: r = floorMod(x, b), x = t - o, in the three forms of "
+        + "VarkaTimeCompiler.bucketStart\n");
+    long quarter = 15 * DateTimeConstants.MICROS_PER_MINUTE;
+    // Two lemmas, each linear: the steps over the time of day, a value in [0, D) as proven
+    // above, wrap nowhere; and floorMod(floorMod(x, D), b) = floorMod(x, b) where b divides D.
+    check(out, "a width of " + quarter + " dividing a day: over a time of day r1 in [0, " + day
+        + "), r1 - (r1 / " + quarter + ") * " + quarter + " in the long's arithmetic is "
+        + "floorMod(r1, " + quarter + ")", "unsat",
+        List.of("(declare-const r1 Int)", "(assert (and (<= 0 r1) (< r1 " + day + ")))",
+            "(define-fun r () Int (jlong.sub r1 (jlong.mul (jlong.div r1 " + quarter + ") "
+                + quarter + ")))",
+            "(assert (not (= r (jlong.floorMod r1 " + quarter + "))))"));
+    check(out, "and floorMod(floorMod(x, " + day + "), " + quarter + ") is floorMod(x, "
+        + quarter + ") for every long x", "unsat",
+        List.of("(declare-const x Int)", "(assert (jlong.in x))",
+            "(assert (not (= (jlong.floorMod (jlong.floorMod x " + day + ") " + quarter + ") "
+                + "(jlong.floorMod x " + quarter + "))))"));
+    long magnitude = -Math.floorDiv(Long.MIN_VALUE, day) + 1;
+    for (long n : List.of(7L, 30L, 365L)) {
+      var steps = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+          "(define-fun q1 () Int (jlong.floorDiv x " + day + "))",
+          "(define-fun y () Int (jlong.add q1 (* (- (jlong.shr q1 63)) " + lit(1 - n) + ")))",
+          "(define-fun k () Int (jlong.div y " + n + "))");
+      var quotient = new ArrayList<>(steps);
+      quotient.add("(assert (not (= k (floor.div x " + n * day + "))))");
+      check(out, n + " whole days: the day's truncating quotient by " + n + ", moved down when "
+          + "negative, is floorDiv(x, " + n * day + ") for every long x", "unsat", quotient);
+      var bounded = new ArrayList<>(steps);
+      bounded.add("(assert (not (< (abs y) " + (magnitude + n - 1) + ")))");
+      check(out, "its dividend is under " + (magnitude + n - 1) + ", the bound the compiler "
+          + "states", "unsat", bounded);
+      // Over the floor quotient the first check proves k is, which keeps the claim linear.
+      var remainder = new ArrayList<>(List.of("(declare-const x Int)", "(assert (jlong.in x))",
+          "(define-fun k () Int (jlong.floorDiv x " + n * day + "))"));
+      remainder.add("(assert (not (= (jlong.sub x (jlong.mul k " + n * day + ")) "
+          + "(jlong.floorMod x " + n * day + "))))");
+      check(out, "and x - k * " + n * day + ", in the long's wrapping arithmetic, is floorMod(x, "
+          + n * day + ")", "unsat", remainder);
+    }
+    long b = 7 * DateTimeConstants.MICROS_PER_HOUR;
+    long window = VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND - b;
+    var steps = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(define-fun y () Int (jlong.add x (* (- (jlong.shr x 63)) " + lit(1 - b) + ")))",
+        "(define-fun k () Int (jlong.div y " + b + "))",
+        "(define-fun r () Int (jlong.sub x (jlong.mul k " + b + ")))");
+    var inWindow = new ArrayList<>(steps);
+    inWindow.add("(assert (<= (abs x) " + window + "))");
+    var under = new ArrayList<>(inWindow);
+    under.add("(assert (not (< (abs y) " + P52 + ")))");
+    check(out, "a width of " + b + ": inside the window +-" + window + " the moved difference "
+        + "is under 2^52", "unsat", under);
+    var floorMod = new ArrayList<>(inWindow);
+    floorMod.add("(assert (not (and (= k (floor.div x " + b + ")) (= r (jlong.floorMod x " + b
+        + ")))))");
+    check(out, "and its quotient and remainder are floorDiv and floorMod by " + b, "unsat",
+        floorMod);
+    var past = new ArrayList<>(steps);
+    past.add("(assert (= x " + lit(-window - 1) + "))");
+    past.add("(assert (not (< (abs y) " + P52 + ")))");
+    check(out, "one past the window the moved difference reaches 2^52", "sat", past);
   }
 
   /** The conversion form, for every {@code 0 < |v| < 2^53}: one check per quotient binade. */
@@ -2949,6 +3036,18 @@ final class VarkaProofFiles {
   private static final List<VarkaVectorIR.LaneType> CAST_TARGETS = List.of(
       VarkaVectorIR.LaneType.BYTE, VarkaVectorIR.LaneType.SHORT, VarkaVectorIR.LaneType.INT);
 
+  /** The day-time units a bigint casts to, whose guards {@code casts.smt2} states. */
+  private static final List<Map.Entry<String, Long>> DAY_TIME_UNITS = List.of(
+      Map.entry("day", DateTimeConstants.MICROS_PER_DAY),
+      Map.entry("hour", DateTimeConstants.MICROS_PER_HOUR),
+      Map.entry("minute", DateTimeConstants.MICROS_PER_MINUTE),
+      Map.entry("second", DateTimeConstants.MICROS_PER_SECOND));
+
+  /** {@code x} outside {@code [-b, b]}: an interval cast's guard on its bigint operand. */
+  private static String outside(long b) {
+    return "(or (< x " + lit(-b) + ") (> x " + lit(b) + "))";
+  }
+
   /** {@code v} reduced to the low {@code w} bits and sign-extended, over the integers. */
   private static String wrapTo(String v, int w) {
     long half = 1L << (w - 1);
@@ -2982,6 +3081,15 @@ final class VarkaProofFiles {
         ; reduction of x mod 2^w, and the guard holds exactly where x differs from it. The sat
         ; checks place both ends of the range inside it and one past each, and the long's ends,
         ; outside; the neighbours move a compare's end by one, which is wrong there.
+        ;
+        ; The interval casts of a bigint (VARKA-332.md 10.4, VarkaIntervalCastCompiler): Spark
+        ; raises CAST_OVERFLOW where toIntExact or multiplyExact overflows
+        ; (IntervalUtils.longToYearMonthInterval, longToDayTimeInterval), in every mode. The
+        ; kernel guards the operand to [-b, b] and multiplies with wrapping: b is MAX_YEARS
+        ; (VarkaIntervalCompiler) for a YEAR end, and Long.MAX_VALUE / unit for a day-time end.
+        ; The claims: the guard holds exactly where Spark raises, the wrapped product is exact
+        ; inside it, and either bound moved by one is wrong. A MONTH end's guard is the int range,
+        ; which the int guard above proves.
         """);
     out.append(RENDERED);
     for (VarkaVectorIR.LaneType target : CAST_TARGETS) {
@@ -3017,6 +3125,34 @@ final class VarkaProofFiles {
       check(out, "casts: with the top compare one lower the " + kind + " guard is wrong",
           "sat", List.of(decl, in, "(assert (not (= (or (< x " + lit(range.min())
               + ") (> x " + lit(range.max() - 1) + ")) (not (= x " + wrapTo("x", w) + ")))))"));
+    }
+    String decl = "(declare-const x Int)";
+    String in = "(assert (jlong.in x))";
+    long years = VarkaIntervalCompiler.MAX_YEARS;
+    String yearRaise = "(or (not (jint.in x)) (not (jint.in (* 12 x))))";
+    check(out, "casts: a bigint's INTERVAL YEAR guard holds exactly where Spark raises", "unsat",
+        List.of(decl, in, "(assert (not (= " + outside(years) + " " + yearRaise + ")))"));
+    check(out, "casts: inside the guard the wrapped int product by 12 is the exact month count",
+        "unsat", List.of(decl, in, "(assert (not " + outside(years) + "))",
+            "(assert (not (= (jint.wrap (* 12 (l2i x))) (* 12 x))))"));
+    check(out, "casts: with the year bound one higher the guard is wrong", "sat",
+        List.of(decl, in, "(assert (not (= " + outside(years + 1) + " " + yearRaise + ")))"));
+    check(out, "casts: with the year bound one lower the guard is wrong", "sat",
+        List.of(decl, in, "(assert (not (= " + outside(years - 1) + " " + yearRaise + ")))"));
+    for (Map.Entry<String, Long> e : DAY_TIME_UNITS) {
+      long unit = e.getValue();
+      long b = Long.MAX_VALUE / unit;
+      String raise = "(not (jlong.in (* x " + unit + ")))";
+      check(out, "casts: a bigint's day-time " + e.getKey() + " guard holds exactly where Spark "
+          + "raises", "unsat",
+          List.of(decl, in, "(assert (not (= " + outside(b) + " " + raise + ")))"));
+      check(out, "casts: inside the " + e.getKey() + " guard the wrapped long product is the "
+          + "exact one", "unsat", List.of(decl, in, "(assert (not " + outside(b) + "))",
+              "(assert (not (= (jlong.wrap (* x " + unit + ")) (* x " + unit + "))))"));
+      check(out, "casts: with the " + e.getKey() + " bound one higher the guard is wrong", "sat",
+          List.of(decl, in, "(assert (not (= " + outside(b + 1) + " " + raise + ")))"));
+      check(out, "casts: with the " + e.getKey() + " bound one lower the guard is wrong", "sat",
+          List.of(decl, in, "(assert (not (= " + outside(b - 1) + " " + raise + ")))"));
     }
     return out.toString();
   }
@@ -4477,57 +4613,93 @@ final class VarkaProofFiles {
     }
     decimal128Carry(out, two64);
     decimal128Sum(out, two64);
+    decimal128Product(out, two64);
     decimal128Rescale(out, two64);
     decimal128Check(out, two64);
     return out.toString();
   }
 
+  /** The multipliers the product layer proves {@code WideMul} at: {@code 10^0} to {@code 10^18},
+   *  a limb of exactly {@code 2^32 - 1}, and {@code Long.MAX_VALUE}, two large limbs. */
+  private static List<Long> wideMulConstants() {
+    var out = new ArrayList<Long>();
+    for (int k = 0; k <= 18; k++) {
+      out.add(BigInteger.TEN.pow(k).longValueExact());
+    }
+    out.add(0xFFFFFFFFL);
+    out.add(Long.MAX_VALUE);
+    return out;
+  }
+
   /**
-   * {@code decimal128.smt2}'s check layer (VARKA-360c1): a sum Spark caps at 38 digits with its
-   * scale kept, over operands within {@code 10^38 - 1}, is checked on its words wrapped into
-   * {@code [-2^127, 2^127)}: the wrapped value is within {@code 10^38 - 1} exactly where the exact
-   * one is, for the sum and the difference (`VARKA-360.md` 0 item 5), and the check over the
-   * words as Java longs, {@code compare(GT)} against the bound's pair or {@code compare(LT)}
-   * against its negation, holds exactly where the value is outside {@code [-(10^38 - 1),
-   * 10^38 - 1]}; with {@code GE} for {@code GT} it fires on the bound itself.
+   * {@code decimal128.smt2}'s product layer (VARKA-360b): {@code WideMul} by a non-negative
+   * constant {@code c} as {@code VarkaDecimalLowering} lowers it, in the word form: the limbs and
+   * the shifts by 32 as named quotients and remainders, every product of a limb and a constant
+   * limb linear, and each operation's no-wrap claim an obligation beside the identity. Per
+   * constant, the two-limb network, and where {@code c < 2^32} the one-limb one, give the exact
+   * product {@code x * c} as the signed high word and the unsigned low word for every long
+   * {@code x}; the planted middle column has a wrapping sum at {@code Long.MAX_VALUE}.
    */
-  private static void decimal128Check(StringBuilder out, String two64) {
-    BigInteger c = BigInteger.TEN.pow(DecimalWords.MAX_PRECISION).subtract(BigInteger.ONE);
-    String two127 = BigInteger.ONE.shiftLeft(127).toString();
-    String two128 = BigInteger.ONE.shiftLeft(128).toString();
+  private static void decimal128Product(StringBuilder out, String two64) {
+    String two32 = BigInteger.ONE.shiftLeft(32).toString();
     out.append("""
 
-        ; The check layer (VARKA-360c1): w is a + b or a - b reduced into [-2^127, 2^127), the
-        ; value the wrapped words hold, and C = 10^38 - 1.
-        (define-fun k.wrap ((v Int)) Int (- (mod (+ v %1$s) %2$s) %1$s))
-        """.formatted(two127, two128));
-    for (String[] f : new String[][] {{"a + b", "(+ a b)"}, {"a - b", "(- a b)"}}) {
-      check(out, f[0] + " over operands within 10^38 - 1: the wrapped value is within 10^38 - 1 "
-          + "exactly where the exact one is", "unsat", List.of("(declare-const a Int)",
-              "(declare-const b Int)", "(assert (and (<= (abs a) " + lit(c) + ") (<= (abs b) "
-                  + lit(c) + ")))",
-              "(assert (not (= (<= (abs (k.wrap " + f[1] + ")) " + lit(c) + ") (<= (abs " + f[1]
-                  + ") " + lit(c) + "))))"));
+        ; The product layer (VARKA-360b): WideMul(x, c) for a constant c >= 0, with M = 2^32 - 1,
+        ; xl = x & M and xh = x >>> 32 (the long read mod 2^64 as xh * 2^32 + xl), cl and ch the
+        ; constant's limbs, p0 = xl * cl = q0 * 2^32 + r0, t = xh * cl + q0 = qt * 2^32 + rt,
+        ; u = xl * ch + rt = qu * 2^32 + ru; then hi = xh * ch + qt + qu - (x < 0 ? c : 0) and
+        ; lo = ru * 2^32 + r0. One limb (ch = 0): hi = qt - (x < 0 ? c : 0), lo = rt * 2^32 + r0.
+        ; Each sum below 2^64 is an obligation: the kernel's wrapping longs hold the integers.
+        (define-fun limb ((v Int)) Bool (and (<= 0 v) (< v %1$s)))
+        (define-fun nowrap ((v Int)) Bool (and (<= 0 v) (< v %2$s)))
+        """.formatted(two32, two64));
+    List<String> limbs = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(declare-const xl Int)", "(declare-const xh Int)",
+        "(assert (and (limb xl) (limb xh) (= (+ (* xh " + two32 + ") xl) (c.lo x))))",
+        "(declare-const q0 Int)", "(declare-const r0 Int)",
+        "(declare-const qt Int)", "(declare-const rt Int)",
+        "(declare-const qu Int)", "(declare-const ru Int)");
+    for (long c : wideMulConstants()) {
+      long cl = c & 0xFFFFFFFFL;
+      long ch = c >>> 32;
+      for (boolean oneLimb : c < 1L << 32 ? new boolean[] {false, true} : new boolean[] {false}) {
+        var body = new ArrayList<>(limbs);
+        String p0 = "(* xl " + cl + ")";
+        String t = "(+ (* xh " + cl + ") q0)";
+        body.add("(assert (and (limb r0) (= " + p0 + " (+ (* q0 " + two32 + ") r0))))");
+        body.add("(assert (and (limb rt) (= " + t + " (+ (* qt " + two32 + ") rt))))");
+        String claim;
+        String sign = "(ite (< x 0) " + c + " 0)";
+        if (oneLimb) {
+          String hi = "(- qt " + sign + ")";
+          String lo = "(+ (* rt " + two32 + ") r0)";
+          claim = "(and (nowrap " + p0 + ") (nowrap " + t + ") (jlong.in " + hi + ") (= (+ (* "
+              + hi + " " + two64 + ") " + lo + ") (* x " + c + ")))";
+        } else {
+          String u = "(+ (* xl " + ch + ") rt)";
+          body.add("(assert (and (limb ru) (= " + u + " (+ (* qu " + two32 + ") ru))))");
+          String hiu = "(+ (* xh " + ch + ") qt qu)";
+          String hi = "(- " + hiu + " " + sign + ")";
+          String lo = "(+ (* ru " + two32 + ") r0)";
+          claim = "(and (nowrap " + p0 + ") (nowrap " + t + ") (nowrap " + u + ") (nowrap " + hiu
+              + ") (jlong.in " + hi + ") (= (+ (* " + hi + " " + two64 + ") " + lo + ") (* x "
+              + c + ")))";
+        }
+        body.add("(assert (not " + claim + "))");
+        check(out, "WideMul by " + c + (oneLimb ? ", one limb," : ", two limbs,") + " is the "
+            + "exact product of every long, no sum wrapping", "unsat", body);
+      }
     }
-    DecimalWords top = DecimalWords.of(c);
-    DecimalWords bottom = top.negate();
-    String flip = "(< (c.flip %s) (c.flip %s))";
-    String gt = "(or (> xh " + lit(top.hi()) + ") (and (= xh " + lit(top.hi()) + ") "
-        + flip.formatted(lit(top.lo()), "xl") + "))";
-    String ge = "(or (> xh " + lit(top.hi()) + ") (and (= xh " + lit(top.hi()) + ") "
-        + "(<= (c.flip " + lit(top.lo()) + ") (c.flip xl))))";
-    String lt = "(or (< xh " + lit(bottom.hi()) + ") (and (= xh " + lit(bottom.hi()) + ") "
-        + flip.formatted("xl", lit(bottom.lo())) + "))";
-    List<String> words = List.of("(declare-const xh Int)", "(declare-const xl Int)",
-        "(assert (and (jlong.in xh) (jlong.in xl)))");
-    String outside = "(> (abs (w.val xh (c.lo xl))) " + lit(c) + ")";
-    var exact = new ArrayList<>(words);
-    exact.add("(assert (not (= (or " + gt + " " + lt + ") " + outside + ")))");
-    check(out, "the check over the words as Java longs fires exactly outside +-(10^38 - 1)",
-        "unsat", exact);
-    var planted = new ArrayList<>(words);
-    planted.add("(assert (not (= (or " + ge + " " + lt + ") " + outside + ")))");
-    check(out, "and with GE for GT it fires on 10^38 - 1 itself", "sat", planted);
+    // The planted middle column (VarkaDecimalLowering.PlantedFault): xh * cl + xl * ch + q0 in one
+    // word passes 2^64 at two large limbs, so its carry is lost.
+    long c = Long.MAX_VALUE;
+    var planted = new ArrayList<>(limbs);
+    planted.add("(assert (and (limb r0) (= (* xl " + (c & 0xFFFFFFFFL) + ") (+ (* q0 " + two32
+        + ") r0))))");
+    planted.add("(assert (not (nowrap (+ (* xh " + (c & 0xFFFFFFFFL) + ") (* xl " + (c >>> 32)
+        + ") q0))))");
+    check(out, "and with the middle column in one word, at " + c + " the sum wraps", "sat",
+        planted);
   }
 
   /**
@@ -4577,6 +4749,54 @@ final class VarkaProofFiles {
       check(out, "k = " + k + ": a long within 10^" + (38 - k) + " - 1 times 10^" + k + " is its "
           + "rescale by the constant's two words, exact", "unsat", body);
     }
+  }
+
+  /**
+   * {@code decimal128.smt2}'s check layer (VARKA-360c1): a sum Spark caps at 38 digits with its
+   * scale kept, over operands within {@code 10^38 - 1}, is checked on its words wrapped into
+   * {@code [-2^127, 2^127)}: the wrapped value is within {@code 10^38 - 1} exactly where the exact
+   * one is, for the sum and the difference (`VARKA-360.md` 0 item 5), and the check over the
+   * words as Java longs, {@code compare(GT)} against the bound's pair or {@code compare(LT)}
+   * against its negation, holds exactly where the value is outside {@code [-(10^38 - 1),
+   * 10^38 - 1]}; with {@code GE} for {@code GT} it fires on the bound itself.
+   */
+  private static void decimal128Check(StringBuilder out, String two64) {
+    BigInteger c = BigInteger.TEN.pow(DecimalWords.MAX_PRECISION).subtract(BigInteger.ONE);
+    String two127 = BigInteger.ONE.shiftLeft(127).toString();
+    String two128 = BigInteger.ONE.shiftLeft(128).toString();
+    out.append("""
+
+        ; The check layer (VARKA-360c1): w is a + b or a - b reduced into [-2^127, 2^127), the
+        ; value the wrapped words hold, and C = 10^38 - 1.
+        (define-fun k.wrap ((v Int)) Int (- (mod (+ v %1$s) %2$s) %1$s))
+        """.formatted(two127, two128));
+    for (String[] f : new String[][] {{"a + b", "(+ a b)"}, {"a - b", "(- a b)"}}) {
+      check(out, f[0] + " over operands within 10^38 - 1: the wrapped value is within 10^38 - 1 "
+          + "exactly where the exact one is", "unsat", List.of("(declare-const a Int)",
+              "(declare-const b Int)", "(assert (and (<= (abs a) " + lit(c) + ") (<= (abs b) "
+                  + lit(c) + ")))",
+              "(assert (not (= (<= (abs (k.wrap " + f[1] + ")) " + lit(c) + ") (<= (abs " + f[1]
+                  + ") " + lit(c) + "))))"));
+    }
+    DecimalWords top = DecimalWords.of(c);
+    DecimalWords bottom = top.negate();
+    String flip = "(< (c.flip %s) (c.flip %s))";
+    String gt = "(or (> xh " + lit(top.hi()) + ") (and (= xh " + lit(top.hi()) + ") "
+        + flip.formatted(lit(top.lo()), "xl") + "))";
+    String ge = "(or (> xh " + lit(top.hi()) + ") (and (= xh " + lit(top.hi()) + ") "
+        + "(<= (c.flip " + lit(top.lo()) + ") (c.flip xl))))";
+    String lt = "(or (< xh " + lit(bottom.hi()) + ") (and (= xh " + lit(bottom.hi()) + ") "
+        + flip.formatted("xl", lit(bottom.lo())) + "))";
+    List<String> words = List.of("(declare-const xh Int)", "(declare-const xl Int)",
+        "(assert (and (jlong.in xh) (jlong.in xl)))");
+    String outside = "(> (abs (w.val xh (c.lo xl))) " + lit(c) + ")";
+    var exact = new ArrayList<>(words);
+    exact.add("(assert (not (= (or " + gt + " " + lt + ") " + outside + ")))");
+    check(out, "the check over the words as Java longs fires exactly outside +-(10^38 - 1)",
+        "unsat", exact);
+    var planted = new ArrayList<>(words);
+    planted.add("(assert (not (= (or " + ge + " " + lt + ") " + outside + ")))");
+    check(out, "and with GE for GT it fires on 10^38 - 1 itself", "sat", planted);
   }
 
   /**
