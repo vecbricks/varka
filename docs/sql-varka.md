@@ -1433,7 +1433,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `cbrt(x)` | `math` |  | exact: a per-lane Math.cbrt call, the host's answer as Spark's | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `sinh(x)` | `math` |  | exact: a per-lane Math.sinh call, as Spark's code makes; under mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `cosh(x)` | `math` |  | exact: a per-lane Math.cosh call, as Spark's code makes; under mathPortCosh, e_cosh.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `tanh(x)` | `math` |  | exact: a per-lane Math.tanh call, the host's answer as Spark's | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `tanh(x)` | `math` |  | exact: a per-lane Math.tanh call, the host's answer as Spark's; under mathPortTanh on aarch64, s_tanh.c's sequence as IR nodes, the same bits | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `asinh(x)` | `math` |  | Spark's five branches as blends over StrictMath.log, log1p and sqrt, the sign the operand's | exact: per-lane StrictMath call | per-lane: compare to mask, mask logic, blend, mask cast, mask broadcast, other, load or store, mask test |
 | `acosh(x)` | `math` |  | Spark's five branches as blends; NaN below 1.0, as Spark answers | exact: per-lane StrictMath call | per-lane: compare to mask, blend, mask cast, mask broadcast, other, mask logic, load or store, mask test |
 | `atanh(x)` | `math` |  | 0.5 * (StrictMath.log1p(x) - StrictMath.log1p(-x)) as Spark writes it, with no domain null | exact: per-lane StrictMath call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
@@ -1772,7 +1772,7 @@ operands (a row counts once for each type it reads):
 | `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 137 | 1 | 50 | 33 | 0 | 0 | 53 |
+| `dec` | 142 | 1 | 50 | 53 | 0 | 0 | 38 |
 | `double` | 120 | 0 | 0 | 1 | 0 | 0 | 119 |
 | `dt` | 44 | 2 | 0 | 7 | 0 | 0 | 35 |
 | `float` | 67 | 0 | 0 | 0 | 0 | 0 | 67 |
