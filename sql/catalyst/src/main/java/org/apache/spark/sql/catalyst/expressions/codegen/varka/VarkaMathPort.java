@@ -28,7 +28,8 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
  * is preserved.
  * ====================================================
  *
- * The sinh and cosh expansions follow e_sinh.c and e_cosh.c, which carry this one:
+ * The sinh, cosh and tanh expansions follow e_sinh.c, e_cosh.c and s_tanh.c, which carry this
+ * one:
  *
  * ====================================================
  * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
@@ -57,6 +58,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CrossLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
@@ -90,9 +92,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wid
  * {@link #log} and {@link #log10} from {@code Log.logBlended} and {@code Log10.log10Blended}, on
  * e_log.c's common path ({@link #logCore}), and {@link #log1p} from {@code Log1p.log1pBlended}.
  * {@link #sinh} and {@link #cosh} follow e_sinh.c and e_cosh.c over {@link #expm1} and
- * {@link #exp}. {@link #pow} follows {@code vfdlibm}'s {@code Pow.pow}: e_pow.c's common path in
- * the vector, and every other lane finished per lane by the call ({@link MathFinish}); its guard
- * is {@code PROOFS.md}'s L19 and its words in long lanes are L25's.
+ * {@link #exp}, and {@link #tanh} follows s_tanh.c over {@link #expm1Core}. {@link #pow} follows
+ * {@code vfdlibm}'s {@code Pow.pow}: e_pow.c's common path in the vector, and every other lane
+ * finished per lane by the call ({@link MathFinish}); its guard is {@code PROOFS.md}'s L19 and
+ * its words in long lanes are L25's.
  */
 public final class VarkaMathPort {
 
@@ -137,7 +140,9 @@ public final class VarkaMathPort {
    * {@code splitMoved}, {@code halfOneUlpOff} and {@code thresholdMoved}, here
    * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #THRESHOLD_MOVED};
    * {@code Cosh}'s are {@code splitMoved}, {@code halfOneUlpOff} and {@code dropHalfOverT}, here
-   * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #DROP_CORRECTION}.
+   * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #DROP_CORRECTION};
+   * {@code Tanh}'s are {@code splitMoved}, {@code twoOneUlpOff} and {@code thresholdMoved}, here
+   * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #THRESHOLD_MOVED}.
    * {@code Pow}'s are {@code dropT2}, here {@link #DROP_CORRECTION}, {@code guardAdmitsNegativeX}
    * and {@code guardMissesSubnormal}, here {@link #GUARD_ADMITS_NEGATIVE_X} and
    * {@link #GUARD_MISSES_SUBNORMAL}.
@@ -1383,17 +1388,72 @@ public final class VarkaMathPort {
   }
 
   // -------------------------------------------------------------------------------------------
+  // tanh, from s_tanh.c
+  // -------------------------------------------------------------------------------------------
+
+  /** {@code StrictMath.tanh(x)} in every lane of the double node {@code x}, bit for bit. */
+  public VarkaVectorIR tanh(VarkaVectorIR x) {
+    return tanh(x, Fault.NONE);
+  }
+
+  /**
+   * The expansion of s_tanh.c, in the idiom of {@link #sinh}. Lines 71 and 74 are one
+   * {@link #expm1Core} over an operand blend, {@code two*fabs(x)} from {@code |x| = 1} and
+   * {@code -two*fabs(x)} below it, and lines 72 and 75 are one division, {@code two} or
+   * {@code -t} over {@code t+two} (L23 of {@code vfdlibm}'s {@code PROOFS.md}, parts a and b).
+   * The core's early returns hold for no lane the C keeps {@code t} on, {@code 2^-55 <= |x| < 22}
+   * ({@code VARKA-357.md} 12.3.2). The non-finite lanes' {@code one/x +- one} is computed in the
+   * vector (L24 c, observed).
+   *
+   * <p>A null {@code x} answers null as {@link #sinh}'s does: every chain of {@code otherwise}
+   * arms ends in {@code one/x +- one} or in a value computed from {@code x}, and the saturation's
+   * literal sits in a {@code then} arm.
+   */
+  VarkaVectorIR tanh(VarkaVectorIR x, Fault fault) {
+    if (x.laneType() != LaneType.DOUBLE) {
+      throw VarkaErrors.illegalArgument("tanh takes a DOUBLE operand, not " + x.laneType());
+    }
+    int limit = fault == Fault.THRESHOLD_MOVED ? 0x40300000 : HX_22;        // 22 moved to 16
+    int oneWord = fault == Fault.SPLIT_MOVED ? 0x40000000 : HX_ONE;          // 1 moved to 2
+    double twoNum = fault == Fault.CONSTANT_OFF_BY_ONE_ULP ? Math.nextUp(2.0) : 2.0;
+    VarkaVectorIR bits = bits(x);
+    VarkaVectorIR absBits = absBits(bits);
+    VarkaVectorIR ax = fromBits(absBits);
+    Cond negative = new Compare(CompareOp.LT, bits, lit(0L));
+    Cond atLeastOne = hiAtLeast(absBits, oneWord);
+    // Lines 71 and 74: expm1(two*fabs(x)) from 1, expm1(-two*fabs(x)) below it, as one expm1
+    // over the operand blend; -two*fabs(x) is (-2.0)*|x| (L23 a).
+    VarkaVectorIR t = expm1Core(blend(atLeastOne, mul(lit(2.0), ax), mul(lit(-2.0), ax)),
+        Fault.NONE);
+    // Lines 72 and 75: z = one - two/(t+two), or z = -t/(t+two): one division (L23 b).
+    VarkaVectorIR q = div(blend(atLeastOne, lit(twoNum), new IntNeg(Overflow.WRAP, t, false)),
+        add(t, lit(2.0)));
+    VarkaVectorIR z = blend(atLeastOne, sub(lit(ONE), q), q);
+    // Line 79: from 22 up z = one - tiny, which is 1.0.
+    z = blend(hiAtLeast(absBits, limit), lit(ONE - TINY), z);
+    // Line 81: return (jx>=0)? z: -z.
+    VarkaVectorIR result = blend(negative, new IntNeg(Overflow.WRAP, z, false), z);
+    // Lines 68-69: |x| < 2^-55 returns x*(one+x).
+    result = blend(hiBelow(absBits, HX_TINY_55), mul(x, add(lit(ONE), x)), result);
+    // Lines 61-63: one/x+one, or one/x-one where jx < 0, for a non-finite x (L24 c).
+    VarkaVectorIR recip = div(lit(ONE), x);
+    return blend(hiAtLeast(absBits, HX_NON_FINITE),
+        blend(negative, sub(recip, lit(ONE)), add(recip, lit(ONE))), result);
+  }
+
+  // -------------------------------------------------------------------------------------------
   // Which port answers a function, and where it is Spark's bits
   // -------------------------------------------------------------------------------------------
 
   /**
    * The port of {@code fn} over {@code x}: {@link #sinh} for {@code SINH}, {@link #cosh} for
-   * {@code COSH}. Any other function has no port here.
+   * {@code COSH}, {@link #tanh} for {@code TANH}. Any other function has no port here.
    */
   public VarkaVectorIR of(MathFn fn, VarkaVectorIR x) {
     return switch (fn) {
       case SINH -> sinh(x);
       case COSH -> cosh(x);
+      case TANH -> tanh(x);
       default -> throw VarkaErrors.illegalArgument("no port of " + fn);
     };
   }
@@ -1404,13 +1464,14 @@ public final class VarkaMathPort {
   /**
    * Whether the port of fn answers the bits of the method Spark's code calls on a JVM of
    * feature version jdk on os.arch arch: sinh and cosh on JDK 25, where Math delegates to
-   * StrictMath (on JDK 26 Math.sinh has its own x86 routine); m8/PLAN.md 2.7.1 keeps every
-   * port off any other version. VARKA-357.md 12.3.4. The architecture is read by no function
-   * yet: it is the argument tanh's gate takes on aarch64 (357b5).
+   * StrictMath (on JDK 26 Math.sinh has its own x86 routine); tanh on aarch64 only, where
+   * Math.tanh is fdlibm; on x86 it is Intel's stub, and the port is no answer of Spark's
+   * there. m8/PLAN.md 2.7.1 keeps every port off any other version. VARKA-357.md 12.3.4.
    */
   static boolean answersSparksCall(MathFn fn, int jdk, String arch) {
     return switch (fn) {
       case SINH, COSH -> jdk == PORTS_EXACT_ON_JDK;
+      case TANH -> jdk == PORTS_EXACT_ON_JDK && VarkaHostIsa.AARCH64.equals(arch);
       default -> false;
     };
   }

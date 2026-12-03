@@ -64,11 +64,14 @@ public final class VarkaDecimalPairSpikeSuite {
           assertTrue(arm.method().startsWith("loop"), arm.method() + " is not a loop method");
         }
       }
-      // Row 360's loops are P in its two carry forms, and S (`VARKA-360.md` 2.1).
+      // Row 360's loops are P in its two carry forms, and S (`VARKA-360.md` 2.1); row 361's
+      // loops are L in its three sign words, L+M, E and S (`VARKA-361.md` 2.1).
       List<String> expected = switch (op) {
         case PRODUCT, PRODUCT_CHECK, RESCALE -> List.of("P", "S");
         case ADD, SUB, ADD_CHECK -> List.of("P COMPARE", "P BITS", "S");
         case CHECK, LT, NEG, ABS, CHOICE -> List.of("P", "A", "S");
+        case WIDE, WIDE_K2, WIDE_K12, WIDE_BY_LONG ->
+            List.of("P L ASHR", "P L NEG_LSHR", "P L BLEND", "P L+M", "P E", "S");
       };
       assertEquals(expected, forms, op.title);
     }
@@ -168,6 +171,37 @@ public final class VarkaDecimalPairSpikeSuite {
       assertTrue(wrapsBelow > 0, "no DECIMAL(38) sum below -2^127: without one no row's sum"
           + " wraps 128 bits downward, and ADD_CHECK's lemma, that the wrapped sum fails the"
           + " 10^38 check exactly where the exact one does, is checked on unwrapped sums only");
+      // Row 361's columns: within their precisions, and the products of every sign pair, the
+      // sign correction's cases, with a product past a long among them.
+      var w = d.c361();
+      int[][] productsBySign = new int[2][2];
+      int pastLong = 0;
+      for (int i = 0; i < n; i++) {
+        long[] values = {w.x15s()[i], w.y15s()[i], w.y18s()[i]};
+        int[] digits = {15, 15, 18};
+        for (int k = 0; k < 3; k++) {
+          assertTrue(Math.abs(values[k]) < BigInteger.TEN.pow(digits[k]).longValueExact(),
+              values[k] + " at row " + i);
+        }
+        assertEquals(BigInteger.valueOf(w.x15s()[i]),
+            VarkaDecimalPairSpikeBenchmark.slot(w.x15(), i));
+        assertEquals(BigInteger.valueOf(w.y18s()[i]),
+            VarkaDecimalPairSpikeBenchmark.slot(w.y18(), i));
+        productsBySign[w.x15s()[i] < 0 ? 1 : 0][w.y15s()[i] < 0 ? 1 : 0]++;
+        pastLong += BigInteger.valueOf(w.x15s()[i]).multiply(BigInteger.valueOf(w.y15s()[i]))
+            .bitLength() > 63 ? 1 : 0;
+      }
+      for (int[] bySign : productsBySign) {
+        assertTrue(bySign[0] > n / 8 && bySign[1] > n / 8, "a sign pair of x15 * y15 is rare");
+      }
+      assertTrue(pastLong > n / 8, pastLong + " x15 * y15 products past a long");
+      boolean minLong = false;
+      boolean maxLong = false;
+      for (int i = 0; i < n; i++) {
+        minLong |= w.ls()[i] == Long.MIN_VALUE;
+        maxLong |= w.ls()[i] == Long.MAX_VALUE;
+      }
+      assertTrue(minLong && maxLong, "the BIGINT column misses an extreme");
     }
   }
 
