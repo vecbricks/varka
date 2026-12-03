@@ -290,7 +290,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `IntegerType` (`int`) | INT | 92 | 68 | 3 | plumbing 4, semantics 17 | 0 | 142 |
 | `LongType` (`bigint`) | LONG | 87 | 64 | 3 | plumbing 5, semantics 15 | 0 | 109 |
 | `FloatType` (`float`) | FLOAT | 68 | 38 | 2 | plumbing 5, semantics 23 | 0 | 66 |
-| `DoubleType` (`double`) | DOUBLE | 104 | 69 | 2 | plumbing 4, semantics 24, ulp 5 | 0 | 107 |
+| `DoubleType` (`double`) | DOUBLE | 104 | 72 | 2 | plumbing 4, semantics 24, ulp 2 | 0 | 110 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 36 | plumbing 3, semantics 25 | 3 | 134: 91 to precision 18, 43 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 51 | 0 | plumbing 1, semantics 2 | 0 | 77 |
@@ -1783,7 +1783,7 @@ operands (a row counts once for each type it reads):
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
 | `dec` | 142 | 1 | 50 | 53 | 0 | 0 | 38 |
-| `double` | 120 | 0 | 0 | 1 | 0 | 0 | 119 |
+| `double` | 125 | 0 | 0 | 1 | 0 | 5 | 119 |
 | `dt` | 44 | 2 | 0 | 7 | 0 | 0 | 35 |
 | `float` | 67 | 0 | 0 | 0 | 0 | 0 | 67 |
 | `int` | 200 | 14 | 0 | 6 | 1 | 1 | 178 |
