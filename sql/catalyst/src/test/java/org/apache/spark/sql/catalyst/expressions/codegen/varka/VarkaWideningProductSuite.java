@@ -84,12 +84,13 @@ public final class VarkaWideningProductSuite {
 
   /** The values of {@code t}'s limb edges within its bound, at both signs. */
   private static List<BigInteger> limbEdges(DataType t) {
-    BigInteger bound = VarkaDecimalPairSuite.bound(t);
     var out = new ArrayList<BigInteger>();
     for (long limb : new long[] {1L, 1L << 31, (1L << 32) - 1}) {
       for (int k = 0; k < 2; k++) {
         BigInteger v = BigInteger.valueOf(limb).shiftLeft(32 * k);
-        if (v.compareTo(bound) <= 0) {
+        // A value and its negation both go in only where the column holds both: a long's
+        // 2^63 lives at Long.MIN_VALUE alone (VARKA-361).
+        if (inRange(v, t) && inRange(v.negate(), t)) {
           out.add(v);
           out.add(v.negate());
         }
@@ -98,13 +99,27 @@ public final class VarkaWideningProductSuite {
     return out;
   }
 
+  /** Whether {@code v} is a value a column of {@code t} holds: the magnitude up to a decimal's,
+   *  and the signed long range for a {@code BIGINT}, whose {@code -2^63} the magnitude's bound
+   *  reaches. */
+  private static boolean inRange(BigInteger v, DataType t) {
+    BigInteger bound = VarkaDecimalPairSuite.bound(t);
+    if (t instanceof DecimalType) {
+      return v.abs().compareTo(bound) <= 0;
+    }
+    return v.compareTo(bound.negate()) >= 0
+        && v.compareTo(bound.subtract(BigInteger.ONE)) <= 0;
+  }
+
   /** A seeded value of {@code t}: any digit count up to its bound, either sign. */
   private static BigInteger draw(DataType t, Random r) {
     BigInteger bound = VarkaDecimalPairSuite.bound(t);
     int digits = bound.toString().length();
     BigInteger v = new BigInteger(70, r).mod(BigInteger.TEN.pow(1 + r.nextInt(digits)));
     v = v.min(bound);
-    return r.nextBoolean() ? v.negate() : v;
+    // A long column holds [-2^63, 2^63-1], so the magnitude's top is reachable only below zero.
+    return r.nextBoolean() ? v.negate().max(bound.negate())
+        : v.min(BigInteger.ONE.shiftLeft(63).subtract(BigInteger.ONE));
   }
 
   /**
@@ -125,8 +140,7 @@ public final class VarkaWideningProductSuite {
     for (long[] w : WITNESSES) {
       var a = BigInteger.valueOf(w[0]);
       var b = BigInteger.valueOf(w[1]);
-      if (a.abs().compareTo(VarkaDecimalPairSuite.bound(ta)) <= 0
-          && b.abs().compareTo(VarkaDecimalPairSuite.bound(tb)) <= 0) {
+      if (inRange(a, ta) && inRange(b, tb)) {
         rows.add(new Row(a, b));
         rows.add(new Row(b, a));
       }

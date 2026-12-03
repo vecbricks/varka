@@ -380,9 +380,11 @@ final class VarkaDecimalCompiler {
    * decimal of scale 0, whose value is the long's whatever the precision says.
    */
   private static boolean longValued(Expression e) {
+    // A BIGINT under its cast is a long only where the cast is wide: a target within 18 digits
+    // is row 350's cast, which the product's operand compiler does not build.
     return e.dataType() instanceof DecimalType t && (t.precision() <= MAX_PRECISION
         || e instanceof Cast c && DataTypes.LongType.equals(c.child().dataType())
-            && t.scale() == 0);
+            && t.scale() == 0 && isWide(e));
   }
 
   /**
@@ -613,7 +615,8 @@ final class VarkaDecimalCompiler {
    * keeps every digit, its child rescaled to the cast's scale ({@link #atPairScale}) - the cast
    * coercion puts over the narrower side of {@code d18 < d38} among them -, a {@code BIGINT}
    * under its cast to a type of 19 integral digits, rescaled to its scale ({@link #bigintPair}),
-   * an uncapped sum or difference ({@link #widePair}),
+   * an uncapped sum or difference ({@link #widePair}), a product of two 64-bit values
+   * ({@link #wideningProduct}),
    * and, over any of these, the forms of 2.5 that cannot fail: {@code -x} and {@code abs(x)} by
    * the words' borrow ({@link #negated}), and the choices and picks word by word under one
    * condition ({@link #pairChoice}, {@link #pairPick}).

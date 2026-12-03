@@ -904,8 +904,9 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
 
   /**
    * Adds row 362's sections at density {@code d}: the three products past a long whose scale
-   * Spark keeps, then the shortcut's filter. No lowering computes a 128-bit product yet, so every
-   * section is {@code NONE}: of the filter only the null tests Spark infers would fuse, and such a
+   * Spark keeps, then the shortcut's filter. The products over an operand that is itself a
+   * 128-bit pair are row 362's, so every section is {@code NONE}: of the filter only the null
+   * tests Spark infers would fuse, and such a
    * filter stays whole on the row path (VARKA-598).
    */
   private static void addFullProducts(List<Section> out, Density d) {

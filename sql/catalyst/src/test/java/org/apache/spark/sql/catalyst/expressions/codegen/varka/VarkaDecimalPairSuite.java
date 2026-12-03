@@ -149,6 +149,13 @@ public final class VarkaDecimalPairSuite {
 
   /** The largest magnitude a column of type {@code t} holds. */
   static BigInteger bound(DataType t) {
+    return t instanceof DecimalType d ? bound(d) : TWO_63;
+  }
+
+  /** The largest value a column of {@code t} holds at its own sign: a long column's 2^63
+   *  magnitude lives only at Long.MIN_VALUE, so a value placed in either sign is at most
+   *  Long.MAX_VALUE. */
+  private static BigInteger representable(DataType t) {
     return t instanceof DecimalType d ? bound(d) : BigInteger.valueOf(Long.MAX_VALUE);
   }
 
@@ -160,7 +167,7 @@ public final class VarkaDecimalPairSuite {
         rows.add(new Row(a, b));
       }
     }
-    BigInteger both = bound(ta).min(bound(tb));
+    BigInteger both = representable(ta).min(representable(tb));
     for (BigInteger v : List.of(BigInteger.ZERO, both, both.negate())) {
       rows.add(new Row(null, v));
       rows.add(new Row(v, null));
@@ -178,11 +185,12 @@ public final class VarkaDecimalPairSuite {
   }
 
   /** The column {@code a} of {@code BIGINT}: each row's long, eight bytes a slot. */
-  private static BigIntVector longVector(String name, List<Row> rows, BufferAllocator allocator) {
+  private static BigIntVector longVector(String name, List<Row> rows, boolean left,
+      BufferAllocator allocator) {
     var v = new BigIntVector(name, allocator);
     v.allocateNew(rows.size());
     for (int i = 0; i < rows.size(); i++) {
-      BigInteger u = rows.get(i).a();
+      BigInteger u = left ? rows.get(i).a() : rows.get(i).b();
       if (u == null) {
         v.setNull(i);
       } else {
@@ -197,7 +205,7 @@ public final class VarkaDecimalPairSuite {
   private static FieldVector column(String name, List<Row> rows, boolean left, DataType type,
       BufferAllocator allocator) {
     return type instanceof DecimalType d ? vector(name, rows, left, d, allocator)
-        : longVector(name, rows, allocator);
+        : longVector(name, rows, left, allocator);
   }
 
   private static DecimalVector vector(String name, List<Row> rows, boolean left,
