@@ -59,7 +59,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  *   <li>{@code StrictMath, one call per row}: {@code StrictMath.exp} or {@code StrictMath.expm1}
  *       in a plain loop, the call Spark's row path makes for each row. It is the first case of
  *       every table, so the {@code Relative} column reads against it.</li>
- *   <li>{@code vfdlibm 0.3.1, one call per vector}: the library's public entry,
+ *   <li>{@code vfdlibm 0.3.2, one call per vector}: the library's public entry,
  *       {@code VFdlibm.exp} or {@code VFdlibm.expm1}, called directly over the same buffer. That
  *       entry computes the common lanes in vector form and finishes the rare ones (a non-finite,
  *       overflowing or underflowing lane, and for {@code exp} a subnormal result) with one
@@ -139,7 +139,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
 public class VarkaMathPortBenchmark extends VarkaBenchmarkBase {
 
   /** The vfdlibm release the labels name; setup checks the jar on the classpath is this one. */
-  static final String VFDLIBM_VERSION = "0.3.1";
+  static final String VFDLIBM_VERSION = "0.3.2";
 
   /** The JVM flag that inlines vfdlibm's bodies into the library arm's loops. */
   static final String INLINE_FLAG = "-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*";
