@@ -416,10 +416,17 @@ Step 2 is built on `varka-695-step2` in the four commits of section 8, and its r
   in its JVM - does not hold.
 - By section 6's rule the defaults are `forcedPhases = both` and `shards = 1`, so the census's
   widths are byte-identical to the committed file and only its description moves (identity check
-  4): the sentence on each phase and the one-JVM sentence. The row's done-when is not met by step
-  2's defaults: the slowest JVM stays at step 1's readings, 479 s on the EPYC 9V74, since neither
-  switch is enabled. The owner decides whether to enable either despite the finding, or to file
-  the census's shape-history dependence as its own row.
+  4): the sentence on each phase, appended at the end; the one-JVM sentence is what `shards = 1`
+  already said, so it is unchanged. The row's done-when is not met by step 2's defaults: the
+  slowest JVM stays at step 1's readings, 479 s on the EPYC 9V74, since neither switch is enabled.
+  The owner decides whether to enable either despite the finding, or to file the census's
+  shape-history dependence as its own row.
+
+Three details of section 3.2's mechanism went differently from the plan, recorded here rather
+than rewritten there: the times line takes three compilation readings, `c1` to `c3`, which are
+what its five numbers need (a `c0` would have no reader); the report line writes each sum as a
+whole number of seconds without a unit (`setup 21`, not `setup 21 s`), while the `took N s` the
+done-when reads is unchanged; and identity check 4's diff is the phase sentence alone, as above.
 
 Section 6.1's predictions, scored:
 

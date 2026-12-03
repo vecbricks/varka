@@ -199,7 +199,8 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         }
         // The JVM's setup, once a probe, and one times line a shape it ran.
         VarkaProbeOutput.longAfter(line, SETUP_MS_PREFIX).foreach(ms => setupMs += ms)
-        VarkaProbeOutput.after(line, SHARD_PREFIX).foreach(text => reportedShard = Some(text.trim))
+        // The first token, so a compile record or warning glued after the value is left out.
+        VarkaProbeOutput.tokenAfter(line, SHARD_PREFIX).foreach(text => reportedShard = Some(text))
         timesIn(line).foreach { t =>
           emitMs += t(0)
           firstMs += t(1)

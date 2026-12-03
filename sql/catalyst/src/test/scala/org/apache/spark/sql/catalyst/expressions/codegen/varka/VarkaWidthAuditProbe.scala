@@ -152,6 +152,29 @@ object VarkaWidthAuditProbe {
   }
 
   /**
+   * `text` read as a shard `k/n`, `k` counted from zero: (k, n) for `1 <= n <= 8` and
+   * `0 <= k < n`, and an `IllegalArgumentException` quoting `text` otherwise.
+   */
+  private[varka] def parseShard(text: String): (Int, Int) = {
+    val parts = text.split("/", -1)
+    val parsed =
+      if (parts.length == 2) {
+        for {
+          k <- parts(0).trim.toIntOption
+          n <- parts(1).trim.toIntOption
+          if 1 <= n && n <= 8 && 0 <= k && k < n
+        } yield (k, n)
+      } else {
+        None
+      }
+    parsed.getOrElse(throw new IllegalArgumentException(
+      s"'$text' is not a shard of the form k/n with 1 <= n <= 8 and 0 <= k < n"))
+  }
+
+  /** Whether the shape at `index` (its index after the name filter) runs in shard `k` of `n`. */
+  private[varka] def inShard(index: Int, k: Int, n: Int): Boolean = index % n == k
+
+  /**
    * The line `main` prints for the feature read: `failure` (null where the list was read, so
    * nothing stands between the marks) folded by [[oneLine]] and closed with the end mark.
    */
@@ -178,27 +201,19 @@ object VarkaWidthAuditProbe {
     }
 
   /**
-   * `text` read as a shard `k/n`, `k` counted from zero: (k, n) for `1 <= n <= 8` and
-   * `0 <= k < n`, and an `IllegalArgumentException` quoting `text` otherwise.
+   * `line` read as a times line: the five numbers between [[TIMES_PREFIX]] and [[TIMES_END]], or
+   * None for a line without the marks or with anything but five whole numbers between them.
    */
-  private[varka] def parseShard(text: String): (Int, Int) = {
-    val parts = text.split("/", -1)
-    val parsed =
-      if (parts.length == 2) {
-        for {
-          k <- parts(0).trim.toIntOption
-          n <- parts(1).trim.toIntOption
-          if 1 <= n && n <= 8 && 0 <= k && k < n
-        } yield (k, n)
-      } else {
-        None
+  private[varka] def timesIn(line: String): Option[Seq[Long]] =
+    if (!line.contains(TIMES_END)) {
+      None
+    } else {
+      VarkaProbeOutput.between(line, TIMES_PREFIX, TIMES_END).flatMap { text =>
+        val numbers = text.split("\\s+").filter(_.nonEmpty).map(_.toLongOption)
+        if (numbers.length == 5 && numbers.forall(_.isDefined)) Some(numbers.map(_.get).toSeq)
+        else None
       }
-    parsed.getOrElse(throw new IllegalArgumentException(
-      s"'$text' is not a shard of the form k/n with 1 <= n <= 8 and 0 <= k < n"))
-  }
-
-  /** Whether the shape at `index` (its index after the name filter) runs in shard `k` of `n`. */
-  private[varka] def inShard(index: Int, k: Int, n: Int): Boolean = index % n == k
+    }
 
   /**
    * `text` with its backslashes, line breaks and other control characters written as escapes,
@@ -234,25 +249,10 @@ object VarkaWidthAuditProbe {
     roots.flatMap(walk).toSet
   }
 
-  /**
-   * `line` read as a times line: the five numbers between [[TIMES_PREFIX]] and [[TIMES_END]], or
-   * None for a line without the marks or with anything but five whole numbers between them.
-   */
-  private[varka] def timesIn(line: String): Option[Seq[Long]] =
-    if (!line.contains(TIMES_END)) {
-      None
-    } else {
-      VarkaProbeOutput.between(line, TIMES_PREFIX, TIMES_END).flatMap { text =>
-        val numbers = text.split("\\s+").filter(_.nonEmpty).map(_.toLongOption)
-        if (numbers.length == 5 && numbers.forall(_.isDefined)) Some(numbers.map(_.get).toSeq)
-        else None
-      }
-    }
-
-  /** The JVM's cumulative compilation time in ms, or -1 where the JVM does not report one. */
+  /** The JVM's cumulative compilation time in ms, or -1 where the JVM has none to report. */
   private def compileTimeMs: Long = {
     val mx = ManagementFactory.getCompilationMXBean
-    if (mx.isCompilationTimeMonitoringSupported) mx.getTotalCompilationTime else -1L
+    if (mx == null || !mx.isCompilationTimeMonitoringSupported) -1L else mx.getTotalCompilationTime
   }
 
   /** `to` minus `from` in ms, or -1 where the JVM does not report compilation time. */

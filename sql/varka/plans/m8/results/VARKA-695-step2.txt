@@ -34,8 +34,8 @@
 #
 # The sbt total was 965 s (ScalaTest "Run completed in 15 minutes, 54 seconds"). The largest
 # setup is 36 s, so `o` is 36 s: above the plan's 30 s, which takes n = 3 by section 6's rule if
-# the shard identity checks read `same`. Each probe's second phase is 23 to 36% of its time, and
-# compiling is 35 to 75% of each phase. The census check passed and
+# the shard identity checks read `same`. Each probe's second phase is 28 to 36% of its wall time,
+# and compiling is 35 to 75% of each phase. The census check passed and
 # `git diff --exit-code sql/varka/width_audit.json` was clean: the times lines do not move it.
 
 ## 2. Identity check 1 (E, forced probes at the ragged phase alone): differ
