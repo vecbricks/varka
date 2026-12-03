@@ -79,14 +79,14 @@ public final class VarkaMathCompilerSuite {
       VarkaSqlResolve.column("i", DataTypes.IntegerType))).toSeq();
 
   /**
-   * The functions that fuse, as SQL: row 356's one-argument functions, row 357's {@code sinh},
-   * {@code cosh} and {@code tanh}, row 358's but {@code hypot}, {@code log} with a constant and
+   * The functions that fuse, as SQL: row 356's one-argument functions, row 357's six hyperbolic
+   * functions, row 358's but {@code hypot}, {@code log} with a constant and
    * with a column base, and two int operands, which reach the call through their cast to double,
    * lowered by the floating casts family.
    */
   private static final List<String> FUSED = Stream.concat(Stream.of("sin", "cos", "tan", "asin",
       "acos", "atan", "sec", "csc", "cot", "exp", "expm1", "ln", "log", "log10", "log1p", "log2",
-      "cbrt", "sinh", "cosh", "tanh").map(f -> f + "(x)"),
+      "cbrt", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh").map(f -> f + "(x)"),
       Stream.of("log(2.0D, x)", "log(y, x)", "pow(x, y)", "sin(i)", "exp(i)")).toList();
 
   /** Each other function as SQL, with the name its reason gives and the row that fuses it. */
@@ -95,9 +95,6 @@ public final class VarkaMathCompilerSuite {
   private static Map<String, String> functions() {
     var m = new LinkedHashMap<String, String>();
     m.put("atan2(y, x)", "atan2 is row 356's");
-    for (String f : List.of("asinh", "acosh", "atanh")) {
-      m.put(f + "(x)", f + " is row 357's");
-    }
     m.put("hypot(x, y)", "hypot is row 358's");
     return Collections.unmodifiableMap(m);
   }
@@ -202,6 +199,24 @@ public final class VarkaMathCompilerSuite {
   void callNeedsBakedLanes() {
     String why = reason("sin(x)", Set.of(), VarkaMatrixRuns.BASE.withValidityByWidth(false));
     assertTrue(why.contains(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL), why);
+  }
+
+  @Test
+  @DisplayName("asinh and acosh over an operand past the chain cap decline naming the "
+      + "emitter's budget")
+  void inverseHyperbolicPastTheCapDeclines() {
+    // Pinned to the default cap of a double-lane tree, 16 (VarkaEmitBudget is package-private,
+    // and VarkaMathExactSuite's inverseTreesFitTheChainCap holds the heights), and to a width
+    // that bakes a lane count: the matrix also runs maxChainDepth=32, validityByWidth=false and
+    // lanesOverride=16, each of which gives another outcome.
+    VarkaEmitOptions options = VarkaMatrixRuns.BASE
+        .withMaxChainDepth(16).withValidityByWidth(true).withLanesOverride(0);
+    // Eight sums: an operand of height 8, past both functions' room (3 and 4).
+    String deep = "x + y + x + y + x + y + x + y + x";
+    for (String f : List.of("asinh", "acosh")) {
+      String why = reason(f + "(" + deep + ")", Set.of(), options);
+      assertTrue(why.contains("exceeds the emitter's fused budget"), why);
+    }
   }
 
   @Test

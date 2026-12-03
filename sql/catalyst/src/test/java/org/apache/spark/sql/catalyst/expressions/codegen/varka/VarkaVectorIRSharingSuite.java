@@ -283,6 +283,11 @@ public final class VarkaVectorIRSharingSuite {
     if (type == BoundedDivide.class) {
       return BoundedDivide.of(new ColumnRef(0, LaneType.INT), 3, 10);
     }
+    // A pair product takes the two-word form: the reflective build below gives each int 1.
+    if (type == VarkaVectorIR.PairMul.class) {
+      VarkaVectorIR column = new ColumnRef(0, LaneType.LONG);
+      return new VarkaVectorIR.PairMul(column, column, column, column, 2, 0, false);
+    }
     // The bits of a floating value take its canonicalisation, never a leaf.
     if (type == VarkaVectorIR.CanonicalBits.class) {
       return new VarkaVectorIR.CanonicalBits(

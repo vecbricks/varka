@@ -7456,6 +7456,39 @@
           "loopMasked0([J[J[I[J[J[I[JI)I" : "effcbaed3d95d956",
           "epilogueMasked0([J[J[I[J[J[I[JI)I" : "5764c4ddfe3d669c"
         },
+        "asinh(x)" : {
+          "<class>" : "1a6be0d5ae87cd3c",
+          "<init>()V" : "e2c903051ec05d17",
+          "run([J[J[I[J[J[I[JI)I" : "d5145bab352f2868",
+          "runDense([J[J[I[J[J[I[JI)I" : "7b15a2415c2410d7",
+          "loopDense0([J[J[I[J[J[I[JI)I" : "5069daca804a0f05",
+          "epilogueDense0([J[J[I[J[J[I[JI)I" : "0dd1ee663ab57228",
+          "runMasked([J[J[I[J[J[I[JI)I" : "7f50a6f7d4a3494b",
+          "loopMasked0([J[J[I[J[J[I[JI)I" : "3ab2d2675d0b941f",
+          "epilogueMasked0([J[J[I[J[J[I[JI)I" : "ba8213b254f77c1c"
+        },
+        "acosh(x)" : {
+          "<class>" : "1a6be0d5ae87cd3c",
+          "<init>()V" : "e2c903051ec05d17",
+          "run([J[J[I[J[J[I[JI)I" : "d5145bab352f2868",
+          "runDense([J[J[I[J[J[I[JI)I" : "7b15a2415c2410d7",
+          "loopDense0([J[J[I[J[J[I[JI)I" : "2298343fc963f814",
+          "epilogueDense0([J[J[I[J[J[I[JI)I" : "b5e6724dea14e2f8",
+          "runMasked([J[J[I[J[J[I[JI)I" : "7f50a6f7d4a3494b",
+          "loopMasked0([J[J[I[J[J[I[JI)I" : "8b8d45eb0327002c",
+          "epilogueMasked0([J[J[I[J[J[I[JI)I" : "feea256413c7a43b"
+        },
+        "atanh(x)" : {
+          "<class>" : "1a6be0d5ae87cd3c",
+          "<init>()V" : "e2c903051ec05d17",
+          "run([J[J[I[J[J[I[JI)I" : "d5145bab352f2868",
+          "runDense([J[J[I[J[J[I[JI)I" : "7b15a2415c2410d7",
+          "loopDense0([J[J[I[J[J[I[JI)I" : "6585d0d8c19b74c2",
+          "epilogueDense0([J[J[I[J[J[I[JI)I" : "fc9b0c627f75ac92",
+          "runMasked([J[J[I[J[J[I[JI)I" : "a037dfc254629f23",
+          "loopMasked0([J[J[I[J[J[I[JI)I" : "6585d0d8c19b74c2",
+          "epilogueMasked0([J[J[I[J[J[I[JI)I" : "fc9b0c627f75ac92"
+        },
         "ln(x)" : {
           "<class>" : "837e62d8f9fe9b7b",
           "<init>()V" : "e2c903051ec05d17",
@@ -17396,6 +17429,39 @@
           "loopMasked0([J[J[I[J[J[I[JI)I" : "e878b13318df5aee",
           "epilogueMasked0([J[J[I[J[J[I[JI)I" : "049cd27089a6f50d"
         },
+        "asinh(x)" : {
+          "<class>" : "1a6be0d5ae87cd3c",
+          "<init>()V" : "e2c903051ec05d17",
+          "run([J[J[I[J[J[I[JI)I" : "d5145bab352f2868",
+          "runDense([J[J[I[J[J[I[JI)I" : "7b15a2415c2410d7",
+          "loopDense0([J[J[I[J[J[I[JI)I" : "948b9db3c3f8455b",
+          "epilogueDense0([J[J[I[J[J[I[JI)I" : "dde96ba2a9b946ca",
+          "runMasked([J[J[I[J[J[I[JI)I" : "7f50a6f7d4a3494b",
+          "loopMasked0([J[J[I[J[J[I[JI)I" : "752b3948802580bc",
+          "epilogueMasked0([J[J[I[J[J[I[JI)I" : "31aad51f4a0f94b7"
+        },
+        "acosh(x)" : {
+          "<class>" : "1a6be0d5ae87cd3c",
+          "<init>()V" : "e2c903051ec05d17",
+          "run([J[J[I[J[J[I[JI)I" : "d5145bab352f2868",
+          "runDense([J[J[I[J[J[I[JI)I" : "7b15a2415c2410d7",
+          "loopDense0([J[J[I[J[J[I[JI)I" : "d6a16912ee1a3e3d",
+          "epilogueDense0([J[J[I[J[J[I[JI)I" : "4007a6deb5413408",
+          "runMasked([J[J[I[J[J[I[JI)I" : "7f50a6f7d4a3494b",
+          "loopMasked0([J[J[I[J[J[I[JI)I" : "56f93835d6ee93d4",
+          "epilogueMasked0([J[J[I[J[J[I[JI)I" : "7d08e6d39168a28e"
+        },
+        "atanh(x)" : {
+          "<class>" : "1a6be0d5ae87cd3c",
+          "<init>()V" : "e2c903051ec05d17",
+          "run([J[J[I[J[J[I[JI)I" : "d5145bab352f2868",
+          "runDense([J[J[I[J[J[I[JI)I" : "7b15a2415c2410d7",
+          "loopDense0([J[J[I[J[J[I[JI)I" : "bacc9881f8913ac1",
+          "epilogueDense0([J[J[I[J[J[I[JI)I" : "97b66abb70d55048",
+          "runMasked([J[J[I[J[J[I[JI)I" : "a037dfc254629f23",
+          "loopMasked0([J[J[I[J[J[I[JI)I" : "bacc9881f8913ac1",
+          "epilogueMasked0([J[J[I[J[J[I[JI)I" : "97b66abb70d55048"
+        },
         "ln(x)" : {
           "<class>" : "837e62d8f9fe9b7b",
           "<init>()V" : "e2c903051ec05d17",
@@ -19886,20 +19952,20 @@
   },
   "option_arms" : {
     "useAVX=-1" : {
-      "4" : "c663e4c2d8c10b8a",
-      "16" : "ce823c753b0ff8a1"
+      "4" : "7d6f932c0960a428",
+      "16" : "102a3355361f9ae2"
     },
     "useAVX=0" : {
-      "4" : "0736bc2de25a609f",
-      "16" : "c60a0b136ad3dc76"
+      "4" : "0649a4acef536381",
+      "16" : "46cffb9d3ab1adce"
     },
     "useAVX=1" : {
-      "4" : "0736bc2de25a609f",
-      "16" : "c60a0b136ad3dc76"
+      "4" : "0649a4acef536381",
+      "16" : "46cffb9d3ab1adce"
     },
     "useAVX=2" : {
-      "4" : "0736bc2de25a609f",
-      "16" : "c60a0b136ad3dc76"
+      "4" : "0649a4acef536381",
+      "16" : "46cffb9d3ab1adce"
     },
     "useAVX=3" : {
       "4" : "84481fe228a1e7b5",
@@ -19907,74 +19973,74 @@
     },
     "validityOrFirst=true over denseValidityOnce=false,validityByBitmap=false" : {
       "4" : "02ed1505cc7735da",
-      "16" : "bc9db8235229d3bb"
+      "16" : "7946d10955930c84"
     },
     "validityOrFirst=false over denseValidityOnce=false,validityByBitmap=false" : {
-      "4" : "7664b9c6fdf86a47",
+      "4" : "07188d85631e90cc",
       "16" : "24d3a04bf60c5a78"
     },
     "wideConversionForm=SPLIT over useAVX=2" : {
       "4" : "b9eac8c0f7e992c4",
-      "16" : "fd849d365e2f6b87"
+      "16" : "4c1ad9c9bb0c8320"
     },
     "wideConversionForm=MAGIC over useAVX=2" : {
-      "4" : "8e957c7b9c128a95",
-      "16" : "9e9b029faad4b495"
+      "4" : "7076edfd827ddfa9",
+      "16" : "3145ee2cde807b36"
     },
     "wideConversionForm=XOR_SPLIT over useAVX=2" : {
-      "4" : "0736bc2de25a609f",
-      "16" : "c60a0b136ad3dc76"
+      "4" : "0649a4acef536381",
+      "16" : "46cffb9d3ab1adce"
     },
     "roundToOddByShifts=true over useAVX=2" : {
       "4" : "5ff0dc44ebffd813",
       "16" : "3d2b5a4a1965b1b1"
     },
     "roundToOddByShifts=false over useAVX=2" : {
-      "4" : "0736bc2de25a609f",
-      "16" : "c60a0b136ad3dc76"
+      "4" : "0649a4acef536381",
+      "16" : "46cffb9d3ab1adce"
     },
     "narrowConversionForm=ROUND_TO_ODD over useAVX=2" : {
-      "4" : "0736bc2de25a609f",
-      "16" : "c60a0b136ad3dc76"
+      "4" : "0649a4acef536381",
+      "16" : "46cffb9d3ab1adce"
     },
     "narrowConversionForm=WINDOWED over useAVX=2" : {
       "4" : "064a51eae3796207",
-      "16" : "5c824bc800a1e395"
+      "16" : "0060b1f9e32a642a"
     },
     "narrowConversionForm=SCALAR over useAVX=2" : {
-      "4" : "7f11ec089d97b939",
-      "16" : "9624f2e4496901ec"
+      "4" : "15efb6d419b9bf6c",
+      "16" : "276b29850d076675"
     },
     "narrowGroupStore=MASKED over lanesOverride=4" : {
-      "4" : "b4426a1a2ec0d390"
+      "4" : "3191eeae68654e1b"
     },
     "narrowGroupStore=COMBINED over lanesOverride=4" : {
       "4" : "a60bb06a2c85f400"
     },
     "narrowLanes=true" : {
-      "4" : "c663e4c2d8c10b8a",
-      "16" : "ce823c753b0ff8a1"
+      "4" : "7d6f932c0960a428",
+      "16" : "102a3355361f9ae2"
     },
     "narrowLanes=false" : {
-      "4" : "a502bba1fa2c00c9",
+      "4" : "1a7827e87d600f7d",
       "16" : "0e49c4ece654cda3"
     },
     "narrowGroupStore=COMBINED" : {
       "2" : "272e79bde66a500b",
-      "4" : "daffe470ac8d8d35",
-      "16" : "ce823c753b0ff8a1"
+      "4" : "33063ce680c14b7b",
+      "16" : "102a3355361f9ae2"
     },
     "groupLocalSlots=false" : {
       "4" : "01bf81b294b48ee1",
-      "16" : "c7ef4b66bef79e1e"
+      "16" : "5e92c1b9e5535137"
     },
     "methodByteBudget=0" : {
-      "4" : "3572c773cc64765d",
-      "16" : "cb1d3dcf2d3c8083"
+      "4" : "30c0d11e4f81df60",
+      "16" : "2913ef54810e507d"
     },
     "mathUlpContract=true" : {
-      "4" : "c663e4c2d8c10b8a",
-      "16" : "ce823c753b0ff8a1"
+      "4" : "7d6f932c0960a428",
+      "16" : "102a3355361f9ae2"
     },
     "maskFromWord=true" : {
       "4" : "2486b91c3d66769f",
