@@ -20,10 +20,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NullValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 
 /**
  * The log family's domain null (VARKA-358, {@code VARKA-356.md} 2.3): Spark's {@code ln},
@@ -57,5 +61,20 @@ public final class VarkaMathDomain {
     CompareOp op = fault == FloatingFault.MATH_DOMAIN_LT ? CompareOp.IEEE_LT : CompareOp.IEEE_LE;
     return new IfElse(new Compare(op, x, threshold), new NullValue(LaneType.DOUBLE),
         new MathUnary(fn, x));
+  }
+
+  /**
+   * Spark's {@code atan2}: {@code Math.atan2(y + 0.0, x + 0.0)}. {@code zero} is a
+   * {@code DOUBLE} literal slot holding {@code 0.0}; the sum turns {@code -0.0} into
+   * {@code +0.0} before the call, as Spark's code does, and
+   * {@link FloatingFault#MATH_ATAN2_BARE} leaves it out.
+   */
+  public static VarkaVectorIR atan2(VarkaVectorIR y, VarkaVectorIR x, VarkaVectorIR zero,
+      FloatingFault fault) {
+    if (fault == FloatingFault.MATH_ATAN2_BARE) {
+      return new MathBinary(MathFn.ATAN2, y, x);
+    }
+    return new MathBinary(MathFn.ATAN2, new IntArith(IntOp.ADD, Overflow.WRAP, y, zero),
+        new IntArith(IntOp.ADD, Overflow.WRAP, x, zero));
   }
 }
