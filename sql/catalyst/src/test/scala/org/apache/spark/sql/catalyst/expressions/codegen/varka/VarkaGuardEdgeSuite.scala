@@ -17,6 +17,7 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka
 
+import java.math.BigInteger
 import java.util.concurrent.atomic.AtomicInteger
 
 import scala.jdk.CollectionConverters._
@@ -866,5 +867,46 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
         Seq(row.map(Some(_))))
       assert(v == Verdict(bits, 0), s"$label: verdict $v, the hand-written test pins $bits")
     }
+  }
+
+  test("VARKA-719: a wide decimal's check reads both words, not its low word's sign") {
+    val r = VarkaFusedKernel.STATUS_VALUE_RANGE
+    val lo = new DecimalWord(0, Word.LOW, 38)
+    val hi = new DecimalWord(0, Word.HIGH, 38)
+    // The class-K sum's check (VARKA-360c1): the wrapped words against +/- (10^38 - 1), the
+    // guard 0 exactly where the value fits, over the two words of a 128-bit input.
+    val top = DecimalWords.bound(38)
+    val bottom = top.negate()
+    val over = new CondValue(new Or(
+      DecimalWords.compare(CompareOp.GT, lo, hi, new WordConst(top.lo()),
+        new WordConst(top.hi())),
+      DecimalWords.compare(CompareOp.LT, lo, hi, new WordConst(bottom.lo()),
+        new WordConst(bottom.hi()))), LaneType.LONG)
+    val roots: java.util.List[VarkaVectorIR] =
+      List[VarkaVectorIR](new GuardedRange(over, 0L, 0L, Overflow.FAIL)).asJava
+    val guards = new VarkaGuardSpecs.Guards(roots, 1, 0, options, true)
+
+    def verdict(value: BigInteger, high: Option[Long]): Verdict = {
+      val words = DecimalWords.of(value)
+      VarkaGuardSpecs.verdict(guards, Array.empty[Long], Array.empty[Int],
+        Array(Array(words.lo())), high.map(h => Array(Array(h))).orNull, Array(Array(false)),
+        java.util.List.of[Shift]())
+    }
+
+    val fit = top.value()
+    val past = fit.add(BigInteger.ONE)
+    val below = bottom.value().subtract(BigInteger.ONE)
+    assert(verdict(fit, Some(DecimalWords.of(fit).hi())) == Verdict(0, 0),
+      "10^38 - 1 fits")
+    assert(verdict(bottom.value(), Some(DecimalWords.of(bottom.value()).hi())) == Verdict(0, 0),
+      "-(10^38 - 1) fits")
+    assert(verdict(past, Some(DecimalWords.of(past).hi())) == Verdict(r, 0),
+      "10^38 declines")
+    assert(verdict(below, Some(DecimalWords.of(below).hi())) == Verdict(r, 0),
+      "-10^38 declines")
+    // The planted check: without the high word the reader takes the low word's sign extension,
+    // in whose value 10^38 fits, so the guard would pass a value the kernel declines.
+    assert(verdict(past, None) == Verdict(0, 0),
+      "the low word alone passes 10^38, so the test fails on a reader without both words")
   }
 }

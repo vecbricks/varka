@@ -17,10 +17,13 @@
 
 package org.apache.spark.sql.execution;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -40,6 +43,7 @@ import scala.jdk.javaapi.CollectionConverters;
 import org.apache.spark.sql.catalyst.InternalRow;
 import org.apache.spark.sql.catalyst.expressions.Add;
 import org.apache.spark.sql.catalyst.expressions.Alias;
+import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.AttributeReference;
 import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.CaseWhen;
@@ -55,12 +59,14 @@ import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.DecimalWords;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.DecimalType;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -781,5 +787,34 @@ public final class VarkaCoverageHarnessSuite {
           "no row wrapped past the calendar");
       return null;
     });
+  }
+
+  @Test
+  @DisplayName("a wide decimal input's lane value carries both words, not one long's sign")
+  void wideDecimalLaneValueCarriesBothWords() {
+    List<Attribute> columns = CollectionConverters.asJava(EDGES.columns());
+    int o = -1;
+    for (int c = 0; c < columns.size(); c++) {
+      if (columns.get(c).name().equals("d38")) {
+        o = c;
+      }
+    }
+    assertTrue(o >= 0, "no d38 column in the edges fixture");
+    var decimal = new DecimalType(38, 2);
+    for (InternalRow row : EDGES.rows()) {
+      if (row.isNullAt(o)) {
+        continue;
+      }
+      DecimalWords want =
+          DecimalWords.of(row.getDecimal(o, 38, 2).toJavaBigDecimal().unscaledValue());
+      VarkaDomains.Lane got = VarkaDomains.laneValue(row, o, decimal);
+      assertEquals(want.lo(), got.lo(), "the low word");
+      assertEquals(want.hi(), got.hi(), "the high word");
+      // A value whose high word is no sign extension of the low one, which is what a reader
+      // falling back to the single long would carry where the kernel's pair reads both.
+      assertNotEquals(got.lo() >> 63, got.hi(), "a high word no sign extension");
+      return;
+    }
+    fail("no live d38 row in the edges fixture");
   }
 }

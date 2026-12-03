@@ -43,6 +43,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.PartialVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaConjunctSpec;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaInputBound;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.DecimalWords;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
@@ -615,8 +616,9 @@ public final class VarkaDomains {
   /**
    * The verdict on each of {@code batches}, the batches the harness handed the evaluator, for
    * {@code kernel}: the rows read as the kernel reads them - epoch days, month counts,
-   * nanoseconds, a floating value's raw bits - and the evaluator's per-batch input bound applied
-   * first, as the runner applies it: a live lane outside it declines the batch with
+   * nanoseconds, a floating value's raw bits, a wide decimal's two words - and the evaluator's
+   * per-batch input bound applied first, as the runner applies it: a live lane outside it
+   * declines the batch with
    * {@code STATUS_INPUT_BOUND} and the kernel's guards never run. Then the verdict itself, which
    * is the batch's: one the kernel's all-null shortcut answers is {@link Verdict#SHORTCUT}.
    */
@@ -635,9 +637,19 @@ public final class VarkaDomains {
         ? kernel.literals().stream().mapToInt(Integer::intValue).toArray() : new int[0];
     List<Integer> ordinals = kernel.inputOrdinals();
     List<Attribute> columns = CollectionConverters.asJava(fixture.columns());
+    // A 128-bit decimal input's high word travels beside its low one; a kernel reading none
+    // keeps the long-only path below, its own arrays doubled for nothing (VARKA-719).
+    boolean wideDecimal = false;
+    for (int o : ordinals) {
+      if (columns.get(o).dataType() instanceof DecimalType d
+          && d.precision() > Decimal.MAX_LONG_DIGITS()) {
+        wideDecimal = true;
+      }
+    }
     var out = new ArrayList<Verdict>();
     for (VarkaExpressionHarness.Batch batch : batches) {
       var values = new long[batch.rows()][ordinals.size()];
+      var highs = wideDecimal ? new long[batch.rows()][ordinals.size()] : null;
       var isNull = new boolean[batch.rows()][ordinals.size()];
       for (int r = 0; r < batch.rows(); r++) {
         InternalRow row = fixture.rows().get(batch.start() + r);
@@ -645,7 +657,11 @@ public final class VarkaDomains {
           int o = ordinals.get(k);
           isNull[r][k] = row.isNullAt(o);
           if (!isNull[r][k]) {
-            values[r][k] = laneValue(row, o, columns.get(o).dataType());
+            Lane v = laneValue(row, o, columns.get(o).dataType());
+            values[r][k] = v.lo();
+            if (wideDecimal) {
+              highs[r][k] = v.hi();
+            }
           }
         }
       }
@@ -657,33 +673,49 @@ public final class VarkaDomains {
         }
       }
       out.add(outside ? new Verdict(VarkaKernelRunner.STATUS_INPUT_BOUND, 0)
-          : VarkaGuardSpecs.verdict(guards, lits, intLits, values, isNull, List.of()));
+          : VarkaGuardSpecs.verdict(guards, lits, intLits, values, highs, isNull, List.of()));
     }
     return out;
   }
 
   /**
+   * A column's value as its lane holds it: the one long, and, for a 128-bit decimal, the second
+   * word beside it. {@code hi} is 0 for every other type.
+   */
+  record Lane(long lo, long hi) {
+    static Lane of(long lo) {
+      return new Lane(lo, 0L);
+    }
+  }
+
+  /**
    * Column {@code o}'s value as its lane holds it. A narrow type is an int in a narrower lane
    * (VARKA-329): the kernel's check reads the sign-extended value, so the verdict does too.
+   * A decimal of 18 digits or fewer is its unscaled long on the long lane (VARKA-347); a wider
+   * one is a 128-bit pair whose high word no long holds (VARKA-719).
    */
-  private static long laneValue(InternalRow row, int o, DataType t) {
+  static Lane laneValue(InternalRow row, int o, DataType t) {
     if (t instanceof DateType || t instanceof IntegerType || t instanceof YearMonthIntervalType) {
-      return row.getInt(o);
+      return Lane.of(row.getInt(o));
     } else if (t instanceof ByteType) {
-      return row.getByte(o);
+      return Lane.of(row.getByte(o));
     } else if (t instanceof ShortType) {
-      return row.getShort(o);
+      return Lane.of(row.getShort(o));
     } else if (t instanceof LongType || t instanceof TimestampNTZType || t instanceof TimeType
         || t instanceof DayTimeIntervalType) {
-      return row.getLong(o);
+      return Lane.of(row.getLong(o));
     } else if (t instanceof DoubleType) {
       // A floating value is its raw bits on its lane (VARKA-341).
-      return Double.doubleToRawLongBits(row.getDouble(o));
+      return Lane.of(Double.doubleToRawLongBits(row.getDouble(o)));
     } else if (t instanceof FloatType) {
-      return Float.floatToRawIntBits(row.getFloat(o));
-    } else if (t instanceof DecimalType d && d.precision() <= Decimal.MAX_LONG_DIGITS()) {
-      // A decimal of 18 digits or fewer is its unscaled long on the long lane (VARKA-347).
-      return row.getDecimal(o, d.precision(), d.scale()).toUnscaledLong();
+      return Lane.of(Float.floatToRawIntBits(row.getFloat(o)));
+    } else if (t instanceof DecimalType d) {
+      Decimal unscaled = row.getDecimal(o, d.precision(), d.scale());
+      if (d.precision() <= Decimal.MAX_LONG_DIGITS()) {
+        return Lane.of(unscaled.toUnscaledLong());
+      }
+      DecimalWords words = DecimalWords.of(unscaled.toJavaBigDecimal().unscaledValue());
+      return new Lane(words.lo(), words.hi());
     }
     throw new IllegalArgumentException("no lane reads a " + t + " input");
   }
