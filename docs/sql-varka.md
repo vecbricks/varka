@@ -284,14 +284,14 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 
 | Type | Lanes | Entries | Fused | In part | Left, by need | Declined | Coverage rows |
 | :--- | :--- | ---: | ---: | ---: | :--- | ---: | :--- |
-| `BooleanType` (`bool`) | bitmap | 41 | 31 | 2 | plumbing 4, semantics 4 | 0 | 43 |
-| `ByteType` (`byte`) | BYTE, INT | 77 | 54 | 2 | plumbing 4, semantics 17 | 0 | 62 |
-| `ShortType` (`short`) | SHORT, INT | 77 | 54 | 2 | plumbing 4, semantics 17 | 0 | 60 |
-| `IntegerType` (`int`) | INT | 92 | 68 | 2 | plumbing 4, semantics 18 | 0 | 141 |
-| `LongType` (`bigint`) | LONG | 87 | 64 | 3 | plumbing 5, semantics 15 | 0 | 108 |
+| `BooleanType` (`bool`) | bitmap | 41 | 31 | 3 | plumbing 4, semantics 3 | 0 | 44 |
+| `ByteType` (`byte`) | BYTE, INT | 77 | 54 | 3 | plumbing 4, semantics 16 | 0 | 63 |
+| `ShortType` (`short`) | SHORT, INT | 77 | 54 | 3 | plumbing 4, semantics 16 | 0 | 61 |
+| `IntegerType` (`int`) | INT | 92 | 68 | 3 | plumbing 4, semantics 17 | 0 | 142 |
+| `LongType` (`bigint`) | LONG | 87 | 64 | 3 | plumbing 5, semantics 15 | 0 | 109 |
 | `FloatType` (`float`) | FLOAT | 68 | 38 | 2 | plumbing 5, semantics 23 | 0 | 66 |
 | `DoubleType` (`double`) | DOUBLE | 104 | 69 | 2 | plumbing 4, semantics 24, ulp 5 | 0 | 102 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 37 | plumbing 3, semantics 24 | 3 | 134: 91 to precision 18, 43 at precision 19 to 38 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 36 | plumbing 3, semantics 25 | 3 | 134: 91 to precision 18, 43 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 51 | 0 | plumbing 1, semantics 2 | 0 | 77 |
 | `TimeType` (`time`) | LONG | 49 | 36 | 3 | plumbing 1, semantics 9 | 0 | 49 |
@@ -337,11 +337,11 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 
 | from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `bool` | = | fused | fused | fused | fused | fused | fused | declined |  |  |  |  |  |
-| `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | fused | fused |
-| `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | fused | fused |
-| `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | fused |
-| `bigint` | fused | fused | fused | fused | = | fused | fused | 2 of 3 |  |  |  | fused | fused |
+| `bool` | = | fused | fused | fused | fused | fused | fused | 1 of 4 |  |  |  |  |  |
+| `byte` | fused | = | fused | fused | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
+| `short` | fused | fused | = | fused | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
+| `int` | fused | fused | fused | = | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 3 of 4 |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
 | `dec` | 1 of 3 | 1 of 3 | 1 of 3 | 1 of 3 | 1 of 3 | declined | 1 of 3 | 2 of 6 |  |  |  | declined | declined |
@@ -371,11 +371,11 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 
 | from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `bool` | = | fused | fused | fused | fused | fused | fused | declined |  |  |  |  |  |
-| `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | fused | fused |
-| `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | fused | fused |
-| `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | fused |
-| `bigint` | fused | fused | fused | fused | = | fused | fused | 2 of 3 |  |  |  | fused | fused |
+| `bool` | = | fused | fused | fused | fused | fused | fused | 1 of 4 |  |  |  |  |  |
+| `byte` | fused | = | fused | fused | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
+| `short` | fused | fused | = | fused | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
+| `int` | fused | fused | fused | = | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 3 of 4 |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
 | `dec` | 1 of 3 | 1 of 3 | 1 of 3 | 1 of 3 | 1 of 3 | declined | 1 of 3 | 2 of 6 |  |  |  | declined | declined |
@@ -405,11 +405,11 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 
 | from \ to | `bool` | `byte` | `short` | `int` | `bigint` | `float` | `double` | `dec` | `date` | `ntz` | `time` | `ym` | `dt` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `bool` | = | fused | fused | fused | fused | fused | fused | declined |  |  |  |  |  |
-| `byte` | fused | = | fused | fused | fused | fused | fused | declined |  |  |  | fused | fused |
-| `short` | fused | fused | = | fused | fused | fused | fused | declined |  |  |  | fused | fused |
-| `int` | fused | fused | fused | = | fused | fused | fused | declined |  |  |  | fused | fused |
-| `bigint` | fused | fused | fused | fused | = | fused | fused | 2 of 3 |  |  |  | fused | fused |
+| `bool` | = | fused | fused | fused | fused | fused | fused | 1 of 4 |  |  |  |  |  |
+| `byte` | fused | = | fused | fused | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
+| `short` | fused | fused | = | fused | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
+| `int` | fused | fused | fused | = | fused | fused | fused | 1 of 4 |  |  |  | fused | fused |
+| `bigint` | fused | fused | fused | fused | = | fused | fused | 3 of 4 |  |  |  | fused | fused |
 | `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
 | `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
 | `dec` | 1 of 3 | 1 of 3 | 1 of 3 | 1 of 3 | 1 of 3 | declined | 1 of 3 | 2 of 6 |  |  |  | declined | declined |
@@ -1425,7 +1425,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `cbrt(x)` | `math` |  | exact: a per-lane Math.cbrt call, the host's answer as Spark's | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `sinh(x)` | `math` |  | exact: a per-lane Math.sinh call, as Spark's code makes; under mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `cosh(x)` | `math` |  | exact: a per-lane Math.cosh call, as Spark's code makes; under mathPortCosh, e_cosh.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `tanh(x)` | `math` |  | exact: a per-lane Math.tanh call, the host's answer as Spark's | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `tanh(x)` | `math` |  | exact: a per-lane Math.tanh call, the host's answer as Spark's; under mathPortTanh on aarch64, s_tanh.c's sequence as IR nodes, the same bits | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `ln(x)` | `math` |  | exact: a per-lane StrictMath.log call, null at x <= 0.0 by Java's <=, so at -0.0 and not at NaN | exact: per-lane StrictMath call | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
 | `log(x)` | `math` |  | the one-argument log as parsed: ln's call and null, with no divide; once the optimizer folds e, the divide by StrictMath.log(e) that Spark's code then makes | exact: per-lane StrictMath call | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
 | `log10(x)` | `math` |  | exact: a per-lane StrictMath.log10 call, null at x <= 0.0 | exact: per-lane StrictMath call | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
@@ -1699,6 +1699,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `try_cast(d18 AS INT)` | `decimalCast` | `abs(d18) * 100 < 18014398509481984` | the range guard's nulling mode; only the division's guard declines a batch | not emitted: a decimal cast on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal load, the division's sign and the guards would run the Vector API's Java fallback |
 | `CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)` | `decimalCast` | `abs(d18) < 10000000000` | the precision check alone, which declines under ANSI the batch Spark raises on and nulls the lane under the legacy mode and TRY, then the truncation | not emitted: a decimal cast on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal load, the division's sign and the guards would run the Vector API's Java fallback |
 | `CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)` | `decimalCast` | `abs(d9) < 100000` | a rescale up guarded before its multiply: the target's precision check moved onto the operand, so the multiply never wraps | not emitted: a decimal cast on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal load, the division's sign and the guards would run the Vector API's Java fallback |
+| `CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)` | `decimalCast` | `l > -10000000000000000 AND l < 10000000000000000` | the bigint guarded below 10^16, then times 100 | not emitted: a decimal cast on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal load, the division's sign and the guards would run the Vector API's Java fallback |
 
 #### Decimal cast predicates
 
@@ -1708,6 +1709,10 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `CAST(d18 AS BOOLEAN)` | `decimalCast` |  | the eighteen-digit twin: the unscaled long against zero, no division | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `CAST(d9s4 AS DECIMAL(9, 2)) < d9` | `predicate`, `decimalCast` |  | a rescale down by two digits, rounding half up: the half added with the value's sign, then one constant division; seven integral digits always fit, so no check | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `CAST(d16s9 AS DECIMAL(10, 2)) > d9` | `predicate`, `decimalCast` |  | a rescale down by seven digits at sixteen: the half added to the magnitude, shifted by 7 and divided by 5^7, the sign put back | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `i < d9` | `predicate`, `decimalCast` |  | type coercion's int into DECIMAL(10, 0) needs no guard, ten digits holding every int, then the widening rescale to DECIMAL(12, 2) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `CAST(y1 AS DECIMAL(5, 2)) < 1.25` | `predicate`, `decimalCast` |  | a tinyint's three digits fit three integral digits, so no guard: the byte widened to the long lane, times 100, compared with a literal | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `CAST(s1 AS DECIMAL(7, 2)) > -3.50` | `predicate`, `decimalCast` |  | the smallint twin, five digits into five, compared with a negative literal | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `CAST(b AS DECIMAL(3, 2)) < 0.50` | `predicate`, `decimalCast` |  | the condition as 1 or 0 on the long lane, times 100, compared with a literal | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 
 #### Time arithmetic
 
@@ -1753,17 +1758,17 @@ operands (a row counts once for each type it reads):
 <!-- BEGIN generated verification counts -->
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 120 | 0 | 0 | 7 | 0 | 2 | 111 |
-| `bool` | 42 | 0 | 0 | 0 | 13 | 0 | 29 |
-| `byte` | 62 | 0 | 0 | 0 | 0 | 8 | 54 |
+| `bigint` | 121 | 0 | 0 | 8 | 0 | 2 | 111 |
+| `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
+| `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
 | `dec` | 138 | 1 | 50 | 33 | 0 | 0 | 54 |
 | `double` | 117 | 0 | 0 | 1 | 0 | 0 | 116 |
 | `dt` | 44 | 2 | 0 | 7 | 0 | 0 | 35 |
 | `float` | 67 | 0 | 0 | 0 | 0 | 0 | 67 |
-| `int` | 199 | 14 | 0 | 5 | 1 | 1 | 178 |
+| `int` | 200 | 14 | 0 | 6 | 1 | 1 | 178 |
 | `ntz` | 77 | 0 | 0 | 7 | 0 | 0 | 70 |
-| `short` | 60 | 0 | 0 | 0 | 0 | 8 | 52 |
+| `short` | 61 | 0 | 0 | 1 | 0 | 8 | 52 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
 | `ym` | 46 | 7 | 0 | 2 | 0 | 2 | 35 |
 <!-- END generated verification counts -->
@@ -2645,7 +2650,7 @@ coverage table, and regenerated by the same command:
 | `spark.sql.codegen.varka.family.floatingArithmetic.enabled` | `true` | The floating arithmetic family: +, -, *, unary minus and abs over double and float operands, and /, try_divide, sqrt, signum, degrees and radians over double ones, signum over year-month and day-time intervals too, a zero divisor null under LEGACY and TRY and raised by the row engine under ANSI, and the canonicalisation of a double or float key (NormalizeNaNAndZero: -0.0 to 0.0, every NaN to the canonical NaN). |
 | `spark.sql.codegen.varka.family.floatingCast.enabled` | `true` | The floating casts family: the casts to float from tinyint, smallint, int, bigint and boolean, to double from tinyint, smallint, int, bigint and boolean, and between float and double; bigint to either at the default emit level, and the casts from a floating type to an integral one, are left to the row engine: a session naming a level fuses the bigint ones (level 3 in one instruction, below it by exact AVX2 forms), as does one asking for the host's on a CPU whose features are read: aarch64, or x86 with AVX512DQ or a long species of 256 bits or more. |
 | `spark.sql.codegen.varka.family.integralCast.enabled` | `true` | The integral cast family: the casts among tinyint, smallint, int, bigint and boolean that the int arithmetic family does not hold: the narrowings to tinyint and smallint (wrapping, or checked under ANSI), a tinyint or smallint widened to smallint or bigint, a number cast to boolean and a boolean cast to a number. |
-| `spark.sql.codegen.varka.family.decimalCast.enabled` | `true` | The decimal cast family: the casts of a decimal of precision 18 or less to tinyint, smallint, int, bigint, boolean, double (to precision 15, or at scale 0) and float (to precision 7, or at scale 0), and into such a decimal from another, rounding half up where the scale drops (checked under ANSI, null on overflow under LEGACY and TRY); the widening rescale between two decimals that type coercion puts under a comparison is not the family's. |
+| `spark.sql.codegen.varka.family.decimalCast.enabled` | `true` | The decimal cast family: the casts of a decimal of precision 18 or less to tinyint, smallint, int, bigint and boolean, and into such a decimal from another, from an integral type and from boolean, rounding half up where the scale drops (checked under ANSI, null on overflow under LEGACY and TRY); the widening rescale between two decimals that type coercion puts under a comparison is not the family's, its cast of an integral operand into a decimal is. |
 | `spark.sql.codegen.varka.family.rounding.enabled` | `true` | The rounding family: rint over a double; floor, ceil and ceiling over bigint and int operands; and round, bround and truncate over tinyint, smallint and int at a constant scale, and over bigint at a scale of zero or more. |
 | `spark.sql.codegen.varka.family.math.enabled` | `true` | The math family: the math functions over double operands (sin, cos, tan, asin, acos, atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln, log, log10, log1p, log2, pow, hypot and cbrt), each bit for bit Spark's unless spark.sql.codegen.varka.math.ulpContract.enabled is true; all fuse but atan2, asinh, acosh, atanh and hypot, each of which declines naming the row of the plan that fuses it. |
 | `spark.sql.codegen.varka.family.hash.enabled` | `true` | The hash family: hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float, double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or less, Spark's seed folded through the children and a null child skipped; a float or double child is canonicalised by the floating arithmetic family and a boolean child cast to int by the integral cast family, whose switches it asks too. |

@@ -172,10 +172,10 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
       for (declines <- Seq(false, true); fusesLong <- Seq(false, true)) {
         val casts = VarkaDecimalBaselineBenchmark.sections(declines, fusesLong).asScala
           .slice(126, 166)
-        // The BIGINT column's CAST(l AS DECIMAL(18, 2)) runs on the row path (no BIGINT into a
-        // decimal fuses yet), so the titles name the decimal column x.
+        // The BIGINT column's CAST(l AS DECIMAL(18, 2)) fuses with the casts from a decimal.
         val fused = Seq(" AS BIGINT)", " AS INT)", " AS SMALLINT)", "filter CAST(x AS BOOLEAN)",
-          "CAST(x AS DECIMAL(9, 0))", "CAST(x AS DECIMAL(18, 2))") ++
+          "CAST(x AS DECIMAL(9, 0))", "CAST(x AS DECIMAL(18, 2))",
+          "CAST(l AS DECIMAL(18, 2))") ++
           (if (fusesLong) Seq("DECIMAL(9, 2) CAST(x AS DOUBLE)") else Nil)
         for (s <- casts) {
           val expected =
