@@ -92,12 +92,9 @@ public final class VarkaDivisorProofSuite {
    * The proof's divisors that no compiled kernel divides by, each on purpose: -60 is there for
    * the sign branch a negative divisor takes and a positive one does not. A proof divisor that
    * stops being collected and is not named here fails, so the list cannot keep a divisor the
-   * compiler has dropped. time_bucket's three divisors (VARKA-339: 15 minutes, 30 days, seven
-   * hours) are proven before the kernel that divides by them; part 339d2 compiles them and
-   * takes them out of this set.
+   * compiler has dropped.
    */
-  private static final Set<Long> PROVEN_ONLY =
-      Set.of(-60L, 900_000_000L, 30L, 25_200_000_000L);
+  private static final Set<Long> PROVEN_ONLY = Set.of(-60L);
 
   /** The long-lane divisors of a corpus, each with the first source that divides by it. */
   private record Collected(Map<Long, String> divisors) {
