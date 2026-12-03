@@ -178,7 +178,7 @@ date_part|date,ntz,time,ym,dt|int,byte,dec|date,ym,ntz|semantics|340,103,351|as 
 datepart|date,ntz,time,ym,dt|int,byte,dec|date,ym,ntz|semantics|340,103,351|as extract
 date_from_unix_date|int|date|int~|done||fused in `date_from_unix_date(unix_date(d))`
 unix_date|date|int|date|done||
-time_bucket|IVL,ntz|ntz||semantics|339|a floor division of the micros by the bucket
+time_bucket|ym!,dt,ntz|ntz|dt,ntz|done|339|the bucket's remainder by the time of day, the day or one bounded division; a year-month width is out of milestone 8 by the owner's answer of 27 October 2026 (VARKA-339.md 8, row 664 of m9/PLAN.md)
 hash|ALL|int|bool,byte,short,int,bigint,float,double,date,ntz,time,ym,dt,dec^|semantics|337,359,368|Murmur3 over each column's word, NaN and -0.0 canonicalised first (337a2); a decimal above precision 18 declined naming 337b (its hash is a variable-length byte array)
 xxhash64|ALL|bigint|bool,byte,short,int,bigint,float,double,date,ntz,time,ym,dt,dec^|semantics|337,359,368|XxHash64 over each column's word, NaN and -0.0 canonicalised first (337a2); a decimal above precision 18 declined naming 337b
 cast|ALL|ALL|matrix|semantics|332,343,350,338,28,364,365,366,368|the matrix in m8/PLAN.md 2.2
