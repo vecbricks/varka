@@ -825,6 +825,11 @@ public record VarkaEmitOptions(
      */
     MATH_DOMAIN_LT,
     /**
+     * Spark's {@code atan2} without its {@code + 0.0}: {@code atan2(-0.0, -1.0)} answers
+     * {@code -pi} where Spark answers {@code pi}.
+     */
+    MATH_ATAN2_BARE,
+    /**
      * The {@code 2^28} test of {@code asinh} and {@code acosh} ({@link VarkaMathHyperbolic}) one
      * double low: {@code asinh}'s neighbouring branch answers one step away at {@code 2^28} itself
      * and {@code acosh}'s at the double below it, which the fixed vectors hold.
