@@ -49,7 +49,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaWidthAuditSh
  * epilogue, in a second phase: every lane count divides [[rows]], so the first phase's batches
  * never reach it, and the second phase's [[raggedRows]] divides by none, so every batch does.
  * Its refusals print after [[EPILOGUE_PHASE]], which C2 reaches by recompiling the methods whose
- * remainder branch the first phase left cold (VARKA-550).
+ * remainder branch the first phase left cold (VARKA-550). A forced probe may run that phase
+ * alone, `-Dvarka.audit.phases=ragged`: a batch no lane count divides reaches the loop body and
+ * the epilogue together, which is the union its census keeps.
  */
 object VarkaWidthAuditProbe {
 
@@ -231,6 +233,19 @@ object VarkaWidthAuditProbe {
   /** Nanoseconds as whole milliseconds, truncated. */
   private def ms(nanos: Long): Long = nanos / 1000000L
 
+  /**
+   * Whether this probe runs its ragged phase alone: `-Dvarka.audit.phases=ragged`, which the
+   * suite sets on a forced probe's command line; absent, or `both`, runs both phases. A batch no
+   * lane count divides reaches the loop body and the epilogue together, so a ragged-only probe's
+   * refusals are the union of the two phases' (VARKA-695).
+   */
+  private def onlyRaggedPhase: Boolean = sys.props.get("varka.audit.phases") match {
+    case None | Some("both") => false
+    case Some("ragged") => true
+    case Some(other) => throw new IllegalArgumentException(
+      s"-Dvarka.audit.phases=$other is neither both nor ragged")
+  }
+
   private def runHot(shape: Shape, k: Int, loader: VarkaGeneratedClassLoader): Unit = {
     val w0 = System.nanoTime()
     val className = CLASS_PREFIX + k
@@ -316,13 +331,20 @@ object VarkaWidthAuditProbe {
       }
       val w1 = System.nanoTime()
       val c1 = compileTimeMs
-      phase(rows)
-      val w2 = System.nanoTime()
-      val c2 = compileTimeMs
-      // scalastyle:off println
-      println(EPILOGUE_PHASE)
-      // scalastyle:on println
-      System.out.flush()
+      val raggedOnly = onlyRaggedPhase
+      val (w2, c2) =
+        if (raggedOnly) {
+          (w1, c1)
+        } else {
+          phase(rows)
+          (System.nanoTime(), compileTimeMs)
+        }
+      if (!raggedOnly) {
+        // scalastyle:off println
+        println(EPILOGUE_PHASE)
+        // scalastyle:on println
+        System.out.flush()
+      }
       phase(raggedRows)
       val w3 = System.nanoTime()
       val c3 = compileTimeMs

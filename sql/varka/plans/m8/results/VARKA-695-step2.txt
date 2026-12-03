@@ -37,3 +37,48 @@
 # the shard identity checks read `same`. Each probe's second phase is 23 to 36% of its time, and
 # compiling is 35 to 75% of each phase. The census check passed and
 # `git diff --exit-code sql/varka/width_audit.json` was clean: the times lines do not move it.
+
+## 2. Identity check 1 (E, forced probes at the ragged phase alone): differ
+
+# Commit 2 of the branch. After a check-mode run of the same code (the default `both`) passed the
+# census check with the committed widths byte-identical, so what follows is the `ragged` setting:
+#
+#   VARKA_AUDIT_REGEN=true JDK_JAVA_OPTIONS="-Dvarka.widthAudit.forcedPhases=ragged" \
+#     build/sbt 'catalyst/testOnly *VarkaWidthAuditSuite'
+#
+# Load average 5.44 (1-minute) at 07:00. The forced probes print `first phase 0 (compiling 0)`,
+# so the setting reached their JVMs. The run was green (8 tests). Copied aside and restored with
+# `git restore sql/varka/width_audit.json`; the comparison of the plan's section 5.2 printed
+# `differ`, on two shapes, both at 128 bits:
+#
+#   CAST(y1 AS FLOAT)
+#     committed: ["not supported: arity=1 op=cast#513/4 vlen1=2 etype2=byte ismask=0"]
+#     ragged:    [] (the line is lost)
+#   d2 - d
+#     committed and ragged carry the same eleven "not supported" lines, in a different order:
+#     committed has "op=test/2 vlen=2 etype=long ismask=1" before "vlen=2 etype=long", ragged
+#     the two swapped.
+#
+# By section 5.2's rule a `differ` in check 1 stops that option, so E stays built behind its
+# switch with its default at `both`; section 6's rule also reads `forcedPhases = both`. Check 3a
+# (the AVX2 form of check 1) was not run: check 1 had already decided E, and a 3a `same` could
+# not move the default. The plan's premise for E - that a 255-row batch's refusals are the two
+# phases' union - is what this holds false for the first shape above. The owner decides whether
+# to enable E despite it; the readings after the push are the lead's.
+#
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=64 (512 bits) skipped: its JVM
+#   would run at -XX:MaxVectorSize=64, the host's cap, as the audit probe at the host's preferred
+#   width does, so that probe's census stands for it
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=32 (256 bits) took 271 s on 24
+#   processors; setup 35, emit 7, first phase 0 (compiling 0), second phase 226 (compiling 170),
+#   over 931 shapes
+# VARKA-AUDIT-PROBE the second audit probe at the host's preferred width took 289 s on 24
+#   processors; setup 36, emit 7, first phase 152 (compiling 114), second phase 91 (compiling
+#   68), over 931 shapes
+# VARKA-AUDIT-PROBE the audit probe at the host's preferred width took 290 s on 24 processors;
+#   setup 36, emit 7, first phase 153 (compiling 115), second phase 91 (compiling 68), over 931
+#   shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=16 (128 bits) took 299 s on 24
+#   processors; setup 28, emit 4, first phase 0 (compiling 0), second phase 265 (compiling 148),
+#   over 691 shapes
+

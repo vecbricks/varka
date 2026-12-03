@@ -140,6 +140,12 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     flags.add("-XX:CompileCommand=quiet")
     flags.add(s"-XX:CompileCommand=PrintIntrinsics,$CLASS_PREFIX*::*")
     probe.maxVectorSizeBytes.foreach(b => flags.add(s"-XX:MaxVectorSize=$b"))
+    // A forced probe under `ragged` runs its second phase alone: a batch no lane count divides
+    // reaches the loop body and the epilogue together, so the refusals it prints are the union
+    // both phases would print, which is all the census keeps for a forced width (VARKA-695).
+    if (probe.maxVectorSizeBytes.isDefined && forcedPhases == "ragged") {
+      flags.add("-Dvarka.audit.phases=ragged")
+    }
     val command = VarkaChildProcess.javaCommand(flags,
       VarkaWidthAuditProbe.getClass.getName.stripSuffix("$"),
       java.util.List.of(coverageJson.getAbsolutePath))
@@ -327,6 +333,25 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   /** Each probe's census or its failure; filled by `beforeAll`. */
   @volatile private var results: Map[Probe, Try[Census]] = Map.empty
+
+  /**
+   * Which phases a forced probe runs: `-Dvarka.widthAudit.forcedPhases`, `both` or `ragged`.
+   * Under `ragged` each forced probe runs only its batch no lane count divides, whose refusals
+   * are the loop body's and the epilogue's together; the preferred and preferred-again probes
+   * always run both, since the preferred-width invariant tells their epilogue's refusals from
+   * their loop body's (VARKA-695).
+   */
+  private val forcedPhases: String = {
+    val key = "varka.widthAudit.forcedPhases"
+    sys.props.get(key).map { v =>
+      val phases = v.trim
+      if (phases != "both" && phases != "ragged") {
+        throw new IllegalArgumentException(
+          s"-D$key=$v is neither both nor ragged, such as -D$key=ragged")
+      }
+      phases
+    }.getOrElse("both")
+  }
 
   /**
    * How many probes run at once: `-Dvarka.widthAudit.parallelProbes`, or one for every four cores
@@ -698,7 +723,16 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         "the double lane reads declined at that width, its reason naming that conjunct where " +
         "the row's other conjuncts fused. A predicate row that fuses in part for another " +
         "reason records its fused kernel. The census is a " +
-        "property of the CPU and the JDK, so the host is part of the record."),
+        "property of the CPU and the JDK, so the host is part of the record." +
+        (if (forcedPhases == "ragged") {
+          " At the host's preferred width each shape runs a batch every lane count divides and " +
+            "then one none divides, so its epilogue's refusals are told from its loop body's; " +
+            "at a forced width it runs only the second batch, whose refusals are the loop " +
+            "body's and the epilogue's together, so no width's column leaves out the epilogue."
+        } else {
+          " Each shape runs a batch every lane count divides and then one none divides, so " +
+            "every width's column includes the epilogue's refusals."
+        })),
       "host" -> ordered(
         "cpu" -> cpuModel,
         "arch" -> System.getProperty("os.arch"),
