@@ -1243,3 +1243,17 @@ the laptop: Z3 144 s, cvc5 43 s, both `holds`. Suites: `VarkaDivisorProofSuite` 
    script growing a per-entry date for one entry.
 5. **Only the two skip lines the code makes certain are added**; a harness line that might not
    fail would be stale, so the rest wait for the matrix.
+
+### 339d2 as built (1 December 2026)
+
+The kernel came from `6476788b31a` file by file (`git diff 0b8be5a33e4 6476788b31a -- <file> |
+git apply --3way`): the arm and its methods, the family text, the grammar's three productions,
+the suite, the coverage rows and `Proved` entries, the domain, the session test and the census
+`VIA`; all clean. By hand: `PROVEN_ONLY` back to `Set.of(-60L)`, the decline text (row 664 of
+`m9/PLAN.md`), the false-AND entry, the baseline's two sections now `WHOLE`, the three list files
+and the census line. `VarkaTimestampNtzBucketSuite` 3 of 3, `VarkaExpressionCompilerSuite` 193,
+`VarkaDivisorProofSuite` 2 (no stale divisor), the four `sql` suites 3088 tests, all green. The
+regeneration added 8 emitted shapes and moved none; `long_divide.smt2` was not touched. Planted
+fault (a) (`kmax + 2`) fails `emittedForms` with "No value present". Fault (b) (no move down)
+fails it at a whole-day width of 7 days (reference `0`, Spark `-604800000000`), not a windowed
+one; `scalarForms` passes under both, as it holds the suite's model, not the compiler's tree.
