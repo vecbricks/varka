@@ -64,9 +64,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 /**
  * The {@code PORT} form's frame and its ports (`VARKA-345.md` 2.2, 2.3, 3.2): the word helpers
  * of {@link VarkaMathPort} against their definitions on the raw bits, and each port's expansion,
- * {@code exp}'s, {@code expm1}'s, {@code log}'s, {@code log10}'s, {@code log1p}'s, {@code sinh}'s
- * and {@code cosh}'s, emitted as a kernel, against its {@code StrictMath} method and against the
- * vector fdlibm library's {@code VFdlibm} method and blended arm on the same inputs, bit for bit.
+ * {@code exp}'s, {@code expm1}'s, {@code log}'s, {@code log10}'s, {@code log1p}'s, {@code sinh}'s,
+ * {@code cosh}'s and {@code tanh}'s, emitted as a kernel, against its {@code StrictMath} method
+ * and against the vector fdlibm library's {@code VFdlibm} method and blended arm on the same
+ * inputs, bit for bit.
  *
  * <p>The library is {@code io.github.vecbricks:vfdlibm}, a test-scope dependency: the
  * reference and the oracle, never a kernel's run-time call. The sampled draws are 2.3's four over
@@ -173,7 +174,14 @@ public final class VarkaMathPortSuite {
       List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
           VarkaMathPort.Fault.DROP_CORRECTION));
 
-  private static final List<Fn> FUNCTIONS = List.of(EXP, EXPM1, LOG, LOG10, LOG1P, SINH, COSH);
+  /** The oracle is {@code StrictMath} on every host: the port is fdlibm's bits everywhere. */
+  private static final Fn TANH = new Fn("tanh", (p, f) -> p.tanh(X, f), StrictMath::tanh,
+      VFdlibm::tanh, blendedArm("Tanh", "tanh"), tanhFixedVectors(), -23, 23,
+      List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
+          VarkaMathPort.Fault.THRESHOLD_MOVED));
+
+  private static final List<Fn> FUNCTIONS =
+      List.of(EXP, EXPM1, LOG, LOG10, LOG1P, SINH, COSH, TANH);
 
   private static String hex(double v) {
     return String.format(Locale.ROOT, "%s (0x%016x)", v, Double.doubleToRawLongBits(v));
@@ -802,6 +810,19 @@ public final class VarkaMathPortSuite {
   }
 
   /**
+   * Every threshold of s_tanh.c in both signs with its 64 neighbours each way: {@code 2^-55}
+   * (line 68), {@code 2.0} and {@code 16.0} (the faults' words), {@code 22} (line 67), and the
+   * {@code x} whose {@code 2x} is at expm1's edges of {@code k}, {@code ln2/4}, {@code 3 ln2/4},
+   * {@code 39 ln2/4}, {@code 111 ln2/4} and {@code 113 ln2/4}; {@code 1.0} and the special
+   * values are in {@code fixedVectors} already.
+   */
+  static long[] tanhFixedVectors() {
+    double ln2 = Math.log(2.0);
+    return fixedVectors(fromHi(VarkaMathPort.HX_TINY_55), 2.0, 16.0, fromHi(VarkaMathPort.HX_22),
+        ln2 / 4, 3 * ln2 / 4, 39 * ln2 / 4, 111 * ln2 / 4, 113 * ln2 / 4);
+  }
+
+  /**
    * The words e_log.c and e_log10.c branch on, in both signs with their 64 neighbours each way:
    * the subnormal and non-finite bounds, {@code 1.0} and its neighbouring binades, the band of
    * {@code i > 0} ({@code 0x6147a} and {@code 0x6b851}), the {@code sqrt(2)} split
@@ -954,7 +975,7 @@ public final class VarkaMathPortSuite {
   }
 
   @Test
-  @DisplayName("sinh's and cosh's ports are Spark's bits on JDK 25 and on no other version")
+  @DisplayName("each port is Spark's bits on JDK 25 and on no other version, tanh's on aarch64")
   void answersSparksCallIsTheGate() {
     // Planted JDKs and architectures only: no other test names a JDK number or an architecture.
     for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH)) {
@@ -963,9 +984,10 @@ public final class VarkaMathPortSuite {
       assertFalse(VarkaMathPort.answersSparksCall(fn, 26, "amd64"), fn + " on 26, amd64");
       assertFalse(VarkaMathPort.answersSparksCall(fn, 21, "aarch64"), fn + " on 21, aarch64");
     }
-    // tanh has no port yet: the gate is closed everywhere.
+    // Math.tanh is fdlibm on aarch64 and Intel's stub on x86: the port is Spark's bits on the
+    // first only.
     assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 25, "amd64"));
-    assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 25, "aarch64"));
+    assertTrue(VarkaMathPort.answersSparksCall(MathFn.TANH, 25, "aarch64"));
     assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 26, "amd64"));
     assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 21, "aarch64"));
   }
