@@ -87,6 +87,9 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * division of doubles, never Spark's {@code Divide}, so a zero divisor answers an infinity and is
  * no null, which is the floating division in {@code WRAP} over the call.
  *
+ * <p>{@code atan2} (row 356) fuses as Spark writes it, a two-operand call of {@code Math.atan2}
+ * over each operand plus {@code 0.0} ({@link VarkaMathDomain#atan2}).
+ *
  * <p>Row 358's functions but {@code hypot} fuse the same way: {@code pow} as a two-operand call
  * ({@link MathBinary}) of {@code StrictMath.pow}, the method Spark's code names, fdlibm's weak
  * branch included; {@code exp}, {@code expm1} and {@code cbrt} as a call; {@code ln},
@@ -198,6 +201,7 @@ final class VarkaMathCompiler {
       case Log2 f -> () -> logOf(MathFn.LOG, 0.0, f.child(), inputs, literals, sink)
           .map(v -> quotient(v, VarkaNodeCompiler.doubleSlot(StrictMath.log(2), sink)));
       case Logarithm f -> () -> logarithm(f, inputs, literals, sink);
+      case Atan2 f -> () -> atan2(f, inputs, literals, sink);
       case Pow f -> () -> call2(MathFn.POW, f.left(), f.right(), inputs, literals, sink);
       default -> ownerOf(e).<VarkaFamilyArm>map(owner -> () -> sink.decline(owner.reason(), e))
           .orElse(null);
@@ -284,6 +288,17 @@ final class VarkaMathCompiler {
       return left;
     }
     return operand(y, inputs, literals, sink).map(r -> new MathBinary(fn, left.get(), r));
+  }
+
+  /** Spark's {@code atan2(y, x)}: the per-lane call over each operand plus {@code 0.0}. */
+  private static Optional<VarkaVectorIR> atan2(Atan2 f, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    Optional<VarkaVectorIR> y = operand(f.left(), inputs, literals, sink);
+    if (y.isEmpty()) {
+      return y;
+    }
+    return operand(f.right(), inputs, literals, sink).map(x -> VarkaMathDomain.atan2(y.get(),
+        x, VarkaNodeCompiler.doubleSlot(0.0, sink), sink.floatingFault()));
   }
 
   /** The double operand of a math function, compiled; a value on another lane declines. */
