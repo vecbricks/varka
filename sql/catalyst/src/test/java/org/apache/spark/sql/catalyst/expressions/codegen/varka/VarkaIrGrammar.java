@@ -82,6 +82,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NullSafeEqual;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Or;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.PairMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Quarter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.SubDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ThursdayOf;
@@ -428,6 +429,7 @@ public final class VarkaIrGrammar {
       case BitCount n -> new Bounds(Long.SIZE, guard(n.child()));
       // Either word of a product reaches any long.
       case WideMul n -> new Bounds(Long.MAX_VALUE, guard(n.left(), n.right()));
+      case PairMul n -> new Bounds(Long.MAX_VALUE, guard(n.xLo(), n.xHi(), n.yLo(), n.yHi()));
       // The grammar draws no floating tree, whose values have no integer bound.
       case MathUnary n -> throw new IllegalArgumentException("a floating node: " + n);
       case Fma n -> throw new IllegalArgumentException("a floating node: " + n);
@@ -1544,8 +1546,9 @@ public final class VarkaIrGrammar {
 
   /**
    * Shape {@code k} of {@link #WIDE_PRODUCT_FUZZ_SEED}'s sequence: {@link #drawLongShape}'s draw
-   * with a value one time in three a {@code WideMul} word, over any two leaves or, one limb, a
-   * right operand masked to its low 32 bits, or a {@code BitOp} or multiply by a
+   * with a value one time in three a {@code PairMul} word over any four leaves, a
+   * {@code WideMul} word over any two leaves or, one limb, a right operand masked to its low 32
+   * bits, or a {@code BitOp} or multiply by a
    * {@code WordConst}: a shift count of 0, 1, 31, 32 or 63, a mask of {@code 2^32 - 1}, 0 or -1.
    */
   public static DrawnLong drawWideProductShape(Random rnd) {
@@ -1854,13 +1857,23 @@ public final class VarkaIrGrammar {
      */
     private Gen wideProduct(int depth) {
       Word word = rnd.nextBoolean() ? Word.LOW : Word.HIGH;
-      switch (rnd.nextInt(4)) {
+      switch (rnd.nextInt(5)) {
         case 0:
           return new Gen(new WideMul(leaf().node(), leaf().node(), word, false), Long.MAX_VALUE);
         case 1: {
           // One limb: the right operand masked into [0, 2^32), the range the flag promises.
           VarkaVectorIR b = new BitOp(BitOpKind.AND, leaf().node(), new WordConst(0xFFFFFFFFL));
           return new Gen(new WideMul(leaf().node(), b, word, true), Long.MAX_VALUE);
+        }
+        case 2: {
+          // A pair product over any four words, so every 128-bit pattern of either operand;
+          // with a long right, its high word the low word's sign, as the flag promises.
+          boolean rightLong = rnd.nextBoolean();
+          VarkaVectorIR yLo = leaf().node();
+          VarkaVectorIR yHi = rightLong
+              ? new BitOp(BitOpKind.SHR, yLo, new WordConst(63)) : leaf().node();
+          return new Gen(new PairMul(leaf().node(), leaf().node(), yLo, yHi, 2,
+              word == Word.LOW ? 0 : 1, rightLong), Long.MAX_VALUE);
         }
         default:
           break;

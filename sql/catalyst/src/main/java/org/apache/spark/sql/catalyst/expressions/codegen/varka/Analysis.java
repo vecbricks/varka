@@ -1052,6 +1052,7 @@ final class Analysis {
         // A product never reaches here, lowered first (analyzeRoot throws); a constant checks
         // nothing.
         case VarkaVectorIR.WideMul n -> { }
+        case VarkaVectorIR.PairMul n -> { }
         case VarkaVectorIR.WordConst n -> { }
         case Compare n -> { }
         case NullSafeEqual n -> { }
@@ -1818,6 +1819,8 @@ final class Analysis {
       // Known over a null word, the seed passing through: a null-skipping node.
       case HashStep n -> analyzeOp(node, true, n.seed(), n.word());
       case VarkaVectorIR.WideMul n -> throw VarkaErrors.illegalArgument("a wide product reaches "
+          + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
+      case VarkaVectorIR.PairMul n -> throw VarkaErrors.illegalArgument("a pair product reaches "
           + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
       case ConstDivide n -> {
         // A division by a non-zero constant cannot overflow or null a lane, so it carries no
