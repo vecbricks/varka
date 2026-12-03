@@ -218,6 +218,13 @@ public final class VarkaDomains {
     rows.add(row("l2", "NULL"));
     rows.add(row("l", "1", "l2", Long.toString(Long.MAX_VALUE)));
     rows.add(row("l", "1", "l2", Long.toString(Long.MIN_VALUE)));
+    // The capped 128-bit sum's check (VARKA-719): the edges view scales `d38` and `d38b` by
+    // 10^19, so at both ends of the long their sum passes 10^38 - 1, and at opposite ends their
+    // difference does.
+    rows.add(row("l", Long.toString(Long.MAX_VALUE), "l2", Long.toString(Long.MAX_VALUE)));
+    rows.add(row("l", Long.toString(Long.MIN_VALUE), "l2", Long.toString(Long.MIN_VALUE)));
+    rows.add(row("l", Long.toString(Long.MAX_VALUE), "l2", Long.toString(Long.MIN_VALUE)));
+    rows.add(row("l", Long.toString(Long.MIN_VALUE), "l2", Long.toString(Long.MAX_VALUE)));
     for (long i : List.of(Integer.MAX_VALUE - 9999L, Integer.MAX_VALUE - 9998L)) {
       rows.add(row("d", "DATE'9999-12-31'", "i", Long.toString(i)));
     }
@@ -279,8 +286,8 @@ public final class VarkaDomains {
             + "NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
         row("i", "NULL"), row("d", "NULL"), row("m", "NULL", "y", "NULL", "mm", "NULL"),
         row("t", "NULL", "t2", "NULL")));
-    return VarkaCoverageDifferentialSuite$.MODULE$.fixtureView(
-        CollectionConverters.asScala(rows).toList(), "");
+    return VarkaCoverageDifferentialSuite$.MODULE$.wideDecimalView(
+        CollectionConverters.asScala(rows).toList());
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -442,7 +449,9 @@ public final class VarkaDomains {
     } else {
       Seq<NamedExpression> list = VarkaHarnessPlans.projection(e, columns);
       DataType t = ((Expression) list.head()).dataType();
-      String c = VarkaAnsiForm.standIn(t, false).orElseThrow(
+      // A decimal's stand-in is a typed zero, not the typed null a comparison with which the
+      // optimizer folds to an empty relation, where no kernel would see the filter (VARKA-719).
+      String c = VarkaAnsiForm.comparand(t).orElseThrow(
           () -> new IllegalStateException("no column of type " + t + " beside " + e));
       forms.add(new Form("a projection", list, null));
       forms.add(new Form("a filter", null,
@@ -622,7 +631,7 @@ public final class VarkaDomains {
    * {@code STATUS_INPUT_BOUND} and the kernel's guards never run. Then the verdict itself, which
    * is the batch's: one the kernel's all-null shortcut answers is {@link Verdict#SHORTCUT}.
    */
-  private static List<Verdict> verdicts(CompiledVarkaProjection kernel,
+  static List<Verdict> verdicts(CompiledVarkaProjection kernel,
       VarkaEmitOptions options, VarkaHarnessPlans.Fixture fixture,
       List<VarkaExpressionHarness.Batch> batches) {
     // The long harness at every 64-bit lane, DOUBLE's bits included.
@@ -667,6 +676,13 @@ public final class VarkaDomains {
       }
       boolean outside = false;
       for (VarkaInputBound b : kernel.inputBounds()) {
+        DataType boundType = columns.get(ordinals.get(b.inputIndex())).dataType();
+        if (boundType instanceof DecimalType d && d.precision() > Decimal.MAX_LONG_DIGITS()) {
+          // A bound is one long lane's range, which a 128-bit decimal's value is not, and no
+          // compiler arm records one for such a column. Refuse rather than read the low word
+          // alone, which would admit a value the runner declines (VARKA-719).
+          throw new IllegalArgumentException("no long-lane bound on a " + boundType + " input");
+        }
         for (int r = 0; r < batch.rows(); r++) {
           long v = values[r][b.inputIndex()];
           outside |= !isNull[r][b.inputIndex()] && (v < b.lo() || v > b.hi());

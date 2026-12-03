@@ -882,15 +882,19 @@ class VarkaGuardEdgeSuite extends SparkFunSuite with VarkaMatrixTests {
         new WordConst(top.hi())),
       DecimalWords.compare(CompareOp.LT, lo, hi, new WordConst(bottom.lo()),
         new WordConst(bottom.hi()))), LaneType.LONG)
-    val roots: java.util.List[VarkaVectorIR] =
-      List[VarkaVectorIR](new GuardedRange(over, 0L, 0L, Overflow.FAIL)).asJava
-    val guards = new VarkaGuardSpecs.Guards(roots, 1, 0, options, true)
+    val guards = new VarkaGuardSpec.Guards(
+      Seq[VarkaVectorIR](new GuardedRange(over, 0L, 0L, Overflow.FAIL)), 1, 0, options, true)
 
     def verdict(value: BigInteger, high: Option[Long]): Verdict = {
       val words = DecimalWords.of(value)
-      VarkaGuardSpecs.verdict(guards, Array.empty[Long], Array.empty[Int],
-        Array(Array(words.lo())), high.map(h => Array(Array(h))).orNull, Array(Array(false)),
-        java.util.List.of[Shift]())
+      val rows = Seq(Seq(Some(words.lo())))
+      high match {
+        case Some(h) =>
+          VarkaGuardSpec.verdictWithHighs(guards, Array.empty[Long], Array.empty[Int], rows,
+            Seq(Seq(h)), Nil)
+        case None =>
+          VarkaGuardSpec.verdict(guards, Array.empty[Long], Array.empty[Int], rows, Nil)
+      }
     }
 
     val fit = top.value()

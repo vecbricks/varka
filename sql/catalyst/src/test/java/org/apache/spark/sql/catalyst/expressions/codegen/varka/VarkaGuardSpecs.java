@@ -237,9 +237,18 @@ public final class VarkaGuardSpecs {
     if (values.length == 0) {
       return Verdict.ANSWER;
     }
-    if (highs != null && highs.length != values.length) {
-      throw new IllegalArgumentException(highs.length + " high-word rows for " + values.length
-          + " value rows");
+    if (highs != null) {
+      if (highs.length != values.length) {
+        throw new IllegalArgumentException(highs.length + " high-word rows for "
+            + values.length + " value rows");
+      }
+      for (int r = 0; r < values.length; r++) {
+        if (highs[r] == null || highs[r].length != values[r].length) {
+          throw new IllegalArgumentException("row " + r + " has "
+              + (highs[r] == null ? "no high words" : highs[r].length + " high words")
+              + " for " + values[r].length + " values");
+        }
+      }
     }
     if (allNullShortcut(g, isNull)) {
       return Verdict.SHORTCUT;
