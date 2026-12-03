@@ -829,15 +829,16 @@ def cast_kind(src, dst):
     if src == "dec" and dst == "double":
         return (
             "rounding",
-            "BigDecimal.doubleValue: one division under the JDK's guard (scale 0, or (long)(double)"
-            " u == u with 0 < s <= 22, Long.MAX_VALUE excluded); the exact arm (366) for the rest",
+            "BigDecimal.doubleValue: at scale 0 one conversion of the unscaled long, and at scale"
+            " 1 or more one division of two exact doubles up to precision 15; the exact arm (366)"
+            " past 15",
         )
     if src == "dec" and dst == "float":
         return (
             "rounding",
-            "BigDecimal.floatValue, rounded once: (long)(float) u == u and s <= 10 divided in"
-            " float, never the double quotient narrowed; round-to-odd or the exact arm (366)"
-            " past it",
+            "BigDecimal.floatValue: at scale 0 one conversion of the unscaled long, and at scale"
+            " 1 or more the exact double quotient narrowed once up to precision 7; round-to-odd"
+            " or the exact arm (366) past 7",
         )
     if src in MANTISSA and dst == "dec":
         return (

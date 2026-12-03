@@ -343,10 +343,11 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
     // batch on the row path, and the check fails each, counting the batches handed back; without
     // the hook the same sections pass. The filter is the case the check exists for: its Varka
     // node is no projection, which the size ladders' run-time check reads alone. The sections
-    // are listed at the two-lane refusal the shared sessions leave off.
+    // are listed at the two-lane refusal the shared sessions leave off and at their unknown emit
+    // level, where no BIGINT conversion fuses.
     assume(VarkaSqlBenchmarkBase.fuseCheck(), "the fuse check is lifted")
     withTable(100) {
-      val whole = VarkaDecimalBaselineBenchmark.sections(false, true).asScala
+      val whole = VarkaDecimalBaselineBenchmark.sections(false, false).asScala
         .filter(s => s.fusion == VarkaSqlBenchmarkBase.Fusion.WHOLE && !s.timesFallback)
       val planted = Seq(
         whole.find(_.query.contains(" WHERE ")).getOrElse(fail("no WHOLE filter section")),

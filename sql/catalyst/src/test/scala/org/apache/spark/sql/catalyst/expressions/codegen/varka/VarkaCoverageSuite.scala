@@ -1894,6 +1894,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "Decimal.toLong does, one constant division"),
       Row("CAST(d9 AS DOUBLE)", "the unscaled long as a double and one division by 10^2, both "
         + "exact for nine digits, which fit the target's significand (VARKA-350)"),
+      Row("CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)", "the precision cut to seven digits, then "
+        + "the unscaled long as a double and one division by 10^2, both exact (VARKA-350)",
+        domain = Some("abs(d9) < 100000")),
       Row("CAST(d16s9 AS BIGINT)", "at sixteen digits the magnitude is shifted right by 9 and "
         + "divided by 5^9, and the sign put back"),
       Row("CAST(d18 AS BIGINT)", "at (18, 2) the magnitude is guarded below 2^54 before its "

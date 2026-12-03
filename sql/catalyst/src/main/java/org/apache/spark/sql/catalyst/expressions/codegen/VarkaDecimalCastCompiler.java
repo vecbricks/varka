@@ -57,8 +57,9 @@ import org.apache.spark.sql.types.DecimalType;
  * decimal to another such decimal, {@code BOOLEAN}, {@code DOUBLE} and {@code FLOAT}
  * (VARKA-350), the {@link
  * org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily#DECIMAL_CAST} family. Each
- * is integer arithmetic on the unscaled long of {@link Scaled}, with Spark's answer in every mode
- * as the row engine reads a decimal of precision 18 or less, long-backed (`VARKA-365.md` 11):
+ * reads the unscaled long of {@link Scaled} in integer arithmetic, or in one floating conversion
+ * and division for the two floating targets, with Spark's answer in every mode as the row engine
+ * reads a decimal of precision 18 or less, long-backed (`VARKA-365.md` 11):
  *
  * <ul>
  *   <li><b>to an integral type</b>: {@code t = trunc(u / 10^s)} ({@link #truncated}), Spark's
