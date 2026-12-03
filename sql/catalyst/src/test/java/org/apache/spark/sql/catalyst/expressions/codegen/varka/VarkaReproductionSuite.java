@@ -128,6 +128,10 @@ public final class VarkaReproductionSuite {
         // A wide product's high word by a right operand masked to one limb (VARKA-360).
         new VarkaVectorIR.WideMul(x, new BitOp(BitOpKind.AND, new LiteralSlot(0, LaneType.LONG),
             new VarkaVectorIR.WordConst(0xFFFFFFFFL)), VarkaVectorIR.Word.HIGH, true),
+        // A pair product's high word over a pair and a long (VARKA-362a).
+        new VarkaVectorIR.PairMul(new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
+            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38), x,
+            new BitOp(BitOpKind.SHR, x, new VarkaVectorIR.WordConst(63)), 2, 1, true),
         // An int column converted to the float lane, at the int lane's count.
         new ConvertLane(new ColumnRef(0), LaneType.FLOAT),
         // A double column's bits at the long lane, an fdlibm port's word access (VARKA-345).
