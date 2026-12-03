@@ -198,8 +198,11 @@ public final class VarkaCastMatrixSuite {
    * Whether the compiler fuses {@code CAST(x AS to)} over a column {@code x} of type {@code from}
    * in {@code mode}: as a projection, and for a {@code BOOLEAN} target as a predicate too. Fused
    * means the compiler returns a plan, so a cast lowered to the column's widening load (a narrow
-   * source to {@code INT}), with no cast node in the kernel, counts. The defaults' options, not
-   * the matrix's: the file records what production fuses.
+   * source to {@code INT}), with no cast node in the kernel, counts. The options are
+   * {@link VarkaMatrixRuns#CREDIT}, the defaults at the emit level of an x86 session without
+   * AVX512DQ, and not the matrix's: a cell of the file means fused on an x86 host at that level
+   * (part 343L of `VARKA-343.md`). At the defaults' unknown level a {@code BIGINT} conversion to
+   * a floating lane declines, which {@code VarkaEmitterFloatingCastSuite} holds.
    *
    * <p>A {@code BOOLEAN} target is one answer for both forms, since {@code VarkaTypeConformance}
    * holds a cast's condition form and its value twin, the {@code BOOLEAN} output column, to the
@@ -211,10 +214,10 @@ public final class VarkaCastMatrixSuite {
     var cols = castColumns(from);
     Expression e = castExpression(cols, to, mode);
     var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toSeq();
-    boolean value = VarkaExpressionCompiler.compile(entry, cols, VarkaEmitOptions.DEFAULTS)
+    boolean value = VarkaExpressionCompiler.compile(entry, cols, VarkaMatrixRuns.CREDIT)
         .isPresent();
     if (to.equals(DataTypes.BooleanType)) {
-      var p = VarkaExpressionCompiler.compilePredicate(e, cols, VarkaEmitOptions.DEFAULTS,
+      var p = VarkaExpressionCompiler.compilePredicate(e, cols, VarkaMatrixRuns.CREDIT,
           VarkaAdmission.NO_HOST_REFUSAL);
       boolean predicate = p.isPresent() && p.get().residualConjuncts().isEmpty();
       assertTrue(predicate == value, "CAST(" + from.sql() + " AS BOOLEAN) in " + mode + " fuses "

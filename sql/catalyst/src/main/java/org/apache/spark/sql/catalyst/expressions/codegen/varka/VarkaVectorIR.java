@@ -313,6 +313,26 @@ public sealed interface VarkaVectorIR
     return holdsReinterpret(root, new HashSet<>());
   }
 
+  /** Whether {@code root}'s tree holds a {@link MathFinish}, built by {@code pow}'s port only. */
+  static boolean holdsFinish(VarkaVectorIR root) {
+    return holdsFinish(root, new HashSet<>());
+  }
+
+  private static boolean holdsFinish(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
+    if (!seen.add(node)) {
+      return false;
+    }
+    if (node instanceof MathFinish) {
+      return true;
+    }
+    for (VarkaVectorIR child : childrenOf(node)) {
+      if (holdsFinish(child, seen)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private static boolean holdsReinterpret(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
     if (!seen.add(node)) {
       return false;
@@ -622,9 +642,10 @@ public sealed interface VarkaVectorIR
    * named by {@link #owner} and {@link #method}, and written back, so its bits are that method's
    * on every input. The owner is the class Spark's generated code reaches: {@code java.lang.Math}
    * for {@code sin}, {@code cos} and {@code tan}, whose answer is the host's intrinsic and differs
-   * from {@code StrictMath}'s on x86, and {@code java.lang.StrictMath} for {@code asin},
-   * {@code acos} and {@code atan}, which {@code Math} delegates to on every host
-   * ({@code VARKA-356.md} item 0.3). The exponential, logarithmic and root members are the ones
+   * from {@code StrictMath}'s on x86, and for {@code asin}, {@code acos} and {@code atan}, which
+   * {@code Math} delegates to {@code StrictMath} on JDK 25 and so is fdlibm's there
+   * ({@code VARKA-356.md} 12.7); the call names Spark's class, so it stays exact on a JDK where
+   * that changes. The exponential, logarithmic and root members are the ones
    * Spark's generated code names: {@code StrictMath}'s {@code exp}, {@code expm1}, {@code log},
    * {@code log10} and {@code log1p}, and {@code Math.cbrt}, the host's answer, which on x86
    * differs from {@code StrictMath}'s. {@code sinh}, {@code cosh} and {@code tanh} are the methods
@@ -641,9 +662,9 @@ public sealed interface VarkaVectorIR
     SIN("java/lang/Math", "sin"),
     COS("java/lang/Math", "cos"),
     TAN("java/lang/Math", "tan"),
-    ASIN("java/lang/StrictMath", "asin"),
-    ACOS("java/lang/StrictMath", "acos"),
-    ATAN("java/lang/StrictMath", "atan"),
+    ASIN("java/lang/Math", "asin"),
+    ACOS("java/lang/Math", "acos"),
+    ATAN("java/lang/Math", "atan"),
     EXP("java/lang/StrictMath", "exp"),
     EXPM1("java/lang/StrictMath", "expm1"),
     LOG("java/lang/StrictMath", "log"),
@@ -1113,11 +1134,23 @@ public sealed interface VarkaVectorIR
    * There is no {@code WRAP} guard: a guard that let every value through would guard nothing.
    * The mode is part of the node's identity, rendered by {@link #canonical}, so a failing and
    * a nulling guard never share a kernel. The three-argument form is {@code FAIL}.
+   *
+   * <p>At a floating lane the bounds are the lane's own bits, a float's sign-extended, built by
+   * {@link #floating} and read back by {@link #loValue} and {@link #hiValue}: an IEEE value, never
+   * a NaN, compared by IEEE, so that a NaN lane is outside every bound and both zeros are inside
+   * any bound that holds one ({@code VARKA-343.md} 2.4).
    */
   record GuardedRange(VarkaVectorIR child, long lo, long hi, Overflow mode, int hash)
       implements VarkaVectorIR {
     public GuardedRange {
-      if (lo > hi) {
+      if (child.laneType().isFloating()) {
+        double low = valueOf(child.laneType(), lo);
+        double high = valueOf(child.laneType(), hi);
+        if (Double.isNaN(low) || Double.isNaN(high) || !(low <= high)) {
+          throw VarkaErrors.illegalArgument("a floating range guard takes two ordered values, "
+              + "not [" + low + ", " + high + "]");
+        }
+      } else if (lo > hi) {
         throw VarkaErrors.illegalArgument("an empty range guards nothing: [" + lo + ", " + hi
             + "]");
       }
@@ -1148,6 +1181,57 @@ public sealed interface VarkaVectorIR
           VarkaEmitBudget.GUARD_WEIGHT,
           getClass().getSimpleName() + (mode == Overflow.NULL ? "/NULL/" : "/") + laneType(),
           FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+
+    /**
+     * {@code child}, on a floating lane, guarded by the values {@code [lo, hi]}, each exactly a
+     * value of the child's lane: a {@code FLOAT} bound that a float does not hold is refused
+     * rather than rounded, since a rounded bound would move the guard.
+     */
+    public static GuardedRange floating(VarkaVectorIR child, double lo, double hi,
+        Overflow mode) {
+      LaneType lane = child.laneType();
+      return new GuardedRange(child, bitsOf(lane, lo), bitsOf(lane, hi), mode);
+    }
+
+    /** The lower bound's value at a floating lane. */
+    public double loValue() {
+      return valueOf(child.laneType(), lo);
+    }
+
+    /** The upper bound's value at a floating lane. */
+    public double hiValue() {
+      return valueOf(child.laneType(), hi);
+    }
+
+    private static long bitsOf(LaneType lane, double v) {
+      return switch (lane) {
+        case FLOAT -> {
+          if ((double) (float) v != v && !Double.isNaN(v)) {
+            throw VarkaErrors.illegalArgument("a FLOAT range guard's bound " + v
+                + " is not a float");
+          }
+          yield Float.floatToRawIntBits((float) v);
+        }
+        case DOUBLE -> Double.doubleToRawLongBits(v);
+        case BYTE, SHORT, INT, LONG ->
+            throw VarkaErrors.illegalArgument("value bounds at the integral " + lane + " lane");
+      };
+    }
+
+    private static double valueOf(LaneType lane, long bits) {
+      return switch (lane) {
+        case FLOAT -> {
+          if (bits != (int) bits) {
+            throw VarkaErrors.illegalArgument("a FLOAT range guard's bound is not a float's "
+                + "bits: " + bits);
+          }
+          yield Float.intBitsToFloat((int) bits);
+        }
+        case DOUBLE -> Double.longBitsToDouble(bits);
+        case BYTE, SHORT, INT, LONG ->
+            throw VarkaErrors.illegalArgument("value bounds at the integral " + lane + " lane");
+      };
     }
   }
 

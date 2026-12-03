@@ -87,7 +87,8 @@ import org.apache.spark.sql.types.IntegralType;
  * type fused today must compile and agree; one it does not mark must decline, and is owed to the
  * rows the register names. The one exception is the {@code BIGINT} casts to {@code FLOAT} and
  * {@code DOUBLE}, which the compiler admits by the options' {@code useAVX} level and which this
- * class takes from that level rather than the register ({@link CastPair#fusedIn}). A check whose
+ * class owes at the unknown level, whatever the register, written at
+ * {@code VarkaMatrixRuns.CREDIT}, says ({@link CastPair#fusedIn}). A check whose
  * forms all hold passes; one with an owed form is cancelled naming the owners, after its fused
  * forms have run. A type the census marks fused in part for an operator (one band of it, as a
  * decimal at one scale) may do either: the form is held to the answers where it fuses and owed
@@ -1296,15 +1297,15 @@ public abstract class VarkaTypeConformance {
   private record CastPair(String from, String to, String rows) {
     boolean fusedIn(Mode mode, DataType source, DataType target) {
       String answer = Registers.answers(source, target)[mode.ordinal()];
-      // The compiler writes the register at the defaults' unknown level, where the BIGINT casts
-      // to FLOAT and DOUBLE decline because the level says neither that the conversion is one
-      // instruction nor that it needs its AVX2 form (VarkaKernelPlan.conversionRefusal). A
-      // configuration that names a level (useAVX=2, useAVX=3) fuses them in every mode, so their
-      // fused forms are held to the reference and to Spark there instead of being reported as
-      // drift. A register that marks them fused stands.
-      if (answer.equals("declined") && source.equals(DataTypes.LongType)
-          && (target.equals(DataTypes.FloatType) || target.equals(DataTypes.DoubleType))) {
-        return !VarkaMatrixRuns.BASE.levelUnknown();
+      // The compiler writes the register at VarkaMatrixRuns.CREDIT, an x86 session's emit
+      // level (VARKA-343, part 343L). A BIGINT cast to FLOAT or DOUBLE fuses there and at
+      // level 3, and declines at the unknown level, the defaults', where the kernel plan
+      // refuses it (VarkaKernelPlan.conversionRefusal); there it is owed, whatever the
+      // register says.
+      if (source.equals(DataTypes.LongType)
+          && (target.equals(DataTypes.FloatType) || target.equals(DataTypes.DoubleType))
+          && VarkaMatrixRuns.BASE.levelUnknown()) {
+        return false;
       }
       return answer.equals("fused");
     }

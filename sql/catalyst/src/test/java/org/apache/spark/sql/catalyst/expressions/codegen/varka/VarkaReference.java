@@ -372,9 +372,28 @@ public final class VarkaReference {
         : OptionalInt.of((int) exact);
   }
 
-  /** Whether {@code g} nulls a lane holding {@code v}: a {@code NULL} guard, and outside. */
+  /**
+   * Whether {@code g} nulls a lane holding {@code v}: a {@code NULL} guard, and outside. At a
+   * floating lane {@code v} is the lane's bits and the bounds its values, compared by IEEE, so a
+   * NaN is outside.
+   */
   private static boolean nulls(GuardedRange g, long v) {
-    return g.mode() == Overflow.NULL && (v < g.lo() || v > g.hi());
+    return g.mode() == Overflow.NULL && outside(g, v);
+  }
+
+  /** Whether {@code v}, a row of {@code g}'s child's lane, is outside {@code g}'s bounds. */
+  static boolean outside(GuardedRange g, long v) {
+    return switch (g.laneType()) {
+      case FLOAT -> {
+        float f = Float.intBitsToFloat((int) v);
+        yield !(f >= g.loValue() && f <= g.hiValue());
+      }
+      case DOUBLE -> {
+        double d = Double.longBitsToDouble(v);
+        yield !(d >= g.loValue() && d <= g.hiValue());
+      }
+      case BYTE, SHORT, INT, LONG -> v < g.lo() || v > g.hi();
+    };
   }
 
   private static long laneMin(LaneType lane) {
@@ -899,7 +918,7 @@ public final class VarkaReference {
 
   /**
    * {@code fn} as Spark's generated code computes it: {@code java.lang.Math}'s method, which for
-   * {@code asin}, {@code acos} and {@code atan} is {@code StrictMath}'s on every host, and
+   * {@code asin}, {@code acos} and {@code atan} is {@code StrictMath}'s on JDK 25, and
    * {@code StrictMath}'s for the exponentials and logarithms, which Spark's code calls. Called by
    * name here, never by the class a lowering names, so a lowering calling the wrong class is
    * caught.

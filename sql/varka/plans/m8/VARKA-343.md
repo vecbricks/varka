@@ -2707,6 +2707,21 @@ PR build and the option matrix pass; the measurement is committed with its predi
 
 ## 10. Outcome
 
+### 343L as built (1 December 2026)
+
+343L built on `varka-343L-credit-level`, by its sheet (A.5) on `9ca6b57ca20`:
+`VarkaMatrixRuns.CREDIT` (level 2) and its helpers, read by the readers of steps 2 to 10.
+Command 4 printed what it says, but the two-lane census reads `44 of 586` (master's `44 of 584`
+and the two rows); bytes: 0 moved, 4 added. Commands 6 and 7 pass: catalyst 241, sql 3660 JUnit
+and 681 ScalaTest. Otherwise than the sheet: `VarkaWarmupReachSuite` also compiles the table
+under each matrix configuration, and at `useAVX=2` the `L2F` forms call four methods the
+warm-up never did (a gap since 343b1); a second commit adds them to `VarkaVectorTemplateWarmup`,
+the one production change. The coverage suite's `CREDIT` count is 20 (master's sinh and cosh
+test); the bytes oracle reads a drive at `credited(base)`. After the review, the captions say
+"a BIGINT conversion to FLOAT or DOUBLE", not "to or from" (a floating source to BIGINT declines
+at every level until 343b2b, which widens them), the width audit relies on its recorded
+declines, and the two-lane census names its level (the rule's refusals at level 2).
+
 ### 343t as built (30 November 2026)
 
 343t merged as #1900. `VarkaEmitterWideConversionSuite` gains the two
@@ -3081,3 +3096,20 @@ conversion on the runners. The unknown level still declines them, as it declines
   which this window could not run; the C2 reading under `-XX:UseAVX=2` (`dev/varka_emit.sh
   --asm`) to confirm both forms are `ymm` code with no call; and 2.3's measurement on the EPYC
   runners, the assembly against the truncated magic by 4.4's rule.
+
+### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
+
+- **Built:** the floating `GuardedRange` of A.4.1 at the IR (`floating`, `loValue`, `hiValue`, the
+  constructor's ordered-bounds test), the emitter (`emitFloatingRangeMask`, the complement of
+  `v >= lo & v <= hi`, so a NaN lane is outside), the range analysis (`UNKNOWN` at a floating
+  lane), the bounds-fit check (skipped at a floating lane) and the reference evaluator
+  (`VarkaReference.outside`). No compiler arm: no SQL fuses because of it. The code is the
+  branch `varka-343b2a-r2`'s hunks, in master's names; the `props()` conflict of A.3 resolved
+  by keeping master's first.
+- **Suite:** `VarkaEmitterFloatingGuardSuite`, seven tests (the sheet's six and one on zero and
+  infinite bounds, added after the review), `Passed: Total 7, Failed 0`, under 2 s of test time
+  (13 s of sbt) on the laptop. The neighbours (`VarkaRangeAnalysisSuite`, `VarkaIrFuzzSuite`,
+  `VarkaEmitterLongLaneSuite`, `VarkaEmitterFloatingCastSuite`, `VarkaEmittedBytesSuite`): 131
+  passed, 0 failed, 5 canceled (opt-in tests). The three planted faults each fail the suite.
+- **A.7's predictions:** `emitted_bytes.json` and `coverage.json` do not move: right. The suite
+  under 15 s: right (1.6 s).
