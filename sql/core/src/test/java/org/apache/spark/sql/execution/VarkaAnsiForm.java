@@ -307,7 +307,8 @@ public final class VarkaAnsiForm {
         "CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)", "CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)",
         "CAST(i AS INTERVAL DAY)", "CAST(l AS INTERVAL MONTH)", "CAST(l AS INTERVAL YEAR)",
         "CAST(l AS INTERVAL SECOND)", "CAST(ymy AS SMALLINT)", "CAST(ym AS TINYINT)",
-        "CAST(dt AS INT)", "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)")) {
+        "CAST(dt AS INT)", "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)",
+        "time_bucket(INTERVAL '7' HOUR, ntz)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
     }
     // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
