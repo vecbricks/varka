@@ -524,8 +524,9 @@ jobs:
     #
     # A runner can be many times slower than the pool: run 40942811546's b021 ran 91 minutes on an
     # EPYC 9V74 against a median bin of 8, and a job keeps the runner it was given. So a watchdog
-    # beside the units stops them at three times the bin's planned seconds, floored at four of
-    # the planner's 480 s lanes, 32 minutes: the longest green units step of 19 runs took 24.3
+    # beside the units stops a bin that makes no progress at three times its planned seconds,
+    # floored at four of the planner's 480 s lanes, 32 minutes, and moves that stop as units
+    # finish (VARKA-717): the longest green units step of 19 runs took 24.3
     # (m8/results/VARKA-570-units-history.txt). It writes what ran to
     # <bin>-straggler/straggler.txt and fails the step with a `Straggler`
     # annotation and exit 3, so the run completes and its failed jobs can be rerun on other
@@ -539,6 +540,7 @@ jobs:
         PLANT: ${{ inputs.plant-straggler }}
         DEADLINE_FLOOR: '1920'
         GRACE: '30'
+        PROGRESS_GRACE: '1200'
       run: |
         # The bin's units, one line each, from the plan the classpath's archive carries, in Python,
         # which both the x86 and the Arm runner images have. A plan that lists the bin other than
@@ -563,6 +565,14 @@ jobs:
         deadline=$((3 * PLAN_SECONDS))
         [ "$deadline" -ge "$DEADLINE_FLOOR" ] || deadline=$DEADLINE_FLOOR
         STARTED=$(date +%s)
+        # The stop moves while the bin makes progress (VARKA-717): a unit that finishes moves it
+        # to twice that unit's time past now, never less than PROGRESS_GRACE and never past
+        # twice the planned deadline. A bin that keeps finishing units is then not stopped
+        # mid-progress, while a bin whose units hang - or whose first unit outlives the planned
+        # stop, so that no finish has moved it - stops as before. Run 46844334964's b172 had
+        # the plan's four cores and took 3,411 s of units against a plan of 581 s.
+        printf '%s\n' $((STARTED + deadline)) > "$out/$BIN.deadline.tmp"
+        mv "$out/$BIN.deadline.tmp" "$out/$BIN.deadline"
         export out strag deadline STARTED
         # The step's shell is bash -e: a unit's status is captured, so that a failing unit
         # neither ends the step before the others run nor goes unrecorded.
@@ -594,6 +604,21 @@ jobs:
             --out "$out/$BIN-u$k" --leaf-suffix "$BIN-$k" --module "$module" --suites "$suites" \
             "${mode[@]}" --jvm-arg -Dvarka.series.size=4 > "$out/$BIN-u$k.log" 2>&1 || status=$?
           echo "$((SECONDS - t0))" > "$out/$BIN-u$k.seconds"
+          # A unit that ended is progress: the bin's stop moves to twice its time past now,
+          # within the cap (VARKA-717).
+          local dur=$((SECONDS - t0)) now ext cur new cap
+          now=$(date +%s)
+          ext=$((2 * dur))
+          [ "$ext" -ge "$PROGRESS_GRACE" ] || ext=$PROGRESS_GRACE
+          new=$((now + ext))
+          cap=$((STARTED + 2 * deadline))
+          [ "$new" -le "$cap" ] || new=$cap
+          cur=$(cat "$out/$BIN.deadline" 2>/dev/null || true)
+          case "$cur" in ''|*[!0-9]*) cur=0;; esac
+          if [ "$new" -gt "$cur" ]; then
+            printf '%s\n' "$new" > "$out/$BIN.deadline.tmp"
+            mv "$out/$BIN.deadline.tmp" "$out/$BIN.deadline"
+          fi
           # For the stage gate, at once, so that a job stopped later by its timeout or a cancel
           # still uploads it: a unit that failed. A straggler or a setup step leaves none, since
           # a unit the watchdog stops never gets here.
@@ -614,8 +639,14 @@ jobs:
         }
         # shellcheck disable=SC2329 # run in its own group, by bash -c
         watchdog() {
-          local f now cpu
-          sleep "$deadline"
+          local f now cpu stop
+          while :; do
+            now=$(date +%s)
+            stop=$(cat "$out/$BIN.deadline" 2>/dev/null || true)
+            case "$stop" in ''|*[!0-9]*) stop=$((STARTED + deadline));; esac
+            [ "$now" -lt "$stop" ] || break
+            sleep 1
+          done
           # From here it finishes what it starts: the TERM the step sends its group once the
           # units end no longer stops it, nor the sleep of its grace.
           trap '' TERM
@@ -624,7 +655,7 @@ jobs:
           cpu=${cpu#CPU: }
           mkdir -p "$strag"
           {
-            echo "$BIN: planned $PLAN_SECONDS s, deadline $deadline s, stopped at" \
+            echo "$BIN: planned $PLAN_SECONDS s, deadline $((stop - STARTED)) s, stopped at" \
               "$((now - STARTED)) s"
             echo "CPU: ${cpu:-unknown}"
             for f in "$out"/*-u*.unit; do
@@ -885,7 +916,8 @@ jobs:
               "$(grep -h '^JVM' "$file")"
           done | sort | uniq -c
           echo '```'
-          # The bins the watchdog stopped at three times their plan (VARKA-570): the runner's
+          # The bins the watchdog stopped for making no progress against their plan (VARKA-570,
+          # VARKA-717): the runner's
           # CPU, and each unit's state; a unit stopped or not run has no answer in this report.
           echo "Stragglers (stopped; rerun the run's failed jobs to run them on other runners):"
           echo '```'
