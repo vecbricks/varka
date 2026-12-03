@@ -18,6 +18,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -25,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
@@ -53,6 +55,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
 
@@ -244,5 +247,27 @@ public final class VarkaDecimalCastTableSuite {
       assertEquals(mode, new GuardedRange(x, 0, 0, mode).mode(), m[0].toString());
     }
     assertEquals(Overflow.WRAP, VarkaNodeCompiler.overflowOf(modes.LEGACY()));
+  }
+
+  @Test
+  @DisplayName("an integral or boolean source's guard is kept exactly where its "
+      + "widest value overflows the target")
+  void sourceGuards() {
+    var types = Map.of(DataTypes.ByteType, 1L << 7, DataTypes.ShortType, 1L << 15,
+        DataTypes.IntegerType, 1L << 31);
+    for (int p = 1; p <= 18; p++) {
+      for (int s = 0; s <= p; s++) {
+        var to = new DecimalType(p, s);
+        long bound = Decimal.POW_10()[p - s] - 1L;
+        for (var e : types.entrySet()) {
+          assertEquals(e.getValue() > bound,
+              VarkaDecimalCastCompiler.sourceCanOverflow(e.getKey(), to), to.toString());
+        }
+        // |Long.MIN_VALUE| is past every 10^(p - s) - 1 with p <= 18.
+        assertTrue(VarkaDecimalCastCompiler.sourceCanOverflow(DataTypes.LongType, to));
+        assertEquals(p == s,
+            VarkaDecimalCastCompiler.sourceCanOverflow(DataTypes.BooleanType, to));
+      }
+    }
   }
 }
