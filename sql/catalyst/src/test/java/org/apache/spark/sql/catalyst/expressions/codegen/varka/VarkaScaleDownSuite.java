@@ -147,7 +147,24 @@ public final class VarkaScaleDownSuite {
           case DIV -> throw new IllegalArgumentException("no lowering builds " + a);
         };
       }
-      default -> throw new IllegalArgumentException("not a lowered node: " + n);
+      case VarkaVectorIR.DecimalColumn _, VarkaVectorIR.DecimalWord _,
+          VarkaVectorIR.LiteralSlot _, VarkaVectorIR.NullValue _, VarkaVectorIR.AddDays _,
+          VarkaVectorIR.SubDays _, VarkaVectorIR.DateDiff _, VarkaVectorIR.IfElse _,
+          VarkaVectorIR.CondValue _, VarkaVectorIR.BoolOutput _, VarkaVectorIR.Greatest _,
+          VarkaVectorIR.Least _, VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _,
+          VarkaVectorIR.DayOfWeekIso _, VarkaVectorIR.NextDay _, VarkaVectorIR.ThursdayOf _,
+          VarkaVectorIR.Chrono _, VarkaVectorIR.AddMonths _, VarkaVectorIR.MakeDate _,
+          VarkaVectorIR.IntNeg _, VarkaVectorIR.WideMul _, VarkaVectorIR.ScaleDown _,
+          VarkaVectorIR.PairMul _, VarkaVectorIR.ConstDivide _, VarkaVectorIR.BoundedDivide _,
+          VarkaVectorIR.BitCount _, VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _,
+          VarkaVectorIR.MathBinary _, VarkaVectorIR.MathFinish _,
+          VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _, VarkaVectorIR.Cond _,
+          VarkaVectorIR.CanonicalFloat _, VarkaVectorIR.CanonicalBits _,
+          VarkaVectorIR.HashStep _, VarkaVectorIR.GuardedDay _, VarkaVectorIR.GuardedRange _,
+          VarkaVectorIR.WidenLane _, VarkaVectorIR.ConvertLane _,
+          VarkaVectorIR.ReinterpretLane _, VarkaVectorIR.NarrowLane _,
+          VarkaVectorIR.WidenDecimal _, VarkaVectorIR.InterleaveDecimal _ ->
+          throw new IllegalArgumentException("not a lowered node: " + n);
     };
     memo.put(n, v);
     return v;
@@ -348,6 +365,71 @@ public final class VarkaScaleDownSuite {
               + ") is not null in the kernel");
           assertEquals(want.getAsLong(), data.get(ValueLayout.JAVA_LONG, i * 8L),
               () -> node + " at " + rowIndex + " (word " + node.word() + ")");
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a null in any magnitude word, read or not, is null in the kernel and the "
+      + "reference, at two and four words")
+  void nullOtherMagnitudeWords() {
+    for (int words : new int[] {2, 4}) {
+      for (int nulled = 0; nulled < words; nulled++) {
+        var node = new ScaleDown(magnitude(words), 1, VarkaDecimalScale.BOUNDS.get(0),
+            ScaleRound.HALF_UP, 0);
+        for (int lanes : new int[] {2, 4, 8}) {
+          checkNullMagnitudeWord(node, nulled, lanes);
+        }
+      }
+    }
+  }
+
+  private static void checkNullMagnitudeWord(ScaleDown node, int nulled, int lanes) {
+    int length = lanes;
+    int words = node.magnitude().size();
+    VarkaEmitOptions options = VarkaDecimalPairSuite.DEEP.withLanesOverride(lanes);
+    var emitted = VarkaEmitterFixtures.emit(List.of(node), words, 0, options);
+    var loaded = VarkaEmitterFixtures.load(emitted);
+    try (Arena arena = Arena.ofConfined()) {
+      long[] dataAddresses = new long[words];
+      long[] validityAddresses = new long[words];
+      int[] nullCounts = new int[words];
+      long[] row = new long[words];
+      for (int w = 0; w < words; w++) {
+        int column = w;
+        var input = VarkaEmitterFixtures.makeLongInput(arena, length,
+            i -> i == 0 && column == nulled, i -> column == 0 ? 5L : 0L, false);
+        dataAddresses[w] = input.data().address();
+        validityAddresses[w] = input.validityAddress(length);
+        nullCounts[w] = input.nullCount();
+        row[w] = w == 0 ? 5L : 0L;
+      }
+      MemorySegment data = VarkaEmitterFixtures.alloc(arena, length * 8L);
+      MemorySegment validity = VarkaEmitterFixtures.alloc(arena,
+          VarkaEmitterFixtures.outputValidityBytes(options, length));
+      validity.fill((byte) 0xFF);
+      var out = new VarkaEmitterFixtures.Output(data, validity);
+      int status = loaded.kernel().run(dataAddresses, validityAddresses, nullCounts,
+          new long[] {out.data().address()}, new long[] {out.validity().address()},
+          new int[0], new long[0], length,
+          VarkaEmitterTestSupport.scratch(loaded.kernel(), length));
+      assertEquals(0, status, "the batch runs");
+      for (int i = 0; i < length; i++) {
+        boolean[] isNull = new boolean[words];
+        isNull[nulled] = i == 0;
+        var want = VarkaReference.longValue(node, row, isNull, new long[0]);
+        boolean valid = ((validity.get(ValueLayout.JAVA_BYTE, i / 8) >>> (i % 8)) & 1) != 0;
+        int rowIndex = i;
+        if (want.isEmpty()) {
+          assertFalse(valid, () -> node + " at " + rowIndex + " (word " + node.word()
+              + ", null " + nulled + ") is null in the kernel");
+        } else {
+          assertTrue(valid, () -> node + " at " + rowIndex + " (word " + node.word()
+              + ", null " + nulled + ") is not null in the kernel");
+          assertEquals(want.getAsLong(), data.get(ValueLayout.JAVA_LONG, i * 8L),
+              () -> node + " at " + rowIndex + " (word " + node.word() + ", null " + nulled
+                  + ")");
         }
       }
     }

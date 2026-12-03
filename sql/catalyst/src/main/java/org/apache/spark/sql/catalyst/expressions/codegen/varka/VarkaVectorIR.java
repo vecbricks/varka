@@ -565,7 +565,6 @@ public sealed interface VarkaVectorIR
   }
 
   /**
-  /**
    * A {@link ScaleDown}'s head, {@code sdown<words>:<k>:<round>:<word>:r<rung>}, the rung the
    * index of its bound in {@code VarkaDecimalScale.BOUNDS}: the bound's width class, which picks
    * the constant and so the code.
