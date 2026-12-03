@@ -295,6 +295,7 @@ public final class VarkaSameAnswer {
           case VarkaVectorIR.ColumnRef _, VarkaVectorIR.DecimalColumn _,
               VarkaVectorIR.DecimalWord _,
               VarkaVectorIR.LiteralSlot _, VarkaVectorIR.WordConst _, VarkaVectorIR.WideMul _,
+              VarkaVectorIR.PairMul _,
               VarkaVectorIR.NullValue _, VarkaVectorIR.AddDays _,
               VarkaVectorIR.SubDays _, VarkaVectorIR.DateDiff _, VarkaVectorIR.CondValue _,
               VarkaVectorIR.BoolOutput _, VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _,
