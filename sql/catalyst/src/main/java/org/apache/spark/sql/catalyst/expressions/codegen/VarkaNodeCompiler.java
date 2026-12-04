@@ -394,7 +394,7 @@ final class VarkaNodeCompiler {
    * equals NaN and is greater than every other value and {@code -0.0} equals {@code 0.0}, not
    * the vector compare's or {@code max}'s. The arithmetic the floating family lowers is named
    * here too, as are the floating casts family's pairs and a floating value's cast to BOOLEAN;
-   * the other casts, the remainders and the interval forms by a floating factor are not. So the
+   * the other casts and the interval forms by a floating factor are not. So the
    * list is of what is served, not of what is refused, and a node no one has thought of declines.
    * Both compile entries ask it before any arm claims, so no arm sees a floating operand it was
    * not written for. A {@link RuntimeReplaceable} passes, to be asked again as its replacement.
@@ -425,6 +425,8 @@ final class VarkaNodeCompiler {
         // round, bround and truncate (VARKA-346), whose arm fuses a DOUBLE operand and declines
         // a FLOAT one by name.
         || e instanceof Round || e instanceof BRound || e instanceof Truncate
+        // The floating remainders (VARKA-346), whose arm fuses a DOUBLE or a FLOAT one.
+        || e instanceof Remainder || e instanceof Pmod
         // The math family's functions (VARKA-345), each lowered in its arm or declining there by
         // its row.
         || VarkaMathCompiler.ownerOf(e).isPresent()
@@ -446,6 +448,8 @@ final class VarkaNodeCompiler {
           + "343a4)";
       case Cast _ -> "a cast to or from a floating type that no floating lowering serves";
       case Remainder _, Pmod _ -> "a floating remainder (row 346)";
+      case Round _, BRound _, Truncate _ -> "round, bround or truncate over a floating value "
+          + "(row 346)";
       // The interval products and quotients by a floating factor round the double result to
       // the interval's integer, which needs the conversions from a floating lane to an integral
       // one (row 343, part 343b2). UnaryPositive is RuntimeReplaceable, so it never reaches this

@@ -1277,7 +1277,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     val missing = permitted -- seen - "NarrowLane" - "WidenLane" - "NullSafeEqual" -
       "BoolColumn" - "CondConst" - "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" -
       "BoolOutput" - "DecimalColumn" - "DecimalWord" - "NullValue" - "WidenDecimal" - "MathUnary" -
-      "Fma" - "RoundToIntegral" - "RoundToScale" - "InterleaveDecimal" - "CanonicalFloat" -
+      "Fma" - "FloatRemainder" - "RoundToIntegral" - "RoundToScale" -
+      "InterleaveDecimal" - "CanonicalFloat" -
       "HashStep" - "CanonicalBits" - "ConvertLane" - "CrossLane" - "ReinterpretLane" -
       "MathBinary" - "MathFinish" -
       "WideMul" - "WordConst" - // their own long draw (VARKA-360)

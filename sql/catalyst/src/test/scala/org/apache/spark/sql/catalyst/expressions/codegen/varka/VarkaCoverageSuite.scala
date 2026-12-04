@@ -152,6 +152,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     y1, y2, s1, s2, ntz, ntz2, x, x2, f, f2, d9, d9b, d18, d18b,
     d9s4, d16s9, d8, d19, d38, d38b, d3810)
 
+  // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
+  // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
+  private def remainderDomain(y: String, zeroAnswers: Boolean = false): String = {
+    val band = s"NOT (abs(x) < double('Infinity') AND abs(x) / abs($y) >= 9007199254740992.0D)"
+    if (zeroAnswers) s"CASE WHEN x IS NOT NULL THEN $y = 0.0D OR $band END"
+    else s"CASE WHEN x IS NOT NULL THEN $y <> 0.0D AND $band END"
+  }
+
   /**
    * One documented expression. `sql` is both what the table prints and what the check
    * compiles, except where `built` overrides it with the tree the optimizer hands Varka: an
@@ -1506,6 +1514,20 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "I2D, so a zero is +0.0 and a null null"),
       Row("signum(dt)", "the microseconds' sign on the long lane, narrowed to the int lane, then "
         + "I2D: no conversion from a long"))),
+    // Java's floating remainder (VARKA-346, part 346a): one floor and one FMA, exact while the
+    // quotient's magnitude is below 2^53, past which the batch declines; the zero divisor is the
+    // division's test, null under the legacy mode and TRY and raised under ANSI.
+    Family("Floating remainder", predicates = false, Seq(
+      // The family's first row runs through a session over x2's zero: it cannot raise.
+      Row("x % 2.5D", "a non-zero literal divisor has no zero test",
+        domain = Some(remainderDomain("2.5D"))),
+      Row("x % x2", "Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI",
+        domain = Some(remainderDomain("x2"))),
+      Row("mod(x, x2)", "the same remainder", domain = Some(remainderDomain("x2"))),
+      Row("try_mod(x, x2)", "null on a zero divisor in every mode",
+        domain = Some(remainderDomain("x2", zeroAnswers = true))),
+      Row("pmod(x, x2)", "MathUtils.pmod: a negative remainder plus the divisor, then its "
+        + "remainder again", domain = Some(remainderDomain("x2"))))),
     // The rounding functions (VARKA-344): rint is the 2^52 construction, exact in every mode;
     // floor and ceil of a bigint are the operand and of an int its widening to a bigint, exact
     // in every mode; round, bround and truncate at a negative scale over the int lane are the
@@ -2200,13 +2222,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(findings.isEmpty,
       "the domain column disagrees with the guards the kernels carry:\n  " +
         findings.mkString("\n  "))
-    // Counted, not assumed: rows on both sides, and the six reasons the table's rows carry all
+    // Counted, not assumed: rows on both sides, and the seven reasons the table's rows carry all
     // represented somewhere, or the check would hold a table that carries no guard to nothing.
     val guarded = all.filter(_._2.domain.isDefined)
     assert(guarded.nonEmpty && guarded.size < all.size, s"${guarded.size} of ${all.size} guarded")
     val reasons = guarded.flatMap { case (f, r) => guardsOf(f, r) }.toSet
     assert(reasons == Set("DIVIDE_BY_ZERO", "INPUT_BOUND", "INT_OVERFLOW", "MAKE_DATE",
-        "MONTH_COUNT", "ROUNDING_BAND", "VALUE_RANGE"),
+        "MONTH_COUNT", "REMAINDER_BAND", "ROUNDING_BAND", "VALUE_RANGE"),
       s"the guards the table's rows carry: $reasons")
     logInfo(s"${guarded.size} of ${all.size} rows carry a guard: " + guarded.map {
       case (f, r) => s"${r.sql} (${guardsOf(f, r).mkString(", ")})"
@@ -2717,6 +2739,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "Narrow arithmetic" -> Owed(490),
     // The binary16 and binary32 twins and the binary64 sampling are 346's to build.
     "Shortest decimal" -> Owed(346),
+    "Floating remainder" -> Owed(346),
     "Boolean columns" -> Exhausted("VarkaEmitterBoolSuite",
       "boolean comparisons, null-safe equality, choice and constants over every leaf state"),
     // The value picks over a date or a long column are not swept: only the condition is.
