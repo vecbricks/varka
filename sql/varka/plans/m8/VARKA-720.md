@@ -94,6 +94,20 @@ explicit input now, the derived default later.
   keeping it; `dev/varka_bin_units_test.py` holds the workflow to declaring the input with a
   blank default and passing it to the step.
 
-Owed, step 2: the dispatchers (`~/varka-ops/matrix-vb.sh`, `fork-matrix-queue.sh`) pass a derived
-list - the configurations the changed files' options reach - only once the mapping from a changed
-file to its options is validated against a full run, which is the admission check of section 2(b).
+**The admission check ran, and it refused step 2 as designed** (5 December 2026). The derivation
+was to read the option names the changed files reference and keep the configurations that set
+them. The failure that motivated this row is its counterexample: #1898 changed the decimal cast
+compiler and the cast table, neither of which names `wideConversionForm`, and the defect it left
+on master showed only under `useAVX=2,wideConversionForm=MAGIC` - because that option changes how
+*any* wide conversion is emitted, whoever wrote the code that emits it. The derivation would have
+found no reference, kept every configuration, and stayed blind to the one case it was built for.
+
+The reason is a distinction the registry does not yet make: an option is **local** when it changes
+only code that names it, and **global** when it changes emission everywhere (the conversion form,
+CSE, the lane width, the byte budget). A filter may drop a configuration only for a local option,
+so nothing can be derived until every option is classified.
+
+**Step 2 is therefore re-filed as row 721**: classify the emit options as local or global, one row
+of the registry with a reason per option. With that table a derived filter becomes sound; without
+it, the explicit `configs` input of step 1 is the whole of what row 720 can honestly offer, and an
+operator who names a narrow list owns the risk they take.
