@@ -7935,6 +7935,66 @@
     "note" : "the microseconds' sign on the long lane, narrowed to the int lane, then I2D: no conversion from a long",
     "verified" : "differential"
   }, {
+    "sql" : "x % 2.5D",
+    "executable" : "x % 2.5D",
+    "family" : "Floating remainder",
+    "form" : "projection",
+    "catalyst" : [ "Remainder" ],
+    "casts" : [ ],
+    "operands" : [ "Remainder:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "CASE WHEN x IS NOT NULL THEN 2.5D <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(2.5D) >= 9007199254740992.0D) END",
+    "note" : "a non-zero literal divisor has no zero test",
+    "verified" : "owed: row 346"
+  }, {
+    "sql" : "x % x2",
+    "executable" : "x % x2",
+    "family" : "Floating remainder",
+    "form" : "projection",
+    "catalyst" : [ "Remainder" ],
+    "casts" : [ ],
+    "operands" : [ "Remainder:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
+    "note" : "Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI",
+    "verified" : "owed: row 346"
+  }, {
+    "sql" : "mod(x, x2)",
+    "executable" : "mod(x, x2)",
+    "family" : "Floating remainder",
+    "form" : "projection",
+    "catalyst" : [ "Remainder" ],
+    "casts" : [ ],
+    "operands" : [ "Remainder:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
+    "note" : "the same remainder",
+    "verified" : "owed: row 346"
+  }, {
+    "sql" : "try_mod(x, x2)",
+    "executable" : "try_mod(x, x2)",
+    "family" : "Floating remainder",
+    "form" : "projection",
+    "catalyst" : [ "Remainder", "TryMod" ],
+    "casts" : [ ],
+    "operands" : [ "Remainder:double", "TryMod:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "CASE WHEN x IS NOT NULL THEN x2 = 0.0D OR NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
+    "note" : "null on a zero divisor in every mode",
+    "verified" : "owed: row 346"
+  }, {
+    "sql" : "pmod(x, x2)",
+    "executable" : "pmod(x, x2)",
+    "family" : "Floating remainder",
+    "form" : "projection",
+    "catalyst" : [ "Pmod" ],
+    "casts" : [ ],
+    "operands" : [ "Pmod:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
+    "note" : "MathUtils.pmod: a negative remainder plus the divisor, then its remainder again",
+    "verified" : "owed: row 346"
+  }, {
     "sql" : "rint(x)",
     "executable" : "rint(x)",
     "family" : "Rounding",
@@ -10787,6 +10847,18 @@
     "note" : "the unscaled long divided by 10^2, truncating toward zero as Decimal.toLong does, one constant division",
     "verified" : "proof: decimal_casts.smt2"
   }, {
+    "sql" : "CAST(d9 AS DOUBLE)",
+    "executable" : "CAST(d9 AS DOUBLE)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>double:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "",
+    "note" : "the unscaled long as a double and one division by 10^2, both exact for nine digits, which fit the target's significand (VARKA-350)",
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
     "sql" : "CAST(d16s9 AS BIGINT)",
     "executable" : "CAST(d16s9 AS BIGINT)",
     "family" : "Decimal casts",
@@ -10893,6 +10965,18 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "abs(d18) < 10000000000",
     "note" : "the precision check alone, which declines under ANSI the batch Spark raises on and nulls the lane under the legacy mode and TRY, then the truncation",
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
+    "sql" : "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
+    "executable" : "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>dec:ansi", "dec>float:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "abs(d9) < 100000",
+    "note" : "the precision cut to seven digits, then the unscaled long as a double and one division by 10^2, both exact (VARKA-350)",
     "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)",
@@ -11207,5 +11291,5 @@
     "note" : "a DECIMAL(8, 6), s * 10^6 + (n % 10^9) / 1000; Spark rounds a Double back to six digits, which lands on the same value for every (s, g)",
     "verified" : "exhaustive: VarkaTimeFractionSuite, the fraction agrees with Spark's double round trip on every (s, g) of TIME(0) "
   } ],
-  "catalyst_classes_admitted" : [ "Abs", "Acos", "Acosh", "Add", "AddMonths", "And", "Asin", "Asinh", "Atan", "Atan2", "Atanh", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "Cos", "Cosh", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalMonths", "ExtractANSIIntervalYears", "Floor", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "If", "In", "InSet", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDate", "MakeYMInterval", "Minute", "Month", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NextDay", "Not", "Or", "Pow", "Quarter", "Rint", "Sec", "Second", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sinh", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "Tanh", "TimeBucket", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "ToDegrees", "ToRadians", "TruncDate", "UnaryMinus", "UnixDate", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
+  "catalyst_classes_admitted" : [ "Abs", "Acos", "Acosh", "Add", "AddMonths", "And", "Asin", "Asinh", "Atan", "Atan2", "Atanh", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "Cos", "Cosh", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalMonths", "ExtractANSIIntervalYears", "Floor", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "If", "In", "InSet", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDate", "MakeYMInterval", "Minute", "Month", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NextDay", "Not", "Or", "Pmod", "Pow", "Quarter", "Remainder", "Rint", "Sec", "Second", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sinh", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "Tanh", "TimeBucket", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "ToDegrees", "ToRadians", "TruncDate", "UnaryMinus", "UnixDate", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
 }
