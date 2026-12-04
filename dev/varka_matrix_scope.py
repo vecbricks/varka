@@ -16,25 +16,32 @@
 # limitations under the License.
 #
 """
-The suites a branch adds or changes, which the option matrix's first stage runs under every
-configuration before the rest of the matrix (VARKA-637 3.1).
+The scope of an option matrix run: which suites a branch changed, and what a changed run keeps.
 
-The rule is the local check's (`dev/varka_ops/pre-pr.sh`, `pick_suites`: the smoke test's
-suites and the full gate's sweep): every `*Suite.scala` or
-`*Suite.java` under `sql/catalyst/src/test` or `sql/core/src/test` that the diff from BASE to
-HEAD adds or modifies, by its simple name, plus `VarkaMatrixSuite` when `VarkaEmitOption`,
-`VarkaEmitOptions` or a `VarkaMatrix*` file changes, since that suite checks the option table.
-Each suite is printed once, one a line, sorted. BASE is the merge base with Varka's master.
-
-A `git diff` that fails prints a warning to stderr and no suite, and exits 0: the matrix then
-runs no changed suite first, and its second stage runs everything, so a failure here costs only
-the early stop, never coverage.
+Two modes, both called by `.github/workflows/varka-option-matrix.yml`:
 
   dev/varka_matrix_scope.py BASE HEAD --suites
+
+prints the suites the diff from `BASE` to `HEAD` adds or changes, one per line, the list the
+workflow's "Find the changed suites" step hands to the planner's first stage. A change to the
+option table or the matrix's own classes names `VarkaMatrixSuite`, as `dev/varka_ops/pre-pr.sh`'s
+`pick_suites` does; a diff that fails names nothing, so no suite runs first.
+
+  dev/varka_matrix_scope.py PLAN.json --scope changed|full
+
+(VARKA-718) applies the run's scope to the planner's plan. With `full`, or anything but `changed`,
+the plan is left as the planner wrote it. With `changed`, the plan's `rest` list is emptied when
+its `first` list, the changed suites' bins, is not empty, and the step prints the summary line.
+When `first` is empty - no changed suite, or every name the changed files hold dropped by the
+planner's exclusions, its stages, or its cap - the plan is left whole and the line says so: a run
+of zero bins would be green and cover nothing.
+
   dev/varka_matrix_scope.py --selftest
 """
 
 import argparse
+import json
+import os
 import re
 import subprocess
 import sys
@@ -80,7 +87,28 @@ def suites(paths):
     return sorted(out)
 
 
-class SelfTest(unittest.TestCase):
+def apply(path, scope):
+    """Applies `scope` to the plan at `path`, returns the summary line, and whether `rest` went."""
+    with open(path, encoding="utf-8") as f:
+        plan = json.load(f)
+    if scope != "changed":
+        return "", False
+    n = len(plan.get("first", []))
+    if n == 0:
+        return ("scope changed, no changed-suite bin: the full matrix runs", False)
+    plan["rest"] = []
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".plan-", suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(plan, f, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, path)
+    return ("scope changed: the %d changed-suite bin(s) run; the rest are master's" % n, True)
+
+
+class SuitesSelfTest(unittest.TestCase):
+    """The `--suites` mode, on a scratch repository, as the workflow calls it."""
+
     def git(self, *args):
         subprocess.run(["git", *args], cwd=self.repo, check=True, capture_output=True)
 
@@ -154,22 +182,76 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(self.scope(self.base), [])
 
 
+class ScopeSelfTest(unittest.TestCase):
+    """The `--scope` mode, on a scratch plan, as the plan step calls it."""
+
+    def scope_of(self, first, scope):
+        with tempfile.TemporaryDirectory() as d:
+            plan = os.path.join(d, "plan.json")
+            with open(plan, "w", encoding="utf-8") as f:
+                json.dump({"first": first, "rest": [{"bin": "b001"}, {"bin": "b002"}]}, f)
+            line, emptied = apply(plan, scope)
+            with open(plan, encoding="utf-8") as f:
+                after = json.load(f)
+        return line, emptied, after
+
+    def test_a_changed_run_with_bins_drops_the_rest(self):
+        line, emptied, after = self.scope_of([{"bin": "b000"}], "changed")
+        self.assertTrue(emptied)
+        self.assertEqual(after["rest"], [])
+        self.assertIn("scope changed: the 1 changed-suite bin(s)", line)
+
+    def test_a_changed_run_without_bins_keeps_the_whole_plan(self):
+        line, emptied, after = self.scope_of([], "changed")
+        self.assertFalse(emptied)
+        self.assertEqual(len(after["rest"]), 2)
+        self.assertIn("no changed-suite bin", line)
+
+    def test_the_full_scope_leaves_the_plan_alone(self):
+        line, emptied, after = self.scope_of([{"bin": "b000"}], "full")
+        self.assertFalse(emptied)
+        self.assertEqual(len(after["rest"]), 2)
+        self.assertEqual(line, "")
+
+
 def main(argv, cwd=None):
+    if argv in (["--help"], ["-h"]):
+        print(__doc__.strip())
+        return 0
     if argv[:1] == ["--selftest"]:
-        result = unittest.main(argv=[sys.argv[0]], exit=False, verbosity=0).result
+        result = unittest.main(
+            argv=[sys.argv[0], "SuitesSelfTest", "ScopeSelfTest"], exit=False, verbosity=0
+        ).result
         ok = result.wasSuccessful()
         print("varka_matrix_scope selftest: " + ("ok" if ok else "FAILED"))
         return 0 if ok else 1
-    parser = argparse.ArgumentParser()
-    parser.add_argument("base")
-    parser.add_argument("head")
-    parser.add_argument(
-        "--suites", action="store_true", required=True, help="print the changed suites"
-    )
-    args = parser.parse_args(argv)
-    paths = changed_paths(args.base, args.head, cwd=cwd)
-    for name in suites(paths or []):
-        print(name)
+    if "--suites" in argv:
+        parser = argparse.ArgumentParser()
+        parser.add_argument("base")
+        parser.add_argument("head")
+        parser.add_argument(
+            "--suites", action="store_true", required=True, help="print the changed suites"
+        )
+        args = parser.parse_args(argv)
+        paths = changed_paths(args.base, args.head, cwd=cwd)
+        for name in suites(paths or []):
+            print(name)
+        return 0
+    args = list(argv)
+    scope = "full"
+    if "--scope" in args:
+        i = args.index("--scope")
+        scope = args[i + 1]
+        del args[i : i + 2]
+    if len(args) != 1:
+        print(
+            "usage: dev/varka_matrix_scope.py BASE HEAD --suites | PLAN.json --scope changed",
+            file=sys.stderr,
+        )
+        return 2
+    line, _ = apply(args[0], scope)
+    if line:
+        print(line)
     return 0
 
 

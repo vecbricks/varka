@@ -302,6 +302,8 @@ public final class VarkaDomains {
    * stale.
    */
   static final Map<String, String> TOTAL = Map.ofEntries(
+      Map.entry("try_mod(x, x2)", "a zero divisor is answered, and no pair of the fixture's x and "
+          + "x2 puts a finite dividend over a divisor 2^53 times smaller"),
       Map.entry("extract(YEAR FROM ym) - 1",
           "the quotient is within +/-178956970, so the checked subtract cannot overflow"),
       Map.entry("time_from_millis(time_to_millis(t2))",
