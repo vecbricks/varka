@@ -1298,11 +1298,11 @@ public abstract class VarkaTypeConformance {
     boolean fusedIn(Mode mode, DataType source, DataType target) {
       String answer = Registers.answers(source, target)[mode.ordinal()];
       // The compiler writes the register at VarkaMatrixRuns.CREDIT, an x86 session's emit
-      // level (VARKA-343, part 343L). A BIGINT cast to FLOAT or DOUBLE fuses there and at
-      // level 3, and declines at the unknown level, the defaults', where the kernel plan
-      // refuses it (VarkaKernelPlan.conversionRefusal); there it is owed, whatever the
-      // register says.
-      if (source.equals(DataTypes.LongType)
+      // level (VARKA-343, part 343L). A cast to FLOAT or DOUBLE from a BIGINT or a DECIMAL
+      // fuses there and at level 3, and declines at the unknown level, the defaults', where
+      // the kernel plan refuses it (VarkaKernelPlan.conversionRefusal); there it is owed,
+      // whatever the register says (VARKA-350's decimal arm, 350b1).
+      if ((source.equals(DataTypes.LongType) || source instanceof DecimalType)
           && (target.equals(DataTypes.FloatType) || target.equals(DataTypes.DoubleType))
           && VarkaMatrixRuns.BASE.levelUnknown()) {
         return false;
