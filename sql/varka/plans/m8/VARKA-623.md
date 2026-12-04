@@ -120,4 +120,9 @@ so that each row's record is its own (section 4).
 
 ## 6. Outcome
 
-To be written when the row closes.
+Built 5 December 2026 on `varka-623-factorial`, after row 622 merged (#1931). One line of
+`sql/varka/plans/m8/census_curated.txt` gained the reason, and `dev/varka_census.py` rewrote
+`census.tsv`'s matching line; `dev/varka_census.py --check` passes on the result, and neither
+`docs/sql-varka.md` nor `casts.tsv` moved, so the note is the whole of the change. The arm stays
+owed under row 344 in `m10/SCOPE.md` item 140, which is why the row is **Done in part** and not
+**Done** - the recommendation of section 5, applied.
