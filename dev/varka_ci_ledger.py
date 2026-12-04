@@ -47,8 +47,10 @@ What a line's kind means:
            or an option-matrix bin's setup step retried (its "Setup step retried" annotation)
   slow     a matrix bin whose tests passed, or none of which failed before the job's time limit
            cancelled it, took SLOW_RATIO times its attempt's median bin: the runner was slow;
-           or a bin the units step's watchdog stopped at three times its plan, by its
-           "Straggler" annotation, which names the minutes, the plan and the CPU (VARKA-570)
+           or a bin the units step's watchdog stopped for making no progress against its plan
+           (three times it, floored at 32 minutes; a unit that finishes moves the stop,
+           VARKA-717), by its "Straggler" annotation, which names the minutes, the plan and the
+           CPU (VARKA-570)
 
 Where each part of a line comes from, cheapest first: one GraphQL query per run reads every
 check run of the run's check suite with its annotations (the Build's "Report test results"

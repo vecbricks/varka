@@ -20,8 +20,9 @@
     dev/varka_matrix_stragglers.py history --repo OWNER/NAME RUN_ID...
     dev/varka_matrix_stragglers.py --selftest
 
-The step "Run this bin's units" of `.github/workflows/varka-option-matrix.yml` stops its units at
-three times the bin's planned seconds, floored at DEADLINE_FLOOR_SECONDS, and fails with an error
+The step "Run this bin's units" of `.github/workflows/varka-option-matrix.yml` stops a bin that
+makes no progress at three times its planned seconds, floored at DEADLINE_FLOOR_SECONDS, and moves
+that stop as units finish (VARKA-717), and fails with an error
 annotation titled `Straggler` that names the bin, its minutes, its plan and its CPU (VARKA-570).
 
 `history` prints, for each run and every attempt, the units step's own minutes per bin (from the
