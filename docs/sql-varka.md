@@ -290,7 +290,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `IntegerType` (`int`) | INT | 92 | 69 | 3 | plumbing 4, semantics 16 | 0 | 142 |
 | `LongType` (`bigint`) | LONG | 87 | 64 | 3 | plumbing 5, semantics 15 | 0 | 109 |
 | `FloatType` (`float`) | FLOAT | 68 | 38 | 2 | plumbing 5, semantics 23 | 0 | 66 |
-| `DoubleType` (`double`) | DOUBLE | 104 | 73 | 2 | plumbing 4, semantics 24, ulp 1 | 0 | 111 |
+| `DoubleType` (`double`) | DOUBLE | 104 | 73 | 2 | plumbing 4, semantics 24, ulp 1 | 0 | 115 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 38 | plumbing 3, semantics 23 | 3 | 136: 93 to precision 18, 43 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 52 | 0 | plumbing 1, semantics 1 | 0 | 81 |
@@ -1515,6 +1515,15 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `hash(i, true)` | `hash` |  | a boolean literal is the int 1, a slot and not a cast | vector |
 | `xxhash64(i ^ 5, l & 255)` | `intArithmetic`, `hash` |  | a child is any expression the chain compiles | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 
+#### Shortest decimal
+
+| Expression | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `round(x, 0)` | `rounding` |  | HALF_UP of the shortest decimal; at scale 0 nothing declines, and a zero is +0.0 | per-lane: compare to mask, blend, mask broadcast, other, mask logic, load or store, mask test |
+| `round(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_UP: 2.675 gives 2.68, as the shortest decimal does | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
+| `bround(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_EVEN of the shortest decimal | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
+| `truncate(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | DOWN of the shortest decimal | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
+
 #### Floating casts to BOOLEAN
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
@@ -1798,7 +1807,7 @@ operands (a row counts once for each type it reads):
 | `double` | 121 | 0 | 0 | 1 | 0 | 0 | 120 |
 | `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
 | `float` | 67 | 0 | 0 | 0 | 0 | 0 | 67 |
-| `int` | 200 | 14 | 0 | 6 | 1 | 1 | 178 |
+| `int` | 204 | 14 | 0 | 6 | 1 | 5 | 178 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 61 | 0 | 0 | 1 | 0 | 8 | 52 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |

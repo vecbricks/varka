@@ -286,6 +286,11 @@ public final class VarkaDomains {
   // The total domains
   // ---------------------------------------------------------------------------------------------
 
+  /** Why a rounding row's outside is empty: the fixture, not the row's own domain. */
+  private static final String BAND_ABSENT = "the fixture's x holds only Spark's special values "
+      + "and the extremes, none in the rounding band; VarkaEmitterScaleRoundingSuite's "
+      + "declinesTheBand holds the guard (VARKA-346)";
+
   /**
    * Rows whose outside partition is empty by construction - the guard's bound is the column
    * type's own range, or the guarded value cannot reach the bound from any value of the column -
@@ -309,6 +314,9 @@ public final class VarkaDomains {
       Map.entry("CAST(time_to_millis(t) AS INT) > i",
           "a day's milliseconds, under 86400000, always fit an int"),
       Map.entry("hour(t) + 1", "an hour is at most 23, so the checked add cannot overflow"),
+      Map.entry("round(x, 2)", BAND_ABSENT),
+      Map.entry("bround(x, 2)", BAND_ABSENT),
+      Map.entry("truncate(x, 2)", BAND_ABSENT),
       Map.entry("make_timestamp_ntz(DATE'2021-06-01', t)",
           "only the last day whose midnight is a long can pass the long with a time of day"),
       Map.entry("CAST(t AS TIMESTAMP_NTZ)",
