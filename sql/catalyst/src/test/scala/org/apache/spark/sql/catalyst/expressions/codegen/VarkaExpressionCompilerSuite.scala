@@ -33,7 +33,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.isStage
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{AddDays, AddMonths => IRAddMonths, And => IRAnd, BoolCompare, BoolOutput, CanonicalFloat, ColumnRef, Compare, CompareOp, ConstDivide, DateDiff => IRDateDiff, DayOfMonth => IRDayOfMonth, DayOfWeek => IRDayOfWeek, DayOfWeekIso, DayOfYear => IRDayOfYear, Greatest => IRGreatest, GuardedRange, IfElse, IntArith, IntNeg, IntOp, IsNotNull => IRIsNotNull, LaneType, LastDay => IRLastDay, Least => IRLeast, LiteralSlot, MakeDate => IRMakeDate, Month => IRMonth, NarrowLane, NextDay => IRNextDay, Not => IRNot, NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow, Quarter => IRQuarter, RoundMode, RoundToIntegral, SubDays, ThursdayOf, TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, TruncLevel, WeekDay => IRWeekDay, WeekOfYear => IRWeekOfYear, WidenLane, Year => IRYear}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{AddDays, AddMonths => IRAddMonths, And => IRAnd, BoolCompare, BoolOutput, CanonicalFloat, ColumnRef, Compare, CompareOp, ConstDivide, DateDiff => IRDateDiff, DayOfMonth => IRDayOfMonth, DayOfWeek => IRDayOfWeek, DayOfWeekIso, DayOfYear => IRDayOfYear, Greatest => IRGreatest, GuardedRange, IfElse, IntArith, IntNeg, IntOp, IsNotNull => IRIsNotNull, LaneType, LastDay => IRLastDay, Least => IRLeast, LiteralSlot, MakeDate => IRMakeDate, Month => IRMonth, NarrowLane, NextDay => IRNextDay, Not => IRNot, NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow, Quarter => IRQuarter, RoundMode, RoundToIntegral, RoundToScale, ScaleMode, ScaleOut, SubDays, ThursdayOf, TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, TruncLevel, WeekDay => IRWeekDay, WeekOfYear => IRWeekOfYear, WidenLane, Year => IRYear}
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke
 import org.apache.spark.sql.catalyst.optimizer.{ConstantFolding, NormalizeNaNAndZero, ReplaceExpressions, UnwrapCastInBinaryComparison}
 import org.apache.spark.sql.catalyst.plans.logical.{LocalRelation, OneRowRelation, Project}
@@ -1280,12 +1280,29 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(reason.contains("bigint at a negative scale"), reason)
       assert(reason.contains("344a3"), reason)
     }
-    for (e <- Seq(Round(dbl, Literal(-1), false), BRound(dbl, Literal(0), true))) {
-      assert(declineReason(e, output).contains("over a floating value (row 346)"))
-    }
+    // A double at a scale outside [0, 22] and a float at any scale decline by name (VARKA-346).
+    assert(declineReason(Round(dbl, Literal(-1), false), output).contains("a negative scale"))
+    assert(declineReason(BRound(dbl, Literal(23), true), output).contains("above 22"))
+    assert(declineReason(Truncate(dbl, Literal(null, IntegerType), false), output)
+      .contains("a null scale"))
+    val flt = AttributeReference("flt", FloatType)()
+    assert(declineReason(Round(flt, Literal(1), false), output :+ flt)
+      .contains("over a float"))
     assert(declineReason(Round(i, Literal(-101), false), output).contains("below -100"))
     assert(declineReason(Round(i, Literal(null, IntegerType), false), output)
       .contains("a null scale"))
+  }
+
+  test("round, bround and truncate over a double are one rounding-to-scale node") {
+    val dbl = AttributeReference("dbl", DoubleType)()
+    val col = new ColumnRef(0, LaneType.DOUBLE)
+    for ((e, mode, scale) <- Seq((Round(dbl, Literal(2), true), ScaleMode.HALF_UP, 2),
+        (BRound(dbl, Literal(0), false), ScaleMode.HALF_EVEN, 0),
+        (Truncate(dbl, Literal(22), true), ScaleMode.DOWN, 22))) {
+      val compiled = VarkaExpressionCompiler.compile(Seq(out(e)), Seq(dbl)).get
+      assert(compiled.outputs.asScala.toSeq ===
+        Seq(new RoundToScale(mode, scale, col, ScaleOut.DOUBLE)), e)
+    }
   }
 
   test("rint over a double column is one rounding node, in a kernel of its own") {

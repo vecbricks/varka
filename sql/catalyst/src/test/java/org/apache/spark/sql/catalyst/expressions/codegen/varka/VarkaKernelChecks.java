@@ -399,6 +399,20 @@ public final class VarkaKernelChecks {
     return statuses[0] != 0 ? statuses[0] : statuses[1];
   }
 
+  /**
+   * {@link #runAndCompareLongStatus} for a kernel compiled at the long lane that may hold both
+   * lanes: {@code intLits} is its int literal table, read where it converts (VARKA-28).
+   */
+  public static int runAndCompareLongStatus(String context, String className, byte[] bytes,
+      List<VarkaVectorIR> roots, int numInputs, long[] lits, int[] intLits, LongBatch batch,
+      boolean declineAllowed) {
+    int[] statuses = bodies(context, numInputs, batch.length(), batch.nulls(),
+        batch.forceMasked(), (label, nulls, forced) -> runOne(label, className, bytes, roots,
+            numInputs, longLane(batch.withNulls(nulls, forced), lits, intLits, roots),
+            declineAllowed, null, ValidityFill.BOTH));
+    return statuses[0] != 0 ? statuses[0] : statuses[1];
+  }
+
   /** {@link #runEachBodyStatus} at the long lane. */
   public static List<Integer> runEachBodyLongStatus(String context, String className,
       byte[] bytes, List<VarkaVectorIR> roots, int numInputs, long[] lits, LongBatch batch) {
