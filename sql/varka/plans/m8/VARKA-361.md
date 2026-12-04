@@ -472,8 +472,14 @@ and `constantMultipliers` and `oneKernelInEveryMode` fail beside it; reverted.
 and the queries suite; the regeneration's diffs to `coverage.json`, `emitted_bytes.json`,
 `width_audit.json`, `VARKA-612-refused.txt` and `docs/sql-varka.md`.
 
-**Owed after this part**, in place of 11.2's list: 361p, the proof layer and its planted carry;
-row 362's pair operand; row 363's cut scale; 361b's two options.
+**The budget under `cse=false`** (4 December 2026). The matrix's `cse=false` bin failed this
+suite's claim that `DECIMAL(9, 2) * DECIMAL(9, 2)` fuses, `epilogueDense0` at 8126 bytes against
+the 8000 budget. The shape was the suite's own device: `declineOf` compiles `EqualTo(e, e)`, which
+emits the product on both sides, and without common-subexpression elimination that is two copies.
+Measured against a zero literal of the product's type, the product fuses in both configurations,
+and the planted swap of `Word.LOW` and `Word.HIGH` is still caught by `VarkaWideningProductSuite`.
+
+**Owed after this part**
 
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 

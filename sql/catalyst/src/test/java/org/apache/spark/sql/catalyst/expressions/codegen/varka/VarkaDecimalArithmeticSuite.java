@@ -45,6 +45,7 @@ import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.EqualTo;
 import org.apache.spark.sql.catalyst.expressions.EvalMode$;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Multiply;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
@@ -407,7 +408,12 @@ public final class VarkaDecimalArithmeticSuite {
     }
     rows.add(new long[] {0, -b});
     check(Op.MUL, t1, t2, rows);
-    assertEquals("fused", declineOf(Op.MUL, t2, t2), "DECIMAL(9, 2) * DECIMAL(9, 2)");
+    // Compared to a literal, not to itself: EqualTo(e, e) emits the product on both sides, and
+    // without common-subexpression elimination that is two copies of the widening multiply,
+    // which is past the epilogue's method budget and declines the shape for a reason that is
+    // the emitter's doubling rather than the lowering's (VARKA-361.md 10.4).
+    assertEquals("fused", declineOfAgainstLiteral(Op.MUL, t2, t2),
+        "DECIMAL(9, 2) * DECIMAL(9, 2)");
   }
 
   @Test
@@ -592,6 +598,20 @@ public final class VarkaDecimalArithmeticSuite {
 
   private static String declineOf(Op op, DecimalType t1, DecimalType t2) {
     return declineOf(op, t1, t2, VarkaMatrixRuns.BASE);
+  }
+
+  private static String declineOfAgainstLiteral(Op op, DecimalType t1, DecimalType t2) {
+    Attribute a = VarkaSqlResolve.column("a", t1);
+    Attribute b = VarkaSqlResolve.column("b", t2);
+    Expression e = op.node(a, b, EvalMode$.MODULE$.LEGACY());
+    var productType = (DecimalType) e.dataType();
+    Literal zero = new Literal(Decimal.apply(java.math.BigDecimal.ZERO, productType.precision(),
+        productType.scale()), productType);
+    List<VarkaConjunctSpec> specs = VarkaExpressionCompiler.explainPredicate(
+        new EqualTo(e, zero), seq(List.of(a, b)), VarkaMatrixRuns.BASE,
+        VarkaAdmission.NO_HOST_REFUSAL);
+    assertEquals(1, specs.size());
+    return specs.get(0).decline().map(d -> d.reason()).orElse("fused");
   }
 
   private static String declineOf(Op op, DecimalType t1, DecimalType t2,
