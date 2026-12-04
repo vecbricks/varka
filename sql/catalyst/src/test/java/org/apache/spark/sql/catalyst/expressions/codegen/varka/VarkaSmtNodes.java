@@ -94,6 +94,7 @@ final class VarkaSmtNodes {
       entry(BitCount.class, "a popcount has no linear integer meaning"),
       entry(MathUnary.class, "a floating function: the prelude has no double as a value"),
       entry(Fma.class, "a fused multiply-add: the prelude has no double as a value"),
+      entry(FloatRemainder.class, "a floating remainder: the prelude has no double as a value"),
       entry(MathBinary.class, "a floating function of two operands: the prelude has no double as a "
           + "value"),
       entry(MathFinish.class, "a floating function finished per lane by a call of two operands: "
@@ -281,7 +282,8 @@ final class VarkaSmtNodes {
       case AddDays _, SubDays _, DateDiff _, DayOfWeek _, WeekDay _, DayOfWeekIso _, NextDay _,
           ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _, DayOfYear _, LastDay _,
           TruncDate _, TruncDateDynamic _, WeekOfYear _, AddMonths _, MakeDate _, GuardedDay _,
-          ConstDivide _, BoundedDivide _, BitCount _, MathUnary _, Fma _, MathBinary _,
+          ConstDivide _, BoundedDivide _, BitCount _, MathUnary _, Fma _,
+          FloatRemainder _, MathBinary _,
           MathFinish _, RoundToIntegral _, RoundToScale _, ConvertLane _, ReinterpretLane _,
           InterleaveDecimal _,
           CrossLane _, InRanges _, BoolCompare _, BoolNullSafeEq _, CanonicalFloat _,
