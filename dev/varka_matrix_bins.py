@@ -142,6 +142,9 @@ MATRIX_CAP = 256
 # The lane a plan starts from when --target is not given, and the longest it may grow to
 # (VARKA-695): a bin's units step stops at three times its planned seconds, and the job's
 # 90-minute timeout must hold that deadline and the steps around it, so 3 x 1500 s is 75 minutes.
+# A stop that moves with the units that finish (VARKA-717) can reach twice that deadline, which
+# does not fit; the workflow therefore clamps the moved stop to a JOB_BUDGET short of the
+# timeout, and the planned stop above is what the lane's own growth is bounded by.
 DEFAULT_LANE = 480.0
 MAX_FIT_LANE = 1500.0
 

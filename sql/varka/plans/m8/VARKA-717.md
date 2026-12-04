@@ -75,6 +75,10 @@ None: no emitter change, so no count moves.
   watchdog's poll, and the step's `PROGRESS_GRACE`.
 - `dev/varka_bin_units_test.py` - the workflow text's tests: `PROGRESS_GRACE` joins the step's
   environment, and one test is added.
+- `dev/varka_matrix_bins.py` - the planner's comment about the 90-minute timeout, which the
+  moving stop changes the terms of.
+- `dev/varka_ci_ledger.py`, `dev/varka_matrix_stragglers.py` and `sql/varka/.agents/ci-triage.md` -
+  the straggler record's readers and the triage note, which the new record field touches.
 
 ## 5. Tests, and what each is for
 
@@ -85,17 +89,22 @@ None: no emitter change, so no count moves.
   "planned 1 s, deadline 6 s" for the bin whose instant unit moved the stop, so the printed stop
   is not silently the planned one again.
 - `test_a_bin_whose_units_finish_moves_its_stop` (new): two units, one instant and one 5 s long,
-  under a stop of 3 s. The instant one moves the stop to 6 s (twice the planned stop, the cap),
-  so the bin ends by its units with status 0. Planted check: with the extension disabled the test
+  under a stop of 5 s. The instant one moves the stop to 10 s (twice the planned stop, the cap),
+  so the bin ends by its units with status 0, with room for the watchdog's second of poll. Planted check: with the extension disabled the test
   fails - "3 != 0", the bin is stopped as a straggler at 3 s - and it passes with the extension.
 - `test_a_bin_past_its_deadline_is_stopped_named_and_starts_nothing_more` (unchanged): a bin whose
   units hang still stops at its planned stop, is named and starts nothing more.
-- The other 26 tests of the file are unchanged; the file runs 28.
+- The step's environment is held to the harness's: `PROGRESS_GRACE` and `DEADLINE_FLOOR` must
+  carry the same values in the workflow and in the test's copy, so a workflow that changed either
+  cannot silence the difference.
+- The file's other tests are unchanged; after the merges of master the file runs 34.
 
 ## 6. The measurement
 
 Not a benchmark: the test's own wall time (the new test runs in 5-6 s against its 3 s stop) is
 the measure that the extension works, and the planted check is the measure that it is needed.
+The review of 5 December measured the same in code: with the extension removed the bin stops at
+the planned stop and the test fails with status 3.
 
 ## 7. Risks
 
@@ -118,9 +127,9 @@ One commit: the workflow change, the test file's change and this plan, with row 
 
 ## 9. Outcome
 
-Built on `varka-717-deadline`. `dev/varka_bin_units_test.py --selftest` runs 29 tests, all
-passing; the planted check (the extension disabled) fails the new test with "3 != 0" and all
-other 27 pass, and with the extension restored all 28 pass. The row's own estimate - b172's
+Built on `varka-717-deadline`. `dev/varka_bin_units_test.py --selftest` runs **34 tests, all
+passing** at this head; the planted check (the extension disabled) fails the new test with
+"3 != 0" while the rest pass, and with the extension restored the whole file passes. The row's own estimate - b172's
 3,411 s of units against a plan of 581 s on the plan's four cores - is what the design answers:
 the stop of a bin that is making progress follows its units, and the planned stop still ends a
 bin whose units all hang.

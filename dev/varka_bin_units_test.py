@@ -425,7 +425,11 @@ class Watchdog(unittest.TestCase):
         doc = load_yaml(WORKFLOW)
         for step in doc["jobs"]["rest"]["steps"]:
             if step.get("name") == STEP:
-                self.assertIn("PROGRESS_GRACE", step.get("env", {}), step.get("env"))
+                env = step.get("env", {})
+                # The values, not only the names: the selftest runs with STEP_ENV's copy, so a
+                # workflow that changed the grace or the floor would silence the difference.
+                for key in ("PROGRESS_GRACE", "DEADLINE_FLOOR"):
+                    self.assertEqual(str(env.get(key)), STEP_ENV[key], (key, env))
                 return
         self.fail(f"no step named {STEP!r} in {WORKFLOW}")
 
@@ -436,7 +440,9 @@ class Watchdog(unittest.TestCase):
         status, took, stdout, text, started, alive = run_watched(
             ["defaults|sql|S0", "cse=false|sql|S5"],
             PLAN_SECONDS="1",
-            DEADLINE_FLOOR="3",
+            # Twice the floor is the cap the moved stop lands on; 10 s around a 5 s unit leaves
+            # the second of poll and a loaded runner room, where a 6 s cap did not.
+            DEADLINE_FLOOR="5",
             GRACE="1",
         )
         self.assertEqual(status, 0, stdout)

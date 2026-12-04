@@ -651,14 +651,26 @@ jobs:
           ext=$((2 * dur))
           [ "$ext" -ge "$PROGRESS_GRACE" ] || ext=$PROGRESS_GRACE
           new=$((now + ext))
+          # The bin job is cut at ninety minutes (timeout-minutes), and a stop past that is
+          # replaced by the job's cancellation, which leaves no straggler record and, where the
+          # leg aggregates as cancelled, skips the stage gate. The cap therefore never passes
+          # the job's own budget, two minutes short of the timeout for setup (VARKA-717.md 7).
           cap=$((STARTED + 2 * deadline))
+          budget=$((STARTED + ${JOB_BUDGET:-5100}))
+          [ "$cap" -le "$budget" ] || cap=$budget
           [ "$new" -le "$cap" ] || new=$cap
-          cur=$(cat "$out/$BIN.deadline" 2>/dev/null || true)
-          case "$cur" in ''|*[!0-9]*) cur=0;; esac
-          if [ "$new" -gt "$cur" ]; then
-            printf '%s\n' "$new" > "$out/$BIN.deadline.tmp"
-            mv "$out/$BIN.deadline.tmp" "$out/$BIN.deadline"
-          fi
+          # Both lanes run units at once, so the read, the compare and the write hold one lock,
+          # and the temporary is the process's own: a shared name would let the loser of a race
+          # move its lower stop into place, or move the winner's file twice (VARKA-717.md 7).
+          (
+            flock 9
+            cur=$(cat "$out/$BIN.deadline" 2>/dev/null || true)
+            case "$cur" in ''|*[!0-9]*) cur=0;; esac
+            if [ "$new" -gt "$cur" ]; then
+              printf '%s\n' "$new" > "$out/$BIN.deadline.$$"
+              mv "$out/$BIN.deadline.$$" "$out/$BIN.deadline"
+            fi
+          ) 9>"$out/$BIN.deadline.lock"
           # For the stage gate, at once, so that a job stopped later by its timeout or a cancel
           # still uploads it: a unit that failed. A straggler or a setup step leaves none, since
           # a unit the watchdog stops never gets here.
