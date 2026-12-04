@@ -307,6 +307,7 @@ public final class VarkaAnsiForm {
         "CAST(i AS INTERVAL DAY)", "CAST(l AS INTERVAL MONTH)", "CAST(l AS INTERVAL YEAR)",
         "CAST(l AS INTERVAL SECOND)", "CAST(ymy AS SMALLINT)", "CAST(ym AS TINYINT)",
         "CAST(dt AS INT)", "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)",
+        "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
         "time_bucket(INTERVAL '7' HOUR, ntz)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
     }
@@ -340,7 +341,7 @@ public final class VarkaAnsiForm {
       Map.entry("INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION", "ym - ymm"),
       Map.entry("INVALID_PARAMETER_VALUE.BIT_POSITION_RANGE", "bit_get(i, i)"),
       Map.entry("NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION",
-          "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)"),
+          "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)"),
       Map.entry("java.lang.ArithmeticException", "dt * 3"));
 
   /**
