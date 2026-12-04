@@ -984,6 +984,56 @@ they sit beside no decimal column: they pass under `lanesOverride=16`, and only 
 rows' null-test condition test keeps a `validityByWidth=false` skip (a narrow column widened to the
 long lane has no widening load there).
 
+### 10.7 Step 4, part 350b1: the casts to `DOUBLE` and to `FLOAT`
+
+*30 November 2026, on branch `varka-350b1-floating-targets`, from master `18db1cf5c6f`, after
+350a1n (#1884); built on that branch, PR #1898 open.* A decimal of precision 18 or less now casts to
+`DOUBLE` and to `FLOAT` in `VarkaDecimalCastCompiler.toFloating`: at scale 0 one `ConvertLane` of the
+unscaled long to the target; at a scale of 1 or more, for `DOUBLE` at precision 15 or less and for
+`FLOAT` at precision 7 or less, `ConvertLane(u, DOUBLE) / 10^s` as an `IntArith(DIV, WRAP)` over
+a `doubleSlot`, narrowed once for `FLOAT`; past those precisions at a scale of 1 or more it declines
+by `FLOATING_EXACT_REASON`, naming row 366 of `m9/PLAN.md`. `VarkaNodeCompiler.floatingDecline`
+passes a decimal's cast to a floating type, and its decline text for the other decimal casts with
+a floating side now names only a floating value cast to a decimal (row 346).
+
+**The two checks of 11.9, as the lead ran them on master `18db1cf5c6f`.** Both
+`CAST(l AS DOUBLE) / 100.0D` and `CAST(CAST(l AS DOUBLE) / 100.0D AS FLOAT)` over `l:bigint` end in
+`FusedOutput(0)`, at emit levels 3 and 2. The commands as 11.9 writes them decline with "a BIGINT
+conversion to DOUBLE at an unknown emit level", since `dev/varka_emit.sh` leaves the level unknown;
+they pass with `--options useAVX=3` (or `useAVX=2`). So the `FLOAT` tree is admitted, and both
+targets are built. The builder's own emit lines: `CAST(x AS DOUBLE)` over `dec9s2` and
+`CAST(x AS FLOAT)` over `dec7s4` end in `FusedOutput(0)` at `useAVX=3`; `CAST(x AS FLOAT)` over
+`dec9s2` is `ResidualOutput` with `FLOATING_EXACT_REASON`.
+
+**Otherwise than the sheet.**
+
+- The conversion declines at the unknown emit level, which is what a session has unless
+  `spark.sql.codegen.varka.emit.useAVX` names the host's (`-2`) or a level. So the three coverage
+  rows the sheet adds cannot compile there, as its note on the `BIGINT` casts of the floating
+  family says; when this part was built `VarkaCoverageSuite` compiled at the defaults and the rows
+  were not added. 343L's credited level has since let `CAST(d9 AS DOUBLE)` join the decimal casts
+  family: the census refuses the fused pair without a row, and the width audit records the three
+  declines. `VarkaDecimalCastQuerySuite`'s two tests pin `useAVX=2` with `withBothConf`, so they
+  run on every host.
+- For the same reason `VarkaDecimalBaselineBenchmark.sections` takes a second argument, whether
+  the session's level admits a `BIGINT` conversion, as `VarkaFloatingCastBaselineBenchmark` does
+  (and reuses its `fusesLongCasts`); `DECIMAL(9, 2) CAST(x AS DOUBLE)` is `fused` where it holds
+  and `NONE` where it does not. `VarkaDecimalBaselineQueriesSuite`'s fusion-class test runs at
+  levels -1, 2 and 3.
+- `casts_suites.tsv` reads the decline of a `FLOAT` cast at the unknown level as "a BIGINT
+  conversion to DOUBLE", the plan's refusal for the unscaled long's conversion, which the `FLOAT`
+  tree also holds; the wording is the kernel plan's, not this part's.
+- The sweep suite registers in `sql/varka/ci/sweeps.tsv`; its `FLOAT` half takes every 97th
+  unscaled value without `-Dvarka.sweep=true`.
+
+**Tests.** `VarkaDecimalCastQuerySuite` gains the columns `n7`, `n15` and `n16` and two tests:
+`DOUBLE` of `c`, `d`, `n7`, `n15` fuses and equals vanilla in LEGACY, ANSI and TRY, `n16` declines;
+`FLOAT` of `d` and `n7` fuses, `c`, `n15` and `n16` decline, `n16`'s value `64.00001907348633`
+being the one on which a quotient narrowed past seven digits is wrong. `VarkaDecimalCastTableSuite`
+holds the two precisions to exactness (`exactFloatingPrecisions`);
+`VarkaDecimalFloatingCastSweepSuite` holds the double quotient to `BigDecimal.doubleValue` over
+every `(p, s)` to 15 and the float quotient to `floatValue` over every value to precision 7.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `6dafb8bd2f6` and on the local branches
@@ -1045,6 +1095,8 @@ the planted fault's home, row 504's planted-fault harness, left the milestone.
 | 350a1b | the casts into a decimal from the integral types and `BOOLEAN` | about 620 | Sonnet-class | master, by hand from `2b2ee08070b` | 350a1n |
 | 350b1 | the casts to `DOUBLE` at precision 15 or less and to `FLOAT` at 7 or less, and both at scale 0 | about 450 | Sonnet-class | master | 350a1n, and the two checks of 11.9 |
 | 350m | the measurement, the predictions scored, the row marked | about 120, results files apart | Sonnet-class | master | the three above, and row 597's part 597b if it merged |
+
+*350b1: built on `varka-350b1-floating-targets`, PR #1898 open (30 November 2026); section 10.7 is its record.*
 
 **The order and its reason.** 350a1n first: it is built, and it rewrites the class javadoc and
 `toIntegral`, which the other two extend. 350a1b second: row 346's part 346c edits the same arm

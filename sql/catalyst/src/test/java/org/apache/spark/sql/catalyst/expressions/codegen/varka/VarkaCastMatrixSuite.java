@@ -66,19 +66,19 @@ public final class VarkaCastMatrixSuite {
 
   /**
    * Each census type as a Spark type, in every form it has: a decimal's precision and scale (the
-   * registry's two, {@link #WIDE_SCALE_0} and {@link #WIDE_PAST_BIGINT}), a time's precision
-   * (three), an interval's start and end fields (all of them). A pair within one type casts
-   * between two of its forms, since Spark's cast there is a real one, and the file's same-type
-   * row stands for it. The fusion test
+   * registry's two, {@link #WIDE_SCALE_0}, {@link #WIDE_PAST_BIGINT} and {@link #FLOAT_SERVED}), a
+   * time's precision (three), an interval's start and end fields (all of them). A pair within one
+   * type casts between two of its forms, since Spark's cast there is a real one, and the file's
+   * same-type row stands for it. The fusion test
    * reads every form, since the compiler's answer depends on the form: it fuses a day-time cast
    * whose target ends in {@code SECOND} and no other.
    */
   static final Map<String, DataType[]> TYPES = new LinkedHashMap<>();
 
   /**
-   * A decimal past 18 digits of scale 0, the probe's own form beside the registry's two, whose
-   * scales are nonzero: the one target a {@code BIGINT} cast fuses into, as its long and its sign
-   * (VARKA-360), so that the file records that cast as fused and not as fusing nowhere.
+   * A decimal past 18 digits of scale 0, one of the probe's own forms beside the registry's two,
+   * whose scales are nonzero: the one target a {@code BIGINT} cast fuses into, as its long and its
+   * sign (VARKA-360), so that the file records that cast as fused and not as fusing nowhere.
    */
   static final DataType WIDE_SCALE_0 = DataTypes.createDecimalType(20, 0);
 
@@ -90,6 +90,13 @@ public final class VarkaCastMatrixSuite {
    */
   static final DataType WIDE_PAST_BIGINT = DataTypes.createDecimalType(20, 5);
 
+  /**
+   * A decimal of precision 7 and scale 4, the widest precision a {@code FLOAT} cast divides at
+   * (VARKA-350): the form such a cast fuses from, so that the file records decimal-to-floating
+   * casts as fused and not as fusing nowhere.
+   */
+  static final DataType FLOAT_SERVED = DataTypes.createDecimalType(7, 4);
+
   // The type registry's census types and forms, in its order (VARKA-494).
   static {
     for (VarkaTypes.Info i : VarkaTypes.all()) {
@@ -98,6 +105,7 @@ public final class VarkaCastMatrixSuite {
         if (forms.stream().anyMatch(f -> f instanceof DecimalType)) {
           forms.add(WIDE_SCALE_0);
           forms.add(WIDE_PAST_BIGINT);
+          forms.add(FLOAT_SERVED);
         }
         TYPES.put(i.census(), forms.toArray(new DataType[0]));
       }

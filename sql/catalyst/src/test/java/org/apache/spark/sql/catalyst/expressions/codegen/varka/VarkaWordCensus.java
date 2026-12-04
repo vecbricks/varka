@@ -177,6 +177,8 @@ public final class VarkaWordCensus {
       case MathUnary x -> pure(x.child(), coalesce, absorb);
       case Fma x -> andW(andW(pure(x.a(), coalesce, absorb), pure(x.b(), coalesce, absorb),
           absorb), pure(x.c(), coalesce, absorb), absorb);
+      case FloatRemainder x -> andW(pure(x.dividend(), coalesce, absorb),
+          pure(x.divisor(), coalesce, absorb), absorb);
       case MathBinary x -> andW(pure(x.left(), coalesce, absorb),
           pure(x.right(), coalesce, absorb), absorb);
       // The finish's word is its vector's.

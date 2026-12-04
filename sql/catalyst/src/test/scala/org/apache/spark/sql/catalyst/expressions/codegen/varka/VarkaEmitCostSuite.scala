@@ -94,7 +94,7 @@ class VarkaEmitCostSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     val awaitingRefit = Set("NullSafeEqual", "BoolColumn", "CondConst", "BoolCompare", "CondIf",
       "BoolNullSafeEq", "CondValue", "BoolOutput", "DecimalColumn", "DecimalWord", "NullValue",
       "WidenDecimal", "InterleaveDecimal", "MathUnary", "MathBinary", "MathFinish", "Fma",
-      "RoundToIntegral",
+      "FloatRemainder", "RoundToIntegral",
       "RoundToScale", "CanonicalFloat", "ConvertLane",
       "CrossLane", "CanonicalBits", "HashStep", "ReinterpretLane", "Compare/ULT",
       "Compare/ULE", "Compare/UGT", "Compare/UGE", "WordConst", "WideMul",

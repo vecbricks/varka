@@ -79,8 +79,8 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
     // which the fdlibm ports build.
     val undrawn = permitted -- seen - "NullSafeEqual" - "BoolColumn" - "CondConst" -
       "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" - "BoolOutput" - "DecimalColumn" -
-      "DecimalWord" - "MathUnary" - "MathBinary" - "MathFinish" - "Fma" - "RoundToIntegral" -
-      "RoundToScale" -
+      "DecimalWord" - "MathUnary" - "MathBinary" - "MathFinish" - "Fma" -
+      "FloatRemainder" - "RoundToIntegral" - "RoundToScale" -
       "CanonicalFloat" - "ConvertLane" -
       "HashStep" - "CanonicalBits" - "ReinterpretLane" - "InterleaveDecimal" -
       "CrossLane" // the crossing is drawn from 343a5
