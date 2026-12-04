@@ -1945,9 +1945,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // division by 10^k one constant division below 2^52 and the magnitude shifted by k and
     // divided by 5^k above it, guarded below 2^(52 + k) where the shifted magnitude still
     // reaches 2^52 (precision 16 to 18 at the small k).
+    // A cast to a floating type of a decimal converts its unscaled long, a BIGINT conversion
+    // too; the cast matrix is credited at an x86 session's level (VARKA-343), where L2D is
+    // vectorized, so CAST(d9 AS DOUBLE) has its own row here, and VarkaDecimalCastQuerySuite
+    // runs the sweep of every precision and mode.
     Family("Decimal casts", predicates = false, Seq(
       Row("CAST(d9 AS BIGINT)", "the unscaled long divided by 10^2, truncating toward zero as "
         + "Decimal.toLong does, one constant division"),
+      Row("CAST(d9 AS DOUBLE)", "the unscaled long as a double and one division by 10^2, both "
+        + "exact for nine digits, which fit the target's significand (VARKA-350)"),
       Row("CAST(d16s9 AS BIGINT)", "at sixteen digits the magnitude is shifted right by 9 and "
         + "divided by 5^9, and the sign put back"),
       Row("CAST(d18 AS BIGINT)", "at (18, 2) the magnitude is guarded below 2^54 before its "
@@ -1972,6 +1978,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)", "the precision check alone, which "
         + "declines under ANSI the batch Spark raises on and nulls the lane under the legacy "
         + "mode and TRY, then the truncation", domain = Some("abs(d18) < 10000000000")),
+      Row("CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)", "the precision cut to seven digits, then "
+        + "the unscaled long as a double and one division by 10^2, both exact (VARKA-350)",
+        domain = Some("abs(d9) < 100000")),
       Row("CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)", "a rescale up guarded before its "
         + "multiply: the target's precision check moved onto the operand, so the multiply "
         + "never wraps", domain = Some("abs(d9) < 100000")),

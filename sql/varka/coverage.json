@@ -10847,6 +10847,18 @@
     "note" : "the unscaled long divided by 10^2, truncating toward zero as Decimal.toLong does, one constant division",
     "verified" : "proof: decimal_casts.smt2"
   }, {
+    "sql" : "CAST(d9 AS DOUBLE)",
+    "executable" : "CAST(d9 AS DOUBLE)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>double:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "",
+    "note" : "the unscaled long as a double and one division by 10^2, both exact for nine digits, which fit the target's significand (VARKA-350)",
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
     "sql" : "CAST(d16s9 AS BIGINT)",
     "executable" : "CAST(d16s9 AS BIGINT)",
     "family" : "Decimal casts",
@@ -10953,6 +10965,18 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "abs(d18) < 10000000000",
     "note" : "the precision check alone, which declines under ANSI the batch Spark raises on and nulls the lane under the legacy mode and TRY, then the truncation",
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
+    "sql" : "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
+    "executable" : "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>dec:ansi", "dec>float:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "abs(d9) < 100000",
+    "note" : "the precision cut to seven digits, then the unscaled long as a double and one division by 10^2, both exact (VARKA-350)",
     "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)",

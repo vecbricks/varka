@@ -48,7 +48,7 @@ import org.apache.spark.sql.types.DataTypes;
  * <p>The conversions from a floating type, from {@code BIGINT}, the {@code DATE} pairs (always
  * null under LEGACY, the floating lane's typed null) and every other source decline by
  * {@link VarkaNodeCompiler}'s {@code floatingDecline}, which admits exactly the pairs
- * {@link #admits} names.
+ * {@link #admits} names and a decimal's cast to a floating type, which the decimal family claims.
  */
 final class VarkaFloatingCastCompiler {
 
