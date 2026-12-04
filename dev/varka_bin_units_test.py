@@ -568,6 +568,20 @@ class Scope(unittest.TestCase):
         self.assertIn("dev/varka_matrix_scope.py target/varka-bins/plan.json", run)
         self.assertIn('--scope "${SCOPE:-full}"', run)
 
+    def test_the_workflow_declares_the_configs_input(self):
+        configs = self.inputs()["configs"]
+        self.assertEqual(configs["default"], "")
+        self.assertFalse(configs.get("required", False))
+
+    def test_the_plan_step_applies_the_configs_by_the_plans_units(self):
+        doc = load_yaml(WORKFLOW)
+        step = next(s for s in doc["jobs"]["build"]["steps"] if s.get("name") == "Plan the bins")
+        self.assertEqual(step["env"]["CONFIGS"], "${{ inputs.configs }}")
+        run = step["run"]
+        self.assertIn('--configs "${CONFIGS}"', run)
+        # A list that would empty the plan keeps it: the run must cover something.
+        self.assertIn("the whole plan runs", run)
+
     def test_the_scope_filter_keeps_the_plan_when_no_changed_bin_remains(self):
         # The script's own fixtures: a plan whose first list is empty keeps its rest, and one
         # whose first list is not drops it.

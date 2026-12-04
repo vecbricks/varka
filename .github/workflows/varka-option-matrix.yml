@@ -57,6 +57,12 @@ on:
         type: choice
         options: [changed, full]
         default: full
+      configs:
+        description: "change nothing but the configurations these set: a comma-separated list of
+          the matrix's configurations (for example defaults,cse=false,useAVX=3). Blank runs every
+          configuration the planner planned"
+        required: false
+        default: ''
       pr:
         description: 'On vecbricks/varka only, and required there: a pull request number of vecbricks/varka, whose head, the sha input, the run tests instead of the dispatched ref.'
         required: false
@@ -352,6 +358,7 @@ jobs:
       env:
         STAGES: ${{ inputs.stages }}
         SCOPE: ${{ inputs.scope }}
+        CONFIGS: ${{ inputs.configs }}
       run: |
         set -o pipefail
         for module in sql catalyst; do
@@ -395,6 +402,19 @@ jobs:
             >> target/varka-bins/plan.txt ;;
           *) echo "$scope" >> target/varka-bins/plan.txt ;;
         esac
+        # A named configuration list narrows the plan further (VARKA-720): the units of the
+        # configurations named, and a bin left with none is dropped. Blank keeps every
+        # configuration, which is the default, and a list that would empty the plan keeps it.
+        if [ -n "${CONFIGS:-}" ]; then
+          configs=$(python3 dev/varka_matrix_scope.py target/varka-bins/plan.json \
+            --configs "${CONFIGS}")
+          case "$configs" in
+            "") ;;
+            *"the whole plan runs"*) echo "::warning::$configs"; echo "$configs" \
+              >> target/varka-bins/plan.txt ;;
+            *) echo "$configs" >> target/varka-bins/plan.txt ;;
+          esac
+        fi
         cat target/varka-bins/plan.txt | tee -a "$GITHUB_STEP_SUMMARY"
         echo "first=$(jq -c '[.first[] | del(.units)]' target/varka-bins/plan.json)" \
           >> "$GITHUB_OUTPUT"

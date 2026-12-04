@@ -36,6 +36,13 @@ When `first` is empty - no changed suite, or every name the changed files hold d
 planner's exclusions, its stages, or its cap - the plan is left whole and the line says so: a run
 of zero bins would be green and cover nothing.
 
+  dev/varka_matrix_scope.py PLAN.json --configs "defaults,cse=false"
+
+(VARKA-720) keeps the units of the configurations named, and drops a bin left with none. The
+default, an empty list, keeps every configuration as the planner wrote it; a filter that would
+leave no bin at all keeps the whole plan, since a run of zero bins would be green and cover
+nothing.
+
   dev/varka_matrix_scope.py --selftest
 """
 
@@ -104,6 +111,84 @@ def apply(path, scope):
         f.write("\n")
     os.replace(tmp, path)
     return ("scope changed: the %d changed-suite bin(s) run; the rest are master's" % n, True)
+
+
+def filter_configs(path, names):
+    """Keeps each bin's units of the configurations in `names`; returns the line and whether the
+    plan changed. An empty `names` leaves the plan alone, and so does one that would empty it."""
+    if not names:
+        return "", False
+    with open(path, encoding="utf-8") as f:
+        plan = json.load(f)
+    kept, dropped = 0, 0
+    for key in ("first", "rest"):
+        bins = []
+        for b in plan.get(key, []):
+            lines = [u for u in b.get("units", "").split("\n") if u]
+            keep = [u for u in lines if u.split("|", 1)[0] in names]
+            dropped += len(lines) - len(keep)
+            if keep:
+                b = dict(b)
+                b["units"] = "\n".join(keep)
+                bins.append(b)
+        kept += len(bins)
+        plan[key] = bins
+    if kept == 0:
+        return (
+            "configs: none of %s has a bin; the whole plan runs" % ",".join(sorted(names)),
+            False,
+        )
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".plan-", suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(plan, f, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, path)
+    return (
+        "configs: the %d bin(s) of %s run; %d unit(s) of other configurations dropped"
+        % (kept, ",".join(sorted(names)), dropped),
+        True,
+    )
+
+
+class ConfigsSelfTest(unittest.TestCase):
+    """The `--configs` mode, on a scratch plan, as the plan step calls it."""
+
+    def plan_of(self, names):
+        with tempfile.TemporaryDirectory() as d:
+            plan = os.path.join(d, "plan.json")
+            bins = {
+                "first": [
+                    {"bin": "b000", "units": "cse=false|catalyst|ASuite\ndefaults|catalyst|BSuite"}
+                ],
+                "rest": [{"bin": "b001", "units": "useAVX=3|sql|CSuite"}],
+            }
+            with open(plan, "w", encoding="utf-8") as f:
+                json.dump(bins, f)
+            line, changed = filter_configs(plan, names)
+            with open(plan, encoding="utf-8") as f:
+                after = json.load(f)
+        return line, changed, after
+
+    def test_a_named_configuration_keeps_its_units_and_drops_the_rest(self):
+        line, changed, after = self.plan_of({"cse=false"})
+        self.assertTrue(changed)
+        self.assertEqual(after["first"][0]["units"], "cse=false|catalyst|ASuite")
+        self.assertEqual(after["rest"], [])
+        self.assertIn("2 unit(s) of other configurations dropped", line)
+
+    def test_no_configuration_named_leaves_the_plan_alone(self):
+        line, changed, after = self.plan_of(set())
+        self.assertFalse(changed)
+        self.assertEqual(line, "")
+        self.assertEqual(len(after["rest"]), 1)
+
+    def test_a_filter_that_would_empty_the_plan_keeps_it(self):
+        line, changed, after = self.plan_of({"lanesOverride=4"})
+        self.assertFalse(changed)
+        self.assertIn("none of lanesOverride=4 has a bin", line)
+        self.assertEqual(len(after["first"]), 1)
+        self.assertEqual(len(after["rest"]), 1)
 
 
 class SuitesSelfTest(unittest.TestCase):
@@ -220,7 +305,9 @@ def main(argv, cwd=None):
         return 0
     if argv[:1] == ["--selftest"]:
         result = unittest.main(
-            argv=[sys.argv[0], "SuitesSelfTest", "ScopeSelfTest"], exit=False, verbosity=0
+            argv=[sys.argv[0], "SuitesSelfTest", "ConfigsSelfTest", "ScopeSelfTest"],
+            exit=False,
+            verbosity=0,
         ).result
         ok = result.wasSuccessful()
         print("varka_matrix_scope selftest: " + ("ok" if ok else "FAILED"))
@@ -238,6 +325,18 @@ def main(argv, cwd=None):
             print(name)
         return 0
     args = list(argv)
+    configs = set()
+    if "--configs" in args:
+        i = args.index("--configs")
+        configs = {c.strip() for c in args[i + 1].split(",") if c.strip()}
+        del args[i : i + 2]
+        if len(args) != 1:
+            print("usage: dev/varka_matrix_scope.py PLAN.json --configs a,b", file=sys.stderr)
+            return 2
+        line, _ = filter_configs(args[0], configs)
+        if line:
+            print(line)
+        return 0
     scope = "full"
     if "--scope" in args:
         i = args.index("--scope")
