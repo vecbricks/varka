@@ -384,6 +384,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       // A per-lane call weighs its larger form, an extract and an insert of each of eight lanes.
       (new MathUnary(MathFn.SIN, dc), 1, 0, VarkaMatrix.base.withLanesOverride(8)),
       (new Fma(dc, dc, dc), 1, 0, VarkaMatrix.base),
+      (new FloatRemainder(dc, dc), 1, 0, VarkaMatrix.base),
       // A two-operand call extracts both operands' lanes and inserts the result's: 24 at eight.
       (new MathBinary(MathFn.POW, dc, dc1), 2, 0, VarkaMatrix.base.withLanesOverride(8)),
       // A finish weighs a call's lanes (the tests of each lane's bit are scalar ops): 24 at eight.
