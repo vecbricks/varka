@@ -37,6 +37,7 @@ import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Cast;
+import org.apache.spark.sql.catalyst.expressions.EvalMode$;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalCastProofFile;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalCastProofFile.Division;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
@@ -68,8 +69,9 @@ import org.apache.spark.sql.types.DecimalType;
  * the integral sources join it with the part that builds them. It also holds the divisions the
  * compiler builds to the table {@code decimal_casts.smt2} is rendered from
  * ({@link VarkaDecimalCastProofFile#divisions()}), so the proof cannot go on stating a division,
- * a bound or a guard the compiler no longer builds. The tests read types and IR built before any
- * emit option chooses a lowering, so they run at the defaults only.
+ * a bound or a guard the compiler no longer builds, and the overflow mode a decimal guard takes in
+ * each eval mode ({@code VarkaDecimalCompiler.decimalOverflow}). The tests read types and IR built
+ * before any emit option chooses a lowering, so they run at the defaults only.
  */
 @VarkaSuite
 public final class VarkaDecimalCastTableSuite {
@@ -230,6 +232,21 @@ public final class VarkaDecimalCastTableSuite {
     }
     assertEquals(List.of(), failures);
     assertEquals(2 * 171, VarkaDecimalCastProofFile.divisions().size());
+  }
+
+  @Test
+  @DisplayName("a decimal past its precision nulls under LEGACY and TRY and fails under ANSI, a "
+      + "mode a range guard takes in each, where the integral rule alone gives LEGACY WRAP")
+  void decimalOverflowByMode() {
+    var modes = EvalMode$.MODULE$;
+    var x = new ColumnRef(0, LaneType.LONG);
+    for (Object[] m : new Object[][] {{modes.LEGACY(), Overflow.NULL},
+        {modes.ANSI(), Overflow.FAIL}, {modes.TRY(), Overflow.NULL}}) {
+      Overflow mode = VarkaDecimalCompiler.decimalOverflow(m[0]);
+      assertEquals(m[1], mode, m[0].toString());
+      assertEquals(mode, new GuardedRange(x, 0, 0, mode).mode(), m[0].toString());
+    }
+    assertEquals(Overflow.WRAP, VarkaNodeCompiler.overflowOf(modes.LEGACY()));
   }
 
   @Test

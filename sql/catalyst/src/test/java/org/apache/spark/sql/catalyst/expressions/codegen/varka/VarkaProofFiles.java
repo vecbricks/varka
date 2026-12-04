@@ -4615,6 +4615,7 @@ final class VarkaProofFiles {
     decimal128Sum(out, two64);
     decimal128Product(out, two64);
     decimal128Rescale(out, two64);
+    decimal128Check(out, two64);
     return out.toString();
   }
 
@@ -4748,6 +4749,54 @@ final class VarkaProofFiles {
       check(out, "k = " + k + ": a long within 10^" + (38 - k) + " - 1 times 10^" + k + " is its "
           + "rescale by the constant's two words, exact", "unsat", body);
     }
+  }
+
+  /**
+   * {@code decimal128.smt2}'s check layer (VARKA-360c1): a sum Spark caps at 38 digits with its
+   * scale kept, over operands within {@code 10^38 - 1}, is checked on its words wrapped into
+   * {@code [-2^127, 2^127)}: the wrapped value is within {@code 10^38 - 1} exactly where the exact
+   * one is, for the sum and the difference (`VARKA-360.md` 0 item 5), and the check over the
+   * words as Java longs, {@code compare(GT)} against the bound's pair or {@code compare(LT)}
+   * against its negation, holds exactly where the value is outside {@code [-(10^38 - 1),
+   * 10^38 - 1]}; with {@code GE} for {@code GT} it fires on the bound itself.
+   */
+  private static void decimal128Check(StringBuilder out, String two64) {
+    BigInteger c = BigInteger.TEN.pow(DecimalWords.MAX_PRECISION).subtract(BigInteger.ONE);
+    String two127 = BigInteger.ONE.shiftLeft(127).toString();
+    String two128 = BigInteger.ONE.shiftLeft(128).toString();
+    out.append("""
+
+        ; The check layer (VARKA-360c1): w is a + b or a - b reduced into [-2^127, 2^127), the
+        ; value the wrapped words hold, and C = 10^38 - 1.
+        (define-fun k.wrap ((v Int)) Int (- (mod (+ v %1$s) %2$s) %1$s))
+        """.formatted(two127, two128));
+    for (String[] f : new String[][] {{"a + b", "(+ a b)"}, {"a - b", "(- a b)"}}) {
+      check(out, f[0] + " over operands within 10^38 - 1: the wrapped value is within 10^38 - 1 "
+          + "exactly where the exact one is", "unsat", List.of("(declare-const a Int)",
+              "(declare-const b Int)", "(assert (and (<= (abs a) " + lit(c) + ") (<= (abs b) "
+                  + lit(c) + ")))",
+              "(assert (not (= (<= (abs (k.wrap " + f[1] + ")) " + lit(c) + ") (<= (abs " + f[1]
+                  + ") " + lit(c) + "))))"));
+    }
+    DecimalWords top = DecimalWords.of(c);
+    DecimalWords bottom = top.negate();
+    String flip = "(< (c.flip %s) (c.flip %s))";
+    String gt = "(or (> xh " + lit(top.hi()) + ") (and (= xh " + lit(top.hi()) + ") "
+        + flip.formatted(lit(top.lo()), "xl") + "))";
+    String ge = "(or (> xh " + lit(top.hi()) + ") (and (= xh " + lit(top.hi()) + ") "
+        + "(<= (c.flip " + lit(top.lo()) + ") (c.flip xl))))";
+    String lt = "(or (< xh " + lit(bottom.hi()) + ") (and (= xh " + lit(bottom.hi()) + ") "
+        + flip.formatted("xl", lit(bottom.lo())) + "))";
+    List<String> words = List.of("(declare-const xh Int)", "(declare-const xl Int)",
+        "(assert (and (jlong.in xh) (jlong.in xl)))");
+    String outside = "(> (abs (w.val xh (c.lo xl))) " + lit(c) + ")";
+    var exact = new ArrayList<>(words);
+    exact.add("(assert (not (= (or " + gt + " " + lt + ") " + outside + ")))");
+    check(out, "the check over the words as Java longs fires exactly outside +-(10^38 - 1)",
+        "unsat", exact);
+    var planted = new ArrayList<>(words);
+    planted.add("(assert (not (= (or " + ge + " " + lt + ") " + outside + ")))");
+    check(out, "and with GE for GT it fires on 10^38 - 1 itself", "sat", planted);
   }
 
   /**

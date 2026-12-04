@@ -10439,6 +10439,30 @@
     "note" : "the infallible rescaling cast, a 64-bit value times 10^8",
     "verified" : "proof: decimal128.smt2"
   }, {
+    "sql" : "d38 - d38b < d38",
+    "executable" : "d38 - d38b < d38",
+    "family" : "DECIMAL wide add",
+    "form" : "predicate",
+    "catalyst" : [ "LessThan", "Subtract" ],
+    "casts" : [ ],
+    "operands" : [ "LessThan:dec", "Subtract:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "if(d38 IS NULL OR d38b IS NULL, NULL, try_subtract(d38, d38b) IS NOT NULL)",
+    "note" : "capped at DECIMAL(38, 2): the wrapped words checked against 10^38 - 1, null under LEGACY, a declined batch under ANSI (VARKA-360c1)",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "try_add(d38, d38b) <= d38",
+    "executable" : "try_add(d38, d38b) <= d38",
+    "family" : "DECIMAL wide add",
+    "form" : "predicate",
+    "catalyst" : [ "Add", "LessThanOrEqual", "TryAdd" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec", "LessThanOrEqual:dec", "TryAdd:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "the capped sum's TRY form, null past 10^38 - 1",
+    "verified" : "proof: decimal128.smt2"
+  }, {
     "sql" : "d19 + d19",
     "executable" : "d19 + d19",
     "family" : "DECIMAL wide add values",
@@ -10557,6 +10581,30 @@
     "switches" : [ ],
     "domain" : "",
     "note" : "a BIGINT times 10^4, its 19 integral digits kept",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "d38 + d38b",
+    "executable" : "d38 + d38b",
+    "family" : "DECIMAL wide add values",
+    "form" : "projection",
+    "catalyst" : [ "Add" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec" ],
+    "switches" : [ ],
+    "domain" : "if(d38 IS NULL OR d38b IS NULL, NULL, try_add(d38, d38b) IS NOT NULL)",
+    "note" : "capped at DECIMAL(38, 2): both words behind the 10^38 - 1 check",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "try_subtract(d38, d38b)",
+    "executable" : "try_subtract(d38, d38b)",
+    "family" : "DECIMAL wide add values",
+    "form" : "projection",
+    "catalyst" : [ "Subtract", "TrySubtract" ],
+    "casts" : [ ],
+    "operands" : [ "Subtract:dec", "TrySubtract:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "the capped difference's TRY form, null past 10^38 - 1",
     "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "d9 + d9b < d18",
