@@ -101,7 +101,13 @@ jobs:
       continue-on-error: true
       env:
         VARKA_AUDIT_REGEN: "true"
-      run: ./build/sbt "catalyst/testOnly *VarkaWidthAuditSuite" 2>&1 | tail -60
+      run: ./build/sbt "catalyst/testOnly *VarkaWidthAuditSuite" 2>&1 | tee "$RUNNER_TEMP/width-audit.log" | tail -60
+    - name: Print the width audit's probe times and failures
+      # The tail above cuts a long step's output; this prints the probe lines - one per child JVM,
+      # with the times of its phases (VARKA-695) - and the name of a failing test, which is a
+      # finding on a host whose story differs.
+      if: always()
+      run: grep -hE 'VARKA-AUDIT-PROBE|\*\*\* FAILED' "$RUNNER_TEMP/width-audit.log" || true
     - name: Summarise the census
       run: |
         python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"

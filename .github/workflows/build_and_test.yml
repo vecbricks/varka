@@ -1842,6 +1842,11 @@ jobs:
     # that matrix's configurations read instead of planning and computing them again; the
     # directory is outside target/varka-scoped, which the cache restores, so no Build reads an
     # earlier one's.
+    # The cache restores target/varka-scoped with an earlier run's run.log files, and this job's
+    # own may never be written (a failed suite-list call or compile stops before the runner's
+    # first JVM), so the probe step below reads only logs newer than this marker (VARKA-695).
+    - name: Mark the start of this job's suite logs
+      run: mkdir -p target && touch target/varka-suites-started
     - name: Run the Varka suites of ${{ matrix.module }}, ${{ matrix.job }} of ${{ env.VARKA_JOBS }}
       run: |
         if [ "${{ matrix.module }}" = sql ]; then
@@ -1850,6 +1855,21 @@ jobs:
         fi
         ./dev/varka_scoped_suites.sh ${{ matrix.module }} \
           --shard "$(( ${{ matrix.job }} - 1 ))/${{ env.VARKA_JOBS }}"
+    # The width audit prints one VARKA-AUDIT-PROBE line per child JVM - when it ran, how long it
+    # took, and the times of its phases (VARKA-695). The scoped runner keeps a unit's stdout in
+    # its own run.log, which no other step prints, so a Build's log would otherwise show no
+    # probe's time. A catalyst job that did not run the audit says so instead.
+    - name: Print the width audit's probe times
+      if: ${{ !cancelled() && matrix.module == 'catalyst' }}
+      run: |
+        logs=$(find target/varka-scoped* -name run.log -newer target/varka-suites-started \
+          2>/dev/null)
+        if [ -n "$logs" ]; then
+          grep -h 'VARKA-AUDIT-PROBE' $logs \
+            || echo "the width audit did not run in this job"
+        else
+          echo "the width audit did not run in this job"
+        fi
     # One job of each module saves its Coursier cache and one job the SBT and Maven cache, which
     # every module's jobs share, so the seven jobs do not race to save the same key. They save even
     # when a suite failed: the dependencies resolved all the same.
