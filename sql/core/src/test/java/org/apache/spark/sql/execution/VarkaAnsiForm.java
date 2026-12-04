@@ -342,7 +342,7 @@ public final class VarkaAnsiForm {
       Map.entry("INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION", "ym - ymm"),
       Map.entry("INVALID_PARAMETER_VALUE.BIT_POSITION_RANGE", "bit_get(i, i)"),
       Map.entry("NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION",
-          "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)"),
+          "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)"),
       Map.entry("REMAINDER_BY_ZERO", "x % x2"),
       Map.entry("java.lang.ArithmeticException", "dt * 3"));
 
