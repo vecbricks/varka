@@ -52,6 +52,11 @@ on:
         type: choice
         options: [two, one]
         default: two
+      scope:
+        description: "changed: a pull request's matrix runs the changed suites' bins only, first of all; full: every bin. A changed run with no changed suites falls back to full."
+        type: choice
+        options: [changed, full]
+        default: full
       pr:
         description: 'On vecbricks/varka only, and required there: a pull request number of vecbricks/varka, whose head, the sha input, the run tests instead of the dispatched ref.'
         required: false
@@ -199,9 +204,11 @@ jobs:
     # minutes later, so the lookup waits up to 10 minutes while they still run: the record saves
     # about 136 bin-minutes, 4.5 minutes of bins at 30 slots (m8/results/
     # VARKA-matrix-bins-1030.txt, sections 1 and 5).
+    # A changed-scope run's bins are the changed suites' alone, which carry `reach: off`, and its
+    # rest is empty: the record would be read by no bin, so the lookup is skipped (VARKA-718).
     - name: Find the Build's reach
       id: reach
-      if: steps.reuse.outputs.run != ''
+      if: steps.reuse.outputs.run != '' && inputs.scope != 'changed'
       env:
         GH_TOKEN: ${{ github.token }}
         REUSE_RUN: ${{ steps.reuse.outputs.run }}
@@ -344,6 +351,7 @@ jobs:
       id: plan
       env:
         STAGES: ${{ inputs.stages }}
+        SCOPE: ${{ inputs.scope }}
       run: |
         set -o pipefail
         for module in sql catalyst; do
@@ -375,6 +383,18 @@ jobs:
             > target/varka-bins/plan.json 2> target/varka-bins/plan.txt \
             || { cat target/varka-bins/plan.txt; exit 1; }
         fi
+        # A pull request's matrix runs the bins its changed suites make, and no others
+        # (VARKA-718): the full sweep is master's, on the schedule or a batch. The decision reads
+        # the planner's own first list, not the changed files: the planner drops a suite it does
+        # not run, and a run of zero bins would be green and cover nothing.
+        scope=$(python3 dev/varka_matrix_scope.py target/varka-bins/plan.json \
+          --scope "${SCOPE:-full}")
+        case "$scope" in
+          "") ;;
+          *"no changed-suite bin"*) echo "::warning::$scope"; echo "$scope" \
+            >> target/varka-bins/plan.txt ;;
+          *) echo "$scope" >> target/varka-bins/plan.txt ;;
+        esac
         cat target/varka-bins/plan.txt | tee -a "$GITHUB_STEP_SUMMARY"
         echo "first=$(jq -c '[.first[] | del(.units)]' target/varka-bins/plan.json)" \
           >> "$GITHUB_OUTPUT"

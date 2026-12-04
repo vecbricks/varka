@@ -84,7 +84,7 @@ note, written on 20 November, says `ceil` has no credit for `int`; that is stale
   with the same quoted row, `ceil(i)`, and the script accepts it: checked on a copy (section 4).
 - **`TINYINT` and `SMALLINT`, for both names: unbuilt, and the census says so.**
   `floorOrCeil` declines them by name: "floor or ceil over a cast from smallint to double, which
-  needs the narrow load in a BIGINT kernel (row 344c)". The work is row 344's part 344b, which
+  needs the narrow load in a BIGINT kernel (row 344c)". The work is row 344's parts 344b and 344c, which
   the owner's decision 1 moved to `m10/SCOPE.md` item 140 with `FLOAT` and `DOUBLE`. The note
   names that place.
 
@@ -106,8 +106,8 @@ Today:
 
 After:
 
-    ceil|NUM|bigint,dec|int~,bigint|semantics|344,351,363|double and integral give bigint, decimal a decimal of scale 0; fused for int in `ceil(i)`, the int under a cast to double; byte and short decline by name, their widening on the long lane unbuilt, and float and double are unbuilt too (row 344's part 344b, moved to `m10/SCOPE.md` item 140 under the owner's decision 1 of 27 November 2026; the reason is row 622's, VARKA-622.md 3); dec is rows 351 and 363
-    ceiling|NUM|bigint,dec|int~,bigint|semantics|344,351,363|alias of ceil, the same builder and the same Ceil node; fused for int in `ceil(i)`, the int under a cast to double; byte and short decline by name, their widening on the long lane unbuilt, and float and double are unbuilt too (row 344's part 344b, moved to `m10/SCOPE.md` item 140 under the owner's decision 1 of 27 November 2026; the reason is row 622's, VARKA-622.md 3); dec is rows 351 and 363
+    ceil|NUM|bigint,dec|int~,bigint|semantics|344,351,363|double and integral give bigint, decimal a decimal of scale 0; fused for int in `ceil(i)`, the int under a cast to double; byte and short decline by name, their widening on the long lane unbuilt, and float and double are unbuilt too (row 344's parts 344b and 344c, moved to `m10/SCOPE.md` item 140 under the owner's decision 1 of 27 November 2026; the reason is row 622's, VARKA-622.md 3); dec is rows 351 and 363
+    ceiling|NUM|bigint,dec|int~,bigint|semantics|344,351,363|alias of ceil, the same builder and the same Ceil node; fused for int in `ceil(i)`, the int under a cast to double; byte and short decline by name, their widening on the long lane unbuilt, and float and double are unbuilt too (row 344's parts 344b and 344c, moved to `m10/SCOPE.md` item 140 under the owner's decision 1 of 27 November 2026; the reason is row 622's, VARKA-622.md 3); dec is rows 351 and 363
     positive|NUM,IVL|same||plumbing|333,622|rewritten to its child: UnaryPositive is RuntimeReplaceable and its replacement is the child itself, so the optimizer removes it before Varka sees a plan and positive(x) runs as x does, fused wherever x is; uncounted, as known_fp_normalized is: the census marks a type fused only where a coverage row holds a node of the class, and no plan holds this one (VARKA-333.md 3.4; the reason is row 622's, VARKA-622.md 2, under the owner's decision 1 of 27 November 2026)
 
 What changes in the fields: `ceiling`'s fused types go from `bigint` to `int~,bigint`;
@@ -169,7 +169,7 @@ expect each "after" figure of section 4 to be one fused pair above what it print
    `**Filed**` text: `**Done** (<date>, as section 12.5 reads it: the
    census names the reason, `VARKA-622.md`; `ceiling` over `INT` is credited through the
    coverage row `ceil(i)`, one pair; `positive` is uncounted, a function no plan holds; the
-   narrow pairs of `ceil` and `ceiling` name row 344's part 344b in `m10/SCOPE.md` item 140)`.
+   narrow pairs of `ceil` and `ceiling` name row 344's parts 344b and 344c in `m10/SCOPE.md` item 140)`.
 4. `m10/SCOPE.md`, item 140, the table's line for row 344: after "13 pairs of `floor`, `ceil`
    and `ceiling`" add "(12 since row 622 credited `ceiling` over `INT`)". Add nothing else: the
    record of 27 November stays, with its correction beside it.
@@ -213,7 +213,7 @@ quote the row, here `ceil(i)`.
    `ceil(i)`, one pair, which the script checks; (b) leave it unfused with the reason named,
    which moves no count, and uses this line instead:
 
-    ceiling|NUM|bigint,dec|bigint|semantics|344,351,363|alias of ceil, the same builder and the same Ceil node; int fuses as ceil's does and is not counted, no coverage row being written as ceiling over an int; byte and short decline by name, their widening on the long lane unbuilt, and float and double are unbuilt too (row 344's part 344b, moved to `m10/SCOPE.md` item 140 under the owner's decision 1 of 27 November 2026; the reason is row 622's, VARKA-622.md 3); dec is rows 351 and 363
+    ceiling|NUM|bigint,dec|bigint|semantics|344,351,363|alias of ceil, the same builder and the same Ceil node; int fuses as ceil's does and is not counted, no coverage row being written as ceiling over an int; byte and short decline by name, their widening on the long lane unbuilt, and float and double are unbuilt too (row 344's parts 344b and 344c, moved to `m10/SCOPE.md` item 140 under the owner's decision 1 of 27 November 2026; the reason is row 622's, VARKA-622.md 3); dec is rows 351 and 363
 
    Recommendation: (a): the two names build one node, and `ceil` is credited the same way.
    **Default applied: (a).** `m10/SCOPE.md` item 140 then reads 12 pairs, not 13 (step 4).
@@ -222,4 +222,20 @@ the row's text, so this row does not edit `floor`'s line (section 4).
 
 ## 7. Outcome
 
-To be written when the row closes.
+Built on `varka-622a-census-reasons`. The three curated lines of section 4 are in (`ceil` and
+`ceiling` take `int~` with the quoted row `ceil(i)`; `positive` stays in scope, uncounted, its
+reason in its note), and `python3 dev/varka_census.py` moved the census by one pair. The second
+premise of section 5 printed 0, as it allows: other rows had landed, and the summary before this
+edit read 896 pairs, 602 fused and `int` 68 of 92, so the after figures are one fused pair above
+what the summary printed: 603 fused, `int` 69 of 92, entries fused for every type 90, and by need
+done 90, plumbing 27, semantics 60, ulp 5. Section 5's command block still greps for `fused today
+589`; on this branch that grep prints 0 and the value is 603.
+
+The generated files moved as predicted: `census.tsv`'s three lines, and the docs support table's
+`IntegerType` row (fused and left by need) and its `math` row (rows gain 622). `m8/PLAN.md` row
+622 is marked `**Done**`; row 344's cell and `m10/SCOPE.md` item 140 now both carry the 12-pair
+correction, and the narrow decline reasons cite row 344's parts 344b and 344c: the sheet's "part
+344b" is adapted because `VARKA-344.md` puts `double` in 344b and `byte`, `short` and `float` in
+344c, as the compiler's decline strings say. `floor`'s line is unchanged by design: its narrow
+pairs share this reason and item 140 names it, but the row's text leaves that edit to the lead. No
+compiler change, no coverage row, no JVM; `python3 dev/varka_census.py --check` exits 0.

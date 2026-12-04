@@ -543,6 +543,42 @@ def judge(records, download="success", first=("b000", "b001", "b002")):
 STRAGGLER = {"PLAN_SECONDS": "1", "DEADLINE_FLOOR": "2", "GRACE": "1", "PLANT": "b001"}
 
 
+class Scope(unittest.TestCase):
+    """A pull request's matrix runs its changed suites' bins only, and the full sweep is the
+    master's (VARKA-718)."""
+
+    def inputs(self):
+        doc = load_yaml(WORKFLOW)
+        # PyYAML reads the key `on` as the boolean True (YAML 1.1), as the file writes it.
+        on = doc.get("on", doc.get(True))
+        return on["workflow_dispatch"]["inputs"]
+
+    def test_the_workflow_declares_the_scope_input(self):
+        scope = self.inputs()["scope"]
+        self.assertEqual(scope["options"], ["changed", "full"])
+        self.assertEqual(scope["default"], "full")
+
+    def test_the_plan_step_applies_the_scope_by_the_plans_own_first_list(self):
+        doc = load_yaml(WORKFLOW)
+        step = next(s for s in doc["jobs"]["build"]["steps"] if s.get("name") == "Plan the bins")
+        self.assertEqual(step["env"]["SCOPE"], "${{ inputs.scope }}")
+        run = step["run"]
+        # The filter is the script's, so that its decision reads the planner's first list: a
+        # changed file whose suites the planner drops must not empty the plan.
+        self.assertIn("dev/varka_matrix_scope.py target/varka-bins/plan.json", run)
+        self.assertIn('--scope "${SCOPE:-full}"', run)
+
+    def test_the_scope_filter_keeps_the_plan_when_no_changed_bin_remains(self):
+        # The script's own fixtures: a plan whose first list is empty keeps its rest, and one
+        # whose first list is not drops it.
+        done = subprocess.run(
+            [sys.executable, "-I", str(ROOT / "dev/varka_matrix_scope.py"), "--selftest"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+
 class StageGate(unittest.TestCase):
     def setUp(self):
         self.records = Path(self.enterContext(tempfile.TemporaryDirectory()), "records")

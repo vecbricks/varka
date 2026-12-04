@@ -394,7 +394,7 @@ final class VarkaNodeCompiler {
    * equals NaN and is greater than every other value and {@code -0.0} equals {@code 0.0}, not
    * the vector compare's or {@code max}'s. The arithmetic the floating family lowers is named
    * here too, as are the floating casts family's pairs and a floating value's cast to BOOLEAN;
-   * the other casts, the remainders and the interval forms by a floating factor are not. So the
+   * the other casts and the interval forms by a floating factor are not. So the
    * list is of what is served, not of what is refused, and a node no one has thought of declines.
    * Both compile entries ask it before any arm claims, so no arm sees a floating operand it was
    * not written for. A {@link RuntimeReplaceable} passes, to be asked again as its replacement.
@@ -422,27 +422,31 @@ final class VarkaNodeCompiler {
         // The rounding family's forms (VARKA-344): rint, and floor and ceil, whose arm builds
         // the int operand's widening and declines a double or any other cast by name.
         || e instanceof Rint || e instanceof Floor || e instanceof Ceil
+        // The floating remainders (VARKA-346), whose arm fuses a DOUBLE or a FLOAT one.
+        || e instanceof Remainder || e instanceof Pmod
         // The math family's functions (VARKA-345), each lowered in its arm or declining there by
         // its row.
         || VarkaMathCompiler.ownerOf(e).isPresent()
         // The floating casts family's pairs (VARKA-343), by pair for the same reason.
         || (e instanceof Cast c && (VarkaFloatingCastCompiler.admits(c)
-            || DataTypes.BooleanType.equals(c.dataType())))) {
+            || DataTypes.BooleanType.equals(c.dataType())))
+        // A decimal's cast to a floating type (VARKA-350), served by its family's arm.
+        || (e instanceof Cast c && c.child().dataType() instanceof DecimalType
+            && isFloating(c.dataType()))) {
       return Optional.empty();
     }
     String what = switch (e) {
       case Cast c when DataTypes.DateType.equals(c.child().dataType()) ->
           "a cast of DATE to a floating type, always null (row 343)";
       case Cast c when c.child().dataType() instanceof DecimalType
-          || c.dataType() instanceof DecimalType -> "a decimal cast with a floating side (rows "
-          + "346, 350, 364 and 366)";
+          || c.dataType() instanceof DecimalType -> "a cast of a floating value to a decimal "
+          + "(row 346)";
       case Cast c when isFloating(c.child().dataType()) ->
           "a cast from a floating type (row 343's second part)";
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
           "a cast of BIGINT to a floating type, not intrinsic without AVX512DQ (row 343, part "
           + "343a4)";
       case Cast _ -> "a cast to or from a floating type that no floating lowering serves";
-      case Remainder _, Pmod _ -> "a floating remainder (row 346)";
       case Round _, BRound _, Truncate _ -> "round, bround or truncate over a floating value "
           + "(row 346)";
       // The interval products and quotients by a floating factor round the double result to
