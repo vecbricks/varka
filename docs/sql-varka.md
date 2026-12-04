@@ -1515,6 +1515,15 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `hash(i, true)` | `hash` |  | a boolean literal is the int 1, a slot and not a cast | vector |
 | `xxhash64(i ^ 5, l & 255)` | `intArithmetic`, `hash` |  | a child is any expression the chain compiles | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 
+#### Shortest decimal
+
+| Expression | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `round(x, 0)` | `rounding` |  | HALF_UP of the shortest decimal; at scale 0 nothing declines, and a zero is +0.0 | per-lane: compare to mask, blend, mask broadcast, other, mask logic, load or store, mask test |
+| `round(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_UP: 2.675 gives 2.68, as the shortest decimal does | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
+| `bround(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_EVEN of the shortest decimal | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
+| `truncate(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | DOWN of the shortest decimal | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
+
 #### Floating casts to BOOLEAN
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
@@ -1816,10 +1825,10 @@ operands (a row counts once for each type it reads):
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
 | `dec` | 144 | 1 | 50 | 55 | 0 | 0 | 38 |
-| `double` | 126 | 0 | 0 | 1 | 0 | 5 | 120 |
+| `double` | 130 | 0 | 0 | 1 | 0 | 9 | 120 |
 | `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
 | `float` | 67 | 0 | 0 | 0 | 0 | 0 | 67 |
-| `int` | 200 | 14 | 0 | 6 | 1 | 1 | 178 |
+| `int` | 204 | 14 | 0 | 6 | 1 | 5 | 178 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 61 | 0 | 0 | 1 | 0 | 8 | 52 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |

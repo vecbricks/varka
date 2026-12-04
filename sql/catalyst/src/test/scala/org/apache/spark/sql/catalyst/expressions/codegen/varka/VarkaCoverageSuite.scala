@@ -300,6 +300,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     s"if(${operands.map(_ + " IS NULL").mkString(" OR ")}, NULL, $tried IS NOT NULL)"
 
   /**
+   * The domain of a double's rounding at `scale` (VARKA-346): every value but the non-integral
+   * ones of the band `[L_s, K_s)`, rendered from the lowering's own bounds.
+   */
+  private def bandDomain(scale: Int): String = {
+    val lo = VarkaScaleRoundingLowering.lowerBound(scale)
+    val hi = VarkaScaleRoundingLowering.keepBound(scale)
+    s"NOT (abs(x) >= ${lo}D AND abs(x) < ${hi}D AND abs(x) <> rint(abs(x)))"
+  }
+
+  /**
    * The domain of `timestampadd(unit, q, ntz)` up to a week (VARKA-339): Spark's sum with `q`
    * times the unit's interval, both tried, which is null exactly where `timestampadd` raises for
    * a quantity inside `guard`, the bound the kernel puts on `q` alone when it has one.
@@ -1679,6 +1689,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("hash(i, 7)", "a literal child is hashed as its type is"),
       Row("hash(i, true)", "a boolean literal is the int 1, a slot and not a cast"),
       Row("xxhash64(i ^ 5, l & 255)", "a child is any expression the chain compiles"))),
+    // round, bround and truncate over a double (VARKA-346): the double's shortest decimal
+    // rounded to the scale, computed by IEEE operations below the scale's L_s, the operand from
+    // its K_s up, and a batch with a non-integral value between them declined.
+    Family("Shortest decimal", predicates = false, Seq(
+      Row("round(x, 0)", "HALF_UP of the shortest decimal; at scale 0 nothing declines, and a "
+        + "zero is +0.0"),
+      Row("round(x, 2)", "HALF_UP: 2.675 gives 2.68, as the shortest decimal does",
+        domain = Some(bandDomain(2))),
+      Row("bround(x, 2)", "HALF_EVEN of the shortest decimal", domain = Some(bandDomain(2))),
+      Row("truncate(x, 2)", "DOWN of the shortest decimal", domain = Some(bandDomain(2))))),
     // A floating value as a boolean (VARKA-343 2.5): Spark's x != 0 in every mode, the negation
     // of the lane's EQ against zero, so a NaN is true and both zeros false; never an error.
     Family("Floating casts to BOOLEAN", predicates = false, Seq(
@@ -2243,7 +2263,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(guarded.nonEmpty && guarded.size < all.size, s"${guarded.size} of ${all.size} guarded")
     val reasons = guarded.flatMap { case (f, r) => guardsOf(f, r) }.toSet
     assert(reasons == Set("DIVIDE_BY_ZERO", "INPUT_BOUND", "INT_OVERFLOW", "MAKE_DATE",
-        "MONTH_COUNT", "REMAINDER_BAND", "VALUE_RANGE"),
+        "MONTH_COUNT", "REMAINDER_BAND", "ROUNDING_BAND", "VALUE_RANGE"),
       s"the guards the table's rows carry: $reasons")
     logInfo(s"${guarded.size} of ${all.size} rows carry a guard: " + guarded.map {
       case (f, r) => s"${r.sql} (${guardsOf(f, r).mkString(", ")})"
@@ -2752,6 +2772,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   /** Each family's verification, where its rows share one; the others are `Differential`. */
   private val familyVerified: Map[String, Verified] = Map(
     "Narrow arithmetic" -> Owed(490),
+    // The binary16 and binary32 twins and the binary64 sampling are 346's to build.
+    "Shortest decimal" -> Owed(346),
     "Floating remainder" -> Owed(346),
     "Boolean columns" -> Exhausted("VarkaEmitterBoolSuite",
       "boolean comparisons, null-safe equality, choice and constants over every leaf state"),
