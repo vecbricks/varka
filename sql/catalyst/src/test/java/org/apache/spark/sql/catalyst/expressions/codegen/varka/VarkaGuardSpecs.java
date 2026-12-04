@@ -485,6 +485,20 @@ public final class VarkaGuardSpecs {
     }
   }
 
+  /** The first {@link GuardedRange} at or under {@code node}, or null where there is none. */
+  private static GuardedRange rangeUnder(VarkaVectorIR node) {
+    if (node instanceof GuardedRange g) {
+      return g;
+    }
+    for (var child : VarkaVectorIR.childrenOf(node)) {
+      GuardedRange found = rangeUnder(child);
+      if (found != null) {
+        return found;
+      }
+    }
+    return null;
+  }
+
   /** The bound {@code reason}'s guard on {@code node} admits, inclusive, with any shift applied. */
   private static BigInteger[] bound(VarkaVectorIR node, Analysis.Refusal reason, boolean isLong,
       List<Shift> shifts) {
@@ -499,7 +513,12 @@ public final class VarkaGuardSpecs {
       case DIVIDE_BY_ZERO -> throw new IllegalArgumentException(
           "a zero divisor has no bound: " + node);
       case VALUE_RANGE -> {
-        if (!(node instanceof GuardedRange g)) {
+        // A conversion may carry the guard of the range beneath it: the emitted conversion of a
+        // decimal to a float under wideConversionForm=MAGIC is a ConvertLane over the
+        // GuardedRange, and the range's own bound is the one the batch declines past
+        // (VARKA-350's row, the FLOAT cast). The nearest GuardedRange answers for the node.
+        GuardedRange g = node instanceof GuardedRange r ? r : rangeUnder(node);
+        if (g == null) {
           throw new IllegalArgumentException("a value range on " + node);
         }
         yield pair(g.lo(), g.hi());
@@ -593,6 +612,16 @@ public final class VarkaGuardSpecs {
       }
       case GuardedDay n -> outside(values.value(n.days()), b);
       case GuardedRange n -> outside(values.value(n.child()), b);
+      case ConvertLane n -> {
+        // The conversion carries the range's guard under wideConversionForm=MAGIC: the range
+        // beneath it binds the lane value, so its child is what the bound is tested on
+        // (VARKA-350's FLOAT cast, whose domain the harness holds either form to).
+        GuardedRange g = rangeUnder(n);
+        if (g == null || reason != Analysis.Refusal.VALUE_RANGE) {
+          throw new IllegalArgumentException("no guard spec for " + reason + " on " + node);
+        }
+        yield outside(values.value(g.child()), b);
+      }
       // No guard is placed on any other node; reaching one means the emitter placed a guard this
       // class does not know, which is the case to add.
       case ColumnRef _, DecimalColumn _, VarkaVectorIR.DecimalWord _, LiteralSlot _, DateDiff _,
@@ -600,7 +629,7 @@ public final class VarkaGuardSpecs {
           DayOfWeek _, WeekDay _, DayOfWeekIso _, NextDay _, ThursdayOf _, Chrono _, ConstDivide _,
           BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _, MathBinary _,
           MathFinish _, RoundToIntegral _, RoundToScale _, Cond _, CondValue _,
-          VarkaVectorIR.NullValue _, BoolOutput _, WidenLane _, NarrowLane _, ConvertLane _,
+          VarkaVectorIR.NullValue _, BoolOutput _, WidenLane _, NarrowLane _,
           ReinterpretLane _,
           WidenDecimal _, VarkaVectorIR.InterleaveDecimal _, CanonicalFloat _, CanonicalBits _,
           HashStep _, VarkaVectorIR.WordConst _, VarkaVectorIR.WideMul _,
