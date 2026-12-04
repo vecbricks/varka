@@ -25,6 +25,7 @@ import java.lang.foreign.ValueLayout;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.SplittableRandom;
 
 import org.junit.jupiter.api.DisplayName;
@@ -35,12 +36,14 @@ import scala.jdk.javaapi.CollectionConverters;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
+import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.types.DataTypes;
 
 /**
  * {@code RoundToScale} with a {@code DOUBLE} output (VARKA-346, part 346b): {@code round},
- * {@code bround} and {@code truncate} over a double at every scale from 0 to 22, built as part
- * 346b1b's compiler arm builds it, from Spark's own expression, and held bit for bit to its
+ * {@code bround} and {@code truncate} over a double at every scale from 0 to 22, compiled
+ * from Spark's own expression by part 346b1b's compiler arm, and held bit for bit to its
  * {@code eval}, which rounds the double's shortest decimal. The cells of {@code VARKA-346.md}
  * 3.1, and below each scale's {@code L_s} its powers of two, the doubles at and near its ties
  * and its multiples of {@code 10^-s} and a seeded draw, answer as Spark does; a batch with a
@@ -63,22 +66,15 @@ public final class VarkaEmitterScaleRoundingSuite {
       var cols = CollectionConverters.asScala(List.<Attribute>of(x)).toSeq();
       String sql = fn + "(x, " + scale + ")";
       Expression e = VarkaSqlResolve.parse(sql, cols);
-      // Built by hand: no compiler arm admits the node before part 346b1b.
-      var node = new VarkaVectorIR.RoundToScale(modeOf(fn), scale,
-          new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE),
-          VarkaVectorIR.ScaleOut.DOUBLE);
-      var emitted = VarkaEmitterFixtures.emit(List.of(node), 1, 0, VarkaMatrixRuns.BASE);
+      var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toSeq();
+      Optional<CompiledVarkaProjection> plan =
+          VarkaExpressionCompiler.compile(entry, cols, VarkaMatrixRuns.BASE);
+      assertTrue(plan.isPresent(), sql + " does not compile");
+      assertTrue(plan.get().outputs().get(0) instanceof VarkaVectorIR.RoundToScale,
+          sql + " does not lower through the node: " + plan.get().outputs());
+      var emitted = VarkaEmitterFixtures.emit(plan.get().outputs(), 1,
+          plan.get().numLiterals(), VarkaMatrixRuns.BASE);
       return new Case(sql, VarkaEmitterFixtures.load(emitted), VarkaSqlResolve.bind(e, cols));
-    }
-
-    /** Spark's function to the node's mode: VarkaRoundingCompiler.toScale's map (346b1b). */
-    private static VarkaVectorIR.ScaleMode modeOf(String fn) {
-      return switch (fn) {
-        case "round" -> VarkaVectorIR.ScaleMode.HALF_UP;
-        case "bround" -> VarkaVectorIR.ScaleMode.HALF_EVEN;
-        case "truncate" -> VarkaVectorIR.ScaleMode.DOWN;
-        default -> throw new IllegalArgumentException("no rounding function " + fn);
-      };
     }
 
     /** Spark's answer over {@code d}, as its bits. */
