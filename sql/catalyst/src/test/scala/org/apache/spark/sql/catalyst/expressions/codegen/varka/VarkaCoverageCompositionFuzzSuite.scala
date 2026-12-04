@@ -494,8 +494,18 @@ class VarkaCoverageCompositionFuzzSuite
    */
   private val comparedByLane = scala.collection.mutable.Map.empty[LaneType, Int]
   private val uncomparableByLane = scala.collection.mutable.Map.empty[LaneType, Int]
+  private val declinedByLane = scala.collection.mutable.Map.empty[LaneType, Int]
+  private val declinedByStatus = scala.collection.mutable.Map.empty[Int, Int]
   private val kernelsByLane = scala.collection.mutable.Map.empty[LaneType, Int]
   private var redrawn = 0
+  // The declines the drawn values force, and so the ones a kernel may take instead of a
+  // comparison: VarkaFusedKernel's STATUS_VALUE_RANGE (32) and STATUS_ROUNDING_BAND (256), a
+  // value the kernel does not answer; VarkaKernelRunner's STATUS_INPUT_BOUND (512), a batch
+  // outside what it reads; and STATUS_DERIVED_INPUT (1024), an operand the runner computes
+  // declining - a division inside the composition whose divisor is zero, which
+  // redrawZeroDivisors cannot reach, as it reads the roots' inputs alone. Any other status is a
+  // guard refusing every draw, which is a finding.
+  private val DrawForcedStatuses = 32 | 256 | 512 | 1024
 
   /**
    * Runs one compiled kernel, at its lane, against the reference evaluator over `inputs`, the
@@ -549,6 +559,7 @@ class VarkaCoverageCompositionFuzzSuite
     // The null flags the kernel's two bodies read: none, and the batch's own.
     val masks = Seq[(Int, Int) => Boolean]((_, _) => false, (i, row) => patterns(i)(row))
     var stuck = 0
+    var lastStatus = 0
     def attempt(scale: Int): Boolean = if (plan.lane(opts).bits() == java.lang.Long.SIZE) {
       def longValue(i: Int, scale: Int): Long = {
         val dataType = inputs(plan.inputOrdinals.get(i)).dataType
@@ -567,8 +578,9 @@ class VarkaCoverageCompositionFuzzSuite
         VarkaKernelCheck.runOwnBodyLong(context, className, bytes, roots, numInputs, lits, batch,
           declineAllowed = true, spark = spark, intLits = intLits)
       } else {
-        VarkaKernelCheck.runAndCompareLong(context, className, bytes, roots, numInputs, lits,
-          batch, declineAllowed = true, spark = spark, intLits = intLits)
+        lastStatus = VarkaKernelCheck.runAndCompareLongStatus(context, className, bytes, roots,
+          numInputs, lits, intLits, batch, declineAllowed = true)
+        lastStatus == 0
       }
     } else {
       val drawn = Array.tabulate(numInputs)(i => Array.fill(length)(intValue(i, scale).toLong))
@@ -583,8 +595,9 @@ class VarkaCoverageCompositionFuzzSuite
         VarkaKernelCheck.runOwnBody(context, className, bytes, roots, numInputs, lits, batch,
           declineAllowed = true, spark = spark)
       } else {
-        VarkaKernelCheck.runAndCompare(context, className, bytes, roots, numInputs, lits, batch,
-          declineAllowed = true, spark = spark)
+        lastStatus = VarkaKernelCheck.runAndCompareStatus(context, className, bytes, roots,
+          numInputs, lits, batch, declineAllowed = true)
+        lastStatus == 0
       }
     }
     val compared = (0 until 3).exists { scale =>
@@ -595,6 +608,15 @@ class VarkaCoverageCompositionFuzzSuite
       comparedByLane(plan.lane(opts)) = comparedByLane.getOrElse(plan.lane(opts), 0) + 1
     } else if (stuck > 0) {
       uncomparableByLane(plan.lane(opts)) = uncomparableByLane.getOrElse(plan.lane(opts), 0) + 1
+    } else {
+      // Neither compared nor a divisor zero: three draws declined for another reason. An input
+      // bound is the draw's values leaving the kernel's reading, and is recorded; any other
+      // status is a guard refusing every draw and fails here, naming it (VARKA-346).
+      declinedByLane(plan.lane(opts)) = declinedByLane.getOrElse(plan.lane(opts), 0) + 1
+      declinedByStatus(lastStatus) = declinedByStatus.getOrElse(lastStatus, 0) + 1
+      assert((lastStatus & ~DrawForcedStatuses) == 0,
+        s"$context: after three draws the kernel declined with status $lastStatus, which neither " +
+          s"the draw's values nor a derived operand forces")
     }
     compared
   }
@@ -1147,6 +1169,8 @@ class VarkaCoverageCompositionFuzzSuite
     var widest = 0
     comparedByLane.clear()
     uncomparableByLane.clear()
+    declinedByLane.clear()
+    declinedByStatus.clear()
     kernelsByLane.clear()
     redrawn = 0
     for (iteration <- 0 until wideIterations) {
@@ -1160,6 +1184,9 @@ class VarkaCoverageCompositionFuzzSuite
     info(s"$severalKernels of $wideIterations projections served by several kernels, " +
       s"kernels compared row by row: ${perLane(comparedByLane)} of ${perLane(kernelsByLane)}, " +
       s"${perLane(uncomparableByLane)} declined on a divisor zero whatever its inputs, " +
+      s"${perLane(declinedByLane)} declined on the draw's values" +
+      declinedByStatus.toSeq.sortBy(_._1).map { case (st, n) => s", $n of status $st" }
+        .mkString + ", " +
       s"$redrawn batches drawn again after a decline, the widest first kernel reading $widest " +
       s"columns, ${VarkaKernelCheck.sparkComparisons.get() - heldBefore} answers held to Spark")
     // Every lane that has kernels has comparisons, since a declined batch is drawn again until
@@ -1169,9 +1196,12 @@ class VarkaCoverageCompositionFuzzSuite
       s"kernel read $widest columns")
     kernelsByLane.keys.foreach { lane =>
       val uncomparable = uncomparableByLane.getOrElse(lane, 0)
-      assert(comparedByLane.getOrElse(lane, 0) + uncomparable == kernelsByLane(lane),
+      val declined = declinedByLane.getOrElse(lane, 0)
+      assert(comparedByLane.getOrElse(lane, 0) + uncomparable + declined ==
+        kernelsByLane(lane),
         s"${comparedByLane.getOrElse(lane, 0)} of ${kernelsByLane(lane)} $lane kernels were " +
-          s"compared row by row, $uncomparable declined on a divisor zero whatever its inputs")
+          s"compared row by row, $uncomparable declined on a divisor zero whatever its inputs, " +
+          s"$declined on the draw's values")
     }
   }
 
