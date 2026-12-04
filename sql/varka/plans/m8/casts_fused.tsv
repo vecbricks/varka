@@ -9,6 +9,7 @@ bool	dec	BOOLEAN	DECIMAL(10,2)	fused	fused	fused
 bool	dec	BOOLEAN	DECIMAL(30,4)	declined	declined	declined
 bool	dec	BOOLEAN	DECIMAL(20,0)	declined	declined	declined
 bool	dec	BOOLEAN	DECIMAL(20,5)	declined	declined	declined
+bool	dec	BOOLEAN	DECIMAL(7,4)	fused	fused	fused
 byte	bool	TINYINT	BOOLEAN	fused	fused	fused
 byte	short	TINYINT	SMALLINT	fused	fused	fused
 byte	int	TINYINT	INT	fused	fused	fused
@@ -19,6 +20,7 @@ byte	dec	TINYINT	DECIMAL(10,2)	fused	fused	fused
 byte	dec	TINYINT	DECIMAL(30,4)	declined	declined	declined
 byte	dec	TINYINT	DECIMAL(20,0)	declined	declined	declined
 byte	dec	TINYINT	DECIMAL(20,5)	declined	declined	declined
+byte	dec	TINYINT	DECIMAL(7,4)	fused	fused	fused
 byte	ym	TINYINT	INTERVAL YEAR	fused	fused	fused
 byte	ym	TINYINT	INTERVAL YEAR TO MONTH	fused	fused	fused
 byte	ym	TINYINT	INTERVAL MONTH	fused	fused	fused
@@ -42,6 +44,7 @@ short	dec	SMALLINT	DECIMAL(10,2)	fused	fused	fused
 short	dec	SMALLINT	DECIMAL(30,4)	declined	declined	declined
 short	dec	SMALLINT	DECIMAL(20,0)	declined	declined	declined
 short	dec	SMALLINT	DECIMAL(20,5)	declined	declined	declined
+short	dec	SMALLINT	DECIMAL(7,4)	fused	fused	fused
 short	ym	SMALLINT	INTERVAL YEAR	fused	fused	fused
 short	ym	SMALLINT	INTERVAL YEAR TO MONTH	fused	fused	fused
 short	ym	SMALLINT	INTERVAL MONTH	fused	fused	fused
@@ -65,6 +68,7 @@ int	dec	INT	DECIMAL(10,2)	fused	fused	fused
 int	dec	INT	DECIMAL(30,4)	declined	declined	declined
 int	dec	INT	DECIMAL(20,0)	declined	declined	declined
 int	dec	INT	DECIMAL(20,5)	declined	declined	declined
+int	dec	INT	DECIMAL(7,4)	fused	fused	fused
 int	ym	INT	INTERVAL YEAR	fused	fused	fused
 int	ym	INT	INTERVAL YEAR TO MONTH	fused	fused	fused
 int	ym	INT	INTERVAL MONTH	fused	fused	fused
@@ -88,6 +92,7 @@ bigint	dec	BIGINT	DECIMAL(10,2)	fused	fused	fused
 bigint	dec	BIGINT	DECIMAL(30,4)	fused	fused	fused
 bigint	dec	BIGINT	DECIMAL(20,0)	fused	fused	fused
 bigint	dec	BIGINT	DECIMAL(20,5)	declined	declined	declined
+bigint	dec	BIGINT	DECIMAL(7,4)	fused	fused	fused
 bigint	ym	BIGINT	INTERVAL YEAR	fused	fused	fused
 bigint	ym	BIGINT	INTERVAL YEAR TO MONTH	fused	fused	fused
 bigint	ym	BIGINT	INTERVAL MONTH	fused	fused	fused
@@ -111,6 +116,7 @@ float	dec	FLOAT	DECIMAL(10,2)	declined	declined	declined
 float	dec	FLOAT	DECIMAL(30,4)	declined	declined	declined
 float	dec	FLOAT	DECIMAL(20,0)	declined	declined	declined
 float	dec	FLOAT	DECIMAL(20,5)	declined	declined	declined
+float	dec	FLOAT	DECIMAL(7,4)	declined	declined	declined
 double	bool	DOUBLE	BOOLEAN	fused	fused	fused
 double	byte	DOUBLE	TINYINT	declined	declined	declined
 double	short	DOUBLE	SMALLINT	declined	declined	declined
@@ -121,46 +127,62 @@ double	dec	DOUBLE	DECIMAL(10,2)	declined	declined	declined
 double	dec	DOUBLE	DECIMAL(30,4)	declined	declined	declined
 double	dec	DOUBLE	DECIMAL(20,0)	declined	declined	declined
 double	dec	DOUBLE	DECIMAL(20,5)	declined	declined	declined
+double	dec	DOUBLE	DECIMAL(7,4)	declined	declined	declined
 dec	bool	DECIMAL(10,2)	BOOLEAN	fused	fused	fused
 dec	bool	DECIMAL(30,4)	BOOLEAN	declined	declined	declined
 dec	bool	DECIMAL(20,0)	BOOLEAN	declined	declined	declined
 dec	bool	DECIMAL(20,5)	BOOLEAN	declined	declined	declined
+dec	bool	DECIMAL(7,4)	BOOLEAN	fused	fused	fused
 dec	byte	DECIMAL(10,2)	TINYINT	fused	fused	fused
 dec	byte	DECIMAL(30,4)	TINYINT	declined	declined	declined
 dec	byte	DECIMAL(20,0)	TINYINT	declined	declined	declined
 dec	byte	DECIMAL(20,5)	TINYINT	declined	declined	declined
+dec	byte	DECIMAL(7,4)	TINYINT	fused	fused	fused
 dec	short	DECIMAL(10,2)	SMALLINT	fused	fused	fused
 dec	short	DECIMAL(30,4)	SMALLINT	declined	declined	declined
 dec	short	DECIMAL(20,0)	SMALLINT	declined	declined	declined
 dec	short	DECIMAL(20,5)	SMALLINT	declined	declined	declined
+dec	short	DECIMAL(7,4)	SMALLINT	fused	fused	fused
 dec	int	DECIMAL(10,2)	INT	fused	fused	fused
 dec	int	DECIMAL(30,4)	INT	declined	declined	declined
 dec	int	DECIMAL(20,0)	INT	declined	declined	declined
 dec	int	DECIMAL(20,5)	INT	declined	declined	declined
+dec	int	DECIMAL(7,4)	INT	fused	fused	fused
 dec	bigint	DECIMAL(10,2)	BIGINT	fused	fused	fused
 dec	bigint	DECIMAL(30,4)	BIGINT	declined	declined	declined
 dec	bigint	DECIMAL(20,0)	BIGINT	declined	declined	declined
 dec	bigint	DECIMAL(20,5)	BIGINT	declined	declined	declined
+dec	bigint	DECIMAL(7,4)	BIGINT	fused	fused	fused
 dec	float	DECIMAL(10,2)	FLOAT	declined	declined	declined
 dec	float	DECIMAL(30,4)	FLOAT	declined	declined	declined
 dec	float	DECIMAL(20,0)	FLOAT	declined	declined	declined
 dec	float	DECIMAL(20,5)	FLOAT	declined	declined	declined
-dec	double	DECIMAL(10,2)	DOUBLE	declined	declined	declined
+dec	float	DECIMAL(7,4)	FLOAT	fused	fused	fused
+dec	double	DECIMAL(10,2)	DOUBLE	fused	fused	fused
 dec	double	DECIMAL(30,4)	DOUBLE	declined	declined	declined
 dec	double	DECIMAL(20,0)	DOUBLE	declined	declined	declined
 dec	double	DECIMAL(20,5)	DOUBLE	declined	declined	declined
+dec	double	DECIMAL(7,4)	DOUBLE	fused	fused	fused
 dec	dec	DECIMAL(10,2)	DECIMAL(30,4)	fused	fused	fused
 dec	dec	DECIMAL(10,2)	DECIMAL(20,0)	declined	declined	declined
 dec	dec	DECIMAL(10,2)	DECIMAL(20,5)	fused	fused	fused
+dec	dec	DECIMAL(10,2)	DECIMAL(7,4)	fused	fused	fused
 dec	dec	DECIMAL(30,4)	DECIMAL(10,2)	declined	declined	declined
 dec	dec	DECIMAL(30,4)	DECIMAL(20,0)	declined	declined	declined
 dec	dec	DECIMAL(30,4)	DECIMAL(20,5)	declined	declined	declined
+dec	dec	DECIMAL(30,4)	DECIMAL(7,4)	declined	declined	declined
 dec	dec	DECIMAL(20,0)	DECIMAL(10,2)	declined	declined	declined
 dec	dec	DECIMAL(20,0)	DECIMAL(30,4)	fused	fused	fused
 dec	dec	DECIMAL(20,0)	DECIMAL(20,5)	declined	declined	declined
+dec	dec	DECIMAL(20,0)	DECIMAL(7,4)	declined	declined	declined
 dec	dec	DECIMAL(20,5)	DECIMAL(10,2)	declined	declined	declined
 dec	dec	DECIMAL(20,5)	DECIMAL(30,4)	declined	declined	declined
 dec	dec	DECIMAL(20,5)	DECIMAL(20,0)	declined	declined	declined
+dec	dec	DECIMAL(20,5)	DECIMAL(7,4)	declined	declined	declined
+dec	dec	DECIMAL(7,4)	DECIMAL(10,2)	fused	fused	fused
+dec	dec	DECIMAL(7,4)	DECIMAL(30,4)	fused	fused	fused
+dec	dec	DECIMAL(7,4)	DECIMAL(20,0)	declined	declined	declined
+dec	dec	DECIMAL(7,4)	DECIMAL(20,5)	fused	fused	fused
 dec	ym	DECIMAL(10,2)	INTERVAL YEAR	declined	declined	declined
 dec	ym	DECIMAL(10,2)	INTERVAL YEAR TO MONTH	declined	declined	declined
 dec	ym	DECIMAL(10,2)	INTERVAL MONTH	declined	declined	declined
@@ -173,6 +195,9 @@ dec	ym	DECIMAL(20,0)	INTERVAL MONTH	declined	declined	declined
 dec	ym	DECIMAL(20,5)	INTERVAL YEAR	declined	declined	declined
 dec	ym	DECIMAL(20,5)	INTERVAL YEAR TO MONTH	declined	declined	declined
 dec	ym	DECIMAL(20,5)	INTERVAL MONTH	declined	declined	declined
+dec	ym	DECIMAL(7,4)	INTERVAL YEAR	declined	declined	declined
+dec	ym	DECIMAL(7,4)	INTERVAL YEAR TO MONTH	declined	declined	declined
+dec	ym	DECIMAL(7,4)	INTERVAL MONTH	declined	declined	declined
 dec	dt	DECIMAL(10,2)	INTERVAL DAY	declined	declined	declined
 dec	dt	DECIMAL(10,2)	INTERVAL DAY TO HOUR	declined	declined	declined
 dec	dt	DECIMAL(10,2)	INTERVAL DAY TO MINUTE	declined	declined	declined
@@ -213,6 +238,16 @@ dec	dt	DECIMAL(20,5)	INTERVAL HOUR TO SECOND	declined	declined	declined
 dec	dt	DECIMAL(20,5)	INTERVAL MINUTE	declined	declined	declined
 dec	dt	DECIMAL(20,5)	INTERVAL MINUTE TO SECOND	declined	declined	declined
 dec	dt	DECIMAL(20,5)	INTERVAL SECOND	declined	declined	declined
+dec	dt	DECIMAL(7,4)	INTERVAL DAY	declined	declined	declined
+dec	dt	DECIMAL(7,4)	INTERVAL DAY TO HOUR	declined	declined	declined
+dec	dt	DECIMAL(7,4)	INTERVAL DAY TO MINUTE	declined	declined	declined
+dec	dt	DECIMAL(7,4)	INTERVAL DAY TO SECOND	declined	declined	declined
+dec	dt	DECIMAL(7,4)	INTERVAL HOUR	declined	declined	declined
+dec	dt	DECIMAL(7,4)	INTERVAL HOUR TO MINUTE	declined	declined	declined
+dec	dt	DECIMAL(7,4)	INTERVAL HOUR TO SECOND	declined	declined	declined
+dec	dt	DECIMAL(7,4)	INTERVAL MINUTE	declined	declined	declined
+dec	dt	DECIMAL(7,4)	INTERVAL MINUTE TO SECOND	declined	declined	declined
+dec	dt	DECIMAL(7,4)	INTERVAL SECOND	declined	declined	declined
 date	bool	DATE	BOOLEAN	declined	illegal	illegal
 date	byte	DATE	TINYINT	declined	illegal	illegal
 date	short	DATE	SMALLINT	declined	illegal	illegal
@@ -224,6 +259,7 @@ date	dec	DATE	DECIMAL(10,2)	declined	illegal	illegal
 date	dec	DATE	DECIMAL(30,4)	declined	illegal	illegal
 date	dec	DATE	DECIMAL(20,0)	declined	illegal	illegal
 date	dec	DATE	DECIMAL(20,5)	declined	illegal	illegal
+date	dec	DATE	DECIMAL(7,4)	declined	illegal	illegal
 date	ntz	DATE	TIMESTAMP_NTZ	fused	fused	fused
 ntz	date	TIMESTAMP_NTZ	DATE	fused	fused	fused
 ntz	time	TIMESTAMP_NTZ	TIME(0)	fused	fused	fused
@@ -245,14 +281,17 @@ time	dec	TIME(0)	DECIMAL(10,2)	declined	declined	declined
 time	dec	TIME(0)	DECIMAL(30,4)	declined	declined	declined
 time	dec	TIME(0)	DECIMAL(20,0)	declined	declined	declined
 time	dec	TIME(0)	DECIMAL(20,5)	declined	declined	declined
+time	dec	TIME(0)	DECIMAL(7,4)	declined	declined	declined
 time	dec	TIME(3)	DECIMAL(10,2)	declined	declined	declined
 time	dec	TIME(3)	DECIMAL(30,4)	declined	declined	declined
 time	dec	TIME(3)	DECIMAL(20,0)	declined	declined	declined
 time	dec	TIME(3)	DECIMAL(20,5)	declined	declined	declined
+time	dec	TIME(3)	DECIMAL(7,4)	declined	declined	declined
 time	dec	TIME(6)	DECIMAL(10,2)	declined	declined	declined
 time	dec	TIME(6)	DECIMAL(30,4)	declined	declined	declined
 time	dec	TIME(6)	DECIMAL(20,0)	declined	declined	declined
 time	dec	TIME(6)	DECIMAL(20,5)	declined	declined	declined
+time	dec	TIME(6)	DECIMAL(7,4)	declined	declined	declined
 time	ntz	TIME(0)	TIMESTAMP_NTZ	fused	fused	fused
 time	ntz	TIME(3)	TIMESTAMP_NTZ	fused	fused	fused
 time	ntz	TIME(6)	TIMESTAMP_NTZ	fused	fused	fused
@@ -278,14 +317,17 @@ ym	dec	INTERVAL YEAR	DECIMAL(10,2)	declined	declined	declined
 ym	dec	INTERVAL YEAR	DECIMAL(30,4)	declined	declined	declined
 ym	dec	INTERVAL YEAR	DECIMAL(20,0)	declined	declined	declined
 ym	dec	INTERVAL YEAR	DECIMAL(20,5)	declined	declined	declined
+ym	dec	INTERVAL YEAR	DECIMAL(7,4)	declined	declined	declined
 ym	dec	INTERVAL YEAR TO MONTH	DECIMAL(10,2)	declined	declined	declined
 ym	dec	INTERVAL YEAR TO MONTH	DECIMAL(30,4)	declined	declined	declined
 ym	dec	INTERVAL YEAR TO MONTH	DECIMAL(20,0)	declined	declined	declined
 ym	dec	INTERVAL YEAR TO MONTH	DECIMAL(20,5)	declined	declined	declined
+ym	dec	INTERVAL YEAR TO MONTH	DECIMAL(7,4)	declined	declined	declined
 ym	dec	INTERVAL MONTH	DECIMAL(10,2)	declined	declined	declined
 ym	dec	INTERVAL MONTH	DECIMAL(30,4)	declined	declined	declined
 ym	dec	INTERVAL MONTH	DECIMAL(20,0)	declined	declined	declined
 ym	dec	INTERVAL MONTH	DECIMAL(20,5)	declined	declined	declined
+ym	dec	INTERVAL MONTH	DECIMAL(7,4)	declined	declined	declined
 ym	ym	INTERVAL YEAR	INTERVAL YEAR TO MONTH	fused	fused	fused
 ym	ym	INTERVAL YEAR	INTERVAL MONTH	fused	fused	fused
 ym	ym	INTERVAL YEAR TO MONTH	INTERVAL YEAR	fused	fused	fused
@@ -336,42 +378,52 @@ dt	dec	INTERVAL DAY	DECIMAL(10,2)	declined	declined	declined
 dt	dec	INTERVAL DAY	DECIMAL(30,4)	declined	declined	declined
 dt	dec	INTERVAL DAY	DECIMAL(20,0)	declined	declined	declined
 dt	dec	INTERVAL DAY	DECIMAL(20,5)	declined	declined	declined
+dt	dec	INTERVAL DAY	DECIMAL(7,4)	declined	declined	declined
 dt	dec	INTERVAL DAY TO HOUR	DECIMAL(10,2)	declined	declined	declined
 dt	dec	INTERVAL DAY TO HOUR	DECIMAL(30,4)	declined	declined	declined
 dt	dec	INTERVAL DAY TO HOUR	DECIMAL(20,0)	declined	declined	declined
 dt	dec	INTERVAL DAY TO HOUR	DECIMAL(20,5)	declined	declined	declined
+dt	dec	INTERVAL DAY TO HOUR	DECIMAL(7,4)	declined	declined	declined
 dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(10,2)	declined	declined	declined
 dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(30,4)	declined	declined	declined
 dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(20,0)	declined	declined	declined
 dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(20,5)	declined	declined	declined
+dt	dec	INTERVAL DAY TO MINUTE	DECIMAL(7,4)	declined	declined	declined
 dt	dec	INTERVAL DAY TO SECOND	DECIMAL(10,2)	declined	declined	declined
 dt	dec	INTERVAL DAY TO SECOND	DECIMAL(30,4)	declined	declined	declined
 dt	dec	INTERVAL DAY TO SECOND	DECIMAL(20,0)	declined	declined	declined
 dt	dec	INTERVAL DAY TO SECOND	DECIMAL(20,5)	declined	declined	declined
+dt	dec	INTERVAL DAY TO SECOND	DECIMAL(7,4)	declined	declined	declined
 dt	dec	INTERVAL HOUR	DECIMAL(10,2)	declined	declined	declined
 dt	dec	INTERVAL HOUR	DECIMAL(30,4)	declined	declined	declined
 dt	dec	INTERVAL HOUR	DECIMAL(20,0)	declined	declined	declined
 dt	dec	INTERVAL HOUR	DECIMAL(20,5)	declined	declined	declined
+dt	dec	INTERVAL HOUR	DECIMAL(7,4)	declined	declined	declined
 dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(10,2)	declined	declined	declined
 dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(30,4)	declined	declined	declined
 dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(20,0)	declined	declined	declined
 dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(20,5)	declined	declined	declined
+dt	dec	INTERVAL HOUR TO MINUTE	DECIMAL(7,4)	declined	declined	declined
 dt	dec	INTERVAL HOUR TO SECOND	DECIMAL(10,2)	declined	declined	declined
 dt	dec	INTERVAL HOUR TO SECOND	DECIMAL(30,4)	declined	declined	declined
 dt	dec	INTERVAL HOUR TO SECOND	DECIMAL(20,0)	declined	declined	declined
 dt	dec	INTERVAL HOUR TO SECOND	DECIMAL(20,5)	declined	declined	declined
+dt	dec	INTERVAL HOUR TO SECOND	DECIMAL(7,4)	declined	declined	declined
 dt	dec	INTERVAL MINUTE	DECIMAL(10,2)	declined	declined	declined
 dt	dec	INTERVAL MINUTE	DECIMAL(30,4)	declined	declined	declined
 dt	dec	INTERVAL MINUTE	DECIMAL(20,0)	declined	declined	declined
 dt	dec	INTERVAL MINUTE	DECIMAL(20,5)	declined	declined	declined
+dt	dec	INTERVAL MINUTE	DECIMAL(7,4)	declined	declined	declined
 dt	dec	INTERVAL MINUTE TO SECOND	DECIMAL(10,2)	declined	declined	declined
 dt	dec	INTERVAL MINUTE TO SECOND	DECIMAL(30,4)	declined	declined	declined
 dt	dec	INTERVAL MINUTE TO SECOND	DECIMAL(20,0)	declined	declined	declined
 dt	dec	INTERVAL MINUTE TO SECOND	DECIMAL(20,5)	declined	declined	declined
+dt	dec	INTERVAL MINUTE TO SECOND	DECIMAL(7,4)	declined	declined	declined
 dt	dec	INTERVAL SECOND	DECIMAL(10,2)	declined	declined	declined
 dt	dec	INTERVAL SECOND	DECIMAL(30,4)	declined	declined	declined
 dt	dec	INTERVAL SECOND	DECIMAL(20,0)	declined	declined	declined
 dt	dec	INTERVAL SECOND	DECIMAL(20,5)	declined	declined	declined
+dt	dec	INTERVAL SECOND	DECIMAL(7,4)	declined	declined	declined
 dt	dt	INTERVAL DAY	INTERVAL DAY TO HOUR	declined	declined	declined
 dt	dt	INTERVAL DAY	INTERVAL DAY TO MINUTE	declined	declined	declined
 dt	dt	INTERVAL DAY	INTERVAL DAY TO SECOND	fused	fused	fused
