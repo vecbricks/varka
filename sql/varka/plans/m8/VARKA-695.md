@@ -397,7 +397,52 @@ Start from `origin/master` once #1839 is merged; if it is not, branch from
 
 ## 9. Outcome
 
-Not built yet.
+Step 2 is built on `varka-695-step2` in the four commits of section 8, and its readings are in
+`results/VARKA-695-step2.txt`.
+
+- Commit 1 prints each probe's setup and its shapes' five phase times, and their sums in the
+  suite's `VARKA-AUDIT-PROBE` line; both workflows print those lines. The census's widths do not
+  move. On the laptop pinned to four cores `o`, the largest setup, is 36 s, and each probe's
+  second phase is 33 to 39% of its two measured phases.
+- Commit 2 adds `-Dvarka.audit.phases=ragged` and `-Dvarka.widthAudit.forcedPhases`; commit 3 adds
+  `-Dvarka.audit.shard=k/n`, `-Dvarka.widthAudit.shards`, `mergeShards` and the two unit tests of
+  section 5.1.
+- Identity check 1 read `differ`: a forced 128-bit probe at the ragged phase alone loses
+  `not supported: arity=1 op=cast#513/4 vlen1=2 etype2=byte ismask=0` from `CAST(y1 AS FLOAT)`,
+  and reorders two lines of `d2 - d`. Identity check 2 read `differ` on the same shape and line.
+- A control regeneration at the defaults on the same commit read `same`, and a check-mode run at
+  the defaults passed the census check, so the loss belongs to the two treatments and not to a
+  flaky line: for that shape the census's premise - its lines do not depend on what ran before it
+  in its JVM - does not hold.
+- By section 6's rule the defaults are `forcedPhases = both` and `shards = 1`, so the census's
+  widths are byte-identical to the committed file and only its description moves (identity check
+  4): the sentence on each phase, appended at the end; the one-JVM sentence is what `shards = 1`
+  already said, so it is unchanged. The row's done-when is not met by step 2's defaults: the
+  slowest JVM stays at step 1's readings, 479 s on the EPYC 9V74, since neither switch is enabled.
+  The owner decides whether to enable either despite the finding, or to file the census's
+  shape-history dependence as its own row.
+
+Three details of section 3.2's mechanism went differently from the plan, recorded here rather
+than rewritten there: the times line takes three compilation readings, `c1` to `c3`, which are
+what its five numbers need (a `c0` would have no reader); the report line writes each sum as a
+whole number of seconds without a unit (`setup 21`, not `setup 21 s`), while the `took N s` the
+done-when reads is unchanged; and identity check 4's diff is the phase sentence alone, as above.
+
+Section 6.1's predictions, scored:
+
+1. On the laptop's four-core run the second phase is 33 to 39% of each probe, inside the band;
+   compiling is more than half of every phase but the 128-bit second phase, 35%, so the
+   prediction is partly wrong. No runner reading exists until the lead pushes.
+2. `o` is 23 to 36 s, inside the 10 to 40 s band.
+3. Wrong twice: under E a forced 128-bit probe took 299 s against 376 s at the defaults, 79%,
+   above the 55 to 75% band, and identity check 1 read `differ`.
+4. A shards-2 128-bit JVM took 231 to 234 s against 376 s, 61 to 62%, inside the 50 to 65% band;
+   but identity check 2 read `differ`.
+5. Not met at the defaults, which leave the probes as step 1 left them; the runner reading is the
+   lead's after the push.
+
+Check 3a, `shards = 3` and check 3b were not run: checks 1 and 2 had already stopped E and C for
+the default, and no later check could move it, so the UseAVX=2 reference was not taken either.
 
 ## 10. Questions for the owner
 
