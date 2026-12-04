@@ -63,21 +63,21 @@ public final class VarkaKernelRunner {
 
   /**
    * The decline status the evaluator itself reports when an input lane lies outside a bound the
-   * compiler recorded - bit 9, above the kernels' refusal bits ({@code VarkaFusedKernel}, bits 0
-   * to 8), so a log line and the counts by reason tell them apart. Never returned by an emitted
+   * compiler recorded - bit 10, above the kernels' refusal bits ({@code VarkaFusedKernel}, bits 0
+   * to 9), so a log line and the counts by reason tell them apart. Never returned by an emitted
    * kernel.
    */
-  public static final int STATUS_INPUT_BOUND = 1 << 9;
+  public static final int STATUS_INPUT_BOUND = 1 << 10;
 
   /**
    * The decline status the evaluator reports when a derived input met a value its row-engine
-   * definition raises on under ANSI - an unrecognised weekday name - bit 10. The row engine
+   * definition raises on under ANSI - an unrecognised weekday name - bit 11. The row engine
    * recomputes the batch and raises where a non-null date sits beside the name.
    */
-  public static final int STATUS_DERIVED_INPUT = 1 << 10;
+  public static final int STATUS_DERIVED_INPUT = 1 << 11;
 
-  /** The decline status of a batch a test declined through the hooks, bit 11. */
-  public static final int STATUS_FORCED = 1 << 11;
+  /** The decline status of a batch a test declined through the hooks, bit 12. */
+  public static final int STATUS_FORCED = 1 << 12;
 
   /**
    * Whether each batch a kernel serves is run again through its other body and the two compared

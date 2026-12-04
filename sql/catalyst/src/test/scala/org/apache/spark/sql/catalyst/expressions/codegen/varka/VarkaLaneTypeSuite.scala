@@ -128,8 +128,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     // floating (VARKA-343), as is the reinterpretation's (VARKA-345). The wide product and the
     // word constant are on the long lane by their records (VARKA-360).
     assert(everyIntNode.map(_.getClass).toSet + classOf[WidenLane] + classOf[MathUnary] +
-      classOf[MathBinary] + classOf[MathFinish] + classOf[Fma] + classOf[RoundToIntegral] +
-      classOf[RoundToScale] +
+      classOf[MathBinary] + classOf[MathFinish] + classOf[Fma] + classOf[FloatRemainder] +
+      classOf[RoundToIntegral] + classOf[RoundToScale] +
       classOf[CanonicalFloat] +
       classOf[DecimalColumn] + classOf[DecimalWord] + classOf[WidenDecimal] +
       classOf[VarkaVectorIR.InterleaveDecimal] + classOf[ConvertLane] + classOf[ReinterpretLane] +
@@ -522,6 +522,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         // A floating lane's only: refused at both integral lanes, and emitted at DOUBLE below.
         case "MathUnary" => new MathUnary(MathFn.SQRT, c)
         case "Fma" => new Fma(c, l, c)
+        case "FloatRemainder" => new FloatRemainder(c, c)
         case "MathBinary" => new MathBinary(MathFn.POW, c, c)
         case "MathFinish" =>
           new MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT, c, c), c, c, c)
@@ -573,8 +574,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     }
     val atLong = buildable.filter(_._1 == LaneType.LONG).map(_._2).toSet
     val atInt = buildable.filter(_._1 == LaneType.INT).map(_._2).toSet
-    assert(atInt + "MathUnary" + "MathBinary" + "MathFinish" + "Fma" + "RoundToIntegral" +
-      "RoundToScale" +
+    assert(atInt + "MathUnary" + "MathBinary" + "MathFinish" + "Fma" + "FloatRemainder" +
+      "RoundToIntegral" + "RoundToScale" +
       "CanonicalFloat" ===
       types.map(_.getSimpleName).toSet - "DecimalWord" - "WideMul" - "WordConst" - "PairMul",
       "every integral node type is emittable at INT but the decimal word, the wide product, " +
@@ -608,7 +609,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     // and overflow check's shapes at DOUBLE (VARKA-489).
     Seq[VarkaVectorIR](sqrt, new Fma(fd, fd, new ColumnRef(1, LaneType.DOUBLE)), pow, finish,
       new RoundToIntegral(RoundMode.RINT, fd), CanonicalFloat.of(fd),
-      new RoundToScale(ScaleMode.HALF_UP, 2, fd, ScaleOut.DOUBLE))
+      new RoundToScale(ScaleMode.HALF_UP, 2, fd, ScaleOut.DOUBLE),
+      new FloatRemainder(fd, new ColumnRef(1, LaneType.DOUBLE)))
       .foreach { n =>
         VarkaNodePropsSuite.assertValidityShape(n)
         VarkaNodePropsSuite.assertOverflowCheckShape(n)
