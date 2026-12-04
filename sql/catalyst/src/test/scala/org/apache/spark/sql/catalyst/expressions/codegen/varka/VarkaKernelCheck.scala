@@ -129,6 +129,13 @@ object VarkaKernelCheck {
     VarkaKernelChecks.runAndCompareLongStatus(context, className, bytes, roots.asJava,
       numInputs, lits, batch.toJava, declineAllowed)
 
+  /** [[VarkaKernelChecks.runAndCompareLongStatus]] for a kernel that may hold both lanes. */
+  def runAndCompareLongStatus(context: String, className: String, bytes: Array[Byte],
+      roots: Seq[VarkaVectorIR], numInputs: Int, lits: Array[Long], intLits: Array[Int],
+      batch: LongBatch, declineAllowed: Boolean): Int =
+    VarkaKernelChecks.runAndCompareLongStatus(context, className, bytes, roots.asJava,
+      numInputs, lits, intLits, batch.toJava, declineAllowed)
+
   /** [[VarkaKernelChecks.runOwnBodyLong]]. */
   // scalastyle:off argcount
   def runOwnBodyLong(context: String, className: String, bytes: Array[Byte],
