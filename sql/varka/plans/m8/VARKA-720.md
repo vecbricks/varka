@@ -80,4 +80,20 @@ Plan-only until the owner picks a candidate; then one change: the filter, its te
 
 ## 9. Outcome
 
-Filed, nothing built.
+Step 1 built on `varka-720-configs` (4 December 2026), by the owner's choice of "both": the
+explicit input now, the derived default later.
+
+- `.github/workflows/varka-option-matrix.yml` gains the input `configs`, blank by default, and
+  the plan step hands it to `dev/varka_matrix_scope.py target/varka-bins/plan.json --configs`.
+- `dev/varka_matrix_scope.py` gains that mode: it keeps each bin's `units` whose configuration is
+  named, drops a bin left with none, and counts the units it dropped in its summary line. A blank
+  list leaves the plan alone, and a list that would leave no bin at all keeps the whole plan and
+  warns, as the scope's fallback does - a run of zero bins would be green and cover nothing.
+- Tests: `varka_matrix_scope.py --selftest` covers a named configuration keeping its units and
+  dropping the others, a blank list changing nothing, and a list that would empty the plan
+  keeping it; `dev/varka_bin_units_test.py` holds the workflow to declaring the input with a
+  blank default and passing it to the step.
+
+Owed, step 2: the dispatchers (`~/varka-ops/matrix-vb.sh`, `fork-matrix-queue.sh`) pass a derived
+list - the configurations the changed files' options reach - only once the mapping from a changed
+file to its options is validated against a full run, which is the admission check of section 2(b).
