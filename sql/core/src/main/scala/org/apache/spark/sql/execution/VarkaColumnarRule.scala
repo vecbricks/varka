@@ -22,13 +22,16 @@ import scala.jdk.OptionConverters._
 
 import org.apache.spark.internal.Logging
 import org.apache.spark.internal.LogKeys.{DESCRIPTION, REASON}
-import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeSeq, BindReferences, Expression, NamedExpression}
+import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeSeq, BindReferences, Expression, Literal, NamedExpression}
+import org.apache.spark.sql.catalyst.expressions.aggregate.{AggregateExpression, Count, Partial}
 import org.apache.spark.sql.catalyst.expressions.codegen.{PartialVarkaProjection, VarkaExpressionCompiler,
   VarkaOutputSpec}
 import org.apache.spark.sql.catalyst.rules.Rule
 import org.apache.spark.sql.execution.adaptive.{QueryStageExec, TableCacheQueryStageExec}
+import org.apache.spark.sql.execution.aggregate.BaseAggregateExec
 import org.apache.spark.sql.execution.columnar.{ArrowCachedBatchSerializer, InMemoryTableScanExec}
 import org.apache.spark.sql.internal.SQLConf
+import org.apache.spark.sql.types.LongType
 import org.apache.spark.sql.vectorized.ArrowColumnVector
 
 /**
@@ -47,6 +50,9 @@ import org.apache.spark.sql.vectorized.ArrowColumnVector
  * consumes the selection bitmap at the row boundary, no compaction). Predicate eligibility is
  * per conjunct: the compilable conjuncts of the `AND` spine fuse into the mask kernel and the
  * rest stay in a row `FilterExec` above the Varka node - see [[rewriteFilter]].
+ *
+ * An ungrouped `count(*)` over a row filter node becomes a [[VarkaFilterCountExec]] when
+ * `spark.sql.codegen.varka.fusedCount.enabled` is set.
  *
  * The rewrite happens in two stages, on either side of the transition insertion that
  * [[ApplyColumnarRulesAndInsertTransitions]] does between them, because which of the two Varka
@@ -167,6 +173,17 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
               .getOrElse(filter)
           } else {
             filter
+          }
+        // An ungrouped count(*) straight over a fused filter: the partial aggregate would only
+        // count the rows the filter converts for it, and the filter's kernel has the count
+        // already, as its selection bitmap's set bits. See `VarkaFilterCountExec`.
+        case agg: BaseAggregateExec
+            if SQLConf.get.varkaFusedCountEnabled && isPartialCountStar(agg) =>
+          countedFilter(agg.child) match {
+            case Some(filter) =>
+              VarkaFilterCountExec(filter.condition, agg.resultExpressions, filter.child,
+                Partial, filter.wholeCondition, filter.sessionEmit)
+            case None => agg
           }
       }
     } else {
@@ -344,6 +361,37 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
       case _ => false
     }
   }
+
+  /**
+   * Whether `agg` is the partial phase of one ungrouped `count(*)` and nothing else: no grouping,
+   * no `DISTINCT`, no `FILTER` clause, no second aggregate, not streaming. The literal under
+   * `Count` is what the analyzer makes of `*`, and of `count(1)`; a `count(NULL)` counts nothing
+   * and a `count(col)` skips the column's nulls, so neither is the number of rows.
+   */
+  private def isPartialCountStar(agg: BaseAggregateExec): Boolean =
+    !agg.isStreaming && agg.groupingExpressions.isEmpty &&
+      agg.requiredChildDistributionExpressions.isEmpty &&
+      agg.initialInputBufferOffset == 0 &&
+      (agg.aggregateExpressions match {
+        case Seq(AggregateExpression(
+            Count(Seq(Literal(value, _))), Partial, false, None, _)) =>
+          value != null && agg.resultExpressions.size == 1 &&
+            agg.resultExpressions.head.dataType == LongType
+        case _ => false
+      })
+
+  /**
+   * The row filter node whose selected rows `child` hands an aggregate unchanged: the node
+   * itself, or the node under the empty projection Spark plans between a filter and an
+   * aggregate that reads no column. A projection with entries may compute, and may raise, so it
+   * is not looked through.
+   */
+  private def countedFilter(child: SparkPlan): Option[VarkaFilterColumnarToRowExec] =
+    child match {
+      case filter: VarkaFilterColumnarToRowExec => Some(filter)
+      case ProjectExec(Seq(), filter: VarkaFilterColumnarToRowExec) => Some(filter)
+      case _ => None
+    }
 
   /**
    * Whether the child can actually feed the mask kernel Arrow batches, as far as the plan can

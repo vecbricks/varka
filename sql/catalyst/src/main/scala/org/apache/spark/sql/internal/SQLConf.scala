@@ -3650,6 +3650,21 @@ object SQLConf {
     .booleanConf
     .createWithDefault(true)
 
+  val VARKA_FUSED_COUNT_ENABLED = buildConf("spark.sql.codegen.varka.fusedCount.enabled")
+    .internal()
+    .doc("When true, an ungrouped count(*) directly over a filter Varka fuses whole takes" +
+      " each batch's count from the filter kernel's selection bitmap, in a" +
+      " VarkaFilterCount node in place of the partial aggregate, and no selected row is" +
+      " converted for Spark's aggregate to count. The final aggregate is Spark's. A" +
+      " count(col), a DISTINCT, a grouping, a second aggregate, a filter with a residual" +
+      " conjunct and a count over a bare scan plan as they do with it false.")
+    .version("5.0.0")
+    // Chooses which of two equal-answer plans counts the rows; nothing a view body
+    // resolves to.
+    .withBindingPolicy(ConfigBindingPolicy.NOT_APPLICABLE)
+    .booleanConf
+    .createWithDefault(false)
+
   // The kill switch of one Varka expression family (VARKA-318), one entry per VarkaFamily: false
   // keeps every expression the family covers on Spark's row engine while the rest of a projection
   // or filter still fuses. The key and the coverage are the enum's, which every message about the
@@ -10717,6 +10732,8 @@ class SQLConf extends Serializable with Logging with SqlApiConf {
   def varkaDeclineTwoLaneConditions: Option[Boolean] = getConf(VARKA_DECLINE_TWO_LANE_CONDITIONS)
 
   def varkaWarmupEnabled: Boolean = getConf(VARKA_WARMUP_ENABLED)
+
+  def varkaFusedCountEnabled: Boolean = getConf(VARKA_FUSED_COUNT_ENABLED)
 
   /** Whether this session leaves the Varka expression family `family` on (VARKA-318). */
   def varkaFamilyEnabled(family: VarkaFamily): Boolean = getConf(VARKA_FAMILY_SWITCHES(family))
