@@ -250,6 +250,7 @@ public final class VarkaDecimalCastTableSuite {
     assertEquals(Overflow.WRAP, VarkaNodeCompiler.overflowOf(modes.LEGACY()));
   }
 
+  @Test
   @DisplayName("every unscaled value is exact in the target up to the two precisions the "
       + "floating casts divide at, and not one digit past them")
   void exactFloatingPrecisions() {
