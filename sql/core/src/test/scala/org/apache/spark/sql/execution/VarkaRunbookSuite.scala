@@ -45,6 +45,16 @@ import org.apache.spark.sql.internal.SQLConf
  */
 class VarkaRunbookSuite extends QueryTest with VarkaSharedSessions with VarkaTestWatchdog {
 
+  /**
+   * `VarkaFallbackReasons.rendered` reads the SQL UI's store after the query returns, and the
+   * store writes asynchronously by default: a finished execution's stage-metric cleanup can then
+   * delete the checked execution's task metrics, so the reason is missing from the store (row
+   * 643; the mechanism is in `VarkaFallbackReasonSuite`'s comment). This suite runs the same
+   * expected-then-checked sequence, so it pins the writes to the listener thread as that one does.
+   */
+  override protected def sparkConf = super.sparkConf
+    .set(org.apache.spark.internal.config.Status.ASYNC_TRACKING_ENABLED, false)
+
   private val out = new File("target/varka-runbook")
 
   private val farOffset = "SELECT year(date_add(d, off)) AS y FROM varka_dates_far_offset"
