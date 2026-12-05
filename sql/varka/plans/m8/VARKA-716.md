@@ -107,9 +107,9 @@ None: this row is about answers, not speed.
 
 | part | where | what | waits on | builder |
 |---|---|---|---|---|
-| 716a | fork branch `varka-716-port-repeat-diag` | the repeat and its reading | nothing | the lead |
-| 716b | Varka, `varka-716b-diagnostics`, master | the differential records a failure's evidence (3.1b), about 150 lines | 716a's two runs | Sonnet-class |
-| 716c | planned in 9 from what 716b catches | the fix | 716b | to be decided |
+| 716a | fork branch `varka-716-port-repeat-diag` | the repeat and its reading. *Never merged: a diagnostic branch (checked 5 December 2026).* | nothing | the lead |
+| 716b | Varka, `varka-716b-diagnostics`, master | the differential records a failure's evidence (3.1b), about 150 lines. *Merged as #1897 (`9ca6b57ca20`).* | 716a's two runs | Sonnet-class |
+| 716c | planned in 9 from what 716b catches | the fix. *Not on master (checked 5 December 2026).* | 716b | to be decided |
 
 357b6 and 358f5 are held until this row names the cause: the owner's word of 30 November 2026,
 asked whether two unexplained failures are enough to hold them, was "Hold".
