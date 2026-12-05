@@ -144,6 +144,14 @@ final class VarkaDecimalCastCompiler {
       + "two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal "
       + "load, the division's sign and the guards would run the Vector API's Java fallback";
 
+  /**
+   * Why a floating value's cast into a decimal declines at two long lanes on x86: it loads no
+   * decimal and divides nothing, so its own operations are named.
+   */
+  static final String FLOATING_TWO_LANE_REASON = "a floating value cast to a decimal on an x86 "
+      + "host whose 64-bit species have two lanes or fewer: C2 lowers no long-lane mask, so the "
+      + "rounding's sign blend and the band's compares would run the Vector API's Java fallback";
+
   static final String FLOATING_EXACT_REASON = "a decimal cast to DOUBLE past 15 digits or "
       + "to FLOAT past 7, at a scale of 1 or more: the unscaled value is not exact in the "
       + "target, so one division rounds twice; the exact arm is row 366 of m9/PLAN.md";
@@ -346,13 +354,13 @@ final class VarkaDecimalCastCompiler {
    */
   static Optional<Scaled> intoDecimal(Cast c, DecimalType to, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
+    DataType from = c.child().dataType();
     if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_REASON, c);
+      return sink.decline(isFloating(from) ? FLOATING_TWO_LANE_REASON : TWO_LANE_REASON, c);
     }
     // LEGACY's null on overflow is TRY's: both are changePrecision with nullOnOverflow.
     Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode()) == Overflow.FAIL
         ? Overflow.FAIL : Overflow.NULL;
-    DataType from = c.child().dataType();
     if (from instanceof DecimalType) {
       return VarkaDecimalCompiler.value(c.child(), inputs, literals, sink)
           .map(x -> rescaled(x, to, mode, sink));
@@ -477,7 +485,11 @@ final class VarkaDecimalCastCompiler {
     return integralOperand(c, lane.get(), inputs, literals, sink).map(IsNotNull::new);
   }
 
-  /** Whether a cast from an integral type or {@code BOOLEAN} into {@code to} can overflow. */
+  /**
+   * Whether a cast from an integral type, {@code BOOLEAN}, {@code DOUBLE} or {@code FLOAT} into
+   * {@code to} can overflow. A floating value always can, being NaN, infinite or past any
+   * precision.
+   */
   static boolean sourceCanOverflow(DataType from, DecimalType to) {
     // A floating value can be NaN, infinite or past any precision.
     if (isFloating(from)) {

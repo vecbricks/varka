@@ -315,6 +315,12 @@ guard and the keep blend.
 
 `FLOAT` widens first. The result is 350's `Scaled` value and 157's store.
 
+*[Outcome, 5 December 2026.]* The lowering converts by the `2^52` form
+(`bits(t + 2^52) - bits(2^52)`, exact for `0 <= t <= 2^52`) rather than 343's `D2L`, which
+corrects this section: the integral arm covers `a < 2^52`, and the band is a non-integral `a` in
+`[L_s, 10^(p - s))` and any `a` in `[2^52, 10^(p - s))`, so `[2^52, 2^53)` declines rather than
+fusing. Section 10's outcome records the built form.
+
 ### 2.5 The floating remainder
 
 Over `ax = |x|`, `ay = |y|`, with `x`'s sign bit `sx`:
@@ -1591,7 +1597,9 @@ in both orders the cast declines at two long lanes, and the benchmark rule of st
    band test expects a kernel. One test more,
    written here: "at the two-lane refusal the cast declines and answers as Spark does", which
    sets the same key to `"true"` and checks `CAST(x AS DECIMAL(10, 2))` over the suite's double
-   column in the suite's three modes, the answers only.
+   column in the suite's three modes, the answers only. *[Outcome, 5 December 2026.]* Neither the
+   wrap nor the sixth test was added: the five written tests pass as written, and the shared
+   sessions pin the key to `false`.
 3. `VT/VarkaCanonicalIr.java`: `1a7e5cd2ca6`'s hunk (the `UNSCALED<p>` parse).
 4. `VT/VarkaGuardSpecs.java` (`inBand((RoundToScale) node, ...)`), `VT/VarkaReference.java` (the
    `UNSCALED` arm). Added here: a `VT/VarkaReproductionSuite.java` entry
@@ -1599,16 +1607,17 @@ in both orders the cast declines at two long lanes, and the benchmark rule of st
    new ColumnRef(0, LaneType.DOUBLE), VarkaVectorIR.ScaleOut.UNSCALED, 10),` (the round trip
    `1a7e5cd2ca6` exists for), and a `ST/VarkaEmitterBudgetSuite.scala` row
    `(new RoundToScale(ScaleMode.HALF_UP, 2, dc, ScaleOut.UNSCALED, 10), 1, 0, VarkaMatrix.base),`.
-5. `B/VarkaFloatingBaselineBenchmark.java` (e8): the cast section takes
-   `declinesLongConditions ? Fusion.NONE : Fusion.WHOLE`, and the javadoc's sentence on row 346
-   says the cast is fused since 346c, except at the two-lane refusal.
+5. *[Outcome, 5 December 2026: withdrawn.]* `B/VarkaFloatingBaselineBenchmark.java` (e8) stays
+   as it is: the cast's `DOUBLE`/`FLOAT` output root still declines until 348b's decimal values,
+   so its cast section stays `Fusion.NONE` and its javadoc is unchanged. Only the `BIGINT`-read
+   coverage rows fuse.
 6. The tests e10 lists: an assertion that a `DOUBLE` or `FLOAT` source into a decimal of 18
    digits or fewer declines "row 346's" becomes the fused form beside it in the same test (as
    350a1b's sheet did for the integral source); one at more than 18 digits asserts
    "row 364's above 18 digits".
-7. `ST/VarkaCoverageSuite.scala`: the branch's two rows read through `BIGINT`, and two more as
-   outputs (11.3 decision 6), `CAST(x AS DECIMAL(10, 2))` and `CAST(f AS DECIMAL(9, 1))`, each
-   with the same `domain` string as its `BIGINT` row.
+7. `ST/VarkaCoverageSuite.scala`: the branch's two rows read through `BIGINT`. *[Outcome,
+   5 December 2026.]* The two output rows were not added: a decimal output root still declines
+   until 348b, so only the `BIGINT`-read rows fuse.
    *[E1 rework, 28 November 2026.]* These rows carry the band's guard, `ROUNDING_BAND`: if
    `grep -c '"ROUNDING_BAND"' ST/VarkaCoverageSuite.scala` prints `0` (346b1b not merged yet),
    add `"ROUNDING_BAND"` to the set of guards the rows carry (the test "every row whose kernel

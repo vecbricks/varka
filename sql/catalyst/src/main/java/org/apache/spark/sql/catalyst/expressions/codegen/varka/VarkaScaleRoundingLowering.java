@@ -67,11 +67,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Sca
  * kinds.
  *
  * <p><b>The cast's unscaled value</b> ({@link ScaleOut#UNSCALED}, {@code VARKA-346.md} 2.4) is
- * the {@code HALF_UP} test's {@code n} on the long lane. Below {@code L_s}, {@code n < 2^50}; an
- * integral {@code a} below {@code 2^52} is its own shortest decimal, so its value is
- * {@code a * 10^s}. Both conversions to a long are exact by the {@code 2^52} form,
- * {@code bits(t + 2^52) - bits(2^52)} for an integral {@code 0 <= t < 2^52}, whose sum is exact
- * and whose mantissa field is {@code t}. Every choice between the arms is a compare of
+ * the {@code HALF_UP} test's {@code n} on the long lane. Below {@code L_s}, {@code n <= 2^52}
+ * (at scale 0, where {@code L_0 = 2^52}, the half-up step reaches {@code 2^52}); an integral
+ * {@code a} below {@code 2^52} is its own shortest decimal, so its value is {@code a * 10^s}.
+ * Both conversions to a long are exact by the {@code 2^52} form,
+ * {@code bits(t + 2^52) - bits(2^52)} for an integral {@code 0 <= t <= 2^52}, whose sum is exact
+ * and whose mantissa field is {@code t}; the {@code t = 2^52} endpoint is {@code bits(2^53)}.
+ * Every choice between the arms is a compare of
  * {@code bits(a)} on the long lane, where the order of non-negative doubles is the order of
  * their bits and a NaN's bits lie above the infinity's: so a NaN, an infinity and every
  * {@code a >= 10^(p - s)} select the overflow value {@code 10^p} positively, never a computed
@@ -225,9 +227,10 @@ final class VarkaScaleRoundingLowering {
     };
     return switch (n.out()) {
       case DOUBLE -> 1 + test + 9 + (hasBand(n.scale()) ? 5 : 0);
-      // The two conversions (add, two reinterpretations, xor each), the multiply, three
-      // compares and three blends, the sign's negation; the band's compares and rint.
-      case UNSCALED -> 1 + test + 18 + (hasBand(n) ? 6 : 0);
+      // The two conversions (add, reinterpret and subtract each: 6), the multiply (1), the two
+      // magnitude-bit compares (3 each), the sign's negation (1), the sign's reinterpret and
+      // compare (2) and three blends (3); then the band's compares and rint.
+      case UNSCALED -> 1 + test + 19 + (hasBand(n) ? 6 : 0);
     };
   }
 
@@ -349,9 +352,10 @@ final class VarkaScaleRoundingLowering {
   }
 
   /**
-   * {@code [t] -> [(long) t]} for an integral {@code 0 <= t < 2^52}:
+   * {@code [t] -> [(long) t]} for an integral {@code 0 <= t <= 2^52}:
    * {@code bits(t + 2^52) - bits(2^52)}, exact there, since the sum lies in
-   * {@code [2^52, 2^53)}, whose mantissa field counts units; any other lane is left to a blend.
+   * {@code [2^52, 2^53]}, whose mantissa field counts units (the endpoint is {@code bits(2^53)});
+   * any other lane is left to a blend.
    */
   private static void emitToLong(CodeBuilder cb) {
     cb.loadConstant(TWO_52);

@@ -410,6 +410,11 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new RoundToScale(ScaleMode.HALF_EVEN, 2, dc, ScaleOut.DOUBLE), 1, 0, VarkaMatrix.base),
       (new RoundToScale(ScaleMode.DOWN, 2, dc, ScaleOut.DOUBLE), 1, 0, VarkaMatrix.base),
       (new RoundToScale(ScaleMode.HALF_UP, 0, dc, ScaleOut.DOUBLE), 1, 0, VarkaMatrix.base),
+      // The cast's unscaled output, without a band at (10, 2) and with one at (18, 2).
+      (new RoundToScale(ScaleMode.HALF_UP, 2, dc, ScaleOut.UNSCALED, 10), 1, 0,
+        VarkaMatrix.base),
+      (new RoundToScale(ScaleMode.HALF_UP, 2, dc, ScaleOut.UNSCALED, 18), 1, 0,
+        VarkaMatrix.base),
       (new IntArith(IntOp.DIV, Overflow.WRAP, dc, dc1), 2, 0, VarkaMatrix.base),
       (new IntArith(IntOp.DIV, Overflow.NULL, dc, dc1), 2, 0, VarkaMatrix.base),
       (new IntArith(IntOp.DIV, Overflow.FAIL, dc, dc1), 2, 0, VarkaMatrix.base),
