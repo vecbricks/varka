@@ -95,10 +95,11 @@ import org.apache.spark.sql.types.DecimalType;
  *   <li><b>from {@code DOUBLE} and {@code FLOAT}</b> (VARKA-346, part 346c): a
  *       {@link RoundToScale} with the unscaled output, {@code HALF_UP} of the double's shortest
  *       decimal at {@code S}, Spark's {@code changePrecision(Decimal(d))}, a float widened
- *       first as Spark's {@code (double) c} is; behind the guard of {@code |v| <= 10^P - 1},
- *       which also catches the node's {@code 10^P} for NaN, the infinities and every
- *       {@code |d| >= 10^(P - S)}. Spark answers NaN and the infinities null in every mode, so
- *       under ANSI a batch holding one declines to the row engine, which answers it.
+ *       first as Spark's {@code (double) c} is; the operand behind a nulling guard of
+ *       {@code |d| <= Double.MAX_VALUE}, which answers NaN and the infinities null in every
+ *       mode, as Spark does, and the unscaled value behind the guard of {@code |v| <= 10^P - 1},
+ *       which catches the node's {@code 10^P} for every {@code |d| >= 10^(P - S)}: a null under
+ *       LEGACY and TRY and a declined batch under ANSI, where Spark raises.
  * </ul>
  *
  * <p>A guard into a decimal fails under ANSI, where Spark raises
@@ -374,7 +375,8 @@ final class VarkaDecimalCastCompiler {
     }
     if (isFloating(from)) {
       return floatingOperand(c, inputs, literals, sink).map(x -> new Scaled(guardDigits(
-          new RoundToScale(ScaleMode.HALF_UP, to.scale(), x, ScaleOut.UNSCALED, to.precision()),
+          new RoundToScale(ScaleMode.HALF_UP, to.scale(), finiteOperand(x), ScaleOut.UNSCALED,
+              to.precision()),
           to.precision(), mode), to));
     }
     LaneType lane = integralLane(from).orElseThrow();
@@ -415,6 +417,19 @@ final class VarkaDecimalCastCompiler {
       }
       return Optional.of(want == LaneType.DOUBLE ? x : new ConvertLane(x, LaneType.DOUBLE));
     });
+  }
+
+  /**
+   * {@code x} with NaN and the infinities nulled in every mode: an IEEE compare against
+   * {@code -Double.MAX_VALUE} or {@code Double.MAX_VALUE} is false for them, so the guard clears
+   * their lanes and the rounding and its digit guard never see them. Spark answers them null in
+   * every mode - its {@code Cast}'s fractional-to-decimal arm catches the
+   * {@code NumberFormatException} of {@code BigDecimal.valueOf} - so under ANSI they must not
+   * reach the digit guard, which would decline the whole batch and lose the fusion on values
+   * Spark answers.
+   */
+  private static VarkaVectorIR finiteOperand(VarkaVectorIR x) {
+    return GuardedRange.floating(x, -Double.MAX_VALUE, Double.MAX_VALUE, Overflow.NULL);
   }
 
   /**

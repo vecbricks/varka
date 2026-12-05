@@ -1701,9 +1701,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("truncate(x, 2)", "DOWN of the shortest decimal", domain = Some(bandDomain(2))),
       // A guarded cast into a decimal is read through BIGINT, as the decimal casts' rows are.
       Row("CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)", "the shortest decimal's HALF_UP integer "
-        + "at scale 2 as the unscaled value, behind the precision check, which nulls NaN, the "
-        + "infinities and an overflow under the legacy mode and TRY and declines them under "
-        + "ANSI", domain = Some("abs(x) <= 99999999.99D")),
+        + "at scale 2 as the unscaled value, behind the operand's nulling guard, which answers "
+        + "NaN and the infinities null in every mode, and the precision check, which nulls an "
+        + "overflow under the legacy mode and TRY and declines it under ANSI",
+        domain = Some("abs(x) <= 99999999.99D")),
       Row("CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)", "the float widened first, as Spark's "
         + "(double) f is", domain = Some("abs(f) < 1.0E8F")))),
     // A floating value as a boolean (VARKA-343 2.5): Spark's x != 0 in every mode, the negation

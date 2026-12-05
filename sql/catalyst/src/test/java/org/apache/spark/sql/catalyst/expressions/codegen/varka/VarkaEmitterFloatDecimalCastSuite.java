@@ -81,8 +81,11 @@ public final class VarkaEmitterFloatDecimalCastSuite {
 
     static Case of(int p, int s) {
       long most = VarkaScaleRoundingLowering.longPower(p) - 1;
-      var node = new RoundToScale(ScaleMode.HALF_UP, s, new ColumnRef(0, LaneType.DOUBLE),
-          ScaleOut.UNSCALED, p);
+      // The compiler's shape: the operand nulled of NaN and the infinities in every mode, then
+      // the unscaled rounding behind the digit guard.
+      var operand = GuardedRange.floating(new ColumnRef(0, LaneType.DOUBLE), -Double.MAX_VALUE,
+          Double.MAX_VALUE, Overflow.NULL);
+      var node = new RoundToScale(ScaleMode.HALF_UP, s, operand, ScaleOut.UNSCALED, p);
       var root = new GuardedRange(node, -most, most, Overflow.NULL);
       var emitted = VarkaEmitterFixtures.emit(List.of(root), 1, 0, VarkaMatrixRuns.BASE);
       Expression cast = new Cast(new BoundReference(0, DataTypes.DoubleType, true),

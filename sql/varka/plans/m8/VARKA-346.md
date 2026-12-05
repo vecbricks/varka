@@ -745,6 +745,20 @@ than it emits; the weight is now conditional, and `VarkaEmitterBudgetSuite`'s re
 `(15, 1)` row. Its class javadoc no longer says scale 0 has no band: the `UNSCALED` answer has
 one from `2^52` to `10^p`.
 
+**The conformance suite's NaN batch (fix round, 5 December 2026).** `VarkaFloatConformanceSuite`'s
+"the cast to DECIMAL" failed in Build and the option matrix at
+`CAST(x AS DECIMAL(10, 2)) (ANSI, value) batch 4 length 7: the kernel declined the batch
+(status 32)`. The batch's live lanes hold `Float.NaN` (`0x7fc00000`, at offsets 4, 6 and 8, the
+others null); Spark answers NaN null in every mode - `Cast`'s fractional-to-decimal arm catches
+the `NumberFormatException` of `BigDecimal.valueOf` - so the check requires an answer, and this
+form declined. Cause (a): the built form left out 2.4's floating nulling guard and
+let the unscaled node map NaN and the infinities to `10^p`, so `VALUE_RANGE`'s `FAIL` under ANSI
+declined the batch instead of nulling the lane. `intoDecimal` now wraps the widened operand in
+`GuardedRange.floating(x, -Double.MAX_VALUE, Double.MAX_VALUE, Overflow.NULL)`, as 2.4
+specifies, so they are nulled before the rounding; only `|d| >= 10^(P - S)` reaches the ANSI
+digit guard. The emitter suite builds the compiler's new shape, and the cast's coverage row says
+NaN and the infinities are null in every mode.
+
 **Generated files.** `dev/varka_regen_generated.sh --all` moves `coverage.json` (2 rows),
 `docs/sql-varka.md`, `casts.tsv` (float and double to `dec` now `2 of 5` forms in all three
 modes), `casts_fused.tsv`, `casts_suites.tsv`, `census.tsv` (the decimal `Cast` row's fused
