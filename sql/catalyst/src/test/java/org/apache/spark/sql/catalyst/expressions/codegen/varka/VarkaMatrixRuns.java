@@ -145,10 +145,12 @@ public final class VarkaMatrixRuns {
    * math port ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh}) is a sequence of
    * Vector API calls in place of a per-lane call: its int lanes add the half-width int species
    * to a 64-bit kernel, and its blends are masks, which box where C2 lowers none (VARKA-636).
+   * The decimal int arm ({@code decimalIntLane}) drives a qualifying condition's kernel at the
+   * int species in place of the long one, a second species in the JVM (VARKA-347 2.3).
    */
   public static final Set<String> C2_OPTIONS = Set.of("lanesOverride", "narrowHalfSpecies",
       "useAVX", "maskFromWord", "uncountedMainLoop", "mathPortSinh", "mathPortCosh",
-      "mathPortTanh");
+      "mathPortTanh", "decimalIntLane");
 
   /** Whether {@code config} sets an option of {@link #C2_OPTIONS}. */
   public static boolean changesC2(String config) {
@@ -281,10 +283,12 @@ public final class VarkaMatrixRuns {
   /**
    * The options of a {@code DecimalColumn} the matrix runs: the decimal load's forms, which every
    * kernel over a 64-bit decimal column reads, so every decimal coverage row reruns under each
-   * (VARKA-347 3 item 3). The column's other option, {@code decimalAbsLanewise}, is read only by
-   * an {@code abs} over its value, and stays out.
+   * (VARKA-347 3 item 3), and the int arm, which the precision-9 condition rows reach. The
+   * column's other option, {@code decimalAbsLanewise}, is read only by an {@code abs} over its
+   * value, and stays out.
    */
-  static final Set<String> DECIMAL_LOAD_FORMS = Set.of("decimalLoad", "decimalCheckShuffleFree");
+  static final Set<String> DECIMAL_LOAD_FORMS =
+      Set.of("decimalLoad", "decimalCheckShuffleFree", "decimalIntLane");
 
   /**
    * Whether {@code option} is one of a node kind's own (it is not {@code drawnInGeneral}) whose
