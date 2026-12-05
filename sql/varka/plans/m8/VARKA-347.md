@@ -957,6 +957,23 @@ So the flag-off path is inert as the plan requires: the regeneration writes noth
 coverage row's emitted bytes move, while the flag-on tests exercise the int lane at every width.
 The decimal suites' 44 and the fuzz suite's 50 are the ones step 3 names.
 
+**Review (5 December 2026, `/code-review high`, one round).** Five findings; three fixed, one
+fixed as a guard, one declined as the sheet decides it:
+- the option's `sql/varka/matrix/option-classes.tsv` row was missing, which
+  `VarkaEmitOptionClassSuite` fails; added as `global`, read by `VarkaDecimalIntArm.java`;
+- `decimalIntLane` belongs in `C2_OPTIONS`, with its `changesC2` line in `VarkaMatrixSuite`:
+  it drives a qualifying kernel at the int species in place of the long one, a second species,
+  unlike the load forms that choose between calls on the same species (11.4 step 2's decision
+  read the load forms only);
+- two tests that assert the defaults' long lane or two-lane refusal ran under the
+  `decimalIntLane=true` matrix configuration and failed: `intLanePlanChoice`'s "without it" arm
+  and `VarkaTwoLaneConditionSuite.admit` now build the flag off explicitly;
+- `qualifies` now memoizes its shared-subtree answers, as `narrow` does;
+- no `withDecimalIntLane` method: 11.4 step 2 says the flag has none.
+
+The `decimalIntLane=true` configuration over the decimal, option, matrix, coverage and two-lane
+suites then passes (`0` failed; the defaults beside it too).
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branches

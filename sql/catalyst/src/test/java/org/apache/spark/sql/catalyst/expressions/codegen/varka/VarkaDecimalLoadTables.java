@@ -589,6 +589,10 @@ abstract class VarkaDecimalLoadTables {
   private static final VarkaEmitOptions INT_LANE =
       VarkaMatrixRuns.BASE.toBuilder().decimalIntLane(true).build();
 
+  /** The matrix's options with the int arm off, whatever configuration the matrix runs. */
+  private static final VarkaEmitOptions NO_INT_LANE =
+      VarkaMatrixRuns.BASE.toBuilder().decimalIntLane(false).build();
+
   @Test
   @DisplayName("under decimalIntLane the plan drives a literal-free condition over decimals of up "
       + "to 9 digits at the int lane, and every other tree at the long lane")
@@ -602,7 +606,7 @@ abstract class VarkaDecimalLoadTables {
     assertEquals(LaneType.INT, VarkaKernelPlan.of(
         List.of(new VarkaVectorIR.BoolOutput(new VarkaVectorIR.NullSafeEqual(d9, d9b))), INT_LANE)
         .drive());
-    assertEquals(LaneType.LONG, VarkaKernelPlan.of(List.of(both), VarkaMatrixRuns.BASE).drive());
+    assertEquals(LaneType.LONG, VarkaKernelPlan.of(List.of(both), NO_INT_LANE).drive());
     // A literal, a wider precision, or a value root keeps the long lane.
     for (VarkaVectorIR other : List.<VarkaVectorIR>of(
         new Compare(CompareOp.LT, d9, new LiteralSlot(0, LaneType.LONG)),

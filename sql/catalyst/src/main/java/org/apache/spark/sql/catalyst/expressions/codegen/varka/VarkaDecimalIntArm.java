@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -66,9 +67,10 @@ final class VarkaDecimalIntArm {
     if (!options.decimalIntLane() || roots.isEmpty()) {
       return roots;
     }
+    var qualified = new IdentityHashMap<VarkaVectorIR, Boolean>();
     for (VarkaVectorIR root : roots) {
       Cond cond = root instanceof BoolOutput b ? b.cond() : root instanceof Cond c ? c : null;
-      if (cond == null || !qualifies(cond)) {
+      if (cond == null || !qualifies(cond, qualified)) {
         return roots;
       }
     }
@@ -80,12 +82,16 @@ final class VarkaDecimalIntArm {
     return List.copyOf(narrowed);
   }
 
-  /** Whether {@code cond} is built only of what the arm narrows. */
-  private static boolean qualifies(Cond cond) {
-    return switch (cond) {
-      case And a -> qualifies(a.left()) && qualifies(a.right());
-      case Or o -> qualifies(o.left()) && qualifies(o.right());
-      case Not n -> qualifies(n.child());
+  /** Whether {@code cond} is built only of what the arm narrows; {@code memo} holds answers. */
+  private static boolean qualifies(Cond cond, Map<VarkaVectorIR, Boolean> memo) {
+    Boolean had = memo.get(cond);
+    if (had != null) {
+      return had;
+    }
+    boolean out = switch (cond) {
+      case And a -> qualifies(a.left(), memo) && qualifies(a.right(), memo);
+      case Or o -> qualifies(o.left(), memo) && qualifies(o.right(), memo);
+      case Not n -> qualifies(n.child(), memo);
       case Compare c -> narrowable(c.left()) && narrowable(c.right());
       case NullSafeEqual e -> narrowable(e.left()) && narrowable(e.right());
       case IsNotNull n -> narrowable(n.child());
@@ -95,6 +101,8 @@ final class VarkaDecimalIntArm {
           VarkaVectorIR.CondConst _, VarkaVectorIR.BoolCompare _, VarkaVectorIR.CondIf _,
           VarkaVectorIR.BoolNullSafeEq _ -> false;
     };
+    memo.put(cond, out);
+    return out;
   }
 
   /** A decimal leaf whose values fit an int, on either lane (so the rewrite is idempotent). */
