@@ -918,7 +918,7 @@ builds. The row's text is the milestone plan's 2.7, bullets 2 and 3, and item 35
    (`VarkaFloatingBaselineBenchmark-jdk25-runner-epyc7763-results.txt` in
    `sql/core/benchmarks/`). Nothing times `/`, the unary forms or the interval forms, and the class
    throws when a section fuses (`VarkaFloatingBaselineBenchmark.java:131-137`), which its
-   comparison and choice sections do once #1065 merges.
+   comparison and choice sections do now that #1065 merged (`2142615f2e7`).
 9. **The conformance suites cancel the arithmetic naming this row.** #1065's
    `VarkaDoubleConformanceSuite` and `VarkaFloatConformanceSuite` cancel the null-handling
    `x + y` and the overflow check (`VarkaTypeConformance.java:172-187`, `:236-261` on its branch)
