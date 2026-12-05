@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalStoreTables.label;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -36,7 +37,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalLowering.PlantedFault;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
@@ -44,6 +48,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WordConst;
 
 /**
  * {@link WideMul} by a constant multiplier (`VARKA-360.md` 3 item 9, 11.5 parts 360b1 and 360b1p),
@@ -280,6 +285,35 @@ public final class VarkaWideMulSuite {
         at(4));
     assertEquals(composite.drive(), lowered.drive());
     assertEquals(composite.refusal(), lowered.refusal());
+  }
+
+  @Test
+  @DisplayName("a product's comparison fits HugeMethodLimit with CSE off: the two words share "
+      + "one network by construction")
+  void oneNetworkWithoutCse() {
+    // VARKA-361.md 10.4: with common-subexpression elimination off, each word of one product,
+    // and each of its repeated uses, re-emitted the whole limb network including the decimal
+    // columns' loads and checks, so `a * b > 0` alone crossed the budget in its masked epilogue
+    // (8122 bytes) and the DECIMAL widening multiply rows declined under `cse=false`. The
+    // lowering now hands the analysis the nodes the two words share (sharedWords), and a body
+    // shares them whatever the CSE setting.
+    var x = new DecimalColumn(0, LaneType.LONG, 9);
+    var y = new DecimalColumn(1, LaneType.LONG, 9);
+    var low = new WideMul(x, y, Word.LOW, false);
+    var high = new WideMul(x, y, Word.HIGH, false);
+    var zero = new WordConst(0);
+    List<VarkaVectorIR> roots = List.of(
+        new BoolOutput(DecimalWords.compare(CompareOp.GT, low, high, zero, zero)));
+    var cseOff = VarkaMatrixRuns.BASE.withCse(false)
+        .withMethodByteBudget(VarkaEmitBudget.HUGE_METHOD_LIMIT);
+    assertFalse(VarkaDecimalLowering.lowerAllAndShared(roots, cseOff, Set.of()).sharedWords()
+        .isEmpty(), "the two words share their limb products");
+    byte[] bytes = VarkaLoopEmitter.emit("VarkaWideMulBudget", roots, 2, 0, null, null, cseOff);
+    var measured = VarkaEmittedClass.measure(bytes);
+    assertTrue(VarkaEmitBudget.overLimits(measured).isEmpty(),
+        () -> "CSE off: " + VarkaEmitBudget.overLimits(measured));
+    assertTrue(VarkaEmitterTestSupport.codeSize(bytes, "epilogueMasked0")
+        < VarkaEmitBudget.HUGE_METHOD_LIMIT, "the masked epilogue fits the budget");
   }
 
   /** The column product {@code x * y} of two long columns (row 361a), both corrections live. */
