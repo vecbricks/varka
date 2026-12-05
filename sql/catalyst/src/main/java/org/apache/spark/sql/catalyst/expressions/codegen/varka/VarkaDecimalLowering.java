@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -119,6 +120,17 @@ final class VarkaDecimalLowering {
   private static final WordConst SIGN = new WordConst(63);
 
   /**
+   * The lowered outputs and the nodes one product's two words share by construction
+   * ({@link #lowerAllAndShared}).
+   */
+  record Lowered(List<VarkaVectorIR> outputs, Set<VarkaVectorIR> sharedWords) {
+    Lowered {
+      outputs = List.copyOf(outputs);
+      sharedWords = Set.copyOf(sharedWords);
+    }
+  }
+
+  /**
    * {@code outputs} with every composite lowered; the list itself where none holds one.
    * {@code options} are the options the kernel is emitted under; row 361's two options read them.
    * {@code faults} is empty on every production path.
@@ -128,6 +140,23 @@ final class VarkaDecimalLowering {
     if (!holdsComposite(outputs)) {
       return outputs;
     }
+    return lowerAllAndShared(outputs, options, faults).outputs();
+  }
+
+  /**
+   * As {@link #lowerAll}, with the nodes the two words of a widening product share. The words are
+   * lowered independently, and only common-subexpression elimination ({@link
+   * VarkaEmitOptions#cse}) makes a body compute their equal nodes once; with it off each word,
+   * and each repeated use of it, re-emits the whole network - the decimal columns it reads
+   * included - which can push a single output's body past the method budget
+   * ({@code VARKA-361.md} 10.4). The emitter shares these nodes whatever the CSE setting
+   * ({@code Analysis.sharedWords}), so one product is one network by construction.
+   */
+  static Lowered lowerAllAndShared(List<VarkaVectorIR> outputs, VarkaEmitOptions options,
+      Set<PlantedFault> faults) {
+    if (!holdsComposite(outputs)) {
+      return new Lowered(outputs, Set.of());
+    }
     Map<VarkaVectorIR, VarkaVectorIR> memo = new HashMap<>();
     List<VarkaVectorIR> lowered = new ArrayList<>(outputs.size());
     boolean changed = false;
@@ -136,7 +165,67 @@ final class VarkaDecimalLowering {
       changed |= !l.equals(root);
       lowered.add(l);
     }
-    return changed ? List.copyOf(lowered) : outputs;
+    List<VarkaVectorIR> result = changed ? List.copyOf(lowered) : outputs;
+    return new Lowered(result, sharedWords(outputs, memo));
+  }
+
+  /**
+   * The nodes the two words of one product share: for every {@link WideMul} both words of which
+   * {@code outputs} holds, the nodes reachable from each word's lowered graph that are equal by
+   * value, less the leaves the emitter never shares ({@code Slots.sharedSlot} excludes the same
+   * ones under CSE). {@code memo} is {@link #lowered}'s, which maps every product of
+   * {@code outputs} to its lowered word. A node a product's words do not share is not in the
+   * set, so a body that holds only one word still emits it.
+   */
+  private static Set<VarkaVectorIR> sharedWords(List<VarkaVectorIR> outputs,
+      Map<VarkaVectorIR, VarkaVectorIR> memo) {
+    Map<List<Object>, Map<Word, WideMul>> products = new HashMap<>();
+    for (VarkaVectorIR root : outputs) {
+      collectProducts(root, products, new HashSet<>());
+    }
+    Set<VarkaVectorIR> shared = new HashSet<>();
+    for (Map<Word, WideMul> words : products.values()) {
+      WideMul lowWord = words.get(Word.LOW);
+      WideMul highWord = words.get(Word.HIGH);
+      if (lowWord == null || highWord == null) {
+        continue;
+      }
+      VarkaVectorIR lo = memo.get(lowWord);
+      VarkaVectorIR hi = memo.get(highWord);
+      if (lo == null || hi == null) {
+        continue;
+      }
+      Set<VarkaVectorIR> loNodes = new HashSet<>();
+      reach(lo, loNodes);
+      Set<VarkaVectorIR> hiNodes = new HashSet<>();
+      reach(hi, hiNodes);
+      loNodes.retainAll(hiNodes);
+      for (VarkaVectorIR node : loNodes) {
+        if (!(node instanceof VarkaVectorIR.LiteralSlot)
+            && !(node instanceof WordConst)
+            && !(node instanceof VarkaVectorIR.NullValue)
+            && !(node instanceof VarkaVectorIR.DecimalWord)) {
+          shared.add(node);
+        }
+      }
+    }
+    return shared;
+  }
+
+  /** Every {@link WideMul} under {@code node}, its two words paired by product. */
+  private static void collectProducts(VarkaVectorIR node,
+      Map<List<Object>, Map<Word, WideMul>> products, Set<VarkaVectorIR> seen) {
+    if (!seen.add(node)) {
+      return;
+    }
+    if (node instanceof WideMul m) {
+      Map<Word, WideMul> words = products.computeIfAbsent(
+          List.of(m.left(), m.right(), m.rightOneLimb()), k -> new EnumMap<>(Word.class));
+      words.put(m.word(), m);
+    }
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      collectProducts(child, products, seen);
+    }
   }
 
   /** Whether a root of {@code outputs} reaches a composite, each shared node visited once. */
