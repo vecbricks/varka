@@ -115,7 +115,9 @@ object VarkaArrowSource {
     override def apply(plan: LogicalPlan): LogicalPlan =
       if (building.get || plan.exists(_.isInstanceOf[Command])) plan else plan transformUp {
         case l: LocalRelation if l.data.nonEmpty && varkaTyped(l) => cached(session, l)
-        case r @ LogicalRelation(_: HadoopFsRelation, _, _, _, _)
+        // The last field is the read mode CHAR/VARCHAR normalization added upstream
+        // (SPARK-62526); the cache is built from the relation whatever it is.
+        case r @ LogicalRelation(_: HadoopFsRelation, _, _, _, _, _)
             if varkaTyped(r) && !r.output.exists(_.isMetadataCol) =>
           cached(session, r)
       }
