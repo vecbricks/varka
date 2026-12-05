@@ -4705,8 +4705,10 @@ final class VarkaProofFiles {
   /**
    * {@code decimal128.smt2}'s column layer (VARKA-361a, the proof part 361p): {@code WideMul} of
    * two longs as {@code VarkaDecimalLowering} lowers it, `VARKA-361.md` 3 item 6, in four claims
-   * over the integers, each at 32-bit limbs and again at 16-bit limbs, the reduced width a
-   * cross-check only. The ring identity: the four limb products' weighted sum is the unsigned
+   * over the integers, rendered as six checks per width (the ring; the carry; the planted sum's
+   * wrap; the bound; the corrections; the wrapped words), each at 32-bit limbs and again at
+   * 16-bit limbs, the reduced width a cross-check only. The ring identity: the four limb products'
+   * weighted sum is the unsigned
    * product, a polynomial identity. The carry network, linear: with the four products free in
    * {@code [0, (2^32 - 1)^2]} and every shift a named quotient and remainder, no sum wraps and
    * the words are that weighted sum. The sign: the signed product is the unsigned one less

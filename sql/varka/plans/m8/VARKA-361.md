@@ -479,7 +479,7 @@ emits the product on both sides, and without common-subexpression elimination th
 Measured against a zero literal of the product's type, the product fuses in both configurations,
 and the planted swap of `Word.LOW` and `Word.HIGH` is still caught by `VarkaWideningProductSuite`.
 
-**Owed after this part**
+**Owed after this part** nothing.
 
 ### 10.5 361p: the proofs (5 December 2026)
 

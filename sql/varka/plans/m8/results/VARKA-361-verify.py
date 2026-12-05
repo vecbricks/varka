@@ -210,19 +210,13 @@ for x, y in (W1, W2, (W3, LMAX)):
 # wrong pair of each sign class fails under the planted order and passes under the real one,
 # and each pair the file calls "right" is right under the planted order.
 HERE = os.path.dirname(os.path.abspath(__file__))
-COMMITTED = next(
-    (
-        f
-        for f in (
-            sys.argv[1] if len(sys.argv) > 1 else "",
-            os.path.join(HERE, "VARKA-361-planted-carry.txt"),
-        )
-        if f and os.path.exists(f)
-    ),
-    None,
-)
-ok(COMMITTED is not None, "the committed witness file is found")
-record = open(COMMITTED).read().split("Script:")[0]
+if len(sys.argv) > 1:
+    COMMITTED = sys.argv[1]
+else:
+    COMMITTED = os.path.join(HERE, "VARKA-361-planted-carry.txt")
+ok(os.path.exists(COMMITTED), "the committed witness file is found")
+with open(COMMITTED) as fh:
+    record = fh.read().split("Script:")[0]
 C_WRONG = [(int(a), int(b)) for a, b in re.findall(r"first \((-?\d+), (-?\d+)\)", record)]
 C_RIGHT = [
     (int(a), int(b)) for a, b in re.findall(r"planted order at \((-?\d+), (-?\d+)\): right", record)
