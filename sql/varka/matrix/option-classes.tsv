@@ -13,7 +13,7 @@
 # reason: the emitter file and method that consume it, or the rule that makes it local.
 groupBudget	global	-	-	groupBudget()	VarkaLoopEmitter.java	VarkaLoopEmitter.emit() and groupOutputs() close every shape's groups at it; a filter cannot drop it.
 fusedCeiling	global	-	-	fusedCeiling()	VarkaLoopEmitter.java	VarkaLoopEmitter.emit() and admit() close a group sharing a chrono prefix at it, for every shape.
-cse	global	-	-	cse()	Slots.java,VarkaMathCompiler.java,VarkaVectorWalk.java	VarkaVectorWalk.emitValue(), Slots.plan() and VarkaMathCompiler.portOrCall() share any repeated subtree.
+cse	global	-	-	cse()	Slots.java,VarkaMathCompiler.java,VarkaVectorWalk.java,VarkaDecimalLowering.java	VarkaVectorWalk.emitValue(), Slots.plan() and VarkaMathCompiler.portOrCall() share any repeated subtree; and VarkaDecimalLowering keeps a product's words apart when it is set, so an unwidened body still fits the method budget (VARKA-361).
 shareChronoPrefix	global	-	-	shareChronoPrefix()	Analysis.java,Slots.java,VarkaChronoLowering.java,VarkaLoopEmitter.java	Slots.plan(), VarkaLoopEmitter.groupOutputs() and Analysis.planMaterialized() plan sharing for any kernel holding a chrono prefix.
 denseValidityOnce	global	-	-	denseValidityOnce()	VarkaBodyEmitter.java	VarkaBodyEmitter.fillsValidityOnce() sets the validity of every dense value root.
 elideChronoMonth	global	-	-	elideChronoMonth()	Analysis.java,VarkaChronoLowering.java	Analysis.collectPrefixes() and VarkaChronoLowering.emitChronoPrefixOnce() skip the month step of any chrono prefix.
