@@ -5,7 +5,9 @@
 # node kind only that family builds, so a change in another family cannot reach it; global
 # otherwise. An option no code reads is global: uncertain, and a wrong local is a coverage hole.
 # family: the common prefix of a local option's reader files; - for a global one.
-# nodes: the IR node kind(s) a local option selects; - for a global one.
+# nodes: the IR node kind(s) whose lowering reads a local option, or one anchor kind for a
+# prefix-wide option, the rest then named in the reason; an entry prefixed ! names the construct
+# that selects a function-specific node (MathFn.SINH) instead; - for a global one.
 # read: the accessor or method(s) whose call sites consume the option; - for one nothing reads.
 # readers: the main-source file names containing a read, comma separated; - for none.
 # reason: the emitter file and method that consume it, or the rule that makes it local.
@@ -15,8 +17,8 @@ cse	global	-	-	cse()	Slots.java,VarkaMathCompiler.java,VarkaVectorWalk.java	Vark
 shareChronoPrefix	global	-	-	shareChronoPrefix()	Analysis.java,Slots.java,VarkaChronoLowering.java,VarkaLoopEmitter.java	Slots.plan(), VarkaLoopEmitter.groupOutputs() and Analysis.planMaterialized() plan sharing for any kernel holding a chrono prefix.
 denseValidityOnce	global	-	-	denseValidityOnce()	VarkaBodyEmitter.java	VarkaBodyEmitter.fillsValidityOnce() sets the validity of every dense value root.
 elideChronoMonth	global	-	-	elideChronoMonth()	Analysis.java,VarkaChronoLowering.java	Analysis.collectPrefixes() and VarkaChronoLowering.emitChronoPrefixOnce() skip the month step of any chrono prefix.
-neriSchneiderMonth	local	VarkaChrono	Month	neriSchneiderMonth()	VarkaChronoLowering.java	VarkaChronoLowering.emitChrono() and emitChronoPrefix() build the chrono prefix's month from it, and the chrono compiler is the node family's only builder.
-julianMap	local	VarkaChrono	Year	julianMap()	VarkaChrono.java,VarkaChronoLowering.java	VarkaChronoLowering.emitChrono() and emitChronoPrefix() build the chrono prefix's year from it; VarkaChrono reads the default only to pick its precomputed table.
+neriSchneiderMonth	local	VarkaChrono	Month	neriSchneiderMonth()	VarkaChronoLowering.java	VarkaChronoLowering.emitChrono() and emitChronoPrefix() build the chrono prefix's month from it; Month is the anchor, and every civil-from-days tail (DayOfMonth, Quarter, LastDay, TruncDate, ...) takes the same prefix, which only the chrono compiler builds.
+julianMap	local	VarkaChrono	Year	julianMap()	VarkaChrono.java,VarkaChronoLowering.java	VarkaChronoLowering.emitChrono() and emitChronoPrefix() build the chrono prefix's year from it; Year is the anchor and every civil-from-days tail takes the same prefix, which only the chrono compiler builds. VarkaChrono reads the default only to pick its precomputed table.
 guardDayProducers	global	-	-	guardDayProducers()	Analysis.java	Analysis.collectRefusals() adds the day-producer guard to any date_add/date_sub a calendar node reads.
 validityByWidth	global	-	-	validityByWidth()	Lane.java	Lane.emitLanes() names the validity helper for every kernel's lane count.
 validityOrFirst	global	-	-	validityOrFirst()	VarkaBodyEmitter.java	VarkaBodyEmitter.emitLaneGroup() orders the validity OR of every value root.
@@ -24,7 +26,7 @@ validityByBitmap	global	-	-	validityByBitmap()	Analysis.java,Slots.java	Slots.pl
 checkIntOverflow	global	-	-	checkIntOverflow()	Analysis.java	Analysis.checksIntOverflow() arms the overflow check of every int arithmetic node in an ANSI or TRY shape.
 lanesOverride	global	-	-	lanesOverride()	Lane.java,VarkaMathCompiler.java	Lane.emitLanes() sets the lane count and species of every kernel emitted, not one node's form.
 truncDate	local	VarkaChrono	TruncDate	truncDate()	VarkaChronoLowering.java	VarkaChronoLowering.emitChrono() and prefixReads() choose the TruncDate node's form, and only the chrono compiler builds that node.
-floorMod7	local	VarkaChrono	NextDay	floorMod7()	VarkaChronoLowering.java	VarkaChronoLowering.emitFloorMod7() lowers the mod-7 of the chrono family's day-of-week nodes, which only its compiler builds.
+floorMod7	local	VarkaChrono	DayOfWeek,WeekDay,ThursdayOf,DayOfWeekIso,NextDay,TruncDateDynamic	floorMod7()	VarkaChronoLowering.java	VarkaChronoLowering.emitFloorMod7() lowers the mod-7 of every chrono day-of-week node - DayOfWeek, WeekDay, ThursdayOf, DayOfWeekIso, NextDay and TruncDateDynamic's week result - and only the chrono compiler builds those.
 division	global	-	-	division()	VarkaDivisionLowering.java	VarkaDivisionLowering.Divider.of() lowers every ConstDivide, and VarkaRoundingCompiler, VarkaNodeCompiler and VarkaIntervalCompiler build those outside the chrono family.
 useAVX	global	-	-	convertsFallBack(),levelUnknown()	VarkaConversionLowering.java,VarkaDivisionLowering.java,VarkaEmitBudget.java,VarkaKernelPlan.java	VarkaConversionLowering.takesWideForm(), VarkaDivisionLowering.takesMagicDivide(), VarkaEmitBudget.weightOf() and VarkaKernelPlan.levelUnknown() select forms for any conversion or division.
 misdescribeAdd	global	-	-	misdescribeAdd()	VarkaVectorWalk.java	VarkaVectorWalk.emitValue() picks an Add descriptor for every add node of every shape.
@@ -73,6 +75,6 @@ uncountedMainLoop	global	-	-	uncountedMainLoop()	VarkaBodyEmitter.java	VarkaBody
 chainCapLongBits	global	-	-	chainCapLongBits()	VarkaEmitBudget.java	VarkaEmitBudget.longVectorBits() resolves the auto cap of every long-lane tree.
 decimalLoad	global	-	-	decimalLoad()	Slots.java,VarkaVectorWalk.java	VarkaVectorWalk.emitDecimalLoad() and Slots.plan() load every DecimalColumn; every decimal expression can reach them.
 decimalCheckShuffleFree	global	-	-	decimalCheckShuffleFree()	Slots.java,VarkaVectorWalk.java	VarkaVectorWalk.emitDecimalLoad() and Slots.plan() check every DecimalColumn's high words; every decimal expression can reach them.
-mathPortSinh	local	VarkaMath	MathUnary	mathPortSinh()	VarkaMathCompiler.java	VarkaMathCompiler.flagged() and portOrCall() build MathUnary(SINH) from it, and no other file builds that function's node.
-mathPortCosh	local	VarkaMath	MathUnary	mathPortCosh()	VarkaMathCompiler.java	VarkaMathCompiler.flagged() and portOrCall() build MathUnary(COSH) from it, and no other file builds that function's node.
-mathPortTanh	local	VarkaMath	MathUnary	mathPortTanh()	VarkaMathCompiler.java	VarkaMathCompiler.flagged() and portOrCall() build MathUnary(TANH) from it, and no other file builds that function's node.
+mathPortSinh	local	VarkaMath	MathUnary,!MathFn.SINH	mathPortSinh()	VarkaMathCompiler.java	VarkaMathCompiler.flagged() and portOrCall() build MathUnary(SINH) from it; the ! selector is the construct only this file makes, so no other family builds the function's node.
+mathPortCosh	local	VarkaMath	MathUnary,!MathFn.COSH	mathPortCosh()	VarkaMathCompiler.java	VarkaMathCompiler.flagged() and portOrCall() build MathUnary(COSH) from it; the ! selector is the construct only this file makes, so no other family builds the function's node.
+mathPortTanh	local	VarkaMath	MathUnary,!MathFn.TANH	mathPortTanh()	VarkaMathCompiler.java	VarkaMathCompiler.flagged() and portOrCall() build MathUnary(TANH) from it; the ! selector is the construct only this file makes, so no other family builds the function's node.
