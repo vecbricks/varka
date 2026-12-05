@@ -17,6 +17,7 @@
 
 package org.apache.spark.sql.execution;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -40,6 +41,7 @@ import scala.jdk.javaapi.CollectionConverters;
 import org.apache.spark.sql.catalyst.InternalRow;
 import org.apache.spark.sql.catalyst.expressions.Add;
 import org.apache.spark.sql.catalyst.expressions.Alias;
+import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.AttributeReference;
 import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.CaseWhen;
@@ -54,13 +56,30 @@ import org.apache.spark.sql.catalyst.expressions.NaNvl;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
+import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.DecimalWords;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFusedKernel;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaGuardSpecs;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalWord;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Or;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WordConst;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.DecimalType;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -781,5 +800,106 @@ public final class VarkaCoverageHarnessSuite {
           "no row wrapped past the calendar");
       return null;
     });
+  }
+
+  /** The edges fixture's ordinal of column {@code name}, which every test here names. */
+  private static int ordinalOf(List<Attribute> columns, String name) {
+    for (int c = 0; c < columns.size(); c++) {
+      if (columns.get(c).name().equals(name)) {
+        return c;
+      }
+    }
+    throw new IllegalArgumentException("no " + name + " column in the edges fixture");
+  }
+
+  @Test
+  @DisplayName("a wide decimal input's lane value carries both words, not one long's sign")
+  void wideDecimalLaneValueCarriesBothWords() {
+    List<Attribute> columns = CollectionConverters.asJava(EDGES.columns());
+    int o = ordinalOf(columns, "d38");
+    var decimal = new DecimalType(38, 2);
+    int live = 0;
+    boolean carries = false;
+    for (InternalRow row : EDGES.rows()) {
+      if (row.isNullAt(o)) {
+        continue;
+      }
+      DecimalWords want =
+          DecimalWords.of(row.getDecimal(o, 38, 2).toJavaBigDecimal().unscaledValue());
+      VarkaDomains.Lane got = VarkaDomains.laneValue(row, o, decimal);
+      assertEquals(want.lo(), got.lo(), "the low word of row " + live);
+      assertEquals(want.hi(), got.hi(), "the high word of row " + live);
+      carries |= got.lo() >> 63 != got.hi();
+      live++;
+    }
+    assertTrue(live > 0, "no live d38 row in the edges fixture");
+    // A value whose high word is more than the low word's sign extension, which is what a
+    // reader falling back to the single long would carry.
+    assertTrue(carries, "no fixture value whose high word is more than the low word's sign");
+  }
+
+  @Test
+  @DisplayName("a guarded wide decimal's verdict reads the fixture's two words in place")
+  void wideDecimalVerdictReadsBothWords() {
+    List<Attribute> columns = CollectionConverters.asJava(EDGES.columns());
+    int o = ordinalOf(columns, "d38");
+    int p = ordinalOf(columns, "d38b");
+    // The capped sum's check over the pair's words: lo is the wrapped low sum, and hi is the
+    // high sum plus that sum's carry, the unsigned low sum lying below its first operand. The
+    // words name the kernel's inputs 0 and 1, which the projection maps to d38 and d38b.
+    var loA = new DecimalWord(0, VarkaVectorIR.Word.LOW, 38);
+    var hiA = new DecimalWord(0, VarkaVectorIR.Word.HIGH, 38);
+    var loB = new DecimalWord(1, VarkaVectorIR.Word.LOW, 38);
+    var hiB = new DecimalWord(1, VarkaVectorIR.Word.HIGH, 38);
+    var lo = new IntArith(IntOp.ADD, Overflow.WRAP, loA, loB);
+    var carry = new CondValue(new Compare(CompareOp.ULT, lo, loA), LaneType.LONG);
+    var hi = new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.ADD, Overflow.WRAP, hiA, hiB), carry);
+    DecimalWords top = DecimalWords.bound(38);
+    DecimalWords bottom = top.negate();
+    var over = new Or(
+        DecimalWords.compare(CompareOp.GT, lo, hi, new WordConst(top.lo()),
+            new WordConst(top.hi())),
+        DecimalWords.compare(CompareOp.LT, lo, hi, new WordConst(bottom.lo()),
+            new WordConst(bottom.hi())));
+    var guard = new GuardedRange(new CondValue(over, LaneType.LONG), 0L, 0L, Overflow.FAIL);
+    var kernel = new CompiledVarkaProjection(List.of(guard), List.of(DataTypes.LongType),
+        List.of(o, p), List.of(), List.of(), List.of(), List.of(), List.of());
+    // Spark's own domain: try_add is not null exactly where the exact sum fits.
+    List<InternalRow> truth = VarkaDomains.sparkValues(
+        "if(d38 IS NULL OR d38b IS NULL, NULL, try_add(d38, d38b) IS NOT NULL)", EDGES);
+    int inside = -1;
+    int outside = -1;
+    for (int r = 0; r < EDGES.rows().size(); r++) {
+      InternalRow row = EDGES.rows().get(r);
+      if (row.isNullAt(o) || row.isNullAt(p) || truth.get(r).isNullAt(0)) {
+        continue;
+      }
+      if (truth.get(r).getBoolean(0)) {
+        inside = inside < 0 ? r : inside;
+      } else {
+        outside = outside < 0 ? r : outside;
+      }
+    }
+    assertTrue(inside >= 0 && outside >= 0,
+        "the edges fixture does not straddle the capped sum: " + inside + ", " + outside);
+    VarkaEmitOptions options = VarkaColumnarToRowExec$.MODULE$.currentEmitOptions();
+    assertCappedSumVerdict(kernel, options, inside, true);
+    assertCappedSumVerdict(kernel, options, outside, false);
+  }
+
+  /** Row {@code r} alone, as the verdict of the capped sum: answered where it fits, else the
+   *  check's decline. */
+  private static void assertCappedSumVerdict(CompiledVarkaProjection kernel,
+      VarkaEmitOptions options, int r, boolean fits) {
+    VarkaGuardSpecs.Verdict v = VarkaDomains.verdicts(kernel, options, EDGES,
+        List.of(new VarkaExpressionHarness.Batch(r, 1,
+            VarkaExpressionHarness.Batch.ANSWERED))).get(0);
+    if (fits) {
+      assertTrue(v.answers(), "row " + r + " fits but the verdict is " + v);
+    } else {
+      assertEquals(VarkaFusedKernel.STATUS_VALUE_RANGE, v.must(),
+          "row " + r + " is outside the domain but the verdict is " + v);
+    }
   }
 }
