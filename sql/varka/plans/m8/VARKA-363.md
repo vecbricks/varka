@@ -639,8 +639,9 @@ sum below `2^32`; it is witnessed at `k = 1` under `2^128 - 1` at `N = 2^64 - 1`
 `VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'` (the general
 regeneration script does not write proof files), and the drift suite then held. The file grew
 from 3935 checks to 4132, the 197 being the 195 entries and the two planted checks:
-**Z3 2.21 s and cvc5 5.51 s** on the laptop, against 1.3 to 1.5 s and 3.8 to 5.5 s before, and
-well inside the sheet's 60 s stop. The branch's hand transcription ran the 195 two-word checks
+**Z3 2.21 to 2.45 s and cvc5 5.51 to 7.83 s** over two runs on the shared laptop, against 1.3 to
+1.5 s and 3.8 to 5.5 s before, and well inside the sheet's 60 s stop. The branch's hand
+transcription ran the 195 two-word checks
 in 4.56 s under Z3 and 6.66 s under cvc5; `results/VARKA-363-carry-proof-laptop.txt` records it
 and the rendered file's run.
 
@@ -658,7 +659,7 @@ quoted here.]*
 | fact | command, from the repository root | prints |
 |---|---|---|
 | 363a0 is on master: the constant table | `grep -c 'static Entry of(int k, BigInteger bound)' sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaDecimalScale.java` | `1` |
-| its proof file, 3935 checks | `grep -c 'check-sat' sql/varka/proofs/decimal_scale.smt2` | `3935` |
+| its proof file, 3935 checks when read; 4132 after 363a2 (10.4) | `grep -c 'check-sat' sql/varka/proofs/decimal_scale.smt2` | `4132` |
 | no node, no caller | `grep -c 'ScaleDown' sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaVectorIR.java` | `0` |
 | the cuts decline naming this row | `grep -c "row 363's" sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCompiler.java` | `2` |
 | the baseline's six sections | `grep -c 'as a value, its scale cut' sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaDecimalBaselineBenchmark.java` | `3` (each at two null densities) |

@@ -31,6 +31,10 @@
 ; to BigDecimal. The precision-loss lemma (2.4) and the bounds of the 10^38 check (0.7)
 ; follow. A refuted neighbour of each identity shows the statement is not vacuous.
 ;
+; Per two-word table entry, the carry network of N * c + 2^L (2.3): no limb column's sum
+; reaches 2^63, the last carry is 0, and the kept limbs are the product's digits. Then the
+; planted column-1 sum (2.7), refuted where it cannot fire and witnessed where it can.
+;
 ; Rendered by VarkaProofFiles. VarkaProofFilesSuite fails when this file differs from its
 ; rendering, and VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'
 ; rewrites it. Run by dev/varka_prove.sh, which inserts java.smt2 after the set-logic line.

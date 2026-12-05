@@ -4917,7 +4917,9 @@ final class VarkaProofFiles {
    * which compose with the claim into the whole division. As one check the nested divisions are
    * beyond cvc5 at 256 bits, where each step alone is instant, so the suite holds the composition
    * to {@code BigDecimal}; per digit count and {@code k}, the
-   * precision-loss lemma of 2.4; and per quotient digit count and {@code k}, the bounds of 0.7.
+   * precision-loss lemma of 2.4; per quotient digit count and {@code k}, the bounds of 0.7; and
+   * per two-word table entry, the carry network of {@code N * c + 2^L} with its planted column-1
+   * checks (2.3 and 2.7).
    */
   static String decimalScale() {
     var out = new StringBuilder(LICENSE);
@@ -4939,6 +4941,10 @@ final class VarkaProofFiles {
         ; are out of cvc5's reach at 256 bits, and VarkaDecimalScaleSuite holds the composition
         ; to BigDecimal. The precision-loss lemma (2.4) and the bounds of the 10^38 check (0.7)
         ; follow. A refuted neighbour of each identity shows the statement is not vacuous.
+        ;
+        ; Per two-word table entry, the carry network of N * c + 2^L (2.3): no limb column's sum
+        ; reaches 2^63, the last carry is 0, and the kept limbs are the product's digits. Then the
+        ; planted column-1 sum (2.7), refuted where it cannot fire and witnessed where it can.
         """);
     out.append(RENDERED);
     String n = "(declare-const n Int)";
@@ -4992,10 +4998,10 @@ final class VarkaProofFiles {
 
   /**
    * VARKA-363 2.3 and 2.7: {@code VarkaDecimalLowering}'s network for {@code N * c + 2^L}, per
-   * table entry of a two-word rung (363a's callers; the four-word rungs, about ten times the
-   * solvers' time, are 363b's), transcribed from the lowering: the pre-shifted dividend's 32-bit
-   * limbs within {@code Nmax}, each nonzero constant limb's product split into a low and a high
-   * half by a named quotient, the halves and {@code 2^L} summed into their columns, and one carry
+   * table entry of a two-word rung (363a's callers; the four-word rungs are 363b3's),
+   * transcribed from the lowering: the pre-shifted dividend's 32-bit limbs within {@code Nmax},
+   * each nonzero constant limb's product split into a low and a high half by a named quotient,
+   * the halves and {@code 2^L} summed into their columns, and one carry
    * pass, each column's sum split into its kept limb and its carry. The claim: no column's sum
    * reaches {@code 2^63}, so no long wraps, the last carry is 0, and the kept limbs are the
    * digits of {@code N * c + 2^L}, so the word the lowering reads from them is the quotient's.
@@ -5064,7 +5070,7 @@ final class VarkaProofFiles {
           continue;
         }
         String p = "p" + i + "_" + j;
-        split(body, p, "(* " + c[j] + " n" + i + ")");
+        halves(body, p, "(* " + c[j] + " n" + i + ")");
         terms.get(i + j).add(p + "l");
         terms.get(i + j + 1).add(p + "h");
       }
@@ -5077,7 +5083,7 @@ final class VarkaProofFiles {
       String wrapped = "(- " + two + " (* " + BigInteger.ONE.shiftLeft(64) + " w))";
       body.add("(assert (and (<= 0 " + wrapped + ") (< " + wrapped + " "
           + BigInteger.ONE.shiftLeft(64) + ")))");
-      split(body, "s", wrapped);
+      halves(body, "s", wrapped);
       terms.get(1).add("sl");
       terms.get(2).add("sh");
     }
@@ -5107,7 +5113,7 @@ final class VarkaProofFiles {
   }
 
   /** {@code name}'s halves: {@code value = name_l + 2^32 name_h}, the low half a limb. */
-  private static void split(List<String> body, String name, String value) {
+  private static void halves(List<String> body, String name, String value) {
     body.add("(declare-const " + name + "l Int) (declare-const " + name + "h Int)");
     body.add("(assert (= " + value + " (+ " + name + "l (* " + LIMB + " " + name + "h))))");
     body.add("(assert (and (<= 0 " + name + "l) (< " + name + "l " + LIMB + ") (<= 0 " + name
