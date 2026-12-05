@@ -115,10 +115,14 @@ object VarkaArrowSource {
     override def apply(plan: LogicalPlan): LogicalPlan =
       if (building.get || plan.exists(_.isInstanceOf[Command])) plan else plan transformUp {
         case l: LocalRelation if l.data.nonEmpty && varkaTyped(l) => cached(session, l)
-        // The last field is the read mode CHAR/VARCHAR normalization added upstream
-        // (SPARK-62526); the cache is built from the relation whatever it is.
-        case r @ LogicalRelation(_: HadoopFsRelation, _, _, _, _, _)
-            if varkaTyped(r) && !r.output.exists(_.isMetadataCol) =>
+        // Matched by type and guard rather than LogicalRelation's default pattern, which its
+        // scaladoc asks consumers to avoid; the guard names only the relation kind and output
+        // this rule needs, so a field added upstream does not break it. Executing the relation
+        // below applies the scan's CHAR/VARCHAR read mode, so the cached batches hold the
+        // normalized values and a query above the cache answers as it would without it.
+        case r: LogicalRelation
+            if r.relation.isInstanceOf[HadoopFsRelation] && varkaTyped(r) &&
+              !r.output.exists(_.isMetadataCol) =>
           cached(session, r)
       }
   }
