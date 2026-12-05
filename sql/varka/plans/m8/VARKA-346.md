@@ -668,6 +668,65 @@ the lowering's NaN carries the dividend's sign and Java's does not (`VarkaFloati
 it at the row level); and its two cases that named `x1 % 2.5D` and `pmod(f1, 2.5F)` as declined
 now check them fused.
 
+### 346c built and re-ported: the floating cast into a decimal (5 December 2026)
+
+Built on `varka-346c-decimal-cast`, cut from `varka-350a2-proofs` with 346b's stack merged, then
+re-ported onto master at `fbf09e50dbf` on `varka-346c-revive` after #1898 reworked
+`VarkaDecimalCastCompiler`. `CAST(d AS DECIMAL(p, s))` for a `DOUBLE` or `FLOAT` `d` and
+`p <= 18`, in LEGACY, ANSI and TRY, is `GuardedRange(RoundToScale(HALF_UP, s, d, UNSCALED, p),
+-(10^p - 1), 10^p - 1, mode)` under the decimal cast family, a float widened by `F2D` first:
+
+- `RoundToScale` gains the output `UNSCALED` and a `precision` component (0 for `DOUBLE`), and
+  answers on the long lane; its lowering takes 2.3's `HALF_UP` test for `n`, converts it by the
+  `2^52` form, and below `L_s` answers it; from `L_s` up an integral `a` below `2^52` answers
+  `a * 10^s`; the sign is put back by a negation; and NaN, the infinities and
+  `a >= 10^(p - s)` answer `10^p` (decision 6). Every choice is a compare of `bits(|d|)` on the
+  long lane, where a NaN's bits lie above the infinity's, so a NaN selects the overflow value
+  positively and never a computed arm.
+- The band (`ROUNDING_BAND`) is a non-integral `a` in `[L_s, 10^(p - s))` and any `a` in
+  `[2^52, 10^(p - s))` (decision 7); a target whose `L_s` is at or above `10^(p - s)` has none,
+  `DECIMAL(10, 2)` among them.
+- The re-port onto master's structure: `claimsIntoDecimal` admits a floating source,
+  `intoDecimal` builds the node behind `guardDigits`, and `floatingOperand` widens a `FLOAT`
+  first; `floatingDecline` admits the floating-to-decimal cast and names row 364 above 18
+  digits. #1898's decimal-to-floating casts and the integral and `BOOLEAN` arms are untouched.
+- The reference evaluates the node by Spark's calls (`BigDecimal.valueOf`, `setScale(s,
+  HALF_UP)`, the unscaled value, `10^p` past the bound); `VarkaGuardSpecs` predicts the band by
+  the same predicate the lowering emits; the canonical rendering carries the precision
+  (`UNSCALED10`), which `VarkaCanonicalIr` parses.
+
+**Tests.** `VarkaEmitterFloatDecimalCastSuite` (3): the node, as the compiler builds it, against
+Spark's `Cast` under LEGACY at fourteen targets from `DECIMAL(2, 1)` to `DECIMAL(18, 18)` over
+3.1's cells, each target's overflow bound, `L_s`, the powers of two below it, 400 seeded decimals
+near a tie in both signs and NaN payloads; the named vectors with their stated unscaled values;
+and the band's declines. `VarkaFloatDecimalCastQuerySuite` (5): the compiled casts through
+`BIGINT`, comparisons and filters in the three modes against vanilla Spark, including `9.95f`
+into `DECIMAL(9, 1)` as 9.9 and the ANSI `NUMERIC_VALUE_OUT_OF_RANGE`. Two coverage rows join
+"Shortest decimal".
+
+**Tested, 5 December 2026, on the laptop (AVX-512).** `build/sbt catalyst/Test/compile
+sql/Test/compile` passes. The catalyst suites rerun green: 331 tests, the cast table 5, the
+emitter suite 3, the scale-rounding suite 4, the rounding suite 7 with its 2 opt-in
+`-Dvarka.sweep=true` tests canceled, the reproduction suite 26, and the coverage, lane-type,
+budget, cost, expression-compiler and with-children suites; no failure. The six sql/core suites
+pass, 466 tests: the floating-cast query suite 5, the round/bround/truncate query suite, the
+decimal cast query suite and the three cast-mode suites. The one suite the first run caught
+compared Spark's `NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION` with the bare name, so it now
+compares the condition's class; the rerun is green.
+
+**Generated files.** `dev/varka_regen_generated.sh --all` moves `coverage.json` (2 rows),
+`docs/sql-varka.md`, `casts.tsv` (float and double to `dec` now `2 of 5` forms in all three
+modes), `casts_fused.tsv`, `casts_suites.tsv`, `census.tsv` (the decimal `Cast` row's fused
+targets gain `float` and `double`), `VARKA-612-refused.txt` (54 of 611 to 56 of 613),
+`width_audit.json` and `emitted_bytes.json`. The census moves by two pairs, `DOUBLE` and `FLOAT`
+to `DECIMAL(p, s)`, each 2 of the cast matrix's 5 forms within 18 digits, the other three
+declined by the 18-digit bound.
+
+**Owed.** The proof file for the `2^52` conversion form (346p1); the in-lane null under ANSI
+(343b2); the output root (348b); the sweep of the cast through the binary64 sampling of 3.5; the
+ANSI `FAIL` guard and null rows under the node, and the coverage rows' domains in
+`VarkaCoverageHarnessSuite`.
+
 ## 11. What is left, cut into parts (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `6dafb8bd2f6` and on the local branches
