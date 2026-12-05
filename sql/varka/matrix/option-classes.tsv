@@ -1,0 +1,78 @@
+# The emit options' reach (VARKA-721; held by VarkaEmitOptionClassSuite, and read from row 720's
+# step 2 by a matrix filter). One row per option of VarkaEmitOption.TABLE, in its order.
+# Tab separated: name, scope, family, nodes, read, readers, reason.
+# scope: local when the emitter reads the option only in one expression family's lowering, for a
+# node kind only that family builds, so a change in another family cannot reach it; global
+# otherwise. An option no code reads is global: uncertain, and a wrong local is a coverage hole.
+# family: the common prefix of a local option's reader files; - for a global one.
+# nodes: the IR node kind(s) a local option selects; - for a global one.
+# read: the accessor or method(s) whose call sites consume the option; - for one nothing reads.
+# readers: the main-source file names containing a read, comma separated; - for none.
+# reason: the emitter file and method that consume it, or the rule that makes it local.
+groupBudget	global	-	-	groupBudget()	VarkaLoopEmitter.java	VarkaLoopEmitter.emit() and groupOutputs() close every shape's groups at it; a filter cannot drop it.
+fusedCeiling	global	-	-	fusedCeiling()	VarkaLoopEmitter.java	VarkaLoopEmitter.emit() and admit() close a group sharing a chrono prefix at it, for every shape.
+cse	global	-	-	cse()	Slots.java,VarkaMathCompiler.java,VarkaVectorWalk.java	VarkaVectorWalk.emitValue(), Slots.plan() and VarkaMathCompiler.portOrCall() share any repeated subtree.
+shareChronoPrefix	global	-	-	shareChronoPrefix()	Analysis.java,Slots.java,VarkaChronoLowering.java,VarkaLoopEmitter.java	Slots.plan(), VarkaLoopEmitter.groupOutputs() and Analysis.planMaterialized() plan sharing for any kernel holding a chrono prefix.
+denseValidityOnce	global	-	-	denseValidityOnce()	VarkaBodyEmitter.java	VarkaBodyEmitter.fillsValidityOnce() sets the validity of every dense value root.
+elideChronoMonth	global	-	-	elideChronoMonth()	Analysis.java,VarkaChronoLowering.java	Analysis.collectPrefixes() and VarkaChronoLowering.emitChronoPrefixOnce() skip the month step of any chrono prefix.
+neriSchneiderMonth	local	VarkaChrono	Month	neriSchneiderMonth()	VarkaChronoLowering.java	VarkaChronoLowering.emitChrono() and emitChronoPrefix() build the chrono prefix's month from it, and the chrono compiler is the node family's only builder.
+julianMap	local	VarkaChrono	Year	julianMap()	VarkaChrono.java,VarkaChronoLowering.java	VarkaChronoLowering.emitChrono() and emitChronoPrefix() build the chrono prefix's year from it; VarkaChrono reads the default only to pick its precomputed table.
+guardDayProducers	global	-	-	guardDayProducers()	Analysis.java	Analysis.collectRefusals() adds the day-producer guard to any date_add/date_sub a calendar node reads.
+validityByWidth	global	-	-	validityByWidth()	Lane.java	Lane.emitLanes() names the validity helper for every kernel's lane count.
+validityOrFirst	global	-	-	validityOrFirst()	VarkaBodyEmitter.java	VarkaBodyEmitter.emitLaneGroup() orders the validity OR of every value root.
+validityByBitmap	global	-	-	validityByBitmap()	Analysis.java,Slots.java	Slots.plan() and Analysis.planBitmapPass() move the validity write of every shape to the driver.
+checkIntOverflow	global	-	-	checkIntOverflow()	Analysis.java	Analysis.checksIntOverflow() arms the overflow check of every int arithmetic node in an ANSI or TRY shape.
+lanesOverride	global	-	-	lanesOverride()	Lane.java,VarkaMathCompiler.java	Lane.emitLanes() sets the lane count and species of every kernel emitted, not one node's form.
+truncDate	local	VarkaChrono	TruncDate	truncDate()	VarkaChronoLowering.java	VarkaChronoLowering.emitChrono() and prefixReads() choose the TruncDate node's form, and only the chrono compiler builds that node.
+floorMod7	local	VarkaChrono	NextDay	floorMod7()	VarkaChronoLowering.java	VarkaChronoLowering.emitFloorMod7() lowers the mod-7 of the chrono family's day-of-week nodes, which only its compiler builds.
+division	global	-	-	division()	VarkaDivisionLowering.java	VarkaDivisionLowering.Divider.of() lowers every ConstDivide, and VarkaRoundingCompiler, VarkaNodeCompiler and VarkaIntervalCompiler build those outside the chrono family.
+useAVX	global	-	-	convertsFallBack(),levelUnknown()	VarkaConversionLowering.java,VarkaDivisionLowering.java,VarkaEmitBudget.java,VarkaKernelPlan.java	VarkaConversionLowering.takesWideForm(), VarkaDivisionLowering.takesMagicDivide(), VarkaEmitBudget.weightOf() and VarkaKernelPlan.levelUnknown() select forms for any conversion or division.
+misdescribeAdd	global	-	-	misdescribeAdd()	VarkaVectorWalk.java	VarkaVectorWalk.emitValue() picks an Add descriptor for every add node of every shape.
+misdescribeWordLiveness	global	-	-	misdescribeWordLiveness()	Slots.java	Slots.liveWords() inverts the liveness verdict of every validity word in the kernel.
+guardUnderArm	global	-	-	guardUnderArm()	Analysis.java	Analysis.armChainsOf() qualifies every batch-condemning guard under a CASE or IF arm.
+shareWholeNodes	global	-	-	shareWholeNodes()	VarkaLoopEmitter.java	VarkaLoopEmitter.admit() lets any output sharing whole nodes join a group past the budget.
+validityByWord	global	-	-	validityByWord()	VarkaBodyEmitter.java	VarkaBodyEmitter.wordWrites() changes how every destination bitmap is written.
+mulHiDivide	global	-	-	mulHiDivide()	VarkaDivisionLowering.java	VarkaDivisionLowering.takesMulHiDivide() lowers every ConstDivide, whose builders outside the chrono family do not name it.
+narrowHalfSpecies	global	-	-	narrowHalfSpecies()	VarkaBodyEmitter.java	VarkaBodyEmitter.emitNarrowStore() stores every narrow root, and the species choice is shared by all narrow shapes.
+narrowLanes	global	-	-	narrowLanes()	VarkaKernelPlan.java	VarkaKernelPlan.emissionLane() picks the lane and species of every all-narrow kernel.
+methodByteBudget	global	-	-	methodByteBudget()	Analysis.java,VarkaBodyEmitter.java,VarkaLoopEmitter.java	VarkaLoopEmitter.emit(), Analysis.planMaterialized() and VarkaBodyEmitter.emitGroupBody() bound and split every emitted method.
+rangeSets	global	-	-	rangeSets()	DeclineSink.java,VarkaConditionCompiler.java	VarkaConditionCompiler.condArm() and DeclineSink lower any disjunction of ranges, in every filter.
+splitConditions	global	-	-	splitConditions()	VarkaExpressionCompiler.java	VarkaExpressionCompiler.predicate() splits any filter predicate no single method can hold.
+groupLocalSlots	global	-	-	groupLocalSlots()	Slots.java	Slots.plan() plans the frame of every group body, not one node's lowering.
+materializeChronoPrefix	global	-	-	materializeChronoPrefix()	Analysis.java,VarkaLoopEmitter.java	VarkaLoopEmitter.groupOutputs() and Analysis.planMaterialized() decide materialization across any multi-group chrono shape.
+callSiteBudget	global	-	-	callSiteBudget()	VarkaLoopEmitter.java	VarkaLoopEmitter.emit(), admit() and runsFrom() split any group over the call-site budget.
+heavyGroupOutputs	global	-	-	heavyGroupOutputs()	VarkaLoopEmitter.java	VarkaLoopEmitter.emit(), admit() and runsFrom() bound every group of every shape.
+predictGrouping	global	-	-	predictGrouping()	VarkaLoopEmitter.java	VarkaLoopEmitter.emit() and groupOutputs() close groups from the cost model for every shape.
+driverOutputTable	global	-	-	driverOutputTable()	Slots.java,VarkaBodyEmitter.java,VarkaLoopEmitter.java	VarkaBodyEmitter.emitDriver(), Slots.plan() and VarkaLoopEmitter build the driver of every shape.
+exactGrouping	global	-	-	exactGrouping()	VarkaLoopEmitter.java	VarkaLoopEmitter.emit() and groupOutputs() choose every shape's first partition.
+splitDriver	global	-	-	splitDriver()	VarkaLoopEmitter.java	VarkaLoopEmitter.emit() splits any driver over the byte budget.
+severalKernels	global	-	-	severalKernels()	VarkaExpressionCompiler.java	VarkaExpressionCompiler.classifyKernels() decides how many kernels any projection becomes.
+elideUnreadLocals	global	-	-	elideUnreadLocals()	Slots.java,VarkaBodyEmitter.java,VarkaChronoLowering.java	Slots.plan() and VarkaBodyEmitter.buildsValiditySegment() build the locals of every loop and epilogue body.
+planSize	global	-	-	planSize()	VarkaLoopEmitter.java	VarkaLoopEmitter.emit(), admit() and runsFrom() plan the size of every kernel.
+misdescribeDriverBytes	global	-	-	misdescribeDriverBytes()	VarkaLoopEmitter.java	VarkaLoopEmitter.emit() takes bytes off every driver's planned size.
+forceResidualAt	global	-	-	forceResidualAt()	VarkaExpressionCompiler.java,VarkaPartialDecline.java	VarkaExpressionCompiler.classifyOnce() and VarkaPartialDecline.reason() force a residual in any projection.
+misdescribeRollback	global	-	-	misdescribeRollback()	VarkaExpressionCompiler.java	VarkaExpressionCompiler.classifyOnce() rolls back any declining projection entry.
+exactRefusalStatus	global	-	-	exactRefusalStatus()	Slots.java,VarkaEvaluatorBase.java	Slots.plan() and VarkaEvaluatorBase.accounting() name every emitted method's refusal reasons.
+groupBudgetUnderPrediction	global	-	-	groupBudgetUnderPrediction()	VarkaLoopEmitter.java	VarkaLoopEmitter.predictionBounds() decides whether the budget binds any group of any shape.
+dropStackMaps	global	-	-	dropStackMaps()	VarkaLoopEmitter.java	VarkaLoopEmitter.build() drops the StackMapTable of every emitted class.
+misdescribeDataBytes	global	-	-	misdescribeDataBytes()	VarkaBodyEmitter.java	VarkaBodyEmitter.emitSizes() and loadDecimalSegment() size every kernel's segments.
+fromLongMasks	global	-	-	fromLongMasks()	VarkaVectorWalk.java	VarkaVectorWalk.emitMaskOfWord() and emitFromLong() build every mask a masked body turns a word into.
+maskFromWord	global	-	-	maskFromWord()	VarkaVectorWalk.java	VarkaVectorWalk.emitMaskOfWord() and emitFromLong() build every mask a masked body turns a word into.
+decimalAbsLanewise	global	-	-	decimalAbsLanewise()	VarkaVectorWalk.java	VarkaVectorWalk.emitIntNeg() lowers every long-lane abs, a decimal's unscaled value's and a BIGINT's alike.
+dropDecimalBound	global	-	-	dropDecimalBound()	VarkaVectorWalk.java	VarkaVectorWalk.emitDecimalLoad() and emitDecimalWord() drop the bound of every decimal leaf.
+decimalStore	global	-	-	decimalStore()	VarkaBodyEmitter.java	VarkaBodyEmitter.emitDecimalZip() and emitInterleavedStore() store every decimal output; every decimal expression can reach them.
+wideConversionForm	global	-	-	wideConversionForm()	VarkaConversionLowering.java	VarkaConversionLowering.takesMagic() and emit() lower every ConvertLane, which VarkaFloatingCompiler and VarkaDecimalCastCompiler build without naming it (the #1898 case).
+roundToOddByShifts	global	-	-	roundToOddByShifts()	VarkaConversionLowering.java	VarkaConversionLowering.emitRoundToOdd() lowers every long-to-float conversion; its builders do not name it.
+narrowConversionForm	global	-	-	narrowConversionForm()	VarkaConversionLowering.java,VarkaEmitBudget.java	VarkaConversionLowering.narrowForm() and VarkaEmitBudget.weightOf() lower every long-to-float conversion; its builders do not name it.
+mathUlpContract	global	-	-	-	-	No code reads it yet: a value that moves no byte is uncertain, and an uncertain option is global until a math node reads it.
+narrowGroupStore	global	-	-	narrowGroupStore()	Slots.java,VarkaBodyEmitter.java,VarkaKernelPlan.java	VarkaBodyEmitter.emitNarrowTypeStore(), Slots.plan() and VarkaKernelPlan.narrowGroups() store every narrow root.
+floatingFault	global	-	-	floatingFault()	DeclineSink.java,VarkaFloatingCompiler.java,VarkaMathCompiler.java,VarkaVectorWalk.java	VarkaVectorWalk.emitFloatingArith(), emitMathBinary() and emitMathFinish() and VarkaMathCompiler.arm() inject into every floating node.
+intervalFault	global	-	-	intervalFault()	DeclineSink.java,VarkaIntervalCompiler.java,VarkaNodeCompiler.java	VarkaNodeCompiler.halfUpDivLong() and VarkaIntervalCompiler.days() inject into every day-time interval lowering, carried by the shared DeclineSink.
+maxChainDepth	global	-	-	maxChainDepth()	VarkaEmitBudget.java	VarkaEmitBudget.capOf() and foldExcess() cap every output tree, whatever its nodes.
+uncountedMainLoop	global	-	-	uncountedMainLoop()	VarkaBodyEmitter.java	VarkaBodyEmitter.emitUncountedStride() sets the step of every kernel's main loop.
+chainCapLongBits	global	-	-	chainCapLongBits()	VarkaEmitBudget.java	VarkaEmitBudget.longVectorBits() resolves the auto cap of every long-lane tree.
+decimalLoad	global	-	-	decimalLoad()	Slots.java,VarkaVectorWalk.java	VarkaVectorWalk.emitDecimalLoad() and Slots.plan() load every DecimalColumn; every decimal expression can reach them.
+decimalCheckShuffleFree	global	-	-	decimalCheckShuffleFree()	Slots.java,VarkaVectorWalk.java	VarkaVectorWalk.emitDecimalLoad() and Slots.plan() check every DecimalColumn's high words; every decimal expression can reach them.
+mathPortSinh	local	VarkaMath	MathUnary	mathPortSinh()	VarkaMathCompiler.java	VarkaMathCompiler.flagged() and portOrCall() build MathUnary(SINH) from it, and no other file builds that function's node.
+mathPortCosh	local	VarkaMath	MathUnary	mathPortCosh()	VarkaMathCompiler.java	VarkaMathCompiler.flagged() and portOrCall() build MathUnary(COSH) from it, and no other file builds that function's node.
+mathPortTanh	local	VarkaMath	MathUnary	mathPortTanh()	VarkaMathCompiler.java	VarkaMathCompiler.flagged() and portOrCall() build MathUnary(TANH) from it, and no other file builds that function's node.
