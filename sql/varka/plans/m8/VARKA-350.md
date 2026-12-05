@@ -1034,6 +1034,68 @@ holds the two precisions to exactness (`exactFloatingPrecisions`);
 `VarkaDecimalFloatingCastSweepSuite` holds the double quotient to `BigDecimal.doubleValue` over
 every `(p, s)` to 15 and the float quotient to `floatValue` over every value to precision 7.
 
+### 10.8 Step 5, part 350m: the measurement and the close of the row
+
+*5 December 2026, on branch `varka-350m-measure`, from master `7aebcf13cd0`; two runs of
+`benchmark.yml` on vecbricks/varka's AMD EPYC 7763 runners.* The three parts are merged: 350a1n
+as #1884 (`576a19fa4f0`), 350a1b as #1907 (`bbf4cb5ef29`) and 350b1 as #1898 (`2af9ae9d1e9`). B0
+reads `FLOATING_EXACT_REASON` 3 times and `sourceCanOverflow` 4 in `sql/catalyst/src/main`, and
+`VarkaDecimalFloatingCastSweepSuite` is one file.
+
+**The runs.** `VarkaDecimalBaselineBenchmark`, the whole class, by `benchmark.yml
+-f class=VarkaDecimalBaselineBenchmark -f jdk=25 -f generate-tpcds=false
+-f expected-cpu="AMD EPYC 7763"`: run 47529461498 at 256 bits, and run 47529467932 at 128 bits
+with `-f extra-java-options=-XX:MaxVectorSize=16`. Both run at master `7aebcf13cd0` on the AMD
+EPYC 7763 under JDK 25 (Zulu 25.0.5.1) with the 2.01 control; the provenance files name the
+runs, their inputs and the datapath (45.0 / 90.4 / 90.4 lane-ops/ns at 128 / 256 / 512 bits at
+256 bits, and 45.0 / 90.5 / 90.5 at 128). The probe refused other CPUs first (an AMD EPYC 9V45
+and Intel Xeon 8573C and 6975P-C among them), as `expected-cpu` is meant to; the failed jobs
+were rerun until it passed, the 256-bit run on attempt 6 and the 128-bit run on attempt 2.
+
+**The splice.** The 40 cast sections of the class - the integer targets, the rescales, the
+integral source and the floating targets, at both null densities - are spliced into both runner
+files with `dev/varka_bench_sections.py splice`, and the 256-bit file's fuse-status header with
+them (88 to 106 lines; the 128-bit header is unchanged at 16). Every other section stays the
+28 November run's (#1797, `9e7b1612402`); both provenance files gain the `spliced:` note naming
+the new runs.
+
+**The predictions, scored on best times by 11.7's rules.**
+
+1. **Missed.** Of the 22 fused integer cast sections, 13 read below the rule's 5.0X: the casts
+   to `BIGINT` 3.4X to 4.2X, the LEGACY casts to `INT` 3.3X to 4.0X, the ANSI casts at
+   `(9, 2)` 4.8X and `(18, 14)` 4.2X to 4.9X, `try_cast(x AS INT)` at `(18, 14)` 4.2X, and the
+   `(9, 2)` rescale down's nullable form 4.4X. The prediction's fifteen-times bound is missed
+   as well: `try_cast(x AS SMALLINT)` reads 482X and 541X, its row path nearly all null and
+   error handling. Only the `(9, 2)` rescale down's null-free form (5.6X), the `(9, 2)` ANSI
+   cast's nullable form (5.0X), `try_cast(x AS INT)` at `(18, 14)`'s null-free form (5.0X) and
+   the integral source's four sections (5.7X to 6.8X) land inside 5 to 15.
+2. **Holds.** `DECIMAL(9, 2) CAST(x AS DOUBLE)` fuses at 256 bits (the session resolved the
+   named fallback level, 2, so the note above on an unnamed level does not apply) and reads
+   20 ms on the Varka arm against 21 ms for `CAST(x AS BIGINT)`, 0.95 times, inside the
+   1.5-times bound. Its `FLOAT` half (round-to-odd at `(15, 4)`) is not built in this
+   milestone, as 11.7 says.
+3. **Not built in this milestone.** 350d's division arms moved to `m10/SCOPE.md` item 140; the
+   `(18, 4)` to `(18, 2)` rescale's guard still declines every batch, so both its sections read
+   0.9X and the file times the fallback there, not either arm.
+4. **Not built in this milestone.** 10.3's decision 1 replaced the double rule at every
+   precision, so the arm the prediction names does not exist.
+5. **Holds by the rule.** At 128 bits no cast section fuses, and all 40 read 0.9X to 1.1X (each
+   1.0X). The prediction's last clause, "the projections still win by 2 to 4 times", no longer
+   describes the file: 10.3's decision 7 makes the family decline at two long lanes, and the
+   fused decimal projections the file does time read 0.2X to 0.4X, while the two `TIME`
+   projections alone read 1.2X to 3.2X.
+6. **Holds.** Per part, `git diff --stat` on `sql/varka/emitted_bytes.json`: 350a1n adds 84
+   shapes, 350a1b 90 and 350b1 4; none is removed, no stored value outside `option_arms`
+   moves, and each part moves 46 `option_arms` digests. The prediction's "with
+   `decimalDivisionForm`" names an option 350d did not build (it moved to `m10/SCOPE.md` item
+   140); the digests moved with the added shapes, not with that option.
+
+**What remains, and the close.** 350b's round-to-odd `FLOAT` at precision 8 to 15 and 350c's
+precisions 16 to 18 went to row 366 of `m9/PLAN.md` (section 12, question 1, answer (a)); 350d,
+the planted multiply-then-check fault and the cast rows' refinement in
+`decimal_refinement.smt2` went to `m10/SCOPE.md` item 140 (questions 1 and 3). Row 350 opens
+**Done** in `m8/PLAN.md`, naming both moves; none of those parts is built here.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `6dafb8bd2f6` and on the local branches
