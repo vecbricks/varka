@@ -30,8 +30,8 @@ hyperbolic functions (357), and `pow`, `power` and `hypot` (358)". So this row o
 
 | part | what | why it is owed |
 | :--- | :--- | :--- |
-| 358a2 | a two-operand call node, `MathBinary`, and `pow`, `power`, `hypot` on it | item 5: three of the 27 entries decline today |
-| 358r | the math baseline's runner results once the family fuses, predictions scored | `VARKA-356.md` 9; the house rule that a claim traces to a committed results file |
+| 358a2 | a two-operand call node, `MathBinary`, and `pow`, `power`, `hypot` on it. *Merged as #1833 (`930a0bfc3ca`).* | item 5: three of the 27 entries decline today |
+| 358r | the math baseline's runner results once the family fuses, predictions scored. *Not on master (checked 5 December 2026).* | `VARKA-356.md` 9; the house rule that a claim traces to a committed results file |
 
 `power` is a second SQL name of the class `Pow` (`FunctionRegistry`), so it needs no code of its
 own, only its census line and its coverage row.
@@ -1149,13 +1149,13 @@ exact nodes for `y == 2`, `0.5` and `+-1` belong to the opt-in ULP mode, not to 
 
 | part | repository, branch, base | what | counted lines | waits on | builder |
 | :--- | :--- | :--- | ---: | :--- | :--- |
-| 358f0 | `vfdlibm`, `varka-pow-long-words`, `main` | `PROOFS.md` L25 and its hinge tests in `ProofsTest`, no library code | about 220 | vecbricks/vfdlibm#197 (L24) merged, for the number | Sonnet-class |
-| 358f1 | Varka, `varka-358f1-finish`, master after #1833 | the node `MathFinish`: record, registries, lowering, reference, its tests | about 460 | #1833 | Sonnet-class |
-| 358f2 | Varka, `varka-358f2-port`, master after 358f1 | `VarkaMathPort.pow`, its cap, `VarkaPowPortSuite`, the oracle to 0.3.1 | about 760 | 358f1, 358f0 merged | Sonnet-class |
-| 358f2b | Varka, `varka-358f2b-cap-tests`, master after 358f2 | the four cap and depth tests of `VarkaPowPortSuite`: height, the stop at 128, the op cap without a byte budget, the reference evaluator | about 130 | 358f2 | Sonnet-class |
-| 358f3 | Varka, `varka-358f3-flag`, master after 358f2 and 357b2 | `mathPortPow`, the gate, `portOrCall2`, the literal rule, the suites, the allocation windows | about 430 | 358f2, 357b2 | Sonnet-class |
-| 358f4 | Varka, `varka-358f4-probe`, master after 358f2 | `VarkaPowPortBenchmark`, the probe, with a dry run | about 620 | 358f2 (beside 358f3) | Sonnet-class |
-| 358f5 | Varka, `varka-358f5-default`, master after 358f3, 358f4 and 715c | the EPYC runs and two stack sweeps, the rule's verdict from the sweeps' medians, the default; a pair run if it flips | about 90 | 358f3, 358f4, 715c (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
+| 358f0 | `vfdlibm`, `varka-pow-long-words`, `main` | `PROOFS.md` L25 and its hinge tests in `ProofsTest`, no library code. *Merged as vecbricks/vfdlibm#199 (`9e9d0d01b9b`).* | about 220 | vecbricks/vfdlibm#197 (L24) merged, for the number | Sonnet-class |
+| 358f1 | Varka, `varka-358f1-finish`, master after #1833 | the node `MathFinish`: record, registries, lowering, reference, its tests. *Merged as #1883 (`7850cd18d52`).* | about 460 | #1833 | Sonnet-class |
+| 358f2 | Varka, `varka-358f2-port`, master after 358f1 | `VarkaMathPort.pow`, its cap, `VarkaPowPortSuite`, the oracle to 0.3.1. *Merged as #1901 (`6848b67402c`).* | about 760 | 358f1, 358f0 merged | Sonnet-class |
+| 358f2b | Varka, `varka-358f2b-cap-tests`, master after 358f2 | the four cap and depth tests of `VarkaPowPortSuite`: height, the stop at 128, the op cap without a byte budget, the reference evaluator. *Not on master (checked 5 December 2026).* | about 130 | 358f2 | Sonnet-class |
+| 358f3 | Varka, `varka-358f3-flag`, master after 358f2 and 357b2 | `mathPortPow`, the gate, `portOrCall2`, the literal rule, the suites, the allocation windows. *Not on master (checked 5 December 2026).* | about 430 | 358f2, 357b2 | Sonnet-class |
+| 358f4 | Varka, `varka-358f4-probe`, master after 358f2 | `VarkaPowPortBenchmark`, the probe, with a dry run. *Merged as #1935 (`aed099ec921`).* | about 620 | 358f2 (beside 358f3) | Sonnet-class |
+| 358f5 | Varka, `varka-358f5-default`, master after 358f3, 358f4 and 715c | the EPYC runs and two stack sweeps, the rule's verdict from the sweeps' medians, the default; a pair run if it flips. *Not on master (checked 5 December 2026).* | about 90 | 358f3, 358f4, 715c (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
 
 The counts are what `dev/varka_msg_check.py size` counts, each the sum of its sheet's steps;
 358f0 is a `vfdlibm` change counted the same way. Every part is under 900. 358f3 and 358f4 touch

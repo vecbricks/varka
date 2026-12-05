@@ -852,13 +852,13 @@ named in the parts.
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 362a1 | `PairMul`, form N, as a node | about 480 | Sonnet-class | master, code from `varka-362a2-pairmul` | 360b1; 361b in the lowering file's queue |
-| 362a2 | the shortcut in the compiler, its outputs, the baseline's two shapes | about 750 | Sonnet-class | master, code from `varka-362a-shortcut` | 362a1, 361a, 360b2, the waiting branches merged |
-| 362a3 | the shortcut's proof layer | about 200 | Sonnet-class | master, code from `varka-362a-shortcut` | 362a2 |
-| 362b1 | form C in the lowering, the planted column | about 420 | Sonnet-class | master, code from `varka-362b-column-sum` | 362a1 |
-| 362b2 | the checked product in the compiler, the guard | about 600 | Sonnet-class | master | 362b1, 362a2, 360c1, row 697 (#1798) |
-| 362b3 | the ring, carry and check layers of the proof | 300 to 500 | **January 2027, full strength; not a gate before then** (E1, 11.9) | master | 362b1; nothing waits on it |
-| 362c | the runner's readings, predictions scored, the row closed | under 100 and results | Sonnet-class | master | 362b2 |
+| 362a1 | `PairMul`, form N, as a node | about 480 | Sonnet-class | master, code from `varka-362a2-pairmul`, merged as #1917 (`3954ab574b4`) | 360b1; 361b in the lowering file's queue |
+| 362a2 | the shortcut in the compiler, its outputs, the baseline's two shapes | about 750 | Sonnet-class | master, code from `varka-362a-shortcut`; not on master (checked 5 December 2026) | 362a1, 361a, 360b2, the waiting branches merged |
+| 362a3 | the shortcut's proof layer | about 200 | Sonnet-class | master, code from `varka-362a-shortcut`; not on master (checked 5 December 2026) | 362a2 |
+| 362b1 | form C in the lowering, the planted column | about 420 | Sonnet-class | master, code from `varka-362b-column-sum`; not on master (checked 5 December 2026) | 362a1 |
+| 362b2 | the checked product in the compiler, the guard | about 600 | Sonnet-class | master; not on master (checked 5 December 2026) | 362b1, 362a2, 360c1, row 697 (#1798) |
+| 362b3 | the ring, carry and check layers of the proof | 300 to 500 | **January 2027, full strength; not a gate before then** (E1, 11.9) | master; not on master (checked 5 December 2026) | 362b1; nothing waits on it |
+| 362c | the runner's readings, predictions scored, the row closed | under 100 and results | Sonnet-class | master; not on master (checked 5 December 2026) | 362b2 |
 
 The order: the node before its caller, so that each pull request is green alone; the shortcut
 before the checked product, because it moves the census mark and two benchmark shapes with no

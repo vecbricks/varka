@@ -533,11 +533,11 @@ three pull requests of 360a. None can be rebased as it is: each sits on row 362'
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 361a | the product of two 64-bit values past 18 digits, in the compiler | 600 to 750 | Sonnet-class | master, hunks of `varka-361a-column-product` | `VARKA-360.md`'s 360b1, 360b2, 360b1p (the totals of `VarkaWideMulSuite`; fix round 3) and, in the compiler file's queue, 360c1 |
-| 361p | the column product's proof layer and its planted carry | 200 to 300 | Sonnet-class | master | 361a, 360b1p |
-| 361b | the options `decimalWideMulLow` and `decimalSignWord` | 300 to 400 | Sonnet-class | master, hunks of `varka-361a2-mul-low-option` | 361p |
-| 361s | the spike loops 14 to 16 | 450 to 550 | Sonnet-class | master, hunks of `varka-361-widening-multiply` | #1799 merged |
-| 361c | the runner readings, the instruction mix, the options' defaults by rule, the row closed | 80 to 150, and results files | Sonnet-class, after the lead's dispatches | master | 361b, 361s |
+| 361a | the product of two 64-bit values past 18 digits, in the compiler | 600 to 750 | Sonnet-class | master, hunks of `varka-361a-column-product`, merged as #1936 (`ce21eef4e57`) | `VARKA-360.md`'s 360b1, 360b2, 360b1p (the totals of `VarkaWideMulSuite`; fix round 3) and, in the compiler file's queue, 360c1 |
+| 361p | the column product's proof layer and its planted carry | 200 to 300 | Sonnet-class | master; not on master (checked 5 December 2026) | 361a, 360b1p |
+| 361b | the options `decimalWideMulLow` and `decimalSignWord` | 300 to 400 | Sonnet-class | master, hunks of `varka-361a2-mul-low-option`; not on master (checked 5 December 2026) | 361p |
+| 361s | the spike loops 14 to 16 | 450 to 550 | Sonnet-class | master, hunks of `varka-361-widening-multiply`, merged as #1913 (`64b3f17a962`) | #1799 merged |
+| 361c | the runner readings, the instruction mix, the options' defaults by rule, the row closed | 80 to 150, and results files | Sonnet-class, after the lead's dispatches | master; not on master (checked 5 December 2026) | 361b, 361s |
 
 No part of this row is full strength: the node, its lowering and its registries are row 360's
 360b1, which is; what is left here is a compiler arm over that node, its tests, two options by
