@@ -737,7 +737,7 @@ To be written by each part.
   routine on x86 (30292 of 200000 HYPER draws differ under 26.0.2), so the check now derives
   which classes differ from the sampled inputs themselves.
 
-- **357a2** (30 November 2026, branch `varka-357a2-inverse`, PR #1912 open): `asinh`, `acosh` and
+- **357a2** (30 November 2026, branch `varka-357a2-inverse`, merged as #1912 (`9f681dd32dd`)): `asinh`, `acosh` and
   `atanh` fuse as Spark writes them, the trees of 4.3 in `VarkaMathHyperbolic`. The emitter's
   table (`dev/varka_emit.sh "<f>(x)" --columns x:double --table`) counts 66 operations for
   `asinh`, 63 for `acosh` and 38 for `atanh` at the defaults; it prints no depth. Section 4.3's
@@ -767,7 +767,7 @@ To be written by each part.
 *Planned on 28 November 2026 on master `b1c2f2e943b`, for builders that have this section, the
 repository's `AGENTS.md` files and `m8/BUILD_SHEETS.md`. No JVM was started for it; 12.8.1 lists
 what only a JVM settles. It adds to sections 1 to 11 and changes none of their parts: 357a1
-(#1847, open) and 357a2 stay as they are, and every part below starts after #1847 merges.
+(#1847, merged as `d6fbabec0a4`) and 357a2 stay as they are, and every part below starts after #1847 merged.
 Corrected later that day, as the owner approved: 357b4 merged as vecbricks/vfdlibm#195, whose
 lemma is L23, so 357b0's is L24; the JDK pin is decided (#1854); the netlib fetch of `s_tanh.c`
 is approved.*
@@ -822,7 +822,7 @@ has no branch: every branch of the C is computed in every lane and a *blend*
 operand per lane and then computes the operation once (`vfdlibm`'s `PROOFS.md` L13, H2). A
 *flag* is a boolean emit option (`sql/varka/ADDING_AN_OPTION.md`).
 
-**On master, or on master once #1847 merges** (B0 of each sheet checks them):
+**On master (after #1847 merged)** (B0 of each sheet checks them):
 
 | name | where (tree) | meaning |
 | :--- | :--- | :--- |
@@ -1723,7 +1723,7 @@ otherwise than its sheet.
   for `thresholdMoved` and `twoOneUlpOff`, L23 in two parts with its hinge tests in `TanhTest`,
   and no `nanLanesAreStrictMathInEveryJitMode`; 12.5.5 records each. Not yet in `nightly.yml`'s
   `all`. Left: the owner's 0.3.2 release.
-- 357b1 (29 November 2026, built on `varka-357b1-ports`, PR #1878 open): `VarkaMathPort.sinh`,
+- 357b1 (29 November 2026, built on `varka-357b1-ports`, merged as #1878 (`a0ae6bd0d07`)): `VarkaMathPort.sinh`,
   `cosh` and `expm1Core` from 12.3.1, `Fault.SPLIT_MOVED`, the constants and the 1993 notice;
   `VarkaMathPortSuite` gains `SINH` and `COSH` in `FUNCTIONS`, their fixed vectors and the two
   constants checks, and no test method, so its eleven tests run both. Result: `Failed 0, Errors 0`,
@@ -1731,7 +1731,7 @@ otherwise than its sheet.
   `sinh`'s `exp` operand written as `|x|` fails the sampled differential, naming `sinh`, with
   4101 mismatches (the fixed vectors and the reference evaluator fail as well). Otherwise than
   its sheet: nothing in the design; `task_new.sh --part` needed `--base origin/master`.
-- 357b2 (29 November 2026, built on `varka-357b2-flags`, PR #1890 open): `mathPortSinh` and
+- 357b2 (29 November 2026, built on `varka-357b2-flags`, merged as #1890 (`18db1cf5c6f`)): `mathPortSinh` and
   `mathPortCosh` (`Reason.MACHINE`, off, tags `portSinh` and `portCosh`), `VarkaMathPort.of` and
   the gate `answersSparksCall`, `VarkaMathCompiler.portOrCall` with `DeclineSink.options()` and
   `twoLaneMasksFallBack()`, the matrix lists (`C2_OPTIONS`, `COMPILED_NODE_KINDS`), the four
@@ -1753,7 +1753,7 @@ otherwise than its sheet.
   357b6 dispatches and commits them.
   Otherwise than its sheet: the sheet's `new VarkaMathPort(table).of(fn, X)` has no such method,
   so the kernel switches on the function and calls `sinh` or `cosh`.
-- 357b5 (30 November 2026, built on `varka-357b5-tanh`, PR #1914 open): the oracle to vfdlibm
+- 357b5 (30 November 2026, built on `varka-357b5-tanh`, merged as #1914 (`dd2f368cef7`)): the oracle to vfdlibm
   0.3.2 (`sql/catalyst/pom.xml` and both probes' `VFDLIBM_VERSION`; the committed results files
   keep their 0.2.0 names), `VarkaMathPort.tanh` with three planted faults, `SPLIT_MOVED`,
   `CONSTANT_OFF_BY_ONE_ULP` and `THRESHOLD_MOVED`, `of`'s `TANH` case, the gate's `TANH` case

@@ -415,7 +415,7 @@ committed per width with its verdict and the JDK's limits; the losing arms stay 
 options; the bytes oracle is unchanged for every existing shape; and the PR build and the option
 matrix pass.
 
-*30 November 2026: 347b built on `varka-347b-int-arm`, PR #1896 open (the int arm, 10.5).*
+*30 November 2026: 347b built on `varka-347b-int-arm`, merged as #1896 (`b9517f0dba7`; the int arm, 10.5).*
 
 ## 10. Outcome
 
