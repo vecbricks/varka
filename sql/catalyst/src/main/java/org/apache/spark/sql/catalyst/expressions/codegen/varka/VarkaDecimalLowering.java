@@ -18,11 +18,16 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+import javax.annotation.Nullable;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
@@ -30,6 +35,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.PairMul;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleDown;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleRound;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WordConst;
@@ -43,7 +50,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
  * the walk see the lowered network.
  *
  * <p>{@link WideMul} is 32-bit limbs in the carry-free order of
- * `VARKA-361.md` 2.3, built by {@link #productWord}. With {@code M = 2^32 - 1}:
+ * `VARKA-361.md` 2.3, built by {@link #productWord}; {@link PairMul} is the full 128 by 128-bit
+ * product ({@link #lower(PairMul, VarkaEmitOptions, Set)}); {@link ScaleDown}, a division by a
+ * power of ten, is the pre-shifted limbs times the table's constant, built by
+ * {@link #lower(ScaleDown, VarkaEmitOptions, Set)}. With {@code M = 2^32 - 1}:
  *
  * <pre>
  *   xl = x &amp; M;  xh = x &gt;&gt;&gt; 32;  yl = y &amp; M;  yh = y &gt;&gt;&gt; 32
@@ -90,7 +100,13 @@ final class VarkaDecimalLowering {
      * and loses its carry where both middle products are large, which a negative operand's
      * all-ones high limb makes likely (`results/VARKA-361-planted-carry.txt`).
      */
-    MIDDLE_COLUMN_ONE_WORD
+    MIDDLE_COLUMN_ONE_WORD,
+    /**
+     * {@link ScaleDown}'s column 1 summed in one word, the dividend's limb 0 times the constant's
+     * limb 1 plus limb 1 times limb 0 before the halves are taken: the dropped carry of
+     * `VARKA-363.md` 2.7, the same defect in the constant's multiply.
+     */
+    SCALE_COLUMN_ONE_WORD
   }
 
   /** The low limb's mask, {@code 2^32 - 1}. */
@@ -135,7 +151,7 @@ final class VarkaDecimalLowering {
   }
 
   private static boolean holdsComposite(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
-    if (node instanceof WideMul || node instanceof PairMul) {
+    if (node instanceof WideMul || node instanceof PairMul || node instanceof ScaleDown) {
       return true;
     }
     if (!seen.add(node)) {
@@ -164,7 +180,8 @@ final class VarkaDecimalLowering {
     }
     VarkaVectorIR rebuilt = changed ? VarkaVectorIR.withChildren(node, children) : node;
     VarkaVectorIR out = rebuilt instanceof WideMul m ? lower(m, options, faults)
-        : rebuilt instanceof PairMul p ? lower(p, options, faults) : rebuilt;
+        : rebuilt instanceof PairMul p ? lower(p, options, faults)
+        : rebuilt instanceof ScaleDown d ? lower(d, options, faults) : rebuilt;
     memo.put(node, out);
     return out;
   }
@@ -281,6 +298,171 @@ final class VarkaDecimalLowering {
   }
 
   /**
+   * {@code n}'s word as primitive long-lane nodes (`VARKA-363.md` 2.3), with the constant
+   * {@code c = ceil(2^L / 5^k)} of {@code VarkaDecimalScale.of(k, bound)}:
+   *
+   * <pre>
+   *   N = n &gt;&gt;&gt; (k - 1), on 32-bit limbs    the pre-shift; by k under DOWN
+   *   P = N * c + 2^L                         the column sum; no 2^L under DOWN
+   *   q = P &gt;&gt;&gt; (L + 1)                     HALF_UP(n / 10^k); P &gt;&gt;&gt; L under DOWN
+   * </pre>
+   *
+   * Adding {@code 2^L} into the columns is the {@code + 1} of {@code (floor(N / 5^k) + 1) >>> 1},
+   * so no carry runs across the quotient's words after the multiply. Each limb of {@code N} is a
+   * word masked or shifted to 32 bits, at most two words joined, and each limb of {@code c} a
+   * {@link WordConst} masked to its 32 bits, a zero limb dropped, so C2 selects {@code vpmuludq}
+   * for every product (`VARKA-363.md` 0 item 8). Every product's halves go into columns
+   * {@code i + j} and {@code i + j + 1}, each column summed as a balanced tree; a column holds at
+   * most sixteen halves and the {@code 2^L} term, below {@code 2^37}, so none wraps
+   * ({@code VarkaDecimalScale.floorDivideByFivesLimbs} is the same sum one value at a time). One
+   * carry pass, low to high, then gives the product's limbs, and the word is three of them
+   * joined. A word above the quotient's width is zero, kept null where the magnitude is.
+   *
+   * <p>The node is null where any magnitude word is. A word the network does not read would leave
+   * its operand's null unobserved, so every magnitude word the word's graph does not reach is
+   * ANDed with a zero word constant and ORed in, which makes the word null exactly where one of
+   * them is.
+   */
+  static VarkaVectorIR lower(ScaleDown n, VarkaEmitOptions options, Set<PlantedFault> faults) {
+    VarkaDecimalScale.Entry entry = VarkaDecimalScale.of(n.k(), n.bound());
+    boolean halfUp = n.round() == ScaleRound.HALF_UP;
+    List<VarkaVectorIR> m = n.magnitude();
+    int preShift = halfUp ? n.k() - 1 : n.k();
+    // DOWN's pre-shift is one bit further, which can leave its top limb past the words.
+    int dividendLimbs = Math.min(entry.dividendLimbs(), (64 * m.size() - preShift + 31) / 32);
+    long[] constant = entry.limbs();
+    VarkaVectorIR[] limbs = new VarkaVectorIR[dividendLimbs];
+    for (int i = 0; i < dividendLimbs; i++) {
+      limbs[i] = dividendLimb(m, preShift + 32 * i);
+    }
+    int shift = entry.shift();
+    // The product's columns, and past them the column of 2^L and the one above it, which hold
+    // the quotient where the bound is below 10^k and the product narrower than 2^L.
+    int columns = Math.max(dividendLimbs + constant.length, shift / 32 + 1) + 1;
+    List<List<VarkaVectorIR>> terms = new ArrayList<>(columns);
+    for (int t = 0; t < columns; t++) {
+      terms.add(new ArrayList<>());
+    }
+    boolean planted = faults.contains(PlantedFault.SCALE_COLUMN_ONE_WORD);
+    if (planted && (dividendLimbs < 2 || constant.length < 2 || constant[0] == 0
+        || constant[1] == 0)) {
+      throw VarkaErrors.illegalArgument("the planted column 1 needs two limbs a side: " + n);
+    }
+    for (int i = 0; i < dividendLimbs; i++) {
+      for (int j = 0; j < constant.length; j++) {
+        if (constant[j] == 0 || (planted && i + j == 1)) {
+          continue;
+        }
+        VarkaVectorIR p = mul(limbs[i], lowLimb(new WordConst(constant[j])));
+        terms.get(i + j).add(lowLimb(p));
+        terms.get(i + j + 1).add(highLimb(p));
+      }
+    }
+    if (planted) {
+      VarkaVectorIR s = add(mul(limbs[0], lowLimb(new WordConst(constant[1]))),
+          mul(limbs[1], lowLimb(new WordConst(constant[0]))));
+      terms.get(1).add(lowLimb(s));
+      terms.get(2).add(highLimb(s));
+    }
+    if (halfUp) {
+      terms.get(shift / 32).add(new WordConst(1L << (shift % 32)));
+    }
+    int start = (halfUp ? shift + 1 : shift) + 64 * n.word();
+    int first = start / 32;
+    int top = Math.min(first + 2, columns - 1);
+    VarkaVectorIR word;
+    if (first > top) {
+      word = bit(BitOpKind.AND, m.get(0), new WordConst(0));
+    } else {
+      if (terms.get(0).isEmpty()) {
+        // The constant's low limb is zero, so no product lands in column 0. A zero term, null
+        // where the first magnitude word is, keeps the carry chain defined.
+        terms.get(0).add(bit(BitOpKind.AND, m.get(0), new WordConst(0)));
+      }
+      VarkaVectorIR[] carried = new VarkaVectorIR[top + 1];
+      for (int t = 0; t <= top; t++) {
+        VarkaVectorIR sum = balanced(terms.get(t));
+        VarkaVectorIR in = t == 0 ? null : highLimb(carried[t - 1]);
+        carried[t] = sum == null ? in : in == null ? sum : add(sum, in);
+      }
+      int off = start % 32;
+      word = off == 0 ? lowLimb(carried[first])
+          : bit(BitOpKind.USHR, lowLimb(carried[first]), new WordConst(off));
+      for (int t = first + 1; t <= top; t++) {
+        int left = 32 * (t - first) - off;
+        if (left < 64) {
+          word = bit(BitOpKind.OR, word,
+              bit(BitOpKind.SHL, lowLimb(carried[t]), new WordConst(left)));
+        }
+      }
+    }
+    Set<VarkaVectorIR> reached = new HashSet<>();
+    reach(word, m, reached);
+    for (VarkaVectorIR w : m) {
+      if (!reached.contains(w)) {
+        word = bit(BitOpKind.OR, word, bit(BitOpKind.AND, w, new WordConst(0)));
+      }
+    }
+    return word;
+  }
+
+  /** Marks the magnitude words {@code node} reads, walking its graph without entering them. */
+  private static void reach(VarkaVectorIR node, List<VarkaVectorIR> magnitude,
+      Set<VarkaVectorIR> reached) {
+    if (magnitude.contains(node)) {
+      reached.add(node);
+      return;
+    }
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      reach(child, magnitude, reached);
+    }
+  }
+
+  /**
+   * The 32 bits of the magnitude {@code m} from bit {@code from} up, as a value below
+   * {@code 2^32}: a word masked, shifted, or two words joined where the limb spans them.
+   */
+  private static VarkaVectorIR dividendLimb(List<VarkaVectorIR> m, int from) {
+    int w = from / 64;
+    int off = from % 64;
+    if (w >= m.size()) {
+      throw VarkaErrors.illegalArgument("a dividend limb at bit " + from + " is past "
+          + m.size() + " words");
+    }
+    if (off == 0) {
+      return lowLimb(m.get(w));
+    }
+    VarkaVectorIR shifted = bit(BitOpKind.USHR, m.get(w), new WordConst(off));
+    if (off < 32) {
+      return lowLimb(shifted);
+    }
+    if (off == 32 || w + 1 == m.size()) {
+      return shifted;
+    }
+    return lowLimb(bit(BitOpKind.OR, shifted,
+        bit(BitOpKind.SHL, m.get(w + 1), new WordConst(64 - off))));
+  }
+
+  /** The wrapping sum of {@code terms} as a balanced tree, or {@code null} for none. */
+  private static @Nullable VarkaVectorIR balanced(List<VarkaVectorIR> terms) {
+    if (terms.isEmpty()) {
+      return null;
+    }
+    List<VarkaVectorIR> level = terms;
+    while (level.size() > 1) {
+      List<VarkaVectorIR> next = new ArrayList<>((level.size() + 1) / 2);
+      for (int i = 0; i + 1 < level.size(); i += 2) {
+        next.add(add(level.get(i), level.get(i + 1)));
+      }
+      if (level.size() % 2 == 1) {
+        next.add(level.get(level.size() - 1));
+      }
+      level = next;
+    }
+    return level.get(0);
+  }
+
+  /**
    * The lane calls {@code n}'s word lowers to, each operator once and its operands not counted:
    * its budget weight. It depends on the word and the limb count alone, so it is read from a
    * table computed once over two distinct columns; where an operand is itself a node of the
@@ -294,6 +476,43 @@ final class VarkaDecimalLowering {
       case HIGH -> HIGH_CALLS;
     };
     return counts[n.rightOneLimb() ? 1 : 0];
+  }
+
+  /**
+   * The lane calls {@code n}'s word lowers to, each operator once: its budget weight. The walk
+   * shares by identity, as the emitter's does: the lowering reuses the nodes it holds in
+   * variables, while equal nodes it builds for two uses are two emissions. A word constant is an
+   * immediate where a bitwise operation takes it, but a broadcast where any other node does, so
+   * the one the column sum of {@code 2^L} adds is one call. The count depends on the shape's
+   * entry, not its magnitude nodes, so it is computed once per entry.
+   */
+  static int laneCalls(ScaleDown n) {
+    String key = n.magnitude().size() + ":" + n.k() + ":" + n.round() + ":" + n.word() + ":r"
+        + VarkaDecimalScale.BOUNDS.indexOf(n.bound());
+    return SCALE_DOWN_CALLS.computeIfAbsent(key, k -> {
+      Set<VarkaVectorIR> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+      seen.addAll(n.magnitude());
+      return emittedCalls(lower(n, VarkaEmitOptions.DEFAULTS, Set.of()), seen);
+    });
+  }
+
+  /** {@link #laneCalls(ScaleDown)}'s entry weights, by the fields that choose the network. */
+  private static final Map<String, Integer> SCALE_DOWN_CALLS = new ConcurrentHashMap<>();
+
+  /** {@link #calls}'s count of what {@code node} emits, its word constants counted. */
+  private static int emittedCalls(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
+    if (node instanceof WordConst || !seen.add(node)) {
+      return 0;
+    }
+    int count = 1;
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      if (child instanceof WordConst && !(node instanceof BitOp)) {
+        count += seen.add(child) ? 1 : 0;
+      } else {
+        count += emittedCalls(child, seen);
+      }
+    }
+    return count;
   }
 
   /**
@@ -335,6 +554,16 @@ final class VarkaDecimalLowering {
 
   private static VarkaVectorIR bit(BitOpKind op, VarkaVectorIR left, VarkaVectorIR right) {
     return new BitOp(op, left, right);
+  }
+
+  /** {@code v & (2^32 - 1)}, a value's low 32-bit limb. */
+  private static VarkaVectorIR lowLimb(VarkaVectorIR v) {
+    return bit(BitOpKind.AND, v, MASK);
+  }
+
+  /** {@code v >>> 32}, a value's high 32-bit limb. */
+  private static VarkaVectorIR highLimb(VarkaVectorIR v) {
+    return bit(BitOpKind.USHR, v, HALF);
   }
 
   private static VarkaVectorIR mul(VarkaVectorIR left, VarkaVectorIR right) {

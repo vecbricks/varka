@@ -633,7 +633,7 @@ public final class VarkaGuardSpecs {
           ReinterpretLane _,
           WidenDecimal _, VarkaVectorIR.InterleaveDecimal _, CanonicalFloat _, CanonicalBits _,
           HashStep _, VarkaVectorIR.WordConst _, VarkaVectorIR.WideMul _,
-          VarkaVectorIR.PairMul _ ->
+          VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _ ->
           throw new IllegalArgumentException("no guard spec for " + reason + " on " + node);
     };
   }

@@ -30,6 +30,7 @@ import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.RecordComponent;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -128,6 +129,10 @@ public final class VarkaReproductionSuite {
         // A wide product's high word by a right operand masked to one limb (VARKA-360).
         new VarkaVectorIR.WideMul(x, new BitOp(BitOpKind.AND, new LiteralSlot(0, LaneType.LONG),
             new VarkaVectorIR.WordConst(0xFFFFFFFFL)), VarkaVectorIR.Word.HIGH, true),
+        // A scale-down's word over two long columns, its k and rung carried in the rendering
+        // (VARKA-363).
+        new ScaleDown(List.of(x, new ColumnRef(2, LaneType.LONG)), 6,
+            BigInteger.TEN.pow(19), ScaleRound.HALF_UP, 0),
         // A pair product's high word over a pair and a long (VARKA-362a).
         new VarkaVectorIR.PairMul(new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
             new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38), x,
