@@ -1558,9 +1558,9 @@ public final class VarkaIrGrammar {
 
   /**
    * Shape {@code k} of {@link #WIDE_PRODUCT_FUZZ_SEED}'s sequence: {@link #drawLongShape}'s draw
-   * with a value one time in three a {@code PairMul} word over any four leaves, a
-   * {@code WideMul} word over any two leaves or, one limb, a right operand masked to its low 32
-   * bits, or a {@code BitOp} or multiply by a
+   * with a value one time in three a {@code PairMul} word over any four leaves - form N's two
+   * words or form C's four -, a {@code WideMul} word over any two leaves or, one limb, a right
+   * operand masked to its low 32 bits, or a {@code BitOp} or multiply by a
    * {@code WordConst}: a shift count of 0, 1, 31, 32 or 63, a mask of {@code 2^32 - 1}, 0 or -1.
    */
   public static DrawnLong drawWideProductShape(Random rnd) {
@@ -1912,13 +1912,15 @@ public final class VarkaIrGrammar {
         }
         case 2: {
           // A pair product over any four words, so every 128-bit pattern of either operand;
-          // with a long right, its high word the low word's sign, as the flag promises.
+          // with a long right, its high word the low word's sign, as the flag promises. Half are
+          // form C's four words, the exact 256-bit column sum (VARKA-362.md 11.4.3).
           boolean rightLong = rnd.nextBoolean();
           VarkaVectorIR yLo = leaf().node();
           VarkaVectorIR yHi = rightLong
               ? new BitOp(BitOpKind.SHR, yLo, new WordConst(63)) : leaf().node();
-          return new Gen(new PairMul(leaf().node(), leaf().node(), yLo, yHi, 2,
-              word == Word.LOW ? 0 : 1, rightLong), Long.MAX_VALUE);
+          int words = rnd.nextBoolean() ? 2 : 4;
+          return new Gen(new PairMul(leaf().node(), leaf().node(), yLo, yHi, words,
+              rnd.nextInt(words), rightLong), Long.MAX_VALUE);
         }
         default:
           break;
