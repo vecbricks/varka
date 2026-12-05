@@ -43,6 +43,7 @@ import org.junit.jupiter.api.Test;
 
 import scala.jdk.javaapi.CollectionConverters;
 
+import org.apache.spark.SparkArithmeticException;
 import org.apache.spark.sql.catalyst.expressions.Add;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Expression;
@@ -242,6 +243,18 @@ public final class VarkaDecimalPairSuite {
    */
   private static Long[] answers(CompiledVarkaPredicate compiled, List<Row> rows, DataType ta,
       DecimalType tb, VarkaEmitOptions options, int lanes) {
+    var got = new Long[rows.size()];
+    int status = runCondition(compiled, rows, ta, tb, options, lanes, got);
+    assertEquals(0, status, "an in-precision batch runs");
+    return got;
+  }
+
+  /**
+   * Runs {@code compiled}'s one condition as {@link #answers} does, fills {@code got} with each
+   * row's 1, 0 or null, and returns the kernel's status.
+   */
+  private static int runCondition(CompiledVarkaPredicate compiled, List<Row> rows,
+      DataType ta, DecimalType tb, VarkaEmitOptions options, int lanes, Long[] got) {
     var fused = compiled.fused();
     assertEquals(1, fused.outputs().size());
     long[] lits = new long[fused.longLiterals().size()];
@@ -282,14 +295,12 @@ public final class VarkaDecimalPairSuite {
           srcValidity, outData, outValidity,
           scratch -> kernel.run(srcData, srcValidity, nullCounts, outData, outValidity,
               new int[0], lits, length, scratch));
-      assertEquals(0, status, "an in-precision batch runs");
-      var got = new Long[length];
       for (int i = 0; i < length; i++) {
         boolean valid = (outValid.get(ValueLayout.JAVA_LONG, (i >>> 6) * 8L) >>> (i & 63) & 1L)
             != 0;
         got[i] = valid ? out.get(ValueLayout.JAVA_LONG, i * 8L) : null;
       }
-      return got;
+      return status;
     }
   }
 
@@ -342,6 +353,45 @@ public final class VarkaDecimalPairSuite {
         int row = i;
         assertEquals(want, got[i], () -> sql + " over " + ta.simpleString() + ", "
             + tb.simpleString() + " " + label(lanes) + ", row " + row + ": " + r);
+      }
+    }
+  }
+
+  /**
+   * {@link #check} for a condition whose kernel may decline a batch, as
+   * {@link #storedOrDeclined} is for a stored shape: the rows Spark answers run as one batch and
+   * must match; each row Spark raises on runs between three rows that fit, and that batch must
+   * end with STATUS_VALUE_RANGE set.
+   */
+  private static void checkedOrDeclined(String sql, DecimalType ta, DecimalType tb,
+      VarkaEmitOptions options) {
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+    Expression e = VarkaSqlResolve.parse(sql, seq(columns));
+    CompiledVarkaPredicate compiled = VarkaExpressionCompiler.compilePredicate(e, seq(columns),
+            options, VarkaAdmission.NO_HOST_REFUSAL)
+        .orElseThrow(() -> new AssertionError(sql + " does not fuse"));
+    assertTrue(compiled.residualConjuncts().isEmpty(), () -> sql + " leaves a residual");
+    Expression bound = VarkaSqlResolve.bind(VarkaSqlResolve.replaced(e), seq(columns));
+    var answered = new ArrayList<Row>();
+    var raised = new ArrayList<Row>();
+    for (Row r : rows(ta, tb)) {
+      try {
+        bound.eval(new GenericInternalRow(new Object[] {value(r.a(), ta), value(r.b(), tb)}));
+        answered.add(r);
+      } catch (SparkArithmeticException overflow) {
+        raised.add(r);
+      }
+    }
+    assertTrue(answered.size() >= 3, () -> sql + ": three rows that fit");
+    assertTrue(!raised.isEmpty(), () -> sql + ": a row that overflows");
+    checkRows(sql, compiled, bound, answered, ta, tb, options);
+    for (Row r : raised) {
+      List<Row> batch = List.of(answered.get(0), r, answered.get(1), answered.get(2));
+      for (int lanes : WIDTHS) {
+        int status = runCondition(compiled, batch, ta, tb, options, lanes, new Long[4]);
+        assertTrue((status & VarkaFusedKernel.STATUS_VALUE_RANGE) != 0,
+            () -> sql + " " + label(lanes) + ": the batch of " + r + " must decline");
       }
     }
   }
@@ -497,6 +547,19 @@ public final class VarkaDecimalPairSuite {
    */
   private static BigInteger[] stored(CompiledVarkaProjection p, List<Row> rows, DataType ta,
       DecimalType tb, VarkaEmitOptions options, int lanes) {
+    var got = new BigInteger[rows.size()];
+    int status = run(p, rows, ta, tb, options, lanes, got);
+    assertEquals(0, status, "an in-precision batch runs");
+    return got;
+  }
+
+  /**
+   * Runs {@code p}'s one output, a decimal pair's store, over {@code rows} at {@code lanes},
+   * emitted under {@code options}, fills {@code got} with each row's unscaled value or null, and
+   * returns the kernel's status.
+   */
+  private static int run(CompiledVarkaProjection p, List<Row> rows, DataType ta,
+      DecimalType tb, VarkaEmitOptions options, int lanes, BigInteger[] got) {
     assertEquals(1, p.outputs().size());
     VarkaVectorIR root = p.outputs().get(0);
     assertTrue(root instanceof VarkaVectorIR.InterleaveDecimal,
@@ -540,15 +603,13 @@ public final class VarkaDecimalPairSuite {
           srcValidity, outData, outValidity,
           scratch -> kernel.run(srcData, srcValidity, nullCounts, outData, outValidity,
               intLits, lits, length, scratch));
-      assertEquals(0, status, "an in-precision batch runs");
-      var got = new BigInteger[length];
       for (int i = 0; i < length; i++) {
         boolean valid = (outValid.get(ValueLayout.JAVA_LONG, (i >>> 6) * 8L) >>> (i & 63) & 1L)
             != 0;
         got[i] = valid ? new DecimalWords(out.get(ValueLayout.JAVA_LONG, i * 16L),
             out.get(ValueLayout.JAVA_LONG, i * 16L + 8)).value() : null;
       }
-      return got;
+      return status;
     }
   }
 
@@ -595,6 +656,53 @@ public final class VarkaDecimalPairSuite {
             + tb.simpleString() + " " + label(lanes) + ", row " + row + ": " + r);
       }
     }
+  }
+
+  /**
+   * checkStored for a shape whose kernel may decline a batch: the rows Spark answers
+   * run as one batch and must match; each row Spark raises on runs between three rows
+   * that fit, and that batch must end with STATUS_VALUE_RANGE set.
+   */
+  private static void storedOrDeclined(String sql, DecimalType ta, DecimalType tb,
+      boolean ansi, VarkaEmitOptions options) {
+    storedOrDeclined(sql, ta, tb, ansi, options, null);
+  }
+
+  /** {@link #storedOrDeclined} over {@code given} rows, or the suite's own where it is null. */
+  private static void storedOrDeclined(String sql, DecimalType ta, DecimalType tb,
+      boolean ansi, VarkaEmitOptions options, List<Row> given) {
+    inMode(ansi, () -> {
+      List<Attribute> columns =
+          List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+      Expression e = VarkaSqlResolve.parse(sql, seq(columns));
+      var type = (DecimalType) e.dataType();
+      CompiledVarkaProjection p = VarkaExpressionCompiler.compile(
+          CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toSeq(),
+          seq(columns), options)
+          .orElseThrow(() -> new AssertionError(sql + " does not fuse as an output"));
+      Expression bound = VarkaSqlResolve.bind(VarkaSqlResolve.replaced(e), seq(columns));
+      var answered = new ArrayList<Row>();
+      var raised = new ArrayList<Row>();
+      for (Row r : given == null ? rows(ta, tb) : given) {
+        try {
+          bound.eval(new GenericInternalRow(
+              new Object[] {value(r.a(), ta), value(r.b(), tb)}));
+          answered.add(r);
+        } catch (SparkArithmeticException overflow) {
+          raised.add(r);
+        }
+      }
+      assertTrue(answered.size() >= 3, () -> sql + ": three rows that fit");
+      checkStoredRows(sql, p, bound, type, answered, ta, tb, options);
+      for (Row r : raised) {
+        List<Row> batch = List.of(answered.get(0), r, answered.get(1), answered.get(2));
+        for (int lanes : WIDTHS) {
+          int status = run(p, batch, ta, tb, options, lanes, new BigInteger[4]);
+          assertTrue((status & VarkaFusedKernel.STATUS_VALUE_RANGE) != 0,
+              () -> sql + " " + label(lanes) + ": the batch of " + r + " must decline");
+        }
+      }
+    });
   }
 
   @Test
@@ -763,17 +871,19 @@ public final class VarkaDecimalPairSuite {
   }
 
   @Test
-  @DisplayName("a wide sum Spark caps at 38 digits declines naming its rows")
+  @DisplayName("a wide sum Spark caps at 38 digits with its scale cut, or over an operand "
+      + "rescaled to its scale, declines naming its row")
   void cappedAndRescaledSumsDecline() {
-    var t38 = new DecimalType(38, 2);
-    for (String sql : List.of("a + b < b", "try_subtract(a, b) > b", "(a + b) IS NULL")) {
-      String reason = decline(sql, t38, t38);
-      assertTrue(reason.contains("rows 360 and 363"), () -> sql + ": " + reason);
-    }
-    // The worked case: DECIMAL(39, 10) exact, capped with the scale kept or cut by the setting.
+    // The worked case: DECIMAL(39, 10) exact, capped with the scale cut by the default setting.
     var t3810 = new DecimalType(38, 10);
-    String worked = decline("a + b > a", t3810, t3810);
-    assertTrue(worked.contains("rows 360 and 363"), worked);
+    for (String sql : List.of("a + b < b", "try_subtract(a, b) > b", "(a + b) IS NULL",
+        "a + b > a")) {
+      String reason = decline(sql, t3810, t3810);
+      assertTrue(reason.contains("with its scale cut, is row 363's"), () -> sql + ": " + reason);
+    }
+    String rescaled = decline("a + b < 0.0", new DecimalType(38, 0), new DecimalType(38, 1));
+    assertTrue(rescaled.endsWith("over an operand rescaled to its scale is row 360's guarded "
+        + "rescale"), rescaled);
   }
 
   /**
@@ -863,13 +973,15 @@ public final class VarkaDecimalPairSuite {
 
   @Test
   @DisplayName("a wide sum as an output declines where it declines under a comparison: capped at "
-      + "38 digits, where it could overflow")
+      + "38 digits with its scale cut, or over an operand rescaled to its scale")
   void cappedAndRescaledSumsDeclineAsOutputs() {
-    var t38 = new DecimalType(38, 2);
+    var t3810 = new DecimalType(38, 10);
     for (String sql : List.of("a + b", "a - b", "try_add(a, b)", "-(a + b)")) {
-      String reason = outputDecline(sql, t38, t38);
-      assertTrue(reason.contains("rows 360 and 363"), () -> sql + ": " + reason);
+      String reason = outputDecline(sql, t3810, t3810);
+      assertTrue(reason.contains("with its scale cut, is row 363's"), () -> sql + ": " + reason);
     }
+    String rescaled = outputDecline("a - b", new DecimalType(38, 0), new DecimalType(38, 1));
+    assertTrue(rescaled.endsWith("row 360's guarded rescale"), rescaled);
   }
 
   /**
@@ -997,6 +1109,150 @@ public final class VarkaDecimalPairSuite {
     assertEquals(sum, outputDecline("CAST(CAST(a AS DECIMAL(38, 10)) AS BIGINT)", t, tb));
     for (String sql : List.of("-CAST(a AS DECIMAL(38, 10)) > 0", "-(a + b) > 0")) {
       check(sql, t, new DecimalType(30, 10), DEEP);
+    }
+  }
+
+  /**
+   * Class K at one scale (`VARKA-360.md` 11.4): a sum or difference Spark caps at 38 digits with
+   * its scale kept, checked against {@code 10^38 - 1}. The edges hold each type's bounds, so
+   * {@code +-(10^38 - 1)} meets itself in every sign pair: the overflow that wraps 128 bits, the
+   * one that does not, and the sums that fit. Under ANSI each row Spark raises on declines its
+   * batch; under LEGACY and for the TRY forms it is null.
+   */
+  @Test
+  @DisplayName("a decimal sum capped at 38 digits answers as Spark's, its overflow a null under "
+      + "LEGACY and TRY and a declined batch under ANSI, on the word edges and the bounds")
+  void cappedSumsAnswerAsSpark() {
+    for (DecimalType[] t : cappedTypes()) {
+      for (boolean ansi : new boolean[] {true, false}) {
+        for (String sql : List.of("a + b", "a - b", "b - a", "try_add(a, b)",
+            "try_subtract(a, b)", "-(a + b)", "abs(a - b)")) {
+          storedOrDeclined(sql, t[0], t[1], ansi, DEEP);
+        }
+      }
+    }
+  }
+
+  /** The type pairs of class K at one scale the capped-sum tests run over. */
+  private static List<DecimalType[]> cappedTypes() {
+    return List.of(new DecimalType[] {new DecimalType(38, 2), new DecimalType(38, 2)},
+        new DecimalType[] {new DecimalType(38, 0), new DecimalType(38, 0)},
+        new DecimalType[] {new DecimalType(38, 6), new DecimalType(38, 6)},
+        new DecimalType[] {new DecimalType(37, 2), new DecimalType(38, 2)});
+  }
+
+  @Test
+  @DisplayName("a capped decimal sum under a comparison is unknown where the sum is null, as "
+      + "Spark's is, under LEGACY, and its overflow declines the batch under ANSI")
+  void cappedSumsUnderAComparison() {
+    for (DecimalType[] t : cappedTypes()) {
+      for (String sql : List.of("a + b < a", "a - b >= b")) {
+        inMode(false, () -> check(sql, t[0], t[1], DEEP));
+        inMode(true, () -> checkedOrDeclined(sql, t[0], t[1], DEEP));
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("a capped decimal sum compiles to one kernel for LEGACY and TRY, which null an "
+      + "overflow, and to another for ANSI, which declines its batch")
+  void cappedSumKernelsByMode() {
+    var t = new DecimalType(38, 2);
+    var hashes = new ArrayList<String>();
+    for (String[] mode : new String[][] {{"false", "a + b"}, {"false", "try_add(a, b)"},
+        {"true", "try_add(a, b)"}, {"true", "a + b"}}) {
+      inMode(Boolean.parseBoolean(mode[0]), () -> hashes.add(shapeHash(mode[1], t, t)));
+    }
+    assertEquals(1, new LinkedHashSet<>(hashes.subList(0, 3)).size(), hashes::toString);
+    assertTrue(!hashes.get(3).equals(hashes.get(0)), hashes::toString);
+  }
+
+  /** The shape hash of {@code sql} as a projection's one output, compiled under DEEP. */
+  private static String shapeHash(String sql, DecimalType ta, DecimalType tb) {
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+    NamedExpression entry = VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, seq(columns)), "c");
+    CompiledVarkaProjection p = VarkaExpressionCompiler.compile(
+        CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns), DEEP)
+        .orElseThrow(() -> new AssertionError(sql + " does not fuse as an output"));
+    return VarkaShapeCache.shapeHash(new VarkaShapeKey(p.outputs(), p.inputOrdinals().size(),
+        p.longLiterals().size(), DEEP));
+  }
+
+  @Test
+  @DisplayName("a null test, coalesce or pick over a capped decimal sum declines: its overflow "
+      + "nulls rows its operands do not")
+  void cappedSumNullTestsDecline() {
+    var t = new DecimalType(38, 2);
+    String want = "the validity of a decimal sum Spark caps at 38 digits: its overflow nulls or "
+        + "fails rows its operands do not, so its null test, coalesce or pick is left to the row "
+        + "engine (VARKA-360)";
+    for (String sql : List.of("(a + b) IS NULL", "-(a + b) IS NOT NULL")) {
+      assertEquals(want, decline(sql, t, t), sql);
+    }
+    for (String sql : List.of("coalesce(a + b, a)", "greatest(a + b, a)")) {
+      assertEquals(want, outputDecline(sql, t, t), sql);
+    }
+  }
+
+  @Test
+  @DisplayName("with allowPrecisionLoss off a sum of two DECIMAL(38, 10) is capped with its scale "
+      + "kept and fuses; by default its scale is cut and it declines naming row 363")
+  void cappedSumsWithoutPrecisionLoss() {
+    var t = new DecimalType(38, 10);
+    withConf(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS().key(), "false", () -> {
+      for (boolean ansi : new boolean[] {true, false}) {
+        storedOrDeclined("a + b", t, t, ansi, DEEP);
+      }
+    });
+    assertEquals("a decimal sum of 39 digits, capped at 38 with its scale cut, is row 363's",
+        outputDecline("a + b", t, t));
+  }
+
+  @Test
+  @DisplayName("the RAPIDS overflow vectors: 38 nines plus 1, minus 38 nines minus 1, and the "
+      + "scale-10 sum past 38 digits in both signs, null under LEGACY and declined under ANSI")
+  void rapidsOverflowVectors() {
+    BigInteger nines = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    BigInteger one = BigInteger.ONE;
+    List<Row> vectors = List.of(new Row(nines, one), new Row(nines.negate(), one.negate()),
+        new Row(BigInteger.ZERO, BigInteger.ZERO), new Row(one, one),
+        new Row(one.negate(), BigInteger.TWO));
+    for (boolean ansi : new boolean[] {true, false}) {
+      storedOrDeclined("a + b", new DecimalType(38, 0), new DecimalType(38, 0), ansi, DEEP,
+          vectors);
+      boolean mode = ansi;
+      withConf(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS().key(), "false",
+          () -> storedOrDeclined("a + b", new DecimalType(38, 10), new DecimalType(38, 10), mode,
+              DEEP, vectors));
+    }
+  }
+
+  @Test
+  @DisplayName("a capped sum over a constant whose value has more than 38 digits at the sum's "
+      + "scale declines with the literal's reason, and over one that fits it fuses")
+  void cappedSumOverAConstantPastItsDigits() {
+    var t = new DecimalType(38, 6);
+    assertEquals("a decimal literal outside its type's precision",
+        outputDecline("a + 12345678901234567890123456789012345678", t, t));
+    for (boolean ansi : new boolean[] {true, false}) {
+      storedOrDeclined("a + 1", t, t, ansi, DEEP);
+    }
+  }
+
+  @Test
+  @DisplayName("with the bitmap validity pass off, a capped sum's two words are null together, "
+      + "the overflow's null included (validityOrFirst either way)")
+  void cappedSumsWithoutTheBitmapPass() {
+    var t = new DecimalType(38, 2);
+    for (boolean first : new boolean[] {false, true}) {
+      VarkaEmitOptions options = DEEP.toBuilder().validityByBitmap(false)
+          .denseValidityOnce(false).validityOrFirst(first).build();
+      for (boolean ansi : new boolean[] {true, false}) {
+        for (String sql : List.of("a + b", "a - b")) {
+          storedOrDeclined(sql, t, t, ansi, options);
+        }
+      }
     }
   }
 

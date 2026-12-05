@@ -281,15 +281,21 @@ public final class VarkaDecimalArithmeticSuite {
   }
 
   @Test
-  @DisplayName("a sum past 38 digits declines naming rows 360 and 363 and a product rows 362 and "
-      + "363, and a cast, a negation or a choice over wide values names every one's rows, in "
-      + "either operand order")
+  @DisplayName("a sum past 38 digits at one scale fuses, its check the capped sum's, and a "
+      + "product declines naming rows 362 and 363, and a cast, a negation or a choice over wide "
+      + "values names every one's rows, in either operand order")
   void wideArithmeticReasons() {
     var widest = new DecimalType(38, 0);
     for (Op op : Op.values()) {
-      String reason = declineOf(op, widest, widest);
-      String want = op == Op.MUL ? "rows 362 and 363" : "rows 360 and 363";
-      assertTrue(reason.contains(want), () -> op.sql + ": " + reason);
+      if (op == Op.MUL) {
+        String reason = declineOf(op, widest, widest);
+        assertTrue(reason.contains("rows 362 and 363"), () -> op.sql + ": " + reason);
+      } else {
+        // Class K at one scale (VARKA-360c1): a capped sum's kernel, so DEEP (VARKA-360.md 11.3
+        // decision 5).
+        assertEquals("fused", declineOf(op, widest, widest, VarkaDecimalPairSuite.DEEP),
+            op.sql);
+      }
     }
     List<Attribute> columns = List.of(VarkaSqlResolve.column("a", new DecimalType(9, 2)),
         VarkaSqlResolve.column("b", new DecimalType(9, 2)),
