@@ -1,0 +1,21 @@
+VARKA-363a: the carry network of N * c + 2^L, solver times on the laptop (20 November 2026)
+
+The checks VarkaProofFiles.carryNetwork renders, transcribed into a Python generator before the
+Java was written and run by hand, one file per rung group, each entry's check under push/pop:
+QF_LIA, the pinned solvers in ~/.cache/varka-solvers (z3 5.1.0, cvc5 1.4.1 --incremental),
+the laptop shared with other agents' JVMs, so the times are an upper bound on an idle machine.
+
+rungs                                  checks  answer      z3 (s)   cvc5 (s)
+two-word: 2^64-1, 2^96-1, 10^38-1,
+  2*10^38-2, 2^128-1                   195     195 unsat   4.56     6.66
+four-word: 2^160-1, 2^192-1, 2^224-1,
+  (10^38-1)^2, 2^256-1                 195     195 unsat   47.31    22.82
+
+The planted column-1 sum, k = 1:
+  bound 2*10^38-2              unsat  (the one-word sum never wraps; z3 0.09 s, cvc5 0.08 s)
+  bound 2^64-1, N free         sat    (z3 0.12 s, cvc5 0.08 s)
+  bound 2^128-1, N free        sat?   z3 had not answered after 120 s; stopped
+  bound 2^128-1, N = 2^64-1    sat    (z3 0.03 s, cvc5 0.06 s), the form rendered
+
+The rendered file is owed to the regeneration (VARKA_PROOFS_REGEN=true build/sbt
+'catalyst/testOnly *VarkaProofFilesSuite', then dev/varka_prove.sh --solver both).
