@@ -793,10 +793,10 @@ changed nothing.
 
 ### 10.5 The decimal columns at the Spark level (5 December 2026)
 
-*What it builds.* `VarkaCoverageDifferentialSuite` gains `decimalColumn`, `pairColumn` and
-`decimalColumns(d9s4Unscaled)`, the eleven DECIMAL columns moved out of `fixtureView` to the
-companion object so that both fixtures build them from one text; the differential view's SQL
-differs from before in whitespace only. `VarkaSparkFuzz.fixtureRows` appends the eleven columns
+*What it builds.* `VarkaCoverageDifferentialSuite` gains `decimalColumn`, `pairColumn`,
+`wideColumn` and `decimalColumns(d9s4Unscaled)`, the eleven DECIMAL columns moved out of
+`fixtureView` to the companion object so that both fixtures build them from one text; the
+differential view's SQL differs from before in whitespace only. `VarkaSparkFuzz.fixtureRows` appends the eleven columns
 after its floating ones, with `D9s4Unscaled` (`CASE WHEN i IS NOT NULL THEN coalesce(l, l2) %
 10000000 * 100 END`) in place of the differential view's `rid`-varied factor, and its doc comment
 says a decimal cell moves with the bigint it is built from and takes no draw of its own.
@@ -847,7 +847,9 @@ call keep the thirty-five-digit pair, and `wideDecimalView` gets the wide form. 
 two names for the same SQL. `dev/varka_regen_generated.sh --all` exited 0 and moved nothing.
 After the merge: `VarkaCoverageDifferentialSuite` 85, `VarkaCoverageHarnessSuite` 3,095,
 `VarkaSparkFuzzSuite` 33 and `VarkaFuzzTypesSuite` 7, all passing; the 700-composition run
-printed `compared 700, fused 663, both errored 63`, none disagreeing.
+printed `compared 700, fused 663, both errored 63`, none disagreeing. A `/code-review high` round
+on the sync found three doc findings - the safe pool's decimal cast raise, `readsDecimal`'s
+remaining reader, and this record's helper list - and all three were fixed.
 
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 

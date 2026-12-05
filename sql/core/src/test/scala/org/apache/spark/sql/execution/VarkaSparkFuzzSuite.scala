@@ -623,7 +623,9 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
       .flatMap(_._2.data.flatMap(_.drop(12).take(4)))
       .collect { case narrow(v, t) => (v.toInt, t) }
     // Safe: within 11 of zero for a TINYINT and 127 for a SMALLINT, so no sum, product or cast
-    // of the table's raises; full: an end of the type is met.
+    // of these values raises; full: an end of the type is met. A derived DECIMAL column can still
+    // exceed a coverage row's narrower decimal cast target, the expected raise of
+    // sql/varka/fuzz/expected_errors.tsv (VARKA-352 part 352d).
     val span = Map("TINYINT" -> 11, "SMALLINT" -> 127)
     assert(values(safe = true).forall { case (v, t) => math.abs(v) <= span(t) })
     val full = values(safe = false)

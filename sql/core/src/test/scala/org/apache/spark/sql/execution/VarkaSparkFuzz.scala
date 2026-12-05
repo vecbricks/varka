@@ -168,11 +168,15 @@ object VarkaSparkFuzz {
   /**
    * `n` rows of random data. The rows are drawn from a pool that keeps every value inside the
    * guards and the ANSI checks (a valid month, a date near the epoch, magnitudes that do not
-   * overflow), so a query over them compares values. A `safe` case is only such rows; a full one
-   * adds up to two hostile rows, each with one to three cells at an extreme - a far date, a bound
-   * of an int, a bound of a long - where the comparison is of what is raised or declined. A pool
-   * that was hostile throughout made 70% of the full cases fail on both engines, which compares
-   * the class of an error and nothing about the other rows. The null rate is drawn per case.
+   * overflow), so a query over them compares values - except a coverage row that narrows one of
+   * the derived DECIMAL columns below its values: its decimal cast raises
+   * `NUMERIC_VALUE_OUT_OF_RANGE` under ANSI, the condition
+   * `sql/varka/fuzz/expected_errors.tsv` lists for both engines (VARKA-352 part 352d). A `safe`
+   * case is only such rows; a full one adds up to two hostile rows, each with one to three cells
+   * at an extreme - a far date, a bound of an int, a bound of a long - where the comparison is of
+   * what is raised or declined. A pool that was hostile throughout made 70% of the full cases
+   * fail on both engines, which compares the class of an error and nothing about the other rows.
+   * The null rate is drawn per case.
    *
    * The last six columns, the narrow and boolean ones (VARKA-352), take every draw from `own`, a
    * stream of their own, and none from `rnd` or `wide` (`VARKA-352.md` 2.2 rule 5), so the first
