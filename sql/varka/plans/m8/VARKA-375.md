@@ -55,7 +55,7 @@ below differ, this section wins; the sections below are left as written. What wa
   `maskFromWord` switch, the lane-index constant vector, and the split of a word per long half.
   335a's bitmap lowering (`bitmap_bit_position`, `bitmap_bucket_number`) is arithmetic on longs
   (compare, blend, mask, shift) and builds no mask from a word. Row 335 and 375 therefore share no
-  code beyond the `lanewise` shift; 335b (PR #955, open) is not read as built.
+  code beyond the `lanewise` shift; 335b (PR #955, merged as `4acf5f4e7ff`) is not read as built.
 * **The call sites moved; section 2 item 2's line numbers are stale.** On master the emitter's
   `invokestatic VectorMask.fromLong` is in `VarkaBodyEmitter` (the guard accumulators' empty mask,
   line 219, from `loadConstant(0L)`) and in `VarkaVectorWalk` at `emitValue` (398, a condition's

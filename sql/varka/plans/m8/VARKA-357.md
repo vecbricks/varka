@@ -737,7 +737,7 @@ To be written by each part.
   routine on x86 (30292 of 200000 HYPER draws differ under 26.0.2), so the check now derives
   which classes differ from the sampled inputs themselves.
 
-- **357a2** (30 November 2026, branch `varka-357a2-inverse`, PR #1912 open): `asinh`, `acosh` and
+- **357a2** (30 November 2026, branch `varka-357a2-inverse`, merged as #1912 (`9f681dd32dd`)): `asinh`, `acosh` and
   `atanh` fuse as Spark writes them, the trees of 4.3 in `VarkaMathHyperbolic`. The emitter's
   table (`dev/varka_emit.sh "<f>(x)" --columns x:double --table`) counts 66 operations for
   `asinh`, 63 for `acosh` and 38 for `atanh` at the defaults; it prints no depth. Section 4.3's
@@ -767,7 +767,7 @@ To be written by each part.
 *Planned on 28 November 2026 on master `b1c2f2e943b`, for builders that have this section, the
 repository's `AGENTS.md` files and `m8/BUILD_SHEETS.md`. No JVM was started for it; 12.8.1 lists
 what only a JVM settles. It adds to sections 1 to 11 and changes none of their parts: 357a1
-(#1847, open) and 357a2 stay as they are, and every part below starts after #1847 merges.
+(#1847, merged as `d6fbabec0a4`) and 357a2 stay as they are, and every part below starts after #1847 merged.
 Corrected later that day, as the owner approved: 357b4 merged as vecbricks/vfdlibm#195, whose
 lemma is L23, so 357b0's is L24; the JDK pin is decided (#1854); the netlib fetch of `s_tanh.c`
 is approved.*
@@ -807,8 +807,8 @@ other six `PORT` arms stay in item 140. The decisions that bind this section:
 `m8/PLAN.md` 2.7.1 already rules that every `PORT` arm "is exact for JDK 25 only, so it declines
 on a JDK feature version above 25". The owner decided on 28 November 2026 that the build refuses
 any JDK but 25: vecbricks/varka#1854, "[VARKA-357] Refuse a JDK other than 25, which Varka's
-exact math assumes" (open; Maven's enforcer `[25,26)` and SparkBuild's check). Once #1854
-merges, the build enforces JDK 25. This section also implements 2.7.1's rule at compile time,
+exact math assumes" (merged as `48351333453`; Maven's enforcer `[25,26)` and SparkBuild's check). Since #1854
+merged, the build enforces JDK 25. This section also implements 2.7.1's rule at compile time,
 as a second guard: the compiler builds a port only where `VarkaMathPort.answersSparksCall(fn)`
 holds (12.3.4), which is false on any feature version but 25, and keeps the per-lane call there.
 No test hard-codes a JDK or a host: each derives its expectation from that one method.
@@ -822,7 +822,7 @@ has no branch: every branch of the C is computed in every lane and a *blend*
 operand per lane and then computes the operation once (`vfdlibm`'s `PROOFS.md` L13, H2). A
 *flag* is a boolean emit option (`sql/varka/ADDING_AN_OPTION.md`).
 
-**On master, or on master once #1847 merges** (B0 of each sheet checks them):
+**On master (after #1847 merged)** (B0 of each sheet checks them):
 
 | name | where (tree) | meaning |
 | :--- | :--- | :--- |
@@ -1673,7 +1673,7 @@ fuzzer draws no port (`VARKA-358.md` section 10, question 3).
    compile and a task's can differ in form on an aarch64 driver with x86 executors, or the
    reverse. Both forms fuse, and each is the bits of the host that runs it, so no answer moves;
    EXPLAIN shows the driver's form.
-4. **JDK 26.** Once #1854 merges, the build refuses any JDK but 25 (owner question 1, decided).
+4. **JDK 26.** Since #1854 merged, the build refuses any JDK but 25 (owner question 1, decided).
    The gate stays as a second guard: on a JVM of another feature version every port is off and
    the per-lane calls follow the running JDK. The tests derive from the gate, so such a run
    cancels the port cells, by name, and asserts the call.
@@ -1689,8 +1689,8 @@ fuzzer draws no port (`VARKA-358.md` section 10, question 3).
 
 1. **The JDK pin.** *Decided by the owner on 28 November 2026*: the build refuses any JDK but
    25, by vecbricks/varka#1854, "[VARKA-357] Refuse a JDK other than 25, which Varka's exact math
-   assumes" (open: Maven's enforcer `[25,26)` and SparkBuild's check). The ports are Spark's bits
-   on JDK 25 only (12.3.4 item 2, `m8/PLAN.md` 2.7.1); once #1854 merges the build enforces JDK
+   assumes" (merged as `48351333453`: Maven's enforcer `[25,26)` and SparkBuild's check). The ports are Spark's bits
+   on JDK 25 only (12.3.4 item 2, `m8/PLAN.md` 2.7.1); since #1854 merged the build enforces JDK
    25, and the compiler's gate stays as a second guard. The question asked was whether the gate
    alone was enough (a) or the build should also refuse JDK 26 until its `StrictMath` is
    compared (b, `vecbricks/vfdlibm#175`); this plan had applied (a). No part of 357b waits on
@@ -1723,7 +1723,7 @@ otherwise than its sheet.
   for `thresholdMoved` and `twoOneUlpOff`, L23 in two parts with its hinge tests in `TanhTest`,
   and no `nanLanesAreStrictMathInEveryJitMode`; 12.5.5 records each. Not yet in `nightly.yml`'s
   `all`. Left: the owner's 0.3.2 release.
-- 357b1 (29 November 2026, built on `varka-357b1-ports`, PR #1878 open): `VarkaMathPort.sinh`,
+- 357b1 (29 November 2026, built on `varka-357b1-ports`, merged as #1878 (`a0ae6bd0d07`)): `VarkaMathPort.sinh`,
   `cosh` and `expm1Core` from 12.3.1, `Fault.SPLIT_MOVED`, the constants and the 1993 notice;
   `VarkaMathPortSuite` gains `SINH` and `COSH` in `FUNCTIONS`, their fixed vectors and the two
   constants checks, and no test method, so its eleven tests run both. Result: `Failed 0, Errors 0`,
@@ -1731,7 +1731,7 @@ otherwise than its sheet.
   `sinh`'s `exp` operand written as `|x|` fails the sampled differential, naming `sinh`, with
   4101 mismatches (the fixed vectors and the reference evaluator fail as well). Otherwise than
   its sheet: nothing in the design; `task_new.sh --part` needed `--base origin/master`.
-- 357b2 (29 November 2026, built on `varka-357b2-flags`, PR #1890 open): `mathPortSinh` and
+- 357b2 (29 November 2026, built on `varka-357b2-flags`, merged as #1890 (`18db1cf5c6f`)): `mathPortSinh` and
   `mathPortCosh` (`Reason.MACHINE`, off, tags `portSinh` and `portCosh`), `VarkaMathPort.of` and
   the gate `answersSparksCall`, `VarkaMathCompiler.portOrCall` with `DeclineSink.options()` and
   `twoLaneMasksFallBack()`, the matrix lists (`C2_OPTIONS`, `COMPILED_NODE_KINDS`), the four
@@ -1753,7 +1753,7 @@ otherwise than its sheet.
   357b6 dispatches and commits them.
   Otherwise than its sheet: the sheet's `new VarkaMathPort(table).of(fn, X)` has no such method,
   so the kernel switches on the function and calls `sinh` or `cosh`.
-- 357b5 (30 November 2026, built on `varka-357b5-tanh`, PR #1914 open): the oracle to vfdlibm
+- 357b5 (30 November 2026, built on `varka-357b5-tanh`, merged as #1914 (`dd2f368cef7`)): the oracle to vfdlibm
   0.3.2 (`sql/catalyst/pom.xml` and both probes' `VFDLIBM_VERSION`; the committed results files
   keep their 0.2.0 names), `VarkaMathPort.tanh` with three planted faults, `SPLIT_MOVED`,
   `CONSTANT_OFF_BY_ONE_ULP` and `THRESHOLD_MOVED`, `of`'s `TANH` case, the gate's `TANH` case
