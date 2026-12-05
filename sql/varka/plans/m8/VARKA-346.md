@@ -708,6 +708,25 @@ the catalyst suites' 10 pass - the twin's 3 in 2.3 s and the cells' 7 in 5.1 s -
 suite's 8 passed in the full run before it. `dev/varka_regen_generated.sh --all` moved no file:
 346b2 adds no covered shape, and master's generated files already carry 346b1's.
 
+*The option matrix's red bin (5 December 2026).* The first matrix run on this branch (bin b003's
+`validityByWord=true` unit) failed the suite's day-producer test, not 346b2's rounding-band test:
+`IllegalStateException: no SQL execution of the session reports the node's metrics`, thrown by
+`VarkaFallbackReasons.rendered`. This is row 643's random red - the same message failed #1646's
+matrix under `isa=avx2` - and the width only chose the timing. The cause, read from
+`SQLAppStatusListener`: the SQL UI's store writes asynchronously by default, and a finished
+execution's aggregation runs the listener's stage-metric cleanup on the store's worker thread;
+that cleanup keeps only the stage ids of the other live executions, while `onJobStart` registers
+a new execution's `LiveStageMetrics` just before it adds the stage ids to the execution. A
+cleanup landing in that gap deletes the new execution's stage metrics, so every task-side metric
+of that execution - the reason metrics among them - is absent from the store, while the driver's
+accumulators keep the counts the test asserts; `rendered` then finds no execution reporting the
+node's ids. The suite now sets `spark.appStateStore.asyncTracking.enable=false`, as Spark's own UI
+suites do (`AllExecutionsPageSuite`), so the cleanup runs on the listener thread before the next
+event. `VarkaFallbackReasons.rendered`'s failure message also lists the store's executions, their
+plan metric ids and the node's reason ids (row 643's first step), so the next occurrence names
+its state. The suite passes in the defaults and under `validityByWord=true`; the failure was not
+reproduced locally before the fix, so this record does not meet row 643's done-when.
+
 *Left there.* The binary32 twin and the binary64 sampling are 346b3's, on the sweeps branch
 (11.1); 346c, 346p1, 346m and the measurement are still open.
 
