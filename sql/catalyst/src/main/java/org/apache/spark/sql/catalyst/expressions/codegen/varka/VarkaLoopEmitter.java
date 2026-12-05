@@ -283,7 +283,18 @@ public final class VarkaLoopEmitter {
    */
   private static Analysis analyze(List<VarkaVectorIR> outputs, int numInputs, int numLiterals,
       VarkaEmitOptions options) {
+    return analyze(outputs, numInputs, numLiterals, options, Set.of());
+  }
+
+  /**
+   * As above, with {@code sharedWords} - the nodes one product's two words share by construction
+   * ({@link VarkaDecimalLowering#lowerAllAndShared}) - which the bodies share whatever
+   * {@link VarkaEmitOptions#cse}.
+   */
+  private static Analysis analyze(List<VarkaVectorIR> outputs, int numInputs, int numLiterals,
+      VarkaEmitOptions options, Set<VarkaVectorIR> sharedWords) {
     Analysis analysis = new Analysis(numInputs, numLiterals, options, planOf(outputs, options));
+    analysis.sharedWords = sharedWords;
     for (VarkaVectorIR root : outputs) {
       analysis.analyzeRoot(root);
     }
@@ -412,8 +423,10 @@ public final class VarkaLoopEmitter {
     // The composites become the primitive nodes they are emitted as, before any pass plans the
     // kernel, so the analysis, the grouping and the walk read one graph (VarkaDecimalLowering).
     // After the options check, since a lowering may read them.
-    outputs = VarkaDecimalLowering.lowerAll(outputs, options, faults);
-    Analysis analysis = analyze(outputs, numInputs, numLiterals, options);
+    var lowered = VarkaDecimalLowering.lowerAllAndShared(outputs, options, faults);
+    outputs = lowered.outputs();
+    Analysis analysis = analyze(outputs, numInputs, numLiterals, options,
+        lowered.sharedWords());
 
     // Method layout, all sharing the seven-parameter shape so slots line up everywhere: `run`
     // dispatches per batch to a dense or masked *driver*; the driver zeroes the output validity,

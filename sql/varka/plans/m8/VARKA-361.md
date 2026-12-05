@@ -479,6 +479,35 @@ emits the product on both sides, and without common-subexpression elimination th
 Measured against a zero literal of the product's type, the product fuses in both configurations,
 and the planted swap of `Word.LOW` and `Word.HIGH` is still caught by `VarkaWideningProductSuite`.
 
+**Correction: one product alone was over the budget under `cse=false`** (5 December 2026). The
+paragraph above measured the suite's pinned `DEEP`, whose `cse` is the defaults' on; it did not
+measure the matrix's `cse=false` bin. That bin now fails the coverage harness's null tests,
+`CASE WHEN (d9 * d9b > 0.0000) IS NULL THEN ...`, with `epilogueMasked0` over the budget. The
+emit tool confirms the cause and shows the duplication was not the suite's device at all:
+
+    shape                                          cse=false   defaults
+    d9 * d9b > 0.0000                             8122        1206
+    (d9 * d9b > 0.0000) IS NULL                   8137        1221
+    CASE WHEN ... IS NULL THEN l ELSE l2 END      8375        1459
+
+Each figure is `epilogueMasked0` in bytes with the method budget on; every shape declines under
+`cse=false`. The words of one product are lowered independently, so with common-subexpression
+elimination off each word - and each repeated use of it, the decimal columns' loads and checks
+included - re-emits the whole limb network. A single product's comparison was therefore past the
+budget before any null test was added.
+
+**The fix, a design decision.** A widening product is one network by construction, not two
+subtrees that CSE may or may not collapse. `VarkaDecimalLowering.lowerAllAndShared` returns,
+beside the lowered outputs, the nodes the two words of one `WideMul` share (the intersection of
+the two lowered word graphs, less the leaves the emitter never shares); the analysis carries
+them, and a body gives them a shared slot and a local whatever `VarkaEmitOptions.cse` says. The
+rule is the one `VARKA-361.md` 2.2 states: "the two words of one product share one network". After
+it, `cse=false` emits 1331, 1346 and 1584 bytes on the three shapes above, the defaults' figures
+are unchanged, and the two configurations agree to within the shared slots'
+`dup`/`astore`/`load` that CSE instead elides. The mechanism is `WideMul`'s alone: `PairMul`
+(362) and `ScaleDown` (363) lower their words independently too, and their words remain
+CSE-dependent until their compilers land; the same pairing takes them when their rows do.
+
 **Owed after this part**
 
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)

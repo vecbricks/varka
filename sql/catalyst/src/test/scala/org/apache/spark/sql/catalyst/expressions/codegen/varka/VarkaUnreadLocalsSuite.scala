@@ -210,7 +210,8 @@ class VarkaUnreadLocalsSuite extends VarkaEmitterTestBase {
       "reference local it never reads", PinsDefaults) {
     val on = census(elided)
     assert(on.isEmpty, s"unread reference locals under the switch: $on")
-    // Without CSE the body counts its uses for the value columns alone (Slots.plan).
+    // Without CSE the body counts its uses for the value columns alone, and for a widening
+    // product's words, which are shared by construction (Slots.plan, Analysis.sharedWords).
     val noCse = census(elided.withCse(false))
     assert(noCse.isEmpty, s"unread reference locals under the switch without CSE: $noCse")
     // The form that builds everything keeps the four kinds VARKA-239 found (VARKA-239.md 2.1)
