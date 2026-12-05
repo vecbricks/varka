@@ -742,7 +742,7 @@ here that no test holds a two-operand kernel to "allocates nothing a batch" (sec
 *Planned on 29 November 2026 on master `69112e6bb8e`, for builders that have this section, the
 repository's `AGENTS.md` files and `m8/BUILD_SHEETS.md`. No JVM was started for it; 12.8.1 lists
 what only a JVM settles. It adds to sections 1 to 11 and changes none of their parts: 358a2's
-first half is #1833 (open, branch `varka-358a2a-mathbinary`), and 358r stays as 5.2 writes it.
+first half is #1833 (merged as `930a0bfc3ca`, from branch `varka-358a2a-mathbinary`), and 358r stays as 5.2 writes it.
 The part id is the one `VARKA-356.md` 2.6 and 11 gave this port on 27 November 2026 ("358f for
 `pow`"); no branch holds it. Its sheets are of the later form and model `VARKA-357.md` 12, part
 357b, which is the same work for `sinh`, `cosh` and `tanh`. Revised the same day after a cold
@@ -791,7 +791,7 @@ blend*, a *flag*. New here: the *finish*, the per-lane call of `StrictMath.pow` 
 where the guard holds, after the vector body; and the *guard*, L19's seven parts, the lanes the
 common path is not right for.
 
-**On master, or on master once #1833 merges** (B0 of each sheet checks them):
+**On master (after #1833 merged)** (B0 of each sheet checks them):
 
 | name | where (tree) | meaning |
 | :--- | :--- | :--- |
@@ -1537,8 +1537,9 @@ call needs a baked lane count" (`lanesOverride=16` with `validityByWidth=false` 
 lane's count unbaked). The probe emits at the benchmark base's default options, where the count
 is baked, so the port arm needs no gate; a dry run that throws this message means the options
 were changed: stop and report them, do not catch the exception. The library arm's label names
-`vfdlibm` 0.3.1 (`VarkaMathPortBenchmark.VFDLIBM_VERSION`, moved by #1901): take the constant,
-not a literal. Part 358f2b (the four cap and depth tests, `varka-358f2b-cap-tests`) is separate
+`vfdlibm` as master pins it (`VarkaMathPortBenchmark.VFDLIBM_VERSION`, 0.3.2 since #1914): the
+probe takes that constant, not a literal, which is what keeps its label and the pom's release in
+step. Part 358f2b (the four cap and depth tests, `varka-358f2b-cap-tests`) is separate
 and 358f4 does not wait for it.
 
 **Steps.**
@@ -1725,7 +1726,7 @@ To be written by each part: the builder writes "built on `<branch>`, PR #<n> ope
 "merged as #<n>"; each part adds what it measured, each prediction scored, and anything that went
 otherwise than its sheet.
 
-- **358f1** (29 November 2026, built on `varka-358f1-finish`, PR #1883 open): `MathFinish`, the
+- **358f1** (29 November 2026, built on `varka-358f1-finish`, merged as #1883 (`7850cd18d52`)): `MathFinish`, the
   node of 12.3.3, with its record, the registries `MathBinary` is in, its lowering and its
   reference arm, and two tests in `VarkaMathExactSuite` (`finishReplacesItsRareLanes`,
   `finishWithNoRareLaneIsItsVector`). The registry suites of the sheet's command 2 (13 suites)
@@ -1747,7 +1748,7 @@ otherwise than its sheet.
   the measured weight; the test of each lane's bit is a scalar `long` op that the weights do
   not count. (4) `VarkaMathExactSuite`'s `run` gained an overload taking the name and the
   literals, so the helper builds no `Fn`.
-- **358f2** (30 November 2026, built on `varka-358f2-port`, PR #1901 open): `VarkaMathPort.pow`
+- **358f2** (30 November 2026, built on `varka-358f2-port`, merged as #1901 (`6848b67402c`)): `VarkaMathPort.pow`
   (12.3.1's expansion over `MathFinish`), `powFinishesEveryLane`, the two `Fault` values,
   `VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH` (128, read where a tree holds a `MathFinish`:
   `VarkaVectorIR.holdsFinish`), `VarkaPowPortSuite` (7 tests; the other four are 358f2b's), and
@@ -1776,3 +1777,40 @@ otherwise than its sheet.
   (`depthIsWithinThePowCap`, `powStopsAtItsCap`, `declinedWithoutAByteBudget`,
   `referenceEvaluatesThePort`) are part 358f2b, on `varka-358f2b-cap-tests` from this part's
   commit.
+- **358f4** (3 December 2026, built on `varka-358f4-probe`, merged as #1935 (`aed099ec921`)): `VarkaPowPortBenchmark`, the probe
+  of 12.5.5, `sql/catalyst/src/test/java/org/apache/spark/sql/`: four arms over each of four
+  input classes. The arms are `StrictMath.pow` per row (the base of `Relative`), `vfdlibm`
+  0.3.1's `VFdlibm.pow` per vector, the per-lane call (`MathBinary`'s `POW`) and the port inline
+  (`VarkaMathPort.pow`); the classes are the math baseline's `ordinary` pairs (`x` in
+  `[1e-6, 1e6)`, `y` in `[-10, 10)`), one pair in 64 special, every pair special, and
+  `negative x, y = 3`, whose half of negative lanes the guard finishes. Once both kernels are
+  settled, all four arms are held bit for bit to `StrictMath.pow` per row, a lane of two NaNs
+  with different bits by `VarkaSameAnswer`'s rule; after each table, notes read the bytes each
+  arm allocated in a pass and both kernels' tiers. The dry run emits both kernels and prints the
+  bit check passing for all four classes at the laptop's 8 lanes. B0 printed `0` for the new
+  file's name and `1` for `VarkaMathPort.pow`'s signature.
+
+  The dry run printed `2 cases, ids 0,1`, the four "16384 rows give the same bits by all four
+  arms" lines, and the port kernel `settled after 8 drives`. No timing is quoted from the laptop:
+  358f5's EPYC 7763 runs are this part's record.
+
+  The planted check, once and reverted, fails the dry run at the bit check: with the port built
+  through `Fault.DROP_CORRECTION` the port kernel's bits differ from `StrictMath.pow` on the
+  ordinary class at row 0, and the run ends on the `requirement failed: pow, ordinary ...` line.
+
+  Otherwise than the sheet: `VarkaMathPort.Fault` and `pow(x, y, Fault)` are package-private in
+  `...codegen.varka`, so a benchmark in `org.apache.spark.sql` cannot build the faulted port;
+  the plant made the public `pow(x, y)` pass `Fault.DROP_CORRECTION` and was reverted from a
+  copy. Both kernels are timer cases and the tier notes name both, since the port's branch and
+  the call are the two shapes the probe prices.
+
+  Review (`/code-review high`, 3 December 2026) found five, all fixed. (1) The sheet's amendment
+  names the inputs `PairInputs`, built by a package-visible `inputs()`, with `CHUNK` and
+  `BUFFER_ROWS` package-visible, so that 715c can sweep them; the benchmark now matches, and
+  715c's B0 grep prints `4`. (2) The port's bit check ran before the port settled, where the
+  host row 716 names can answer wrong bits during OSR; the check now runs only on settled
+  kernels, in the port's timer case and after the dry run's own settle. (3) The Javadoc's
+  dispatch commands now carry `-R vecbricks/varka -f pr=<n>`, as 12.5.6's do. (4) No special
+  pair had two NaN operands, so the two-NaN rule was never exercised; kind 3 now pairs a NaN
+  `x` with a NaN `y` of the other sign sometimes. (5) `lanes`' messages now name the call or
+  the port kernel.

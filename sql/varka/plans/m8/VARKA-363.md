@@ -604,8 +604,22 @@ each is about the spike or the build; these are the row-path times its predictio
 against when the kernels land. The baseline step is complete. The kernels, 363a0 onward, are not
 built.
 
-## 11. The build plan for what is left (28 November 2026)
+### 10.3 Part 363a1, the node and its lowering (3 December 2026)
 
+363a1 built on `varka-363a1-scaledown-node`. `VarkaVectorIR` gains `ScaleDown` and its
+`ScaleRound`, the bound held as its rung; `VarkaDecimalLowering` lowers its word to the
+pre-shifted limb products by the table's constant, one carry pass and three limbs joined, with
+`PlantedFault.SCALE_COLUMN_ONE_WORD` and `laneCalls(ScaleDown)`. The node is null where any
+magnitude word is: a word the graph does not read is ANDed with a zero constant and ORed in, so
+its null reaches the emitted word's validity. It joins every registry of the sealed IR, and a
+draw of its own at the long lane holds it to `VarkaReference`'s `BigInteger` division under the
+cap of 64. `VarkaScaleDownSuite` holds every entry in both roundings at every word, the ties and
+the divisor table, the null rows, the rung and the rendering, the planted column, the heights,
+the kernel regression at two, four and eight lanes, and the reach of every magnitude word. The
+four-word carry network's proof is part 363b3, January 2027, by the owner's decision E1 of 28
+November 2026.
+
+## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;
 the unmerged branches were read with `git show` and `git diff`, nothing was built or run but
@@ -744,7 +758,7 @@ decisions) is not on master; a part that lands a branch's code brings those para
    `VARKA-360.md` 11.7, "The two-lane rule once row 597's part 597b merges"); row 698 measures
    whether a pair can win there. On aarch64 at 128 bits the cap
    is 16 and every shape of this row is taller, so each declines with the cap's reason.
-9. **The cap.** Every caller needs row 697 (#1798, open): the long lane's auto cap of 64 at 256
+9. **The cap.** Every caller needs row 697 (#1798, merged as `2a503c6da45`): the long lane's auto cap of 64 at 256
    bits and wider. By the model (a leaf counts 0; the taller of an output root and a comparison
    with a column): a cut product over a 128-bit dividend 36 to 40, a cut sum of one scale 36,
    the split form 40 to 50, the digit form 48 to 54, the guarded split form 43 to 52, a cut
@@ -1013,7 +1027,7 @@ here and there differ, that table holds. What this row takes:
 | `decimalOverflow(Object evalMode)`, `evalModeOf(Expression e)`, `outside38(lo, hi, sink)`, `guardedPair(over, lo, hi, mode, type)` | 360c1 | every live check: 363b2, 363c1, 363c3 |
 | `rescaleGuard(Pair x, int k, DeclineSink sink)` | 360c2 | 363c3's guard on its rescaled operand |
 | `productWords`, `ProductForm.CUT`, `PairMul` with `words = 4` | 362a2, 362b1 | 363a3, 363b1, 363b2 |
-| `VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH` (64) | row 697, #1798, branch `varka-long-lane-chain-cap`, not merged | every caller: 363a3, 363b2, 363c1, 363c2, 363c3 |
+| `VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH` (64) | row 697, #1798, branch `varka-long-lane-chain-cap`, merged as `2a503c6da45` | every caller: 363a3, 363b2, 363c1, 363c2, 363c3 |
 
 Nothing of row 361 is needed. No guard is written a second time: a part with a live check waits
 on 360c1 and calls its helpers, and 363c3 waits on 360c2; there is no "if it is on master" case.

@@ -1087,7 +1087,7 @@ there.
 
 ### Part 1b: `[VARKA-651] Count a fused filter's rows where Spark merged the two aggregates`
 
-Branch `varka-651b-count-complete`, from `origin/master` after part 1 has merged. Builder:
+Branch `varka-651b-count-complete` (built as `varka-651b-complete-arm`, PR #1952 open and not merged), from `origin/master` after part 1 has merged. Builder:
 Sonnet-class.
 
 **B0, the premises.**
@@ -1241,7 +1241,7 @@ or the `Partial` arm. No conf that turns Spark's merge rule off outside test 3. 
 
 ### Part 2: `[VARKA-651] Hold the fused count to Spark's answers, and time its arm`
 
-Branch `varka-651c-count-sessions`, from `origin/master` after parts 1 and 1b and row 650's
+Branch `varka-651c-count-sessions` (no branch or pull request exists; part 2 is unbuilt), from `origin/master` after parts 1 and 1b and row 650's
 part 650a have merged.
 
 **B0, the premises.**
@@ -1706,7 +1706,7 @@ transition; match on the final aggregate; look through a projection that has ent
 
 ## 11. Outcome
 
-### Part 1, built on `varka-651a-filter-count`
+### Part 1, built on `varka-651a-filter-count` and merged as #1933 (`3a8e9b8cb34`)
 
 Part 1 landed the switch `spark.sql.codegen.varka.fusedCount.enabled` (internal, default false,
 `ConfigBindingPolicy.NOT_APPLICABLE`), the node `VarkaFilterCountExec` with its `Partial` and

@@ -413,7 +413,7 @@ and 128 bits, committed in the class's two results files; then step 3, the spike
 
 ### 10.3 361s: the spike loops (30 November 2026)
 
-Built on branch `varka-361s-spike-loops`, from master, by hand from the commit `14ec20087d1` of
+Built on branch `varka-361s-spike-loops`, merged as #1913, from master, by hand from the commit `14ec20087d1` of
 `varka-361-widening-multiply`, which was cut on row 362's old stack.
 `VarkaDecimalPairSpikeBenchmark` gains loops 14 to 16, 2.1's three, every arm checked against
 `BigInteger` before it is timed and again in compiled code, over a generator of their own (seed
@@ -441,6 +441,45 @@ their slots and every sign pair of the product, more than an eighth of the produ
 
 **Not run, so 2.1's verdict and predictions 1 to 4 are not scored**: no timing is taken in this
 part: the laptop and runner readings are part 361c's, with the command in the class's javadoc.
+
+### 10.4 361a: the widening product (1 December 2026)
+
+361a built on `varka-361a-widening-product`, merged as #1936. The compiler's arm is the sheet's: `longValued`,
+`pairWidening`, `longOperand`, `oneLimb` and `wideningProduct`, the `Multiply` case in `pair`, and
+`pairWidening` added wherever `uncappedSum(x)` decides that a value is a pair's. One row of the
+sheet's step 3 table is wrong: `CAST(a * b AS BIGINT)` declines by the cast's own row, 364's, not
+by 359's; under a cast, a choice or a pick the product's two words are 359's, as a sum's are, and
+the test records both.
+
+**What the commands say.** `VarkaWideningProductSuite` 6 of 6 and `VarkaWideMulSuite` 7 of 7; the
+catalyst batch 429 passed, 0 failed, 29 cancelled (the cancellations are the `assumeTrue`s the
+two-lane and unbaked-width checks already carry); the sql batch passes; `dev/varka_census.py
+--check` passes; the AVX2 run's 6 pass. `typeRule` takes 6.5 s of the suite's 13.2 s on the
+laptop: 190 types, 36,100 ordered pairs, both settings of `allowPrecisionLoss`.
+
+**The conformance suite's new entry.** The census now marks `dec` fused in part for `*` and
+`try_multiply`, and `VarkaDecimalConformanceSuite`'s fixture, two `DECIMAL(30, 4)` operands whose
+exact product is 61 digits, capped at 38 with the scale cut, declines by row 363's. The suite
+lists both in `declinesInPart()`; an entry there must name a fused-in-part census row and see one
+of its forms decline, so it cannot outlive the decline it excuses.
+
+**The planted check.** With `Word.LOW` and `Word.HIGH` swapped in `wideningProduct`,
+`wideningProducts` fails at row 12 (`a * b < b` over `(15, 2)` and `(15, 2)`, `Row[a=1, b=1]`),
+and `constantMultipliers` and `oneKernelInEveryMode` fail beside it; reverted.
+
+**Also moved.** The two coverage families; `*` and `try_multiply` marked `dec^` in
+`census_curated.txt` and `VARKA-612-refused.txt`'s five value rows; the baseline's sections
+and the queries suite; the regeneration's diffs to `coverage.json`, `emitted_bytes.json`,
+`width_audit.json`, `VARKA-612-refused.txt` and `docs/sql-varka.md`.
+
+**The budget under `cse=false`** (4 December 2026). The matrix's `cse=false` bin failed this
+suite's claim that `DECIMAL(9, 2) * DECIMAL(9, 2)` fuses, `epilogueDense0` at 8126 bytes against
+the 8000 budget. The shape was the suite's own device: `declineOf` compiles `EqualTo(e, e)`, which
+emits the product on both sides, and without common-subexpression elimination that is two copies.
+Measured against a zero literal of the product's type, the product fuses in both configurations,
+and the planted swap of `Word.LOW` and `Word.HIGH` is still caught by `VarkaWideningProductSuite`.
+
+**Owed after this part**
 
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 

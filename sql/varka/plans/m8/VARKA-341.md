@@ -280,7 +280,7 @@ Where the code departs from 2.4 to 2.7, and what is still owed:
   and its reproducer replay turn it off for the same reason, only for a case whose SQL reads a
   floating column: `NOT (x < 1.5D)` pruned its NaN pivot row on both sides. Every other case, and
   so every stored reproducer, runs with it on as recorded. The floating suite also caches its fixtures again before each test, a workaround for
-  the expected session losing its cache (row 501, fixed by #1058); it comes out once #1058 merges.
+  the expected session losing its cache (row 501, fixed by #1058); it comes out now that #1058 merged (`f1d226cc265`).
 - **The warm-up blocks** (2.7): `VarkaVectorTemplateWarmup`'s double block gains, and a float
   block makes, a floating column's calls - the dense and masked stores and loads, a literal's
   `broadcast`, the `IS_NAN` test, the `EQ`, `LE` and `GE` compares Spark's order is built from,

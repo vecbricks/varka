@@ -210,7 +210,7 @@ and the opt-in mode documented; and `dev/varka_census.py --check` fails when the
 
 ## 11. What was built (20 November 2026)
 
-Built on master `0b8be5a33e4`, in one branch, steps 1 to 3 of section 8.
+Built on master `0b8be5a33e4`, in one branch, steps 1 to 3 of section 8, merged as #1627 (`3b647c1d67a`) from `varka-353-support-table-r`.
 
 * **The renderer** (`dev/varka_census.py`, "the support table" section). `support_block` writes
   four tables, not the three of 3.1: by type, by family, the math functions and the casts by

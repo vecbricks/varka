@@ -176,7 +176,7 @@ owner prefers smaller pull requests (question 2).
 
 ## 10. Outcome
 
-### 10.1 Part 1, built 20 November 2026 (branch `varka-504-checks-can-fail`)
+### 10.1 Part 1, built 20 November 2026 (branch `varka-504-checks-can-fail`; merged as #1634, `197e44fd469`, from `varka-504-checks-can-fail-r`)
 
 From master at `6ac76f86cb3`. The census's doctests and the catalyst plants, in 5's order; the
 sql plants (differential, Spark fuzzer, the upstream pins) are part 2 and not built.
@@ -282,7 +282,7 @@ reason fails the reason check. With `declinedRows`' `forall(_.fused)` weakened t
 `exists(_.fused)` (a scratch edit, reverted), the plant failed, naming only the `rand(1)` row.
 The pin passed under the default JVM and was skipped under `-XX:TieredStopAtLevel=1`.
 
-### 10.3 Part 2, built 20 November 2026 and run 23 November 2026 (branch `varka-504b-sql-plants-r`)
+### 10.3 Part 2, built 20 November 2026 and run 23 November 2026 (branch `varka-504b-sql-plants-r`; merged as #1662, `9a07484aff1`)
 
 - **Differential** (`VarkaDifferentialSuite`): `checkDifferential` takes an optional
   `expectedQuery` for the row engine, and a test plants a wrong answer (`date_add(d, 8)`
