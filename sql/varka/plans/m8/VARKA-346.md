@@ -772,11 +772,10 @@ declined by the 18-digit bound.
 
 **Owed.** The proof file for the `2^52` conversion form (346p1); the in-lane null under ANSI
 (343b2); a test of the cast as a decimal output root over a floating column (row 348b's store
-merged, so it fuses; the sql/core suite reads the cast under a comparison, and
-`VarkaFloatingBaselineBenchmark` still declares its `CAST(x AS DECIMAL(10, 2))` section
-`Fusion.NONE`, so the section's next run fails the fuse check until both are settled); the sweep
-of the cast through the binary64 sampling of 3.5; the ANSI `FAIL` guard and null rows under the
-node.
+merged, so it fuses; the sql/core suite reads the cast under a comparison); the sweep of the
+cast through the binary64 sampling of 3.5; the ANSI `FAIL` guard and null rows under the node.
+`VarkaFloatingBaselineBenchmark`'s `CAST(x AS DECIMAL(10, 2))` section follows the two-lane
+refusal (`NONE` under it, `WHOLE` otherwise), as row 503's sections do.
 ### 346b2, the probes and the binary16 twin, revived (5 December 2026)
 
 Revived from `varka-346b2-twins` at `8acb383f41f` as `varka-346b2-revive`, synced onto master's
