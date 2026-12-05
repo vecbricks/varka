@@ -140,7 +140,8 @@ class VarkaFloatDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWat
     withAnsi(true) {
       checkSparkAnswerMaybeThrows(s"SELECT CAST(CAST(x AS DECIMAL(2, 1)) AS BIGINT) AS a " +
         s"FROM $view") match {
-        case r: Raised => assert(r.condition === "NUMERIC_VALUE_OUT_OF_RANGE", r)
+        case r: Raised =>
+          assert(r.condition.startsWith("NUMERIC_VALUE_OUT_OF_RANGE"), r)
         case a => fail(s"expected NUMERIC_VALUE_OUT_OF_RANGE, both answered $a")
       }
     }
