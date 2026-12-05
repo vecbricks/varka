@@ -1046,18 +1046,19 @@ reads `FLOATING_EXACT_REASON` 3 times and `sourceCanOverflow` 4 in `sql/catalyst
 -f class=VarkaDecimalBaselineBenchmark -f jdk=25 -f generate-tpcds=false
 -f expected-cpu="AMD EPYC 7763"`: run 47529461498 at 256 bits, and run 47529467932 at 128 bits
 with `-f extra-java-options=-XX:MaxVectorSize=16`. Both run at master `7aebcf13cd0` on the AMD
-EPYC 7763 under JDK 25 (Zulu 25.0.5.1) with the 2.01 control; the provenance files name the
-runs, their inputs and the datapath (45.0 / 90.4 / 90.4 lane-ops/ns at 128 / 256 / 512 bits at
-256 bits, and 45.0 / 90.5 / 90.5 at 128). The probe refused other CPUs first (an AMD EPYC 9V45
-and Intel Xeon 8573C and 6975P-C among them), as `expected-cpu` is meant to; the failed jobs
-were rerun until it passed, the 256-bit run on attempt 6 and the 128-bit run on attempt 2.
+EPYC 7763 under JDK 25 (Zulu 25.0.5.1) with the 2.01 control; each provenance file's
+`spliced:` note names its run, inputs and datapath (45.0 / 90.4 / 90.4 lane-ops/ns at 128, 256
+and 512 bits from the 256-bit run, and 45.0 / 90.5 / 90.5 from the 128-bit run). The probe
+refused other CPUs first (an AMD EPYC 9V45 and Intel Xeon 8573C and 6975P-C among them), as
+`expected-cpu` is meant to; the failed jobs were rerun until it passed, the 256-bit run on
+attempt 6 and the 128-bit run on attempt 2.
 
 **The splice.** The 40 cast sections of the class - the integer targets, the rescales, the
-integral source and the floating targets, at both null densities - are spliced into both runner
-files with `dev/varka_bench_sections.py splice`, and the 256-bit file's fuse-status header with
-them (88 to 106 lines; the 128-bit header is unchanged at 16). Every other section stays the
-28 November run's (#1797, `9e7b1612402`); both provenance files gain the `spliced:` note naming
-the new runs.
+integral source, the floating targets and the `BOOLEAN` filter, at both null densities - are
+spliced into both runner files with `dev/varka_bench_sections.py splice`, and the 256-bit file's
+fuse-status header with them (88 to 106 lines; the 128-bit header is unchanged at 16). Every
+other section stays the run #1793 measured (`6d1f14ae33a`, 27 November), which #1797 committed
+(`9e7b1612402`); both provenance files gain the `spliced:` note naming the new runs.
 
 **The predictions, scored on best times by 11.7's rules.**
 
@@ -1079,11 +1080,12 @@ the new runs.
    0.9X and the file times the fallback there, not either arm.
 4. **Not built in this milestone.** 10.3's decision 1 replaced the double rule at every
    precision, so the arm the prediction names does not exist.
-5. **Holds by the rule.** At 128 bits no cast section fuses, and all 40 read 0.9X to 1.1X (each
-   1.0X). The prediction's last clause, "the projections still win by 2 to 4 times", no longer
-   describes the file: 10.3's decision 7 makes the family decline at two long lanes, and the
-   fused decimal projections the file does time read 0.2X to 0.4X, while the two `TIME`
-   projections alone read 1.2X to 3.2X.
+5. **Holds by the rule.** At 128 bits none of the 40 row-350 cast sections fuses, and all 40
+   read 0.9X to 1.1X (each 1.0X). The prediction's last clause, "the projections still win by 2
+   to 4 times", no longer describes the file: 10.3's decision 7 makes the family decline at two
+   long lanes, and the fused decimal projections the file does time - `DECIMAL(9, 2) cast to
+   DECIMAL(18, 4)` and the choices, 0.2X to 0.4X - lose too, while the two `TIME` projections
+   alone read 1.2X to 3.2X.
 6. **Holds.** Per part, `git diff --stat` on `sql/varka/emitted_bytes.json`: 350a1n adds 84
    shapes, 350a1b 90 and 350b1 4; none is removed, no stored value outside `option_arms`
    moves, and each part moves 46 `option_arms` digests. The prediction's "with
@@ -1091,10 +1093,13 @@ the new runs.
    140); the digests moved with the added shapes, not with that option.
 
 **What remains, and the close.** 350b's round-to-odd `FLOAT` at precision 8 to 15 and 350c's
-precisions 16 to 18 went to row 366 of `m9/PLAN.md` (section 12, question 1, answer (a)); 350d,
-the planted multiply-then-check fault and the cast rows' refinement in
-`decimal_refinement.smt2` went to `m10/SCOPE.md` item 140 (questions 1 and 3). Row 350 opens
-**Done** in `m8/PLAN.md`, naming both moves; none of those parts is built here.
+precisions 16 to 18 went to row 366 of `m9/PLAN.md` (section 12, question 1, answer (a)), whose
+plan and row now record them as its own; 350d, the planted multiply-then-check fault and the cast
+rows' refinement in `decimal_refinement.smt2` went to `m10/SCOPE.md` item 140 (questions 1 and 3).
+Row 350 opens **Done** in `m8/PLAN.md`, naming both moves; none of those parts is built here.
+Decision 1's exact rule also voids the row's done-when clause "the three double-rule range checks
+by the sampled arm" (prediction 4): the arm does not exist, so the clause is recorded void, not
+met.
 
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
