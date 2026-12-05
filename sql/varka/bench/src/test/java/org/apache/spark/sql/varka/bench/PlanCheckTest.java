@@ -61,6 +61,28 @@ public class PlanCheckTest {
       "   +- VarkaFilterColumnarToRow (isnotnull(d#533) AND (d#533 = 2020-01-01))",
       "      +- Scan In-memory table varka_dates [d#533], [isnotnull(d#533)]");
 
+  private static final String COUNTED_COMPLETE_FUSED = String.join("\n",
+      "== Physical Plan ==",
+      "*(1) Project [count(1)#12L AS count(1)#5L]",
+      "+- VarkaFilterCount (isnotnull(d#311) AND (d#311 >= 2020-06-01)), [count(1)#12L], "
+          + "Complete",
+      "   +- Scan In-memory table varka_dates [d#311], [isnotnull(d#311)]");
+
+  private static final String COUNTED_COMPLETE_HAVING = String.join("\n",
+      "== Physical Plan ==",
+      "*(2) Filter (c#5L > 1)",
+      "+- *(1) Project [count(1)#12L AS count(1)#5L]",
+      "   +- VarkaFilterCount (isnotnull(d#311) AND (d#311 >= 2020-06-01)), [count(1)#12L], "
+          + "Complete",
+      "      +- Scan In-memory table varka_dates [d#311], [isnotnull(d#311)]");
+
+  private static final String COUNTED_PARTIAL_FUSED = String.join("\n",
+      "== Physical Plan ==",
+      "*(2) HashAggregate(keys=[], functions=[count(1)], output=[count(1)#5L])",
+      "+- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=7]",
+      "   +- VarkaFilterCount (isnotnull(d#311) AND (d#311 >= 2020-06-01)), [count#14L], Partial",
+      "      +- Scan In-memory table varka_dates [d#311], [isnotnull(d#311)]");
+
   private static final String PLAIN = String.join("\n",
       "== Physical Plan ==",
       "*(1) Filter (year(d#200) = 2021)",
@@ -87,6 +109,24 @@ public class PlanCheckTest {
   public void theCountsEmptyProjectIsNotResidual() {
     assertEquals(DateSurfaceBenchmark.Fusion.FUSED,
         DateSurfaceBenchmark.classifyPlan(COUNTED_FUSED));
+  }
+
+  @Test
+  public void theCountsResultProjectionIsNotResidual() {
+    assertEquals(DateSurfaceBenchmark.Fusion.FUSED,
+        DateSurfaceBenchmark.classifyPlan(COUNTED_COMPLETE_FUSED));
+  }
+
+  @Test
+  public void aHavingAboveTheCountsResultProjectionIsPartial() {
+    assertEquals(DateSurfaceBenchmark.Fusion.PARTIAL,
+        DateSurfaceBenchmark.classifyPlan(COUNTED_COMPLETE_HAVING));
+  }
+
+  @Test
+  public void aPartialCountOverAShuffleIsFused() {
+    assertEquals(DateSurfaceBenchmark.Fusion.FUSED,
+        DateSurfaceBenchmark.classifyPlan(COUNTED_PARTIAL_FUSED));
   }
 
   @Test

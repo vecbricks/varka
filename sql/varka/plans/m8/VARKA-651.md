@@ -1745,6 +1745,33 @@ stays as the conf's own doc, describing the partial aggregate it replaces; part 
 
 No generated file moved: the change adds no kernel, no coverage row and no emit option.
 
+### Part 1b, built on `varka-651b-complete-arm`
+
+Part 1b landed the `Complete` arm of `VarkaColumnarRule.postColumnarTransitions`: the match
+`isCompleteCountStar` on the aggregate Spark's `CombineAdjacentAggregation` makes of the two
+phases over one partition (no grouping, a `Some(Nil)` distribution, one `Complete` `count(*)`
+whose result expressions read its one `BIGINT` attribute), and the `ProjectExec` over the node
+that runs the aggregate's result expressions, so the count node stands under Spark's own result
+projection. The object's Scaladoc and the switch's doc say both modes, the docs row takes the
+same sentence, and the surface driver's plan check reads a `VarkaFilterCount` under its result
+projection as `FUSED` and a `HAVING` above that projection as `PARTIAL`.
+
+**Went differently from the sheet.** The `UNMATCHED` list's `count(i)` is not refused on this
+fixture: `i` is non-nullable, so Spark's `NullPropagation` rewrites `count(i)` to `count(1)`, a
+count of rows the node serves, and the test found the node planned. The list uses `count(d)`,
+whose column is nullable. The sheet's no-fuse filter, `pow(i, 2.0D) > 5.0D`, fuses as a predicate
+on this master (the milestone's math ports), so the list uses `md5(cast(i as string)) = 'x'`,
+which no family compiles. Both changes keep the C4 and C6 refusals the list exists to hold.
+
+Tests run (from the worktree): `VarkaFilterCountExecSuite` 12 succeeded; `VarkaFusedCountSuite`
+8 succeeded, and both suites 20 succeeded with `SPARK_ANSI_SQL_MODE=false`;
+`VarkaFilterCountExecSuite`, `VarkaFilterExecSuite` and `VarkaColumnarToRowExecSuite` together 63
+succeeded; `SQLConfSuite` 42 succeeded (the catalyst module has no suite of that name); the
+surface driver's `./build/mvn -q -f sql/varka/bench/pom.xml test` passed, its `PlanCheckTest` 9
+of 9. `dev/lint-scala` and `dev/lint-java` passed.
+
+No generated file moved: the change adds no kernel, no coverage row and no emit option.
+
 ## 12. Questions for the owner
 
 **Answered by the owner on 28 November 2026, now decisions.**

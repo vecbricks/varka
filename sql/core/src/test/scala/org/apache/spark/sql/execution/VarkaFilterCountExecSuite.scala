@@ -18,7 +18,7 @@
 package org.apache.spark.sql.execution
 
 import org.apache.spark.sql.QueryTest
-import org.apache.spark.sql.catalyst.expressions.{Add, Alias, AttributeReference, Expression, GreaterThan, LessThan, Literal, NamedExpression}
+import org.apache.spark.sql.catalyst.expressions.{Add, Alias, Attribute, AttributeReference, Expression, GreaterThan, LessThan, Literal, NamedExpression}
 import org.apache.spark.sql.catalyst.expressions.aggregate.{AggregateExpression, Complete, Count, Final, Partial}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.catalyst.plans.physical.{AllTuples, UnspecifiedDistribution}
@@ -153,6 +153,26 @@ class VarkaFilterCountExecSuite extends QueryTest with SharedSparkSession with V
       child = child)
   }
 
+  // The merged aggregate, as `CombineAdjacentAggregation` leaves it: the partial aggregate's
+  // expressions in `Complete` mode, the final aggregate's result attribute and expressions.
+  private def completeCount(child: SparkPlan, function: Count = Count(Literal(1)),
+      grouping: Seq[NamedExpression] = Nil, distinct: Boolean = false,
+      filter: Option[Expression] = None,
+      required: Option[Seq[Expression]] = Some(Nil),
+      result: Attribute => NamedExpression = a => Alias(a, "c")()): HashAggregateExec = {
+    val ae = AggregateExpression(function, Complete, distinct, filter)
+    HashAggregateExec(
+      requiredChildDistributionExpressions = required,
+      isStreaming = false,
+      numShufflePartitions = None,
+      groupingExpressions = grouping,
+      aggregateExpressions = Seq(ae),
+      aggregateAttributes = Seq(ae.resultAttribute),
+      initialInputBufferOffset = 0,
+      resultExpressions = grouping.map(_.toAttribute) :+ result(ae.resultAttribute),
+      child = child)
+  }
+
   /** Applies the rule with the two switches set; `enabled` is the fused count's value. */
   private def plant(plan: SparkPlan, enabled: String = "true"): SparkPlan =
     withSQLConf(
@@ -247,5 +267,63 @@ class VarkaFilterCountExecSuite extends QueryTest with SharedSparkSession with V
     intercept[IllegalArgumentException] {
       VarkaFilterCountExec(dLess10, Seq(countAttr), scan, Final)
     }
+  }
+
+  private def plantedComplete(result: SparkPlan): (ProjectExec, VarkaFilterCountExec) =
+    result match {
+      case project @ ProjectExec(_, node: VarkaFilterCountExec) => (project, node)
+      case other =>
+        fail(s"expected a ProjectExec over a VarkaFilterCountExec, got:\n${other.treeString}")
+    }
+
+  test("the rule plants the node under the result projection on a Complete count(*) over the " +
+      "row filter node") {
+    val scan = TestColumnarBatchPlan(
+      Seq(BatchSpec("arrow", Seq(Seq(Int.box(1), Int.box(50)), Seq(Int.box(7), Int.box(8))))),
+      Seq(attrD, intAttr))
+    val rowFilter = VarkaFilterColumnarToRowExec(dLess10, scan)
+
+    // The merged aggregate in place of both: a result projection over the count node, whose one
+    // row is the count.
+    val agg = completeCount(rowFilter)
+    val (project, node) = plantedComplete(plant(agg))
+    assert(project.projectList === agg.resultExpressions)
+    assert(node.mode === Complete)
+    assert(node.child === scan)
+    assert(node.output === agg.aggregateAttributes)
+    assert(project.output === agg.output)
+    assert(project.execute().map(_.getLong(0)).collect().toSeq === Seq(1L))
+
+    // The empty projection Spark plans between the filter and the aggregate is looked through.
+    val (viaEmpty, emptyNode) =
+      plantedComplete(plant(completeCount(ProjectExec(Seq(), rowFilter))))
+    assert(emptyNode.child === scan)
+    assert(viaEmpty.execute().map(_.getLong(0)).collect().toSeq === Seq(1L))
+
+    // The arithmetic of the result expressions runs in the projection over the node's one row.
+    val (plusOne, _) = plantedComplete(plant(completeCount(rowFilter,
+      result = a => Alias(Add(a, Literal(1L)), "c")())))
+    assert(plusOne.execute().map(_.getLong(0)).collect().toSeq === Seq(2L))
+
+    // Everything the match refuses.
+    assertUnchanged(plant(completeCount(rowFilter, function = Count(intAttr))))
+    val nullCount = completeCount(rowFilter, function = Count(Literal(null, IntegerType)))
+    assertUnchanged(plant(nullCount))
+    // The literal guard is load-bearing: the node the arm would plant for `count(NULL)` counts
+    // the filter's one selected row, where the aggregate it would stand for counts no row.
+    assert(VarkaFilterCountExec(dLess10, Seq(countAttr), scan, Complete).execute()
+      .map(_.getLong(0)).collect().toSeq === Seq(1L))
+    assert(nullCount.execute().map(_.getLong(0)).collect().toSeq === Seq(0L))
+    assertUnchanged(plant(completeCount(rowFilter, grouping = Seq(attrD))))
+    assertUnchanged(plant(completeCount(rowFilter, distinct = true)))
+    assertUnchanged(plant(completeCount(rowFilter,
+      filter = Some(GreaterThan(intAttr, Literal(3))))))
+    assertUnchanged(plant(completeCount(rowFilter, required = None)))
+    assertUnchanged(plant(completeCount(rowFilter, required = Some(Seq(attrD)))))
+    assertUnchanged(plant(completeCount(rowFilter, result = _ => Alias(attrD, "c")())))
+    assertUnchanged(plant(completeCount(
+      FilterExec(GreaterThan(intAttr, Literal(3)), rowFilter))))
+    assertUnchanged(plant(completeCount(scan)))
+    assertUnchanged(plant(completeCount(rowFilter), enabled = "false"))
   }
 }
