@@ -3,7 +3,7 @@
 ## 0. What exists now (admission check)
 
 From master at `18f6565d073`, and from branch `varka-347-reader` (`07752759e36`, pull request
-#1236, open). Paths are under `sql/catalyst/src/test/java/.../codegen/varka/` unless they say
+#1236, merged as `baeeaeed732`). Paths are under `sql/catalyst/src/test/java/.../codegen/varka/` unless they say
 otherwise.
 
 1. **The parser.** `VarkaCanonicalIr.parse` (`VarkaCanonicalIr.java:63-76`) tokenizes the
@@ -62,7 +62,7 @@ otherwise.
    `VarkaReplay.java`. The decimal lines of `theRest()` (`:102-104`) are already on master, from
    #1230. It adds one end-to-end test, a decimal filter whose short mapping fails and replays
    (`VarkaReproductionEndToEndSuite.scala`, after the filter test, 28 lines). So every line
-   reference above in the catalyst files holds after #1236 merges. In the end-to-end suite, only
+   reference above in the catalyst files holds after #1236 merged (`baeeaeed732`). In the end-to-end suite, only
    lines after its line 156 move.
 
 ### What differs from the row text
@@ -70,8 +70,8 @@ otherwise.
 - The row says the parser does not read the decimal leaf and the round trip has no completeness
   check. Both were fixed in #1230 (item 3). What is left is the five boolean records, the escape
   list, the variants, and the byte check (items 2, 4 and 5).
-- "A decimal kernel replays from its reproduction file" is held by #1236's end-to-end test, once
-  it merges. On master no decimal kernel comes from SQL, since the compiler declines every
+- "A decimal kernel replays from its reproduction file" is held by #1236's end-to-end test, which
+  merged (`baeeaeed732`). On master no decimal kernel comes from SQL, since the compiler declines every
   operator over a decimal (`VARKA-347.md` 10.2, departure 1). This row adds a catalyst-level
   decimal replay that does not wait on #1236 (3.3).
 

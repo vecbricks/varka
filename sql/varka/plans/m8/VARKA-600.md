@@ -204,7 +204,7 @@ decline to the row path happens only where a baseline section shows the fused ca
 
 ## 9. Outcome
 
-### 9.1 Part 600a, built 20 November 2026 (branch `varka-600-bigint-float-avx2`)
+### 9.1 Part 600a, built 20 November 2026 (branch `varka-600-bigint-float-avx2`; merged as #1625, `194f28f6777`, from `varka-600-bigint-float-avx2-r`)
 
 Steps 1 to 3 are built. Nothing is measured on the runners yet. Two checks ran on the
 laptop: `build/sbt catalyst/Test/compile sql/Test/compile` passed, and so did

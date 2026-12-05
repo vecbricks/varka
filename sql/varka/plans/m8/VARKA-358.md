@@ -742,7 +742,7 @@ here that no test holds a two-operand kernel to "allocates nothing a batch" (sec
 *Planned on 29 November 2026 on master `69112e6bb8e`, for builders that have this section, the
 repository's `AGENTS.md` files and `m8/BUILD_SHEETS.md`. No JVM was started for it; 12.8.1 lists
 what only a JVM settles. It adds to sections 1 to 11 and changes none of their parts: 358a2's
-first half is #1833 (open, branch `varka-358a2a-mathbinary`), and 358r stays as 5.2 writes it.
+first half is #1833 (merged as `930a0bfc3ca`, from branch `varka-358a2a-mathbinary`), and 358r stays as 5.2 writes it.
 The part id is the one `VARKA-356.md` 2.6 and 11 gave this port on 27 November 2026 ("358f for
 `pow`"); no branch holds it. Its sheets are of the later form and model `VARKA-357.md` 12, part
 357b, which is the same work for `sinh`, `cosh` and `tanh`. Revised the same day after a cold
@@ -791,7 +791,7 @@ blend*, a *flag*. New here: the *finish*, the per-lane call of `StrictMath.pow` 
 where the guard holds, after the vector body; and the *guard*, L19's seven parts, the lanes the
 common path is not right for.
 
-**On master, or on master once #1833 merges** (B0 of each sheet checks them):
+**On master (after #1833 merged)** (B0 of each sheet checks them):
 
 | name | where (tree) | meaning |
 | :--- | :--- | :--- |
@@ -1726,7 +1726,7 @@ To be written by each part: the builder writes "built on `<branch>`, PR #<n> ope
 "merged as #<n>"; each part adds what it measured, each prediction scored, and anything that went
 otherwise than its sheet.
 
-- **358f1** (29 November 2026, built on `varka-358f1-finish`, PR #1883 open): `MathFinish`, the
+- **358f1** (29 November 2026, built on `varka-358f1-finish`, merged as #1883 (`7850cd18d52`)): `MathFinish`, the
   node of 12.3.3, with its record, the registries `MathBinary` is in, its lowering and its
   reference arm, and two tests in `VarkaMathExactSuite` (`finishReplacesItsRareLanes`,
   `finishWithNoRareLaneIsItsVector`). The registry suites of the sheet's command 2 (13 suites)
@@ -1748,7 +1748,7 @@ otherwise than its sheet.
   the measured weight; the test of each lane's bit is a scalar `long` op that the weights do
   not count. (4) `VarkaMathExactSuite`'s `run` gained an overload taking the name and the
   literals, so the helper builds no `Fn`.
-- **358f2** (30 November 2026, built on `varka-358f2-port`, PR #1901 open): `VarkaMathPort.pow`
+- **358f2** (30 November 2026, built on `varka-358f2-port`, merged as #1901 (`6848b67402c`)): `VarkaMathPort.pow`
   (12.3.1's expansion over `MathFinish`), `powFinishesEveryLane`, the two `Fault` values,
   `VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH` (128, read where a tree holds a `MathFinish`:
   `VarkaVectorIR.holdsFinish`), `VarkaPowPortSuite` (7 tests; the other four are 358f2b's), and
@@ -1777,7 +1777,7 @@ otherwise than its sheet.
   (`depthIsWithinThePowCap`, `powStopsAtItsCap`, `declinedWithoutAByteBudget`,
   `referenceEvaluatesThePort`) are part 358f2b, on `varka-358f2b-cap-tests` from this part's
   commit.
-- **358f4** (3 December 2026, built on `varka-358f4-probe`, PR #1935 open): `VarkaPowPortBenchmark`, the probe
+- **358f4** (3 December 2026, built on `varka-358f4-probe`, merged as #1935 (`aed099ec921`)): `VarkaPowPortBenchmark`, the probe
   of 12.5.5, `sql/catalyst/src/test/java/org/apache/spark/sql/`: four arms over each of four
   input classes. The arms are `StrictMath.pow` per row (the base of `Relative`), `vfdlibm`
   0.3.1's `VFdlibm.pow` per vector, the per-lane call (`MathBinary`'s `POW`) and the port inline

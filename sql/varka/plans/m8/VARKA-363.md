@@ -758,7 +758,7 @@ decisions) is not on master; a part that lands a branch's code brings those para
    `VARKA-360.md` 11.7, "The two-lane rule once row 597's part 597b merges"); row 698 measures
    whether a pair can win there. On aarch64 at 128 bits the cap
    is 16 and every shape of this row is taller, so each declines with the cap's reason.
-9. **The cap.** Every caller needs row 697 (#1798, open): the long lane's auto cap of 64 at 256
+9. **The cap.** Every caller needs row 697 (#1798, merged as `2a503c6da45`): the long lane's auto cap of 64 at 256
    bits and wider. By the model (a leaf counts 0; the taller of an output root and a comparison
    with a column): a cut product over a 128-bit dividend 36 to 40, a cut sum of one scale 36,
    the split form 40 to 50, the digit form 48 to 54, the guarded split form 43 to 52, a cut
@@ -1027,7 +1027,7 @@ here and there differ, that table holds. What this row takes:
 | `decimalOverflow(Object evalMode)`, `evalModeOf(Expression e)`, `outside38(lo, hi, sink)`, `guardedPair(over, lo, hi, mode, type)` | 360c1 | every live check: 363b2, 363c1, 363c3 |
 | `rescaleGuard(Pair x, int k, DeclineSink sink)` | 360c2 | 363c3's guard on its rescaled operand |
 | `productWords`, `ProductForm.CUT`, `PairMul` with `words = 4` | 362a2, 362b1 | 363a3, 363b1, 363b2 |
-| `VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH` (64) | row 697, #1798, branch `varka-long-lane-chain-cap`, not merged | every caller: 363a3, 363b2, 363c1, 363c2, 363c3 |
+| `VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH` (64) | row 697, #1798, branch `varka-long-lane-chain-cap`, merged as `2a503c6da45` | every caller: 363a3, 363b2, 363c1, 363c2, 363c3 |
 
 Nothing of row 361 is needed. No guard is written a second time: a part with a live check waits
 on 360c1 and calls its helpers, and 363c3 waits on 360c2; there is no "if it is on master" case.

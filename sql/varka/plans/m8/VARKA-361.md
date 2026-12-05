@@ -413,7 +413,7 @@ and 128 bits, committed in the class's two results files; then step 3, the spike
 
 ### 10.3 361s: the spike loops (30 November 2026)
 
-Built on branch `varka-361s-spike-loops`, from master, by hand from the commit `14ec20087d1` of
+Built on branch `varka-361s-spike-loops`, merged as #1913, from master, by hand from the commit `14ec20087d1` of
 `varka-361-widening-multiply`, which was cut on row 362's old stack.
 `VarkaDecimalPairSpikeBenchmark` gains loops 14 to 16, 2.1's three, every arm checked against
 `BigInteger` before it is timed and again in compiled code, over a generator of their own (seed
@@ -444,7 +444,7 @@ part: the laptop and runner readings are part 361c's, with the command in the cl
 
 ### 10.4 361a: the widening product (1 December 2026)
 
-361a built on `varka-361a-widening-product`. The compiler's arm is the sheet's: `longValued`,
+361a built on `varka-361a-widening-product`, merged as #1936. The compiler's arm is the sheet's: `longValued`,
 `pairWidening`, `longOperand`, `oneLimb` and `wideningProduct`, the `Multiply` case in `pair`, and
 `pairWidening` added wherever `uncappedSum(x)` decides that a value is a pair's. One row of the
 sheet's step 3 table is wrong: `CAST(a * b AS BIGINT)` declines by the cast's own row, 364's, not
