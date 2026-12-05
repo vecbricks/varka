@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka
 
 import java.io.File
 import java.lang.foreign.{Arena, ValueLayout}
+import java.lang.management.ManagementFactory
 
 import scala.jdk.CollectionConverters._
 
@@ -44,7 +45,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaWidthAuditSh
  * inside a shared Vector API method compiled on its own is not mistaken for one of ours.
  *
  * Both bodies are compiled on purpose: the dense body is what a null-free batch runs, the
- * masked body is what a batch with nulls runs, and they load and store differently.
+ * masked body is what a batch with nulls runs, and they load and store differently. So is the
+ * epilogue, in a second phase: every lane count divides [[rows]], so the first phase's batches
+ * never reach it, and the second phase's [[raggedRows]] divides by none, so every batch does.
+ * Its refusals print after [[EPILOGUE_PHASE]], which C2 reaches by recompiling the methods whose
+ * remainder branch the first phase left cold (VARKA-550). A forced probe may run that phase
+ * alone, `-Dvarka.audit.phases=ragged`: a batch no lane count divides reaches the loop body and
+ * the epilogue together, which is the union its census keeps.
  */
 object VarkaWidthAuditProbe {
 
@@ -70,11 +77,30 @@ object VarkaWidthAuditProbe {
   /** A shape this width has no lowering for, with the compiler's reason (VARKA-329). */
   val DECLINED_PREFIX = "VARKA_AUDIT_DECLINED "
   val DONE = "VARKA_AUDIT_DONE"
+  /**
+   * Printed inside a shape's markers between its two phases: what C2 refuses after it is in the
+   * code a batch of [[raggedRows]] reaches and a batch of [[rows]] does not, the epilogue's.
+   */
+  val EPILOGUE_PHASE = "VARKA_AUDIT_EPILOGUE_PHASE"
+  /** The JVM's uptime once every audited shape is built, in ms: its start plus the shape build. */
+  val SETUP_MS_PREFIX = "VARKA_AUDIT_SETUP_MS="
+  /**
+   * One shape's five times in ms, inside the shape's markers: emit, the first phase, its
+   * compiling, the second phase and its compiling. The end mark keeps a compile record glued
+   * after the line out of the numbers (`VarkaProbeOutput`).
+   */
+  val TIMES_PREFIX = "VARKA_AUDIT_TIMES "
+  val TIMES_END = " VARKA_AUDIT_TIMES_END"
+  /** The shard this probe runs as `k/n`, printed so the parent checks it ran what it asked for. */
+  val SHARD_PREFIX = "VARKA_AUDIT_SHARD="
 
   /** The prefix every emitted class is named with; the `PrintIntrinsics` directive matches it. */
   val CLASS_PREFIX = "org.apache.spark.sql.varka.execution.VarkaAudit"
 
+  /** The first phase's batch length, which every lane count from 2 to 64 divides. */
   private val rows = 256
+  /** The second phase's, which no lane count from 2 to 64 divides: every batch has a remainder. */
+  private[varka] val raggedRows = 255
   private val calls = 20000
 
   /**
@@ -91,11 +117,18 @@ object VarkaWidthAuditProbe {
     println(CONVERSIONS_FALL_BACK_PREFIX + VarkaHostIsa.conversionsFallBack())
     println(FEATURES_PREFIX + VarkaHostIsa.features())
     println(featuresFailureLine(VarkaHostIsa.host().failure()))
+    val (shard, shards) = parseShard(sys.props.getOrElse("varka.audit.shard", "0/1"))
+    println(SHARD_PREFIX + s"$shard/$shards")
     val entries: Seq[Entry] = VarkaWidthAuditShapes.all(new File(args(0)))
       .filter(s => args.length == 1 || s.name.contains(args(1)))
+    // The JVM's start plus the build of every audited shape, before the first one runs: the
+    // setup a shard JVM pays whatever shapes it then runs (VARKA-695).
+    println(SETUP_MS_PREFIX + ManagementFactory.getRuntimeMXBean.getUptime)
+    System.out.flush()
     val loader = new VarkaGeneratedClassLoader(getClass.getClassLoader)
     try {
-      entries.zipWithIndex.foreach { case (entry, k) =>
+      entries.zipWithIndex.filter { case (_, index) => inShard(index, shard, shards) }
+        .foreach { case (entry, k) =>
         // The name holds spaces, so it is closed with a mark the reader stops at: a compiler
         // thread's record can run into the line (`VarkaProbeOutput`).
         println(SHAPE_BEGIN_PREFIX + entry.name + SHAPE_NAME_END)
@@ -117,6 +150,29 @@ object VarkaWidthAuditProbe {
     println(DONE)
     // scalastyle:on println
   }
+
+  /**
+   * `text` read as a shard `k/n`, `k` counted from zero: (k, n) for `1 <= n <= 8` and
+   * `0 <= k < n`, and an `IllegalArgumentException` quoting `text` otherwise.
+   */
+  private[varka] def parseShard(text: String): (Int, Int) = {
+    val parts = text.split("/", -1)
+    val parsed =
+      if (parts.length == 2) {
+        for {
+          k <- parts(0).trim.toIntOption
+          n <- parts(1).trim.toIntOption
+          if 1 <= n && n <= 8 && 0 <= k && k < n
+        } yield (k, n)
+      } else {
+        None
+      }
+    parsed.getOrElse(throw new IllegalArgumentException(
+      s"'$text' is not a shard of the form k/n with 1 <= n <= 8 and 0 <= k < n"))
+  }
+
+  /** Whether the shape at `index` (its index after the name filter) runs in shard `k` of `n`. */
+  private[varka] def inShard(index: Int, k: Int, n: Int): Boolean = index % n == k
 
   /**
    * The line `main` prints for the feature read: `failure` (null where the list was read, so
@@ -141,6 +197,21 @@ object VarkaWidthAuditProbe {
           line.trim)
       } else {
         Some(rest.substring(0, at).trim).filter(_.nonEmpty)
+      }
+    }
+
+  /**
+   * `line` read as a times line: the five numbers between [[TIMES_PREFIX]] and [[TIMES_END]], or
+   * None for a line without the marks or with anything but five whole numbers between them.
+   */
+  private[varka] def timesIn(line: String): Option[Seq[Long]] =
+    if (!line.contains(TIMES_END)) {
+      None
+    } else {
+      VarkaProbeOutput.between(line, TIMES_PREFIX, TIMES_END).flatMap { text =>
+        val numbers = text.split("\\s+").filter(_.nonEmpty).map(_.toLongOption)
+        if (numbers.length == 5 && numbers.forall(_.isDefined)) Some(numbers.map(_.get).toSeq)
+        else None
       }
     }
 
@@ -178,7 +249,33 @@ object VarkaWidthAuditProbe {
     roots.flatMap(walk).toSet
   }
 
+  /** The JVM's cumulative compilation time in ms, or -1 where the JVM has none to report. */
+  private def compileTimeMs: Long = {
+    val mx = ManagementFactory.getCompilationMXBean
+    if (mx == null || !mx.isCompilationTimeMonitoringSupported) -1L else mx.getTotalCompilationTime
+  }
+
+  /** `to` minus `from` in ms, or -1 where the JVM does not report compilation time. */
+  private def compileElapsed(from: Long, to: Long): Long = if (from < 0) -1L else to - from
+
+  /** Nanoseconds as whole milliseconds, truncated. */
+  private def ms(nanos: Long): Long = nanos / 1000000L
+
+  /**
+   * Whether this probe runs its ragged phase alone: `-Dvarka.audit.phases=ragged`, which the
+   * suite sets on a forced probe's command line; absent, or `both`, runs both phases. A batch no
+   * lane count divides reaches the loop body and the epilogue together, so a ragged-only probe's
+   * refusals are the union of the two phases' (VARKA-695).
+   */
+  private def onlyRaggedPhase: Boolean = sys.props.get("varka.audit.phases") match {
+    case None | Some("both") => false
+    case Some("ragged") => true
+    case Some(other) => throw new IllegalArgumentException(
+      s"-Dvarka.audit.phases=$other is neither both nor ragged")
+  }
+
   private def runHot(shape: Shape, k: Int, loader: VarkaGeneratedClassLoader): Unit = {
+    val w0 = System.nanoTime()
     val className = CLASS_PREFIX + k
     // A shape a width has no lowering for is a `Declined` entry, decided by the compiler before
     // this probe runs; one that reaches the emitter and still declines is a budget the forced
@@ -217,16 +314,15 @@ object VarkaWidthAuditProbe {
       }
       val validity = arena.allocate((rows + 7) / 8L, 8)
       validity.fill(0xFF.toByte)
-      var nulls = 0
       for (r <- 0 until rows if r % 7 == 3) {
         val off = r / 8L
         validity.set(ValueLayout.JAVA_BYTE, off,
           (validity.get(ValueLayout.JAVA_BYTE, off) & ~(1 << (r % 8))).toByte)
-        nulls += 1
       }
       // A decimal output's store writes Arrow's sixteen-byte slot a row (VARKA-157).
       val outs = shape.roots.map {
-        case _: VarkaVectorIR.WidenDecimal => arena.allocate(rows * 16L, 64)
+        case _: VarkaVectorIR.WidenDecimal | _: VarkaVectorIR.InterleaveDecimal =>
+          arena.allocate(rows * 16L, 64)
         case _ => arena.allocate(rows * stride, 64)
       }
       val outValidity = shape.roots.map(_ => arena.allocate((rows + 7) / 8L, 8))
@@ -239,23 +335,52 @@ object VarkaWidthAuditProbe {
       // int literals from the int table beside the long one.
       val intLits = Array.fill(shape.numLiterals)(7)
       val longLits = Array.fill(if (wide) shape.numLiterals else 0)(7L)
-      def call(masked: Boolean): Int = {
+      // A batch of `length` rows reads the first `length` bits of the same bitmap, so its null
+      // count is of those rows: the ragged batch leaves out row 255, which is a null.
+      def call(masked: Boolean, length: Int, nulls: Int): Int = {
         val srcValidity = Array.fill(shape.numInputs)(if (masked) validity.address() else 0L)
         val nullCounts = Array.fill(shape.numInputs)(if (masked) nulls else 0)
         if (wide) {
           kernel.run(srcData, srcValidity, nullCounts, dstData, dstValidity, intLits, longLits,
-            rows)
+            length)
         } else {
-          kernel.run(srcData, srcValidity, nullCounts, dstData, dstValidity, intLits, rows)
+          kernel.run(srcData, srcValidity, nullCounts, dstData, dstValidity, intLits, length)
         }
       }
       var sink = 0
-      var n = 0
-      while (n < calls) {
-        sink += call(masked = false)
-        sink += call(masked = true)
-        n += 1
+      def phase(length: Int): Unit = {
+        val nulls = (0 until length).count(_ % 7 == 3)
+        var n = 0
+        while (n < calls) {
+          sink += call(masked = false, length, nulls)
+          sink += call(masked = true, length, nulls)
+          n += 1
+        }
       }
+      val w1 = System.nanoTime()
+      val c1 = compileTimeMs
+      val raggedOnly = onlyRaggedPhase
+      val (w2, c2) =
+        if (raggedOnly) {
+          (w1, c1)
+        } else {
+          phase(rows)
+          (System.nanoTime(), compileTimeMs)
+        }
+      if (!raggedOnly) {
+        // scalastyle:off println
+        println(EPILOGUE_PHASE)
+        // scalastyle:on println
+        System.out.flush()
+      }
+      phase(raggedRows)
+      val w3 = System.nanoTime()
+      val c3 = compileTimeMs
+      // scalastyle:off println
+      println(s"$TIMES_PREFIX${ms(w1 - w0)} ${ms(w2 - w1)} ${compileElapsed(c1, c2)} " +
+        s"${ms(w3 - w2)} ${compileElapsed(c2, c3)}$TIMES_END")
+      // scalastyle:on println
+      System.out.flush()
       // Keeps the calls' results live; a status of 42 does not exist.
       if (sink == 42) throw new IllegalStateException("unreachable: status 42")
     } finally {

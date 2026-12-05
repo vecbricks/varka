@@ -46,6 +46,7 @@ import org.apache.spark.sql.catalyst.expressions.BindReferences;
 import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.KnownFloatingPointNormalized;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.RuntimeReplaceable;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.ForwardedOutput;
@@ -157,7 +158,11 @@ public final class VarkaExpressionCompiler {
    * decimal column is left to the row engine on a host whose 64-bit masks fall back
    * ({@link VarkaKernelPlan#admit}, VARKA-596), as the predicate leaves a filter's condition
    * there, and with it a checked {@code BIGINT} operation, whose overflow test is a 64-bit
-   * vector mask (VARKA-104, {@code DeclineSink.declinesTwoLaneChecks}).
+   * vector mask (VARKA-104, {@code DeclineSink.declinesTwoLaneChecks}), and the checked day-time
+   * interval arithmetic measured slower there (VARKA-612), the forms of VARKA-710 (a day-time
+   * interval divided by a literal whose reciprocal's denominator is not a power of two,
+   * {@code make_timestamp_ntz} over a date that is not a literal) and a {@code TIMESTAMP_NTZ}
+   * cast to a {@code TIME} below microsecond precision (VARKA-709), through the same sink.
    */
   public static Optional<PartialVarkaProjection> compilePartial(
       Seq<NamedExpression> projectList, Seq<Attribute> childOutput, VarkaEmitOptions options,
@@ -580,8 +585,12 @@ public final class VarkaExpressionCompiler {
     private final VarkaEmitOptions options;
     // The session's admission settings, which every sink of the pass is built under: its
     // families off, and the one two-lane setting, which refuses a checked BIGINT operation
-    // there through the sink (VARKA-104) and a boolean output over a decimal column through
-    // VarkaKernelPlan.admit (VARKA-596), as the predicate's admission refuses a condition.
+    // and the measured day-time interval checks there through the sink (VARKA-104, VARKA-612),
+    // with the forms of VARKA-710 (a day-time interval divided by a literal whose reciprocal's
+    // denominator is not a power of two, make_timestamp_ntz over a date that is not a literal),
+    // a TIMESTAMP_NTZ cast to a TIME below microsecond precision (VARKA-709), and a boolean
+    // output over a decimal column through VarkaKernelPlan.admit (VARKA-596), as the
+    // predicate's admission refuses a condition.
     private final VarkaAdmission admission;
     private final VarkaSlotTable inputs = new VarkaSlotTable();
     private final VarkaSlotTable literals = new VarkaSlotTable();
@@ -629,6 +638,11 @@ public final class VarkaExpressionCompiler {
       // see the Scala trait's superclass, hence the casts.)
       Expression bound = bind.apply((Expression) named);
       Expression e = bound instanceof Alias alias ? alias.child() : bound;
+      // The optimizer's tag over a normalised key is its child (VARKA-337), so a tagged column is
+      // a bare column here too.
+      if (e instanceof KnownFloatingPointNormalized k && k.child() instanceof BoundReference) {
+        e = k.child();
+      }
       // A bare column is compilable as a node but never emitted as an output: emitting it would
       // be a copy loop, while forwarding the input's vector is zero-copy.
       if (e instanceof BoundReference br) {
@@ -828,7 +842,7 @@ public final class VarkaExpressionCompiler {
       PredicatePass once =
           predicateOnce(condition, childOutput, demoted, options, admission);
       Map<Integer, String> late = VarkaConjunctOrder.behindRaising(written,
-          once.specs().stream().map(VarkaConjunctSpec::fused).toList());
+          once.specs().stream().map(VarkaConjunctSpec::fused).toList(), childOutput);
       if (!late.isEmpty()) {
         demoted.putAll(late);
         continue;
@@ -854,6 +868,14 @@ public final class VarkaExpressionCompiler {
       demoted.put(lastFused(once.specs()), decline.get().reason());
     }
   }
+
+  /**
+   * The start of the reason {@link #nullTestsAlone} gives: a decline of composition, caused by
+   * the conjunct that stays on the row path, which a suite tells from a decline of the
+   * conjunct itself.
+   */
+  public static final String ONLY_NULL_TESTS =
+      "only IS NOT NULL tests would fuse while another conjunct stays on the row path";
 
   /**
    * The fused conjuncts, each with the reason it is demoted, when every one of them is an
@@ -884,9 +906,8 @@ public final class VarkaExpressionCompiler {
       if (!specs.get(i).fused()) {
         residual = true;
       } else if (written.get(i) instanceof IsNotNull test && test.child() instanceof Attribute) {
-        demote.put(i, "only IS NOT NULL tests would fuse while another conjunct stays on the row "
-            + "path, and copying the rows out for it costs more than the tests save, so the "
-            + "filter stays whole on the row path");
+        demote.put(i, ONLY_NULL_TESTS + ", and copying the rows out for it costs more than the "
+            + "tests save, so the filter stays whole on the row path");
       } else {
         return Map.of();
       }

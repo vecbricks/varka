@@ -17,6 +17,8 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -25,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +46,7 @@ import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.internal.SQLConf$;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
+import org.apache.spark.sql.types.DecimalType;
 
 /**
  * Milestone 8's cast matrix ({@code sql/varka/plans/m8/casts.tsv}, written by
@@ -61,20 +65,49 @@ import org.apache.spark.sql.types.DataTypes;
 public final class VarkaCastMatrixSuite {
 
   /**
-   * Each census type as a Spark type, in every form it has: a decimal's precision and scale (two
-   * of them), a time's precision (three), an interval's start and end fields (all of them). A
-   * pair within one type casts between two of its forms, since Spark's cast there is a real one,
-   * and the file's same-type row stands for it. The fusion test reads every form, since the
-   * compiler's answer depends on the form: it fuses a day-time cast whose target ends in
-   * {@code SECOND} and no other.
+   * Each census type as a Spark type, in every form it has: a decimal's precision and scale (the
+   * registry's two, {@link #WIDE_SCALE_0}, {@link #WIDE_PAST_BIGINT} and {@link #FLOAT_SERVED}), a
+   * time's precision (three), an interval's start and end fields (all of them). A pair within one
+   * type casts between two of its forms, since Spark's cast there is a real one, and the file's
+   * same-type row stands for it. The fusion test
+   * reads every form, since the compiler's answer depends on the form: it fuses a day-time cast
+   * whose target ends in {@code SECOND} and no other.
    */
   static final Map<String, DataType[]> TYPES = new LinkedHashMap<>();
+
+  /**
+   * A decimal past 18 digits of scale 0, one of the probe's own forms beside the registry's two,
+   * whose scales are nonzero: the one target a {@code BIGINT} cast fuses into, as its long and its
+   * sign (VARKA-360), so that the file records that cast as fused and not as fusing nowhere.
+   */
+  static final DataType WIDE_SCALE_0 = DataTypes.createDecimalType(20, 0);
+
+  /**
+   * A decimal past 18 digits with fifteen integral digits, fewer than a {@code BIGINT}'s nineteen:
+   * the one target no integral or {@code BOOLEAN} cast fuses into, so that a pair from such a
+   * type into a decimal is not recorded as fusing in every form, as Spark's own suites'
+   * {@code DECIMAL(20,5)} shows (VARKA-350).
+   */
+  static final DataType WIDE_PAST_BIGINT = DataTypes.createDecimalType(20, 5);
+
+  /**
+   * A decimal of precision 7 and scale 4, the widest precision a {@code FLOAT} cast divides at
+   * (VARKA-350): the form such a cast fuses from, so that the file records decimal-to-floating
+   * casts as fused and not as fusing nowhere.
+   */
+  static final DataType FLOAT_SERVED = DataTypes.createDecimalType(7, 4);
 
   // The type registry's census types and forms, in its order (VARKA-494).
   static {
     for (VarkaTypes.Info i : VarkaTypes.all()) {
       if (i.census() != null) {
-        TYPES.put(i.census(), i.forms().toArray(new DataType[0]));
+        var forms = new ArrayList<DataType>(i.forms());
+        if (forms.stream().anyMatch(f -> f instanceof DecimalType)) {
+          forms.add(WIDE_SCALE_0);
+          forms.add(WIDE_PAST_BIGINT);
+          forms.add(FLOAT_SERVED);
+        }
+        TYPES.put(i.census(), forms.toArray(new DataType[0]));
       }
     }
   }
@@ -108,10 +141,12 @@ public final class VarkaCastMatrixSuite {
     return out;
   }
 
-  @Test
-  @DisplayName("casts.tsv's legality agrees with Cast over every ordered pair, in every mode")
-  void legality() throws IOException {
-    Map<String, Legality> file = committed();
+  /**
+   * Where {@code file}, the matrix's legality as {@code casts.tsv} records it, disagrees with
+   * {@code Cast}: one line per pair and form, then one for a pair of a type outside the census.
+   * Empty when they agree. Taking the file as an argument lets a test plant a flipped answer.
+   */
+  static List<String> legalityErrors(Map<String, Legality> file) {
     List<String> wrong = new ArrayList<>();
     for (var from : TYPES.entrySet()) {
       for (var to : TYPES.entrySet()) {
@@ -130,12 +165,38 @@ public final class VarkaCastMatrixSuite {
         }
       }
     }
+    for (String key : file.keySet()) {
+      String[] p = key.split(">");
+      if (!TYPES.containsKey(p[0]) || !TYPES.containsKey(p[1])) {
+        wrong.add(key + ": casts.tsv names a type outside the census's thirteen");
+      }
+    }
+    return wrong;
+  }
+
+  @Test
+  @DisplayName("casts.tsv's legality agrees with Cast over every ordered pair, in every mode")
+  void legality() throws IOException {
+    Map<String, Legality> file = committed();
+    // A file that lost its rows would agree with Cast only where no pair is legal.
+    assertTrue(file.size() > TYPES.size(), "casts.tsv holds only " + file.size() + " pairs");
+    List<String> wrong = legalityErrors(file);
     assertTrue(wrong.isEmpty(),
         "dev/varka_census.py's legal() disagrees with Cast:\n  " + String.join("\n  ", wrong));
-    assertTrue(file.keySet().stream().allMatch(k -> {
-      String[] p = k.split(">");
-      return TYPES.containsKey(p[0]) && TYPES.containsKey(p[1]);
-    }), "casts.tsv names a type outside the census's thirteen: " + file.keySet());
+  }
+
+  @Test
+  @DisplayName("a pair whose legality is flipped in one mode fails the comparison, naming the pair")
+  void plantedLegality() throws IOException {
+    // VARKA-504's planted fault: the first legal pair's ANSI answer flipped in memory.
+    var file = new LinkedHashMap<>(committed());
+    Map.Entry<String, Legality> first = file.entrySet().stream()
+        .filter(e -> !e.getValue().equals(Legality.NONE)).findFirst().orElseThrow();
+    Legality l = first.getValue();
+    file.put(first.getKey(), new Legality(l.legacy(), !l.ansi(), l.tryCast()));
+    List<String> wrong = legalityErrors(file);
+    assertFalse(wrong.isEmpty(), "a flipped answer for " + first.getKey() + " passed");
+    assertTrue(wrong.stream().allMatch(w -> w.startsWith(first.getKey() + " (")), wrong.toString());
   }
 
   // -------------------------------------------------------------------------------------------
@@ -155,8 +216,11 @@ public final class VarkaCastMatrixSuite {
    * Whether the compiler fuses {@code CAST(x AS to)} over a column {@code x} of type {@code from}
    * in {@code mode}: as a projection, and for a {@code BOOLEAN} target as a predicate too. Fused
    * means the compiler returns a plan, so a cast lowered to the column's widening load (a narrow
-   * source to {@code INT}), with no cast node in the kernel, counts. The defaults' options, not
-   * the matrix's: the file records what production fuses.
+   * source to {@code INT}), with no cast node in the kernel, counts. The options are
+   * {@link VarkaMatrixRuns#CREDIT}, the defaults at the emit level of an x86 session without
+   * AVX512DQ, and not the matrix's: a cell of the file means fused on an x86 host at that level
+   * (part 343L of `VARKA-343.md`). At the defaults' unknown level a {@code BIGINT} conversion to
+   * a floating lane declines, which {@code VarkaEmitterFloatingCastSuite} holds.
    *
    * <p>A {@code BOOLEAN} target is one answer for both forms, since {@code VarkaTypeConformance}
    * holds a cast's condition form and its value twin, the {@code BOOLEAN} output column, to the
@@ -168,10 +232,10 @@ public final class VarkaCastMatrixSuite {
     var cols = castColumns(from);
     Expression e = castExpression(cols, to, mode);
     var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toSeq();
-    boolean value = VarkaExpressionCompiler.compile(entry, cols, VarkaEmitOptions.DEFAULTS)
+    boolean value = VarkaExpressionCompiler.compile(entry, cols, VarkaMatrixRuns.CREDIT)
         .isPresent();
     if (to.equals(DataTypes.BooleanType)) {
-      var p = VarkaExpressionCompiler.compilePredicate(e, cols, VarkaEmitOptions.DEFAULTS,
+      var p = VarkaExpressionCompiler.compilePredicate(e, cols, VarkaMatrixRuns.CREDIT,
           VarkaAdmission.NO_HOST_REFUSAL);
       boolean predicate = p.isPresent() && p.get().residualConjuncts().isEmpty();
       assertTrue(predicate == value, "CAST(" + from.sql() + " AS BOOLEAN) in " + mode + " fuses "
@@ -239,12 +303,27 @@ public final class VarkaCastMatrixSuite {
     }
     List<String> committed = Files.exists(file)
         ? Files.readAllLines(file, StandardCharsets.UTF_8) : List.of();
-    if (committed.equals(fresh)) {
+    // Every legal cast of two forms is a line; a probe of none would match an empty file.
+    assertTrue(fresh.size() > TYPES.size(), "the probe wrote only " + fresh.size() + " lines");
+    List<String> moved = fusionMoves(committed, fresh);
+    if (moved.isEmpty()) {
       return;
     }
-    // The lines that differ, for the message; a file that differs only in order or by a repeated
-    // line lists none of them, and fails all the same.
+    fail("the compiler's casts moved from " + FUSED_FILE + ":\n  "
+        + String.join("\n  ", moved) + "\nRegenerate it, then the census, with\n  " + REGEN
+        + "\n  dev/varka_census.py");
+  }
+
+  /**
+   * The lines of {@code fresh}, the compiler's answers, and of {@code committed}, the file's, that
+   * the other lacks, each marked with its side; empty only when the two are equal. A file that
+   * differs only in order or by a repeated line gets one line saying so.
+   */
+  static List<String> fusionMoves(List<String> committed, List<String> fresh) {
     var moved = new ArrayList<String>();
+    if (committed.equals(fresh)) {
+      return moved;
+    }
     for (String line : fresh) {
       if (!committed.contains(line)) {
         moved.add("now:  " + line);
@@ -255,8 +334,32 @@ public final class VarkaCastMatrixSuite {
         moved.add("file: " + line);
       }
     }
-    fail("the compiler's casts moved from " + FUSED_FILE + ":\n  "
-        + String.join("\n  ", moved) + "\nRegenerate it, then the census, with\n  " + REGEN
-        + "\n  dev/varka_census.py");
+    if (moved.isEmpty()) {
+      moved.add("the same lines in another order, or with one repeated");
+    }
+    return moved;
+  }
+
+  @Test
+  @DisplayName("a casts_fused.tsv line with one answer changed fails the comparison, naming it")
+  void plantedFusion() throws IOException {
+    // VARKA-504's planted fault: the committed file stands in for the compiler's answers, so the
+    // plant needs no probe, and one line's answer is changed in memory.
+    Path file = Path.of(home(), "sql", "varka", "plans", "m8", FUSED_FILE);
+    List<String> committed = Files.readAllLines(file, StandardCharsets.UTF_8);
+    assertTrue(fusionMoves(committed, committed).isEmpty());
+    int at = 1;
+    while (!committed.get(at).contains("\tfused")) {
+      at++;
+    }
+    String line = committed.get(at);
+    int k = line.indexOf("\tfused");
+    String changed = line.substring(0, k) + "\tdeclined" + line.substring(k + "\tfused".length());
+    var fresh = new ArrayList<>(committed);
+    fresh.set(at, changed);
+    assertEquals(List.of("now:  " + changed, "file: " + line), fusionMoves(committed, fresh));
+    var reordered = new ArrayList<>(committed);
+    Collections.swap(reordered, 1, 2);
+    assertEquals(1, fusionMoves(committed, reordered).size());
   }
 }

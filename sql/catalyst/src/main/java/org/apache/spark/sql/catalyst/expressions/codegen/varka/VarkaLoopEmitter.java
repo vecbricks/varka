@@ -151,7 +151,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lit
  *
  * <p>Out-of-shape IR - unknown lane types, a condition in a value position, out-of-range
  * ordinals or slots, a day offset that is neither a literal slot nor a column, trees past
- * {@link VarkaEmitBudget#MAX_CHAIN_DEPTH} or {@link VarkaEmitBudget#MAX_FUSED_NODES} - is
+ * the depth cap {@link VarkaEmitOptions#maxChainDepth} (by default the tree's own,
+ * {@link VarkaEmitBudget#chainDepthCap}) or past {@link VarkaEmitBudget#MAX_FUSED_NODES} - is
  * rejected with {@link IllegalArgumentException}, which the evaluator wiring treats as "fall
  * back". Refusing to emit is a normal outcome here, not an error path: the query still runs, on
  * stock Spark.
@@ -196,7 +197,8 @@ public final class VarkaLoopEmitter {
   /** The refusals {@link #analyze} declares for {@code outputs}, for the suite that checks them. */
   static Map<VarkaVectorIR, Analysis.Refusal> refusalsForTest(List<VarkaVectorIR> outputs,
       int numInputs, int numLiterals, VarkaEmitOptions options) {
-    return Map.copyOf(analyze(List.copyOf(outputs), numInputs, numLiterals, options).refusals);
+    return Map.copyOf(
+        analyze(lowered(outputs, options), numInputs, numLiterals, options).refusals);
   }
 
   /**
@@ -213,7 +215,7 @@ public final class VarkaLoopEmitter {
    */
   static Map<VarkaVectorIR, GuardForTest> guardsForTest(List<VarkaVectorIR> outputs,
       int numInputs, int numLiterals, VarkaEmitOptions options) {
-    Analysis analysis = analyze(List.copyOf(outputs), numInputs, numLiterals, options);
+    Analysis analysis = analyze(lowered(outputs, options), numInputs, numLiterals, options);
     var guards = new HashMap<VarkaVectorIR, GuardForTest>();
     for (Map.Entry<VarkaVectorIR, Analysis.Refusal> e : analysis.refusals.entrySet()) {
       guards.put(e.getKey(), new GuardForTest(e.getValue(), analysis.armChainsOf(e.getKey())));
@@ -230,17 +232,19 @@ public final class VarkaLoopEmitter {
    */
   static long[] shortcutColumnSetsForTest(List<VarkaVectorIR> outputs, int numInputs,
       int numLiterals, VarkaEmitOptions options) {
-    outputs = List.copyOf(outputs);
+    outputs = lowered(outputs, options);
     return VarkaBodyEmitter.shortcutColumnSets(false, outputs,
         analyze(outputs, numInputs, numLiterals, options));
   }
 
   /**
    * Whether a kernel over {@code outputs} is emitted differently with
-   * {@link VarkaEmitOptions#checkIntOverflow} on and off: some node under them is one whose
-   * emission reads the option ({@link Analysis#readsCheckIntOverflow}, the test the emitter's own
-   * reads go through). For a differential that runs such a kernel with the check on where its
-   * configuration turns it off, and every other kernel as the configuration has it.
+   * {@link VarkaEmitOptions#checkIntOverflow} on and off: some node under them states that its
+   * emission reads the option ({@link VarkaNodeProps#intOverflowCheck()}, which
+   * {@link Analysis#readsCheckIntOverflow} returns, the test every read of the emitter's goes
+   * through).
+   * For a differential that runs such a kernel with the check on where its configuration turns it
+   * off, and every other kernel as the configuration has it.
    */
   public static boolean readsCheckIntOverflowForTest(List<VarkaVectorIR> outputs) {
     return Analysis.anyReadsCheckIntOverflow(List.copyOf(outputs));
@@ -253,12 +257,22 @@ public final class VarkaLoopEmitter {
    */
   static VarkaEmittedClass plannedDriversForTest(List<VarkaVectorIR> outputs, int numInputs,
       int numLiterals, VarkaEmitOptions options) {
-    outputs = List.copyOf(outputs);
+    outputs = lowered(outputs, options);
     Analysis analysis = analyze(outputs, numInputs, numLiterals, options);
     List<List<Integer>> groups = groupOutputs(outputs, options);
     analysis.planMaterialized(outputs, groups);
     return driverAlone(ClassDesc.of("org.apache.spark.sql.varka.execution.VarkaPlannedDriver"),
         outputs, analysis, numLiterals, groups);
+  }
+
+  /**
+   * {@code outputs} copied and lowered as {@link #emit} lowers them, for the passes that plan
+   * the kernel: the analysis, the grouping and the budgets read the primitive nodes a composite
+   * is emitted as (VarkaDecimalLowering).
+   */
+  private static List<VarkaVectorIR> lowered(List<VarkaVectorIR> outputs,
+      VarkaEmitOptions options) {
+    return VarkaDecimalLowering.lowerAll(List.copyOf(outputs), options, Set.of());
   }
 
   /**
@@ -329,7 +343,18 @@ public final class VarkaLoopEmitter {
       String className, List<VarkaVectorIR> outputs, int numInputs, int numLiterals,
       String sourceFile, String planFragment, VarkaEmitOptions options) {
     return emit(className, outputs, numInputs, numLiterals, sourceFile, planFragment, options,
-        new VarkaEmitTrace());
+        new VarkaEmitTrace(), Set.of());
+  }
+
+  /**
+   * {@link #emit} with {@code faults} planted in the composites' lowerings, for the suites that
+   * show a check fails a wrong network (`VARKA-506.md` 2.7). No production path reaches it.
+   */
+  static byte[] emitPlantedForTest(String className, List<VarkaVectorIR> outputs,
+      int numInputs, int numLiterals, VarkaEmitOptions options,
+      Set<VarkaDecimalLowering.PlantedFault> faults) {
+    return emit(className, outputs, numInputs, numLiterals, null, null, options,
+        new VarkaEmitTrace(), Set.copyOf(faults));
   }
 
   /**
@@ -342,7 +367,8 @@ public final class VarkaLoopEmitter {
       int numLiterals, VarkaEmitOptions options, int[] builds) {
     VarkaEmitTrace trace = new VarkaEmitTrace();
     try {
-      return emit(className, outputs, numInputs, numLiterals, null, null, options, trace);
+      return emit(className, outputs, numInputs, numLiterals, null, null, options, trace,
+          Set.of());
     } finally {
       builds[0] = trace.builds;
       if (builds.length > 1) {
@@ -357,12 +383,14 @@ public final class VarkaLoopEmitter {
    */
   static byte[] emitTraced(String className, List<VarkaVectorIR> outputs, int numInputs,
       int numLiterals, VarkaEmitOptions options, VarkaEmitTrace trace) {
-    return emit(className, outputs, numInputs, numLiterals, null, null, options, trace);
+    return emit(className, outputs, numInputs, numLiterals, null, null, options, trace,
+        Set.of());
   }
 
   private static byte[] emit(
       String className, List<VarkaVectorIR> outputs, int numInputs, int numLiterals,
-      String sourceFile, String planFragment, VarkaEmitOptions options, VarkaEmitTrace trace) {
+      String sourceFile, String planFragment, VarkaEmitOptions options, VarkaEmitTrace trace,
+      Set<VarkaDecimalLowering.PlantedFault> faults) {
     if (outputs.isEmpty()) {
       throw VarkaErrors.illegalArgument("no output chains to emit");
     }
@@ -381,6 +409,10 @@ public final class VarkaLoopEmitter {
       // VarkaShapeKey rejects a null the same way, so this closes the other door in.
       throw VarkaErrors.illegalArgument("emit options must not be null");
     }
+    // The composites become the primitive nodes they are emitted as, before any pass plans the
+    // kernel, so the analysis, the grouping and the walk read one graph (VarkaDecimalLowering).
+    // After the options check, since a lowering may read them.
+    outputs = VarkaDecimalLowering.lowerAll(outputs, options, faults);
     Analysis analysis = analyze(outputs, numInputs, numLiterals, options);
 
     // Method layout, all sharing the seven-parameter shape so slots line up everywhere: `run`
@@ -521,6 +553,8 @@ public final class VarkaLoopEmitter {
       this.classDesc = ClassDesc.of(className);
       this.source = sourceFile != null
           ? sourceFile : className.substring(className.lastIndexOf('.') + 1) + ".java";
+      // The summary and the line map both render the lowered outputs, the graph the class was
+      // emitted from: a composite (VarkaDecimalLowering) appears as its primitive network.
       this.debugInfo = new VarkaDebugInfo(
           "outputs=" + VarkaBodyEmitter.renderOutputs(outputs) + ", numInputs=" + numInputs
               + ", numLiterals=" + numLiterals,
@@ -1282,13 +1316,13 @@ public final class VarkaLoopEmitter {
    */
   static List<List<Integer>> groupsForTest(List<VarkaVectorIR> outputs,
       VarkaEmitOptions options) {
-    return groupOutputs(List.copyOf(outputs), options);
+    return groupOutputs(lowered(outputs, options), options);
   }
 
   /** As above, with {@code forcedStarts}: outputs that begin a group whatever the rule says. */
   static List<List<Integer>> groupsForTest(List<VarkaVectorIR> outputs,
       VarkaEmitOptions options, Set<Integer> forcedStarts) {
-    return groupOutputs(List.copyOf(outputs), options, forcedStarts, null, new ExactRuns());
+    return groupOutputs(lowered(outputs, options), options, forcedStarts, null, new ExactRuns());
   }
 
   /**
@@ -1299,7 +1333,7 @@ public final class VarkaLoopEmitter {
   static List<VarkaEmitCost.Tally> talliesForTest(List<VarkaVectorIR> outputs,
       VarkaEmitOptions options, Map<String, double[]> prices) {
     List<VarkaEmitCost.Tally> tallies = new ArrayList<>();
-    groupOutputs(List.copyOf(outputs), options, Set.of(),
+    groupOutputs(lowered(outputs, options), options, Set.of(),
         new TallyRecord(prices, tallies, true), new ExactRuns());
     return tallies;
   }
@@ -1360,13 +1394,15 @@ public final class VarkaLoopEmitter {
         record != null ? lane -> new VarkaEmitCost.Tally(lane, record.prices(), record.keepCounts())
             : predict ? lane -> new VarkaEmitCost.Tally(lane, VarkaEmitCostTable.PRICES, false)
             : null;
-    VarkaVectorIR.LaneType lane = planOf(outputs, options).drive();
-    Supplier<GroupOps> newGroup = () -> new GroupOps(options.shareChronoPrefix(), materialize,
-        earlier, lane, newTally == null ? null : newTally.apply(lane));
+    VarkaKernelPlan plan = planOf(outputs, options);
+    VarkaVectorIR.LaneType lane = plan.drive();
+    Supplier<GroupOps> newGroup = () -> new GroupOps(options,
+        options.shareChronoPrefix(), materialize,
+        earlier, plan, newTally == null ? null : newTally.apply(lane));
     GroupOps group = newGroup.get();
     for (int o = 0; o < outputs.size(); o++) {
       Admission step = admit(group.copy(), outputs.get(o), current.size(), options, predict,
-          materialize, earlier, lane);
+          materialize, earlier, plan);
       GroupOps withNext = step.withNext();
       // marginal == 0 means this output adds no node the group does not already have - it
       // is structurally the same tree - so splitting it off cannot reduce the method's op
@@ -1503,21 +1539,24 @@ public final class VarkaLoopEmitter {
       int n = outputs.size();
       boolean materialize = options.materializeChronoPrefix() && options.methodByteBudget() > 0;
       boolean predict = options.predictGrouping() && options.methodByteBudget() > 0;
-      VarkaVectorIR.LaneType lane = planOf(outputs, options).drive();
+      VarkaKernelPlan plan = planOf(outputs, options);
+      VarkaVectorIR.LaneType lane = plan.drive();
       // Every output before the current start, walked as one group: its prefixes are what a
       // group starting there finds computed earlier.
-      GroupOps before = new GroupOps(options.shareChronoPrefix(), materialize, new HashSet<>(),
-          lane, null);
+      GroupOps before = new GroupOps(options,
+          options.shareChronoPrefix(), materialize, new HashSet<>(),
+          plan, null);
       int[][] runs = new int[n][];
       int[] scratch = new int[n];
       for (int i = 0; i < n; i++) {
         Set<VarkaVectorIR> earlier = before.prefixes;
-        GroupOps run = new GroupOps(options.shareChronoPrefix(), materialize, earlier, lane,
+        GroupOps run = new GroupOps(options,
+            options.shareChronoPrefix(), materialize, earlier, plan,
             predict ? new VarkaEmitCost.Tally(lane, prices, false) : null);
         int length = 0;
         for (int o = i; o < n; o++) {
           Admission step = admit(run, outputs.get(o), o - i, options, predict, materialize,
-              earlier, lane);
+              earlier, plan);
           // As in the greedy walk, an output that adds nothing joins whatever the budgets say.
           if (o > i && closes(step, options)) {
             break;
@@ -1549,7 +1588,7 @@ public final class VarkaLoopEmitter {
    * exception, under the plan. Its store is a call site, and it counts toward the group's width,
    * so a group of heavy outputs exempt from the call-site budget by its width can pass the
    * exemption on such outputs alone and be split after the build on what the prediction already
-   * said (item 71 of {@code m9/SCOPE.md}, answered in {@code VARKA-236.md}): under
+   * said (item 71 of {@code m10/SCOPE.md}, answered in {@code VARKA-236.md}): under
    * {@code planSize} the prediction judges that step too, so the group closes before it instead.
    */
   private static boolean closes(Admission step, VarkaEmitOptions options) {
@@ -1563,7 +1602,7 @@ public final class VarkaLoopEmitter {
    */
   private static Admission admit(GroupOps withNext, VarkaVectorIR output, int groupSize,
       VarkaEmitOptions options, boolean predict, boolean materialize,
-      Set<VarkaVectorIR> earlier, VarkaVectorIR.LaneType lane) {
+      Set<VarkaVectorIR> earlier, VarkaKernelPlan plan) {
     int before = withNext.ops;
     int marginal = withNext.add(output);
     if (marginal == 0) {
@@ -1583,7 +1622,8 @@ public final class VarkaLoopEmitter {
     // opens the wider bound, its size does not.
     int reuse = withNext.saved;
     if (options.shareWholeNodes()) {
-      GroupOps alone = new GroupOps(options.shareChronoPrefix(), materialize, earlier, lane,
+      GroupOps alone = new GroupOps(options,
+          options.shareChronoPrefix(), materialize, earlier, plan,
           null);
       reuse = alone.add(output) - marginal;
     }
@@ -1657,19 +1697,20 @@ public final class VarkaLoopEmitter {
    */
   static List<List<RunForTest>> runsForTest(List<VarkaVectorIR> outputs,
       VarkaEmitOptions options) {
-    outputs = List.copyOf(outputs);
+    outputs = lowered(outputs, options);
     if (outputs.isEmpty()) {
       return List.of();
     }
     boolean materialize = options.materializeChronoPrefix() && options.methodByteBudget() > 0;
     boolean predict = options.predictGrouping() && options.methodByteBudget() > 0;
-    VarkaVectorIR.LaneType lane = planOf(outputs, options).drive();
-    GroupOps before = new GroupOps(options.shareChronoPrefix(), materialize, new HashSet<>(),
-        lane, null);
+    VarkaKernelPlan plan = planOf(outputs, options);
+    GroupOps before = new GroupOps(options,
+        options.shareChronoPrefix(), materialize, new HashSet<>(),
+        plan, null);
     List<List<RunForTest>> all = new ArrayList<>();
     for (int from = 0; from < outputs.size(); from++) {
       all.add(runsFrom(outputs, from, new HashSet<>(before.prefixes), options, predict,
-          materialize, lane));
+          materialize, plan));
       before.add(outputs.get(from));
     }
     return all;
@@ -1681,14 +1722,14 @@ public final class VarkaLoopEmitter {
    */
   private static List<RunForTest> runsFrom(List<VarkaVectorIR> outputs, int from,
       Set<VarkaVectorIR> earlier, VarkaEmitOptions options, boolean predict, boolean materialize,
-      VarkaVectorIR.LaneType lane) {
-    GroupOps group = new GroupOps(options.shareChronoPrefix(), materialize, earlier, lane,
-        new VarkaEmitCost.Tally(lane, VarkaEmitCostTable.PRICES, false));
+      VarkaKernelPlan plan) {
+    GroupOps group = new GroupOps(options, options.shareChronoPrefix(), materialize, earlier, plan,
+        new VarkaEmitCost.Tally(plan.drive(), VarkaEmitCostTable.PRICES, false));
     List<RunForTest> runs = new ArrayList<>();
     boolean admitted = true;
     for (int o = from; o < outputs.size(); o++) {
       Admission step = admit(group, outputs.get(o), o - from, options, predict, materialize,
-          earlier, lane);
+          earlier, plan);
       // An output that adds nothing joins whatever the budgets say, as in groupOutputs.
       if (o > from && step.marginal() > 0) {
         if (!step.fitsWeights()) {
@@ -1722,13 +1763,19 @@ public final class VarkaLoopEmitter {
    * is a missed win, never a wrong grouping.
    */
   private static final class GroupOps {
+    /** The options the group is weighed under: a conversion's weight is its form's. */
+    private final VarkaEmitOptions options;
     private final boolean sharePrefix;
     /** Whether a prefix an earlier group computes is loaded here rather than recomputed. */
     private final boolean materialize;
     /** The prefixes the earlier groups compute; shared with them, read here. */
     private final Set<VarkaVectorIR> earlier;
+    /** The kernel's plan, whose baked lane counts pick the long to float form. */
+    private final VarkaKernelPlan plan;
     /** The kernel's lane, which the tally prices a store in. */
     private final VarkaVectorIR.LaneType lane;
+    /** The long to float form the emission takes, which such a conversion weighs. */
+    private final VarkaEmitOptions.NarrowConversionForm narrow;
     private final Set<VarkaVectorIR> nodes;
     private final Set<VarkaVectorIR> prefixes;
     /** The group's op total. */
@@ -1742,18 +1789,23 @@ public final class VarkaLoopEmitter {
      *  it, not by reuse (`groupBudgetUnderPrediction` off); see {@link #admit}. */
     boolean widenedByPrediction;
 
-    GroupOps(boolean sharePrefix, boolean materialize, Set<VarkaVectorIR> earlier,
-        VarkaVectorIR.LaneType lane, VarkaEmitCost.Tally tally) {
-      this(sharePrefix, materialize, earlier, lane, new HashSet<>(), new HashSet<>(), 0, tally);
+    GroupOps(VarkaEmitOptions options, boolean sharePrefix, boolean materialize,
+        Set<VarkaVectorIR> earlier, VarkaKernelPlan plan, VarkaEmitCost.Tally tally) {
+      this(options, sharePrefix, materialize, earlier, plan, new HashSet<>(), new HashSet<>(), 0,
+          tally);
     }
 
-    private GroupOps(boolean sharePrefix, boolean materialize, Set<VarkaVectorIR> earlier,
-        VarkaVectorIR.LaneType lane, Set<VarkaVectorIR> nodes, Set<VarkaVectorIR> prefixes,
-        int ops, VarkaEmitCost.Tally tally) {
+    private GroupOps(VarkaEmitOptions options, boolean sharePrefix, boolean materialize,
+        Set<VarkaVectorIR> earlier, VarkaKernelPlan plan, Set<VarkaVectorIR> nodes,
+        Set<VarkaVectorIR> prefixes, int ops, VarkaEmitCost.Tally tally) {
+      this.options = options;
       this.sharePrefix = sharePrefix;
       this.materialize = materialize;
       this.earlier = earlier;
-      this.lane = lane;
+      this.plan = plan;
+      this.lane = plan.drive();
+      this.narrow = VarkaConversionLowering.narrowForm(options, plan.lanesOf(Lane.LONG),
+          plan.lanesOf(Lane.FLOAT));
       this.nodes = nodes;
       this.prefixes = prefixes;
       this.ops = ops;
@@ -1761,8 +1813,8 @@ public final class VarkaLoopEmitter {
     }
 
     GroupOps copy() {
-      var copy = new GroupOps(sharePrefix, materialize, earlier, lane, new HashSet<>(nodes),
-          new HashSet<>(prefixes), ops, tally == null ? null : tally.copy());
+      var copy = new GroupOps(options, sharePrefix, materialize, earlier, plan,
+          new HashSet<>(nodes), new HashSet<>(prefixes), ops, tally == null ? null : tally.copy());
       copy.widenedByPrediction = widenedByPrediction;
       return copy;
     }
@@ -1827,7 +1879,7 @@ public final class VarkaLoopEmitter {
       if (tally != null) {
         tally.node(node);
       }
-      int weight = weightOf(node);
+      int weight = weightOf(node, options, narrow);
       if (node instanceof VarkaVectorIR.DecimalWord w && nodes.contains(w.sibling())) {
         // The column's shared load is the first word's, which weighs it whole.
         weight -= DECIMAL_PAIR_LOAD_WEIGHT;
@@ -1866,7 +1918,7 @@ public final class VarkaLoopEmitter {
 
   /**
    * Whether {@code outputs} over {@code numInputs} kernel columns fit this emitter's
-   * structural budgets ({@link VarkaEmitBudget#MAX_CHAIN_DEPTH} height per output,
+   * structural budgets ({@link VarkaEmitBudget#chainDepthExcess} per output,
    * {@link VarkaEmitBudget#MAX_INPUTS} columns, and {@link VarkaEmitBudget#MAX_FUSED_NODES}
    * distinct ops across all outputs where {@code options} have no byte budget), counted exactly as
    * {@link Analysis} and {@link #emit} count them. The compiler mirrors the budgets with this
@@ -1889,8 +1941,11 @@ public final class VarkaLoopEmitter {
     }
     java.util.HashMap<VarkaVectorIR, Integer> heights = new java.util.HashMap<>();
     int[] opNodes = {0};
-    for (VarkaVectorIR root : outputs) {
-      if (budgetWalk(root, heights, opNodes) > MAX_CHAIN_DEPTH
+    // Counted over the lowered graph, which is what the analysis and the walk read; the plan
+    // reads the lanes, which a lowering keeps. A list with no composite comes back as it is.
+    for (VarkaVectorIR root : VarkaDecimalLowering.lowerAll(outputs, options, Set.of())) {
+      budgetWalk(root, heights, opNodes);
+      if (VarkaEmitBudget.chainDepthExcess(options, root, heights::get) != 0
           || (capOps && opNodes[0] > MAX_FUSED_NODES)) {
         return false;
       }
@@ -1917,7 +1972,7 @@ public final class VarkaLoopEmitter {
    */
   public static int[] bitmapPassCounts(List<VarkaVectorIR> outputs, int numInputs,
       int numLiterals, VarkaEmitOptions options) {
-    Analysis analysis = analyze(List.copyOf(outputs), numInputs, numLiterals, options);
+    Analysis analysis = analyze(lowered(outputs, options), numInputs, numLiterals, options);
     int served = 0;
     for (BitmapPass pass : analysis.served) {
       if (pass != null) {
@@ -1927,7 +1982,12 @@ public final class VarkaLoopEmitter {
     return new int[] {served, analysis.declinedBitmapRoots};
   }
 
-  /** The height of {@code node}, memoized per distinct node like {@code Analysis.height}. */
+  /**
+   * The height of {@code node}, memoized per distinct node like {@code Analysis.height}. The
+   * leaves are the nodes {@code Analysis} gives height 0 and counts as no op: the column reads,
+   * the decimal ones among them, the literal slots, the two constants and a lowering's word
+   * constants.
+   */
   private static int budgetWalk(VarkaVectorIR node,
       Map<VarkaVectorIR, Integer> heights, int[] opNodes) {
     Integer memo = heights.get(node);
@@ -1935,8 +1995,10 @@ public final class VarkaLoopEmitter {
       return memo;
     }
     int height;
-    if (node instanceof ColumnRef || node instanceof LiteralSlot || node instanceof BoolColumn
-        || node instanceof CondConst || node instanceof VarkaVectorIR.NullValue) {
+    if (node instanceof ColumnRef || node instanceof VarkaVectorIR.DecimalColumn
+        || node instanceof VarkaVectorIR.DecimalWord || node instanceof LiteralSlot
+        || node instanceof BoolColumn || node instanceof CondConst
+        || node instanceof VarkaVectorIR.NullValue || node instanceof VarkaVectorIR.WordConst) {
       height = 0;
     } else {
       opNodes[0]++;

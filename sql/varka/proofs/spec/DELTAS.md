@@ -3,7 +3,7 @@
 `STANDARD.md` defines each operation of Varka's coverage table that the SQL standard fixes. This
 file is what turns it into a definition of Spark: each section below is one **delta**, a named
 patch to one or more of those definitions, so that "Spark mode" is the standard's definition with
-its deltas applied and "standard mode" is the definition alone (`m9/SCOPE.md` item 59). Varka's
+its deltas applied and "standard mode" is the definition alone (`m10/SCOPE.md` item 59). Varka's
 answers are Spark's, always (`plans/SCOPE_STANDARD_MODE.md` 1); a delta is a fact about Spark that
 a proof in Spark mode has to include, not a choice Varka makes.
 
@@ -147,8 +147,8 @@ would be int32's and the result past it an exception.
 `date_add(date_from_unix_date(2147483647), 1)` is day `-2147483648`, the year -5877641. A
 year-month interval added there does not wrap: `DateTimeUtils.dateAddMonths` converts through
 `LocalDate` and `Math.toIntExact`, and raises `ARITHMETIC_OVERFLOW`, 22003, where 6.14 GR 3(c)
-says 22008. Spark's own date functions there do the same plain `Int` arithmetic (`EXTENSIONS.md`):
-`last_day(date_from_unix_date(2147483647))` is day `-2147483629`, and `add_months` raises 22003.
+says 22008. Spark's own date functions there differ (`EXTENSIONS.md`): `last_day`, `next_day`
+and `trunc` raise `DATETIME_OVERFLOW`, 22008, since SPARK-60929, and `add_months` raises 22003.
 
 **Test:** "day_count_wraps: a day added past the int32 day count wraps to the other end", over both
 coverage spellings fused, in both modes, and the month's 22003.

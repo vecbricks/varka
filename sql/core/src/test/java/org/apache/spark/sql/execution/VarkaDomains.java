@@ -59,6 +59,8 @@ import org.apache.spark.sql.types.ByteType;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DateType;
 import org.apache.spark.sql.types.DayTimeIntervalType;
+import org.apache.spark.sql.types.Decimal;
+import org.apache.spark.sql.types.DecimalType;
 import org.apache.spark.sql.types.DoubleType;
 import org.apache.spark.sql.types.FloatType;
 import org.apache.spark.sql.types.IntegerType;
@@ -158,7 +160,8 @@ public final class VarkaDomains {
    * The fixture the guarded rows' partitions are cut from: for every guard the table's rows
    * carry, its bound and one past it on both sides, in the column the guard reads. {@code i} at
    * the int extremes and one in from each, at the day-interval limit, at the month range and at
-   * the months of {@code make_date}; {@code d} of year 9999 beside the {@code i} that takes
+   * the months of {@code make_date}, and at the ends of the positions {@code bit_get} reads;
+   * {@code d} of year 9999 beside the {@code i} that takes
    * {@code year(d) + i} to the int's top and one past, and {@code d} at the column bound's ends
    * and one past each (VARKA-379), and at the days a DATE converts to TIMESTAMP_NTZ without
    * overflow and one past each; the TIMESTAMP_NTZ values a day inside those days, {@code ntz}
@@ -189,6 +192,12 @@ public final class VarkaDomains {
     ints.addAll(around(-dayLimit, dayLimit));
     ints.addAll(around(minMonths, maxMonths));
     ints.addAll(around(1, 12));
+    // The positions bit_get admits at a SMALLINT, an INT and a BIGINT and one past each end: -1
+    // and 0, then each last position and the width.
+    ints.addAll(List.of(-1L, 0L));
+    for (long width : List.of(16L, 32L, 64L)) {
+      ints.addAll(List.of(width - 1, width));
+    }
     var rows = new ArrayList<String>();
     ints.forEach(i -> rows.add(row("i", Long.toString(i))));
     // A bigint at the narrow types' bounds and one past each, the casts' guards (VARKA-332).
@@ -231,6 +240,12 @@ public final class VarkaDomains {
     rows.add(row("dt", "INTERVAL '-52124 23:53:47.370495' DAY TO SECOND"));
     rows.add(row("dt", "INTERVAL '52124 23:53:47.370496' DAY TO SECOND"));
     rows.add(row("dt", "INTERVAL '-52124 23:53:47.370496' DAY TO SECOND"));
+    // The whole seconds at the narrow types' bounds and one past each side, for the casts of a
+    // day-time interval to TINYINT and SMALLINT (VARKA-332).
+    for (String bound : List.of("00:02:07.999999", "00:02:08", "09:06:07.999999", "09:06:08")) {
+      rows.add(row("dt", "INTERVAL '0 " + bound + "' DAY TO SECOND"));
+      rows.add(row("dt", "INTERVAL '-0 " + bound + "' DAY TO SECOND"));
+    }
     // The last microsecond of the day before the last convertible one, about four hours below
     // the long's top, beside the int's and the long's top: `timestampadd` past the long.
     for (String[] quantity : List.of(new String[] {"i", Integer.toString(Integer.MAX_VALUE)},
@@ -271,6 +286,11 @@ public final class VarkaDomains {
   // The total domains
   // ---------------------------------------------------------------------------------------------
 
+  /** Why a rounding row's outside is empty: the fixture, not the row's own domain. */
+  private static final String BAND_ABSENT = "the fixture's x holds only Spark's special values "
+      + "and the extremes, none in the rounding band; VarkaEmitterScaleRoundingSuite's "
+      + "declinesTheBand holds the guard (VARKA-346)";
+
   /**
    * Rows whose outside partition is empty by construction - the guard's bound is the column
    * type's own range, or the guarded value cannot reach the bound from any value of the column -
@@ -279,6 +299,8 @@ public final class VarkaDomains {
    * stale.
    */
   static final Map<String, String> TOTAL = Map.ofEntries(
+      Map.entry("try_mod(x, x2)", "a zero divisor is answered, and no pair of the fixture's x and "
+          + "x2 puts a finite dividend over a divisor 2^53 times smaller"),
       Map.entry("extract(YEAR FROM ym) - 1",
           "the quotient is within +/-178956970, so the checked subtract cannot overflow"),
       Map.entry("time_from_millis(time_to_millis(t2))",
@@ -292,11 +314,17 @@ public final class VarkaDomains {
       Map.entry("CAST(time_to_millis(t) AS INT) > i",
           "a day's milliseconds, under 86400000, always fit an int"),
       Map.entry("hour(t) + 1", "an hour is at most 23, so the checked add cannot overflow"),
+      Map.entry("round(x, 2)", BAND_ABSENT),
+      Map.entry("bround(x, 2)", BAND_ABSENT),
+      Map.entry("truncate(x, 2)", BAND_ABSENT),
       Map.entry("make_timestamp_ntz(DATE'2021-06-01', t)",
           "only the last day whose midnight is a long can pass the long with a time of day"),
       Map.entry("CAST(t AS TIMESTAMP_NTZ)",
           "the current date is not the last day whose midnight is a long, the one the add can "
-              + "overflow on"));
+              + "overflow on"),
+      Map.entry("time_bucket(INTERVAL '15' MINUTE, ntz)",
+          "every NTZ value of the fixtures is a day inside the long, and a 15-minute bucket "
+              + "from the epoch starts within 15 minutes below its value"));
 
   // ---------------------------------------------------------------------------------------------
   // The check
@@ -666,6 +694,9 @@ public final class VarkaDomains {
       return Double.doubleToRawLongBits(row.getDouble(o));
     } else if (t instanceof FloatType) {
       return Float.floatToRawIntBits(row.getFloat(o));
+    } else if (t instanceof DecimalType d && d.precision() <= Decimal.MAX_LONG_DIGITS()) {
+      // A decimal of 18 digits or fewer is its unscaled long on the long lane (VARKA-347).
+      return row.getDecimal(o, d.precision(), d.scale()).toUnscaledLong();
     }
     throw new IllegalArgumentException("no lane reads a " + t + " input");
   }

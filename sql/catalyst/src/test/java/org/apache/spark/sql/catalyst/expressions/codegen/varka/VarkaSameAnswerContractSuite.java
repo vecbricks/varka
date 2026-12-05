@@ -50,6 +50,7 @@ import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Multiply;
 import org.apache.spark.sql.catalyst.expressions.NaNvl;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
+import org.apache.spark.sql.catalyst.expressions.Pow;
 import org.apache.spark.sql.catalyst.expressions.Rint;
 import org.apache.spark.sql.catalyst.expressions.Sqrt;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
@@ -57,6 +58,8 @@ import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.UnsafeRow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSameAnswer.Level;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
@@ -64,6 +67,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
@@ -183,6 +188,12 @@ public final class VarkaSameAnswerContractSuite {
     // either operand's payload.
     t.add(otherNaN("x + x2", add(x, x2), sum, true));
     t.add(otherNaN("x * x2", new Multiply(x, x2, ctx()), arith(IntOp.MUL, X_IR, X2_IR), true));
+    // Open: fdlibm's pow answers the sum of two NaN operands, so its payload is the sum's.
+    t.add(otherNaN("pow(x, x2)", new Pow(x, x2), new MathBinary(MathFn.POW, X_IR, X2_IR), true));
+    // A NaN x is the finished lane; the vector is the call, so every lane is the call's.
+    t.add(otherNaN("pow finished", new Pow(x, x2), new MathFinish(MathFn.POW,
+        new Not(new Compare(CompareOp.IEEE_EQ, X_IR, X_IR)),
+        new MathBinary(MathFn.POW, X_IR, X2_IR), X_IR, X2_IR), true));
     t.add(otherNaN("x + a NaN literal of other bits",
         add(x, Literal.create(Double.longBitsToDouble(X3), DataTypes.DoubleType)),
         arith(IntOp.ADD, X_IR, new LiteralSlot(0, LaneType.DOUBLE)), true));
@@ -216,6 +227,14 @@ public final class VarkaSameAnswerContractSuite {
         new IntNeg(Overflow.WRAP, rintIr, false), false));
     t.add(otherNaN("rint(x + x2), rint fixing an open sum's NaN", new Rint(add(x, x2)),
         new RoundToIntegral(RoundMode.RINT, sum), false));
+    // Fixed: the canonicalisation answers the canonical NaN for every NaN (VARKA-337), an open
+    // sum's among them.
+    t.add(otherNaN("NormalizeNaNAndZero(x)",
+        new org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero(x),
+        VarkaVectorIR.CanonicalFloat.of(X_IR), false));
+    t.add(otherNaN("NormalizeNaNAndZero(x + x2), fixing an open sum's NaN",
+        new org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero(add(x, x2)),
+        VarkaVectorIR.CanonicalFloat.of(sum), false));
     // Fixed: a subtraction or a division returns its left operand's payload on every tier.
     t.add(otherNaN("x - x2", new Subtract(x, x2, ctx()), arith(IntOp.SUB, X_IR, X2_IR), false));
     // Fixed: a pick or a one-operand operation returns a NaN whose bits follow from its input.

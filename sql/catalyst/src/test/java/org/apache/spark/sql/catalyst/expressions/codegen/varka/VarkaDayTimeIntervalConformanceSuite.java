@@ -52,14 +52,34 @@ public final class VarkaDayTimeIntervalConformanceSuite extends VarkaTypeConform
   }
 
   /**
-   * A DAY TO SECOND interval cast to {@code BIGINT} divides microseconds by a million under a
-   * guard of {@code 2^52} microseconds, past which the batch declines and the row engine divides;
-   * the cast is checked over values inside the guard. The DAY end, exact over every long, is
-   * checked at the extremes in {@code VarkaEmitterIntervalCastSuite}.
+   * A DAY TO SECOND interval cast to an integral type divides microseconds by a million under a
+   * guard of {@code 2^52} microseconds, past which the batch declines in every mode and the row
+   * engine divides; the cast is checked over values inside the guard. A narrower target's
+   * values reach its range's ends in whole seconds, a microsecond short of the next second and
+   * one past it, so that its form over the values Spark answers compares more than zeros. The
+   * DAY end, exact over every long, is checked at the extremes in
+   * {@code VarkaEmitterIntervalCastSuite}.
    */
   @Override
   protected long[] castValues(String to) {
     long guard = 1L << 52;
-    return to.equals("bigint") ? integralValues(-(guard - 1), guard - 1) : null;
+    long second = 1_000_000L;
+    return switch (to) {
+      case "bigint" -> integralValues(-(guard - 1), guard - 1);
+      case "int" -> secondsReaching(Integer.MIN_VALUE, Integer.MAX_VALUE, second);
+      case "short" -> secondsReaching(Short.MIN_VALUE, Short.MAX_VALUE, second);
+      case "byte" -> secondsReaching(Byte.MIN_VALUE, Byte.MAX_VALUE, second);
+      default -> null;
+    };
+  }
+
+  /**
+   * The microseconds whose whole seconds, truncated toward zero, are {@code min} and {@code max},
+   * at both ends of each second, and the first microseconds past them, with -1, 0 and 1.
+   */
+  private static long[] secondsReaching(long min, long max, long second) {
+    long lo = min * second - (second - 1);
+    long hi = max * second + (second - 1);
+    return new long[] {lo - 1, lo, min * second, -1, 0, 1, max * second, hi, hi + 1};
   }
 }

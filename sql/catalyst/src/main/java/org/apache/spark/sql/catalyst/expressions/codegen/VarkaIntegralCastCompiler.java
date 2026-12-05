@@ -17,7 +17,9 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
+import java.util.IdentityHashMap;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
@@ -101,7 +103,7 @@ final class VarkaIntegralCastCompiler {
     return switch (kind) {
       case WIDEN -> () -> widen(c, inputs, literals, sink);
       case NARROW -> () -> narrow(c, inputs, literals, sink);
-      case SELECT -> () -> select(c, inputs, literals, sink);
+      case SELECT -> () -> select(c.child(), laneOf(c.dataType()), c, inputs, literals, sink);
       case TEST -> throw VarkaErrors.illegalState("a test is a condition");
     };
   }
@@ -225,16 +227,16 @@ final class VarkaIntegralCastCompiler {
   }
 
   /**
-   * The condition as a number. A condition built of boolean leaves alone - a {@code BOOLEAN}
-   * column and the connectives over it - names the target's lane, so {@code CAST(b AS TINYINT)}
-   * computes in the byte lane under the native arm. Any other condition is on its operands'
-   * lane: its value is taken there and converted, a widening or the narrowing of a 0 or a 1.
+   * The condition {@code bool} as a number on the {@code target} lane, for the cast {@code c}. A
+   * condition built of boolean leaves alone - a {@code BOOLEAN} column and the connectives over
+   * it - names the target's lane, so {@code CAST(b AS TINYINT)} computes in the byte lane under
+   * the native arm. Any other condition is on its operands' lane: its value is taken there and
+   * converted, a widening or the narrowing of a 0 or a 1. The decimal cast family takes it at
+   * the long lane for a {@code BOOLEAN} cast into a decimal (VARKA-350).
    */
-  private static Optional<VarkaVectorIR> select(
-      Cast c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    LaneType target = laneOf(c.dataType());
-    Optional<Cond> compiled = VarkaConditionCompiler.compileCond(c.child(), inputs, literals,
-        sink);
+  static Optional<VarkaVectorIR> select(Expression bool, LaneType target, Cast c,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    Optional<Cond> compiled = VarkaConditionCompiler.compileCond(bool, inputs, literals, sink);
     if (compiled.isEmpty()) {
       return Optional.empty();
     }
@@ -260,28 +262,44 @@ final class VarkaIntegralCastCompiler {
    * and constants, which name a lane but read only bits - or empty.
    */
   static Optional<Cond> onLane(Cond cond, LaneType lane) {
-    return switch (cond) {
+    return onLane(cond, lane, new IdentityHashMap<>());
+  }
+
+  /**
+   * {@link #onLane(Cond, LaneType)} with {@code memo}, by identity, so that a condition reached by
+   * several paths is lifted once instead of once per path (VARKA-630).
+   */
+  private static Optional<Cond> onLane(Cond cond, LaneType lane,
+      IdentityHashMap<Cond, Optional<Cond>> memo) {
+    Optional<Cond> known = memo.get(cond);
+    if (known != null) {
+      return known;
+    }
+    Function<Cond, Optional<Cond>> up = c -> onLane(c, lane, memo);
+    Optional<Cond> lifted = switch (cond) {
       case BoolColumn b -> Optional.of(new BoolColumn(b.ordinal(), lane));
       case CondConst k -> Optional.of(new CondConst(k.value(), lane));
-      case Not n -> onLane(n.child(), lane).map(Not::new);
+      case Not n -> up.apply(n.child()).map(Not::new);
       // A crossing of a lane-free condition is that condition, read at the lane asked for.
-      case VarkaVectorIR.CrossLane c -> onLane(c.child(), lane);
-      case VarkaVectorIR.And a -> onLane(a.left(), lane).flatMap(l -> onLane(a.right(), lane)
+      case VarkaVectorIR.CrossLane c -> up.apply(c.child());
+      case VarkaVectorIR.And a -> up.apply(a.left()).flatMap(l -> up.apply(a.right())
           .map(r -> new VarkaVectorIR.And(l, r)));
-      case VarkaVectorIR.Or o -> onLane(o.left(), lane).flatMap(l -> onLane(o.right(), lane)
+      case VarkaVectorIR.Or o -> up.apply(o.left()).flatMap(l -> up.apply(o.right())
           .map(r -> new VarkaVectorIR.Or(l, r)));
-      case BoolCompare b -> onLane(b.left(), lane).flatMap(l -> onLane(b.right(), lane)
+      case BoolCompare b -> up.apply(b.left()).flatMap(l -> up.apply(b.right())
           .map(r -> new BoolCompare(b.op(), l, r)));
-      case BoolNullSafeEq b -> onLane(b.left(), lane).flatMap(l -> onLane(b.right(), lane)
+      case BoolNullSafeEq b -> up.apply(b.left()).flatMap(l -> up.apply(b.right())
           .map(r -> new BoolNullSafeEq(l, r)));
-      case CondIf i -> onLane(i.cond(), lane).flatMap(k -> onLane(i.thenCond(), lane)
-          .flatMap(t -> onLane(i.elseCond(), lane).map(f -> new CondIf(k, t, f))));
+      case CondIf i -> up.apply(i.cond()).flatMap(k -> up.apply(i.thenCond())
+          .flatMap(t -> up.apply(i.elseCond()).map(f -> new CondIf(k, t, f))));
       case IsNotNull n when n.child() instanceof Cond inner ->
-          onLane(inner, lane).map(IsNotNull::new);
+          up.apply(inner).map(IsNotNull::new);
       case IsNotNull n -> Optional.empty();
       case Compare x -> Optional.empty();
       case VarkaVectorIR.NullSafeEqual x -> Optional.empty();
       case VarkaVectorIR.InRanges x -> Optional.empty();
     };
+    memo.put(cond, lifted);
+    return lifted;
   }
 }

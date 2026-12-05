@@ -64,10 +64,10 @@ object BuildCommons {
 
   val allProjects@Seq(
     core, graphx, mllib, mllibLocal, repl, networkCommon, networkShuffle, launcher, unsafe, tags, sketch, kvstore,
-    commonUtils, commonUtilsJava, variant, pipelines, sparkConfig, _*
+    commonUtils, commonUtilsJava, variant, pipelines, sparkConfig, graph, _*
   ) = Seq(
     "core", "graphx", "mllib", "mllib-local", "repl", "network-common", "network-shuffle", "launcher", "unsafe",
-    "tags", "sketch", "kvstore", "common-utils", "common-utils-java", "variant", "pipelines", "config"
+    "tags", "sketch", "kvstore", "common-utils", "common-utils-java", "variant", "pipelines", "config", "graph"
   ).map(ProjectRef(buildLocation, _)) ++ sqlProjects ++ streamingProjects ++ connectProjects ++
     udfWorkerProjects
 
@@ -119,6 +119,12 @@ object SparkBuild extends PomBuild {
       val currentVersion = JRuntime.version()
       val currentVersionFeature = currentVersion.feature()
       val currentVersionUpdate = currentVersion.update()
+      // VARKA-357, the owner's decision of 28 Nov 2026: JDK 26 gave Math.sinh its own x86 routine.
+      if (currentVersionFeature != 25) {
+        throw new MessageOnlyException(
+          s"Varka builds only on JDK 25, found Java $currentVersion: Varka's math is bit-exact " +
+            "to Spark's on JDK 25 only. Set JAVA_HOME to JDK 25 (25.0.3 or a later update).")
+      }
       val minimumVersion = JRuntime.Version.parse(
         SbtPomKeys.effectivePom.value.getProperties
           .get("java.minimum.version").asInstanceOf[String])
@@ -424,7 +430,7 @@ object SparkBuild extends PomBuild {
       spark, hive, hiveThriftServer, repl, networkCommon, networkShuffle, networkYarn,
       unsafe, tags, tokenProviderKafka010, sqlKafka010, pipelines, connectCommon, connect,
       connectJdbc, connectClient, variant, connectShims, profiler, credentialAws,
-      commonUtilsJava, sparkConfig,
+      commonUtilsJava, sparkConfig, graph,
       udfWorkerProto, udfWorkerCore, udfWorkerGrpc
     ).contains(x)
   }
@@ -1523,7 +1529,12 @@ object VarkaEngine {
     // project that has no previous artifact to compare against unless told otherwise.
     // `sharedSettings` turns this off for every other module; the engine is not in that list,
     // and it publishes nothing that a previous release could be checked against.
-    MimaKeys.mimaFailOnNoPrevious := false
+    MimaKeys.mimaFailOnNoPrevious := false,
+    // The JDK check `sharedSettings` gives every other module (VARKA-357); its pom has no
+    // parent to read the minimum version from, so it borrows catalyst's.
+    (Compile / compile) :=
+      ((Compile / compile) dependsOn (LocalProject("catalyst") / SparkBuild.checkJavaVersion))
+        .value
   )
 }
 

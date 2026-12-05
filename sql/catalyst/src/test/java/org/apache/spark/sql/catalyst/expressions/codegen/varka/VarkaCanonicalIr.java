@@ -27,8 +27,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
- * Reads {@code VarkaVectorIR.canonical} back into a tree: what a reproduction file's replay
- * (VARKA-315) rebuilds the failing kernel's shape key from.
+ * Reads {@code VarkaVectorIR.canonical} back into a tree, or the one-root DAG form
+ * ({@code canonicalOneLine}, which a reproduction file holds for a deep shared shape): what a
+ * reproduction file's replay (VARKA-315) rebuilds the failing kernel's shape key from.
  *
  * <p><b>Why the canonical form is enough.</b> The shape hash is SHA-256 over the outputs'
  * canonical renderings, the input and literal counts and the options, and the class cache serves
@@ -46,8 +47,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wid
  *
  * <p>A parse is checked by rendering it again: {@link #parse} refuses a string whose tree does not
  * render back to it exactly, so a node this parser reads wrongly is an error here rather than a
- * replay of another kernel. A node type added to the IR without a case here fails that check, and
- * the round-trip test over the every-node-type key and the IR grammar's trees fails with it.
+ * replay of another kernel. The round trip ({@code VarkaReproductionSuite}) reaches every record
+ * of the sealed IR with no exemption, rebuilds each with every enum and boolean value its
+ * constructor admits, and holds the parsed tree equal to the original, so a record or an enum
+ * member without a case here fails it.
  */
 public final class VarkaCanonicalIr {
 
@@ -55,14 +58,23 @@ public final class VarkaCanonicalIr {
 
   private final List<String> tokens;
   private int at;
+  /** The nodes of a DAG rendering read so far, by id; null when reading a tree. */
+  private final List<VarkaVectorIR> table;
 
-  private VarkaCanonicalIr(String text) {
+  private VarkaCanonicalIr(String text, List<VarkaVectorIR> table) {
     this.tokens = tokenize(text);
+    this.table = table;
   }
 
-  /** The tree {@code canonical} rendered as {@code text}; refuses anything else. */
+  /**
+   * The tree {@code canonical} rendered as {@code text}, or the node a one-root DAG rendering
+   * names; refuses anything else. A multi-root DAG is not read: a file holds one output a line.
+   */
   public static VarkaVectorIR parse(String text) {
-    var parser = new VarkaCanonicalIr(text);
+    if (text.startsWith("dag;") || text.startsWith("dag\n")) {
+      return parseDag(text);
+    }
+    var parser = new VarkaCanonicalIr(text, null);
     VarkaVectorIR node = parser.node();
     if (parser.at != parser.tokens.size()) {
       throw new IllegalArgumentException("trailing text after the IR at token " + parser.at
@@ -72,6 +84,47 @@ public final class VarkaCanonicalIr {
     if (!again.equals(text)) {
       throw new IllegalArgumentException("the IR does not render back as it was written: read "
           + text + ", rendered " + again);
+    }
+    return node;
+  }
+
+  /**
+   * The one root of a DAG rendering ({@code VarkaVectorIR.canonicalDag}, its lines joined by
+   * {@code ;} or newlines): each {@code id=line} is read with its child ids looked up in the nodes
+   * before it, so a node shared by many parents is one object here too. Checked as the tree form
+   * is: the root must render back as the same DAG.
+   */
+  private static VarkaVectorIR parseDag(String text) {
+    String body = text.stripTrailing();
+    if (body.contains(";") && body.contains("\n")) {
+      throw new IllegalArgumentException("a DAG is written with ';' or with newlines, not both");
+    }
+    String[] lines = body.split("[;\n]");
+    var table = new ArrayList<VarkaVectorIR>();
+    String roots = lines[lines.length - 1];
+    for (int i = 1; i < lines.length - 1; i++) {
+      int eq = lines[i].indexOf('=');
+      if (eq < 0 || !lines[i].substring(0, eq).equals(Integer.toString(table.size()))) {
+        throw new IllegalArgumentException("not the next id of a DAG line: '" + lines[i] + "'");
+      }
+      var parser = new VarkaCanonicalIr(lines[i].substring(eq + 1), table);
+      VarkaVectorIR node = parser.node();
+      if (parser.at != parser.tokens.size()) {
+        throw new IllegalArgumentException("trailing text in the DAG line '" + lines[i] + "'");
+      }
+      table.add(node);
+    }
+    if (!roots.startsWith("roots ") || roots.indexOf(' ', 6) >= 0) {
+      throw new IllegalArgumentException("a DAG with one root was expected, got '" + roots + "'");
+    }
+    int root = Integer.parseInt(roots.substring(6));
+    if (root < 0 || root >= table.size()) {
+      throw new IllegalArgumentException("the DAG's root " + root + " is not a node");
+    }
+    VarkaVectorIR node = table.get(root);
+    String again = VarkaVectorIR.canonicalDag(List.of(node)).stripTrailing().replace('\n', ';');
+    if (!again.equals(text.stripTrailing().replace('\n', ';'))) {
+      throw new IllegalArgumentException("the DAG does not render back as it was written");
     }
     return node;
   }
@@ -127,6 +180,13 @@ public final class VarkaCanonicalIr {
   private VarkaVectorIR node() {
     String token = next();
     if (!token.equals("(")) {
+      if (table != null && token.chars().allMatch(Character::isDigit)) {
+        int id = Integer.parseInt(token);
+        if (id >= table.size()) {
+          throw new IllegalArgumentException("a DAG line names node " + id + " before it is read");
+        }
+        return table.get(id);
+      }
       return leaf(token);
     }
     String head = next();
@@ -144,8 +204,10 @@ public final class VarkaCanonicalIr {
       }
       case "widen" -> new WidenLane(node(), lane(parts));
       case "convert" -> new ConvertLane(node(), lane(parts));
+      case "bits" -> new ReinterpretLane(node(), lane(parts));
       case "narrow" -> new NarrowLane(node(), lane(parts));
       case "wdec" -> new WidenDecimal(node());
+      case "idec" -> new VarkaVectorIR.InterleaveDecimal(node(), node());
       case "dateDiff" -> new DateDiff(node(), node());
       case "cmp" -> new Compare(CompareOp.valueOf(parts[1]), node(), node());
       case "nullSafeEq" -> new NullSafeEqual(node(), node());
@@ -162,6 +224,10 @@ public final class VarkaCanonicalIr {
       }
       case "null" -> new VarkaVectorIR.NullValue(lane(parts));
       case "bool-out" -> new BoolOutput(cond());
+      case "condConst" -> condConst(parts);
+      case "boolCmp" -> new BoolCompare(CompareOp.valueOf(parts[1]), cond(), cond());
+      case "condIf" -> new CondIf(cond(), cond(), cond());
+      case "boolNullSafeEq" -> new BoolNullSafeEq(cond(), cond());
       case "greatest" -> new Greatest(node(), node());
       case "least" -> new Least(node(), node());
       case "dayOfWeek" -> new DayOfWeek(node());
@@ -196,11 +262,56 @@ public final class VarkaCanonicalIr {
         yield BoundedDivide.of(node(), Integer.parseInt(pair[0]), Integer.parseInt(pair[1]));
       }
       case "bit" -> new BitOp(BitOpKind.valueOf(parts[1]), node(), node());
+      case "wmul" -> {
+        boolean oneLimb = parts.length == 3 && parts[2].equals("1");
+        if (!(parts[1].equals("lo") || parts[1].equals("hi"))
+            || !(parts.length == 2 || oneLimb)) {
+          throw new IllegalArgumentException("a wide product is wmul:lo or wmul:hi, then :1 "
+              + "for one limb, not '" + head + "'");
+        }
+        yield new VarkaVectorIR.WideMul(node(), node(),
+            parts[1].equals("lo") ? VarkaVectorIR.Word.LOW : VarkaVectorIR.Word.HIGH, oneLimb);
+      }
+      case "sdown2", "sdown4" -> {
+        if (parts.length != 5 || !parts[4].startsWith("r")) {
+          throw new IllegalArgumentException("a scale-down is sdown<words>:<k>:<round>:<word>"
+              + ":r<rung>, not '" + head + "'");
+        }
+        int words = parts[0].equals("sdown2") ? 2 : 4;
+        var magnitude = new ArrayList<VarkaVectorIR>(words);
+        for (int i = 0; i < words; i++) {
+          magnitude.add(node());
+        }
+        yield new ScaleDown(magnitude, Integer.parseInt(parts[1]),
+            VarkaDecimalScale.BOUNDS.get(Integer.parseInt(parts[4].substring(1))),
+            ScaleRound.valueOf(parts[2]), Integer.parseInt(parts[3]));
+      }
+      case "pmul2" -> {
+        boolean rightLong = parts.length == 3 && parts[2].equals("l");
+        if (!(parts.length == 2 || rightLong)) {
+          throw new IllegalArgumentException("a pair product is pmul2:<word>, then :l for a "
+              + "long right, not '" + head + "'");
+        }
+        yield new VarkaVectorIR.PairMul(node(), node(), node(), node(), 2,
+            Integer.parseInt(parts[1]), rightLong);
+      }
       case "bitCount" -> new BitCount(node());
       case "math" -> new MathUnary(MathFn.valueOf(parts[1]), node());
+      case "fma" -> new Fma(node(), node(), node());
+      case "frem" -> new FloatRemainder(node(), node());
+      case "math2" -> new MathBinary(MathFn.valueOf(parts[1]), node(), node());
+      case "finish" -> {
+        VarkaVectorIR vector = node();
+        Cond rare = cond();
+        VarkaVectorIR left = node();
+        yield new MathFinish(MathFn.valueOf(parts[1]), rare, vector, left, node());
+      }
       case "round" -> new RoundToIntegral(RoundMode.valueOf(parts[1]), node());
       case "roundScale" -> new RoundToScale(ScaleMode.valueOf(parts[1]),
           Integer.parseInt(parts[2]), node(), ScaleOut.valueOf(parts[3]));
+      case "canon" -> CanonicalFloat.of(node());
+      case "canonBits" -> new CanonicalBits(node());
+      case "hash" -> new HashStep(HashMix.valueOf(parts[1]), node(), node());
       default -> throw new IllegalArgumentException("no IR node is rendered as '" + head + "'");
     };
     expect(")");
@@ -216,9 +327,25 @@ public final class VarkaCanonicalIr {
   }
 
   /**
-   * {@code col:N} or {@code lit:N}, each with {@code :long} on the long lane, or
-   * {@code dec:N:long:pP}, a decimal column, which always names its lane and its precision, or
-   * {@code decw:N:lo:pP} and {@code decw:N:hi:pP}, the two words of a 128-bit one.
+   * {@code condConst:TRUTH}, with {@code :long} or another lane after it off the int lane: a head
+   * with no children, so the closing parenthesis follows it.
+   */
+  private static CondConst condConst(String[] parts) {
+    if (parts.length < 2 || parts.length > 3) {
+      throw new IllegalArgumentException("not a condition constant: '" + String.join(":", parts)
+          + "'");
+    }
+    LaneType lane = parts.length == 3
+        ? LaneType.valueOf(parts[2].toUpperCase(Locale.ROOT)) : LaneType.INT;
+    return new CondConst(Truth.valueOf(parts[1]), lane);
+  }
+
+  /**
+   * {@code col:N}, {@code lit:N} or {@code bool:N}, each with {@code :long} on the long lane, or
+   * {@code dec:N:long:pP} or {@code dec:N:int:pP}, a decimal column, which always names its lane
+   * and its precision, or
+   * {@code decw:N:lo:pP} and {@code decw:N:hi:pP}, the two words of a 128-bit one, or
+   * {@code wconst:V:long}, a lowering's word constant.
    */
   private static VarkaVectorIR leaf(String token) {
     String[] parts = token.split(":");
@@ -232,11 +359,20 @@ public final class VarkaCanonicalIr {
           parts[2].equals("lo") ? VarkaVectorIR.Word.LOW : VarkaVectorIR.Word.HIGH,
           Integer.parseInt(parts[3].substring(1)));
     }
+    if (parts[0].equals("wconst")) {
+      if (parts.length != 3) {
+        throw new IllegalArgumentException("not a word constant: '" + token + "'");
+      }
+      // The record refuses a lane other than the long one.
+      return new VarkaVectorIR.WordConst(Long.parseLong(parts[1]),
+          LaneType.valueOf(parts[2].toUpperCase(Locale.ROOT)));
+    }
     if (parts[0].equals("dec")) {
       if (parts.length != 4 || !parts[3].startsWith("p")) {
         throw new IllegalArgumentException("not a decimal leaf: '" + token + "'");
       }
-      // The record refuses a lane other than the long one and a precision outside 1 to 18.
+      // The record refuses a lane other than the long or the int one, and a precision outside 1 to
+      // 18 (9 on the int lane).
       return new DecimalColumn(Integer.parseInt(parts[1]),
           LaneType.valueOf(parts[2].toUpperCase(Locale.ROOT)),
           Integer.parseInt(parts[3].substring(1)));
@@ -250,6 +386,7 @@ public final class VarkaCanonicalIr {
     return switch (parts[0]) {
       case "col" -> new ColumnRef(index, lane);
       case "lit" -> new LiteralSlot(index, lane);
+      case "bool" -> new BoolColumn(index, lane);
       default -> throw new IllegalArgumentException("not a leaf: '" + token + "'");
     };
   }

@@ -101,10 +101,10 @@ new files committed), **history** (kept: it records what was measured, or names 
 | `sql/varka/demo/method_size_cliff-*-output.txt`, `demo/compiles/*-output.txt`, `demo/silent-giveups/*-output.txt` | the outputs behind the published posts of milestones 6 and 7, named by JDK only | history; the 4.3.0 runs write new release-named files beside them (7, decision 6) |
 | `plans/m4` to `plans/m7`: `VARKA-62.md`, `VARKA-194.md`, `VARKA-233.md`, `VARKA-258.md`, the `POST_*.md` files and others | the record of what was measured | history |
 | `plans/m8/VARKA-337.md:13-14`, `results/VARKA-337-admission.txt` | 4.2.0's hash classes as a correctness oracle, checked equal to master's but for the calendar interval's arm, which 4.3.0's migration note also records | keep |
-| `plans/m8/VARKA-511.md:40`, `:215`, `:259` | a Planned row: the compiles post's precedent on 4.2.0 (history), and the row's own arms against "the released `spark-sql_2.13` 4.2.0" (not yet run) | the arms follow step 4's rule when the row starts; one line in `VARKA-511.md` says so (7, decision 8) |
+| `plans/m10/VARKA-511.md:44`, `:219`, `:263` | a Planned row: the compiles post's precedent on 4.2.0 (history), and the row's own arms against "the released `spark-sql_2.13` 4.2.0" (not yet run) | the arms follow step 4's rule when the row starts; one line in `VARKA-511.md` says so (7, decision 8) |
 | `plans/m8/VARKA-541.md:414` | a config's `version` 4.2.0, a fact | keep |
-| `plans/m9/SCOPE.md:3571` (item 56), `:4448`, `:4493` (item 80) | future work naming stock 4.2.0; item 56's `method_size_cliff-jdk27-output.txt` predates decision 6's release-named outputs | follow step 4's rule when started; item 56's file takes the form `method_size_cliff-spark-<release>-jdk27-output.txt` |
-| `plans/m9/SCOPE.md:4562` (item 83) | a measured move against stock 4.2.0 | history |
+| `plans/m10/SCOPE.md:3571` (item 56), `:4448`, `:4493` (item 80) | future work naming stock 4.2.0; item 56's `method_size_cliff-jdk27-output.txt` predates decision 6's release-named outputs | follow step 4's rule when started; item 56's file takes the form `method_size_cliff-spark-<release>-jdk27-output.txt` |
+| `plans/m10/SCOPE.md:4562` (item 83) | a measured move against stock 4.2.0 | history |
 
 `docs/sql-varka.md`, `SKILLS.md` and `sql/varka/skills/` name no stock version.
 
@@ -299,7 +299,7 @@ instruction.
    files kept as the appendix. Until it runs, the README's surface tables keep their 4.2.0 stock
    column, dated and labelled as such.
 2. **A stock 4.3.0 arm over the Arrow cache is not in this row.** It is recorded as scope item 132
-   (`m9/SCOPE.md`).
+   (`m10/SCOPE.md`).
 3. **Milestone 8's done-when item 8 names rows 552 and 553**: the README's comparisons are
    against the newest stock feature release at the close. This is the lead's extension of the
    owner's instruction, for the owner to confirm: it makes the milestone 8 close wait on both
@@ -346,4 +346,24 @@ instruction.
 
 ## 10. Outcome
 
-Not started.
+*22 November 2026, row 633 (built, not merged).* Step 1 for `varka-surface-benchmark.yml` alone:
+`STOCK_VERSION: 4.3.0`, the usage examples of `dev/varka_bench_surface.sh`,
+`DateSurfaceBenchmark.java` and `LadderBenchmark.java`, and the script's TIME note. The two demo
+workflows and `compiles/run.sh` are not in it, as step 1 allows: a push of them starts their runs
+through `push.paths`, and the owner runs CI by hand. They switch in their own commit with the
+release-named outputs of decision 6. 0, item 1's open point is settled without a run:
+`spark-4.3.0-bin-hadoop3.tgz.sha512` is served beside the tarball on both `dlcdn.apache.org` and
+`archive.apache.org`, in `sha512sum` format, which the download step's extraction reads.
+Decision 7's question (the 4.2.0-compiled driver on the 4.3.0 distribution) is still open; the
+first `run` dispatch answers it.
+
+*23 November 2026, row 633 (merged as #1635).* Decision 7's question is answered for the math
+surface over the cache: the 4.2.0-compiled driver ran it on the 4.3.0 distribution with no linkage
+failure. The JVM links lazily, so the Parquet input, the `TIME` table and the chains are covered
+only by step 2's runs. Run 45082634358 of
+`varka-surface-benchmark.yml` (`benchmark=math`, an AMD EPYC 7763) ran both stock 4.3.0 arms,
+JDK 17 and JDK 25, beside the engine-off and Varka arms, and its four `MathSurface-*-zen3` files
+were committed (#1640). The driver's compile version stays at 4.2.0. Later that day runs
+45149410366 (256 bits) and 45149428408 (128 bits), both at master `4f905f3c436` on an EPYC 7763,
+ran the same four arms the same way. The 256-bit run's files replace run 45082634358's; the
+128-bit run's `-zen3-128bit` files are new.

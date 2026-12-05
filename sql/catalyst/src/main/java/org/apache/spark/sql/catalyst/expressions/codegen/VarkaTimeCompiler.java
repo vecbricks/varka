@@ -17,6 +17,7 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
+import java.math.BigInteger;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -45,6 +46,7 @@ import org.apache.spark.sql.catalyst.expressions.SecondsOfTimeWithFraction;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimes;
 import org.apache.spark.sql.catalyst.expressions.SubtractTimestamps;
 import org.apache.spark.sql.catalyst.expressions.TimeAddInterval;
+import org.apache.spark.sql.catalyst.expressions.TimeBucket;
 import org.apache.spark.sql.catalyst.expressions.TimeDiff;
 import org.apache.spark.sql.catalyst.expressions.TimeFromMicros;
 import org.apache.spark.sql.catalyst.expressions.TimeFromMillis;
@@ -58,8 +60,11 @@ import org.apache.spark.sql.catalyst.expressions.TimestampAddInterval;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
@@ -84,7 +89,8 @@ import org.apache.spark.unsafe.types.UTF8String;
  * the TIME functions, which reach the compiler as the {@code StaticInvoke} their
  * {@code RuntimeReplaceable} rewrote into and are matched by the method they invoke through
  * {@link #TIME_TARGETS}; and the {@code TIMESTAMP_NTZ} arithmetic that is long arithmetic, the
- * difference of two NTZ values and an NTZ value plus or minus a day-time interval.
+ * difference of two NTZ values, an NTZ value plus or minus a day-time interval,
+ * {@code timestampadd} up to a week and {@code time_bucket} by a day-time width.
  *
  * <p>{@link #arm} is the family's one entry from the chain {@code VarkaExpressionCompiler}
  * dispatches through, in the form {@code VarkaIntervalCompiler} set: a {@code switch} that tests
@@ -144,6 +150,22 @@ final class VarkaTimeCompiler {
       "DAYOFYEAR", DateTimeConstants.MICROS_PER_DAY,
       "WEEK", DateTimeConstants.MICROS_PER_DAY * DateTimeConstants.DAYS_PER_WEEK);
 
+  /**
+   * The widest {@code time_bucket} width the windowed arm takes ({@link #bucketStart}): its window
+   * of differences, {@code 2^52 - b} either side of the origin, is then at least {@code 2^51}
+   * microseconds, about 71 years. A wider width that neither divides a day nor is whole days
+   * declines.
+   */
+  static final long BUCKET_WINDOW_MAX_WIDTH = 1L << 51;
+
+  /**
+   * One past {@code -floorDiv(Long.MIN_VALUE, D)}, the magnitude of the day of every long count
+   * of microseconds: the floor division by a day leaves a quotient in
+   * {@code [-106,751,992, 106,751,991]}.
+   */
+  private static final long DAY_QUOTIENT_MAGNITUDE =
+      -Math.floorDiv(Long.MIN_VALUE, DateTimeConstants.MICROS_PER_DAY) + 1;
+
   /** The class a {@code TIME} function's replacement invokes, and the method it calls. */
   private record TimeTarget(Class<?> owner, String function) {
   }
@@ -175,7 +197,7 @@ final class VarkaTimeCompiler {
   }
 
   /** Microseconds in one unit of a day-time interval's end field. */
-  private static long unitMicros(byte endField) {
+  static long unitMicros(byte endField) {
     if (endField == DayTimeIntervalType.DAY()) {
       return DateTimeConstants.MICROS_PER_DAY;
     }
@@ -192,7 +214,7 @@ final class VarkaTimeCompiler {
   }
 
   /** {@code CAST(dt AS BIGINT)}; see the arm in {@link #arm}. */
-  private static Optional<VarkaVectorIR> dayTimeToLong(
+  static Optional<VarkaVectorIR> dayTimeToLong(
       Cast c,
       DayTimeIntervalType from,
       VarkaSlotTable inputs,
@@ -231,24 +253,22 @@ final class VarkaTimeCompiler {
       // constructors refuse a tree that mixes it with the int lane anyway.
       // A decimal column is never a long column, whatever lane the registry gives it
       // (VARKA-347): its sixteen-byte slots are read by its own leaf, with the check Spark's
-      // reader makes. Under a comparison or a null test, a decimal value - the column, a
-      // rescale, a negation, abs, a choice or a pick over it (VARKA-348), a sum, a difference or
-      // a product (VARKA-349) - is built by VarkaDecimalCompiler, so a decimal column reaching
-      // here declines, ahead of the long column's arm below, which would read the slots as
-      // eight-byte longs: with the registry's reason where it has one (a precision or scale off
-      // the lane), and otherwise as a value outside a
-      // condition - an output, row 348's (348b), or the operand of a cast to an integral
+      // reader makes. Under a comparison or a null test and as a decimal output, a decimal
+      // value - the column, a rescale, a negation, abs, a choice or a pick over it (VARKA-348),
+      // a sum, a difference or a product (VARKA-349) - is built by VarkaDecimalCompiler, so a
+      // decimal column reaching here declines, ahead of the long column's arm below, which would
+      // read the slots as eight-byte longs: with the registry's reason where it has one (a
+      // precision or scale off the lane), and otherwise as the operand of a cast to an integral
       // or a floating type, rows 350 and 366. Above 18 digits the value is two words
       // (VARKA-359), whose operators beyond the comparisons and null tests are later rows'.
       case BoundReference br when br.dataType() instanceof DecimalType d ->
           () -> sink.decline(VarkaTypes.declineReason(d).orElse("a " + d.simpleString()
               + " column as a value: "
               + (d.precision() > VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION
-                  ? "its comparisons and null tests fuse; its negation, abs and choices are row "
-                      + "359's, its +, - and * rows 360 to 363, a decimal output its two-word "
-                      + "store, row 359's"
-                  : "its comparisons, null tests and the values they read fuse, +, - and * "
-                      + "among them; a decimal output is row 348's")
+                  ? "its comparisons, null tests, negation, abs and choices fuse, as a "
+                      + "decimal output too; its +, - and * are rows 360 to 363"
+                  : "its comparisons, null tests, the values they read and a decimal output "
+                      + "of them fuse, +, - and * among them")
               + ", its casts to other types rows 350 and 366"), br);
       case BoundReference br
           when VarkaTypes.lane(br.dataType()).orElse(null) == LaneType.LONG ->
@@ -296,6 +316,12 @@ final class VarkaTimeCompiler {
       case Cast c when c.dataType().equals(DataTypes.LongType)
           && c.child().dataType() instanceof DayTimeIntervalType from ->
           () -> dayTimeToLong(c, from, inputs, literals, sink);
+      // The other casts between a day-time interval and an integral type: any of them to one,
+      // and one to TINYINT, SMALLINT or INT, the quotient above range-checked (VARKA-332).
+      case Cast c when VarkaIntervalCastCompiler.claims(c)
+          && (c.dataType() instanceof DayTimeIntervalType
+              || c.child().dataType() instanceof DayTimeIntervalType) ->
+          () -> VarkaIntervalCastCompiler.compile(c, inputs, literals, sink);
       // A TIME expression, which arrives as the StaticInvoke its RuntimeReplaceable rewrote
       // itself into (see `TIME_TARGETS`). The lowered ones are matched by the method they
       // invoke; the rest decline by name through the same table.
@@ -321,6 +347,10 @@ final class VarkaTimeCompiler {
       case TimestampAdd n when VarkaTypes.isNtz(n.timestamp().dataType())
           && !VarkaChronoCompiler.isMonthUnit(n.unit()) ->
           () -> ntzTimestampAdd(n, inputs, literals, sink);
+      // `time_bucket` over an NTZ value: the start of the bucket its count falls in, by long
+      // arithmetic at UTC, the raise points Spark's checked; a year-month width declines.
+      case TimeBucket tb when VarkaTypes.isNtz(tb.ts().dataType()) ->
+          () -> ntzTimeBucket(tb, inputs, literals, sink);
       // The time of day of a TIMESTAMP_NTZ (VARKA-340): the count read at UTC, so the fields are
       // the TIME lowerings over the microsecond of the day. The analyzer fills in the session
       // zone these expressions carry, and an NTZ value does not read it.
@@ -390,7 +420,9 @@ final class VarkaTimeCompiler {
    * {@code CAST(ntz AS TIME(p))}: Spark's {@code truncateTimeToPrecision} of the nanosecond of
    * the day, which floors a non-negative count to a multiple of {@code 10^(9 - p)}. A microsecond
    * count has no digit past the sixth, so from precision 6 up it is the nanosecond itself; below,
-   * the quotient and the product by the same power of ten. It cannot fail in any mode.
+   * the quotient and the product by the same power of ten. It cannot fail in any mode. The
+   * quotient's division by a long constant ran slower than the row path at two long lanes, so a
+   * truncating precision declines there (VARKA-709).
    */
   private static Optional<VarkaVectorIR> ntzToTime(
       Cast c,
@@ -404,6 +436,12 @@ final class VarkaTimeCompiler {
             sink.longSlot(DateTimeConstants.NANOS_PER_MICROS)));
     if (n.isEmpty() || to.precision() >= TimeType.MICROS_PRECISION()) {
       return n;
+    }
+    // The truncation adds a second division by a long constant, which at two long lanes lowers
+    // to the conversion form and ran slower than the row path there (VARKA-709). The untruncated
+    // forms keep only the day's floor division, which measured a win there, and stay fused.
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON, c);
     }
     long unit = Decimal.POW_10()[TimeType.NANOS_PRECISION() - to.precision()];
     return n.map(v -> new IntArith(IntOp.MUL, Overflow.WRAP,
@@ -522,8 +560,9 @@ final class VarkaTimeCompiler {
   }
 
   /**
-   * A foldable {@code timestampadd} quantity's value, or empty where it is null or its
-   * evaluation raises, which the row engine then raises on every row.
+   * A foldable long operand's value - a {@code timestampadd} quantity, a {@code time_bucket} width
+   * or origin - or empty where it is null or its evaluation raises; the row engine then answers
+   * null on every row or raises on every row, and the caller declines.
    */
   static Optional<Long> foldedQuantity(Expression q) {
     try {
@@ -531,6 +570,163 @@ final class VarkaTimeCompiler {
     } catch (RuntimeException e) {
       return Optional.empty();
     }
+  }
+
+  /**
+   * {@code time_bucket(b, t, o)} over an NTZ value by a day-time width ({@code VARKA-339.md} 2.5):
+   * Spark's {@code timeBucketDTInterval} at UTC, the start {@code o + floorDiv(t - o, b) * b} of
+   * the bucket {@code t} falls in. The width and the origin are foldable, as the analyzer requires;
+   * a null one declines, as does a year-month width, which needs the month of the date
+   * (row 664 of {@code m9/PLAN.md}), and a width the windowed arm of {@link #bucketStart} cannot
+   * take.
+   */
+  private static Optional<VarkaVectorIR> ntzTimeBucket(
+      TimeBucket tb,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    if (!(tb.bucketSize().dataType() instanceof DayTimeIntervalType)) {
+      return sink.decline("time_bucket by a year-month width, which needs the month of the "
+          + "date (row 664 of m9/PLAN.md)", tb);
+    }
+    Optional<Long> width = foldedQuantity(tb.bucketSize());
+    Optional<Long> origin = foldedQuantity(tb.originTs());
+    if (width.isEmpty() || origin.isEmpty()) {
+      return sink.decline("time_bucket's width or origin folds to null or raises", tb);
+    }
+    long b = width.get();
+    if (b <= 0) {
+      return sink.decline("time_bucket by a width that is not positive", tb);
+    }
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    if (day % b != 0 && b % day != 0 && b > BUCKET_WINDOW_MAX_WIDTH) {
+      return sink.decline("time_bucket by a width past 2^51 microseconds that neither divides "
+          + "a day nor is whole days", tb);
+    }
+    long o = origin.get();
+    return VarkaNodeCompiler.longOperand(tb.ts(), inputs, literals, sink)
+        .map(t -> bucketStart(t, b, o, sink));
+  }
+
+  /**
+   * The start of the bucket of width {@code b} from origin {@code o} that the count {@code t}
+   * falls in, raising where Spark's {@code timeBucketFromTimestampDTInterval} raises. Spark
+   * computes {@code diff = subtractExact(t, o)},
+   * {@code k = floorDiv(diff, b)}, then {@code kb = multiplyExact(k, b)} and
+   * {@code addExact(o, kb)}; for {@code b} of a day or more it also evaluates the next bucket's
+   * start, {@code o + multiplyExact(k + 1, b)}, so it raises where that leaves the long. Here
+   * every arm computes the remainder {@code r = floorMod(diff, b)}, and {@code kb} is
+   * {@code diff - r}, whose checked subtraction overflows exactly where
+   * {@code multiplyExact(k, b)} does, since it is the same product, and the start {@code o + kb}
+   * is checked. The next bucket's start leaves the long exactly where {@code k} passes the
+   * greatest index whose next start is a long, which is where {@code t} reaches that index's next
+   * start, a constant of {@code o} and {@code b}: a guard on {@code t} ({@link #bucketGuard}).
+   * The arms differ in {@code r}:
+   *
+   * <ul>
+   *   <li>{@code b} divides a day: {@code r1 = floorMod(diff, D)}, the time of day
+   *       ({@code microsOfDay}), then {@code r1 - (r1 / b) * b}, a truncating division of a
+   *       value in {@code [0, D)}. Exact over every long, since {@code floorMod(x, b) =
+   *       floorMod(floorMod(x, D), b)} where {@code b} divides {@code D}.</li>
+   *   <li>{@code b} is {@code n} whole days: {@code k = floorDiv(floorDiv(diff, D), n)} by the
+   *       day's division and one bounded division, and {@code r = diff - k * b} in wrapping
+   *       arithmetic, which is exact, the true remainder being a long in {@code [0, b)}.</li>
+   *   <li>any other width: {@code t} guarded to {@code +-(2^52 - b)} of the origin, one bounded
+   *       floor division of the difference by {@code b}, and {@code r = diff - k * b}. A batch
+   *       with a count past the window, about 142 years less a width either side of the origin,
+   *       goes to the row engine.</li>
+   * </ul>
+   */
+  private static VarkaVectorIR bucketStart(VarkaVectorIR t, long b, long o, DeclineSink sink) {
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    boolean windowed = day % b != 0 && b % day != 0;
+    CountRange guard = bucketGuard(b, o, windowed);
+    VarkaVectorIR held = guard.lo() == Long.MIN_VALUE && guard.hi() == Long.MAX_VALUE ? t
+        : new GuardedRange(t, guard.lo(), guard.hi());
+    VarkaVectorIR diff = o == 0 ? held
+        : new IntArith(IntOp.SUB, Overflow.FAIL, held, sink.longSlot(o));
+    VarkaVectorIR kb;
+    if (b == 1) {
+      kb = diff;
+    } else {
+      VarkaVectorIR r;
+      if (b < day && day % b == 0) {
+        VarkaVectorIR r1 = VarkaNodeCompiler.microsOfDay(diff, sink);
+        r = new IntArith(IntOp.SUB, Overflow.WRAP, r1, new IntArith(IntOp.MUL, Overflow.WRAP,
+            new ConstDivide(r1, b, day), sink.longSlot(b)));
+      } else if (b == day) {
+        r = VarkaNodeCompiler.microsOfDay(diff, sink);
+      } else {
+        VarkaVectorIR k;
+        if (windowed) {
+          k = floorDivBounded(diff, b, ConstDivide.EXACT_DIVIDEND_BOUND, sink);
+        } else {
+          long n = b / day;
+          k = floorDivBounded(VarkaNodeCompiler.floorDivLong(diff, day, sink), n,
+              DAY_QUOTIENT_MAGNITUDE + n - 1, sink);
+        }
+        r = new IntArith(IntOp.SUB, Overflow.WRAP, diff,
+            new IntArith(IntOp.MUL, Overflow.WRAP, k, sink.longSlot(b)));
+      }
+      kb = new IntArith(IntOp.SUB, Overflow.FAIL, diff, r);
+    }
+    return o == 0 ? kb : new IntArith(IntOp.ADD, Overflow.FAIL, sink.longSlot(o), kb);
+  }
+
+  /**
+   * The counts a bucket's guard admits: for a windowed width those within
+   * {@code 2^52 - b} of the origin, and for a width of a day or more those below the first
+   * bucket whose next start leaves the long. That bucket's index is one past
+   * {@code kmax = min(floorDiv(Long.MAX_VALUE - b, b), floorDiv(Long.MAX_VALUE - b - o, b))},
+   * the greatest {@code k} with both {@code (k + 1) * b} and {@code o + (k + 1) * b} a long, so
+   * the counts that reach it are those from {@code o + (kmax + 1) * b} up. The whole long range
+   * where neither applies. The range is never empty: {@code kmax} is at least -1, since
+   * {@code Long.MAX_VALUE - b - o >= -b}, so {@code hi >= o - 1}, and {@code lo} is below the
+   * origin unless the origin is the least long, whose {@code kmax} is at least 0.
+   */
+  private static CountRange bucketGuard(long b, long o, boolean windowed) {
+    var lo = BigInteger.valueOf(Long.MIN_VALUE);
+    var hi = BigInteger.valueOf(Long.MAX_VALUE);
+    var width = BigInteger.valueOf(b);
+    var origin = BigInteger.valueOf(o);
+    if (windowed) {
+      var window = BigInteger.valueOf(ConstDivide.EXACT_DIVIDEND_BOUND - b);
+      lo = lo.max(origin.subtract(window));
+      hi = hi.min(origin.add(window));
+    }
+    if (b >= DateTimeConstants.MICROS_PER_DAY) {
+      var top = BigInteger.valueOf(Long.MAX_VALUE - b);
+      BigInteger kmax = floorDiv(top, width).min(floorDiv(top.subtract(origin), width));
+      hi = hi.min(origin.add(kmax.add(BigInteger.ONE).multiply(width)).subtract(BigInteger.ONE));
+    }
+    return new CountRange(lo.longValueExact(), hi.longValueExact());
+  }
+
+  /** The counts {@code [lo, hi]} a {@code time_bucket} guard admits, never empty. */
+  private record CountRange(long lo, long hi) {
+    CountRange {
+      if (lo > hi) {
+        throw VarkaErrors.illegalArgument("an empty time_bucket guard [" + lo + ", " + hi + "]");
+      }
+    }
+  }
+
+  private static BigInteger floorDiv(BigInteger x, BigInteger y) {
+    BigInteger[] qr = x.divideAndRemainder(y);
+    return qr[1].signum() < 0 ? qr[0].subtract(BigInteger.ONE) : qr[0];
+  }
+
+  /**
+   * {@code Math.floorDiv(x, divisor)} for a positive divisor and a dividend whose magnitude is
+   * under {@code bound - divisor + 1}: a negative {@code x} is moved down by
+   * {@code divisor - 1}, so that the truncating {@code ConstDivide} floors, and the moved
+   * magnitude stays under {@code bound}, which the caller proved and states to the division.
+   */
+  private static VarkaVectorIR floorDivBounded(
+      VarkaVectorIR x, long divisor, long bound, DeclineSink sink) {
+    VarkaVectorIR down = new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, x, sink.longSlot(63)),
+        sink.longSlot(1 - divisor));
+    return new ConstDivide(new IntArith(IntOp.ADD, Overflow.WRAP, x, down), divisor, bound);
   }
 
   /** Whether {@code si} is the replacement of one of Spark's TIME expressions. */
@@ -602,14 +798,14 @@ final class VarkaTimeCompiler {
   }
 
   /**
-   * The reason the two decimal-valued {@code TIME} expressions decline below a root: at an output
-   * root they fuse through the decimal store ({@link #decimalProducer}), and as the operand of
-   * another expression their value is a decimal operand, which row 348 consumes
-   * (`VARKA-157.md` 2.1).
+   * The reason the two decimal-valued {@code TIME} expressions decline where a non-decimal
+   * operator reads them: as an output root and as a decimal operand they are
+   * {@code VarkaDecimalCompiler.value}'s ({@link #decimalProducer}), and the casts of a decimal
+   * to another type are rows 350 and 366.
    */
   private static String decimalOperandNotYet(String label) {
-    return label + " returns a decimal, which fuses as a projection's output; as the operand of "
-        + "another expression its value is row 348's";
+    return label + " returns a decimal, which fuses as a projection's output and as a decimal "
+        + "operand; its casts to other types are rows 350 and 366";
   }
 
   /** The two {@code TIME} functions whose value is a decimal (`VARKA-157.md` 2.3). */
@@ -623,10 +819,10 @@ final class VarkaTimeCompiler {
   }
 
   /**
-   * The unscaled value of a decimal-valued {@code TIME} function at an output root, or empty with
-   * the reason noted (`VARKA-157.md` 2.3). Both are non-negative and within their precision for
-   * every time of day, so neither needs a guard, and every divisor is proven in
-   * {@code long_divide.smt2}.
+   * The unscaled value of a decimal-valued {@code TIME} function, at an output root or as a
+   * decimal operand, or empty with the reason noted (`VARKA-157.md` 2.3). Both are non-negative
+   * and within their precision for every time of day, so neither needs a guard, and every divisor
+   * is proven in {@code long_divide.smt2}.
    *
    * <ul>
    *   <li>{@code time_to_seconds(t)}, a {@code DECIMAL(14, 6)}: {@code (n + 500) / 1000}, Spark's
@@ -919,6 +1115,12 @@ final class VarkaTimeCompiler {
         && !VarkaNodeCompiler.hasNtzMidnight(day)) {
       return sink.decline(label + ": the date's midnight is not a long count of microseconds, so "
           + "the row engine answers it, raising where Spark does", si);
+    }
+    // A date that is not a literal is range-guarded on the long lane, and that form ran slower
+    // than the row path at two 64-bit lanes (VARKA-710). A date literal, the form a rewritten
+    // CAST(time AS TIMESTAMP_NTZ) carries, has no guard, did not lose, and stays fused.
+    if (!(date instanceof Literal) && sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON, si);
     }
     Optional<VarkaVectorIR> d = VarkaNodeCompiler.compileNode(date, inputs, literals, sink);
     if (d.isEmpty()) {

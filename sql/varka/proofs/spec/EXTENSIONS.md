@@ -3,7 +3,7 @@
 `STANDARD.md` section 5 lists the operations of Varka's coverage table that the SQL standard does
 not define. Each is marked here by where its definition comes from, and defined over the lane
 values in `STANDARD.md`'s notation, so that a proof has a specification for it as it has for the
-standard's operations (`m9/SCOPE.md` item 59 step 2, VARKA-244):
+standard's operations (`m10/SCOPE.md` item 59 step 2, VARKA-244):
 
 * **the standard's, by reduction**: Spark's spelling of an operation `STANDARD.md` defines, so its
   definition is that one, with that one's deltas (`DELTAS.md`);
@@ -19,11 +19,14 @@ owed with the SQL standard's current edition.
 
 Every definition below holds over the int32 day counts of `proleptic_range` as long as its result
 and Spark's intermediate sums stay in int32. At the two ends they do not, and Spark's plain `Int`
-arithmetic wraps as `day_count_wraps` does (`DELTAS.md` 1.5): `last_day` computes `(n - D) + L`,
-so `last_day(date_from_unix_date(2147483647))` is day `-2147483629` (tested); `next_day` and
-`trunc(d, 'WEEK')` compute `n + 1` and `n - 7` first, so within a week of either end their answer
-wraps, and its weekday is no longer the one named, since `2^32` is not a multiple of 7 (from the
-source, not tested); the month functions raise 22003 instead. `dow(n) = mod(n + 3, 7)` is the day of the week counted from Monday = 0,
+arithmetic wraps as `day_count_wraps` does (`DELTAS.md` 1.5). `last_day`, `next_day` and
+`trunc` no longer wrap: since SPARK-60929 (in the sync of 26 November 2026) each raises
+`DATETIME_OVERFLOW`, 22008, where its result would leave the DATE range, so
+`last_day(date_from_unix_date(2147483647))` raises (tested). Varka's kernels match that for a
+date column, whose days outside the column bound go to the row engine, and for a shift below
+`next_day` or `trunc(d, 'WEEK')` that keeps seven days clear of both ends; any other shift
+declines (tested in `VarkaFarDaySuite`). The month functions raise 22003.
+`dow(n) = mod(n + 3, 7)` is the day of the week counted from Monday = 0,
 since day 0, 1970-01-01, was a Thursday. A test pins the ISO 8601 marks and Spark's two day-of-week
 numberings: "ISO 8601's week rules, and Spark's own day-of-week numberings" in
 `VarkaStandardDeltasSuite`.

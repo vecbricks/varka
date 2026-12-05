@@ -53,6 +53,7 @@ public record VarkaOperatorCensusCatalog(String name, String family, String loop
   private static final String LANE_WIDTH = "lane width";
   private static final String FLOAT_COMPARES = "floating compares";
   private static final String FMA = "fused multiply-add";
+  private static final String FLOAT_ARITH = "floating arithmetic";
   private static final String MATH = "math";
   private static final String UNSIGNED = "unsigned long compares";
   private static final String DEINTERLEAVE = "the de-interleave";
@@ -151,11 +152,24 @@ public record VarkaOperatorCensusCatalog(String name, String family, String loop
       of("float", "LT", FLOAT_COMPARES, "cmp.float", "compare", "341"),
       of("float", "LE", FLOAT_COMPARES, "cmp.float", "compare", "341"),
       of("float", "IS_NAN", FLOAT_COMPARES, "test.float", "compare", "341"),
+      // The floating arithmetic's six operators a lane (VARKA-342 2.5, item 0.7).
+      of("float", "ADD", FLOAT_ARITH, "bin.float", "binaryOp", "342"),
+      of("float", "SUB", FLOAT_ARITH, "bin.float", "binaryOp", "342"),
+      of("float", "MUL", FLOAT_ARITH, "bin.float", "binaryOp", "342"),
+      of("float", "DIV", FLOAT_ARITH, "bin.float", "binaryOp", "342"),
+      of("float", "NEG", FLOAT_ARITH, "un.float", "unaryOp", "342"),
+      of("float", "ABS", FLOAT_ARITH, "un.float", "unaryOp", "342"),
       of("float", "FMA", FMA, "fma.float", "ternaryOp", "30, 346, 366"),
       of("double", "EQ", FLOAT_COMPARES, "cmp.double", "compare", "341"),
       of("double", "LT", FLOAT_COMPARES, "cmp.double", "compare", "341"),
       of("double", "LE", FLOAT_COMPARES, "cmp.double", "compare", "341"),
       of("double", "IS_NAN", FLOAT_COMPARES, "test.double", "compare", "341"),
+      of("double", "ADD", FLOAT_ARITH, "bin.double", "binaryOp", "342"),
+      of("double", "SUB", FLOAT_ARITH, "bin.double", "binaryOp", "342"),
+      of("double", "MUL", FLOAT_ARITH, "bin.double", "binaryOp", "342"),
+      of("double", "DIV", FLOAT_ARITH, "bin.double", "binaryOp", "342"),
+      of("double", "NEG", FLOAT_ARITH, "un.double", "unaryOp", "342"),
+      of("double", "ABS", FLOAT_ARITH, "un.double", "unaryOp", "342"),
       of("double", "FMA", FMA, "fma.double", "ternaryOp", "30, 346, 366"),
       of("double", "EXP", MATH, "un.double", "libraryUnaryOp", "345, 356 to 358"),
       of("double", "LOG", MATH, "un.double", "libraryUnaryOp", "345, 356 to 358"),
@@ -210,12 +224,21 @@ public record VarkaOperatorCensusCatalog(String name, String family, String loop
       of("long", "GT", LONG_LANEWISE, "cmp.long", "compare", "347"),
       of("long", "LT", LONG_LANEWISE, "cmp.long", "compare", "347"),
       of("long", "ASHR", LONG_LANEWISE, "shift.long", "broadcastInt", "347"),
+      // The logical shift a decimal division by 10^k runs first, so that the quotient by 5^k
+      // that follows divides a magnitude below 2^52 (VARKA-350 2.2).
+      of("long", "LSHR", LONG_LANEWISE, "shift.long", "broadcastInt", "350"),
       of("long", "NEG", LONG_LANEWISE, "un.long", "unaryOp", "348"),
       of("long", "ABS", LONG_LANEWISE, "un.long", "unaryOp", "348"),
       // The multiply by a broadcast constant, a decimal rescale's 10^k: the cell is named apart
       // from long.MUL, two columns multiplied, and applies the same operator.
       new VarkaOperatorCensusCatalog("long.MUL_broadcast", LONG_LANEWISE, "mulc.long", "MUL",
           "binaryOp", "348, 349", 0, Integer.MAX_VALUE),
+      // The multiply of a 32-bit limb by a broadcast constant of 32 bits, the partial product of
+      // a 64-bit magic multiply for 10^k (VARKA-350 2.2): both inputs are masked to 32 bits, the
+      // shape for which C2 may pick vpmuludq; the verdict reads I for that and for AVX2's MulVL
+      // emulation alike, so only this loop's assembly tells which.
+      new VarkaOperatorCensusCatalog("long.MUL_masked_broadcast", LONG_LANEWISE, "mulc32.long",
+          "MUL", "binaryOp", "350, 360", 0, Integer.MAX_VALUE),
       of("byte", "fromLong", MASKS, "mask.fromLong.byte", "fromBitsCoerced", "331, 375, 27"),
       of("byte", "toLong", MASKS, "mask.toLong.byte", "maskReductionCoerced", "331, 375, 27"),
       of("int", "fromLong", MASKS, "mask.fromLong.int", "fromBitsCoerced", "331, 375, 27"),
@@ -236,5 +259,9 @@ public record VarkaOperatorCensusCatalog(String name, String family, String loop
       new VarkaOperatorCensusCatalog("planted.box", PLANTED, "planted.box", "",
           "load", "", 0, Integer.MAX_VALUE),
       new VarkaOperatorCensusCatalog("planted.fallback", PLANTED, "bin.long", "ADD",
-          "binaryOp", "", 0, Integer.MAX_VALUE));
+          "binaryOp", "", 0, Integer.MAX_VALUE),
+      new VarkaOperatorCensusCatalog("planted.bimorphic", PLANTED, "planted.bimorphic", "ADD",
+          "binaryOp", "", 256, Integer.MAX_VALUE),
+      new VarkaOperatorCensusCatalog("planted.one128", PLANTED, "planted.one128", "ADD",
+          "binaryOp", "", 256, Integer.MAX_VALUE));
 }

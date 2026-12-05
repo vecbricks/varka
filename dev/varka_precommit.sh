@@ -69,6 +69,9 @@
 #     (dev/varka_quote_check.py), when a document changed;
 #   * every lane is wired at the sites no compiler checks (dev/varka_new_lane.py --check), when
 #     the lane's members, its admission, the script or a site it walks changed;
+#   * every entry under dev/ whose name starts with varka has its bullet in the tool index,
+#     sql/varka/.agents/tools.md (dev/varka_tools_lint.py), and every dev/varka*.py answers
+#     --help, after each subcommand its --help names too, when such an entry or the index changed;
 #   * a milestone plan's rows hold against the tree (dev/varka_plan_lint.py), when a plan
 #     file changed: a filled provenance cell, no row number twice, and every results file,
 #     plan section and row number a row cites exists; the run-head check needs `gh`, so the
@@ -79,10 +82,12 @@
 #     test that needs the session is headed by a `varka-session-lint: allow <reason>` marker;
 #   * Python files pass `ruff check` and `ruff format --check`, the two halves of
 #     CI's Python linter (dev/lint-python runs both; a hand-wrapped script that
-#     passes the first still fails the second). A missing ruff is itself a
-#     finding, because dev/lint-python skips ruff silently when it is not on PATH
-#     and CI does not. Both are whole-file checks, so of a merge they read only the files
-#     whose content differs from both parents: the files the merge itself writes.
+#     passes the first still fails the second). When the ruff on PATH is missing
+#     or not at dev/requirements.txt's pin it takes ~/.venv-ruff/bin/ruff, and says
+#     so; no ruff at the pin in either place is itself a finding, because dev/lint-python skips
+#     ruff silently when it is not on PATH and CI does not. Both are whole-file
+#     checks, so of a merge they read only the files whose content differs from both
+#     parents: the files the merge itself writes.
 #
 #   dev/varka_precommit.sh                 # the staged files
 #   dev/varka_precommit.sh --working-tree  # staged, unstaged and untracked
@@ -245,6 +250,18 @@ if [ "${1:-}" = "--selftest" ]; then
   if ! out="$(python3 dev/varka_push_check.py --self-test 2>&1)"; then
     echo "$out"
     echo "varka_precommit selftest: dev/varka_push_check.py --self-test failed"
+    fails=$((fails + 1))
+  fi
+  # The regeneration's skip decision (VARKA-626) rides here as well.
+  if ! out="$(python3 dev/varka_regen_inputs.py --selftest 2>&1)"; then
+    echo "$out"
+    echo "varka_precommit selftest: dev/varka_regen_inputs.py --selftest failed"
+    fails=$((fails + 1))
+  fi
+  # And the kernel-history reader's case keying (VARKA-383): merged shards of two widths.
+  if ! out="$(python3 dev/varka_kernel_history.py --selftest 2>&1)"; then
+    echo "$out"
+    echo "varka_precommit selftest: dev/varka_kernel_history.py --selftest failed"
     fails=$((fails + 1))
   fi
   if [ "$fails" -eq 0 ]; then echo "varka_precommit selftest: ok"; fi
@@ -484,23 +501,40 @@ for f in "${files[@]}"; do
   if [ -z "$merge_head" ] || [ -n "${merge_file["$f"]:-}" ]; then py_files+=("$f"); fi
 done
 if [ "${#py_files[@]}" -gt 0 ]; then
-  if command -v ruff > /dev/null 2>&1; then
+  # The pin of dev/requirements.txt, which the lint job of build_and_test.yml installs too; read
+  # here so that the messages cannot drift from it. The ruff on PATH runs if it is at the pin, else
+  # the venv's (VARKA_VENV, default ~/.venv-ruff, as dev/varka_ops/common.sh has it) if that one
+  # is, so a hook run from a shell without the venv on PATH still lints.
+  pin="$(grep -m1 '^ruff==' dev/requirements.txt 2> /dev/null || echo ruff)"
+  venv="${VARKA_VENV:-$HOME/.venv-ruff}"
+  ruff_bin=""; ruff_have=""
+  for cand in "$(command -v ruff 2> /dev/null || true)" "$venv/bin/ruff"; do
+    [ -n "$cand" ] && [ -x "$cand" ] || continue
+    have="$("$cand" --version 2> /dev/null | awk '{print $2}')"
+    if [ -z "$ruff_bin" ] || [ "ruff==$have" = "$pin" ]; then
+      ruff_bin="$cand"; ruff_have="$have"
+    fi
+    [ "ruff==$have" = "$pin" ] && break
+  done
+  if [ -n "$ruff_bin" ] && [ "$ruff_bin" != "$(command -v ruff 2> /dev/null)" ]; then
+    echo "varka_precommit: using $ruff_bin (ruff on PATH is missing or not at $pin)" >&2
+  fi
+  if [ -z "$ruff_bin" ]; then
+    note "ruff not found on PATH or in $venv/bin: CI runs ruff check and ruff format over \
+${#py_files[@]} Python file(s) with $pin (dev/requirements.txt's pin, which the Build's lint job \
+installs); install it into a venv: python3 -m venv $venv && $venv/bin/pip install '$pin'"
+  elif [ "$pin" != ruff ] && [ "ruff==$ruff_have" != "$pin" ]; then
+    note "ruff: $ruff_bin is ruff ${ruff_have:-of an unknown version}, not $pin, the pin of \
+dev/requirements.txt that the Build's lint job installs: $venv/bin/pip install '$pin'"
+  else
     while IFS= read -r hit; do
       note "ruff check: $hit"
-    done < <(ruff check --force-exclude --output-format concise "${py_files[@]}" 2>&1 \
+    done < <("$ruff_bin" check --force-exclude --output-format concise "${py_files[@]}" 2>&1 \
       | grep -E '^[^ ]+:[0-9]+:[0-9]+:')
     while IFS= read -r hit; do
       note "ruff format: $hit would be reformatted; run ruff format on it"
-    done < <(ruff format --check --force-exclude "${py_files[@]}" 2>&1 \
+    done < <("$ruff_bin" format --check --force-exclude "${py_files[@]}" 2>&1 \
       | sed -n 's/^Would reformat: //p')
-  else
-    # The pin of dev/requirements.txt, which the lint job of build_and_test.yml installs too;
-    # read here so that the message cannot drift from it.
-    pin="$(grep -m1 '^ruff==' dev/requirements.txt 2> /dev/null || echo ruff)"
-    note "ruff not found on PATH: CI runs ruff check and ruff format over ${#py_files[@]} Python \
-file(s) with $pin (dev/requirements.txt's pin, which the Build's lint job installs); install it \
-into a venv and put its bin on PATH: python3 -m venv ~/.venv-ruff && ~/.venv-ruff/bin/pip install \
-'$pin' && export PATH=~/.venv-ruff/bin:\$PATH"
   fi
 fi
 
@@ -572,17 +606,18 @@ fi
 
 # Milestone 8 counts its progress in the census and the cast matrix, rendered from the registry,
 # the coverage table and a curated half (VARKA-328): a change to any input that leaves the committed
-# files stale moves the milestone's headline without anyone seeing it. The catalogue check fails
-# while a plan still cites a path the scope catalogue moved away from.
+# files stale moves the milestone's headline without anyone seeing it. The docs file holds the
+# census's support table (VARKA-353), so a hand edit of that block fails here. The catalogue check
+# fails while a plan still cites a path the scope catalogue moved away from.
 census_inputs='^(dev/varka_census\.py|dev/varka_catalogue_move\.sh|sql/varka/coverage\.json'
-census_inputs+='|sql/varka/types\.tsv'
+census_inputs+='|sql/varka/types\.tsv|docs/sql-varka\.md'
 census_inputs+='|sql/varka/plans/.*'
 census_inputs+='|sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka'
 census_inputs+='/Varka[A-Za-z]*Conformance(Suite)?\.java'
 census_inputs+='|sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/analysis'
 census_inputs+='/FunctionRegistry\.scala)$'
 if printf '%s\n' "${files[@]}" | grep -qE "$census_inputs"; then
-  for check in "dev/varka_census.py --check" "dev/varka_catalogue_move.sh --check 8 9"; do
+  for check in "dev/varka_census.py --check" "dev/varka_catalogue_move.sh --check 9 10"; do
     out="$($check 2>&1)" || {
       echo "$out" | sed 's/^/census: /'
       findings=$((findings + 1))
@@ -597,6 +632,19 @@ sweep_inputs='^(dev/varka_sweeps\.py|sql/varka/ci/sweeps\.tsv|sql/[a-z]+/src/tes
 if printf '%s\n' "${files[@]}" | grep -qE "$sweep_inputs" && [ -x dev/varka_sweeps.py ]; then
   out="$(dev/varka_sweeps.py --check 2>&1)" || {
     echo "$out" | sed 's/^/sweeps: /'
+    findings=$((findings + 1))
+  }
+fi
+
+# The tool index lists every entry under dev/ whose name starts with varka (VARKA-702), and
+# every such Python tool answers --help (VARKA-707): a commit that adds or changes one, or edits
+# the index, re-runs the check, so a tool cannot land without its bullet or its usage. A commit
+# that only deletes a tool is not in this hook's file list; the docs job, which runs the same
+# check, catches the bullet it leaves behind.
+tool_inputs='^(dev/varka[^/]*(/.*)?|sql/varka/\.agents/tools\.md)$'
+if printf '%s\n' "${files[@]}" | grep -qE "$tool_inputs" && [ -x dev/varka_tools_lint.py ]; then
+  out="$(dev/varka_tools_lint.py 2>&1)" || {
+    echo "$out" | sed 's/^/tool index: /'
     findings=$((findings + 1))
   }
 fi
