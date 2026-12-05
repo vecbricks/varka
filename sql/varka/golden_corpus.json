@@ -2,15 +2,15 @@
   "generated_by" : "VarkaGoldenCorpusSuite (VARKA-81); regenerate with VARKA_GOLDEN_REGEN=true build/sbt -batch \"sql/testOnly *VarkaGoldenCorpusSuite\"",
   "files" : {
     "date.sql" : {
-      "statements" : 102,
-      "selects" : 101,
-      "rewritten" : 50,
+      "statements" : 109,
+      "selects" : 108,
+      "rewritten" : 57,
       "projection_fused" : 17,
       "projection_partial" : 0,
-      "projection_plain" : 51,
+      "projection_plain" : 53,
       "filter_fused" : 1,
       "filter_partial" : 0,
-      "errors" : 20,
+      "errors" : 25,
       "not_run" : 14,
       "entries" : [ {
         "statement" : "create temporary view date_view as select '2011-11-11' date_str, '1' int_str",
@@ -930,6 +930,69 @@
         "projection_outcome" : "-",
         "filter" : "-",
         "filter_outcome" : "-"
+      }, {
+        "statement" : "select datediff(date_from_unix_date(2147483647), date_from_unix_date(0))",
+        "kind" : "rewritten",
+        "rewritten" : "SELECT datediff(date_from_unix_date(c0), date_from_unix_date(c1))",
+        "columns" : [ "int", "int" ],
+        "projection" : "PLAIN",
+        "projection_outcome" : "agree",
+        "filter" : "PLAIN",
+        "filter_outcome" : "agree"
+      }, {
+        "statement" : "select datediff(date_from_unix_date(2147483647), date_from_unix_date(-1))",
+        "kind" : "rewritten",
+        "rewritten" : "SELECT datediff(date_from_unix_date(c0), date_from_unix_date(c1))",
+        "columns" : [ "int", "int" ],
+        "projection" : "-",
+        "projection_outcome" : "error",
+        "filter" : "-",
+        "filter_outcome" : "error"
+      }, {
+        "statement" : "select date_diff(date_from_unix_date(-2), date_from_unix_date(2147483647))",
+        "kind" : "rewritten",
+        "rewritten" : "SELECT date_diff(date_from_unix_date(c0), date_from_unix_date(c1))",
+        "columns" : [ "int", "int" ],
+        "projection" : "-",
+        "projection_outcome" : "error",
+        "filter" : "-",
+        "filter_outcome" : "error"
+      }, {
+        "statement" : "select datediff(date_from_unix_date(-2147483648), date_from_unix_date(1))",
+        "kind" : "rewritten",
+        "rewritten" : "SELECT datediff(date_from_unix_date(c0), date_from_unix_date(c1))",
+        "columns" : [ "int", "int" ],
+        "projection" : "-",
+        "projection_outcome" : "error",
+        "filter" : "-",
+        "filter_outcome" : "error"
+      }, {
+        "statement" : "select date_from_unix_date(2147483647) - date_from_unix_date(-1)",
+        "kind" : "rewritten",
+        "rewritten" : "SELECT (date_from_unix_date(c0) - date_from_unix_date(c1))",
+        "columns" : [ "int", "int" ],
+        "projection" : "-",
+        "projection_outcome" : "error",
+        "filter" : "-",
+        "filter_outcome" : "error"
+      }, {
+        "statement" : "select date_from_unix_date(-2147483648) - date_from_unix_date(0)",
+        "kind" : "rewritten",
+        "rewritten" : "SELECT (date_from_unix_date(c0) - date_from_unix_date(c1))",
+        "columns" : [ "int", "int" ],
+        "projection" : "-",
+        "projection_outcome" : "error",
+        "filter" : "-",
+        "filter_outcome" : "error"
+      }, {
+        "statement" : "select try_subtract(date_from_unix_date(2147483647), date_from_unix_date(-1))",
+        "kind" : "rewritten",
+        "rewritten" : "SELECT try_subtract(date_from_unix_date(c0), date_from_unix_date(c1))",
+        "columns" : [ "int", "int" ],
+        "projection" : "PLAIN",
+        "projection_outcome" : "agree",
+        "filter" : "PLAIN",
+        "filter_outcome" : "agree"
       } ]
     },
     "interval.sql" : {

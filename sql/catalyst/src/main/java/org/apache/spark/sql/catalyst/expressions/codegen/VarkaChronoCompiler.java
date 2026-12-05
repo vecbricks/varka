@@ -148,14 +148,25 @@ final class VarkaChronoCompiler {
         var offset = compileOffset(n.days(), inputs, literals, sink);
         return offset.map(v -> new SubDays(node.get(), v));
       };
+      // datediff is an int day count, and Spark raises DATETIME_OVERFLOW where the count
+      // leaves INT, in every mode. Where the operands' ranges keep it inside - two date
+      // columns, under the column bound the kernel then guards - the plain subtraction is
+      // exact; anywhere else it is checked, and a batch that overflows is declined, so the
+      // row engine raises Spark's own error on the row.
       case DateDiff n -> () -> {
         var end = VarkaNodeCompiler.compileNode(n.endDate(), inputs, literals, sink);
         if (end.isEmpty()) {
           return end;
         }
         var start = VarkaNodeCompiler.compileNode(n.startDate(), inputs, literals, sink);
-        return start.isEmpty()
-            ? start : Optional.of(new VarkaVectorIR.DateDiff(end.get(), start.get()));
+        if (start.isEmpty()) {
+          return start;
+        }
+        var diff = new VarkaVectorIR.DateDiff(end.get(), start.get());
+        VarkaVectorIR checked = VarkaNodeCompiler.boundedByIntMax(diff, literals, sink)
+            ? diff
+            : new VarkaVectorIR.IntArith(IntOp.SUB, Overflow.FAIL, end.get(), start.get());
+        return Optional.of(checked);
       };
       // date - date is a day-time interval in microseconds, Spark's
       // multiplyExact(subtractExact(end, start), MICROS_PER_DAY) with no ANSI switch. Both dates

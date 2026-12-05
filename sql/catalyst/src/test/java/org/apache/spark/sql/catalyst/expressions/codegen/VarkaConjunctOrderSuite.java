@@ -37,6 +37,7 @@ import org.apache.spark.sql.catalyst.expressions.AttributeReference;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
 import org.apache.spark.sql.catalyst.expressions.DateAdd;
+import org.apache.spark.sql.catalyst.expressions.DateDiff;
 import org.apache.spark.sql.catalyst.expressions.Divide;
 import org.apache.spark.sql.catalyst.expressions.EqualNullSafe;
 import org.apache.spark.sql.catalyst.expressions.EqualTo;
@@ -223,6 +224,14 @@ public final class VarkaConjunctOrderSuite {
         DoubleType$.MODULE$))));
     var ymSum = new Add(ym, ym, ctx(LEGACY));
     assertTrue(VarkaConjunctOrder.canRaise(new IsNotNull(ymSum)));
+  }
+
+  @Test
+  @DisplayName("datediff can raise in every mode, since its day count can leave "
+      + "INT")
+  void dateDiffCanRaise() {
+    assertTrue(VarkaConjunctOrder.canRaise(new GreaterThan(new DateDiff(d, d),
+        lit(0, IntegerType$.MODULE$))));
   }
 
   @Test

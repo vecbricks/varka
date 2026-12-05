@@ -99,6 +99,10 @@ becomes timestamp arithmetic) decline:
 
 * `DATE_ADD` / `DATE_SUB` / `DATEDIFF`, nested to any depth up to the
   emitter's chain cap, including chains mixing them.
+  `DATEDIFF` raises `DATETIME_OVERFLOW` in Spark where its day count leaves INT,
+  in every mode: over columns the kernel rests on the column bound and declines a
+  batch with a day outside it, and where no bound covers an operand it checks the
+  subtraction and declines the batch that overflows, so the row engine raises.
 * `CASE WHEN` and `IF` over date comparisons (`<`, `<=`, `>`, `>=`, `=`) and
   their `AND` / `OR` / `NOT` combinations - executed branch-free by mask
   blend, with SQL's three-valued null semantics. `BETWEEN` arrives from the
@@ -515,7 +519,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `date_add(d, i)` | `calendar` |  | a column offset with no bound: the day sum wraps as Spark's own `+` does, and only a calendar node reading such a sum needs the range guard | vector |
 | `date_sub(d, 5)` | `calendar` |  |  | vector |
 | `d + CAST(i AS INTERVAL DAY)` | `calendar`, `interval` | `i BETWEEN -106751991 AND 106751991` | the day-interval spelling of a column offset; past the bound the cast itself throws in every mode, so the batch declines and the row engine raises | vector |
-| `datediff(d2, d)` | `calendar` |  |  | vector |
+| `datediff(d2, d)` | `calendar` | `unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896` | an int day count; Spark raises DATETIME_OVERFLOW where it leaves INT, in every mode (SPARK-60910), so the answer rests on the column bound and a batch past it declines | vector |
 | `d2 - d` | `calendar` | `CAST(unix_date(d2) AS BIGINT) - unix_date(d) BETWEEN -106751991 AND 106751991` | a day-time interval in microseconds, not datediff's day count; Spark raises where the int day count overflows or its product overflows a long, in every mode, so the batch declines and the row engine raises. The legacy CalendarInterval result is not fused | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
 | `unix_date(d)` | `calendar` |  |  | vector |
 | `date_from_unix_date(unix_date(d))` | `calendar` |  |  | vector |
@@ -1026,8 +1030,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
 | `if(i < 0, i, i + 1)` | `predicate`, `condition`, `intArithmetic` | `i < 2147483647` | an int branch is a column, a literal or int arithmetic; the checked add is qualified by its arm, so only a row taking the ELSE can overflow | vector |
-| `CASE WHEN d < d2 THEN i ELSE datediff(d, d2) END` | `calendar`, `predicate`, `condition` |  |  | vector |
-| `coalesce(i, datediff(d, d2))` | `calendar`, `condition` |  |  | vector |
+| `CASE WHEN d < d2 THEN i ELSE datediff(d, d2) END` | `calendar`, `predicate`, `condition` | `unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896` |  | vector |
+| `coalesce(i, datediff(d, d2))` | `calendar`, `condition` | `i IS NOT NULL OR (unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896)` | the columns are read under the arm where i is null, which the guard is qualified by | vector |
 | `coalesce(i, 0)` | `condition` |  |  | vector |
 | `zeroifnull(i)` | `condition` |  | rewritten to coalesce(i, 0) | vector |
 | `greatest(i, 7)` | `intArithmetic` |  |  | vector |

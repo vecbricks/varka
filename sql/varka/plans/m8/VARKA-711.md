@@ -498,4 +498,30 @@ off, `VarkaConjunctOrder.canRaise` is true for `datediff`, and `dev/varka_regen_
 
 ## 9. Outcome
 
-Not built yet.
+Built on `varka-711-datediff`, stacked on the `varka-sync-apache-1205` sync branch that brings
+`64f053a035c`. The `DateDiff` arm now asks `boundedByIntMax`: bounded, the plain node over the
+columns the kernel guards to the column bound; not bounded, a `FAIL` `IntArith` subtraction that
+declines the overflowing batch, so the row engine raises Spark's `DATETIME_OVERFLOW` in every
+mode. `DateDiff` came off `VarkaConjunctOrder`'s error-free list. The three coverage rows name
+their domains, the docs, `EXTENSIONS.md` 1 and the refinement check were reworded, and the proof
+file, `coverage.json`, `emitted_bytes.json` (the three rows and the `option_arms` digest) and the
+golden corpus were regenerated. `golden_corpus.json`'s `date.sql` block moved from 102 to 109
+statements (selects 101 to 108, rewritten 50 to 57, projection_fused 17, projection_plain 51 to
+53, errors 20 to 25): the sync's seven datediff/date_diff overflow statements.
+
+Scores of section 6.1: prediction 2 (the new `VarkaDateMinusDateSuite` test under 5 s) holds at
+about 1.1 s; prediction 3 (the census's fused count unchanged) holds - `dev/varka_census.py
+--summary` reads 155 entries fused for at least one type, 95 for every admitted type and 70 fused
+today, and no census file moved in the regeneration; prediction 1 is left to the lead's pair run.
+
+Two fixture decisions were the lead's, taken to keep the tests' subjects:
+
+- `VarkaExpressionCompilerSuite`'s "a declining conjunct rolls the shared tables back" uses a
+  non-raising decliner instead of reordering its conjuncts: reordering would rewrite a test that
+  pins conjunct ordering to accommodate this change, and the test is about rollback, not
+  `DateDiff`. The decliner is the int start date of `date_add(i, 0)`. A plain `date_add(d2, 9) < i`
+  fuses, because dates and ints share the int lane, so the int operand has to sit in a value
+  position that declines.
+- `VarkaCoverageHarnessSuite`'s `coalesce(i, datediff(d, d2))` row gained an EDGES row, `i` NULL
+  beside a day past the column contract, rather than a `TOTAL` entry: a `TOTAL` entry claims the
+  domain covers every row, and an actual outside row makes the harness's outside partition real.

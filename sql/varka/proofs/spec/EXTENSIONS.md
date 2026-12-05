@@ -45,8 +45,9 @@ of 6.15 GR 6 is DAY for two dates and nothing rounds. Spark agrees: `datediff(DA
 DATE '1970-01-02')` is -2 and the interval `DATE '1969-12-31' - DATE '1970-01-02'` is minus two
 days (the test "not a delta: three-valued logic, IN with a null, the calendar across 1582,
 datediff"). Inside the column contract (years 0001 to 9999) the difference of two day counts fits
-an int; outside it two int32 day counts can differ by up to 2^32 - 1, and Spark's `DateDiff`, an
-`Int` subtraction, wraps, as the kernel does (VARKA-245 9.2 item 3).
+an int; outside it two int32 day counts can differ by up to 2^32 - 1, where Spark's `DateDiff`
+raises `DATETIME_OVERFLOW` (SPARK-60910) and the kernel's guard on the column bound declines the
+batch, so the row engine raises (VARKA-711).
 
 ## 2. ISO 8601's
 
