@@ -55,6 +55,17 @@ object VarkaGuardSpec {
     VarkaGuardSpecs.verdict(g.toJava, lits, intLits, values, isNull, shifts.asJava)
   }
 
+  /**
+   * [[verdict]] for a batch one of whose columns is a 128-bit decimal (VARKA-719): `highs` is
+   * that column's high word per row, beside the low word in `rows`.
+   */
+  def verdictWithHighs(g: Guards, lits: Array[Long], intLits: Array[Int],
+      rows: Seq[Seq[Option[Long]]], highs: Seq[Seq[Long]], shifts: Seq[Shift]): Verdict = {
+    val (values, isNull) = columns(rows)
+    VarkaGuardSpecs.verdict(g.toJava, lits, intLits, values, highs.map(_.toArray).toArray,
+      isNull, shifts.asJava)
+  }
+
   /** [[verdict]] for a kernel whose guards are read for this one call. */
   def verdict(roots: Seq[VarkaVectorIR], numInputs: Int, lits: Array[Long],
       options: VarkaEmitOptions, long: Boolean, rows: Seq[Seq[Option[Long]]],
