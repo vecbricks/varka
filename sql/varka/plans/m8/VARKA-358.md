@@ -1537,8 +1537,9 @@ call needs a baked lane count" (`lanesOverride=16` with `validityByWidth=false` 
 lane's count unbaked). The probe emits at the benchmark base's default options, where the count
 is baked, so the port arm needs no gate; a dry run that throws this message means the options
 were changed: stop and report them, do not catch the exception. The library arm's label names
-`vfdlibm` 0.3.1 (`VarkaMathPortBenchmark.VFDLIBM_VERSION`, moved by #1901): take the constant,
-not a literal. Part 358f2b (the four cap and depth tests, `varka-358f2b-cap-tests`) is separate
+`vfdlibm` as master pins it (`VarkaMathPortBenchmark.VFDLIBM_VERSION`, 0.3.2 since #1914): the
+probe takes that constant, not a literal, which is what keeps its label and the pom's release in
+step. Part 358f2b (the four cap and depth tests, `varka-358f2b-cap-tests`) is separate
 and 358f4 does not wait for it.
 
 **Steps.**
@@ -1776,7 +1777,7 @@ otherwise than its sheet.
   (`depthIsWithinThePowCap`, `powStopsAtItsCap`, `declinedWithoutAByteBudget`,
   `referenceEvaluatesThePort`) are part 358f2b, on `varka-358f2b-cap-tests` from this part's
   commit.
-- **358f4** (3 December 2026, built on `varka-358f4-probe`): `VarkaPowPortBenchmark`, the probe
+- **358f4** (3 December 2026, built on `varka-358f4-probe`, PR #1935 open): `VarkaPowPortBenchmark`, the probe
   of 12.5.5, `sql/catalyst/src/test/java/org/apache/spark/sql/`: four arms over each of four
   input classes. The arms are `StrictMath.pow` per row (the base of `Relative`), `vfdlibm`
   0.3.1's `VFdlibm.pow` per vector, the per-lane call (`MathBinary`'s `POW`) and the port inline

@@ -152,7 +152,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
 
   /** The vfdlibm release the labels name; setup checks the jar on the classpath is this one. */
-  static final String VFDLIBM_VERSION = "0.3.1";
+  static final String VFDLIBM_VERSION = VarkaMathPortBenchmark.VFDLIBM_VERSION;
 
   /** The JVM flag that inlines vfdlibm's bodies into the library arm's loop. */
   static final String INLINE_FLAG = "-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*";
@@ -270,7 +270,9 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
     double[] three = new double[BUFFER_ROWS];
     int specials = 0;
     for (int i = 0; i < BUFFER_ROWS; i++) {
-      ordinaryX[i] = rnd.nextDouble(1e-6, 1e6);
+      // The math baseline's draw: 10^u with u uniform in [-6, 6), the same even spread over
+      // twelve decades the baseline has, where a linear draw thins the low ones out.
+      ordinaryX[i] = Math.pow(10.0, rnd.nextDouble(-6.0, 6.0));
       ordinaryY[i] = rnd.nextDouble(-10.0, 10.0);
       boolean pick = rnd.nextInt(SPARSE) == 0;
       if (pick) {
@@ -291,7 +293,7 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
     require(specials > BUFFER_ROWS / SPARSE / 2,
         "the sparse class drew only " + specials + " special rows");
     return List.of(
-        new PairInputs("ordinary, x in [1e-6, 1e6), y in [-10, 10)", ordinaryX, ordinaryY),
+        new PairInputs("ordinary, x = 10^u, u in [-6, 6), y in [-10, 10)", ordinaryX, ordinaryY),
         new PairInputs("one pair in " + SPARSE + " special", sparseX, sparseY),
         new PairInputs("every pair special", denseX, denseY),
         new PairInputs("negative x, y = 3", negativeX, three));
@@ -574,14 +576,18 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
         // names, a port's kernel has answered wrong bits while its class compiled by OSR
         // (VARKA-716), and only settled code is the probe's to hold to StrictMath.
         b.fill(classes.get(0));
+        // Both kernels, not only the port: the note says the check holds settled code to
+        // StrictMath, and the call kernel's own case is what settles it in a timed run.
         String tier = settle(portDrive, numRows / BUFFER_ROWS);
+        String callTier = settle(callDrive, numRows / BUFFER_ROWS);
         for (PairInputs in : classes) {
           checkBits(callDrive, portDrive, b, in);
           System.out.println("dry run, pow, " + in.label() + ": " + BUFFER_ROWS
               + " rows give the same bits by all four arms");
         }
         System.out.println("dry run, " + lanes + " lanes, " + jar
-            + "; tier of the pow port kernel: " + tier);
+            + "; tier of the pow port kernel: " + tier
+            + ", of the call kernel: " + callTier);
         return;
       }
       // Both scalar loops see every class before any is timed, so a table does not depend on the
@@ -616,6 +622,9 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
     boolean[] callSettled = {false};
     boolean[] portSettled = {false};
     int passes = numRows / BUFFER_ROWS;
+    // Each arm must time this class, not the one before it: Benchmark runs the cases in the
+    // order they are added, and the other fill is inside checkBits, the last case (VARKA-358).
+    b.fill(in);
     var benchmark = benchmark("pow, " + in.label() + ", " + passes + " passes over "
         + BUFFER_ROWS + " rows", (long) passes * BUFFER_ROWS).timed().build();
     benchmark.addCase("StrictMath.pow, one call per row", iteration -> {
