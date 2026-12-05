@@ -1689,8 +1689,8 @@ fuzzer draws no port (`VARKA-358.md` section 10, question 3).
 
 1. **The JDK pin.** *Decided by the owner on 28 November 2026*: the build refuses any JDK but
    25, by vecbricks/varka#1854, "[VARKA-357] Refuse a JDK other than 25, which Varka's exact math
-   assumes" (open: Maven's enforcer `[25,26)` and SparkBuild's check). The ports are Spark's bits
-   on JDK 25 only (12.3.4 item 2, `m8/PLAN.md` 2.7.1); once #1854 merges the build enforces JDK
+   assumes" (merged as `48351333453`: Maven's enforcer `[25,26)` and SparkBuild's check). The ports are Spark's bits
+   on JDK 25 only (12.3.4 item 2, `m8/PLAN.md` 2.7.1); since #1854 merged the build enforces JDK
    25, and the compiler's gate stays as a second guard. The question asked was whether the gate
    alone was enough (a) or the build should also refuse JDK 26 until its `StrictMath` is
    compared (b, `vecbricks/vfdlibm#175`); this plan had applied (a). No part of 357b waits on

@@ -574,7 +574,7 @@ is not on master. A part that lands a branch's code brings that branch's paragra
    product reads 142.9 ns a row there against 5.4 at 256 bits (the two runner files). 11.3
    decision 8.
 6. **2.6 and 10.5 of the branch, the height.** The cap is an option now (`maxChainDepth`, rows
-   620 and 629), 16 on the long lane today; row 697 (#1798, open) makes it 64 for a tree of the
+   620 and 629), 16 on the long lane today; row 697 (#1798, merged as `2a503c6da45`) makes it 64 for a tree of the
    long lane alone at 256 bits and wider. Form C's top word is 22 levels and the checked product
    30 (11.4.5), so parts 362b2 on need row 697 merged; nothing else in the row does.
 7. **6, "None alone".** The census has a mark for a cell fused in part, `dec^`. Part 362a2 sets

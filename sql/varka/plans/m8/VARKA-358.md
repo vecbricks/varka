@@ -742,7 +742,7 @@ here that no test holds a two-operand kernel to "allocates nothing a batch" (sec
 *Planned on 29 November 2026 on master `69112e6bb8e`, for builders that have this section, the
 repository's `AGENTS.md` files and `m8/BUILD_SHEETS.md`. No JVM was started for it; 12.8.1 lists
 what only a JVM settles. It adds to sections 1 to 11 and changes none of their parts: 358a2's
-first half is #1833 (open, branch `varka-358a2a-mathbinary`), and 358r stays as 5.2 writes it.
+first half is #1833 (merged as `930a0bfc3ca`, from branch `varka-358a2a-mathbinary`), and 358r stays as 5.2 writes it.
 The part id is the one `VARKA-356.md` 2.6 and 11 gave this port on 27 November 2026 ("358f for
 `pow`"); no branch holds it. Its sheets are of the later form and model `VARKA-357.md` 12, part
 357b, which is the same work for `sinh`, `cosh` and `tanh`. Revised the same day after a cold
@@ -791,7 +791,7 @@ blend*, a *flag*. New here: the *finish*, the per-lane call of `StrictMath.pow` 
 where the guard holds, after the vector body; and the *guard*, L19's seven parts, the lanes the
 common path is not right for.
 
-**On master, or on master once #1833 merges** (B0 of each sheet checks them):
+**On master (after #1833 merged)** (B0 of each sheet checks them):
 
 | name | where (tree) | meaning |
 | :--- | :--- | :--- |

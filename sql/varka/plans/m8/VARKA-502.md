@@ -62,7 +62,7 @@ otherwise.
    `VarkaReplay.java`. The decimal lines of `theRest()` (`:102-104`) are already on master, from
    #1230. It adds one end-to-end test, a decimal filter whose short mapping fails and replays
    (`VarkaReproductionEndToEndSuite.scala`, after the filter test, 28 lines). So every line
-   reference above in the catalyst files holds after #1236 merges. In the end-to-end suite, only
+   reference above in the catalyst files holds after #1236 merged (`baeeaeed732`). In the end-to-end suite, only
    lines after its line 156 move.
 
 ### What differs from the row text

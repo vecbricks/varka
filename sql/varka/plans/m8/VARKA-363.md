@@ -758,7 +758,7 @@ decisions) is not on master; a part that lands a branch's code brings those para
    `VARKA-360.md` 11.7, "The two-lane rule once row 597's part 597b merges"); row 698 measures
    whether a pair can win there. On aarch64 at 128 bits the cap
    is 16 and every shape of this row is taller, so each declines with the cap's reason.
-9. **The cap.** Every caller needs row 697 (#1798, open): the long lane's auto cap of 64 at 256
+9. **The cap.** Every caller needs row 697 (#1798, merged as `2a503c6da45`): the long lane's auto cap of 64 at 256
    bits and wider. By the model (a leaf counts 0; the taller of an output root and a comparison
    with a column): a cut product over a 128-bit dividend 36 to 40, a cut sum of one scale 36,
    the split form 40 to 50, the digit form 48 to 54, the guarded split form 43 to 52, a cut
