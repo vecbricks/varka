@@ -296,6 +296,13 @@ final class Analysis {
    */
   final Map<List<Object>, Map<VarkaVectorIR, Integer>> bodyUses = new HashMap<>();
   /**
+   * The nodes the lowering builds as one network shared between the two words of a widening
+   * product ({@link VarkaDecimalLowering#lowerAllAndShared}): the bodies share them whatever
+   * {@link VarkaEmitOptions#cse}, since they are one computation of the product rather than
+   * independent subtrees.
+   */
+  Set<VarkaVectorIR> sharedWords = Set.of();
+  /**
    * Each referenced input's lane as its leaves read it, so that two leaves reading one column at
    * two lanes are refused; the lane it is mapped at is the plan's ({@link #inputLane}).
    */
