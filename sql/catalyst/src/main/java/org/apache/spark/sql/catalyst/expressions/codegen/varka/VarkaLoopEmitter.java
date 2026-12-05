@@ -425,6 +425,10 @@ public final class VarkaLoopEmitter {
     // After the options check, since a lowering may read them.
     var lowered = VarkaDecimalLowering.lowerAllAndShared(outputs, options, faults);
     outputs = lowered.outputs();
+    // The decimal int arm narrows the leaves where the plan drives the kernel at the int lane
+    // (VARKA-347 2.3), so the walk emits what the plan's lane says. It runs after the lowering
+    // and before the analysis, so a node the arm rewrites is never given a shared slot.
+    outputs = VarkaDecimalIntArm.apply(outputs, options);
     Analysis analysis = analyze(outputs, numInputs, numLiterals, options,
         lowered.sharedWords());
 

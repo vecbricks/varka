@@ -900,6 +900,80 @@ built, so each session builds its own child (the column's attribute is shared in
 and Spark's condition now carries a sub-class (`NUMERIC_VALUE_OUT_OF_RANGE.WITHOUT_SUGGESTION`),
 so the suite asserts the prefix and still asserts Varka's condition equal to vanilla's.*
 
+### 10.7 Step 4, part 347d: the int arm's option, the plan's choice
+
+*20 November 2026, on `varka-347d-decimal-int-lane`, stacked on part 347c. Merged onto master
+`889bbfaf170` and run there before this part's pull request (below).*
+
+**Correction to 10.5 departure 1.** It puts the int arm's choice in the compiler, row 348's file.
+The plan puts it in the kernel plan (2.3's last sentence, section 5's table naming
+`VarkaKernelPlan` for "the int arm's lane", question 3's "an emission choice"), in this row's
+files, and that is where this part builds it. What still needs the compiler is a tree with a
+decimal literal, whose slot would move from the long table to the int one.
+
+**What was built.** A `Flag` `decimalIntLane` (`Reason.MACHINE`, read only by a `DecimalColumn`,
+off by default) and `VarkaDecimalIntArm.apply`: under the flag, a kernel whose every root is a
+condition, or a boolean output of one, built only of comparisons, null-safe equalities and null
+tests of 64-bit decimal columns with `p <= 9`, joined by `AND`, `OR` and `NOT`, has every such
+leaf moved to the int lane. `VarkaKernelPlan.of` and `VarkaLoopEmitter.emit` both apply it to the
+roots they are handed, so the plan's drive (and with it the `run` overload `VarkaKernelRunner`
+calls) and the emitted kernel agree; it is idempotent, and the identity with the flag off, so no
+default shape moves. Such a kernel has no literal table and no value column, only selection
+bitmaps, so nothing the evaluator allocates depends on the lane. Every other tree keeps the long
+lane. The matrix runs `decimalIntLane=true`, which the precision-9 condition rows reach
+(`d9 < d9b`, `d9 <=> d9b`, the null tests).
+
+**Tests written.** `VarkaDecimalLoadTables.intLanePlanChoice` (the plan's drive under the flag
+and without it, and the trees it leaves alone: a literal, precision 10, a value root),
+`intLaneConditionTable` (`d IS NOT NULL`, `d = d` and `NOT (d <=> d)` as condition roots on the
+int lane at every width: the selection matches the truth of each row, and every declining slot
+declines where it is valid and not under a null) and `longDecimalBesideIntColumnStaysOnTheLongLane`
+(a precision-12 column widened against an int column at every width and load form, with the flag
+on and off, stays on the long lane and selects the rows the long lane does). Run below.
+
+**Not built:** the int arm at two long lanes is the long masks' Java fallback on x86, like every
+long kernel there; whether the plan should refuse it there, as `hostRefusal` refuses a 64-bit
+filter, is step 6's 128-bit reading. A literal operand waits on the compiler (above).
+
+**Correction to 10.4: steered sequences move.** 10.4 says no committed draw moves. The case
+draws do not, but `VarkaSteering.mutable` lists every option a case's node kinds read, so a
+decimal value case now has one more option to steer, and its steered mutation sequence moves.
+`VarkaIrFuzzSuite`'s pinned steering and reachability checks (#1341) were owed a run; they pass
+with no pin to regenerate.
+
+**Run.** After the merge, on master `889bbfaf170` with JDK 25 and the heavy lock held:
+
+    build/sbt catalyst/Test/compile                                                    -> [success]
+    grep -c '@Test' T                                                                  -> 20
+    build/sbt 'catalyst/testOnly *VarkaDecimalLoadSuite *VarkaDecimalLoadOneLaneSuite' -> 44 (23, 21)
+    build/sbt 'catalyst/testOnly *VarkaEmitOptionSuite *VarkaShapeCacheSuite *VarkaMatrixSuite
+        *VarkaCoverageSuite'                                                           -> 65, all passed
+    build/sbt 'catalyst/testOnly *VarkaIrFuzzSuite'                                    -> 50 passed,
+        2 canceled (the opt-in steering tests), 0 failed
+    dev/varka_regen_generated.sh --all                                                 -> exits 0, no file moves
+    python3 dev/varka_bytes_moved.py origin/master                                     -> prints nothing
+
+So the flag-off path is inert as the plan requires: the regeneration writes nothing and no
+coverage row's emitted bytes move, while the flag-on tests exercise the int lane at every width.
+The decimal suites' 44 and the fuzz suite's 50 are the ones step 3 names.
+
+**Review (5 December 2026, `/code-review high`, one round).** Five findings; three fixed, one
+fixed as a guard, one declined as the sheet decides it:
+- the option's `sql/varka/matrix/option-classes.tsv` row was missing, which
+  `VarkaEmitOptionClassSuite` fails; added as `global`, read by `VarkaDecimalIntArm.java`;
+- `decimalIntLane` belongs in `C2_OPTIONS`, with its `changesC2` line in `VarkaMatrixSuite`:
+  it drives a qualifying kernel at the int species in place of the long one, a second species,
+  unlike the load forms that choose between calls on the same species (11.4 step 2's decision
+  read the load forms only);
+- two tests that assert the defaults' long lane or two-lane refusal ran under the
+  `decimalIntLane=true` matrix configuration and failed: `intLanePlanChoice`'s "without it" arm
+  and `VarkaTwoLaneConditionSuite.admit` now build the flag off explicitly;
+- `qualifies` now memoizes its shared-subtree answers, as `narrow` does;
+- no `withDecimalIntLane` method: 11.4 step 2 says the flag has none.
+
+The `decimalIntLane=true` configuration over the decimal, option, matrix, coverage and two-lane
+suites then passes (`0` failed; the defaults beside it too).
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branches

@@ -103,6 +103,8 @@ public final class VarkaKernelPlan {
     if (roots.isEmpty()) {
       throw VarkaErrors.illegalArgument("no output chains to plan");
     }
+    // The decimal int arm is the plan's choice (VARKA-347 2.3); the emitter applies it too.
+    roots = VarkaDecimalIntArm.apply(roots, options);
     Optional<Refusal> conversion = conversionRefusal(roots, options);
     if (conversion.isPresent()) {
       return refused(conversion.get());
