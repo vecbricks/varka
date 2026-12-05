@@ -586,7 +586,7 @@ class AdmitTest(unittest.TestCase):
         self.assertIn('name: "%s"' % ADMIT_JOB_NAME, jobs["admit"])
         self.assertIn("needs.admit.result == 'success'", jobs["precompile"])
         self.assertIn("admit", jobs["precompile"].split("needs:")[1].split("\n")[0])
-        for key in ("build", "pyspark", "sparkr", "docker-integration-tests", "tpcds-1g"):
+        for key in ("build", "pyspark", "docker-integration-tests", "tpcds-1g"):
             self.assertIn(".%s == 'true'" % key, jobs["admit"])
             self.assertNotIn(".%s == 'true'" % key, jobs["precompile"])
         # The Varka jobs a full run starts wait on this job too, so a held run holds them.

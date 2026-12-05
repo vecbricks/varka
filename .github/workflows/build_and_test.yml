@@ -172,14 +172,6 @@ jobs:
                 esac
               done
             fi
-            # SparkR is a thin R wrapper over the same SQL engine the `sql` and `hive` shards
-            # already exercise, and this fork develops no R. It reached every Varka pull request
-            # only through the module dependency graph - sparkr depends on hive, hive on sql -
-            # so it could not fail for a reason those shards would not have caught first. Run it
-            # when SparkR's own sources change, which is what its module actually covers.
-            if ! echo "$changed_files" | grep -qE '^(R/|dev/spark-test-image/sparkr/)'; then
-              sparkr=false
-            fi
             # Spark runs the buf and UI jobs on every change; the two file gates below narrow
             # them, so these defaults come first: set after the gates, they undid both, and the
             # jobs ran on every pull request from #89 to row 558.
@@ -204,8 +196,8 @@ jobs:
             # fork develops neither. Their module gates reached Varka pull requests through the
             # detector's fallback: a changed file outside every module counts as every module
             # changed, and several of Varka's committed results and tools were outside them. Run
-            # them when their own sources change, as the SparkR gate above does; the kubernetes
-            # module has no dependencies, so that is what its gate covered anyway.
+            # them when their own sources change; the kubernetes module has no dependencies, so
+            # that is what its gate covered anyway.
             if ! echo "$changed_files" | grep -qE '^resource-managers/kubernetes/'; then
               kubernetes=false
             fi
