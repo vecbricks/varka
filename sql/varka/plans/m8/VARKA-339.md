@@ -207,9 +207,9 @@ green alone, and forgetting the revert in 339d2 fails the same test (`stale` is 
 
 | part | title | size, counted | builder | starts from | waits on |
 | :--- | :--- | ---: | :--- | :--- | :--- |
-| 339d1 | `[VARKA-339] Prove time_bucket's remainders before its kernel` | 120 | Sonnet-class | master; `6476788b31a` | nothing |
-| 339d2 | `[VARKA-339] Fuse time_bucket of a TIMESTAMP_NTZ by a day-time width` | 710 | Sonnet-class | master after 339d1; `6476788b31a` | 339d1 |
-| 339r | `[VARKA-339] Results: TIMESTAMP_NTZ arithmetic on its kernels` | 40 | Sonnet-class | master | 339d2 |
+| 339d1 | `[VARKA-339] Prove time_bucket's remainders before its kernel` | 120 | Sonnet-class | master; `6476788b31a`, merged as #1899 (`890940d0cc1`) | nothing |
+| 339d2 | `[VARKA-339] Fuse time_bucket of a TIMESTAMP_NTZ by a day-time width` | 710 | Sonnet-class | master after 339d1; `6476788b31a`, merged as #1919 (`2b23a103846`) | 339d1 |
+| 339r | `[VARKA-339] Results: TIMESTAMP_NTZ arithmetic on its kernels` | 40 | Sonnet-class | master; not on master (checked 5 December 2026) | 339d2 |
 
 #### Part 339d1: the bucket's proofs (build sheet, fix round)
 
