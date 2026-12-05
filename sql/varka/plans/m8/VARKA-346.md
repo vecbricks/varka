@@ -738,6 +738,13 @@ only the zeros, 1.5 and -2.5 on the last attempt. The test's failure message als
 kernels no attempt compared. Rerun: 1270 of 1270 kernels on a poisoned batch, 326,390 answers
 held to Spark.
 
+**Review round, 5 December 2026.** `/code-review high` on the branch found the `UNSCALED` weight
+counting the band's second compare (`a >= 2^52`) where `emitCastBand` emits it only when the
+overflow bound is above `2^52`, so a cast into e.g. `DECIMAL(15, 1)` weighed one lane call more
+than it emits; the weight is now conditional, and `VarkaEmitterBudgetSuite`'s register holds a
+`(15, 1)` row. Its class javadoc no longer says scale 0 has no band: the `UNSCALED` answer has
+one from `2^52` to `10^p`.
+
 **Generated files.** `dev/varka_regen_generated.sh --all` moves `coverage.json` (2 rows),
 `docs/sql-varka.md`, `casts.tsv` (float and double to `dec` now `2 of 5` forms in all three
 modes), `casts_fused.tsv`, `casts_suites.tsv`, `census.tsv` (the decimal `Cast` row's fused

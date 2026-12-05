@@ -41,8 +41,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Sca
  * {@link #keepBound} {@code K_s} up, and for NaN and the infinities, the answer is {@code d}
  * itself; between them, an integral {@code a} is its own shortest decimal and answers {@code d},
  * and a non-integral one is the declined band, whose batch the row engine answers
- * ({@code Analysis.Refusal.ROUNDING_BAND}). At scale 0 the two bounds are both {@code 2^52} and
- * there is no band.
+ * ({@code Analysis.Refusal.ROUNDING_BAND}). At scale 0 the two bounds of the {@code DOUBLE}
+ * answer are both {@code 2^52} and it has no band; an {@code UNSCALED} answer still has one,
+ * from {@code 2^52} to {@code 10^p}.
  *
  * <p><b>The tie test.</b> With {@code P = 10^s}, exact as a double for {@code s <= 22}, and
  * {@code y = RN(a * P)}:
@@ -229,8 +230,11 @@ final class VarkaScaleRoundingLowering {
       case DOUBLE -> 1 + test + 9 + (hasBand(n.scale()) ? 5 : 0);
       // The two conversions (add, reinterpret and subtract each: 6), the multiply (1), the two
       // magnitude-bit compares (3 each), the sign's negation (1), the sign's reinterpret and
-      // compare (2) and three blends (3); then the band's compares and rint.
-      case UNSCALED -> 1 + test + 19 + (hasBand(n) ? 6 : 0);
+      // compare (2) and three blends (3); then the band's compares and rint, and its second
+      // compare ({@code a >= 2^52}) only where the overflow bound is above it ({@link
+      // #emitCastBand}).
+      case UNSCALED -> 1 + test + 19 + (hasBand(n)
+          ? (overflowBound(n.scale(), n.precision()) > TWO_52 ? 6 : 5) : 0);
     };
   }
 
