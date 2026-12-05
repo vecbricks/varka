@@ -305,6 +305,16 @@ class VarkaFilterCountExecSuite extends QueryTest with SharedSparkSession with V
       result = a => Alias(Add(a, Literal(1L)), "c")())))
     assert(plusOne.execute().map(_.getLong(0)).collect().toSeq === Seq(2L))
 
+    // The fallback's condition and the emit settings are carried from the row filter node, as
+    // in Partial mode; a narrowing row filter matches too, since the count reads no column.
+    val withWhole = rowFilter.copy(wholeCondition = Some(dLess10))
+    val plantedWhole = plantedComplete(plant(completeCount(withWhole)))._2
+    assert(plantedWhole.wholeCondition === Some(dLess10))
+    assert(plantedWhole.sessionEmit === withWhole.sessionEmit)
+    val narrowed = plantedComplete(
+      plant(completeCount(rowFilter.copy(narrowing = Some(Seq(attrD))))))._2
+    assert(narrowed.child === scan)
+
     // Everything the match refuses.
     assertUnchanged(plant(completeCount(rowFilter, function = Count(intAttr))))
     val nullCount = completeCount(rowFilter, function = Count(Literal(null, IntegerType)))

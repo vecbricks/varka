@@ -70,7 +70,7 @@ public class PlanCheckTest {
 
   private static final String COUNTED_COMPLETE_HAVING = String.join("\n",
       "== Physical Plan ==",
-      "*(2) Filter (c#5L > 1)",
+      "*(1) Filter (c#5L > 1)",
       "+- *(1) Project [count(1)#12L AS count(1)#5L]",
       "   +- VarkaFilterCount (isnotnull(d#311) AND (d#311 >= 2020-06-01)), [count(1)#12L], "
           + "Complete",

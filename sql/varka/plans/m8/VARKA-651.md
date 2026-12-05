@@ -1763,6 +1763,13 @@ whose column is nullable. The sheet's no-fuse filter, `pow(i, 2.0D) > 5.0D`, fus
 on this master (the milestone's math ports), so the list uses `md5(cast(i as string)) = 'x'`,
 which no family compiles. Both changes keep the C4 and C6 refusals the list exists to hold.
 
+**The review round.** It found a claim that Scala's `assert` is skipped without `-ea` (not so:
+Scala's `assert` is unconditional, and the node is part 1's code), a request to pin Spark's
+merge-rule default in tests 1, 2 and 4 (not applied: the sheet leaves the rule at its default
+there, and test 3 holds both values), and three nits taken: the switch's doc now says "a count of
+a nullable column", the Complete rule test carries the row filter's `wholeCondition`,
+`sessionEmit` and a narrowing, and the HAVING plan fixture uses one stage id.
+
 Tests run (from the worktree): `VarkaFilterCountExecSuite` 12 succeeded; `VarkaFusedCountSuite`
 8 succeeded, and both suites 20 succeeded with `SPARK_ANSI_SQL_MODE=false`;
 `VarkaFilterCountExecSuite`, `VarkaFilterExecSuite` and `VarkaColumnarToRowExecSuite` together 63
