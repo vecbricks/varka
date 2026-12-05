@@ -993,16 +993,17 @@ settles it.
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 347a | the load's other forms: `decimalLoad` (`COMPRESS`, `SELECT_FROM`) and `decimalCheckShuffleFree` | about 615 | Sonnet-class | master, five picks and one line | nothing |
-| 347b | the int arm at the IR level, precision up to 9 | about 400 | Sonnet-class | master after 347a, one pick and one line | 347a |
-| 347c | `VarkaDecimalLoadBenchmark` and `VarkaDecimalLoadEndToEndSuite` | about 625 | Sonnet-class | master after 347b, two picks | 347b |
-| 347d | the `decimalIntLane` flag: the kernel plan moves literal-free decimal conditions to the int lane | about 385 | Sonnet-class | master after 347c, one pick and one test | 347c |
-| 347m | the measurement on the EPYC 7763, the verdict by 11.8's rule, the predictions scored, the row's record | about 200, results files apart | Sonnet-class; the lead dispatches | master after 347d | 347d |
-| 347f | only if 347m's verdict names a default other than `REARRANGE`: the default flips | about 40, generated files apart | Sonnet-class | master after 347m | 347m |
+| 347a | the load's other forms: `decimalLoad` (`COMPRESS`, `SELECT_FROM`) and `decimalCheckShuffleFree` | about 615 | Sonnet-class | master, five picks and one line, merged as #1863 (`dcce8454814`) | nothing |
+| 347b | the int arm at the IR level, precision up to 9 | about 400 | Sonnet-class | master after 347a, one pick and one line, merged as #1896 (`b9517f0dba7`) | 347a |
+| 347c | `VarkaDecimalLoadBenchmark` and `VarkaDecimalLoadEndToEndSuite` | about 625 | Sonnet-class | master after 347b, two picks, merged as #1924 (`55a9c2f6952`) | 347b |
+| 347d | the `decimalIntLane` flag: the kernel plan moves literal-free decimal conditions to the int lane | about 385 | Sonnet-class | master after 347c, one pick and one test; not on master (checked 5 December 2026) | 347c |
+| 347m | the measurement on the EPYC 7763, the verdict by 11.8's rule, the predictions scored, the row's record | about 200, results files apart | Sonnet-class; the lead dispatches | master after 347d; not on master (checked 5 December 2026) | 347d |
+| 347f | only if 347m's verdict names a default other than `REARRANGE`: the default flips | about 40, generated files apart | Sonnet-class | master after 347m; not on master (checked 5 December 2026) | 347m |
 
 **No part is full strength**, and none is deferred by the owner's decision E1 of 28 November
-2026: every part but 347f is built code on a branch, picked onto master, and the verdict of 347m
-is a rule a script computes (11.8). No part adds an IR node, a proof or a bounded lowering: the
+2026: every part but 347f is built code on a branch, its hunks picked onto master as each lands:
+347a, 347b and 347c merged, 347d not yet, and the verdict of 347m is a rule a script computes
+(11.8). No part adds an IR node, a proof or a bounded lowering: the
 load forms are exact over every slot, and their check is the step 3 check, whose digit compare
 `proofs/decimal_slot.smt2` already proves (10.3, the second review's finding 2).
 

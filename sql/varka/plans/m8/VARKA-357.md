@@ -34,9 +34,9 @@ bit for bit". So the row owes two parts, and, by the owner's word of 28 November
 
 | part | what | counted lines |
 | :--- | :--- | ---: |
-| 357a1 | `sinh`, `cosh` and `tanh` as per-lane calls | about 220 |
-| 357a2 | `asinh`, `acosh` and `atanh` as Spark's own expressions over nodes that exist | about 480 |
-| 357b | `sinh`, `cosh` and `tanh` as fdlibm ports in IR, one emit flag each, with two paired `vfdlibm` parts (section 12.4) | about 1,600 in six Varka parts |
+| 357a1 | `sinh`, `cosh` and `tanh` as per-lane calls. *Merged as #1847 (`d6fbabec0a4`).* | about 220 |
+| 357a2 | `asinh`, `acosh` and `atanh` as Spark's own expressions over nodes that exist. *Merged as #1912 (`9f681dd32dd`).* | about 480 |
+| 357b | `sinh`, `cosh` and `tanh` as fdlibm ports in IR, one emit flag each, with two paired `vfdlibm` parts (section 12.4). *In parts: 357b1 #1878, 357b2 #1890, 357b3 #1889 and 357b5 #1914 merged; 357b0 and 357b4 merged on vfdlibm (#197 and #195); 357b6 and 357b7 not on master (checked 5 December 2026).* | about 1,600 in six Varka parts |
 
 The runner measurement of the six sections is part 358r of `VARKA-358.md`, one run for the
 whole family after its last fusing part merges; section 7 here registers this row's predictions.
@@ -1078,15 +1078,15 @@ which fuses.
 
 | part | repository, branch, base | what | counted lines | waits on | builder |
 | :--- | :--- | :--- | ---: | :--- | :--- |
-| 357b0 | `vfdlibm`, `varka-sinh-cosh-ranges`, `main` | `PROOFS.md` L24 and its hinge tests, no library code | about 160 | nothing | Sonnet-class |
-| 357b1 | Varka, `varka-357b1-ports`, master after #1847 | `VarkaMathPort.sinh`, `cosh`, `expm1Core`; `VarkaMathPortSuite` | about 200 | #1847, 357b0 merged | Sonnet-class |
-| 357b2 | Varka, `varka-357b2-flags`, master after 357b1 | `mathPortSinh`, `mathPortCosh`, the gate, `portOrCall`; the suites, coverage, matrix lists | about 450 | 357b1 | Sonnet-class |
-| 357b3 | Varka, `varka-357b3-probe`, master after 357b1 | `VarkaHyperbolicPortBenchmark`, the probe, with a dry run | about 570 | 357b1 (beside 357b2) | Sonnet-class |
+| 357b0 | `vfdlibm`, `varka-sinh-cosh-ranges`, `main` | `PROOFS.md` L24 and its hinge tests, no library code. *Merged as vecbricks/vfdlibm#197 (`b7a55b58bd6`).* | about 160 | nothing | Sonnet-class |
+| 357b1 | Varka, `varka-357b1-ports`, master after #1847 | `VarkaMathPort.sinh`, `cosh`, `expm1Core`; `VarkaMathPortSuite`. *Merged as #1878 (`a0ae6bd0d07`).* | about 200 | #1847, 357b0 merged | Sonnet-class |
+| 357b2 | Varka, `varka-357b2-flags`, master after 357b1 | `mathPortSinh`, `mathPortCosh`, the gate, `portOrCall`; the suites, coverage, matrix lists. *Merged as #1890 (`18db1cf5c6f`).* | about 450 | 357b1 | Sonnet-class |
+| 357b3 | Varka, `varka-357b3-probe`, master after 357b1 | `VarkaHyperbolicPortBenchmark`, the probe, with a dry run. *Merged as #1889 (`2c25c3600c6`).* | about 570 | 357b1 (beside 357b2) | Sonnet-class |
 | 357b4 | `vfdlibm`, `port-tanh`, `main` | **Merged** as vecbricks/vfdlibm#195 (28 November 2026): `Tanh` from `s_tanh.c`, its tests, four faults, benchmark, L23, the reference file | about 950 | nothing | Sonnet-class |
 | release | `vfdlibm` | 0.3.2 with `tanh`, to Maven Central | none | 357b4, merged | the owner |
-| 357b5 | Varka, `varka-357b5-tanh`, master after 357b2 and 357b3 | the oracle to 0.3.2, `VarkaMathPort.tanh`, `mathPortTanh`, the probe's `tanh` | about 270 | 357b2, 357b3, the release (its one direct wait on `vfdlibm`) | Sonnet-class |
-| 357b6 | Varka, `varka-357b6-defaults`, master after 357b2, 357b3 and 715b | the EPYC runs for `sinh` and `cosh`, scored by 12.6 from the stack sweep's medians, and their defaults | about 80 | 357b2, 357b3, 715b (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
-| 357b7 | Varka, `varka-357b7-tanh-default`, master after 357b5 and 357b6 | the same for `tanh`, on the Arm runner | about 50 | 357b5, 357b6 | the lead dispatches; Sonnet-class |
+| 357b5 | Varka, `varka-357b5-tanh`, master after 357b2 and 357b3 | the oracle to 0.3.2, `VarkaMathPort.tanh`, `mathPortTanh`, the probe's `tanh`. *Merged as #1914 (`dd2f368cef7`).* | about 270 | 357b2, 357b3, the release (its one direct wait on `vfdlibm`) | Sonnet-class |
+| 357b6 | Varka, `varka-357b6-defaults`, master after 357b2, 357b3 and 715b | the EPYC runs for `sinh` and `cosh`, scored by 12.6 from the stack sweep's medians, and their defaults. *Not on master (checked 5 December 2026).* | about 80 | 357b2, 357b3, 715b (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
+| 357b7 | Varka, `varka-357b7-tanh-default`, master after 357b5 and 357b6 | the same for `tanh`, on the Arm runner. *Not on master (checked 5 December 2026).* | about 50 | 357b5, 357b6 | the lead dispatches; Sonnet-class |
 
 The counts are what `dev/varka_msg_check.py size` counts (hand-written source, text and data;
 no results or generated file), each the sum of its sheet's steps; 357b0 and 357b4 are `vfdlibm`
