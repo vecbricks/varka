@@ -497,6 +497,38 @@ shape fuses through it yet; no generated file moved. The commands of 13.3, in th
    two words are the product modulo 2^128, a pair by a pair" fails with "lowered word 1 at 1 *
    18446744073709551616 ==> expected: <1> but was: <0>"; the file was copied back.
 
+### 10.4 362b1: form C's column sum
+
+Part 362b1 gave `PairMul` its `words = 4`, form C (`VARKA-362.md` 11.4.3): the exact 256-bit
+product of two pairs by the column sum of the operands' sixteen 32-bit limb products. Each limb
+product's low half goes to column `i + j` and its high half to column `i + j + 1`; the signs fold
+into the upper columns as the two's complement correction `~v + 1` masked by the other operand's
+sign word, or as the 192-bit sign extension of X for a long right; one carry pass runs low to high;
+and each word is the low halves of two columns. No column passes `2^36`, so none wraps.
+`VarkaDecimalLowering.columnSum` builds it and `lower(PairMul)` keeps part 362a1's null rule over
+all four operand words: a word the graph does not reach is ANDed with zero and ORed in, so form C's
+words 0 and 1 are null where a high word they do not read is. `PlantedFault.COLUMN_ONE_ONE_WORD`
+sums column 1's two products in one word before their halves, QuestDB's defect, and
+`results/VARKA-362-planted-carry.txt`'s first witness of each sign class catches it. The reference
+evaluates form C's four words, the canonical parser reads `pmul4`, and the wide products' grammar
+draws form C under the long lane's cap of 64. No SQL shape fuses through it yet: the checked
+product is part 362b2's. The commands, in order:
+
+1. `catalyst/Test/compile`: `[success]`.
+2. `catalyst/testOnly *VarkaPairMulSuite`: `Passed: Total 9`, after a first compile error in the
+   suite (a loop variable read from a lambda), fixed. The five new tests are form C's four words
+   over the existing 20000 patterns and a long right, `(10^38 - 1)^2`'s eight limbs, the carry
+   corners and Trino's products, the planted column, and the heights (form C's top word 22 by the
+   analysis's count, past the cap of 16; form N's high word 10). The null test also emits form C's
+   shallowest and deepest words.
+3. The registry and node-walking suites (part 362a1's list plus `VarkaDecimalPairSuite`):
+   `Passed: Total 237, Failed 0, Errors 0, Passed 237, Canceled 2` (the two opt-in tests).
+4. `catalyst/testOnly *VarkaDecimalArithmeticSuite`: `Passed: Total 12`; the other decimal suite
+   of this row, `VarkaDecimalProductSuite`, is part 362a2's and is not on master.
+5. `dev/varka_regen_generated.sh --all`: `varka regen: done`; `coverage.json`,
+   `emitted_bytes.json`, `width_audit.json`, the census and the proof files did not move, since no
+   SQL shape draws form C yet.
+
 ## Decisions taken while the owner was away (20 November 2026)
 
 1. **The checked sections read narrower columns than section 4 names.** Section 4 names
