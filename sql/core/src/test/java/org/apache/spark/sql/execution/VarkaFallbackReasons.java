@@ -134,7 +134,8 @@ public final class VarkaFallbackReasons {
       }
       out.append("; execution ").append(execution.executionId())
           .append(" (values ").append(execution.metricValues() == null ? "live" : "stored")
-          .append(", ").append(reported.size()).append(" metrics reported")
+          .append(", ").append(execution.metrics().size()).append(" plan metrics, ")
+          .append(reported.size()).append(" metrics reported")
           .append(", of the node's ").append(planIds).append(" in its plan and ")
           .append(reportedIds).append(" reported)");
     }
