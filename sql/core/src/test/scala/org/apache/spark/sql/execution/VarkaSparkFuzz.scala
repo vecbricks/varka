@@ -25,7 +25,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import org.apache.spark.SparkThrowable
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaCatalystGrammar,
-  VarkaCoverageRows, VarkaShrinker}
+  VarkaShrinker}
 
 /**
  * The pure parts of the random differential against vanilla Spark (VARKA-262): a case, its
@@ -103,7 +103,9 @@ object VarkaSparkFuzz {
    * the value of `l`, `l2`, `i` or `d2` modulo the lists' length. The narrow columns `y1`, `y2`
    * (TINYINT), `s1`, `s2` (SMALLINT) and the BOOLEAN `b`, `b2` are `VALUES` columns of their own
    * (VARKA-352), the last six, which [[drawData]] fills from a stream of its own, so the first
-   * twelve columns' cells do not depend on them. Which coverage rows a seed's compositions take
+   * twelve columns' cells do not depend on them. The eleven DECIMAL columns are derived from `l`
+   * and `l2` by the differential suite's `decimalColumns`, so a decimal cell moves with the bigint
+   * it is built from and takes no draw of its own. Which coverage rows a seed's compositions take
    * follows the table, and a stored reproducer replays its own text.
    */
   def fixtureSql(data: Seq[Seq[String]]): String =
@@ -128,28 +130,19 @@ object VarkaSparkFuzz {
        |       y1, y2, s1, s2, b, b2,
        |       CAST(d AS TIMESTAMP_NTZ) + (t - TIME'00:00:00') AS ntz,
        |       CAST(d2 AS TIMESTAMP_NTZ) + (t2 - TIME'00:00:00') AS ntz2,
-       |       $floating
+       |       $floating,
+       |       ${VarkaCoverageDifferentialSuite.decimalColumns(D9s4Unscaled).mkString(",\n       ")}
        |FROM VALUES ${valueRows.mkString(",\n  ")}
        |AS v(d, d2, i, m, y, mm, l, l2, t, t2, dt, dt2, y1, y2, s1, s2, b, b2)""".stripMargin
   }
 
   /**
-   * The coverage table's rows, except those that read a DECIMAL column, of which the fixture has
-   * none yet (`VarkaFuzzTypes` owes the type's columns to VARKA-347). Every other column the table
-   * names is one of the fixture's.
+   * The coverage table's rows: every column the table names is one of the fixture's.
    */
   def coverageRows(file: java.io.File): Seq[CoverageRow] =
     new ObjectMapper().readTree(file).get("expressions").elements().asScala.toSeq.map { e =>
       CoverageRow(e.get("sql").asText(), e.get("executable").asText(), e.get("form").asText())
-    }.filterNot(r => leftOut(r.executable))
-
-  /**
-   * Whether the draws leave out `executable`: SQL that reads a DECIMAL column, of which the
-   * fixture has none yet (`VarkaFuzzTypes` owes the type's columns, VARKA-352 part 352d). A
-   * column's name is the SQL that reads it, so the fixture's check of its columns asks the same
-   * of each name.
-   */
-  def leftOut(executable: String): Boolean = VarkaCoverageRows.readsDecimal(executable)
+    }
 
   /** The families the coverage table names, which the expected-errors list's rows cite. */
   def coverageFamilies(file: java.io.File): Set[String] =
@@ -395,6 +388,13 @@ object VarkaSparkFuzz {
 
   /** Separates the narrow and boolean columns' stream from the others (VARKA-352). */
   private val NarrowSalt = 0x352352352L
+
+  /**
+   * The unscaled value of `d9s4` in the Spark-level fixture: seven digits of a bigint times 100,
+   * within nine digits, null where `i` is, as the differential suite's is; it has no row id to
+   * vary the factor by (VARKA-352 part 352d).
+   */
+  private val D9s4Unscaled = "CASE WHEN i IS NOT NULL THEN coalesce(l, l2) % 10000000 * 100 END"
 
   /**
    * Data for a later batch of `c`'s shape (VARKA-327): every cell of `c.data` that is not NULL

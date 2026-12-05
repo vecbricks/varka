@@ -292,6 +292,14 @@ public final class VarkaFuzzTypes {
       86400000000L, Long.MAX_VALUE);
   private static final ValueSource BYTE_VALUES = integral(LaneType.BYTE);
   private static final ValueSource SHORT_VALUES = integral(LaneType.SHORT);
+
+  /**
+   * The long lane's edges of a DECIMAL(18, s): the largest unscaled values of precision 18 and
+   * of precision 9, and -1, 0 and 1. A column of a lower precision clamps them to its bound. A
+   * lane-pair decimal's values are two words, which the IR's pair draw makes, not this source.
+   */
+  private static final ValueSource DECIMAL_VALUES = integral(-999999999999999999L,
+      -999999999L, -1, 0, 1, 999999999L, 999999999999999999L);
   private static final ValueSource BOOLEAN_VALUES = new ValueSource(new long[] {0, 1},
       Kind.BOOLEAN);
 
@@ -373,8 +381,14 @@ public final class VarkaFuzzTypes {
           columns(derived("x", "DOUBLE"), derived("x2", "DOUBLE")),
           new Present<>(DOUBLE_VALUES), "x = x2", "x < x2", "x <=> x2", "x = -0.0D", "x > 0.0D",
           "x = CAST('NaN' AS DOUBLE)", "isnan(x)");
-      case DECIMAL -> entry(id, new Present<>(DECIMAL_LEAF), new Owed<>("347"),
-          new Owed<>("347"));
+      case DECIMAL -> entry(id, new Present<>(DECIMAL_LEAF),
+          columns(derived("d9", "DECIMAL(9,2)"), derived("d9b", "DECIMAL(9,2)"),
+              derived("d18", "DECIMAL(18,2)"), derived("d18b", "DECIMAL(18,2)"),
+              derived("d9s4", "DECIMAL(9,4)"), derived("d16s9", "DECIMAL(16,9)"),
+              derived("d8", "DECIMAL(8,2)"), derived("d19", "DECIMAL(19,2)"),
+              derived("d38", "DECIMAL(38,2)"), derived("d38b", "DECIMAL(38,2)"),
+              derived("d3810", "DECIMAL(38,10)")),
+          new Present<>(DECIMAL_VALUES));
       case DATE -> entry(id, new Present<>(DATE_LEAF),
           columns(col("d", "DATE"), col("d2", "DATE")), new Present<>(DATE_VALUES));
       case TIMESTAMP_NTZ -> entry(id, new Present<>(LONG_COLUMN),
