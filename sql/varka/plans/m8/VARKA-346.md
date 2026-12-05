@@ -687,11 +687,15 @@ answer `+0.0` at every scale and mode on Spark and on the kernel, and
 *The binary16 twin (3.3).* `VarkaShortestRoundTwinSuite` restates the construction at binary16,
 every operation rounded to binary16 through `BigDecimal`, with the twin's own bounds (`L_s` by the
 same definition at 11 bits, `K_s = 10^(4 - s)`, both `2^10` at scale 0), and runs it over every
-finite binary16 at scales 0 to 4 in the three modes against an oracle that selects the shortest
-decimal by brute force from `Double.toString`'s specification, never the JDK's own selection.
-Below `L_s` the construction equals the oracle everywhere; from `K_s` up and on every integral
-value of the band the oracle's answer is the value itself, which confirms the keep and integer arms
-at that format. The oracle prints the largest binary16, 65504, as 65500, which a test states.
+positive finite binary16 at scales 0 to 4 in the three modes against an oracle that selects the
+shortest decimal by brute force from `Double.toString`'s specification, never the JDK's own
+selection. The construction takes a magnitude, so the sign and the final `+ 0.0` are outside the
+twin and `VarkaEmitterScaleRoundingSuite`'s cells cover them; this corrects 3.3's "all 65536 bit
+patterns". Below `L_s` the construction equals the oracle everywhere; from `K_s` up and on every
+integral value of the band the oracle's answer is the value itself, the claim the keep and integer
+arms rest on. The twin's own `rn16` is checked separately against the format's values and ties, so
+a defect there cannot cancel on both sides of the comparison. The oracle prints the largest
+binary16, 65504, as 65500, which a test states.
 
 *The fallback reason.* `VarkaFallbackReasonSuite` runs `round(x, 2)` over a cached table with one
 value in the band, `1.0E13 + 0.5`, checks the answer is Spark's and that the declined batch is
@@ -699,9 +703,10 @@ counted under `rounding-band` and none under `unrecognised`.
 
 *Tested, 5 December 2026, on the laptop (AVX-512).* `catalyst/testOnly
 *VarkaShortestRoundTwinSuite *VarkaEmitterScaleRoundingSuite` and `sql/testOnly
-*VarkaFallbackReasonSuite`: 17 passed, 0 failed (9 catalyst, 8 core), the twin's 2 in 2.1 s and
-the cells' 7 in 5.0 s. `dev/varka_regen_generated.sh --all` moved no file: 346b2 adds no covered
-shape, and master's generated files already carry 346b1's.
+*VarkaFallbackReasonSuite`: 18 passed, 0 failed (10 catalyst, 8 core). In the review's fix round
+the catalyst suites' 10 pass - the twin's 3 in 2.3 s and the cells' 7 in 5.1 s - and the fallback
+suite's 8 passed in the full run before it. `dev/varka_regen_generated.sh --all` moved no file:
+346b2 adds no covered shape, and master's generated files already carry 346b1's.
 
 *Left there.* The binary32 twin and the binary64 sampling are 346b3's, on the sweeps branch
 (11.1); 346c, 346p1, 346m and the measurement are still open.

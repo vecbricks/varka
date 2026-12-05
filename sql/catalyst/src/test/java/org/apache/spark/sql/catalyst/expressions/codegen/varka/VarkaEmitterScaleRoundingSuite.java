@@ -296,7 +296,11 @@ public final class VarkaEmitterScaleRoundingSuite {
   @DisplayName("subnormals answer +0.0 at every scale and mode on both engines, and "
       + "Double.MIN_VALUE's shortest decimal has two digits")
   void subnormalsAnswerPositiveZero() {
-    assertEquals("4.9E-324", BigDecimal.valueOf(Double.MIN_VALUE).toString());
+    // The shortest decimal of MIN_VALUE takes the specification's length-2 arm: two digits, and
+    // they round back to MIN_VALUE. Derived here rather than pinned to a JDK's spelling of it.
+    BigDecimal min = BigDecimal.valueOf(Double.MIN_VALUE);
+    assertEquals(2, min.precision(), min + " has two digits");
+    assertEquals(Double.MIN_VALUE, min.doubleValue(), min + " round-trips to MIN_VALUE");
     var rnd = new SplittableRandom(3462);
     double[] values = new double[2000];
     for (int i = 0; i < values.length; i++) {

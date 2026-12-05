@@ -31,10 +31,12 @@ import org.junit.jupiter.api.Test;
  * The binary16 twin of {@code RoundToScale}'s construction ({@code VARKA-346.md} 3.3): the tie
  * test of {@code VarkaScaleRoundingLowering}, its three regions and its bounds, restated at
  * binary16 (11 significand bits, {@code 10^s} exact for {@code s <= 4}) with every operation
- * rounded to binary16, run over every finite binary16 at scales 0 to 4 in the three modes, against
- * an oracle that selects the shortest decimal by brute force from {@code Double.toString}'s
- * specification and rounds it with {@code BigDecimal}. The oracle never calls the JDK's own
- * shortest-digits code, so the twin checks the argument of 2.3 rather than the JDK.
+ * rounded to binary16, run over every positive finite binary16 at scales 0 to 4 in the three
+ * modes, against an oracle that selects the shortest decimal by brute force from
+ * {@code Double.toString}'s specification and rounds it with {@code BigDecimal}. The construction
+ * takes a magnitude, so the sign is outside the twin; the cells suite covers it. The oracle never
+ * calls the JDK's own shortest-digits code, so the twin checks the argument of 2.3 rather than the
+ * JDK.
  *
  * <p>The twin's bounds are the binary64 ones' definitions at the smaller format: {@code L_s = 2^E}
  * for the largest {@code E} with {@code 2^(E - 11) < 10^-(s + 1)}, and {@code 2^10} at scale 0;
@@ -201,9 +203,29 @@ public final class VarkaShortestRoundTwinSuite {
   }
 
   @Test
+  @DisplayName("the twin's binary16 rounding is the format's own, over every finite value and "
+      + "its ties")
+  void rn16RoundsLikeBinary16() {
+    // Every positive finite binary16 is its own rounding.
+    for (int bits = 1; bits < 0x7c00; bits++) {
+      double v = half(bits);
+      assertEquals(v, rn16(new BigDecimal(v)), "rn16 of 0x" + Integer.toHexString(bits));
+    }
+    // The midpoint between odd and even neighbours is a tie; the even one wins.
+    for (int bits = 1; bits < 0x7bff; bits += 2) {
+      BigDecimal mid = new BigDecimal(half(bits)).add(new BigDecimal(half(bits + 1)))
+          .divide(BigDecimal.valueOf(2));
+      assertEquals(half(bits + 1), rn16(mid), "the tie between 0x" + Integer.toHexString(bits)
+          + " and 0x" + Integer.toHexString(bits + 1));
+    }
+  }
+
+  @Test
   @DisplayName("the construction at binary16 is the shortest decimal's rounding below L_s, the "
-      + "value itself from K_s up and on integers, over every finite binary16")
+      + "value itself from K_s up and on integers, over every positive finite binary16")
   void everyBinary16() {
+    int below = 0;
+    int kept = 0;
     int band = 0;
     for (int bits = 1; bits < 0x7c00; bits++) {
       double a = half(bits);
@@ -215,8 +237,10 @@ public final class VarkaShortestRoundTwinSuite {
           String ctx = "binary16 0x" + Integer.toHexString(bits) + " (" + a + ", shortest " + t
               + ") at scale " + s + ", " + mode;
           if (a < lower(s)) {
+            below++;
             assertEquals(want, construct(a, s, mode), ctx);
           } else if (a >= keep(s) || integral) {
+            kept++;
             assertEquals(a, want, ctx + ": the value itself");
           } else {
             band++;
@@ -224,6 +248,8 @@ public final class VarkaShortestRoundTwinSuite {
         }
       }
     }
+    assertTrue(below > 0, "the twin compares the construction below L_s");
+    assertTrue(kept > 0, "the twin checks the value itself from K_s up and on integers");
     assertTrue(band > 0, "the twin has a band");
   }
 }
