@@ -705,7 +705,7 @@ re-ported onto master at `fbf09e50dbf` on `varka-346c-revive` after #1898 rework
 Spark's `Cast` under LEGACY at fourteen targets from `DECIMAL(2, 1)` to `DECIMAL(18, 18)` over
 3.1's cells, each target's overflow bound, `L_s`, the powers of two below it, 400 seeded decimals
 near a tie in both signs and NaN payloads; the named vectors with their stated unscaled values;
-and the band's declines. `VarkaFloatDecimalCastQuerySuite` (5): the compiled casts through
+and the band's declines. `VarkaFloatDecimalCastQuerySuite` (5, in its own stacked pull request so that this one stays under the size cap): the compiled casts through
 `BIGINT`, comparisons and filters in the three modes against vanilla Spark, including `9.95f`
 into `DECIMAL(9, 1)` as 9.9 and the ANSI `NUMERIC_VALUE_OUT_OF_RANGE`. Two coverage rows join
 "Shortest decimal".
