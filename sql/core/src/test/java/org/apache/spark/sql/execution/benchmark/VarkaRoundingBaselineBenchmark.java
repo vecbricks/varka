@@ -332,22 +332,6 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
             form.resultType(), nullInputs, NullRule.INPUT, false));
       }
     }
-    for (boolean nullInputs : new boolean[] {false, true}) {
-      String nulls = nullInputs ? "_n" : "";
-      String x = "x" + nulls;
-      String f = "f" + nulls;
-      String density = ", " + (nullInputs ? "one row in ten null" : "no nulls");
-      for (Form form : List.of(
-          new Form("DOUBLE round(x, 2)", "round(" + x + ", 2)", "DOUBLE", true),
-          new Form("DOUBLE bround(x, 2)", "bround(" + x + ", 2)", "DOUBLE", true),
-          new Form("DOUBLE truncate(x, 2)", "truncate(" + x + ", 2)", "DOUBLE", true),
-          new Form("DOUBLE round(x, 0)", "round(" + x + ", 0)", "DOUBLE", true),
-          new Form("FLOAT round(f, 1)", "round(" + f + ", 1)", "FLOAT"))) {
-        out.add(new Section(form.title() + density,
-            "SELECT " + form.expr() + " AS a FROM " + VIEW, Map.of(), form.fuses(),
-            form.resultType(), nullInputs, NullRule.INPUT));
-      }
-    }
     return out;
   }
 
