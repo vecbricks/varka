@@ -663,9 +663,11 @@ final class VarkaDecimalCompiler {
    * an uncapped sum or difference and one capped at 38 digits with its scale kept
    * ({@link #widePair}, {@link #cappedKeepingScale}), a product of two 64-bit values
    * ({@link #wideningProduct}),
-   * and, over any of these, the forms of 2.5 that cannot fail: {@code -x} and {@code abs(x)} by
-   * the words' borrow ({@link #negated}), and the choices and picks word by word under one
-   * condition ({@link #pairChoice}, {@link #pairPick}).
+   * and, over any of these whose validity is its operands', the forms of 2.5 that cannot fail:
+   * {@code -x} and {@code abs(x)} by the words' borrow ({@link #negated}), and the choices and
+   * picks word by word under one condition ({@link #pairChoice}, {@link #pairPick}). A pick over
+   * a sum capped at 38 digits declines, since that sum's validity is its check's and not its
+   * operands' ({@link #valid}).
    * Every other wide form declines naming its row.
    */
   private static Optional<Pair> pair(Expression e, VarkaSlotTable inputs,
@@ -1520,7 +1522,7 @@ final class VarkaDecimalCompiler {
    * exactly, reach {@link #pair} by the default arm. A capped sum at one scale
    * ({@link #cappedKeepingScale}) builds too, its check the pair's; its validity is not its
    * leaves', so {@link #valid} declines the consumers that read it. Everything else declines
-   * naming its row: a product or a lowering cast can overflow.
+   * naming its row: a product whose scale the cap cuts, or a lowering cast, can overflow.
    */
   private static Optional<DecimalType> wideProbe(Expression e, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
