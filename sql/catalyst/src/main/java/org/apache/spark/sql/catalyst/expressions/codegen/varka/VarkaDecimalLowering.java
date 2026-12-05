@@ -86,6 +86,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
  *
  * every operation wrapping, the last term dropped under {@code rightLong}, where {@code y} is a
  * long and its {@code H} zero.
+ *
+ * <p>{@link PairMul}'s four words, form C (`VARKA-362.md` 11.4.3), are the exact 256-bit product
+ * of two pairs by the column sum {@link #columnSum}: each pattern split into 32-bit limbs, each
+ * limb product's halves added into two columns, the signs folded into the upper columns as the
+ * two's complement correction, one carry pass, and each word the low halves of two columns.
  */
 final class VarkaDecimalLowering {
 
@@ -107,7 +112,13 @@ final class VarkaDecimalLowering {
      * limb 1 plus limb 1 times limb 0 before the halves are taken: the dropped carry of
      * `VARKA-363.md` 2.7, the same defect in the constant's multiply.
      */
-    SCALE_COLUMN_ONE_WORD
+    SCALE_COLUMN_ONE_WORD,
+    /**
+     * {@link PairMul}'s column 1 summed in one word, {@code x0 * y1 + x1 * y0} before its halves
+     * are taken: the same defect over 128-bit operands (`VARKA-362.md` 3 item 3), live for every
+     * sign pair there (`results/VARKA-362-planted-carry.txt`).
+     */
+    COLUMN_ONE_ONE_WORD
   }
 
   /** The low limb's mask, {@code 2^32 - 1}. */
@@ -118,6 +129,9 @@ final class VarkaDecimalLowering {
 
   /** The sign bit's position, the count of {@code x >> 63}. */
   private static final WordConst SIGN = new WordConst(63);
+
+  /** Every bit set, the mask of {@code ~v = v ^ -1}. */
+  private static final WordConst ALL_ONES = new WordConst(-1);
 
   /**
    * The lowered outputs and the nodes one product's two words share by construction
@@ -296,18 +310,21 @@ final class VarkaDecimalLowering {
   }
 
   /**
-   * {@code n}'s word as primitive long-lane nodes, every operation wrapping: the network
-   * of {@link #productWord} over the low words, and for word 1 the cross terms added into
-   * its high word (`VARKA-362.md` 11.4.2). The word is null where any of the four operand
-   * words is (11.3 decision 11): a child the word's graph does not reach is ANDed with
-   * zero and ORed in, which changes no bit and joins its validity. A child counts as reached
-   * where it is in the graph at all, so the four words must be strict expressions of the pair's
-   * columns, as the compiler builds them: a null-absorbing node ({@code IfElse}, a coalesce)
-   * over one word and another word would let the second's null go unseen.
+   * {@code n}'s word as primitive long-lane nodes, every operation wrapping: for form N the
+   * network of {@link #productWord} over the low words, and for word 1 the cross terms added into
+   * its high word (`VARKA-362.md` 11.4.2); for form C the column sum of 11.4.3. The word is null
+   * where any of the four operand words is (11.3 decision 11): a child the word's graph does not
+   * reach is ANDed with zero and ORed in, which changes no bit and joins its validity. A child
+   * counts as reached where it is in the graph at all, so the four words must be strict
+   * expressions of the pair's columns, as the compiler builds them: a null-absorbing node
+   * ({@code IfElse}, a coalesce) over one word and another word would let the second's null go
+   * unseen.
    */
   static VarkaVectorIR lower(PairMul n, VarkaEmitOptions options, Set<PlantedFault> faults) {
     VarkaVectorIR word;
-    if (n.word() == 0) {
+    if (n.words() == 4) {
+      word = columnSum(n, faults);
+    } else if (n.word() == 0) {
       word = productWord(options, n.xLo(), n.yLo(), Word.LOW, false, true, true, faults);
     } else {
       word = add(productWord(options, n.xLo(), n.yLo(), Word.HIGH, false, true, true, faults),
@@ -338,6 +355,69 @@ final class VarkaDecimalLowering {
         reach(child, seen);
       }
     }
+  }
+
+  /**
+   * Word {@code n.word()} of form C (`VARKA-362.md` 11.4.3): the operands' patterns split into
+   * 32-bit limbs, four each, or two for a long right; each limb product's low half added to
+   * column {@code i + j} and its high half to column {@code i + j + 1}; the signs folded into the
+   * upper columns, {@code X * Y = Xu * Yu - 2^128 ([X < 0] Yu + [Y < 0] Xu)} modulo
+   * {@code 2^256} for two pairs, the negations {@code ~v + 1} masked by the other operand's sign
+   * word, and {@code X * Y = Xu * Yu - 2^128 [X < 0] Yu - 2^64 [Y < 0] X} for a long right, its
+   * {@code X} sign-extended to 192 bits; the carries propagated once, low to high; and each word
+   * the low halves of two columns. No column passes {@code 2^36}, so none wraps.
+   */
+  private static VarkaVectorIR columnSum(PairMul n, Set<PlantedFault> faults) {
+    VarkaVectorIR[] x = {lowLimb(n.xLo()), highLimb(n.xLo()), lowLimb(n.xHi()), highLimb(n.xHi())};
+    VarkaVectorIR[] y = n.rightLong() ? new VarkaVectorIR[] {lowLimb(n.yLo()), highLimb(n.yLo())}
+        : new VarkaVectorIR[] {lowLimb(n.yLo()), highLimb(n.yLo()), lowLimb(n.yHi()),
+            highLimb(n.yHi())};
+    VarkaVectorIR[] c = new VarkaVectorIR[8];
+    boolean planted = faults.contains(PlantedFault.COLUMN_ONE_ONE_WORD);
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < y.length; j++) {
+        if (planted && i + j == 1) {
+          continue;
+        }
+        VarkaVectorIR p = mul(x[i], y[j]);
+        c[i + j] = plus(c[i + j], lowLimb(p));
+        c[i + j + 1] = plus(c[i + j + 1], highLimb(p));
+      }
+    }
+    if (planted) {
+      VarkaVectorIR s = add(mul(x[0], y[1]), mul(x[1], y[0]));
+      c[1] = plus(c[1], lowLimb(s));
+      c[2] = plus(c[2], highLimb(s));
+    }
+    VarkaVectorIR sx = bit(BitOpKind.SHR, n.xHi(), SIGN);
+    VarkaVectorIR yTop = n.rightLong() ? n.yLo() : n.yHi();
+    VarkaVectorIR sy = bit(BitOpKind.SHR, yTop, SIGN);
+    VarkaVectorIR nxl = bit(BitOpKind.AND, not(n.xLo()), sy);
+    VarkaVectorIR nxh = bit(BitOpKind.AND, not(n.xHi()), sy);
+    VarkaVectorIR nyl = bit(BitOpKind.AND, not(n.yLo()), sx);
+    if (n.rightLong()) {
+      // -2^64 [Y < 0] X from column 2, X over 192 bits; -2^128 [X < 0] Yu from column 4, Yu
+      // over 128 bits; the limbs past each one all ones under its sign word.
+      VarkaVectorIR top = add(bit(BitOpKind.AND, bit(BitOpKind.AND, not(sx), sy), MASK),
+          bit(BitOpKind.AND, sx, MASK));
+      c[2] = sub(plus(c[2], lowLimb(nxl)), sy);
+      c[3] = plus(c[3], highLimb(nxl));
+      c[4] = sub(add(plus(c[4], lowLimb(nxh)), lowLimb(nyl)), sx);
+      c[5] = add(plus(c[5], highLimb(nxh)), highLimb(nyl));
+      c[6] = plus(c[6], top);
+      c[7] = plus(c[7], top);
+    } else {
+      VarkaVectorIR nyh = bit(BitOpKind.AND, not(n.yHi()), sx);
+      c[4] = sub(sub(add(add(c[4], lowLimb(nyl)), lowLimb(nxl)), sx), sy);
+      c[5] = add(add(c[5], highLimb(nyl)), highLimb(nxl));
+      c[6] = add(add(c[6], lowLimb(nyh)), lowLimb(nxh));
+      c[7] = add(add(c[7], highLimb(nyh)), highLimb(nxh));
+    }
+    for (int k = 1; k < 8; k++) {
+      c[k] = add(c[k], highLimb(c[k - 1]));
+    }
+    int w = n.word();
+    return bit(BitOpKind.OR, lowLimb(c[2 * w]), bit(BitOpKind.SHL, c[2 * w + 1], HALF));
   }
 
   /**
@@ -663,6 +743,16 @@ final class VarkaDecimalLowering {
   /** {@code v >>> 32}, a value's high 32-bit limb. */
   private static VarkaVectorIR highLimb(VarkaVectorIR v) {
     return bit(BitOpKind.USHR, v, HALF);
+  }
+
+  /** {@code ~v}, every bit flipped. */
+  private static VarkaVectorIR not(VarkaVectorIR v) {
+    return bit(BitOpKind.XOR, v, ALL_ONES);
+  }
+
+  /** {@code sum + v}, or {@code v} where the column holds nothing yet. */
+  private static VarkaVectorIR plus(VarkaVectorIR sum, VarkaVectorIR v) {
+    return sum == null ? v : add(sum, v);
   }
 
   private static VarkaVectorIR mul(VarkaVectorIR left, VarkaVectorIR right) {

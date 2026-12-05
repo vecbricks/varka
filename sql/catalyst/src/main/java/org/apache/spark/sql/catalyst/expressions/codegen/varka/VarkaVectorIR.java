@@ -1818,8 +1818,8 @@ public sealed interface VarkaVectorIR
    * with {@code hi} signed and {@code lo} read unsigned (`VARKA-362.md` 2.2). {@code words} is
    * the product's width in words: 2 is form N, the product modulo {@code 2^128}, which is the
    * product itself where it fits 128 bits, as the compiler's shortcut guarantees; word 0 is its
-   * low 64 bits and word 1 its high 64 bits, signed. Form C, the four-word column sum, is part
-   * 362b1's.
+   * low 64 bits and word 1 its high 64 bits, signed. 4 is form C, the exact 256-bit column sum
+   * (`VARKA-362.md` 11.4.3), whose word 0 is the product's low 64 bits, signed upward by word.
    *
    * <p>{@code rightLong} says {@code y} is a 64-bit value and {@code yHi} its sign extension, so
    * the product is 128 by 64: the term of {@code y}'s high part is zero and dropped. The caller
@@ -1829,9 +1829,10 @@ public sealed interface VarkaVectorIR
    * in the shape. Java has no vector multiply-high, so the node is a composite, as
    * {@link WideMul} is: {@code VarkaDecimalLowering} lowers it before the analysis to
    * {@link WideMul}'s network over the low words and the cross terms' long products, and the
-   * words of one product share that network as nodes equal by value. The reference answers the
-   * words of the {@code BigInteger} product modulo {@code 2^128}. Null where any of its four
-   * operand words is null, whether the word reads it or not; it never overflows.
+   * words of one product share that network as nodes equal by value. Form C lowers to the column
+   * sum instead. The reference answers the {@code BigInteger} product's words modulo
+   * {@code 2^128} for form N and {@code 2^256} for form C. Null where any of its four operand
+   * words is null, whether the word reads it or not; it never overflows.
    */
   record PairMul(VarkaVectorIR xLo, VarkaVectorIR xHi, VarkaVectorIR yLo, VarkaVectorIR yHi,
       int words, int word, boolean rightLong, int hash) implements VarkaVectorIR {
@@ -1842,9 +1843,9 @@ public sealed interface VarkaVectorIR
               + w.laneType());
         }
       }
-      if (words != 2) {
-        throw VarkaErrors.illegalArgument("a pair product has two words, form N; form C is part "
-            + "362b1's, not " + words);
+      if (words != 2 && words != 4) {
+        throw VarkaErrors.illegalArgument("a pair product has two words, form N, or four, form "
+            + "C, not " + words);
       }
       if (word < 0 || word >= words) {
         throw VarkaErrors.illegalArgument("a pair product of " + words + " words has no word "

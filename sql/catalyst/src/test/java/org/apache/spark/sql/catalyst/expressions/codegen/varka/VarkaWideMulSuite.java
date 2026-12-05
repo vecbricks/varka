@@ -379,6 +379,46 @@ public final class VarkaWideMulSuite {
   }
 
   @Test
+  @DisplayName("the planted middle column fails a column product at a witness of each sign class")
+  void plantedMiddleColumnFailsColumnProducts() {
+    // The witnesses of results/VARKA-361-planted-carry.txt (VARKA-361.md 11.3 decision 8): one
+    // with a negative operand, one with two, and the row text's -(10^18 - 1) squared, which the
+    // planted order answers right and so cannot detect it.
+    long[][] draws = {
+        {818970913745787777L, -37375742756067484L},
+        {-122646352919130545L, -34701017952321210L},
+        {-999999999999999999L, -999999999999999999L}};
+    boolean[] caughtByPlant = {true, true, false};
+    var faults = Set.of(PlantedFault.MIDDLE_COLUMN_ONE_WORD);
+    List<VarkaVectorIR> roots = List.of(columns(Word.LOW), columns(Word.HIGH));
+    VarkaVectorIR plantedHigh = VarkaDecimalLowering.lower(columns(Word.HIGH),
+        VarkaMatrixRuns.BASE, faults);
+    String name = "org.apache.spark.sql.varka.execution.VarkaPlantedColumnWideMul";
+    byte[] bytes = VarkaLoopEmitter.emitPlantedForTest(name, roots, 2, 0, at(4), faults);
+    var e = VarkaEmitterFixtures.emit(roots, 2, 0, at(4));
+    for (int i = 0; i < draws.length; i++) {
+      long[] pair = draws[i];
+      String what = pair[0] + " * " + pair[1];
+      long want = exact(pair[0], pair[1], Word.HIGH);
+      assertEquals(caughtByPlant[i], eval2(plantedHigh, pair[0], pair[1]) != want,
+          () -> "the planted order at " + what);
+      // The kernel emitted with the fault fails the cross-check the default one passes, at the
+      // two witnesses and not at the square.
+      var batch = new VarkaKernelChecks.LongBatch(1, new boolean[2][1],
+          new long[][] {{pair[0]}, {pair[1]}}, false);
+      if (caughtByPlant[i]) {
+        assertThrows(IllegalStateException.class, () -> VarkaKernelChecks.runAndCompareLong(
+            "planted", name, bytes, roots, 2, new long[0], batch, false, null), what);
+      } else {
+        assertTrue(VarkaKernelChecks.runAndCompareLong("planted", name, bytes, roots, 2,
+            new long[0], batch, false, null), what);
+      }
+      assertTrue(VarkaKernelChecks.runAndCompareLong("default", e.className(), e.bytes(), roots,
+          2, new long[0], batch, false, null), "default at " + what);
+    }
+  }
+
+  @Test
   @DisplayName("both words of a column product fuse at every width, length and body")
   void columnKernelsAgreeWithTheReference() {
     List<VarkaVectorIR> roots = List.of(columns(Word.LOW), columns(Word.HIGH));
