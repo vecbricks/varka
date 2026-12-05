@@ -866,6 +866,42 @@ Built on 360b2's commit, as 11.2 allows the lead, so its counted size is read ag
   words as Java longs fires exactly outside `+-(10^38 - 1)`, and with `GE` for `GT` it fires on
   the bound itself (`sat`).
 
+### Section 10.10: 360c1, the sync onto master and the two class-K rows (5 December 2026)
+
+Synced by merging `origin/master` at `93c38845408` into `varka-360c1-capped-sum-m` (merge
+`b5d56057326`), which brings #1957, #1960, #1962, #1963, #1964 and #1941 since the branch was
+cut. Master's newer shape wins each conflict; this part's capped-sum form is re-expressed on it:
+
+- `VarkaDecimalCompiler.java`: master's widening product (`pairWidening`, `wideningProduct`,
+  #1960) is kept beside this part's `cappedKeepingScale` in `wideReason`,
+  `wideArithmeticBelow` (now `uncappedSum || cappedKeepingScale || pairWidening`) and `pair`'s
+  javadoc; the product sentence of the class javadoc is master's refined one and the sum
+  sentence is this part's. The auto-merge had kept master's `DataType` first-column shape in
+  the pair suite while this part's helpers still took `DecimalType`; `answers`, `runCondition`
+  and `run` follow master, and the class-K overflow fixtures use master's `value(...)` in
+  place of the branch's dropped `decimal(...)`.
+- `VarkaDecimalBaselineBenchmark.java`: master's product text and this part's capped-sum text
+  are both kept, and `x38s2 + y38s2` as a value takes `fused` (class K fuses).
+- `PLAN.md`: master's row 719 (**Started**, built on `varka-719-harness-pair`) and row 721 are
+  taken over this branch's filed row 719. `VARKA-719.md` is master's built plan, not this
+  branch's proposal. `census_curated.txt`: master's product rows and this part's 360c1 clause
+  on `+`, `-`, `try_add` and `try_subtract`.
+
+`dev/varka_regen_generated.sh --all` moved, besides the merge's own files:
+`docs/sql-varka.md` (dec rows 148 to 159, proof 59 to 70, rendered 38 to 40),
+`emitted_bytes.json` (`option_arms` digests only; no shape's bytes moved) and
+`results/VARKA-612-refused.txt` (54 of 611 to 56 of 613 value rows, the two class-K rows added).
+`VARKA_PROOFS_REGEN=true` left `decimal128.smt2` unchanged.
+
+**The two class-K rows now pass**, which is what the sync buys: #1941's harness reads a wide
+decimal's input as its two words, so `VarkaCoverageHarnessSuite`'s `d38 - d38b < d38` and
+`d38 + d38b` `domains()` cases answer. The suite ran 3,098 tests with 0 failures under the
+defaults, under `cse=false` and under `lanesOverride=4`. The part's own suites pass too:
+`catalyst/testOnly`'s command `Passed: Total 451, Failed 0` (VarkaDecimalPairSuite 36),
+`sql/testOnly`'s `597` tests with 0 failures, the AVX2 `VarkaDecimalPairSuite` `Total 36,
+Failed 0`, `decimal128.smt2` holds under Z3 (244 checks, 2.20 s) and cvc5 (244, 1.45 s), and
+`dev/varka_census.py --check` exits 0.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New section, written on 28 November 2026 by a planner that built nothing. Sections 0 to 10 above
