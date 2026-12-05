@@ -67,3 +67,32 @@ the entries that claim locality name where the emitter reads them only for a nod
 ## 6. Sequencing
 
 One change: the table, its conformance test, and the row. Row 720's step 2 follows it.
+
+## 9. Outcome
+
+Built on `varka-721-option-class` (5 December 2026).
+
+- `sql/varka/matrix/option-classes.tsv` holds one row per option of `VarkaEmitOption.TABLE`,
+  in the registry's order, with its scope (`local` or `global`), the family and IR node
+  kind(s) that make it local, the accessor or method whose call sites consume it, the
+  main-source reader files, and the reason. A consumer reads the same file the test holds,
+  which is what row 720's step 2 needs.
+- The rule applied: an option is local when the emitter reads it only in one expression
+  family's lowering, for a node kind only that family builds, so a change in another family
+  cannot reach it; global otherwise. An option no code reads is global, because an uncertain
+  option is global.
+- Seven options are local: `truncDate`, `floorMod7`, `neriSchneiderMonth` and `julianMap`
+  of the chrono lowering, and `mathPortSinh`, `mathPortCosh` and `mathPortTanh`. Sixty are
+  global. The exemplar is `wideConversionForm`: its only readers are in
+  `VarkaConversionLowering`, but `ConvertLane` is built by `VarkaFloatingCompiler` and
+  `VarkaDecimalCastCompiler`, which do not name it, so #1898's decimal cast defect reached
+  it without a reference. `division` and `mulHiDivide` are global on the same evidence:
+  `ConstDivide` is built by the rounding, node and interval compilers as well.
+- `VarkaEmitOptionClassSuite` checks the file against the registry (one row per option, in
+  order) and against the source: each row's reader files are exactly the main-source files
+  containing its read, a local row's readers are all in its family, every builder of its
+  node kind is in that family, and a row that says nothing reads its option is checked
+  against the source. Removing a row fails the registry test; the builder check fails a
+  `wideConversionForm` row rewritten as local. The suite is configuration-independent and
+  `dev/varka_matrix.sh` leaves it out of the matrix (`EXCLUDED`); the gate runs it.
+
