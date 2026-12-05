@@ -574,7 +574,7 @@ is not on master. A part that lands a branch's code brings that branch's paragra
    product reads 142.9 ns a row there against 5.4 at 256 bits (the two runner files). 11.3
    decision 8.
 6. **2.6 and 10.5 of the branch, the height.** The cap is an option now (`maxChainDepth`, rows
-   620 and 629), 16 on the long lane today; row 697 (#1798, open) makes it 64 for a tree of the
+   620 and 629), 16 on the long lane today; row 697 (#1798, merged as `2a503c6da45`) makes it 64 for a tree of the
    long lane alone at 256 bits and wider. Form C's top word is 22 levels and the checked product
    30 (11.4.5), so parts 362b2 on need row 697 merged; nothing else in the row does.
 7. **6, "None alone".** The census has a mark for a cell fused in part, `dec^`. Part 362a2 sets
@@ -781,7 +781,7 @@ here and there differ, that table holds. What this row takes, with the part that
 | `TWO_LANE_WIDE_REASON` | 360b2, unless 597b merged first (`VARKA-360.md` 11.7's two-lane rule); 597b removes it | the two-lane decline of each new arm |
 | `decimalOverflow(Object evalMode)`, `outside38(lo, hi, sink)`, `guardedPair(over, lo, hi, mode, type)` | 360c1 | the checked product's mode and guard (362b2) |
 | `longValued`, `pairWidening`, `wideningProduct` | 361a | `ProductForm.WIDENING` is exactly `pairWidening`; the shortcut reads `longValued` |
-| `VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH` (64) | row 697, pull request #1798, branch `varka-long-lane-chain-cap`, not merged | 362b2: the checked product is 29 or 30 levels |
+| `VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH` (64) | row 697, pull request #1798, branch `varka-long-lane-chain-cap`, merged as `2a503c6da45` | 362b2: the checked product is 29 or 30 levels |
 
 The three waiting branches of row 360 are merged by the lead before any part here starts; no
 part starts from one, and each part's B0 greps the names on master. Row 361 lands before this
