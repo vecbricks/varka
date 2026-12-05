@@ -39,7 +39,10 @@ read, a type claimed as fused for a class that takes no operand of that type in 
 i > 0` supports a date claim for Year and no int one; VARKA-328), and a cast pair the compiler
 fuses that no row casts, or one a row casts that it does not fuse. Which casts fuse is not
 curated: VarkaCastMatrixSuite asks the compiler and writes m8/casts_fused.tsv, from which
-casts.tsv's fused_today is derived (VARKA-486). A type marked `~` is fused only
+casts.tsv's fused_today is derived (VARKA-486). Both the cast matrix and the coverage table
+compile at emit level 2, an x86 session's (VarkaMatrixRuns.CREDIT, VARKA-343 part 343L), so a
+fused cell or row means fused on an x86 host at that level; the unknown level still declines a
+BIGINT conversion to a floating type. A type marked `~` is fused only
 over a derived operand, and its note must quote the coverage row that shows it. A type marked
 `^` is fused in part: one band or one form of it fuses (DECIMAL at one scale, say, while two
 scales wait for a rescale), which a coverage row must show, but it is not counted as fused. It
@@ -184,6 +187,9 @@ NAME_EXCLUSIONS = {
     "timestamp_millis": LTZ,
     "timestamp_micros": LTZ,
     "timestamp_nanos": LTZ,
+    # unix_seconds, unix_millis and unix_micros take AnyTimestampType and the nanosecond types
+    # (TimestampToLongBase), so their NTZ half is not LTZ's decision: row 667 opens it after row
+    # 654's part b, and rows 661 and 675 the nanosecond types (plans/m9/VARKA-654.md).
     "unix_seconds": LTZ,
     "unix_millis": LTZ,
     "unix_micros": LTZ,
@@ -202,6 +208,7 @@ NAME_EXCLUSIONS = {
     "sha1": STRING,
     "sha2": STRING,
     "xxh3_64": "BINARY input: outside the type set",
+    "farm_fingerprint": "BINARY input: outside the type set",
     "xxh3_128": "BINARY input or output: outside the type set",
     # conversion
     "timestamp": LTZ,
@@ -419,6 +426,7 @@ VIA = {
     "time_from_millis": "TimeFromMillis",
     "time_from_micros": "TimeFromMicros",
     "make_timestamp_ntz": "MakeTimestampNTZ",
+    "time_bucket": "TimeBucket",
 }
 
 
@@ -480,6 +488,39 @@ def build():
 
 
 def row(section, name, cls, types, result, fused, need, rows, note, cov, errors, probe):
+    """One census entry's row, each claim rule it breaks appended to `errors`.
+
+    Each rule is shown failing on a planted claim (VARKA-504), against a coverage index whose one
+    row is `year(d) = 2021`, a Year node over a date operand. The first claim is the true one, so
+    a rule that reported everything would show here too.
+
+    >>> cov = {"Year": {"date"}, "#sql": {"year(d) = 2021": {"Year"}}}
+    >>> def claim(types, fused, need, note=""):
+    ...     errors = []
+    ...     row("datetimeExpressions", "year", "Year", types, "int", fused, need, "", note, cov,
+    ...         errors, {})
+    ...     return errors
+    >>> claim("date", "date", "done")
+    []
+    >>> claim("date", "date,int", "plumbing")  # a fused type the entry does not admit
+    ['year: fused type int is not among its types', \
+'year: no coverage row has a Year node over a int operand']
+    >>> claim("date,int", "date,int", "done")  # a claim no coverage row shows
+    ['year: no coverage row has a Year node over a int operand']
+    >>> claim("date,int", "date,int~", "done")  # a derived claim that quotes no row
+    ['year: a ~ claim must quote a coverage row naming its class']
+    >>> claim("date,int", "date,int~", "done", "as in `year(d) = 2021`")
+    []
+    >>> claim("date", "date,date^", "done")  # fused and fused in part at once
+    ['year: type date is both fused and fused in part']
+    >>> claim("date", "int^", "plumbing")  # fused in part outside the entry's types
+    ['year: type int fused in part is not among its types', \
+'year: no coverage row has a Year node over a int operand']
+    >>> claim("date", "date", "plumbing")  # a need that the fused types contradict
+    ["year: need plumbing disagrees with fused ['date'] of ['date']"]
+    >>> claim("date", "", "unplanned")  # a need the census does not know
+    ["year: unknown need 'unplanned'"]
+    """
     if (name in CAST_ALIASES) != (types == "legal") and section != "implicit":
         errors.append(f"{name}: a cast alias, and only one, takes its sources from legal()")
     if types == "legal":
@@ -577,6 +618,53 @@ def render(out):
     return render_rows(HEADER, out)
 
 
+def decimal_representations():
+    """The representations of `dec` each Catalyst class has a coverage row for: "long" where a row
+    reads a column of precision 18 or less, "pair" where it reads one above (the lane pair).
+    The census holds one `dec` type, so this is read off the columns a row names: a row that reads
+    both counts for both, which over-credits the pair by the rows that mix them."""
+    data = json.loads(read(COVERAGE))
+    precision = {}
+    for name, sql_type in data["columns"].items():
+        m = re.match(r"decimal\((\d+)", sql_type)
+        if m:
+            precision[name] = int(m.group(1))
+    reps = collections.defaultdict(set)
+    for row in data["expressions"]:
+        read_cols = {
+            p
+            for n, p in precision.items()
+            if re.search(
+                r"(?<![A-Za-z0-9_])" + re.escape(n) + r"(?![A-Za-z0-9_])", row["executable"]
+            )
+        }
+        if not read_cols:
+            continue
+        found = {"long" if p <= 18 else "pair" for p in read_cols}
+        for operand in row["operands"]:
+            cls, t = operand.split(":")
+            if t == "dec":
+                reps[cls] |= found
+    return reps
+
+
+def decimal_representation_lines(scoped):
+    """The summary lines that split the `dec` entries by the band of the coverage rows that
+    exercise them: an entry counts for a band when a coverage row of one of the classes its claim
+    is checked against (`check_cls_of`) reads a decimal column of that band. This is evidence of
+    coverage, not of fusion: the census holds one `dec` type, so a fused claim does not say which
+    representation it covers, and a row that reads both bands credits both."""
+    reps = decimal_representations()
+    admitted = [r for r in scoped if "dec" in r[5].split(",")]
+    lines = ["decimal entries with a coverage row that reads a decimal column of the band:"]
+    for rep, label in (("long", "up to 18, an unscaled long"), ("pair", "above 18, a lane pair")):
+        n = sum(
+            1 for r in admitted if any(rep in reps.get(c, set()) for c in check_cls_of(r[0], r[1]))
+        )
+        lines.append(f"  {label:28s} {n:4d} / {len(admitted)}")
+    return lines
+
+
 def pair_counts(scoped):
     """The (entry, type) pairs of the in-scope rows, per type: (admitted, fused today), each a
     Counter. The summary's "pairs by type" and the support table's by-type columns read this."""
@@ -618,6 +706,7 @@ def summary(out):
     for t in ORDER:
         tag = "new" if t in NEW else "existing"
         lines.append(f"  {t:7s} {tag:8s} {per_type_fused.get(t, 0):4d} / {per_type.get(t, 0)}")
+    lines.extend(decimal_representation_lines(scoped))
     full = [r for r in scoped if r[9] == "done"]
     lines.append(f"entries fused for every admitted type: {len(full)}")
     some = [r for r in scoped if r[7]]
@@ -734,23 +823,23 @@ def cast_kind(src, dst):
     if src == "dec" and dst in INTEGRAL:
         return (
             "truncation",
-            "toward zero; LEGACY exact, keeping the low bits; ANSI and TRY range-check by the"
-            " exact rule up to precision 18 (Decimal.roundToNumeric over a long-backed value, as"
-            " every SQL read of the Arrow cache and Varka's row views hand it; row 365) and by"
-            " the double rule above it (a BigDecimal-backed value)",
+            "toward zero; LEGACY exact, keeping the low bits; ANSI and TRY range-check the"
+            " truncated value exactly at every precision (Decimal.roundToNumeric, over a"
+            " long-backed and a BigDecimal-backed value alike)",
         )
     if src == "dec" and dst == "double":
         return (
             "rounding",
-            "BigDecimal.doubleValue: one division under the JDK's guard (scale 0, or (long)(double)"
-            " u == u with 0 < s <= 22, Long.MAX_VALUE excluded); the exact arm (366) for the rest",
+            "BigDecimal.doubleValue: at scale 0 one conversion of the unscaled long, and at scale"
+            " 1 or more one division of two exact doubles up to precision 15; the exact arm (366)"
+            " past 15",
         )
     if src == "dec" and dst == "float":
         return (
             "rounding",
-            "BigDecimal.floatValue, rounded once: (long)(float) u == u and s <= 10 divided in"
-            " float, never the double quotient narrowed; round-to-odd or the exact arm (366)"
-            " past it",
+            "BigDecimal.floatValue: at scale 0 one conversion of the unscaled long, and at scale"
+            " 1 or more the exact double quotient narrowed once up to precision 7; round-to-odd"
+            " or the exact arm (366) past 7",
         )
     if src in MANTISSA and dst == "dec":
         return (
@@ -821,18 +910,9 @@ def cast_proof(src, dst):
     """How a pair is proven: exhaustion where the source has at most 32 bits; SMT for an integer
     rule over a 64-bit source; sampled regions and the fuzzer for a double source and for a
     64-bit source rounding to a floating type, which floating-point theory does not decide in
-    useful time (VARKA-241.md). A decimal to INT, SMALLINT or TINYINT is mixed: LEGACY's low bits
-    and the ANSI and TRY range check up to precision 18 are integer rules, the double rule above
-    it is not (the owner's decision of 1 November 2026 that Varka follows vanilla Spark, whose
-    every SQL read of the Arrow cache gives the exact rule below precision 19; VARKA-365.md 11)."""
+    useful time (VARKA-241.md)."""
     if src in ("bool", "byte", "short", "int", "date", "ym", "float"):
         return "exhaustion"
-    if src == "dec" and dst in ("byte", "short", "int"):
-        return (
-            "mixed: SMT (dev/varka_prove.sh) for LEGACY's low bits and the exact ANSI and TRY"
-            " range check up to precision 18, sampled regions and the fuzzer for the double rule"
-            " above it"
-        )
     if src in ("bigint", "dt", "time", "ntz", "dec") and dst not in ("float", "double"):
         return "SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer"
     return "sampled regions and the fuzzer"
@@ -846,7 +926,7 @@ def cast_rows(src, dst):
         return "103"
     if "dec" in lanes:
         if dst in ("byte", "short", "int"):
-            return "350,364,365"
+            return "350,364"
         if dst in ("float", "double"):
             return "350,364,366"
         if src in ("float", "double"):
@@ -879,8 +959,8 @@ FUSED_MODES = ["legacy", "ansi", "try"]
 # the coverage row that shows it. The probe must say the pair declines; one that starts to fuse
 # bare leaves this list.
 CONTEXT_CASTS = {
-    ("int", "dt"): "only as date_add's offset: d + CAST(i AS INTERVAL DAY)",
-    ("dec", "dec"): "only a comparison's operand widened at one scale: d9 < d18, d9 = 0.42",
+    # Empty since VARKA-332 (#1858) fused CAST(int AS INTERVAL DAY) bare and VARKA-360 (360b2) the
+    # decimal rescale; a pair that fuses only inside another operator goes here again.
 }
 
 # The pairs that fuse only from a form the coverage table has no column of, so that no row over
@@ -1046,6 +1126,87 @@ def cast_errors(cov, probe):
         if (src, dst) not in probe:
             errors.append(f"cast {src} to {dst} is in UNSHOWN_CASTS and the probe never emits it")
     return errors
+
+
+# The verdicts of Spark's cast suites run under Varka, per suite, form pair and mode, written by
+# the VarkaCastWithAnsiOffSuite, VarkaCastWithAnsiOnSuite and VarkaTryCastSuite subclasses
+# (VARKA-368): a second witness beside the matrix, over the forms Spark's own tests reach.
+CASTS_SUITES = "sql/varka/plans/m8/casts_suites.tsv"
+
+
+def casts_suites(root=ROOT):
+    """The record's lines as (suite, from, to, from_type, to_type, mode, verdict, reason), or
+    none when the file is absent."""
+    path = os.path.join(root, CASTS_SUITES)
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [tuple(line.split("\t")) for line in f.read().splitlines()[1:] if line]
+
+
+def fused_forms(root=ROOT):
+    """casts_fused.tsv's answer per (from_type, to_type, mode): fused, declined or illegal."""
+    out = {}
+    with open(os.path.join(root, CASTS_FUSED), encoding="utf-8") as f:
+        for line in f.read().splitlines()[1:]:
+            _, _, src, dst, *answers = line.split("\t")
+            for mode, answer in zip(FUSED_MODES, answers):
+                out[(src, dst, mode)] = answer
+    return out
+
+
+def suites_errors(lines, forms, probe):
+    """The suites' record against the matrix (VARKA-368 2.7). A form casts_fused.tsv calls fused
+    in a mode, which the suites exercise bare in that mode, is fused there in the record; and a
+    pair whose every form fuses in a mode ("all" in casts.tsv's fused_forms) has no form, inside
+    the matrix or outside it, that the suites find declined in that mode. A cast of a form to
+    itself is not held to the pair's claim: the analyzer removes it before a cast exists, so the
+    matrix never asks about it. Returns (errors, warnings); a warning is a form the suites find
+    fused that the matrix calls declined, which can only mean the two compiled different
+    expressions.
+
+    >>> forms = {("INT", "BIGINT", "ansi"): "fused", ("INT", "SMALLINT", "ansi"): "declined"}
+    >>> probe = {("int", "bigint"): ({"ansi": 1}, {"ansi": 1})}
+    >>> def line(f, t, v):
+    ...     return ("S", "int", "bigint", f, t, "ansi", v, "" if v == "fused" else "why")
+    >>> e, w = suites_errors([line("INT", "BIGINT", "declined")], forms, probe)
+    >>> e[0].startswith("S: CAST(INT AS BIGINT) in ansi is fused in casts_fused.tsv"), w
+    (True, [])
+    >>> e, w = suites_errors([line("INT", "INTx", "declined")], forms, probe)
+    >>> "every form of int to bigint fuses in ansi: why" in e[0]
+    True
+    >>> suites_errors([line("INT", "INT", "declined")], forms, probe)
+    ([], [])
+    >>> suites_errors([line("INT", "SMALLINT", "fused")], forms, probe)[1][0].endswith("tsv")
+    True
+    """
+    errors, warnings = [], []
+    for suite, src, dst, src_type, dst_type, mode, verdict, reason in lines:
+        cast = f"{suite}: CAST({src_type} AS {dst_type}) in {mode}"
+        matrix = forms.get((src_type, dst_type, mode))
+        if verdict != "fused" and matrix == "fused":
+            errors.append(
+                f"{cast} is fused in casts_fused.tsv, and the suites find it {verdict}: " + reason
+            )
+        elif verdict == "fused" and matrix == "declined":
+            warnings.append(f"{cast} is fused in the suites and declined in casts_fused.tsv")
+        elif (
+            verdict != "fused"
+            and matrix is None
+            and src_type != dst_type
+            and "-"
+            not in (
+                src,
+                dst,
+            )
+        ):
+            modes, claim = fused_cells(probe, src, dst)
+            if claim == "all" and mode.upper() in modes.split(","):
+                errors.append(
+                    f"{cast} is {verdict} in the suites, and every form of {src} to "
+                    f"{dst} fuses in {mode}: {reason}"
+                )
+    return errors, warnings
 
 
 CAST_HEADER = ["from", "to", "legacy", "ansi", "try", "kind", "semantics", "proof"]
@@ -1331,7 +1492,8 @@ def math_rows(scoped):
     groups = {}
     for r in scoped:
         if r[9] == "ulp":
-            key = ", ".join(x for x in r[10].split(",") if x and x != CONTRACT_ROW)
+            rows_of = (x for x in r[10].split(",") if x and x != CONTRACT_ROW)
+            key = ", ".join(sorted(rows_of, key=row_key))
             groups.setdefault(key, []).append(r)
     out = []
     for key, rows in sorted(groups.items(), key=lambda kv: row_key(kv[0])):
@@ -1378,15 +1540,17 @@ def cast_cell(probe, shown, src, dst, mode):
     `fused`, `declined` or `k of n` forms.
 
     >>> probe = {("dt", "dt"): ({"ansi": 2}, {"ansi": 1}), ("date", "int"): ({"legacy": 1}, {}),
-    ...          ("dec", "dec"): ({"ansi": 2, "try": 2}, {"ansi": 0, "try": 0})}
-    >>> shown = {("dec", "dec", "ansi")}
+    ...          ("int", "dt"): ({"ansi": 2, "try": 2}, {"ansi": 0, "try": 0})}
+    >>> shown = {("int", "dt", "ansi")}
+    >>> CONTEXT_CASTS[("int", "dt")] = "a context-only pair, for this example"
     >>> [cast_cell(probe, shown, *p) for p in [("dt", "dt", "ansi"), ("date", "int", "legacy")]]
     ['1 of 2', 'declined']
     >>> [cast_cell(probe, shown, "date", "int", m) for m in ("ansi", "try")]
     ['', '']
-    >>> [cast_cell(probe, shown, *p) for p in [("int", "int", "try"), ("dec", "dec", "ansi"),
-    ...                                        ("dec", "dec", "try")]]
+    >>> [cast_cell(probe, shown, *p) for p in [("int", "int", "try"), ("int", "dt", "ansi"),
+    ...                                        ("int", "dt", "try")]]
     ['=', 'context', 'declined']
+    >>> del CONTEXT_CASTS[("int", "dt")]
     >>> cast_cell({}, shown, "int", "bigint", "ansi")
     Traceback (most recent call last):
     SystemExit: census: cast int to bigint is legal under ansi and the probe has no form of it
@@ -1436,6 +1600,12 @@ def support_block(out, cov, probe, forms):
         f" compiler's cast probe (`{CASTS_FUSED}`) and `{COVERAGE}`; regenerate it with"
         f" `{REGEN}`, and `{REGEN} --check` fails while it is stale.\n",
         "#### By type\n",
+        "A form is *fused* where the compiler fuses it at emit level 2, the level an x86 session"
+        " without AVX512DQ resolves to; level 3 converts in one instruction what level 2"
+        " converts by exact forms. A session whose level is unknown (another architecture, an"
+        " unread CPU feature list, or a 64-bit species under 256 bits without AVX512DQ) declines"
+        " a BIGINT conversion to FLOAT or DOUBLE unless it names a level with"
+        " `spark.sql.codegen.varka.emit.useAVX`. "
         "An entry is a function or operator of the census; a type counts *fused* for it only"
         " when every form of the entry over that type fuses, and *in part* when some form does."
         " *Left, by need* is the rest by what fusing it takes (`plumbing`, a compiler arm and IR on"
@@ -1462,8 +1632,9 @@ def support_block(out, cov, probe, forms):
             [":---"] + ["---:"] * 4 + [":---", ":---"],
         ),
         "#### Math functions\n",
-        "The functions whose fused form could depart from Spark's answer, by the plan row that"
-        " fuses them: what each returns by default, and the bound it computes to with"
+        "The math functions that do not fuse yet, by the plan row that fuses them (the ones"
+        " that fuse today are named above and compute Spark's answer exactly): what each will"
+        " return by default once fused, and the bound it will compute to with"
         " `spark.sql.codegen.varka.math.ulpContract.enabled` true, which the host library's"
         f" contract (row {CONTRACT_ROW}) states.\n",
         table(
@@ -1478,7 +1649,7 @@ def support_block(out, cov, probe, forms):
         " coverage row (compiled under ANSI) shows, and"
         " otherwise how many of the probe's forms (interval unit pairs, decimal precisions and"
         " scales) fuse. LEGACY is the mode with `spark.sql.ansi.enabled` false, ANSI with it true,"
-        " and TRY is `try_cast`.\n",
+        " and TRY is `try_cast`. A fused cell is fused on an x86 host at emit level 2, as above.\n",
         cast_tables(probe, coverage_index()["#casts"], forms),
     ]
     return "\n".join(parts)
@@ -1584,7 +1755,14 @@ def main():
         if failed or args.self_test:
             return 1 if failed else 0
     out, errors = build()
+    # A census that read no registry or no curated row would agree with an empty committed file.
+    if not any(r[3] == "in" for r in out):
+        errors.append("no entry is in scope: the census read nothing")
     errors += cast_errors(coverage_index(), casts_fused())
+    suite_errors, suite_warnings = suites_errors(casts_suites(), fused_forms(), casts_fused())
+    errors += suite_errors
+    for w in suite_warnings:
+        print("census: warning: " + w, file=sys.stderr)
     errors += conformance_errors()
     if errors:
         for e in errors:

@@ -146,6 +146,7 @@ public final class VarkaWordCensus {
       case DecimalColumn c -> new In(c.ordinal());
       case VarkaVectorIR.DecimalWord c -> new In(c.ordinal());
       case LiteralSlot l -> CONSTANT;
+      case VarkaVectorIR.WordConst w -> CONSTANT;
       case AddDays x -> andW(pure(x.days(), coalesce, absorb), pure(x.offset(), coalesce, absorb),
           absorb);
       case SubDays x -> andW(pure(x.days(), coalesce, absorb), pure(x.offset(), coalesce, absorb),
@@ -161,8 +162,33 @@ public final class VarkaWordCensus {
       case BitOp x -> andW(pure(x.left(), coalesce, absorb), pure(x.right(), coalesce, absorb),
           absorb);
       case BitCount x -> pure(x.child(), coalesce, absorb);
+      case VarkaVectorIR.WideMul x -> andW(pure(x.left(), coalesce, absorb),
+          pure(x.right(), coalesce, absorb), absorb);
+      case VarkaVectorIR.ScaleDown x -> {
+        var w = pure(x.magnitude().get(0), coalesce, absorb);
+        for (int i = 1; i < x.magnitude().size(); i++) {
+          w = andW(w, pure(x.magnitude().get(i), coalesce, absorb), absorb);
+        }
+        yield w;
+      }
+      case VarkaVectorIR.PairMul x -> andW(
+          andW(pure(x.xLo(), coalesce, absorb), pure(x.xHi(), coalesce, absorb), absorb),
+          andW(pure(x.yLo(), coalesce, absorb), pure(x.yHi(), coalesce, absorb), absorb), absorb);
       case MathUnary x -> pure(x.child(), coalesce, absorb);
+      case Fma x -> andW(andW(pure(x.a(), coalesce, absorb), pure(x.b(), coalesce, absorb),
+          absorb), pure(x.c(), coalesce, absorb), absorb);
+      case FloatRemainder x -> andW(pure(x.dividend(), coalesce, absorb),
+          pure(x.divisor(), coalesce, absorb), absorb);
+      case MathBinary x -> andW(pure(x.left(), coalesce, absorb),
+          pure(x.right(), coalesce, absorb), absorb);
+      // The finish's word is its vector's.
+      case MathFinish x -> pure(x.vector(), coalesce, absorb);
       case RoundToIntegral x -> pure(x.child(), coalesce, absorb);
+      case RoundToScale x -> pure(x.child(), coalesce, absorb);
+      case CanonicalFloat x -> pure(x.child(), coalesce, absorb);
+      case CanonicalBits x -> pure(x.child(), coalesce, absorb);
+      // A hash step skips a null word: its validity is its seed's.
+      case HashStep x -> pure(x.seed(), coalesce, absorb);
       case Greatest x -> orW(pure(x.left(), coalesce, absorb), pure(x.right(), coalesce, absorb),
           absorb);
       case Least x -> orW(pure(x.left(), coalesce, absorb), pure(x.right(), coalesce, absorb),
@@ -185,7 +211,8 @@ public final class VarkaWordCensus {
           : null;
       case MakeDate _, IntArith _, IntNeg _, ConstDivide _, BoundedDivide _, Cond _,
           CondValue _, VarkaVectorIR.NullValue _, BoolOutput _, GuardedDay _, GuardedRange _,
-          WidenLane _, NarrowLane _, ConvertLane _, WidenDecimal _ -> null;
+          WidenLane _, NarrowLane _, ConvertLane _, ReinterpretLane _, WidenDecimal _,
+          VarkaVectorIR.InterleaveDecimal _ -> null;
     };
   }
 

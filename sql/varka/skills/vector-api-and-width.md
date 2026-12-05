@@ -539,6 +539,8 @@ bytes a row for the laptop.
 | long lanewise | long | `ASHR` | I | I | I | 347 |
 | long lanewise | long | `NEG`, `ABS` | I | I | I | 348 |
 | long lanewise | long | `MUL_broadcast` (`MUL` by a broadcast constant, a decimal rescale) | I | I | I | 348, 349 |
+| long lanewise | long | `LSHR` (by a constant, a decimal division's pre-shift) | I | I | I | 350 |
+| long lanewise | long | `MUL_masked_broadcast` (`MUL` of a 32-bit limb by a broadcast 32-bit constant) | I | I | I | 350, 360 |
 | masks | byte | `fromLong`, `toLong` | I | I | I | 331, 375, 27 |
 | masks | int | `fromLong`, `toLong` | I | I | I | 331, 375, 27 |
 | masks | long | `fromLong`, `toLong` | I | I | F | 331, 375, 27 |
@@ -602,6 +604,14 @@ at 25.0.5):
   fallback of the long compares does not reach them. The laptop has AVX-512, so these cells are
   the ones `x86.ad` admits there (`evpabsq`, `vpmullq`); the EPYC 7763 has neither, and whether
   its `ABS` falls back and its multiply is the emulation is the runner columns' to say.
+* **The 64-bit decimal division's pre-shift and the limb multiply are intrinsic at every width on
+  the laptop** (VARKA-350 step 1, 20 November 2026): `LSHR` by a constant, and `MUL` of a long
+  masked to its low 32 bits by a broadcast 32-bit constant masked the same way, read `I` with no
+  allocation at 512, 256 and 128 bits. The second is the partial product a 64-bit magic multiply
+  for `10^k` is built of, masked on both sides as `MulVLNode::has_uint_inputs` asks. Whether C2
+  then takes `vpmuludq` on AVX2 rather than the full `MulVL` emulation no census verdict can say,
+  both reading `I`; only the loop's assembly (`dev/varka_emit.sh --asm` or the assembly suite)
+  decides it.
 * **`POW` has no vector stub below 512 bits**: the loop never reaches `libraryBinaryOp`, so the
   Java fallback runs at 256 and 128 (40 and 56 bytes a row). The other math operators, `ATAN2` and `HYPOT` among them, reach
   their library calls at every width.
@@ -678,7 +688,7 @@ not only for tidiness, because the JIT does not always eliminate them.
 Width-dependent effects can invert which body looks expensive, so a slot change
 wants a regeneration at both widths rather than an argument that it cannot
 matter. And when a review calls something dead code, the honest response is to
-regenerate the numbers that describe the bytecode it was in - `sql/varka/AGENTS.md`
+regenerate the numbers that describe the bytecode it was in - `sql/varka/.agents/measurements.md`
 already says so, and here it was the difference between a real finding and an
 attribution that was mostly an artifact.
 
@@ -963,7 +973,7 @@ and on aarch64 `Math` itself is fdlibm for everything but `sin` and `cos`,
 where x86 has Intel's scalar intrinsics for nine functions. The only exact
 lanes are the operators the JDK has no symbol for (`pow` at AVX2, `tanh` on
 NEON), which run the scalar call per lane at scalar speed. `SCOPE_FUNCTIONS.md`
-section 3 tabulates it and `m9/SCOPE.md` item 36 holds the decision it
+section 3 tabulates it and `m10/SCOPE.md` item 36 holds the decision it
 forces: a ULP contract, an emitted fdlibm, or a decline, for the family as a
 whole.
 
@@ -1078,7 +1088,7 @@ What SLEEF does contribute, by task:
   back with an FMA, truncate the remainder, subtract. The same idea splits a
   64-bit value into 32-bit halves and converts each with `cvtdq2pd`, which AVX2
   has - exact to 2^53, wider than the `0x4330` identity's 2^52, and no exponent
-  bit to reason about. `m9/SCOPE.md` item 37. `vrint2_vd_vd` is the
+  bit to reason about. `m10/SCOPE.md` item 37. `vrint2_vd_vd` is the
   2^52 add-and-subtract round-to-nearest the magic form already uses, so that
   part is confirmed prior art.
 * **VARKA-28's widen and narrow sequences, per ISA** (`helperavx2.h`,
@@ -1276,3 +1286,26 @@ audit's constructions show it: `PrintIntrinsics` refuses two calls in `l < l2` a
 and fourteen in `d9 < d9b`. So at two long lanes, judge a decimal kernel by its load before its
 operator. A shape that reads one decimal column pays the fallback's load whatever it computes,
 and only a heavier row-path cost, such as `BigDecimal` arithmetic, can hide it.
+
+## A lane read, a lane insert and a long OR reduction lower at two long lanes on AVX2
+
+Masks at two 64-bit lanes have no lowering on x86 (`VARKA-503.md` 1), and VARKA-600 needed to
+know whether the mask-free calls it builds on are lowered there too. A JDK-only model
+(`plans/m8/results/VARKA-600/NarrowL2F600.java`) answered it under `-XX:UseAVX=2` at
+`MaxVectorSize` 16 and 32. `LongVector.reduceLanes(OR)`, `LongVector.lane(k)` and
+`FloatVector.withLane(k, f)` at a constant index compile to the `reductionCoerced`, `extract` and
+`insert` intrinsics at both widths. So a window test that ORs a shifted vector to one scalar long
+is a mask-free way to ask "is every lane in range" at two long lanes. A compare to a mask is the
+one that falls back there.
+
+Two cautions about how this was read:
+
+* **A tiered run's `PrintIntrinsics` lines cannot be attributed.** The first runs printed
+  `failed to inline (intrinsic)` lines, one `reductionCoerced` among them. They came from other
+  compiles, interleaved by the compiler threads. With `-XX:-TieredCompilation` and
+  `-XX:CompileCommand=compileonly` on the methods under test, every line belongs to those
+  methods. Then the run's timings mean nothing, since everything else runs interpreted.
+* **`withLane` on a branch C2 has no profile for can stay a virtual call.** At 128 bits the
+  model's rarely taken branch read `FloatVector::withLane (0 bytes) failed to inline: virtual
+  call`, while the same call in a hot loop was the `insert` intrinsic. So a lane insert is
+  intrinsic only where C2 knows the receiver's exact class.

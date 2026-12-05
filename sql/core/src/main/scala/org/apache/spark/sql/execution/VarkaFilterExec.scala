@@ -52,12 +52,22 @@ import org.apache.spark.util.ArrayImplicits._
  * than `condition`: Spark stops at the first false conjunct, so a fused conjunct that can raise
  * under ANSI - `make_date(2021, i, 1) < d` after `s = 'x'` - must not run on a row an earlier
  * residual conjunct rejects. The residual `FilterExec` above then passes every row it gets.
+ *
+ * The rule passes `wholeCondition` too where nothing is residual but the filter's condition is
+ * not the left fold of its conjuncts, as in `a AND (b AND c)` (VARKA-608). Spark's uncompiled
+ * predicate keeps an `AND` of that tree which is itself a common subexpression as one conjunct,
+ * and with subexpression elimination on calls the subexpressions inside it before its first
+ * operand (SPARK-61197); the fold `(a AND b) AND c` has no such `AND`, so the two could differ
+ * on which conjunct runs first. The fallback evaluates the tree Spark evaluates.
  */
 private[sql] trait VarkaFilterExecBase extends UnaryExecNode with PredicateHelper {
 
   def condition: Expression
 
-  /** The filter's whole condition when the rule split residual conjuncts off it. */
+  /**
+   * The filter's own condition wherever the per-row fallback needs it rather than `condition`:
+   * when the rule split residual conjuncts off it, or when it is not its conjuncts' left fold.
+   */
   def wholeCondition: Option[Expression]
 
   /**
@@ -68,18 +78,26 @@ private[sql] trait VarkaFilterExecBase extends UnaryExecNode with PredicateHelpe
   def sessionEmit: VarkaSessionEmit
 
   /**
-   * What the per-row fallback evaluates: the whole condition where the rule split one, and the
-   * fused conjuncts otherwise, in the order Spark's own `FilterExec` would evaluate them here
-   * (VARKA-380). The generated predicate evaluates an `AND` tree as written, which is Spark's
-   * order when the filter is not whole-stage compiled; when it is, codegen moves the `IsNotNull`
-   * tests, and an `isnotnull(d)` written first would drop a row before a conjunct that raises on
-   * it in Spark. Whether Spark compiles the filter is `CollapseCodegenStages.supportCodegen`'s
-   * test, asked of this node: codegen on, no expression that falls back, and no more columns
-   * than `spark.sql.codegen.maxFields`.
+   * What the per-row fallback evaluates: the filter's own condition where the rule passed it,
+   * and the fused conjuncts' fold otherwise, in the order Spark's own `FilterExec` would
+   * evaluate them here (VARKA-380). The generated predicate evaluates an `AND` tree as written,
+   * which is Spark's order when the filter is not whole-stage compiled; when it is, codegen moves
+   * the `IsNotNull` tests, and an `isnotnull(d)` written first would drop a row before a conjunct
+   * that raises on it in Spark. Whether Spark compiles the filter is
+   * `CollapseCodegenStages.supportCodegen`'s test, asked of this node: codegen on, no expression
+   * that falls back, and no more columns than `spark.sql.codegen.maxFields`. A compiled filter goes
+   * on past a NULL conjunct, as the `AND` tree does, unless
+   * `spark.sql.legacy.filterShortCircuitOnNullConjunct` makes it drop the row there (SPARK-60315);
+   * the setting is read as `FilterExec` reads it, from the session's conf when the plan executes,
+   * and has no effect on a filter Spark does not compile.
    */
-  protected def fallbackCondition: Expression = {
+  private[sql] def fallbackCondition: Expression =
+    fallbackConditionUnder(conf.legacyFilterShortCircuitOnNullConjunct)
+
+  /** `fallbackCondition` under the given setting of the legacy NULL-conjunct conf. */
+  private def fallbackConditionUnder(legacy: Boolean): Expression = {
     val whole = wholeCondition.getOrElse(condition)
-    if (compiledBySpark) VarkaConjunctOrder.inCodegenOrder(whole) else whole
+    if (compiledBySpark) VarkaConjunctOrder.inCodegenOrder(whole, child.output, legacy) else whole
   }
 
   // Whether Spark would compile this filter, the test `fallbackCondition`'s comment describes.
@@ -121,12 +139,16 @@ private[sql] trait VarkaFilterExecBase extends UnaryExecNode with PredicateHelpe
    * columns, the first two conjuncts are both a prefix of the fallback's chain and the IF's
    * condition, so `make_date` runs before `s = 'x'` and raises on a row whose `s` is 'y'. The
    * analysis is the one `generateConjunctsWithSubexprCodes` makes, over the predicate
-   * `VarkaFallbackPredicate` generates.
+   * `VarkaFallbackPredicate` generates. It is asked under both settings of the legacy NULL-conjunct
+   * conf, whose fold differs: the fallback reads the setting when the plan runs, as Spark's filter
+   * does, and a plan can run again after the setting changes.
    */
   private[sql] def fallbackHoistsIntoAnAnd: Boolean = compiledBySpark &&
-      fallbackEliminatesSubexpressions && {
+      fallbackEliminatesSubexpressions && Seq(false, true).exists(hoistsIntoAnAnd)
+
+  private def hoistsIntoAnAnd(legacy: Boolean): Boolean = {
     val predicate = ExpressionCanonicalizer.execute(
-      BindReferences.bindReference(fallbackCondition, AttributeSeq(child.output)))
+      BindReferences.bindReference(fallbackConditionUnder(legacy), AttributeSeq(child.output)))
     val equivalence = new EquivalentExpressions
     equivalence.addExprTree(predicate)
     val common = equivalence.getCommonSubexpressions
@@ -173,7 +195,7 @@ private[sql] trait VarkaFilterExecBase extends UnaryExecNode with PredicateHelpe
   // condition where the rule split one: `condition` holds only the fused conjuncts, so it would
   // print every line as fused and the reason each residual conjunct was declined nowhere in the
   // plan (VARKA-313).
-  @transient private lazy val fusionLines =
+  @transient private[sql] lazy val fusionLines =
     VarkaFusionReport.predicateLines(wholeCondition.getOrElse(condition), child.output,
       VarkaColumnarToRowExec.emitOptions(sessionEmit), sessionEmit.admission)
 

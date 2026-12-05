@@ -273,7 +273,7 @@ kernel is long-driven, so row 503's rule applies as it stands: a decimal compari
 conjunct or a selection output declines there by construction, and a projection - a choice, a
 negation, `abs`, a comparison as a value - fuses and is measured against the row path, which costs
 365 ns a row at `(38, 10)` (item 0.12). If a projection loses there, it declines by the same
-mechanism with its measured reason, a recorded refusal with `m9/SCOPE.md` item 101 as its scope
+mechanism with its measured reason, a recorded refusal with `m10/SCOPE.md` item 101 as its scope
 item. On aarch64 the pair fuses at 128 bits (the N2's cells all intrinsic).
 
 ### 2.7 Compiler, reference, cost, warm-up
@@ -474,7 +474,8 @@ scored; and the PR build and the option matrix pass.
 to the four fast cores, both heavy locks held, canary ok) at `-XX:MaxVectorSize=64`, `32` and
 `16`, written to `sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-laptop-results.txt`
 and its `-laptop-256bit` and `-laptop-128bit` companions, each with a provenance file. The EPYC
-7763 columns are the two `-runner-epyc7763` files of #1250. The laptop's datapath is 256 bits
+7763 columns are the two `-runner-epyc7763` files of #1250, as committed at `9c9f6ef5895` (360s replaced them on 1
+December 2026). The laptop's datapath is 256 bits
 wide (`dev/varka_datapath.sh` read 512:256 as 1.14 against a 256:128 control of 2.01), so its
 512-bit column is eight long lanes issued as two 256-bit halves: double-pumped, not a wider
 machine. The canary and the datapath probe ran once, before the three widths; each width's provenance file
@@ -905,6 +906,301 @@ than the row path, 0.90x and 0.94x without nulls and 0.75x and 0.79x at one row 
 last is a finding the predictions did not make: the pair's comparison as a value at two long
 lanes costs more than Spark's row. The third, refusal-off run stays unrun.
 
+### 10.6 359b, part 1: the value half's conditions (20 November 2026)
+
+*Branch `varka-359-decimal128-lane-pair`, from master at `0b8be5a33e4`, which holds 359a's four
+parts. Local commits only, built while the owner was away; tests and CI are the later phase's.*
+Section 5 item 4's forms that need no store: `IN`, the choices (`IF`, `CASE`, `coalesce` and the
+forms replaced by them: `nvl`, `nvl2`, `ifnull`, `nullif`, `nullifzero`, `zeroifnull`), the picks
+`greatest` and `least`, `-x` and `abs(x)`, each as a value under a comparison, `<=>`, `IN` or a
+null test. The store and the outputs of these forms are part 2.
+
+**A correction to 10.4, read before building.** 10.4's review found Spark negating a wide value
+through Scala's `BigDecimal`, rounded to 34 digits, and owed 359b "matches the rounding or
+declines". Master's `Decimal.unary_-` now negates the Java value exactly (`f6b469a7633`,
+SPARK-45438, 9 November 2026), and `abs` is `unary_-` under a sign test, so 2.5's exact lowering is
+Spark's answer at every precision and no decline is needed. The null-test probe's comment that
+named the rounding is rewritten; `-x IS NULL` and `abs(x) IS NOT NULL` now fuse.
+
+**Built.**
+
+1. **The negation and `abs` over the words**, `DecimalWords.negatedLow`, `negatedHigh`,
+   `isNegative` and `absWord`, 2.5's lines: `lo' = -lo`, `hi' = (hi XOR -1) + CondValue(EQ(lo,
+   0))`, and `abs` the two blends under `LT(hi, 0)`. All existing long-lane nodes; no IR node is
+   added.
+2. **The pair's choices and picks** in `VarkaDecimalCompiler.pair`: `pairChoice` (`IF` and
+   `CASE`, a missing `ELSE` the null), `pairCoalesce` and `pairPick`, each one `IfElse` per word
+   under one condition, so a row's two words come from one branch. The pick keeps the running
+   value `a` over the next operand `b` under `b IS NULL OR (a IS NOT NULL AND a >= b)` (`<=` for
+   `least`), 2.5's line, with the running validity `valid(a) OR valid(b)` carried beside it, since
+   the running pick is no expression `valid` can read. A `RuntimeReplaceable` is read through its
+   replacement.
+3. **The null constant as a pair**: two `NullValue(LONG)` words, where it declined naming 359b,
+   so a `CASE` without an `ELSE`, `nullif`'s `NULL` and `c < CAST(NULL AS DECIMAL(20, 2))` fuse.
+4. **The wide `IN`** (`VarkaConditionCompiler.compileWideDecimalIn`): the value as its pair first,
+   a rescale into the wide type naming 359 and 360 as a comparison's side does, then each element
+   as its unscaled `BigInteger` at the value's scale, dropped where no value of the type equals it
+   (an `InSet`'s), the balanced `OR` of `x = c` over the words, two long-table slots a literal. A
+   null element, a non-constant one, an empty list and the cap of 16 values decline as on every
+   other lane.
+5. **The carry layer's negation**, `VarkaProofFiles.decimal128Negation`: over the words as Java
+   longs and `|v| <= 10^38 - 1`, `lo' = -lo` and `hi' = ~hi + ite(lo = 0, 1, 0)` are the words of
+   `-v` (unsat), the same without the borrow is refuted (sat), and `abs`'s blend on `hi < 0` is
+   `|v|` (unsat). Three checks; the file itself is regenerated in the later phase.
+6. **Coverage rows**, eight in the "DECIMAL lane pair" family: the wide `IN`, `-d38 < d38b`,
+   `abs(d38) >= d38b`, a choice, a `CASE` without an `ELSE`, `coalesce`, `greatest` and `least`
+   under comparisons; the negation and `abs` take the family's `decimal128.smt2`, the other six
+   are `Differential`, since the proof models values and not validity.
+
+**Tests written.** `VarkaDecimalPairSuite` gains three: the negation and `abs` on the word edges
+at 19, 20 and 38 digits (2^64 and -2^64 have a low word of 0, so the borrow is exercised, and the
+bounds `10^p - 1` keep all 38 digits), a narrower side under the negation; the wide `IN` and `NOT
+IN` with a literal past a long, `2^63`, 0, `-2^64` and the negated bound; and thirteen choices and
+picks as compared values over a narrow-and-wide and a wide-and-wide pair of columns. Its null-test
+test now holds `-b IS NULL` and `abs(b) IS NOT NULL` to Spark. Flipped where they pinned the old
+declines: `VarkaDecimalInSuite` (a wide `IN` fuses; an `InSet` element no value equals is dropped;
+a null element declines), `VarkaDecimalValueSuite` (the wide null family as compared values fuses;
+an `IN` over columns declines on its list), `VarkaExpressionCompilerSuite` (a wide `CASE` compared
+with a constant fuses), `VarkaDecimalConformanceSuite` (`declinesInPart` no longer names `in`, whose
+form now fuses, as the suite's own check requires), and `VarkaDecimalBaselineBenchmark`'s classes
+(the pair's `IN`, `-x < y` and `abs(x) < y` filters are `WHOLE`, `NONE` under the two-lane refusal).
+
+**Run in this window**: `catalyst/Test/compile` passed, and `VarkaDecimalPairSuite` alone, 10 of
+10 passed in 20.6 s of test time, the three new tests included. Every other suite and every
+regeneration is owed to the later phase (the draft pull request's list).
+
+**Predictions, registered before any of this runs** (scored in the later phase):
+
+1. *Op counts* (`dev/varka_emit.sh --table` over two `DECIMAL(38, 2)` columns): `-a < b` adds the
+   negation's six lane calls to `a < b`'s 23; `abs(a) < b` nine; `a IN (c1, c2, c3)` eleven
+   compares and their mask calls over one column's load and check of 10.
+2. *No existing shape's bytes move*: every new shape is a new row of `emitted_bytes.json`; the
+   `option_arms` digests move, as 10.4 found they do whenever a coverage row is added.
+3. *The census*: unchanged in this part. `negative` and `abs` count only when the store lets them
+   be outputs (part 2); `in` stays `dec^` until 360 and 363 bring two scales.
+4. *Width audit*: each of the eight new rows is a filter, so each gets one refusal in the 128-bit
+   column under 503's rule.
+
+**Not in this part**, owed: the store and the output binding, and outputs of the choices,
+negation and `abs` (part 2); the measurement of the baseline's `IN`, `-x < y` and `abs(x) < y`
+sections on the EPYC runners (part 2's, with the choice section); the pair-load node, the planted
+faults for row 504 and the op-count test (below).
+
+### 10.7 359b, part 2: the pair's store and its outputs (20 November 2026)
+
+*Branch `varka-359b-decimal128-store`, stacked on part 1's `varka-359-decimal128-lane-pair`.
+Local commits only.* 2.4's store and the outputs of every form `pair` builds.
+
+**Built.**
+
+1. **One IR node, `InterleaveDecimal(lo, hi)`**, a root only, rendering `(idec <lo> <hi>)`: the
+   store of a value's two words into Arrow's sixteen-byte slot. 2.4 planned "an output of two
+   roots bound to one output"; a root node of two children is the smaller change, since the
+   output binding, `CompiledVarkaProjection` and the evaluator all keep one root an output, and it
+   is the same shape as row 157's `WidenDecimal`, whose interleaved store
+   (`VarkaBodyEmitter.emitInterleavedStore`) it calls with a high word of its own. The walk parks
+   the high words in the store's locals and leaves the low words as a root's value; the output's
+   validity is the low word's, which every producer of a pair makes the value's. Every site that
+   lists the IR's nodes learned it (the analysis, the slots, the budget at 3, the cost model's
+   awaiting-refit list, the plan's two switches, the operand positions, the range analysis, the
+   same-answer walk, the chrono compiler's switch, and the test registries: the parser, the
+   reference, which refuses it as having no one long value, the guard specs, the grammar, the SMT
+   nodes, the variants' pool, the word census, the lane-type suite, the fuzz suite's lists, the
+   width audit's output buffers).
+2. **The admission.** `VarkaTypes.decimalOutputDeclineReason` refuses only a negative scale;
+   `VarkaDecimalCompiler.output` builds a wide output as its pair under the new root, and
+   `outputRoot`, the long's widening, refuses a wide type as a caller's error.
+   `CompiledVarkaProjection` takes the pair's store as sixteen bytes a row, its type's size.
+3. **Two long lanes on x86**: a pair output is refused there
+   (`VarkaKernelPlan.TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON`), under row 596's mechanism and before
+   any measurement: the store's two two-vector rearranges are the same fallback the load's split
+   is, which 596 measured losing, and 597's rule is that no decimal-reading value runs slower than
+   the row path there. The refusal is the plan's, so a measurement that shows a win lifts it.
+4. **Coverage**: a family "DECIMAL lane pair values", seven outputs (`-d38`, `abs(d38)`, a choice,
+   a `CASE` without `ELSE`, `coalesce`, `greatest`, `least`).
+
+**Tests written.** `VarkaDecimalPairSuite.storedValues`: eleven outputs over a narrow-and-wide
+and a wide-and-wide pair of columns, plus `abs` at 19 digits and a choice with a 64-bit side, each
+compiled as a projection, run at 1, 2, 4 and 8 lanes over the word edges and every null pattern,
+its slots read back as two words and held to Spark's own expression. `storeAdmission`: the type
+admits every precision; the rendering. `VarkaTwoLaneConditionSuite.decimalPairOutput`: refused on
+the two-lane host, admitted elsewhere. Flipped: `VarkaTypesSuite` (a 19-digit output is admitted),
+`VarkaExpressionCompilerSuite` (a wide sum as an output names row 360; `outputRoot` refuses a
+wide type), `VarkaLaneArrowSuite` (the allocator builds every precision, and asserts on a negative
+scale).
+
+**Run in this window**: `catalyst/Test/compile` passed; `VarkaDecimalPairSuite` first failed
+`storedValues` on `CompiledVarkaProjection`'s width check (the pair's store counted as a long's
+eight bytes), fixed as item 2 says, then passed 12 of 12; `VarkaTwoLaneConditionSuite` passed 9 of
+9 in the same run. `sql/Test/compile` passed after the last change, and so did part 1's on its
+own head.
+
+**Predictions** (scored in the later phase):
+
+1. *The store's op count*: two rearranges and two stores over the walk's words, the same as row
+   157's store without its shift; `dev/varka_emit.sh "-d38"` reads the negation's six lane calls
+   and the load's ten beside them.
+2. *No existing shape's bytes move*: `WidenDecimal`'s store is unchanged.
+3. *At 256 bits on the EPYC 7763*, the baseline's `(38, 10)` choice section (`CASE WHEN x < y THEN
+   x ELSE y END`, `WHOLE` on this branch) is 10 to 30 times faster than the row
+   path's 390 ns a row, as the comparison filter is; at 128 bits it declines and ties.
+4. *The census*: still unchanged. `negative` and `abs` need the 64-bit decimal's outputs too
+   (row 348b), since a pair counts only when it fuses at every precision.
+
+The baseline's choice section at precision 38 is `WHOLE` on this branch (`NONE` under the
+two-lane refusal), so its plan check holds what this part fuses.
+
+**Not in this part**, owed: the EPYC measurement of every 359b
+section at both widths, the reference evaluator and the generic harness for a pair output (the
+suites that store one read its slots against Spark instead), `readOnlyBy`'s one class for
+`decimalStore` (the option now reaches the pair's store too, so the matrix's reach under-counts
+it), the pair-load node, the planted faults and the op-count test.
+
+### 10.8 359b, part 3: the conformance suite and the fixes the first two parts owed (20 November 2026)
+
+*Branch `varka-359c-decimal128-conformance`, stacked on part 2; local commits only. A read of
+both parts before any more building found four gaps, fixed where they belong (each part's branch
+gained a commit and the stack was rebased).*
+
+1. **Part 1: the union of a wide choice's arithmetic rows.** `wideArithmeticBelow` promises that
+   `IF(p, x + y, a * b)` and `IF(p, a * b, x + y)` decline alike, naming every operand's rows
+   (`VarkaDecimalArithmeticSuite.wideArithmeticReasons`), but part 1's `pair` arms descended into
+   the branches and stopped at the first that declined. `pair` now asks `wideArithmeticBelow`
+   before its arms, so those trees decline with the reason they did before.
+2. **Part 2: the harness's output buffers.** `VarkaKernelChecks`' long lanes gave a pair store's
+   output the long's eight bytes a row, so a warm-up of a coverage row with one
+   (`VarkaCoverageCompositionFuzzSuite`'s decimal-slot test) would have written past its
+   buffer; both lanes' `outputStride` now give it the sixteen-byte slot. The budget suite's
+   zip accounting counts the pair's store as it counts row 157's.
+3. **This part: the conformance suite over the pair's outputs.** With part 2 the pair's value
+   forms (`if`, `coalesce`, `greatest`, `least` in the round trip, choice and ordering checks)
+   fuse, where they had declined and cancelled; the census owed them, which the suite calls
+   drift. The census marks `dec^` on `if`, `when`, `coalesce`, `nullif`, `greatest`, `negative`
+   and `abs`, and the long representation's suite names the seven in `declinesInPart`, since
+   within 18 digits a decimal output is row 348b's. The slot lane's harness reads no pair output yet (its reference has no
+   one long for one, and its Spark answers are longs), so the suite cancels a check whose fused
+   forms store a pair, naming them and `VarkaDecimalPairSuite`, which holds the same outputs to
+   Spark over the word edges.
+4. **`least` is not marked yet.** The census's check that a fused type has a coverage row with
+   the operator over that operand reads `coverage.json`, which holds no `Least` over a decimal
+   until part 1's and part 2's rows are regenerated into it; the pre-commit hook refused the
+   mark. So until that regeneration the pair suite's ordering check drifts on `least` (it fuses,
+   the census owes it), and the mark and the long suite's `least` entry are owed with the
+   regeneration. `census.tsv` was rewritten by `dev/varka_census.py`, the census's own
+   generator, which the hook required.
+5. **Not changed: the families.** A wide output's negation notes no family, as the long decimal
+   value's negation does not; its choices and picks note theirs as `value` does.
+
+**Run in this window**: `catalyst/Test/compile` passed, and the two conformance suites twice.
+The first run, with three operators marked, named the rest the suite saw fuse: `when`, `nullif`,
+`negative` and `abs` beside `least`. With them marked, the long suite passes, 7 of 7 (two
+checks passing, five cancelled on forms owed elsewhere), and the pair suite fails only
+`ordering`, on `least` (item 4), 6 of 7.
+
+**Owed**: the harness's pair-output path (a reference over two words and a `Decimal` oracle above
+18 digits), which would turn the conformance suite's cancellation into checks; `least`'s mark.
+
+*23 November 2026, rebuilt on master after #1628 (row 348's decimal value outputs):* the long
+suite's owed entries left with #1628, which made those outputs fuse, so it lists none; the pair
+suite owes only the sums and differences (row 360), its choices, picks, negation and `abs` now
+fusing as two-word outputs. The record above describes the tree before that rebuild.
+
+*25 November 2026, merged with master after row 489 (#1692, #1693, #1696):* the node's arms in
+the budget, the cost model, the operand positions, the long-lane reader, the ring rule and the
+word rules are gone; `InterleaveDecimal.props()` states them once: ring `NEVER`, validity
+`Operand(0)` (the low word's, as the old arms read it), weight 3, its record name as the cost
+kind, no restricted position, `LongNarrowReader.NONE`.
+
+*25 November 2026, review of the merged branch:* the forms the pair's conformance suite
+(`VarkaDecimalConformanceSuite`, `DECIMAL(30, 4)`) leaves unchecked are every fused form whose
+output is a pair store: `if`, `CASE`, `coalesce`, `greatest`, `least`, `-x` and `abs(x)` as values,
+in the choice, round-trip and ordering checks. The suite counts them as unverified, neither fused
+nor declined, and cancels with their list after its other cancellations. Row 359 owes the harness
+that would check them (a reference over two words and an oracle answer above 18 digits);
+until then `VarkaDecimalPairSuite.storedValues` holds the same shapes to Spark by reading the
+sixteen-byte slots, at 20 and 38 digits rather than at 30.
+
+### 10.9 359b's sections on the EPYC 7763 (27 November 2026)
+
+359b merged as #1610 (the conditions) and #1710 (the store and its outputs). The class's two runner
+files, `VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-results.txt` and
+`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`, were replaced on 27
+November 2026 from `benchmark.yml` runs 46057445085 (256 bits, no `MaxVectorSize`) and 46057448792
+(`-XX:MaxVectorSize=16`) of vecbricks/varka. Both ran at master `e103a4c548a`, dispatched with
+`pr=1793`, so they measured `refs/pull/1793/head`, `6d1f14ae33a`, each on an AMD EPYC 7763 by its
+provenance and by the job's probe. Scored from the files' `Relative` column, without nulls and then
+at one row in ten null:
+
+- *The store's prediction 3* (the `(38, 10)` choice 10 to 30 times faster than the row path at 256
+  bits; at 128 bits it declines and ties): right. It reads 29.3X and 22.5X (843 / 29 and 783 / 35
+  ms, row path / varka on), and at 128 bits 818 / 818 and 760 / 763 ms.
+- *Section 4's prediction 4* (the comparison filter and the choice 10 to 50 times faster) holds for
+  the conditions of the first part too. `IN` reads 14.5X and 11.9X at `(38, 10)` and 14.4X and
+  13.4X at `(20, 2)`; `-x < y` 10.7X, 10.3X, 12.3X and 11.8X; `abs(x) < y` 13.4X, 12.5X, 15.5X and
+  14.3X. The `(38, 10)` comparison itself reads 9.9X and 9.8X, at the band's lower line as it was
+  on 10 November 2026. At 128 bits the twelve sections decline and tie, 0.99x to 1.02x by best
+  time.
+- *The build plan's prediction 4* (`IS NULL` without nulls faster by 1.5 to 4 times only) was
+  scored on 10 November 2026 from two sections that timed an empty scan (row 549). With the scan's
+  batch pruning off (#1683) they read 16.5X (354 / 21 ms) and 15.4X (371 / 24 ms): wrong, on the
+  fast side.
+
+Found, and not explained: at 256 bits the pair's sections that already fused on 19 November 2026
+read lower on the varka on arm in this run, while their row-path arms move by under a tenth. In M
+rows a second, `IS NULL` at one row in ten null falls from 82.6 to 65.3 and from 86.0 to 67.5,
+`x < y` as a value from 84.0 to 75.8, 75.8 to 67.8, 89.3 to 77.6 and 79.0 to 67.1, and the
+`(20, 2)` `<=>` filter from 85.0 to 75.8 and 82.9 to 73.3; the `(38, 10)` `<=>` filter without
+nulls reads higher, 59.2 to 75.2, and the comparison is level. No merged change is known to explain
+it, and one run cannot tell a change from the runner, so a pair run on a runner is owed before it
+is called a regression or noise.
+
+Left in the row: the pair-load node (deferred), the planted faults and the op-count test.
+
+*29 November 2026:* apache/spark `09c2936165f`, SPARK-62352 ("Compare decimals without building a
+Scala BigDecimal"), makes the stock row engine's `Decimal.compare` faster with the same answers;
+it is stock-side only, and Varka's answers and code are unchanged. Once an upstream sync brings it
+to the fork, the row-path arm of `VarkaDecimalBaselineBenchmark` and the stock arm of 359's pair
+runs (`results/VARKA-359-pair-1610/`) time the faster comparison, so a later in-fork stock
+baseline of the decimal comparisons is not comparable with the runs above, and Varka's speed-up
+over it on the `IN` lists and range checks reads smaller across the sync.
+
+### Decisions taken while the owner was away (20 November 2026)
+
+1. **359b before the pair-load node.** 10.5 names the node as the next part, but its only proof is
+   `emitted_bytes.json` byte-identical, which this window does not regenerate; it changes the
+   two-word-leaf interface that the unmerged local branches of rows 360 to 364 build on (11.6 item
+   7), whose agents are working on them today; and the row text says "never a pair node". So the
+   node stays owed, for a window that can run the oracle, and 359b's value half, which the done-when
+   needs, goes first. The planted faults and the op-count test stay owed with it.
+2. **No rounding match and no decline for `-x` and `abs(x)` above 34 digits**: Spark's negation is
+   exact on this master (the correction above), so 2.5's lowering stands at every precision.
+3. **The null constant fuses as two null words** rather than declining as a value: it is what a
+   `CASE` without an `ELSE` and `nullif` need, and the 64-bit decimal's null constant already fuses
+   as one `NullValue`.
+4. **The pick carries its running validity** instead of a validity node over a computed word,
+   since an IR null test reads only a column's word or a condition (`valid`'s rule).
+5. **Branch cut from master, not from rows 360 to 363's branches**: nothing in this part uses their
+   arithmetic; their stacks edit the same `pair` switch, so whichever merges second takes the
+   other's arms beside its own.
+6. **The pair's store is one root node of two children**, not the two roots on one output 2.4
+   names: the output binding stays one root an output, and the node is `WidenDecimal`'s shape.
+   It is the one IR node this row adds, against 2.2's "never a pair node", which is about a
+   pair as a value inside the tree; this node is a root and nothing reads it.
+7. **A pair output declines at two long lanes on x86 before any measurement**, by rows 596 and
+   597's rule (the decimal slots' fallback, measured losing for the load); a measured win lifts
+   it.
+8. **The conformance suite cancels the pair's stored forms** rather than gaining a pair-output
+   harness in this window: the harness is long-valued throughout (reference, answers, the seen
+   values), and `VarkaDecimalPairSuite` already holds those outputs to Spark; the cancellation
+   names both, so it cannot pass silently.
+9. **A wide `IN` fuses at most eight values**, half the long's cap of 16: each leaf is three
+   nodes where a long's is one, and eight keeps the 31 op nodes the long cap was sized to under
+   `MAX_FUSED_NODES` for the reference form (`VarkaNodeCompiler.MAX_IN_LITERALS`).
+10. **Two suite runs per part, not one.** Part 2's first run found the projection's width check
+   (fixed, then rerun); part 3's first run named the operators still to mark (marked, then
+   rerun); a last run of `VarkaDecimalPairSuite` on the stack's head covers the review's fixes
+   (the dense bodies, the union reason, the `IN` cap).
+
 ## 11. 359a, the build plan (1 November 2026)
 
 Written from master at `239995f4fe4` before the laptop's reading of the spike, so that 359a can
@@ -933,7 +1229,7 @@ start the moment the reading lands, and refreshed on 7 November 2026 against mas
    becomes this one.
 3. **The spike's EPYC 7763 readings for 359a's two operators** (ns a row, P / A / S, from
    `sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-results.txt` and
-   its `-128bit` companion, runs 41239460136 and 41264904788 on `3acae72d6df`):
+   its `-128bit` companion, runs 41239460136 and 41264904788 on `3acae72d6df`, as committed at `9c9f6ef5895`):
 
    | width | rung | the load and its 10^38 check | `x < y` into a selection word |
    |---|---|---|---|
@@ -1140,6 +1436,11 @@ so the measured time is reported and joins the table. The word edges and the con
 are of the size of 347's, seconds. The build's CI steps are read against
 `sql/varka/ci/step-budget.tsv` in the pull request.
 
+*21 November 2026:* the negation and `abs` rows of the pair's conditions add 40 lines to
+`sql/varka/proofs/decimal128.smt2` (the negation's borrow and `abs` over the words, each proven
+unsat), regenerated by `VARKA_PROOFS_REGEN=true` and run through `dev/varka_prove.sh --lint`, all
+verdicts as expected.
+
 ### 11.8 Open points for the lead
 
 1. **The margin for A.** Section 2.1 says "the owner's margin" and no record names one.
@@ -1153,7 +1454,7 @@ are of the size of 347's, seconds. The build's CI steps are read against
    only form that fuses well there. Under the owner's answer (a) to question 3 it is a row of its
    own. *Recommended:* open that row now (a scalar subtree in the kernel's loop feeding the
    selection word), owned outside 359a, placed in this milestone only if its done-when claims x86
-   hosts at 128 bits, otherwise as a scope item beside `m9/SCOPE.md` item 101.
+   hosts at 128 bits, otherwise as a scope item beside `m10/SCOPE.md` item 101.
 4. **Row 489** is ordered "before 359" and not started. *Recommended:* do not wait. 359a adds one
    leaf and four compare members; 489 moves them with every other node when it lands.
 5. **Measuring 359a's sections on its own head.** Section 5 puts the measurement in 359b, but

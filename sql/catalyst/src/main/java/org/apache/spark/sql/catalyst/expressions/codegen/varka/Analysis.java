@@ -23,14 +23,17 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChron
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitBudget.*;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDivisionLowering.Divider;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddMonths;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.And;
@@ -41,6 +44,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Boo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolNullSafeEq;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CanonicalBits;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CanonicalFloat;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
@@ -61,6 +66,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Dec
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InRanges;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
@@ -71,7 +77,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Las
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MakeDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
@@ -87,6 +99,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Tru
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncDateDynamic;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekOfYear;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Year;
@@ -259,12 +272,23 @@ final class Analysis {
 
   /**
    * The narrow columns a long-lane emission reads for their validity word alone, as
-   * {@code IsNotNull(WidenLane(column))}: the one narrow node such an emission may hold, since the
-   * word is a bit per row at every lane and the column's data is never loaded. The plan refuses
+   * {@code IsNotNull(WidenLane(column))} or under a longer chain of widenings: with the narrow
+   * widenings of such a chain ({@link #validityOnlyWidenings}), the only narrow nodes such an
+   * emission may hold, since the word is a bit per row at every lane and the column's data is
+   * never loaded. The plan refuses
    * any narrow value under a long kernel, so a narrow column reached any other way still fails
    * the lane rule.
    */
   private final Set<VarkaVectorIR> validityOnlyNarrow = new HashSet<>();
+  /**
+   * The narrow widenings of {@link #validityOnlyNarrow}'s chains, by identity: unlike a column,
+   * a narrow widening has no lowering as a value under a long kernel, so an equal node read as a
+   * value elsewhere is not admitted here. The guard against such a read is the plan's
+   * ({@code VarkaKernelPlan.loweredAtLong}); the walk skips a node equal to one it analyzed, so
+   * this set is the second line, not the first.
+   */
+  private final Set<VarkaVectorIR> validityOnlyWidenings =
+      Collections.newSetFromMap(new IdentityHashMap<>());
   /**
    * {@code Slots.bodyUses} per group body, keyed by the body's outputs and whether it is dense:
    * a group's loop and epilogue methods visit the same nodes, so the count is made once for both.
@@ -367,7 +391,21 @@ final class Analysis {
      * Spark may raise on. Unconditional, as the range guards are. It parks its low words while
      * it compares them.
      */
-    DECIMAL_SLOT(Family.REARMED, true, VarkaFusedKernel.STATUS_DECIMAL_SLOT);
+    DECIMAL_SLOT(Family.REARMED, true, VarkaFusedKernel.STATUS_DECIMAL_SLOT),
+    /**
+     * {@link RoundToScale}: a live lane in its scale's band, a non-integral magnitude between the
+     * bound below which the lowering computes the answer and the one from which the answer is
+     * the operand (VARKA-346). The node's own correctness, so never behind an option. It reads
+     * the magnitude out of its own scratch locals, so it parks nothing.
+     */
+    ROUNDING_BAND(Family.SELF, false, VarkaFusedKernel.STATUS_ROUNDING_BAND),
+    /**
+     * {@link FloatRemainder}: a live lane whose quotient's magnitude reaches {@code 2^53}, with a
+     * finite dividend and a non-zero divisor, past which the lowering's one FMA is not exact
+     * (VARKA-346). The node's own correctness, so never behind an option. It reads its operands
+     * out of its own scratch locals, so it parks nothing.
+     */
+    REMAINDER_BAND(Family.SELF, false, VarkaFusedKernel.STATUS_REMAINDER_BAND);
 
     final Family family;
     final boolean parksValue;
@@ -578,9 +616,12 @@ final class Analysis {
     // dstData slot unused (see the class doc). Value positions below a root still reject
     // conditions via requireValue.
     analyze(root);
-    if (height.get(root) > MAX_CHAIN_DEPTH) {
-      throw VarkaErrors.illegalArgument(
-          "chain deeper than MAX_CHAIN_DEPTH=" + MAX_CHAIN_DEPTH);
+    // The message keeps the constant's name whatever the option's value, since the fuzzer's
+    // steering and its budget skip match on "MAX_CHAIN_DEPTH=", and names the option beside it.
+    int cap = VarkaEmitBudget.chainDepthExcess(options, root, height::get);
+    if (cap != 0) {
+      throw VarkaErrors.illegalArgument("chain deeper than MAX_CHAIN_DEPTH="
+          + cap + " (the maxChainDepth emit option)");
     }
   }
 
@@ -965,8 +1006,10 @@ final class Analysis {
             refuse(node, Refusal.VALUE_RANGE);
           }
         }
+        case ReinterpretLane n -> { }
         case NarrowLane n -> { }
         case WidenDecimal n -> { }
+        case InterleaveDecimal n -> { }
         case NextDay n -> { }
         case TruncDateDynamic n -> { }
         case DateDiff n -> { }
@@ -993,7 +1036,25 @@ final class Analysis {
         case BitOp n -> { }
         case BitCount n -> { }
         case MathUnary n -> { }
+        case Fma n -> { }
+        case FloatRemainder n -> refuse(node, Refusal.REMAINDER_BAND);
+        case MathBinary n -> { }
+        case MathFinish n -> { }
         case RoundToIntegral n -> { }
+        case RoundToScale n -> {
+          if (VarkaScaleRoundingLowering.hasBand(n.scale())) {
+            refuse(node, Refusal.ROUNDING_BAND);
+          }
+        }
+        case CanonicalFloat n -> { }
+        case CanonicalBits n -> { }
+        case HashStep n -> { }
+        // A product never reaches here, lowered first (analyzeRoot throws); a constant checks
+        // nothing.
+        case VarkaVectorIR.WideMul n -> { }
+        case VarkaVectorIR.ScaleDown n -> { }
+        case VarkaVectorIR.PairMul n -> { }
+        case VarkaVectorIR.WordConst n -> { }
         case Compare n -> { }
         case NullSafeEqual n -> { }
         case BoolColumn n -> { }
@@ -1070,31 +1131,15 @@ final class Analysis {
    * alone would leave the exact value of, say, {@code 127Y + 1Y}. A checked node is not a ring
    * node, because its range compare reads the exact narrow value, which is what keeps an
    * overflowing intermediate from hiding behind a later wrap. No node of the int or long lanes
-   * is one either: their reductions are the lane's own.
+   * is one either: their reductions are the lane's own. The node states which kind it is in its
+   * {@link VarkaNodeProps#ring()}; whether its check is emitted is this analysis's to decide.
    */
   private boolean isNarrowRing(VarkaVectorIR node) {
-    return switch (node) {
-      case IntArith n -> loweredUnchecked(n, n.laneType());
-      case IntNeg n -> !n.abs() && loweredUnchecked(n, n.laneType());
-      // A blend picks lanes and so commutes with the reduction: a narrow pick of two unreduced
-      // arms reduces once, where its own reader needs it, rather than once in each arm.
-      case IfElse n -> n.laneType().isNarrow();
-      // Written out rather than defaulted (sql/varka/AGENTS.md): a new narrow node is a compile
-      // error here, so its author decides whether its value commutes with the reduction - a
-      // narrow AND, OR or XOR does, a compare or a shift right does not - instead of falling
-      // into "not ring" and leaving an unreduced int value for its readers.
-      case ColumnRef _, DecimalColumn _, DecimalWord _, LiteralSlot _, WidenLane _,
-          NarrowLane _, ConvertLane _,
-          WidenDecimal _, AddDays _, SubDays _, AddMonths _, MakeDate _, GuardedDay _,
-          GuardedRange _, NextDay _,
-          TruncDateDynamic _, DateDiff _, Greatest _, Least _, DayOfWeek _,
-          WeekDay _, DayOfWeekIso _, ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _,
-          DayOfYear _, LastDay _, TruncDate _, WeekOfYear _, ConstDivide _, BoundedDivide _,
-          BitOp _, BitCount _, MathUnary _, RoundToIntegral _, Compare _, NullSafeEqual _,
-          BoolColumn _,
-          BoolCompare _,
-          CondIf _, BoolNullSafeEq _, CondConst _, And _, Or _, Not _, CrossLane _, IsNotNull _,
-          InRanges _, CondValue _, NullValue _, BoolOutput _ -> false;
+    return switch (node.props().ring()) {
+      case VarkaNodeProps.Ring.Never _ -> false;
+      case VarkaNodeProps.Ring.Pick _ -> node.laneType().isNarrow();
+      // A narrow node left unchecked wraps: a WRAP one, or one whose check the options drop.
+      case VarkaNodeProps.Ring.Arith _ -> node.laneType().isNarrow() && !checksIntOverflow(node);
     };
   }
 
@@ -1107,25 +1152,25 @@ final class Analysis {
    * Whether {@code node} is emitted with its overflow check: it is one whose emission reads
    * {@link VarkaEmitOptions#checkIntOverflow} ({@link #readsCheckIntOverflow}), and the option is
    * on. Every read of the option asks it: the {@code FAIL} refusals, the check's scratch in
-   * {@link Slots} and {@link #loweredUnchecked}.
+   * {@link Slots}, {@link #loweredUnchecked} and {@link #isNarrowRing}.
    */
   boolean checksIntOverflow(VarkaVectorIR node) {
     return options.checkIntOverflow() && readsCheckIntOverflow(node);
   }
 
   /**
-   * Whether {@code node}'s emission depends on {@link VarkaEmitOptions#checkIntOverflow}: an int
-   * add, subtract, multiply or negation in Spark's ANSI or TRY evaluation ({@code FAIL} or
-   * {@code NULL}), whose overflow check the option emits or leaves out. The option's reads go
-   * through it - the check's scratch in {@link Slots}, and whether a narrow node reduces as a
-   * ring node ({@link #loweredUnchecked}) - and {@link Refusal#INT_OVERFLOW} is its {@code FAIL}
-   * half. A {@code WRAP} node has no check to skip, and neither has a floating division: its
-   * {@code FAIL} or {@code NULL} mode is the zero test, which the option does not read.
+   * Whether {@code node}'s emission depends on {@link VarkaEmitOptions#checkIntOverflow}, as the
+   * node states in {@link VarkaNodeProps#intOverflowCheck()}: an int add, subtract, multiply,
+   * negation or abs in Spark's ANSI evaluation ({@code FAIL}), or an add, subtract or multiply
+   * in its TRY evaluation ({@code NULL}), whose overflow check the option emits or leaves out.
+   * The option's reads go through it - the check's scratch in {@link Slots}, and whether a narrow
+   * node reduces as a ring node ({@link #loweredUnchecked}, {@link #isNarrowRing}) - and
+   * {@link Refusal#INT_OVERFLOW} is its {@code FAIL} half. A {@code WRAP} node has no check to
+   * skip, and neither has a floating division: its {@code FAIL} or {@code NULL} mode is the zero
+   * test, which the option does not read.
    */
   static boolean readsCheckIntOverflow(VarkaVectorIR node) {
-    return (node instanceof IntArith arith && arith.mode() != Overflow.WRAP
-        && !arith.laneType().isFloating())
-        || (node instanceof IntNeg neg && neg.mode() != Overflow.WRAP);
+    return node.props().intOverflowCheck();
   }
 
   /** Whether a node under {@code roots} is one {@link #readsCheckIntOverflow} names. */
@@ -1163,10 +1208,10 @@ final class Analysis {
 
   /**
    * Fills {@link #wordOwner} and {@link #pureWord} over the topological order, children
-   * first, so every node sees its children's entries. The owner rules are
-   * {@code Slots.planWordRef}'s, case for case; the purity rules are the word algebra each
-   * emission arm implements - AND for the null-intolerant nodes, OR for the null-skipping
-   * pick, an alias for every unary node, and nothing for a node that computes its word.
+   * first, so every node sees its children's entries. Both fold the node's
+   * {@link VarkaNodeProps#validity()}, the rule {@code Slots.planWordRef} folds too, so the three
+   * agree by construction: AND for the null-intolerant nodes, OR for the null-skipping pick, an
+   * alias for every unary node, and nothing for a node that computes its word.
    */
   void planWordAlgebra() {
     for (VarkaVectorIR node : topoOrder) {
@@ -1418,130 +1463,64 @@ final class Analysis {
     }
   }
 
+  /**
+   * The owner of {@code node}'s validity word, from its {@link VarkaNodeProps#validity()}: an
+   * input leaf's column, the all-true constant, the operands' owners folded by {@link #andOwner}
+   * for a null-intolerant node (a unary node's is its operand's), or the node's own word.
+   */
   private WordOwner ownerOf(VarkaVectorIR node) {
-    return switch (node) {
-      case ColumnRef c -> new WordOwner.Input(c.ordinal());
-      case DecimalColumn c -> new WordOwner.Input(c.ordinal());
-      case DecimalWord c -> new WordOwner.Input(c.ordinal());
-      case BoolColumn c -> new WordOwner.Input(c.ordinal());
-      case LiteralSlot l -> WordOwner.Const.ALL_TRUE;
-      case AddDays n -> andOwner(node, n.days(), n.offset());
-      case SubDays n -> andOwner(node, n.days(), n.offset());
-      case NextDay n -> andOwner(node, n.days(), n.offset());
-      case TruncDateDynamic n -> andOwner(node, n.days(), n.level());
-      case AddMonths n -> andOwner(node, n.days(), n.months());
-      case DateDiff n -> andOwner(node, n.end(), n.start());
-      case IntArith n -> n.mode() == Overflow.NULL
-          ? new WordOwner.Own(node)
-          : andOwner(node, n.left(), n.right());
-      case IntNeg n -> wordOwner.get(n.child());
-      case ConstDivide n -> wordOwner.get(n.child());
-      case BoundedDivide n -> wordOwner.get(n.child());
-      case BitOp n -> andOwner(node, n.left(), n.right());
-      case BitCount n -> wordOwner.get(n.child());
-      case MathUnary n -> wordOwner.get(n.child());
-      case RoundToIntegral n -> wordOwner.get(n.child());
-      case DayOfWeek n -> wordOwner.get(n.days());
-      case WeekDay n -> wordOwner.get(n.days());
-      case DayOfWeekIso n -> wordOwner.get(n.days());
-      case ThursdayOf n -> wordOwner.get(n.days());
-      case GuardedDay n -> wordOwner.get(n.days());
-      case GuardedRange n -> n.mode() == Overflow.NULL
-          ? new WordOwner.Own(node)
-          : wordOwner.get(n.child());
-      case WidenLane n -> wordOwner.get(n.child());
-      case ConvertLane n -> wordOwner.get(n.child());
-      case NarrowLane n -> wordOwner.get(n.child());
-      case WidenDecimal n -> wordOwner.get(n.child());
-      case Year n -> wordOwner.get(n.days());
-      case Month n -> wordOwner.get(n.days());
-      case DayOfMonth n -> wordOwner.get(n.days());
-      case Quarter n -> wordOwner.get(n.days());
-      case DayOfYear n -> wordOwner.get(n.days());
-      case LastDay n -> wordOwner.get(n.days());
-      case TruncDate n -> wordOwner.get(n.days());
-      case WeekOfYear n -> wordOwner.get(n.days());
-      // Greatest/Least (OR), IfElse (blend) and MakeDate always compute their own word.
-      default -> new WordOwner.Own(node);
+    return switch (node.props().validity()) {
+      case Validity.Input in -> new WordOwner.Input(in.ordinal());
+      case Validity.AllTrue _ -> WordOwner.Const.ALL_TRUE;
+      case Validity.Strict _ -> andOwner(node);
+      case Validity.SkipsNull _, Validity.Own _, Validity.NoWord _ -> new WordOwner.Own(node);
+      case Validity.Operand op -> wordOwner.get(childrenOf(node)[op.index()]);
     };
   }
 
   /** {@code Slots.andRef}'s folding over owners: all-true drops out, equal operands collapse. */
-  private WordOwner andOwner(VarkaVectorIR node, VarkaVectorIR a, VarkaVectorIR b) {
-    WordOwner wa = wordOwner.get(a);
-    WordOwner wb = wordOwner.get(b);
-    if (wa == WordOwner.Const.ALL_TRUE) {
-      return wb;
+  private WordOwner andOwner(VarkaVectorIR node) {
+    WordOwner owner = WordOwner.Const.ALL_TRUE;
+    for (VarkaVectorIR operand : childrenOf(node)) {
+      WordOwner w = wordOwner.get(operand);
+      if (owner == WordOwner.Const.ALL_TRUE) {
+        owner = w;
+      } else if (w != WordOwner.Const.ALL_TRUE && !owner.equals(w)) {
+        return new WordOwner.Own(node);
+      }
     }
-    if (wb == WordOwner.Const.ALL_TRUE || wa.equals(wb)) {
-      return wa;
-    }
-    return new WordOwner.Own(node);
+    return owner;
   }
 
+  /**
+   * The bitmap expression {@code node}'s validity word denotes, or null where the word is not a
+   * function of the input bitmaps: from its {@link VarkaNodeProps#validity()}, the AND of the
+   * operands' expressions for a null-intolerant node, their OR for a null-skipping one, and null
+   * for a word the node computes from values (a {@code NULL} guard's or arithmetic's overflow
+   * mask, a blend by the known-true mask, {@code make_date}'s validity test) or for a condition.
+   */
   private WordExpr pureOf(VarkaVectorIR node) {
-    return switch (node) {
-      case ColumnRef c -> new WordExpr.Input(c.ordinal());
-      case DecimalColumn c -> new WordExpr.Input(c.ordinal());
-      case DecimalWord c -> new WordExpr.Input(c.ordinal());
-      case BoolColumn c -> new WordExpr.Input(c.ordinal());
-      case LiteralSlot l -> WordExpr.Const.ALL_TRUE;
-      case AddDays n -> andExpr(pureWord.get(n.days()), pureWord.get(n.offset()));
-      case SubDays n -> andExpr(pureWord.get(n.days()), pureWord.get(n.offset()));
-      case NextDay n -> andExpr(pureWord.get(n.days()), pureWord.get(n.offset()));
-      case TruncDateDynamic n -> andExpr(pureWord.get(n.days()), pureWord.get(n.level()));
-      case AddMonths n -> andExpr(pureWord.get(n.days()), pureWord.get(n.months()));
-      case DateDiff n -> andExpr(pureWord.get(n.end()), pureWord.get(n.start()));
-      // WRAP and FAIL are a pure AND of the operands' bitmaps, so the driver's pass can
-      // write such a root's validity once per batch. NULL is not a function of the input
-      // bitmaps at all - its overflow mask comes from the values - which is the boundary
-      // IfElse and MakeDate sit on, and the null below is what keeps it off the pass.
-      case IntArith n -> n.mode() == Overflow.NULL
-          ? null
-          : andExpr(pureWord.get(n.left()), pureWord.get(n.right()));
-      case IntNeg n -> pureWord.get(n.child());
-      case ConstDivide n -> pureWord.get(n.child());
-      case BoundedDivide n -> pureWord.get(n.child());
-      case BitOp n -> andExpr(pureWord.get(n.left()), pureWord.get(n.right()));
-      case BitCount n -> pureWord.get(n.child());
-      case MathUnary n -> pureWord.get(n.child());
-      case RoundToIntegral n -> pureWord.get(n.child());
-      case Greatest n -> orExpr(pureWord.get(n.left()), pureWord.get(n.right()));
-      case Least n -> orExpr(pureWord.get(n.left()), pureWord.get(n.right()));
-      case DayOfWeek n -> pureWord.get(n.days());
-      case WeekDay n -> pureWord.get(n.days());
-      case DayOfWeekIso n -> pureWord.get(n.days());
-      case ThursdayOf n -> pureWord.get(n.days());
-      case GuardedDay n -> pureWord.get(n.days());
-      // A NULL guard's word, like a NULL IntArith's, follows the values and not the bitmaps.
-      case GuardedRange n -> n.mode() == Overflow.NULL ? null : pureWord.get(n.child());
-      case WidenLane n -> pureWord.get(n.child());
-      case ConvertLane n -> pureWord.get(n.child());
-      case NarrowLane n -> pureWord.get(n.child());
-      case WidenDecimal n -> pureWord.get(n.child());
-      case Year n -> pureWord.get(n.days());
-      case Month n -> pureWord.get(n.days());
-      case DayOfMonth n -> pureWord.get(n.days());
-      case Quarter n -> pureWord.get(n.days());
-      case DayOfYear n -> pureWord.get(n.days());
-      case LastDay n -> pureWord.get(n.days());
-      case TruncDate n -> pureWord.get(n.days());
-      case WeekOfYear n -> pureWord.get(n.days());
-      // A blend by the known-true mask, and a word ANDed with a computed validity test.
-      case IfElse n -> null;
-      // The condition's known words, kt | kf: a function of the condition's operands' values,
-      // not of their bitmaps alone.
-      case CondValue n -> null;
-      // All clear, written by the node itself: not a function of the input bitmaps.
-      case NullValue n -> null;
-      // A boolean output's validity is the same kt | kf, so it has no pure word either
-      // (`VARKA-27.md` 2.1): no boolean root has a pure word.
-      case BoolOutput n -> null;
-      case MakeDate n -> null;
-      // A condition has no validity word; its known-true and known-false words are its own.
-      case Compare _, NullSafeEqual _, CondConst _, BoolCompare _, CondIf _, BoolNullSafeEq _,
-          And _, Or _, Not _, CrossLane _, IsNotNull _, InRanges _ -> null;
+    return switch (node.props().validity()) {
+      case Validity.Input in -> new WordExpr.Input(in.ordinal());
+      case Validity.AllTrue _ -> WordExpr.Const.ALL_TRUE;
+      case Validity.Strict _ -> pureFold(node, false);
+      case Validity.SkipsNull _ -> pureFold(node, true);
+      case Validity.Own _, Validity.NoWord _ -> null;
+      case Validity.Operand op -> pureWord.get(childrenOf(node)[op.index()]);
     };
+  }
+
+  /** The operands' pure words ANDed, or ORed when {@code or}; null if any operand has none. */
+  private WordExpr pureFold(VarkaVectorIR node, boolean or) {
+    WordExpr word = null;
+    for (VarkaVectorIR operand : childrenOf(node)) {
+      WordExpr w = pureWord.get(operand);
+      if (w == null) {
+        return null;
+      }
+      word = word == null ? w : or ? orExpr(word, w) : andExpr(word, w);
+    }
+    return word;
   }
 
   private static WordExpr andExpr(WordExpr a, WordExpr b) {
@@ -1645,6 +1624,7 @@ final class Analysis {
       // narrow, by the classification it refuses with (VarkaKernelPlan.longNarrowRole,
       // VARKA-332); a validity-only narrow column, which the plan does not see, beside them.
       case LONG -> !type.isNarrow() || validityOnlyNarrow.contains(node)
+          || validityOnlyWidenings.contains(node)
           || VarkaKernelPlan.longNarrowRole(node) != VarkaKernelPlan.LongNarrowRole.NONE;
       // A narrow column alone of the narrow nodes, loaded as the long lane loads it (the plan's
       // narrowRefusal admits no other there).
@@ -1668,6 +1648,14 @@ final class Analysis {
         valueInputs |= 1L << c.ordinal();
       }
       case DecimalColumn c -> {
+        // The int arm loads the slots as long vectors of the int species' width and narrows them
+        // into one int vector (VARKA-347 2.3): a kernel driven at the int lane. In a kernel
+        // driven at the long lane its rows would sit in the low half of the int species, a load
+        // not built.
+        if (c.lane() == VarkaVectorIR.LaneType.INT && lane != Lane.INT) {
+          throw VarkaErrors.illegalArgument("a decimal column on the int lane in a kernel "
+              + "driven at the " + lane + " lane: " + VarkaVectorIR.canonical(c));
+        }
         registerInput(node, c.ordinal(), c.lane());
         decimalInputs |= 1L << c.ordinal();
         longDecimalInputs |= 1L << c.ordinal();
@@ -1687,6 +1675,12 @@ final class Analysis {
           throw VarkaErrors.illegalArgument(
               "literal slot " + l.index() + " outside [0, " + numLiterals + ")");
         }
+        columns.put(node, 0L);
+        height.put(node, 0);
+        skipping.put(node, false);
+      }
+      // A constant in the code, a lowering's mask or count: a literal without a slot.
+      case VarkaVectorIR.WordConst w -> {
         columns.put(node, 0L);
         height.put(node, 0);
         skipping.put(node, false);
@@ -1712,6 +1706,7 @@ final class Analysis {
       // The conversions: the child's value in the other lane, and the child's validity.
       case WidenLane n -> analyzeOp(node, false, n.child());
       case ConvertLane n -> analyzeOp(node, false, n.child());
+      case ReinterpretLane n -> analyzeOp(node, false, n.child());
       case NarrowLane n -> analyzeOp(node, false, n.child());
       // The decimal store interleaves long lanes into sixteen-byte slots: the root's value is its
       // child's, its validity the child's, and the kernel must be driven at the long lane, as a
@@ -1723,11 +1718,20 @@ final class Analysis {
         }
         analyzeOp(node, false, n.child());
       }
+      // The pair's store, the same interleave over a high word of its own.
+      case InterleaveDecimal n -> {
+        if (lane != Lane.LONG) {
+          throw VarkaErrors.illegalArgument("a decimal output in a " + lane.laneType
+              + " emission: the store interleaves long lanes");
+        }
+        analyzeOp(node, false, n.lo(), n.hi());
+      }
       case GuardedRange n -> {
         // At a narrow or the int lane the bounds have to be what the lane can compare against;
         // the long lane holds any bound. Refused here, where the tree is, rather than at the
-        // push, which would narrow a bound silently.
-        if (n.laneType() != VarkaVectorIR.LaneType.LONG) {
+        // push, which would narrow a bound silently. A floating lane's bounds are its own
+        // values, which the node's constructor checks.
+        if (n.laneType() != VarkaVectorIR.LaneType.LONG && !n.laneType().isFloating()) {
           Lane of = Lane.of(n.laneType());
           if (n.lo() < of.mostNegative() || n.hi() > of.mostPositive()) {
             String name = switch (n.laneType()) {
@@ -1802,7 +1806,25 @@ final class Analysis {
       case BitCount n -> analyzeOp(node, false, n.child());
       // A floating math function computes every lane and nulls none.
       case MathUnary n -> analyzeOp(node, false, n.child());
+      // So does the fused multiply-add, over its three operands.
+      case Fma n -> analyzeOp(node, false, n.a(), n.b(), n.c());
+      case FloatRemainder n -> analyzeOp(node, false, n.dividend(), n.divisor());
+      // And the two-operand call, over both.
+      case MathBinary n -> analyzeOp(node, false, n.left(), n.right());
+      // The finish, over its vector, its condition and its two call operands.
+      case MathFinish n -> analyzeOp(node, false, n.vector(), n.rare(), n.left(), n.right());
       case RoundToIntegral n -> analyzeOp(node, false, n.child());
+      case RoundToScale n -> analyzeOp(node, false, n.child());
+      case CanonicalFloat n -> analyzeOp(node, false, n.child());
+      case CanonicalBits n -> analyzeOp(node, false, n.child());
+      // Known over a null word, the seed passing through: a null-skipping node.
+      case HashStep n -> analyzeOp(node, true, n.seed(), n.word());
+      case VarkaVectorIR.WideMul n -> throw VarkaErrors.illegalArgument("a wide product reaches "
+          + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
+      case VarkaVectorIR.ScaleDown n -> throw VarkaErrors.illegalArgument("a scale-down reaches "
+          + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
+      case VarkaVectorIR.PairMul n -> throw VarkaErrors.illegalArgument("a pair product reaches "
+          + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
       case ConstDivide n -> {
         // A division by a non-zero constant cannot overflow or null a lane, so it carries no
         // overflow mode and joins no validity: it is its child's word exactly, the way
@@ -1836,7 +1858,7 @@ final class Analysis {
           if (widest >= n.dividendBound()) {
             throw VarkaErrors.illegalArgument("a constant division claims its dividend is "
                 + "under " + n.dividendBound() + " and the guard below it admits " + widest
-                + ": " + VarkaVectorIR.canonical(node));
+                + ": " + VarkaVectorIR.canonicalBrief(node));
           }
         }
         analyzeOp(node, false, n.child());
@@ -1900,15 +1922,25 @@ final class Analysis {
         // condition (VARKA-28).
         // A decimal column's word is a column's too; its leaf is emitted under the test all the
         // same, for the slot check Spark's IS NULL makes by reading the value (VARKA-347).
-        VarkaVectorIR column = n.child() instanceof WidenLane w ? w.child() : n.child();
+        // The compiler lifts a narrow test to the int lane and then to the long lane, so the
+        // column may sit under a chain of widenings, every one of which reads its word
+        // (VARKA-619).
+        VarkaVectorIR column = VarkaVectorIR.unwidened(n.child());
         if (!(column instanceof ColumnRef) && !(n.child() instanceof DecimalColumn)
             && !(n.child() instanceof DecimalWord) && !(n.child() instanceof Cond)) {
           throw VarkaErrors.illegalArgument("IsNotNull child must be a ColumnRef, a widened one, "
               + "a DecimalColumn, a DecimalWord or a Cond, got " + n.child());
         }
-        if (lane == Lane.LONG && n.child() instanceof WidenLane
-            && column.laneType().isNarrow()) {
-          validityOnlyNarrow.add(column);
+        if (lane == Lane.LONG) {
+          // Every narrow node of the chain is read for the word alone: the column, and a
+          // narrow widening above it, a byte widened to the short lane first.
+          for (VarkaVectorIR v = n.child(); v instanceof WidenLane w; v = w.child()) {
+            if (w.child() instanceof WidenLane narrow && narrow.laneType().isNarrow()) {
+              validityOnlyWidenings.add(narrow);
+            } else if (w.child().laneType().isNarrow()) {
+              validityOnlyNarrow.add(w.child());
+            }
+          }
         }
         // skips = true states the semantics - known output from a null input - for the value
         // over a condition that reaches a root: IfElse, which marks skipping itself, and
@@ -1921,6 +1953,17 @@ final class Analysis {
     }
     topoOrder.add(node);
     lineNumbers.put(node, topoOrder.size());
+  }
+
+  /**
+   * Whether {@code child} is {@code node}'s finish condition, the one child of a {@code MathFinish}
+   * that is a condition by design. The test is identity, not {@code equals}: a record compares by
+   * value, so a vector or an operand equal in value to the condition must still be checked.
+   */
+  // Identity on purpose: the exempt child is that very node, not one equal to it in value.
+  @SuppressWarnings("ReferenceEquality")
+  private static boolean isFinishCondition(VarkaVectorIR node, VarkaVectorIR child) {
+    return node instanceof MathFinish f && child == f.rare();
   }
 
   /**
@@ -1947,7 +1990,8 @@ final class Analysis {
           && !(node instanceof CrossLane)
           && !(node instanceof BoolCompare) && !(node instanceof CondIf)
           && !(node instanceof BoolNullSafeEq) && !(node instanceof CondValue)
-          && !(node instanceof BoolOutput)) {
+          && !(node instanceof BoolOutput)
+          && !isFinishCondition(node, child)) {
         requireValue(child, "child of " + node.getClass().getSimpleName());
       }
       // A boolean output writes the output's two bitmaps itself, so it is a root or nothing.
@@ -1957,7 +2001,7 @@ final class Analysis {
       }
       // Nor is a decimal output anything but a root: no operator over a decimal value consumes
       // it yet, and its store is the root's (VARKA-157 2.1).
-      if (child instanceof WidenDecimal) {
+      if (child instanceof WidenDecimal || child instanceof InterleaveDecimal) {
         throw VarkaErrors.illegalArgument("a decimal output below a root, under "
             + node.getClass().getSimpleName() + ": " + child);
       }

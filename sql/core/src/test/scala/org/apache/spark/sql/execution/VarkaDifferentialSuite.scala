@@ -19,6 +19,8 @@ package org.apache.spark.sql.execution
 
 import scala.jdk.CollectionConverters._
 
+import org.scalatest.exceptions.TestFailedException
+
 import org.apache.spark.{SparkArithmeticException, SparkDateTimeException, SparkIllegalArgumentException}
 import org.apache.spark.sql.{QueryTest, Row, SparkSession}
 import org.apache.spark.sql.catalyst.expressions.DateAdd
@@ -108,16 +110,20 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
 
   /**
    * Runs `query` on the base row-engine session and on the varka session, asserting the results
-   * match and that the plan is fused (and the kernels ran) exactly when `expectFused`.
+   * match and that the plan is fused (and the kernels ran) exactly when `expectFused`, and that
+   * both plans read the same cached tables (row 501). The row engine runs `expectedQuery` in
+   * its place where a test plants a wrong answer (VARKA-504).
    */
   private def checkDifferential(
       expectedSession: SparkSession,
       actualSession: SparkSession,
       query: String,
-      expectFused: Boolean): SparkPlan = {
-    val expected = expectedSession.sql(query)
+      expectFused: Boolean,
+      expectedQuery: Option[String] = None): SparkPlan = {
+    val expected = expectedSession.sql(expectedQuery.getOrElse(query))
     val actual = actualSession.sql(query)
     val plan = actual.queryExecution.executedPlan
+    sameCacheReads(expected.queryExecution.executedPlan, plan, query)
     if (expectFused) {
       assertFused(plan)
       checkAnswer(actual, expected)
@@ -347,9 +353,10 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
   test("a residual decimal cast that cannot raise leaves the conjuncts after it fused, and one " +
       "that can raise keeps them in Spark's order") {
     // VARKA-542. `CAST(a AS INT) IN (...)` does not fuse, and the order rule demotes a fused
-    // conjunct Spark evaluates after a residual one that can raise. A DECIMAL(18, 18) has no
+    // conjunct Spark evaluates after a residual one that can raise. The decimals have 19 digits,
+    // past the 18 to which a cast to INT fuses, so that it stays residual. A DECIMAL(19, 19) has no
     // integer digits, so its cast cannot raise and `date_add(d, i)` after it fuses, with a column
-    // or a literal offset, in either order. A DECIMAL(18, 8) has ten, and its cast overflows on
+    // or a literal offset, in either order. A DECIMAL(19, 9) has ten, and its cast overflows on
     // the second row, which the date conjunct rejects: written first the cast raises on Spark, so
     // the date conjunct stays behind it; written second it never sees that row. `d` is nullable,
     // so the optimizer adds the null tests codegen moves, and the third row's null date is one.
@@ -362,13 +369,13 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
       Seq(spark, varkaSpark).foreach { session =>
         session.sql(
           """SELECT * FROM VALUES
-            |  (CAST(0.5 AS DECIMAL(18, 18)), CAST(1 AS DECIMAL(18, 8)), CAST(1 AS DECIMAL(19, 0)),
+            |  (CAST(0.5 AS DECIMAL(19, 19)), CAST(1 AS DECIMAL(19, 9)), CAST(1 AS DECIMAL(19, 0)),
             |    DATE'2021-01-01', 1),
-            |  (CAST(0.25 AS DECIMAL(18, 18)), CAST(3000000000 AS DECIMAL(18, 8)),
+            |  (CAST(0.25 AS DECIMAL(19, 19)), CAST(3000000000 AS DECIMAL(19, 9)),
             |    CAST(9999999999999999999 AS DECIMAL(19, 0)), DATE'1990-01-01', 2),
-            |  (CAST(0 AS DECIMAL(18, 18)), CAST(7 AS DECIMAL(18, 8)), CAST(7 AS DECIMAL(19, 0)),
+            |  (CAST(0 AS DECIMAL(19, 19)), CAST(7 AS DECIMAL(19, 9)), CAST(7 AS DECIMAL(19, 0)),
             |    CAST(NULL AS DATE), 3),
-            |  (CAST(0.75 AS DECIMAL(18, 18)), CAST(7.5 AS DECIMAL(18, 8)),
+            |  (CAST(0.75 AS DECIMAL(19, 19)), CAST(7.5 AS DECIMAL(19, 9)),
             |    CAST(7 AS DECIMAL(19, 0)), DATE'2021-03-01', 4)
             |AS t(a, b, c, d, i)""".stripMargin)
           .coalesce(1).createOrReplaceTempView("varka_decimal_cast_order")
@@ -409,6 +416,130 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
           session.catalog.uncacheTable("varka_decimal_cast_order")
           session.catalog.dropTempView("varka_decimal_cast_order")
         }
+      }
+    }
+  }
+
+  /**
+   * Runs `f` in the four combinations of whole-stage codegen and
+   * `spark.sql.legacy.filterShortCircuitOnNullConjunct` on both sessions, passing it whether
+   * Spark's filter drops a row at its first NULL conjunct: only with both on (SPARK-60315).
+   */
+  private def withNullConjunctModes(f: Boolean => Unit): Unit = {
+    for (codegen <- Seq(true, false); legacy <- Seq(true, false)) {
+      withBothConf(SQLConf.WHOLESTAGE_CODEGEN_ENABLED.key, codegen.toString) {
+        withBothConf(SQLConf.LEGACY_FILTER_SHORT_CIRCUIT_ON_NULL_CONJUNCT.key, legacy.toString) {
+          withClue(s"wholeStage=$codegen, legacy=$legacy: ") {
+            f(codegen && legacy)
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Compares `query` on both engines and asserts the outcome they share: `rows` where
+   * `answers`, and otherwise an error whose condition starts with `condition`.
+   */
+  private def checkNullConjunctOutcome(
+      query: String, answers: Boolean, rows: Seq[Row], condition: String): Unit = {
+    checkSparkAnswerMaybeThrows(query) match {
+      case VarkaMaybeThrows.Answered(got) if answers =>
+        QueryTest.sameRows(rows, got).foreach(d => fail(s"$query\n$d"))
+      case r: VarkaMaybeThrows.Raised if !answers =>
+        assert(r.condition.startsWith(condition), s"$query\n$r")
+      case other => fail(s"$query\nexpected ${if (answers) rows else condition}, both gave $other")
+    }
+  }
+
+  /** The conjuncts the Varka filter node of `plan` fuses, or none without one. */
+  private def fusedConjuncts(plan: SparkPlan): Seq[String] =
+    collectFirst(plan) { case v: VarkaFilterExecBase => v.condition }.toSeq
+      .flatMap(c => splitConjunctivePredicates(c).map(_.sql))
+
+  // varka-session-lint: allow the error or the rows as the user meets them, in the four sessions
+  // of codegen and the legacy NULL setting
+  test("a NULL conjunct does not stop a filter before a later one that raises, unless " +
+      "Spark's legacy codegen setting says so, with codegen on and off") {
+    // VARKA-386, after SPARK-60315. On the first row `NOT (year(d) = 2021 AND i > 0)` is NULL,
+    // and each raising conjunct below raises on it: the year-month subtraction in every mode,
+    // `(l * 3) > 0` and `make_date(2021, m, 1)` under ANSI. Spark evaluates the conjuncts after a
+    // NULL one and raises, except with whole-stage codegen on under
+    // `spark.sql.legacy.filterShortCircuitOnNullConjunct`, where it drops the row at the NULL
+    // conjunct. `x` is NULL on the first row. The second row passes every condition below, and
+    // the first row fails `year(d) > 2022`. One partition, so one error is raised first.
+    Seq(spark, varkaSpark).foreach { session =>
+      session.sql(
+        """SELECT * FROM VALUES
+          |  (DATE'2021-03-15', CAST(NULL AS INT), 9223372036854775807L,
+          |   make_ym_interval(-178956970, 0), 13, CAST(NULL AS INT)),
+          |  (DATE'2023-12-27', 12, 1L, make_ym_interval(1, 0), 5, 1)
+          |AS t(d, i, l, ym, m, x)""".stripMargin)
+        .coalesce(1).createOrReplaceTempView("varka_null_conjunct")
+      session.catalog.cacheTable("varka_null_conjunct")
+    }
+    def plan(q: String): SparkPlan = varkaSpark.sql(q).queryExecution.executedPlan
+    val t = "SELECT i FROM varka_null_conjunct WHERE"
+    val nullOnFirst = "NOT (year(d) = 2021 AND i > 0)"
+    val ymRaises = "ym >= INTERVAL '1' YEAR - ym"
+    val productRaises = "(l * 3) > 0"
+    val dateRaises = "make_date(2021, m, 1) < d"
+    val interval = "INTERVAL_ARITHMETIC_OVERFLOW"
+    try {
+      withNullConjunctModes { skipsAtNull =>
+        withAnsi(false) {
+          // (a) Every conjunct fused: the kernel declines the batch on the overflowing lane, so
+          // the per-row fallback decides, in the order and with the NULL rule Spark's filter has.
+          val fused = s"$t $nullOnFirst AND $ymRaises"
+          assert(fusedConjuncts(plan(fused)).size == 2, plan(fused))
+          assert(collectFirst(plan(fused)) { case f: FilterExec => f }.isEmpty, plan(fused))
+          checkNullConjunctOutcome(fused, skipsAtNull, Seq(Row(12)), interval)
+          // (d) A FALSE conjunct after the NULL one stops the row before the raising one in
+          // every mode, and so does a null test, which is never NULL itself.
+          checkNullConjunctOutcome(s"$t $nullOnFirst AND year(d) > 2022 AND $ymRaises",
+            answers = true, Seq(Row(12)), interval)
+          checkNullConjunctOutcome(s"$t i IS NOT NULL AND $nullOnFirst AND $ymRaises",
+            answers = true, Seq(Row(12)), interval)
+          // (f) A null test written between the NULL conjunct and the raising one, of a column
+          // the raising one does not read: after the NULL conjunct codegen evaluates it where it
+          // is written, before the subtraction, so every session drops the row. The fallback
+          // follows that placement rather than the lazy one, which would put it last.
+          val between = s"$t $nullOnFirst AND x IS NOT NULL AND $ymRaises"
+          assert(fusedConjuncts(plan(between)).size == 3, plan(between))
+          checkNullConjunctOutcome(between, answers = true, Seq(Row(12)), interval)
+        }
+        withAnsi(true) {
+          // (b) The NULL conjunct comes before a residual conjunct that raises: fused, it would
+          // drop the row before the residual filter sees it, so it is not fused, while
+          // `d > DATE'2000-01-01'`, which cannot be NULL, still is.
+          val residual = s"$t d > DATE'2000-01-01' AND $nullOnFirst AND $productRaises"
+          val fusedThere = fusedConjuncts(plan(residual))
+          assert(fusedThere.size == 1 && !fusedThere.exists(_.contains("year")), plan(residual))
+          checkNullConjunctOutcome(residual, skipsAtNull, Seq(Row(12)), "ARITHMETIC_OVERFLOW")
+          // Written after the product, the null test runs before it only in codegen's order, so
+          // Spark's answer depends on codegen; nothing fuses, and Varka answers as Spark does.
+          val late = s"$t $nullOnFirst AND $productRaises AND i IS NOT NULL"
+          assertNotFused(plan(late))
+          withClue("the null test written last: ") {
+            val codegen = varkaSpark.conf.get(SQLConf.WHOLESTAGE_CODEGEN_ENABLED.key).toBoolean
+            checkNullConjunctOutcome(late, codegen, Seq(Row(12)), "ARITHMETIC_OVERFLOW")
+          }
+          // (c) The per-row fallback under ANSI, on a fused conjunct of another family.
+          val date = s"$t $nullOnFirst AND $dateRaises"
+          assert(fusedConjuncts(plan(date)).size == 2, plan(date))
+          checkNullConjunctOutcome(date, skipsAtNull, Seq(Row(12)), "DATETIME_FIELD_OUT_OF_BOUNDS")
+          // (e) The FILTER clause of an aggregate is Spark's own codegen: no Varka node runs it.
+          val aggregate = s"SELECT count(i) FILTER (WHERE $nullOnFirst AND $productRaises) " +
+            "FROM varka_null_conjunct"
+          assert(collectFirst(plan(aggregate)) { case v: VarkaFilterExecBase => v }.isEmpty,
+            plan(aggregate))
+          checkNullConjunctOutcome(aggregate, skipsAtNull, Seq(Row(1)), "ARITHMETIC_OVERFLOW")
+        }
+      }
+    } finally {
+      Seq(spark, varkaSpark).foreach { session =>
+        session.catalog.uncacheTable("varka_null_conjunct")
+        session.catalog.dropTempView("varka_null_conjunct")
       }
     }
   }
@@ -573,6 +704,30 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
     } finally {
       VarkaColumnarToRowExec.setFailKernelForTesting(false)
     }
+  }
+
+  test("the differential check fails on a planted wrong answer, fused and unfused, and on a " +
+      "row engine that reads no cache where Varka reads one") {
+    // VARKA-504's planted faults. The row engine answers `date_add(d, 8)` where Varka computes
+    // `date_add(d, 7)`: the comparison must fail on the fused path and on the vanilla one. The
+    // fused path fails at its first comparison, so the warm-cache rerun's has no plant here.
+    cacheDatesBig(spark, 1024)
+    cacheDatesBig(varkaSpark, 1024)
+    val filtered = "SELECT date_add(d, %d) AS a FROM varka_dates_big WHERE d IS NOT NULL ORDER BY a"
+    val fused = intercept[TestFailedException](checkDifferential(spark, varkaSpark,
+      filtered.format(7), expectFused = true, expectedQuery = Some(filtered.format(8))))
+    assert(fused.getMessage.contains("Results do not match"), fused.getMessage)
+    val max = "SELECT max(date_add(d, %d)) AS m FROM varka_dates_big"
+    val unfused = intercept[TestFailedException](checkDifferential(spark, varkaSpark,
+      max.format(7), expectFused = false, expectedQuery = Some(max.format(8))))
+    assert(unfused.getMessage.contains("Results do not match"), unfused.getMessage)
+    // Row 501's fault: a comparison of a cached plan with an uncached one, which can agree on
+    // rows neither reads. The row engine over the uncached rows must fail the comparison.
+    spark.catalog.uncacheTable("varka_dates_big")
+    val e = try intercept[TestFailedException](checkDifferential(spark, varkaSpark,
+        filtered.format(7), expectFused = true))
+      finally cacheDatesBig(spark, 1024)
+    assert(e.getMessage.contains("the row engine reads the cached tables"), e.getMessage)
   }
 
   test("filters and aggregation match the row engine") {
@@ -1003,6 +1158,149 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
       }
     } finally {
       uncacheCseTables()
+    }
+  }
+
+  // varka-session-lint: allow the fallback's evaluation order, read against Spark's uncompiled
+  // filter of the same tree, which only a session plans
+  test("a filter with no residual conjunct falls back on Spark's condition tree, not its " +
+      "conjuncts' fold") {
+    import org.apache.spark.sql.catalyst.expressions.{And, Expression}
+    import org.apache.spark.sql.catalyst.optimizer.{PushDownPredicates,
+      PushPredicateThroughNonJoin}
+    cacheCseTables()
+    // The parenthesised AND is a node of the tree and the IF's condition, so it is common, and
+    // so is make_date. Spark's uncompiled predicate over the tree, with elimination on, keeps
+    // that AND as one conjunct and calls make_date right after `i > 0`, which raises on the row
+    // whose month is 13 (SPARK-61197); over the fold `i > 1` drops that row first. The kernel
+    // declines the batch holding it itself (make_date's guard), so the fallback serves it.
+    val where = "i > 0 AND (i > 1 AND make_date(2021, m, 1) < d) AND " +
+      "IF(i > 1 AND make_date(2021, m, 1) < d, d0, d1) < make_date(2021, m, 1)"
+    // A filter over a scan reaches the rule as its conjuncts' fold: the planner rebuilds it from
+    // the split conjuncts (`pruneFilterProject`). Over a union, which is columnar when its
+    // children are, the filter keeps the optimizer's tree, and with `PushDownPredicates`
+    // excluded, and `PushPredicateThroughNonJoin`, which `SparkOptimizer`'s "Extract UDFs" batch
+    // runs again on its own, the optimizer leaves it above the union; either one pushes it into
+    // the union's children as a fold. `SELECT *` leaves no column to prune.
+    val overUnion = "SELECT * FROM (SELECT * FROM varka_cse_and_nn UNION ALL " +
+      s"SELECT * FROM varka_cse_and_nn) WHERE $where"
+    val overScan = s"SELECT * FROM varka_cse_and_nn WHERE $where"
+    // The `i` of every row a query answers with, or None where it raised.
+    def answeredIs(o: VarkaMaybeThrows.Outcome): Option[Seq[Int]] = o match {
+      case VarkaMaybeThrows.Answered(rows) => Some(rows.map(_.getInt(0)))
+      case _ => None
+    }
+    def conjunctsOf(e: Expression): Seq[Expression] = e match {
+      case And(left, right) => conjunctsOf(left) ++ conjunctsOf(right)
+      case other => Seq(other)
+    }
+    try {
+      withAnsi(true) {
+        withBothConf(SQLConf.WHOLESTAGE_CODEGEN_ENABLED.key, "false") {
+          // The control, on Spark alone: over the scan its filter evaluates the fold and answers.
+          val control = outcome(spark, overScan)
+          assert(answeredIs(control).contains(Seq(2)),
+            s"Spark's filter over the scan should answer [2]: $overScan\n$control")
+        }
+        withBothConf(SQLConf.OPTIMIZER_EXCLUDED_RULES.key,
+            Seq(PushDownPredicates, PushPredicateThroughNonJoin).map(_.ruleName).mkString(",")) {
+          val sparkPlan = spark.sql(overUnion).queryExecution.executedPlan
+          val tree = collectFirst(sparkPlan) { case f: FilterExec => f.condition }
+            .getOrElse(fail(s"no FilterExec in Spark's plan:\n${sparkPlan.treeString}"))
+          // Structural, not `semanticEquals`, which equates every AND tree with its fold.
+          assert(tree != conjunctsOf(tree).reduceLeft(And(_, _)),
+            s"Spark's filter condition is its own left fold, so the test shows nothing: $tree\n" +
+              sparkPlan.treeString)
+          val varkaPlan = varkaSpark.sql(overUnion).queryExecution.executedPlan
+          val varkaFilter = collectFirst(varkaPlan) { case f: VarkaFilterExecBase => f }
+          val rowFilter = collectFirst(varkaPlan) { case f: FilterExec => f }
+          assert(varkaFilter.isDefined && rowFilter.isEmpty,
+            s"expected one Varka filter and no FilterExec:\n${varkaPlan.treeString}\n" +
+              s"Spark's condition: $tree")
+          // The fallback carries the same tree, so the cells below read the fix and not a fold.
+          // The two sessions number their attributes apart, so the trees compare as SQL text.
+          assert(varkaFilter.get.wholeCondition.map(_.sql).contains(tree.sql),
+            s"the Varka filter's fallback condition is not Spark's tree $tree: " +
+              varkaFilter.get.wholeCondition)
+          for (elimination <- Seq(true, false)) {
+            withBothConf(SQLConf.SUBEXPRESSION_ELIMINATION_ENABLED.key, elimination.toString) {
+              val (onSpark, plans) = checkFourCells(overUnion)
+              assert(answeredIs(onSpark(true)).contains(Seq(2, 2)),
+                s"elimination=$elimination: $onSpark")
+              assert(if (elimination) {
+                raisedWith("DATETIME_FIELD_OUT_OF_BOUNDS")(onSpark(false))
+              } else {
+                answeredIs(onSpark(false)).contains(Seq(2, 2))
+              }, s"elimination=$elimination: $onSpark")
+              plans.values.foreach(assertFused)
+            }
+          }
+        }
+      }
+    } finally {
+      uncacheCseTables()
+    }
+  }
+
+  // varka-session-lint: allow the filter node's own fields, which only a session plans
+  test("a filter over a scan, whose condition is its conjuncts' fold, keeps no whole condition") {
+    cacheCseTables()
+    try {
+      val plan = varkaSpark.sql("SELECT i FROM varka_cse_and_nn WHERE i > 0 AND m > 0 AND " +
+        "d > d0").queryExecution.executedPlan
+      val filter = collectFirst(plan) { case f: VarkaFilterExecBase => f }
+        .getOrElse(fail(s"no Varka filter:\n${plan.treeString}"))
+      assert(filter.wholeCondition.isEmpty, filter.treeString)
+    } finally {
+      uncacheCseTables()
+    }
+  }
+
+  // varka-session-lint: allow the rule's decline of a filter whose tree is not its fold, read in
+  // the plan, which only a session plans
+  test("a filter whose tree is not its fold and whose conjuncts hold both orders of a floating " +
+      "greatest is left to Spark") {
+    import org.apache.spark.sql.catalyst.optimizer.{PushDownPredicates,
+      PushPredicateThroughNonJoin}
+    // VARKA-341 meets VARKA-608. Spark's filter, not whole-stage compiled, eliminates common
+    // subexpressions under the session's setting and gives greatest(x, y) and greatest(y, x)
+    // one value, which the kernel would compute apart, so with elimination on the rule leaves
+    // the filter to Spark. The condition reaches the rule as the optimizer's tree, not its
+    // fold, over the union shape of the test above; with elimination off the same filter fuses
+    // whole and carries that tree as its whole condition, which shows the shape holds.
+    Seq(spark, varkaSpark).foreach { session =>
+      session.createDataFrame(Seq((1, 0.0, -0.0), (2, -0.0, 0.0), (3, 1.0, 2.0)))
+        .toDF("i", "x", "y").coalesce(1)
+        .createOrReplaceTempView("varka_shared_order_tree")
+      session.catalog.cacheTable("varka_shared_order_tree")
+    }
+    try {
+      val q = "SELECT * FROM (SELECT * FROM varka_shared_order_tree UNION ALL " +
+        "SELECT * FROM varka_shared_order_tree) " +
+        "WHERE i > 0 AND (greatest(x, y) >= -1.0D AND greatest(y, x) < 5.0D)"
+      withBothConf(SQLConf.WHOLESTAGE_CODEGEN_ENABLED.key, "false") {
+        withBothConf(SQLConf.OPTIMIZER_EXCLUDED_RULES.key,
+            Seq(PushDownPredicates, PushPredicateThroughNonJoin).map(_.ruleName).mkString(",")) {
+          withBothConf(SQLConf.SUBEXPRESSION_ELIMINATION_ENABLED.key, "false") {
+            val plan = varkaSpark.sql(q).queryExecution.executedPlan
+            val filter = collectFirst(plan) { case f: VarkaFilterExecBase => f }
+              .getOrElse(fail(s"no Varka filter with elimination off:\n${plan.treeString}"))
+            assert(collectFirst(plan) { case f: FilterExec => f }.isEmpty, plan.treeString)
+            assert(filter.wholeCondition.isDefined,
+              s"the filter's condition reached the rule as its fold:\n${plan.treeString}")
+          }
+          withBothConf(SQLConf.SUBEXPRESSION_ELIMINATION_ENABLED.key, "true") {
+            val actual = varkaSpark.sql(q)
+            assertNotFused(actual.queryExecution.executedPlan)
+            checkAnswer(actual, spark.sql(q).collect().toSeq)
+          }
+        }
+      }
+    } finally {
+      Seq(spark, varkaSpark).foreach { session =>
+        session.catalog.uncacheTable("varka_shared_order_tree")
+        session.catalog.dropTempView("varka_shared_order_tree")
+      }
     }
   }
 

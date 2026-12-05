@@ -282,6 +282,28 @@ public final class VarkaOperatorCensusProbe {
     }
   }
 
+  /**
+   * The constant of {@code op_mulc32_long}, a 32-bit multiplier such as the low limb of a magic
+   * for {@code 10^k}, broadcast once outside the loop from an array element as above.
+   */
+  private static final long[] LIMB = {0xCCCC_CCCDL};
+
+  /** The low 32 bits of each lane, as a limb split keeps them. */
+  private static final long LOW_32 = 0xFFFF_FFFFL;
+
+  /**
+   * Both inputs masked to their low 32 bits, the column per lane and the limb once outside the
+   * loop: the shape C2's {@code MulVLNode::has_uint_inputs} matches, both inputs an AND with a
+   * replicated constant of at most {@code 2^32 - 1}, so that AVX2 can take {@code vpmuludq}.
+   */
+  static void op_mulc32_long() {
+    var limb = LongVector.broadcast(LS, LIMB[0]).lanewise(VectorOperators.AND, LOW_32);
+    for (int i = 0; i < ROWS; i += LS.length()) {
+      LongVector.fromArray(LS, LA, i).lanewise(VectorOperators.AND, LOW_32)
+          .lanewise(BinOp.OP, limb).intoArray(LO, i);
+    }
+  }
+
   static void op_bin_float() {
     for (int i = 0; i < ROWS; i += FS.length()) {
       FloatVector.fromArray(FS, FA, i).lanewise(BinOp.OP, FloatVector.fromArray(FS, FB, i))
@@ -387,6 +409,12 @@ public final class VarkaOperatorCensusProbe {
     for (int i = 0; i < ROWS; i += DS.length()) {
       DoubleVector.fromArray(DS, DA, i).fma(DoubleVector.fromArray(DS, DB, i),
           DoubleVector.fromArray(DS, DC, i)).intoArray(DO, i);
+    }
+  }
+
+  static void op_un_float() {
+    for (int i = 0; i < ROWS; i += FS.length()) {
+      FloatVector.fromArray(FS, FA, i).lanewise(UnOp.OP).intoArray(FO, i);
     }
   }
 
@@ -1116,6 +1144,30 @@ public final class VarkaOperatorCensusProbe {
     }
   }
 
+  /**
+   * One call site that meets two species, alternating row group by row group: the 128-bit and
+   * the 64-bit int species, neither the preferred one on a host of 256 bits or more. C2 inlines
+   * the site's {@code lanewise} for both receiver classes, and its printer says "callee changed
+   * to" the second, which is the second-species tell's live case (VARKA-504).
+   */
+  static void op_planted_bimorphic() {
+    for (int i = 0; i + IntVector.SPECIES_128.length() <= ROWS;
+        i += IntVector.SPECIES_128.length()) {
+      IntVector v = ((i >> 2) & 1) == 0 ? IntVector.fromArray(IntVector.SPECIES_128, IA, i)
+          : IntVector.fromArray(IntVector.SPECIES_64, IA, i);
+      v.lanewise(VectorOperators.ADD, v).intoArray(IO, i);
+    }
+  }
+
+  /** The bimorphic cell's control: its call site with the 128-bit int species alone. */
+  static void op_planted_one128() {
+    for (int i = 0; i + IntVector.SPECIES_128.length() <= ROWS;
+        i += IntVector.SPECIES_128.length()) {
+      IntVector v = IntVector.fromArray(IntVector.SPECIES_128, IA, i);
+      v.lanewise(VectorOperators.ADD, v).intoArray(IO, i);
+    }
+  }
+
   static void op_planted_box() {
     for (int i = 0; i < ROWS; i += IS.length()) {
       SINK = IntVector.fromArray(IS, IA, i);
@@ -1143,6 +1195,7 @@ public final class VarkaOperatorCensusProbe {
         case "bin.long" -> op_bin_long();
         case "un.long" -> op_un_long();
         case "mulc.long" -> op_mulc_long();
+        case "mulc32.long" -> op_mulc32_long();
         case "bin.float" -> op_bin_float();
         case "bin.double" -> op_bin_double();
         case "shift.byte" -> op_shift_byte();
@@ -1158,6 +1211,7 @@ public final class VarkaOperatorCensusProbe {
         case "fma.float" -> op_fma_float();
         case "test.double" -> op_test_double();
         case "fma.double" -> op_fma_double();
+        case "un.float" -> op_un_float();
         case "un.double" -> op_un_double();
         case "conv.B2I" -> op_conv_B2I();
         case "conv.S2I" -> op_conv_S2I();
@@ -1204,6 +1258,8 @@ public final class VarkaOperatorCensusProbe {
         case "two.full" -> op_two_full();
         case "two.mixed" -> op_two_mixed();
         case "planted.box" -> op_planted_box();
+        case "planted.bimorphic" -> op_planted_bimorphic();
+        case "planted.one128" -> op_planted_one128();
         default -> throw new IllegalArgumentException("no loop named " + loop);
       }
     }

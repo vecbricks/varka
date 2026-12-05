@@ -320,7 +320,19 @@ public final class VarkaGuardSpecs {
   private static Verdict rowVerdict(Guards g, Values values, List<Shift> shifts) {
     var v = Verdict.ANSWER;
     Set<VarkaVectorIR> live = null;
-    for (var guarded : g.guards()) {
+    // The guards the row fires, read first: a guard above one of them reads a value the
+    // reference has none for and may fire itself (VARKA-339).
+    var fired = new boolean[g.guards().size()];
+    var refused = new HashSet<VarkaVectorIR>();
+    for (int i = 0; i < g.guards().size(); i++) {
+      var guarded = g.guards().get(i);
+      fired[i] = fires(guarded.node(), guarded.reason(), values, g.isLong(), shifts);
+      if (fired[i]) {
+        refused.add(guarded.node());
+      }
+    }
+    for (int i = 0; i < g.guards().size(); i++) {
+      var guarded = g.guards().get(i);
       if (guarded.node() instanceof GuardedRange range && Analysis.guardsStoredValues(range)
           && values.value(range.child()) == null) {
         // The column bound reads the day stored under a null row, which the reference has no
@@ -331,12 +343,13 @@ public final class VarkaGuardSpecs {
         }
         continue;
       }
-      boolean fired = fires(guarded.node(), guarded.reason(), values, g.isLong(), shifts);
-      // Below a FAIL node that overflowed, the kernel's lane holds the wrapped value and stays
-      // valid - the batch is condemned for the overflow anyway - so a guard above it reads that
-      // value and may fire, where the reference has no value and fires() sees a null.
-      boolean wrapped = !fired && overflowedBelow(guarded.node(), values, g.isLong());
-      if (!fired && !wrapped) {
+      // Below a FAIL node that overflowed, or a guard that fired, the kernel's lane holds a
+      // value the reference has none for - a guard refuses the row but leaves the lane the
+      // child's value - and the batch is condemned by that guard or overflow anyway, so a guard
+      // above it may fire where the reference has no value and fires() sees a null.
+      boolean below = !fired[i] && (overflowedBelow(guarded.node(), values, g.isLong())
+          || refusedBelow(guarded.node(), refused, values));
+      if (!fired[i] && !below) {
         continue;
       }
       int bit = guarded.reason().status;
@@ -352,16 +365,33 @@ public final class VarkaGuardSpecs {
           selected |= all;
         }
         if (selected) {
-          v = v.or(fired ? must : may);
+          v = v.or(fired[i] ? must : may);
         }
       } else {
         if (live == null) {
           live = reached(g.roots(), values);
         }
-        v = v.or(fired && live.contains(guarded.node()) ? must : may);
+        v = v.or(fired[i] && live.contains(guarded.node()) ? must : may);
       }
     }
     return v;
+  }
+
+  /** Whether a guard on a node below {@code node} fired on the row: the lanes it reads hold a
+   * value the reference has none for. Through an {@code IfElse}, only the taken arm counts, as
+   * in {@link #overflowedBelow}: the blend hands the guard above the taken arm's value, and a
+   * guard the row never reaches has not condemned it. */
+  private static boolean refusedBelow(VarkaVectorIR node, Set<VarkaVectorIR> refused,
+      Values values) {
+    VarkaVectorIR[] below = node instanceof IfElse n
+        ? new VarkaVectorIR[] {n.cond(), values.holds(n.cond()) ? n.thenNode() : n.elseNode()}
+        : VarkaVectorIR.childrenOf(node);
+    for (var child : below) {
+      if (refused.contains(child) || refusedBelow(child, refused, values)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -455,6 +485,20 @@ public final class VarkaGuardSpecs {
     }
   }
 
+  /** The first {@link GuardedRange} at or under {@code node}, or null where there is none. */
+  private static GuardedRange rangeUnder(VarkaVectorIR node) {
+    if (node instanceof GuardedRange g) {
+      return g;
+    }
+    for (var child : VarkaVectorIR.childrenOf(node)) {
+      GuardedRange found = rangeUnder(child);
+      if (found != null) {
+        return found;
+      }
+    }
+    return null;
+  }
+
   /** The bound {@code reason}'s guard on {@code node} admits, inclusive, with any shift applied. */
   private static BigInteger[] bound(VarkaVectorIR node, Analysis.Refusal reason, boolean isLong,
       List<Shift> shifts) {
@@ -469,15 +513,25 @@ public final class VarkaGuardSpecs {
       case DIVIDE_BY_ZERO -> throw new IllegalArgumentException(
           "a zero divisor has no bound: " + node);
       case VALUE_RANGE -> {
-        if (!(node instanceof GuardedRange g)) {
+        // A conversion may carry the guard of the range beneath it: the emitted conversion of a
+        // decimal to a float under wideConversionForm=MAGIC is a ConvertLane over the
+        // GuardedRange, and the range's own bound is the one the batch declines past
+        // (VARKA-350's row, the FLOAT cast). The nearest GuardedRange answers for the node.
+        GuardedRange g = node instanceof GuardedRange r ? r : rangeUnder(node);
+        if (g == null) {
           throw new IllegalArgumentException("a value range on " + node);
         }
         yield pair(g.lo(), g.hi());
       }
-      // The check reads the slots' high words, which a lane value does not carry: the slot table
-      // of VarkaDecimalLoadSuite is its oracle.
+      // The check reads the slots' high words, which a lane value does not carry: fires()
+      // answers it first, and the slot table of VarkaDecimalLoadSuite is its oracle.
       case DECIMAL_SLOT ->
           throw new IllegalArgumentException("no guard spec for a decimal slot on " + node);
+      // The band is a set of doubles, not a range of integers: fires() reads it first.
+      case ROUNDING_BAND -> throw new IllegalArgumentException(
+          "a rounding band has no integer bound: " + node);
+      case REMAINDER_BAND -> throw new IllegalArgumentException(
+          "a remainder band has no integer bound: " + node);
     };
     BigInteger lo = b[0];
     BigInteger hi = b[1];
@@ -501,8 +555,26 @@ public final class VarkaGuardSpecs {
    */
   private static boolean fires(VarkaVectorIR node, Analysis.Refusal reason, Values values,
       boolean isLong, List<Shift> shifts) {
+    if (reason == Analysis.Refusal.ROUNDING_BAND) {
+      BigInteger v = values.value(((RoundToScale) node).child());
+      return v != null && VarkaScaleRoundingLowering.inBand(((RoundToScale) node).scale(),
+          Math.abs(Double.longBitsToDouble(v.longValue())));
+    }
+    if (reason == Analysis.Refusal.REMAINDER_BAND) {
+      FloatRemainder r = (FloatRemainder) node;
+      BigInteger x = values.value(r.dividend());
+      BigInteger y = values.value(r.divisor());
+      return x != null && y != null && VarkaFloatRemainderLowering.inBand(
+          Double.longBitsToDouble(x.longValue()), Double.longBitsToDouble(y.longValue()));
+    }
     if (reason == Analysis.Refusal.DIVIDE_BY_ZERO) {
       return zeroDivisor((IntArith) node, values);
+    }
+    if (reason == Analysis.Refusal.DECIMAL_SLOT) {
+      // A row's lane value is a decimal Spark holds, within its precision and so in a slot
+      // whose high word is its sign, which the check passes; a malformed slot, which a lane
+      // value cannot carry, is VarkaDecimalLoadSuite's.
+      return false;
     }
     BigInteger[] b = bound(node, reason, isLong, shifts);
     return switch (node) {
@@ -540,14 +612,28 @@ public final class VarkaGuardSpecs {
       }
       case GuardedDay n -> outside(values.value(n.days()), b);
       case GuardedRange n -> outside(values.value(n.child()), b);
+      case ConvertLane n -> {
+        // The conversion carries the range's guard under wideConversionForm=MAGIC: the range
+        // beneath it binds the lane value, so its child is what the bound is tested on
+        // (VARKA-350's FLOAT cast, whose domain the harness holds either form to).
+        GuardedRange g = rangeUnder(n);
+        if (g == null || reason != Analysis.Refusal.VALUE_RANGE) {
+          throw new IllegalArgumentException("no guard spec for " + reason + " on " + node);
+        }
+        yield outside(values.value(g.child()), b);
+      }
       // No guard is placed on any other node; reaching one means the emitter placed a guard this
       // class does not know, which is the case to add.
       case ColumnRef _, DecimalColumn _, VarkaVectorIR.DecimalWord _, LiteralSlot _, DateDiff _,
           IfElse _, Greatest _, Least _,
           DayOfWeek _, WeekDay _, DayOfWeekIso _, NextDay _, ThursdayOf _, Chrono _, ConstDivide _,
-          BoundedDivide _, BitOp _, BitCount _, MathUnary _, RoundToIntegral _, Cond _, CondValue _,
-          VarkaVectorIR.NullValue _, BoolOutput _, WidenLane _, NarrowLane _, ConvertLane _,
-          WidenDecimal _ ->
+          BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _, MathBinary _,
+          MathFinish _, RoundToIntegral _, RoundToScale _, Cond _, CondValue _,
+          VarkaVectorIR.NullValue _, BoolOutput _, WidenLane _, NarrowLane _,
+          ReinterpretLane _,
+          WidenDecimal _, VarkaVectorIR.InterleaveDecimal _, CanonicalFloat _, CanonicalBits _,
+          HashStep _, VarkaVectorIR.WordConst _, VarkaVectorIR.WideMul _,
+          VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _ ->
           throw new IllegalArgumentException("no guard spec for " + reason + " on " + node);
     };
   }

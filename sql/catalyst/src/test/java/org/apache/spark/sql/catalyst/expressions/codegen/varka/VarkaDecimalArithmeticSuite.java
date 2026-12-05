@@ -45,6 +45,7 @@ import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.EqualTo;
 import org.apache.spark.sql.catalyst.expressions.EvalMode$;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Multiply;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
@@ -106,19 +107,14 @@ public final class VarkaDecimalArithmeticSuite {
           : Math.max(t1.precision() - t1.scale(), t2.precision() - t2.scale())
               + Math.max(t1.scale(), t2.scale()) + 1;
     }
-
-    /** The row a result past 18 digits and within 38 declines naming. */
-    String wideRow() {
-      return this == MUL ? "row 361" : "row 360";
-    }
   }
 
   /** One row of the three columns' unscaled values, {@code null} for a null. */
   private record Triple(Long a, Long b, Long c) { }
 
   @Test
-  @DisplayName("every pair of operand types within 18 digits fuses exactly where Spark's result "
-      + "type is within 18 digits, and otherwise declines naming the wider row")
+  @DisplayName("every pair of operand types within 18 digits fuses, on the long lane where "
+      + "Spark's result type is within 18 digits and as the lane pair otherwise")
   void typeRuleSweep() {
     var types = new ArrayList<DecimalType>();
     for (int p = 1; p <= MAX; p++) {
@@ -142,19 +138,27 @@ public final class VarkaDecimalArithmeticSuite {
                 + ", the rule gives precision " + raw);
             continue;
           }
+          // DEEP: a sum that rescales a pair or past a long holds a WideMul (VARKA-360.md 11.3
+          // decision 5).
           List<VarkaConjunctSpec> specs = VarkaExpressionCompiler.explainPredicate(
-              new EqualTo(e, e), seq(List.of(a, b)), VarkaMatrixRuns.BASE,
+              new EqualTo(e, e), seq(List.of(a, b)), VarkaDecimalPairSuite.DEEP,
               VarkaAdmission.NO_HOST_REFUSAL);
           String reason = specs.size() == 1
               ? specs.get(0).decline().map(d -> d.reason()).orElse("") : "specs " + specs;
           boolean fuses = reason.isEmpty();
-          if (spark.precision() <= MAX) {
+          // A sum past 18 digits is the lane pair's (VARKA-360) wherever Spark does not cap it:
+          // an operand of 18 digits at most is rescaled within a long or by a constant WideMul
+          // (360b2); decimal128.smt2 holds its reduction. A product past 18 digits of two such
+          // operands is the widening multiply's (VARKA-361), whose type P = p1 + p2 + 1 <= 37
+          // Spark never caps.
+          boolean pair = raw <= DecimalType.MAX_PRECISION();
+          if (spark.precision() <= MAX || pair) {
             fused++;
             if (!fuses) {
               wrong.add(t1 + " " + op.sql + " " + t2 + " is " + spark + " and declines: "
                   + reason);
             }
-            if (fuses) {
+            if (fuses && spark.precision() <= MAX) {
               String reduction = reduction(compile(new EqualTo(e, e), List.of(a, b)).fused(),
                   spark.precision());
               if (!reduction.isEmpty()) {
@@ -163,7 +167,7 @@ public final class VarkaDecimalArithmeticSuite {
             }
           } else {
             declined++;
-            if (fuses || !reason.contains(op.wideRow())) {
+            if (fuses || !reason.contains("row 36")) {
               wrong.add(t1 + " " + op.sql + " " + t2 + " is " + spark + " and "
                   + (fuses ? "fuses" : "declines: " + reason));
             }
@@ -174,8 +178,7 @@ public final class VarkaDecimalArithmeticSuite {
     assertTrue(wrong.isEmpty(), () -> wrong.size() + " pairs disagree, the first: "
         + wrong.subList(0, Math.min(10, wrong.size())));
     assertEquals(3 * types.size() * types.size(), fused + declined);
-    String counts = fused + " fused, " + declined + " declined";
-    assertTrue(fused > 0 && declined > 0, counts);
+    assertEquals(0, declined, fused + " fused, " + declined + " declined");
   }
 
   /**
@@ -259,15 +262,21 @@ public final class VarkaDecimalArithmeticSuite {
   }
 
   @Test
-  @DisplayName("an operand past 18 digits declines naming rows 359 and 360 under + and -, and "
-      + "rows 362 and 363 under *")
+  @DisplayName("an operand past 18 digits fuses under + and - at one scale and rescaled, and "
+      + "names rows 362 and 363 under *")
   void wideOperandsDecline() {
     var narrow = new DecimalType(9, 2);
+    var finer = new DecimalType(9, 4);
     var wide = new DecimalType(20, 2);
     for (Op op : Op.values()) {
-      String reason = declineOf(op, wide, narrow);
-      String want = op == Op.MUL ? "rows 362 and 363" : "rows 359 and 360";
-      assertTrue(reason.contains(want), () -> op.sql + " over " + wide + ": " + reason);
+      if (op == Op.MUL) {
+        String reason = declineOf(op, wide, narrow);
+        assertTrue(reason.contains("rows 362 and 363"), () -> "* over " + wide + ": " + reason);
+      } else {
+        assertEquals("fused", declineOf(op, wide, narrow), op.sql);
+        assertEquals("fused", declineOf(op, wide, finer, VarkaDecimalPairSuite.DEEP),
+            op.sql + " rescales the pair");
+      }
     }
   }
 
@@ -288,24 +297,29 @@ public final class VarkaDecimalArithmeticSuite {
         VarkaSqlResolve.column("y", new DecimalType(18, 2)),
         VarkaSqlResolve.column("c", new DecimalType(9, 1)),
         VarkaSqlResolve.column("e", new DecimalType(10, 1)),
-        VarkaSqlResolve.column("d", new DecimalType(20, 2)));
+        VarkaSqlResolve.column("d", new DecimalType(20, 2)),
+        // g * g is DECIMAL(41, 2), capped to (38, 2) with the scale kept: 362b's column sum.
+        VarkaSqlResolve.column("g", new DecimalType(20, 1)));
     for (String[] pair : new String[][] {
-        // Each literal is of the node's scale, so that no rescale of it names rows 359 and 360.
-        {"CAST(a * b AS DECIMAL(20, 4)) > 0.0000", "row 361"},
-        {"-(x + y) > 0.00", "row 360"},
-        {"CAST(x + y AS DECIMAL(19, 1)) > 0.0", "rows 350, 360 and 363"},
+        // x + y is the lane pair's (VARKA-360), so over it only the wide form is owed: the
+        // lowering cast is rows 350's and 363's; its negation and choices fuse
+        // (VarkaDecimalPairSuite.wideSumsAndDifferences).
+        {"CAST(x + y AS DECIMAL(19, 1)) > 0.0", "rows 350, 359 and 363"},
         {"CAST(d AS DECIMAL(19, 1)) > 0.0", "rows 350, 359 and 363"},
-        // x is rescaled up into DECIMAL(20, 4), and that reason wins over the product's 361.
-        {"IF(a > b, a * b, x) > 0.0000", "rows 359 and 360"},
-        {"IF(a > b, x + y, x) > 0.00", "rows 359 and 360"},
-        {"COALESCE(d, x + y) > 0.00", "rows 359 and 360"},
-        {"IF(a > b, x + y, c * e) > 0.00", "rows 360 and 361"},
-        {"IF(a > b, c * e, x + y) > 0.00", "rows 360 and 361"}}) {
+        {"IF(a > b, x + y, g * g) > 0.00", "362"},
+        {"IF(a > b, g * g, x + y) > 0.00", "362"}}) {
       String reason = predicateDecline(pair[0], columns);
       assertTrue(reason.contains(pair[1]), () -> pair[0] + ": " + reason);
     }
-    assertEquals(predicateDecline("IF(a > b, x + y, c * e) > 0.00", columns),
-        predicateDecline("IF(a > b, c * e, x + y) > 0.00", columns));
+    assertEquals(predicateDecline("IF(a > b, x + y, g * g) > 0.00", columns),
+        predicateDecline("IF(a > b, g * g, x + y) > 0.00", columns));
+    // A widening product (VARKA-361) is a pair, so under a cast that keeps its scale it fuses, as
+    // under a choice, whose branches are all pairs.
+    for (String sql : List.of("CAST(a * b AS DECIMAL(20, 4)) > 0.0000",
+        "IF(a > b, a * b, x) > 0.0000", "IF(a > b, x + y, c * e) > 0.00",
+        "IF(a > b, c * e, x + y) > 0.00")) {
+      assertEquals("fused", predicateDecline(sql, columns), sql);
+    }
   }
 
   /** The decline reason of the one conjunct {@code sql} parses to, or "fused". */
@@ -378,7 +392,7 @@ public final class VarkaDecimalArithmeticSuite {
 
   @Test
   @DisplayName("P = 18: DECIMAL(8, 2) * DECIMAL(9, 2) at +-(10^8 - 1) and +-(10^9 - 1), and "
-      + "DECIMAL(9, 2) * DECIMAL(9, 2) declines naming row 361")
+      + "DECIMAL(9, 2) * DECIMAL(9, 2) fuses as the widening multiply")
   void productAtEighteenDigits() {
     var t1 = new DecimalType(8, 2);
     var t2 = new DecimalType(9, 2);
@@ -394,8 +408,12 @@ public final class VarkaDecimalArithmeticSuite {
     }
     rows.add(new long[] {0, -b});
     check(Op.MUL, t1, t2, rows);
-    String reason = declineOf(Op.MUL, t2, t2);
-    assertTrue(reason.contains("row 361"), () -> "DECIMAL(9, 2) * DECIMAL(9, 2): " + reason);
+    // Compared to a literal, not to itself: EqualTo(e, e) emits the product on both sides, and
+    // without common-subexpression elimination that is two copies of the widening multiply,
+    // which is past the epilogue's method budget and declines the shape for a reason that is
+    // the emitter's doubling rather than the lowering's (VARKA-361.md 10.4).
+    assertEquals("fused", declineOfAgainstLiteral(Op.MUL, t2, t2),
+        "DECIMAL(9, 2) * DECIMAL(9, 2)");
   }
 
   @Test
@@ -579,11 +597,30 @@ public final class VarkaDecimalArithmeticSuite {
   }
 
   private static String declineOf(Op op, DecimalType t1, DecimalType t2) {
+    return declineOf(op, t1, t2, VarkaMatrixRuns.BASE);
+  }
+
+  private static String declineOfAgainstLiteral(Op op, DecimalType t1, DecimalType t2) {
+    Attribute a = VarkaSqlResolve.column("a", t1);
+    Attribute b = VarkaSqlResolve.column("b", t2);
+    Expression e = op.node(a, b, EvalMode$.MODULE$.LEGACY());
+    var productType = (DecimalType) e.dataType();
+    Literal zero = new Literal(Decimal.apply(java.math.BigDecimal.ZERO, productType.precision(),
+        productType.scale()), productType);
+    List<VarkaConjunctSpec> specs = VarkaExpressionCompiler.explainPredicate(
+        new EqualTo(e, zero), seq(List.of(a, b)), VarkaMatrixRuns.BASE,
+        VarkaAdmission.NO_HOST_REFUSAL);
+    assertEquals(1, specs.size());
+    return specs.get(0).decline().map(d -> d.reason()).orElse("fused");
+  }
+
+  private static String declineOf(Op op, DecimalType t1, DecimalType t2,
+      VarkaEmitOptions options) {
     Attribute a = VarkaSqlResolve.column("a", t1);
     Attribute b = VarkaSqlResolve.column("b", t2);
     Expression e = op.node(a, b, EvalMode$.MODULE$.LEGACY());
     List<VarkaConjunctSpec> specs = VarkaExpressionCompiler.explainPredicate(new EqualTo(e, e),
-        seq(List.of(a, b)), VarkaMatrixRuns.BASE, VarkaAdmission.NO_HOST_REFUSAL);
+        seq(List.of(a, b)), options, VarkaAdmission.NO_HOST_REFUSAL);
     assertEquals(1, specs.size());
     return specs.get(0).decline().map(d -> d.reason()).orElse("fused");
   }

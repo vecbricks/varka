@@ -74,7 +74,7 @@ class VarkaSparkReproducerSuite extends VarkaSparkDifferential {
 
   private val agreeing = Reproducer("regression", "a query that always agrees", ansi = false,
     "values differ", "d AS c0", None,
-    fixtureSql(Seq(Seq.fill(2)("DATE'2024-01-31'") ++ Seq("3") ++ Seq.fill(9)("NULL"))))
+    fixtureSql(Seq(Seq.fill(2)("DATE'2024-01-31'") ++ Seq("3") ++ Seq.fill(15)("NULL"))))
 
   test("a regression that agrees passes, and a known one that now agrees is stale") {
     assert(verdict(agreeing).isEmpty)

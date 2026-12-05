@@ -2,82 +2,109 @@
 decimal lane pair hand loops at 128 bits, forms [a, p, s]
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.0.3+1-LTS on Linux 7.0.0-1017-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
-4096 rows - in L2, 256 KB:                      Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
-------------------------------------------------------------------------------------------------------------------------------
-1. the load and its 10^38 check, P                       2270           2275           5          7.4         135.3       1.0X
-1. the load and its 10^38 check, A                       1123           1132          15         14.9          66.9       2.0X
-1. the load and its 10^38 check, S                         27             27           0        622.0           1.6      84.1X
-2. x < y into a selection word, P                        2772           2776           4          6.1         165.2       0.8X
-2. x < y into a selection word, A                         733            738           6         22.9          43.7       3.1X
-2. x < y into a selection word, S                          23             23           0        720.8           1.4      97.5X
-3. -x stored, P                                          2403           2416          20          7.0         143.2       0.9X
-3. -x stored, A                                          1141           1143           2         14.7          68.0       2.0X
-3. -x stored, S                                            12             12           0       1369.9           0.7     185.3X
-3. abs(x) stored, P                                      2783           2791           8          6.0         165.9       0.8X
-3. abs(x) stored, A                                      2003           2006           4          8.4         119.4       1.1X
-3. abs(x) stored, S                                        16             16           0       1080.5           0.9     146.2X
-4. CASE WHEN x < y THEN x ELSE y END stored, P           3951           3974          33          4.2         235.5       0.6X
-4. CASE WHEN x < y THEN x ELSE y END stored, A           1499           1500           1         11.2          89.3       1.5X
-4. CASE WHEN x < y THEN x ELSE y END stored, S             26             27           1        637.5           1.6      86.2X
-5. x * y into 256 bits, stored, P                        2397           2399           1          7.0         142.9       0.9X
-5. x * y into 256 bits, stored, S                         118            118           0        142.0           7.0      19.2X
-6. the product's 10^38 check, P                          1807           1808           2          9.3         107.7       1.3X
-6. the product's 10^38 check, S                            35             35           0        485.5           2.1      65.7X
-7. HALF_UP of x / 10^6 stored, P                         3908           3909           1          4.3         232.9       0.6X
-7. HALF_UP of x / 10^6 stored, S                          119            119           0        141.2           7.1      19.1X
+4096 rows - in L2, 256 KB:                               Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------
+1. the load and its 10^38 check, P                                2626           2630           4          6.4         156.5       1.0X
+1. the load and its 10^38 check, A                                1533           1536           5         10.9          91.4       1.7X
+1. the load and its 10^38 check, S                                  27             28           0        615.0           1.6      96.3X
+2. x < y into a selection word, P                                 3745           3748           3          4.5         223.2       0.7X
+2. x < y into a selection word, A                                  914            918           4         18.4          54.5       2.9X
+2. x < y into a selection word, S                                   23             24           1        721.2           1.4     112.9X
+3. -x stored, P                                                   2867           2871           4          5.9         170.9       0.9X
+3. -x stored, A                                                   1220           1221           2         13.8          72.7       2.2X
+3. -x stored, S                                                     12             12           1       1371.0           0.7     214.6X
+3. abs(x) stored, P                                               3287           3290           4          5.1         195.9       0.8X
+3. abs(x) stored, A                                               2211           2217           7          7.6         131.8       1.2X
+3. abs(x) stored, S                                                 16             16           1       1080.6           0.9     169.1X
+4. CASE WHEN x < y THEN x ELSE y END stored, P                    4877           4884           8          3.4         290.7       0.5X
+4. CASE WHEN x < y THEN x ELSE y END stored, A                    1673           1676           4         10.0          99.7       1.6X
+4. CASE WHEN x < y THEN x ELSE y END stored, S                      27             27           1        632.9           1.6      99.1X
+5. x * y into 256 bits, stored, P                                 3037           3039           1          5.5         181.0       0.9X
+5. x * y into 256 bits, stored, S                                  118            119           0        141.6           7.1      22.2X
+6. the product's 10^38 check, P                                   2188           2202          20          7.7         130.4       1.2X
+6. the product's 10^38 check, S                                     34             35           0        486.6           2.1      76.2X
+7. HALF_UP of x / 10^6 stored, P                                  4597           4623          39          3.6         274.0       0.6X
+7. HALF_UP of x / 10^6 stored, S                                   119            119           0        141.3           7.1      22.1X
+8. DECIMAL(20, 2) x + y stored, P COMPARE                         4494           4509          16          3.7         267.8       0.6X
+8. DECIMAL(20, 2) x + y stored, P BITS                            4086           4089           3          4.1         243.5       0.6X
+8. DECIMAL(20, 2) x + y stored, S                                   18             18           0        941.1           1.1     147.3X
+9. DECIMAL(20, 2) x - y stored, P COMPARE                         4488           4503          13          3.7         267.5       0.6X
+9. DECIMAL(20, 2) x - y stored, P BITS                            4048           4051           4          4.1         241.3       0.6X
+9. DECIMAL(20, 2) x - y stored, S                                   19             19           0        882.0           1.1     138.0X
+10. DECIMAL(38, 2) x + y and its 10^38 check, P COMPARE           4760           4774          12          3.5         283.7       0.6X
+10. DECIMAL(38, 2) x + y and its 10^38 check, P BITS              4443           4473          28          3.8         264.8       0.6X
+10. DECIMAL(38, 2) x + y and its 10^38 check, S                     38             39           3        437.7           2.3      68.5X
 
-OpenJDK 64-Bit Server VM 25.0.5.0.3+1-LTS on Linux 7.0.0-1017-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
-262144 rows - in L3, 16 MB:                     Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
-------------------------------------------------------------------------------------------------------------------------------
-1. the load and its 10^38 check, P                       2307           2310           3          7.3         137.5       1.0X
-1. the load and its 10^38 check, A                       1124           1125           1         14.9          67.0       2.1X
-1. the load and its 10^38 check, S                         31             31           0        540.7           1.8      74.3X
-2. x < y into a selection word, P                        2830           2832           2          5.9         168.7       0.8X
-2. x < y into a selection word, A                         751            751           0         22.4          44.7       3.1X
-2. x < y into a selection word, S                          99             99           0        169.7           5.9      23.3X
-3. -x stored, P                                          2406           2408           2          7.0         143.4       1.0X
-3. -x stored, A                                          1130           1131           0         14.8          67.4       2.0X
-3. -x stored, S                                            13             13           0       1303.6           0.8     179.2X
-3. abs(x) stored, P                                      2781           2784           3          6.0         165.8       0.8X
-3. abs(x) stored, A                                      1999           2001           3          8.4         119.1       1.2X
-3. abs(x) stored, S                                        72             72           0        232.0           4.3      31.9X
-4. CASE WHEN x < y THEN x ELSE y END stored, P           3956           3957           1          4.2         235.8       0.6X
-4. CASE WHEN x < y THEN x ELSE y END stored, A           1508           1509           1         11.1          89.9       1.5X
-4. CASE WHEN x < y THEN x ELSE y END stored, S             92             93           0        181.8           5.5      25.0X
-5. x * y into 256 bits, stored, P                        2401           2401           0          7.0         143.1       1.0X
-5. x * y into 256 bits, stored, S                         178            178           0         94.4          10.6      13.0X
-6. the product's 10^38 check, P                          1808           1810           2          9.3         107.8       1.3X
-6. the product's 10^38 check, S                           103            103           0        163.4           6.1      22.5X
-7. HALF_UP of x / 10^6 stored, P                         3910           3915           5          4.3         233.1       0.6X
-7. HALF_UP of x / 10^6 stored, S                          220            220           0         76.2          13.1      10.5X
+262144 rows - in L3, 16 MB:                              Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------
+1. the load and its 10^38 check, P                                2631           2635           5          6.4         156.8       1.0X
+1. the load and its 10^38 check, A                                1534           1542          14         10.9          91.4       1.7X
+1. the load and its 10^38 check, S                                  31             31           0        538.6           1.9      84.5X
+2. x < y into a selection word, P                                 3093           3097           4          5.4         184.4       0.9X
+2. x < y into a selection word, A                                  929            931           2         18.1          55.3       2.8X
+2. x < y into a selection word, S                                   99             99           0        170.0           5.9      26.7X
+3. -x stored, P                                                   2641           2648           6          6.4         157.4       1.0X
+3. -x stored, A                                                   1211           1215           3         13.8          72.2       2.2X
+3. -x stored, S                                                     13             13           0       1304.1           0.8     204.5X
+3. abs(x) stored, P                                               3069           3083          18          5.5         182.9       0.9X
+3. abs(x) stored, A                                               2216           2222           5          7.6         132.1       1.2X
+3. abs(x) stored, S                                                 70             72           1        238.6           4.2      37.4X
+4. CASE WHEN x < y THEN x ELSE y END stored, P                    4404           4410           9          3.8         262.5       0.6X
+4. CASE WHEN x < y THEN x ELSE y END stored, A                    1679           1682           2         10.0         100.1       1.6X
+4. CASE WHEN x < y THEN x ELSE y END stored, S                      94             95           1        178.2           5.6      28.0X
+5. x * y into 256 bits, stored, P                                 2504           2510           8          6.7         149.3       1.1X
+5. x * y into 256 bits, stored, S                                  176            177           1         95.6          10.5      15.0X
+6. the product's 10^38 check, P                                   2177           2228          80          7.7         129.7       1.2X
+6. the product's 10^38 check, S                                    102            103           0        164.0           6.1      25.7X
+7. HALF_UP of x / 10^6 stored, P                                  4324           4334           9          3.9         257.8       0.6X
+7. HALF_UP of x / 10^6 stored, S                                   220            220           0         76.4          13.1      12.0X
+8. DECIMAL(20, 2) x + y stored, P COMPARE                         3954           3957           4          4.2         235.7       0.7X
+8. DECIMAL(20, 2) x + y stored, P BITS                            3574           3578           4          4.7         213.0       0.7X
+8. DECIMAL(20, 2) x + y stored, S                                   17             18           0        964.9           1.0     151.3X
+9. DECIMAL(20, 2) x - y stored, P COMPARE                         3941           3943           3          4.3         234.9       0.7X
+9. DECIMAL(20, 2) x - y stored, P BITS                            3599           3601           2          4.7         214.5       0.7X
+9. DECIMAL(20, 2) x - y stored, S                                   19             19           0        876.1           1.1     137.4X
+10. DECIMAL(38, 2) x + y and its 10^38 check, P COMPARE           4237           4244           6          4.0         252.6       0.6X
+10. DECIMAL(38, 2) x + y and its 10^38 check, P BITS              3934           3941           7          4.3         234.5       0.7X
+10. DECIMAL(38, 2) x + y and its 10^38 check, S                     39             40           2        430.3           2.3      67.5X
 
-OpenJDK 64-Bit Server VM 25.0.5.0.3+1-LTS on Linux 7.0.0-1017-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
-4194304 rows - past L3, 256 MB:                 Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
-------------------------------------------------------------------------------------------------------------------------------
-1. the load and its 10^38 check, P                       2288           2289           2          7.3         136.3       1.0X
-1. the load and its 10^38 check, A                       1117           1121           4         15.0          66.6       2.0X
-1. the load and its 10^38 check, S                         32             33           0        519.1           1.9      70.8X
-2. x < y into a selection word, P                        2830           2833           3          5.9         168.7       0.8X
-2. x < y into a selection word, A                         759            759           1         22.1          45.2       3.0X
-2. x < y into a selection word, S                         105            105           0        159.6           6.3      21.8X
-3. -x stored, P                                          2396           2399           3          7.0         142.8       1.0X
-3. -x stored, A                                          1138           1140           2         14.7          67.8       2.0X
-3. -x stored, S                                            21             22           0        781.1           1.3     106.5X
-3. abs(x) stored, P                                      2779           2781           1          6.0         165.7       0.8X
-3. abs(x) stored, A                                      1999           2004           5          8.4         119.1       1.1X
-3. abs(x) stored, S                                        74             74           0        226.7           4.4      30.9X
-4. CASE WHEN x < y THEN x ELSE y END stored, P           3952           3957           7          4.2         235.5       0.6X
-4. CASE WHEN x < y THEN x ELSE y END stored, A           1501           1503           2         11.2          89.5       1.5X
-4. CASE WHEN x < y THEN x ELSE y END stored, S            103            103           0        162.5           6.2      22.2X
-5. x * y into 256 bits, stored, P                        2379           2382           2          7.1         141.8       1.0X
-5. x * y into 256 bits, stored, S                         184            184           0         91.2          11.0      12.4X
-6. the product's 10^38 check, P                          1802           1803           2          9.3         107.4       1.3X
-6. the product's 10^38 check, S                           105            105           0        160.1           6.2      21.8X
-7. HALF_UP of x / 10^6 stored, P                         3911           3920          15          4.3         233.1       0.6X
-7. HALF_UP of x / 10^6 stored, S                          235            235           0         71.4          14.0       9.7X
+4194304 rows - past L3, 256 MB:                          Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------
+1. the load and its 10^38 check, P                                2625           2632           7          6.4         156.5       1.0X
+1. the load and its 10^38 check, A                                1526           1527           0         11.0          91.0       1.7X
+1. the load and its 10^38 check, S                                  31             32           0        533.3           1.9      83.4X
+2. x < y into a selection word, P                                 3061           3067           7          5.5         182.5       0.9X
+2. x < y into a selection word, A                                  928            931           3         18.1          55.3       2.8X
+2. x < y into a selection word, S                                  103            104           1        162.4           6.2      25.4X
+3. -x stored, P                                                   2605           2617          14          6.4         155.3       1.0X
+3. -x stored, A                                                   1204           1210           7         13.9          71.7       2.2X
+3. -x stored, S                                                     18             18           0        933.0           1.1     146.0X
+3. abs(x) stored, P                                               3026           3030           6          5.5         180.4       0.9X
+3. abs(x) stored, A                                               2198           2205           8          7.6         131.0       1.2X
+3. abs(x) stored, S                                                 71             73           1        236.2           4.2      36.9X
+4. CASE WHEN x < y THEN x ELSE y END stored, P                    4343           4358          13          3.9         258.8       0.6X
+4. CASE WHEN x < y THEN x ELSE y END stored, A                    1665           1669           6         10.1          99.3       1.6X
+4. CASE WHEN x < y THEN x ELSE y END stored, S                     101            103           1        165.6           6.0      25.9X
+5. x * y into 256 bits, stored, P                                 2493           2495           4          6.7         148.6       1.1X
+5. x * y into 256 bits, stored, S                                  182            184           3         92.0          10.9      14.4X
+6. the product's 10^38 check, P                                   2169           2173           5          7.7         129.3       1.2X
+6. the product's 10^38 check, S                                    102            105           2        164.2           6.1      25.7X
+7. HALF_UP of x / 10^6 stored, P                                  4258           4271          18          3.9         253.8       0.6X
+7. HALF_UP of x / 10^6 stored, S                                   229            232           2         73.3          13.6      11.5X
+8. DECIMAL(20, 2) x + y stored, P COMPARE                         3915           3920           9          4.3         233.3       0.7X
+8. DECIMAL(20, 2) x + y stored, P BITS                            3550           3564          15          4.7         211.6       0.7X
+8. DECIMAL(20, 2) x + y stored, S                                   29             29           0        584.7           1.7      91.5X
+9. DECIMAL(20, 2) x - y stored, P COMPARE                         3920           3930          10          4.3         233.7       0.7X
+9. DECIMAL(20, 2) x - y stored, P BITS                            3575           3578           3          4.7         213.1       0.7X
+9. DECIMAL(20, 2) x - y stored, S                                   28             29           0        591.5           1.7      92.5X
+10. DECIMAL(38, 2) x + y and its 10^38 check, P COMPARE           4205           4212           6          4.0         250.6       0.6X
+10. DECIMAL(38, 2) x + y and its 10^38 check, P BITS              3877           3894          20          4.3         231.1       0.7X
+10. DECIMAL(38, 2) x + y and its 10^38 check, S                     44             46           3        384.7           2.6      60.2X
 
 

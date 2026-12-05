@@ -103,6 +103,19 @@ public interface VarkaFusedKernel {
   int STATUS_DIVIDE_BY_ZERO = 1 << 7;
 
   /**
+   * A live lane of a {@code round}, {@code bround} or {@code truncate} of a double in its scale's
+   * declined band, a non-integral value whose shortest decimal no lane selects (VARKA-346).
+   */
+  int STATUS_ROUNDING_BAND = 1 << 8;
+
+  /**
+   * A live lane of a floating {@code %}, {@code mod}, {@code try_mod} or {@code pmod} whose
+   * quotient's magnitude reaches {@code 2^53}, past which one FMA's remainder is not exact
+   * (VARKA-346).
+   */
+  int STATUS_REMAINDER_BAND = 1 << 9;
+
+  /**
    * Runs the fused loop over one batch.
    *
    * @param srcData address of each input column's values, by ordinal - int32 at this entry

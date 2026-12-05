@@ -113,7 +113,10 @@ public final class VarkaAnsiForm {
    * non-null on both rows. Varka compiles a bare int column as no value, so the int CASE's other
    * arm is {@code year(d2)}; the int COALESCE keeps the bare column, and the declined list says
    * why it is not fused. A narrow CASE arm is the int guard and a narrow branch, which the
-   * compiler widens to the int lane and stores narrow (VARKA-329).
+   * compiler widens to the int lane and stores narrow (VARKA-329). A decimal's is a typed null,
+   * for want of a column of every decimal type: the optimizer drops it from a COALESCE, so that
+   * position runs the expression as Spark does alone, and folds a comparison with it, so the
+   * false AND compares with {@link #comparand} instead.
    */
   static Optional<String> standIn(DataType t, boolean caseArm) {
     if (t instanceof DateType) {
@@ -152,6 +155,18 @@ public final class VarkaAnsiForm {
   }
 
   /**
+   * What an expression of type {@code t} is compared with on the right side of a false AND: its
+   * {@link #standIn}, but a typed zero for a decimal. A comparison with the typed null is null,
+   * so the optimizer folds the filter to an empty relation and no kernel would see it.
+   */
+  static Optional<String> comparand(DataType t) {
+    if (t instanceof DecimalType) {
+      return Optional.of("CAST(0 AS " + t.sql() + ")");
+    }
+    return standIn(t, false);
+  }
+
+  /**
    * A position's query over {@code t}, and for a projection {@code SELECT <x> AS v FROM t} its
    * {@code x}, which {@link #check} plans beside the row's other projections.
    */
@@ -179,8 +194,9 @@ public final class VarkaAnsiForm {
   /**
    * A row's positions and their queries over {@code t}, empty where a position cannot be written
    * for the row. A projection {@code e} runs alone, in the untaken arm of
-   * {@code CASE WHEN rid < 0}, after a column in a COALESCE, and compared with a column behind
-   * {@code rid < 0}; a predicate {@code p} behind {@code rid < 0 AND} and {@code rid >= 0 OR}.
+   * {@code CASE WHEN rid < 0}, after a column in a COALESCE, and compared with its
+   * {@link #comparand} behind {@code rid < 0}; a predicate {@code p} behind {@code rid < 0 AND}
+   * and {@code rid >= 0 OR}.
    * {@code rid} is 0 and 1, so each guard decides every row and Spark never evaluates the guarded
    * side. Where the guard and the guarded side form one Varka expression, the guard is at the
    * expression's lane.
@@ -206,8 +222,8 @@ public final class VarkaAnsiForm {
           Written.projection("CASE WHEN " + guard + " < 0 THEN " + e + " ELSE " + c + " END")));
       out.put(COALESCE_TAIL, standIn(t, false).map(c ->
           Written.projection("coalesce(" + c + ", " + e + ")")));
-      // e = <column>, not e IS NOT NULL: Varka fuses no IS NOT NULL over a computed value.
-      out.put(FALSE_AND, standIn(t, false).map(c ->
+      // e = <comparand>, not e IS NOT NULL: Varka fuses no IS NOT NULL over a computed value.
+      out.put(FALSE_AND, comparand(t).map(c ->
           Written.filter(guard + " < 0 AND (" + e + ") = " + c)));
     }
     return out;
@@ -254,19 +270,27 @@ public final class VarkaAnsiForm {
     // the evaluator checks the bound before the kernel runs; the bound belongs to the column,
     // not to the arm reading it, and Int.MaxValue declines the batch wherever the expression sits.
     String columnBound = "the offset column's bound is checked per batch whichever arm reads "
-        + "it, and Int.MaxValue is past it, so the batch declines (m9/SCOPE.md item 96)";
+        + "it, and Int.MaxValue is past it, so the batch declines (m10/SCOPE.md item 96)";
     for (String position : List.of(CASE_ARM, COALESCE_TAIL, FALSE_AND)) {
       out.put("d + CAST(i AS INTERVAL DAY)\t" + position, columnBound);
+    }
+    // A bigint into DECIMAL(18, 2) guards the column itself, so the guard is the column's input
+    // bound too (VARKA-350), and Long.MaxValue is past it.
+    String bigintBound = "the bigint column's bound of 10^16 is checked per batch whichever arm "
+        + "reads it, and Long.MaxValue is past it, so the batch declines (m10/SCOPE.md item 96)";
+    for (String position : List.of(CASE_ARM, COALESCE_TAIL)) {
+      out.put("CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)\t" + position, bigintBound);
     }
     // A check that condemns the batch is qualified by a CASE arm's condition (guardUnderArm) but
     // not by the left side of an AND: the kernel computes the right side on every lane, and the
     // extremes row's lane condemns the batch although rid < 0 already rejected it.
     String unqualified = "a check on the right side of an AND condemns the batch from a lane "
-        + "the left side rejected (m9/SCOPE.md item 96)";
+        + "the left side rejected (m10/SCOPE.md item 96)";
     for (String sql : List.of("make_date(2021, i, 1)", "add_months(d, i)", "d + ym", "d - ym",
         "ym - ymm", "ym + ym", "i + 1", "year(d) + i", "if(i < 0, i, i + 1)", "y1 + y2",
         "y1 - y2", "y1 * y2", "-y1", "abs(y1)", "s1 + s2", "s1 - s2", "s1 * s2", "-s1",
-        "abs(s1)", "x / x2", "f / f2", "ntz + dt", "CAST(s1 AS TINYINT)", "CAST(i AS TINYINT)",
+        "abs(s1)", "x / x2", "x % x2", "mod(x, x2)", "pmod(x, x2)", "f / f2", "ntz + dt",
+        "CAST(s1 AS TINYINT)", "CAST(i AS TINYINT)",
         "CAST(i AS SMALLINT)", "CAST(l AS TINYINT)", "CAST(l AS SMALLINT)",
         "CAST(i + 1 AS TINYINT)", "CAST(CAST(l AS INT) AS FLOAT)", "CAST(i AS INTERVAL YEAR)",
         "CAST(dt AS BIGINT)", "timestampadd(MICROSECOND, l, ntz)", "timestampadd(HOUR, l, ntz)",
@@ -276,26 +300,28 @@ public final class VarkaAnsiForm {
         "timestampadd(QUARTER, l, ntz)", "timestampadd(YEAR, i, ntz)",
         "timestampadd(YEAR, l, ntz)", "add_months(ntz, i)", "round(i, -1)", "bround(i, -1)",
         "round(y1, -1)", "bround(y1, -1)", "round(s1, -1)", "bround(s1, -2)", "l + 1",
-        "l - l2", "dt - dt2", "dt + INTERVAL '1' DAY", "dt * 3", "-2 * dt")) {
+        "l - l2", "dt - dt2", "dt + INTERVAL '1' DAY", "dt * 3", "-2 * dt", "dt * 1.5",
+        "dt / 1.5", "bit_get(i, i)", "bit_get(s1, i)", "bit_get(l, i)", "CAST(d18 AS BIGINT)",
+        "CAST(d18 AS INT)", "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
+        "try_cast(d18 AS INT)", "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)",
+        "CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)", "CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)",
+        "CAST(i AS INTERVAL DAY)", "CAST(l AS INTERVAL MONTH)", "CAST(l AS INTERVAL YEAR)",
+        "CAST(l AS INTERVAL SECOND)", "CAST(ymy AS SMALLINT)", "CAST(ym AS TINYINT)",
+        "CAST(dt AS INT)", "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)",
+        "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
+        "time_bucket(INTERVAL '7' HOUR, ntz)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
     }
-    // A bigint narrowed to a narrow type as a COALESCE argument beside a narrow column: a narrow
+    // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
+    // the TINYINT bit of a bigint, as a COALESCE argument beside a narrow column: a narrow
     // choice in a long kernel, which has no lowering there (VARKA-332.md 10.1).
     String narrowChoice = "a narrow choice beside a bigint value has no lowering in a long "
         + "kernel (VARKA-332.md 10.1)";
     for (String sql : List.of("CAST(l AS TINYINT)", "CAST(l AS SMALLINT)",
-        "try_cast(l AS TINYINT)", "try_cast(l AS SMALLINT)")) {
+        "try_cast(l AS TINYINT)", "try_cast(l AS SMALLINT)", "bit_get(l, i)",
+        "getbit(l, 63)", "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
+        "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)")) {
       out.put(sql + "\t" + COALESCE_TAIL, narrowChoice);
-    }
-    // A TIME function's decimal fuses only as an output root; in a CASE arm or a comparison it
-    // is an operand, which row 348 consumes (VARKA-157.md 2.1). The COALESCE form fuses: the
-    // optimizer drops the typed null standing in for its first argument.
-    String decimalOperand = "a TIME function's decimal fuses only as an output root; anywhere "
-        + "else it is an operand, row 348's (VARKA-157.md 2.1)";
-    for (String sql : List.of("time_to_seconds(t)", "extract(SECOND FROM t)")) {
-      for (String position : List.of(CASE_ARM, FALSE_AND)) {
-        out.put(sql + "\t" + position, decimalOperand);
-      }
     }
     return Map.copyOf(out);
   }
@@ -314,6 +340,10 @@ public final class VarkaAnsiForm {
       Map.entry("DATETIME_OVERFLOW", "timestampadd(MICROSECOND, l, ntz)"),
       Map.entry("DIVIDE_BY_ZERO", "x / x2"),
       Map.entry("INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION", "ym - ymm"),
+      Map.entry("INVALID_PARAMETER_VALUE.BIT_POSITION_RANGE", "bit_get(i, i)"),
+      Map.entry("NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION",
+          "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)"),
+      Map.entry("REMAINDER_BY_ZERO", "x % x2"),
       Map.entry("java.lang.ArithmeticException", "dt * 3"));
 
   /**
@@ -366,23 +396,48 @@ public final class VarkaAnsiForm {
       Set.of("addExact", "subtractExact", "multiplyExact", "negateExact");
 
   /**
+   * Whether {@code trace} is {@code BigDecimal.longValueExact}'s overflow raised for a Catalyst
+   * expression: its frames inside {@code java.math} end in that method, and the first frame
+   * past them is the expression's.
+   */
+  private static boolean fromLongValueExact(StackTraceElement[] trace) {
+    int i = 0;
+    while (i < trace.length && trace[i].getClassName().startsWith("java.math.")) {
+      i++;
+    }
+    return i > 0 && i < trace.length
+        && trace[i - 1].getClassName().equals("java.math.BigDecimal")
+        && trace[i - 1].getMethodName().equals("longValueExact")
+        && trace[i].getClassName().startsWith("org.apache.spark.sql.catalyst.expressions.");
+  }
+
+  /**
    * Whether {@code e} is the overflow of {@code Math}'s exact long arithmetic: the message
-   * {@code long overflow}, thrown from one of {@link #EXACT_LONG_METHODS}. Or the JVM's
-   * preallocated {@code ArithmeticException}, with no message and no stack trace: once such a
-   * site has trapped often enough, C2 throws that shared instance in place of the overflow
-   * ({@code inline_math_mathExact}, under the default {@code OmitStackTraceInFastThrow}), as
-   * {@code VarkaMaybeThrows.sameError} records. That instance is also what a hot implicit
-   * division by zero throws, so it cannot be told apart; a {@code / by zero} with its message,
-   * an int overflow, or a long overflow thrown anywhere but {@code Math} is the harness's own.
+   * {@code long overflow}, thrown from one of {@link #EXACT_LONG_METHODS}, or {@code Overflow}
+   * from {@code BigDecimal.longValueExact} called by a Catalyst expression, {@code dt * c}'s
+   * decimal product. Or the JVM's preallocated {@code ArithmeticException}, with no message and
+   * no stack trace: once such a site has trapped often enough, C2 throws that shared instance in
+   * place of the overflow ({@code inline_math_mathExact}, under the default
+   * {@code OmitStackTraceInFastThrow}), as {@code VarkaMaybeThrows.sameError} records. That
+   * instance is also what a hot implicit division by zero throws, so it cannot be told apart; a
+   * {@code / by zero} with its message, an int overflow, or a long overflow thrown anywhere but
+   * {@code Math} is the harness's own.
+   * {@code VarkaUpstreamPinsSuite} pins the dropped message.
    */
   static boolean isExactLongOverflow(ArithmeticException e) {
     StackTraceElement[] trace = e.getStackTrace();
     if (e.getMessage() == null) {
       return trace.length == 0;
     }
-    return e.getMessage().equals("long overflow") && trace.length > 0
-        && trace[0].getClassName().equals("java.lang.Math")
-        && EXACT_LONG_METHODS.contains(trace[0].getMethodName());
+    return switch (e.getMessage()) {
+      case "long overflow" -> trace.length > 0
+          && trace[0].getClassName().equals("java.lang.Math")
+          && EXACT_LONG_METHODS.contains(trace[0].getMethodName());
+      // A day-time interval times a decimal, rounded to a long by BigDecimal.longValueExact,
+      // which throws itself or from its LongOverflow.check, for a 19-digit value.
+      case "Overflow" -> fromLongValueExact(trace);
+      default -> false;
+    };
   }
 
   /**

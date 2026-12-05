@@ -40,6 +40,7 @@ import java.util.TreeMap;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.Analysis.WordExpr;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.Analysis.WordOwner;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowGroupStore;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.AddMonths;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.And;
@@ -50,6 +51,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Boo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolNullSafeEq;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoundedDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CanonicalBits;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CanonicalFloat;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
@@ -69,6 +72,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Dec
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Greatest;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.HashStep;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InRanges;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
@@ -78,7 +82,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Las
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MakeDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
@@ -94,6 +104,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Tru
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TruncDateDynamic;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekOfYear;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Year;
@@ -208,9 +219,15 @@ final class Slots {
 
   /**
    * The scratch local of a {@link RoundToIntegral}: its operand, read three times by the 2^52
-   * construction and twice more by the NaN's compare where it is emitted.
+   * construction and twice more by the NaN's compare where it is emitted. A {@link RoundToScale}
+   * parks four here ({@code VarkaScaleRoundingLowering#emit}).
    */
   final Map<VarkaVectorIR, int[]> roundTmp = new HashMap<>();
+
+  /** The scratch local of a {@link CanonicalFloat}: its operand, read by the add and the test. */
+  final Map<VarkaVectorIR, int[]> canonTmp = new HashMap<>();
+  /** The scratch locals of a {@link MathFinish}: its calling lanes, then its two operands. */
+  final Map<VarkaVectorIR, int[]> finishTmp = new HashMap<>();
   /** Per DayOfWeek/WeekDay/NextDay: {@code emitFloorMod7}'s own original-value and fold
    * temporaries. NextDay needs no third slot for the date it reuses after the mod - its
    * emitValue arm keeps that copy on the operand stack instead (dup/swap). */
@@ -358,7 +375,9 @@ final class Slots {
    * holding half the group's rows as low and high words, parked because both shuffles read both.
    * The low words the shuffle takes are parked in {@link #guardTmp}. Per 128-bit column, keyed
    * by its {@link DecimalWord#low()} word: the same two vectors, then the low and the high words
-   * the two shuffles take, which the check and every visit of either word read.
+   * the two shuffles take, which the check and every visit of either word read. On the int lane
+   * the entry is instead the four long vectors of slots a group of int rows loads, then the low
+   * words of its two halves, which are parked here and not in {@code guardTmp}.
    */
   final Map<VarkaVectorIR, int[]> decimalTmp = new HashMap<>();
 
@@ -370,8 +389,26 @@ final class Slots {
   int[] decimalShuffle;
 
   /**
-   * In a body that stores a {@link WidenDecimal} root, the decimal store's two interleaves built
-   * once in its prologue: the shuffles {@code Z0} and {@code Z1}, or under
+   * In a body that loads a {@link DecimalColumn} under a non-default form of
+   * {@code VarkaEmitOptions#decimalLoad} or under {@code decimalCheckShuffleFree}, three lane
+   * masks built once in its prologue, which {@code compress} and the shuffle-free check read: the
+   * even lanes, the odd lanes, and the lanes of a group's second vector that hold high words -
+   * the odd ones, and at one long lane its one lane. Null otherwise, so the default form's locals
+   * are numbered as they were.
+   */
+  int[] decimalLaneMasks;
+
+  /**
+   * In a body that loads a {@link DecimalColumn} under {@code decimalLoad=SELECT_FROM}, the two
+   * index vectors built once in its prologue: {@code 0, 2, 4, ...}, which picks the slots' low
+   * words out of two vectors, and {@code 1, 3, 5, ...}, their high words. Null otherwise.
+   */
+  int[] decimalIndex;
+
+  /**
+   * In a body that stores a {@link WidenDecimal} or an {@link InterleaveDecimal} root, the
+   * decimal store's two interleaves built once in its
+   * prologue: the shuffles {@code Z0} and {@code Z1}, or under
    * {@code decimalStore=SELECT_FROM} the index vectors {@code I0} and {@code I1}
    * ({@code VarkaBodyEmitter.emitDecimalStore}). Null in every other body, which keeps its locals
    * numbered as they were.
@@ -380,7 +417,8 @@ final class Slots {
 
   /**
    * Per {@link WidenDecimal} root: its words {@code lo} and their sign extensions {@code hi},
-   * parked because each of the two interleaves reads both.
+   * parked because each of the two interleaves reads both; per {@link InterleaveDecimal} root,
+   * its low and its high words.
    */
   final Map<VarkaVectorIR, int[]> decimalStoreTmp = new HashMap<>();
 
@@ -786,10 +824,10 @@ final class Slots {
     }
     // Broadcasts are hoisted into vector locals only where they are used - the loop methods - and
     // only in the regime where the hoist measures as a win (see `VARKA-9.md`): one output, at
-    // most a chain's worth of literals. Any wider body inlines them at each use and lets C2
+    // most HOIST_LITERALS (16) literals. Any wider body inlines them at each use and lets C2
     // rematerialize under register pressure (VARKA-10.md).
     boolean hoist = mode == BodyMode.LOOP && outputs.size() == 1
-        && numLiterals <= MAX_CHAIN_DEPTH;
+        && numLiterals <= HOIST_LITERALS;
     s.broadcastSlot = hoist ? new int[driveLiterals] : null;
     if (s.broadcastSlot != null) {
       for (int j = 0; j < driveLiterals; j++) {
@@ -890,6 +928,20 @@ final class Slots {
       }
       if (reasons.contains(Analysis.Refusal.DECIMAL_SLOT)) {
         s.decimalShuffle = new int[] {slot++, slot++};
+        // The decimal load's other forms take their constants after the shuffles, so that a body
+        // under the default form numbers every later local as it did (VARKA-347 2.2).
+        boolean leaf = false;
+        for (VarkaVectorIR node : body) {
+          leaf |= node instanceof DecimalColumn d && d.lane() == VarkaVectorIR.LaneType.LONG;
+        }
+        VarkaEmitOptions.DecimalLoad form = analysis.options.decimalLoad();
+        if (leaf && (form == VarkaEmitOptions.DecimalLoad.COMPRESS
+            || analysis.options.decimalCheckShuffleFree())) {
+          s.decimalLaneMasks = new int[] {slot++, slot++, slot++};
+        }
+        if (leaf && form == VarkaEmitOptions.DecimalLoad.SELECT_FROM) {
+          s.decimalIndex = new int[] {slot++, slot++};
+        }
       }
     }
     var families = EnumSet.noneOf(Analysis.Refusal.Family.class);
@@ -994,11 +1046,13 @@ final class Slots {
           if (tree.contains(node) && !body.contains(node)) {
             continue;
           }
-          // A leaf the walk re-emits at each use is never shared: a literal, and the null of a
-          // lane, a broadcast zero and an all-clear word a local would only hold across the body.
-          // Nor is a decimal word, whose every later visit reads the local its pair's load parks
-          // it in (decimalTmp), so a shared slot would hold the same vector twice.
+          // A leaf the walk re-emits at each use is never shared: a literal, a lowering's word
+          // constant, and the null of a lane, a broadcast zero and an all-clear word a local
+          // would only hold across the body. Nor is a decimal word, whose every later visit
+          // reads the local its pair's load parks it in (decimalTmp), so a shared slot would
+          // hold the same vector twice.
           if (cse && bodyUses.getOrDefault(node, 0) > 1 && !(node instanceof LiteralSlot)
+              && !(node instanceof VarkaVectorIR.WordConst)
               && !(node instanceof VarkaVectorIR.NullValue) && !(node instanceof DecimalWord)) {
             s.sharedSlot.put(node, slot++);
           }
@@ -1031,6 +1085,29 @@ final class Slots {
           }
           if (node instanceof RoundToIntegral) {
             s.roundTmp.put(node, new int[] {slot++});
+          }
+          if (node instanceof FloatRemainder) {
+            int[] tmp = new int[VarkaFloatRemainderLowering.SCRATCH];
+            for (int k = 0; k < tmp.length; k++) {
+              tmp[k] = slot++;
+            }
+            s.roundTmp.put(node, tmp);
+          }
+          if (node instanceof RoundToScale) {
+            int[] tmp = new int[VarkaScaleRoundingLowering.SCRATCH];
+            for (int k = 0; k < tmp.length; k++) {
+              tmp[k] = slot++;
+            }
+            s.roundTmp.put(node, tmp);
+          }
+          if (node instanceof CanonicalFloat) {
+            s.canonTmp.put(node, new int[] {slot++});
+          }
+          // A finish keeps its calling lanes (a long, two slots) and its two operands (two
+          // references); its vector rides on the stack.
+          if (node instanceof MathFinish) {
+            s.finishTmp.put(node, new int[] {slot, slot + 2, slot + 3});
+            slot += 4;
           }
           // The multiply-high form reads its dividend three times - two halves and the sign
           // bit - so it parks the vector in one slot rather than juggling the stack.
@@ -1068,13 +1145,16 @@ final class Slots {
           if (node instanceof GuardedRange g && g.mode() == Overflow.NULL) {
             s.guardTmp.put(node, slot++);
           }
-          if (node instanceof DecimalColumn) {
+          if (node instanceof DecimalColumn d && d.lane() == VarkaVectorIR.LaneType.INT) {
+            // The int arm's four long vectors of slots and its two halves' low words.
+            s.decimalTmp.put(node, new int[] {slot++, slot++, slot++, slot++, slot++, slot++});
+          } else if (node instanceof DecimalColumn) {
             s.decimalTmp.put(node, new int[] {slot++, slot++});
           }
           if (node instanceof DecimalWord w && !s.decimalTmp.containsKey(w.low())) {
             s.decimalTmp.put(w.low(), new int[] {slot++, slot++, slot++, slot++});
           }
-          if (node instanceof WidenDecimal) {
+          if (node instanceof WidenDecimal || node instanceof InterleaveDecimal) {
             if (s.decimalZip == null) {
               s.decimalZip = new int[] {slot++, slot++};
             }
@@ -1170,53 +1250,22 @@ final class Slots {
    * child alias that child; literal-only subtrees are the all-true constant.
    */
   private static int planWordRef(VarkaVectorIR node, Slots s) {
-    return switch (node) {
-      case ColumnRef c -> s.word[c.ordinal()];
-      case DecimalColumn c -> s.word[c.ordinal()];
-      case DecimalWord c -> s.word[c.ordinal()];
-      case LiteralSlot l -> WORD_ALL_TRUE;
-      case AddDays n -> andRef(s.wordRef.get(n.days()), s.wordRef.get(n.offset()));
-      case SubDays n -> andRef(s.wordRef.get(n.days()), s.wordRef.get(n.offset()));
-      case DayOfWeek n -> s.wordRef.get(n.days());
-      case WeekDay n -> s.wordRef.get(n.days());
-      case DayOfWeekIso n -> s.wordRef.get(n.days());
-      case NextDay n -> andRef(s.wordRef.get(n.days()), s.wordRef.get(n.offset()));
-      case ThursdayOf n -> s.wordRef.get(n.days());
-      case GuardedDay n -> s.wordRef.get(n.days());
-      // A FAIL guard forwards its child's word; a NULL one clears lanes from a copy of it, so,
-      // like a NULL IntArith, it needs a slot of its own.
-      case GuardedRange n -> n.mode() == Overflow.NULL
-          ? Integer.MIN_VALUE
-          : s.wordRef.get(n.child());
-      case WidenLane n -> s.wordRef.get(n.child());
-      case ConvertLane n -> s.wordRef.get(n.child());
-      case NarrowLane n -> s.wordRef.get(n.child());
-      case WidenDecimal n -> s.wordRef.get(n.child());
-      case Year n -> s.wordRef.get(n.days());
-      case Month n -> s.wordRef.get(n.days());
-      case DayOfMonth n -> s.wordRef.get(n.days());
-      case Quarter n -> s.wordRef.get(n.days());
-      case DayOfYear n -> s.wordRef.get(n.days());
-      case LastDay n -> s.wordRef.get(n.days());
-      case TruncDate n -> s.wordRef.get(n.days());
-      case TruncDateDynamic n -> andRef(s.wordRef.get(n.days()), s.wordRef.get(n.level()));
-      case WeekOfYear n -> s.wordRef.get(n.days());
-      case AddMonths n -> andRef(s.wordRef.get(n.days()), s.wordRef.get(n.months()));
-      case DateDiff n -> andRef(s.wordRef.get(n.end()), s.wordRef.get(n.start()));
-      // WRAP and FAIL alias the operands' AND like any null-intolerant node; NULL narrows that
-      // AND with its overflow mask afterwards, so it needs a slot of its own to narrow.
-      case IntArith n -> n.mode() == Overflow.NULL
-          ? Integer.MIN_VALUE
-          : andRef(s.wordRef.get(n.left()), s.wordRef.get(n.right()));
-      case IntNeg n -> s.wordRef.get(n.child());
-      case ConstDivide n -> s.wordRef.get(n.child());
-      case BoundedDivide n -> s.wordRef.get(n.child());
-      case BitOp n -> andRef(s.wordRef.get(n.left()), s.wordRef.get(n.right()));
-      case BitCount n -> s.wordRef.get(n.child());
-      case MathUnary n -> s.wordRef.get(n.child());
-      case RoundToIntegral n -> s.wordRef.get(n.child());
-      // Greatest/Least (OR) and IfElse (blend) always compute their own word.
-      default -> Integer.MIN_VALUE;
+    return switch (node.props().validity()) {
+      case Validity.Input in -> s.word[in.ordinal()];
+      case Validity.AllTrue _ -> WORD_ALL_TRUE;
+      case Validity.Strict _ -> {
+        VarkaVectorIR[] operands = childrenOf(node);
+        int ref = s.wordRef.get(operands[0]);
+        for (int i = 1; i < operands.length; i++) {
+          ref = andRef(ref, s.wordRef.get(operands[i]));
+        }
+        yield ref;
+      }
+      // A null-skipping pick ORs its operands' words, and every other own word is computed from
+      // values: each needs a slot of its own.
+      case Validity.SkipsNull _, Validity.Own _, Validity.NoWord _ -> Integer.MIN_VALUE;
+      // One operand's word, aliased: a hash step's is its seed's, a pair store's its low word's.
+      case Validity.Operand op -> s.wordRef.get(childrenOf(node)[op.index()]);
     };
   }
 
@@ -1237,11 +1286,11 @@ final class Slots {
    * operands with different owners can have equal expressions, and then a pick's {@code l | r}
    * folds to an AND, which the fuzzer found a check by operator refusing -
    * while an owner that is an input or the constant must be exactly what the algebra says, and
-   * a computed word can never be either. What this leaves unchecked - an arm whose
-   * {@code pureOf} rule was changed to the wrong operator - produces a wrong bitmap, which
-   * {@code checkMatrix}'s byte-for-byte validity comparison and the fuzzer catch at run time.
-   * An {@code IllegalStateException} here means one side moved without the other, which is the
-   * drift the bitmap pass cannot be allowed to inherit.
+   * a computed word can never be either. Both views fold the same
+   * {@link VarkaNodeProps#validity()}, so a wrong descriptor passes here; its wrong bitmap is
+   * what {@code checkMatrix}'s byte-for-byte validity comparison and the fuzzer catch at run
+   * time. An {@code IllegalStateException} here means the two folds' code diverged, which is
+   * the drift the bitmap pass cannot be allowed to inherit.
    */
   private static void assertWordAlgebraAgrees(VarkaVectorIR node, int ref, Slots s,
       Analysis analysis) {
@@ -1260,14 +1309,14 @@ final class Slots {
         VarkaVectorIR n = o.node();
         Integer ownRef = s.wordRef.get(n);
         yield !s.ownWord.contains(n) || ownRef == null || ownRef != ref
-            ? "the owner is " + VarkaVectorIR.canonical(n) + "'s own word but the slot is "
+            ? "the owner is " + VarkaVectorIR.canonicalBrief(n) + "'s own word but the slot is "
                 + ref + " and that node's is " + ownRef
             : null;
       }
     };
     if (problem != null) {
       throw VarkaErrors.illegalState("validity-word algebra disagrees with planWordRef on "
-          + VarkaVectorIR.canonical(node) + ": " + problem + " (pure=" + pure + ", owner="
+          + VarkaVectorIR.canonicalBrief(node) + ": " + problem + " (pure=" + pure + ", owner="
           + owner + ")");
     }
   }
@@ -1326,11 +1375,14 @@ final class Slots {
    * The consumers, from VARKA-70.md 2.2 plus the one that inventory missed - the null-skipping
    * pick's value substitution, which blends by the operands' words whether or not its own word is
    * wanted: <ul> <li>a value root the pass does not serve: its own word, for the per-group
-   * write;</li> <li>a node in {@link Analysis#refusals}: its own word, which
+   * write (a pair store's high word is not demanded: its validity is the low word's, and only
+   * with the pass off, when every own word is computed, does the write read both);</li>
+   * <li>a node in {@link Analysis#refusals}: its own word, which
    * {@code emitGuardCollect} ANDs with the condemning mask;</li> <li>{@code MakeDate}: its own
    * word, always - it stores it unconditionally and its guard reads it - and so, by propagation,
    * its three inputs';</li> <li>{@code Greatest}/{@code Least}, emitted at all: both operands'
-   * words, for the value;</li> <li>every {@code Compare} and {@code NullSafeEqual}, and every
+   * words, for the value;</li> <li>{@code HashStep}, emitted at all: its word's, for the null
+   * skip's blend;</li> <li>every {@code Compare} and {@code NullSafeEqual}, and every
    * {@code IsNotNull} over a column, reached, whether under an {@code IfElse} or a {@code Cond}
    * root: its operands' words,
    * for the known-true/false pair (an {@code IsNotNull} over a condition reads the condition's
@@ -1498,7 +1550,8 @@ final class Slots {
       // A root that writes bitmaps stores nothing under the mask: the lane count truncates them.
       // Nor does a decimal store, which masks its two halves by the slots' longs.
       if (!VarkaVectorIR.writesBitmaps(root) && !(root instanceof NarrowLane)
-          && !(root instanceof WidenDecimal) && analysis.sameCount(analysis.laneOf(root))) {
+          && !(root instanceof WidenDecimal) && !(root instanceof InterleaveDecimal)
+          && analysis.sameCount(analysis.laneOf(root))) {
         return true;
       }
     }
@@ -1686,8 +1739,10 @@ final class Slots {
         // it - a root write, a guard, or a consumer above.
         case WidenLane g -> { }
         case ConvertLane g -> { }
+        case ReinterpretLane g -> { }
         case NarrowLane g -> { }
         case WidenDecimal g -> { }
+        case InterleaveDecimal g -> { }
         // The rest read no word here. A value node's own word, where it needs one, is
         // demanded by its root write, by a guard below, or by a consumer above it; a leaf
         // owns no word at all; and `IfElse`'s blend reads its branches' words through the
@@ -1696,6 +1751,7 @@ final class Slots {
         case DecimalColumn c -> { }
         case DecimalWord c -> { }
         case LiteralSlot l -> { }
+        case VarkaVectorIR.WordConst l -> { }
         // Writes its all-clear word itself and reads none.
         case VarkaVectorIR.NullValue x -> { }
         case AddDays x -> { }
@@ -1731,7 +1787,24 @@ final class Slots {
         case BitOp x -> { }
         case BitCount x -> { }
         case MathUnary x -> { }
+        case Fma x -> { }
+        case FloatRemainder x -> { }
+        case MathBinary x -> { }
+        // The finish ANDs the vector's word with the known-true word of its condition to pick
+        // the lanes it calls, so the vector's word has to survive.
+        case MathFinish x -> demand(analysis.wordOwner.get(x.vector()));
         case RoundToIntegral x -> { }
+        case RoundToScale x -> { }
+        case CanonicalFloat x -> { }
+        case CanonicalBits x -> { }
+        // The null skip blends by the word's validity, so that word has to survive.
+        case HashStep x -> demand(analysis.wordOwner.get(x.word()));
+        case VarkaVectorIR.WideMul x ->
+            throw VarkaErrors.illegalState("WideMul is lowered before the analysis");
+        case VarkaVectorIR.ScaleDown x ->
+            throw VarkaErrors.illegalState("ScaleDown is lowered before the analysis");
+        case VarkaVectorIR.PairMul x ->
+            throw VarkaErrors.illegalState("PairMul is lowered before the analysis");
         case IfElse x -> { }
         // Its word is the condition's two known words ORed, and the condition demands its
         // operands' words in its own arms; its own word is demanded like any value node's.
@@ -1750,86 +1823,15 @@ final class Slots {
 
     /** Propagation to the operands each own word's computation loads. */
     private void propagate(VarkaVectorIR n) {
-      // Exhaustive for the reason the walk's switch above is. Only a node whose owner is its
-      // own word ever reaches this queue, so the arms below it are unreachable rather than
-      // no-ops - but they are written out, not defaulted, so that a new node type has to say
-      // which it is.
-      switch (n) {
-        case AddDays x -> { demand(analysis.wordOwner.get(x.days()));
-          demand(analysis.wordOwner.get(x.offset())); }
-        case GuardedDay x -> demand(analysis.wordOwner.get(x.days()));
-        case GuardedRange x -> demand(analysis.wordOwner.get(x.child()));
-        case WidenLane x -> demand(analysis.wordOwner.get(x.child()));
-        case ConvertLane x -> demand(analysis.wordOwner.get(x.child()));
-        case NarrowLane x -> demand(analysis.wordOwner.get(x.child()));
-        case WidenDecimal x -> demand(analysis.wordOwner.get(x.child()));
-        case SubDays x -> { demand(analysis.wordOwner.get(x.days()));
-          demand(analysis.wordOwner.get(x.offset())); }
-        case NextDay x -> { demand(analysis.wordOwner.get(x.days()));
-          demand(analysis.wordOwner.get(x.offset())); }
-        case TruncDateDynamic x -> { demand(analysis.wordOwner.get(x.days()));
-          demand(analysis.wordOwner.get(x.level())); }
-        case AddMonths x -> { demand(analysis.wordOwner.get(x.days()));
-          demand(analysis.wordOwner.get(x.months())); }
-        case DateDiff x -> { demand(analysis.wordOwner.get(x.end()));
-          demand(analysis.wordOwner.get(x.start())); }
-        case Greatest x -> { demand(analysis.wordOwner.get(x.left()));
-          demand(analysis.wordOwner.get(x.right())); }
-        case Least x -> { demand(analysis.wordOwner.get(x.left()));
-          demand(analysis.wordOwner.get(x.right())); }
-        case IfElse x -> { demand(analysis.wordOwner.get(x.thenNode()));
-          demand(analysis.wordOwner.get(x.elseNode())); }
-        // Computed from the condition's masks, which load the words its leaves demand already.
-        case CondValue x -> { }
-        case BoolOutput x -> { }
-        case MakeDate x -> { demand(analysis.wordOwner.get(x.year()));
-          demand(analysis.wordOwner.get(x.month()));
-          demand(analysis.wordOwner.get(x.day())); }
-        // A leaf owns no word; every unary node aliases its child's, so its owner is that
-        // child's and the child, not the alias, is what the queue holds; a `Cond` has no
-        // entry in `wordOwner` at all.
-        case ColumnRef x -> { }
-        case DecimalColumn x -> { }
-        case DecimalWord x -> { }
-        case LiteralSlot x -> { }
-        case VarkaVectorIR.NullValue x -> { }
-        case DayOfWeek x -> { }
-        case WeekDay x -> { }
-        case DayOfWeekIso x -> { }
-        case ThursdayOf x -> { }
-        case Year x -> { }
-        case Month x -> { }
-        case DayOfMonth x -> { }
-        case Quarter x -> { }
-        case DayOfYear x -> { }
-        case LastDay x -> { }
-        case TruncDate x -> { }
-        case WeekOfYear x -> { }
-        case IntArith x -> { demand(analysis.wordOwner.get(x.left()));
-          demand(analysis.wordOwner.get(x.right())); }
-        // IntNeg aliases its child's word (ownerOf), so it never reaches this queue - the
-        // child does. Written out rather than defaulted, per this switch's own rule.
-        case IntNeg x -> { }
-        case ConstDivide x -> { }
-        case BoundedDivide x -> { }
-        case BitOp x -> { demand(analysis.wordOwner.get(x.left()));
-          demand(analysis.wordOwner.get(x.right())); }
-        case BitCount x -> { }
-        case MathUnary x -> { }
-        case RoundToIntegral x -> { }
-        case Compare x -> { }
-        case NullSafeEqual x -> { }
-        case BoolColumn x -> { }
-        case CondConst x -> { }
-        case BoolCompare x -> { }
-        case CondIf x -> { }
-        case BoolNullSafeEq x -> { }
-        case And x -> { }
-        case Or x -> { }
-        case Not x -> { }
-        case CrossLane x -> { }
-        case IsNotNull x -> { }
-        case InRanges x -> { }
+      // Only a node whose owner is its own word reaches this queue, and its word is computed
+      // from its value operands' words, so it demands each of them. A condition operand has no
+      // word: its masks load the words its own leaves demand already. So an own or null-skipping
+      // node's word reads every value operand's word and never a condition's, not even the word
+      // of a boolean column.
+      for (VarkaVectorIR operand : childrenOf(n)) {
+        if (!(operand instanceof Cond)) {
+          demand(analysis.wordOwner.get(operand));
+        }
       }
     }
   }

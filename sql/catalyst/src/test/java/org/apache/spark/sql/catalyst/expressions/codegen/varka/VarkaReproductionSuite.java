@@ -20,14 +20,21 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.RecordComponent;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -107,6 +114,10 @@ public final class VarkaReproductionSuite {
         new IntArith(IntOp.ADD, Overflow.WRAP,
             new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
             new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38)),
+        // A 128-bit decimal output stored from its two words (VARKA-359).
+        new VarkaVectorIR.InterleaveDecimal(
+            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
+            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38)),
         // A decimal output over a long column's arithmetic.
         new WidenDecimal(new IntArith(IntOp.ADD, Overflow.WRAP, x,
             new LiteralSlot(0, LaneType.LONG))),
@@ -115,31 +126,71 @@ public final class VarkaReproductionSuite {
         new IfElse(new Compare(CompareOp.LT, x, new LiteralSlot(0, LaneType.LONG)), x,
             new VarkaVectorIR.NullValue(LaneType.LONG)),
         new BitCount(new BitOp(BitOpKind.XOR, new ColumnRef(0), new LiteralSlot(0))),
+        // A wide product's high word by a right operand masked to one limb (VARKA-360).
+        new VarkaVectorIR.WideMul(x, new BitOp(BitOpKind.AND, new LiteralSlot(0, LaneType.LONG),
+            new VarkaVectorIR.WordConst(0xFFFFFFFFL)), VarkaVectorIR.Word.HIGH, true),
+        // A scale-down's word over two long columns, its k and rung carried in the rendering
+        // (VARKA-363).
+        new ScaleDown(List.of(x, new ColumnRef(2, LaneType.LONG)), 6,
+            BigInteger.TEN.pow(19), ScaleRound.HALF_UP, 0),
+        // A pair product's high word over a pair and a long (VARKA-362a).
+        new VarkaVectorIR.PairMul(new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
+            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38), x,
+            new BitOp(BitOpKind.SHR, x, new VarkaVectorIR.WordConst(63)), 2, 1, true),
         // An int column converted to the float lane, at the int lane's count.
         new ConvertLane(new ColumnRef(0), LaneType.FLOAT),
+        // A double column's bits at the long lane, an fdlibm port's word access (VARKA-345).
+        new ReinterpretLane(new ColumnRef(0, LaneType.DOUBLE), LaneType.LONG),
         // A floating lane's square root over its IEEE division, whose zero divisor nulls a lane.
         new MathUnary(MathFn.SQRT, new IntArith(IntOp.DIV, Overflow.NULL,
             new ColumnRef(0, LaneType.DOUBLE), new LiteralSlot(0, LaneType.DOUBLE))),
+        // The single-rounding multiply-add over double columns and a literal (VARKA-342).
+        new VarkaVectorIR.Fma(new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(1, LaneType.DOUBLE),
+            new LiteralSlot(0, LaneType.DOUBLE)),
+        // Java's floating remainder over two double columns (VARKA-346).
+        new VarkaVectorIR.FloatRemainder(new ColumnRef(0, LaneType.DOUBLE),
+            new ColumnRef(1, LaneType.DOUBLE)),
+        // A two-operand per-lane math call over two double columns (VARKA-358).
+        new VarkaVectorIR.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
+            new ColumnRef(2, LaneType.DOUBLE)),
+        // A vector finished per lane by the two-operand call (VARKA-358).
+        new VarkaVectorIR.MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT,
+            new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(2, LaneType.DOUBLE)),
+            new VarkaVectorIR.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
+                new ColumnRef(2, LaneType.DOUBLE)),
+            new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(2, LaneType.DOUBLE)),
         // The rint construction's node over a double column (VARKA-344).
         new VarkaVectorIR.RoundToIntegral(VarkaVectorIR.RoundMode.RINT,
             new ColumnRef(0, LaneType.DOUBLE)),
+        // A double's rounding to a scale, the shortest decimal's (VARKA-346).
+        new VarkaVectorIR.RoundToScale(VarkaVectorIR.ScaleMode.HALF_EVEN, 2,
+            new ColumnRef(0, LaneType.DOUBLE), VarkaVectorIR.ScaleOut.DOUBLE),
+        // The canonicalisation over a float sum (VARKA-337).
+        VarkaVectorIR.CanonicalFloat.of(new IntArith(IntOp.ADD, Overflow.WRAP,
+            new ColumnRef(0, LaneType.FLOAT), new LiteralSlot(0, LaneType.FLOAT))),
+        // Murmur3 over a double's canonical bits, its two halves (VARKA-337).
+        VarkaEmitterHashSuite.step(false, new LiteralSlot(0), new ColumnRef(0, LaneType.DOUBLE),
+            new LiteralSlot(0, LaneType.LONG)),
+        // XXH64 over a double's canonical bits, the step and the reinterpretation built by name.
+        new VarkaVectorIR.HashStep(VarkaVectorIR.HashMix.XXH64_LONG,
+            new LiteralSlot(0, LaneType.LONG), new VarkaVectorIR.CanonicalBits(
+                VarkaVectorIR.CanonicalFloat.of(new ColumnRef(0, LaneType.DOUBLE)))),
         // A double comparison crossed to the long lane of the choice's values (VARKA-343).
         new IfElse(new CrossLane(new Compare(CompareOp.GT, new ColumnRef(2, LaneType.DOUBLE),
             new LiteralSlot(1, LaneType.DOUBLE)), LaneType.LONG), x,
             new LiteralSlot(0, LaneType.LONG)),
-        // Over comparisons: the parser reads no boolean-column leaf yet.
+        // Over comparisons.
         new BoolOutput(new Or(new Not(new IsNotNull(new ColumnRef(0))),
-            new Compare(CompareOp.LT, new ColumnRef(1), new LiteralSlot(0)))));
+            new Compare(CompareOp.LT, new ColumnRef(1), new LiteralSlot(0)))),
+        // Over boolean columns and constants, at the int lane.
+        new BoolOutput(new CondIf(new BoolColumn(0), new BoolCompare(CompareOp.LE,
+            new BoolColumn(1), new CondConst(Truth.NULL)),
+            new BoolNullSafeEq(new BoolColumn(0), new CondConst(Truth.TRUE)))),
+        // A boolean column beside a long comparison, under a long choice.
+        new IfElse(new BoolNullSafeEq(new BoolColumn(0, LaneType.LONG),
+            new Compare(CompareOp.LT, x, new LiteralSlot(0, LaneType.LONG))),
+            new CondValue(new CondConst(Truth.FALSE, LaneType.LONG), LaneType.LONG), x));
   }
-
-  /**
-   * The node types the parser has no arm for yet, so no round trip reaches them: the boolean
-   * value nodes, whose parse arms the owner is turning into a row of their own. Listed by name so
-   * that the completeness check below fails on any other node type left without an entry, and on
-   * one of these once a tree above reaches it.
-   */
-  private static final Set<Class<?>> NOT_PARSED_YET = Set.of(BoolColumn.class, CondConst.class,
-      BoolCompare.class, CondIf.class, BoolNullSafeEq.class);
 
   /** The records under {@code type}, through its sealed subinterfaces. */
   private static void nodeTypes(Class<?> type, Set<Class<?>> out) {
@@ -162,6 +213,72 @@ public final class VarkaReproductionSuite {
     String text = VarkaVectorIR.canonical(tree);
     VarkaVectorIR parsed = VarkaCanonicalIr.parse(text);
     assertEquals(text, VarkaVectorIR.canonical(parsed));
+    assertEquals(normalised(tree), parsed, () -> "the tree read back differs: " + text);
+  }
+
+  /**
+   * {@code tree} as the parser builds it from its rendering: a {@code ConstDivide} off the int
+   * lane carries {@code EXACT_DIVIDEND_BOUND}, the one field the rendering leaves out and the
+   * parser fills by rule. Everything else is kept, so record equality covers the fields the
+   * rendering carries and the ones derived from them.
+   */
+  private static VarkaVectorIR normalised(VarkaVectorIR tree) {
+    VarkaVectorIR[] children = VarkaVectorIR.childrenOf(tree);
+    VarkaVectorIR node = children.length == 0 ? tree : VarkaVectorIR.withChildren(tree,
+        Arrays.stream(children).map(VarkaReproductionSuite::normalised)
+            .toArray(VarkaVectorIR[]::new));
+    if (node instanceof ConstDivide d && d.child().laneType() != LaneType.INT) {
+      return new ConstDivide(d.child(), d.divisor(), ConstDivide.EXACT_DIVIDEND_BOUND);
+    }
+    return node;
+  }
+
+  /** {@code node} and every node under it. */
+  private static void subtrees(VarkaVectorIR node, List<VarkaVectorIR> out) {
+    out.add(node);
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      subtrees(child, out);
+    }
+  }
+
+  /**
+   * {@code node} rebuilt through its canonical constructor with one enum or boolean component
+   * changed to each other value it can hold, the rest kept; a value the constructor refuses with
+   * an {@code IllegalArgumentException} is skipped. A trailing {@code int hash} component keeps
+   * its value, since every compact constructor recomputes it.
+   */
+  private static List<VarkaVectorIR> variants(VarkaVectorIR node)
+      throws ReflectiveOperationException {
+    RecordComponent[] cs = node.getClass().getRecordComponents();
+    var types = new Class<?>[cs.length];
+    var values = new Object[cs.length];
+    for (int i = 0; i < cs.length; i++) {
+      types[i] = cs[i].getType();
+      cs[i].getAccessor().setAccessible(true);
+      values[i] = cs[i].getAccessor().invoke(node);
+    }
+    Constructor<?> canonical = node.getClass().getDeclaredConstructor(types);
+    canonical.setAccessible(true);
+    var out = new ArrayList<VarkaVectorIR>();
+    for (int i = 0; i < cs.length; i++) {
+      Object[] choices = types[i].isEnum() ? types[i].getEnumConstants()
+          : types[i] == boolean.class ? new Object[] {false, true} : new Object[0];
+      for (Object choice : choices) {
+        if (choice.equals(values[i])) {
+          continue;
+        }
+        Object[] changed = values.clone();
+        changed[i] = choice;
+        try {
+          out.add((VarkaVectorIR) canonical.newInstance(changed));
+        } catch (InvocationTargetException e) {
+          if (!(e.getCause() instanceof IllegalArgumentException)) {
+            throw e;
+          }
+        }
+      }
+    }
+    return out;
   }
 
   private static String hash(List<VarkaVectorIR> roots, int inputs, int literals) {
@@ -180,13 +297,128 @@ public final class VarkaReproductionSuite {
         roots, inputs, literals, "Probe.java", "shape probe", VarkaEmitOptions.DEFAULTS);
   }
 
+  /** A chain whose every level uses the one below twice, so its tree text doubles a level. */
+  private static VarkaVectorIR sharedChain(int depth) {
+    VarkaVectorIR node = new ColumnRef(0);
+    for (int i = 0; i < depth; i++) {
+      node = new IntArith(IntOp.ADD, Overflow.WRAP, node, node);
+    }
+    return node;
+  }
+
+  @Test
+  @DisplayName("the tree text's length is counted node by node, as the rendering is (VARKA-630)")
+  void canonicalLengthIsTheRenderingsLength() {
+    List<VarkaVectorIR> trees = new ArrayList<>(theRest());
+    trees.add(everyNodeType());
+    trees.add(sharedChain(12));
+    for (VarkaVectorIR tree : trees) {
+      assertEquals(VarkaVectorIR.canonical(tree).length(), VarkaVectorIR.canonicalLength(tree),
+          () -> VarkaVectorIR.canonical(tree));
+    }
+  }
+
+  @Test
+  @DisplayName("a shape under the tree limit keeps its tree text, so its committed hash stays")
+  void shortShapeKeepsItsTreeText() {
+    List<VarkaVectorIR> trees = new ArrayList<>(theRest());
+    trees.add(everyNodeType());
+    trees.add(sharedChain(16));
+    String expected = trees.stream().map(t -> VarkaVectorIR.canonical(t) + "\n")
+        .collect(java.util.stream.Collectors.joining());
+    assertEquals(expected, VarkaVectorIR.shapeText(trees));
+  }
+
+  @Test
+  @DisplayName("the DAG text keeps every field of a node, an InRanges node's bounds included")
+  void dagTextKeepsWhatTheTreeTextKeeps() {
+    VarkaVectorIR a = new InRanges(new ColumnRef(0), List.of(1, 5));
+    VarkaVectorIR b = new InRanges(new ColumnRef(0), List.of(7, 9));
+    assertFalse(VarkaVectorIR.canonical(a).equals(VarkaVectorIR.canonical(b)));
+    assertFalse(VarkaVectorIR.canonicalDag(List.of(a)).equals(
+        VarkaVectorIR.canonicalDag(List.of(b))));
+    // Two outputs that differ only in the bounds stay two nodes, over one column: the marker, three
+    // nodes and the roots.
+    String both = VarkaVectorIR.canonicalDag(List.of(a, b));
+    assertEquals(5, both.split("\n").length, both);
+    // The corpus's DAG text is stable across a fresh copy, and a different tree differs.
+    List<VarkaVectorIR> trees = new ArrayList<>(theRest());
+    trees.add(everyNodeType());
+    for (VarkaVectorIR tree : trees) {
+      String dag = VarkaVectorIR.canonicalDag(List.of(tree));
+      assertTrue(dag.startsWith("dag\n") && dag.endsWith("\n"), dag);
+      assertEquals(dag, VarkaVectorIR.canonicalDag(List.of(VarkaCanonicalIr.parse(
+          VarkaVectorIR.canonical(tree)))));
+    }
+  }
+
+  @Test
+  @DisplayName("two equal shape keys over a deep shared chain compare in linear time (VARKA-630)")
+  void deepSharedKeysCompareInLinearTime() {
+    // Built twice, so the two share no object: a record's equals would compare the shared node
+    // once per path, 2^64 here.
+    var one = new VarkaShapeKey(List.of(sharedChain(64)), 1, 0);
+    var two = new VarkaShapeKey(List.of(sharedChain(64)), 1, 0);
+    assertTimeoutPreemptively(Duration.ofSeconds(5), () -> assertEquals(one, two));
+    assertEquals(one.hashCode(), two.hashCode());
+    // A chain over another column differs at its foot, and its root hash with it, so this
+    // only checks that a differing key is refused, not the walk past the hash.
+    VarkaVectorIR other = new ColumnRef(1);
+    for (int i = 0; i < 64; i++) {
+      other = new IntArith(IntOp.ADD, Overflow.WRAP, other, other);
+    }
+    var different = new VarkaShapeKey(List.of(other), 1, 0);
+    assertTimeoutPreemptively(Duration.ofSeconds(5), () -> assertNotEquals(one, different));
+  }
+
+  @Test
+  @DisplayName("sameStructure agrees with equals on every node type and between them")
+  void sameStructureAgreesWithEquals() {
+    List<VarkaVectorIR> first = new ArrayList<>(theRest());
+    first.add(everyNodeType());
+    first.add(sharedChain(12));
+    List<VarkaVectorIR> second = new ArrayList<>(theRest());
+    second.add(everyNodeType());
+    second.add(sharedChain(12));
+    for (int i = 0; i < first.size(); i++) {
+      for (int j = 0; j < second.size(); j++) {
+        int a = i;
+        int b = j;
+        assertEquals(first.get(i).equals(second.get(j)),
+            VarkaVectorIR.sameStructure(first.get(i), second.get(j)),
+            () -> "trees " + a + " and " + b);
+      }
+      assertTrue(VarkaVectorIR.sameStructure(first.get(i), second.get(i)), "tree " + i);
+    }
+  }
+
+  @Test
+  @DisplayName("a deep shared chain has a DAG text, one line a node, where its tree has none")
+  void deepSharedChainRendersAsADag() {
+    VarkaVectorIR chain = sharedChain(64);
+    assertTrue(VarkaVectorIR.canonicalLength(chain) > VarkaVectorIR.TREE_TEXT_LIMIT);
+    String text = VarkaVectorIR.shapeText(List.of(chain));
+    assertTrue(text.startsWith("dag\n"), text);
+    // 64 adds and the column, then the roots line.
+    assertEquals(1 + 65 + 1, text.split("\n").length, text);
+    assertTrue(text.endsWith("roots 64\n"), text);
+    // Two equal chains built as distinct objects, as the lane lifts rebuild a shared node, give
+    // one text, and two different chains give two.
+    assertEquals(text, VarkaVectorIR.shapeText(List.of(sharedChain(64))));
+    assertFalse(text.equals(VarkaVectorIR.shapeText(List.of(sharedChain(63)))));
+    // A message carries the start of it and the tree's size, not the tree.
+    String brief = VarkaVectorIR.canonicalBrief(chain);
+    assertTrue(brief.length() < 400 && brief.startsWith("dag\n"), brief);
+    assertEquals(VarkaVectorIR.canonicalDag(List.of(chain)), VarkaVectorIR.canonicalExact(chain));
+  }
+
   @Test
   @DisplayName("the canonical IR reads back every node type, at both lanes")
   void everyNodeTypeRoundTrips() {
     assertRoundTrips(everyNodeType());
     theRest().forEach(VarkaReproductionSuite::assertRoundTrips);
     // Complete over the sealed interface, so a new node type fails here until a tree above
-    // reaches it or it is listed as not parsed yet.
+    // reaches it.
     Set<Class<?>> all = new HashSet<>();
     nodeTypes(VarkaVectorIR.class, all);
     Set<Class<?>> got = new HashSet<>();
@@ -194,11 +426,26 @@ public final class VarkaReproductionSuite {
     theRest().forEach(t -> reached(t, got));
     Set<Class<?>> missing = new HashSet<>(all);
     missing.removeAll(got);
-    missing.removeAll(NOT_PARSED_YET);
     assertTrue(missing.isEmpty(), () -> "node types no round trip reaches: " + missing);
-    Set<Class<?>> stale = new HashSet<>(NOT_PARSED_YET);
-    stale.retainAll(got);
-    assertTrue(stale.isEmpty(), () -> "node types listed as not parsed yet but reached: " + stale);
+  }
+
+  @Test
+  @DisplayName("every record reads back in every enum and boolean form its constructor admits")
+  void everyFormRoundTrips() throws ReflectiveOperationException {
+    var trees = new ArrayList<VarkaVectorIR>();
+    trees.add(everyNodeType());
+    trees.addAll(theRest());
+    var nodes = new ArrayList<VarkaVectorIR>();
+    trees.forEach(t -> subtrees(t, nodes));
+    int built = 0;
+    for (VarkaVectorIR node : nodes) {
+      for (VarkaVectorIR variant : variants(node)) {
+        assertRoundTrips(variant);
+        built++;
+      }
+    }
+    // A sweep whose reflection found nothing to rebuild would pass without checking a form.
+    assertTrue(built > 0, "the sweep built no variant of any node");
   }
 
   @Test
@@ -260,9 +507,15 @@ public final class VarkaReproductionSuite {
     // Two spaces read as one token boundary, and the re-rendering catches the difference.
     assertThrows(IllegalArgumentException.class,
         () -> VarkaCanonicalIr.parse("(addDays  col:0 lit:0)"));
-    // A decimal leaf names its lane and precision, on the long lane and from 1 to 18.
+    // The int arm's leaf renders its lane, which the default lane's tag would elide.
+    var intArm = new VarkaVectorIR.DecimalColumn(0, VarkaVectorIR.LaneType.INT, 9);
+    assertEquals("dec:0:int:p9", VarkaVectorIR.canonicalOneLine(intArm));
+    assertEquals(intArm, VarkaCanonicalIr.parse("dec:0:int:p9"));
+    // A decimal leaf names its lane and precision: from 1 to 18 on the long lane, to 9 on the
+    // int lane (VARKA-347 2.3), and on no other lane.
     assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:long"));
-    assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:int:p9"));
+    assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:int:p10"));
+    assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:short:p4"));
     assertThrows(IllegalArgumentException.class,
         () -> VarkaCanonicalIr.parse("dec:0:long:p19"));
     assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:long:9"));
@@ -270,6 +523,87 @@ public final class VarkaReproductionSuite {
     assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("decw:0:p38"));
     assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("decw:0:mid:p38"));
     assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("decw:0:lo:p18"));
+    // A boolean head over values, an unknown truth, and a boolean leaf or constant with a part
+    // too many.
+    assertThrows(IllegalArgumentException.class,
+        () -> VarkaCanonicalIr.parse("(boolCmp:LT col:0 lit:0)"));
+    assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("(condConst:MAYBE)"));
+    assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("bool:0:long:p9"));
+    assertThrows(IllegalArgumentException.class,
+        () -> VarkaCanonicalIr.parse("(condConst:TRUE:long:x)"));
+  }
+
+  @Test
+  @DisplayName("the auto chain cap renders as no option, and an explicit 16 renders and reads back "
+      + "(VARKA-629)")
+  void autoChainCapRendersAsNothing() {
+    assertFalse(
+        VarkaErrorContext.renderOptions(VarkaEmitOptions.DEFAULTS).contains("axChainDepth"));
+    var sixteen = VarkaEmitOptions.DEFAULTS.withMaxChainDepth(16);
+    String text = VarkaErrorContext.renderOptions(sixteen);
+    assertTrue(text.contains("maxChainDepth=16"), text);
+    assertEquals(sixteen, VarkaMatrixRuns.parse(text));
+    assertNotEquals(VarkaEmitOptions.DEFAULTS, sixteen);
+  }
+
+  @Test
+  @DisplayName("a DAG rendering is read back, on one line or several, and hashes as it did "
+      + "(VARKA-630)")
+  void dagFormReadsBack() {
+    // Over the tree limit, so the exact text is the DAG form; and one the tree form still holds.
+    List<VarkaVectorIR> roots = List.of(sharedChain(40), sharedChain(5), new ColumnRef(1));
+    var parsed = new ArrayList<VarkaVectorIR>();
+    for (VarkaVectorIR root : roots) {
+      String line = VarkaVectorIR.canonicalOneLine(root);
+      assertTrue(line.indexOf('\n') < 0, line);
+      VarkaVectorIR read = VarkaCanonicalIr.parse(line);
+      assertTrue(VarkaVectorIR.sameStructure(root, read), line);
+      parsed.add(read);
+    }
+    assertTrue(VarkaVectorIR.canonicalOneLine(roots.get(0)).startsWith("dag;"));
+    // The one-line form joins the lines by ';', so no node's rendering may contain one.
+    assertFalse(VarkaVectorIR.canonical(everyNodeType()).contains(";"));
+    assertEquals(hash(roots, 2, 0), hash(parsed, 2, 0));
+    // The several-line form, as canonicalDag writes it.
+    String lines = VarkaVectorIR.canonicalDag(List.of(roots.get(0)));
+    assertTrue(VarkaVectorIR.sameStructure(roots.get(0), VarkaCanonicalIr.parse(lines)));
+  }
+
+  @Test
+  @DisplayName("a DAG line that names a node not yet read, or breaks the numbering, is refused")
+  void malformedDagIsRefused() {
+    refuses("before it is read", "dag;0=col:0;1=(int:ADD:WRAP 0 2);roots 1");
+    refuses("not the next id", "dag;1=col:0;roots 1");
+    refuses("one root", "dag;0=col:0;roots 0 0");
+    refuses("one root", "dag;0=col:0");
+    refuses("not both", "dag;0=col:0\nroots 0");
+  }
+
+  private static void refuses(String why, String text) {
+    var e = assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse(text));
+    assertTrue(e.getMessage().contains(why), e.getMessage());
+  }
+
+  @Test
+  @DisplayName("a reproduction file with a DAG output renders and reads back (VARKA-630)")
+  void fileWithDagOutputRoundTrips() {
+    String output = VarkaVectorIR.canonicalOneLine(sharedChain(40));
+    var written = new VarkaReproduction(new VarkaFailureSignature("IndexOutOfBoundsException",
+        "Index # out of bounds for length #"), VarkaFallbackEvent.KERNEL_FAILURE,
+        "Varka context:\n  kind: kernel-failure", "2026-10-14T12:00:00Z", "25", false,
+        "0123456789abcdef", 1, 0, false, "", List.of(output), List.of(), List.of(), null,
+        new byte[] {(byte) 0xCA, (byte) 0xFE, 0, 1});
+    VarkaReproduction read = VarkaReproduction.parse(written.render());
+    assertEquals(List.of(output), read.outputs());
+    // The replay rebuilds the key from the DAG line and finds the file's shape hash.
+    var key = new VarkaShapeKey(List.of(sharedChain(40)), 1, 0, VarkaEmitOptions.DEFAULTS);
+    var file = new VarkaReproduction(written.signature(), written.stage(), written.context(),
+        written.writtenAt(), written.java(), false, VarkaShapeCacheImpl.shapeHash(key), 1, 0,
+        false, "", List.of(output), List.of(), List.of(), null, written.classBytes());
+    assertTrue(VarkaReplay.of(file).notes().get(0).startsWith("rebuilt shape "),
+        () -> VarkaReplay.of(file).notes().toString());
+    assertTrue(VarkaVectorIR.sameStructure(sharedChain(40),
+        VarkaCanonicalIr.parse(read.outputs().get(0))));
   }
 
   private static VarkaReproduction sample(VarkaReproduction.KernelCall call) {
@@ -466,6 +800,89 @@ public final class VarkaReproductionSuite {
     assertTrue(replay.actual().isEmpty(), String.join("\n", replay.report()));
     assertTrue(replay.notes().contains("the kernel returned"),
         String.join("\n", replay.report()));
+  }
+
+  /**
+   * A kernel-failure file of {@code outputs} at the default options, carrying the class the shape
+   * cache would define for it, as the evaluator's catch writes one.
+   */
+  private static VarkaReproduction kernelFile(List<VarkaVectorIR> outputs, int inputs,
+      int literals, List<Integer> ints, List<Long> longs, VarkaReproduction.KernelCall call) {
+    String hash = hash(outputs, inputs, literals);
+    byte[] bytes = VarkaLoopEmitter.emit(VarkaShapeCacheImpl.classNameFor(hash), outputs, inputs,
+        literals, VarkaShapeCacheImpl.sourceFileFor(hash), "shape " + hash,
+        VarkaEmitOptions.DEFAULTS);
+    return new VarkaReproduction(new VarkaFailureSignature("IndexOutOfBoundsException", "x"),
+        VarkaFallbackEvent.KERNEL_FAILURE, "", "", "", false, hash, inputs, literals, false,
+        VarkaErrorContext.renderOptions(VarkaEmitOptions.DEFAULTS),
+        outputs.stream().map(VarkaVectorIR::canonical).toList(), ints, longs, call, bytes);
+  }
+
+  /** {@code file} with one byte of its class changed. */
+  private static VarkaReproduction withClassByteChanged(VarkaReproduction file, int at) {
+    byte[] bytes = file.classBytes().clone();
+    bytes[at]++;
+    return new VarkaReproduction(file.signature(), file.stage(), file.context(),
+        file.writtenAt(), file.java(), file.sanitizer(), file.shapeHash(), file.numInputs(),
+        file.numLiterals(), file.warmed(), file.options(),
+        file.outputs(), file.intLiterals(), file.longLiterals(), file.call(), bytes);
+  }
+
+  private static void assertReturnsSameClass(VarkaReproduction file) {
+    var replay = VarkaReplay.of(file);
+    assertTrue(replay.actual().isEmpty(), String.join("\n", replay.report()));
+    assertTrue(replay.notes().contains("the kernel returned"),
+        String.join("\n", replay.report()));
+    assertEquals(Optional.of(true), replay.sameClass(), String.join("\n", replay.report()));
+  }
+
+  @Test
+  @DisplayName("a boolean kernel's file replays to the class it carries, byte for byte")
+  void booleanKernelReplays() {
+    var outputs = List.<VarkaVectorIR>of(new BoolOutput(new CondIf(new BoolColumn(0),
+        new Compare(CompareOp.LT, new ColumnRef(2), new LiteralSlot(0)), new BoolColumn(1))));
+    int rows = 100;
+    var random = new Random(502);
+    // Two boolean columns as Arrow keeps them, a bitmap of (rows + 7) / 8 bytes, and an int one.
+    byte[] b0 = new byte[(rows + 7) / 8];
+    byte[] b1 = new byte[(rows + 7) / 8];
+    byte[] x = new byte[rows * 4];
+    random.nextBytes(b0);
+    random.nextBytes(b1);
+    random.nextBytes(x);
+    var call = new VarkaReproduction.KernelCall(rows, 0,
+        List.of(VarkaReproduction.KernelCall.BIT_OUTPUT), List.of(
+            new VarkaReproduction.Input(1, 16, 0, 0, false, b0, null),
+            new VarkaReproduction.Input(1, 16, 0, 0, false, b1, null),
+            new VarkaReproduction.Input(4, rows * 4, 0, 0, false, x, null)), null, false);
+    var written = kernelFile(outputs, 3, 1, List.of(0), List.of(), call);
+    VarkaReproduction file = VarkaReproduction.parse(written.render());
+    assertReturnsSameClass(file);
+    var changed = VarkaReplay.of(withClassByteChanged(file, 100));
+    assertEquals(Optional.of(false), changed.sameClass(), String.join("\n", changed.report()));
+  }
+
+  @Test
+  @DisplayName("a decimal kernel's file replays to the class it carries, byte for byte")
+  void decimalKernelReplays() {
+    var dec = new DecimalColumn(0, LaneType.LONG, 9);
+    var outputs = List.<VarkaVectorIR>of(dec,
+        new IntArith(IntOp.ADD, Overflow.WRAP, dec, new LiteralSlot(0, LaneType.LONG)));
+    int rows = 64;
+    // Sixteen-byte slots, as a decimal vector keeps them: the unscaled long in the low eight
+    // bytes, little-endian, and its sign extension in the high eight.
+    byte[] data = new byte[rows * 16];
+    for (int r = 0; r < rows; r++) {
+      long v = (r - 32) * 1001L;
+      for (int b = 0; b < 8; b++) {
+        data[16 * r + b] = (byte) (v >>> (8 * b));
+        data[16 * r + 8 + b] = (byte) (v < 0 ? -1 : 0);
+      }
+    }
+    var call = new VarkaReproduction.KernelCall(rows, 0, List.of(8, 8), List.of(
+        new VarkaReproduction.Input(16, rows * 16, 0, 0, false, data, null)), null, false);
+    var written = kernelFile(outputs, 1, 1, List.of(), List.of(5L), call);
+    assertReturnsSameClass(VarkaReproduction.parse(written.render()));
   }
 
   @Test

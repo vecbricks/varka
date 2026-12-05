@@ -27,6 +27,8 @@ import org.apache.spark.sql.catalyst.expressions.EvalMode$;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Multiply;
+import org.apache.spark.sql.catalyst.expressions.Pmod;
+import org.apache.spark.sql.catalyst.expressions.Remainder;
 import org.apache.spark.sql.catalyst.expressions.Signum;
 import org.apache.spark.sql.catalyst.expressions.Sqrt;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
@@ -38,10 +40,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypeId;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.And;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CanonicalFloat;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
@@ -52,6 +56,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero;
 import org.apache.spark.sql.types.DataType;
 
 /**
@@ -73,6 +78,17 @@ import org.apache.spark.sql.types.DataType;
  * LEGACY and TRY ({@code try_divide} is LEGACY's division), the batch handed to the row engine
  * under ANSI, which raises {@code DIVIDE_BY_ZERO}; a non-zero literal divisor needs no test, as
  * in Spark, and a literal zero declines by name.
+ *
+ * <p>{@code %}, {@code mod}, {@code try_mod} and {@code pmod} over {@code DOUBLE} and
+ * {@code FLOAT} (VARKA-346, part 346a) are a {@link FloatRemainder}, Java's {@code %},
+ * {@code pmod} being Spark's {@code MathUtils.pmod} over two of them, with the division's zero
+ * test and disposal around them, a {@code FLOAT} pair through its widened doubles.
+ *
+ * <p>The family also owns the canonicalisation ({@link CanonicalFloat}, VARKA-337 2.1), the
+ * value of Spark's {@code NormalizeNaNAndZero}: {@code -0.0} to {@code 0.0} and every NaN to the
+ * canonical NaN, wherever another family's lowering builds it too. Spark puts that expression
+ * only in the keys a join, a window or an aggregate evaluates, so no projection or filter holds
+ * it today; the arm is the one place a later key operator takes the node from.
  */
 final class VarkaFloatingCompiler {
 
@@ -98,6 +114,12 @@ final class VarkaFloatingCompiler {
       case Multiply a -> () -> binary(IntOp.MUL, Overflow.WRAP, a.left(), a.right(), l, inputs,
           literals, sink);
       case Divide d when l == LaneType.DOUBLE -> () -> divide(d, inputs, literals, sink);
+      case Remainder r -> () -> remainder(r, r.left(), r.right(), false, l,
+          EvalMode$.MODULE$.ANSI().equals(r.evalMode()), inputs, literals, sink);
+      case Pmod p -> () -> remainder(p, p.left(), p.right(), true, l,
+          EvalMode$.MODULE$.ANSI().equals(p.evalMode()), inputs, literals, sink);
+      case NormalizeNaNAndZero z -> () -> operand(z.child(), l, inputs, literals, sink)
+          .map(CanonicalFloat::of);
       case UnaryMinus n -> () -> operand(n.child(), l, inputs, literals, sink)
           .map(x -> negate(x, l, literals, sink));
       case Abs a -> () -> operand(a.child(), l, inputs, literals, sink)
@@ -186,6 +208,58 @@ final class VarkaFloatingCompiler {
       mode = EvalMode$.MODULE$.ANSI().equals(d.evalMode()) ? Overflow.FAIL : Overflow.NULL;
     }
     return binary(IntOp.DIV, mode, d.left(), d.right(), LaneType.DOUBLE, inputs, literals, sink);
+  }
+
+  /**
+   * {@code x % y} or {@code pmod(x, y)} over doubles, Spark's {@code Remainder} and {@code Pmod}:
+   * Java's {@code %}, and for {@code pmod} {@code MathUtils.pmod}'s {@code r = x % y;
+   * r < 0 ? (r + y) % y : r}, whose {@code r + y} is the lane's own addition. Spark's
+   * {@code DivModLike} tests the divisor first: a zero of either sign is null under LEGACY and
+   * TRY and raises under ANSI. That test is the floating division's, whose own zero test nulls
+   * the lane or declines the batch exactly where the divisor is zero, so the value there is the
+   * division's and everywhere else the remainder's. A non-zero literal divisor drops the test, as
+   * in Spark, and a literal zero declines by name. A {@code FLOAT} pair is the double form over
+   * its widened operands, narrowed at the end, which is exact ({@code VARKA-346.md} 2.5).
+   */
+  private static Optional<VarkaVectorIR> remainder(Expression e, Expression left,
+      Expression right, boolean positive, LaneType lane, boolean ansi, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    boolean literalDivisor = false;
+    if (right instanceof Literal l && (l.value() instanceof Double || l.value() instanceof Float)) {
+      if (((Number) l.value()).doubleValue() == 0.0) {
+        return sink.decline("a remainder by a literal zero", e);
+      }
+      literalDivisor = true;
+    }
+    Optional<VarkaVectorIR> x = operand(left, lane, inputs, literals, sink);
+    if (x.isEmpty()) {
+      return x;
+    }
+    Optional<VarkaVectorIR> y = operand(right, lane, inputs, literals, sink);
+    if (y.isEmpty()) {
+      return y;
+    }
+    // A float pair is widened, exactly; its remainder is a float, so the narrowing is exact.
+    boolean narrow = lane == LaneType.FLOAT;
+    VarkaVectorIR a = narrow ? new ConvertLane(x.get(), LaneType.DOUBLE) : x.get();
+    VarkaVectorIR b = narrow ? new ConvertLane(y.get(), LaneType.DOUBLE) : y.get();
+    VarkaVectorIR r = new FloatRemainder(a, b);
+    if (positive) {
+      VarkaVectorIR zero = doubleSlot(0.0, sink);
+      VarkaVectorIR sum = new IntArith(IntOp.ADD, Overflow.WRAP, r, b);
+      // Spark's r + y over floats is the binary32 sum, the double sum of two floats narrowed:
+      // binary64's 53 bits are at least 2 * 24 + 2, so the two roundings are one.
+      if (narrow) {
+        sum = new ConvertLane(new ConvertLane(sum, LaneType.FLOAT), LaneType.DOUBLE);
+      }
+      r = new IfElse(new Compare(CompareOp.LT, r, zero), new FloatRemainder(sum, b), r);
+    }
+    if (!literalDivisor) {
+      Overflow mode = ansi ? Overflow.FAIL : Overflow.NULL;
+      r = new IfElse(new Compare(CompareOp.EQ, b, doubleSlot(0.0, sink)),
+          new IntArith(IntOp.DIV, mode, a, b), r);
+    }
+    return Optional.of(narrow ? new ConvertLane(r, LaneType.FLOAT) : r);
   }
 
   /**

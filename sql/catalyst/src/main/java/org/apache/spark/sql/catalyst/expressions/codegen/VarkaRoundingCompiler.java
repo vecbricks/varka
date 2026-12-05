@@ -50,6 +50,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Nar
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundMode;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleMode;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleOut;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
@@ -58,7 +61,8 @@ import org.apache.spark.sql.types.DecimalType;
 /**
  * The rounding family (VARKA-344): {@code rint} over a {@code DOUBLE}; {@code floor},
  * {@code ceil} and {@code ceiling} over the integral operands whose answer is the operand itself;
- * and {@code round}, {@code bround} and {@code truncate} over the integral types.
+ * and {@code round}, {@code bround} and {@code truncate} over the integral types and, at a
+ * scale from 0 to 22, over a {@code DOUBLE} (VARKA-346).
  *
  * <p>{@code rint} is a {@link RoundToIntegral}, one answer in every mode. {@code floor} and
  * {@code ceil} of a {@code BIGINT} are the operand, Spark's own identity. An {@code INT} operand
@@ -182,8 +186,16 @@ public final class VarkaRoundingCompiler {
     // The four integral types by name, not by lane: a DECIMAL of precision 18 or less is read on
     // the long lane as its unscaled value, and the integer rounding of that value would ignore
     // the scale and the result's type, at a non-negative scale as much as a negative one. A
-    // floating operand never reaches here: VarkaNodeCompiler.floatingDecline declines it first.
+    // DOUBLE operand is the shortest decimal's rounding (VARKA-346), and a FLOAT one waits for
+    // its narrowing.
     DataType t = child.dataType();
+    if (DataTypes.DoubleType.equals(t)) {
+      return toScale(whole, mode, inputs, literals, sink);
+    }
+    if (DataTypes.FloatType.equals(t)) {
+      return sink.decline("round, bround or truncate over a float, whose answer narrows by "
+          + "rounding to odd through row 342's FMA node (row 346)", whole);
+    }
     LaneType lane = DataTypes.ByteType.equals(t) ? LaneType.BYTE
         : DataTypes.ShortType.equals(t) ? LaneType.SHORT
         : DataTypes.IntegerType.equals(t) ? LaneType.INT
@@ -211,6 +223,38 @@ public final class VarkaRoundingCompiler {
     }
     return operand(child, lane, inputs, literals, sink)
         .map(x -> roundInt(x, lane, -scale, mode, ansi, literals));
+  }
+
+  /**
+   * {@code round}, {@code bround} or {@code truncate} of a {@code DOUBLE} at a constant scale from
+   * 0 to 22, a {@link RoundToScale}: Spark rounds the double's shortest decimal, which the node
+   * computes in lanes below its scale's band and declines inside it. A negative scale and one
+   * above 22, where {@code 10^s} is not an exact double, decline by name.
+   */
+  private static Optional<VarkaVectorIR> toScale(RoundBase whole, RoundingMode mode,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    Expression scaleExpr = whole.right();
+    if (!scaleExpr.foldable()) {
+      return sink.decline("a scale that is not a constant", whole);
+    }
+    if (!(scaleExpr.eval(null) instanceof Integer scale)) {
+      return sink.decline("a null scale", whole);
+    }
+    if (scale < 0) {
+      return sink.decline("round, bround or truncate over a double at a negative scale", whole);
+    }
+    if (scale > RoundToScale.MAX_SCALE) {
+      return sink.decline("round, bround or truncate over a double at a scale above "
+          + RoundToScale.MAX_SCALE + ", where 10^s is not an exact double", whole);
+    }
+    ScaleMode m = switch (mode) {
+      case HALF_UP -> ScaleMode.HALF_UP;
+      case HALF_EVEN -> ScaleMode.HALF_EVEN;
+      case DOWN -> ScaleMode.DOWN;
+      default -> throw VarkaErrors.illegalArgument("no rounding to a scale in mode " + mode);
+    };
+    return operand(whole.left(), LaneType.DOUBLE, inputs, literals, sink)
+        .map(x -> new RoundToScale(m, scale, x, ScaleOut.DOUBLE));
   }
 
   /**

@@ -20,17 +20,20 @@ package org.apache.spark.sql.execution.benchmark
 import scala.jdk.CollectionConverters._
 
 import org.apache.spark.sql.QueryTest
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.execution.VarkaSharedSessions
 import org.apache.spark.sql.execution.benchmark.VarkaRoundingBaselineBenchmark.NullRule
+import org.apache.spark.sql.execution.benchmark.VarkaSqlBenchmarkBase.Fusion
 import org.apache.spark.sql.internal.SQLConf
 
 /**
  * The rounding baseline's sections, run at a small scale on both sessions in every build, so a
  * section that no longer parses, raises, changes its result type or that the two sessions answer
  * differently fails a pull request rather than the runner dispatch that times it (VARKA-344 5).
- * Each section runs under its own SQL settings, its mode where it has one. It checks the answers
- * only: whether a section fuses is the benchmark's own check, made when it is timed, since row
- * 344 is meant to start fusing these queries.
+ * Each section runs under its own SQL settings, its mode where it has one. It also makes the
+ * benchmark's own fuse check, that a section the benchmark lists as fusing plans whole and runs
+ * every batch as a kernel and that an unlisted one plans no Varka node, so a step of row 344 that
+ * fuses a section lists it in the same pull request.
  *
  * The fixture is the benchmark's table over its first 2000 ids. Its columns are hashes of the id,
  * so these rows already reach the regions the benchmark's javadoc states, which the suite checks
@@ -41,7 +44,8 @@ import org.apache.spark.sql.internal.SQLConf
  * at both ends of `[-2, 22]`; `xw` with a fraction, at both zeros, NaN and both infinities, past
  * `2^51`, past `2^52` inside the long range and past `2^63`, with no finite value overflowed to an
  * infinity; `xwf` with a fraction, at both zeros and NaN, past `2^51` and past `2^52`, with no
- * infinity and every value inside `2^62.2`. Under LEGACY it also checks `floor` and `ceil` over
+ * infinity and every value inside `2^62.2`; `f` at NaN, at `-0.0` and with a fraction at scale 1.
+ * Under LEGACY it also checks `floor` and `ceil` over
  * `xw`'s NaN, infinities and values past the long range on both sessions: Spark compiles them as
  * `(long) Math.floor(c)` and `(long) Math.ceil(c)`, so NaN answers 0 and the rest saturate at
  * `Long.MaxValue` or `Long.MinValue`, rather than null. Under ANSI it checks that `floor` and
@@ -68,7 +72,8 @@ class VarkaRoundingBaselineQueriesSuite extends QueryTest with VarkaSharedSessio
     }
   }
 
-  test("every section of the rounding baseline runs, and both sessions answer alike") {
+  /** Runs `body` with the benchmark's table over the fixture's rows, cached on both sessions. */
+  private def withTable(body: => Unit): Unit = {
     val view = VarkaRoundingBaselineBenchmark.VIEW
     val sessions = Seq(spark, varkaSpark)
     try {
@@ -76,6 +81,18 @@ class VarkaRoundingBaselineQueriesSuite extends QueryTest with VarkaSharedSessio
         session.sql(VarkaRoundingBaselineBenchmark.tableSql(rows)).createOrReplaceTempView(view)
         session.catalog.cacheTable(view)
       }
+      body
+    } finally {
+      for (session <- sessions if session.catalog.tableExists(view)) {
+        session.catalog.uncacheTable(view)
+        session.catalog.dropTempView(view)
+      }
+    }
+  }
+
+  test("every section of the rounding baseline runs, and both sessions answer alike") {
+    val view = VarkaRoundingBaselineBenchmark.VIEW
+    withTable {
       val r = spark.sql(
         s"""select count_if(abs(x) % 1 = 0.5),
            |       count_if(cast(x as string) = '0.0'), count_if(cast(x as string) = '-0.0'),
@@ -192,8 +209,17 @@ class VarkaRoundingBaselineQueriesSuite extends QueryTest with VarkaSharedSessio
           .where("isnan(v) and fl = 0 and ce = 0").count() === rows / 1000)
       }
 
+      // f is x / 1000 as a float: x's zeros and NaN rows, a fraction at scale 1 on most rows, and
+      // its own nulls in f_n.
+      val fl = spark.sql(
+        s"""select count_if(isnan(f)), count_if(cast(f as string) = '-0.0'),
+           |       count_if(not isnan(f) and abs(f) * 10 % 1 <> 0), count_if(f_n is null)
+           |from $view""".stripMargin).head()
+      assert(fl.getLong(0) === rows / 1000 && fl.getLong(1) === rows / 8)
+      assert(fl.getLong(2) > rows / 3 && fl.getLong(3) === rows / 10)
+
       val sections = VarkaRoundingBaselineBenchmark.sections().asScala.toSeq
-      assert(sections.size === 40, sections.map(_.title).mkString("sections:\n", "\n", ""))
+      assert(sections.size === 50, sections.map(_.title).mkString("sections:\n", "\n", ""))
       assert(sections.map(_.title).distinct.size === sections.size)
       for (s <- sections) {
         withClue(s.title) {
@@ -213,10 +239,33 @@ class VarkaRoundingBaselineQueriesSuite extends QueryTest with VarkaSharedSessio
           }
         }
       }
-    } finally {
-      for (session <- sessions if session.catalog.tableExists(view)) {
-        session.catalog.uncacheTable(view)
-        session.catalog.dropTempView(view)
+    }
+  }
+
+  test("each section of the rounding baseline fuses as its listing says", PinsDefaults) {
+    // The benchmark's own fuse check, made here too, so a change to how a section fuses fails a
+    // pull request rather than the runner dispatch that times it: a listed section plans WHOLE
+    // and runs every batch as a kernel, an unlisted one plans no Varka node, and the sections
+    // over xw and xwf, which time the bounded arm's fallback on purpose, are not held to the
+    // kernel check, as the benchmark does not hold them. Each section is planned under its own
+    // settings, under the emitter's default options, so the listing pins the defaults; the run
+    // that lifts the benchmark's check cancels it. The listing holds with the two-lane condition
+    // refusal (VARKA-503) off, as the shared sessions leave it, and on, as the benchmark's
+    // 128-bit companion runs, since the refusal declines a filter's condition and every section
+    // here is a projection; both are checked.
+    assume(VarkaSqlBenchmarkBase.fuseCheck(),
+      s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")
+    withTable {
+      forEachTwoLaneRefusal { declines =>
+        for (s <- VarkaRoundingBaselineBenchmark.sections().asScala) {
+          withClue(s"${s.title}, refusal $declines") {
+            withSettings(s) {
+              val fusion = if (s.fuses) Fusion.WHOLE else Fusion.NONE
+              VarkaSqlBenchmarkBase.requireSection(
+                varkaSpark, s.title, s.query, fusion, s.timesFallback)
+            }
+          }
+        }
       }
     }
   }

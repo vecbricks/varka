@@ -32,6 +32,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaCatalystGra
   VarkaShapeCache, VarkaTypeId}
 import org.apache.spark.sql.catalyst.plans.logical.Filter
 import org.apache.spark.sql.execution.VarkaSparkFuzz._
+import org.apache.spark.sql.internal.SQLConf
 
 /**
  * Random compositions of the coverage table's rows over random data, run with Varka off and on,
@@ -205,6 +206,8 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     var nestedErrored = 0
     var nestedFailed = 0
     val pins = new Pins
+    // The counters are the suite's, so this test's share is what they gained during it.
+    val (comparedBefore, fusedBefore) = (compared, fused)
     val range = onlyIteration.map(k => k to k).getOrElse(0 until iterations)
     for (it <- range if failures.size < maxFailures) {
       val c = rectify(draw(rows, seed, it))
@@ -238,6 +241,11 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     info(s"  compared again because a query raised: $comparedAgain, $again; of them, " +
       s"$twoPartitionsOnly differed at two partitions only")
     errorCensus.foreach(l => info(s"  raised: $l"))
+    // A run that compared nothing, or fused nothing, would pass with no case checked. A replay
+    // of one iteration may fuse nothing, so only a run of several is held to the second.
+    val (ownCompared, ownFused) = (compared - comparedBefore, fused - fusedBefore)
+    assert(ownCompared > 0 && (ownFused > 0 || range.size == 1),
+      s"this test compared $ownCompared, fused $ownFused")
     // A warning, not a failure: which conditions a bounded run meets moves with the coverage
     // table, and a failure here would blame a pull request that only added a row (VARKA-319.md 5).
     unusedExpectedErrors.foreach(e => info(s"  expected error never raised in this run: $e"))
@@ -282,7 +290,7 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
           info(s"iteration $it: outputs ${c.outputs}, filter ${c.conjuncts.map(_.sql)} ${c.op}")
         }
         val later = laterData(c, new Random(~seed * 31L + it), safe = it % 2 == 0,
-          wide = (it / 2) % 2 == 1)
+          wide = (it / 2) % 2 == 1, own = new Random(seed * 31L + it))
         // Decided over every fixture the replays run, the other data too, so the pin does not
         // depend on which data the kernel first met.
         val options = pins.of(c, Seq(fixtureSql(later)))
@@ -484,19 +492,19 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
   }
 
   test("the fixture holds every column of coverage.json its draws read, at its type") {
-    // The draws leave out the rows over a BOOLEAN, narrow or DECIMAL column
+    // The draws leave out the rows over a DECIMAL column
     // (`VarkaSparkFuzz.leftOut`), so the fixture builds only the other columns, by design.
     val wanted =
       VarkaCoverageRows.columns(getWorkspaceFilePath("sql", "varka", "coverage.json"))
         .filterNot(a => leftOut(a.name))
     val schema =
-      spark.sql(fixtureSql(drawData(new Random(495), 1, safe = true))).schema
+      spark.sql(fixtureSql(drawData(new Random(495), 1, safe = true, None, new Random(496)))).schema
     wanted.foreach { a =>
       assert(schema.find(_.name == a.name).map(_.dataType) === Some(a.dataType),
         s"fixture.${a.name}")
     }
     // The count guards the filter: one that left out every column would pass the loop above.
-    assert(wanted.size === 18, s"${wanted.map(_.name).mkString(" ")}: the columns the draws " +
+    assert(wanted.size === 24, s"${wanted.map(_.name).mkString(" ")}: the columns the draws " +
       "read changed (the table or `VarkaSparkFuzz.leftOut`); update the count with them")
   }
 
@@ -524,6 +532,28 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
       case _ =>
     }
     assert(present > 0)
+  }
+
+  test("each partition-check shape of the fuzz descriptor analyzes and reads its type") {
+    // A shape that failed to analyze would make the partition check compare two analysis errors,
+    // and one that read no column of its type would check another type's semantics in its name.
+    spark.sql(draw(rows, seed, 0).fixture).createOrReplaceTempView("fz")
+    var shapes = 0
+    for (id <- VarkaTypeId.values(); shape <- VarkaFuzzTypes.of(id).tlpShapes().asScala) {
+      val names = VarkaFuzzTypes.of(id).spark() match {
+        case p: VarkaFuzzTypes.Present[_] =>
+          p.value().asInstanceOf[VarkaFuzzTypes.SparkColumns].columns().asScala.map(_.name()).toSet
+        case _ => Set.empty[String]
+      }
+      assert(names.nonEmpty, s"$id has the shape $shape and no column in the fixture")
+      for (ansi <- Seq(false, true)) withAnsi(ansi) {
+        val plan = spark.sql(querySql("1", Some(shape))).queryExecution.analyzed
+        val read = plan.collect { case f: Filter => f.condition.references.map(_.name) }.flatten
+        assert(read.exists(names), s"$id: $shape reads ${read.mkString(", ")} (ANSI $ansi)")
+      }
+      shapes += 1
+    }
+    assert(shapes > 0)
   }
 
   test("the shrinker reduces a planted failure to the output that causes it and one row") {
@@ -579,6 +609,32 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     assert((dates -- listed).size >= 50, s"${(dates -- listed).size} dates outside the lists")
   }
 
+  test("the narrow and boolean columns draw from their own stream, safe inside the types") {
+    // Their stream is not the composition's: the first twelve cells of every row are the same
+    // whichever stream the last six take.
+    for (it <- 0 until 40) {
+      def data(own: Long): Vector[Vector[String]] =
+        drawData(new Random(it), 12, safe = it % 2 == 0,
+          if (it % 4 >= 2) Some(new Random(~it.toLong)) else None, new Random(own))
+      assert(data(1).map(_.take(12)) == data(2).map(_.take(12)), s"iteration $it")
+      assert(data(1).forall(_.size == 18))
+    }
+    val narrow = """CAST\((-?\d+) AS (TINYINT|SMALLINT)\)""".r
+    val cases = (0 until 200).map(it => it -> draw(rows, seed, it))
+    def values(safe: Boolean): Seq[(Int, String)] = cases.filter(_._1 % 2 == (if (safe) 0 else 1))
+      .flatMap(_._2.data.flatMap(_.drop(12).take(4)))
+      .collect { case narrow(v, t) => (v.toInt, t) }
+    // Safe: within 11 of zero for a TINYINT and 127 for a SMALLINT, so no sum, product or cast
+    // of the table's raises; full: an end of the type is met.
+    val span = Map("TINYINT" -> 11, "SMALLINT" -> 127)
+    assert(values(safe = true).forall { case (v, t) => math.abs(v) <= span(t) })
+    val full = values(safe = false)
+    assert(full.exists { case (v, t) => t == "TINYINT" && math.abs(v) > 11 } &&
+      full.exists { case (v, t) => t == "SMALLINT" && math.abs(v) > 127 }, full)
+    val booleans = cases.flatMap(_._2.data.flatMap(_.drop(16))).toSet
+    assert(booleans == Set("TRUE", "FALSE", "CAST(NULL AS BOOLEAN)"), booleans)
+  }
+
   test("the wider pool leaves the compositions of the main stream as they were") {
     // Iterations 0 and 1 draw no wide data and no pivot: their data is the main stream's.
     val c = draw(rows, seed, 0)
@@ -601,10 +657,41 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
       .contains("pivot row not selected by the row engine"))
     assert(pivotMissing(Left("X"), Left("Y"), Right(Seq("b"))).isEmpty)
     val c = rectify(draw(rows, seed, 1)).copy(pivot = None)
-    val data = Vector.tabulate(8)(k => Vector.fill(12)(k.toString))
+    val data = Vector.tabulate(8)(k => Vector.fill(18)(k.toString))
     val withPivot = c.copy(data = data, pivot = Some(data(5)))
     val kept = shrink(withPivot, "values differ", _ => Some("values differ"))
     assert(kept.data.contains(data(5)) && kept.data.size == 1, kept.data)
+  }
+
+  test("a NaN pivot row whose batch Spark's cache prunes on both sides is reported as missing " +
+      "(SPARK-58482), not passed as two engines agreeing") {
+    // VARKA-504's planted fault. The cache's statistics leave NaN out, so with its pruning on a
+    // one-row batch of NaN is dropped from a filter that NaN passes, on both engines alike: the
+    // comparison of the two sees no difference, and only the pivot check can tell that neither
+    // read the row. The fuzzer runs a floating case with the pruning off for this reason. The
+    // plant calls the two checks directly, not through `checkOnce`, so it does not show that
+    // `checkOnce` still asks for the pivot.
+    val view = "varka_nan_pivot"
+    val query = s"SELECT x FROM $view WHERE NOT (x < 1.5D)"
+    Seq(spark, varkaSpark).foreach { session =>
+      session.range(1).selectExpr("CAST('NaN' AS DOUBLE) AS x").createOrReplaceTempView(view)
+      session.catalog.cacheTable(view)
+    }
+    try {
+      val alone = outcome(spark, s"SELECT x FROM $view")
+      def check(prune: Boolean): (Option[String], Option[String]) =
+        withBothConf(SQLConf.IN_MEMORY_PARTITION_PRUNING.key, prune.toString) {
+          val (off, on) = (outcome(spark, query), outcome(varkaSpark, query))
+          (difference(off, on), pivotMissing(off, on, alone))
+        }
+      assert(check(prune = false) == ((None, None)))
+      assert(check(prune = true) == ((None, Some("pivot row not selected by Varka"))))
+    } finally {
+      Seq(spark, varkaSpark).foreach { session =>
+        session.catalog.uncacheTable(view)
+        session.catalog.dropTempView(view)
+      }
+    }
   }
 
   test("a reproducer with a forced output parses back to what was rendered") {
@@ -708,7 +795,8 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     val (it, k, _, options) = plantedFirst
       .getOrElse(fail(s"seed $plantedSeed: the planted rollback changed no answer in 300"))
     val c = rectify(drawRows(rows, plantedSeed, it))
-    val later = laterData(c, new Random(plantedSeed), safe = true, wide = false)
+    val later = laterData(c, new Random(plantedSeed), safe = true, wide = false,
+      own = new Random(~plantedSeed))
     // Two seconds of deadline: the planted kernel's warm-up can wait one out, and a release hands
     // the shape to the kernel as a verdict does.
     def replay(planted: Boolean, counts: WarmedCounts): Option[String] = {

@@ -219,14 +219,29 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       VarkaEmitOption.readOnlyBy(o).toScala.contains(classOf[WidenDecimal]))
 
   /**
-   * The options only a shape over a decimal column can be changed by (VARKA-348), in table
-   * order: `decimalAbsLanewise`, read by the long-lane `abs` of a decimal's value. The general
-   * draws leave them out, since none of their shapes holds a decimal column, so the decimal value
-   * draw draws them after the rest.
+   * The options only a shape over a decimal column can be changed by (VARKA-348, VARKA-347), in
+   * table order: `decimalAbsLanewise`, read by the long-lane `abs` of a decimal's value, and the
+   * decimal load's forms, `decimalLoad` and `decimalCheckShuffleFree`. The general draws leave
+   * them out, since none of their shapes holds a decimal column, so the decimal value draw draws
+   * them after the rest: the first from the case's stream, as the committed seeds recorded it,
+   * and each later one from a stream of its own (`decimalColumnOwnStream`), so that adding one
+   * moves no recorded draw.
    */
   private val decimalColumnOptions = VarkaEmitOption.TABLE.asScala.toSeq
     .filter(o => o.reason.drawn &&
       VarkaEmitOption.readOnlyBy(o).toScala.contains(classOf[VarkaVectorIR.DecimalColumn]))
+
+  /** The decimal column options the case's own stream draws: those the committed seeds hold. */
+  private val decimalColumnCaseStream = Set("decimalAbsLanewise")
+
+  /** `decimalColumnOptions` drawn over `base`, each where `decimalColumnOptions` says. */
+  private def drawDecimalColumnOptions(rnd: Random, base: VarkaEmitOptions, drawSeed: Long,
+      iteration: Int): VarkaEmitOptions = {
+    val (caseStream, own) = decimalColumnOptions.partition(o => decimalColumnCaseStream(o.name))
+    own.foldLeft(drawOptions(rnd, base, caseStream)) { (opts, o) =>
+      drawOptions(ownStream(drawSeed, iteration, o.name), opts, Seq(o))
+    }
+  }
 
   /**
    * A random variant of the options record, drawn from the options table: every option but the
@@ -297,11 +312,12 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
    *
    * `overTheOpCap` says the emitter's form without a budget cannot hold the shape, by
    * `fitsBudgets`: a variant that grew a draw past `MAX_FUSED_NODES` or `MAX_CHAIN_DEPTH`, which
-   * the grammar's own shapes never are (VARKA-323). It is asked only when the emitter rejects the
-   * shape. Such a shape is counted and skipped, not failed, when the rejection is that cap's and
-   * the form that threw is one the cap applies to: the chain depth in either form, the op count
-   * only without a budget. A draw whose options have no budget is first retried with the
-   * defaults' budget, which has no op cap, so the shape is still checked where that form holds
+   * the grammar's own shapes never are (VARKA-323), or a draw whose composites lower past the op
+   * cap, which the grammar counts a node each (VARKA-360). It is asked only when the emitter
+   * rejects the shape. Such a shape is counted and skipped, not failed, when the rejection is
+   * that cap's and the form that threw is one the cap applies to: the chain depth in either form,
+   * the op count only without a budget. A draw whose options have no budget is first retried with
+   * the defaults' budget, which has no op cap, so the shape is still checked where that form holds
    * it. Any other rejection fails.
    */
   private def emitOrSkip(context: String, options: VarkaEmitOptions,
@@ -437,12 +453,15 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
    */
   private def drawLong(iteration: Int, drawSeed: Long = longSeed,
       base: VarkaEmitOptions = VarkaMatrix.base, nulling: Boolean = false,
-      decimal: Boolean = false, unsigned: Boolean = false): VarkaFuzzCase = {
+      decimal: Boolean = false, unsigned: Boolean = false,
+      wideProducts: Boolean = false, scaleDowns: Boolean = false): VarkaFuzzCase = {
     val rnd = VarkaIrGrammar.shapeRandom(drawSeed, iteration)
     val drawn =
       if (decimal) VarkaIrGrammar.drawDecimalShape(rnd)
       else if (nulling) VarkaIrGrammar.drawNullingLongShape(rnd)
       else if (unsigned) VarkaIrGrammar.drawUnsignedLongShape(rnd)
+      else if (wideProducts) VarkaIrGrammar.drawWideProductShape(rnd)
+      else if (scaleDowns) VarkaIrGrammar.drawScaleDownShape(rnd)
       else VarkaIrGrammar.drawLongShape(rnd)
     VarkaLaneFuzz.drawCase(drawSeed, iteration, rnd, drawn,
       VarkaLaneFuzz.LaneSource.longLane(edgeOneIn), valueStream(drawSeed, iteration), { r =>
@@ -463,7 +482,11 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       s"${if (long) "Long" else ""}${classCounter.addAndGet(1)}"
     def emitWith(o: VarkaEmitOptions): Array[Byte] = VarkaLoopEmitter.emitTraced(
       className, c.roots, c.numInputs, c.lits.length, o, randomTrace)
-    val bytes = emitOrSkip(c.label, c.options)(emitWith) match {
+    // A composite charges the grammar's node budget one node and lowers to as many as 22, so
+    // a draw that holds one may be over the op cap of the form without a budget (VARKA-360).
+    val overTheOpCap =
+      holdsComposite(c.roots) && !fitsWithoutBudget(c.roots, c.numInputs, c.options)
+    val bytes = emitOrSkip(c.label, c.options, overTheOpCap)(emitWith) match {
       case Some(b) => b
       case None => return false
     }
@@ -678,18 +701,23 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
    * to replay.
    */
   /**
-   * Whether the emitter's form without a byte budget holds a shape, as it holds every draw: the
-   * op cap and the chain depth. `fitsBudgets` reads only the budget from the options, and the
-   * budget is what is set to 0 here.
+   * Whether the emitter's form without a byte budget holds a shape under `options`, as it holds
+   * every draw: the op cap and the chain depth. The options are the draw's own with the budget
+   * set to 0, since `fitsBudgets` reads the chain cap from them: the cap the draw sets, or the
+   * auto cap of the tree at the lane count the draw emits at (`VarkaEmitBudget.chainDepthCap`).
    */
-  private def fitsWithoutBudget(roots: java.util.List[VarkaVectorIR], numInputs: Int): Boolean =
-    VarkaLoopEmitter.fitsBudgets(roots, numInputs,
-      VarkaEmitOptions.DEFAULTS.withMethodByteBudget(0))
+  private def fitsWithoutBudget(roots: java.util.List[VarkaVectorIR], numInputs: Int,
+      options: VarkaEmitOptions): Boolean =
+    VarkaLoopEmitter.fitsBudgets(roots, numInputs, options.withMethodByteBudget(0))
+
+  /** Whether a root reaches a composite: the lowering returns the list itself where none does. */
+  private def holdsComposite(roots: java.util.List[VarkaVectorIR]): Boolean =
+    VarkaDecimalLowering.lowerAll(roots, VarkaEmitOptions.DEFAULTS, java.util.Set.of()) ne roots
 
   private def runVariants(c: VarkaFuzzCase, iteration: Int): Unit = {
     val emit: VarkaVariantCheck.Emit = (roots, numInputs, numLiterals, options, className) =>
       emitOrSkip(s"${c.label} (a variant)", options,
-          !fitsWithoutBudget(roots.asJava, numInputs))(o => VarkaLoopEmitter.emitTraced(
+          !fitsWithoutBudget(roots.asJava, numInputs, options))(o => VarkaLoopEmitter.emitTraced(
         className, roots.asJava, numInputs, numLiterals, o, randomTrace))
     def failed(what: String, label: String, t: Throwable): Unit = {
       val signature = VarkaFailureSignature.of(t, label)
@@ -708,7 +736,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       val strangers =
         (0 until c.roots.size).map(i => c.roots.get((iteration + 1 + i) % c.roots.size))
       VarkaVariantCheck.variants(c, strangers, pool, iteration,
-        v => fitsWithoutBudget(v.roots, v.numInputs))
+        v => fitsWithoutBudget(v.roots, v.numInputs, c.options))
     } catch {
       case e: VirtualMachineError => throw e
       case e: InterruptedException => throw e
@@ -766,7 +794,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       case _ => VarkaVariants.untakenArm(c.roots, c.numInputs, VarkaVariantCheck.armOracle(c),
         VarkaVariants.valueSubtrees(c.roots), iteration).toScala
     }
-    first.exists(v => !fitsWithoutBudget(v.roots, v.numInputs))
+    first.exists(v => !fitsWithoutBudget(v.roots, v.numInputs, c.options))
   }
 
   /** A kernel's bytes under a class name, as the compiled histories take it. */
@@ -1008,6 +1036,31 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     assert(strangerSkips == 0 && stranger.get("beside a stranger compared").contains(1), stranger)
   }
 
+  // VARKA-360: a draw of the wide products' sequence, seed 20261113 iteration 232 shrunk, that
+  // failed the methodByteBudget=0 matrix as a shape the emitter rejected. The grammar charges
+  // each product one node and the lowering makes it as many as 22, so the draw is past
+  // MAX_FUSED_NODES once lowered: the form without a budget refuses it and the defaults' budget
+  // form checks it, as it checks a variant past the cap.
+  test("with no byte budget, a draw whose wide products lower past the op cap is checked " +
+      "under the defaults' budget") {
+    val roots = Seq(
+      "(int:MUL:WRAP (bit:SHL (wmul:lo:1 col:1:long wconst:4294967295:long) wconst:32:long) " +
+        "(bit:XOR (wmul:lo lit:1:long lit:0:long) wconst:0:long))",
+      "(if (cmp:EQ (int:MUL:WRAP (int:MUL:WRAP (int:MUL:WRAP lit:1:long col:1:long) " +
+        "wconst:-4874175667742870245:long) (int:MUL:WRAP (wmul:hi col:1:long lit:1:long) " +
+        "(bit:XOR col:1:long wconst:0:long))) (int:MUL:WRAP (wmul:lo col:1:long col:0:long) " +
+        "lit:1:long)) col:0:long col:1:long)").map(VarkaCanonicalIr.parse).asJava
+    val c = new VarkaFuzzCase(LaneType.LONG, roots, 2, Array(799819L, 606427L), 1,
+      Array(Array(false), Array(false)), Array(Array(0L), Array(0L)), false,
+      VarkaEmitOptions.DEFAULTS.withMethodByteBudget(0), -1, -1,
+      "wide products past the op cap (seed 20261113, iteration 232, shrunk)")
+    assert(VarkaLoopEmitter.fitsBudgets(roots, 2, VarkaEmitOptions.DEFAULTS))
+    assert(!fitsWithoutBudget(roots, 2, c.options), "the draw no longer lowers past the op cap")
+    skippedPastTheOpCap.set(0)
+    assert(run(c), "the draw was skipped, not compared")
+    assert(skippedPastTheOpCap.get == 0)
+  }
+
   test("the duplicated variant of a draw whose root fills a materialized prefix compares") {
     // The nightly fuzz of 14 November 2026 (run 43575499009), seed 202611140 iteration 22330:
     // the duplicated variant puts one root in two groups, so the second group loads the prefix
@@ -1207,17 +1260,31 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     // the null-lane draw below; an NTZ's null is the long lane's.
     // The decimal output (VARKA-157) has its own draw, on its own seed, so that no shape here
     // moves: the decimal-store test above runs it.
-    // The floating math function (VARKA-342) is out with the floating lanes: the grammar draws no
-    // floating tree yet, the floating sequence `VARKA-341.md` 5.1 owes, and a production is a row
-    // of the same refit. `VarkaEmitterFloatingArithSuite` and the coverage rows cover it.
+    // The floating math function and the FMA (VARKA-342) are out with the floating lanes: this
+    // grammar draws no floating tree; the floating arithmetic sequences draw both, on seeds of
+    // their own, and their reach test below holds them to it.
+    // The canonicalisation (VARKA-337) is a floating node too: its side sequence below draws it.
+    // The hash step and a canonical value's bits (VARKA-337) have no production yet;
+    // `VARKA-337.md` 10 names the part that adds them, in a side sequence of their own.
     // The floating conversion (VARKA-343) and the lane crossing under it have their own draw, on
     // its own seed, so that no shape here moves: the floating cast test above runs it, and the
     // test after it asserts its reach.
+    // The reinterpretation (VARKA-345) is a floating node too, built by the fdlibm ports alone;
+    // `VarkaMathPortSuite` holds it and the port it serves to the reference and to StrictMath.
+    // The two-operand math call (VARKA-358) is drawn by no sequence: the floating arithmetic
+    // sequences draw MathUnary's SQRT and the FMA alone, and the per-lane calls' productions,
+    // which need the open NaN of two NaN operands in the fuzzer's compare, are left for a later
+    // milestone (VARKA-358); `VarkaMathExactSuite` and the coverage rows hold the node meanwhile.
     val missing = permitted -- seen - "NarrowLane" - "WidenLane" - "NullSafeEqual" -
       "BoolColumn" - "CondConst" - "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" -
       "BoolOutput" - "DecimalColumn" - "DecimalWord" - "NullValue" - "WidenDecimal" - "MathUnary" -
-      "RoundToIntegral" -
-      "ConvertLane" - "CrossLane"
+      "Fma" - "FloatRemainder" - "RoundToIntegral" - "RoundToScale" -
+      "InterleaveDecimal" - "CanonicalFloat" -
+      "HashStep" - "CanonicalBits" - "ConvertLane" - "CrossLane" - "ReinterpretLane" -
+      "MathBinary" - "MathFinish" -
+      "WideMul" - "WordConst" - // their own long draws (VARKA-360)
+      "ScaleDown" - // the scale-down's own draw (VARKA-363)
+      "PairMul" // in the wide products' draw (VARKA-362a)
     assert(missing.isEmpty,
       s"the generator never built: ${missing.toSeq.sorted.mkString(", ")} - add an arm, or " +
         "state here why the node type is deliberately out of the fuzzer's reach")
@@ -1234,7 +1301,10 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
    */
   private val outOfTheLongCorpora = Set("NullSafeEqual", "BoolColumn", "CondConst",
     "BoolCompare", "CondIf", "BoolNullSafeEq", "CondValue", "BoolOutput", "WidenDecimal",
-    "NullValue")
+    "NullValue", "InterleaveDecimal",
+    "WideMul", "WordConst", // the wide products' own draw (VARKA-360)
+    "ScaleDown", // the scale-down's own draw (VARKA-363)
+    "PairMul") // in the wide products' draw (VARKA-362a)
 
   test("the long-lane generator reaches every node type that admits 64-bit lanes") {
     // The same assertion for the second corpus, against the set the IR itself defines: a node
@@ -1686,26 +1756,30 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
    * the plan refuses none; the host's refusal of a two-lane condition (row 503) is the
    * session's, not the plan's, and the harness runs such a kernel as emitted.
    */
-  private def runOneFloating(lane: LaneType, drawSeed: Long, iteration: Int): Boolean = {
+  private def runOneFloating(lane: LaneType, drawSeed: Long, iteration: Int,
+      draw: (Random, LaneType) => VarkaIrGrammar.DrawnLong =
+        VarkaIrGrammar.drawFloatingLaneShape): Boolean = {
     val rnd = VarkaIrGrammar.shapeRandom(drawSeed, iteration)
-    val drawn = VarkaIrGrammar.drawFloatingLaneShape(rnd, lane)
+    val drawn = draw(rnd, lane)
     runChecked(VarkaLaneFuzz.drawCase(drawSeed, iteration, rnd, drawn,
       VarkaLaneFuzz.LaneSource.floating(lane, narrowEdgeOneIn), valueStream(drawSeed, iteration),
       r => randomOptions(r, VarkaMatrix.base, drawSeed, iteration)))
   }
 
-  private def runFloatingSequence(lane: LaneType, drawSeed: Long): Unit = {
-    val name = lane.toString.toLowerCase(java.util.Locale.ROOT)
+  private def runFloatingSequence(lane: LaneType, drawSeed: Long,
+      draw: (Random, LaneType) => VarkaIrGrammar.DrawnLong =
+        VarkaIrGrammar.drawFloatingLaneShape, label: String = ""): Unit = {
+    val name = label + lane.toString.toLowerCase(java.util.Locale.ROOT)
     val reach = VarkaEmitReach.attach(randomTrace, s"$name draws")
     val answered = try {
       only.map(Seq(_)).getOrElse(0 until floatingIterations)
-        .count(runOneFloating(lane, drawSeed, _))
+        .count(runOneFloating(lane, drawSeed, _, draw))
     } finally {
       VarkaEmitReach.detach(randomTrace)
     }
-    logInfo(s"$lane draws answered: $answered of $floatingIterations")
+    logInfo(s"$name draws answered: $answered of $floatingIterations")
     if (only.isEmpty && Lane.emitLanes(VarkaMatrix.base, Lane.of(lane)) >= 4) {
-      assert(answered > floatingIterations / 2, s"only $answered $lane draws were answered")
+      assert(answered > floatingIterations / 2, s"only $answered $name draws were answered")
     }
     reportReach(reach)
     reportSkipped()
@@ -1719,6 +1793,56 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
   test(s"random DOUBLE IR trees match the reference evaluator " +
       s"(seed $doubleSeed, $floatingIterations iterations)") {
     runFloatingSequence(LaneType.DOUBLE, doubleSeed)
+  }
+
+  // The floating arithmetic sequences (VARKA-342 3.10): the floating trees with row 342's nodes
+  // among them, each on a seed of its own so that the two sequences above do not move.
+  private val floatArithSeed = sys.props.get("varka.fuzz.seed").map(_.toLong)
+    .getOrElse(VarkaIrGrammar.FLOAT_ARITH_FUZZ_SEED)
+  private val doubleArithSeed = sys.props.get("varka.fuzz.seed").map(_.toLong)
+    .getOrElse(VarkaIrGrammar.DOUBLE_ARITH_FUZZ_SEED)
+
+  test(s"random FLOAT arithmetic IR trees match the reference evaluator " +
+      s"(seed $floatArithSeed, $floatingIterations iterations)") {
+    runFloatingSequence(LaneType.FLOAT, floatArithSeed,
+      VarkaIrGrammar.drawFloatingArithShape, "arithmetic ")
+  }
+
+  test(s"random DOUBLE arithmetic IR trees match the reference evaluator " +
+      s"(seed $doubleArithSeed, $floatingIterations iterations)") {
+    runFloatingSequence(LaneType.DOUBLE, doubleArithSeed,
+      VarkaIrGrammar.drawFloatingArithShape, "arithmetic ")
+  }
+
+  test("the floating arithmetic sequences hold floating values alone and draw every form of " +
+      "row 342 they own") {
+    for ((lane, drawSeed) <- Seq(LaneType.FLOAT -> VarkaIrGrammar.FLOAT_ARITH_FUZZ_SEED,
+        LaneType.DOUBLE -> VarkaIrGrammar.DOUBLE_ARITH_FUZZ_SEED)) {
+      val forms = scala.collection.mutable.Set[String]()
+      def collect(n: VarkaVectorIR): Unit = {
+        n match {
+          case a: IntArith => forms += s"${a.op} ${a.mode}"
+          case x: IntNeg => forms += (if (x.abs) "abs" else "negate")
+          case m: MathUnary => forms += m.fn.toString
+          case _: Fma => forms += "fma"
+          case _ =>
+        }
+        VarkaVectorIR.childrenOf(n).foreach(collect)
+      }
+      for (k <- 0 until 2000) {
+        val drawn = VarkaIrGrammar.drawFloatingArithShape(
+          VarkaIrGrammar.shapeRandom(drawSeed, k), lane)
+        for (root <- drawn.roots.asScala) {
+          assert(VarkaVectorIR.lanesIn(root).asScala === Set(lane),
+            s"$lane draw $k holds another lane: ${VarkaVectorIR.canonical(root)}")
+          collect(root)
+        }
+      }
+      val wanted = Set("ADD WRAP", "SUB WRAP", "MUL WRAP", "DIV WRAP", "DIV NULL", "negate",
+        "abs", "SQRT", "fma")
+      assert((wanted -- forms).isEmpty,
+        s"the $lane arithmetic sequence never drew: ${(wanted -- forms).toSeq.sorted}")
+    }
   }
 
   test("the floating sequences hold floating values alone and draw every form they own") {
@@ -1753,6 +1877,42 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
         s"${(wanted -- nodeTypes).toSeq.sorted}")
       val unseen = VarkaIrGrammar.FloatingShapes.OPS.asScala.toSet -- ops
       assert(unseen.isEmpty, s"the $lane sequence never compared with: ${unseen.toSeq}")
+    }
+  }
+
+  // The canonicalisation's side sequence (VARKA-337 2.6): the floating sequences' trees with
+  // `CanonicalFloat` among their values, at both lanes from one seed, unpinned until row 352's
+  // refit folds it in.
+  private val canonicalSeed =
+    sys.props.get("varka.fuzz.seed").map(_.toLong).getOrElse(VarkaIrGrammar.CANONICAL_FUZZ_SEED)
+
+  for (lane <- Seq(LaneType.FLOAT, LaneType.DOUBLE)) {
+    test(s"random $lane IR trees with canonicalisations match the reference evaluator " +
+        s"(seed $canonicalSeed, $floatingIterations iterations)") {
+      runFloatingSequence(lane, canonicalSeed, VarkaIrGrammar.drawCanonicalShape, "canonical ")
+    }
+  }
+
+  test("the canonicalisation's side sequence draws it at both lanes, and " +
+      "the pinned floating sequences never draw it") {
+    def nodeTypes(drawSeed: Long, lane: LaneType,
+        draw: (Random, LaneType) => VarkaIrGrammar.DrawnLong): Set[String] = {
+      val seen = new java.util.HashSet[String]()
+      for (k <- 0 until 2000; root <- draw(VarkaIrGrammar.shapeRandom(drawSeed, k), lane)
+          .roots.asScala) {
+        assert(VarkaVectorIR.lanesIn(root).asScala === Set(lane),
+          s"$lane draw $k holds another lane: ${VarkaVectorIR.canonical(root)}")
+        VarkaLaneFuzz.collectNodeTypes(root, seen)
+      }
+      seen.asScala.toSet
+    }
+    for ((lane, pinnedSeed) <- Seq(LaneType.FLOAT -> VarkaIrGrammar.FLOAT_FUZZ_SEED,
+        LaneType.DOUBLE -> VarkaIrGrammar.DOUBLE_FUZZ_SEED)) {
+      val side = nodeTypes(VarkaIrGrammar.CANONICAL_FUZZ_SEED, lane,
+        VarkaIrGrammar.drawCanonicalShape)
+      assert(side.contains("CanonicalFloat"), s"the $lane side sequence never canonicalised")
+      assert(!nodeTypes(pinnedSeed, lane, VarkaIrGrammar.drawFloatingLaneShape)
+        .contains("CanonicalFloat"), s"the pinned $lane sequence drew a canonicalisation")
     }
   }
 
@@ -2035,8 +2195,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     val patternIds = Seq.fill(numInputs)(rnd.nextInt(patternNames.length))
     val patterns = patternIds.map(pattern(rnd, _, length))
     val forceMasked = length > 1 && rnd.nextInt(4) == 0
-    val options = drawOptions(rnd,
-      randomOptions(rnd, VarkaMatrix.base, drawSeed, iteration), decimalColumnOptions)
+    val options = drawDecimalColumnOptions(rnd,
+      randomOptions(rnd, VarkaMatrix.base, drawSeed, iteration), drawSeed, iteration)
     val data = Array.tabulate(numInputs, length) { (c, _) =>
       val bound = org.apache.spark.sql.types.Decimal.POW_10(drawn.precisions()(c)) - 1
       rnd.nextInt(8) match {
@@ -2074,10 +2234,16 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     // matrix and shift every later coin of the committed seeds and every general case's steered
     // sequence for a node none of their shapes holds; or left out of the decimal value draw, so
     // its lanewise arm is never fuzzed.
-    assert(decimalColumnOptions.map(_.name) === Seq("decimalAbsLanewise"))
+    assert(decimalColumnOptions.map(_.name) ===
+      Seq("decimalAbsLanewise", "decimalLoad", "decimalCheckShuffleFree"))
     val arms = (0 until 64).map(k => drawDecimalValue(k, VarkaIrGrammar.DECIMAL_VALUE_FUZZ_SEED)
       .options.decimalAbsLanewise()).toSet
     assert(arms === Set(true, false))
+    // The load's forms (VARKA-347 2.2), each from a stream of its own, reach every arm.
+    val drawn = (0 until 64).map(k => drawDecimalValue(k, VarkaIrGrammar.DECIMAL_VALUE_FUZZ_SEED)
+      .options)
+    assert(drawn.map(_.decimalLoad()).toSet === VarkaEmitOptions.DecimalLoad.values.toSet)
+    assert(drawn.map(_.decimalCheckShuffleFree()).toSet === Set(true, false))
     val general =
       (0 until 64).map(k => drawLong(k, longFuzzSeed).options.decimalAbsLanewise()).toSet
     assert(general === Set(VarkaMatrix.base.decimalAbsLanewise()))
@@ -2269,6 +2435,61 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     }
     if (only.isEmpty) {
       assert(unsignedDrawn > 0, "the unsigned draw drew no unsigned comparison")
+    }
+    reportSkipped()
+  }
+
+  // The wide product and the word constant (VARKA-360): their own draw at the long lane, run
+  // against the reference evaluator's Math.multiplyHigh; the committed draws hold neither.
+  private val wideProductSeed = sys.props.get("varka.fuzz.seed").map(_.toLong)
+    .getOrElse(VarkaIrGrammar.WIDE_PRODUCT_FUZZ_SEED)
+
+  test(s"random long-lane IR trees with wide products match the reference evaluator " +
+      s"(seed $wideProductSeed, $iterations iterations)") {
+    val ks = only.map(Seq(_)).getOrElse(0 until iterations)
+    var products = 0
+    var pairProducts = 0
+    var constants = 0
+    for (k <- ks) {
+      val c = drawLong(k, wideProductSeed, wideProducts = true)
+      val text = c.roots.asScala.map(r => VarkaVectorIR.canonical(r)).mkString
+      if (text.contains("(wmul:")) products += 1
+      if (text.contains("(pmul")) pairProducts += 1
+      if (text.contains("wconst:")) constants += 1
+      runChecked(c)
+    }
+    if (only.isEmpty) {
+      assert(products > 0 && pairProducts > 0 && constants > 0,
+        s"drew $products products, $pairProducts pair products and $constants constants")
+      val committed = (0 until 200).map(k => drawLong(k)).flatMap(_.roots.asScala)
+        .map(r => VarkaVectorIR.canonical(r))
+      assert(!committed.exists(t => t.contains("(wmul:") || t.contains("(pmul") ||
+        t.contains("wconst:")),
+        "the committed long draw reaches a wide product or a word constant")
+    }
+    reportSkipped()
+  }
+
+  // The scale-down (VARKA-363): its own draw at the long lane, under the long lane's cap of 64
+  // (VARKA-697) so a network past the 16-deep budget still emits, run against the reference
+  // evaluator's BigInteger division; the committed draws hold none.
+  private val scaleDownSeed = sys.props.get("varka.fuzz.seed").map(_.toLong)
+    .getOrElse(VarkaIrGrammar.SCALE_DOWN_FUZZ_SEED)
+
+  test(s"random long-lane IR trees with scale-downs match the reference evaluator " +
+      s"(seed $scaleDownSeed, $iterations iterations)") {
+    val ks = only.map(Seq(_)).getOrElse(0 until iterations)
+    val deep = VarkaMatrix.base.withMaxChainDepth(VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH)
+    var scaledDown = 0
+    for (k <- ks) {
+      val c = drawLong(k, scaleDownSeed, base = deep, scaleDowns = true)
+      if (c.roots.asScala.exists(r => VarkaVectorIR.canonical(r).contains("(sdown"))) {
+        scaledDown += 1
+      }
+      runChecked(c)
+    }
+    if (only.isEmpty) {
+      assert(scaledDown > 0, "the scale-down draw drew no scale-down")
     }
     reportSkipped()
   }
