@@ -2973,9 +2973,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   test("a declining conjunct rolls the shared tables back") {
     // The first conjunct registers d2 and the literal 9 before its int operand declines it;
     // the second fuses. The kernel must read only what the fused conjunct references. The
-    // int operand is a date_add's start date, which a value position declines; `datediff`, the
-    // original decliner, can now raise (VARKA-711), and a raising residual here would demote
-    // the later fused conjunct and leave the test nothing to roll back.
+    // int operand is a date_add's start date, which a value position declines; a comparison
+    // against the int column itself would fuse, since dates and ints share the int lane.
     val condition = org.apache.spark.sql.catalyst.expressions.And(
       LessThan(DateAdd(d2, Literal(9)), DateAdd(i, Literal(0))),
       GreaterThan(d, Literal(11, DateType)))

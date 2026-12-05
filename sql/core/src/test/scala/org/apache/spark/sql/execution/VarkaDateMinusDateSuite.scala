@@ -32,7 +32,8 @@ import org.apache.spark.sql.types.{DateType, IntegerType, StructField, StructTyp
  * switch, so it raises where either call overflows; the kernel widens both dates, guards the day
  * count to the largest one whose product is a long, and declines the batch outside it, which
  * leaves the row engine to raise its own error on the row. The overflow tests run both engines
- * and compare what each did, rather than naming an exception class. `datediff` raises
+ * and compare outcomes, rows or error; the `datediff` test also names Spark's
+ * `DATETIME_OVERFLOW` condition. `datediff` raises
  * `DATETIME_OVERFLOW` where its day count leaves INT, in every mode; its kernel rests on the
  * column bound, or checks the subtraction where no bound covers an operand.
  */
