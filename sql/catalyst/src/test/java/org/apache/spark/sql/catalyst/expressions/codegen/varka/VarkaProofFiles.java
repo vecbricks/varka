@@ -4614,6 +4614,7 @@ final class VarkaProofFiles {
     decimal128Carry(out, two64);
     decimal128Sum(out, two64);
     decimal128Product(out, two64);
+    decimal128Column(out);
     decimal128Rescale(out, two64);
     return out.toString();
   }
@@ -4699,6 +4700,102 @@ final class VarkaProofFiles {
         + ") q0))))");
     check(out, "and with the middle column in one word, at " + c + " the sum wraps", "sat",
         planted);
+  }
+
+  /**
+   * {@code decimal128.smt2}'s column layer (VARKA-361a, the proof part 361p): {@code WideMul} of
+   * two longs as {@code VarkaDecimalLowering} lowers it, `VARKA-361.md` 3 item 6, in four claims
+   * over the integers, rendered as six checks per width (the ring; the carry; the planted sum's
+   * wrap; the bound; the corrections; the wrapped words), each at 32-bit limbs and again at
+   * 16-bit limbs, the reduced width a cross-check only. The ring identity: the four limb products'
+   * weighted sum is the unsigned
+   * product, a polynomial identity. The carry network, linear: with the four products free in
+   * {@code [0, (2^32 - 1)^2]} and every shift a named quotient and remainder, no sum wraps and
+   * the words are that weighted sum. The sign: the signed product is the unsigned one less
+   * {@code 2^64} times each operand's correction, {@code ite(x < 0, y_u, 0)}, plus {@code 2^128}
+   * where both are negative, and with {@code |x * y| <= 2^126} the high word wrapped as the kernel
+   * wraps it gives the signed product exactly; the bound is a claim of its own. The planted middle
+   * column's one-word sum wraps ({@code sat}).
+   */
+  private static void decimal128Column(StringBuilder out) {
+    out.append("""
+
+        ; The column layer (VARKA-361a): WideMul(x, y) of two longs, both corrections live. With
+        ; B the limb base and W = B^2 the word: p0 = xl * yl = q0 * B + r0, t = p1 + q0 =
+        ; qt * B + rt, u = p2 + rt = qu * B + ru, hiu = p3 + qt + qu, lo = ru * B + r0, and
+        ; hi = hiu - ite(x < 0, y_u, 0) - ite(y < 0, x_u, 0) wrapped to a word. At B = 2^32 the
+        ; network as emitted; at B = 2^16 the same claims as a reduced-width cross-check.
+        """);
+    for (int bits : new int[] {32, 16}) {
+      String b = BigInteger.ONE.shiftLeft(bits).toString();
+      String w = BigInteger.ONE.shiftLeft(2 * bits).toString();
+      String half = BigInteger.ONE.shiftLeft(2 * bits - 1).toString();
+      String quarter = BigInteger.ONE.shiftLeft(4 * bits - 2).toString();
+      String maxProduct = BigInteger.ONE.shiftLeft(bits).subtract(BigInteger.ONE).pow(2)
+          .toString();
+      String in = bits + "-bit limbs: ";
+      String limb = "(and (<= 0 %1$s) (< %1$s " + b + "))";
+      String word = "(and (<= 0 %1$s) (< %1$s " + w + "))";
+      String signed = "(and (<= (- " + half + ") %1$s) (< %1$s " + half + "))";
+      var ring = new ArrayList<String>();
+      for (String v : List.of("xl", "xh", "yl", "yh")) {
+        ring.add("(declare-const " + v + " Int)");
+        ring.add("(assert " + limb.formatted(v) + ")");
+      }
+      ring.add("(assert (not (= (+ (* xh yh " + w + ") (* (+ (* xh yl) (* xl yh)) " + b
+          + ") (* xl yl)) (* (+ (* xh " + b + ") xl) (+ (* yh " + b + ") yl)))))");
+      check(out, in + "the four limb products, weighted, are the unsigned product", "unsat", ring);
+
+      var carry = new ArrayList<String>();
+      for (String v : List.of("p0", "p1", "p2", "p3")) {
+        carry.add("(declare-const " + v + " Int)");
+        carry.add("(assert (and (<= 0 " + v + ") (<= " + v + " " + maxProduct + ")))");
+      }
+      for (String v : List.of("q0", "r0", "qt", "rt", "qu", "ru")) {
+        carry.add("(declare-const " + v + " Int)");
+      }
+      carry.add("(assert (and " + limb.formatted("r0") + " (= p0 (+ (* q0 " + b + ") r0))))");
+      carry.add("(assert (and " + limb.formatted("rt") + " (= (+ p1 q0) (+ (* qt " + b
+          + ") rt))))");
+      var planted = new ArrayList<>(carry);
+      carry.add("(assert (and " + limb.formatted("ru") + " (= (+ p2 rt) (+ (* qu " + b
+          + ") ru))))");
+      carry.add("(assert (not (and " + word.formatted("(+ p1 q0)") + " "
+          + word.formatted("(+ p2 rt)") + " " + word.formatted("(+ p3 qt qu)") + " (= (+ (* (+ p3"
+          + " qt qu) " + w + ") (* ru " + b + ") r0) (+ (* p3 " + w + ") (* (+ p1 p2) " + b
+          + ") p0)))))");
+      check(out, in + "the carry network wraps no sum and its words are the weighted sum",
+          "unsat", carry);
+      planted.add("(assert (not " + word.formatted("(+ p1 p2 q0)") + "))");
+      check(out, in + "and with the middle column in one word the sum wraps", "sat", planted);
+
+      var sign = new ArrayList<>(List.of("(declare-const x Int)", "(declare-const y Int)",
+          "(assert " + signed.formatted("x") + ")", "(assert " + signed.formatted("y") + ")",
+          "(define-fun xu () Int (+ x (ite (< x 0) " + w + " 0)))",
+          "(define-fun yu () Int (+ y (ite (< y 0) " + w + " 0)))"));
+      var bound = new ArrayList<>(sign);
+      bound.add("(assert (not (<= (abs (* x y)) " + quarter + ")))");
+      check(out, in + "the signed product of two words is within 2^" + (4 * bits - 2), "unsat",
+          bound);
+      var correction = new ArrayList<>(sign);
+      correction.add("(assert (not (= (* x y) (+ (* xu yu) (- (* " + w + " (+ (ite (< x 0) yu 0)"
+          + " (ite (< y 0) xu 0)))) (* " + w + " " + w + " (ite (and (< x 0) (< y 0)) 1 0))))))");
+      check(out, in + "the signed product is the unsigned one less each operand's correction",
+          "unsat", correction);
+      var words = new ArrayList<>(sign);
+      for (String v : List.of("hiu", "lo", "xy", "hi", "k")) {
+        words.add("(declare-const " + v + " Int)");
+      }
+      words.add("(assert (and " + word.formatted("hiu") + " " + word.formatted("lo") + "))");
+      words.add("(assert (= xy (+ (* hiu " + w + ") lo (- (* " + w + " (+ (ite (< x 0) yu 0)"
+          + " (ite (< y 0) xu 0)))) (* " + w + " " + w + " (ite (and (< x 0) (< y 0)) 1 0)))))");
+      words.add("(assert (<= (abs xy) " + quarter + "))");
+      words.add("(assert (and " + signed.formatted("hi") + " (= hi (+ hiu (- (ite (< x 0) yu 0))"
+          + " (- (ite (< y 0) xu 0)) (* k " + w + ")))))");
+      words.add("(assert (not (= (+ (* hi " + w + ") lo) xy)))");
+      check(out, in + "the corrected high word, wrapped, and the low word are the signed "
+          + "product", "unsat", words);
+    }
   }
 
   /**

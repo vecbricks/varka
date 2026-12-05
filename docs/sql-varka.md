@@ -1828,12 +1828,12 @@ operands (a row counts once for each type it reads):
 <!-- BEGIN generated verification counts -->
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 124 | 0 | 0 | 8 | 0 | 2 | 114 |
+| `bigint` | 124 | 0 | 0 | 11 | 0 | 2 | 111 |
 | `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 157 | 1 | 50 | 55 | 0 | 2 | 49 |
-| `double` | 131 | 0 | 0 | 1 | 0 | 10 | 120 |
+| `dec` | 155 | 1 | 50 | 66 | 0 | 0 | 38 |
+| `double` | 130 | 0 | 0 | 1 | 0 | 9 | 120 |
 | `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
 | `float` | 68 | 0 | 0 | 0 | 0 | 1 | 67 |
 | `int` | 204 | 14 | 0 | 6 | 1 | 5 | 178 |

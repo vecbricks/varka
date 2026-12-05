@@ -286,13 +286,14 @@ public final class VarkaCanonicalIr {
             VarkaDecimalScale.BOUNDS.get(Integer.parseInt(parts[4].substring(1))),
             ScaleRound.valueOf(parts[2]), Integer.parseInt(parts[3]));
       }
-      case "pmul2" -> {
+      case "pmul2", "pmul4" -> {
         boolean rightLong = parts.length == 3 && parts[2].equals("l");
         if (!(parts.length == 2 || rightLong)) {
-          throw new IllegalArgumentException("a pair product is pmul2:<word>, then :l for a "
-              + "long right, not '" + head + "'");
+          throw new IllegalArgumentException("a pair product is pmul<words>:<word>, then :l "
+              + "for a long right, not '" + head + "'");
         }
-        yield new VarkaVectorIR.PairMul(node(), node(), node(), node(), 2,
+        int words = parts[0].equals("pmul2") ? 2 : 4;
+        yield new VarkaVectorIR.PairMul(node(), node(), node(), node(), words,
             Integer.parseInt(parts[1]), rightLong);
       }
       case "bitCount" -> new BitCount(node());

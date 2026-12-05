@@ -10701,7 +10701,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
     "domain" : "",
     "note" : "DECIMAL(19, 4), the narrowest widening product",
-    "verified" : "differential"
+    "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "d18 * d18b >= d18 * d9",
     "executable" : "d18 * d18b >= d18 * d9",
@@ -10713,7 +10713,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
     "domain" : "",
     "note" : "DECIMAL(37, 4) against DECIMAL(28, 4): two products in one kernel, each one WideMul",
-    "verified" : "differential"
+    "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "l * d9 < 0.00",
     "executable" : "l * d9 < 0.00",
@@ -10725,7 +10725,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
     "domain" : "",
     "note" : "DECIMAL(30, 2): the BIGINT under its cast, a 64-bit value",
-    "verified" : "differential"
+    "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "CAST(l AS DECIMAL(20, 0)) * CAST(l2 AS DECIMAL(20, 0)) <= 0.0",
     "executable" : "CAST(l AS DECIMAL(20, 0)) * CAST(l2 AS DECIMAL(20, 0)) <= 0.0",
@@ -10737,7 +10737,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
     "domain" : "",
     "note" : "DECIMAL(38, 0) capped from 41 digits, two BIGINTs, the product within 2^126",
-    "verified" : "differential"
+    "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "d18 * 3.0 > d18",
     "executable" : "d18 * 3.0 > d18",
@@ -10749,7 +10749,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
     "domain" : "",
     "note" : "DECIMAL(21, 3): a constant below 2^32, one limb",
-    "verified" : "differential"
+    "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "try_multiply(d16s9, d9) <= 0.00",
     "executable" : "try_multiply(d16s9, d9) <= 0.00",
@@ -10761,7 +10761,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
     "domain" : "",
     "note" : "TRY's kernel is LEGACY's and ANSI's",
-    "verified" : "differential"
+    "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "d9 * d9b",
     "executable" : "d9 * d9b",
@@ -10773,7 +10773,7 @@
     "switches" : [ ],
     "domain" : "",
     "note" : "DECIMAL(19, 4): both words of one WideMul in Arrow's sixteen-byte slot",
-    "verified" : "differential"
+    "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "d18 * d18b",
     "executable" : "d18 * d18b",
@@ -10785,7 +10785,7 @@
     "switches" : [ ],
     "domain" : "",
     "note" : "DECIMAL(37, 4), the widest product of two decimals",
-    "verified" : "differential"
+    "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "l * d18",
     "executable" : "l * d18",
@@ -10797,7 +10797,7 @@
     "switches" : [ ],
     "domain" : "",
     "note" : "DECIMAL(39, 2) capped to DECIMAL(38, 2), the scale kept",
-    "verified" : "differential"
+    "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "try_multiply(d18, d18b)",
     "executable" : "try_multiply(d18, d18b)",
@@ -10809,7 +10809,7 @@
     "switches" : [ ],
     "domain" : "",
     "note" : "TRY's kernel is LEGACY's and ANSI's",
-    "verified" : "differential"
+    "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "d18 * 3.0",
     "executable" : "d18 * 3.0",
@@ -10821,7 +10821,7 @@
     "switches" : [ ],
     "domain" : "",
     "note" : "DECIMAL(21, 3): a constant below 2^32, one limb",
-    "verified" : "differential"
+    "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "d9 + d9b < d18",
     "executable" : "d9 + d9b < d18",

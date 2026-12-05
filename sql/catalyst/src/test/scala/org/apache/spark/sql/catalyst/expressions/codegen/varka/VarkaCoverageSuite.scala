@@ -2794,6 +2794,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // The words' sum and difference with the carry and the borrow, and their bounds (VARKA-360).
     "DECIMAL wide add" -> Proved("decimal128.smt2"),
     "DECIMAL wide add values" -> Proved("decimal128.smt2"),
+    // The column product's limb ring, carry network and sign corrections (VARKA-361).
+    "DECIMAL widening multiply" -> Proved("decimal128.smt2"),
+    "DECIMAL widening multiply values" -> Proved("decimal128.smt2"),
     // The 64-bit decimal rows, each refined whole from the IR the compiler builds (VARKA-506).
     "DECIMAL columns" -> Rendered,
     "DECIMAL arithmetic" -> Rendered,

@@ -564,8 +564,9 @@ public final class VarkaReference {
             .divide(ten);
         yield OptionalLong.of(q.shiftRight(64 * d.word()).longValue());
       }
-      // The words of the two pairs' BigInteger product modulo 2^128, the low one unsigned.
-      // Null where any of the four operand words is (11.3 decision 11).
+      // The words of the two pairs' BigInteger product: form N's modulo 2^128, form C's the
+      // exact 256-bit product, the low word unsigned. Null where any of the four operand words
+      // is (11.3 decision 11).
       case VarkaVectorIR.PairMul m -> {
         long[] w = new long[4];
         VarkaVectorIR[] in = {m.xLo(), m.xHi(), m.yLo(), m.yHi()};
