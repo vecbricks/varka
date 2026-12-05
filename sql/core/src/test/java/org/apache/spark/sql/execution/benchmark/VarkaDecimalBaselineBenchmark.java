@@ -177,12 +177,13 @@ import org.apache.spark.sql.internal.SQLConf;
  * {@code x IN (c1, c2, c3)}, {@code -x < y} and {@code abs(x) < y}, and the choice at precision
  * 38 as an output, through the pair's store. Row 360's sum at one scale fuses whole, its words
  * added with the carry (VARKA-360): the filter {@code x20 + y20 < z20} and, through the pair's
- * store, the value {@code x20 + y20}; of its four other sums, the three rescaled past a long
- * fuse too, through a constant {@code WideMul}, and the one capped at 38 digits is
- * {@code NONE}. Row 361's products of two 64-bit values past 18 digits fuse whole, the
- * words of one {@code WideMul}: the filter {@code x15 * y15 < z15}, its four values through the
- * pair's store, and the {@code DECIMAL(9, 2)} chain's product. A session that
- * refuses a filter's condition in a kernel driven at 64 bits ({@code declinesLongConditions},
+ * store, the value {@code x20 + y20}; its four other sums fuse too, the three rescaled past a
+ * long through a constant {@code WideMul} (VARKA-360b2) and the one capped at 38 digits behind
+ * its check against {@code 10^38 - 1} (VARKA-360c1). Row 361's products of two 64-bit values
+ * past 18 digits fuse whole, the words of one {@code WideMul}: the filter
+ * {@code x15 * y15 < z15}, its four values through the pair's store, and the
+ * {@code DECIMAL(9, 2)} chain's product. A session that refuses
+ * a filter's condition in a kernel driven at 64 bits ({@code declinesLongConditions},
  * VARKA-503), the 128-bit companion's host by default, leaves every fused filter to the
  * row path, the lane pair's among them, since its words are on the long lane, and the projected
  * {@code x < y} sections too, a boolean output over a decimal column (VARKA-596), so they are
@@ -863,8 +864,8 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * scale, within 38 digits, fuses whole as the filter and as the value, {@code fused}, the value
    * through the pair's store, which a session at two long lanes declines as it declines the
    * condition, and so do {@code x - w} and the two {@code BIGINT} sums, which rescale an operand
-   * by a constant {@code WideMul} (VARKA-360b2). The {@code DECIMAL(38, 2)} sum, capped at 38
-   * digits, is {@code NONE}.
+   * by a constant {@code WideMul} (VARKA-360b2), and the {@code DECIMAL(38, 2)} sum, capped at
+   * 38 digits with its scale kept, whose check nulls or declines (VARKA-360c1).
    * Row 361's four products and its filter fuse whole as well, {@code fused}: two 64-bit
    * values multiplied into the pair's two words (VARKA-361), the values through its store.
    */
@@ -891,7 +892,7 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     out.add(new Section(d20 + "x - w as a value, w a DECIMAL(20, 4)" + tail,
         "SELECT " + x20 + " - " + y20s4 + value, fused));
     out.add(new Section("DECIMAL(38, 2) x + y as a value" + tail,
-        "SELECT " + x38s2 + " + " + y38s2 + value, Fusion.NONE));
+        "SELECT " + x38s2 + " + " + y38s2 + value, fused));
     out.add(new Section("BIGINT l + x as a value, x a DECIMAL(9, 2)" + tail,
         "SELECT " + l + " + " + x9 + value, fused));
     out.add(new Section("BIGINT l + x as a value, x a DECIMAL(18, 4)" + tail,

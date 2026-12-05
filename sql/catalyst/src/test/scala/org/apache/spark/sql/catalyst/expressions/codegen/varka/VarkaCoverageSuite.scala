@@ -1904,12 +1904,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
 
     // Decimal + and - typed past 18 digits whose exact type is within 38 (VARKA-360): the low
     // words add or subtract wrapping and the high words take the carry or the borrow, an unsigned
-    // compare made a value. The exact result fits its type, so the check
-    // never fires, the three modes answer alike, and one kernel serves all three; no row names a
-    // domain. A BIGINT joins under coercion's cast to DECIMAL(20, 0) as its long and its sign
-    // extension. An operand of a smaller scale is rescaled up by a constant WideMul, which its
-    // own bound keeps from wrapping, and so is a cast that keeps every digit (VARKA-360b2). The
-    // family below holds the same sums as outputs.
+    // compare made a value. Where the exact result fits its type the check never fires, the
+    // three modes answer alike, and one kernel serves all three. The last rows are capped at
+    // DECIMAL(38, 2) with the scale kept (VARKA-360c1): the wrapped words are checked against
+    // 10^38 - 1, so the modes differ, and the ANSI form names its TRY domain. A BIGINT joins
+    // under coercion's cast to DECIMAL(20, 0) as its long and its sign extension. An operand of
+    // a smaller scale is rescaled up by a constant WideMul, which its own bound keeps from
+    // wrapping, and so is a cast that keeps every digit (VARKA-360b2). The family below holds
+    // the same sums as outputs.
     Family("DECIMAL wide add", predicates = true, Seq(
       Row("d19 + d19 < d38", "DECIMAL(20, 2): the low words' carry an unsigned compare"),
       Row("d19 - d18b >= d38", "a 64-bit operand sign-extended into the pair, its borrow"),
@@ -1921,11 +1923,17 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "low word"),
       Row("l + d9 < d19", "DECIMAL(23, 2): the BIGINT times 10^2 into the pair"),
       Row("CAST(d18 AS DECIMAL(38, 10)) > d3810", "the infallible rescaling cast, a 64-bit "
-        + "value times 10^8"))),
+        + "value times 10^8"),
+      Row("d38 - d38b < d38", "capped at DECIMAL(38, 2): the wrapped words checked against "
+        + "10^38 - 1, null under LEGACY, a declined batch under ANSI (VARKA-360c1)",
+        domain = Some(tryDomain("try_subtract(d38, d38b)", "d38", "d38b"))),
+      Row("try_add(d38, d38b) <= d38", "the capped sum's TRY form, null past 10^38 - 1"))),
 
     // The same sums and differences as a projection's output (VARKA-360): the sum's two words
-    // under the lane pair's store (VARKA-359), in every mode, since none can overflow. At two
-    // long lanes on x86 the store declines, as every output of the pair does.
+    // under the lane pair's store (VARKA-359), in every mode, since none can overflow but the
+    // last rows' capped sums, which are behind the 10^38 - 1 check and name a TRY domain under
+    // ANSI (VARKA-360c1). At two long lanes on x86 the store declines, as every output of the
+    // pair does.
     Family("DECIMAL wide add values", predicates = false, Seq(
       Row("d19 + d19", "DECIMAL(20, 2): the sum's two words in Arrow's sixteen-byte slot"),
       Row("d19 - d18b", "a 64-bit operand sign-extended into the pair"),
@@ -1938,7 +1946,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(d18 AS DECIMAL(38, 10))", "a 64-bit value times 10^8 into the pair"),
       Row("CAST(d16s9 AS DECIMAL(36, 29))", "a 64-bit value times 10^20, the constant's two "
         + "words"),
-      Row("CAST(l AS DECIMAL(38, 4))", "a BIGINT times 10^4, its 19 integral digits kept"))),
+      Row("CAST(l AS DECIMAL(38, 4))", "a BIGINT times 10^4, its 19 integral digits kept"),
+      Row("d38 + d38b", "capped at DECIMAL(38, 2): both words behind the 10^38 - 1 check",
+        domain = Some(tryDomain("try_add(d38, d38b)", "d38", "d38b"))),
+      Row("try_subtract(d38, d38b)", "the capped difference's TRY form, null past 10^38 - 1"))),
 
     // Decimal * of two 64-bit values whose product passes 18 digits and whose scale Spark keeps
     // (VARKA-361): each a decimal within 18 digits or a BIGINT under coercion's cast, so the

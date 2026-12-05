@@ -360,8 +360,7 @@ final class VarkaDecimalCastCompiler {
       return sink.decline(isFloating(from) ? FLOATING_TWO_LANE_REASON : TWO_LANE_REASON, c);
     }
     // LEGACY's null on overflow is TRY's: both are changePrecision with nullOnOverflow.
-    Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode()) == Overflow.FAIL
-        ? Overflow.FAIL : Overflow.NULL;
+    Overflow mode = VarkaDecimalCompiler.decimalOverflow(c.evalMode());
     if (from instanceof DecimalType) {
       return VarkaDecimalCompiler.value(c.child(), inputs, literals, sink)
           .map(x -> rescaled(x, to, mode, sink));
