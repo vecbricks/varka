@@ -159,9 +159,10 @@ public final class VarkaExpressionCompiler {
    * ({@link VarkaKernelPlan#admit}, VARKA-596), as the predicate leaves a filter's condition
    * there, and with it a checked {@code BIGINT} operation, whose overflow test is a 64-bit
    * vector mask (VARKA-104, {@code DeclineSink.declinesTwoLaneChecks}), and the checked day-time
-   * interval arithmetic measured slower there (VARKA-612), and the forms of VARKA-710 (a
-   * day-time interval divided by a literal whose reciprocal's denominator is not a power of two,
-   * {@code make_timestamp_ntz} over a date that is not a literal), through the same sink.
+   * interval arithmetic measured slower there (VARKA-612), the forms of VARKA-710 (a day-time
+   * interval divided by a literal whose reciprocal's denominator is not a power of two,
+   * {@code make_timestamp_ntz} over a date that is not a literal) and a {@code TIMESTAMP_NTZ}
+   * cast to a {@code TIME} below microsecond precision (VARKA-709), through the same sink.
    */
   public static Optional<PartialVarkaProjection> compilePartial(
       Seq<NamedExpression> projectList, Seq<Attribute> childOutput, VarkaEmitOptions options,
@@ -587,8 +588,9 @@ public final class VarkaExpressionCompiler {
     // and the measured day-time interval checks there through the sink (VARKA-104, VARKA-612),
     // with the forms of VARKA-710 (a day-time interval divided by a literal whose reciprocal's
     // denominator is not a power of two, make_timestamp_ntz over a date that is not a literal),
-    // and a boolean output over a decimal column through VarkaKernelPlan.admit (VARKA-596), as
-    // the predicate's admission refuses a condition.
+    // a TIMESTAMP_NTZ cast to a TIME below microsecond precision (VARKA-709), and a boolean
+    // output over a decimal column through VarkaKernelPlan.admit (VARKA-596), as the
+    // predicate's admission refuses a condition.
     private final VarkaAdmission admission;
     private final VarkaSlotTable inputs = new VarkaSlotTable();
     private final VarkaSlotTable literals = new VarkaSlotTable();

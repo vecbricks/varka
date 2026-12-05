@@ -3766,6 +3766,24 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(old.head != VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON)
   }
 
+  test("a truncated NTZ-to-TIME cast declines on a two-lane host, the untruncated forms fuse") {
+    // Below the microsecond the cast adds a second long constant division, which at two long
+    // lanes lowers to the conversion form and ran slower than the row path (VARKA-709). At and
+    // above the microsecond the truncation adds no division, so those forms fuse at every width.
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), withLong, VarkaEmitOptions.DEFAULTS,
+        admission).asScala.values.map(_.reason).toSeq
+    for (e <- Seq(Cast(ntz, TimeType(3)), Cast(ntz, TimeType(0)))) {
+      assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON), e)
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+    for (e <- Seq(Cast(ntz, TimeType()), Cast(ntz, TimeType(6)))) {
+      assert(reasons(e, twoLane).isEmpty, e)
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+  }
+
   test("a two-lane admission refuses a checked bigint and a decimal boolean in one projection") {
     // The two refusals share the session's one setting but reach the projection compile by two
     // roads: the checked operation through the entry pass's decline sink (VARKA-104), the

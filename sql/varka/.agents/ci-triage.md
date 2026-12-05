@@ -40,8 +40,10 @@ Read the failed step's name and message before the tests. These need no change t
 
 - **A straggler.** The units step fails with a `Straggler` error, "bNNN ran N min against a plan
   of M min on <CPU>; stopped", and exit 3, and the report's "Stragglers" block names the bin:
-  a slow runner, which the watchdog stopped at three times the bin's plan, floored at 32 minutes
-  (VARKA-570). Rerun the failed jobs once the run has completed:
+  a slow runner, which the watchdog stopped for making no progress against the bin's plan,
+  floored at 32 minutes (VARKA-570); a unit that finishes moves that stop, so a bin that
+  progressed reads a stop longer than its plan's (VARKA-717). Rerun the failed jobs once the
+  run has completed:
   `gh run rerun <id> -R <repo> --failed`. Nothing reruns it for you: the automatic rerun,
   `varka-matrix-rerun.yml`, is not on master (VARKA-570 step 4, moved to `plans/m10/SCOPE.md`
   item 140).

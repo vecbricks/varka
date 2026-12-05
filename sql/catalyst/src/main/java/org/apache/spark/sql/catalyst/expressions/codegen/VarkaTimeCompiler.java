@@ -420,7 +420,9 @@ final class VarkaTimeCompiler {
    * {@code CAST(ntz AS TIME(p))}: Spark's {@code truncateTimeToPrecision} of the nanosecond of
    * the day, which floors a non-negative count to a multiple of {@code 10^(9 - p)}. A microsecond
    * count has no digit past the sixth, so from precision 6 up it is the nanosecond itself; below,
-   * the quotient and the product by the same power of ten. It cannot fail in any mode.
+   * the quotient and the product by the same power of ten. It cannot fail in any mode. The
+   * quotient's division by a long constant ran slower than the row path at two long lanes, so a
+   * truncating precision declines there (VARKA-709).
    */
   private static Optional<VarkaVectorIR> ntzToTime(
       Cast c,
@@ -434,6 +436,12 @@ final class VarkaTimeCompiler {
             sink.longSlot(DateTimeConstants.NANOS_PER_MICROS)));
     if (n.isEmpty() || to.precision() >= TimeType.MICROS_PRECISION()) {
       return n;
+    }
+    // The truncation adds a second division by a long constant, which at two long lanes lowers
+    // to the conversion form and ran slower than the row path there (VARKA-709). The untruncated
+    // forms keep only the day's floor division, which measured a win there, and stay fused.
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON, c);
     }
     long unit = Decimal.POW_10()[TimeType.NANOS_PRECISION() - to.precision()];
     return n.map(v -> new IntArith(IntOp.MUL, Overflow.WRAP,
