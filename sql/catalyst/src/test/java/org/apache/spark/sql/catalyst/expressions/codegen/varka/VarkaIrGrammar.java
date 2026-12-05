@@ -1896,9 +1896,9 @@ public final class VarkaIrGrammar {
 
     /**
      * A value of the wide product's draw: every result reaches any long, and none checks. A
-     * product's operands are leaves, since its lowered network is eight nodes deep and a product
-     * over a product, 16 deep, would leave nothing of the kernel's height budget of 16
-     * (MAX_CHAIN_DEPTH) for the nodes above it.
+     * product's operands are leaves, so a draw is one product over leaves and not a product of
+     * products: the sequence runs at the long lane's cap of 64 (VARKA-697), under which form C's
+     * 22-deep top word emits (VARKA-362.md 11.4.5).
      */
     private Gen wideProduct(int depth) {
       Word word = rnd.nextBoolean() ? Word.LOW : Word.HIGH;

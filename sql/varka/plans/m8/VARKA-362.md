@@ -507,7 +507,8 @@ sign word, or as the 192-bit sign extension of X for a long right; one carry pas
 and each word is the low halves of two columns. No column passes `2^36`, so none wraps.
 `VarkaDecimalLowering.columnSum` builds it and `lower(PairMul)` keeps part 362a1's null rule over
 all four operand words: a word the graph does not reach is ANDed with zero and ORed in, so form C's
-words 0 and 1 are null where a high word they do not read is. `PlantedFault.COLUMN_ONE_ONE_WORD`
+word 0, which reads neither high word, is null where either is (and under a long right, word 1's
+`yHi` too). `PlantedFault.COLUMN_ONE_ONE_WORD`
 sums column 1's two products in one word before their halves, QuestDB's defect, and
 `results/VARKA-362-planted-carry.txt`'s first witness of each sign class catches it. The reference
 evaluates form C's four words, the canonical parser reads `pmul4`, and the wide products' grammar

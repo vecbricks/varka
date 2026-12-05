@@ -2449,24 +2449,29 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     val ks = only.map(Seq(_)).getOrElse(0 until iterations)
     var products = 0
     var pairProducts = 0
-    var columnSums = 0
+    var columnSumsCompared = 0
     var constants = 0
     for (k <- ks) {
       // Form C's top word is 22 deep, so every emitting option set pins the long lane's cap of
       // 64, the byte budget and cse, as a PairMul shape's kernel test does (VARKA-362.md 11.6).
-      val c = drawLong(k, wideProductSeed, base = VarkaDecimalPairSuite.DEEP,
+      // The draw's own option stream re-draws those three, so they are set again over it.
+      val drawn = drawLong(k, wideProductSeed, base = VarkaDecimalPairSuite.DEEP,
         wideProducts = true)
+      val c = drawn.withOptions(drawn.options
+        .withMaxChainDepth(VarkaDecimalPairSuite.DEEP.maxChainDepth())
+        .withMethodByteBudget(VarkaDecimalPairSuite.DEEP.methodByteBudget())
+        .withCse(VarkaDecimalPairSuite.DEEP.cse()))
       val text = c.roots.asScala.map(r => VarkaVectorIR.canonical(r)).mkString
       if (text.contains("(wmul:")) products += 1
       if (text.contains("(pmul")) pairProducts += 1
-      if (text.contains("(pmul4:")) columnSums += 1
       if (text.contains("wconst:")) constants += 1
-      runChecked(c)
+      val compared = runChecked(c)
+      if (compared && text.contains("(pmul4:")) columnSumsCompared += 1
     }
     if (only.isEmpty) {
-      assert(products > 0 && pairProducts > 0 && columnSums > 0 && constants > 0,
-        s"drew $products products, $pairProducts pair products, $columnSums column sums and " +
-          s"$constants constants")
+      assert(products > 0 && pairProducts > 0 && columnSumsCompared > 0 && constants > 0,
+        s"drew $products products, $pairProducts pair products and $constants constants, and " +
+          s"compared $columnSumsCompared column sums")
       val committed = (0 until 200).map(k => drawLong(k)).flatMap(_.roots.asScala)
         .map(r => VarkaVectorIR.canonical(r))
       assert(!committed.exists(t => t.contains("(wmul:") || t.contains("(pmul") ||

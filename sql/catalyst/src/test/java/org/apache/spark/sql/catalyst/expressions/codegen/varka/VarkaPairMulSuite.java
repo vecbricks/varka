@@ -176,13 +176,13 @@ public final class VarkaPairMulSuite {
     List<BigInteger> i256 = List.of(
         BigInteger.ZERO, one, minusOne, BigInteger.ZERO, one,
         one.shiftLeft(1), one.shiftLeft(1).negate(),
-        u128Max.add(one.shiftLeft(128)), u128Max.subtract(one.shiftLeft(128)),
-        one.shiftLeft(128), one.shiftLeft(128).negate(),
-        one.shiftLeft(128).add(one), one.shiftLeft(128).subtract(one),
-        i128Max, i128Min,
-        one.shiftLeft(128).add(i128Max), one.shiftLeft(128).add(i128Min),
-        u128Max.add(i128Min.shiftLeft(128)),
-        BigInteger.valueOf(32).shiftLeft(128).add(BigInteger.valueOf(100)),
+        parts(u128Max, one), parts(u128Max, minusOne),
+        parts(BigInteger.ZERO, one), parts(BigInteger.ZERO, minusOne),
+        parts(one, minusOne), parts(one, one),
+        parts(BigInteger.ZERO, i128Max), parts(BigInteger.ZERO, i128Min),
+        parts(one, i128Max), parts(one, i128Min),
+        parts(u128Max, i128Min),
+        parts(BigInteger.valueOf(100), BigInteger.valueOf(32)),
         i256Min, i256Max, i256Min.shiftRight(1), i256Max.shiftRight(1),
         one.shiftLeft(127), one.shiftLeft(128), one.shiftLeft(129),
         minusOne.shiftLeft(127), minusOne.shiftLeft(128), minusOne.shiftLeft(129));
@@ -193,6 +193,11 @@ public final class VarkaPairMulSuite {
       out.add(signed(v.shiftRight(128)));
     }
     return out;
+  }
+
+  /** {@code hi * 2^128 + lo}, a 256-bit value from its halves as arrow's {@code from_parts}. */
+  private static BigInteger parts(BigInteger lo, BigInteger hi) {
+    return hi.shiftLeft(128).add(lo);
   }
 
   @Test
