@@ -1594,7 +1594,7 @@ asks it of every port, so it is done, by the lead (11.6). One question is left.
 ### 11.8 Outcome of the parts of this section
 
 To be written by each part. 345e opens row 345's text in `PLAN.md` with: "**Started** (*<date>*:
-345e built on `varka-345e-log1p-r2`, PR #1877 open: `log1p`'s port, `VarkaMathPort.log1p`, bit for
+345e built on `varka-345e-log1p-r2`, merged as #1877 (`9a7ecb78558`): `log1p`'s port, `VarkaMathPort.log1p`, bit for
 bit `StrictMath.log1p` and `vfdlibm` 0.2.0 at 2, 4 and 8 lanes; five ports exist; left: the binding
 check's runs recorded, 345f)"; the lead writes "merged as #<n>" in place of "PR #<n> open" at the
 merge. The lead adds two lines: the summary of the 512-bit run of `VarkaMathPortSuite` on 345e's
@@ -1618,5 +1618,5 @@ not written here yet.
   exist; the fixed vectors are in the suites.
 - `m8/PLAN.md` 2.7.1 says every `PORT` arm "declines on a JDK feature version above 25". No
   code reads the JDK's version; no port is wired, so nothing can decline yet.
-- The row's note says `log1p` is "built on `varka-345e-log1p-r` (3 commits)". True; its paired
+- The row's note says `log1p` is "built on `varka-345e-log1p-r` (3 commits)". True; the branch was superseded by `varka-345e-log1p-r2`, merged as #1877 (`9a7ecb78558`); its paired
   `vfdlibm` lemma L18 is already in the library's releases from 0.3.0.

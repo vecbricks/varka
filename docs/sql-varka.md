@@ -288,10 +288,10 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `ByteType` (`byte`) | BYTE, INT | 77 | 54 | 3 | plumbing 4, semantics 16 | 0 | 63 |
 | `ShortType` (`short`) | SHORT, INT | 77 | 54 | 3 | plumbing 4, semantics 16 | 0 | 61 |
 | `IntegerType` (`int`) | INT | 92 | 69 | 3 | plumbing 4, semantics 16 | 0 | 142 |
-| `LongType` (`bigint`) | LONG | 87 | 64 | 3 | plumbing 5, semantics 15 | 0 | 109 |
+| `LongType` (`bigint`) | LONG | 87 | 64 | 3 | plumbing 5, semantics 15 | 0 | 112 |
 | `FloatType` (`float`) | FLOAT | 68 | 38 | 2 | plumbing 5, semantics 23 | 0 | 66 |
 | `DoubleType` (`double`) | DOUBLE | 104 | 73 | 2 | plumbing 4, semantics 24, ulp 1 | 0 | 115 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 38 | plumbing 3, semantics 23 | 3 | 140: 93 to precision 18, 47 at precision 19 to 38 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 150: 103 to precision 18, 47 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 52 | 0 | plumbing 1, semantics 1 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 49 | 36 | 3 | plumbing 1, semantics 9 | 0 | 49 |
@@ -306,7 +306,7 @@ One row per section of Spark's function registry, and per family of the operator
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
 | conditional | 11 | 1 | 11 | 10 | float, dec | 329, 331, 338, 341, 348, 359 |
 | predicate | 16 | 6 | 15 | 8 | bool, dec | 27, 329, 331, 336, 338, 341, 347, 348, 359, 497 |
-| math | 61 | 34 | 50 | 8 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 333, 341, 342, 344, 346, 348, 349, 351, 358, 359, 360, 361, 362, 363, 367, 577, 621, 622, 663 |
+| math | 61 | 34 | 50 | 10 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 333, 341, 342, 344, 346, 348, 349, 351, 358, 359, 360, 361, 362, 363, 367, 577, 621, 622, 663 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
 | datetime | 41 | 28 | 37 | 0 | byte, short, int, bigint, float, double, dec, time, dt | 103, 329, 340, 343, 351 |
 | hash | 2 | 0 | 2 | 2 | dec | 337, 359, 368 |
@@ -1167,8 +1167,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `minute(ntz)` | `time` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `second(ntz)` | `time` |  | the whole second, an int; the fraction of `extract(SECOND ...)` is a decimal | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `CAST(ntz AS TIME(6))` | `time` |  | the nanosecond of the day, a multiple of a thousand | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `CAST(ntz AS TIME(3))` | `time` |  | truncated to milliseconds: a quotient and a product | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `CAST(ntz AS TIME(0))` | `time` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `CAST(ntz AS TIME(3))` | `time` |  | truncated to milliseconds: a quotient and a product | not emitted: a TIMESTAMP_NTZ cast to a TIME below microsecond precision, on an x86 host whose 64-bit species have two lanes or fewer: the fused form divides by a long constant to truncate, and that form ran slower than the row path there (VARKA-709) |
+| `CAST(ntz AS TIME(0))` | `time` |  |  | not emitted: a TIMESTAMP_NTZ cast to a TIME below microsecond precision, on an x86 host whose 64-bit species have two lanes or fewer: the fused form divides by a long constant to truncate, and that form ran slower than the row path there (VARKA-709) |
 | `make_timestamp_ntz(d, t)` | `time` | `unix_date(d) BETWEEN -106751991 AND 106751991 AND if(d IS NULL OR t IS NULL, NULL, try_make_timestamp_ntz(d, t) IS NOT NULL)` | the date guarded to the days whose midnight is a long, as the cast of a date is | not emitted: make_timestamp_ntz over a date that is not a literal, on an x86 host whose 64-bit species have two lanes or fewer: the fused form guards the date's range on the long lane, and that form ran slower than the row path there (VARKA-710) |
 | `make_timestamp_ntz(DATE'2021-06-01', t)` | `time` | `if(t IS NULL, NULL, try_make_timestamp_ntz(DATE'2021-06-01', t) IS NOT NULL)` | a literal date is checked when the kernel is compiled and takes a slot, so every date shares one kernel | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
 | `CAST(t AS TIMESTAMP_NTZ)` | `time` | `if(t IS NULL, NULL, try_make_timestamp_ntz(current_date(), t) IS NOT NULL)` | the query's current date at the time of day: the optimizer rewrites the cast to make_timestamp_ntz of the date literal | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
@@ -1699,6 +1699,27 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `d38 + d38b` | none | `if(d38 IS NULL OR d38b IS NULL, NULL, try_add(d38, d38b) IS NOT NULL)` | capped at DECIMAL(38, 2): both words behind the 10^38 - 1 check | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 | `try_subtract(d38, d38b)` | none |  | the capped difference's TRY form, null past 10^38 - 1 | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 
+#### DECIMAL widening multiply
+
+| Predicate | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `d9 * d9b > 0.0000` | `predicate` |  | DECIMAL(19, 4), the narrowest widening product | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `d18 * d18b >= d18 * d9` | `predicate` |  | DECIMAL(37, 4) against DECIMAL(28, 4): two products in one kernel, each one WideMul | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `l * d9 < 0.00` | `predicate` |  | DECIMAL(30, 2): the BIGINT under its cast, a 64-bit value | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `CAST(l AS DECIMAL(20, 0)) * CAST(l2 AS DECIMAL(20, 0)) <= 0.0` | `predicate` |  | DECIMAL(38, 0) capped from 41 digits, two BIGINTs, the product within 2^126 | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `d18 * 3.0 > d18` | `predicate` |  | DECIMAL(21, 3): a constant below 2^32, one limb | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `try_multiply(d16s9, d9) <= 0.00` | `predicate` |  | TRY's kernel is LEGACY's and ANSI's | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+
+#### DECIMAL widening multiply values
+
+| Expression | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `d9 * d9b` | none |  | DECIMAL(19, 4): both words of one WideMul in Arrow's sixteen-byte slot | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `d18 * d18b` | none |  | DECIMAL(37, 4), the widest product of two decimals | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `l * d18` | none |  | DECIMAL(39, 2) capped to DECIMAL(38, 2), the scale kept | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `try_multiply(d18, d18b)` | none |  | TRY's kernel is LEGACY's and ANSI's | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `d18 * 3.0` | none |  | DECIMAL(21, 3): a constant below 2^32, one limb | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+
 #### DECIMAL arithmetic
 
 | Predicate | Switches | Domain | Notes | 128-bit lanes |
@@ -1803,11 +1824,11 @@ operands (a row counts once for each type it reads):
 <!-- BEGIN generated verification counts -->
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 121 | 0 | 0 | 8 | 0 | 2 | 111 |
+| `bigint` | 124 | 0 | 0 | 11 | 0 | 2 | 111 |
 | `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 148 | 1 | 50 | 59 | 0 | 0 | 38 |
+| `dec` | 159 | 1 | 50 | 70 | 0 | 0 | 38 |
 | `double` | 130 | 0 | 0 | 1 | 0 | 9 | 120 |
 | `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
 | `float` | 67 | 0 | 0 | 0 | 0 | 0 | 67 |
@@ -2638,8 +2659,9 @@ descriptors (strings), so a missing engine jar degrades to the fallback.
   away by overflowing.
 * **No unused configuration.** Every `spark.sql.codegen.varka.*` entry must be
   consumed. Today `enabled`, `classDumpDirectory`, `cache.maxEntries`,
-  `compilationWatch.enabled`, `emit.useAVX` and `warmup.enabled` exist, and
-  each is read on the execution path that documents it.
+  `compilationWatch.enabled`, `emit.useAVX`, `warmup.enabled` and
+  `fusedCount.enabled` exist, and each is read on the execution path that documents
+  it.
 
 ## Module and file layout
 
@@ -2679,6 +2701,7 @@ cast) have no switch. The coverage table's *Switches* column names each row's.
 | `spark.sql.codegen.varka.emit.useAVX` | `-2` | The `-XX:UseAVX` level the emitter lowers for where a lowering depends on it (VARKA-121): `3` or above takes a 64-bit division through double lanes, `2` the magic-number form, because the converts do not become instructions without AVX512DQ. `-2` resolves it from the driver's JVM (VARKA-538): level `2` where HotSpot's feature list lacks AVX512DQ and the preferred `LongVector` species, which `-XX:MaxVectorSize` caps, is at least 256 bits wide (on the EPYC 7763 the magic form was ten to twenty times faster at 256 bits and about half as fast at 128), `3` on an x86 host whose list holds AVX512DQ and on an aarch64 host, whose matcher lowers both 64-bit conversions to instructions (VARKA-584), the emitter's default otherwise or where the list cannot be read (it needs `--add-exports=java.base/jdk.internal.vm.vector=ALL-UNNAMED`, which Spark's module options carry); the driver's host decides for the whole plan, and on a mixed cluster both forms are correct. `-1` leaves the emitter's own default, which is deliberately not the host's level so the shape hashes and the committed bytes describe no one machine; the Varka test sessions pin it. An explicit level wins over the host, and the level is part of the shape hash, so a session at a level emits and caches its own classes. |
 | `spark.sql.codegen.varka.cache.maxEntries` | `100` | Static (VARKA-18). Capacity of the JVM-wide cache of loaded fused-kernel classes, keyed on the kernel's structural shape; the least recently used class is released on eviction, bounding Metaspace by this size. `0` restores the per-task emit-and-unload lifecycle. |
 | `spark.sql.codegen.varka.warmup.enabled` | `true` | VARKA-212. When true, a newly emitted kernel serves no batch until C2 has compiled it: the shape's batches take the per-row path while a background thread runs the kernel on a copy of the first batch, and every task of the shape switches to the kernel once it runs without allocating. When false, a new kernel serves batches from the first and runs interpreted until enough batches have gone through it. |
+| `spark.sql.codegen.varka.fusedCount.enabled` | `false` | When true, an ungrouped count(*) directly over a filter Varka fuses whole takes each batch's count from the filter kernel's selection bitmap, in a VarkaFilterCount node in place of the partial aggregate, or of the one aggregate Spark merges the two phases into over a single partition, and no selected row is converted for an aggregate to count. A count of a nullable column, a DISTINCT, a grouping, a second aggregate, a filter with a residual conjunct and a count over a bare scan plan as they do with it false. |
 | `spark.sql.codegen.varka.math.ulpContract.enabled` | (none) | Opt-in. Unset or false, every math function Varka fuses returns Spark's answer bit for bit. When true, a math function may compute with the JDK's vector math library where its bound is contracted for the host's library: faster, and within that many representable doubles of Spark's answer rather than equal to it, so a value grouped, joined on, sorted or written as a partition key above the kernel may fall on the other side of a threshold. No function has a contracted bound yet and none computes under it, so it changes no plan today (What fuses, by type). True is part of the shape hash, so such a session emits and caches classes of its own. |
 
 The family switches (VARKA-318), generated from `VarkaFamily` by `VarkaCoverageSuite` with the

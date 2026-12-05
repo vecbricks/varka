@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalStoreTables.label;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -36,17 +37,26 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalLowering.PlantedFault;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WordConst;
+import org.apache.spark.sql.types.DecimalType;
 
 /**
- * {@link WideMul} by a constant multiplier (`VARKA-360.md` 3 item 9, 11.5 parts 360b1 and 360b1p):
+ * {@link WideMul} by a constant multiplier (`VARKA-360.md` 3 item 9, 11.5 parts 360b1 and 360b1p),
+ * and of two long columns (`VARKA-361.md` 3 items 1 and 2, 361a):
  * its two words from the lowered limb network against {@link BigInteger}'s product, through the
  * reference and through emitted kernels at one, two, four and eight long lanes, both bodies, every
  * null pattern the harness draws; and the network's helper under each reading of its operands. The
@@ -279,6 +289,157 @@ public final class VarkaWideMulSuite {
         at(4));
     assertEquals(composite.drive(), lowered.drive());
     assertEquals(composite.refusal(), lowered.refusal());
+  }
+
+  @Test
+  @DisplayName("a product's comparison and its null test fit HugeMethodLimit with CSE off, and "
+      + "answer Spark's: the two words share one network by construction")
+  void oneNetworkWithoutCse() {
+    // VARKA-361.md 10.4: with common-subexpression elimination off, each word of one product,
+    // and each of its repeated uses, re-emitted the whole limb network including the decimal
+    // columns' loads and checks, so `a * b > 0` alone crossed the budget in its masked epilogue
+    // (8122 bytes) and the DECIMAL widening multiply rows declined under `cse=false`. The
+    // lowering hands the analysis the nodes the two words share (sharedWords), and a body shares
+    // them whatever the CSE setting.
+    var t = new DecimalType(9, 2);
+    var x = new DecimalColumn(0, LaneType.LONG, 9);
+    var y = new DecimalColumn(1, LaneType.LONG, 9);
+    var low = new WideMul(x, y, Word.LOW, false);
+    var high = new WideMul(x, y, Word.HIGH, false);
+    var zero = new WordConst(0);
+    var greater = DecimalWords.compare(CompareOp.GT, low, high, zero, zero);
+    List<VarkaVectorIR> roots = List.of(new BoolOutput(greater));
+    var cseOff = VarkaMatrixRuns.BASE.withCse(false)
+        .withMethodByteBudget(VarkaEmitBudget.HUGE_METHOD_LIMIT);
+    assertFalse(VarkaDecimalLowering.lowerAllAndShared(roots, cseOff, Set.of()).sharedWords()
+        .isEmpty(), "the two words share their limb products");
+    fits(roots, 2, cseOff, "a * b > 0");
+    // The coverage harness's shape, which the failure named: the product's comparison under
+    // `IS NULL` as a CASE condition, its arms two BIGINT columns (VARKA-361.md 10.4).
+    var caseRoots = List.<VarkaVectorIR>of(new IfElse(new Not(new IsNotNull(greater)),
+        new ColumnRef(2, LaneType.LONG), new ColumnRef(3, LaneType.LONG)));
+    fits(caseRoots, 4, cseOff, "CASE WHEN (a * b > 0) IS NULL THEN l ELSE l2 END");
+    // And the answers, at every width, under the same options: the compiler fuses the predicate
+    // and each kernel's rows match Spark's, so the sharing moves bytes and no value.
+    VarkaDecimalPairSuite.check("a * b > 0", t, t, VarkaDecimalPairSuite.rows(t, t), cseOff);
+  }
+
+  /** Asserts every method of {@code roots}' kernel fits the budget, naming the shape. */
+  private static void fits(List<VarkaVectorIR> roots, int inputs, VarkaEmitOptions options,
+      String what) {
+    byte[] bytes = VarkaLoopEmitter.emit("VarkaWideMulBudget" + inputs, roots, inputs, 0, null,
+        null, options);
+    var measured = VarkaEmittedClass.measure(bytes);
+    assertTrue(VarkaEmitBudget.overLimits(measured).isEmpty(),
+        () -> "CSE off, " + what + ": " + VarkaEmitBudget.overLimits(measured));
+    assertTrue(VarkaEmitterTestSupport.codeSize(bytes, "epilogueMasked0")
+        < VarkaEmitBudget.HUGE_METHOD_LIMIT, what + ": the masked epilogue fits the budget");
+  }
+
+  /** The column product {@code x * y} of two long columns (row 361a), both corrections live. */
+  private static WideMul columns(Word word) {
+    return new WideMul(new ColumnRef(0, LaneType.LONG), new ColumnRef(1, LaneType.LONG), word,
+        false);
+  }
+
+  /** {@code node}'s value on one row of two long columns. */
+  private static long eval2(VarkaVectorIR node, long x, long y) {
+    return VarkaReference.longValue(node, new long[] {x, y}, new boolean[2], new long[0])
+        .orElseThrow();
+  }
+
+  @Test
+  @DisplayName("a column product's reference and lowered network give BigInteger's two words, "
+      + "and the planted middle column fails both sign classes' witnesses")
+  void columnProductIsExact() {
+    long[] xs = operands(600, 11L);
+    long[] ys = operands(600, 12L);
+    for (Word word : Word.values()) {
+      WideMul n = columns(word);
+      VarkaVectorIR lowered = VarkaDecimalLowering.lower(n, VarkaMatrixRuns.BASE, Set.of());
+      for (long x : xs) {
+        for (long y : ys) {
+          long want = exact(x, y, word);
+          assertEquals(want, eval2(n, x, y), () -> "reference " + n + " at " + x + ", " + y);
+          assertEquals(want, eval2(lowered, x, y), () -> "lowered at " + x + " * " + y);
+        }
+      }
+    }
+    VarkaVectorIR planted = VarkaDecimalLowering.lower(columns(Word.HIGH), VarkaMatrixRuns.BASE,
+        Set.of(PlantedFault.MIDDLE_COLUMN_ONE_WORD));
+    // The first witness of each sign class in results/VARKA-361-planted-carry.txt is caught, in
+    // either operand order; -(10^18 - 1) squared, the row text's draw, is not.
+    for (long[] w : VarkaWideningProductSuite.WITNESSES) {
+      for (long[] pair : new long[][] {w, {w[1], w[0]}}) {
+        boolean caught = eval2(planted, pair[0], pair[1]) != exact(pair[0], pair[1], Word.HIGH);
+        assertEquals(w[0] != w[1], caught, () -> "the planted order at " + pair[0] + " * "
+            + pair[1]);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("the planted middle column fails a column product at a witness of each sign class")
+  void plantedMiddleColumnFailsColumnProducts() {
+    // The witnesses of results/VARKA-361-planted-carry.txt (VARKA-361.md 11.3 decision 8): one
+    // with a negative operand, one with two, and the row text's -(10^18 - 1) squared, which the
+    // planted order answers right and so cannot detect it.
+    long[][] draws = {
+        {818970913745787777L, -37375742756067484L},
+        {-122646352919130545L, -34701017952321210L},
+        {-999999999999999999L, -999999999999999999L}};
+    boolean[] caughtByPlant = {true, true, false};
+    var faults = Set.of(PlantedFault.MIDDLE_COLUMN_ONE_WORD);
+    List<VarkaVectorIR> roots = List.of(columns(Word.LOW), columns(Word.HIGH));
+    VarkaVectorIR plantedHigh = VarkaDecimalLowering.lower(columns(Word.HIGH),
+        VarkaMatrixRuns.BASE, faults);
+    String name = "org.apache.spark.sql.varka.execution.VarkaPlantedColumnWideMul";
+    byte[] bytes = VarkaLoopEmitter.emitPlantedForTest(name, roots, 2, 0, at(4), faults);
+    var e = VarkaEmitterFixtures.emit(roots, 2, 0, at(4));
+    for (int i = 0; i < draws.length; i++) {
+      long[] pair = draws[i];
+      String what = pair[0] + " * " + pair[1];
+      long want = exact(pair[0], pair[1], Word.HIGH);
+      assertEquals(caughtByPlant[i], eval2(plantedHigh, pair[0], pair[1]) != want,
+          () -> "the planted order at " + what);
+      // The kernel emitted with the fault fails the cross-check the default one passes, at the
+      // two witnesses and not at the square.
+      var batch = new VarkaKernelChecks.LongBatch(1, new boolean[2][1],
+          new long[][] {{pair[0]}, {pair[1]}}, false);
+      if (caughtByPlant[i]) {
+        assertThrows(IllegalStateException.class, () -> VarkaKernelChecks.runAndCompareLong(
+            "planted", name, bytes, roots, 2, new long[0], batch, false, null), what);
+      } else {
+        assertTrue(VarkaKernelChecks.runAndCompareLong("planted", name, bytes, roots, 2,
+            new long[0], batch, false, null), what);
+      }
+      assertTrue(VarkaKernelChecks.runAndCompareLong("default", e.className(), e.bytes(), roots,
+          2, new long[0], batch, false, null), "default at " + what);
+    }
+  }
+
+  @Test
+  @DisplayName("both words of a column product fuse at every width, length and body")
+  void columnKernelsAgreeWithTheReference() {
+    List<VarkaVectorIR> roots = List.of(columns(Word.LOW), columns(Word.HIGH));
+    long seed = 100;
+    for (int lanes : WIDTHS) {
+      var e = VarkaEmitterFixtures.emit(roots, 2, 0, at(lanes));
+      assertTrue(VarkaEmitterTestSupport.verify(e.bytes()).isEmpty(), "the class verifies");
+      for (int length : LENGTHS) {
+        var random = new Random(++seed);
+        boolean[][] nulls = {new boolean[length], new boolean[length]};
+        for (int c = 0; c < 2; c++) {
+          for (int i = 0; i < length; i++) {
+            nulls[c][i] = random.nextInt(4) == 0;
+          }
+        }
+        var batch = new VarkaKernelChecks.LongBatch(length, nulls,
+            new long[][] {operands(length, seed), operands(length, seed + 7)}, false);
+        assertTrue(VarkaKernelChecks.runAndCompareLong(label(lanes) + ", length " + length
+            + ", columns", e.className(), e.bytes(), roots, 2, new long[0], batch, false, null));
+      }
+    }
   }
 
   /** The distinct multiplies under {@code node}, {@code seen} shared across calls. */

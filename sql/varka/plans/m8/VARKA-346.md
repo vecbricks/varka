@@ -668,6 +668,71 @@ the lowering's NaN carries the dividend's sign and Java's does not (`VarkaFloati
 it at the row level); and its two cases that named `x1 % 2.5D` and `pmod(f1, 2.5F)` as declined
 now check them fused.
 
+### 346b2, the probes and the binary16 twin, revived (5 December 2026)
+
+Revived from `varka-346b2-twins` at `8acb383f41f` as `varka-346b2-revive`, synced onto master's
+346b1a and 346b1b. The sync took master's side of every 346b1 file - the node, the lowering, the
+compiler arm and the registry fixtures the branch carried in their pre-review form - and kept the
+part's own tests; the one semantic auto-merge, a duplicate of the rounding baseline's 346 sections
+beside master's newer `Section` record, was dropped in favour of master's.
+
+*The subnormal probe (3.2) and the named cells.* `VarkaEmitterScaleRoundingSuite` gains the
+bounds table's test, the named vectors with their stated answers (`9.95` at scale 1 is 10.0,
+`3527.61953125` at scale 7 is 3527.6195313, `0.125` at scale 2 under `HALF_EVEN` is 0.12), and
+the probe: `Double.MIN_VALUE`, `2 * MIN_VALUE` and `3 * MIN_VALUE`, whose shortest decimals take
+the length-2 arm of `Double.toString`'s specification, and 2000 seeded subnormals in both signs
+answer `+0.0` at every scale and mode on Spark and on the kernel, and
+`BigDecimal.valueOf(Double.MIN_VALUE)` prints `4.9E-324`.
+
+*The binary16 twin (3.3).* `VarkaShortestRoundTwinSuite` restates the construction at binary16,
+every operation rounded to binary16 through `BigDecimal`, with the twin's own bounds (`L_s` by the
+same definition at 11 bits, `K_s = 10^(4 - s)`, both `2^10` at scale 0), and runs it over every
+positive finite binary16 at scales 0 to 4 in the three modes against an oracle that selects the
+shortest decimal by brute force from `Double.toString`'s specification, never the JDK's own
+selection. The construction takes a magnitude, so the sign and the final `+ 0.0` are outside the
+twin and `VarkaEmitterScaleRoundingSuite`'s cells cover them; this corrects 3.3's "all 65536 bit
+patterns". Below `L_s` the construction equals the oracle everywhere; from `K_s` up and on every
+integral value of the band the oracle's answer is the value itself, the claim the keep and integer
+arms rest on. The twin's own `rn16` is checked separately against the format's values and ties, so
+a defect there cannot cancel on both sides of the comparison. The oracle prints the largest
+binary16, 65504, as 65500, which a test states.
+
+*The fallback reason.* `VarkaFallbackReasonSuite` runs `round(x, 2)` over a cached table with one
+value in the band, `1.0E13 + 0.5`, checks the answer is Spark's and that the declined batch is
+counted under `rounding-band` and none under `unrecognised`.
+
+*Tested, 5 December 2026, on the laptop (AVX-512).* `catalyst/testOnly
+*VarkaShortestRoundTwinSuite *VarkaEmitterScaleRoundingSuite` and `sql/testOnly
+*VarkaFallbackReasonSuite`: 18 passed, 0 failed (10 catalyst, 8 core). In the review's fix round
+the catalyst suites' 10 pass - the twin's 3 in 2.3 s and the cells' 7 in 5.1 s - and the fallback
+suite's 8 passed in the full run before it. `dev/varka_regen_generated.sh --all` moved no file:
+346b2 adds no covered shape, and master's generated files already carry 346b1's.
+
+*The option matrix's red bin (5 December 2026).* The first matrix run on this branch (bin b003's
+`validityByWord=true` unit) failed the suite's day-producer test, not 346b2's rounding-band test:
+`IllegalStateException: no SQL execution of the session reports the node's metrics`, thrown by
+`VarkaFallbackReasons.rendered`. This is row 643's random red - the same message failed #1646's
+matrix under `isa=avx2` - and the width only chose the timing. The cause, read from
+`SQLAppStatusListener`: the SQL UI's store writes asynchronously by default, and a finished
+execution's aggregation runs the listener's stage-metric cleanup on the store's worker thread;
+that cleanup keeps only the stage ids of the other live executions, while `onJobStart` registers
+a new execution's `LiveStageMetrics` just before it adds the stage ids to the execution. A
+cleanup landing in that gap deletes the new execution's stage metrics, so every task-side metric
+of that execution - the reason metrics among them - is absent from the store, while the driver's
+accumulators keep the counts the test asserts; `rendered` then finds no execution reporting the
+node's ids. The suite now sets `spark.appStateStore.asyncTracking.enable=false`, as Spark's own UI
+suites do (`AllExecutionsPageSuite`), so the cleanup runs on the listener thread before the next
+event. `VarkaFallbackReasons.rendered`'s failure message also lists the store's executions, their
+plan metric ids and the node's reason ids (row 643's first step), so the next occurrence names
+its state. The review's blocking finding: `VarkaRunbookSuite` is the helper's other caller and
+runs the same expected-then-checked sequence without the pin; it now pins the same config, and
+the helper's doc states the pin as a requirement on the caller. The suite passes in the defaults
+and under `validityByWord=true`; the failure was not reproduced locally before the fix, so this
+record does not meet row 643's done-when.
+
+*Left there.* The binary32 twin and the binary64 sampling are 346b3's, on the sweeps branch
+(11.1); 346c, 346p1, 346m and the measurement are still open.
+
 ## 11. What is left, cut into parts (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `6dafb8bd2f6` and on the local branches
@@ -722,14 +787,14 @@ band column; the measurement.
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 346b1a | the node `RoundToScale`, its `props()`, its lowering, `ROUNDING_BAND` at bit 8 and the runner's bits moved, the registry fixtures, the node's suite built by hand; no compiler arm | about 850 (11.4 has the size stop rule) | Sonnet-class once **the lead's registry run** on it has passed (11.4, 346b1a's sheet) | `0345dd29a53`, re-ported onto `props()` | the lead's registry run |
-| 346b1b | the compiler arm of `round`, `bround`, `truncate` over a `DOUBLE`, the coverage family, the benchmark flags, the session tests | about 160 and the regenerated rows (11.4, its step 7) | Sonnet-class, on 346b1a's condition | the compiler and test hunks of `0345dd29a53` | 346b1a |
-| 346b2 | the probes, the binary16 twin, the binary32 twin, the binary64 sampling | about 600 (350 and 243 on the branch) | Sonnet-class | `e6e639c4056` and `299c082ccbc`, cherry-picked | 346b1b |
-| 346a | the floating remainder and `pmod` over `DOUBLE` and `FLOAT`: the node, `REMAINDER_BAND` | about 930 (968 on the branch); split off the query suite if it passes the cap | Sonnet-class, with 346b1a's merged pull request as its worked example (and 346b1b's, if merged) | `bb377a93cbf`, re-ported | 346b1a |
-| 346c | the cast of `DOUBLE` and `FLOAT` into a decimal of 18 digits or fewer | about 820 (858 on the branch) | Sonnet-class | `9ca2d818541` and `1a7e5cd2ca6`, re-ported | 346b1a, and row 350's part 350a1b |
-| 346p1 | the proof files' claims A, B and D: the `2^52` conversion, the float sum, the stepped floor (each decided here under both solvers or one) | about 150 to 250 | Sonnet-class | master | 346a, 346c |
-| 346p2 | claim C, the remainder's construction in SMT | about 50 to 150 | **January 2027, full strength; not a gate before then** (the owner's E1, section 12) | master | 346p1 |
-| 346m | the measurement at both widths, the census's band column, the row marked | about 150, results apart | Sonnet-class | master | 346b1a, 346b1b, 346b2, 346a, 346c, 346p1 (not 346p2) |
+| 346b1a | the node `RoundToScale`, its `props()`, its lowering, `ROUNDING_BAND` at bit 8 and the runner's bits moved, the registry fixtures, the node's suite built by hand; no compiler arm | about 850 (11.4 has the size stop rule) | Sonnet-class once **the lead's registry run** on it has passed (11.4, 346b1a's sheet) | `0345dd29a53`, re-ported onto `props()`, merged as #1832 (`940154a6141`) | the lead's registry run |
+| 346b1b | the compiler arm of `round`, `bround`, `truncate` over a `DOUBLE`, the coverage family, the benchmark flags, the session tests | about 160 and the regenerated rows (11.4, its step 7) | Sonnet-class, on 346b1a's condition | the compiler and test hunks of `0345dd29a53`, merged as #1921 (`3b0f21cd21b`) | 346b1a |
+| 346b2 | the probes and the binary16 twin; the binary32 twin and the binary64 sampling are the sweeps branch's 346b3 (11.1) | about 350 (346b3's 243 apart) | Sonnet-class | `e6e639c4056`, not on master (checked 5 December 2026) | 346b1b |
+| 346a | the floating remainder and `pmod` over `DOUBLE` and `FLOAT`: the node, `REMAINDER_BAND` | about 930 (968 on the branch); split off the query suite if it passes the cap | Sonnet-class, with 346b1a's merged pull request as its worked example (and 346b1b's, if merged) | `bb377a93cbf`, re-ported, merged as #1922 (`7381b2c272b`) | 346b1a |
+| 346c | the cast of `DOUBLE` and `FLOAT` into a decimal of 18 digits or fewer | about 820 (858 on the branch) | Sonnet-class | `9ca2d818541` and `1a7e5cd2ca6`, re-ported; not on master (checked 5 December 2026) | 346b1a, and row 350's part 350a1b |
+| 346p1 | the proof files' claims A, B and D: the `2^52` conversion, the float sum, the stepped floor (each decided here under both solvers or one) | about 150 to 250 | Sonnet-class | master; not on master (checked 5 December 2026) | 346a, 346c |
+| 346p2 | claim C, the remainder's construction in SMT | about 50 to 150 | **January 2027, full strength; not a gate before then** (the owner's E1, section 12) | master; not on master (checked 5 December 2026) | 346p1 |
+| 346m | the measurement at both widths, the census's band column, the row marked | about 150, results apart | Sonnet-class | master; not on master (checked 5 December 2026) | 346b1a, 346b1b, 346b2, 346a, 346c, 346p1 (not 346p2) |
 
 *[E1 rework, 28 November 2026.]* The table above replaces the parts 346b1 and 346p of the first
 pass: 346b1 is split in two by the lead (11.4, 346b1a's sheet, says why the refusal sits in the
@@ -1551,7 +1616,7 @@ in both orders the cast declines at two long lanes, and the benchmark rule of st
    outputs (11.3 decision 6), `CAST(x AS DECIMAL(10, 2))` and `CAST(f AS DECIMAL(9, 1))`, each
    with the same `domain` string as its `BIGINT` row.
    *[E1 rework, 28 November 2026.]* These rows carry the band's guard, `ROUNDING_BAND`: if
-   `grep -c '"ROUNDING_BAND"' ST/VarkaCoverageSuite.scala` prints `0` (346b1b not merged yet),
+   `grep -c '"ROUNDING_BAND"' ST/VarkaCoverageSuite.scala` prints `0` (only before 346b1b merged as #1921),
    add `"ROUNDING_BAND"` to the set of guards the rows carry (the test "every row whose kernel
    can decline a batch names its domain") in its sorted place, before `"VALUE_RANGE"`.
 8. `sql/varka/plans/m8/PLAN.md` and `VARKA-346.md`: a record of at most 15 lines.

@@ -497,6 +497,39 @@ shape fuses through it yet; no generated file moved. The commands of 13.3, in th
    two words are the product modulo 2^128, a pair by a pair" fails with "lowered word 1 at 1 *
    18446744073709551616 ==> expected: <1> but was: <0>"; the file was copied back.
 
+### 10.4 362b1: form C's column sum
+
+Part 362b1 gave `PairMul` its `words = 4`, form C (`VARKA-362.md` 11.4.3): the exact 256-bit
+product of two pairs by the column sum of the operands' sixteen 32-bit limb products. Each limb
+product's low half goes to column `i + j` and its high half to column `i + j + 1`; the signs fold
+into the upper columns as the two's complement correction `~v + 1` masked by the other operand's
+sign word, or as the 192-bit sign extension of X for a long right; one carry pass runs low to high;
+and each word is the low halves of two columns. No column passes `2^36`, so none wraps.
+`VarkaDecimalLowering.columnSum` builds it and `lower(PairMul)` keeps part 362a1's null rule over
+all four operand words: a word the graph does not reach is ANDed with zero and ORed in, so form C's
+word 0, which reads neither high word, is null where either is (and under a long right, word 1's
+`yHi` too). `PlantedFault.COLUMN_ONE_ONE_WORD`
+sums column 1's two products in one word before their halves, QuestDB's defect, and
+`results/VARKA-362-planted-carry.txt`'s first witness of each sign class catches it. The reference
+evaluates form C's four words, the canonical parser reads `pmul4`, and the wide products' grammar
+draws form C under the long lane's cap of 64. No SQL shape fuses through it yet: the checked
+product is part 362b2's. The commands, in order:
+
+1. `catalyst/Test/compile`: `[success]`.
+2. `catalyst/testOnly *VarkaPairMulSuite`: `Passed: Total 9`, after a first compile error in the
+   suite (a loop variable read from a lambda), fixed. The five new tests are form C's four words
+   over the existing 20000 patterns and a long right, `(10^38 - 1)^2`'s eight limbs, the carry
+   corners and Trino's products, the planted column, and the heights (form C's top word 22 by the
+   analysis's count, past the cap of 16; form N's high word 10). The null test also emits form C's
+   shallowest and deepest words.
+3. The registry and node-walking suites (part 362a1's list plus `VarkaDecimalPairSuite`):
+   `Passed: Total 237, Failed 0, Errors 0, Passed 237, Canceled 2` (the two opt-in tests).
+4. `catalyst/testOnly *VarkaDecimalArithmeticSuite`: `Passed: Total 12`; the other decimal suite
+   of this row, `VarkaDecimalProductSuite`, is part 362a2's and is not on master.
+5. `dev/varka_regen_generated.sh --all`: `varka regen: done`; `coverage.json`,
+   `emitted_bytes.json`, `width_audit.json`, the census and the proof files did not move, since no
+   SQL shape draws form C yet.
+
 ## Decisions taken while the owner was away (20 November 2026)
 
 1. **The checked sections read narrower columns than section 4 names.** Section 4 names
@@ -574,7 +607,7 @@ is not on master. A part that lands a branch's code brings that branch's paragra
    product reads 142.9 ns a row there against 5.4 at 256 bits (the two runner files). 11.3
    decision 8.
 6. **2.6 and 10.5 of the branch, the height.** The cap is an option now (`maxChainDepth`, rows
-   620 and 629), 16 on the long lane today; row 697 (#1798, open) makes it 64 for a tree of the
+   620 and 629), 16 on the long lane today; row 697 (#1798, merged as `2a503c6da45`) makes it 64 for a tree of the
    long lane alone at 256 bits and wider. Form C's top word is 22 levels and the checked product
    30 (11.4.5), so parts 362b2 on need row 697 merged; nothing else in the row does.
 7. **6, "None alone".** The census has a mark for a cell fused in part, `dec^`. Part 362a2 sets
@@ -781,7 +814,7 @@ here and there differ, that table holds. What this row takes, with the part that
 | `TWO_LANE_WIDE_REASON` | 360b2, unless 597b merged first (`VARKA-360.md` 11.7's two-lane rule); 597b removes it | the two-lane decline of each new arm |
 | `decimalOverflow(Object evalMode)`, `outside38(lo, hi, sink)`, `guardedPair(over, lo, hi, mode, type)` | 360c1 | the checked product's mode and guard (362b2) |
 | `longValued`, `pairWidening`, `wideningProduct` | 361a | `ProductForm.WIDENING` is exactly `pairWidening`; the shortcut reads `longValued` |
-| `VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH` (64) | row 697, pull request #1798, branch `varka-long-lane-chain-cap`, not merged | 362b2: the checked product is 29 or 30 levels |
+| `VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH` (64) | row 697, pull request #1798, branch `varka-long-lane-chain-cap`, merged as `2a503c6da45` | 362b2: the checked product is 29 or 30 levels |
 
 The three waiting branches of row 360 are merged by the lead before any part here starts; no
 part starts from one, and each part's B0 greps the names on master. Row 361 lands before this
@@ -819,13 +852,13 @@ named in the parts.
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 362a1 | `PairMul`, form N, as a node | about 480 | Sonnet-class | master, code from `varka-362a2-pairmul` | 360b1; 361b in the lowering file's queue |
-| 362a2 | the shortcut in the compiler, its outputs, the baseline's two shapes | about 750 | Sonnet-class | master, code from `varka-362a-shortcut` | 362a1, 361a, 360b2, the waiting branches merged |
-| 362a3 | the shortcut's proof layer | about 200 | Sonnet-class | master, code from `varka-362a-shortcut` | 362a2 |
-| 362b1 | form C in the lowering, the planted column | about 420 | Sonnet-class | master, code from `varka-362b-column-sum` | 362a1 |
-| 362b2 | the checked product in the compiler, the guard | about 600 | Sonnet-class | master | 362b1, 362a2, 360c1, row 697 (#1798) |
-| 362b3 | the ring, carry and check layers of the proof | 300 to 500 | **January 2027, full strength; not a gate before then** (E1, 11.9) | master | 362b1; nothing waits on it |
-| 362c | the runner's readings, predictions scored, the row closed | under 100 and results | Sonnet-class | master | 362b2 |
+| 362a1 | `PairMul`, form N, as a node | about 480 | Sonnet-class | master, code from `varka-362a2-pairmul`, merged as #1917 (`3954ab574b4`) | 360b1; 361b in the lowering file's queue |
+| 362a2 | the shortcut in the compiler, its outputs, the baseline's two shapes | about 750 | Sonnet-class | master, code from `varka-362a-shortcut`; not on master (checked 5 December 2026) | 362a1, 361a, 360b2, the waiting branches merged |
+| 362a3 | the shortcut's proof layer | about 200 | Sonnet-class | master, code from `varka-362a-shortcut`; not on master (checked 5 December 2026) | 362a2 |
+| 362b1 | form C in the lowering, the planted column | about 420 | Sonnet-class | master, code from `varka-362b-column-sum`; not on master (checked 5 December 2026) | 362a1 |
+| 362b2 | the checked product in the compiler, the guard | about 600 | Sonnet-class | master; not on master (checked 5 December 2026) | 362b1, 362a2, 360c1, row 697 (#1798) |
+| 362b3 | the ring, carry and check layers of the proof | 300 to 500 | **January 2027, full strength; not a gate before then** (E1, 11.9) | master; not on master (checked 5 December 2026) | 362b1; nothing waits on it |
+| 362c | the runner's readings, predictions scored, the row closed | under 100 and results | Sonnet-class | master; not on master (checked 5 December 2026) | 362b2 |
 
 The order: the node before its caller, so that each pull request is green alone; the shortcut
 before the checked product, because it moves the census mark and two benchmark shapes with no

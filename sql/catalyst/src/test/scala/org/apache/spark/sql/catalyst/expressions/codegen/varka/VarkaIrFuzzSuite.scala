@@ -220,8 +220,9 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
 
   /**
    * The options only a shape over a decimal column can be changed by (VARKA-348, VARKA-347), in
-   * table order: `decimalAbsLanewise`, read by the long-lane `abs` of a decimal's value, and the
-   * decimal load's forms, `decimalLoad` and `decimalCheckShuffleFree`. The general draws leave
+   * table order: `decimalAbsLanewise`, read by the long-lane `abs` of a decimal's value, the
+   * decimal load's forms, `decimalLoad` and `decimalCheckShuffleFree`, and the int arm's
+   * `decimalIntLane`. The general draws leave
    * them out, since none of their shapes holds a decimal column, so the decimal value draw draws
    * them after the rest: the first from the case's stream, as the committed seeds recorded it,
    * and each later one from a stream of its own (`decimalColumnOwnStream`), so that adding one
@@ -454,13 +455,14 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
   private def drawLong(iteration: Int, drawSeed: Long = longSeed,
       base: VarkaEmitOptions = VarkaMatrix.base, nulling: Boolean = false,
       decimal: Boolean = false, unsigned: Boolean = false,
-      wideProducts: Boolean = false): VarkaFuzzCase = {
+      wideProducts: Boolean = false, scaleDowns: Boolean = false): VarkaFuzzCase = {
     val rnd = VarkaIrGrammar.shapeRandom(drawSeed, iteration)
     val drawn =
       if (decimal) VarkaIrGrammar.drawDecimalShape(rnd)
       else if (nulling) VarkaIrGrammar.drawNullingLongShape(rnd)
       else if (unsigned) VarkaIrGrammar.drawUnsignedLongShape(rnd)
       else if (wideProducts) VarkaIrGrammar.drawWideProductShape(rnd)
+      else if (scaleDowns) VarkaIrGrammar.drawScaleDownShape(rnd)
       else VarkaIrGrammar.drawLongShape(rnd)
     VarkaLaneFuzz.drawCase(drawSeed, iteration, rnd, drawn,
       VarkaLaneFuzz.LaneSource.longLane(edgeOneIn), valueStream(drawSeed, iteration), { r =>
@@ -1281,7 +1283,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       "InterleaveDecimal" - "CanonicalFloat" -
       "HashStep" - "CanonicalBits" - "ConvertLane" - "CrossLane" - "ReinterpretLane" -
       "MathBinary" - "MathFinish" -
-      "WideMul" - "WordConst" - // their own long draw (VARKA-360)
+      "WideMul" - "WordConst" - // their own long draws (VARKA-360)
+      "ScaleDown" - // the scale-down's own draw (VARKA-363)
       "PairMul" // in the wide products' draw (VARKA-362a)
     assert(missing.isEmpty,
       s"the generator never built: ${missing.toSeq.sorted.mkString(", ")} - add an arm, or " +
@@ -1301,6 +1304,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     "BoolCompare", "CondIf", "BoolNullSafeEq", "CondValue", "BoolOutput", "WidenDecimal",
     "NullValue", "InterleaveDecimal",
     "WideMul", "WordConst", // the wide products' own draw (VARKA-360)
+    "ScaleDown", // the scale-down's own draw (VARKA-363)
     "PairMul") // in the wide products' draw (VARKA-362a)
 
   test("the long-lane generator reaches every node type that admits 64-bit lanes") {
@@ -2232,7 +2236,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     // sequence for a node none of their shapes holds; or left out of the decimal value draw, so
     // its lanewise arm is never fuzzed.
     assert(decimalColumnOptions.map(_.name) ===
-      Seq("decimalAbsLanewise", "decimalLoad", "decimalCheckShuffleFree"))
+      Seq("decimalAbsLanewise", "decimalLoad", "decimalCheckShuffleFree", "decimalIntLane"))
     val arms = (0 until 64).map(k => drawDecimalValue(k, VarkaIrGrammar.DECIMAL_VALUE_FUZZ_SEED)
       .options.decimalAbsLanewise()).toSet
     assert(arms === Set(true, false))
@@ -2446,23 +2450,58 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     val ks = only.map(Seq(_)).getOrElse(0 until iterations)
     var products = 0
     var pairProducts = 0
+    var columnSumsCompared = 0
     var constants = 0
     for (k <- ks) {
-      val c = drawLong(k, wideProductSeed, wideProducts = true)
+      // Form C's top word is 22 deep, so every emitting option set pins the long lane's cap of
+      // 64, the byte budget and cse, as a PairMul shape's kernel test does (VARKA-362.md 11.6).
+      // The draw's own option stream re-draws those three, so they are set again over it.
+      val drawn = drawLong(k, wideProductSeed, base = VarkaDecimalPairSuite.DEEP,
+        wideProducts = true)
+      val c = drawn.withOptions(drawn.options
+        .withMaxChainDepth(VarkaDecimalPairSuite.DEEP.maxChainDepth())
+        .withMethodByteBudget(VarkaDecimalPairSuite.DEEP.methodByteBudget())
+        .withCse(VarkaDecimalPairSuite.DEEP.cse()))
       val text = c.roots.asScala.map(r => VarkaVectorIR.canonical(r)).mkString
       if (text.contains("(wmul:")) products += 1
       if (text.contains("(pmul")) pairProducts += 1
       if (text.contains("wconst:")) constants += 1
-      runChecked(c)
+      val compared = runChecked(c)
+      if (compared && text.contains("(pmul4:")) columnSumsCompared += 1
     }
     if (only.isEmpty) {
-      assert(products > 0 && pairProducts > 0 && constants > 0,
-        s"drew $products products, $pairProducts pair products and $constants constants")
+      assert(products > 0 && pairProducts > 0 && columnSumsCompared > 0 && constants > 0,
+        s"drew $products products, $pairProducts pair products and $constants constants, and " +
+          s"compared $columnSumsCompared column sums")
       val committed = (0 until 200).map(k => drawLong(k)).flatMap(_.roots.asScala)
         .map(r => VarkaVectorIR.canonical(r))
       assert(!committed.exists(t => t.contains("(wmul:") || t.contains("(pmul") ||
         t.contains("wconst:")),
         "the committed long draw reaches a wide product or a word constant")
+    }
+    reportSkipped()
+  }
+
+  // The scale-down (VARKA-363): its own draw at the long lane, under the long lane's cap of 64
+  // (VARKA-697) so a network past the 16-deep budget still emits, run against the reference
+  // evaluator's BigInteger division; the committed draws hold none.
+  private val scaleDownSeed = sys.props.get("varka.fuzz.seed").map(_.toLong)
+    .getOrElse(VarkaIrGrammar.SCALE_DOWN_FUZZ_SEED)
+
+  test(s"random long-lane IR trees with scale-downs match the reference evaluator " +
+      s"(seed $scaleDownSeed, $iterations iterations)") {
+    val ks = only.map(Seq(_)).getOrElse(0 until iterations)
+    val deep = VarkaMatrix.base.withMaxChainDepth(VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH)
+    var scaledDown = 0
+    for (k <- ks) {
+      val c = drawLong(k, scaleDownSeed, base = deep, scaleDowns = true)
+      if (c.roots.asScala.exists(r => VarkaVectorIR.canonical(r).contains("(sdown"))) {
+        scaledDown += 1
+      }
+      runChecked(c)
+    }
+    if (only.isEmpty) {
+      assert(scaledDown > 0, "the scale-down draw drew no scale-down")
     }
     reportSkipped()
   }

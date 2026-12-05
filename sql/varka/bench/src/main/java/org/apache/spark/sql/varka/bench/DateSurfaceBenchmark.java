@@ -789,6 +789,10 @@ public final class DateSurfaceBenchmark {
   private static final Pattern RESIDUAL_ABOVE = Pattern.compile(
       "^[\\s+:|-]*(?:\\*\\(\\d+\\) )?(?:Filter |Project \\[[^\\]]+\\])");
 
+  /** Spark's result projection straight above a fused count: see {@link #classifyPlan}. */
+  private static final Pattern RESULT_PROJECT = Pattern.compile(
+      "^[\\s+:|-]*(?:\\*\\(\\d+\\) )?Project \\[");
+
   /**
    * {@code PLAIN} when no Varka node planned; {@code PARTIAL} when one did but a row-engine
    * {@code Filter} or a non-empty {@code Project} sits above it, which is what the laptop's
@@ -798,6 +802,10 @@ public final class DateSurfaceBenchmark {
    * Janino {@code Project}); {@code FUSED} otherwise. An empty {@code Project} above a counted
    * filter is the aggregate's and is not residual. The plan text alone said "Varka" in all
    * three cases, which is why a boolean was not enough.
+   *
+   * <p>A fused count in {@code Complete} mode carries Spark's result projection of the one row
+   * it emits, {@code Project [count(1)#12L AS count(1)#5L]}, straight above it; no row of the
+   * filter crosses to that projection, so it is not residual either.
    */
   static Fusion classifyPlan(String explain) {
     return classifyPlan(explain, VARKA_NODE);
@@ -816,8 +824,12 @@ public final class DateSurfaceBenchmark {
     if (varkaAt < 0) {
       return Fusion.PLAIN;
     }
+    // The projection straight above a count node is the count's own result projection, over the
+    // one row the node emits; no row of the filter crosses to it.
+    boolean count = lines[varkaAt].contains("VarkaFilterCount");
     for (int i = 0; i < varkaAt; i++) {
-      if (RESIDUAL_ABOVE.matcher(lines[i]).find()) {
+      boolean result = count && i == varkaAt - 1 && RESULT_PROJECT.matcher(lines[i]).find();
+      if (!result && RESIDUAL_ABOVE.matcher(lines[i]).find()) {
         return Fusion.PARTIAL;
       }
     }

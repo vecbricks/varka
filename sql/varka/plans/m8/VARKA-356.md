@@ -864,9 +864,9 @@ and master lacks stay owed here: `atan2` (356)". Nine of the row's ten functions
 
 | part | what | counted lines | builder | waits on |
 | :--- | :--- | ---: | :--- | :--- |
-| 356a2 | `atan2` as `Math.atan2(y + 0.0, x + 0.0)` over the two-operand call node | about 200 (the sum of 12.5's steps; 300 before the sheet sweep of 28 November 2026) | Sonnet-class | 358a2 of `VARKA-358.md`, which adds `MathBinary` |
-| 356c | the exact suite on the Arm runner | about 25 | Sonnet-class | 356a2 |
-| 356b | `asin`, `acos` and `atan` call `Math`, as Spark's code does | about 40 | Sonnet-class | nothing: it starts from master, built by the default of 12.7, question 1 |
+| 356a2 | `atan2` as `Math.atan2(y + 0.0, x + 0.0)` over the two-operand call node. *Merged as #1920 (`33ffd0828c5`).* | about 200 (the sum of 12.5's steps; 300 before the sheet sweep of 28 November 2026) | Sonnet-class | 358a2 of `VARKA-358.md`, which adds `MathBinary` |
+| 356c | the exact suite on the Arm runner. *Not on master (checked 5 December 2026).* | about 25 | Sonnet-class | 356a2 |
+| 356b | `asin`, `acos` and `atan` call `Math`, as Spark's code does. *Merged as #1903 (`7691453ec63`).* | about 40 | Sonnet-class | nothing: it starts from master, built by the default of 12.7, question 1 |
 
 The runner measurement of `atan2`'s section is part 358r of `VARKA-358.md`.
 
@@ -1165,7 +1165,7 @@ runner measurement, part 358r of `VARKA-358.md`; moved to `m10/SCOPE.md` item 14
 the lead writes "merged as #<n>" in place of "PR #<n> open" at the merge. 356c writes here the test
 counts its oracle asks for. 356b writes here which shapes' bytes moved.
 
-**356b** (*30 November 2026*), built on `varka-356b-math-calls`, PR #1903 open, by the default of
+**356b** (*30 November 2026*), built on `varka-356b-math-calls`, merged as #1903 (`7691453ec63`), by the default of
 12.7, question 1. `ASIN`, `ACOS` and `ATAN` name `java/lang/Math`; the three coverage rows and the
 three census notes read "exact: a per-lane Math.<fn> call, as Spark's code makes" with
 `exactForms(2)`. The bytes that moved in `emitted_bytes.json`: the coverage shapes `asin(x)`,

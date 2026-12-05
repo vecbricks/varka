@@ -18,6 +18,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.math.BigInteger;
+import java.util.Set;
 
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DecimalType;
@@ -75,5 +76,17 @@ public final class VarkaDecimalConformanceSuite extends VarkaTypeConformance {
   @Override
   protected BigInteger[] decimalSlots() {
     return VALUES;
+  }
+
+  /**
+   * The product's forms decline at this suite's type even as the census marks {@code dec} fused
+   * in part for them: two {@code DECIMAL(30, 4)} operands make an exact product of 61 digits,
+   * capped at 38 with the scale cut, which is rows 362 and 363's (VARKA-361.md 11.3, decision 1
+   * keeps the scale). 361a's widening product fuses two 64-bit operands with the scale kept, and
+   * this fixture is not that pair.
+   */
+  @Override
+  protected Set<String> declinesInPart() {
+    return Set.of("*", "try_multiply");
   }
 }

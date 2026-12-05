@@ -35,7 +35,9 @@ import java.util.List;
 import scala.runtime.BoxedUnit;
 
 import org.apache.arrow.memory.BufferAllocator;
+import org.apache.arrow.vector.BigIntVector;
 import org.apache.arrow.vector.DecimalVector;
+import org.apache.arrow.vector.FieldVector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -58,6 +60,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.internal.SQLConf;
+import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
 import org.apache.spark.sql.util.ArrowUtils;
@@ -94,7 +97,7 @@ public final class VarkaDecimalPairSuite {
       .withCse(VarkaEmitOptions.DEFAULTS.cse());
 
   /** A row of the two columns: each one's unscaled value, or null. */
-  private record Row(BigInteger a, BigInteger b) { }
+  record Row(BigInteger a, BigInteger b) { }
 
   private static BigInteger bound(DecimalType t) {
     return BigInteger.TEN.pow(t.precision()).subtract(BigInteger.ONE);
@@ -116,15 +119,56 @@ public final class VarkaDecimalPairSuite {
     return List.copyOf(held);
   }
 
+  /**
+   * The edges of a {@code BIGINT} rescaled by {@code 10^k} for every {@code k} from 1 to 18: the
+   * long's bounds, zero and one each way, the word halves, and each side of {@code 2^63 / 10^k}
+   * and {@code 2^64 / 10^k} in both signs, where the product leaves the long and where its low
+   * word wraps, so that both words of the 128-bit product carry bits.
+   */
+  private static List<BigInteger> longEdges() {
+    var held = new LinkedHashSet<BigInteger>();
+    for (long v : new long[] {0L, 1L, -1L, Long.MIN_VALUE, Long.MIN_VALUE + 1, Long.MAX_VALUE,
+        Long.MAX_VALUE - 1, 1L << 32, -(1L << 32), (1L << 32) - 1}) {
+      held.add(BigInteger.valueOf(v));
+    }
+    for (int k = 1; k <= 18; k++) {
+      BigInteger c = BigInteger.TEN.pow(k);
+      for (BigInteger edge : List.of(TWO_63.divide(c), TWO_64.divide(c))) {
+        for (BigInteger v : List.of(edge, edge.add(BigInteger.ONE))) {
+          held.add(v);
+          held.add(v.negate());
+        }
+      }
+    }
+    return List.copyOf(held);
+  }
+
+  /** The edges of a column of type {@code t}: a decimal's, or a {@code BIGINT}'s. */
+  static List<BigInteger> edges(DataType t) {
+    return t instanceof DecimalType d ? edges(d) : longEdges();
+  }
+
+  /** The largest magnitude a column of type {@code t} holds. */
+  static BigInteger bound(DataType t) {
+    return t instanceof DecimalType d ? bound(d) : TWO_63;
+  }
+
+  /** The largest value a column of {@code t} holds at its own sign: a long column's 2^63
+   *  magnitude lives only at Long.MIN_VALUE, so a value placed in either sign is at most
+   *  Long.MAX_VALUE. */
+  private static BigInteger representable(DataType t) {
+    return t instanceof DecimalType d ? bound(d) : BigInteger.valueOf(Long.MAX_VALUE);
+  }
+
   /** Every ordered pair of the two types' edges, then every null pattern beside a few. */
-  private static List<Row> rows(DecimalType ta, DecimalType tb) {
+  static List<Row> rows(DataType ta, DecimalType tb) {
     var rows = new ArrayList<Row>();
     for (BigInteger a : edges(ta)) {
       for (BigInteger b : edges(tb)) {
         rows.add(new Row(a, b));
       }
     }
-    BigInteger both = bound(ta).min(bound(tb));
+    BigInteger both = representable(ta).min(representable(tb));
     for (BigInteger v : List.of(BigInteger.ZERO, both, both.negate())) {
       rows.add(new Row(null, v));
       rows.add(new Row(v, null));
@@ -137,8 +181,32 @@ public final class VarkaDecimalPairSuite {
    * {@link #rows} without a null, so that a kernel's null-free (dense) body meets the edges too:
    * every batch of {@link #rows} holds nulls, and takes the masked body.
    */
-  private static List<Row> denseRows(DecimalType ta, DecimalType tb) {
-    return rows(ta, tb).stream().filter(r -> r.a() != null && r.b() != null).toList();
+  private static List<Row> dense(List<Row> rows) {
+    return rows.stream().filter(r -> r.a() != null && r.b() != null).toList();
+  }
+
+  /** The column {@code a} of {@code BIGINT}: each row's long, eight bytes a slot. */
+  private static BigIntVector longVector(String name, List<Row> rows, boolean left,
+      BufferAllocator allocator) {
+    var v = new BigIntVector(name, allocator);
+    v.allocateNew(rows.size());
+    for (int i = 0; i < rows.size(); i++) {
+      BigInteger u = left ? rows.get(i).a() : rows.get(i).b();
+      if (u == null) {
+        v.setNull(i);
+      } else {
+        v.set(i, u.longValueExact());
+      }
+    }
+    v.setValueCount(rows.size());
+    return v;
+  }
+
+  /** The Arrow vector of column {@code a} ({@code left}) or {@code b}, of type {@code type}. */
+  private static FieldVector column(String name, List<Row> rows, boolean left, DataType type,
+      BufferAllocator allocator) {
+    return type instanceof DecimalType d ? vector(name, rows, left, d, allocator)
+        : longVector(name, rows, left, allocator);
   }
 
   private static DecimalVector vector(String name, List<Row> rows, boolean left,
@@ -160,16 +228,20 @@ public final class VarkaDecimalPairSuite {
     return v;
   }
 
-  private static Decimal decimal(BigInteger unscaled, DecimalType t) {
-    return unscaled == null ? null
-        : Decimal.apply(new BigDecimal(unscaled, t.scale()), t.precision(), t.scale());
+  private static Object value(BigInteger unscaled, DataType t) {
+    if (unscaled == null) {
+      return null;
+    }
+    return t instanceof DecimalType d
+        ? Decimal.apply(new BigDecimal(unscaled, d.scale()), d.precision(), d.scale())
+        : (Object) unscaled.longValueExact();
   }
 
   /**
    * Runs {@code compiled}'s one condition as its one or zero over the columns {@code a} and
    * {@code b} at {@code lanes}, and returns per row 1, 0, or null where it is unknown.
    */
-  private static Long[] answers(CompiledVarkaPredicate compiled, List<Row> rows, DecimalType ta,
+  private static Long[] answers(CompiledVarkaPredicate compiled, List<Row> rows, DataType ta,
       DecimalType tb, VarkaEmitOptions options, int lanes) {
     var got = new Long[rows.size()];
     int status = runCondition(compiled, rows, ta, tb, options, lanes, got);
@@ -182,7 +254,7 @@ public final class VarkaDecimalPairSuite {
    * row's 1, 0 or null, and returns the kernel's status.
    */
   private static int runCondition(CompiledVarkaPredicate compiled, List<Row> rows,
-      DecimalType ta, DecimalType tb, VarkaEmitOptions options, int lanes, Long[] got) {
+      DataType ta, DecimalType tb, VarkaEmitOptions options, int lanes, Long[] got) {
     var fused = compiled.fused();
     assertEquals(1, fused.outputs().size());
     long[] lits = new long[fused.longLiterals().size()];
@@ -198,20 +270,20 @@ public final class VarkaDecimalPairSuite {
     int inputs = ordinals.size();
     try (BufferAllocator allocator =
         ArrowUtils.rootAllocator().newChildAllocator("varka-decimal-pair", 0, Long.MAX_VALUE);
-        DecimalVector va = vector("a", rows, true, ta, allocator);
-        DecimalVector vb = vector("b", rows, false, tb, allocator);
+        FieldVector va = column("a", rows, true, ta, allocator);
+        FieldVector vb = column("b", rows, false, tb, allocator);
         var arena = Arena.ofConfined()) {
-      DecimalVector[] byOrdinal = {va, vb};
+      FieldVector[] byOrdinal = {va, vb};
       long[] srcData = new long[inputs];
       long[] srcValidity = new long[inputs];
       int[] nullCounts = new int[inputs];
       long[] inStride = new long[inputs];
       for (int i = 0; i < inputs; i++) {
-        DecimalVector v = byOrdinal[ordinals.get(i)];
+        FieldVector v = byOrdinal[ordinals.get(i)];
         srcData[i] = v.getDataBuffer().memoryAddress();
         nullCounts[i] = v.getNullCount();
         srcValidity[i] = nullCounts[i] == length ? 0L : v.getValidityBuffer().memoryAddress();
-        inStride[i] = 16L;
+        inStride[i] = v instanceof BigIntVector ? 8L : 16L;
       }
       long wordBytes = ((length + 63) / 64) * 8L;
       MemorySegment out = arena.allocate(length * 8L, 64);
@@ -238,11 +310,21 @@ public final class VarkaDecimalPairSuite {
    * expression, its {@code nullif} and {@code nullifzero} replaced, as they have no evaluation of
    * their own.
    */
-  private static void check(String sql, DecimalType ta, DecimalType tb) {
+  static void check(String sql, DataType ta, DecimalType tb) {
     check(sql, ta, tb, VarkaMatrixRuns.BASE);
   }
 
-  private static void check(String sql, DecimalType ta, DecimalType tb,
+  private static void check(String sql, DataType ta, DecimalType tb, VarkaEmitOptions options) {
+    check(sql, ta, tb, rows(ta, tb), options);
+  }
+
+  /** {@link #check(String, DataType, DecimalType)} over {@code rows} instead of the edges'. */
+  static void check(String sql, DataType ta, DecimalType tb, List<Row> rows) {
+    check(sql, ta, tb, rows, VarkaMatrixRuns.BASE);
+  }
+
+  /** The same over {@code rows}, kernels emitted under {@code options}. */
+  static void check(String sql, DataType ta, DecimalType tb, List<Row> rows,
       VarkaEmitOptions options) {
     List<Attribute> columns =
         List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
@@ -254,19 +336,19 @@ public final class VarkaDecimalPairSuite {
                 VarkaAdmission.NO_HOST_REFUSAL)));
     assertTrue(compiled.residualConjuncts().isEmpty(), () -> sql + " leaves a residual");
     Expression bound = VarkaSqlResolve.bind(VarkaSqlResolve.replaced(e), seq(columns));
-    for (List<Row> rows : List.of(rows(ta, tb), denseRows(ta, tb))) {
-      checkRows(sql, compiled, bound, rows, ta, tb, options);
+    for (List<Row> each : List.of(rows, dense(rows))) {
+      checkRows(sql, compiled, bound, each, ta, tb, options);
     }
   }
 
   private static void checkRows(String sql, CompiledVarkaPredicate compiled, Expression bound,
-      List<Row> rows, DecimalType ta, DecimalType tb, VarkaEmitOptions options) {
+      List<Row> rows, DataType ta, DecimalType tb, VarkaEmitOptions options) {
     for (int lanes : WIDTHS) {
       Long[] got = answers(compiled, rows, ta, tb, options, lanes);
       for (int i = 0; i < rows.size(); i++) {
         Row r = rows.get(i);
-        Object spark = bound.eval(new GenericInternalRow(new Object[] {decimal(r.a(), ta),
-            decimal(r.b(), tb)}));
+        Object spark = bound.eval(new GenericInternalRow(new Object[] {value(r.a(), ta),
+            value(r.b(), tb)}));
         Long want = spark == null ? null : ((Boolean) spark ? 1L : 0L);
         int row = i;
         assertEquals(want, got[i], () -> sql + " over " + ta.simpleString() + ", "
@@ -295,7 +377,7 @@ public final class VarkaDecimalPairSuite {
     var raised = new ArrayList<Row>();
     for (Row r : rows(ta, tb)) {
       try {
-        bound.eval(new GenericInternalRow(new Object[] {decimal(r.a(), ta), decimal(r.b(), tb)}));
+        bound.eval(new GenericInternalRow(new Object[] {value(r.a(), ta), value(r.b(), tb)}));
         answered.add(r);
       } catch (SparkArithmeticException overflow) {
         raised.add(r);
@@ -463,7 +545,7 @@ public final class VarkaDecimalPairSuite {
    * at {@code lanes}, emitted under {@code options}, and returns per row the unscaled value its
    * sixteen-byte slot holds, or null where the output's validity is clear.
    */
-  private static BigInteger[] stored(CompiledVarkaProjection p, List<Row> rows, DecimalType ta,
+  private static BigInteger[] stored(CompiledVarkaProjection p, List<Row> rows, DataType ta,
       DecimalType tb, VarkaEmitOptions options, int lanes) {
     var got = new BigInteger[rows.size()];
     int status = run(p, rows, ta, tb, options, lanes, got);
@@ -476,7 +558,7 @@ public final class VarkaDecimalPairSuite {
    * emitted under {@code options}, fills {@code got} with each row's unscaled value or null, and
    * returns the kernel's status.
    */
-  private static int run(CompiledVarkaProjection p, List<Row> rows, DecimalType ta,
+  private static int run(CompiledVarkaProjection p, List<Row> rows, DataType ta,
       DecimalType tb, VarkaEmitOptions options, int lanes, BigInteger[] got) {
     assertEquals(1, p.outputs().size());
     VarkaVectorIR root = p.outputs().get(0);
@@ -496,20 +578,20 @@ public final class VarkaDecimalPairSuite {
     try (BufferAllocator allocator =
         ArrowUtils.rootAllocator().newChildAllocator("varka-decimal-pair-store", 0,
             Long.MAX_VALUE);
-        DecimalVector va = vector("a", rows, true, ta, allocator);
-        DecimalVector vb = vector("b", rows, false, tb, allocator);
+        FieldVector va = column("a", rows, true, ta, allocator);
+        FieldVector vb = column("b", rows, false, tb, allocator);
         var arena = Arena.ofConfined()) {
-      DecimalVector[] byOrdinal = {va, vb};
+      FieldVector[] byOrdinal = {va, vb};
       long[] srcData = new long[inputs];
       long[] srcValidity = new long[inputs];
       int[] nullCounts = new int[inputs];
       long[] inStride = new long[inputs];
       for (int i = 0; i < inputs; i++) {
-        DecimalVector v = byOrdinal[ordinals.get(i)];
+        FieldVector v = byOrdinal[ordinals.get(i)];
         srcData[i] = v.getDataBuffer().memoryAddress();
         nullCounts[i] = v.getNullCount();
         srcValidity[i] = nullCounts[i] == length ? 0L : v.getValidityBuffer().memoryAddress();
-        inStride[i] = 16L;
+        inStride[i] = v instanceof BigIntVector ? 8L : 16L;
       }
       long wordBytes = ((length + 63) / 64) * 8L;
       MemorySegment out = arena.allocate(length * 16L, 64);
@@ -537,12 +619,11 @@ public final class VarkaDecimalPairSuite {
    * every width, and holds each row's slot to Spark's evaluation of the same expression, read as
    * its unscaled value at the output's scale.
    */
-  private static void checkStored(String sql, DecimalType ta, DecimalType tb) {
+  static void checkStored(String sql, DataType ta, DecimalType tb) {
     checkStored(sql, ta, tb, VarkaMatrixRuns.BASE);
   }
 
-  private static void checkStored(String sql, DecimalType ta, DecimalType tb,
-      VarkaEmitOptions options) {
+  static void checkStored(String sql, DataType ta, DecimalType tb, VarkaEmitOptions options) {
     List<Attribute> columns =
         List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
     Expression e = VarkaSqlResolve.parse(sql, seq(columns));
@@ -553,20 +634,21 @@ public final class VarkaDecimalPairSuite {
         CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns), options)
         .orElseThrow(() -> new AssertionError(sql + " does not fuse as an output"));
     Expression bound = VarkaSqlResolve.bind(VarkaSqlResolve.replaced(e), seq(columns));
-    for (List<Row> rows : List.of(rows(ta, tb), denseRows(ta, tb))) {
+    List<Row> all = rows(ta, tb);
+    for (List<Row> rows : List.of(all, dense(all))) {
       checkStoredRows(sql, p, bound, type, rows, ta, tb, options);
     }
   }
 
   private static void checkStoredRows(String sql, CompiledVarkaProjection p, Expression bound,
-      DecimalType type, List<Row> rows, DecimalType ta, DecimalType tb,
+      DecimalType type, List<Row> rows, DataType ta, DecimalType tb,
       VarkaEmitOptions options) {
     for (int lanes : WIDTHS) {
       BigInteger[] got = stored(p, rows, ta, tb, options, lanes);
       for (int i = 0; i < rows.size(); i++) {
         Row r = rows.get(i);
-        Object spark = bound.eval(new GenericInternalRow(new Object[] {decimal(r.a(), ta),
-            decimal(r.b(), tb)}));
+        Object spark = bound.eval(new GenericInternalRow(new Object[] {value(r.a(), ta),
+            value(r.b(), tb)}));
         BigInteger want = spark == null ? null
             : ((Decimal) spark).toJavaBigDecimal().setScale(type.scale()).unscaledValue();
         int row = i;
@@ -604,7 +686,7 @@ public final class VarkaDecimalPairSuite {
       for (Row r : given == null ? rows(ta, tb) : given) {
         try {
           bound.eval(new GenericInternalRow(
-              new Object[] {decimal(r.a(), ta), decimal(r.b(), tb)}));
+              new Object[] {value(r.a(), ta), value(r.b(), tb)}));
           answered.add(r);
         } catch (SparkArithmeticException overflow) {
           raised.add(r);
@@ -701,7 +783,7 @@ public final class VarkaDecimalPairSuite {
   }
 
   /** Runs {@code body} with {@code spark.sql.ansi.enabled} set to {@code ansi}. */
-  private static void inMode(boolean ansi, Runnable body) {
+  static void inMode(boolean ansi, Runnable body) {
     withConf(SQLConf.ANSI_ENABLED().key(), Boolean.toString(ansi), body);
   }
 
@@ -1217,16 +1299,26 @@ public final class VarkaDecimalPairSuite {
   }
 
   /** The decline reason of the one conjunct {@code sql} over {@code a}, {@code b}, or "fused". */
-  private static String decline(String sql, DecimalType ta, DecimalType tb) {
+  static String decline(String sql, DataType ta, DecimalType tb) {
+    return decline(sql, ta, tb, VarkaMatrixRuns.BASE);
+  }
+
+  /** {@link #decline(String, DataType, DecimalType)} under {@code options}. */
+  static String decline(String sql, DataType ta, DecimalType tb, VarkaEmitOptions options) {
     List<Attribute> columns =
         List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
-    return decline(VarkaSqlResolve.parse(sql, seq(columns)), columns);
+    return decline(VarkaSqlResolve.parse(sql, seq(columns)), columns, options);
   }
 
   /** The decline reason of the one conjunct {@code e} over {@code columns}, or "fused". */
   private static String decline(Expression e, List<Attribute> columns) {
+    return decline(e, columns, VarkaMatrixRuns.BASE);
+  }
+
+  private static String decline(Expression e, List<Attribute> columns,
+      VarkaEmitOptions options) {
     List<VarkaConjunctSpec> specs = VarkaExpressionCompiler.explainPredicate(e, seq(columns),
-        VarkaMatrixRuns.BASE, VarkaAdmission.NO_HOST_REFUSAL);
+        options, VarkaAdmission.NO_HOST_REFUSAL);
     assertEquals(1, specs.size(), () -> e.toString());
     return specs.get(0).decline().map(d -> d.reason()).orElse("fused");
   }

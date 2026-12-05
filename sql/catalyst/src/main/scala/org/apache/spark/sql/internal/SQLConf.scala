@@ -3626,8 +3626,9 @@ object SQLConf {
         " LEGACY forms stay fused. The day-time interval forms measured slower there decline" +
         " too: the checked sum, difference, abs and product, the quotient by a literal whose" +
         " reciprocal's denominator is not a power of two (dt / 24, dt / 1.5), and" +
-        " make_timestamp_ntz over a date that is not a literal. A test that checks two-lane" +
-        " kernels' answers sets it false.")
+        " make_timestamp_ntz over a date that is not a literal; a TIMESTAMP_NTZ cast to a TIME" +
+        " below microsecond precision declines too. A test that checks two-lane kernels'" +
+        " answers sets it false.")
       .version("5.0.0")
       // A planning choice of which conjuncts fuse: it never changes an answer or what a view
       // body resolves to.
@@ -3649,6 +3650,22 @@ object SQLConf {
     .withBindingPolicy(ConfigBindingPolicy.NOT_APPLICABLE)
     .booleanConf
     .createWithDefault(true)
+
+  val VARKA_FUSED_COUNT_ENABLED = buildConf("spark.sql.codegen.varka.fusedCount.enabled")
+    .internal()
+    .doc("When true, an ungrouped count(*) directly over a filter Varka fuses whole takes" +
+      " each batch's count from the filter kernel's selection bitmap, in a" +
+      " VarkaFilterCount node in place of the partial aggregate, or of the one aggregate" +
+      " Spark merges the two phases into over a single partition, and no selected row is" +
+      " converted for an aggregate to count. A" +
+      " count of a nullable column, a DISTINCT, a grouping, a second aggregate, a filter" +
+      " with a residual conjunct and a count over a bare scan plan as they do with it false.")
+    .version("5.0.0")
+    // Chooses which of two equal-answer plans counts the rows; nothing a view body
+    // resolves to.
+    .withBindingPolicy(ConfigBindingPolicy.NOT_APPLICABLE)
+    .booleanConf
+    .createWithDefault(false)
 
   // The kill switch of one Varka expression family (VARKA-318), one entry per VarkaFamily: false
   // keeps every expression the family covers on Spark's row engine while the rest of a projection
@@ -10717,6 +10734,8 @@ class SQLConf extends Serializable with Logging with SqlApiConf {
   def varkaDeclineTwoLaneConditions: Option[Boolean] = getConf(VARKA_DECLINE_TWO_LANE_CONDITIONS)
 
   def varkaWarmupEnabled: Boolean = getConf(VARKA_WARMUP_ENABLED)
+
+  def varkaFusedCountEnabled: Boolean = getConf(VARKA_FUSED_COUNT_ENABLED)
 
   /** Whether this session leaves the Varka expression family `family` on (VARKA-318). */
   def varkaFamilyEnabled(family: VarkaFamily): Boolean = getConf(VARKA_FAMILY_SWITCHES(family))

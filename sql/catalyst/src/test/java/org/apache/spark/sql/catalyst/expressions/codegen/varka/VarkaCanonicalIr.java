@@ -272,13 +272,28 @@ public final class VarkaCanonicalIr {
         yield new VarkaVectorIR.WideMul(node(), node(),
             parts[1].equals("lo") ? VarkaVectorIR.Word.LOW : VarkaVectorIR.Word.HIGH, oneLimb);
       }
-      case "pmul2" -> {
+      case "sdown2", "sdown4" -> {
+        if (parts.length != 5 || !parts[4].startsWith("r")) {
+          throw new IllegalArgumentException("a scale-down is sdown<words>:<k>:<round>:<word>"
+              + ":r<rung>, not '" + head + "'");
+        }
+        int words = parts[0].equals("sdown2") ? 2 : 4;
+        var magnitude = new ArrayList<VarkaVectorIR>(words);
+        for (int i = 0; i < words; i++) {
+          magnitude.add(node());
+        }
+        yield new ScaleDown(magnitude, Integer.parseInt(parts[1]),
+            VarkaDecimalScale.BOUNDS.get(Integer.parseInt(parts[4].substring(1))),
+            ScaleRound.valueOf(parts[2]), Integer.parseInt(parts[3]));
+      }
+      case "pmul2", "pmul4" -> {
         boolean rightLong = parts.length == 3 && parts[2].equals("l");
         if (!(parts.length == 2 || rightLong)) {
-          throw new IllegalArgumentException("a pair product is pmul2:<word>, then :l for a "
-              + "long right, not '" + head + "'");
+          throw new IllegalArgumentException("a pair product is pmul<words>:<word>, then :l "
+              + "for a long right, not '" + head + "'");
         }
-        yield new VarkaVectorIR.PairMul(node(), node(), node(), node(), 2,
+        int words = parts[0].equals("pmul2") ? 2 : 4;
+        yield new VarkaVectorIR.PairMul(node(), node(), node(), node(), words,
             Integer.parseInt(parts[1]), rightLong);
       }
       case "bitCount" -> new BitCount(node());

@@ -1087,7 +1087,7 @@ there.
 
 ### Part 1b: `[VARKA-651] Count a fused filter's rows where Spark merged the two aggregates`
 
-Branch `varka-651b-count-complete`, from `origin/master` after part 1 has merged. Builder:
+Branch `varka-651b-count-complete` (built as `varka-651b-complete-arm`, PR #1952 open and not merged), from `origin/master` after part 1 has merged. Builder:
 Sonnet-class.
 
 **B0, the premises.**
@@ -1241,7 +1241,7 @@ or the `Partial` arm. No conf that turns Spark's merge rule off outside test 3. 
 
 ### Part 2: `[VARKA-651] Hold the fused count to Spark's answers, and time its arm`
 
-Branch `varka-651c-count-sessions`, from `origin/master` after parts 1 and 1b and row 650's
+Branch `varka-651c-count-sessions` (no branch or pull request exists; part 2 is unbuilt), from `origin/master` after parts 1 and 1b and row 650's
 part 650a have merged.
 
 **B0, the premises.**
@@ -1706,7 +1706,78 @@ transition; match on the final aggregate; look through a projection that has ent
 
 ## 11. Outcome
 
-To be written when the row closes.
+### Part 1, built on `varka-651a-filter-count` and merged as #1933 (`3a8e9b8cb34`)
+
+Part 1 landed the switch `spark.sql.codegen.varka.fusedCount.enabled` (internal, default false,
+`ConfigBindingPolicy.NOT_APPLICABLE`), the node `VarkaFilterCountExec` with its `Partial` and
+`Complete` modes, its per-partition evaluator, the `VarkaColumnarRule.postColumnarTransitions`
+arm that replaces a partial ungrouped `count(*)` over a row filter node, its docs row, and the two
+new suites. The row filter node's `fallbackCondition` and `fusionLines` were widened to
+`private[sql]` so the node can ask them through a row filter node it builds on the fly.
+
+The two admission tests of part 1's step 7 pass on master `66fb475e2fa`, so facts F8 (the partial
+aggregate over an empty projection over the row filter node) and F10/F11 (the merged `Complete`
+aggregate over one partition) hold on this master in both modes.
+
+Tests run (all from the worktree): `VarkaFilterCountExecSuite` 11 succeeded; `VarkaFusedCountSuite`
+3 succeeded (the two admission tests plus the switched-on answer test); `VarkaFilterExecSuite` and
+`VarkaColumnarToRowExecSuite` 51 succeeded; `SQLConfSuite` 42 succeeded (the catalyst module has no
+suite of that name, so its run reported no tests); the registry suites named in the row's brief
+(`VarkaNodePropsSuite`, `VarkaReproductionSuite`, `VarkaSmtNodesSuite`, `VarkaVectorIRSharingSuite`,
+`VarkaEmitCostSuite`, `VarkaEmitterBudgetSuite`, `VarkaLaneTypeSuite`, `VarkaWithChildrenSuite`)
+74 succeeded. The row adds no IR node, so no IR registry entry changed.
+
+**Went differently from the sheet.** The two admission tests' `assert(varkaSpark.conf.getOption(key)
+.isEmpty)` cannot hold for a switch defined with `.createWithDefault(false)`: `RuntimeConfig
+.getOption` reports the default, so it answers `Some("false")`. The assertion now reads
+`assert(varkaSpark.conf.get(key) === "false")`, which is the sheet's intent - the session plans
+with the switch off - and the two tests still assert the same shapes. Part 3a's step 2, which
+replaces that line with `withBothConf(key, "false")`, applies to the line as it now reads.
+
+The first review round returned no correctness finding. Of its nits, the fix round pinned
+`spark.sql.execution.combineAdjacentAggregation` on in the one-partition admission test, added a
+case to the rule test that the count node carries the row filter node's `wholeCondition` and
+`sessionEmit`, added `fusedCount.enabled` to the configuration list of `docs/sql-varka.md`, and
+added `VarkaFilterCountExec.scala` to the two lists of `sql/varka/MAP.md`. Two nits are left to
+the parts the sheet names: teaching `VarkaSharedSessions.isVarkaNode` the count node is part 2's
+step 1, and the `fusedToday` helper is part 2's test input. The configuration row's sentence
+stays as the conf's own doc, describing the partial aggregate it replaces; part 1b extends both.
+
+No generated file moved: the change adds no kernel, no coverage row and no emit option.
+
+### Part 1b, built on `varka-651b-complete-arm`
+
+Part 1b landed the `Complete` arm of `VarkaColumnarRule.postColumnarTransitions`: the match
+`isCompleteCountStar` on the aggregate Spark's `CombineAdjacentAggregation` makes of the two
+phases over one partition (no grouping, a `Some(Nil)` distribution, one `Complete` `count(*)`
+whose result expressions read its one `BIGINT` attribute), and the `ProjectExec` over the node
+that runs the aggregate's result expressions, so the count node stands under Spark's own result
+projection. The object's Scaladoc and the switch's doc say both modes, the docs row takes the
+same sentence, and the surface driver's plan check reads a `VarkaFilterCount` under its result
+projection as `FUSED` and a `HAVING` above that projection as `PARTIAL`.
+
+**Went differently from the sheet.** The `UNMATCHED` list's `count(i)` is not refused on this
+fixture: `i` is non-nullable, so Spark's `NullPropagation` rewrites `count(i)` to `count(1)`, a
+count of rows the node serves, and the test found the node planned. The list uses `count(d)`,
+whose column is nullable. The sheet's no-fuse filter, `pow(i, 2.0D) > 5.0D`, fuses as a predicate
+on this master (the milestone's math ports), so the list uses `md5(cast(i as string)) = 'x'`,
+which no family compiles. Both changes keep the C4 and C6 refusals the list exists to hold.
+
+**The review round.** It found a claim that Scala's `assert` is skipped without `-ea` (not so:
+Scala's `assert` is unconditional, and the node is part 1's code), a request to pin Spark's
+merge-rule default in tests 1, 2 and 4 (not applied: the sheet leaves the rule at its default
+there, and test 3 holds both values), and three nits taken: the switch's doc now says "a count of
+a nullable column", the Complete rule test carries the row filter's `wholeCondition`,
+`sessionEmit` and a narrowing, and the HAVING plan fixture uses one stage id.
+
+Tests run (from the worktree): `VarkaFilterCountExecSuite` 12 succeeded; `VarkaFusedCountSuite`
+8 succeeded, and both suites 20 succeeded with `SPARK_ANSI_SQL_MODE=false`;
+`VarkaFilterCountExecSuite`, `VarkaFilterExecSuite` and `VarkaColumnarToRowExecSuite` together 63
+succeeded; `SQLConfSuite` 42 succeeded (the catalyst module has no suite of that name); the
+surface driver's `./build/mvn -q -f sql/varka/bench/pom.xml test` passed, its `PlanCheckTest` 9
+of 9. `dev/lint-scala` and `dev/lint-java` passed.
+
+No generated file moved: the change adds no kernel, no coverage row and no emit option.
 
 ## 12. Questions for the owner
 

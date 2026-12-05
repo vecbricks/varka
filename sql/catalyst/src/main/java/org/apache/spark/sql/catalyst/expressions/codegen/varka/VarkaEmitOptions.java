@@ -92,7 +92,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *                     {@link VarkaEmitBudget#FUSED_CEILING} for the ladder that set it.
  * @param cse whether shared subtrees are computed once and reused. Results must not change - CSE
  *            is an optimization, never a semantics change - and the emitter suite pins exactly
- *            that; the parity benchmark uses it to price CSE itself.
+ *            that; the parity benchmark uses it to price CSE itself. A widening product's two
+ *            words are one network by construction ({@code Analysis.sharedWords}), so the
+ *            reference arm still shares that network, and only the rest of the tree is
+ *            re-emitted.
  * @param shareChronoPrefix whether two calendar nodes over the same date compute the
  * civil-from-days decomposition once between them rather than once each. Like {@link #cse} it is an
  * optimization and never a
@@ -590,6 +593,11 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        compare. False, the shuffle, is the default; true is the arm kept to be measured
  *        against it. Either declines exactly the batches with a valid slot whose high word is not
  *        its low word's sign.
+ * @param decimalIntLane whether a kernel whose every root is a condition over 64-bit decimal
+ *        columns of up to 9 digits, with no literal, runs on the int lane, each column read by
+ *        its leaf's int arm (VARKA-347 2.3, {@code VarkaDecimalIntArm}): twice the rows a
+ *        register for a wider load. False, the long lane, is the default; true is the arm kept
+ *        to be measured against it. Both answer every row alike.
  * @param mathPortSinh whether the compiler builds {@code sinh} as its fdlibm port,
  *        {@code VarkaMathPort.sinh}: {@code e_sinh.c}'s sequence as ordinary IR nodes inline in
  *        the kernel, rather than a per-lane {@code Math.sinh} call. Both are {@code Math.sinh}'s
@@ -673,6 +681,7 @@ public record VarkaEmitOptions(
     int chainCapLongBits,
     DecimalLoad decimalLoad,
     boolean decimalCheckShuffleFree,
+    boolean decimalIntLane,
     boolean mathPortSinh,
     boolean mathPortCosh,
     boolean mathPortTanh) {
@@ -956,7 +965,7 @@ public record VarkaEmitOptions(
           false, false, false, DecimalStore.REARRANGE, WideConversionForm.XOR_SPLIT, false,
           NarrowConversionForm.ROUND_TO_ODD, false, NarrowGroupStore.MASKED, FloatingFault.NONE,
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
-          false, false, false, false);
+          false, false, false, false, false);
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {
@@ -1103,6 +1112,7 @@ public record VarkaEmitOptions(
       b.chainCapLongBits = chainCapLongBits;
       b.decimalLoad = decimalLoad;
       b.decimalCheckShuffleFree = decimalCheckShuffleFree;
+      b.decimalIntLane = decimalIntLane;
       b.mathPortSinh = mathPortSinh;
       b.mathPortCosh = mathPortCosh;
       b.mathPortTanh = mathPortTanh;
@@ -1175,6 +1185,7 @@ public record VarkaEmitOptions(
     private int chainCapLongBits;
     private DecimalLoad decimalLoad;
     private boolean decimalCheckShuffleFree;
+    private boolean decimalIntLane;
     private boolean mathPortSinh;
     private boolean mathPortCosh;
     private boolean mathPortTanh;
@@ -1502,6 +1513,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder decimalIntLane(boolean intLane) {
+      this.decimalIntLane = intLane;
+      return this;
+    }
+
     public Builder mathPortSinh(boolean port) {
       this.mathPortSinh = port;
       return this;
@@ -1535,7 +1551,7 @@ public record VarkaEmitOptions(
           mathUlpContract,
           narrowGroupStore,
           floatingFault, intervalFault, maxChainDepth, uncountedMainLoop, chainCapLongBits,
-          decimalLoad, decimalCheckShuffleFree, mathPortSinh, mathPortCosh,
+          decimalLoad, decimalCheckShuffleFree, decimalIntLane, mathPortSinh, mathPortCosh,
           mathPortTanh);
     }
   }

@@ -936,13 +936,13 @@ Estimates are the old branch's counted lines adjusted for what 11.5 adds or drop
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 360s | the spike's EPYC 7763 reading committed, the carry rule applied | 60 to 110, and results files | Sonnet-class, after the lead downloads two artifacts | master | #1799 merged |
-| 360b1 | `WordConst`, `WideMul`, `VarkaDecimalLowering` and its hook in the emitter; no SQL shape | 850 to 950 (fix round 3: review 2's count of the old diff, one test moved to 360b1p) | **full strength, before 1 December** | master, files of `varka-360b-widemul` | nothing |
-| 360b1p | the product's proof layer, the planted middle column and 360b1's moved test | 300 to 400 | Sonnet-class | master | 360b1, and the three waiting branches merged (fix round 3) |
-| 360b2 | the rescales up of class U and the infallible rescaling casts | 650 to 800 | Sonnet-class | master, hunks of `varka-360b2-rescale` | 360b1, and the three waiting branches merged |
-| 360c1 | class K at one scale: the `10^38` check, its null or decline, and the chain's overflow helpers | 500 to 650 | **full strength, before 1 December** | master | 360b2 |
-| 360c2 | class K over a rescaled operand: the guard, the planted order, Trino's vectors | 400 to 550 | Sonnet-class | master | 360c1, row 697 |
-| 360d | the measurement against the baseline, the predictions scored, the row closed | 60 to 120, and results files | Sonnet-class, after the lead's dispatch | master | 360c2 |
+| 360s | the spike's EPYC 7763 reading committed, the carry rule applied | 60 to 110, and results files | Sonnet-class, after the lead downloads two artifacts | master, merged as #1926 (`84f4e27f460`) | #1799 merged |
+| 360b1 | `WordConst`, `WideMul`, `VarkaDecimalLowering` and its hook in the emitter; no SQL shape | 850 to 950 (fix round 3: review 2's count of the old diff, one test moved to 360b1p) | **full strength, before 1 December** | master, files of `varka-360b-widemul`, merged as #1829 (`25ea5983017`) | nothing |
+| 360b1p | the product's proof layer, the planted middle column and 360b1's moved test | 300 to 400 | Sonnet-class | master, merged as #1911 (`a55c90cf524`) | 360b1, and the three waiting branches merged (fix round 3) |
+| 360b2 | the rescales up of class U and the infallible rescaling casts | 650 to 800 | Sonnet-class | master, hunks of `varka-360b2-rescale`, merged as #1870 (`9e60f13c7a8`) | 360b1, and the three waiting branches merged |
+| 360c1 | class K at one scale: the `10^38` check, its null or decline, and the chain's overflow helpers | 500 to 650 | **full strength, before 1 December** | master; not on master (checked 5 December 2026) | 360b2 |
+| 360c2 | class K over a rescaled operand: the guard, the planted order, Trino's vectors | 400 to 550 | Sonnet-class | master; not on master (checked 5 December 2026) | 360c1, row 697 |
+| 360d | the measurement against the baseline, the predictions scored, the row closed | 60 to 120, and results files | Sonnet-class, after the lead's dispatch | master; not on master (checked 5 December 2026) | 360c2 |
 | 360e | `decimalCarry`, only if 360s's rule says `BITS`; **not built**, the verdict is `COMPARE` (10.8) | 500 to 700 | the lead; not a builder's part (11.5) | master | 360s, 360b1 |
 
 **The order and why.** 360b1 first: it is the largest risk, it touches no file the 360a pull

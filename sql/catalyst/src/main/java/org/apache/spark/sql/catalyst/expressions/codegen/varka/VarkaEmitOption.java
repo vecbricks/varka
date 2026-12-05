@@ -711,6 +711,13 @@ public sealed interface VarkaEmitOption
           VarkaEmitOptions::decimalCheckShuffleFree, Builder::decimalCheckShuffleFree,
           new FlagTag("decimalCheckShuffleFree", true), Subject.DEFAULTS,
           Optional.of(DecimalColumn.class)),
+      // The decimal int arm (`VARKA-347.md` 2.3): the kernel plan's choice of the int lane for a
+      // literal-free condition over decimals of up to 9 digits, a machine choice of density
+      // against a wider load. Its tag keeps the default's rendering empty.
+      new Flag("decimalIntLane", Reason.MACHINE, false,
+          VarkaEmitOptions::decimalIntLane, Builder::decimalIntLane,
+          new FlagTag("decimalIntLane", true), Subject.DEFAULTS,
+          Optional.of(DecimalColumn.class)),
       // Machine choices (VARKA-357.md 12.1): sinh's, cosh's and tanh's fdlibm ports as IR or
       // their per-lane calls, Math's bits on JDK 25 (tanh's on aarch64 only), whichever
       // measures faster on the host; tanh's flag builds nothing elsewhere. One flag per port.

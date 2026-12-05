@@ -158,6 +158,7 @@ STEP_ENV = {
     "PLAN_SECONDS": "480",
     "DEADLINE_FLOOR": "1920",
     "GRACE": "30",
+    "PROGRESS_GRACE": "1200",
     "PLANT": "",
     "REACH": "",
 }
@@ -418,6 +419,37 @@ class Watchdog(unittest.TestCase):
             stdout,
         )
 
+    def test_the_step_declares_the_progress_grace(self):
+        # The extension's floor is the step's own: a rename in the workflow that the selftest's
+        # copy does not follow would silence the extension in every real bin (VARKA-717).
+        doc = load_yaml(WORKFLOW)
+        for step in doc["jobs"]["rest"]["steps"]:
+            if step.get("name") == STEP:
+                env = step.get("env", {})
+                # The values, not only the names: the selftest runs with STEP_ENV's copy, so a
+                # workflow that changed the grace or the floor would silence the difference.
+                for key in ("PROGRESS_GRACE", "DEADLINE_FLOOR"):
+                    self.assertEqual(str(env.get(key)), STEP_ENV[key], (key, env))
+                return
+        self.fail(f"no step named {STEP!r} in {WORKFLOW}")
+
+    def test_a_bin_whose_units_finish_moves_its_stop(self):
+        # A stop fixed at the plan's 3 s would cut the 5 s unit; the unit that finished first
+        # moves the stop to twice its own time past now, floored by the progress grace and
+        # capped at twice the planned stop, so the bin ends by its units (VARKA-717).
+        status, took, stdout, text, started, alive = run_watched(
+            ["defaults|sql|S0", "cse=false|sql|S5"],
+            PLAN_SECONDS="1",
+            # Twice the floor is the cap the moved stop lands on; 10 s around a 5 s unit leaves
+            # the second of poll and a loaded runner room, where a 6 s cap did not.
+            DEADLINE_FLOOR="5",
+            GRACE="1",
+        )
+        self.assertEqual(status, 0, stdout)
+        self.assertIsNone(text, stdout)
+        self.assertEqual((started, alive), ([0, 1], []), stdout)
+        self.assertLess(took, 12)
+
     def test_a_finished_unit_is_listed_with_its_exit_and_seconds(self):
         status, _, stdout, text, started, alive = run_watched(
             ["defaults|sql|S0", "cse=false|sql|S60"],
@@ -427,6 +459,8 @@ class Watchdog(unittest.TestCase):
         )
         self.assertEqual((status, started, alive), (3, [0, 1], []), stdout)
         self.assertRegex(text, r"finished, exit 0 in \d+ s: defaults\|sql\|S0")
+        # The unit that finished moved the stop to twice the planned one (VARKA-717).
+        self.assertIn("b000: planned 1 s, deadline 6 s, stopped at", text)
 
     def test_a_bin_on_time_ends_with_its_units_not_at_its_deadline(self):
         status, took, stdout, text, started, alive = run_watched(

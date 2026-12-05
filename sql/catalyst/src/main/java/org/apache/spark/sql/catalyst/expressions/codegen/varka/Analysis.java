@@ -296,6 +296,13 @@ final class Analysis {
    */
   final Map<List<Object>, Map<VarkaVectorIR, Integer>> bodyUses = new HashMap<>();
   /**
+   * The nodes the lowering builds as one network shared between the two words of a widening
+   * product ({@link VarkaDecimalLowering#lowerAllAndShared}): the bodies share them whatever
+   * {@link VarkaEmitOptions#cse}, since they are one computation of the product rather than
+   * independent subtrees.
+   */
+  Set<VarkaVectorIR> sharedWords = Set.of();
+  /**
    * Each referenced input's lane as its leaves read it, so that two leaves reading one column at
    * two lanes are refused; the lane it is mapped at is the plan's ({@link #inputLane}).
    */
@@ -1052,6 +1059,7 @@ final class Analysis {
         // A product never reaches here, lowered first (analyzeRoot throws); a constant checks
         // nothing.
         case VarkaVectorIR.WideMul n -> { }
+        case VarkaVectorIR.ScaleDown n -> { }
         case VarkaVectorIR.PairMul n -> { }
         case VarkaVectorIR.WordConst n -> { }
         case Compare n -> { }
@@ -1819,6 +1827,8 @@ final class Analysis {
       // Known over a null word, the seed passing through: a null-skipping node.
       case HashStep n -> analyzeOp(node, true, n.seed(), n.word());
       case VarkaVectorIR.WideMul n -> throw VarkaErrors.illegalArgument("a wide product reaches "
+          + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
+      case VarkaVectorIR.ScaleDown n -> throw VarkaErrors.illegalArgument("a scale-down reaches "
           + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
       case VarkaVectorIR.PairMul n -> throw VarkaErrors.illegalArgument("a pair product reaches "
           + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);

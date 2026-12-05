@@ -634,7 +634,19 @@ private object VarkaCoverageDifferentialSuite {
    * their first bigint is; `d19` is `l` plus a thirteenth of it, so that near the bigint's
    * extremes its low word has the sign bit set under a high word of 0.
    */
-  def fixtureView(values: Seq[String], where: String = ""): String = {
+  def fixtureView(values: Seq[String], where: String = ""): String =
+    fixtureView(values, where, wideDecimals = false)
+
+  /**
+   * {@link fixtureView} as the edges fixture builds it (VARKA-719): `d38` and `d38b` are the
+   * bigint scaled by `10^19`, so their unscaled values reach thirty-eight digits and the capped
+   * sum's `10^38 - 1` check has rows on both sides of it. Only the domains read this view; the
+   * answer fixtures keep the thirty-five-digit pair VARKA-359's comparisons were written on.
+   */
+  def wideDecimalView(values: Seq[String]): String =
+    fixtureView(values, "", wideDecimals = true)
+
+  private def fixtureView(values: Seq[String], where: String, wideDecimals: Boolean): String = {
     val withIds = values.zipWithIndex.map { case (v, rid) => s"($rid, ${v.stripPrefix("(")}" }
     def ntz(day: String, time: String): String =
       s"CASE WHEN abs(unix_date($day)) < $lastNtzDay " +
@@ -647,6 +659,11 @@ private object VarkaCoverageDifferentialSuite {
       s"CAST(CAST($long % ${BigInt(10).pow(precision)} AS DECIMAL(${precision + 1}, 0)) * " +
         s"${BigDecimal(1).bigDecimal.movePointLeft(scale).toPlainString} " +
         s"AS DECIMAL($precision, $scale))"
+    // The edges fixture's DECIMAL(38, 2): the bigint's digits followed by seventeen zeros and a
+    // two-digit fraction, so the unscaled value is `10^19` times the bigint and reaches the
+    // thirty-eight digits a capped sum can carry past the check (VARKA-719). Null where it is.
+    def wide(long: String): String =
+      s"CAST(CONCAT(CAST($long AS STRING), '${"0" * 17}', '.00') AS DECIMAL(38, 2))"
     // A DECIMAL(p, s) of the 128-bit pair (VARKA-359): the unscaled value is `hi * 10^k` plus
     // the last k digits of `lo`, over 10^s, so both words carry bits and the sign of `hi`
     // leads; `k` keeps it within `digits`, and `digits + s + 1 <= 38` keeps the product with
@@ -681,8 +698,8 @@ private object VarkaCoverageDifferentialSuite {
        |       ${decimal("l2", 8)} AS d8,
        |       CAST(CAST(CAST(l AS DECIMAL(20, 0)) + l DIV 13 AS DECIMAL(19, 0)) * 0.01
        |         AS DECIMAL(19, 2)) AS d19,
-       |       ${pair("l", "l2", 16, 35, 38, 2)} AS d38,
-       |       ${pair("l2", "l", 16, 35, 38, 2)} AS d38b,
+       |       ${if (wideDecimals) wide("l") else pair("l", "l2", 16, 35, 38, 2)} AS d38,
+       |       ${if (wideDecimals) wide("l2") else pair("l2", "l", 16, 35, 38, 2)} AS d38b,
        |       ${pair("l", "l2", 8, 27, 38, 10)} AS d3810
        |FROM VALUES ${withIds.mkString(",\n  ")}
        |AS v(rid, d, d2, i, m, y, mm, l, l2, t, t2, dt, dt2, y1, y2, s1, s2)$where""".stripMargin

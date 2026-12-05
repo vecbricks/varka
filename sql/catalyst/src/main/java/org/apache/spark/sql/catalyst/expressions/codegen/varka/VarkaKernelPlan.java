@@ -103,6 +103,8 @@ public final class VarkaKernelPlan {
     if (roots.isEmpty()) {
       throw VarkaErrors.illegalArgument("no output chains to plan");
     }
+    // The decimal int arm is the plan's choice (VARKA-347 2.3); the emitter applies it too.
+    roots = VarkaDecimalIntArm.apply(roots, options);
     Optional<Refusal> conversion = conversionRefusal(roots, options);
     if (conversion.isPresent()) {
       return refused(conversion.get());
@@ -276,6 +278,15 @@ public final class VarkaKernelPlan {
       + "row path there (VARKA-710)";
 
   /**
+   * The refusal of a TIMESTAMP_NTZ cast to a TIME of precision below the microsecond, which
+   * truncates by a long constant division, at two long lanes (VARKA-709).
+   */
+  public static final String TWO_LANE_NTZ_TIME_TRUNCATE_REASON = "a TIMESTAMP_NTZ cast to a "
+      + "TIME below microsecond precision, on an x86 host whose 64-bit species have two lanes or "
+      + "fewer: the fused form divides by a long constant to truncate, and that form ran slower "
+      + "than the row path there (VARKA-709)";
+
+  /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector
    * API's Java fallback: {@link #twoLaneMasksFallBack(VarkaHostIsa.Reading, int)} of the reading
    * and this JVM's preferred long species. The lane count is the running JVM's own,
@@ -390,8 +401,9 @@ public final class VarkaKernelPlan {
    * checked forms were measured slower than the row path at two lanes, a checked {@code BIGINT}
    * operation and the day-time interval arithmetic ({@code VarkaIntervalCompiler.twoLaneMeasured},
    * VARKA-612), the day-time quotient by a literal whose reciprocal's denominator is not a power
-   * of two and {@code make_timestamp_ntz} over a date that is not a literal (VARKA-710), so that
-   * a family not measured there keeps fusing.
+   * of two and {@code make_timestamp_ntz} over a date that is not a literal (VARKA-710), and a
+   * {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709), so
+   * that a family not measured there keeps fusing.
    */
   private static Optional<Refusal> hostRefusal(List<VarkaVectorIR> roots, VarkaKernelPlan plan) {
     if (plan.drive.bits() != 64) {
@@ -882,7 +894,8 @@ public final class VarkaKernelPlan {
           VarkaVectorIR.FloatRemainder _, VarkaVectorIR.MathBinary _, VarkaVectorIR.MathFinish _,
           VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
           VarkaVectorIR.CanonicalFloat _, VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _,
-          VarkaVectorIR.WideMul _, VarkaVectorIR.PairMul _, VarkaVectorIR.WordConst _,
+          VarkaVectorIR.WideMul _, VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,
+          VarkaVectorIR.WordConst _,
           VarkaVectorIR.IfElse _,
           VarkaVectorIR.CondValue _, VarkaVectorIR.Greatest _, VarkaVectorIR.Least _,
           VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _, VarkaVectorIR.DayOfWeekIso _,

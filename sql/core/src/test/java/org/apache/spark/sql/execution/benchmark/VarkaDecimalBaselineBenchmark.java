@@ -179,9 +179,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * added with the carry (VARKA-360): the filter {@code x20 + y20 < z20} and, through the pair's
  * store, the value {@code x20 + y20}; its four other sums fuse too, the three rescaled past a
  * long through a constant {@code WideMul} (VARKA-360b2) and the one capped at 38 digits behind
- * its check against {@code 10^38 - 1} (VARKA-360c1). Row 361's filter, whose product no
- * lowering computes yet, is {@code NONE}: only the null tests Spark infers would fuse, and a
- * filter fusing nothing else stays whole on the row path (VARKA-598). A session that refuses
+ * its check against {@code 10^38 - 1} (VARKA-360c1). Row 361's products of two 64-bit values
+ * past 18 digits fuse whole, the words of one {@code WideMul}: the filter
+ * {@code x15 * y15 < z15}, its four values through the pair's store, and the
+ * {@code DECIMAL(9, 2)} chain's product. A session that refuses
  * a filter's condition in a kernel driven at 64 bits ({@code declinesLongConditions},
  * VARKA-503), the 128-bit companion's host by default, leaves every fused filter to the
  * row path, the lane pair's among them, since its words are on the long lane, and the projected
@@ -671,7 +672,7 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
             fusedFilter));
         out.add(new Section(type + " arithmetic chain, " + density,
             "SELECT (" + x + " + " + y + ") * " + z + " - " + x + " AS a FROM varka_decimal",
-            Fusion.NONE));
+            p.precision() == 9 ? fusedFilter : Fusion.NONE));
         String castTo = p.castTo().orElseThrow(() -> new IllegalStateException(p.type()
             + " has no cast type, so its cast section has nothing to cast to"));
         // A decimal value within 18 digits is an output through the decimal store (VARKA-348b),
@@ -865,9 +866,8 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * condition, and so do {@code x - w} and the two {@code BIGINT} sums, which rescale an operand
    * by a constant {@code WideMul} (VARKA-360b2), and the {@code DECIMAL(38, 2)} sum, capped at
    * 38 digits with its scale kept, whose check nulls or declines (VARKA-360c1).
-   * Row 361's sections are {@code NONE}, a product past a long being no lowering's yet: of its
-   * filter only the null tests Spark infers would fuse, and such a filter stays whole on the row
-   * path (VARKA-598).
+   * Row 361's four products and its filter fuse whole as well, {@code fused}: two 64-bit
+   * values multiplied into the pair's two words (VARKA-361), the values through its store.
    */
   private static void addWidening(List<Section> out, Density d, Fusion fused) {
     String x9 = d.column("x9");
@@ -900,21 +900,22 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     out.add(new Section(d20 + "x + y < z filter" + tail,
         "SELECT " + x20 + filter + x20 + " + " + y20 + " < " + z20, fused));
     out.add(new Section(d15 + "x * y as a value" + tail,
-        "SELECT " + x15 + " * " + y15 + value, Fusion.NONE));
+        "SELECT " + x15 + " * " + y15 + value, fused));
     out.add(new Section(d15 + "x * (1 - y) as a value" + tail,
-        "SELECT " + x15 + " * (1 - " + y15 + ")" + value, Fusion.NONE));
+        "SELECT " + x15 + " * (1 - " + y15 + ")" + value, fused));
     out.add(new Section("BIGINT l * x as a value, x a DECIMAL(9, 2)" + tail,
-        "SELECT " + l + " * " + x9 + value, Fusion.NONE));
+        "SELECT " + l + " * " + x9 + value, fused));
     out.add(new Section("BIGINT l * x as a value, x a DECIMAL(18, 4)" + tail,
-        "SELECT " + l + " * " + x18 + value, Fusion.NONE));
+        "SELECT " + l + " * " + x18 + value, fused));
     out.add(new Section(d15 + "x * y < z filter" + tail,
-        "SELECT " + x15 + filter + x15 + " * " + y15 + " < " + z15, Fusion.NONE));
+        "SELECT " + x15 + filter + x15 + " * " + y15 + " < " + z15, fused));
   }
 
   /**
    * Adds row 362's sections at density {@code d}: the three products past a long whose scale
-   * Spark keeps, then the shortcut's filter. No lowering computes a 128-bit product yet, so every
-   * section is {@code NONE}: of the filter only the null tests Spark infers would fuse, and such a
+   * Spark keeps, then the shortcut's filter. The products over an operand that is itself a
+   * 128-bit pair are row 362's, so every section is {@code NONE}: of the filter only the null
+   * tests Spark infers would fuse, and such a
    * filter stays whole on the row path (VARKA-598).
    */
   private static void addFullProducts(List<Section> out, Density d) {
