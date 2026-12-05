@@ -107,6 +107,11 @@ the three modes (350), precision above 18 and the two-pass form (364), `s >= 28`
 Varka's choice in 364, 2.5),
 floating to decimal (346), a general FMA node (350's open point 8).
 
+*28 November 2026, the owner's answer 1 to `m8/VARKA-350.md` 12:* the quotients below 16 merged
+in row 350's part 350b1 (`m8/VARKA-350.md` 10.7). The round-to-odd `FLOAT` at precision 8 to 15,
+which 350b1 did not build, and the precisions 16 to 18 are this row's from then on; "the
+round-to-odd below 16 (350)" in the sentence above is this row's.
+
 ## 2. Design
 
 ### 2.1 The algorithm at a constant scale, binary64
