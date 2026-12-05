@@ -902,8 +902,8 @@ so the suite asserts the prefix and still asserts Varka's condition equal to van
 
 ### 10.7 Step 4, part 347d: the int arm's option, the plan's choice
 
-*20 November 2026, on `varka-347d-decimal-int-lane`, stacked on part 347c. Built; merged onto
-master and run there before this part's pull request (below).*
+*20 November 2026, on `varka-347d-decimal-int-lane`, stacked on part 347c. Merged onto master
+`889bbfaf170` and run there before this part's pull request (below).*
 
 **Correction to 10.5 departure 1.** It puts the int arm's choice in the compiler, row 348's file.
 The plan puts it in the kernel plan (2.3's last sentence, section 5's table naming
@@ -938,8 +938,24 @@ filter, is step 6's 128-bit reading. A literal operand waits on the compiler (ab
 **Correction to 10.4: steered sequences move.** 10.4 says no committed draw moves. The case
 draws do not, but `VarkaSteering.mutable` lists every option a case's node kinds read, so a
 decimal value case now has one more option to steer, and its steered mutation sequence moves.
-`VarkaIrFuzzSuite`'s pinned steering and reachability checks (#1341) are owed a run; it passes
-after regenerating the pin this part's run printed.
+`VarkaIrFuzzSuite`'s pinned steering and reachability checks (#1341) were owed a run; they pass
+with no pin to regenerate.
+
+**Run.** After the merge, on master `889bbfaf170` with JDK 25 and the heavy lock held:
+
+    build/sbt catalyst/Test/compile                                                    -> [success]
+    grep -c '@Test' T                                                                  -> 20
+    build/sbt 'catalyst/testOnly *VarkaDecimalLoadSuite *VarkaDecimalLoadOneLaneSuite' -> 44 (23, 21)
+    build/sbt 'catalyst/testOnly *VarkaEmitOptionSuite *VarkaShapeCacheSuite *VarkaMatrixSuite
+        *VarkaCoverageSuite'                                                           -> 65, all passed
+    build/sbt 'catalyst/testOnly *VarkaIrFuzzSuite'                                    -> 50 passed,
+        2 canceled (the opt-in steering tests), 0 failed
+    dev/varka_regen_generated.sh --all                                                 -> exits 0, no file moves
+    python3 dev/varka_bytes_moved.py origin/master                                     -> prints nothing
+
+So the flag-off path is inert as the plan requires: the regeneration writes nothing and no
+coverage row's emitted bytes move, while the flag-on tests exercise the int lane at every width.
+The decimal suites' 44 and the fuzz suite's 50 are the ones step 3 names.
 
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
