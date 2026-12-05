@@ -3655,8 +3655,9 @@ object SQLConf {
     .internal()
     .doc("When true, an ungrouped count(*) directly over a filter Varka fuses whole takes" +
       " each batch's count from the filter kernel's selection bitmap, in a" +
-      " VarkaFilterCount node in place of the partial aggregate, and no selected row is" +
-      " converted for Spark's aggregate to count. The final aggregate is Spark's. A" +
+      " VarkaFilterCount node in place of the partial aggregate, or of the one aggregate" +
+      " Spark merges the two phases into over a single partition, and no selected row is" +
+      " converted for an aggregate to count. A" +
       " count(col), a DISTINCT, a grouping, a second aggregate, a filter with a residual" +
       " conjunct and a count over a bare scan plan as they do with it false.")
     .version("5.0.0")
