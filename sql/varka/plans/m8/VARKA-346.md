@@ -727,9 +727,10 @@ coverage rows, `CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)` and
 `CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)`, at both widths: each declined all three attempts of
 its poisoned batch. Their kernel is
 `Scaled(GuardedRange(RoundToScale(HALF_UP, s, d, UNSCALED, p), -(10^p - 1), 10^p - 1, mode),
-decimal)`, a range guard over a value computed from the floating input, so the whole batch lies
-outside the row's domain (`abs(x) <= 99999999.99D`, `abs(f) < 1.0E8F`) whenever any row draws
-NaN, an infinity or an extreme. The int and long draws step towards zero at each attempt, but
+decimal)`, a range guard over a value computed from the floating input, so a batch lies outside
+the row's domain (then `abs(x) <= 99999999.99D`, `abs(f) < 1.0E8F`) whenever any row draws an
+extreme, and, before the operand's nulling guard, a NaN or an infinity too. The int and long
+draws step towards zero at each attempt, but
 `floatingInput` drew Spark's special values at every attempt - the `banded` set of the floating
 remainder still holds NaN and the infinities - so no attempt could be compared. The fuzzer now
 detects such a guard (`floatingRangeGuards`: a `GuardedRange` whose subtree names a floating
@@ -756,8 +757,10 @@ let the unscaled node map NaN and the infinities to `10^p`, so `VALUE_RANGE`'s `
 declined the batch instead of nulling the lane. `intoDecimal` now wraps the widened operand in
 `GuardedRange.floating(x, -Double.MAX_VALUE, Double.MAX_VALUE, Overflow.NULL)`, as 2.4
 specifies, so they are nulled before the rounding; only `|d| >= 10^(P - S)` reaches the ANSI
-digit guard. The emitter suite builds the compiler's new shape, and the cast's coverage row says
-NaN and the infinities are null in every mode.
+digit guard. The emitter suite builds the compiler's new shape, the cast's coverage row says NaN
+and the infinities are null in every mode, and the two cast rows' domains now include them
+(`isnan(x) OR abs(x) < 10^(p - s)D OR abs(x) > Double.MAX_VALUE`, and the float row's), where
+the harness's outside partition had excluded them.
 
 **Generated files.** `dev/varka_regen_generated.sh --all` moves `coverage.json` (2 rows),
 `docs/sql-varka.md`, `casts.tsv` (float and double to `dec` now `2 of 5` forms in all three
@@ -768,9 +771,12 @@ to `DECIMAL(p, s)`, each 2 of the cast matrix's 5 forms within 18 digits, the ot
 declined by the 18-digit bound.
 
 **Owed.** The proof file for the `2^52` conversion form (346p1); the in-lane null under ANSI
-(343b2); the output root (348b); the sweep of the cast through the binary64 sampling of 3.5; the
-ANSI `FAIL` guard and null rows under the node, and the coverage rows' domains in
-`VarkaCoverageHarnessSuite`.
+(343b2); a test of the cast as a decimal output root over a floating column (row 348b's store
+merged, so it fuses; the sql/core suite reads the cast under a comparison, and
+`VarkaFloatingBaselineBenchmark` still declares its `CAST(x AS DECIMAL(10, 2))` section
+`Fusion.NONE`, so the section's next run fails the fuse check until both are settled); the sweep
+of the cast through the binary64 sampling of 3.5; the ANSI `FAIL` guard and null rows under the
+node.
 ### 346b2, the probes and the binary16 twin, revived (5 December 2026)
 
 Revived from `varka-346b2-twins` at `8acb383f41f` as `varka-346b2-revive`, synced onto master's

@@ -1529,8 +1529,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `round(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_UP: 2.675 gives 2.68, as the shortest decimal does | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
 | `bround(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_EVEN of the shortest decimal | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
 | `truncate(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | DOWN of the shortest decimal | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
-| `CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)` | `decimalCast` | `abs(x) <= 99999999.99D` | the shortest decimal's HALF_UP integer at scale 2 as the unscaled value, behind the precision check, which nulls NaN, the infinities and an overflow under the legacy mode and TRY and declines them under ANSI | not emitted: a decimal cast on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal load, the division's sign and the guards would run the Vector API's Java fallback |
-| `CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)` | `decimalCast` | `abs(f) < 1.0E8F` | the float widened first, as Spark's (double) f is | not emitted: a decimal cast on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal load, the division's sign and the guards would run the Vector API's Java fallback |
+| `CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)` | `decimalCast` | `isnan(x) OR abs(x) < 1.0E8D OR abs(x) > 1.7976931348623157E308D` | the shortest decimal's HALF_UP integer at scale 2 as the unscaled value, behind the operand's nulling guard, which answers NaN and the infinities null in every mode, and the precision check, which nulls an overflow under the legacy mode and TRY and declines it under ANSI | not emitted: a decimal cast on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal load, the division's sign and the guards would run the Vector API's Java fallback |
+| `CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)` | `decimalCast` | `isnan(f) OR abs(f) < 1.0E8D OR abs(f) > 1.7976931348623157E308D` | the float widened first, as Spark's (double) f is | not emitted: a decimal cast on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal load, the division's sign and the guards would run the Vector API's Java fallback |
 
 #### Floating casts to BOOLEAN
 
@@ -1832,8 +1832,8 @@ operands (a row counts once for each type it reads):
 | `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 155 | 1 | 50 | 66 | 0 | 0 | 38 |
-| `double` | 130 | 0 | 0 | 1 | 0 | 9 | 120 |
+| `dec` | 157 | 1 | 50 | 66 | 0 | 2 | 38 |
+| `double` | 131 | 0 | 0 | 1 | 0 | 10 | 120 |
 | `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
 | `float` | 68 | 0 | 0 | 0 | 0 | 1 | 67 |
 | `int` | 204 | 14 | 0 | 6 | 1 | 5 | 178 |

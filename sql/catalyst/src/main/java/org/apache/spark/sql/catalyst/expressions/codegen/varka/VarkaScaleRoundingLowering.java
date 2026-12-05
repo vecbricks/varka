@@ -42,8 +42,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Sca
  * itself; between them, an integral {@code a} is its own shortest decimal and answers {@code d},
  * and a non-integral one is the declined band, whose batch the row engine answers
  * ({@code Analysis.Refusal.ROUNDING_BAND}). At scale 0 the two bounds of the {@code DOUBLE}
- * answer are both {@code 2^52} and it has no band; an {@code UNSCALED} answer still has one,
- * from {@code 2^52} to {@code 10^p}.
+ * answer are both {@code 2^52} and it has no band; an {@code UNSCALED} answer has one from
+ * {@code 2^52} to {@code 10^p} where {@code 10^p > 2^52}, and none where the target's digits
+ * reach no further than {@code 2^52} (a cast into {@code DECIMAL(p, 0)} for {@code p <= 15}).
  *
  * <p><b>The tie test.</b> With {@code P = 10^s}, exact as a double for {@code s <= 22}, and
  * {@code y = RN(a * P)}:

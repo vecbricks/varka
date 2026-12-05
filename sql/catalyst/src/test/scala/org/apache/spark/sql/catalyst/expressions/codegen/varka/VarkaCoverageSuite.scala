@@ -310,6 +310,18 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   }
 
   /**
+   * The domain of a floating value's cast into `DECIMAL(p, s)` (VARKA-346): every fractional
+   * `x` below the overflow bound `10^(p - s)`, and NaN and the infinities, which the operand's
+   * nulling guard answers null in every mode. A finite magnitude at or past the bound is the
+   * only exclusion, where the digit guard declines under ANSI (and nulls under LEGACY and TRY);
+   * `abs(x) > Double.MaxValue` is true of the infinities alone and false of every finite value.
+   */
+  private def castDomain(p: Int, s: Int, column: String): String = {
+    val over = VarkaScaleRoundingLowering.overflowBound(s, p)
+    s"isnan($column) OR abs($column) < ${over}D OR abs($column) > ${Double.MaxValue}D"
+  }
+
+  /**
    * The domain of `timestampadd(unit, q, ntz)` up to a week (VARKA-339): Spark's sum with `q`
    * times the unit's interval, both tried, which is null exactly where `timestampadd` raises for
    * a quantity inside `guard`, the bound the kernel puts on `q` alone when it has one.
@@ -1704,9 +1716,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "at scale 2 as the unscaled value, behind the operand's nulling guard, which answers "
         + "NaN and the infinities null in every mode, and the precision check, which nulls an "
         + "overflow under the legacy mode and TRY and declines it under ANSI",
-        domain = Some("abs(x) <= 99999999.99D")),
+        domain = Some(castDomain(10, 2, "x"))),
       Row("CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)", "the float widened first, as Spark's "
-        + "(double) f is", domain = Some("abs(f) < 1.0E8F")))),
+        + "(double) f is", domain = Some(castDomain(9, 1, "f"))))),
     // A floating value as a boolean (VARKA-343 2.5): Spark's x != 0 in every mode, the negation
     // of the lane's EQ against zero, so a NaN is true and both zeros false; never an error.
     Family("Floating casts to BOOLEAN", predicates = false, Seq(

@@ -354,9 +354,10 @@ class VarkaCoverageCompositionFuzzSuite
    * both zeros. A floating remainder's band (VARKA-346), a finite dividend whose quotient reaches
    * 2^53, is the other guard: on the last attempt a kernel with one (`banded`) draws only NaN,
    * the zeros, the infinities, 1.5 and -2.5. A range guard over a value computed from the input
-   * (`rangeGuarded`, the floating cast into a decimal, VARKA-346) has no such set among those: a
-   * NaN, an infinity or an extreme lies outside every domain it documents, so on the last attempt
-   * it draws only the zeros, 1.5 and -2.5, as the int and long draws step towards zero.
+   * (`rangeGuarded`, the floating cast into a decimal, VARKA-346) declines on a finite draw past
+   * the target's digits, so on the last attempt it draws only the zeros, 1.5 and -2.5, as the
+   * int and long draws step towards zero; a NaN and the infinities answer null and are inside
+   * the row's domain.
    */
   private def floatingInput(dataType: DataType, rnd: Random, scale: Int,
       divisor: Boolean, banded: Boolean = false, rangeGuarded: Boolean = false): Option[Long] =

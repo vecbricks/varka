@@ -63,8 +63,8 @@ import org.apache.spark.sql.types.DecimalType;
  * the band declines with the band's bit; the band's ends are 2.4's.
  *
  * <p>The node is built here as the compiler builds it ({@code VarkaDecimalCastCompiler}), with
- * a {@code BIGINT} root reading the unscaled long, since a decimal cast as an output root waits
- * for row 348b's decimal values; the sql/core query suite takes the compiled forms.
+ * a {@code BIGINT} root reading the unscaled long; the sql/core query suite takes the compiled
+ * forms, the decimal output root among them since row 348b's store merged.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaEmitterFloatDecimalCastSuite {
