@@ -85,7 +85,7 @@ degrees|double|double|double|done|342|Math.toDegrees is one multiply, bit-exact
 exp|double|double|double|done|358|exact: a per-lane StrictMath.exp call (VARKA-358)
 expm1|double|double|double|done|358|exact: a per-lane StrictMath.expm1 call (VARKA-358)
 floor|NUM|bigint,dec|int~,bigint|semantics|344,351,363|double and integral give bigint, decimal a decimal of scale 0; fused for int in `floor(i)`, the int under a cast to double
-factorial|int|bigint||semantics|344|a table of 21 entries, null outside it
+factorial|int|bigint||semantics|344|a table of 21 entries, null outside it; unbuilt: no compiler arm matches Factorial, which declines a batch as an unsupported expression, and the arm is m10/SCOPE.md item 140's, under row 344 (VARKA-623.md 1 and 2)
 hypot|double|double||ulp|367,358|Math
 log|double|double|double|done|358|exact: StrictMath.log per lane under its null; with a base, Spark's quotient (VARKA-358)
 log10|double|double|double|done|358|exact: a per-lane StrictMath.log10 call under its null (VARKA-358)
