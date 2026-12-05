@@ -91,7 +91,7 @@ private[sql] trait VarkaFilterExecBase extends UnaryExecNode with PredicateHelpe
    * the setting is read as `FilterExec` reads it, from the session's conf when the plan executes,
    * and has no effect on a filter Spark does not compile.
    */
-  protected def fallbackCondition: Expression =
+  private[sql] def fallbackCondition: Expression =
     fallbackConditionUnder(conf.legacyFilterShortCircuitOnNullConjunct)
 
   /** `fallbackCondition` under the given setting of the legacy NULL-conjunct conf. */
@@ -195,7 +195,7 @@ private[sql] trait VarkaFilterExecBase extends UnaryExecNode with PredicateHelpe
   // condition where the rule split one: `condition` holds only the fused conjuncts, so it would
   // print every line as fused and the reason each residual conjunct was declined nowhere in the
   // plan (VARKA-313).
-  @transient private lazy val fusionLines =
+  @transient private[sql] lazy val fusionLines =
     VarkaFusionReport.predicateLines(wholeCondition.getOrElse(condition), child.output,
       VarkaColumnarToRowExec.emitOptions(sessionEmit), sessionEmit.admission)
 
