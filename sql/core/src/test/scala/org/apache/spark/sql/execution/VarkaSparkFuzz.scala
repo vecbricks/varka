@@ -25,7 +25,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import org.apache.spark.SparkThrowable
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaCatalystGrammar,
-  VarkaCoverageRows, VarkaShrinker}
+  VarkaShrinker}
 
 /**
  * The pure parts of the random differential against vanilla Spark (VARKA-262): a case, its
@@ -91,20 +91,23 @@ object VarkaSparkFuzz {
     s"SELECT $select FROM fz AS fz${where.map(w => s" WHERE $w").getOrElse("")}"
 
   /**
-   * The eighteen columns, as the fixtures of `VarkaCoverageDifferentialSuite` build them, except
-   * that the year-month columns built from `y` are NULL where the cast or the construction would
-   * overflow: a view that raises while it is built (the cached one computes every column, the
-   * row engine prunes the unused ones) makes a composition compare which of two legitimate errors
-   * came first, and about a tenth of the compositions did (VARKA-372). The hostile years are the
-   * largest ones that still fit, so the interval operations of a composition are what overflow.
-   * The TIMESTAMP_NTZ columns are derived, `ntz` from `d` at the time `t` and `ntz2` from `d2` at
-   * `t2`, as the differential suite derives them; every date drawn here converts without
-   * overflow. The floating columns are the differential suite's (VARKA-341), each picked by
-   * the value of `l`, `l2`, `i` or `d2` modulo the lists' length. The narrow columns `y1`, `y2`
-   * (TINYINT), `s1`, `s2` (SMALLINT) and the BOOLEAN `b`, `b2` are `VALUES` columns of their own
-   * (VARKA-352), the last six, which [[drawData]] fills from a stream of its own, so the first
-   * twelve columns' cells do not depend on them. Which coverage rows a seed's compositions take
-   * follows the table, and a stored reproducer replays its own text.
+   * The fixture's eighteen `VALUES` columns, as the fixtures of `VarkaCoverageDifferentialSuite`
+   * build them, except that the year-month columns built from `y` are NULL where the cast or the
+   * construction would overflow: a view that raises while it is built (the cached one computes
+   * every column, the row engine prunes the unused ones) makes a composition compare which of two
+   * legitimate errors came first, and about a tenth of the compositions did (VARKA-372). The
+   * hostile years are the largest ones that still fit, so the interval operations of a composition
+   * are what overflow. The TIMESTAMP_NTZ columns are derived, `ntz` from `d` at the time `t` and
+   * `ntz2` from `d2` at `t2`, as the differential suite derives them; every date drawn here
+   * converts without overflow. The floating columns are the differential suite's (VARKA-341),
+   * each picked by the value of `l`, `l2`, `i` or `d2` modulo the lists' length. The narrow
+   * columns `y1`, `y2` (TINYINT), `s1`, `s2` (SMALLINT) and the BOOLEAN `b`, `b2` are `VALUES`
+   * columns of their own (VARKA-352), the last six, which [[drawData]] fills from a stream of its
+   * own, so the first twelve columns' cells do not depend on them. The eleven DECIMAL columns are
+   * derived from `l` and `l2` by the differential suite's `decimalColumns`, and `d9s4` is null
+   * where `i` is, so a decimal cell moves with the columns it is built from and takes no draw of
+   * its own. Which coverage rows a seed's compositions take follows the table, and a stored
+   * reproducer replays its own text.
    */
   def fixtureSql(data: Seq[Seq[String]]): String =
     fixtureRows(data.map(_.mkString("(", ", ", ")")))
@@ -128,28 +131,19 @@ object VarkaSparkFuzz {
        |       y1, y2, s1, s2, b, b2,
        |       CAST(d AS TIMESTAMP_NTZ) + (t - TIME'00:00:00') AS ntz,
        |       CAST(d2 AS TIMESTAMP_NTZ) + (t2 - TIME'00:00:00') AS ntz2,
-       |       $floating
+       |       $floating,
+       |       ${VarkaCoverageDifferentialSuite.decimalColumns(D9s4Unscaled).mkString(",\n       ")}
        |FROM VALUES ${valueRows.mkString(",\n  ")}
        |AS v(d, d2, i, m, y, mm, l, l2, t, t2, dt, dt2, y1, y2, s1, s2, b, b2)""".stripMargin
   }
 
   /**
-   * The coverage table's rows, except those that read a DECIMAL column, of which the fixture has
-   * none yet (`VarkaFuzzTypes` owes the type's columns to VARKA-347). Every other column the table
-   * names is one of the fixture's.
+   * The coverage table's rows: every column the table names is one of the fixture's.
    */
   def coverageRows(file: java.io.File): Seq[CoverageRow] =
     new ObjectMapper().readTree(file).get("expressions").elements().asScala.toSeq.map { e =>
       CoverageRow(e.get("sql").asText(), e.get("executable").asText(), e.get("form").asText())
-    }.filterNot(r => leftOut(r.executable))
-
-  /**
-   * Whether the draws leave out `executable`: SQL that reads a DECIMAL column, of which the
-   * fixture has none yet (`VarkaFuzzTypes` owes the type's columns, VARKA-352 part 352d). A
-   * column's name is the SQL that reads it, so the fixture's check of its columns asks the same
-   * of each name.
-   */
-  def leftOut(executable: String): Boolean = VarkaCoverageRows.readsDecimal(executable)
+    }
 
   /** The families the coverage table names, which the expected-errors list's rows cite. */
   def coverageFamilies(file: java.io.File): Set[String] =
@@ -174,11 +168,15 @@ object VarkaSparkFuzz {
   /**
    * `n` rows of random data. The rows are drawn from a pool that keeps every value inside the
    * guards and the ANSI checks (a valid month, a date near the epoch, magnitudes that do not
-   * overflow), so a query over them compares values. A `safe` case is only such rows; a full one
-   * adds up to two hostile rows, each with one to three cells at an extreme - a far date, a bound
-   * of an int, a bound of a long - where the comparison is of what is raised or declined. A pool
-   * that was hostile throughout made 70% of the full cases fail on both engines, which compares
-   * the class of an error and nothing about the other rows. The null rate is drawn per case.
+   * overflow), so a query over them compares values - except a coverage row that narrows one of
+   * the derived DECIMAL columns below its values: its decimal cast raises
+   * `NUMERIC_VALUE_OUT_OF_RANGE` under ANSI, the condition
+   * `sql/varka/fuzz/expected_errors.tsv` lists for both engines (VARKA-352 part 352d). A `safe`
+   * case is only such rows; a full one adds up to two hostile rows, each with one to three cells
+   * at an extreme - a far date, a bound of an int, a bound of a long - where the comparison is of
+   * what is raised or declined. A pool that was hostile throughout made 70% of the full cases
+   * fail on both engines, which compares the class of an error and nothing about the other rows.
+   * The null rate is drawn per case.
    *
    * The last six columns, the narrow and boolean ones (VARKA-352), take every draw from `own`, a
    * stream of their own, and none from `rnd` or `wide` (`VARKA-352.md` 2.2 rule 5), so the first
@@ -395,6 +393,14 @@ object VarkaSparkFuzz {
 
   /** Separates the narrow and boolean columns' stream from the others (VARKA-352). */
   private val NarrowSalt = 0x352352352L
+
+  /**
+   * The unscaled value of `d9s4` in the Spark-level fixture: seven digits of a bigint times 100,
+   * within nine digits, and null where `i` is, as the differential suite's is null there. The
+   * differential suite varies the factor by its row id; the fixture has none, so this one is
+   * constant (VARKA-352 part 352d).
+   */
+  private val D9s4Unscaled = "CASE WHEN i IS NOT NULL THEN coalesce(l, l2) % 10000000 * 100 END"
 
   /**
    * Data for a later batch of `c`'s shape (VARKA-327): every cell of `c.data` that is not NULL
