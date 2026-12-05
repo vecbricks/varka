@@ -1726,7 +1726,7 @@ To be written by each part: the builder writes "built on `<branch>`, PR #<n> ope
 "merged as #<n>"; each part adds what it measured, each prediction scored, and anything that went
 otherwise than its sheet.
 
-- **358f1** (29 November 2026, built on `varka-358f1-finish`, PR #1883 open): `MathFinish`, the
+- **358f1** (29 November 2026, built on `varka-358f1-finish`, merged as #1883): `MathFinish`, the
   node of 12.3.3, with its record, the registries `MathBinary` is in, its lowering and its
   reference arm, and two tests in `VarkaMathExactSuite` (`finishReplacesItsRareLanes`,
   `finishWithNoRareLaneIsItsVector`). The registry suites of the sheet's command 2 (13 suites)
@@ -1748,7 +1748,7 @@ otherwise than its sheet.
   the measured weight; the test of each lane's bit is a scalar `long` op that the weights do
   not count. (4) `VarkaMathExactSuite`'s `run` gained an overload taking the name and the
   literals, so the helper builds no `Fn`.
-- **358f2** (30 November 2026, built on `varka-358f2-port`, PR #1901 open): `VarkaMathPort.pow`
+- **358f2** (30 November 2026, built on `varka-358f2-port`, merged as #1901): `VarkaMathPort.pow`
   (12.3.1's expansion over `MathFinish`), `powFinishesEveryLane`, the two `Fault` values,
   `VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH` (128, read where a tree holds a `MathFinish`:
   `VarkaVectorIR.holdsFinish`), `VarkaPowPortSuite` (7 tests; the other four are 358f2b's), and
