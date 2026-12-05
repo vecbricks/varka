@@ -458,10 +458,10 @@ public final class VarkaKernelChecks {
   /**
    * The lane a long-lane kernel's batch runs through: the long lane's own, or both lanes' where
    * the roots hold a value of each (VARKA-28) - a widening, a narrowing under another node, a
-   * conversion between lanes of different widths, or an int root that is not a narrowing - whose
-   * int columns, int outputs and int table are the int lane's. A conversion within one lane's
-   * width (VARKA-343), such as a long to a double, reads and writes 64-bit rows, so the long
-   * lane answers it as {@link VarkaReference#longValue} reads it.
+   * conversion other than one between the two 64-bit lanes, or an int root that is not a
+   * narrowing - whose int columns, int outputs and int table are the int lane's. A conversion
+   * between the two 64-bit lanes (VARKA-343), such as a long to a double, reads and writes
+   * 64-bit rows, so the long lane answers it as {@link VarkaReference#longValue} reads it.
    */
   private static Lane longLane(LongBatch batch, long[] lits, int[] intLits,
       List<VarkaVectorIR> roots) {
@@ -550,14 +550,14 @@ public final class VarkaKernelChecks {
 
   /**
    * Whether {@code node} joins the int lane and the long one: a widening, a crossing, or a
-   * conversion between lanes of different widths. A conversion between the two 64-bit lanes or
-   * the two 32-bit ones keeps the row at its width, and one lane's reference answers it
-   * ({@link VarkaReference#longValue}, {@link VarkaReference#value}).
+   * conversion other than one between the two 64-bit lanes. Such a conversion keeps the row at
+   * its width and the long lane's reference answers it ({@link VarkaReference#longValue}); every
+   * other conversion is the mixed lane's.
    */
   private static boolean joinsBothLanes(VarkaVectorIR node) {
     return node instanceof VarkaVectorIR.WidenLane || node instanceof VarkaVectorIR.CrossLane
         || node instanceof VarkaVectorIR.ConvertLane c
-            && c.child().laneType().bits() != c.target().bits();
+            && !(c.child().laneType().bits() == Long.SIZE && c.target().bits() == Long.SIZE);
   }
 
   /**

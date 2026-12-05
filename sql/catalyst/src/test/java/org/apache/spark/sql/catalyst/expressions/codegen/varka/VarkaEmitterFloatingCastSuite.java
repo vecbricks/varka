@@ -251,6 +251,19 @@ public final class VarkaEmitterFloatingCastSuite {
         () -> new NarrowLane(convert(I, LaneType.FLOAT), LaneType.BYTE));
   }
 
+  @Test
+  @DisplayName("the long lane reads a bigint's conversion to a double as the double's bits")
+  void longValueReadsAConversionBetweenThe64BitLanes() {
+    var conversion = new ConvertLane(L, LaneType.DOUBLE);
+    for (long v : LONGS) {
+      assertEquals(Double.doubleToRawLongBits((double) v),
+          VarkaReference.longValue(conversion, new long[] {v}, new boolean[] {false},
+              new long[0]).getAsLong(), "long " + v);
+    }
+    assertTrue(VarkaReference.longValue(conversion, new long[] {0L}, new boolean[] {true},
+        new long[0]).isEmpty());
+  }
+
   // ---------------------------------------------------------------------------------------------
   // Each conversion as a root
   // ---------------------------------------------------------------------------------------------
