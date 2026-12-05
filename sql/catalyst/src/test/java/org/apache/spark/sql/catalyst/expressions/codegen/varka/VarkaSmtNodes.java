@@ -93,13 +93,32 @@ final class VarkaSmtNodes {
       entry(ConstDivide.class, DIVISION), entry(BoundedDivide.class, DIVISION),
       entry(BitCount.class, "a popcount has no linear integer meaning"),
       entry(MathUnary.class, "a floating function: the prelude has no double as a value"),
+      entry(Fma.class, "a fused multiply-add: the prelude has no double as a value"),
+      entry(FloatRemainder.class, "a floating remainder: the prelude has no double as a value"),
+      entry(MathBinary.class, "a floating function of two operands: the prelude has no double as a "
+          + "value"),
+      entry(MathFinish.class, "a floating function finished per lane by a call of two operands: "
+          + "the prelude has no double as a value"),
       entry(RoundToIntegral.class, "a rounding of the double lane: the prelude has no double"),
       entry(RoundToScale.class, "a rounding of the double lane: the prelude has no double"),
+      entry(CanonicalFloat.class, "a floating canonicalisation: the prelude has no float"),
+      entry(CanonicalBits.class, "the bits of a floating value: the prelude has no float"),
+      entry(HashStep.class, "a hash step: its multiplies are no linear integer term"),
       entry(ConvertLane.class, "a conversion to or from a floating lane"),
+      entry(ReinterpretLane.class, "a view of a floating lane's bits: the prelude has no double"),
+      entry(InterleaveDecimal.class,
+          "a decimal pair's store, whose two words decimal128.smt2 holds"),
       entry(CrossLane.class, "a condition moved between lanes; no decimal shape builds one"),
       entry(InRanges.class, "a range set of the int lane; no decimal shape builds one"),
       entry(BoolCompare.class, "an order of two booleans; no decimal shape builds one"),
-      entry(BoolNullSafeEq.class, "a boolean <=>; no decimal shape builds one"));
+      entry(BoolNullSafeEq.class, "a boolean <=>; no decimal shape builds one"),
+      entry(WideMul.class, "a composite, whose lowering (VarkaDecimalLowering) the printer "
+          + "renders in row 506c (m10/SCOPE.md item 140)"),
+      entry(ScaleDown.class,
+          "a composite; its constants are decimal_scale.smt2's, its carry network row 363a's"),
+      entry(PairMul.class, "a composite, whose lowering (VarkaDecimalLowering) the printer "
+          + "renders in row 506c, as WideMul's"),
+      entry(WordConst.class, "a lowering's constant, rendered with 506c's"));
 
   private final int[] intLits;
   private final long[] longLits;
@@ -265,9 +284,13 @@ final class VarkaSmtNodes {
       case AddDays _, SubDays _, DateDiff _, DayOfWeek _, WeekDay _, DayOfWeekIso _, NextDay _,
           ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _, DayOfYear _, LastDay _,
           TruncDate _, TruncDateDynamic _, WeekOfYear _, AddMonths _, MakeDate _, GuardedDay _,
-          ConstDivide _, BoundedDivide _, BitCount _, MathUnary _, RoundToIntegral _,
-          RoundToScale _, ConvertLane _, CrossLane _, InRanges _, BoolCompare _,
-          BoolNullSafeEq _ -> throw refused(node);
+          ConstDivide _, BoundedDivide _, BitCount _, MathUnary _, Fma _,
+          FloatRemainder _, MathBinary _,
+          MathFinish _, RoundToIntegral _, RoundToScale _, ConvertLane _, ReinterpretLane _,
+          InterleaveDecimal _,
+          CrossLane _, InRanges _, BoolCompare _, BoolNullSafeEq _, CanonicalFloat _,
+          CanonicalBits _, HashStep _, WideMul _, ScaleDown _, PairMul _, WordConst _ ->
+          throw refused(node);
     };
   }
 

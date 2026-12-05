@@ -24,7 +24,11 @@ every platform bin as the defaults without a message.
 
 The test takes the step's `run:` text from the workflow, runs it in a scratch directory against a
 stub `dev/varka_matrix.sh` that records its arguments, and compares them with what each kind of
-unit line must pass.
+unit line must pass. The step reads its bin's unit lines from the plan the classpath's archive
+carries, `target/varka-matrix/plan.json`, which `write_plan` writes here.
+
+The same matrix's stage gate (VARKA-637): a red first stage lets the second run when its failed
+bins failed no unit - stragglers and setup steps - and stops it after a failed unit.
 
 The same is done for the sweep workflow's `Run the sweep` step (VARKA-573): its JVM options and
 runner arguments come from `dev/varka_sweeps.py`, and it must pass a failing sweep's status on.
@@ -37,17 +41,28 @@ fail its job.
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
-
-import yaml
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github/workflows/varka-option-matrix.yml"
 STEP = "Run this bin's units"
+
+
+def load_yaml(path):
+    """A YAML file, parsed. PyYAML is imported here so that --help needs no module beyond
+    Python's own."""
+    import yaml
+
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
 
 # Records every argument on one line, tab separated, in the file named by `--out` plus `.args`,
 # and exits 3 for a unit whose suites say FAIL.
@@ -67,9 +82,11 @@ exit 0
 
 
 def step_script():
-    """The `run:` text of the bin step."""
-    doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    for step in doc["jobs"]["bins"]["steps"]:
+    """The `run:` text of the bin step, which both stages' jobs run (VARKA-637)."""
+    doc = load_yaml(WORKFLOW)
+    if doc["jobs"]["first"]["steps"] != doc["jobs"]["rest"]["steps"]:
+        raise SystemExit(f"the two stages' bin jobs of {WORKFLOW} run different steps")
+    for step in doc["jobs"]["rest"]["steps"]:
         if step.get("name") == STEP:
             return step["run"]
     raise SystemExit(f"no step named {STEP!r} in {WORKFLOW}")
@@ -87,7 +104,7 @@ exit "${STUB_EXIT:-0}"
 def run_sweep_step(suite, exit_status=0):
     """Runs the sweep workflow's `Run the sweep` step for the first matrix row of `suite`;
     returns (exit status, the arguments the stub `java` got)."""
-    doc = yaml.safe_load(SWEEPS.read_text(encoding="utf-8"))
+    doc = load_yaml(SWEEPS)
     script = next(
         s["run"] for s in doc["jobs"]["sweep"]["steps"] if s.get("name") == "Run the sweep"
     )
@@ -134,8 +151,51 @@ def run_sweep_step(suite, exit_status=0):
         return done.returncode, args
 
 
-def run_step(units, reach=True, store=True):
-    """Runs the step over `units` (one line each); returns (exit status, {unit k: [arguments]})."""
+# The step's environment but the units: its plan and deadline as the workflow sets them.
+STEP_ENV = {
+    "PATH": os.environ["PATH"],
+    "BIN": "b000",
+    "PLAN_SECONDS": "480",
+    "DEADLINE_FLOOR": "1920",
+    "GRACE": "30",
+    "PROGRESS_GRACE": "1200",
+    "PLANT": "",
+    "REACH": "",
+}
+
+
+def write_plan(root, units, name="b000", stage="rest", twice=False):
+    """Writes the plan the step reads its units from, `root`/target/varka-matrix/plan.json as the
+    classpath's archive unpacks it: bin `name` with `units` (one line each) in list `stage`, among
+    bins of both lists that are other bins', and with `twice` in the other list too."""
+    other = {"first": "rest", "rest": "first"}[stage]
+    plan = {
+        stage: [
+            {"bin": "b900", "seconds": 1, "runner": "x", "units": "defaults|sql|NotMine1"},
+            {"bin": name, "seconds": 1, "runner": "x", "units": "\n".join(units)},
+        ],
+        other: [{"bin": "b901", "seconds": 1, "runner": "x", "units": "defaults|sql|NotMine2"}],
+    }
+    if twice:
+        plan[other].append(dict(plan[stage][1]))
+    path = Path(root, "target/varka-matrix/plan.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(plan), encoding="utf-8")
+
+
+def run_step(
+    units,
+    reach=True,
+    store=True,
+    bin_reach="",
+    stage="rest",
+    planned="b000",
+    twice=False,
+    record=False,
+):
+    """Runs bin b000's step over `units` (one line each), the plan's entry for bin `planned` in
+    its list `stage` (and the other with `twice`), with no plan for `units` None; returns (exit
+    status, {unit k: [args]}), and with `record` the bin's setup record too, or None."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp / "dev").mkdir()
@@ -148,11 +208,9 @@ def run_step(units, reach=True, store=True):
             (matrix / "reach.tsv").write_text("# covers\n", encoding="utf-8")
         if store:
             (matrix / "harness-store/harness-0.bin").write_bytes(b"x")
-        env = {
-            "PATH": os.environ["PATH"],
-            "UNITS": "\n".join(units) + "\n",
-            "BIN": "b000",
-        }
+        if units is not None:
+            write_plan(tmp, units, name=planned, stage=stage, twice=twice)
+        env = dict(STEP_ENV, REACH=bin_reach)
         done = subprocess.run(
             ["bash", "-e", "-c", step_script()],
             cwd=tmp,
@@ -165,6 +223,9 @@ def run_step(units, reach=True, store=True):
         for path in sorted((tmp / "target/varka-units/b000").glob("b000-u*.args")):
             k = int(path.name.split("-u")[1].split(".")[0])
             args[k] = path.read_text(encoding="utf-8").rstrip("\n").split("\t")
+        setup = tmp / "target/varka-units/b000/b000-setup/retries.txt"
+        if record:
+            return done.returncode, args, setup.read_text() if setup.exists() else None
         return done.returncode, args
 
 
@@ -175,6 +236,32 @@ def has_run(args, *sequence):
 
 
 class BinUnits(unittest.TestCase):
+    def test_the_bin_reads_its_own_units_from_either_list_of_the_plan(self):
+        # The job outputs carry no units, which outgrew GitHub's 1 MiB cap on them: each bin
+        # reads its own from the plan, in whichever stage's list it is.
+        for stage in ("first", "rest"):
+            status, args = run_step(["defaults|sql|A", "cse=false|sql|B"], stage=stage)
+            self.assertEqual(status, 0, stage)
+            self.assertEqual(len(args), 2, args)
+            self.assertTrue(has_run(args[0], "--suites", "A"), args)
+            self.assertTrue(has_run(args[1], "--suites", "B"), args)
+
+    def test_a_bin_the_plan_lacks_fails_the_step_and_runs_nothing(self):
+        cases = {
+            "no plan": dict(units=None),
+            "other bins only": dict(units=["defaults|sql|A"], planned="b999"),
+            "no units": dict(units=[]),
+            "listed twice": dict(units=["defaults|sql|A"], twice=True),
+        }
+        for case, kwargs in cases.items():
+            with self.subTest(case=case):
+                status, args, setup = run_step(record=True, **kwargs)
+                self.assertNotEqual(status, 0)
+                self.assertEqual(args, {})
+                # The report's setup list names the bin, so its units are not silently lost.
+                self.assertIsNotNone(setup)
+                self.assertTrue(setup.startswith("b000 plan: no units read from "), setup)
+
     def test_the_defaults_run_alone(self):
         status, args = run_step(["defaults|sql|A,B"])
         self.assertEqual(status, 0)
@@ -194,6 +281,12 @@ class BinUnits(unittest.TestCase):
         self.assertNotIn("--platform", a)
         self.assertTrue(any(x.startswith("-Dvarka.matrix.reachFile=") for x in a), a)
         self.assertTrue(any(x.startswith("-Dvarka.harness.store=") for x in a), a)
+
+    def test_a_first_stage_bin_of_changed_suites_runs_without_the_reach(self):
+        status, args = run_step(["cse=false|catalyst|C"], bin_reach="off")
+        self.assertEqual(status, 0)
+        self.assertFalse(any("reachFile" in x for x in args[0]), args)
+        self.assertTrue(any(x.startswith("-Dvarka.harness.store=") for x in args[0]), args)
 
     def test_an_option_configuration_without_the_files_passes_neither(self):
         _, args = run_step(["cse=false|catalyst|C"], reach=False, store=False)
@@ -230,6 +323,363 @@ class BinUnits(unittest.TestCase):
         status, args = run_step(["defaults|sql|OK1", "cse=false|sql|FAIL1", "isa=arm|sql|OK2|"])
         self.assertNotEqual(status, 0)
         self.assertEqual(sorted(args), [0, 1, 2], "a failing unit must not stop the others")
+
+
+# A unit that sleeps the seconds its suites name (`S<n>`), and one whose suites hold HANG
+# ignores TERM, as a JVM stuck outside Java's own handler would, so that only the KILL stops it.
+SLEEP_STUB = r"""#!/bin/bash
+out="" suites=""
+args=("$@")
+for ((i = 0; i < $#; i++)); do
+  case "${args[$i]}" in
+    --out) out="${args[$((i + 1))]}" ;;
+    --suites) suites="${args[$((i + 1))]}" ;;
+  esac
+done
+touch "$out.started"
+case "$suites" in *HANG*) trap '' TERM ;; esac
+sleep "${suites//[^0-9]/}"
+"""
+
+
+def run_watched(units, **env):
+    """Runs the step over `units` against SLEEP_STUB; returns (exit status, seconds taken, the
+    step's output, straggler.txt or None, the units started, the process groups still alive)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "dev").mkdir()
+        stub = tmp / "dev/varka_matrix.sh"
+        stub.write_text(SLEEP_STUB, encoding="utf-8")
+        stub.chmod(0o755)
+        out = tmp / "target/varka-units/b000"
+        (out / "b000-platform").mkdir(parents=True)
+        (out / "b000-platform/platform.txt").write_text(
+            "CPU: AMD EPYC 9V74 80-Core Processor, 4 cores\n", encoding="utf-8"
+        )
+        write_plan(tmp, units)
+        full = dict(STEP_ENV)
+        full.update(env)
+        start = time.monotonic()
+        # The output is captured: a watchdog or a sleep left behind holds the pipe open, so the
+        # call returns only when every process of the step is gone.
+        done = subprocess.run(
+            ["bash", "-e", "-c", step_script()],
+            cwd=tmp,
+            env=full,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        took = time.monotonic() - start
+        marker = out / "b000-straggler/straggler.txt"
+        text = marker.read_text(encoding="utf-8") if marker.exists() else None
+        started = sorted(int(f.name.split("-u")[1].split(".")[0]) for f in out.glob("*.started"))
+        groups = {int(f.read_text()): f.name for f in out.glob("*-u*.pgid")}
+        alive = sorted(groups[g] for g in live_groups() if g in groups)
+        return done.returncode, took, done.stdout, text, started, alive
+
+
+def live_groups():
+    """The process groups with a process that is not a zombie, from /proc: a killed orphan that
+    nothing has reaped yet still answers killpg(group, 0)."""
+    found = set()
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            fields = stat.read_text().rsplit(")", 1)[1].split()
+        except OSError:
+            continue
+        if fields[0] != "Z":
+            found.add(int(fields[2]))
+    return found
+
+
+class Watchdog(unittest.TestCase):
+    def test_a_bin_past_its_deadline_is_stopped_named_and_starts_nothing_more(self):
+        # Two slots, a deadline of 3 s and a grace of 1 s: the first two units outlive it, one of
+        # them deaf to TERM, and the third is never started.
+        status, took, stdout, text, started, alive = run_watched(
+            ["defaults|sql|S60", "cse=false|sql|HANG60", "w=4|catalyst|S1"],
+            PLAN_SECONDS="1",
+            DEADLINE_FLOOR="3",
+            GRACE="1",
+        )
+        self.assertEqual(status, 3, stdout)
+        self.assertLess(took, 15)
+        self.assertEqual(started, [0, 1])
+        self.assertEqual(alive, [])
+        self.assertIsNotNone(text, stdout)
+        self.assertIn("b000: planned 1 s, deadline 3 s, stopped at", text)
+        self.assertIn("CPU: AMD EPYC 9V74 80-Core Processor, 4 cores", text)
+        self.assertIn("running, stopped: defaults|sql|S60", text)
+        self.assertIn("running, stopped: cse=false|sql|HANG60", text)
+        self.assertIn("not run: w=4|catalyst|S1", text)
+        self.assertIn(
+            "::error title=Straggler::b000 ran 0 min against a plan of 0 min on"
+            " AMD EPYC 9V74 80-Core Processor, 4 cores; stopped",
+            stdout,
+        )
+
+    def test_the_step_declares_the_progress_grace(self):
+        # The extension's floor is the step's own: a rename in the workflow that the selftest's
+        # copy does not follow would silence the extension in every real bin (VARKA-717).
+        doc = load_yaml(WORKFLOW)
+        for step in doc["jobs"]["rest"]["steps"]:
+            if step.get("name") == STEP:
+                env = step.get("env", {})
+                # The values, not only the names: the selftest runs with STEP_ENV's copy, so a
+                # workflow that changed the grace or the floor would silence the difference.
+                for key in ("PROGRESS_GRACE", "DEADLINE_FLOOR"):
+                    self.assertEqual(str(env.get(key)), STEP_ENV[key], (key, env))
+                return
+        self.fail(f"no step named {STEP!r} in {WORKFLOW}")
+
+    def test_a_bin_whose_units_finish_moves_its_stop(self):
+        # A stop fixed at the plan's 3 s would cut the 5 s unit; the unit that finished first
+        # moves the stop to twice its own time past now, floored by the progress grace and
+        # capped at twice the planned stop, so the bin ends by its units (VARKA-717).
+        status, took, stdout, text, started, alive = run_watched(
+            ["defaults|sql|S0", "cse=false|sql|S5"],
+            PLAN_SECONDS="1",
+            # Twice the floor is the cap the moved stop lands on; 10 s around a 5 s unit leaves
+            # the second of poll and a loaded runner room, where a 6 s cap did not.
+            DEADLINE_FLOOR="5",
+            GRACE="1",
+        )
+        self.assertEqual(status, 0, stdout)
+        self.assertIsNone(text, stdout)
+        self.assertEqual((started, alive), ([0, 1], []), stdout)
+        self.assertLess(took, 12)
+
+    def test_a_finished_unit_is_listed_with_its_exit_and_seconds(self):
+        status, _, stdout, text, started, alive = run_watched(
+            ["defaults|sql|S0", "cse=false|sql|S60"],
+            PLAN_SECONDS="1",
+            DEADLINE_FLOOR="3",
+            GRACE="1",
+        )
+        self.assertEqual((status, started, alive), (3, [0, 1], []), stdout)
+        self.assertRegex(text, r"finished, exit 0 in \d+ s: defaults\|sql\|S0")
+        # The unit that finished moved the stop to twice the planned one (VARKA-717).
+        self.assertIn("b000: planned 1 s, deadline 6 s, stopped at", text)
+
+    def test_a_bin_on_time_ends_with_its_units_not_at_its_deadline(self):
+        status, took, stdout, text, started, alive = run_watched(
+            ["defaults|sql|S1", "cse=false|sql|S1", "w=4|catalyst|S1"],
+            PLAN_SECONDS="1",
+            DEADLINE_FLOOR="30",
+        )
+        self.assertEqual(status, 0, stdout)
+        self.assertIsNone(text)
+        self.assertEqual((started, alive), ([0, 1, 2], []))
+        # Two rounds of 1 s units: the step waits on neither the watchdog nor its sleep, which
+        # would hold it to the 30 s deadline.
+        self.assertLess(took, 15)
+
+    def test_a_planted_straggler_runs_no_unit_and_is_stopped(self):
+        status, took, stdout, text, started, alive = run_watched(
+            ["defaults|sql|S1", "cse=false|sql|S1"],
+            PLAN_SECONDS="1",
+            DEADLINE_FLOOR="2",
+            GRACE="1",
+            PLANT="b000",
+        )
+        self.assertEqual(status, 3, stdout)
+        self.assertLess(took, 12)
+        self.assertEqual((started, alive), ([], []))
+        self.assertIn("running, stopped: planted straggler", text)
+        self.assertIn("not run: defaults|sql|S1", text)
+        self.assertIn("not run: cse=false|sql|S1", text)
+
+    def test_another_bins_plant_changes_nothing(self):
+        status, _, stdout, text, started, _ = run_watched(["defaults|sql|S0"], PLANT="b001")
+        self.assertEqual((status, text, started), (0, None, [0]), stdout)
+
+
+# ---------------------------------------------------------------------------------------------
+# The stage gate (VARKA-637): the second stage after a red first one
+# ---------------------------------------------------------------------------------------------
+
+
+def job_runs(job, first, tests="", rest="[{}]"):
+    """Whether `job`'s `if:` admits it after a first stage that ended `first` and a gate whose
+    `tests` output is given: the expression read as Python, with `!cancelled()` true."""
+    text = load_yaml(WORKFLOW)["jobs"][job]["if"].strip()
+    text = re.sub(r"^\$\{\{|\}\}$", "", text).replace("!cancelled()", "True")
+    text = " ".join(text.replace("&&", " and ").replace("||", " or ").split())
+    ns = SimpleNamespace
+    needs = ns(
+        build=ns(result="success", outputs=ns(rest=rest)),
+        first=ns(result=first),
+        gate=ns(outputs=ns(tests=tests)),
+    )
+    return eval(text, {"needs": needs})
+
+
+def bin_records(dst, name, units, stub=STUB, **env):
+    """Runs the bin step as bin `name` and merges its files into `dst`, as the gate's download of
+    the first stage's artifacts does; returns the step's exit status."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "dev").mkdir()
+        (Path(tmp) / "dev/varka_matrix.sh").write_text(stub, encoding="utf-8")
+        (Path(tmp) / "dev/varka_matrix.sh").chmod(0o755)
+        write_plan(tmp, units, name=name)
+        full = dict(STEP_ENV, BIN=name, **env)
+        script = ["bash", "-e", "-c", step_script()]
+        done = subprocess.run(script, cwd=tmp, env=full, capture_output=True, timeout=120)
+        shutil.copytree(Path(tmp, "target/varka-units", name), dst, dirs_exist_ok=True)
+        return done.returncode
+
+
+def judge(records, download="success", first=("b000", "b001", "b002")):
+    """Runs the gate's judging step over the merged `records`, the first stage being the bins
+    `first`: (its `tests` output, its stdout)."""
+    doc = load_yaml(WORKFLOW)
+    script = next(s["run"] for s in doc["jobs"]["gate"]["steps"] if s.get("id") == "judge")
+    with tempfile.TemporaryDirectory() as tmp:
+        shutil.copytree(records, Path(tmp, "target/varka-bins"))
+        out = Path(tmp, "output")
+        env = {"PATH": os.environ["PATH"], "DOWNLOAD": download, "GITHUB_OUTPUT": str(out)}
+        env["FIRST"] = json.dumps([{"bin": b} for b in first])
+        done = subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, capture_output=True)
+        assert done.returncode == 0, done
+        return out.read_text(encoding="utf-8").split("tests=")[1].strip(), done.stdout.decode()
+
+
+# A planted straggler: its units never start, and the watchdog stops the bin at 2 s.
+STRAGGLER = {"PLAN_SECONDS": "1", "DEADLINE_FLOOR": "2", "GRACE": "1", "PLANT": "b001"}
+
+
+class Scope(unittest.TestCase):
+    """A pull request's matrix runs its changed suites' bins only, and the full sweep is the
+    master's (VARKA-718)."""
+
+    def inputs(self):
+        doc = load_yaml(WORKFLOW)
+        # PyYAML reads the key `on` as the boolean True (YAML 1.1), as the file writes it.
+        on = doc.get("on", doc.get(True))
+        return on["workflow_dispatch"]["inputs"]
+
+    def test_the_workflow_declares_the_scope_input(self):
+        scope = self.inputs()["scope"]
+        self.assertEqual(scope["options"], ["changed", "full"])
+        self.assertEqual(scope["default"], "full")
+
+    def test_the_plan_step_applies_the_scope_by_the_plans_own_first_list(self):
+        doc = load_yaml(WORKFLOW)
+        step = next(s for s in doc["jobs"]["build"]["steps"] if s.get("name") == "Plan the bins")
+        self.assertEqual(step["env"]["SCOPE"], "${{ inputs.scope }}")
+        run = step["run"]
+        # The filter is the script's, so that its decision reads the planner's first list: a
+        # changed file whose suites the planner drops must not empty the plan.
+        self.assertIn("dev/varka_matrix_scope.py target/varka-bins/plan.json", run)
+        self.assertIn('--scope "${SCOPE:-full}"', run)
+
+    def test_the_workflow_declares_the_configs_input(self):
+        configs = self.inputs()["configs"]
+        self.assertEqual(configs["default"], "")
+        self.assertFalse(configs.get("required", False))
+
+    def test_the_plan_step_applies_the_configs_by_the_plans_units(self):
+        doc = load_yaml(WORKFLOW)
+        step = next(s for s in doc["jobs"]["build"]["steps"] if s.get("name") == "Plan the bins")
+        self.assertEqual(step["env"]["CONFIGS"], "${{ inputs.configs }}")
+        run = step["run"]
+        self.assertIn('--configs "${CONFIGS}"', run)
+        # A list that would empty the plan keeps it: the run must cover something.
+        self.assertIn("the whole plan runs", run)
+
+    def test_the_scope_filter_keeps_the_plan_when_no_changed_bin_remains(self):
+        # The script's own fixtures: a plan whose first list is empty keeps its rest, and one
+        # whose first list is not drops it.
+        done = subprocess.run(
+            [sys.executable, "-I", str(ROOT / "dev/varka_matrix_scope.py"), "--selftest"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+
+class StageGate(unittest.TestCase):
+    def setUp(self):
+        self.records = Path(self.enterContext(tempfile.TemporaryDirectory()), "records")
+        self.records.mkdir()
+
+    def test_a_green_or_empty_first_stage_runs_the_second_without_the_gate(self):
+        self.assertEqual(bin_records(self.records, "b000", ["cse=false|sql|OK"]), 0)
+        self.assertFalse(job_runs("gate", "success"))
+        self.assertTrue(job_runs("rest", "success") and job_runs("rest", "skipped"))
+        self.assertFalse(job_runs("rest", "success", rest="[]"))
+
+    def test_a_straggler_or_a_setup_failure_alone_runs_the_second_and_names_the_straggler(self):
+        self.assertEqual(bin_records(self.records, "b000", ["x=1|sql|S0"], SLEEP_STUB), 0)
+        self.assertEqual(
+            bin_records(self.records, "b001", ["w=4|sql|S1"], SLEEP_STUB, **STRAGGLER), 3
+        )
+        # A bin whose setup failed twice never reaches its units and leaves only its retries.
+        (self.records / "b002-setup").mkdir()
+        (self.records / "b002-setup/retries.txt").write_text("b002 java failure, retried\n")
+        tests, stdout = judge(self.records)
+        self.assertEqual(tests, "passed")
+        self.assertIn("b001: planned 1 s", stdout)
+        self.assertIn("not run: w=4|sql|S1", stdout)
+        self.assertTrue(job_runs("gate", "failure") and job_runs("rest", "failure", tests))
+
+    def test_a_failed_unit_stops_the_second_stage_even_beside_a_straggler(self):
+        self.assertEqual(bin_records(self.records, "b000", ["defaults|sql|OK", "x=1|sql|FAIL1"]), 1)
+        bin_records(self.records, "b001", ["w=4|sql|S1"], SLEEP_STUB, **STRAGGLER)
+        tests, stdout = judge(self.records)
+        self.assertEqual(tests, "failed")
+        self.assertIn("exit 3: x=1|sql|FAIL1", stdout)
+        self.assertNotIn("defaults|sql|OK", stdout)
+        self.assertFalse(job_runs("rest", "failure", tests))
+
+    def test_an_earlier_attempts_second_stage_bin_does_not_stop_a_rerun(self):
+        # b005 is a second-stage bin of the run's first attempt, which a rerun downloads too.
+        self.assertEqual(bin_records(self.records, "b005", ["x=1|sql|FAIL1"]), 1)
+        tests, _ = judge(self.records, first=("b000",))
+        self.assertEqual(tests, "passed")
+        self.assertEqual(judge(self.records, first=("b000", "b005"))[0], "failed")
+
+    def test_a_failed_unit_is_recorded_before_the_bin_ends(self):
+        # The failing unit ends at once and the other sleeps 5 s; a job timeout then would stop
+        # the bin before the step's end, so the record must be written while the step runs.
+        fail_at_once = SLEEP_STUB.replace(
+            'touch "$out.started"\n',
+            'touch "$out.started"\ncase "$suites" in *FAIL*) exit 3 ;; esac\n',
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "dev").mkdir()
+            stub = Path(tmp, "dev/varka_matrix.sh")
+            stub.write_text(fail_at_once, encoding="utf-8")
+            stub.chmod(0o755)
+            write_plan(tmp, ["cse=false|sql|FAIL1", "x=1|sql|S5"])
+            env = dict(STEP_ENV)
+            step = subprocess.Popen(
+                ["bash", "-e", "-c", step_script()],
+                cwd=tmp,
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            record = Path(tmp, "target/varka-units/b000/b000-failed/units.txt")
+            deadline = time.monotonic() + 4
+            while not record.exists() and time.monotonic() < deadline:
+                time.sleep(0.1)
+            seen, running = record.exists(), step.poll() is None
+            self.assertEqual(step.wait(timeout=60), 1)
+            self.assertTrue(seen and running, "no record while the step still ran")
+            self.assertEqual(record.read_text(), "exit 3: cse=false|sql|FAIL1\n")
+
+    def test_records_that_do_not_download_or_a_cancelled_first_stop_it(self):
+        tests, _ = judge(self.records, download="failure")
+        self.assertEqual(tests, "unknown")
+        self.assertFalse(job_runs("rest", "failure", tests))
+        self.assertFalse(job_runs("rest", "cancelled", "passed"))
+        doc = load_yaml(WORKFLOW)
+        upload = next(
+            s for s in doc["jobs"]["rest"]["steps"] if s.get("name", "").startswith("Upload")
+        )
+        self.assertIn("/*-failed/units.txt", upload["with"]["path"])
 
 
 class SweepStep(unittest.TestCase):
@@ -288,7 +738,7 @@ def run_avx2_step(part, suites, module="catalyst"):
     """Runs the sweep workflow's AVX2 step for share `part` of `module` over `suites` (fully
     qualified, `@own ` before one that runs alone); returns (exit status, the runner's
     arguments)."""
-    doc = yaml.safe_load(SWEEPS.read_text(encoding="utf-8"))
+    doc = load_yaml(SWEEPS)
     steps = doc["jobs"]["avx2-128"]["steps"]
     script = next(s["run"] for s in steps if s.get("name") == AVX2_STEP)
     with tempfile.TemporaryDirectory() as tmp:
@@ -360,6 +810,9 @@ class Avx2Step(unittest.TestCase):
 
 
 def main(argv):
+    if "-h" in argv or "--help" in argv:
+        print(__doc__)
+        return 0
     if argv[:1] != ["--selftest"]:
         print(__doc__)
         return 2

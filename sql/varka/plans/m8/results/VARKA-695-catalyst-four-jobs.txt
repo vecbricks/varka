@@ -1,0 +1,21 @@
+# Catalyst's Varka suites over three or four CI jobs (VARKA-695), 28 November 2026
+#
+# The split dev/varka_suite_shards.py --job places by the committed weights of
+# sql/varka/ci/suite-times.tsv (master 94019090215) over the catalyst suites of master's
+# run 46146333651; each job's load is the sum of its suites' weights in minutes (a job runs
+# two JVMs at once, so its wall time is lower). The second pair takes the width audit at
+# 600 of its 1,331 s, the cut that row 695's first step expects on a 256-bit runner, and is
+# an estimate, not a reading.
+#
+# width audit      jobs  load per job (suites, minutes)
+# as weighed          3   29  29.8   64  29.8   52  29.8
+# as weighed          4    1  28.1   55  20.4   44  20.4   45  20.4
+# after step 1        3   55  24.6   44  24.6   46  24.6
+# after step 1        4   32  18.5   33  18.5   46  18.5   34  18.5
+#
+# A job runs its suites in two JVMs at once, so its wall time is about the larger of its two
+# JVMs' loads, not its sum. With three jobs the audit's job held the 28.1-minute audit in one
+# JVM and its 28 other suites, about 1.7 minutes, in the other, so the audit already ran nearly
+# alone: a fourth job does not shorten the slowest job while the audit takes 28.1 minutes,
+# and only shortens the other jobs. Its gain on the slowest job comes with step 1, when the
+# audit is no longer the longest load.

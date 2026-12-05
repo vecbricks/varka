@@ -30,14 +30,17 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Builder;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalLoad;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalStore;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Division;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.FloorMod7;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowGroupStore;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TruncDateForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.WideConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
@@ -181,7 +184,8 @@ public sealed interface VarkaEmitOption
    * leaves it out of the general draws and the option matrix, and the fuzzer's decimal sequences
    * and the steering draw it for a shape that holds the node ({@code VarkaIrFuzzSuite}'s decimal
    * draws, {@code VarkaSteering}). {@code decimalStore} is read by its node, a
-   * {@code WidenDecimal}, itself; {@code decimalAbsLanewise} by a wrapping long-lane {@code abs},
+   * {@code WidenDecimal}, itself, and by the lane pair's {@code InterleaveDecimal}, which this one
+   * class leaves out; {@code decimalAbsLanewise} by a wrapping long-lane {@code abs},
    * which the compiler and the fuzzer build only over a decimal's value, so its node is the
    * {@code DecimalColumn} beneath. A hand-built long-lane {@code abs} over another long is legal
    * IR that reads the flag without one, and no draw or compiled shape builds it. A {@link Choice}
@@ -582,6 +586,13 @@ public sealed interface VarkaEmitOption
       new Flag("fromLongMasks", Reason.MISCOMPILED, false,
           VarkaEmitOptions::fromLongMasks, Builder::fromLongMasks,
           new FlagTag("fromLongMasks", true)),
+      // A machine choice (VARKA-375): fromLong is intrinsic on every host the milestone measures
+      // at its default width, and the construction is the form for a host without the
+      // instruction, an aarch64 core without SVE2's bit permute. Its tag keeps the default's
+      // rendering empty.
+      new Flag("maskFromWord", Reason.MACHINE, false,
+          VarkaEmitOptions::maskFromWord, Builder::maskFromWord,
+          new FlagTag("maskFromWord", true)),
       // A long-lane abs is a decimal's (VARKA-348 2.6): the compare, negation and blend by
       // default, intrinsic on every x86 host at 256 and 512 bits; the lanewise ABS is the arm,
       // intrinsic only with AVX-512, measured against the blend there. Only a shape over a
@@ -596,7 +607,10 @@ public sealed interface VarkaEmitOption
           new FlagTag("dropDecimalBound", true)),
       // A machine choice: which of the decimal store's two interleaves is native depends on the
       // host (`VARKA-157.md` 2.2), so the losing arm stays behind the option. Its tag keeps the
-      // default's rendering empty. Only a WidenDecimal root's store reads it.
+      // default's rendering empty. Only a decimal output's store reads it: a WidenDecimal root's
+      // and an InterleaveDecimal root's. readOnlyBy names one class, WidenDecimal, so the
+      // steering (VarkaSteering.mutable) does not draw it for a shape with only a pair's store;
+      // the option matrix still runs decimalStore=SELECT_FROM over it (VARKA-359.md 10.7).
       new Choice<>("decimalStore", Reason.MACHINE, DecimalStore.class, DecimalStore.REARRANGE,
           VarkaEmitOptions::decimalStore, Builder::decimalStore,
           new ChoiceTag("decimalStore="), Optional.of(WidenDecimal.class)),
@@ -613,6 +627,14 @@ public sealed interface VarkaEmitOption
           VarkaEmitOptions::roundToOddByShifts, Builder::roundToOddByShifts,
           new FlagTag("roundToOddByShifts", true), new Subject(o -> o.withUseAVX(2)),
           Optional.of(ConvertLane.class)),
+      // A machine choice of L2F's AVX2 forms (VARKA-600): whether a window test, a scalar cast
+      // per lane or the rounding to odd is fastest depends on the host and on its width, so the
+      // losing arms stay behind the option. Read by a long's ConvertLane below level 3 alone, so
+      // it runs over useAVX=2. Its tag keeps the default rendering empty.
+      new Choice<>("narrowConversionForm", Reason.MACHINE, NarrowConversionForm.class,
+          NarrowConversionForm.ROUND_TO_ODD, VarkaEmitOptions::narrowConversionForm,
+          Builder::narrowConversionForm, new ChoiceTag("narrowConversionForm="),
+          Optional.of(ConvertLane.class), new Subject(o -> o.withUseAVX(2))),
       // The math family's opt-in mode (VARKA-345.md 2.6), a session setting laid over the base
       // options as useAVX is. Its tag keeps the default's rendering empty.
       new Flag("mathUlpContract", Reason.CONTRACT, false,
@@ -640,7 +662,70 @@ public sealed interface VarkaEmitOption
       new Choice<VarkaEmitOptions.IntervalFault>("intervalFault", Reason.FAULT_INJECTOR,
           VarkaEmitOptions.IntervalFault.class, VarkaEmitOptions.IntervalFault.NONE,
           VarkaEmitOptions::intervalFault, Builder::intervalFault,
-          new ChoiceTag("intervalFault="), Optional.empty()));
+          new ChoiceTag("intervalFault="), Optional.empty()),
+      // The depth cap: auto by default (VARKA-629), which is 64 for a tree of the int lane alone,
+      // for a tree of the long lane alone where the long vector is 256 bits or wider (VARKA-697)
+      // and for one holding a math port, and 16 for any other, and raised by VARKA-620's
+      // benchmark to price the depths past it.
+      // The fuzzer draws 16 and 32, so a draw past 16 is emitted and checked rather than skipped
+      // on the trees whose default is 16; on a tree whose default is 64 they only lower it, and
+      // no draw above 64 is made yet (VARKA-629 owes one). The long lane's default follows the
+      // width the draw emits at, which the fuzzer draws too (lanesOverride), but the grammar's
+      // draws are one to four levels deep and a variant grows one by a few, so no draw runs a
+      // long-lane tree between 17 and 64 levels: the emitter's long-lane suite, the compiler
+      // suite and the differential harness hold those depths. A cap changes no byte of a shape
+      // the default admits, but the matrix runs the suites under it (VARKA-620), so the tests
+      // that assert the default caps are listed in the skip list.
+      new Count("maxChainDepth", Reason.KNOB, VarkaEmitBudget.AUTO_CHAIN_DEPTH,
+          VarkaEmitOptions::maxChainDepth, Builder::maxChainDepth, new CountTag("chainDepth="),
+          List.of(VarkaEmitBudget.MAX_CHAIN_DEPTH, 32), List.of(32)),
+      // The steps of the loops over Arrow accesses, the main loop's and a looping epilogue's
+      // (VARKA-383.md 9.5): by default the bytecode constant, which C2 counts and nests over the
+      // Arrow accesses' long range checks; the arm steps by a value C2 cannot fold, so the loop
+      // is not counted and the nest's back-edge predicates, which carry
+      // no per-bytecode trap limit, are never built. Kept off until the history reading on the
+      // runners and the pairs decide; every answer is the same, so the fuzzer and the matrix
+      // draw it. Its tag keeps the default's rendering empty.
+      new Flag("uncountedMainLoop", Reason.REFERENCE, false,
+          VarkaEmitOptions::uncountedMainLoop, Builder::uncountedMainLoop,
+          new FlagTag("uncountedMainLoop", true)),
+      // The long vector's width the auto chain cap of a long-lane tree is resolved for
+      // (VARKA-697): 0, the default, is the width the compile emits at, and a session names its
+      // driver's, so that an executor of another width admits what the plan admitted. A machine
+      // fact and no form: it moves which trees are admitted and no byte. The fuzzer draws both
+      // sides of the 256-bit edge, and the matrix runs the suites as under a 128-bit driver,
+      // where a long-lane tree stops at 16 on a runner of any width. Its tag keeps the default's
+      // rendering empty.
+      new Count("chainCapLongBits", Reason.MACHINE, 0,
+          VarkaEmitOptions::chainCapLongBits, Builder::chainCapLongBits,
+          new CountTag("chainCapLongBits="), List.of(128, 256), List.of(128)),
+      // Machine choices of the decimal load (`VARKA-347.md` 2.2): which de-interleave, and whether
+      // the high-word check takes a shuffle, is native and fastest depends on the host, so the
+      // arms that lose stay behind the options. Their tags keep the default's rendering empty.
+      // Only a shape over a 64-bit decimal column reads them, so the decimal value draw varies
+      // them, each from a stream of its own, and the general draws leave them out.
+      new Choice<>("decimalLoad", Reason.MACHINE, DecimalLoad.class, DecimalLoad.REARRANGE,
+          VarkaEmitOptions::decimalLoad, Builder::decimalLoad,
+          new ChoiceTag("decimalLoad="), Optional.of(DecimalColumn.class)),
+      new Flag("decimalCheckShuffleFree", Reason.MACHINE, false,
+          VarkaEmitOptions::decimalCheckShuffleFree, Builder::decimalCheckShuffleFree,
+          new FlagTag("decimalCheckShuffleFree", true), Subject.DEFAULTS,
+          Optional.of(DecimalColumn.class)),
+      // Machine choices (VARKA-357.md 12.1): sinh's, cosh's and tanh's fdlibm ports as IR or
+      // their per-lane calls, Math's bits on JDK 25 (tanh's on aarch64 only), whichever
+      // measures faster on the host; tanh's flag builds nothing elsewhere. One flag per port.
+      // The compiler reads each where it builds the function's MathUnary, so each is read by
+      // that node kind alone, and the option matrix runs it as a node the compiler builds
+      // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Their tags keep the default's rendering empty.
+      new Flag("mathPortSinh", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortSinh, Builder::mathPortSinh,
+          new FlagTag("portSinh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortCosh", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortCosh, Builder::mathPortCosh,
+          new FlagTag("portCosh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortTanh", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortTanh, Builder::mathPortTanh,
+          new FlagTag("portTanh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)));
 
   /** The option with this name. */
   static VarkaEmitOption named(String name) {

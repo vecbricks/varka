@@ -221,6 +221,8 @@ public final class VarkaEmitterNarrowSuite {
     Emitted emitted = VarkaEmitterFixtures.emit(kernelRoots, lanes.size(), 0, options);
     Loaded loaded = VarkaEmitterFixtures.load(emitted);
     VarkaFusedKernel kernel = loaded.kernel();
+    boolean longKernel = kernelRoots.stream()
+        .anyMatch(r -> VarkaVectorIR.lanesIn(r).contains(LaneType.LONG));
     long bytes = (length + 7) / 8;
     try (Arena arena = Arena.ofConfined()) {
       var data = new ArrayList<MemorySegment>();
@@ -268,8 +270,13 @@ public final class VarkaEmitterNarrowSuite {
           long[] outData = outs.stream().mapToLong(out -> out.data().address()).toArray();
           long[] outValid = outs.stream().mapToLong(out -> out.validity().address()).toArray();
           String body = counts == nullCounts ? "" : ", masked body forced";
-          int status = kernel.run(dataAddrs, validAddrs, counts, outData, outValid, new int[0],
-              length, VarkaEmitterTestSupport.scratch(kernel, length));
+          // A tree holding a long node emits a 64-bit-lane kernel, whose entry point takes the
+          // long literal table too, and is answered by the reference's mixed evaluator.
+          int status = longKernel
+              ? kernel.run(dataAddrs, validAddrs, counts, outData, outValid, new int[0],
+                  new long[0], length, VarkaEmitterTestSupport.scratch(kernel, length))
+              : kernel.run(dataAddrs, validAddrs, counts, outData, outValid, new int[0],
+                  length, VarkaEmitterTestSupport.scratch(kernel, length));
           assertEquals(0, status, ctx + ": declined (length " + length + ", " + fill + body + ")");
           for (int row = 0; row < length; row++) {
             var ints = new int[lanes.size()];
@@ -279,8 +286,11 @@ public final class VarkaEmitterNarrowSuite {
               ints[c] = nulls[c] ? 0 : narrow(lanes.get(c), value.applyAsInt(c, row));
             }
             for (int o = 0; o < kernelRoots.size(); o++) {
-              boolean want = VarkaReference.cond((Cond) kernelRoots.get(o), ints, nulls, new int[0])
-                  .isTrue();
+              Cond root = (Cond) kernelRoots.get(o);
+              boolean want = (longKernel
+                  ? VarkaReference.mixedCond(root, Arrays.stream(ints).asLongStream().toArray(),
+                      nulls, new int[0], new long[0])
+                  : VarkaReference.cond(root, ints, nulls, new int[0])).isTrue();
               boolean got =
                   (outs.get(o).validity().get(ValueLayout.JAVA_BYTE, (row / 8)) & (1 << (row % 8)))
                       != 0;
@@ -457,6 +467,49 @@ public final class VarkaEmitterNarrowSuite {
             ? Optional.of("a narrow column needs a baked lane count to be widened to the long lane")
             : Optional.<String>empty(),
         VarkaKernelPlan.refusalOf(List.of(value), TWO_LANES));
+  }
+
+  @Test
+  @DisplayName("a narrow column's null test read through a chain of widenings emits in a bigint "
+      + "kernel and gives the reference's answer")
+  public void nullTestThroughWideningChainEmitsAtTheLongLane() {
+    // The compiler lifts `y1 IS NOT NULL` to the int lane beside an int disjunct and then to the
+    // long lane beside a bigint conjunct, so the column reaches the test through two widenings,
+    // `isNotNull(widen:LONG (widen:INT col:byte))` (VARKA-619). The test reads the column's
+    // validity word whatever the chain's depth; a byte column widened through the short lane
+    // first is the three-widening chain the IR also admits.
+    Cond longCompare = new Compare(CompareOp.LT, new ColumnRef(1, LaneType.LONG),
+        new ColumnRef(2, LaneType.LONG));
+    // Each chain with the lane of the column at its bottom.
+    record Chain(VarkaVectorIR chain, LaneType column) {}
+    List<Chain> chains = List.of(
+        new Chain(new WidenLane(new WidenLane(BYTE_COL, LaneType.INT), LaneType.LONG),
+            LaneType.BYTE),
+        new Chain(new WidenLane(new WidenLane(SHORT_COL, LaneType.INT), LaneType.LONG),
+            LaneType.SHORT),
+        new Chain(new WidenLane(new WidenLane(new WidenLane(BYTE_COL, LaneType.SHORT),
+            LaneType.INT), LaneType.LONG), LaneType.BYTE));
+    RowNulls isNull = (c, row) -> c == 0 ? row % 7 == 3 : c == 1 && row % 11 == 5;
+    IntBinaryOperator value = (c, row) -> c == 0 ? ((row * 7) % 256) - 128 : (row * 13 + c) % 97;
+    for (Chain entry : chains) {
+      VarkaVectorIR chain = entry.chain();
+      LaneType narrow = entry.column();
+      Cond test = new IsNotNull(chain);
+      Cond either = new VarkaVectorIR.Or(test, longCompare);
+      assertEquals(LaneType.LONG, VarkaKernelPlan.emissionLane(either, WIDENED));
+      // Both arms, and the widened arm at four and two lanes; lengths below one vector, at a
+      // vector's edge and past it, so the epilogue answers as the loop does.
+      var arms = new ArrayList<>(ARMS);
+      arms.add(new Arm("at four lanes", FOUR_LANES));
+      arms.add(new Arm("at two lanes", TWO_LANES));
+      for (Arm arm : arms) {
+        for (int length : List.of(1, 7, 64, 65, 300)) {
+          checkConds(VarkaVectorIR.canonical(chain) + " " + arm.name(), List.of(test, either),
+              List.of(narrow, LaneType.LONG, LaneType.LONG), length, value, isNull,
+              arm.options());
+        }
+      }
+    }
   }
 
   @Test
@@ -834,8 +887,11 @@ public final class VarkaEmitterNarrowSuite {
     var bytes = new int[][] {
         tabulate(length, i -> ((i * 7) % 256) - 128),
         tabulate(length, i -> ((i * 13) % 256) - 128)};
-    var ints = new int[][] {tabulate(length, i -> i * 37 - 2000)};
-    var shorts = new int[][] {tabulate(length, i -> (i * 4001) - 32008)};
+    // Ints past SMALLINT's bounds on about half the rows, in every group and the epilogue, so
+    // CAST(i AS SMALLINT) truncates as well as CAST(i AS TINYINT); shorts inside SMALLINT's
+    // range, as a SMALLINT column holds them.
+    var ints = new int[][] {tabulate(length, i -> ((i * 40009) % 131072) - 65536)};
+    var shorts = new int[][] {tabulate(length, i -> ((i * 4001) % 65536) - 32768)};
     for (int lanes : new int[] {4, 2}) {
       for (VarkaEmitOptions.NarrowGroupStore form
           : VarkaEmitOptions.NarrowGroupStore.values()) {
@@ -861,6 +917,68 @@ public final class VarkaEmitterNarrowSuite {
               checkValues("a short read stored byte at " + len + " rows, " + lanes
                   + " int lanes, " + arm.name() + ", " + form, List.of(shortToByte), 1,
                   new int[0], len, new int[][] {Arrays.copyOf(shorts[0], len)}, pattern, forced,
+                  options);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("an epilogue moves its narrow rows one at a time at every remainder, at the int "
+      + "lane and at a narrow lane")
+  public void narrowRowsAnswerEveryRemainderAtEveryDrive() {
+    // The row form (VARKA-550) at every baked count each drive reaches: columns widened beside
+    // an int one and values stored narrow from the int lane, and a byte and a short choice
+    // driven at its own lane under the native arm. Every length from 1 to two groups and one
+    // past them meets every remainder, and the kernel maps each segment at exactly the batch's
+    // bytes, so a row read or written past the batch fails instead of landing in slack. A long
+    // kernel's narrow store, whose loop body at two long lanes takes the row form too, is held
+    // by VarkaEmitterIntegralCastSuite's casts at 2, 4 and 8 long lanes.
+    Cond intGuard = new Compare(CompareOp.LT, new ColumnRef(2, LaneType.INT),
+        new ColumnRef(3, LaneType.INT));
+    VarkaVectorIR widenedChoice = new NarrowLane(new IfElse(intGuard,
+        new WidenLane(BYTE_COL, LaneType.INT), new WidenLane(BYTE_COL_2, LaneType.INT)),
+        LaneType.BYTE);
+    VarkaVectorIR shortBesideInt = new IntArith(IntOp.ADD, Overflow.WRAP,
+        new WidenLane(SHORT_COL, LaneType.INT), new ColumnRef(1, LaneType.INT));
+    VarkaVectorIR toByte = new NarrowLane(new ColumnRef(0, LaneType.INT), LaneType.BYTE);
+    VarkaVectorIR toShort = new NarrowLane(new ColumnRef(0, LaneType.INT), LaneType.SHORT);
+    VarkaVectorIR byteChoice = new IfElse(new Compare(CompareOp.GT, BYTE_COL, BYTE_COL_2),
+        BYTE_COL, BYTE_COL_2);
+    VarkaVectorIR shortChoice = new IfElse(new Compare(CompareOp.GT, SHORT_COL, SHORT_COL_2),
+        SHORT_COL, SHORT_COL_2);
+    record Case(String name, VarkaVectorIR root, int inputs, IntBinaryOperator value) {}
+    IntBinaryOperator bytes = (c, row) -> ((row * (7 + 6 * c) + 13 * c) % 256) - 128;
+    IntBinaryOperator shorts = (c, row) -> ((row * (4051 + 2 * c) + 17 * c) % 65536) - 32768;
+    var cases = List.of(
+        new Case("a widened byte choice stored byte", widenedChoice, 4,
+            (c, row) -> c < 2 ? bytes.applyAsInt(c, row) : (row * (3 + c)) % 7 - 3),
+        new Case("a widened short beside an int", shortBesideInt, 2,
+            (c, row) -> c == 0 ? shorts.applyAsInt(c, row) : row * 40009 - 65536),
+        new Case("an int stored byte", toByte, 1, (c, row) -> ((row * 37) % 1024) - 512),
+        new Case("an int stored short", toShort, 1,
+            (c, row) -> ((row * 7919) % 200000) - 100000),
+        new Case("a byte choice", byteChoice, 2, bytes),
+        new Case("a short choice", shortChoice, 2, shorts));
+    for (int lanes : new int[] {2, 4, 8, 16}) {
+      for (Arm arm : ARMS) {
+        VarkaEmitOptions options = arm.options().toBuilder().lanesOverride(lanes).build();
+        for (Case k : cases) {
+          for (int len = 1; len <= 2 * lanes + 1; len++) {
+            int[][] data = new int[k.inputs()][];
+            for (int c = 0; c < k.inputs(); c++) {
+              int column = c;
+              data[c] = tabulate(len, row -> k.value().applyAsInt(column, row));
+            }
+            // No nulls, every seventh row null, and the masked body forced over all-valid data,
+            // which a one-row batch cannot take: its forced null count of one is every row, so
+            // the kernel answers it as all null, as `patterns` leaves it out.
+            for (int body = 0; body < (len > 1 ? 3 : 2); body++) {
+              IntPredicate pattern = body == 1 ? row -> row % 7 == 3 : row -> false;
+              checkValues(k.name() + " at " + lanes + " lanes, " + arm.name() + ", body " + body,
+                  List.of(k.root()), k.inputs(), new int[0], len, data, pattern, body == 2,
                   options);
             }
           }

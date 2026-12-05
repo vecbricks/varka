@@ -772,7 +772,12 @@ to a vector class; it compares with the sizes already used and not with the pref
 option matrix's `lanesOverride=4` configuration (every kernel at 128 bits) is consistent. Two modes
 of the guard: `-Dvarka.speciesGuard=report -Dvarka.speciesGuard.report=<file>` appends every class
 that names a non-preferred species (suite, class, species) and lets the test run, which is how to
-take a census; `-Dvarka.speciesGuard=off` disables it.
+take a census; `-Dvarka.speciesGuard=off` disables it. Failing, it also refuses a class
+whose drive-lane species differ in lane count (a long kernel holding int values in the int species
+of its width): each is the preferred species there, but a lane configuration puts a second one
+beside the established width, so the guard names the fix, `@VarkaSuite(ownJvm = true)` or
+`VarkaOwnJvm`, in the pull request instead of the option matrix hours later (VARKA-499); report
+mode writes such a class as a line with `lanes` in its third field.
 
 A suite that must run at another width mixes in `VarkaOwnJvm`, last. In a shared JVM its tests keep
 their names and tags, and the first to run starts a child JVM running the suite and reading its
@@ -830,8 +835,9 @@ the pinned run under a configuration that changes a pinned option would repeat t
 cancel the case there instead (`assume`, as the unread-locals month-once case does), so that a
 green result does not claim a coverage it lacks. Tag the whole test `PinsDefaults` only when
 nothing else of it is worth running under a configuration.
-The scheduled option matrix runs every configuration and a pull request's scoped run only the one
-its diff names, so a test added with a feature is first run under the others a day later: run the
+The dispatched option matrix runs every configuration and a pull request's scoped run only the one
+its diff names, so a test added with a feature first runs under the others in that pull request's
+dispatched matrix, and after the merge in none until VARKA-522 brings back a weekly run: run the
 new suites under all of `--list` before merging a test that emits.
 The whole matrix over just those suites is one command and no longer than a lane run:
 `dev/varka_matrix.sh --all --module catalyst --suites <the new suites> -j 4` ran 25 suites under
@@ -840,7 +846,11 @@ itself builds first, so it needs the lock and a minute). A premise of the test t
 changes is either pinned, to `VarkaEmitOptions.DEFAULTS` or to the value it needs, with the
 reason beside it (a prefix stored across groups needs `materializeChronoPrefix` too, a checked
 add that nulls a valid input needs `checkIntOverflow` on) or listed in `sql/varka/matrix/skips.tsv`; a line there that starts
-to pass is reported stale and must go.
+to pass is reported stale and must go. The exception is a test whose cases a seed draws from the
+coverage table (`VarkaMatrixRuns.SEEDED_DRAWS`): a row the table gains moves which draw meets what
+a configuration breaks, so a `fails` line on it went stale three times in three days (VARKA-499);
+such a test takes a `draws` line, which cancels a failure and lets a pass pass, and the lint
+refuses that kind on any other test.
 A suite that emits a whole corpus under a configuration may see the emitter decline a shape
 (`VarkaEmitDeclined`, which `shareChronoPrefix=false` does for the widest shapes: each node
 decomposes its own date and the method outgrows the byte budget); catch it for that option only,
@@ -1122,7 +1132,7 @@ the emitter against the reference evaluator. Three things decided how it is buil
 - **Size is grammar productions, not IR nodes or depth.** `make_date` over a date's fields is one
   arm whose IR repeats the date three times; counted in nodes it never appears at a size that runs.
   And the condition leaf matters: with `IsNotNull` over a column counted as two, no `IfElse` exists
-  below size 5; as one, it appears at 4, the size the nightly jobs and the weekly option matrix run.
+  below size 5; as one, it appears at 4, the size the nightly jobs and the option matrix run.
 - **The counts grow about thirty-fold a size** (3,203 trees to size 3, 101,422 to 4, 3.26 million to
   5 at the int lane), so each tier is one size: 3 in the gate (4 until it cost the gate about 400
   seconds a width; no `IfElse` exists below 4, so the gate's series has none and
@@ -1370,7 +1380,7 @@ reason; no check is turned off for the whole pass.
 ## A Varka suite in JUnit 5: `@VarkaSuite`, a sentence per test, and ScalaTest's lines
 
 VARKA-312. A catalyst suite can be a JUnit 5 class, and since then a new one whose helpers are
-Java is one (`sql/varka/AGENTS.md`). What to know when writing and running one:
+Java is one (`sql/varka/.agents/java.md`). What to know when writing and running one:
 
 - **The class takes `@VarkaSuite`, each test a `@DisplayName` sentence.** The annotation registers
   `VarkaSuiteExtension`, the JUnit face of what `VarkaTestWatchdog` gives a ScalaTest suite: the
@@ -1495,7 +1505,9 @@ exception inside a kernel and a memory-sanitizer violation each write a reproduc
   again. Two components are not rendered on purpose: `ConstDivide`'s dividend bound (no byte
   depends on it; the parser gives a long-lane division `EXACT_DIVIDEND_BOUND`, and the round-trip
   test compares bytes to hold it to that) and `BoundedDivide`'s pair (`BoundedDivide.of` derives
-  it). A new node type fails that test until the parser has a case for it.
+  it). The round trip has no exemption list: a new record, or a new value of an enum a record
+  holds, fails it until the parser has a case for it, and a replay asserts that it rebuilt the
+  file's class byte for byte (`VarkaReplay.sameClass`).
 - **A class the verifier rejects fails in two places.** Under test the plan-time admission
   verifies the bytes it builds (`VarkaShapeCache.admit`, `verify = Utils.isTesting()`), and the
   `VerifyError` is not `NonFatal`, so it leaves `VarkaSizeAdmission` and the compiler's
@@ -1525,7 +1537,7 @@ the kernel's status to `VarkaGuardSpec`'s verdict on every batch. What it took:
 - **Cut the partitions as cached views, not as `WHERE` clauses on the query.** A verdict is per
   batch, so a batch has to lie wholly inside or wholly outside the domain. A `WHERE` over the
   same scan does not give that: the kernel computes the guarded expression on the lanes the
-  filter rejects too (the right side of an AND is not qualified by its left, `m9/SCOPE.md` item
+  filter rejects too (the right side of an AND is not qualified by its left, `m10/SCOPE.md` item
   96), and a domain predicate Varka cannot fuse would leave the whole projection to Spark. A
   partition materialized once by Spark into its own cached view is what a kernel then reads,
   and the three views are checked to cut the fixture by `rid`.
@@ -1690,3 +1702,22 @@ that host: a forced `UseAVX=2` on a host whose JVM already says `UseAVX=2` was a
 pass says nothing about masks. A test that cannot hold under a platform by design goes in
 `sql/varka/matrix/skips.tsv` under the platform's name, with its reason.
 
+
+## A check ships with a plant that it fails on
+
+On 27 October 2026 six checks were found passing while testing nothing: a NaN filter whose
+batches Spark's cache pruned on both sides, a coverage rule that let a subclass row cover a
+superclass arm, the warm-up reach crediting float masks to the double lane, and three more
+(`m8/VARKA-504.md`). A check proves it can fail only by failing, so each one carries a committed
+test that builds the broken input in memory and requires the check to name it: a claim the
+census must reject (`dev/varka_census.py`'s `row()` doctests), a superclass arm and a declining
+row (`VarkaCoverageSuite`), a flipped cast answer (`VarkaCastMatrixSuite`), a wrong expected
+answer per contract (`VarkaConformancePlantSuite`), a float lane answered with the double lane's
+classes (`VarkaWarmupReachSuite`), a changed hash (`VarkaEmittedBytesSuite`).
+
+Two habits make that cheap. Write the check as a function of its input - the file, the rows, the
+receivers - and let the test call it, so a plant needs no edit to a committed file and no second
+copy of the comparison. And where the real input is expensive to build (every cast probed, every
+shape emitted), plant into the committed file read back, since the comparison is the code under
+test. Beside the plant, the check asserts a positive count of what it compared, so a run over
+nothing fails instead of passing.

@@ -26,7 +26,6 @@ import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecimalCompiler.Scaled;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalCastFault;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
@@ -47,9 +46,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleMode;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleOut;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
@@ -57,11 +53,13 @@ import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
 
 /**
- * The casts between a decimal of precision 18 or less and the integral types, another such
- * decimal and {@code BOOLEAN} (VARKA-350), the {@link
+ * The casts between a decimal of precision 18 or less and the integral types, and from such a
+ * decimal to another such decimal, {@code BOOLEAN}, {@code DOUBLE} and {@code FLOAT}
+ * (VARKA-350), the {@link
  * org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily#DECIMAL_CAST} family. Each
- * is integer arithmetic on the unscaled long of {@link Scaled}, with Spark's answer in every mode
- * as the row engine reads a decimal of precision 18 or less, long-backed (`VARKA-365.md` 11):
+ * reads the unscaled long of {@link Scaled} in integer arithmetic, or in one floating conversion
+ * and division for the two floating targets, with Spark's answer in every mode as the row engine
+ * reads a decimal of precision 18 or less, long-backed (`VARKA-365.md` 11):
  *
  * <ul>
  *   <li><b>to an integral type</b>: {@code t = trunc(u / 10^s)} ({@link #truncated}), Spark's
@@ -80,17 +78,17 @@ import org.apache.spark.sql.types.DecimalType;
  *       digits is {@code HALF_UP} rounding ({@link #roundedHalfUp}) followed by the check
  *       {@code |q| <= 10^P - 1}, which reads a quotient below {@code 10^18} and so no value that
  *       could have wrapped; a precision change alone is the check;
+ *   <li><b>to {@code DOUBLE} or {@code FLOAT}</b> ({@link #toFloating}): at scale 0 one
+ *       {@code ConvertLane} of the unscaled long, which rounds the exact integer once; at a scale
+ *       of 1 or more one division of two exact doubles, {@code (double) u / 10^s}, where
+ *       {@code p <= 15} for {@code DOUBLE} ({@code 10^15 < 2^53}) and {@code p <= 7} for
+ *       {@code FLOAT} ({@code 10^7 < 2^24}, the quotient narrowed once; binary64 holds twice
+ *       binary32's digits and two more, so the narrowing is innocuous), each answering
+ *       {@code BigDecimal.doubleValue} or {@code floatValue}. No mode changes an answer;
  *   <li><b>from an integral type</b> into {@code (P, S)}: the value on the long lane, behind
  *       {@code |v| <= 10^(P - S) - 1}, times {@code 10^S};
  *   <li><b>from {@code BOOLEAN}</b>: the condition as 1 or 0 on the long lane times {@code 10^S},
- *       where the 1 overflows only into {@code DECIMAL(P, P)}, which is behind a guard of 0;
- *   <li><b>from {@code DOUBLE} and {@code FLOAT}</b> (VARKA-346, part 346c): a
- *       {@link RoundToScale} with the unscaled output, {@code HALF_UP} of the double's shortest
- *       decimal at {@code S}, Spark's {@code changePrecision(Decimal(d))}, a float widened
- *       first as Spark's {@code (double) c} is; behind the guard of {@code |v| <= 10^P - 1},
- *       which also catches the node's {@code 10^P} for NaN, the infinities and every
- *       {@code |d| >= 10^(P - S)}. Spark answers NaN and the infinities null in every mode, so
- *       under ANSI a batch holding one declines to the row engine, which answers it.
+ *       where the 1 overflows only into {@code DECIMAL(P, P)}, which is behind a guard of 0.
  * </ul>
  *
  * <p>A guard into a decimal fails under ANSI, where Spark raises
@@ -101,13 +99,20 @@ import org.apache.spark.sql.types.DecimalType;
  * so outside this family's switch), a rescale down with {@code p - k < P}, an integral source
  * whose digits are at most {@code P - S}, and a boolean into {@code P > S}.
  *
- * <p>The casts from a decimal to the floating types are rows 350b, 350c and 366's and decline in
- * {@code VarkaNodeCompiler.floatingDecline}; a decimal wider than 18 digits is rows 359 and 364's.
+ * <p>The casts from a floating type, and to a floating type past the two precisions above, are
+ * rows 346, 350b, 350c and 366's and decline in {@code VarkaNodeCompiler.floatingDecline} or
+ * {@link #FLOATING_EXACT_REASON}; a decimal wider than 18 digits is rows 359 and 364's.
  */
 final class VarkaDecimalCastCompiler {
 
   /** The widest precision on the long lane, 18. */
   private static final int MAX_PRECISION = 18;
+
+  /** The widest precision whose every unscaled value is an exact double: 10^15 < 2^53. */
+  static final int EXACT_DOUBLE_PRECISION = 15;
+
+  /** The widest precision whose every unscaled value is an exact float: 10^7 < 2^24. */
+  static final int EXACT_FLOAT_PRECISION = 7;
 
   /**
    * The exclusive bound on a long-lane constant division's dividend magnitude, {@code 2^52}
@@ -129,25 +134,9 @@ final class VarkaDecimalCastCompiler {
       + "two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal "
       + "load, the division's sign and the guards would run the Vector API's Java fallback";
 
-  /**
-   * The precision from which Spark's ANSI and TRY narrowing of a decimal to {@code INT},
-   * {@code SMALLINT} or {@code TINYINT} can answer differently by the value's backing: a
-   * long-backed {@code Decimal} takes the exact rule, a {@code BigDecimal}-backed one the double
-   * rule ({@code Decimal.roundToNumeric}), and below 17 digits the two agree on every input
-   * ({@code VARKA-350.md} item 0.14).
-   */
-  private static final int DOUBLE_RULE_PRECISION = 17;
-
-  /**
-   * Why an ANSI or TRY narrowing of a computed decimal of 17 or 18 digits declines: Spark's
-   * mixed-scale {@code +} and {@code -} and every {@code *} build a {@code BigDecimal}-backed
-   * value, which {@code roundToNumeric} narrows through its double, so
-   * {@code CAST(x + y AS TINYINT)} at {@code 127.999999999999999} raises where the exact rule
-   * gives 127. A column read from the Arrow cache is long-backed and takes the exact rule.
-   */
-  static final String COMPUTED_NARROW_REASON = "an ANSI or TRY cast of a computed decimal of 17 "
-      + "or 18 digits to INT, SMALLINT or TINYINT: Spark narrows a BigDecimal-backed value "
-      + "through its double, which the exact rule does not follow (VARKA-350, rows 350c and 366)";
+  static final String FLOATING_EXACT_REASON = "a decimal cast to DOUBLE past 15 digits or "
+      + "to FLOAT past 7, at a scale of 1 or more: the unscaled value is not exact in the "
+      + "target, so one division rounds twice; the exact arm is row 366 of m9/PLAN.md";
 
   private VarkaDecimalCastCompiler() {
   }
@@ -159,9 +148,9 @@ final class VarkaDecimalCastCompiler {
   /**
    * The value arm: a decimal cast to an integral type, or {@code null}. A cast into a decimal
    * is claimed too, so that the family's switch holds it wherever it sits, but its value is
-   * read only by the decimal compiler's readers - a comparison, an {@code IN}, a choice - and as
-   * an output it declines naming row 157's store; coercion's widening rescale, which this family
-   * does not hold, is not claimed.
+   * compiled by the decimal compiler, under a comparison, an {@code IN}, a choice or as an
+   * output ({@code VarkaDecimalCompiler.output}), which never reaches this arm; coercion's
+   * widening rescale, which this family does not hold, is not claimed.
    */
   static @Nullable VarkaFamilyArm arm(
       Expression e,
@@ -175,6 +164,11 @@ final class VarkaDecimalCastCompiler {
       Optional<LaneType> target = integralLane(c.dataType());
       if (target.isPresent()) {
         return () -> toIntegral(c, from, target.get(), inputs, literals, sink);
+      }
+      if (DataTypes.DoubleType.equals(c.dataType()) || DataTypes.FloatType.equals(c.dataType())) {
+        LaneType lane = DataTypes.DoubleType.equals(c.dataType())
+            ? LaneType.DOUBLE : LaneType.FLOAT;
+        return () -> toFloating(c, from, lane, inputs, literals, sink);
       }
     }
     if (claimsIntoDecimal(c)) {
@@ -210,21 +204,12 @@ final class VarkaDecimalCastCompiler {
     if (from instanceof DecimalType f) {
       return !VarkaDecimalCompiler.keepsDigits(f, to);
     }
-    // A target wider than 18 digits is the wide rows' (359, 364), whose reason value() names.
+    // A target wider than 18 digits is the wide rows', whose reason value() names.
     return to.precision() <= MAX_PRECISION
-        && (integralLane(from).isPresent() || DataTypes.BooleanType.equals(from)
-            || isFloating(from));
+        && (integralLane(from).isPresent() || DataTypes.BooleanType.equals(from));
   }
 
-  /** Whether {@code type} is {@code DOUBLE} or {@code FLOAT}. */
-  static boolean isFloating(DataType type) {
-    return DataTypes.DoubleType.equals(type) || DataTypes.FloatType.equals(type);
-  }
-
-  /**
-   * The digits of the widest value of an integral type, its {@code DecimalType.forType}
-   * precision: 3 for {@code TINYINT}, 5, 10 and 20 for {@code BIGINT}.
-   */
+  /** The precision {@code DecimalType.forType} gives an integral type. */
   private static int integralDigits(LaneType lane) {
     return switch (lane) {
       case BYTE -> 3;
@@ -273,10 +258,6 @@ final class VarkaDecimalCastCompiler {
       return sink.decline(TWO_LANE_REASON, c);
     }
     Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode());
-    if (target != LaneType.LONG && mode != Overflow.WRAP
-        && from.precision() >= DOUBLE_RULE_PRECISION && !(c.child() instanceof BoundReference)) {
-      return sink.decline(COMPUTED_NARROW_REASON, c);
-    }
     return operand(c, inputs, literals, sink).map(x -> {
       VarkaVectorIR t = truncated(x.unscaled(), x.type().precision(), x.type().scale(), sink);
       if (target == LaneType.LONG) {
@@ -286,6 +267,36 @@ final class VarkaDecimalCastCompiler {
       VarkaVectorIR guarded = mode == Overflow.WRAP || fits(x.type(), target)
           ? t : new GuardedRange(t, range.min(), range.max(), mode);
       return new NarrowLane(guarded, target);
+    });
+  }
+
+  /**
+   * {@code CAST(x AS DOUBLE)} or {@code AS FLOAT} for a decimal {@code x} of {@code from}: the
+   * unscaled long converted, and at a scale of 1 or more divided by {@code 10^s} as a double,
+   * narrowed once for {@code FLOAT}. Both operands are exact doubles, so the one division is the
+   * one rounding of {@code BigDecimal.doubleValue}.
+   */
+  private static Optional<VarkaVectorIR> toFloating(Cast c, DecimalType from, LaneType target,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (from.precision() > MAX_PRECISION) {
+      return sink.decline("a cast of a decimal wider than " + MAX_PRECISION + " digits to a "
+          + "floating type is row 364's", c);
+    }
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(TWO_LANE_REASON, c);
+    }
+    int exact = target == LaneType.DOUBLE ? EXACT_DOUBLE_PRECISION : EXACT_FLOAT_PRECISION;
+    if (from.scale() > 0 && from.precision() > exact) {
+      return sink.decline(FLOATING_EXACT_REASON, c);
+    }
+    return operand(c, inputs, literals, sink).map(x -> {
+      if (x.type().scale() == 0) {
+        return new ConvertLane(x.unscaled(), target);
+      }
+      VarkaVectorIR q = new IntArith(IntOp.DIV, Overflow.WRAP,
+          new ConvertLane(x.unscaled(), LaneType.DOUBLE),
+          VarkaNodeCompiler.doubleSlot((double) Decimal.POW_10()[x.type().scale()], sink));
+      return target == LaneType.DOUBLE ? q : new ConvertLane(q, LaneType.FLOAT);
     });
   }
 
@@ -300,7 +311,7 @@ final class VarkaDecimalCastCompiler {
       DeclineSink sink) {
     if (c.child().dataType() instanceof DecimalType from && from.precision() > MAX_PRECISION) {
       return sink.decline("a cast of a decimal wider than " + MAX_PRECISION + " digits to "
-          + "BOOLEAN is row 359's", c);
+          + "BOOLEAN is row 364's", c);
     }
     if (sink.declinesTwoLaneChecks()) {
       return sink.decline(TWO_LANE_REASON, c);
@@ -330,26 +341,33 @@ final class VarkaDecimalCastCompiler {
       return VarkaDecimalCompiler.value(c.child(), inputs, literals, sink)
           .map(x -> rescaled(x, to, mode, sink));
     }
-    if (isFloating(from)) {
-      return floatingOperand(c, inputs, literals, sink).map(x -> new Scaled(guardDigits(
-          new RoundToScale(ScaleMode.HALF_UP, to.scale(), x, ScaleOut.UNSCALED, to.precision()),
-          to.precision(), mode), to));
-    }
     if (DataTypes.BooleanType.equals(from)) {
-      return VarkaIntegralCastCompiler.select(c.child(), LaneType.LONG, c, inputs, literals, sink)
-          .map(one -> {
-            // Only DECIMAL(P, P) has no integral digit for the 1; its 0 needs no multiply.
-            if (sourceCanOverflow(from, to)) {
-              return new Scaled(new GuardedRange(one, 0, 0, mode), to);
-            }
-            return new Scaled(timesPowerOfTen(one, to.scale(), sink), to);
-          });
+      return VarkaIntegralCastCompiler.select(c.child(), LaneType.LONG, c, inputs, literals,
+          sink).map(one -> sourceCanOverflow(from, to)
+              // Only DECIMAL(P, P) has no integral digit for the 1; its 0 needs no multiply.
+              ? new Scaled(new GuardedRange(one, 0, 0, mode), to)
+              : new Scaled(timesPowerOfTen(one, to.scale(), sink), to));
     }
     LaneType lane = integralLane(from).orElseThrow();
     return integralOperand(c, lane, inputs, literals, sink).map(v -> {
-      int integral = to.precision() - to.scale();
-      VarkaVectorIR guarded = sourceCanOverflow(from, to) ? guardDigits(v, integral, mode) : v;
+      VarkaVectorIR guarded = sourceCanOverflow(from, to)
+          ? guardDigits(v, to.precision() - to.scale(), mode) : v;
       return new Scaled(timesPowerOfTen(guarded, to.scale(), sink), to);
+    });
+  }
+
+  /** An integral operand on the long lane: the long itself, or the value sign-extended. */
+  private static Optional<VarkaVectorIR> integralOperand(Cast c, LaneType lane,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    Optional<VarkaVectorIR> compiled = lane == LaneType.INT
+        ? VarkaNodeCompiler.intOperand(c.child(), inputs, literals, sink)
+        : VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
+    return compiled.flatMap(x -> {
+      if (x.laneType() != lane) {
+        return sink.decline("a " + c.child().dataType().simpleString() + " operand on "
+            + "the " + x.laneType() + " lane, not the " + lane + " one", c);
+      }
+      return Optional.of(lane == LaneType.LONG ? x : new WidenLane(x, LaneType.LONG));
     });
   }
 
@@ -363,11 +381,6 @@ final class VarkaDecimalCastCompiler {
     VarkaVectorIR u = x.unscaled();
     boolean guarded = canOverflow(x.type(), to);
     if (k > 0) {
-      if (guarded
-          && VarkaDecimalCastFault.planted() == VarkaDecimalCastFault.CHECK_AFTER_MULTIPLY) {
-        // The planted fault of row 504: the check after a multiply that can wrap.
-        return new Scaled(guardDigits(timesPowerOfTen(u, k, sink), to.precision(), mode), to);
-      }
       // Guard-the-inputs: |u| <= 10^(P - k) - 1 exactly when |u * 10^k| <= 10^P - 1.
       VarkaVectorIR in = guarded ? guardDigits(u, to.precision() - k, mode) : u;
       return new Scaled(timesPowerOfTen(in, k, sink), to);
@@ -411,9 +424,8 @@ final class VarkaDecimalCastCompiler {
   }
 
   /**
-   * Where the integral or boolean operand of {@code c} is not null, for a cast that cannot
-   * overflow: a column's validity word, on the long lane every decimal validity is on, or empty
-   * with the reason noted for any other operand.
+   * The validity of an unguarded cast into a decimal from an integral column: the column's
+   * own. A computed or boolean operand's null test is left to the row engine.
    */
   static Optional<Cond> operandValid(Cast c, VarkaSlotTable inputs, VarkaSlotTable literals,
       DeclineSink sink) {
@@ -422,9 +434,17 @@ final class VarkaDecimalCastCompiler {
       return sink.decline("the validity of a cast into a decimal from a computed or boolean "
           + "operand (VARKA-350)", c);
     }
-    // The operand is on the long lane already, a narrower column under its widening, which is
-    // the form VarkaConditionCompiler.onLongLane gives a column's null test.
+    // The operand is on the long lane already, a narrower column under its widening, which
+    // is the form VarkaConditionCompiler.onLongLane gives a column's null test.
     return integralOperand(c, lane.get(), inputs, literals, sink).map(IsNotNull::new);
+  }
+
+  /** Whether a cast from an integral type or {@code BOOLEAN} into {@code to} can overflow. */
+  static boolean sourceCanOverflow(DataType from, DecimalType to) {
+    if (DataTypes.BooleanType.equals(from)) {
+      return to.precision() == to.scale();
+    }
+    return integralDigits(integralLane(from).orElseThrow()) > to.precision() - to.scale();
   }
 
   /**
@@ -440,57 +460,6 @@ final class VarkaDecimalCastCompiler {
       return p + k > to.precision();
     }
     return k < 0 ? p + k >= to.precision() : p > to.precision();
-  }
-
-  /**
-   * Whether a cast from the integral or boolean type {@code from} into {@code to} can overflow:
-   * the type's widest value has more digits than the target's integral part, or the target has
-   * none for a boolean's 1.
-   */
-  static boolean sourceCanOverflow(DataType from, DecimalType to) {
-    // A floating value can be NaN, infinite or past any precision.
-    if (isFloating(from)) {
-      return true;
-    }
-    if (DataTypes.BooleanType.equals(from)) {
-      return to.precision() == to.scale();
-    }
-    return integralDigits(integralLane(from).orElseThrow()) > to.precision() - to.scale();
-  }
-
-  /**
-   * An integral operand of {@code c} on the long lane: the long itself, or the int, short or
-   * byte value on its own lane under a sign extension to the long lane.
-   */
-  private static Optional<VarkaVectorIR> integralOperand(Cast c, LaneType lane,
-      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    Optional<VarkaVectorIR> compiled = lane == LaneType.INT
-        ? VarkaNodeCompiler.intOperand(c.child(), inputs, literals, sink)
-        : VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
-    return compiled.flatMap(x -> {
-      if (x.laneType() != lane) {
-        return sink.decline("a " + c.child().dataType().simpleString() + " operand on the "
-            + x.laneType() + " lane, not the " + lane + " one", c);
-      }
-      return Optional.of(lane == LaneType.LONG ? x : new WidenLane(x, LaneType.LONG));
-    });
-  }
-
-  /**
-   * The floating operand of {@code c} on the double lane: a {@code DOUBLE} as it is, a
-   * {@code FLOAT} widened, which is exact and is Spark's {@code (double) c}.
-   */
-  private static Optional<VarkaVectorIR> floatingOperand(Cast c, VarkaSlotTable inputs,
-      VarkaSlotTable literals, DeclineSink sink) {
-    return VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink).flatMap(x -> {
-      LaneType want = DataTypes.DoubleType.equals(c.child().dataType())
-          ? LaneType.DOUBLE : LaneType.FLOAT;
-      if (x.laneType() != want) {
-        return sink.decline("a " + c.child().dataType().simpleString() + " operand on the "
-            + x.laneType() + " lane, not the " + want + " one", c);
-      }
-      return Optional.of(want == LaneType.DOUBLE ? x : new ConvertLane(x, LaneType.DOUBLE));
-    });
   }
 
   // ---------------------------------------------------------------------------------------

@@ -20,7 +20,6 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDescr
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorWalk.*;
 
 import java.lang.classfile.CodeBuilder;
-import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.math.BigDecimal;
 import java.util.Objects;
@@ -28,7 +27,6 @@ import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleMode;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleOut;
 
 /**
  * The lowering of {@link RoundToScale}: Spark's {@code round}, {@code bround} and
@@ -65,18 +63,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Sca
  * since {@code y < 2^53 / 10}. A {@code k} is odd exactly when {@code k / 2} is not an integer,
  * so the oddness is one multiply, one {@code rint} and one compare, with no mask between lane
  * kinds.
- *
- * <p><b>The cast's unscaled value</b> ({@link ScaleOut#UNSCALED}, {@code VARKA-346.md} 2.4) is
- * the {@code HALF_UP} test's {@code n} on the long lane. Below {@code L_s}, {@code n < 2^50}; an
- * integral {@code a} below {@code 2^52} is its own shortest decimal, so its value is
- * {@code a * 10^s}. Both conversions to a long are exact by the {@code 2^52} form,
- * {@code bits(t + 2^52) - bits(2^52)} for an integral {@code 0 <= t < 2^52}, whose sum is exact
- * and whose mantissa field is {@code t}. Every choice between the arms is a compare of
- * {@code bits(a)} on the long lane, where the order of non-negative doubles is the order of
- * their bits and a NaN's bits lie above the infinity's: so a NaN, an infinity and every
- * {@code a >= 10^(p - s)} select the overflow value {@code 10^p} positively, never a computed
- * arm. The band is a non-integral {@code a} in {@code [L_s, 10^(p - s))} and any {@code a} in
- * {@code [2^52, 10^(p - s))}, where the {@code 2^52} form does not reach.
  */
 final class VarkaScaleRoundingLowering {
 
@@ -85,6 +71,20 @@ final class VarkaScaleRoundingLowering {
 
   /** The scratch locals the lowering parks: the operand, its magnitude, and two values. */
   static final int SCRATCH = 4;
+
+  /**
+   * {@link #lowerBound} and {@link #keepBound} by scale, 0 to {@link #MAX_SCALE}, computed once
+   * here: the guard, the weight and the suites read them per node and per value.
+   */
+  private static final double[] LOWER_BOUNDS = new double[MAX_SCALE + 1];
+  private static final double[] KEEP_BOUNDS = new double[MAX_SCALE + 1];
+
+  static {
+    for (int scale = 0; scale <= MAX_SCALE; scale++) {
+      LOWER_BOUNDS[scale] = computeLowerBound(scale);
+      KEEP_BOUNDS[scale] = computeKeepBound(scale);
+    }
+  }
 
   private VarkaScaleRoundingLowering() {
   }
@@ -103,6 +103,11 @@ final class VarkaScaleRoundingLowering {
    */
   static double lowerBound(int scale) {
     requireScale(scale);
+    return LOWER_BOUNDS[scale];
+  }
+
+  /** {@link #lowerBound} computed, once per scale, into {@link #LOWER_BOUNDS}. */
+  private static double computeLowerBound(int scale) {
     if (scale == 0) {
       return 0x1.0p52;
     }
@@ -122,6 +127,11 @@ final class VarkaScaleRoundingLowering {
    */
   static double keepBound(int scale) {
     requireScale(scale);
+    return KEEP_BOUNDS[scale];
+  }
+
+  /** {@link #keepBound} computed, once per scale, into {@link #KEEP_BOUNDS}. */
+  private static double computeKeepBound(int scale) {
     if (scale == 0) {
       return 0x1.0p52;
     }
@@ -145,47 +155,6 @@ final class VarkaScaleRoundingLowering {
   }
 
   /**
-   * {@code 10^(p - s)}, exact as a double since {@code p - s <= 18}: from it up a cast into
-   * {@code DECIMAL(p, s)} overflows, since the shortest decimal of a double at or above a power
-   * of ten exact as a double is no smaller than it.
-   */
-  static double overflowBound(int scale, int precision) {
-    return power(precision - scale);
-  }
-
-  /**
-   * Whether the magnitude {@code a} is in the cast's declined band into
-   * {@code DECIMAL(precision, scale)}: below the overflow bound and either at least
-   * {@code 2^52} or, from {@code L_s} up, not an integer.
-   */
-  static boolean inCastBand(int scale, int precision, double a) {
-    return a < overflowBound(scale, precision)
-        && (a >= TWO_52 || (a >= lowerBound(scale) && Math.rint(a) != a));
-  }
-
-  /** Whether {@code n} has a declined band at all. */
-  static boolean hasBand(RoundToScale n) {
-    return switch (n.out()) {
-      case DOUBLE -> hasBand(n.scale());
-      case UNSCALED -> lowerBound(n.scale()) < overflowBound(n.scale(), n.precision());
-    };
-  }
-
-  /** Whether the magnitude {@code a} is in {@code n}'s declined band. */
-  static boolean inBand(RoundToScale n, double a) {
-    return switch (n.out()) {
-      case DOUBLE -> inBand(n.scale(), a);
-      case UNSCALED -> inCastBand(n.scale(), n.precision(), a);
-    };
-  }
-
-  /** {@code 2^52}, from which every double is an integer and the conversion form stops. */
-  private static final double TWO_52 = 0x1.0p52;
-
-  /** The bits of {@code 2^52}, the conversion form's magic number. */
-  private static final long TWO_52_BITS = Double.doubleToRawLongBits(TWO_52);
-
-  /**
    * The lane calls the node emits, which the budget weighs it by: the magnitude; the tie test of
    * its mode (the floor's multiply, {@code rint} and step, the boundary's three operations, its
    * compares and the step's add and blend; {@code HALF_EVEN} adds the oddness's multiply,
@@ -199,12 +168,7 @@ final class VarkaScaleRoundingLowering {
       case HALF_EVEN -> 17;
       case DOWN -> 7;
     };
-    return switch (n.out()) {
-      case DOUBLE -> 1 + test + 9 + (hasBand(n.scale()) ? 5 : 0);
-      // The two conversions (add, two reinterpretations, xor each), the multiply, three
-      // compares and three blends, the sign's negation; the band's compares and rint.
-      case UNSCALED -> 1 + test + 18 + (hasBand(n) ? 6 : 0);
-    };
+    return 1 + test + 9 + (hasBand(n.scale()) ? 5 : 0);
   }
 
   private static void requireScale(int scale) {
@@ -239,14 +203,6 @@ final class VarkaScaleRoundingLowering {
       case HALF_UP, HALF_EVEN -> emitHalf(cb, n.mode(), p, a, y, k);
       case DOWN -> emitDown(cb, p, a, y, k);
     }
-    if (n.out() == ScaleOut.UNSCALED) {
-      emitUnscaled(cb, n, x, a, y);
-      if (hasBand(n)) {
-        emitCastBand(cb, n, a);
-        emitGuardCollect(cb, n, dense ? null : s.wordRef.get(n), dense, analysis, s);
-      }
-      return;
-    }
     // [n] -> [(bits(n / P) | sign(x)) + 0.0], kept where a < L_s and x elsewhere.
     cb.loadConstant(p);
     cb.invokevirtual(DOUBLE_VECTOR, "div", LANEWISE_VD);
@@ -277,96 +233,6 @@ final class VarkaScaleRoundingLowering {
       cb.invokevirtual(VECTOR_MASK, "and", MASK_BINARY);
       emitGuardCollect(cb, n, dense ? null : s.wordRef.get(n), dense, analysis, s);
     }
-  }
-
-  /**
-   * {@code [n] -> [v]}, the cast's unscaled long: {@code n} below {@code L_s}, {@code a * 10^s}
-   * above it, negated where {@code x} is negative, and {@code 10^p} where {@code a} reaches
-   * {@code 10^(p - s)} or is NaN or infinite. Every mask is a compare of {@code bits(a)}.
-   */
-  private static void emitUnscaled(CodeBuilder cb, RoundToScale n, int x, int a, int y) {
-    emitToLong(cb);
-    cb.astore(y);                                                  // y = n as a long
-    cb.aload(a);
-    emitToLong(cb);
-    cb.loadConstant(longPower(n.scale()));
-    cb.invokevirtual(LONG_VECTOR, "mul", Lane.LONG.lanewiseVI);   // [a * 10^s]
-    cb.aload(y);
-    emitMagnitudeBitsCompare(cb, x, "LT", Double.doubleToRawLongBits(lowerBound(n.scale())));
-    cb.invokevirtual(LONG_VECTOR, "blend", Lane.LONG.blend);       // [v]
-    cb.astore(y);
-    cb.aload(y);
-    cb.aload(y);
-    cb.getstatic(VECTOR_OPERATORS, "NEG", VO_UNARY);
-    cb.invokevirtual(LONG_VECTOR, "lanewise", Lane.LONG.integral().lanewiseUnary());
-    cb.aload(x);
-    cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
-    cb.getstatic(VECTOR_OPERATORS, "LT", VO_COMPARISON);
-    cb.loadConstant(0L);
-    cb.invokevirtual(LONG_VECTOR, "compare", Lane.LONG.compareVI);
-    cb.invokevirtual(LONG_VECTOR, "blend", Lane.LONG.blend);       // [+-v]
-    cb.loadConstant(longPower(n.precision()));
-    emitMagnitudeBitsCompare(cb, x, "GE",
-        Double.doubleToRawLongBits(overflowBound(n.scale(), n.precision())));
-    cb.invokevirtual(LONG_VECTOR, "blend", BLEND_SCALAR_L);        // [v or 10^p]
-  }
-
-  /** {@code LongVector.blend(long, VectorMask)}. */
-  private static final MethodTypeDesc BLEND_SCALAR_L =
-      MethodTypeDesc.of(LONG_VECTOR, ConstantDescs.CD_long, VECTOR_MASK);
-
-  /** {@code 10^k} as a long, exact for {@code k <= 18}. */
-  static long longPower(int k) {
-    long r = 1;
-    for (int i = 0; i < k; i++) {
-      r *= 10;
-    }
-    return r;
-  }
-
-  /**
-   * {@code [t] -> [(long) t]} for an integral {@code 0 <= t < 2^52}:
-   * {@code bits(t + 2^52) - bits(2^52)}, exact there, since the sum lies in
-   * {@code [2^52, 2^53)}, whose mantissa field counts units; any other lane is left to a blend.
-   */
-  private static void emitToLong(CodeBuilder cb) {
-    cb.loadConstant(TWO_52);
-    cb.invokevirtual(DOUBLE_VECTOR, "add", LANEWISE_VD);
-    cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
-    cb.loadConstant(TWO_52_BITS);
-    cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVI);
-  }
-
-  /** {@code [] -> [(bits(x) & MAX) OP c]}, a long-lane mask over the magnitude's bits. */
-  private static void emitMagnitudeBitsCompare(CodeBuilder cb, int x, String op, long c) {
-    cb.aload(x);
-    cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
-    cb.loadConstant(Long.MAX_VALUE);
-    cb.invokevirtual(LONG_VECTOR, "and", Lane.LONG.lanewiseVI);
-    cb.getstatic(VECTOR_OPERATORS, op, VO_COMPARISON);
-    cb.loadConstant(c);
-    cb.invokevirtual(LONG_VECTOR, "compare", Lane.LONG.compareVI);
-  }
-
-  /**
-   * {@code [v] -> [v, band]}: {@code a < 10^(p - s)} and either {@code a >= 2^52} or, from
-   * {@code L_s} up, {@code rint(a) != a}; a NaN fails the first compare and is never in it.
-   */
-  private static void emitCastBand(CodeBuilder cb, RoundToScale n, int a) {
-    double over = overflowBound(n.scale(), n.precision());
-    compareScalar(cb, a, "GE", lowerBound(n.scale()));
-    cb.aload(a);
-    cb.getstatic(VECTOR_OPERATORS, "NE", VO_COMPARISON);
-    cb.aload(a);
-    VarkaRoundingLowering.emitRoundToNearest(cb);
-    cb.invokevirtual(DOUBLE_VECTOR, "compare", Lane.DOUBLE.compareVV);
-    cb.invokevirtual(VECTOR_MASK, "and", MASK_BINARY);
-    if (over > TWO_52) {
-      compareScalar(cb, a, "GE", TWO_52);
-      cb.invokevirtual(VECTOR_MASK, "or", MASK_BINARY);
-    }
-    compareScalar(cb, a, "LT", over);
-    cb.invokevirtual(VECTOR_MASK, "and", MASK_BINARY);
   }
 
   /**

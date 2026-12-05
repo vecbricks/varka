@@ -69,15 +69,16 @@ import org.apache.spark.sql.internal.SQLConf;
  * it on.
  *
  * <p>Twenty-four more sections time the operators of the 128-bit lane pair (VARKA-359) that the
- * four above leave out, at {@code DECIMAL(38, 10)} and at {@code DECIMAL(20, 2)}, a precision
- * just past a long, each with no nulls and with one row in ten null: {@code x IN (c1, c2,
- * c3)}, {@code x <=> y}, {@code x IS NULL}, {@code -x < y} and {@code abs(x) < y} as filters, and
- * {@code x < y} as a projected value. A negation or {@code abs} is timed under a comparison, since
- * alone it is as fast as a copy. The three literals of {@code IN} are of the column's scale, so
- * coercion leaves the column as it is; like {@code x <=> y} over independent columns, the filter
- * selects next to no row, and the time is the test's. The {@code DECIMAL(20, 2)} columns are an
- * {@code x} and a {@code y} whose integer parts reach five times ten to the seventeenth, so most
- * unscaled values are past a long and the high word holds real bits there too.
+ * four above leave out, at {@code DECIMAL(38, 10)} and at {@code DECIMAL(20, 2)}, a precision just
+ * past a long, each with no nulls and with one row in ten null: {@code x IN (c1, c2, c3)}, {@code x
+ * <=> y}, {@code x IS NULL} (over the column with no null with the scan's batch pruning off),
+ * {@code -x < y} and {@code abs(x) < y} as filters, and {@code x < y} as a projected value. A
+ * negation or {@code abs} is timed under a comparison, since alone it is as fast as a copy. The
+ * three literals of {@code IN} are of the column's scale, so coercion leaves the column as it is;
+ * like {@code x <=> y} over independent columns, the filter selects next to no row, and the time is
+ * the test's. The {@code DECIMAL(20, 2)} columns are an {@code x} and a {@code y} whose integer
+ * parts reach five times ten to the seventeenth, so most unscaled values are past a long and the
+ * high word holds real bits there too.
  *
  * <p>Thirty-six more sections time the 64-bit decimal forms the equal-scale comparison leaves out
  * (VARKA-348, VARKA-349), each with no nulls and with one row in ten null. At {@code DECIMAL(9,
@@ -127,9 +128,32 @@ import org.apache.spark.sql.internal.SQLConf;
  * {@code DECIMAL(18, 14)} {@code CAST(x AS INT)} under ANSI, {@code try_cast(x AS INT)},
  * {@code CAST(x AS DOUBLE)} and {@code CAST(x AS FLOAT)}; and over the {@code BIGINT} column
  * {@code l16}, below {@code 10^16} in magnitude, {@code CAST(l AS DECIMAL(18, 2))} under LEGACY
- * and ANSI. Their columns come last, after {@code l}. The casts to an integral type and the
- * filter fuse whole (VARKA-350) where the session takes a 64-bit kernel's masks; the floating
- * targets and the decimal outputs run on the row path.
+ * and ANSI. Their columns come after {@code l}. The casts to an integral type, the casts
+ * between decimals, the filter and the {@code BIGINT} casts into a decimal fuse whole (VARKA-350)
+ * where the session takes a 64-bit kernel's masks; so does {@code CAST(x AS DOUBLE)} at
+ * {@code DECIMAL(9, 2)}, where the session's emit level admits a BIGINT conversion (VARKA-350);
+ * the other floating targets run on the row path. Of the fused ones,
+ * {@code CAST(x AS DECIMAL(18, 2))} at {@code DECIMAL(18, 4)} times the fallback: its
+ * rounding division guards the magnitude below {@code 2^54}, which most of {@code x18}'s values
+ * lie past, so its kernel declines every batch to the row engine.
+ *
+ * <p>Eight more sections time the decimal products past a long whose scale Spark keeps
+ * (VARKA-362), each with no nulls and with one row in ten null: {@code x20 * y17s2}, a
+ * {@code DECIMAL(38, 4)} that always fits 128 bits, {@code w20 * l}, a {@code DECIMAL(38, 2)} of
+ * a lane pair times a {@code BIGINT}, and {@code x38s2 * w38s2}, a {@code DECIMAL(38, 4)} of two
+ * full-width types, as projections, and {@code x20 * y17s2 < z20} as a filter. The last two
+ * products' types allow more than 38 digits, so Spark checks them against {@code 10^38}; their
+ * columns' integer parts keep every value inside the type, since an overflow would raise under
+ * ANSI. Their columns ({@link #PRODUCT_COLUMNS}) come after {@code l16}.
+ *
+ * <p>Six more time the shapes whose scale Spark cuts past 38 digits (VARKA-363), as projections
+ * at both null densities: {@code x19s8 * y19s8}, a {@code DECIMAL(39, 16)} capped to
+ * {@code DECIMAL(38, 15)}, its product within 128 bits and rounded by one digit;
+ * {@code x38 * y38} at {@code DECIMAL(38, 10)}, a {@code DECIMAL(77, 20)} capped to
+ * {@code DECIMAL(38, 6)}, a 256-bit product rounded by fourteen digits with a live {@code 10^38}
+ * check; and {@code x38 + y38}, a {@code DECIMAL(39, 10)} capped to {@code DECIMAL(38, 9)}, the
+ * equal-scale capped sum rounded by one digit. Their columns ({@link #CUT_COLUMNS}) come after
+ * those of {@link #PRODUCT_COLUMNS}.
  *
  * <p>Each section has two arms, named so the labels survive the lanes landing:
  * {@code spark row path (varka off)}, a session without the Varka rule, and {@code varka on}, a
@@ -149,18 +173,28 @@ import org.apache.spark.sql.internal.SQLConf;
  * their sections, one of each in every density, are {@code WHOLE} too, and so are the three
  * arithmetic filters at both densities (VARKA-349). The lane pair's reading half (VARKA-359)
  * fuses whole the comparison at precision 38 and, at 38 and 20, {@code x <=> y},
- * {@code x IS NULL} and the projected {@code x < y}; its {@code -x < y} and {@code abs(x) < y}
- * filters are {@code NONE}, and so are the two filters of rows 360 and 361, whose sum and product
- * no lowering computes yet: of each, only the null tests Spark infers would fuse, and a filter
- * fusing nothing else stays whole on the row path (VARKA-598). A session that
+ * {@code x IS NULL} and the projected {@code x < y}, its value half's conditions
+ * {@code x IN (c1, c2, c3)}, {@code -x < y} and {@code abs(x) < y}, and the choice at precision
+ * 38 as an output, through the pair's store. Row 360's sum at one scale fuses whole, its words
+ * added with the carry (VARKA-360): the filter {@code x20 + y20 < z20} and, through the pair's
+ * store, the value {@code x20 + y20}; of its four other sums, the three rescaled past a long
+ * fuse too, through a constant {@code WideMul}, and the one capped at 38 digits is
+ * {@code NONE}. Row 361's products of two 64-bit values past 18 digits fuse whole, the
+ * words of one {@code WideMul}: the filter {@code x15 * y15 < z15}, its four values through the
+ * pair's store, and the {@code DECIMAL(9, 2)} chain's product. A session that
  * refuses a filter's condition in a kernel driven at 64 bits ({@code declinesLongConditions},
  * VARKA-503), the 128-bit companion's host by default, leaves every fused filter to the
  * row path, the lane pair's among them, since its words are on the long lane, and the projected
  * {@code x < y} sections too, a boolean output over a decimal column (VARKA-596), so they are
- * {@code NONE} there; the time producers stay {@code WHOLE}.
- * The cast sections to an integral type (VARKA-350) and their {@code CAST(x AS BOOLEAN)}
- * filter are {@code WHOLE} where the session takes a 64-bit condition and {@code NONE} where it
- * refuses one, a decimal cast's value declining there with the condition. Every
+ * {@code NONE} there; the time producers stay {@code WHOLE}. The decimal store writes every 64-bit
+ * decimal value (VARKA-348b), so the choice at precisions 9 and 18, the cast from 9 to
+ * {@code DECIMAL(18, 4)} and the three arithmetic projections at precision 9 are {@code WHOLE}
+ * as well, in either session, since a value root is no condition.
+ * The cast sections to an integral type and from a {@code BIGINT} (VARKA-350), their
+ * {@code CAST(x AS BOOLEAN)} filter and the two casts between decimals are {@code WHOLE} where
+ * the session takes a 64-bit condition and {@code NONE} where it refuses one, a decimal cast's
+ * value declining there with the condition; the cast to {@code DECIMAL(18, 2)} times the
+ * fallback (above), so its kernel check is that no batch runs as a kernel. Every
  * other section is {@code NONE}. A row that fuses more of a section sets its new class,
  * so that its fusion cannot turn a baseline section into a fused one unnoticed, and the results
  * file notes the class of each section that fuses.
@@ -177,16 +211,37 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
   static final int NUM_ROWS = 2_000_000;
 
   /**
+   * The in-memory scan's batch pruning off, so that a filter no cached batch's statistics pass
+   * still reads every row.
+   */
+  static final Map<String, String> NO_PRUNING =
+      Map.of("spark.sql.inMemoryColumnarStorage.partitionPruning", "false");
+
+  /**
    * A section: its title, its query, how much of it the Varka session fuses today, the
    * {@link VarkaSqlBenchmarkBase.Fusion} class the run checks its plan against before timing, and
    * the SQL settings both sessions run it under, an evaluation mode for the casts that have more
-   * than one answer.
+   * than one answer. Last, whether the section times a fallback on purpose: one that fuses whole
+   * but whose values its kernel's guard declines at every batch, so that the kernel check a
+   * {@code WHOLE} section otherwise passes is replaced by the check that no batch runs as a
+   * kernel ({@link VarkaSqlBenchmarkBase.BatchCheck#ALL_FALL_BACK}).
    */
-  record Section(String title, String query, Fusion fusion, Map<String, String> conf) {
+  record Section(String title, String query, Fusion fusion, Map<String, String> conf,
+      boolean timesFallback) {
 
     /** A section run under the sessions' own settings. */
     Section(String title, String query, Fusion fusion) {
       this(title, query, fusion, Map.of());
+    }
+
+    /** A section whose kernel, where it fuses whole, computes its batches. */
+    Section(String title, String query, Fusion fusion, Map<String, String> conf) {
+      this(title, query, fusion, conf, false);
+    }
+
+    /** The kernel check of the section where it plans {@code WHOLE}. */
+    BatchCheck batchCheck() {
+      return timesFallback ? BatchCheck.ALL_FALL_BACK : BatchCheck.KERNEL;
     }
   }
 
@@ -351,6 +406,37 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
   static final long CAST_BIGINT_MAX = 9_999_999_999_999_999L;
 
   /**
+   * The columns of row 362's products, in the order the table adds them after {@code l16}:
+   * {@code y17s2}, a {@code DECIMAL(17, 2)} with integer parts at half its fifteen digits' range,
+   * so that {@code x20 * y17s2} is below {@code 2.6 * 10^32}, inside the 34 integer digits of its
+   * {@code DECIMAL(38, 4)}; {@code w20}, a {@code DECIMAL(20, 2)} with integer parts to
+   * {@code 10^17}, so that {@code w20 * l} is below {@code (10^17 + 1) * 2^63 < 9.3 * 10^35},
+   * inside the 36 integer digits of its {@code DECIMAL(38, 2)}, where {@code x20}'s would not be;
+   * and {@code w38s2}, a {@code DECIMAL(38, 2)} with integer parts to {@code 1.9 * 10^16}, so that
+   * {@code x38s2 * w38s2} is below {@code 9.6 * 10^33}, inside the 34 integer digits of its
+   * {@code DECIMAL(38, 4)}. Each is null at a row of ten its partners are not.
+   */
+  static final List<WideColumn> PRODUCT_COLUMNS = List.of(
+      new WideColumn("y17s2", new Precision(17, 2, "", 500_000_000_000_000L), 4),
+      new WideColumn("w20", new Precision(20, 2, "", 100_000_000_000_000_000L), 7),
+      new WideColumn("w38s2", new Precision(38, 2, "", 19_000_000_000_000_000L), 4));
+
+  /**
+   * The columns of row 363's cut product, after those of {@link #PRODUCT_COLUMNS}: {@code x19s8}
+   * and {@code y19s8}, {@code DECIMAL(19, 8)}s with integer parts at half their eleven digits'
+   * range, so that {@code x19s8 * y19s8} is below {@code 2.6 * 10^21}, inside the 23 integer
+   * digits of its {@code DECIMAL(38, 15)}. Their unscaled values stay below {@code 5.1 * 10^18},
+   * inside a long, so their pairs' high words hold the sign only: this section times the cut
+   * of a product, and {@code x20} and {@code x38} are the columns with bits in the high word.
+   * The other two cut sections read {@code x38} and
+   * {@code y38}, whose integer parts of {@code 5 * 10^12} keep their product below
+   * {@code 2.6 * 10^25}, inside the 32 integer digits of its {@code DECIMAL(38, 6)}.
+   */
+  static final List<WideColumn> CUT_COLUMNS = List.of(
+      new WideColumn("x19s8", new Precision(19, 8, "", 50_000_000_000L), 2),
+      new WideColumn("y19s8", new Precision(19, 8, "", 50_000_000_000L), 6));
+
+  /**
    * The two null densities every section is timed at: the suffix of the columns a section reads,
    * empty for those with no null and {@code n} for their copies with one row in ten null, and
    * the end of its title.
@@ -469,7 +555,8 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * and {@code y20}, the {@code DECIMAL(20, 2)} pair, each with its nullable copy; then the
    * columns of {@link #OPERAND_COLUMNS}, then those of {@link #WIDE_COLUMNS}, then the
    * {@code BIGINT} column {@code l}, then those of {@link #CAST_COLUMNS} and the {@code BIGINT}
-   * column {@code l16}, each with its nullable copy.
+   * column {@code l16}, then those of {@link #PRODUCT_COLUMNS}, then those of
+   * {@link #CUT_COLUMNS}, each with its nullable copy.
    */
   static String tableSql(int rows) {
     List<String> values = new ArrayList<>();
@@ -495,7 +582,13 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     for (WideColumn c : CAST_COLUMNS) {
       addColumn(c.name(), c.type(), seed++, c.nullRow(), values, columns);
     }
-    addColumn(CAST_BIGINT_COLUMN, castBigintSql(seed), BIGINT_NULL_ROW, values, columns);
+    addColumn(CAST_BIGINT_COLUMN, castBigintSql(seed++), BIGINT_NULL_ROW, values, columns);
+    for (WideColumn c : PRODUCT_COLUMNS) {
+      addColumn(c.name(), c.type(), seed++, c.nullRow(), values, columns);
+    }
+    for (WideColumn c : CUT_COLUMNS) {
+      addColumn(c.name(), c.type(), seed++, c.nullRow(), values, columns);
+    }
     return "select " + String.join(", ", columns) + " from (select id, "
         + String.join(", ", values) + " from range(0, " + rows + "))";
   }
@@ -552,13 +645,16 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * each precision, then each null density, then each shape; then the 64-bit comparisons' six
    * shapes in the same order; then the 64-bit arithmetic's six at each null density; then the
    * two remainders, each remainder precision, then each null density; then the widening
-   * arithmetic's eleven at each null density; then the casts' twenty at each null density.
-   * Every filter that fuses
+   * arithmetic's eleven at each null density; then the casts' twenty, row 362's four products
+   * and row 363's three cut scales, each group at each null density. Every filter that fuses
    * is {@code NONE} when the session refuses its condition ({@code declinesLongConditions}),
    * since every decimal lane, the lane pair's words among them, is a 64-bit one, and so is every
-   * comparison as a value, a boolean output over a decimal column.
+   * comparison as a value, a boolean output over a decimal column. The cast to {@code DOUBLE}
+   * at {@code DECIMAL(9, 2)} converts the unscaled long, so it fuses only where the session's
+   * emit level admits a BIGINT conversion ({@code fusesLongCasts}, as
+   * {@link VarkaFloatingCastBaselineBenchmark#fusesLongCasts} answers it).
    */
-  static List<Section> sections(boolean declinesLongConditions) {
+  static List<Section> sections(boolean declinesLongConditions, boolean fusesLongCasts) {
     // A filter, or a comparison as a value, that fuses whole, or not at all where the session
     // refuses its condition.
     Fusion fusedFilter = declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
@@ -575,14 +671,24 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
             fusedFilter));
         out.add(new Section(type + " arithmetic chain, " + density,
             "SELECT (" + x + " + " + y + ") * " + z + " - " + x + " AS a FROM varka_decimal",
-            Fusion.NONE));
+            p.precision() == 9 ? fusedFilter : Fusion.NONE));
         String castTo = p.castTo().orElseThrow(() -> new IllegalStateException(p.type()
             + " has no cast type, so its cast section has nothing to cast to"));
+        // A decimal value within 18 digits is an output through the decimal store (VARKA-348b),
+        // a value root and no condition, so it fuses whole in either session: the choice at
+        // precisions 9 and 18, and the cast from 9 to DECIMAL(18, 4), which only rescales. The
+        // cast from 18 to DECIMAL(38, 10) is an infallible rescale into the pair (VARKA-360b2),
+        // stored as the pair's choice is.
+        boolean longLane = p.precision() <= 18;
         out.add(new Section(type + " cast to " + castTo + ", " + density,
-            "SELECT CAST(" + x + " AS " + castTo + ") AS a FROM varka_decimal", Fusion.NONE));
+            "SELECT CAST(" + x + " AS " + castTo + ") AS a FROM varka_decimal",
+            p.precision() == 9 ? Fusion.WHOLE : p.precision() == 18 ? fusedFilter : Fusion.NONE));
+        // Past 18 digits the choice as an output fuses over the lane pair's words and its store
+        // (VARKA-359), and declines at two long lanes as every pair output does.
+        Fusion choice = longLane ? Fusion.WHOLE : fusedFilter;
         out.add(new Section(type + " choice, " + density,
             "SELECT CASE WHEN " + x + " < " + y + " THEN " + x + " ELSE " + y
-                + " END AS a FROM varka_decimal", Fusion.NONE));
+                + " END AS a FROM varka_decimal", choice));
       }
     }
     for (Density d : Density.values()) {
@@ -594,18 +700,16 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
       out.add(new Section("extract(SECOND) over " + time + ", " + density,
           "SELECT extract(SECOND FROM " + t + ") AS a FROM varka_decimal", Fusion.WHOLE));
     }
-    // The lane pair's <=>, IS NULL and projected comparison fuse whole over the words
-    // (VARKA-359). Its negation, abs and IN are 359b's, so none of them fuses: of the first two
-    // only the null tests Spark infers would, and such a filter stays whole on the row path
-    // (VARKA-598), and Spark infers none from an IN. The <=> and IS NULL filters decline where
-    // the session refuses a 64-bit condition, and so does the projected comparison, a boolean
-    // output over a decimal column (VARKA-596).
+    // The lane pair's IN, <=>, IS NULL, negation, abs and projected comparison fuse whole over
+    // the words (VARKA-359). Every filter declines where the session refuses a 64-bit
+    // condition, and so does the projected comparison, a boolean output over a decimal column
+    // (VARKA-596).
     Map<ComparisonShape, Fusion> pairFusion = Map.of(
-        ComparisonShape.IN, Fusion.NONE,
+        ComparisonShape.IN, fusedFilter,
         ComparisonShape.NULL_SAFE, fusedFilter,
         ComparisonShape.IS_NULL, fusedFilter,
-        ComparisonShape.NEGATED, Fusion.NONE,
-        ComparisonShape.ABS, Fusion.NONE,
+        ComparisonShape.NEGATED, fusedFilter,
+        ComparisonShape.ABS, fusedFilter,
         ComparisonShape.VALUE, fusedFilter);
     for (Precision p : PAIR_PRECISIONS) {
       addComparisons(out, p, Optional.empty(), pairFusion::get);
@@ -634,8 +738,9 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
       String density = d.words();
       String type = p9.type();
       String from = " FROM varka_decimal WHERE ";
-      // The three filters fuse whole, the arithmetic under the comparison (VARKA-349); the
-      // projections run on the row path, since no lowering writes a decimal output yet.
+      // The three filters fuse whole, the arithmetic under the comparison (VARKA-349), and so
+      // do the three projections, each value written by the decimal store (VARKA-348b), in
+      // either session, since a value root is no condition.
       out.add(new Section(type + " x + y < z filter, " + density,
           "SELECT " + x + from + x + " + " + y + " < " + z, fusedFilter));
       out.add(new Section(type + " x - w > 0 filter, w at another scale, " + density,
@@ -643,11 +748,11 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
       out.add(new Section(type + " x8 * y < z filter, x8 a DECIMAL(8, 2), " + density,
           "SELECT " + x + from + x8 + " * " + y + " < " + z, fusedFilter));
       out.add(new Section(type + " x + y as a value, " + density,
-          "SELECT " + x + " + " + y + " AS a FROM varka_decimal", Fusion.NONE));
+          "SELECT " + x + " + " + y + " AS a FROM varka_decimal", Fusion.WHOLE));
       out.add(new Section(type + " x - w as a value, w at another scale, " + density,
-          "SELECT " + x + " - " + w + " AS a FROM varka_decimal", Fusion.NONE));
+          "SELECT " + x + " - " + w + " AS a FROM varka_decimal", Fusion.WHOLE));
       out.add(new Section(type + " x8 * y as a value, x8 a DECIMAL(8, 2), " + density,
-          "SELECT " + x8 + " * " + y + " AS a FROM varka_decimal", Fusion.NONE));
+          "SELECT " + x8 + " * " + y + " AS a FROM varka_decimal", Fusion.WHOLE));
     }
     // The remainders by a column (VARKA-577): no decimal remainder fuses at any precision.
     for (Precision p : REMAINDER_PRECISIONS) {
@@ -662,23 +767,34 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
       }
     }
     for (Density d : Density.values()) {
-      addWidening(out, d);
+      addWidening(out, d, fusedFilter);
     }
     for (Density d : Density.values()) {
-      addCasts(out, d, fusedFilter);
+      addCasts(out, d, fusedFilter, fusesLongCasts);
+    }
+    for (Density d : Density.values()) {
+      addFullProducts(out, d);
+    }
+    for (Density d : Density.values()) {
+      addCutScales(out, d);
     }
     return out;
   }
 
   /**
    * Adds the cast sections at density {@code d} (VARKA-350, VARKA-366), in the order the class
-   * javadoc lists them. The casts to an integral type and the filter are {@code fused}: whole
-   * (VARKA-350), but {@code NONE} on a session that refuses a 64-bit kernel's masks, where a
-   * decimal cast's value declines too; a cast to a floating type, or a decimal as an output,
-   * runs on the row path, {@code NONE}. The ANSI and LEGACY sections name their mode, and the
-   * filter runs with constraint propagation off, so that it is the cast alone.
+   * javadoc lists them. The casts to an integral type, the casts between decimals, the
+   * {@code BIGINT} casts into a decimal and the filter are {@code fused} whole (VARKA-350), but
+   * {@code NONE} on a session that refuses a 64-bit kernel's masks, where a decimal cast's value
+   * declines too. The rescale of {@code x18} to {@code DECIMAL(18, 2)} times the fallback, its
+   * division's guard declining every batch of the column's values. A cast to a floating type,
+   * but {@code DECIMAL(9, 2)}'s to {@code DOUBLE} where {@code fusesLongCasts} holds, runs on
+   * the row path, {@code NONE}. The ANSI
+   * and LEGACY sections name their mode, and the filter runs with constraint propagation off, so
+   * that it is the cast alone.
    */
-  private static void addCasts(List<Section> out, Density d, Fusion fused) {
+  private static void addCasts(List<Section> out, Density d, Fusion fused,
+      boolean fusesLongCasts) {
     Map<String, String> legacy = Map.of(SQLConf.ANSI_ENABLED().key(), "false");
     Map<String, String> ansi = Map.of(SQLConf.ANSI_ENABLED().key(), "true");
     Map<String, String> noConstraints =
@@ -702,11 +818,12 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     out.add(new Section(d9 + "try_cast(x AS SMALLINT), past the range on most rows" + tail,
         "SELECT try_cast(" + x9 + " AS SMALLINT)" + value, fused));
     out.add(new Section(d9 + "CAST(x AS DOUBLE)" + tail,
-        "SELECT CAST(" + x9 + " AS DOUBLE)" + value, Fusion.NONE));
+        "SELECT CAST(" + x9 + " AS DOUBLE)" + value,
+        fusesLongCasts ? fused : Fusion.NONE));
     out.add(new Section(d9 + "CAST(x AS FLOAT)" + tail,
         "SELECT CAST(" + x9 + " AS FLOAT)" + value, Fusion.NONE));
     out.add(new Section(d9 + "CAST(x AS DECIMAL(9, 0))" + tail,
-        "SELECT CAST(" + x9 + " AS DECIMAL(9, 0))" + value, Fusion.NONE));
+        "SELECT CAST(" + x9 + " AS DECIMAL(9, 0))" + value, fused));
     out.add(new Section(d9 + "filter CAST(x AS BOOLEAN)" + tail,
         "SELECT " + x9 + " FROM varka_decimal WHERE CAST(" + x9 + " AS BOOLEAN)", fused,
         noConstraints));
@@ -718,8 +835,12 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
         "SELECT CAST(" + x18 + " AS DOUBLE)" + value, Fusion.NONE));
     out.add(new Section(d18 + "CAST(x AS FLOAT)" + tail,
         "SELECT CAST(" + x18 + " AS FLOAT)" + value, Fusion.NONE));
+    // The rounding division at precision 18 and k = 2 guards the magnitude below 2^54 and
+    // declines a batch past it; x18's unscaled values reach 5 * 10^16, past 2^54 on most rows,
+    // so every batch goes to the row engine and the varka on arm times the fallback.
     out.add(new Section(d18 + "CAST(x AS DECIMAL(18, 2))" + tail,
-        "SELECT CAST(" + x18 + " AS DECIMAL(18, 2))" + value, Fusion.NONE));
+        "SELECT CAST(" + x18 + " AS DECIMAL(18, 2))" + value, fused, Map.of(),
+        fused == Fusion.WHOLE));
     out.add(new Section("DECIMAL(15, 4) CAST(x AS FLOAT)" + tail,
         "SELECT CAST(" + x15s4 + " AS FLOAT)" + value, Fusion.NONE));
     out.add(new Section(d18s14 + "CAST(x AS INT), ANSI" + tail,
@@ -731,18 +852,23 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     out.add(new Section(d18s14 + "CAST(x AS FLOAT)" + tail,
         "SELECT CAST(" + x18s14 + " AS FLOAT)" + value, Fusion.NONE));
     out.add(new Section("BIGINT CAST(l AS DECIMAL(18, 2)), LEGACY" + tail,
-        "SELECT CAST(" + l16 + " AS DECIMAL(18, 2))" + value, Fusion.NONE, legacy));
+        "SELECT CAST(" + l16 + " AS DECIMAL(18, 2))" + value, fused, legacy));
     out.add(new Section("BIGINT CAST(l AS DECIMAL(18, 2)), ANSI" + tail,
-        "SELECT CAST(" + l16 + " AS DECIMAL(18, 2))" + value, Fusion.NONE, ansi));
+        "SELECT CAST(" + l16 + " AS DECIMAL(18, 2))" + value, fused, ansi));
   }
 
   /**
    * Adds the widening arithmetic's sections at density {@code d}: row 360's five sums and its
-   * filter, then row 361's four products and its filter. No lowering computes a sum or a product
-   * past a long yet, so every section is {@code NONE}: of the filters only the null tests Spark
-   * infers would fuse, and such a filter stays whole on the row path (VARKA-598).
+   * filter, then row 361's four products and its filter. Row 360's sum of two columns of one
+   * scale, within 38 digits, fuses whole as the filter and as the value, {@code fused}, the value
+   * through the pair's store, which a session at two long lanes declines as it declines the
+   * condition, and so do {@code x - w} and the two {@code BIGINT} sums, which rescale an operand
+   * by a constant {@code WideMul} (VARKA-360b2). The {@code DECIMAL(38, 2)} sum, capped at 38
+   * digits, is {@code NONE}.
+   * Row 361's four products and its filter fuse whole as well, {@code fused}: two 64-bit
+   * values multiplied into the pair's two words (VARKA-361), the values through its store.
    */
-  private static void addWidening(List<Section> out, Density d) {
+  private static void addWidening(List<Section> out, Density d, Fusion fused) {
     String x9 = d.column("x9");
     String x18 = d.column("x18");
     String x20 = d.column("x20");
@@ -761,27 +887,75 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     String d20 = "DECIMAL(20, 2) ";
     String d15 = "DECIMAL(15, 2) ";
     out.add(new Section(d20 + "x + y as a value" + tail,
-        "SELECT " + x20 + " + " + y20 + value, Fusion.NONE));
+        "SELECT " + x20 + " + " + y20 + value, fused));
     out.add(new Section(d20 + "x - w as a value, w a DECIMAL(20, 4)" + tail,
-        "SELECT " + x20 + " - " + y20s4 + value, Fusion.NONE));
+        "SELECT " + x20 + " - " + y20s4 + value, fused));
     out.add(new Section("DECIMAL(38, 2) x + y as a value" + tail,
         "SELECT " + x38s2 + " + " + y38s2 + value, Fusion.NONE));
     out.add(new Section("BIGINT l + x as a value, x a DECIMAL(9, 2)" + tail,
-        "SELECT " + l + " + " + x9 + value, Fusion.NONE));
+        "SELECT " + l + " + " + x9 + value, fused));
     out.add(new Section("BIGINT l + x as a value, x a DECIMAL(18, 4)" + tail,
-        "SELECT " + l + " + " + x18 + value, Fusion.NONE));
+        "SELECT " + l + " + " + x18 + value, fused));
     out.add(new Section(d20 + "x + y < z filter" + tail,
-        "SELECT " + x20 + filter + x20 + " + " + y20 + " < " + z20, Fusion.NONE));
+        "SELECT " + x20 + filter + x20 + " + " + y20 + " < " + z20, fused));
     out.add(new Section(d15 + "x * y as a value" + tail,
-        "SELECT " + x15 + " * " + y15 + value, Fusion.NONE));
+        "SELECT " + x15 + " * " + y15 + value, fused));
     out.add(new Section(d15 + "x * (1 - y) as a value" + tail,
-        "SELECT " + x15 + " * (1 - " + y15 + ")" + value, Fusion.NONE));
+        "SELECT " + x15 + " * (1 - " + y15 + ")" + value, fused));
     out.add(new Section("BIGINT l * x as a value, x a DECIMAL(9, 2)" + tail,
-        "SELECT " + l + " * " + x9 + value, Fusion.NONE));
+        "SELECT " + l + " * " + x9 + value, fused));
     out.add(new Section("BIGINT l * x as a value, x a DECIMAL(18, 4)" + tail,
-        "SELECT " + l + " * " + x18 + value, Fusion.NONE));
+        "SELECT " + l + " * " + x18 + value, fused));
     out.add(new Section(d15 + "x * y < z filter" + tail,
-        "SELECT " + x15 + filter + x15 + " * " + y15 + " < " + z15, Fusion.NONE));
+        "SELECT " + x15 + filter + x15 + " * " + y15 + " < " + z15, fused));
+  }
+
+  /**
+   * Adds row 362's sections at density {@code d}: the three products past a long whose scale
+   * Spark keeps, then the shortcut's filter. The products over an operand that is itself a
+   * 128-bit pair are row 362's, so every section is {@code NONE}: of the filter only the null
+   * tests Spark infers would fuse, and such a
+   * filter stays whole on the row path (VARKA-598).
+   */
+  private static void addFullProducts(List<Section> out, Density d) {
+    String x20 = d.column("x20");
+    String z20 = d.column("z20");
+    String y17s2 = d.column("y17s2");
+    String w20 = d.column("w20");
+    String x38s2 = d.column("x38s2");
+    String w38s2 = d.column("w38s2");
+    String l = d.column(BIGINT_COLUMN);
+    String tail = ", " + d.words();
+    String value = " AS a FROM varka_decimal";
+    out.add(new Section("DECIMAL(20, 2) x * y as a value, y a DECIMAL(17, 2)" + tail,
+        "SELECT " + x20 + " * " + y17s2 + value, Fusion.NONE));
+    out.add(new Section("DECIMAL(20, 2) w * l as a value, l a BIGINT" + tail,
+        "SELECT " + w20 + " * " + l + value, Fusion.NONE));
+    out.add(new Section("DECIMAL(38, 2) x * w as a value" + tail,
+        "SELECT " + x38s2 + " * " + w38s2 + value, Fusion.NONE));
+    out.add(new Section("DECIMAL(20, 2) x * y < z filter, y a DECIMAL(17, 2)" + tail,
+        "SELECT " + x20 + " FROM varka_decimal WHERE " + x20 + " * " + y17s2 + " < " + z20,
+        Fusion.NONE));
+  }
+
+  /**
+   * Adds row 363's sections at density {@code d}: the cut product within 128 bits, the 256-bit
+   * one, and the equal-scale capped sum, as projections. Nothing fuses a cut scale yet, so each
+   * is {@code NONE}.
+   */
+  private static void addCutScales(List<Section> out, Density d) {
+    String x19s8 = d.column("x19s8");
+    String y19s8 = d.column("y19s8");
+    String x38 = d.column("x38");
+    String y38 = d.column("y38");
+    String tail = ", " + d.words();
+    String value = " AS a FROM varka_decimal";
+    out.add(new Section("DECIMAL(19, 8) x * y as a value, its scale cut" + tail,
+        "SELECT " + x19s8 + " * " + y19s8 + value, Fusion.NONE));
+    out.add(new Section("DECIMAL(38, 10) x * y as a value, its scale cut" + tail,
+        "SELECT " + x38 + " * " + y38 + value, Fusion.NONE));
+    out.add(new Section("DECIMAL(38, 10) x + y as a value, its scale cut" + tail,
+        "SELECT " + x38 + " + " + y38 + value, Fusion.NONE));
   }
 
   /** The column at another scale {@code p}'s {@code x} is compared with, which it must have. */
@@ -795,7 +969,10 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * c2, c3)}, {@code x <=> y}, {@code -x < y} and {@code abs(x) < y} as filters, and {@code x <
    * y} as a value, with one more shape. Given {@code rescaled}, the column at another scale, the
    * first section is {@code x < w} over it as a filter; without it, the third is {@code x IS
-   * NULL} as a filter, the lane pair's order. {@code fusion} gives each shape's class.
+   * NULL} as a filter, the lane pair's order, which over the column with no null runs with the
+   * in-memory scan's batch pruning off, since the scan would otherwise prune every cached batch of
+   * that filter by its null count and both arms would time an empty scan.
+   * {@code fusion} gives each shape's class.
    */
   private static void addComparisons(List<Section> out, Precision p,
       Optional<OperandColumn> rescaled, Function<ComparisonShape, Fusion> fusion) {
@@ -824,8 +1001,12 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
               filter + x + " IN (" + literals + ")", expected);
           case NULL_SAFE -> new Section(head + "<=> filter" + tail,
               filter + x + " <=> " + y, expected);
+          // Over a column with no null the in-memory scan would prune every cached batch of an
+          // IS NULL filter by its null count, so both arms would time an empty scan: the section
+          // runs with that pruning off, on both sessions, so each arm reads every row.
           case IS_NULL -> new Section(head + "IS NULL filter" + tail,
-              filter + x + " IS NULL", expected);
+              filter + x + " IS NULL", expected,
+              d == Density.NO_NULLS ? NO_PRUNING : Map.of());
           case NEGATED -> new Section(head + "-x < y filter" + tail,
               filter + "-" + x + " < " + y, expected);
           case ABS -> new Section(head + "abs(x) < y filter" + tail,
@@ -852,11 +1033,13 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
         session.sql(tableSql(NUM_ROWS)).createOrReplaceTempView("varka_decimal");
         VarkaArrowSessions.cache(session, "varka_decimal");
       }
-      // The two-lane refusal as the Varka session resolves it.
-      List<Section> sections = sections(
-          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions());
+      // The two-lane refusal and the emit level as the Varka session resolves them.
+      VarkaSessionEmit emit = VarkaSessionEmit.of(varka.sessionState().conf());
+      List<Section> sections = sections(emit.declineTwoLaneConditions(),
+          VarkaFloatingCastBaselineBenchmark.fusesLongCasts(emit));
       for (Section s : sections) {
-        withConf(varka, s.conf(), () -> requireBaseline(varka, s.title(), s.query(), s.fusion()));
+        withConf(varka, s.conf(),
+            () -> requireBaseline(varka, s.title(), s.query(), s.fusion(), s.batchCheck()));
       }
       for (Section s : sections) {
         section(s.title(), () -> withConf(baseline, s.conf(), () -> withConf(varka, s.conf(),

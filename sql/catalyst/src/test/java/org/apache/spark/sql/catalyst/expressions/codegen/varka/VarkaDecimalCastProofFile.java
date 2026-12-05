@@ -43,14 +43,17 @@ import org.apache.spark.sql.types.Decimal;
  *       sign put back, and where its shifted magnitude can reach {@code 2^52}, the guard needed
  *       and one wider wrong;
  *   <li>the rescale down's precision check dead exactly where {@code p - k < P}, the rescale up's
- *       input guard the target's precision check with no wrap under it, and the guard of a
- *       narrowing dead where the truncated value's digits fit;
- *   <li>the planted fault {@link VarkaDecimalCastFault#CHECK_AFTER_MULTIPLY} wrong at Trino's
- *       value.
+ *       input guard the target's precision check with no wrap under it, and the range guard of a
+ *       narrowing to {@code TINYINT}, {@code SMALLINT} or {@code INT} dead where the truncated
+ *       value's digits fit;
+ *   <li>the other order of the rescale up, the multiply first and the check after (Trino's),
+ *       wrong at Trino's value.
  * </ul>
  *
- * <p>The narrowing of a long, {@code L2I} and the narrow wrap, and the range guard of an ANSI or
- * TRY narrowing are {@code casts.smt2}'s claims.
+ * <p>The narrowing of the truncated long, {@code L2I} and the narrow wrap, and the range guard of
+ * an ANSI or TRY narrowing are {@code casts.smt2}'s claims. The casts into a decimal from an
+ * integral type or {@code BOOLEAN} decline in this part; their claims join this file with the
+ * part that builds them ({@code VARKA-350.md} 10.4).
  */
 public final class VarkaDecimalCastProofFile {
 
@@ -62,6 +65,9 @@ public final class VarkaDecimalCastProofFile {
 
   /** The exclusive bound on a long-lane constant division's dividend magnitude. */
   private static final long BOUND = VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND;
+
+  /** The widest precision whose {@code HALF_UP} division adds a signed half below {@code 2^52}. */
+  private static final int SIGNED_HALF_MAX = 15;
 
   /** No guard. */
   public static final long NO_GUARD = -1L;
@@ -162,7 +168,7 @@ public final class VarkaDecimalCastProofFile {
         ; target's range (casts.smt2) except where its p - s digits fit. The constant divisions
         ; are exact below 2^52 in both lowered forms: long_divide.smt2 for its divisors,
         ; decimal_divide.smt2 for the others. The sat checks are each guard needed and one wider
-        ; wrong, the bounds reached, and the planted fault's check after the multiply wrong.
+        ; wrong, the bounds reached, and the check after the multiply wrong.
         """);
     out.append(VarkaProofFiles.rendered("QF_NIA"));
     out.append("""
@@ -186,8 +192,8 @@ public final class VarkaDecimalCastProofFile {
   /**
    * {@code decimal_divide.smt2}: for each of {@link #DIVISORS}, both forms of the long lane's
    * constant division exact below {@code 2^52}, as {@code long_divide.smt2} states them for its
-   * own divisors. Its 2688 checks take Z3 about 220 s and cvc5 about 90 s on the laptop, so it
-   * runs in the nightly ({@code NIGHTLY_ONLY} in {@code dev/varka_prove.sh}).
+   * own divisors. Its 2352 checks take Z3 83 s and cvc5 24 s on the laptop, so the linters' job
+   * runs it under cvc5 ({@code CVC5_IN_LINT} in {@code dev/varka_prove.sh}).
    */
   static String renderDivide() {
     var out = new StringBuilder(VarkaProofFiles.LICENSE);
@@ -195,12 +201,13 @@ public final class VarkaDecimalCastProofFile {
         ; The long lane's constant division (VarkaVectorIR.ConstDivide) by the divisors of the
         ; 64-bit decimal casts (VarkaDecimalCastCompiler, VARKA-350) that long_divide.smt2 does
         ; not state: 10^k for k from 10 to 15, below 2^52 where a value of up to 15 digits is
-        ; divided whole, and 5^k for k from 1 to 18, the magnitude form's divisor after its shift
-        ; by k. Both forms VarkaDivisionLowering.emitConstDivide takes at the long lane are Java's
-        ; v / d for every dividend below ConstDivide.EXACT_DIVIDEND_BOUND = 2^52, stated as
-        ; long_divide.smt2 states them, whose header describes the forms; the lemmas they rest on
-        ; are its own: an integer below 2^53 rounds to itself, and the magic form's OR is disjoint
-        ; below 2^52. decimal_casts.smt2 proves each division's dividend under that bound.
+        ; divided whole, and 5^k for k from 1 to 18 but 2, 7 and 9, the magnitude form's divisor
+        ; after its shift by k. Both forms VarkaDivisionLowering.emitConstDivide takes at the long
+        ; lane are Java's v / d for every dividend below ConstDivide.EXACT_DIVIDEND_BOUND = 2^52,
+        ; stated as long_divide.smt2 states them, whose header describes the forms; the lemmas
+        ; they rest on are its own: an integer below 2^53 rounds to itself, and the magic form's
+        ; OR is disjoint below 2^52. decimal_casts.smt2 proves each division's dividend under that
+        ; bound.
         """);
     out.append(VarkaProofFiles.rendered("QF_NIA"));
     for (long d : DIVISORS) {
@@ -252,15 +259,25 @@ public final class VarkaDecimalCastProofFile {
     check(out, "p = 18, k = 1: an arithmetic shift of the signed value floors, and is not the "
         + "truncation (-19 gives -2)", "sat", U, in(pow[MAX] - 1),
         "(assert (not (= (jlong.div (jlong.shr u 1) 5) (jlong.div u 10))))");
+    // The signed half runs below 2^52, up to 15 digits; the magnitude's half above, at 18.
+    for (int k = 1; k <= SIGNED_HALF_MAX; k++) {
+      long half = pow[k] / 2;
+      check(out, "p = " + SIGNED_HALF_MAX + ", k = " + k + ": with the signed half one less the "
+          + "rounding is not HALF_UP", "sat", U, in(pow[SIGNED_HALF_MAX] - 1),
+          "(assert (not (= (jlong.div (ite (< u 0) (- u " + (half - 1) + ") (+ u " + (half - 1)
+              + ")) " + pow[k] + ") (spark.halfUp u " + pow[k] + "))))");
+    }
     for (int k = 1; k <= MAX; k++) {
       long half = pow[k] / 2;
-      check(out, "p = 18, k = " + k + ": with the half one less the rounding is not HALF_UP",
-          "sat", U, in(pow[MAX] - 1), "(assert (not (= (jlong.div (ite (< u 0) (- u " + (half - 1)
-              + ") (+ u " + (half - 1) + ")) " + pow[k] + ") (spark.halfUp u " + pow[k] + "))))");
+      check(out, "p = 18, k = " + k + ": with the magnitude's half one less the rounding is not "
+          + "HALF_UP", "sat", U, in(pow[MAX] - 1),
+          "(assert (not (= (dec.signed u (jlong.div (jlong.ushr (jlong.add (dec.abs u) "
+              + (half - 1) + ") " + k + ") " + fivePow(k) + ")) (spark.halfUp u " + pow[k]
+              + "))))");
     }
   }
 
-  /** The rescales' guards, the narrowings' exemptions, and the planted fault. */
+  /** The rescales' guards, the narrowings' exemptions, and the rescale up's other order. */
   private static void rescales(StringBuilder out, long[] pow) {
     out.append("\n; The rescale down: |HALF_UP(u, k)| <= 10^(p - k), reached, so the precision "
         + "check into P digits\n; is dead exactly where p - k < P.\n");
@@ -274,9 +291,9 @@ public final class VarkaDecimalCastProofFile {
             "(assert (= " + q + " " + pow[p - k] + "))");
       }
     }
-    out.append("\n; The rescale up by k into P digits, and an integral value into DECIMAL(P, k):"
-        + " |u| <= 10^(P - k) - 1\n; exactly where u * 10^k has P digits, with no wrap under "
-        + "the guard, and one wider admits a\n; product past them.\n");
+    out.append("\n; The rescale up by k into P digits: |u| <= 10^(P - k) - 1 exactly where "
+        + "u * 10^k has P digits,\n; with no wrap under the guard, and one wider admits a "
+        + "product past them.\n");
     for (int target = 1; target <= MAX; target++) {
       for (int k = 1; k <= target; k++) {
         long guard = pow[target - k] - 1;
@@ -303,8 +320,8 @@ public final class VarkaDecimalCastProofFile {
     }
     long trino = 184467440737095517L;
     long bound = pow[MAX] - 1;
-    out.append("\n; The planted fault (VarkaDecimalCastFault.CHECK_AFTER_MULTIPLY, row 504): the "
-        + "check after the\n; multiply, Trino's order, reads a wrapped product.\n");
+    out.append("\n; The rescale up's other order, the check after the multiply (Trino's "
+        + "shortToShortCast),\n; reads a wrapped product.\n");
     check(out, "the check after the multiply admits " + trino + " into DECIMAL(18, 2) as "
         + trino * 100, "sat", U, "(assert (= u " + trino + "))",
         "(assert (= (jlong.mul u 100) " + trino * 100 + "))",

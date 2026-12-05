@@ -23,7 +23,9 @@
 # The VARKA-512 entries at the end are a second kind the list may grow by: numbers that
 # passed only because their digits happened to appear in a results file the passage does not
 # cite, which the check stopped accepting when it began holding a quote to its own row's or
-# paragraph's citations. Most are section numbers (11.5, 14.2), which are not measurements;
+# paragraph's citations. Many are section numbers (11.5, 14.2), which are not measurements;
+# since a cited section (after a plan file or the word "section") is skipped, only the
+# section numbers written without either remain here;
 # the rest are figures read off a log, a probe or a repeat run that was never committed, or
 # rounded from the table the row cites, and each reason says which.
 sql/varka/skills/vector-api-and-width.md	3573.9	the gather/arithmetic/scalar table is from a run that was never committed; neither committed version of the probe file carries these rows
@@ -71,7 +73,7 @@ sql/varka/plans/m4/VARKA-48.md	2145.2	interleaved re-run compared by minimums; p
 sql/varka/plans/m4/VARKA-48.md	2166.5	interleaved re-run compared by minimums; per-iteration output not committed
 sql/varka/plans/m4/VARKA-48.md	1042.8	interleaved re-run compared by minimums; per-iteration output not committed
 sql/varka/plans/m4/VARKA-48.md	7759.6	interleaved re-run compared by minimums; per-iteration output not committed
-sql/varka/plans/m9/SCOPE.md	1853.0	probe figure from a throwaway run the text itself calls a scratch probe
+sql/varka/plans/m10/SCOPE.md	1853.0	probe figure from a throwaway run the text itself calls a scratch probe
 sql/varka/plans/m4/VARKA-37.md	1408.3	the second parity run, whose file the third run superseded on the branch; the squash-merge of #123 kept only the third, so the branch commit c3c92bed1a7 is where it traces
 sql/varka/plans/m4/VARKA-46.md	3203.0	interleaved order/helper A/B across three runs (9.2, 9.3); the per-run numbers were never a single committed file's content
 sql/varka/plans/m4/VARKA-46.md	2701.5	interleaved order/helper A/B across three runs (9.2, 9.3); the per-run numbers were never a single committed file's content
@@ -126,7 +128,6 @@ sql/varka/plans/m4/VARKA-78.md	11.17	a section number of VARKA-62.md cited from 
 sql/varka/plans/m4/PLAN.md	11.15	a section number of VARKA-62.md cited from the task row, not a rate
 sql/varka/plans/m4/PLAN.md	11.16	a section number of VARKA-62.md cited from the task row, not a rate
 sql/varka/plans/m4/PLAN.md	11.17	a section number of VARKA-62.md cited from the task row, not a rate
-sql/varka/plans/m4/PLAN.md	11.18	a section number of VARKA-62.md cited from the task row, not a rate
 sql/varka/plans/m4/VARKA-62.md	11.14	a section number, not a rate - the tool cannot tell the two apart
 sql/varka/plans/m5/VARKA-140.md	12.76	the best and worst of twelve ratios, each computed from two committed chain files rather than printed in one
 sql/varka/plans/m5/VARKA-140.md	10.19	the best and worst of twelve ratios, each computed from two committed chain files rather than printed in one

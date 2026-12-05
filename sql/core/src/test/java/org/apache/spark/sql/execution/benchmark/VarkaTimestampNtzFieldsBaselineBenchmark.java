@@ -21,6 +21,7 @@ import java.util.List;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
@@ -59,12 +60,17 @@ import org.apache.spark.sql.types.TimeType;
  * <p>A baseline is only one while nothing fuses: before anything is timed, the run checks each
  * section's plan on the Varka session against the section's {@code fuses} flag, the list of the
  * sections a step of VARKA-340 has fused, and fails when an unlisted section fuses or a listed one
- * does not ({@link VarkaSqlBenchmarkBase#requireBaseline}). No section is listed today; each step
- * lists the sections it fuses, so the same class and the same labels time the fused code. A listed
+ * does not ({@link VarkaSqlBenchmarkBase#requireBaseline}). Each step of VARKA-340 listed the
+ * sections it fused, and every section is listed, so the same class and the same labels time the
+ * fused code; under a session that declines two-lane checks
+ * {@code make_timestamp_ntz(d, tm)} is not (VARKA-710), and neither is the truncating
+ * {@code CAST(ntz AS TIME(3))} (VARKA-709). A listed
  * section must also run as a kernel over every batch, none handed back to the row path
- * ({@link VarkaSizeLadder#varkaFused}), or the run fails rather than time the row path under the
- * {@code varka on} label. That holds with {@value VarkaSqlBenchmarkBase#FUSE_CHECK_PROPERTY} set
- * to {@code false} too, which lifts only the plan check.
+ * ({@link VarkaSqlBenchmarkBase#requireKernel}, made by the fuse check), or the run fails rather
+ * than time the row path under the {@code varka on} label. With
+ * {@value VarkaSqlBenchmarkBase#FUSE_CHECK_PROPERTY} set to {@code false} the batch check is still
+ * made on every section that plans whole, and a section that hands batches to the row path is
+ * noted in the results file with its counts instead of failing the run.
  *
  * <p>The data reaches the cases the plan's kernels treat apart, and no value raises:
  * <ul>
@@ -183,8 +189,12 @@ public class VarkaTimestampNtzFieldsBaselineBenchmark extends VarkaSqlBenchmarkB
         + "from range(0, " + rows + "))";
   }
 
-  /** Every section, in the order they run: each null density, then each form. */
-  static List<Section> sections() {
+  /**
+   * Every section, in the order they run: each null density, then each form.
+   * {@code make_timestamp_ntz(d, tm)} and the truncating {@code CAST(ntz AS TIME(3))} are listed
+   * fused only where the session does not decline two-lane checks (VARKA-710, VARKA-709).
+   */
+  static List<Section> sections(boolean declinesTwoLaneChecks) {
     List<Section> out = new ArrayList<>();
     DataType integer = DataTypes.IntegerType;
     DataType ntzType = DataTypes.TimestampNTZType;
@@ -207,11 +217,13 @@ public class VarkaTimestampNtzFieldsBaselineBenchmark extends VarkaSqlBenchmarkB
           "SELECT CAST(" + ntz + " AS TIME)" + from, new TimeType(TimeType.MICROS_PRECISION()),
           one, false, true));
       out.add(new Section("TIMESTAMP_NTZ CAST(ntz AS TIME(3))" + density,
-          "SELECT CAST(" + ntz + " AS TIME(3))" + from, new TimeType(3), one, false, true));
+          "SELECT CAST(" + ntz + " AS TIME(3))" + from, new TimeType(3), one, false,
+          !declinesTwoLaneChecks));
       out.add(new Section("TIMESTAMP_NTZ CAST(tm AS TIMESTAMP_NTZ)" + density,
           "SELECT CAST(" + tm + " AS TIMESTAMP_NTZ)" + from, ntzType, one, true, true));
       out.add(new Section("TIMESTAMP_NTZ make_timestamp_ntz(d, tm)" + density,
-          "SELECT make_timestamp_ntz(" + d + ", " + tm + ")" + from, ntzType, two, false, true));
+          "SELECT make_timestamp_ntz(" + d + ", " + tm + ")" + from, ntzType, two, false,
+          !declinesTwoLaneChecks));
     }
     return out;
   }
@@ -231,19 +243,13 @@ public class VarkaTimestampNtzFieldsBaselineBenchmark extends VarkaSqlBenchmarkB
         session.sql(tableSql(NUM_ROWS)).createOrReplaceTempView(VIEW);
         VarkaArrowSessions.cache(session, VIEW);
       }
+      List<Section> sections = sections(
+          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions());
       // A section fuses exactly when it is listed, and a listed one runs every batch as a kernel.
-      for (Section s : sections()) {
+      for (Section s : sections) {
         requireBaseline(varka, s.title(), s.query(), s.fuses() ? Fusion.WHOLE : Fusion.NONE);
-        if (s.fuses()) {
-          try {
-            VarkaSizeLadder.varkaFused(varka, s.query());
-          } catch (RuntimeException e) {
-            throw new IllegalStateException(s.title() + " is listed as fusing but does not run "
-                + "fused, so its varka on arm would time the row path: " + s.query(), e);
-          }
-        }
       }
-      for (Section s : sections()) {
+      for (Section s : sections) {
         section(s.title(), () -> {
           VarkaBenchmark benchmark = benchmark(
               s.title() + " over " + NUM_ROWS + " Arrow-cached rows", NUM_ROWS).timed().build();

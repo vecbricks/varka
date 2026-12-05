@@ -502,7 +502,10 @@ def pr_size(base, head="HEAD", cwd=ROOT, branch=None):
     """(findings, the line to print, notes): the counted size of head against base."""
     if git(cwd, "rev-parse", f"{base}^{{commit}}").stdout == git(cwd, "rev-parse", head).stdout:
         return [], "pull request size: the head is its base; nothing to count", []
-    where = f"against {git(cwd, 'rev-parse', '--short=11', base).stdout.strip()}"
+    # Both revisions in the line: a count read from a gate's log is of the head the gate ran on,
+    # which a later commit leaves behind (#1847's gate printed 76, its pull request 90).
+    short = [git(cwd, "rev-parse", "--short=11", r).stdout.strip() for r in (head, base)]
+    where = f"in {short[0]} against {short[1]}"
     own = None
     if branch and branch.startswith(SYNC_BRANCH):
         own = sync_commits(base, head, cwd)
@@ -513,7 +516,10 @@ def pr_size(base, head="HEAD", cwd=ROOT, branch=None):
         for c in own:
             r, n = own_rows(c, cwd)
             rows, notes = rows + r, notes + n
-        where = f"in the {len(own)} commit(s) of sync {branch} that are not Apache Spark's"
+        where = (
+            f"in the {len(own)} commit(s) of sync {branch} up to {short[0]} that are not "
+            "Apache Spark's"
+        )
     count, total = sum(r[0] for r in rows), sum(r[1] for r in rows)
     if count < SIZE_CAP:
         line = f"pull request size: {count} counted lines of {total} changed {where}"
@@ -682,7 +688,19 @@ def size_selftest():
         under = pr_size(base, head, tmp)
         # A BEGIN that never closes: the whole file counts, not only the line before it.
         write(generated.DOCS, "prose\n<!-- BEGIN generated verification counts -->\n" + lines(50))
-        lone = {r[2]: r for r in size_rows(head, commit(), tmp)[0]}[generated.DOCS]
+        lone_head = commit()
+        lone = {r[2]: r for r in size_rows(head, lone_head, tmp)[0]}[generated.DOCS]
+        # A gate's count and a later one of the same branch differ by the commits between them,
+        # as #1847's 76 and 90 did; each line names the head it counted.
+        later = pr_size(base, lone_head, tmp)
+        heads = [git(tmp, "rev-parse", "--short=11", h).stdout.strip() for h in (head, lone_head)]
+        named_heads = [under[1], later[1]]
+        if (
+            f"in {heads[0]} against" in (under[1] or "")
+            and f"in {heads[1]} against" in (later[1] or "")
+            and under[1].split(" counted")[0] != later[1].split(" counted")[0]
+        ):
+            named_heads = []
         write("Big.scala", lines(SIZE_CAP))
         over = pr_size(base, commit(), tmp)
         # A sync: a commit of its own, Apache Spark's master merged with a conflict in A.java
@@ -742,6 +760,7 @@ def size_selftest():
         try:
             sync = size_findings(base, "HEAD", cwd=tmp)
             sync_line = pr_size(base, sync_head, tmp, SYNC_BRANCH + "1")[1] or ""
+            sync_short = git(tmp, "rev-parse", "--short=11", sync_head).stdout.strip()
         finally:
             os.environ.clear()
             os.environ.update(saved)
@@ -805,6 +824,7 @@ def size_selftest():
         ("each file's counted lines", [wrong] if wrong else [], 0),
         ("the user's attributes file changes no count", [user_attrs] if user_attrs else [], 0),
         ("a pull request under the cap", under[0], 0),
+        ("each count names the head it counted", named_heads, 0),
         ("an unclosed BEGIN counts the file", [] if lone[0] == lone[1] > 50 else [lone], 0),
         ("a pull request at the cap", over[0], 1),
         ("the largest file named", [] if f"Big.scala ({SIZE_CAP})" in over[0][0] else [1], 0),
@@ -815,6 +835,11 @@ def size_selftest():
             0,
         ),
         ("... its merge's among them", [] if "3 commit(s)" in sync_line else [sync_line], 0),
+        (
+            "... up to the head it counted",
+            [] if f"up to {sync_short} that" in sync_line else [sync_line],
+            0,
+        ),
         ("#1427's merge counts 52 lines", pinned, 0),
         (
             "a merge counts the lines that differ from both parents",
@@ -883,7 +908,9 @@ def selftest():
 
 
 def main(argv):
-    if not argv or argv[0] in ("-h", "--help"):
+    # `-h` or `--help` anywhere prints the usage: after a subcommand too, as in `pr --help`,
+    # which would otherwise be read as that subcommand's options.
+    if not argv or "-h" in argv or "--help" in argv:
         print(__doc__)
         return 0 if argv else 2
     if argv[0] == "--selftest":

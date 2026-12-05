@@ -40,10 +40,12 @@ import org.apache.arrow.vector.DecimalVector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import org.apache.spark.sql.catalyst.expressions.Add;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.CaseWhen;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
+import org.apache.spark.sql.catalyst.expressions.GreaterThan;
 import org.apache.spark.sql.catalyst.expressions.IsNull;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaPredicate;
@@ -60,7 +62,7 @@ import org.apache.spark.sql.util.ArrowUtils;
  * The decimal values of {@code VarkaDecimalCompiler} compiled from SQL, run as kernels, and held
  * to {@link BigDecimal} (VARKA-348 3 item 2): the rescale at {@code p + k = 18} at its extremes,
  * operands equal after the rescale and one unit apart, and the common type of 19 digits, which
- * declines naming rows 359 and 360.
+ * fuses by a constant WideMul (VARKA-360b2).
  */
 @VarkaSuite
 public final class VarkaDecimalValueSuite {
@@ -133,27 +135,25 @@ public final class VarkaDecimalValueSuite {
   }
 
   @Test
-  @DisplayName("p + k = 19 declines at compile time naming rows 359 and 360, whichever side "
-      + "carries the rescale")
-  void nineteenDigitsDecline() {
+  @DisplayName("p + k = 19 fuses through the pair's constant WideMul (VARKA-360b2), whichever "
+      + "side carries the rescale")
+  void nineteenDigitsFuse() {
     List<Attribute> columns = List.of(VarkaSqlResolve.column("a", new DecimalType(18, 0)),
         VarkaSqlResolve.column("b", new DecimalType(18, 1)));
     for (String sql : List.of("a < b", "b < a")) {
       Expression e = VarkaSqlResolve.parse(sql, seq(columns));
       List<VarkaConjunctSpec> specs =
-          VarkaExpressionCompiler.explainPredicate(e, seq(columns), VarkaMatrixRuns.BASE,
+          VarkaExpressionCompiler.explainPredicate(e, seq(columns), VarkaDecimalPairSuite.DEEP,
               VarkaAdmission.NO_HOST_REFUSAL);
       assertEquals(1, specs.size());
-      String reason = specs.get(0).decline().map(d -> d.reason()).orElse("fused");
-      assertTrue(reason.contains("359") && reason.contains("360"),
-          () -> sql + " declined: " + reason);
+      assertEquals("fused", specs.get(0).decline().map(d -> d.reason()).orElse("fused"), sql);
     }
   }
 
   @Test
-  @DisplayName("a choice of a wide type whose branch is rescaled up declines naming rows 359 and "
-      + "360, whichever side of the comparison it is on, and under a negation or abs")
-  void wideChoiceOfARescaleDeclines() {
+  @DisplayName("a choice of a wide type whose branch is rescaled up fuses, the branch rescaled by "
+      + "a constant WideMul, on either side of the comparison, and under a negation or abs")
+  void wideChoiceOfARescaleFuses() {
     // The branches' common type is DECIMAL(20, 4): coercion casts a up by two digits of scale.
     List<Attribute> columns = List.of(VarkaSqlResolve.column("a", new DecimalType(18, 2)),
         VarkaSqlResolve.column("b", new DecimalType(9, 4)),
@@ -164,19 +164,17 @@ public final class VarkaDecimalValueSuite {
       for (String sql : List.of(choice + " < c", "c < " + choice)) {
         Expression e = VarkaSqlResolve.parse(sql, seq(columns));
         List<VarkaConjunctSpec> specs =
-            VarkaExpressionCompiler.explainPredicate(e, seq(columns), VarkaMatrixRuns.BASE,
+            VarkaExpressionCompiler.explainPredicate(e, seq(columns), VarkaDecimalPairSuite.DEEP,
                 VarkaAdmission.NO_HOST_REFUSAL);
         assertEquals(1, specs.size());
-        String reason = specs.get(0).decline().map(d -> d.reason()).orElse("fused");
-        assertTrue(reason.contains("359") && reason.contains("360") && !reason.contains("350"),
-            () -> sql + " declined: " + reason);
+        assertEquals("fused", specs.get(0).decline().map(d -> d.reason()).orElse("fused"), sql);
       }
     }
   }
 
   @Test
   @DisplayName("a cast that lowers the scale of a wide choice whose branch is rescaled up declines "
-      + "naming rows 350, 359 and 360, alone or under coercion's rescale")
+      + "naming rows 350 and 364, alone or under coercion's rescale")
   void loweringCastOfAWideRescaleDeclines() {
     // IF(c > 0.0, a, b) is DECIMAL(20, 4), its a branch rescaled up; the cast to DECIMAL(20, 2)
     // lowers that by two digits of scale. Against d it is the side as written; against c
@@ -194,8 +192,7 @@ public final class VarkaDecimalValueSuite {
               VarkaAdmission.NO_HOST_REFUSAL);
       assertEquals(1, specs.size());
       String reason = specs.get(0).decline().map(d -> d.reason()).orElse("fused");
-      assertTrue(reason.contains("350") && reason.contains("359") && reason.contains("360"),
-          () -> sql + " declined: " + reason);
+      assertTrue(reason.contains("rows 350 and 364's"), () -> sql + " declined: " + reason);
     }
   }
 
@@ -260,8 +257,8 @@ public final class VarkaDecimalValueSuite {
   }
 
   @Test
-  @DisplayName("the null family over a decimal past 18 digits fuses under a null test, the null "
-      + "holding no words, and as a compared value declines naming row 359, or 360 for a rescale")
+  @DisplayName("the null family over a decimal past 18 digits fuses under a null test and as a "
+      + "compared value, the null as two null words, a rescale into it included")
   void wideNullFamilyFusesOrDeclines() {
     // c and d are DECIMAL(20, 2), row 359's pair; nullif(a, e) compares at DECIMAL(25, 9), and
     // zeroifnull(e) and nvl(e, 0) coalesce e with the int zero's DECIMAL(10, 0) at DECIMAL(19, 9).
@@ -271,11 +268,11 @@ public final class VarkaDecimalValueSuite {
         VarkaSqlResolve.column("e", new DecimalType(16, 9)));
     // A null test reads a wide choice's validity alone, where the NULL of nullif and nullifzero
     // and a missing ELSE are never valid, so those fuse beside the comparisons and <=> of row
-    // 359's pair (VarkaDecimalPairSuite holds their answers to Spark's). A wide choice or null
-    // as a compared value is the pair's value half, row 359's part 359b, and a rescale into the
-    // wide type is row 360's.
+    // 359's pair (VarkaDecimalPairSuite holds their answers to Spark's). A wide choice as a
+    // compared value is chosen word by word, the null constant being a null in each word, and a
+    // rescale into the wide type is a constant WideMul (360b2). An IN over columns has no
+    // constant list.
     String fused = "fused";
-    String wideValue = "a decimal wider than 18 digits is row 359's";
     record Want(String sql, String reason) { }
     for (Want w : List.of(
         new Want("nullif(c, d) IS NULL", fused),
@@ -285,13 +282,12 @@ public final class VarkaDecimalValueSuite {
         new Want("c BETWEEN d AND 1.00", fused),
         new Want("zeroifnull(e) IS NULL", fused),
         new Want("nvl(e, 0) IS NULL", fused),
-        new Want("nvl(c, d) > 0.00", wideValue),
-        new Want("zeroifnull(c) = d", wideValue),
-        new Want("nullif(c, d) <=> c", wideValue),
-        new Want("nullif(c, d) IN (c, d)", wideValue),
-        new Want("c < CAST(NULL AS DECIMAL(20, 2))",
-            "a null decimal constant wider than 18 digits as a value is row 359's"),
-        new Want("nullif(a, e) IS NULL", "rows 359 and 360's"))) {
+        new Want("nvl(c, d) > 0.00", fused),
+        new Want("zeroifnull(c) = d", fused),
+        new Want("nullif(c, d) <=> c", fused),
+        new Want("nullif(c, d) IN (c, d)", "IN list has a null or non-literal element"),
+        new Want("c < CAST(NULL AS DECIMAL(20, 2))", fused),
+        new Want("nullif(a, e) IS NULL", fused))) {
       if (w.reason().equals(fused)) {
         compile(w.sql(), columns);
       } else {
@@ -312,6 +308,16 @@ public final class VarkaDecimalValueSuite {
       assertDeclines("CASE WHEN c < d THEN NULL END IS NULL at DECIMAL(20, -2)",
           new IsNull(new CaseWhen(branches, Option.empty())),
           "a decimal of negative scale is declined everywhere", columns);
+      // So does a sum over a constant of negative scale, which no coercion cast folds: within 18
+      // digits (e, at DECIMAL(17, 9)) and as a pair (c, at DECIMAL(21, 2)) alike.
+      Expression negative = Literal.create(Decimal.apply(5L, 3, -2), new DecimalType(3, -2));
+      for (String column : List.of("e", "c")) {
+        Expression sum = new Add(VarkaSqlResolve.parse(column, seq(columns)), negative);
+        var t = (DecimalType) sum.dataType();
+        Expression zero = Literal.create(Decimal.apply(0L, t.precision(), t.scale()), t);
+        assertDeclines(column + " + 5E+2 > 0 at " + t.sql(), new GreaterThan(sum, zero),
+            "a decimal of negative scale is declined everywhere", columns);
+      }
     } finally {
       conf.unsetConf(legacy);
     }
@@ -390,9 +396,13 @@ public final class VarkaDecimalValueSuite {
         assertEquals(expected, VarkaExpressionCompiler.decimalConditionsCompiledForTesting(),
             () -> "conditions compiled in " + sql.substring(0, 40));
         assertEquals(1, specs.size());
-        // The levels are past the emitter's fused budget, a decline made after the compile.
+        // The levels are past one of the emitter's size bounds, a decline made after the
+        // compile: the fused budget, or the method budget where the chain cap lets the 20
+        // levels through (64 on the long lane at 256 bits) and the body comes out larger, as
+        // with cse=false.
         String reason = specs.get(0).decline().map(d -> d.reason()).orElse("");
-        assertTrue(reason.isEmpty() || reason.startsWith("exceeds the emitter's fused budget"),
+        assertTrue(reason.isEmpty() || reason.startsWith("exceeds the emitter's fused budget")
+            || reason.startsWith("over the emitter's method budget"),
             () -> "declined in the compile: " + reason);
       }, () -> "compiling " + sql.substring(0, 40) + " took over 20 s");
     }

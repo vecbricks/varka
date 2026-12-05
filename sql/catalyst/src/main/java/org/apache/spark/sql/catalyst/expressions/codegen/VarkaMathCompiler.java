@@ -16,10 +16,27 @@
  */
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import scala.util.control.NonFatal;
+
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathDomain;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathHyperbolic;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathPort;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 
 import org.apache.spark.sql.catalyst.expressions.Acos;
 import org.apache.spark.sql.catalyst.expressions.Acosh;
@@ -33,6 +50,7 @@ import org.apache.spark.sql.catalyst.expressions.Cos;
 import org.apache.spark.sql.catalyst.expressions.Cosh;
 import org.apache.spark.sql.catalyst.expressions.Cot;
 import org.apache.spark.sql.catalyst.expressions.Csc;
+import org.apache.spark.sql.catalyst.expressions.EulerNumber;
 import org.apache.spark.sql.catalyst.expressions.Exp;
 import org.apache.spark.sql.catalyst.expressions.Expm1;
 import org.apache.spark.sql.catalyst.expressions.Expression;
@@ -57,11 +75,34 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * <p>By default each function fuses bit for bit Spark's answer, in an exact form its row of the
  * plan defines ({@code VARKA-345.md} 2.1); with
  * {@code spark.sql.codegen.varka.math.ulpContract.enabled} a function may instead take the vector
- * math library within a contracted bound (2.5). No function fuses yet: the family claims each
- * class so that {@code floatingDecline} lets it through to a reason of its own, and each declines
- * naming the row that fuses it - 356 the trigonometric functions, 357 the hyperbolic ones, 358
- * the exponential, logarithmic, power and root ones ({@code VARKA-356.md} 2.1). A row that fuses
- * a function replaces its reason here with its lowering.
+ * math library within a contracted bound (2.5). The family claims each class so that
+ * {@code floatingDecline} lets it through, and a function not yet built declines naming the row
+ * that fuses it - 356 the trigonometric functions, 357 the hyperbolic ones, 358 the exponential,
+ * logarithmic, power and root ones ({@code VARKA-356.md} 2.1).
+ *
+ * <p>Fused: {@code sin}, {@code cos}, {@code tan}, {@code asin}, {@code acos} and {@code atan},
+ * each a {@link MathUnary} whose lanes call the method Spark's code calls (for the inverse
+ * three, {@code java.lang.Math}'s, which on JDK 25 is fdlibm's); and {@code sec},
+ * {@code csc} and {@code cot} as Spark writes them, {@code 1 / Math.cos(c)} and the rest: Java's
+ * division of doubles, never Spark's {@code Divide}, so a zero divisor answers an infinity and is
+ * no null, which is the floating division in {@code WRAP} over the call.
+ *
+ * <p>{@code atan2} (row 356) fuses as Spark writes it, a two-operand call of {@code Math.atan2}
+ * over each operand plus {@code 0.0} ({@link VarkaMathDomain#atan2}).
+ *
+ * <p>Row 358's functions but {@code hypot} fuse the same way: {@code pow} as a two-operand call
+ * ({@link MathBinary}) of {@code StrictMath.pow}, the method Spark's code names, fdlibm's weak
+ * branch included; {@code exp}, {@code expm1} and {@code cbrt} as a call; {@code ln},
+ * {@code log10}, {@code log1p} and {@code log} with one argument as a call under Spark's domain
+ * null ({@link VarkaMathDomain}); {@code log2} and {@code log} with a base as Spark writes them,
+ * {@code StrictMath.log(c) / StrictMath.log(2)} and {@code StrictMath.log(x) / StrictMath.log(b)},
+ * each logarithm under its null and the divide Java's, a constant divisor folded to the double
+ * Spark computes a row. {@code sinh}, {@code cosh} and {@code tanh} (row 357) fuse as a call of
+ * {@code java.lang.Math}'s methods, the class Spark's code names; {@code sinh} and {@code cosh}
+ * take their fdlibm ports under their flags ({@link #portOrCall}), {@code tanh} too, though on
+ * x86 the call stays whatever its flag says; {@code asinh}, {@code acosh} and {@code atanh}
+ * (row 357) fuse as Spark writes them, blends over {@code StrictMath.log}, {@code log1p} and
+ * the square root ({@link VarkaMathHyperbolic}).
  */
 final class VarkaMathCompiler {
 
@@ -72,9 +113,42 @@ final class VarkaMathCompiler {
   record Owner(String function, int row) {
     /** The reason the function declines with until its row lands. */
     String reason() {
-      return function + " is row " + row + "'s: no math function fuses yet";
+      return function + " is row " + row + "'s: not fused yet";
     }
   }
+
+  /**
+   * The 26 classes and their functions' owners, in the order of {@code VARKA-356.md} 2.1. A table
+   * of classes rather than a {@code switch}, so that {@code VarkaCoverageSuite}'s scan of this
+   * file counts as admitted only the classes {@link #arm} lowers.
+   */
+  private static final List<Map.Entry<Class<? extends Expression>, Owner>> OWNERS = List.of(
+      Map.entry(Sin.class, new Owner("sin", 356)),
+      Map.entry(Cos.class, new Owner("cos", 356)),
+      Map.entry(Tan.class, new Owner("tan", 356)),
+      Map.entry(Asin.class, new Owner("asin", 356)),
+      Map.entry(Acos.class, new Owner("acos", 356)),
+      Map.entry(Atan.class, new Owner("atan", 356)),
+      Map.entry(Atan2.class, new Owner("atan2", 356)),
+      Map.entry(Sec.class, new Owner("sec", 356)),
+      Map.entry(Csc.class, new Owner("csc", 356)),
+      Map.entry(Cot.class, new Owner("cot", 356)),
+      Map.entry(Sinh.class, new Owner("sinh", 357)),
+      Map.entry(Cosh.class, new Owner("cosh", 357)),
+      Map.entry(Tanh.class, new Owner("tanh", 357)),
+      Map.entry(Asinh.class, new Owner("asinh", 357)),
+      Map.entry(Acosh.class, new Owner("acosh", 357)),
+      Map.entry(Atanh.class, new Owner("atanh", 357)),
+      Map.entry(Exp.class, new Owner("exp", 358)),
+      Map.entry(Expm1.class, new Owner("expm1", 358)),
+      Map.entry(Log.class, new Owner("ln", 358)),
+      Map.entry(Logarithm.class, new Owner("log", 358)),
+      Map.entry(Log10.class, new Owner("log10", 358)),
+      Map.entry(Log1p.class, new Owner("log1p", 358)),
+      Map.entry(Log2.class, new Owner("log2", 358)),
+      Map.entry(Pow.class, new Owner("pow", 358)),
+      Map.entry(Hypot.class, new Owner("hypot", 358)),
+      Map.entry(Cbrt.class, new Owner("cbrt", 358)));
 
   /**
    * The function {@code e} computes and its row, or empty for a node that is not one of the 26
@@ -83,36 +157,12 @@ final class VarkaMathCompiler {
    * the analyzer has cast any other operand before a plan reaches the compiler.
    */
   static Optional<Owner> ownerOf(Expression e) {
-    Owner owner = switch (e) {
-      case Sin _ -> new Owner("sin", 356);
-      case Cos _ -> new Owner("cos", 356);
-      case Tan _ -> new Owner("tan", 356);
-      case Asin _ -> new Owner("asin", 356);
-      case Acos _ -> new Owner("acos", 356);
-      case Atan _ -> new Owner("atan", 356);
-      case Atan2 _ -> new Owner("atan2", 356);
-      case Sec _ -> new Owner("sec", 356);
-      case Csc _ -> new Owner("csc", 356);
-      case Cot _ -> new Owner("cot", 356);
-      case Sinh _ -> new Owner("sinh", 357);
-      case Cosh _ -> new Owner("cosh", 357);
-      case Tanh _ -> new Owner("tanh", 357);
-      case Asinh _ -> new Owner("asinh", 357);
-      case Acosh _ -> new Owner("acosh", 357);
-      case Atanh _ -> new Owner("atanh", 357);
-      case Exp _ -> new Owner("exp", 358);
-      case Expm1 _ -> new Owner("expm1", 358);
-      case Log _ -> new Owner("ln", 358);
-      case Logarithm _ -> new Owner("log", 358);
-      case Log10 _ -> new Owner("log10", 358);
-      case Log1p _ -> new Owner("log1p", 358);
-      case Log2 _ -> new Owner("log2", 358);
-      case Pow _ -> new Owner("pow", 358);
-      case Hypot _ -> new Owner("hypot", 358);
-      case Cbrt _ -> new Owner("cbrt", 358);
-      default -> null;
-    };
-    return Optional.ofNullable(owner);
+    for (var entry : OWNERS) {
+      if (entry.getKey().isInstance(e)) {
+        return Optional.of(entry.getValue());
+      }
+    }
+    return Optional.empty();
   }
 
   /** The family's claim, or null. */
@@ -121,7 +171,218 @@ final class VarkaMathCompiler {
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
-    return ownerOf(e).<VarkaFamilyArm>map(owner -> () -> sink.decline(owner.reason(), e))
-        .orElse(null);
+    return switch (e) {
+      case Sin f -> () -> call(MathFn.SIN, f.child(), inputs, literals, sink);
+      case Cos f -> () -> call(MathFn.COS, f.child(), inputs, literals, sink);
+      case Tan f -> () -> call(MathFn.TAN, f.child(), inputs, literals, sink);
+      case Asin f -> () -> call(MathFn.ASIN, f.child(), inputs, literals, sink);
+      case Acos f -> () -> call(MathFn.ACOS, f.child(), inputs, literals, sink);
+      case Atan f -> () -> call(MathFn.ATAN, f.child(), inputs, literals, sink);
+      case Sec f -> () -> reciprocal(MathFn.COS, f.child(), inputs, literals, sink);
+      case Csc f -> () -> reciprocal(MathFn.SIN, f.child(), inputs, literals, sink);
+      case Cot f -> () -> reciprocal(MathFn.TAN, f.child(), inputs, literals, sink);
+      case Exp f -> () -> call(MathFn.EXP, f.child(), inputs, literals, sink);
+      case Expm1 f -> () -> call(MathFn.EXPM1, f.child(), inputs, literals, sink);
+      case Cbrt f -> () -> call(MathFn.CBRT, f.child(), inputs, literals, sink);
+      case Sinh f -> () -> portOrCall(MathFn.SINH, f.child(), inputs, literals, sink);
+      case Cosh f -> () -> portOrCall(MathFn.COSH, f.child(), inputs, literals, sink);
+      case Tanh f -> () -> portOrCall(MathFn.TANH, f.child(), inputs, literals, sink);
+      case Asinh f -> () -> operand(f.child(), inputs, literals, sink).map(v ->
+          VarkaMathHyperbolic.asinh(v, d -> VarkaNodeCompiler.doubleSlot(d, sink),
+              sink.floatingFault()));
+      case Acosh f -> () -> operand(f.child(), inputs, literals, sink).map(v ->
+          VarkaMathHyperbolic.acosh(v, d -> VarkaNodeCompiler.doubleSlot(d, sink),
+              sink.floatingFault()));
+      case Atanh f -> () -> operand(f.child(), inputs, literals, sink).map(v ->
+          VarkaMathHyperbolic.atanh(v, d -> VarkaNodeCompiler.doubleSlot(d, sink)));
+      case Log f -> () -> logOf(MathFn.LOG, 0.0, f.child(), inputs, literals, sink);
+      case Log10 f -> () -> logOf(MathFn.LOG10, 0.0, f.child(), inputs, literals, sink);
+      case Log1p f -> () -> logOf(MathFn.LOG1P, -1.0, f.child(), inputs, literals, sink);
+      case Log2 f -> () -> logOf(MathFn.LOG, 0.0, f.child(), inputs, literals, sink)
+          .map(v -> quotient(v, VarkaNodeCompiler.doubleSlot(StrictMath.log(2), sink)));
+      case Logarithm f -> () -> logarithm(f, inputs, literals, sink);
+      case Atan2 f -> () -> atan2(f, inputs, literals, sink);
+      case Pow f -> () -> call2(MathFn.POW, f.left(), f.right(), inputs, literals, sink);
+      default -> ownerOf(e).<VarkaFamilyArm>map(owner -> () -> sink.decline(owner.reason(), e))
+          .orElse(null);
+    };
+  }
+
+  /**
+   * {@code fn(x)}, a per-lane call over the double operand. The class's input type is
+   * {@code DOUBLE}, so an operand of another type arrives under the analyzer's cast and fuses
+   * where the floating casts family lowers it.
+   */
+  private static Optional<VarkaVectorIR> call(MathFn fn, Expression x, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    return operand(x, inputs, literals, sink).map(v -> new MathUnary(fn, v));
+  }
+
+  /**
+   * {@code fn(x)} for a hyperbolic function: the per-lane {@code Math} call, or under the
+   * function's flag ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh}) its
+   * fdlibm port, {@link VarkaMathPort#of}, {@code e_sinh.c}'s, {@code e_cosh.c}'s or
+   * {@code s_tanh.c}'s sequence as IR nodes
+   * inline in the kernel ({@code VARKA-357.md} 12.3). Where built, both answer the bits of
+   * Spark's call in every lane ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the
+   * choice is speed alone, and it is made here, where the node is built, never in the emitter:
+   * the port is another tree, so it keys apart from the call by construction. The call stays in
+   * four cases.
+   *
+   * <ul>
+   *   <li>Where the function's flag is off.</li>
+   *   <li>Where the port is not Spark's bits on this JVM
+   *   ({@link VarkaMathPort#answersSparksCall(MathFn)}): a JDK feature version other than 25,
+   *   or {@code tanh} on any host but aarch64, where {@code Math.tanh} is an Intel stub.
+   *   It reads the running JVM, so each compile chooses for the host that runs the kernel.</li>
+   *   <li>Where the port's blends would box: the session's host runs every 64-bit mask as the
+   *   Vector API's Java fallback, x86 at two 64-bit lanes or fewer
+   *   ({@code DeclineSink.twoLaneMasksFallBack}, VARKA-636), or the options bake two 64-bit
+   *   lanes or fewer ({@code lanesOverride} 1 or 2), which boxes on every x86 host.</li>
+   *   <li>Where the port with its operand does not fit the budgets by itself: an explicit
+   *   {@code maxChainDepth} below its depth with the operand's, or {@code methodByteBudget} 0,
+   *   refuses it; the check builds the port over a table of its own, so a port not taken leaves
+   *   no literal in the kernel's. With {@code cse} off, a reference form, the port's shared
+   *   words are expanded at each use, into methods past the byte budget HotSpot compiles, so
+   *   the call stays there too.</li>
+   * </ul>
+   */
+  private static Optional<VarkaVectorIR> portOrCall(MathFn fn, Expression x,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return operand(x, inputs, literals, sink).map(v -> {
+      VarkaEmitOptions options = sink.options();
+      if (!flagged(fn, options) || !VarkaMathPort.answersSparksCall(fn)
+          || sink.twoLaneMasksFallBack() || bakesTwoLongLanes(options) || !options.cse()
+          || !VarkaLoopEmitter.fitsBudgets(
+              List.of(new VarkaMathPort(new VarkaMathPort.Table()).of(fn, v)), inputs.size(),
+              options)) {
+        return new MathUnary(fn, v);
+      }
+      return new VarkaMathPort(sink::longSlot).of(fn, v);
+    });
+  }
+
+  /** Whether the port flag of {@code fn} is on in {@code options}. */
+  private static boolean flagged(MathFn fn, VarkaEmitOptions options) {
+    return switch (fn) {
+      case SINH -> options.mathPortSinh();
+      case COSH -> options.mathPortCosh();
+      case TANH -> options.mathPortTanh();
+      default -> false;
+    };
+  }
+
+  /**
+   * Whether {@code options} bake two 64-bit lanes or fewer: a {@code lanesOverride} of 1 or 2,
+   * the lane count of the kernel's drive lane, which is the long lane for a port.
+   */
+  private static boolean bakesTwoLongLanes(VarkaEmitOptions options) {
+    return options.lanesOverride() != 0 && options.lanesOverride() <= 2;
+  }
+
+  /** {@code fn(x, y)}, a per-lane call over the two double operands in Spark's order. */
+  private static Optional<VarkaVectorIR> call2(MathFn fn, Expression x, Expression y,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    Optional<VarkaVectorIR> left = operand(x, inputs, literals, sink);
+    if (left.isEmpty()) {
+      return left;
+    }
+    return operand(y, inputs, literals, sink).map(r -> new MathBinary(fn, left.get(), r));
+  }
+
+  /** Spark's {@code atan2(y, x)}: the per-lane call over each operand plus {@code 0.0}. */
+  private static Optional<VarkaVectorIR> atan2(Atan2 f, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    Optional<VarkaVectorIR> y = operand(f.left(), inputs, literals, sink);
+    if (y.isEmpty()) {
+      return y;
+    }
+    return operand(f.right(), inputs, literals, sink).map(x -> VarkaMathDomain.atan2(y.get(),
+        x, VarkaNodeCompiler.doubleSlot(0.0, sink), sink.floatingFault()));
+  }
+
+  /** The double operand of a math function, compiled; a value on another lane declines. */
+  private static Optional<VarkaVectorIR> operand(Expression x, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    Optional<VarkaVectorIR> operand = VarkaNodeCompiler.compileNode(x, inputs, literals, sink);
+    if (operand.isPresent() && operand.get().laneType() != LaneType.DOUBLE) {
+      return sink.decline("a math operand computed on the " + operand.get().laneType()
+          + " lane", x);
+    }
+    return operand;
+  }
+
+  /**
+   * {@code fn(x)} under Spark's domain null, null where {@code x <= asymptote}: {@code 0.0} for
+   * {@code ln}, {@code log10} and {@code log2}, {@code -1.0} for {@code log1p}
+   * ({@code UnaryLogExpression.yAsymptote}).
+   */
+  private static Optional<VarkaVectorIR> logOf(MathFn fn, double asymptote, Expression x,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return operand(x, inputs, literals, sink).map(v -> VarkaMathDomain.nullAtOrBelow(fn, v,
+        VarkaNodeCompiler.doubleSlot(asymptote, sink), sink.floatingFault()));
+  }
+
+  /** Java's {@code /} on doubles: the bare IEEE quotient, a zero divisor an infinity. */
+  private static VarkaVectorIR quotient(VarkaVectorIR dividend, VarkaVectorIR divisor) {
+    return new IntArith(IntOp.DIV, Overflow.WRAP, dividend, divisor);
+  }
+
+  /**
+   * Spark's {@code log}: with {@code EulerNumber} on the left, as {@code log(x)} parses,
+   * {@code StrictMath.log(x)} under its null and no divide, as Spark's code generator writes it;
+   * otherwise {@code StrictMath.log(x) / StrictMath.log(b)}, null where either operand is at or
+   * below {@code 0.0}, which is each logarithm's null carried through the divide. A constant base
+   * folds: {@code StrictMath.log(b)} computed here is the double Spark computes a row, and a base
+   * at or below {@code 0.0} or null, which nulls every row, declines. So does a base whose
+   * evaluation throws, which the row engine raises if a row reaches it. A base folded from
+   * {@code EulerNumber} by the optimizer divides by {@code StrictMath.log(Math.E)}, as Spark's code
+   * does then.
+   */
+  private static Optional<VarkaVectorIR> logarithm(Logarithm f, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    Expression base = f.left();
+    if (base instanceof EulerNumber) {
+      return logOf(MathFn.LOG, 0.0, f.right(), inputs, literals, sink);
+    }
+    if (base.foldable()) {
+      Object b;
+      try {
+        b = base.eval(null);
+      } catch (Throwable failed) {
+        // A base the optimizer left unfolded because its evaluation fails (an ANSI cast in a
+        // branch no row takes): the row engine raises it, or never reaches it.
+        if (!NonFatal.apply(failed)) {
+          throw failed;
+        }
+        return sink.decline("a log base whose evaluation fails", base);
+      }
+      if (b == null) {
+        return sink.decline("a log with a null base, null on every row", base);
+      }
+      double v = (Double) b;
+      if (v <= 0.0) {
+        return sink.decline("a log with a constant base at or below 0.0, null on every row",
+            base);
+      }
+      return logOf(MathFn.LOG, 0.0, f.right(), inputs, literals, sink)
+          .map(x -> quotient(x, VarkaNodeCompiler.doubleSlot(StrictMath.log(v), sink)));
+    }
+    Optional<VarkaVectorIR> x = logOf(MathFn.LOG, 0.0, f.right(), inputs, literals, sink);
+    if (x.isEmpty()) {
+      return x;
+    }
+    return logOf(MathFn.LOG, 0.0, base, inputs, literals, sink).map(b -> quotient(x.get(), b));
+  }
+
+  /**
+   * {@code 1 / fn(x)}, Spark's {@code sec}, {@code csc} and {@code cot}: Java's {@code /} on
+   * doubles, the literal {@code 1} on the left as Spark writes it, so {@code csc(0.0)} is
+   * {@code +inf} and {@code csc(-0.0)} {@code -inf}.
+   */
+  private static Optional<VarkaVectorIR> reciprocal(MathFn fn, Expression x,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return call(fn, x, inputs, literals, sink).map(v -> quotient(
+        VarkaNodeCompiler.doubleSlot(1.0, sink), v));
   }
 }

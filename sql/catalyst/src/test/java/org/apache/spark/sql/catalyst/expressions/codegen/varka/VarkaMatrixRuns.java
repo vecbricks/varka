@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -136,10 +137,18 @@ public final class VarkaMatrixRuns {
   /**
    * The options that change what C2 compiles a kernel against, not only its bytes: a second
    * vector species in the JVM (the lane count, the half species), the instructions C2 may use,
-   * or the form a kernel's narrow store takes (VARKA-603).
+   * or a construction of several Vector API calls in place of each {@code fromLong} intrinsic,
+   * which C2 compiles otherwise (VARKA-375). The narrow store's form changes which calls a
+   * kernel makes, not the species or the instructions; its configuration reaches C2 through its
+   * table subject's {@code lanesOverride=4} ({@code VarkaEmitOption.TABLE}). Whether C2 counts
+   * the main loop ({@code uncountedMainLoop}, VARKA-383) decides the loop nest and its traps. A
+   * math port ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh}) is a sequence of
+   * Vector API calls in place of a per-lane call: its int lanes add the half-width int species
+   * to a 64-bit kernel, and its blends are masks, which box where C2 lowers none (VARKA-636).
    */
-  public static final Set<String> C2_OPTIONS =
-      Set.of("lanesOverride", "narrowHalfSpecies", "useAVX", "narrowGroupStore");
+  public static final Set<String> C2_OPTIONS = Set.of("lanesOverride", "narrowHalfSpecies",
+      "useAVX", "maskFromWord", "uncountedMainLoop", "mathPortSinh", "mathPortCosh",
+      "mathPortTanh");
 
   /** Whether {@code config} sets an option of {@link #C2_OPTIONS}. */
   public static boolean changesC2(String config) {
@@ -259,23 +268,67 @@ public final class VarkaMatrixRuns {
    * holds the node, so a configuration of its option reruns suites that emit it. A
    * {@code WidenDecimal} is every decimal output's root since the TIME producers (VARKA-157), so
    * {@code decimalStore=SELECT_FROM} runs; a {@code ConvertLane} is every floating cast's, so
-   * {@code wideConversionForm}'s two other arms and {@code roundToOddByShifts} run, over
-   * {@code useAVX=2}, where the forms are read.
+   * {@code wideConversionForm}'s two other arms, {@code roundToOddByShifts} and
+   * {@code narrowConversionForm}'s two other arms run, over {@code useAVX=2}, where the forms are
+   * read; and a {@code MathUnary} is every math row's, so {@code mathPortSinh=true} and
+   * {@code mathPortCosh=true} and {@code mathPortTanh=true} run, the compiler building the
+   * function's port in its place.
    */
-  static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS =
-      Set.of(VarkaVectorIR.WidenDecimal.class, VarkaVectorIR.ConvertLane.class);
+  static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS = Set.of(
+      VarkaVectorIR.WidenDecimal.class, VarkaVectorIR.ConvertLane.class,
+      VarkaVectorIR.MathUnary.class);
+
+  /**
+   * The options of a {@code DecimalColumn} the matrix runs: the decimal load's forms, which every
+   * kernel over a 64-bit decimal column reads, so every decimal coverage row reruns under each
+   * (VARKA-347 3 item 3). The column's other option, {@code decimalAbsLanewise}, is read only by
+   * an {@code abs} over its value, and stays out.
+   */
+  static final Set<String> DECIMAL_LOAD_FORMS = Set.of("decimalLoad", "decimalCheckShuffleFree");
 
   /**
    * Whether {@code option} is one of a node kind's own (it is not {@code drawnInGeneral}) whose
-   * node the compiler builds ({@link #COMPILED_NODE_KINDS}), with a drawn reason.
+   * node the compiler builds ({@link #COMPILED_NODE_KINDS}), or one of the decimal load's forms
+   * ({@link #DECIMAL_LOAD_FORMS}), with a drawn reason.
    */
   static boolean compiledNodeReads(VarkaEmitOption option) {
-    return option.reason().drawn() && VarkaEmitOption.readOnlyBy(option)
-        .map(COMPILED_NODE_KINDS::contains).orElse(false);
+    return option.reason().drawn() && (VarkaEmitOption.readOnlyBy(option)
+        .map(COMPILED_NODE_KINDS::contains).orElse(false)
+        || DECIMAL_LOAD_FORMS.contains(option.name()));
   }
 
   /** The {@code -XX:UseAVX} level that stands for every level whose converts fall back. */
   static final int FALLBACK_USE_AVX = 2;
+
+  /**
+   * The emit level the generated records that credit a fused form are written at
+   * ({@code casts_fused.tsv}, {@code casts_suites.tsv}, the coverage table and the census
+   * read from them), and the harnesses that hold those rows run at: the level an x86
+   * session without AVX512DQ resolves to at a 256-bit species, as the runners' EPYC 7763
+   * does ({@code VarkaSessionEmit.FALLBACK_LEVEL}). A record's "fused" means fused on an
+   * x86 host at this level. The defaults' unknown level, which a session keeps on a host
+   * it cannot read, still declines a {@code BIGINT} conversion to a floating lane
+   * (`VARKA-343.md` A.4.5, part 343L). Production code does not read it.
+   */
+  public static final int CREDIT_USE_AVX = FALLBACK_USE_AVX;
+
+  /**
+   * {@code options} at {@link #CREDIT_USE_AVX} where they name no level, and unchanged
+   * where they name one (a matrix configuration of {@code useAVX}).
+   */
+  public static VarkaEmitOptions credited(VarkaEmitOptions options) {
+    return options.levelUnknown() ? options.withUseAVX(CREDIT_USE_AVX) : options;
+  }
+
+  /** The defaults at {@link #CREDIT_USE_AVX}: what the records compile under. */
+  public static final VarkaEmitOptions CREDIT = credited(VarkaEmitOptions.DEFAULTS);
+
+  /**
+   * Whether {@code reason} is the kernel plan's refusal of a conversion at the unknown level.
+   */
+  public static boolean isUnknownLevelDecline(String reason) {
+    return reason.contains("at an unknown emit level");
+  }
 
   /**
    * {@code options} as the compiler and the emitter can tell them apart. {@code useAVX} reaches
@@ -344,17 +397,29 @@ public final class VarkaMatrixRuns {
     return (reason.startsWith(VarkaKernelPlan.NO_BAKED_INT_LANES)
             && Lane.emitLanes(options, Lane.INT) == 0)
         || (reason.startsWith(VarkaKernelPlan.NO_BAKED_LONG_LANES)
-            && Lane.emitLanes(options, Lane.LONG) == 0);
+            && Lane.emitLanes(options, Lane.LONG) == 0)
+        // A per-lane math call is unrolled over the double lanes, so it needs them baked too.
+        || (reason.startsWith(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL)
+            && Lane.emitLanes(options, Lane.DOUBLE) == 0);
   }
 
   // ---------------------------------------------------------------------------------------------
   // The skip list
   // ---------------------------------------------------------------------------------------------
 
-  /** What a configuration is expected to do to a test: fail it, or leave it fusing nothing. */
+  /**
+   * What a configuration is expected to do to a test: fail it, leave it fusing nothing, or fail
+   * it on some draws of a seed. A {@code fails} line whose test passes is stale and fails it; a
+   * {@code draws} line cancels a failure and lets a pass pass, so it never goes stale. That is
+   * for a test whose cases follow a seed's draws from the coverage table, where a row the table
+   * gains moves which draw meets what the configuration breaks, so the test fails on one table
+   * and passes on the next; {@link #SEEDED_DRAWS} names the tests, and the lint refuses the kind
+   * on any other.
+   */
   public enum Kind {
     FAILS("fails"),
-    DECLINES("declines");
+    DECLINES("declines"),
+    DRAWS("draws");
 
     /** The word the skip list uses. */
     public final String word;
@@ -381,6 +446,25 @@ public final class VarkaMatrixRuns {
 
   /** One line of the skip list: a test a configuration is expected to break, and why. */
   public record Skip(String config, String suite, String test, Kind kind, String reason) {}
+
+  // varka-lint: seeded-draws-begin
+  /**
+   * The tests whose cases are drawn from the coverage table by a seed, by suite, each named by
+   * the start of its name (the seed and the count follow it): the only tests a {@code draws}
+   * line may name. {@code dev/varka_lint.py} reads this block.
+   */
+  public static final Map<String, List<String>> SEEDED_DRAWS = Map.of(
+      "VarkaSparkFuzzSuite", List.of("random compositions agree with the row engine"),
+      "VarkaCoverageCompositionFuzzSuite", List.of(
+          "random projections of coverage rows are fused or declined in bytes",
+          "random conjunctions of coverage predicates are fused or declined in bytes",
+          "random projections over more columns than a kernel reads are fused or declined"));
+  // varka-lint: seeded-draws-end
+
+  /** Whether {@code test} of {@code suite} draws its cases from a seed ({@link #SEEDED_DRAWS}). */
+  public static boolean isSeeded(String suite, String test) {
+    return SEEDED_DRAWS.getOrDefault(suite, List.of()).stream().anyMatch(test::startsWith);
+  }
 
   /** The committed skip list, relative to {@code spark.test.home}. */
   public static final String SKIPS_PATH = "sql/varka/matrix/skips.tsv";
@@ -431,7 +515,10 @@ public final class VarkaMatrixRuns {
     return list;
   }
 
-  /** The {@code fails} entry for this test under {@code config}, if the skip list has one. */
+  /**
+   * The {@code fails} or {@code draws} entry for this test under {@code config}, if the skip list
+   * has one.
+   */
   public static Optional<Skip> expectedFailure(List<Skip> entries, String config, String suite,
       String test) {
     return expectedFailure(entries, config, "", suite, test);
@@ -444,7 +531,7 @@ public final class VarkaMatrixRuns {
   public static Optional<Skip> expectedFailure(List<Skip> entries, String config, String platform,
       String suite, String test) {
     return entries.stream()
-        .filter(s -> s.kind() == Kind.FAILS
+        .filter(s -> (s.kind() == Kind.FAILS || s.kind() == Kind.DRAWS)
             && (s.config().equals(config) || (!platform.isEmpty() && s.config().equals(platform)))
             && s.suite().equals(suite) && s.test().equals(test))
         .findFirst();
@@ -490,7 +577,8 @@ public final class VarkaMatrixRuns {
   /**
    * Runs one test under the matrix. A test the skip list expects to fail under this JVM's
    * configuration is cancelled with the entry's reason when it fails, and fails as a stale entry
-   * when it passes. Every test's fused-batch count goes to the report file when one is named.
+   * when it passes, unless the entry is a {@code draws} one, which lets a pass pass. Every test's
+   * fused-batch count goes to the report file when one is named.
    */
   public static <T> T around(String suite, String test, Outcomes outcomes, Body<T> body)
       throws Throwable {
@@ -516,8 +604,9 @@ public final class VarkaMatrixRuns {
       }
       Skip skip = expected.get();
       Throwable failure = null;
+      T result = null;
       try {
-        body.run();
+        result = body.run();
       } catch (Throwable t) {
         if (outcomes.cancelled().isInstance(t)) {
           throw t;
@@ -527,6 +616,10 @@ public final class VarkaMatrixRuns {
       if (failure != null) {
         throw outcomes.cancel().apply("expected to fail under " + skip.config() + ": "
             + skip.reason() + " (" + failure.getClass().getSimpleName() + ")");
+      }
+      if (skip.kind() == Kind.DRAWS) {
+        // This seed's draws met nothing the configuration breaks; the next table's may.
+        return result;
       }
       throw outcomes.fail().apply("stale entry in " + SKIPS_PATH + ": '" + test + "' of " + suite
           + " passes under " + skip.config() + "; remove the line");

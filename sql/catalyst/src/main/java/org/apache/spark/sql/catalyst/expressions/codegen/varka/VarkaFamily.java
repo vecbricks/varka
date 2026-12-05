@@ -62,7 +62,8 @@ public enum VarkaFamily {
       + " casts to TIME and to a day-time interval, hour, minute and second of a TIMESTAMP_NTZ,"
       + " make_timestamp_ntz(date, time) and the cast of a TIME to TIMESTAMP_NTZ,"
       + " TIMESTAMP_NTZ minus TIMESTAMP_NTZ, a TIMESTAMP_NTZ plus or minus a day-time interval,"
-      + " and timestampadd of a TIMESTAMP_NTZ by a unit from a microsecond to a week"),
+      + " timestampadd of a TIMESTAMP_NTZ by a unit from a microsecond to a week, and"
+      + " time_bucket of a TIMESTAMP_NTZ by a day-time width"),
   /** {@code VarkaConditionCompiler.compileCond}, reached outside the chain. */
   PREDICATE("predicate", "predicate", "the comparisons, IN over dates and year-month intervals,"
       + " IS NULL and IS NOT NULL, AND, OR and NOT, wherever they sit: a filter's predicates, so"
@@ -80,7 +81,9 @@ public enum VarkaFamily {
   FLOATING_ARITHMETIC("floating arithmetic", "floatingArithmetic", "+, -, *, unary minus and abs"
       + " over double and float operands, and /, try_divide, sqrt, signum, degrees and radians"
       + " over double ones, signum over year-month and day-time intervals too, a zero divisor"
-      + " null under LEGACY and TRY and raised by the row engine under ANSI"),
+      + " null under LEGACY and TRY and raised by the row engine under ANSI, and the"
+      + " canonicalisation of a double or float key (NormalizeNaNAndZero: -0.0 to 0.0, every NaN"
+      + " to the canonical NaN)"),
   /** {@code VarkaFloatingCastCompiler}. */
   FLOATING_CAST("floating casts", "floatingCast", "the casts to float from tinyint, smallint,"
       + " int, bigint and boolean, to double from tinyint, smallint, int, bigint and boolean, and"
@@ -96,11 +99,12 @@ public enum VarkaFamily {
       + " to smallint or bigint, a number cast to boolean and a boolean cast to a number"),
   /** {@code VarkaDecimalCastCompiler}, its condition arm reached from {@code compileCond}. */
   DECIMAL_CAST("decimal cast", "decimalCast", "the casts of a decimal of precision 18 or less to"
-      + " tinyint, smallint, int, bigint and boolean, and into such a decimal from another, from"
-      + " an integral type and from boolean, rounding half up where the scale drops (checked"
-      + " under ANSI, null on overflow under LEGACY and TRY); the widening rescale between two"
-      + " decimals that type coercion puts under a comparison is not the family's, its cast of"
-      + " an integral operand into a decimal is"),
+      + " tinyint, smallint, int, bigint, boolean, double (to precision 15, or at scale 0) and"
+      + " float (to precision 7, or at scale 0), and into such a decimal from another, from an"
+      + " integral type and from boolean, rounding half up where the scale drops (checked under"
+      + " ANSI, null on overflow under LEGACY and TRY); the widening rescale between two decimals"
+      + " that type coercion puts under a comparison is not the family's, its cast of an integral"
+      + " operand into a decimal is"),
   /** {@code VarkaRoundingCompiler}. */
   ROUNDING("rounding", "rounding", "rint over a double; floor, ceil and ceiling over bigint"
       + " and int operands; and round, bround and truncate over tinyint, smallint and int at a"
@@ -109,8 +113,14 @@ public enum VarkaFamily {
   MATH("math", "math", "the math functions over double operands (sin, cos, tan, asin, acos,"
       + " atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln,"
       + " log, log10, log1p, log2, pow, hypot and cbrt), each bit for bit Spark's unless"
-      + " spark.sql.codegen.varka.math.ulpContract.enabled is true; none fuses yet, and each"
-      + " declines naming the row of the plan that fuses it");
+      + " spark.sql.codegen.varka.math.ulpContract.enabled is true; all fuse but hypot,"
+      + " which declines naming the row of the plan that fuses it"),
+  /** {@code VarkaHashCompiler}. */
+  HASH("hash", "hash", "hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float,"
+      + " double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or"
+      + " less, Spark's seed folded through the children and a null child skipped; a float or"
+      + " double child is canonicalised by the floating arithmetic family and a boolean child cast"
+      + " to int by the integral cast family, whose switches it asks too");
 
   /** The prefix every family's switch shares. */
   public static final String SWITCH_PREFIX = "spark.sql.codegen.varka.family.";

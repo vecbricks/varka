@@ -29,6 +29,7 @@ import scala.Tuple2;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.InternalRow;
+import org.apache.spark.sql.catalyst.expressions.Atan2;
 import org.apache.spark.sql.catalyst.expressions.BinaryArithmetic;
 import org.apache.spark.sql.catalyst.expressions.CaseWhen;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
@@ -38,9 +39,13 @@ import org.apache.spark.sql.catalyst.expressions.Greatest;
 import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.NaNvl;
+import org.apache.spark.sql.catalyst.expressions.Pmod;
+import org.apache.spark.sql.catalyst.expressions.Pow;
+import org.apache.spark.sql.catalyst.expressions.Remainder;
 import org.apache.spark.sql.catalyst.expressions.Rint;
 import org.apache.spark.sql.catalyst.expressions.RoundBase;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
+import org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DateType;
 import org.apache.spark.sql.types.DayTimeIntervalType;
@@ -131,8 +136,9 @@ public final class VarkaSameAnswer {
   private sealed interface Step<N> {
     /**
      * A two-operand floating arithmetic; {@code eitherPayload} where its NaN over two NaNs may be
-     * either operand's: an add or a multiply, which a tier may swap, and a remainder, which no
-     * tier pins. A subtraction or a division returns its left operand's.
+     * either operand's: an add or a multiply, which a tier may swap, a remainder, which no tier
+     * pins, and a two-operand math call ({@code pow}), whose fdlibm code answers {@code x + y}
+     * there (VARKA-358). A subtraction or a division returns its left operand's.
      */
     record Arith<N>(N left, N right, boolean eitherPayload) implements Step<N> {}
 
@@ -149,10 +155,18 @@ public final class VarkaSameAnswer {
     record Other<N>(List<N> children) implements Step<N> {}
 
     /**
-     * A node whose NaN is one fixed NaN whatever its children's: {@code rint}, which answers the
-     * canonical NaN, so no NaN of the node is open, not even over an open operand.
+     * A node whose NaN is one fixed NaN whatever its children's: {@code rint} and the
+     * canonicalisation, which answer the canonical NaN, so no NaN of the node is open, not even
+     * over an open operand.
      */
     record Canonical<N>() implements Step<N> {}
+
+    /**
+     * A node whose NaN no tier fixes, over any operands: an FMA, which {@code Math.fma} run in
+     * Java answers with the canonical NaN, and the instruction by its own rule, an operand's NaN
+     * or the host's default one ({@code VarkaVectorIR.Fma}). Every NaN of the node is open.
+     */
+    record Unfixed<N>() implements Step<N> {}
   }
 
   /** One tree's view of a node on one row, all the rule reads. */
@@ -167,7 +181,8 @@ public final class VarkaSameAnswer {
 
   /**
    * Whether {@code node}'s value on the row is a NaN whose payload Java leaves open: one made by an
-   * add, a multiply or a remainder from two NaN operands of different bits, or passed on from one.
+   * add, a multiply or a {@code pow} from two NaN operands of different bits, by a remainder
+   * from any NaN operand, or passed on from one.
    * A node whose own value is not a NaN is never open, whatever its children. An arithmetic over
    * one NaN returns that NaN, quieted, on every tier, and a subtraction or a division over two
    * returns one payload on every tier (on x86 the left one's), so it is fixed; a node of one child
@@ -177,8 +192,9 @@ public final class VarkaSameAnswer {
    * greatest} or {@code least} its first child whose value is a NaN (Spark's fold keeps the first
    * of equal values, and every NaN compares equal to every other). A {@code rint}
    * ({@code RoundToIntegral} over the IR, Spark's {@code Rint} over an expression) is never
-   * open, whatever its operand, since it answers the canonical NaN for every NaN. Any other node
-   * is open where a floating child whose value is a NaN is.
+   * open, whatever its operand, since it answers the canonical NaN for every NaN. An FMA
+   * ({@code Fma} over the IR, no Catalyst expression being one) is open wherever it answers a
+   * NaN. Any other node is open where a floating child whose value is a NaN is.
    *
    * <p>The rule reads no payload it decides is open. Which values are NaNs is the same on every
    * tier, and an arithmetic compares its operands' bits only once neither is open, when each is
@@ -201,6 +217,7 @@ public final class VarkaSameAnswer {
         yield l != null ? open(a.left(), front) : r != null && open(a.right(), front);
       }
       case Step.Canonical<N> _ -> false;
+      case Step.Unfixed<N> _ -> true;
       case Step.Pass<N> p -> open(p.child(), front);
       case Step.Pick<N> p ->
           p.taken() != null && front.nanBits(p.taken()) != null && open(p.taken(), front);
@@ -263,16 +280,29 @@ public final class VarkaSameAnswer {
           case VarkaVectorIR.IntArith a -> new Step.Arith<>(a.left(), a.right(),
               a.op() == VarkaVectorIR.IntOp.ADD || a.op() == VarkaVectorIR.IntOp.MUL);
           case VarkaVectorIR.RoundToIntegral _ -> new Step.Canonical<>();
+          case VarkaVectorIR.CanonicalFloat _ -> new Step.Canonical<>();
+          case VarkaVectorIR.Fma _ -> new Step.Unfixed<>();
+          // Java's % answers a computed NaN, whose bits the instruction fixes, as an FMA's.
+          case VarkaVectorIR.FloatRemainder _ -> new Step.Unfixed<>();
           case VarkaVectorIR.IfElse i ->
               new Step.Pick<>(row.holds(i.cond()) ? i.thenNode() : i.elseNode());
           case VarkaVectorIR.Greatest g -> new Step.FirstNaN<>(List.of(g.left(), g.right()));
           case VarkaVectorIR.Least l -> new Step.FirstNaN<>(List.of(l.left(), l.right()));
+          // fdlibm's pow answers the sum of two NaN operands, whose payload the same method gave
+          // as either operand's on one JVM (VARKA-358).
+          case VarkaVectorIR.MathBinary m -> new Step.Arith<>(m.left(), m.right(), true);
+          // A finished lane is the call's, two NaN operands open as MathBinary's; any other lane
+          // is the vector's.
+          case VarkaVectorIR.MathFinish m -> row.holds(m.rare())
+              ? new Step.Arith<>(m.left(), m.right(), true) : new Step.Pick<>(m.vector());
           // Listed, not defaulted, so that a new value node is a compile error here until it says
           // how its value is made from its children's (a condition or a calendar node, never
           // floating, is matched by its family).
           case VarkaVectorIR.ColumnRef _, VarkaVectorIR.DecimalColumn _,
               VarkaVectorIR.DecimalWord _,
-              VarkaVectorIR.LiteralSlot _, VarkaVectorIR.NullValue _, VarkaVectorIR.AddDays _,
+              VarkaVectorIR.LiteralSlot _, VarkaVectorIR.WordConst _, VarkaVectorIR.WideMul _,
+              VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,
+              VarkaVectorIR.NullValue _, VarkaVectorIR.AddDays _,
               VarkaVectorIR.SubDays _, VarkaVectorIR.DateDiff _, VarkaVectorIR.CondValue _,
               VarkaVectorIR.BoolOutput _, VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _,
               VarkaVectorIR.DayOfWeekIso _, VarkaVectorIR.NextDay _, VarkaVectorIR.ThursdayOf _,
@@ -282,7 +312,10 @@ public final class VarkaSameAnswer {
               VarkaVectorIR.RoundToScale _, VarkaVectorIR.Cond _, VarkaVectorIR.GuardedDay _,
               VarkaVectorIR.GuardedRange _,
               VarkaVectorIR.WidenLane _, VarkaVectorIR.ConvertLane _, VarkaVectorIR.NarrowLane _,
-              VarkaVectorIR.WidenDecimal _ -> byValueChildren(n);
+              VarkaVectorIR.ReinterpretLane _,
+              VarkaVectorIR.WidenDecimal _, VarkaVectorIR.InterleaveDecimal _,
+              VarkaVectorIR.CanonicalBits _,
+              VarkaVectorIR.HashStep _ -> byValueChildren(n);
         };
       }
 
@@ -330,16 +363,28 @@ public final class VarkaSameAnswer {
 
       @Override public Step<Expression> step(Expression n) {
         List<Expression> children = CollectionConverters.asJava(n.children());
+        // The IR front's FloatRemainder rule: Java's % computes its NaN, whose bits (the sign
+        // especially) no tier fixes, over one NaN operand as over two (VARKA-346).
+        if (n instanceof Remainder || n instanceof Pmod) {
+          return new Step.Unfixed<>();
+        }
         if (n instanceof BinaryArithmetic a) {
           return new Step.Arith<>(a.left(), a.right(),
               !(a instanceof Subtract || a instanceof Divide));
         }
-        if (n instanceof Rint) {
+        if (n instanceof Rint || n instanceof NormalizeNaNAndZero) {
           return new Step.Canonical<>();
+        }
+        // The IR front's MathBinary rule: fdlibm answers the sum of two NaN operands.
+        if (n instanceof Pow p) {
+          return new Step.Arith<>(p.left(), p.right(), true);
         }
         // round, bround and truncate return a NaN operand as it is; the scale is an int.
         if (n instanceof RoundBase r) {
           return new Step.Pass<>(r.left());
+        }
+        if (n instanceof Atan2 a) {
+          return new Step.Arith<>(a.left(), a.right(), true);
         }
         if (children.size() == 1) {
           return new Step.Pass<>(children.get(0));
