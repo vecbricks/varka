@@ -912,9 +912,9 @@ values share each aligned batch with values Spark raises on, and no answer would
 Part 332m of section 11.7. The baseline class, unchanged, was dispatched on master's head
 `7aebcf13cd0` after 332p (#1904) and 332s (#1906) merged, through `benchmark.yml` with
 `expected-cpu="AMD EPYC 7763"`: once at the default width (run 47529101047, attempt 2) and once
-with `-XX:MaxVectorSize=16` (run 47530388900, attempt 3). Both landed on an AMD EPYC 7763; five
-earlier attempts and one re-dispatch were stopped by the CPU check (9V74, Xeon 8573C, 6973P-C,
-9V45 and 6975P-C) before the build, and those runs are not committed. All 22 sections fuse whole
+with `-XX:MaxVectorSize=16` (run 47530388900, attempt 3). Both landed on an AMD EPYC 7763; nine
+earlier attempts across three runs were stopped by the CPU check (9V74, Xeon 8573C, 6973P-C,
+9V45 and 6975P-C) before the build, and only the successful attempts are committed. All 22 sections fuse whole
 on the varka on arm, as each new file's header notes. The two runs are committed beside the
 baseline, each with its provenance file:
 
@@ -971,6 +971,11 @@ reads only the 3.0X floor.
 SECOND CAST(dt AS BIGINT), no nulls` and 12 ms, 6.8X for `INT CAST(m AS INTERVAL YEAR), no
 nulls`, and 13 ms, 6.1X against 12 ms, 6.9X with one row in ten null: the day-time cast is 15/12 =
 1.25 times the year cast with no nulls and 13/12 = 1.08 with one row in ten null, inside 1.5.
+Both this ratio and prediction 1's TRY twin are under 1.3, which `.agents/measurements.md` says to
+re-run before it is quoted as a gain; they are bounds the predictions set rather than gains, and
+11.7 step 3 scores them from this run. The TRY twin compares one guard kernel with itself (the
+modes differ in what an out-of-range lane does, not in the pass over in-range values) and its
+one-null pair ties exactly at 11 ms, so a second dispatch would not change the verdict.
 
 **Prediction 3 holds.** At 128 bits the four `INT ... TINYINT` sections read 2.40X and 3.50X (i,
 LEGACY), 2.30X and 3.50X (j, ANSI), 7.50X and 9.20X (`try_cast` of k) and 2.70X and 3.50X
@@ -991,8 +996,8 @@ The main clause holds and the exception is wrong; the row's changes are byte-neu
 existing shape.
 
 **A finding the predictions do not cover.** `INTERVAL DAY TO SECOND CAST(dt AS BIGINT)` at 128
-bits is 130 ms (0.60X) with no nulls and 183 ms (0.50X) with one row in ten null, against the row
-path's 82 and 83 ms, with stdev 3 and 2 ms; at 256 bits the same section is 5.30X and 6.10X. The
+bits is 130 ms (stdev 3, 0.60X) with no nulls and 183 ms (stdev 2, 0.50X) with one row in ten
+null, against the row path's 82 ms (stdev 6) and 83 ms (stdev 2); at 256 bits the same section is 5.30X and 6.10X. The
 2.4 day-time division's guarded exact form, fast at four long lanes, runs 1.6 to 2.2 times the row
 engine's time at two long lanes. Prediction 2 reads 256 bits only and prediction 3 does not name
 this section, so no prediction claims it; it is a slow path stated for the row's record and for a
@@ -2012,7 +2017,7 @@ here:** a sweep of a 64-bit source (332p proves those), the other arm (the owner
 ### 11.7 Part 332m: the measurement and the row's record
 
 **Title:** `[VARKA-332] Measure the fused integral casts on the EPYC 7763 and score the plan`.
-**Branch:** `varka-332m-measure`, from master after 332p and 332s merged. **Builder:** Sonnet-class. The lead dispatches; the builder
+**Branch:** `varka-332m-baseline`, from master after 332p and 332s merged. **Builder:** Sonnet-class. The lead dispatches; the builder
 splices, scores and writes.
 
 **B0** (added 30 November 2026; the sheet had none, and its base line named no part). Run it on
