@@ -457,10 +457,11 @@ public final class VarkaKernelChecks {
 
   /**
    * The lane a long-lane kernel's batch runs through: the long lane's own, or both lanes' where
-   * the roots hold a value of each (VARKA-28) - a widening or a conversion anywhere, a narrowing
-   * under another node, or an int root that is not a narrowing - whose int columns, int outputs
-   * and int table are the int lane's. A conversion (VARKA-343) reads one lane and writes another,
-   * so only {@link VarkaReference#mixedValue} answers it.
+   * the roots hold a value of each (VARKA-28) - a widening, a narrowing under another node, a
+   * conversion between lanes of different widths, or an int root that is not a narrowing - whose
+   * int columns, int outputs and int table are the int lane's. A conversion within one lane's
+   * width (VARKA-343), such as a long to a double, reads and writes 64-bit rows, so the long
+   * lane answers it as {@link VarkaReference#longValue} reads it.
    */
   private static Lane longLane(LongBatch batch, long[] lits, int[] intLits,
       List<VarkaVectorIR> roots) {
@@ -531,15 +532,13 @@ public final class VarkaKernelChecks {
       }
       todo.addAll(Arrays.asList(VarkaVectorIR.childrenOf(root)));
       // A crossing joins a condition of another lane, whose literals may be the other table's.
-      if (root instanceof VarkaVectorIR.WidenLane || root instanceof VarkaVectorIR.ConvertLane
-          || root instanceof VarkaVectorIR.CrossLane) {
+      if (joinsBothLanes(root)) {
         return true;
       }
     }
     while (!todo.isEmpty()) {
       VarkaVectorIR node = todo.pop();
-      if (node instanceof VarkaVectorIR.WidenLane || node instanceof NarrowLane
-          || node instanceof VarkaVectorIR.ConvertLane || node instanceof VarkaVectorIR.CrossLane) {
+      if (joinsBothLanes(node) || node instanceof NarrowLane) {
         return true;
       }
       if (seen.add(node)) {
@@ -547,6 +546,18 @@ public final class VarkaKernelChecks {
       }
     }
     return false;
+  }
+
+  /**
+   * Whether {@code node} joins the int lane and the long one: a widening, a crossing, or a
+   * conversion between lanes of different widths. A conversion between the two 64-bit lanes or
+   * the two 32-bit ones keeps the row at its width, and one lane's reference answers it
+   * ({@link VarkaReference#longValue}, {@link VarkaReference#value}).
+   */
+  private static boolean joinsBothLanes(VarkaVectorIR node) {
+    return node instanceof VarkaVectorIR.WidenLane || node instanceof VarkaVectorIR.CrossLane
+        || node instanceof VarkaVectorIR.ConvertLane c
+            && c.child().laneType().bits() != c.target().bits();
   }
 
   /**
