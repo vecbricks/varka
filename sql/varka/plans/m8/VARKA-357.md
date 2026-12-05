@@ -807,8 +807,8 @@ other six `PORT` arms stay in item 140. The decisions that bind this section:
 `m8/PLAN.md` 2.7.1 already rules that every `PORT` arm "is exact for JDK 25 only, so it declines
 on a JDK feature version above 25". The owner decided on 28 November 2026 that the build refuses
 any JDK but 25: vecbricks/varka#1854, "[VARKA-357] Refuse a JDK other than 25, which Varka's
-exact math assumes" (open; Maven's enforcer `[25,26)` and SparkBuild's check). Once #1854
-merges, the build enforces JDK 25. This section also implements 2.7.1's rule at compile time,
+exact math assumes" (merged as `48351333453`; Maven's enforcer `[25,26)` and SparkBuild's check). Since #1854
+merged, the build enforces JDK 25. This section also implements 2.7.1's rule at compile time,
 as a second guard: the compiler builds a port only where `VarkaMathPort.answersSparksCall(fn)`
 holds (12.3.4), which is false on any feature version but 25, and keeps the per-lane call there.
 No test hard-codes a JDK or a host: each derives its expectation from that one method.
@@ -1673,7 +1673,7 @@ fuzzer draws no port (`VARKA-358.md` section 10, question 3).
    compile and a task's can differ in form on an aarch64 driver with x86 executors, or the
    reverse. Both forms fuse, and each is the bits of the host that runs it, so no answer moves;
    EXPLAIN shows the driver's form.
-4. **JDK 26.** Once #1854 merges, the build refuses any JDK but 25 (owner question 1, decided).
+4. **JDK 26.** Since #1854 merged, the build refuses any JDK but 25 (owner question 1, decided).
    The gate stays as a second guard: on a JVM of another feature version every port is off and
    the per-lane calls follow the running JDK. The tests derive from the gate, so such a run
    cancels the port cells, by name, and asserts the call.

@@ -308,7 +308,7 @@ file; no third arm (row 651's part 2 adds it).
 ### Part 650b: `[VARKA-650] Time the pi query against stock Spark 4.3.0`
 
 Branch `varka-650b-count-surface`, from `origin/master`. Independent of 650a. Builder:
-Sonnet-class, with `git show d127a7f62d8` (#1635) open: it is the same change for another
+Sonnet-class, with `git show d127a7f62d8` (#1635, merged as `d127a7f62d8`): it is the same change for another
 table, file by file.
 
 **B0, the premises.**

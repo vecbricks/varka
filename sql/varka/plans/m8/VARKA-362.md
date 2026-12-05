@@ -781,7 +781,7 @@ here and there differ, that table holds. What this row takes, with the part that
 | `TWO_LANE_WIDE_REASON` | 360b2, unless 597b merged first (`VARKA-360.md` 11.7's two-lane rule); 597b removes it | the two-lane decline of each new arm |
 | `decimalOverflow(Object evalMode)`, `outside38(lo, hi, sink)`, `guardedPair(over, lo, hi, mode, type)` | 360c1 | the checked product's mode and guard (362b2) |
 | `longValued`, `pairWidening`, `wideningProduct` | 361a | `ProductForm.WIDENING` is exactly `pairWidening`; the shortcut reads `longValued` |
-| `VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH` (64) | row 697, pull request #1798, branch `varka-long-lane-chain-cap`, not merged | 362b2: the checked product is 29 or 30 levels |
+| `VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH` (64) | row 697, pull request #1798, branch `varka-long-lane-chain-cap`, merged as `2a503c6da45` | 362b2: the checked product is 29 or 30 levels |
 
 The three waiting branches of row 360 are merged by the lead before any part here starts; no
 part starts from one, and each part's B0 greps the names on master. Row 361 lands before this

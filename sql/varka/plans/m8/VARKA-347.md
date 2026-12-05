@@ -111,7 +111,7 @@ line it rests on.
     (a comparison, an arithmetic chain, a cast and a choice) are rows 348 to 350's; none of them
     fuses by a load alone.
 
-What depends on #1049 (the lane split, open): only the line numbers in `Lane.java` and
+What depends on #1049 (the lane split, merged as `d551538849e`): only the line numbers in `Lane.java` and
 `VarkaVectorIR.java`, and `LaneType.bits()`, whose comment says a value "is this wide in a vector
 and in its column". A decimal on the long lane is not; that sentence gains "except a decimal
 column" here. The design needs no new `LaneType`.
