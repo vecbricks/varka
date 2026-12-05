@@ -140,7 +140,7 @@ final class VarkaDecimalLowering {
     if (!holdsComposite(outputs)) {
       return outputs;
     }
-    return lowerAllAndShared(outputs, options, faults).outputs();
+    return lowerWith(outputs, options, faults, new HashMap<>());
   }
 
   /**
@@ -150,7 +150,7 @@ final class VarkaDecimalLowering {
    * and each repeated use of it, re-emits the whole network - the decimal columns it reads
    * included - which can push a single output's body past the method budget
    * ({@code VARKA-361.md} 10.4). The emitter shares these nodes whatever the CSE setting
-   * ({@code Analysis.sharedWords}), so one product is one network by construction.
+   * ({@code Analysis.sharedWords}), so one widening product is one network by construction.
    */
   static Lowered lowerAllAndShared(List<VarkaVectorIR> outputs, VarkaEmitOptions options,
       Set<PlantedFault> faults) {
@@ -158,6 +158,17 @@ final class VarkaDecimalLowering {
       return new Lowered(outputs, Set.of());
     }
     Map<VarkaVectorIR, VarkaVectorIR> memo = new HashMap<>();
+    List<VarkaVectorIR> result = lowerWith(outputs, options, faults, memo);
+    // Only the arms without CSE consult the set: with CSE on, every node it names is shared by
+    // the walk's own use count, and skipping the walk keeps an emission that does not need it
+    // from paying for the two reach sets a product adds.
+    return new Lowered(result, options.cse() ? Set.of() : sharedWords(outputs, memo));
+  }
+
+  /** {@code outputs} lowered, and whether any root changed; the memo holds every lowered node. */
+  private static List<VarkaVectorIR> lowerWith(List<VarkaVectorIR> outputs,
+      VarkaEmitOptions options, Set<PlantedFault> faults,
+      Map<VarkaVectorIR, VarkaVectorIR> memo) {
     List<VarkaVectorIR> lowered = new ArrayList<>(outputs.size());
     boolean changed = false;
     for (VarkaVectorIR root : outputs) {
@@ -165,8 +176,7 @@ final class VarkaDecimalLowering {
       changed |= !l.equals(root);
       lowered.add(l);
     }
-    List<VarkaVectorIR> result = changed ? List.copyOf(lowered) : outputs;
-    return new Lowered(result, sharedWords(outputs, memo));
+    return changed ? List.copyOf(lowered) : outputs;
   }
 
   /**

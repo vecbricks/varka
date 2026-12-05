@@ -41,14 +41,18 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Boo
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Word;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WordConst;
+import org.apache.spark.sql.types.DecimalType;
 
 /**
  * {@link WideMul} by a constant multiplier (`VARKA-360.md` 3 item 9, 11.5 parts 360b1 and 360b1p),
@@ -288,32 +292,48 @@ public final class VarkaWideMulSuite {
   }
 
   @Test
-  @DisplayName("a product's comparison fits HugeMethodLimit with CSE off: the two words share "
-      + "one network by construction")
+  @DisplayName("a product's comparison and its null test fit HugeMethodLimit with CSE off, and "
+      + "answer Spark's: the two words share one network by construction")
   void oneNetworkWithoutCse() {
     // VARKA-361.md 10.4: with common-subexpression elimination off, each word of one product,
     // and each of its repeated uses, re-emitted the whole limb network including the decimal
     // columns' loads and checks, so `a * b > 0` alone crossed the budget in its masked epilogue
     // (8122 bytes) and the DECIMAL widening multiply rows declined under `cse=false`. The
-    // lowering now hands the analysis the nodes the two words share (sharedWords), and a body
-    // shares them whatever the CSE setting.
+    // lowering hands the analysis the nodes the two words share (sharedWords), and a body shares
+    // them whatever the CSE setting.
+    var t = new DecimalType(9, 2);
     var x = new DecimalColumn(0, LaneType.LONG, 9);
     var y = new DecimalColumn(1, LaneType.LONG, 9);
     var low = new WideMul(x, y, Word.LOW, false);
     var high = new WideMul(x, y, Word.HIGH, false);
     var zero = new WordConst(0);
-    List<VarkaVectorIR> roots = List.of(
-        new BoolOutput(DecimalWords.compare(CompareOp.GT, low, high, zero, zero)));
+    var greater = DecimalWords.compare(CompareOp.GT, low, high, zero, zero);
+    List<VarkaVectorIR> roots = List.of(new BoolOutput(greater));
     var cseOff = VarkaMatrixRuns.BASE.withCse(false)
         .withMethodByteBudget(VarkaEmitBudget.HUGE_METHOD_LIMIT);
     assertFalse(VarkaDecimalLowering.lowerAllAndShared(roots, cseOff, Set.of()).sharedWords()
         .isEmpty(), "the two words share their limb products");
-    byte[] bytes = VarkaLoopEmitter.emit("VarkaWideMulBudget", roots, 2, 0, null, null, cseOff);
+    fits(roots, 2, cseOff, "a * b > 0");
+    // The coverage harness's shape, which the failure named: the product's comparison under
+    // `IS NULL` as a CASE condition, its arms two BIGINT columns (VARKA-361.md 10.4).
+    var caseRoots = List.<VarkaVectorIR>of(new IfElse(new Not(new IsNotNull(greater)),
+        new ColumnRef(2, LaneType.LONG), new ColumnRef(3, LaneType.LONG)));
+    fits(caseRoots, 4, cseOff, "CASE WHEN (a * b > 0) IS NULL THEN l ELSE l2 END");
+    // And the answers, at every width, under the same options: the compiler fuses the predicate
+    // and each kernel's rows match Spark's, so the sharing moves bytes and no value.
+    VarkaDecimalPairSuite.check("a * b > 0", t, t, VarkaDecimalPairSuite.rows(t, t), cseOff);
+  }
+
+  /** Asserts every method of {@code roots}' kernel fits the budget, naming the shape. */
+  private static void fits(List<VarkaVectorIR> roots, int inputs, VarkaEmitOptions options,
+      String what) {
+    byte[] bytes = VarkaLoopEmitter.emit("VarkaWideMulBudget" + inputs, roots, inputs, 0, null,
+        null, options);
     var measured = VarkaEmittedClass.measure(bytes);
     assertTrue(VarkaEmitBudget.overLimits(measured).isEmpty(),
-        () -> "CSE off: " + VarkaEmitBudget.overLimits(measured));
+        () -> "CSE off, " + what + ": " + VarkaEmitBudget.overLimits(measured));
     assertTrue(VarkaEmitterTestSupport.codeSize(bytes, "epilogueMasked0")
-        < VarkaEmitBudget.HUGE_METHOD_LIMIT, "the masked epilogue fits the budget");
+        < VarkaEmitBudget.HUGE_METHOD_LIMIT, what + ": the masked epilogue fits the budget");
   }
 
   /** The column product {@code x * y} of two long columns (row 361a), both corrections live. */

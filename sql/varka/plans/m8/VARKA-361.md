@@ -496,15 +496,17 @@ elimination off each word - and each repeated use of it, the decimal columns' lo
 included - re-emits the whole limb network. A single product's comparison was therefore past the
 budget before any null test was added.
 
-**The fix, a design decision.** A product is one network by construction, not two subtrees that
-CSE may or may not collapse. `VarkaDecimalLowering.lowerAllAndShared` returns, beside the lowered
-outputs, the nodes the two words of one `WideMul` share (the intersection of the two lowered word
-graphs, less the leaves the emitter never shares); the analysis carries them, and a body gives
-them a shared slot and a local whatever `VarkaEmitOptions.cse` says. The rule is the one
-`VARKA-361.md` 2.2 states: "the two words of one product share one network". After it,
-`cse=false` emits 1331, 1346 and 1584 bytes on the three shapes above, the defaults' figures are
-unchanged, and the two configurations agree to within the shared slots' `dup`/`astore`/`load`
-that CSE instead elides.
+**The fix, a design decision.** A widening product is one network by construction, not two
+subtrees that CSE may or may not collapse. `VarkaDecimalLowering.lowerAllAndShared` returns,
+beside the lowered outputs, the nodes the two words of one `WideMul` share (the intersection of
+the two lowered word graphs, less the leaves the emitter never shares); the analysis carries
+them, and a body gives them a shared slot and a local whatever `VarkaEmitOptions.cse` says. The
+rule is the one `VARKA-361.md` 2.2 states: "the two words of one product share one network". After
+it, `cse=false` emits 1331, 1346 and 1584 bytes on the three shapes above, the defaults' figures
+are unchanged, and the two configurations agree to within the shared slots'
+`dup`/`astore`/`load` that CSE instead elides. The mechanism is `WideMul`'s alone: `PairMul`
+(362) and `ScaleDown` (363) lower their words independently too, and their words remain
+CSE-dependent until their compilers land; the same pairing takes them when their rows do.
 
 **Owed after this part**
 

@@ -92,7 +92,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *                     {@link VarkaEmitBudget#FUSED_CEILING} for the ladder that set it.
  * @param cse whether shared subtrees are computed once and reused. Results must not change - CSE
  *            is an optimization, never a semantics change - and the emitter suite pins exactly
- *            that; the parity benchmark uses it to price CSE itself.
+ *            that; the parity benchmark uses it to price CSE itself. A widening product's two
+ *            words are one network by construction ({@code Analysis.sharedWords}), so the
+ *            reference arm still shares that network, and only the rest of the tree is
+ *            re-emitted.
  * @param shareChronoPrefix whether two calendar nodes over the same date compute the
  * civil-from-days decomposition once between them rather than once each. Like {@link #cse} it is an
  * optimization and never a
