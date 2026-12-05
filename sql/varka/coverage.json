@@ -9155,6 +9155,30 @@
     "note" : "DOWN of the shortest decimal",
     "verified" : "owed: row 346"
   }, {
+    "sql" : "CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)",
+    "executable" : "CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)",
+    "family" : "Shortest decimal",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>bigint:ansi", "double>dec:ansi" ],
+    "operands" : [ "Cast:dec", "Cast:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "abs(x) <= 99999999.99D",
+    "note" : "the shortest decimal's HALF_UP integer at scale 2 as the unscaled value, behind the precision check, which nulls NaN, the infinities and an overflow under the legacy mode and TRY and declines them under ANSI",
+    "verified" : "owed: row 346"
+  }, {
+    "sql" : "CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)",
+    "executable" : "CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)",
+    "family" : "Shortest decimal",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>bigint:ansi", "float>dec:ansi" ],
+    "operands" : [ "Cast:dec", "Cast:float" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "abs(f) < 1.0E8F",
+    "note" : "the float widened first, as Spark's (double) f is",
+    "verified" : "owed: row 346"
+  }, {
     "sql" : "CAST(x AS BOOLEAN)",
     "executable" : "CAST(x AS BOOLEAN)",
     "family" : "Floating casts to BOOLEAN",
