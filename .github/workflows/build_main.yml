@@ -46,8 +46,8 @@ jobs:
       # and the catalyst shard, which runs Varka's width audit, took 90 to 110 minutes on a
       # shared runner and two of them were cut (vecbricks/varka#1773), so the limit is 180.
       build_timeout_minutes: 180
-      # Sampled upstream pushes run the full job matrix except SparkR, which the scheduled
-      # builds cover. Fork pushes keep the reusable workflow's change-based selection.
+      # Sampled upstream pushes run the full job matrix. Fork pushes keep the reusable
+      # workflow's change-based selection.
       jobs: >-
         ${{ github.repository == 'apache/spark' && '{
           "build": "true",
@@ -56,7 +56,6 @@ jobs:
           "pyspark-pandas": "true",
           "pyspark-periodic": "true",
           "pyspark-connect-old-client": "true",
-          "sparkr": "false",
           "tpcds-1g": "true",
           "docker-integration-tests": "true",
           "lint": "true",
