@@ -223,16 +223,41 @@ public final class VarkaGuardSpecs {
    */
   public static Verdict verdict(Guards g, long[] lits, int[] intLits, long[][] values,
       boolean[][] isNull, List<Shift> shifts) {
+    return verdict(g, lits, intLits, values, null, isNull, shifts);
+  }
+
+  /**
+   * {@link #verdict} for a batch one of whose columns is a 128-bit decimal (VARKA-719):
+   * {@code values[r][c]} holds column {@code c}'s low word and {@code highs[r][c]} its high
+   * word, which no long holds, exactly as the kernel's pair reads the two. {@code highs} is
+   * null where the batch holds no such column.
+   */
+  public static Verdict verdict(Guards g, long[] lits, int[] intLits, long[][] values,
+      long[][] highs, boolean[][] isNull, List<Shift> shifts) {
     if (values.length == 0) {
       return Verdict.ANSWER;
+    }
+    if (highs != null) {
+      if (highs.length != values.length) {
+        throw new IllegalArgumentException(highs.length + " high-word rows for "
+            + values.length + " value rows");
+      }
+      for (int r = 0; r < values.length; r++) {
+        if (highs[r] == null || highs[r].length != values[r].length) {
+          throw new IllegalArgumentException("row " + r + " has "
+              + (highs[r] == null ? "no high words" : highs[r].length + " high words")
+              + " for " + values[r].length + " values");
+        }
+      }
     }
     if (allNullShortcut(g, isNull)) {
       return Verdict.SHORTCUT;
     }
     var v = Verdict.ANSWER;
     for (int r = 0; r < values.length; r++) {
-      v = v.or(rowVerdict(g, Values.of(values[r], isNull[r], lits, intLits, g.isLong()),
-          shifts));
+      v = v.or(rowVerdict(g,
+          Values.of(values[r], highs == null ? null : highs[r], isNull[r], lits, intLits,
+              g.isLong()), shifts));
     }
     return v;
   }
@@ -282,11 +307,12 @@ public final class VarkaGuardSpecs {
    * The reference evaluator's values and conditions on one row, at one lane: the row at 64 bits,
    * and at 32 for the int lane's reference. At the long lane both tables are read, a kernel of
    * both lanes indexing each lane's own, and a node of either lane is answered
-   * ({@link VarkaReference#mixedValue}).
+   * ({@link VarkaReference#mixedValue}). {@code highs} holds a 128-bit decimal column's high
+   * words, which no long in {@code row} carries, or is null where the row has none (VARKA-719).
    */
-  private record Values(long[] row, boolean[] isNull, long[] lits, boolean isLong, int[] ints,
-      int[] intLits) {
-    static Values of(long[] row, boolean[] isNull, long[] lits, int[] mixedIntLits,
+  private record Values(long[] row, long[] highs, boolean[] isNull, long[] lits, boolean isLong,
+      int[] ints, int[] intLits) {
+    static Values of(long[] row, long[] highs, boolean[] isNull, long[] lits, int[] mixedIntLits,
         boolean isLong) {
       int[] ints = new int[row.length];
       for (int c = 0; c < row.length; c++) {
@@ -298,13 +324,13 @@ public final class VarkaGuardSpecs {
           intLits[l] = (int) lits[l];
         }
       }
-      return new Values(row, isNull, lits, isLong, ints, intLits);
+      return new Values(row, highs, isNull, lits, isLong, ints, intLits);
     }
 
     /** The node's value, or null where it is null. */
     BigInteger value(VarkaVectorIR node) {
       if (isLong) {
-        var v = VarkaReference.mixedValue(node, row, isNull, intLits, lits);
+        var v = VarkaReference.mixedValue(node, row, isNull, intLits, lits, highs);
         return v.isPresent() ? BigInteger.valueOf(v.getAsLong()) : null;
       }
       var v = VarkaReference.value(node, ints, isNull, intLits);
@@ -312,7 +338,7 @@ public final class VarkaGuardSpecs {
     }
 
     boolean holds(Cond cond) {
-      return isLong ? VarkaReference.mixedCond(cond, row, isNull, intLits, lits).isTrue()
+      return isLong ? VarkaReference.mixedCond(cond, row, isNull, intLits, lits, highs).isTrue()
           : VarkaReference.cond(cond, ints, isNull, intLits).isTrue();
     }
   }

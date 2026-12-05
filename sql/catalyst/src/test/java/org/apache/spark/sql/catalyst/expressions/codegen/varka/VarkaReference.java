@@ -1110,7 +1110,17 @@ public final class VarkaReference {
    */
   public static OptionalLong mixedValue(VarkaVectorIR node, long[] row, boolean[] isNull,
       int[] intLits, long[] longLits) {
-    var rows = new MixedRow(row, isNull);
+    return mixedValue(node, row, isNull, intLits, longLits, null);
+  }
+
+  /**
+   * {@link #mixedValue} for a row one of whose columns is a 128-bit decimal: {@code row[o]}
+   * holds column {@code o}'s low word and {@code highs[o]} its high word, which no long holds
+   * (VARKA-719). {@code highs} is null where the row holds no such column.
+   */
+  public static OptionalLong mixedValue(VarkaVectorIR node, long[] row, boolean[] isNull,
+      int[] intLits, long[] longLits, long[] highs) {
+    var rows = new MixedRow(row, isNull, highs);
     VarkaVectorIR flat = rows.flatten(node, intLits, longLits);
     // A FLOAT node is on the int row too, its bits there; `longValue` has no FLOAT arithmetic.
     if (flat.laneType() == LaneType.INT || flat.laneType().isNarrow()
@@ -1124,7 +1134,16 @@ public final class VarkaReference {
   /** {@link #mixedValue}'s counterpart for a condition. */
   public static Truth mixedCond(Cond cond, long[] row, boolean[] isNull, int[] intLits,
       long[] longLits) {
-    var rows = new MixedRow(row, isNull);
+    return mixedCond(cond, row, isNull, intLits, longLits, null);
+  }
+
+  /**
+   * {@link #mixedCond} for a row one of whose columns is a 128-bit decimal, whose high word
+   * {@code highs[o]} holds beside the low word in {@code row[o]} (VARKA-719).
+   */
+  public static Truth mixedCond(Cond cond, long[] row, boolean[] isNull, int[] intLits,
+      long[] longLits, long[] highs) {
+    var rows = new MixedRow(row, isNull, highs);
     Cond flat = (Cond) rows.flatten(cond, intLits, longLits);
     return flat.laneType().bits() == Integer.SIZE || flat.laneType().isNarrow()
         ? cond(flat, rows.ints(), rows.nulls(), intLits)
@@ -1144,11 +1163,30 @@ public final class VarkaReference {
      * port's nested bit views is exponential in their depth.
      */
     private final Map<VarkaVectorIR, VarkaVectorIR> flattened = new IdentityHashMap<>();
+    /**
+     * The row's column count: the low words come first, so a 128-bit decimal's high word
+     * stands at {@code columns + ordinal} in the appended table.
+     */
+    private final int columns;
+    /** The high words of the row's 128-bit decimals, or null where it holds none. */
+    private final long[] highs;
 
-    MixedRow(long[] row, boolean[] isNull) {
+    MixedRow(long[] row, boolean[] isNull, long[] highs) {
+      this.columns = row.length;
+      this.highs = highs;
+      if (highs != null && highs.length != row.length) {
+        throw new IllegalArgumentException(highs.length + " high words for " + row.length
+            + " columns");
+      }
       for (int c = 0; c < row.length; c++) {
         values.add(row[c]);
         nulls.add(isNull[c]);
+      }
+      if (highs != null) {
+        for (int c = 0; c < highs.length; c++) {
+          values.add(highs[c]);
+          nulls.add(isNull[c]);
+        }
       }
     }
 
@@ -1163,6 +1201,11 @@ public final class VarkaReference {
     }
 
     private VarkaVectorIR flattenOnce(VarkaVectorIR node, int[] intLits, long[] longLits) {
+      // A 128-bit decimal's low word is the column's long; its high word, which no long holds,
+      // stands here as a column of its own in the appended high-word table (VARKA-719).
+      if (node instanceof DecimalWord w && w.word() == Word.HIGH && highs != null) {
+        return new ColumnRef(columns + w.ordinal(), LaneType.LONG);
+      }
       if (node instanceof WidenLane w) {
         // Exact: the child's value, which `mixedValue` already sign-extends, at the target's lane
         // (the int lane for a narrow column under a null test, the long lane for an int).
