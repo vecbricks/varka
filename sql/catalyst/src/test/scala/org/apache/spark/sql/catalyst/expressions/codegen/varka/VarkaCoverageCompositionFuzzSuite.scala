@@ -353,16 +353,26 @@ class VarkaCoverageCompositionFuzzSuite
    * (`redrawZeroDivisors`); the earlier attempts, and every other input at each attempt, keep
    * both zeros. A floating remainder's band (VARKA-346), a finite dividend whose quotient reaches
    * 2^53, is the other guard: on the last attempt a kernel with one (`banded`) draws only NaN,
-   * the zeros, the infinities, 1.5 and -2.5.
+   * the zeros, the infinities, 1.5 and -2.5. A range guard over a value computed from the input
+   * (`rangeGuarded`, the floating cast into a decimal, VARKA-346) has no such set among those: a
+   * NaN, an infinity or an extreme lies outside every domain it documents, so on the last attempt
+   * it draws only the zeros, 1.5 and -2.5, as the int and long draws step towards zero.
    */
   private def floatingInput(dataType: DataType, rnd: Random, scale: Int,
-      divisor: Boolean, banded: Boolean = false): Option[Long] = dataType match {
+      divisor: Boolean, banded: Boolean = false, rangeGuarded: Boolean = false): Option[Long] =
+    dataType match {
     case DoubleType =>
       val all = Seq(java.lang.Double.NaN, -0.0, 0.0, Double.PositiveInfinity,
         Double.NegativeInfinity, java.lang.Double.MIN_VALUE, Double.MaxValue, Double.MinValue,
         1.5, -2.5).map(java.lang.Double.doubleToRawLongBits) ++
         Seq(0x7ff8000000000001L, 0xfff8000000000000L, 0x7ff0000000000001L, rnd.nextLong())
-      val specials = if (scale == 2 && banded) all.take(5) ++ all.slice(8, 10) else all
+      val specials = if (scale == 2 && rangeGuarded) {
+        all.slice(1, 3) ++ all.slice(8, 10)
+      } else if (scale == 2 && banded) {
+        all.take(5) ++ all.slice(8, 10)
+      } else {
+        all
+      }
       val bits = specials(rnd.nextInt(specials.size))
       Some(if (scale == 2 && divisor && (bits == 0L || bits == Long.MinValue)) {
         java.lang.Double.doubleToRawLongBits(1.5)
@@ -374,7 +384,13 @@ class VarkaCoverageCompositionFuzzSuite
         Float.NegativeInfinity, java.lang.Float.MIN_VALUE, Float.MaxValue, Float.MinValue,
         1.5f, -2.5f).map(java.lang.Float.floatToRawIntBits) ++
         Seq(0x7fc00001, 0xffc00000, 0x7f800001, rnd.nextInt())
-      val specials = if (scale == 2 && banded) all.take(5) ++ all.slice(8, 10) else all
+      val specials = if (scale == 2 && rangeGuarded) {
+        all.slice(1, 3) ++ all.slice(8, 10)
+      } else if (scale == 2 && banded) {
+        all.take(5) ++ all.slice(8, 10)
+      } else {
+        all
+      }
       val bits = specials(rnd.nextInt(specials.size))
       Some((if (scale == 2 && divisor && (bits == 0 || bits == Int.MinValue)) {
         java.lang.Float.floatToRawIntBits(1.5f)
@@ -433,6 +449,29 @@ class VarkaCoverageCompositionFuzzSuite
     }
     roots.foreach(walk)
     found.result()
+  }
+
+  /**
+   * Whether a range guard of `roots` guards a value computed from a floating input: the floating
+   * cast into a decimal (VARKA-346) guards the unscaled answer of a `RoundToScale` over the
+   * input's double, so its `GuardedRange`'s own lane is the long one and only its subtree names
+   * the floating lane. A draw's NaN, infinities and extremes lie outside every domain such a row
+   * documents, and a floating draw has no nearer-zero attempt yet, so on the last attempt
+   * (`floatingInput`'s `rangeGuarded`) those inputs draw a small finite set instead.
+   */
+  private def floatingRangeGuards(roots: Seq[VarkaVectorIR]): Boolean = {
+    val walked = scala.collection.mutable.Set.empty[VarkaVectorIR]
+    var found = false
+    def walk(node: VarkaVectorIR): Unit = if (!found && walked.add(node)) {
+      node match {
+        case g: VarkaVectorIR.GuardedRange
+            if VarkaVectorIR.lanesIn(g.child).asScala.exists(_.isFloating()) => found = true
+        case _ =>
+      }
+      if (!found) VarkaVectorIR.childrenOf(node).foreach(walk)
+    }
+    roots.foreach(walk)
+    found
   }
 
   /** The tries `redrawZeroDivisors` gives a row before it leaves the row's divisor zero. */
@@ -588,10 +627,11 @@ class VarkaCoverageCompositionFuzzSuite
     val roots = plan.outputs.asScala.toSeq
     val divisors = failDivisorInputs(roots)
     val banded = remainders(roots).nonEmpty
+    val rangeGuarded = floatingRangeGuards(roots)
     val redraws = if (banded) (0 until numInputs).toSet else divisors
     def intValue(i: Int, scale: Int): Int =
       floatingInput(inputs(plan.inputOrdinals.get(i)).dataType, rnd, scale, divisors(i),
-        banded)
+        banded, rangeGuarded)
         .map(_.toInt).getOrElse(intInput(plan, i, scale, rnd))
     // The long harness at every 64-bit lane: a DOUBLE's rows and literals are its bits.
     // The null flags the kernel's two bodies read: none, and the batch's own.
@@ -601,7 +641,7 @@ class VarkaCoverageCompositionFuzzSuite
     def attempt(scale: Int): Boolean = if (plan.lane(opts).bits() == java.lang.Long.SIZE) {
       def longValue(i: Int, scale: Int): Long = {
         val dataType = inputs(plan.inputOrdinals.get(i)).dataType
-        floatingInput(dataType, rnd, scale, divisors(i), banded)
+        floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded)
           .getOrElse(drawLong(rnd, dataType, scale))
       }
       val data = Array.tabulate(numInputs)(i => Array.fill(length)(longValue(i, scale)))
@@ -643,6 +683,7 @@ class VarkaCoverageCompositionFuzzSuite
       if (scale > 0) redrawn += 1
       attempt(scale)
     }
+    if (poisoned && !compared) poisonedUncompared += context
     if (compared) {
       comparedByLane(plan.lane(opts)) = comparedByLane.getOrElse(plan.lane(opts), 0) + 1
     } else if (stuck > 0) {
@@ -686,6 +727,12 @@ class VarkaCoverageCompositionFuzzSuite
           case None => unbounded
         }
     }
+
+  /**
+   * The kernels whose poisoned batch no attempt of `checkKernel` compared, so the test's failure
+   * names them and not only their count.
+   */
+  private val poisonedUncompared = scala.collection.mutable.ArrayBuffer.empty[String]
 
   /** The fixed poisoned batch's rows (VARKA-138): see `poisonedPatterns`. */
   private val PoisonedLength = 257
@@ -935,10 +982,11 @@ class VarkaCoverageCompositionFuzzSuite
       else plan.literals.asScala.map(_.longValue).toArray
     val divisors = failDivisorInputs(plan.outputs.asScala.toSeq)
     val banded = remainders(plan.outputs.asScala.toSeq).nonEmpty
+    val rangeGuarded = floatingRangeGuards(plan.outputs.asScala.toSeq)
     val redraws = if (banded) (0 until n).toSet else divisors
     def value(i: Int, scale: Int): Long = {
       val dataType = columns(plan.inputOrdinals.get(i)).dataType
-      floatingInput(dataType, rnd, scale, divisors(i), banded).getOrElse(
+      floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded).getOrElse(
         if (isLong) drawLong(rnd, dataType, scale) else intInput(plan, i, scale, rnd))
     }
     // The null flags the histories run: none (the other body's run, which reads every value),
@@ -1256,6 +1304,7 @@ class VarkaCoverageCompositionFuzzSuite
     // the seeds that replay them, are what they were before it.
     val rnd = new Random(seed ^ 276L)
     val poisonedRnd = new Random(seed ^ 138L)
+    poisonedUncompared.clear()
     val before = VarkaKernelCheck.sparkComparisons.get()
     var checked = 0
     var poisoned = 0
@@ -1298,7 +1347,8 @@ class VarkaCoverageCompositionFuzzSuite
     assert(checked == 2 * (projections.size + predicates.size))
     // One poisoned batch per row and width, and each compared row by row: a batch every attempt
     // of which a guard declined would have put no poisoned lane in front of the kernel.
-    assert(poisoned == checked, s"$poisoned of $checked kernels compared on a poisoned batch")
+    assert(poisoned == checked, s"$poisoned of $checked kernels compared on a poisoned batch; " +
+      s"uncompared: ${poisonedUncompared.mkString("; ")}")
     // Every kernel of two or more inputs met a null beside a valid input on rows of its own.
     (2 to 4).foreach(n => assert(mixedRows(n) > 100, s"${mixedRows(n)} mixed rows at $n inputs"))
     val compared = VarkaKernelCheck.sparkComparisons.get() - before

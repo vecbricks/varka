@@ -720,6 +720,24 @@ decimal cast query suite and the three cast-mode suites. The one suite the first
 compared Spark's `NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION` with the bare name, so it now
 compares the condition's class; the rerun is green.
 
+**The pre-push gate's poisoned batch (fix round, 5 December 2026).** `pre-pr-slot.sh` failed in
+`VarkaCoverageCompositionFuzzSuite`'s "every coverage row's kernel agrees with the reference
+evaluator" at 1266 of 1270 kernels compared on a poisoned batch. The four were the two new
+coverage rows, `CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)` and
+`CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)`, at both widths: each declined all three attempts of
+its poisoned batch. Their kernel is
+`Scaled(GuardedRange(RoundToScale(HALF_UP, s, d, UNSCALED, p), -(10^p - 1), 10^p - 1, mode),
+decimal)`, a range guard over a value computed from the floating input, so the whole batch lies
+outside the row's domain (`abs(x) <= 99999999.99D`, `abs(f) < 1.0E8F`) whenever any row draws
+NaN, an infinity or an extreme. The int and long draws step towards zero at each attempt, but
+`floatingInput` drew Spark's special values at every attempt - the `banded` set of the floating
+remainder still holds NaN and the infinities - so no attempt could be compared. The fuzzer now
+detects such a guard (`floatingRangeGuards`: a `GuardedRange` whose subtree names a floating
+lane, since the guard's own lane is the long one) and `floatingInput`'s `rangeGuarded` draws
+only the zeros, 1.5 and -2.5 on the last attempt. The test's failure message also names the
+kernels no attempt compared. Rerun: 1270 of 1270 kernels on a poisoned batch, 326,390 answers
+held to Spark.
+
 **Generated files.** `dev/varka_regen_generated.sh --all` moves `coverage.json` (2 rows),
 `docs/sql-varka.md`, `casts.tsv` (float and double to `dec` now `2 of 5` forms in all three
 modes), `casts_fused.tsv`, `casts_suites.tsv`, `census.tsv` (the decimal `Cast` row's fused
