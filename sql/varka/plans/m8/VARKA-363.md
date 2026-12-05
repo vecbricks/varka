@@ -1055,16 +1055,16 @@ named in the parts.
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 363a1 | `ScaleDown`, its lowering, the NULL rule fixed | about 780 | Sonnet-class | master, code from `varka-363-precision-loss` | 360b1; 362b1 in the lowering file's queue |
-| 363a2 | the two-word carry network's proof | about 250 | Sonnet-class | master, code from `varka-363-precision-loss` | 363a1 |
-| 363a3 | the cut product and the cut sum over 128 bits | about 600 | Sonnet-class | master, code from `varka-363a2-callers` | 363a1, 362a2, row 697 |
-| 363b1 | `PairMul`'s unsigned form | about 250 | Sonnet-class | master | 362b1; 363a1 in the file queue |
-| 363b2 | the cut product over 256 bits, the live check, the products' class sweep | about 750 | Sonnet-class | master | 363b1, 363a3, 362b2, 360c1, row 697 |
-| 363b3 | the four-word carry network's proof | 200 to 400 | **January 2027, full strength; not a gate before then** (E1, 11.9) | master | 363a2; nothing waits on it |
-| 363c1 | class C at two scales, the split form | about 750 | Sonnet-class | master | 363a3, 360b2, 360c1, row 697 |
-| 363c2 | class C at two scales with `k = j + 1`, the digit form | 600 to 750 | Sonnet-class, with a stop rule on the method byte budget | master | 363c1, row 697 |
-| 363c3 | class C at two scales past 38 rescaled digits, the guarded split form; the sums' class sweep | 400 to 550 | Sonnet-class | master | 363c2 (the file queue), 360c2, 363b2 (`AUTO_CAP`; fix round 3), row 697 |
-| 363d | the runner's readings, predictions scored, the row closed | under 100 and results | Sonnet-class | master | 363b2, 363c3 |
+| 363a1 | `ScaleDown`, its lowering, the NULL rule fixed | about 780 | Sonnet-class | master, code from `varka-363-precision-loss`, merged as #1938 (`56ac5528f98`) | 360b1; 362b1 in the lowering file's queue |
+| 363a2 | the two-word carry network's proof | about 250 | Sonnet-class | master, code from `varka-363-precision-loss`; not on master (checked 5 December 2026) | 363a1 |
+| 363a3 | the cut product and the cut sum over 128 bits | about 600 | Sonnet-class | master, code from `varka-363a2-callers`; not on master (checked 5 December 2026) | 363a1, 362a2, row 697 |
+| 363b1 | `PairMul`'s unsigned form | about 250 | Sonnet-class | master; not on master (checked 5 December 2026) | 362b1; 363a1 in the file queue |
+| 363b2 | the cut product over 256 bits, the live check, the products' class sweep | about 750 | Sonnet-class | master; not on master (checked 5 December 2026) | 363b1, 363a3, 362b2, 360c1, row 697 |
+| 363b3 | the four-word carry network's proof | 200 to 400 | **January 2027, full strength; not a gate before then** (E1, 11.9) | master; not on master (checked 5 December 2026) | 363a2; nothing waits on it |
+| 363c1 | class C at two scales, the split form | about 750 | Sonnet-class | master; not on master (checked 5 December 2026) | 363a3, 360b2, 360c1, row 697 |
+| 363c2 | class C at two scales with `k = j + 1`, the digit form | 600 to 750 | Sonnet-class, with a stop rule on the method byte budget | master; not on master (checked 5 December 2026) | 363c1, row 697 |
+| 363c3 | class C at two scales past 38 rescaled digits, the guarded split form; the sums' class sweep | 400 to 550 | Sonnet-class | master; not on master (checked 5 December 2026) | 363c2 (the file queue), 360c2, 363b2 (`AUTO_CAP`; fix round 3), row 697 |
+| 363d | the runner's readings, predictions scored, the row closed | under 100 and results | Sonnet-class | master; not on master (checked 5 December 2026) | 363b2, 363c3 |
 
 The order: the node with its fix before any caller (`PLAN.md` 12.5: the wrong answer is fixed in
 363 before it lands); the 128-bit callers next, since they are the smallest step that fuses a
