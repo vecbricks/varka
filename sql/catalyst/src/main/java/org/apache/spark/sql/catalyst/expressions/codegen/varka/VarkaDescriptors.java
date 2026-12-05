@@ -79,6 +79,7 @@ final class VarkaDescriptors {
   static final ClassDesc FUSED_KERNEL = ClassDesc.of(VarkaFusedKernel.class.getName());
   static final ClassDesc MASK_GUARD = ClassDesc.of(VarkaMaskGuard.class.getName());
   static final ClassDesc MASK_FROM_WORD = ClassDesc.of(VarkaMaskFromWord.class.getName());
+  static final ClassDesc LOOP_STRIDE = ClassDesc.of(VarkaLoopStride.class.getName());
 
   static final ClassDesc LONG_ARRAY = ConstantDescs.CD_long.arrayType();
   static final ClassDesc INT_ARRAY = ConstantDescs.CD_int.arrayType();
@@ -100,14 +101,19 @@ final class VarkaDescriptors {
   /** {@code void VarkaVectorSupport.putByteAt|putShortAt(int, MemorySegment, long)}. */
   static final MethodTypeDesc PUT_NARROW_AT = MethodTypeDesc.of(
       ConstantDescs.CD_void, ConstantDescs.CD_int, MEMORY_SEGMENT, ConstantDescs.CD_long);
-  /** {@code IntVector IntVector.zero(VectorSpecies)} (static). */
-  static final MethodTypeDesc INT_ZERO = MethodTypeDesc.of(INT_VECTOR, VECTOR_SPECIES);
-  /** {@code IntVector IntVector.withLane(int, int)}: one lane replaced, at a constant index. */
-  static final MethodTypeDesc INT_WITH_LANE =
-      MethodTypeDesc.of(INT_VECTOR, ConstantDescs.CD_int, ConstantDescs.CD_int);
-  /** {@code int IntVector.lane(int)}: one lane read, at a constant index. */
-  static final MethodTypeDesc INT_LANE =
-      MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int);
+  /** {@code FloatVector FloatVector.zero(VectorSpecies)} (static). */
+  static final MethodTypeDesc FLOAT_ZERO = MethodTypeDesc.of(
+      ClassDesc.of("jdk.incubator.vector.FloatVector"), VECTOR_SPECIES);
+  /** {@code FloatVector FloatVector.withLane(int, float)}: one lane replaced. */
+  static final MethodTypeDesc FLOAT_WITH_LANE = MethodTypeDesc.of(
+      ClassDesc.of("jdk.incubator.vector.FloatVector"), ConstantDescs.CD_int,
+      ConstantDescs.CD_float);
+  /** {@code long LongVector.lane(int)}: one lane read, at a constant index. */
+  static final MethodTypeDesc LONG_LANE =
+      MethodTypeDesc.of(ConstantDescs.CD_long, ConstantDescs.CD_int);
+  /** {@code long LongVector.reduceLanes(VectorOperators.Associative)}: the lanes folded. */
+  static final MethodTypeDesc LONG_REDUCE_LANES =
+      MethodTypeDesc.of(ConstantDescs.CD_long, VO_ASSOCIATIVE);
   /** {@code DoubleVector DoubleVector.withLane(int, double)}: one lane replaced. */
   static final MethodTypeDesc DOUBLE_WITH_LANE =
       MethodTypeDesc.of(DOUBLE_VECTOR, ConstantDescs.CD_int, ConstantDescs.CD_double);
@@ -117,6 +123,9 @@ final class VarkaDescriptors {
   /** {@code double fn(double)}: a static scalar math method, a per-lane call's target. */
   static final MethodTypeDesc DOUBLE_FN =
       MethodTypeDesc.of(ConstantDescs.CD_double, ConstantDescs.CD_double);
+  /** {@code double fn(double, double)}: a two-operand per-lane call's target. */
+  static final MethodTypeDesc DOUBLE_FN2 = MethodTypeDesc.of(ConstantDescs.CD_double,
+      ConstantDescs.CD_double, ConstantDescs.CD_double);
   /**
    * The whole-batch bitmap pass, one call per node of a served root's word expression:
    * {@code copyColumnValidity(MemorySegment dst, long addr, int nulls, int rows)} for a single
@@ -172,6 +181,8 @@ final class VarkaDescriptors {
   static final MethodTypeDesc SPECIES_LENGTH = MethodTypeDesc.of(ConstantDescs.CD_int);
   static final MethodTypeDesc LOOP_BOUND =
       MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int);
+  /** {@code int VarkaLoopStride.one()}: the factor of a loop step C2 must not count. */
+  static final MethodTypeDesc STRIDE_ONE = MethodTypeDesc.of(ConstantDescs.CD_int);
   /** {@code int Math.min/max(int, int)} - the loop bounds of a kernel that converts lanes. */
   static final ClassDesc MATH = ClassDesc.of("java.lang.Math");
   static final MethodTypeDesc MATH_INT_PAIR =

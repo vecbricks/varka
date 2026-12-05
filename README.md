@@ -691,8 +691,12 @@ The milestones:
   precision 18 beside the six types Varka fuses today, and most of Spark's scalar
   expressions and casts over all thirteen, counted by a census of the function
   registry.
-* **Milestone 9**: *coverage* - the scope catalogue is in
-  [`sql/varka/plans/m9/SCOPE.md`](sql/varka/plans/m9/SCOPE.md),
+* **Milestone 9**: *every timestamp, in every time zone* - the task plan is
+  [`sql/varka/plans/m9/PLAN.md`](sql/varka/plans/m9/PLAN.md): `TIMESTAMP` with a
+  time zone, the nanosecond timestamps Spark previews, and what milestone 8
+  leaves of the intervals, `TIME` and `DATE`.
+* **Milestone 10**: *coverage* - the scope catalogue is in
+  [`sql/varka/plans/m10/SCOPE.md`](sql/varka/plans/m10/SCOPE.md),
   driven by a census of TPC-DS, TPC-H and the New York taxi benchmark. What that
   census says: `DateType`, the only type Varka has today, is 3.1% of the columns
   in TPC-DS and TPC-H; `DECIMAL` is the most-aggregated type and strings are 60%
@@ -709,12 +713,12 @@ which live in [`sql/varka/skills/`](sql/varka/skills/)).
 ## Contributing
 
 The work is organised as milestones with a numbered task table each; the
-milestone in flight is
-[`sql/varka/plans/m8/PLAN.md`](sql/varka/plans/m8/PLAN.md),
-and its rows marked **Scoped** or **Planned** are open. Pick one, open an
-issue naming the row, and read [`CONTRIBUTING.md`](CONTRIBUTING.md) for how
+milestone in flight is named in
+[`sql/varka/plans/README.md`](sql/varka/plans/README.md),
+and its rows marked **Scoped** or **Planned** are open. Pick one, say so on
+the row's issue, and read [`CONTRIBUTING.md`](CONTRIBUTING.md) for how
 the work is done here: plans as records, numbers that trace to committed
-files, the one-command gate, and the pull request conventions. Measurements
+files, the gate, and the pull request conventions. Measurements
 from hardware the project does not have, AMD AVX2 machines and Arm in
 particular, are a contribution on their own: run `dev/varka_datapath.sh` and
 open an issue with the "Add my machine" template, and the machine joins

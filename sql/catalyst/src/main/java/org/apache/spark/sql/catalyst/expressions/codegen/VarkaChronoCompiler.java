@@ -187,7 +187,7 @@ final class VarkaChronoCompiler {
         if (k.isEmpty()) {
           return Optional.empty();
         }
-        var d = VarkaNodeCompiler.compileNode(n.startDate(), inputs, literals, sink);
+        var d = nextDayOperand(n.startDate(), n, inputs, literals, sink);
         return d.map(v -> new VarkaVectorIR.NextDay(
             v, VarkaNodeCompiler.intSlot(k.getAsInt(), literals)));
       };
@@ -200,7 +200,7 @@ final class VarkaChronoCompiler {
       case NextDay n when n.dayOfWeek() instanceof BoundReference br
           && br.dataType() instanceof StringType -> () -> {
         var kind = n.failOnError() ? VarkaDerivedKind.WEEKDAY_ANSI : VarkaDerivedKind.WEEKDAY;
-        var d = VarkaNodeCompiler.compileNode(n.startDate(), inputs, literals, sink);
+        var d = nextDayOperand(n.startDate(), n, inputs, literals, sink);
         return d.map(v -> new VarkaVectorIR.NextDay(
             v, VarkaNodeCompiler.derivedRef(br, kind, inputs)));
       };
@@ -832,7 +832,13 @@ final class VarkaChronoCompiler {
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
-    Optional<VarkaVectorIR> day = VarkaNodeCompiler.compileNode(child, inputs, literals, sink);
+    sink.enterCalendar();
+    Optional<VarkaVectorIR> day;
+    try {
+      day = VarkaNodeCompiler.compileNode(child, inputs, literals, sink);
+    } finally {
+      sink.exitCalendar();
+    }
     return isNtzDate(child) ? day.map(VarkaNodeCompiler::ntzDay) : day;
   }
 
@@ -945,7 +951,7 @@ final class VarkaChronoCompiler {
           VarkaVectorIR.GuardedRange _,
           VarkaVectorIR.WidenLane _, VarkaVectorIR.NarrowLane _, VarkaVectorIR.ConvertLane _,
           VarkaVectorIR.ReinterpretLane _,
-          VarkaVectorIR.WidenDecimal _,
+          VarkaVectorIR.WidenDecimal _, VarkaVectorIR.InterleaveDecimal _,
           VarkaVectorIR.DateDiff _,
           VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _, DayOfWeekIso _, VarkaVectorIR.Year _,
           VarkaVectorIR.Month _, VarkaVectorIR.DayOfMonth _, VarkaVectorIR.Quarter _,
@@ -957,9 +963,13 @@ final class VarkaChronoCompiler {
           VarkaVectorIR.CrossLane _, VarkaVectorIR.NullValue _,
           VarkaVectorIR.InRanges _, VarkaVectorIR.IntArith _, IntNeg _, VarkaVectorIR.ConstDivide _,
           VarkaVectorIR.BoundedDivide _, VarkaVectorIR.BitOp _, VarkaVectorIR.BitCount _,
-          VarkaVectorIR.MathUnary _, VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.CondValue _,
-          VarkaVectorIR.BoolOutput _, VarkaVectorIR.CanonicalFloat _,
-          VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _ ->
+          VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _, VarkaVectorIR.FloatRemainder _,
+          VarkaVectorIR.MathBinary _,
+          VarkaVectorIR.MathFinish _,
+          VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
+          VarkaVectorIR.CondValue _, VarkaVectorIR.BoolOutput _, VarkaVectorIR.CanonicalFloat _,
+          VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _, VarkaVectorIR.WideMul _,
+          VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _, VarkaVectorIR.WordConst _ ->
           new Rebuilt(node, false, false);
     };
     VarkaValueRange.Range range =
@@ -1009,6 +1019,61 @@ final class VarkaChronoCompiler {
       case VarkaValueRange.Unknown u ->
           sink.decline("day producer the calendar range analysis does not bound", calendar);
     };
+  }
+
+  /** The most days next_day moves a day: 1 to 7 forward, and trunc to a week starts at d - 7. */
+  private static final int NEXT_DAY_REACH = 7;
+
+  /**
+   * The operand of {@code next_day}, and of {@code trunc} to a week, which is next_day over
+   * {@code d - 7}. Since SPARK-60929 they raise {@code DATETIME_OVERFLOW} where the result
+   * leaves the DATE range, which is the int32 day count, and the kernel adds the shift in int32.
+   * So the operand is admitted only where the range analysis, with no guard armed under it,
+   * keeps it {@link #NEXT_DAY_REACH} days clear of both ends of int32, and the date columns that
+   * range rests on get the column bound as a guard: a batch holding a day outside it goes to the
+   * row engine, which raises as Spark does. An operand the analysis does not bound, or whose
+   * range reaches an end, declines, so that the row engine answers.
+   */
+  private static Optional<VarkaVectorIR> admitNextDayOperand(
+      VarkaVectorIR day,
+      Expression calendar,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    var columns = new ArrayList<Integer>();
+    // Under a calendar consumer the guards below are armed, as they were before SPARK-60929;
+    // alone, or under a datediff, nothing arms them and a column offset is not bounded.
+    var policy = sink.underCalendar()
+        ? VarkaRangeAnalysis.GuardPolicy.ARMED : VarkaRangeAnalysis.GuardPolicy.NONE;
+    VarkaValueRange.Range range = VarkaRangeAnalysis.range(day, VarkaRangeAnalysis.Kind.DAY,
+        policy, VarkaNodeCompiler.literalAt(literals), columns::add);
+    return switch (range) {
+      case VarkaValueRange.Bounded b when b.lo() >= Integer.MIN_VALUE + NEXT_DAY_REACH
+          && b.hi() <= Integer.MAX_VALUE - NEXT_DAY_REACH -> {
+        columns.forEach(sink::dayColumnBound);
+        yield Optional.of(day);
+      }
+      case VarkaValueRange.Bounded b -> sink.decline("day range [" + b.lo() + ", " + b.hi()
+          + "] can leave the DATE range, where next_day raises", calendar);
+      case VarkaValueRange.Unknown u ->
+          sink.decline("day producer the next_day range analysis does not bound", calendar);
+    };
+  }
+
+  /**
+   * The compiled operand of {@code next_day} or of {@code trunc} to a week, admitted by
+   * {@link #admitNextDayOperand}. The date of a {@code TIMESTAMP_NTZ} is admitted as it is: its
+   * day count is the floor division of a long count of microseconds by a day, which is at most
+   * 107 million days either way, twenty times inside int32, so no shift of seven days leaves it.
+   */
+  private static Optional<VarkaVectorIR> nextDayOperand(
+      Expression child,
+      Expression calendar,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    Optional<VarkaVectorIR> day = VarkaNodeCompiler.compileNode(child, inputs, literals, sink);
+    return isNtzDate(child)
+        ? day : day.flatMap(v -> admitNextDayOperand(v, calendar, literals, sink));
   }
 
   /**
@@ -1090,8 +1155,7 @@ final class VarkaChronoCompiler {
         yield date.map(v -> new VarkaVectorIR.TruncDate(v, l.level()));
       }
       case ToWeek w -> {
-        Optional<VarkaVectorIR> date = VarkaNodeCompiler.compileNode(
-            n.date(), inputs, literals, sink);
+        Optional<VarkaVectorIR> date = nextDayOperand(n.date(), n, inputs, literals, sink);
         if (date.isEmpty()) {
           yield date;
         }
@@ -1100,7 +1164,8 @@ final class VarkaChronoCompiler {
         // foldWeekday uses, so the constant is the definition's, not a retyped 3.
         LiteralSlot monday = VarkaNodeCompiler.intSlot(
             DateTimeUtils.getDayOfWeekFromString(UTF8String.fromString("MONDAY")) - 1, literals);
-        yield Optional.of(new VarkaVectorIR.NextDay(new SubDays(date.get(), week), monday));
+        yield Optional.of(
+            new VarkaVectorIR.NextDay(new SubDays(date.get(), week), monday));
       }
     };
   }

@@ -21,12 +21,17 @@ import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
 
 import org.apache.spark.internal.Logging
-import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeSeq, BindReferences, Expression, NamedExpression}
-import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler
+import org.apache.spark.internal.LogKeys.{DESCRIPTION, REASON}
+import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeSeq, BindReferences, Expression, Literal, NamedExpression}
+import org.apache.spark.sql.catalyst.expressions.aggregate.{AggregateExpression, Count, Partial}
+import org.apache.spark.sql.catalyst.expressions.codegen.{PartialVarkaProjection, VarkaExpressionCompiler,
+  VarkaOutputSpec}
 import org.apache.spark.sql.catalyst.rules.Rule
 import org.apache.spark.sql.execution.adaptive.{QueryStageExec, TableCacheQueryStageExec}
+import org.apache.spark.sql.execution.aggregate.BaseAggregateExec
 import org.apache.spark.sql.execution.columnar.{ArrowCachedBatchSerializer, InMemoryTableScanExec}
 import org.apache.spark.sql.internal.SQLConf
+import org.apache.spark.sql.types.LongType
 import org.apache.spark.sql.vectorized.ArrowColumnVector
 
 /**
@@ -46,6 +51,9 @@ import org.apache.spark.sql.vectorized.ArrowColumnVector
  * per conjunct: the compilable conjuncts of the `AND` spine fuse into the mask kernel and the
  * rest stay in a row `FilterExec` above the Varka node - see [[rewriteFilter]].
  *
+ * An ungrouped `count(*)` over a row filter node becomes a [[VarkaFilterCountExec]] when
+ * `spark.sql.codegen.varka.fusedCount.enabled` is set.
+ *
  * The rewrite happens in two stages, on either side of the transition insertion that
  * [[ApplyColumnarRulesAndInsertTransitions]] does between them, because which of the two Varka
  * nodes belongs in the plan depends on what the consumer above the projection wants:
@@ -59,6 +67,11 @@ import org.apache.spark.sql.vectorized.ArrowColumnVector
  *    to rows in one node. That is the plan a row consumer got before this two-stage split existed,
  *    unchanged.
  *
+ * A projection that fuses in part and whose residual entries outnumber and outweigh its fused
+ * ones ([[VarkaPartialDecline]]) gets no Varka node under any consumer: the pre stage leaves it
+ * to Spark, where the transition rule gives it rows as it would without Varka, and the post
+ * stage leaves one it meets as it is.
+ *
  * The post stage also still matches a plain projection over a to-row transition, for a projection
  * the pre stage did not see - another columnar rule may have introduced it, and post rules run in
  * reverse rule order, so this rule sees the plan before rules listed after it in that stage.
@@ -70,11 +83,19 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
       plan.transformUp {
         case project @ ProjectExec(projectList, child)
             if isVarkaEligible(projectList, child.output) =>
-          if (child.supportsColumnar) {
-            VarkaProjectExec(projectList, child)
-          } else {
+          if (!child.supportsColumnar) {
             leftToSpark("projection", child)
             project
+          } else {
+            // A residual-heavy partial projection is left to Spark under every consumer
+            // (`VarkaPartialDecline`); the consumer is not known yet, so this decides for all.
+            val session = VarkaSessionEmit.of(SQLConf.get)
+            if (partialDecline(compilePartial(projectList, child.output, session), projectList,
+                session).isDefined) {
+              project
+            } else {
+              VarkaProjectExec(projectList, child)
+            }
           }
         // A projection that only narrows a Varka filter's output. It fuses nothing, so the
         // arm above declines it, and the node that performs it decides where the plan's row
@@ -106,18 +127,25 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
             if isForwardedNarrowing(projectList, filter.output) =>
           VarkaFilterColumnarToRowExec(filter.condition, filter.child, Some(projectList),
             filter.wholeCondition, filter.sessionEmit)
-        case ColumnarToRowExec(varka: VarkaProjectExec) =>
-          VarkaColumnarToRowExec(varka.projectList, varka.child, varka.sessionEmit)
+        // The pre stage asked `VarkaPartialDecline` before it built this node; `projectionToRows`
+        // asks again, for a node built elsewhere, and gives a declined one Spark's projection
+        // over its child's rows.
+        case ColumnarToRowExec(varka: VarkaProjectExec) => projectionToRows(varka)
         case ColumnarToRowExec(varka: VarkaFilterExec) =>
           VarkaFilterColumnarToRowExec(varka.condition, varka.child,
             wholeCondition = varka.wholeCondition, sessionEmit = varka.sessionEmit)
+        // The same decline guards this arm, which a declined projection reaches as
+        // `ProjectExec(ColumnarToRowExec(child))` or over its columnar child: it stays the
+        // projection.
         case project @ ProjectExec(projectList, child)
             if isVarkaEligible(projectList, child.output) =>
           val columnarChild = child match {
             case ColumnarToRowExec(inner) => inner
             case other => other
           }
-          if (columnarChild.supportsColumnar) {
+          val session = VarkaSessionEmit.of(SQLConf.get)
+          if (columnarChild.supportsColumnar && partialDecline(
+              compilePartial(projectList, child.output, session), projectList, session).isEmpty) {
             VarkaColumnarToRowExec(projectList, columnarChild)
           } else {
             project
@@ -146,6 +174,17 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
           } else {
             filter
           }
+        // An ungrouped count(*) straight over a fused filter: the partial aggregate would only
+        // count the rows the filter converts for it, and the filter's kernel has the count
+        // already, as its selection bitmap's set bits. See `VarkaFilterCountExec`.
+        case agg: BaseAggregateExec
+            if SQLConf.get.varkaFusedCountEnabled && isPartialCountStar(agg) =>
+          countedFilter(agg.child) match {
+            case Some(filter) =>
+              VarkaFilterCountExec(filter.condition, agg.resultExpressions, filter.child,
+                Partial, filter.wholeCondition, filter.sessionEmit)
+            case None => agg
+          }
       }
     } else {
       plan
@@ -159,7 +198,8 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
    * whether it would fuse is known only by compiling it, which a log line does not justify.
    */
   private def leftToSpark(what: String, child: SparkPlan): Unit = notColumnarReason(child) match {
-    case Some(reason) => logInfo(s"Varka left a $what to Spark: $reason")
+    case Some(reason) =>
+      logInfo(log"Varka left a ${MDC(DESCRIPTION, what)} to Spark: ${MDC(REASON, reason)}")
     case None => logDebug(s"Varka left a $what to Spark: its input ${child.nodeName} does not " +
       "produce columnar batches")
   }
@@ -223,11 +263,77 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
   // The compiler is the single eligibility oracle: a projection is fused exactly when
   // at least one entry compiles to the vector IR - nested chains, shared subtrees and
   // predication included - with bare columns forwarded and the rest evaluated per row.
+  // A projection whose kernel would compute apart two expressions Spark's subexpression
+  // elimination gives one value is left to Spark ([[VarkaSharedOrderDecline]]).
   private def isVarkaEligible(
-      projectList: Seq[NamedExpression], childOutput: Seq[Attribute]): Boolean = {
-    val session = VarkaSessionEmit.of(SQLConf.get)
+      projectList: Seq[NamedExpression], childOutput: Seq[Attribute]): Boolean =
+    compilePartial(projectList, childOutput, VarkaSessionEmit.of(SQLConf.get)).exists {
+      partial =>
+        val fused = partial.specs.asScala.map {
+          case _: VarkaOutputSpec.FusedOutput | _: VarkaOutputSpec.KernelOutput => true
+          case _ => false
+        }
+        val reason = VarkaSharedOrderDecline.reason(projectList.map(e => e: Expression).asJava,
+          fused.map(b => b: java.lang.Boolean).asJava, SQLConf.get.subexpressionEliminationEnabled)
+        reason.ifPresent(why => logDebug(s"Varka leaves the projection " +
+          s"${projectList.map(_.sql).mkString(", ")} to Spark: it $why"))
+        reason.isEmpty
+    }
+
+  private def compilePartial(
+      projectList: Seq[NamedExpression],
+      childOutput: Seq[Attribute],
+      session: VarkaSessionEmit): Option[PartialVarkaProjection] =
     VarkaExpressionCompiler.compilePartial(projectList, childOutput,
-      VarkaColumnarToRowExec.emitOptions(session), session.admission).isPresent
+      VarkaColumnarToRowExec.emitOptions(session), session.admission).toScala
+
+  /**
+   * A Varka projection under a row consumer, one the pre stage did not build: Spark's projection
+   * when the rule declines it, else its row node. A declined projection's own child may be a
+   * Varka projection, which the transition rule never wrapped, so [[declinedChild]] asks again
+   * there.
+   */
+  private def projectionToRows(varka: VarkaProjectExec): SparkPlan =
+    partialDecline(varka.classification.toScala, varka.projectList, varka.sessionEmit) match {
+      case Some(_) => ProjectExec(varka.projectList, declinedChild(varka.child))
+      case None => VarkaColumnarToRowExec(varka.projectList, varka.child, varka.sessionEmit)
+    }
+
+  /**
+   * The rows a declined projection reads from `child`, its Varka node's columnar child, as the
+   * transition rule would have given them to a row projection: a source that also produces rows
+   * gives them itself, as it does for the session without Varka (an Arrow-cached scan, read as
+   * rows); a Varka filter becomes its to-row node, which reads the selection bitmap without
+   * compacting, as the arm for a filter under a transition builds it; any other columnar child
+   * gets a to-row transition. `transformUp` does not revisit what an arm returns, so the filter's
+   * node is built here rather than left to that arm.
+   */
+  private def declinedChild(child: SparkPlan): SparkPlan = child match {
+    // A nested Varka projection is under a row consumer too, so it is asked the same question.
+    case inner: VarkaProjectExec => projectionToRows(inner)
+    case filter: VarkaFilterExec =>
+      VarkaFilterColumnarToRowExec(filter.condition, filter.child,
+        wholeCondition = filter.wholeCondition, sessionEmit = filter.sessionEmit)
+    case rows if rows.supportsRowBased => rows
+    case batches => ColumnarToRowExec(batches)
+  }
+
+  /**
+   * Why a projection, classified as `partial`, is left whole to Spark under every consumer, or
+   * None when it keeps its kernel ([[VarkaPartialDecline]]). The reason is logged at DEBUG, as a
+   * filter left to Spark is: the plan holds no Varka node to show it in `EXPLAIN`.
+   */
+  private def partialDecline(
+      partial: Option[PartialVarkaProjection],
+      projectList: Seq[NamedExpression],
+      session: VarkaSessionEmit): Option[String] = {
+    val reason = partial.flatMap { p =>
+      VarkaPartialDecline.reason(p, projectList.asJava,
+        VarkaColumnarToRowExec.emitOptions(session)).toScala
+    }
+    reason.foreach(why => logDebug(s"Varka leaves the projection " +
+      s"${projectList.map(_.sql).mkString(", ")} to Spark: it $why"))
+    reason
   }
 
   /**
@@ -255,6 +361,37 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
       case _ => false
     }
   }
+
+  /**
+   * Whether `agg` is the partial phase of one ungrouped `count(*)` and nothing else: no grouping,
+   * no `DISTINCT`, no `FILTER` clause, no second aggregate, not streaming. The literal under
+   * `Count` is what the analyzer makes of `*`, and of `count(1)`; a `count(NULL)` counts nothing
+   * and a `count(col)` skips the column's nulls, so neither is the number of rows.
+   */
+  private def isPartialCountStar(agg: BaseAggregateExec): Boolean =
+    !agg.isStreaming && agg.groupingExpressions.isEmpty &&
+      agg.requiredChildDistributionExpressions.isEmpty &&
+      agg.initialInputBufferOffset == 0 &&
+      (agg.aggregateExpressions match {
+        case Seq(AggregateExpression(
+            Count(Seq(Literal(value, _))), Partial, false, None, _)) =>
+          value != null && agg.resultExpressions.size == 1 &&
+            agg.resultExpressions.head.dataType == LongType
+        case _ => false
+      })
+
+  /**
+   * The row filter node whose selected rows `child` hands an aggregate unchanged: the node
+   * itself, or the node under the empty projection Spark plans between a filter and an
+   * aggregate that reads no column. A projection with entries may compute, and may raise, so it
+   * is not looked through.
+   */
+  private def countedFilter(child: SparkPlan): Option[VarkaFilterColumnarToRowExec] =
+    child match {
+      case filter: VarkaFilterColumnarToRowExec => Some(filter)
+      case ProjectExec(Seq(), filter: VarkaFilterColumnarToRowExec) => Some(filter)
+      case _ => None
+    }
 
   /**
    * Whether the child can actually feed the mask kernel Arrow batches, as far as the plan can
@@ -287,7 +424,8 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
    * (VARKA-541): where the node's per-row fallback would evaluate a raising subexpression ahead
    * of the conjuncts Spark evaluates first (`VarkaFilterExecBase.fallbackHoistsIntoAnAnd`), or
    * where the residual filter would not eliminate a subexpression Spark's filter eliminates
-   * ([[residualMissesElimination]]).
+   * ([[residualMissesElimination]]). None also where the kernel would compute apart two
+   * floating expressions Spark's filter gives one value ([[VarkaSharedOrderDecline]], VARKA-341).
    */
   private def rewriteFilter(
       condition: Expression,
@@ -298,21 +436,37 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
     val compiled = VarkaExpressionCompiler.compilePredicate(condition, child.output,
       VarkaColumnarToRowExec.emitOptions(session), session.admission)
     compiled.toScala.flatMap { predicate =>
+      val fused = predicate.fusedConjuncts.asScala.toSeq
       val residuals = predicate.residualConjuncts.asScala.toSeq
       val residual = residuals.reduceLeftOption(And(_, _))
-      // With residual conjuncts split off, a batch the kernel cannot serve is refiltered with
-      // the whole condition, in Spark's order (see VarkaFilterExecBase).
-      val varka = mkVarka(predicate.fusedConjuncts.asScala.reduceLeft(And(_, _)), child,
-        residual.map(_ => condition))
+      val fusedFold = fused.reduceLeft(And(_, _))
+      // A batch the kernel cannot serve is refiltered with the filter's own condition, in
+      // Spark's order (see VarkaFilterExecBase), wherever the fused conjuncts' left fold is not
+      // that condition: with residual conjuncts split off, or where the condition's AND tree is
+      // not its own left fold. Spark's uncompiled predicate keeps an AND of the tree that is a
+      // common subexpression as one conjunct (SPARK-61197), which the fold does not have
+      // (VARKA-608). The test is structural: `semanticEquals` would equate every AND tree with
+      // its fold, since `And.canonicalized` gathers and sorts the whole spine.
+      val whole = if (residual.isDefined || fusedFold != condition) Some(condition) else None
+      val varka = mkVarka(fusedFold, child, whole)
       val hoists = varka.fallbackHoistsIntoAnAnd
       val missesElimination = residual.exists { r =>
         varka.compiledBySpark && residualMissesElimination(condition, child, residuals, r, varka)
       }
-      if (hoists || missesElimination) {
+      // Whether Spark's filter eliminates common subexpressions here. The node asks it of a
+      // `FilterExec` of `whole.getOrElse(fusedFold)`, which is `condition` either way: `whole` is
+      // None only where the fold is structurally `condition`.
+      val sparkEliminates = varka.fallbackEliminatesSubexpressions
+      val sharesOrder = VarkaSharedOrderDecline.reason((fused ++ residuals).asJava,
+        (fused.map(_ => true) ++ residuals.map(_ => false)).map(b => b: java.lang.Boolean).asJava,
+        sparkEliminates).toScala
+      if (hoists || missesElimination || sharesOrder.isDefined) {
         logDebug(s"Varka leaves the filter $condition to Spark: " + (if (hoists) {
           "its fallback would evaluate a common AND's subexpressions before its first operand"
-        } else {
+        } else if (missesElimination) {
           "its residual filter would skip Spark's subexpression elimination"
+        } else {
+          s"it ${sharesOrder.get}"
         }))
         None
       } else {

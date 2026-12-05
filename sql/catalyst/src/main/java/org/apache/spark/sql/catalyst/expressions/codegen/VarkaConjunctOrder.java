@@ -184,11 +184,11 @@ public final class VarkaConjunctOrder {
         changed |= demoteNullableAhead(order, conjuncts, childOutput, raises, isFused, late);
       }
       if (!changed) {
-        boolean byCodegen =
-            demoteNullCheckMovers(conjuncts, childOutput, false, raises, isFused, late);
-        boolean byLegacy =
-            demoteNullCheckMovers(conjuncts, childOutput, true, raises, isFused, late);
-        changed = byCodegen || byLegacy;
+        // One order at a time: a demotion here turns a conjunct into a residual one that can
+        // raise, and the rounds above must demote the fused conjuncts behind it before the other
+        // order reads the split, or it sees a state that no order rule has settled.
+        changed = demoteNullCheckMovers(conjuncts, childOutput, false, raises, isFused, late)
+            || demoteNullCheckMovers(conjuncts, childOutput, true, raises, isFused, late);
       }
     }
     return late;
@@ -328,10 +328,12 @@ public final class VarkaConjunctOrder {
       List<Step> onSpark = before(full, r);
       List<Step> onVarka = new ArrayList<>(fusedSteps);
       onVarka.addAll(before(residualOrder, r));
-      for (List<List<Step>> sides : List.of(List.of(onSpark, onVarka),
-          List.of(onVarka, onSpark))) {
-        for (Step step : sides.get(0)) {
-          if (holds(sides.get(1), step)) {
+      // Side 0 reads Spark's steps against Varka's, side 1 Varka's against Spark's.
+      for (int side = 0; side < 2; side++) {
+        List<Step> from = side == 0 ? onSpark : onVarka;
+        List<Step> other = side == 0 ? onVarka : onSpark;
+        for (Step step : from) {
+          if (holds(other, step)) {
             continue;
           }
           Expression tested = nullTestOf(step, conjuncts);
@@ -339,13 +341,18 @@ public final class VarkaConjunctOrder {
             unexplained = true;
             continue;
           }
-          if (dropsNullsOf(sides.get(1), tested, conjuncts)) {
+          if (dropsNullsOf(other, tested, conjuncts)) {
             continue;
           }
+          // A null test Spark runs before r is pulled there by the conjunct it is placed just
+          // before: one that reads its column, or, after a NULL conjunct, one that may raise and
+          // so takes the null tests written before it along (precedingNotNullChecks). The second
+          // puller need not read the column at all.
+          int placedBefore = side == 0 ? placedBefore(full, step, conjuncts) : -1;
           boolean demoted = false;
           for (int f = 0; f < conjuncts.size(); f++) {
             if (isFused[f] && nullTested(conjuncts.get(f)) == null
-                && pulls(conjuncts.get(f), tested)) {
+                && (f == placedBefore || pulls(conjuncts.get(f), tested))) {
               isFused[f] = false;
               late.putIfAbsent(f, "it decides whether Spark tests " + tested.sql()
                   + " for null before " + conjuncts.get(r).sql() + ", which can raise an error; "
@@ -359,9 +366,11 @@ public final class VarkaConjunctOrder {
       }
     }
     if (unexplained && !changed) {
-      // Unreachable while codegenOrder ports Spark's algorithm: the two sides can differ only in
-      // null tests, and the fused conjuncts that pull one are what moves it. Should the port
-      // drift, nothing stays fused, under a reason no suite takes for a composition decline.
+      // Reached only when a difference has no puller the search above knows. With the split
+      // settled by the rounds above, as every call here is, the two sides differ only in null
+      // tests, and a fused conjunct that pulls one is what moves it; a placement of codegen's
+      // that the search misses, or a drifted port, ends here. Nothing then stays fused, under a
+      // reason no suite takes for a composition decline, so a fuzzer that meets it fails.
       for (int f = 0; f < conjuncts.size(); f++) {
         if (isFused[f]) {
           isFused[f] = false;
@@ -384,6 +393,22 @@ public final class VarkaConjunctOrder {
       steps.add(step);
     }
     return steps;
+  }
+
+  /**
+   * The conjunct that {@code order}, a codegen order, places {@code step} for: the first conjunct
+   * after it that is not a null test codegen moves, or -1 when none follows. Codegen places each
+   * null test and null check in a run of them just before the conjunct that pulled them, and the
+   * ones nothing pulled after the last conjunct.
+   */
+  private static int placedBefore(List<Step> order, Step step, List<Expression> conjuncts) {
+    int at = order.indexOf(step);
+    for (int k = at + 1; at >= 0 && k < order.size(); k++) {
+      if (order.get(k) instanceof Conjunct(int index) && nullTested(conjuncts.get(index)) == null) {
+        return index;
+      }
+    }
+    return -1;
   }
 
   /** Whether {@code steps} holds {@code step}: the same conjunct, or a check of the same column. */

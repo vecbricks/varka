@@ -734,7 +734,10 @@ final class VarkaVectorTemplateWarmup {
             + a.and(1L).lane(0) + a.mul(4L).lane(0) + a.or(4L).lane(0)
             + a.lanewise(VectorOperators.NEG, m).lane(0) + a.add(1L, m).lane(0)
             + a.lanewise(VectorOperators.BIT_COUNT).lane(0) + masks(s, m, tail, acc)
-            + longWordMask(s, acc);
+            + longWordMask(s, acc)
+            // A BIGINT conversion to FLOAT below level 3 (VARKA-343 343b1): the rounding to
+            // odd's scalar subtractions, and the windowed form's OR over the lanes.
+            + a.sub(4L).lane(0) + a.reduceLanes(VectorOperators.OR);
         a.intoMemorySegment(seg, 128, ByteOrder.LITTLE_ENDIAN);
         a.intoMemorySegment(seg, 256, ByteOrder.LITTLE_ENDIAN, tail);
         acc += LongVector.fromMemorySegment(s, seg, 128, ByteOrder.LITTLE_ENDIAN).lane(0)
@@ -803,11 +806,12 @@ final class VarkaVectorTemplateWarmup {
         for (Comparison op : FLOATING_COMPARISONS) {
           acc += x.compare(op, y).toLong();
         }
-        // The floating arithmetic's own calls (VARKA-342): abs, the square root and the
-        // division's zero test against a scalar, beside the operators above.
+        // The floating arithmetic's own calls (VARKA-342): abs, the square root, the fused
+        // multiply-add and the division's zero test against a scalar, beside the operators
+        // above.
         acc += (long) (x.lanewise(VectorOperators.ABS).lane(0)
-            + x.lanewise(VectorOperators.SQRT).lane(0)) + y.compare(VectorOperators.EQ, 0.0)
-            .toLong();
+            + x.lanewise(VectorOperators.SQRT).lane(0) + x.fma(y, x).lane(0))
+            + y.compare(VectorOperators.EQ, 0.0).toLong();
         // The rounding's calls (VARKA-344): the compare against the scalar 2^52, and the sign
         // bit taken from one lane view and or-ed into another.
         acc += x.compare(VectorOperators.LT, 0x1.0p52).toLong()
@@ -845,14 +849,18 @@ final class VarkaVectorTemplateWarmup {
           acc += x.compare(op, y).toLong();
         }
         // The floating arithmetic at the FLOAT lane (VARKA-342): the three operators,
-        // negation and abs.
+        // negation, abs and the fused multiply-add.
         acc += (long) (x.add(y).lane(0) + x.sub(y).lane(0) + x.mul(y).lane(0)
-            + x.lanewise(VectorOperators.NEG).lane(0) + x.lanewise(VectorOperators.ABS).lane(0));
+            + x.lanewise(VectorOperators.NEG).lane(0) + x.lanewise(VectorOperators.ABS).lane(0)
+            + x.fma(y, x).lane(0));
         // The canonicalisation's calls (VARKA-337): the add of a scalar zero and the blend of
         // the scalar NaN under the NaN test; the double block above has both forms already.
         acc += (long) x.add(0.0f).blend(Float.NaN, x.test(VectorOperators.IS_NAN)).lane(0);
         // A hash reads a canonical float's bits as ints.
         acc += x.viewAsIntegralLanes().lane(0);
+        // A BIGINT conversion to FLOAT below level 3 in its scalar form (VARKA-343 343b1): the
+        // float vector built one lane at a time.
+        acc += (long) FloatVector.zero(s).withLane(1, 3.0f).lane(1);
       }
       return acc;
     }
@@ -896,6 +904,8 @@ final class VarkaVectorTemplateWarmup {
         VectorMask<Byte> inRange = sum.compare(VectorOperators.EQ, satAdd);
         acc += a.blend(b, m).lane(0) + a.min(b).lane(0) + a.max(b).lane(0) + widened.lane(0)
             + ByteVector.broadcast(s, (byte) 5).lane(0)
+            // The epilogue's narrow rows one at a time (VARKA-550): zero, withLane, lane.
+            + ByteVector.zero(s).withLane(1, (byte) 3).lane(1)
             + m.not().toLong() + m.or(tail).toLong()
             + a.or(b).lane(0)
             + sum.lane(0) + a.sub(b).lane(0) + a.mul(b).lane(0)
@@ -931,6 +941,8 @@ final class VarkaVectorTemplateWarmup {
         VectorMask<Short> inRange = sum.compare(VectorOperators.EQ, satAdd);
         acc += a.blend(b, m).lane(0) + a.min(b).lane(0) + a.max(b).lane(0) + widened.lane(0)
             + ShortVector.broadcast(s, (short) 5).lane(0)
+            // The epilogue's narrow rows one at a time (VARKA-550): zero, withLane, lane.
+            + ShortVector.zero(s).withLane(1, (short) 3).lane(1)
             + m.not().toLong() + m.or(tail).toLong()
             + a.or(b).lane(0)
             + sum.lane(0) + a.sub(b).lane(0) + a.mul(b).lane(0)
@@ -1005,7 +1017,8 @@ final class VarkaVectorTemplateWarmup {
      * reaches. The combined narrow store ({@code narrowGroupStore=COMBINED}, VARKA-603) runs at
      * this species too: each group's {@code I2B} at its own block, the negative part
      * {@code -part}, which the JDK takes by a slice rather than part 0's plain convert, the
-     * parts OR-ed into one vector and that stored whole.
+     * parts OR-ed into one vector and that stored whole. The epilogue's narrow rows one at a time
+     * (VARKA-550) call {@code withLane} here as well.
      */
     private static long widenedBytes(VectorSpecies<Byte> w, VectorSpecies<Integer> is,
         MemorySegment seg) {
@@ -1022,6 +1035,10 @@ final class VarkaVectorTemplateWarmup {
         acc += a.blend(b, m).lane(0) + a.lanewise(VectorOperators.SADD, b).lane(0)
             + a.lanewise(VectorOperators.NEG).lane(0) + a.lanewise(VectorOperators.ABS).lane(0)
             + a.compare(VectorOperators.GT, (byte) 0).toLong()
+            // withLane, which the epilogue's narrow rows one at a time call (VARKA-550). The
+            // reach check counts each narrow call at the preferred and the widened species, and
+            // a lane override bakes a byte kernel at this one.
+            + a.withLane(1, (byte) 3).lane(1)
             + m.and(tail).toLong() + m.or(tail).toLong() + m.not().toLong()
             // A word mask's element select and bit test at this species, on the loaded vector
             // rather than a word broadcast as longs, which would add a long species of this shape.
@@ -1061,6 +1078,8 @@ final class VarkaVectorTemplateWarmup {
         acc += a.blend(b, m).lane(0) + a.lanewise(VectorOperators.SADD, b).lane(0)
             + a.lanewise(VectorOperators.NEG).lane(0) + a.lanewise(VectorOperators.ABS).lane(0)
             + a.compare(VectorOperators.GT, (short) 0).toLong()
+            // withLane, as in widenedBytes: the reach check's two species and lane overrides.
+            + a.withLane(1, (short) 3).lane(1)
             + m.and(tail).toLong() + m.or(tail).toLong() + m.not().toLong()
             // A word mask's element select and bit test at this species, on the loaded vector
             // rather than a word broadcast as longs, which would add a long species of this shape.

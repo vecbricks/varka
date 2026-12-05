@@ -65,10 +65,11 @@ class VarkaMatrixSuite extends SparkFunSuite with VarkaTestWatchdog {
     // one of them the defaults' (VarkaEmittedBytesSuite holds the bytes to that); and level 3
     // left out though it admits the BIGINT conversions the defaults' unknown level declines.
     // useAVX=2 runs again under each kept arm of the AVX2 conversions, the one level where
-    // wideConversionForm and roundToOddByShifts are read.
+    // wideConversionForm, roundToOddByShifts and narrowConversionForm are read.
     val levels = VarkaMatrix.configurations.filter(_.startsWith("useAVX="))
     assert(levels === Seq("useAVX=2", "useAVX=3", "useAVX=2,wideConversionForm=SPLIT",
-      "useAVX=2,wideConversionForm=MAGIC", "useAVX=2,roundToOddByShifts=true"))
+      "useAVX=2,wideConversionForm=MAGIC", "useAVX=2,roundToOddByShifts=true",
+      "useAVX=2,narrowConversionForm=WINDOWED", "useAVX=2,narrowConversionForm=SCALAR"))
     val configs = VarkaMatrix.configurations
     assert(configs.distinct === configs)
     assert(configs.map(VarkaMatrix.parse).map(VarkaMatrixRuns.emissionKey).distinct.size ===
@@ -136,6 +137,24 @@ class VarkaMatrixSuite extends SparkFunSuite with VarkaTestWatchdog {
     run("groupBudget=8")(())
   }
 
+  test("a draws entry cancels a failure and lets a pass pass, where a fails entry goes stale") {
+    val test = "random compositions agree with the row engine (seed 1, 2 of them)"
+    def run(kind: Kind)(body: => Unit): Unit =
+      VarkaMatrix.around(Seq(Skip("cse=false", "S", "t", kind, "a drawn overflow wraps")),
+        "cse=false", None, "S", "t")(body)
+
+    run(Kind.DRAWS)(())
+    val cancelled = intercept[TestCanceledException](run(Kind.DRAWS)(throw new AssertionError))
+    assert(cancelled.getMessage.contains("a drawn overflow wraps"))
+    val stale = intercept[TestFailedException](run(Kind.FAILS)(()))
+    assert(stale.getMessage.contains("stale entry"))
+    assert(VarkaMatrix.parseSkips("c\tS\tt\tdraws\tr\n").head.kind === Kind.DRAWS)
+    // The kind is for the tests that draw from a seed, which the lint holds a line to.
+    assert(VarkaMatrixRuns.isSeeded("VarkaSparkFuzzSuite", test))
+    assert(!VarkaMatrixRuns.isSeeded("VarkaSparkFuzzSuite", "a reproducer parses back"))
+    assert(!VarkaMatrixRuns.isSeeded("VarkaMatrixSuite", test))
+  }
+
   test("a test listed under the JVM's platform is expected to fail there (VARKA-505)") {
     val entries = Seq(Skip("isa=w128", "S", "t", Kind.FAILS, "no byte load"))
     // A platform JVM is a defaults JVM (empty configuration) that names its platform.
@@ -167,6 +186,10 @@ class VarkaMatrixSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(VarkaMatrixRuns.changesC2("narrowHalfSpecies=true"))
     assert(!VarkaMatrixRuns.changesC2("narrowGroupStore=COMBINED"))
     assert(VarkaMatrixRuns.changesC2("lanesOverride=4,narrowGroupStore=COMBINED"))
+    assert(VarkaMatrixRuns.changesC2("uncountedMainLoop=true"))
+    assert(VarkaMatrixRuns.changesC2("mathPortSinh=true"))
+    assert(VarkaMatrixRuns.changesC2("mathPortCosh=true"))
+    assert(VarkaMatrixRuns.changesC2("mathPortTanh=true"))
     assert(VarkaMatrixRuns.changesC2("cse=false,lanesOverride=16"))
     assert(!VarkaMatrixRuns.changesC2("cse=false"))
     assert(!VarkaMatrixRuns.changesC2(

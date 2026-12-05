@@ -17,6 +17,7 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -671,10 +672,13 @@ final class VarkaConditionCompiler {
           new VarkaVectorIR.WidenLane(c.right())));
       case VarkaVectorIR.NullSafeEqual c -> Optional.of(new VarkaVectorIR.NullSafeEqual(
           new VarkaVectorIR.WidenLane(c.left()), new VarkaVectorIR.WidenLane(c.right())));
-      // Over a condition the test lifts with it; over a column it reads the column widened.
+      // Over a condition the test lifts with it; over a column it reads the column widened,
+      // once: a test the int lift already widened (onIntLane) reads the column, not the
+      // widening, so the kernel holds no int node for it (VARKA-619).
       case VarkaVectorIR.IsNotNull n -> n.child() instanceof Cond c
           ? onLongLane(c, memo).map(l -> (Cond) new VarkaVectorIR.IsNotNull(l))
-          : Optional.of(new VarkaVectorIR.IsNotNull(new VarkaVectorIR.WidenLane(n.child())));
+          : Optional.of(new VarkaVectorIR.IsNotNull(
+              new VarkaVectorIR.WidenLane(VarkaVectorIR.unwidened(n.child()))));
       case VarkaVectorIR.And a -> onLongLane(a.left(), memo).flatMap(l ->
           onLongLane(a.right(), memo).map(r -> (Cond) new VarkaVectorIR.And(l, r)));
       case VarkaVectorIR.Or o -> onLongLane(o.left(), memo).flatMap(l ->
@@ -707,8 +711,9 @@ final class VarkaConditionCompiler {
    * Folds the fused conjuncts back into one root, <b>balanced</b> like {@link #orFold} and for
    * the same reason: Kleene AND is associative, so the shape is a canonicalization, and a left
    * fold would grow the chain depth by one per conjunct - a WHERE of 16 fusible conjuncts would
-   * trip {@code MAX_CHAIN_DEPTH} (the cap of a tree not of the int lane alone) for no semantic
-   * reason, where the balanced fold stays logarithmic.
+   * trip {@code MAX_CHAIN_DEPTH} (the cap of a tree whose lane has no deeper one,
+   * {@code VarkaEmitBudget.chainDepthCap}) for no semantic reason, where the balanced fold stays
+   * logarithmic.
    */
   static Cond andFold(List<Cond> conds) {
     return balancedFold(new ArrayList<>(conds), VarkaVectorIR.And::new);
@@ -896,6 +901,12 @@ final class VarkaConditionCompiler {
     if (cast != null) {
       return VarkaNodeCompiler.inFamily(VarkaFamily.INTEGRAL_CAST, cast, expr, sink);
     }
+    // A decimal cast to BOOLEAN is the decimal cast family's (VARKA-350).
+    Supplier<Optional<Cond>> decimalCast = VarkaDecimalCastCompiler.condArm(expr, inputs,
+        literals, sink);
+    if (decimalCast != null) {
+      return VarkaNodeCompiler.inFamily(VarkaFamily.DECIMAL_CAST, decimalCast, expr, sink);
+    }
     Supplier<Optional<Cond>> arm;
     try {
       arm = condArm(expr, inputs, literals, sink);
@@ -1032,8 +1043,9 @@ final class VarkaConditionCompiler {
    * The arm of an {@code IN} over {@code value}, or {@code null} for one it leaves unclaimed: the
    * registry has to read the value's literals, which {@link VarkaTypes.Info#laneBits} does for
    * every type whose admission is a lane of its own. A decimal's literal is read instead at the
-   * value's scale ({@link #compileDecimalIn}, VARKA-348): every decimal is claimed, so that one
-   * whose common type passes 18 digits declines through the decimal compiler, naming its row.
+   * value's scale ({@link #compileDecimalIn}, VARKA-348): every decimal is claimed: one
+   * whose common type passes 18 digits is read over two words ({@link #compileWideDecimalIn}),
+   * a rescale into it included, which the decimal compiler builds as a pair's.
    * The type is looked up once, here, and the arm reads its elements against the entry it found.
    */
   private static @Nullable Supplier<Optional<Cond>> inArm(
@@ -1062,15 +1074,16 @@ final class VarkaConditionCompiler {
   }
 
   /**
-   * A decimal {@code IN}: the value through {@link VarkaDecimalCompiler#value}, first, so that a
-   * type past the long lane declines with that compiler's reason (rows 359 and 360) before an
+   * A decimal {@code IN}: a type past the long lane goes to {@link #compileWideDecimalIn}; the
+   * value of a narrower one through {@link VarkaDecimalCompiler#value}, first, so that a rescale
+   * it cannot take declines with that compiler's reason before an
    * element is read, and each element as its unscaled long at the value's scale. Type coercion
    * gives the value and every element of an {@code In} one type, a column of the smaller scale
    * sitting under its rescale, so each {@code In} element is held exactly. An {@code InSet}'s
    * raw {@code Decimal}s compare with Spark's {@code Decimal} equality, by value, so one that no
    * value of the type can equal - more digits of scale than the type's, or past its precision -
    * is dropped, as false on every row, never as unknown; a list that drops to nothing declines
-   * as an empty one.
+   * as an empty one. A type wider than 18 digits is {@link #compileWideDecimalIn}'s.
    */
   private static Optional<Cond> compileDecimalIn(
       Expression value,
@@ -1080,6 +1093,9 @@ final class VarkaConditionCompiler {
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
+    if (type.precision() > VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION) {
+      return compileWideDecimalIn(value, type, info, whole, inputs, literals, sink);
+    }
     sink.enterDecimal();
     try {
       Optional<VarkaVectorIR> compiled = VarkaDecimalCompiler.value(value, inputs, literals, sink)
@@ -1098,6 +1114,63 @@ final class VarkaConditionCompiler {
       sink.exitDecimal();
     }
   }
+
+  /**
+   * A decimal {@code IN} wider than 18 digits (`m8/VARKA-359.md` 2.5): the value as its two words,
+   * first, as {@link #compileDecimalIn} reads a long's, then each element as its unscaled value at
+   * the value's scale, dropped where no value of the type equals it, and the chain the balanced
+   * {@code OR} of {@code x = c} over the words, two long-table slots a literal. A null or
+   * non-constant element declines the list and an empty list declines, as for every other lane.
+   * Each leaf is three nodes where a long's is one, so the cap is half the long's,
+   * {@link #MAX_WIDE_IN}: eight values make the 31 op nodes {@code MAX_IN_LITERALS} was sized to.
+   */
+  private static Optional<Cond> compileWideDecimalIn(
+      Expression value,
+      DecimalType type,
+      VarkaTypes.Info info,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    sink.enterDecimal();
+    try {
+      Optional<VarkaDecimalCompiler.Pair> compiled =
+          VarkaDecimalCompiler.wideOperand(value, inputs, literals, sink);
+      if (compiled.isEmpty()) {
+        return Optional.empty();
+      }
+      TreeSet<BigInteger> values = new TreeSet<>();
+      Iterator<Object> elements = inElements(whole, info.id()).iterator();
+      while (elements.hasNext()) {
+        Object element = elements.next();
+        if (!(element instanceof Decimal d)) {
+          sink.note("IN list has a null or non-literal element", whole);
+          return Optional.empty();
+        }
+        VarkaDecimalCompiler.wideUnscaledAt(d, type).ifPresent(values::add);
+        if (values.size() > MAX_WIDE_IN) {
+          sink.note("IN list longer than the fused cap of " + MAX_WIDE_IN + " for a decimal "
+              + "wider than " + VarkaVectorIR.DecimalColumn.MAX_LONG_PRECISION + " digits",
+              whole);
+          return Optional.empty();
+        }
+      }
+      if (values.isEmpty()) {
+        sink.note("IN list is empty", whole);
+        return Optional.empty();
+      }
+      List<Cond> leaves = new ArrayList<>();
+      for (BigInteger v : values) {
+        leaves.add(VarkaDecimalCompiler.equalsConstant(compiled.get(), v, sink));
+      }
+      return Optional.of(balancedOr(leaves));
+    } finally {
+      sink.exitDecimal();
+    }
+  }
+
+  /** The most values a wide decimal {@code IN} fuses ({@link #compileWideDecimalIn}). */
+  static final int MAX_WIDE_IN = VarkaNodeCompiler.MAX_IN_LITERALS / 2;
 
   /** An {@code In} element that is not a constant of the value's type, which declines the list. */
   private static final Object NOT_CONSTANT = new Object();

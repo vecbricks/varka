@@ -15,6 +15,7 @@ the pre-commit hook also checks. Groups below are in file order.
 
 <!-- BEGIN generated contents -->
 #### [Benchmarking method](sql/varka/skills/benchmarking.md)
+* [Start here: which file, which CPU, which threshold, and how to show a kernel got no slower](sql/varka/skills/benchmarking.md#start-here-which-file-which-cpu-which-threshold-and-how-to-show-a-kernel-got-no-slower)
 * [A benchmark that reuses `repeats` for wall-clock scaling must also scale its declared row count](sql/varka/skills/benchmarking.md#a-benchmark-that-reuses-repeats-for-wall-clock-scaling-must-also-scale-its-declared-row-count)
 * [The benchmark controls are necessary and not sufficient](sql/varka/skills/benchmarking.md#the-benchmark-controls-are-necessary-and-not-sufficient)
 * [A `--rounds` probe with no nulls compiles only half the kernel](sql/varka/skills/benchmarking.md#a---rounds-probe-with-no-nulls-compiles-only-half-the-kernel)
@@ -48,6 +49,7 @@ the pre-commit hook also checks. Groups below are in file order.
 * [After a warm-up's `RELEASED` verdict, the "once compiled" rows measure the row engine](sql/varka/skills/benchmarking.md#after-a-warm-ups-released-verdict-the-once-compiled-rows-measure-the-row-engine)
 * [Spark's codegen cache: what a compile count and a cache hit measure](sql/varka/skills/benchmarking.md#sparks-codegen-cache-what-a-compile-count-and-a-cache-hit-measure)
 * [An Arm benchmark is a dispatch of `benchmark.yml` with `runner=ubuntu-24.04-arm`](sql/varka/skills/benchmarking.md#an-arm-benchmark-is-a-dispatch-of-benchmarkyml-with-runnerubuntu-2404-arm)
+* [A probe pass whose fused control loses is not read](sql/varka/skills/benchmarking.md#a-probe-pass-whose-fused-control-loses-is-not-read)
 * [A dispatch of Varka classes only skips the TPC-DS data job](sql/varka/skills/benchmarking.md#a-dispatch-of-varka-classes-only-skips-the-tpc-ds-data-job)
 
 #### [Build and environment](sql/varka/skills/build-and-environment.md)
@@ -170,6 +172,7 @@ the pre-commit hook also checks. Groups below are in file order.
 * [A forked JVM proves its own tier, and the default JVM's expectations are not that proof](sql/varka/skills/testing-and-debugging.md#a-forked-jvm-proves-its-own-tier-and-the-default-jvms-expectations-are-not-that-proof)
 * [A compiler arm is held to Spark by the oracle, not by the reference evaluator](sql/varka/skills/testing-and-debugging.md#a-compiler-arm-is-held-to-spark-by-the-oracle-not-by-the-reference-evaluator)
 * [A platform bin runs the defaults under a fixed instruction set, so read its name before its failure](sql/varka/skills/testing-and-debugging.md#a-platform-bin-runs-the-defaults-under-a-fixed-instruction-set-so-read-its-name-before-its-failure)
+* [A check ships with a plant that it fails on](sql/varka/skills/testing-and-debugging.md#a-check-ships-with-a-plant-that-it-fails-on)
 
 #### [What C2 does with these loops](sql/varka/skills/the-jit.md)
 * [C2 Compile Latency Is the Wide-Vector-Loop Cliff (root cause, proven)](sql/varka/skills/the-jit.md#c2-compile-latency-is-the-wide-vector-loop-cliff-root-cause-proven)
@@ -177,6 +180,7 @@ the pre-commit hook also checks. Groups below are in file order.
 * [A forked JVM keeps printing after its last marker line](sql/varka/skills/the-jit.md#a-forked-jvm-keeps-printing-after-its-last-marker-line)
 * [Watching what C2 compiled, at runtime, with no flags](sql/varka/skills/the-jit.md#watching-what-c2-compiled-at-runtime-with-no-flags)
 * [A bimodal kernel is usually the register allocator, and here is how to prove it](sql/varka/skills/the-jit.md#a-bimodal-kernel-is-usually-the-register-allocator-and-here-is-how-to-prove-it)
+* [A kernel can run twice as slowly at some stack depths on AVX2, with the same code](sql/varka/skills/the-jit.md#a-kernel-can-run-twice-as-slowly-at-some-stack-depths-on-avx2-with-the-same-code)
 * [Two things share the name `uncommon_trap`, and only one of them happened](sql/varka/skills/the-jit.md#two-things-share-the-name-uncommon_trap-and-only-one-of-them-happened)
 * [Calling into an uncompilable method costs something even when it does nothing](sql/varka/skills/the-jit.md#calling-into-an-uncompilable-method-costs-something-even-when-it-does-nothing)
 * [A hand-written comparison kernel needs every fast path the real one has](sql/varka/skills/the-jit.md#a-hand-written-comparison-kernel-needs-every-fast-path-the-real-one-has)
@@ -198,6 +202,7 @@ the pre-commit hook also checks. Groups below are in file order.
 * [With the intrinsics off C2 takes twenty seconds a loop method, and an epilogue's compile 337 MB](sql/varka/skills/the-jit.md#with-the-intrinsics-off-c2-takes-twenty-seconds-a-loop-method-and-an-epilogues-compile-337-mb)
 * [With the trap limits raised, a masked loop traps thousands of times and still reads as settled](sql/varka/skills/the-jit.md#with-the-trap-limits-raised-a-masked-loop-traps-thousands-of-times-and-still-reads-as-settled)
 * [A kernel warmed after other kernels can stay allocating, and the template prewarm guards only the int lane](sql/varka/skills/the-jit.md#a-kernel-warmed-after-other-kernels-can-stay-allocating-and-the-template-prewarm-guards-only-the-int-lane)
+* [A back-edge `profile_predicate` cycle is C2's loop nest over `long` range checks](sql/varka/skills/the-jit.md#a-back-edge-profile_predicate-cycle-is-c2s-loop-nest-over-long-range-checks)
 * [Which tier served a call: the code list at the call's edges, JFR's events inside it](sql/varka/skills/the-jit.md#which-tier-served-a-call-the-code-list-at-the-calls-edges-jfrs-events-inside-it)
 * [Why a warmed kernel still allocates: C2 sums class-check traps over the whole compile](sql/varka/skills/the-jit.md#why-a-warmed-kernel-still-allocates-c2-sums-class-check-traps-over-the-whole-compile)
 * [A template warm-up run after the templates' first compile deoptimises them, and a wide kernel sums one decompile past C2's cutoff](sql/varka/skills/the-jit.md#a-template-warm-up-run-after-the-templates-first-compile-deoptimises-them-and-a-wide-kernel-sums-one-decompile-past-c2s-cutoff)
@@ -208,6 +213,8 @@ the pre-commit hook also checks. Groups below are in file order.
 * [HotSpot counts calls per dispatched method, and stops counting a callee C2 has inlined](sql/varka/skills/the-jit.md#hotspot-counts-calls-per-dispatched-method-and-stops-counting-a-callee-c2-has-inlined)
 * [An overflowing `Math.*Exact` loses its message once its site has trapped enough](sql/varka/skills/the-jit.md#an-overflowing-mathexact-loses-its-message-once-its-site-has-trapped-enough)
 * [Which NaN an operation over two NaNs returns depends on the tier](sql/varka/skills/the-jit.md#which-nan-an-operation-over-two-nans-returns-depends-on-the-tier)
+* [A long-lane kernel unsettled in the compiled test is row 383's back-edge trap, not the sanitizer](sql/varka/skills/the-jit.md#a-long-lane-kernel-unsettled-in-the-compiled-test-is-row-383s-back-edge-trap-not-the-sanitizer)
+* [A compiler directive's inline list binds only the compiles its match names as their root](sql/varka/skills/the-jit.md#a-compiler-directives-inline-list-binds-only-the-compiles-its-match-names-as-their-root)
 
 #### [The Vector API and vector width](sql/varka/skills/vector-api-and-width.md)
 * [Vector API on HotSpot, Measured (JDK 25, x86-64)](sql/varka/skills/vector-api-and-width.md#vector-api-on-hotspot-measured-jdk-25-x86-64)
@@ -230,6 +237,7 @@ the pre-commit hook also checks. Groups below are in file order.
 * [The Vector API's plain-Java fallback is a second implementation, sharing only its pre-dispatch checks](sql/varka/skills/vector-api-and-width.md#the-vector-apis-plain-java-fallback-is-a-second-implementation-sharing-only-its-pre-dispatch-checks)
 * [On AVX2 a validity word made into a lane mask costs more than a cheap kernel's own work](sql/varka/skills/vector-api-and-width.md#on-avx2-a-validity-word-made-into-a-lane-mask-costs-more-than-a-cheap-kernels-own-work)
 * [At two long lanes a decimal read loses before its compare does](sql/varka/skills/vector-api-and-width.md#at-two-long-lanes-a-decimal-read-loses-before-its-compare-does)
+* [A lane read, a lane insert and a long OR reduction lower at two long lanes on AVX2](sql/varka/skills/vector-api-and-width.md#a-lane-read-a-lane-insert-and-a-long-or-reduction-lower-at-two-long-lanes-on-avx2)
 
 #### [Working in this repository](sql/varka/skills/working-in-this-repo.md)
 * [Repo Workflow (vecbricks/varka)](sql/varka/skills/working-in-this-repo.md#repo-workflow-vecbricksvarka)
@@ -245,5 +253,7 @@ the pre-commit hook also checks. Groups below are in file order.
 * [The fork's CI queue is a job inside the Build, and the check sync rides the push](sql/varka/skills/working-in-this-repo.md#the-forks-ci-queue-is-a-job-inside-the-build-and-the-check-sync-rides-the-push)
 * [GitHub Actions facts the CI queue cost a run each to learn](sql/varka/skills/working-in-this-repo.md#github-actions-facts-the-ci-queue-cost-a-run-each-to-learn)
 * [`varka_regen_generated.sh --all` does not regenerate the golden corpus](sql/varka/skills/working-in-this-repo.md#varka_regen_generatedsh---all-does-not-regenerate-the-golden-corpus)
+* [The pre-commit hook refuses a census claim that `coverage.json` cannot show yet](sql/varka/skills/working-in-this-repo.md#the-pre-commit-hook-refuses-a-census-claim-that-coveragejson-cannot-show-yet)
+* [The quote check reads a plan section numbered 10.1x as a measurement](sql/varka/skills/working-in-this-repo.md#the-quote-check-reads-a-plan-section-numbered-101x-as-a-measurement)
 
 <!-- END generated contents -->

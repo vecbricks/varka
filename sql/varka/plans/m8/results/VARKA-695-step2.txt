@@ -1,0 +1,159 @@
+# The width audit's probe times and identity checks for VARKA-695 step 2
+#
+# Date: 3 December 2026. The laptop: AMD Ryzen AI 9 HX PRO 370, 24 threads, JDK 25.0.5.1,
+# UseAVX 3 (preferred width 512 bits), the host of sql/varka/width_audit.json. The head is
+# origin/master 66fb475e2fa plus the branch varka-695-step2; the commit each run was made on is
+# named with it. Single readings, not benchmarks.
+
+## 1. The setup `o`, on four cores (plan section 6)
+
+# Command, from the worktree root, in check mode (no VARKA_AUDIT_REGEN), the admission check's
+# way:
+#
+#   taskset -c 0-3 build/sbt 'catalyst/testOnly *VarkaWidthAuditSuite'
+#
+# Load average 1.18 (the 1-minute figure sampled at 05:42, while the 128-bit probe ran), after
+# the compile's 15-minute figure of 4.15 had fallen. The suite pins one probe at a time here
+# (`parallelProbes` is a quarter of the four cores). Commit 1 of this branch.
+#
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=64 (512 bits) skipped: its JVM
+#   would run at -XX:MaxVectorSize=64, the host's cap, as the audit probe at the host's preferred
+#   width does, so that probe's census stands for it
+# VARKA-AUDIT-PROBE the second audit probe at the host's preferred width skipped: it serves only
+#   the test that two censuses of one width agree, which runs when the census is regenerated
+#   (VARKA_AUDIT_REGEN=true)
+# VARKA-AUDIT-PROBE the audit probe at the host's preferred width took 221 s on 4 processors;
+#   setup 29, emit 6, first phase 115 (compiling 86), second phase 69 (compiling 51), over 931
+#   shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=16 (128 bits) took 379 s on 4
+#   processors; setup 23, emit 4, first phase 213 (compiling 110), second phase 136 (compiling
+#   48), over 691 shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=32 (256 bits) took 342 s on 4
+#   processors; setup 36, emit 7, first phase 198 (compiling 146), second phase 97 (compiling
+#   71), over 931 shapes
+#
+# The sbt total was 965 s (ScalaTest "Run completed in 15 minutes, 54 seconds"). The largest
+# setup is 36 s, so `o` is 36 s: above the plan's 30 s, which takes n = 3 by section 6's rule if
+# the shard identity checks read `same`. Each probe's second phase is 28 to 36% of its wall time,
+# and compiling is 35 to 75% of each phase. The census check passed and
+# `git diff --exit-code sql/varka/width_audit.json` was clean: the times lines do not move it.
+
+## 2. Identity check 1 (E, forced probes at the ragged phase alone): differ
+
+# Commit 2 of the branch. After a check-mode run of the same code (the default `both`) passed the
+# census check with the committed widths byte-identical, so what follows is the `ragged` setting:
+#
+#   VARKA_AUDIT_REGEN=true JDK_JAVA_OPTIONS="-Dvarka.widthAudit.forcedPhases=ragged" \
+#     build/sbt 'catalyst/testOnly *VarkaWidthAuditSuite'
+#
+# Load average 5.44 (1-minute) at 07:00. The forced probes print `first phase 0 (compiling 0)`,
+# so the setting reached their JVMs. The run was green (8 tests). Copied aside and restored with
+# `git restore sql/varka/width_audit.json`; the comparison of the plan's section 5.2 printed
+# `differ`, on two shapes, both at 128 bits:
+#
+#   CAST(y1 AS FLOAT)
+#     committed: ["not supported: arity=1 op=cast#513/4 vlen1=2 etype2=byte ismask=0"]
+#     ragged:    [] (the line is lost)
+#   d2 - d
+#     committed and ragged carry the same eleven "not supported" lines, in a different order:
+#     committed has "op=test/2 vlen=2 etype=long ismask=1" before "vlen=2 etype=long", ragged
+#     the two swapped.
+#
+# By section 5.2's rule a `differ` in check 1 stops that option, so E stays built behind its
+# switch with its default at `both`; section 6's rule also reads `forcedPhases = both`. Check 3a
+# (the AVX2 form of check 1) was not run: check 1 had already decided E, and a 3a `same` could
+# not move the default. The plan's premise for E - that a 255-row batch's refusals are the two
+# phases' union - is what this holds false for the first shape above. The owner decides whether
+# to enable E despite it; the readings after the push are the lead's.
+#
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=64 (512 bits) skipped: its JVM
+#   would run at -XX:MaxVectorSize=64, the host's cap, as the audit probe at the host's preferred
+#   width does, so that probe's census stands for it
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=32 (256 bits) took 271 s on 24
+#   processors; setup 35, emit 7, first phase 0 (compiling 0), second phase 226 (compiling 170),
+#   over 931 shapes
+# VARKA-AUDIT-PROBE the second audit probe at the host's preferred width took 289 s on 24
+#   processors; setup 36, emit 7, first phase 152 (compiling 114), second phase 91 (compiling
+#   68), over 931 shapes
+# VARKA-AUDIT-PROBE the audit probe at the host's preferred width took 290 s on 24 processors;
+#   setup 36, emit 7, first phase 153 (compiling 115), second phase 91 (compiling 68), over 931
+#   shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=16 (128 bits) took 299 s on 24
+#   processors; setup 28, emit 4, first phase 0 (compiling 0), second phase 265 (compiling 148),
+#   over 691 shapes
+
+## 3. Identity check 2 (C, each probe's shapes over shards): differ
+
+# Commit 3 of the branch. A regeneration with the shapes split over two JVMs:
+#
+#   VARKA_AUDIT_REGEN=true JDK_JAVA_OPTIONS="-Dvarka.widthAudit.shards=2" \
+#     build/sbt 'catalyst/testOnly *VarkaWidthAuditSuite'
+#
+# The run was green (9 tests), the shard lines printed `, shard 1 of 2` and `, shard 2 of 2`, and
+# their `over N shapes` counts add to the unsharded 931. The comparison of the plan's section 5.2
+# printed `differ`, on one shape at 128 bits: `CAST(y1 AS FLOAT)` loses
+# `not supported: arity=1 op=cast#513/4 vlen1=2 etype2=byte ismask=0`, the same line check 1 lost.
+#
+# A control regeneration on the same commit at the default settings (`both`, `shards = 1`), with
+# no JDK_JAVA_OPTIONS, printed `same`: its widths are byte-identical to the committed file, and
+# the census check in a check-mode run of the same commit also passed. So the loss belongs to the
+# two treatments and not to a flaky line under a regeneration. That falsifies the census's
+# premise for this shape - that a shape's lines do not depend on what ran before it in its JVM
+# (risk 2) - which is a finding about the census, not only about C. By section 6's rule a
+# `differ` in check 2 keeps `shards = 1`; `shards = 3` and check 3b were not run, since check 2
+# had already fixed the default and E (check 3b's ragged form) was stopped by check 1.
+#
+# VARKA-AUDIT-PROBE the audit probe at the host's preferred width, shard 2 of 2 took 176 s on 24
+#   processors; setup 37, emit 5, first phase 82 (compiling 62), second phase 50 (compiling 37),
+#   over 465 shapes
+# VARKA-AUDIT-PROBE the audit probe at the host's preferred width, shard 1 of 2 took 177 s on 24
+#   processors; setup 37, emit 5, first phase 83 (compiling 63), second phase 50 (compiling 38),
+#   over 466 shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=32 (256 bits), shard 1 of 2 took
+#   191 s on 24 processors; setup 37, emit 5, first phase 98 (compiling 74), second phase 49
+#   (compiling 37), over 466 shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=16 (128 bits), shard 1 of 2 took
+#   231 s on 24 processors; setup 29, emit 4, first phase 121 (compiling 63), second phase 76
+#   (compiling 28), over 344 shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=16 (128 bits), shard 2 of 2 took
+#   234 s on 24 processors; setup 28, emit 3, first phase 123 (compiling 65), second phase 77
+#   (compiling 28), over 347 shapes
+# VARKA-AUDIT-PROBE the second audit probe at the host's preferred width, shard 1 of 2 took 155 s
+#   on 24 processors; setup 39, emit 5, first phase 67 (compiling 51), second phase 41 (compiling
+#   31), over 466 shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=32 (256 bits), shard 2 of 2 took
+#   168 s on 24 processors; setup 39, emit 4, first phase 82 (compiling 61), second phase 41
+#   (compiling 30), over 465 shapes
+# VARKA-AUDIT-PROBE the second audit probe at the host's preferred width, shard 2 of 2 took 153 s
+#   on 24 processors; setup 40, emit 4, first phase 66 (compiling 49), second phase 40 (compiling
+#   30), over 465 shapes
+#
+# The control run, whose widths are `same`:
+#
+# VARKA-AUDIT-PROBE the second audit probe at the host's preferred width took 285 s on 24
+#   processors; setup 34, emit 7, first phase 151 (compiling 113), second phase 90 (compiling 67),
+#   over 931 shapes
+# VARKA-AUDIT-PROBE the audit probe at the host's preferred width took 285 s on 24 processors;
+#   setup 34, emit 7, first phase 151 (compiling 114), second phase 90 (compiling 67), over 931
+#   shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=32 (256 bits) took 308 s on 24
+#   processors; setup 33, emit 7, first phase 176 (compiling 131), second phase 88 (compiling 65),
+#   over 931 shapes
+# VARKA-AUDIT-PROBE the audit probe asked for -XX:MaxVectorSize=16 (128 bits) took 376 s on 24
+#   processors; setup 26, emit 5, first phase 210 (compiling 111), second phase 132 (compiling
+#   49), over 691 shapes
+
+## 4. Identity check 4 and the defaults
+
+# Section 6's rule, with `o` = 36 s, check 1 `differ` and check 2 `differ`:
+#
+#   forcedPhases = both, shards = 1
+#
+# The control of section 3 is a plain regeneration at those settings, and comparing it with the
+# committed census gives identical widths, host block and `generated_by`; the description differs
+# by the one sentence for `both`, "Each shape runs a batch every lane count divides and then one
+# none divides, so every width's column includes the epilogue's refusals." That file is the
+# commit's regenerated census, and `git diff sql/varka/width_audit.json` shows that line alone.
+# No width lost its epilogue column, since both phases still run at every width.
+
+

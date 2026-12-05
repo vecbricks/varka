@@ -31,6 +31,7 @@ import org.apache.spark.sql.catalyst.expressions.BinaryArithmetic;
 import org.apache.spark.sql.catalyst.expressions.BitmapExpressionUtils;
 import org.apache.spark.sql.catalyst.expressions.BitwiseAnd;
 import org.apache.spark.sql.catalyst.expressions.BitwiseCount;
+import org.apache.spark.sql.catalyst.expressions.BitwiseGet;
 import org.apache.spark.sql.catalyst.expressions.BitwiseNot;
 import org.apache.spark.sql.catalyst.expressions.BitwiseOr;
 import org.apache.spark.sql.catalyst.expressions.BitwiseXor;
@@ -65,6 +66,7 @@ import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Multiply;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
+import org.apache.spark.sql.catalyst.expressions.Murmur3Hash;
 import org.apache.spark.sql.catalyst.expressions.NaNvl;
 import org.apache.spark.sql.catalyst.expressions.Pmod;
 import org.apache.spark.sql.catalyst.expressions.Remainder;
@@ -81,11 +83,14 @@ import org.apache.spark.sql.catalyst.expressions.ToDegrees;
 import org.apache.spark.sql.catalyst.expressions.ToRadians;
 import org.apache.spark.sql.catalyst.expressions.Truncate;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
+import org.apache.spark.sql.catalyst.expressions.XxHash64;
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDerivedKind;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.IntervalFault;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaFamily;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaRangeAnalysis;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaValueRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaOperandPosition;
@@ -97,6 +102,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Bit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
@@ -135,7 +142,7 @@ final class VarkaNodeCompiler {
   /**
    * The most literals an {@code IN} list may hold and still fuse, counted after dedup. The basis,
    * recorded in {@code VARKA-20.md}: 16 is depth-safe under any fold shape
-   * ({@code MAX_CHAIN_DEPTH} = 16, the cap of a tree not of the int lane alone, while the
+   * ({@code MAX_CHAIN_DEPTH} = 16, the lowest cap a tree's lanes give it, while the
    * balanced chain here is {@code ceil(log2 16) + 1} = 5 levels), and its 31 op nodes left half
    * the emitter's {@code MAX_FUSED_NODES} = 64 budget to the rest of the projection when that cap
    * bounded every kernel; under the byte budget it
@@ -220,10 +227,10 @@ final class VarkaNodeCompiler {
   /**
    * The chain, in order: the date leaves, the four families, then the int arithmetic and the
    * picks, then the floating arithmetic, which claims only floating-valued nodes, then the
-   * floating casts, the integral casts row 28's arms do not hold, the rounding functions and
-   * last the math functions. The int arithmetic comes after the calendar family
-   * so that the {@code Add(WeekDay, 1)} shape keeps its dedicated node, and its guard says so as
-   * well.
+   * floating casts, the integral casts row 28's arms do not hold, the decimal casts, the rounding
+   * functions, the math functions and last the two hashes. The int arithmetic comes after the
+   * calendar family so that the {@code Add(WeekDay, 1)} shape keeps its dedicated node, and its
+   * guard says so as well.
    */
   private static final List<Family> FAMILIES = List.of(
       new Family("date leaves", VarkaNodeCompiler::leafArm),
@@ -235,8 +242,10 @@ final class VarkaNodeCompiler {
       new Family(VarkaFamily.FLOATING_ARITHMETIC, VarkaFloatingCompiler::arm),
       new Family(VarkaFamily.FLOATING_CAST, VarkaFloatingCastCompiler::arm),
       new Family(VarkaFamily.INTEGRAL_CAST, VarkaIntegralCastCompiler::arm),
+      new Family(VarkaFamily.DECIMAL_CAST, VarkaDecimalCastCompiler::arm),
       new Family(VarkaFamily.ROUNDING, VarkaRoundingCompiler::arm),
-      new Family(VarkaFamily.MATH, VarkaMathCompiler::arm));
+      new Family(VarkaFamily.MATH, VarkaMathCompiler::arm),
+      new Family(VarkaFamily.HASH, VarkaHashCompiler::arm));
 
   /**
    * The predicate family, which is not a link of the chain: {@code compileNode} never claims a
@@ -260,6 +269,16 @@ final class VarkaNodeCompiler {
   private static final Family CAST_CONDITIONS = new Family("integral cast conditions",
       VarkaFamily.INTEGRAL_CAST, (e, inputs, literals, sink) -> {
         var arm = VarkaIntegralCastCompiler.condArm(e, inputs, literals, sink);
+        return arm == null ? null : () -> arm.get().map(cond -> cond);
+      });
+
+  /**
+   * The decimal cast family's condition claim, a decimal cast to {@code BOOLEAN}, beside
+   * {@link #CAST_CONDITIONS} for the same suites (VARKA-350).
+   */
+  private static final Family DECIMAL_CAST_CONDITIONS = new Family("decimal cast conditions",
+      VarkaFamily.DECIMAL_CAST, (e, inputs, literals, sink) -> {
+        var arm = VarkaDecimalCastCompiler.condArm(e, inputs, literals, sink);
         return arm == null ? null : () -> arm.get().map(cond -> cond);
       });
 
@@ -375,7 +394,7 @@ final class VarkaNodeCompiler {
    * equals NaN and is greater than every other value and {@code -0.0} equals {@code 0.0}, not
    * the vector compare's or {@code max}'s. The arithmetic the floating family lowers is named
    * here too, as are the floating casts family's pairs and a floating value's cast to BOOLEAN;
-   * the other casts, the remainders and the interval forms by a floating factor are not. So the
+   * the other casts and the interval forms by a floating factor are not. So the
    * list is of what is served, not of what is refused, and a node no one has thought of declines.
    * Both compile entries ask it before any arm claims, so no arm sees a floating operand it was
    * not written for. A {@link RuntimeReplaceable} passes, to be asked again as its replacement.
@@ -395,27 +414,36 @@ final class VarkaNodeCompiler {
         || e instanceof Add || e instanceof Subtract || e instanceof Multiply
         || e instanceof Divide || e instanceof UnaryMinus || e instanceof Abs
         || e instanceof Sqrt || e instanceof ToDegrees || e instanceof ToRadians
-        // Its canonicalisation (VARKA-337), which a later key operator builds.
-        || e instanceof NormalizeNaNAndZero
+        // Its canonicalisation (VARKA-337), which a later key operator builds, and the two
+        // hashes, which canonicalise a floating child under that family's switch.
+        || e instanceof NormalizeNaNAndZero || e instanceof Murmur3Hash || e instanceof XxHash64
         || (e instanceof Signum s && (isFloating(s.child().dataType())
             || VarkaFloatingCompiler.intervalLane(s.child().dataType()).isPresent()))
         // The rounding family's forms (VARKA-344): rint, and floor and ceil, whose arm builds
         // the int operand's widening and declines a double or any other cast by name.
         || e instanceof Rint || e instanceof Floor || e instanceof Ceil
+        // round, bround and truncate (VARKA-346), whose arm fuses a DOUBLE operand and declines
+        // a FLOAT one by name.
+        || e instanceof Round || e instanceof BRound || e instanceof Truncate
+        // The floating remainders (VARKA-346), whose arm fuses a DOUBLE or a FLOAT one.
+        || e instanceof Remainder || e instanceof Pmod
         // The math family's functions (VARKA-345), each lowered in its arm or declining there by
         // its row.
         || VarkaMathCompiler.ownerOf(e).isPresent()
         // The floating casts family's pairs (VARKA-343), by pair for the same reason.
         || (e instanceof Cast c && (VarkaFloatingCastCompiler.admits(c)
-            || DataTypes.BooleanType.equals(c.dataType())))) {
+            || DataTypes.BooleanType.equals(c.dataType())))
+        // A decimal's cast to a floating type (VARKA-350), served by its family's arm.
+        || (e instanceof Cast c && c.child().dataType() instanceof DecimalType
+            && isFloating(c.dataType()))) {
       return Optional.empty();
     }
     String what = switch (e) {
       case Cast c when DataTypes.DateType.equals(c.child().dataType()) ->
           "a cast of DATE to a floating type, always null (row 343)";
       case Cast c when c.child().dataType() instanceof DecimalType
-          || c.dataType() instanceof DecimalType -> "a decimal cast with a floating side (rows "
-          + "346, 350, 364 and 366)";
+          || c.dataType() instanceof DecimalType -> "a cast of a floating value to a decimal "
+          + "(row 346)";
       case Cast c when isFloating(c.child().dataType()) ->
           "a cast from a floating type (row 343's second part)";
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
@@ -472,6 +500,11 @@ final class VarkaNodeCompiler {
   /** The integral cast family's condition claim, which the chain does not dispatch to either. */
   static Family castConditions() {
     return CAST_CONDITIONS;
+  }
+
+  /** The decimal cast family's condition claim, which the chain does not dispatch to either. */
+  static Family decimalCastConditions() {
+    return DECIMAL_CAST_CONDITIONS;
   }
 
   /** The names of the families of {@code chain} that claim {@code expr}, in chain order. */
@@ -728,6 +761,12 @@ final class VarkaNodeCompiler {
       // the popcount, at an output root and under another node alike.
       case BitwiseCount c when isLong(c.child()) -> () -> longOperand(c.child(), inputs, literals,
           sink).map(x -> new VarkaVectorIR.NarrowLane(new BitCount(x)));
+      // `bit_count` of a boolean is 1 or 0, null where the boolean is: the value of the
+      // condition, which is what `CAST(b AS INT)` is.
+      case BitwiseCount c when DataTypes.BooleanType.equals(c.child().dataType()) ->
+          () -> boolCount(c, inputs, literals, sink);
+      // `bit_get` and its alias `getbit`, a TINYINT result at every target type.
+      case BitwiseGet g -> () -> bitGet(g, inputs, literals, sink);
       case StaticInvoke si when isBitmap(si) -> () -> bitmap(si, inputs, literals, sink);
       default -> null;
     };
@@ -821,6 +860,90 @@ final class VarkaNodeCompiler {
     }
     return intOperand(count, inputs, literals, sink)
         .map(c -> new BitOp(op, x.get(), new WidenLane(c)));
+  }
+
+  /**
+   * {@code bit_count} of a {@code BOOLEAN}: Spark's {@code b ? 1 : 0}, null where {@code b} is,
+   * which is {@link CondValue} of the condition at the int lane. A condition of boolean leaves
+   * alone reads no value and so is read at the int lane wherever it was compiled; any other is
+   * taken as a value on its operands' lane - a narrow one lifted to the int lane first, a long
+   * one narrowed after, a 0 or a 1 either way. A floating condition has no value node.
+   */
+  private static Optional<VarkaVectorIR> boolCount(
+      BitwiseCount c, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    Optional<Cond> compiled = VarkaConditionCompiler.compileCond(c.child(), inputs, literals,
+        sink);
+    if (compiled.isEmpty()) {
+      return Optional.empty();
+    }
+    Cond cond = compiled.get();
+    if (cond.laneType().isFloating()) {
+      return sink.decline("bit_count of a condition on the " + cond.laneType() + " lane", c);
+    }
+    Optional<Cond> relaned = VarkaIntegralCastCompiler.onLane(cond, LaneType.INT);
+    if (relaned.isPresent()) {
+      return Optional.of(new CondValue(relaned.get(), LaneType.INT));
+    }
+    Cond lifted = VarkaConditionCompiler.onIntLane(cond);
+    VarkaVectorIR value = new CondValue(lifted, lifted.laneType());
+    return Optional.of(lifted.laneType() == LaneType.INT ? value : new NarrowLane(value));
+  }
+
+  /**
+   * {@code bit_get(x, pos)}: Spark's {@code (byte) (((long) x >> pos) & 1)}, after a check that
+   * raises {@code BIT_POSITION_RANGE} unless {@code pos} is in {@code [0, w)}, {@code w} the
+   * width of {@code x}'s type, in every evaluation mode. The shift and the mask run at the int
+   * lane for a {@code TINYINT}, {@code SMALLINT} or {@code INT} target - a narrow one widened by
+   * its sign, whose bits below {@code w} are its own - and at the long lane for a
+   * {@code BIGINT}, and the 0 or 1 is narrowed to the byte Spark types it as.
+   *
+   * <p>A literal position outside the range declines, since every valid row raises on it. Any
+   * other position is guarded by {@code [0, w - 1]}, which declines a batch holding a live lane
+   * outside it so that the row engine raises Spark's error on the row; under the guard the
+   * vector shift's count mask (five bits at the int lane, six at the long) is never reached.
+   * The guard reads the position's own validity, so a batch whose out-of-range position sits on
+   * a row with a null target declines too, where Spark answers null: the row engine then
+   * answers that row, at a declined batch's cost.
+   */
+  private static Optional<VarkaVectorIR> bitGet(
+      BitwiseGet g, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    Expression target = g.left();
+    Optional<LaneType> targetLane = isInt(target) || isLong(target) || isNarrow(target)
+        ? VarkaTypes.lane(target.dataType()) : Optional.empty();
+    if (targetLane.isEmpty()) {
+      return sink.decline("bit_get of a " + target.dataType().simpleString(), g);
+    }
+    boolean wide = targetLane.get() == LaneType.LONG;
+    int width = target.dataType().defaultSize() * Byte.SIZE;
+    Integer fixed = g.right() instanceof Literal l && l.value() instanceof Integer p ? p : null;
+    if (fixed != null && (fixed < 0 || fixed >= width)) {
+      return sink.decline("bit_get position " + fixed + " outside [0, " + width
+          + "), which Spark raises on", g);
+    }
+    Optional<VarkaVectorIR> value = switch (targetLane.get()) {
+      case LONG -> longOperand(target, inputs, literals, sink);
+      case INT -> intOperand(target, inputs, literals, sink);
+      case BYTE, SHORT -> narrowOperand(target, targetLane.get(), inputs, literals, sink)
+          .map(x -> (VarkaVectorIR) new WidenLane(x, LaneType.INT));
+      case FLOAT, DOUBLE -> throw VarkaErrors.illegalState("a floating bit_get target");
+    };
+    if (value.isEmpty()) {
+      return value;
+    }
+    Optional<VarkaVectorIR> count;
+    if (fixed != null) {
+      count = Optional.of(wide ? sink.longSlot(fixed.longValue()) : intSlot(fixed, literals));
+    } else {
+      count = intOperand(g.right(), inputs, literals, sink).map(c -> {
+        VarkaVectorIR guarded = new GuardedRange(c, 0, width - 1);
+        return wide ? new WidenLane(guarded) : guarded;
+      });
+    }
+    return count.map(k -> {
+      VarkaVectorIR one = wide ? sink.longSlot(1L) : intSlot(1, literals);
+      VarkaVectorIR bit = new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, value.get(), k), one);
+      return new NarrowLane(bit, LaneType.BYTE);
+    });
   }
 
   /** Whether {@code si} is the replacement of {@code bitmap_bucket_number} or its sibling. */
@@ -1016,6 +1139,67 @@ final class VarkaNodeCompiler {
     VarkaVectorIR bias = new BitOp(BitOpKind.AND, new BitOp(BitOpKind.SHR, x, sink.longSlot(63)),
         sink.longSlot(divisor - 1));
     return floorDivLong(new IntArith(IntOp.ADD, Overflow.WRAP, x, bias), divisor, sink);
+  }
+
+  /**
+   * Whether {@code k} divides a day's microseconds, {@code D = 2^13 * 3^3 * 5^8}: the divisors
+   * {@link #halfUpDivLong} takes, 504 of each sign. {@code Long.MIN_VALUE} is not one.
+   */
+  static boolean dividesDay(long k) {
+    return k != 0 && MICROS_PER_DAY % k == 0;
+  }
+
+  /**
+   * Guava's {@code LongMath.divide(x, k, HALF_UP)} over every long {@code x}, for a {@code k}
+   * that {@link #dividesDay} with {@code |k| >= 2}: the day split of VARKA-103 2.4, no guard and
+   * no bound on {@code x}.
+   *
+   * <p>With {@code m = |k|} and {@code h = m >> 1}, {@code HALF_UP(x / m)} is
+   * {@code floor((x + b) / m)}: {@code b = h} rounds a non-negative {@code x}'s half up, and for a
+   * negative {@code x}, whose half rounds down, {@code b = h - 1} when {@code m} is even and
+   * {@code h} when it is odd (no half then), so an even {@code m}'s bias is {@code (x >> 63) + h},
+   * with no choice on the sign whose condition would carry a guard under {@code x} to every lane.
+   * That sum can leave the long, so the bias goes onto the remainder of the floor quotient by a
+   * day instead: with {@code qF = floorDivLong(x, D)}
+   * and the wrapping {@code rF = x - qF * D}, in {@code [0, D)}, the quotient is
+   * {@code qF * (D / m) + (rF + b) / m}, since {@code m} divides {@code D}. {@code rF + b} lies
+   * in {@code [0, 2D)}, so its division truncates as a floor, by a {@link ConstDivide} far
+   * inside its bound or, for a power of two, a shift; no step leaves the long. A negative
+   * {@code k} is the negation of the quotient by {@code m}, since {@code HALF_UP} rounds a half
+   * away from zero on both sides; the quotient's magnitude is at most {@code 2^62}, so the
+   * negation cannot overflow. The chain is ten nodes deep, eleven with the negation, so a
+   * decimal literal's guard and multiply and an enclosing comparison or choice stay inside the
+   * emitter's chain depth. {@code dt_arith.smt2} proves the form per divisor of its
+   * {@code DT_DIVISORS}, with the second division modelled exactly; {@code long_divide.smt2}
+   * states that division's {@link ConstDivide} for the coverage rows' divisors only.
+   */
+  static VarkaVectorIR halfUpDivLong(VarkaVectorIR x, long k, DeclineSink sink) {
+    if (!dividesDay(k) || k == 1 || k == -1) {
+      throw VarkaErrors.illegalArgument("no day split for a division by " + k
+          + ": the divisor must divide a day and not be 1 or -1");
+    }
+    long m = Math.abs(k);
+    long h = m >> 1;
+    VarkaVectorIR qF = floorDivLong(x, MICROS_PER_DAY, sink);
+    VarkaVectorIR rF = new IntArith(IntOp.SUB, Overflow.WRAP, x,
+        new IntArith(IntOp.MUL, Overflow.WRAP, qF, sink.longSlot(MICROS_PER_DAY)));
+    boolean unsigned =
+        sink.intervalFault() == IntervalFault.HALF_UP_BIAS_UNSIGNED;
+    // An even m's bias is h less one for a negative x: x >> 63 is -1 there and 0 otherwise.
+    // Arithmetic rather than a choice on the sign, since an IfElse's condition is computed on
+    // every lane, so a guard under x (a decimal factor's) would condemn the batch from the
+    // untaken arm of an enclosing CASE.
+    VarkaVectorIR bias = (m & 1) == 1 || unsigned ? sink.longSlot(h)
+        : new IntArith(IntOp.ADD, Overflow.WRAP,
+            new BitOp(BitOpKind.SHR, x, sink.longSlot(63)), sink.longSlot(h));
+    VarkaVectorIR biased = new IntArith(IntOp.ADD, Overflow.WRAP, rF, bias);
+    VarkaVectorIR part = Long.bitCount(m) == 1
+        ? new BitOp(BitOpKind.SHR, biased, sink.longSlot(Long.numberOfTrailingZeros(m)))
+        : new ConstDivide(biased, m, 2 * MICROS_PER_DAY);
+    VarkaVectorIR days = m == MICROS_PER_DAY ? qF
+        : new IntArith(IntOp.MUL, Overflow.WRAP, qF, sink.longSlot(MICROS_PER_DAY / m));
+    VarkaVectorIR quotient = new IntArith(IntOp.ADD, Overflow.WRAP, days, part);
+    return k > 0 ? quotient : new IntNeg(Overflow.WRAP, quotient);
   }
 
   private static VarkaVectorIR greatest(VarkaVectorIR left, VarkaVectorIR right) {
@@ -1303,16 +1487,13 @@ final class VarkaNodeCompiler {
     return built;
   }
 
-  /** Why a checked bigint operation declines on a two-lane host ({@link #twoLaneChecked}). */
-  static final String TWO_LANE_CHECK_REASON = "a checked bigint operation on an x86 host whose "
-      + "64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 "
-      + "does not lower there, so the kernel would run the Vector API's Java fallback";
-
   /**
    * {@code node}, a {@code BIGINT} operation in its final mode, or empty with
-   * {@link #TWO_LANE_CHECK_REASON} where the mode still raises or nulls on overflow and the
-   * session refuses those ({@link DeclineSink#declinesTwoLaneChecks}). A check the lattice took
-   * off is {@code WRAP} by now, so it stays fused, as does every LEGACY form.
+   * {@link VarkaKernelPlan#TWO_LANE_CHECK_REASON} where the mode still raises or nulls on
+   * overflow and the session refuses those ({@link DeclineSink#declinesTwoLaneChecks}). A check
+   * the lattice took off is {@code WRAP} by now, so it stays fused, as does every LEGACY form.
+   * The measured day-time interval forms decline the same way
+   * ({@code VarkaIntervalCompiler.twoLaneMeasured}, VARKA-612).
    */
   private static Optional<VarkaVectorIR> twoLaneChecked(VarkaVectorIR node, Expression whole,
       DeclineSink sink) {
@@ -1322,7 +1503,7 @@ final class VarkaNodeCompiler {
       default -> Overflow.WRAP;
     };
     if (mode != Overflow.WRAP && sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_CHECK_REASON, whole);
+      return sink.decline(VarkaKernelPlan.TWO_LANE_CHECK_REASON, whole);
     }
     return Optional.of(node);
   }

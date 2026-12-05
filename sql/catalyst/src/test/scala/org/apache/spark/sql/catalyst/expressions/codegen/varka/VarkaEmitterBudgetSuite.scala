@@ -52,7 +52,8 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     assert(fits(Seq(chain(0, intCap)), 1, VarkaMatrix.base))
     assert(!fits(Seq(chain(0, intCap + 1)), 1, VarkaMatrix.base))
     // The tree, not the root, decides: the same count of long-lane XORs narrowed to an int root
-    // holds the long lane, whose cap stays 16, where 17 int levels fit under 64.
+    // holds the long lane beside the int one, and a tree of two lanes keeps 16 at every width
+    // (VARKA-697), where 17 int levels fit under 64.
     val lit = new LiteralSlot(0, LaneType.LONG)
     val narrowed = new NarrowLane(
       (0 until 20).foldLeft[VarkaVectorIR](new DecimalColumn(0, LaneType.LONG, 9))(
@@ -80,21 +81,25 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
   test("fitsBudgets counts a decimal leaf as Analysis does: height 0, no op") {
     // A chain of 64-bit XORs over a decimal column or one word of a decimal pair. Analysis
     // registers both leaves as inputs of height 0, so the chain's height is its XOR count and
-    // the emitter accepts exactly MAX_CHAIN_DEPTH of them; fitsBudgets must agree at the cap and
-    // one past it, or the compiler declines a shape the emitter would serve.
+    // the emitter accepts exactly the cap of them; fitsBudgets must agree at the cap and
+    // one past it, or the compiler declines a shape the emitter would serve. The cap is set to
+    // 16: the chain is a tree of the long lane alone, whose default cap follows the host's long
+    // vector (64 at 256 bits or wider, 16 at 128, VARKA-697), and the subject here is the leaf's
+    // height, not that default, which VarkaEmitterLongLaneSuite pins at each width.
     val lit = new LiteralSlot(0, LaneType.LONG)
     def xors(leaf: VarkaVectorIR, depth: Int): VarkaVectorIR =
       (0 until depth).foldLeft(leaf)((n, _) => new BitOp(BitOpKind.XOR, n, lit))
     val cap = VarkaEmitBudget.MAX_CHAIN_DEPTH
+    val sixteen = VarkaMatrix.base.withMaxChainDepth(cap)
     for (leaf <- Seq[VarkaVectorIR](new DecimalColumn(0, LaneType.LONG, 9),
         new DecimalWord(0, Word.LOW, 38))) {
       val atCap = java.util.List.of[VarkaVectorIR](xors(leaf, cap))
       val past = java.util.List.of[VarkaVectorIR](xors(leaf, cap + 1))
-      assert(VarkaLoopEmitter.fitsBudgets(atCap, 1, VarkaMatrix.base), leaf)
-      assert(emitMulti(atCap.asScala.toSeq, 1, 1)._2.nonEmpty, leaf)
-      assert(!VarkaLoopEmitter.fitsBudgets(past, 1, VarkaMatrix.base), leaf)
-      val e = intercept[IllegalArgumentException](emitMulti(past.asScala.toSeq, 1, 1))
-      assert(e.getMessage.contains("MAX_CHAIN_DEPTH="), e.getMessage)
+      assert(VarkaLoopEmitter.fitsBudgets(atCap, 1, sixteen), leaf)
+      assert(emitMulti(atCap.asScala.toSeq, 1, 1, sixteen)._2.nonEmpty, leaf)
+      assert(!VarkaLoopEmitter.fitsBudgets(past, 1, sixteen), leaf)
+      val e = intercept[IllegalArgumentException](emitMulti(past.asScala.toSeq, 1, 1, sixteen))
+      assert(e.getMessage.contains("MAX_CHAIN_DEPTH=16"), e.getMessage)
     }
   }
 
@@ -378,6 +383,14 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new MathUnary(MathFn.SQRT, dc), 1, 0, VarkaMatrix.base),
       // A per-lane call weighs its larger form, an extract and an insert of each of eight lanes.
       (new MathUnary(MathFn.SIN, dc), 1, 0, VarkaMatrix.base.withLanesOverride(8)),
+      (new Fma(dc, dc, dc), 1, 0, VarkaMatrix.base),
+      (new FloatRemainder(dc, dc), 1, 0, VarkaMatrix.base),
+      // A two-operand call extracts both operands' lanes and inserts the result's: 24 at eight.
+      (new MathBinary(MathFn.POW, dc, dc1), 2, 0, VarkaMatrix.base.withLanesOverride(8)),
+      // A finish weighs a call's lanes (the tests of each lane's bit are scalar ops): 24 at eight.
+      (new MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT, dc, dc1),
+        new MathBinary(MathFn.POW, dc, dc1), dc, dc1), 2, 0,
+        VarkaMatrix.base.withLanesOverride(8)),
       (new RoundToIntegral(RoundMode.RINT, dc), 1, 0, VarkaMatrix.base),
       // An operand that is never a NaN, or already the canonical one, takes no NaN blend.
       (new RoundToIntegral(RoundMode.RINT, new ConvertLane(c, LaneType.DOUBLE)), 1, 0,
@@ -392,6 +405,11 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new HashStep(HashMix.MURMUR3_HIGH, l, c), 1, 1, VarkaMatrix.base),
       (new HashStep(HashMix.XXH64_INT, lc1, lc), 2, 0, VarkaMatrix.base),
       (new HashStep(HashMix.XXH64_LONG, lc1, lc), 2, 0, VarkaMatrix.base),
+      // Each mode's tie test, with the band's guard at scale 2 and without one at scale 0.
+      (new RoundToScale(ScaleMode.HALF_UP, 2, dc, ScaleOut.DOUBLE), 1, 0, VarkaMatrix.base),
+      (new RoundToScale(ScaleMode.HALF_EVEN, 2, dc, ScaleOut.DOUBLE), 1, 0, VarkaMatrix.base),
+      (new RoundToScale(ScaleMode.DOWN, 2, dc, ScaleOut.DOUBLE), 1, 0, VarkaMatrix.base),
+      (new RoundToScale(ScaleMode.HALF_UP, 0, dc, ScaleOut.DOUBLE), 1, 0, VarkaMatrix.base),
       (new IntArith(IntOp.DIV, Overflow.WRAP, dc, dc1), 2, 0, VarkaMatrix.base),
       (new IntArith(IntOp.DIV, Overflow.NULL, dc, dc1), 2, 0, VarkaMatrix.base),
       (new IntArith(IntOp.DIV, Overflow.FAIL, dc, dc1), 2, 0, VarkaMatrix.base),
@@ -453,7 +471,28 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       // isnotnull reads only it) or the high one.
       (new IntNeg(Overflow.WRAP, new DecimalWord(0, Word.LOW, 38)), 1, 0, VarkaMatrix.base),
       (new IntNeg(Overflow.WRAP, new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base),
-      (new WidenDecimal(new IntNeg(Overflow.WRAP, lc)), 1, 0, VarkaMatrix.base))
+      (new WidenDecimal(new IntNeg(Overflow.WRAP, lc)), 1, 0, VarkaMatrix.base),
+      // A shift by a word constant, written into the code (VARKA-360), and the wide product's
+      // two words by a constant, one limb and two, which emit their lowered networks.
+      (new BitOp(BitOpKind.SHR, lc, new WordConst(63)), 1, 0, VarkaMatrix.base),
+      (new WideMul(lc, new LiteralSlot(0, LaneType.LONG), Word.HIGH, false), 1, 1,
+        VarkaMatrix.base),
+      (new WideMul(lc, new LiteralSlot(0, LaneType.LONG), Word.LOW, true), 1, 1,
+        VarkaMatrix.base),
+      // A scale-down's word emits its lowered network (VARKA-363); k = 6 over the first rung
+      // keeps it inside the 16-deep budget every host has.
+      (new ScaleDown(java.util.List.of(lc, lc1), 6,
+        java.math.BigInteger.ONE.shiftLeft(64).subtract(java.math.BigInteger.ONE),
+        ScaleRound.HALF_UP, 0), 2, 0, VarkaMatrix.base),
+      // A pair product's two words (VARKA-362a): the lowered network, the cross terms and, for
+      // word 0, the null rule's AND and OR for the two high words it does not read.
+      (new PairMul(lc, new BitOp(BitOpKind.SHR, lc, new WordConst(63)), lc,
+        new LiteralSlot(0, LaneType.LONG), 2, 1, false), 1, 1, VarkaMatrix.base),
+      (new PairMul(lc, lc1, lc, new LiteralSlot(0, LaneType.LONG), 2, 0, false), 2, 1,
+        VarkaMatrix.base),
+      // A 128-bit output stored from its two words (VARKA-359).
+      (new VarkaVectorIR.InterleaveDecimal(new DecimalWord(0, Word.LOW, 38),
+        new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base))
     // The calendar nodes whose own tail reads no month, so their prefix elides the month step.
     def elidesMonthStep(n: VarkaVectorIR): Boolean =
       VarkaEmitBudget.isChrono(n) && !VarkaChronoLowering.tailReadsMarchMonth(n)
@@ -487,7 +526,9 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       // as a leaf's load is, by no weight: per part an iota (zero, addIndex), the second part's
       // offset, its half, its parity times the lane count and their sum, and under
       // REARRANGE the conversion to a shuffle (VarkaBodyEmitter.emitDecimalZip).
-      val zip = if (!all.exists(_.isInstanceOf[WidenDecimal])) 0
+      val zipsDecimal = all.exists(n => n.isInstanceOf[WidenDecimal] ||
+        n.isInstanceOf[VarkaVectorIR.InterleaveDecimal])
+      val zip = if (!zipsDecimal) 0
         else 2 * 6 + 1 + (if (options.decimalStore() == DecimalStore.REARRANGE) 2 else 0)
       val overhead = loads + lits + store + zip
       val pairedColumns = all.toSeq.collect { case w: DecimalWord => w }
@@ -613,7 +654,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
 
   test("the shared-prefix ladder's groups at each fused ceiling are the ones its built class " +
       "keeps (VARKA-254)", PinsDefaults) {
-    // m9/SCOPE.md item 63's second clause: the weights' first grouping of the ladder
+    // m10/SCOPE.md item 63's second clause: the weights' first grouping of the ladder
     // VarkaSharedPrefixBenchmark measures - 64 cheap tails year(d) + k, and 60 make_date over
     // year(d) and month(d) - is the grouping the built class keeps, at every ceiling the benchmark
     // sweeps and with the prefix recomputed or materialized: one build, no reaction to a
@@ -699,22 +740,30 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     }
   }
 
-  test("a bigint conversion to a floating lane weighs its AVX2 form, the larger of its forms",
-      PinsDefaults) {
+  test("a bigint conversion to a floating lane weighs its AVX2 form: the largest for a double, " +
+      "the emitted one for a float", PinsDefaults) {
     // One convertShape at level 3, and below it VarkaConversionLowering's form, whose calls the
-    // weight counts: L2D's largest, part 343b1's split, since the budget cannot ask which form
-    // emits; the XOR split and the bounded L2D, three calls and its guard's two compares, are
-    // smaller, and both L2F forms emit the same count.
+    // weight counts. For L2D that is the largest of its forms, part 343b1's split, since the
+    // budget does not ask which emits; the XOR split and the bounded L2D, three calls and its
+    // guard's two compares, are smaller. For L2F it is the form the emission takes: the default,
+    // the rounding to odd, at its 24 calls, so that a kernel's grouping does not move without an
+    // option set, and the windowed form at its 31, since its method holds both its arms. Both
+    // steps of the rounding to odd emit the same count, and the scalar form two calls a lane and
+    // its zero vector.
+    import VarkaEmitOptions.NarrowConversionForm
     import VarkaEmitOptions.WideConversionForm._
     def ops(target: LaneType, options: VarkaEmitOptions): Int = vectorOps(emitMulti(
       Seq(new ConvertLane(new ColumnRef(0, LaneType.LONG), target)), 1, 0, options)._2)
     def form(target: LaneType, options: VarkaEmitOptions): Int =
       ops(target, options) - ops(target, VarkaMatrix.base.withUseAVX(3)) + 1
     val avx2 = VarkaMatrix.base.withUseAVX(2).withRoundToOddByShifts(false)
+      .withNarrowConversionForm(NarrowConversionForm.ROUND_TO_ODD)
+    val windowed = avx2.withNarrowConversionForm(NarrowConversionForm.WINDOWED)
     for ((target, options) <- Seq(LaneType.DOUBLE -> avx2.withWideConversionForm(SPLIT),
+        LaneType.FLOAT -> windowed, LaneType.FLOAT -> windowed.withRoundToOddByShifts(true),
         LaneType.FLOAT -> avx2, LaneType.FLOAT -> avx2.withRoundToOddByShifts(true))) {
       val weight = VarkaEmitBudget.weightOf(new ConvertLane(new ColumnRef(0, LaneType.LONG),
-        target))
+        target), options, options.narrowConversionForm())
       val emits = form(target, options)
       assert(weight === emits, s"$target weighs $weight and its AVX2 form emits $emits lane ops")
     }
@@ -722,6 +771,43 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     assert(xorSplit === VarkaConversionLowering.XOR_SPLIT_CALLS, s"the XOR split emits $xorSplit")
     val magic = form(LaneType.DOUBLE, avx2.withWideConversionForm(MAGIC))
     assert(magic === 5 && magic < xorSplit, s"the magic emits $magic")
+    for (shifts <- Seq(false, true)) {
+      val odd = form(LaneType.FLOAT, avx2.withRoundToOddByShifts(shifts))
+      assert(odd === VarkaConversionLowering.ODD_CALLS, s"the rounding to odd emits $odd")
+    }
+    val longConversion = new ConvertLane(new ColumnRef(0, LaneType.LONG), LaneType.FLOAT)
+    assert(VarkaEmitBudget.weightOf(longConversion) === VarkaConversionLowering.ODD_CALLS)
+    val defaults = VarkaEmitOptions.DEFAULTS.withUseAVX(2)
+    assert(VarkaEmitBudget.weightOf(longConversion, defaults, defaults.narrowConversionForm()) ===
+      VarkaConversionLowering.ODD_CALLS, "the default options weigh the rounding to odd's calls")
+    for (lanes <- Seq(2, 4, 8)) {
+      val scalar = form(LaneType.FLOAT, avx2.withNarrowConversionForm(NarrowConversionForm.SCALAR)
+        .withLanesOverride(lanes)) - form(LaneType.FLOAT, avx2.withLanesOverride(lanes)) +
+        VarkaConversionLowering.ODD_CALLS
+      assert(scalar === VarkaConversionLowering.scalarCalls(lanes),
+        s"the scalar form emits $scalar at $lanes long lanes")
+    }
+  }
+
+  test("a scalar bigint conversion to float with no baked long lane count weighs the rounding " +
+      "to odd it emits", PinsDefaults) {
+    // The scalar form reads each long lane at a constant index, so with no baked long lane count
+    // the lowering emits the rounding to odd instead (VarkaConversionLowering.narrowForm). The
+    // grouping must weigh that form's 24 calls, not the scalar form's 17 at eight lanes, or a
+    // group goes over its budget unseen. Both routes to no baked count are taken: validity by
+    // width off, and a lane override with no long species.
+    val scalar = VarkaMatrix.base.withUseAVX(2)
+      .withNarrowConversionForm(VarkaEmitOptions.NarrowConversionForm.SCALAR)
+    val conversion = new ConvertLane(new ColumnRef(0, LaneType.LONG), LaneType.FLOAT)
+    def ops(options: VarkaEmitOptions): Int =
+      vectorOps(emitMulti(Seq(conversion), 1, 0, options)._2)
+    for (options <- Seq(scalar.withValidityByWidth(false), scalar.withLanesOverride(16))) {
+      val emits = ops(options) - ops(options.withUseAVX(3)) + 1
+      assert(emits === VarkaConversionLowering.ODD_CALLS, s"the unbaked scalar form emits $emits")
+      val weight = VarkaLoopEmitter.runsForTest(java.util.List.of(conversion), options)
+        .get(0).get(0).ops()
+      assert(weight === emits, s"the conversion weighs $weight and emits $emits lane ops")
+    }
   }
 
   test("int-lane divisions over four columns take a loop method each, and a subtraction from " +

@@ -70,9 +70,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Las
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MakeDate;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
@@ -89,6 +94,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Tru
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Truth;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WeekOfYear;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Year;
@@ -176,10 +182,11 @@ final class VarkaVectorWalk {
     // Under CSE a node visited twice has a shared slot, decided by the body's use count
     // (Slots.bodyUses). A second visit without one means the count ran low, and the walk would
     // quietly emit the node's subtree again; that is a planning error, refused here, as the
-    // word check refuses a word the liveness pass got wrong. A literal and the null of a lane
-    // are never shared (Slots), and are emitted again at each use; nor is a decimal word, whose
-    // later visits read its parked local (emitDecimalWord).
+    // word check refuses a word the liveness pass got wrong. A literal, a word constant and the
+    // null of a lane are never shared (Slots), and are emitted again at each use; nor is a
+    // decimal word, whose later visits read its parked local (emitDecimalWord).
     if (shared == null && analysis.options.cse() && !(node instanceof LiteralSlot)
+        && !(node instanceof VarkaVectorIR.WordConst)
         && !(node instanceof VarkaVectorIR.NullValue) && !(node instanceof DecimalWord)
         && !s.emittedUnshared.add(node)) {
       throw VarkaErrors.illegalState("the body visits " + VarkaVectorIR.canonicalBrief(node)
@@ -201,6 +208,12 @@ final class VarkaVectorWalk {
         }
         if (!analysis.sameCount(lane)) {
           emitLowHalfLoad(cb, c, lane, s);
+          break;
+        }
+        if (lane.isNarrow() && narrowRowsInEpilogue(analysis, s)) {
+          // A narrow-driven kernel's own column in its epilogue: its rows one at a time into
+          // the drive's species, as a widened column's are into the int species.
+          emitNarrowRowsLoad(cb, c, lane, lane, analysis, s, true);
           break;
         }
         cb.aload(s.species(lane));
@@ -257,8 +270,22 @@ final class VarkaVectorWalk {
         emitAndValidatedOp(cb, node, n.days(), n.offset(), "sub", LANEWISE_VV,
             dense, analysis, s, computed);
       }
+      case VarkaVectorIR.WordConst w -> {
+        // A constant in the code, so C2 sees a replicated constant (VarkaDecimalLowering). Its
+        // word is all true, as a literal's is.
+        line(cb, analysis, node);
+        cb.aload(s.species(lane));
+        cb.loadConstant(w.value());
+        cb.invokestatic(lane.vector, "broadcast", lane.broadcast);
+      }
       case IntArith n -> emitIntArith(cb, n, dense, analysis, s, computed);
       case IntNeg n -> emitIntNeg(cb, n, dense, analysis, s, computed);
+      case VarkaVectorIR.WideMul n -> throw VarkaErrors.illegalState(
+          "a wide product reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
+      case VarkaVectorIR.ScaleDown n -> throw VarkaErrors.illegalState(
+          "a scale-down reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
+      case VarkaVectorIR.PairMul n -> throw VarkaErrors.illegalState(
+          "a pair product reaches the walk unlowered (VarkaDecimalLowering.lowerAll): " + n);
       case ConstDivide n ->
           VarkaDivisionLowering.emitConstDivide(cb, n, dense, analysis, s, computed);
       case BoundedDivide n -> {
@@ -274,8 +301,15 @@ final class VarkaVectorWalk {
       case BitOp n -> emitBitOp(cb, n, dense, analysis, s, computed);
       case BitCount n -> emitBitCount(cb, n, dense, analysis, s, computed);
       case MathUnary n -> emitMathUnary(cb, n, dense, analysis, s, computed);
+      case Fma n -> emitFma(cb, n, dense, analysis, s, computed);
+      case FloatRemainder n ->
+          VarkaFloatRemainderLowering.emit(cb, n, dense, analysis, s, computed);
+      case MathBinary n -> emitMathBinary(cb, n, dense, analysis, s, computed);
+      case MathFinish n -> emitMathFinish(cb, n, dense, analysis, s, computed);
       case RoundToIntegral n ->
           VarkaRoundingLowering.emitRint(cb, n, dense, analysis, s, computed);
+      case RoundToScale n ->
+          VarkaScaleRoundingLowering.emit(cb, n, dense, analysis, s, computed);
       case CanonicalFloat n -> emitCanonicalFloat(cb, n, dense, analysis, s, computed);
       case VarkaVectorIR.CanonicalBits n ->
           VarkaHashLowering.emitCanonicalBits(cb, n, dense, analysis, s, computed);
@@ -374,6 +408,20 @@ final class VarkaVectorWalk {
         // The value is the child's; the root's store widens it into the slots
         // (VarkaBodyEmitter.emitDecimalStore). The word is the child's.
         emitValue(cb, n.child(), dense, analysis, s, computed);
+        line(cb, analysis, node);
+      }
+      case InterleaveDecimal n -> {
+        // The high words are parked for the root's store, and the low words are left on the
+        // stack as a value root's are (VarkaBodyEmitter.emitDecimalPairStore). The word is the
+        // low word's.
+        int[] tmp = s.decimalStoreTmp.get(node);
+        if (tmp == null) {
+          throw VarkaErrors.illegalState("a decimal pair output with no store planned: "
+              + VarkaVectorIR.canonical(node));
+        }
+        emitValue(cb, n.hi(), dense, analysis, s, computed);
+        cb.astore(tmp[1]);
+        emitValue(cb, n.lo(), dense, analysis, s, computed);
         line(cb, analysis, node);
       }
       case GuardedRange n -> {
@@ -829,7 +877,7 @@ final class VarkaVectorWalk {
     if (analysis.options.dropDecimalBound()) {
       cb.aload(s.species);
       cb.loadConstant(0L);
-      cb.invokestatic(VECTOR_MASK, "fromLong", FROM_LONG);
+      emitFromLong(cb, Lane.LONG, analysis);
       return;
     }
     long bound = c.bound();
@@ -901,7 +949,7 @@ final class VarkaVectorWalk {
    * rather than by {@link #emitGuardCollect}: in a masked body by the column's validity word with
    * each row's bit spread to its lane, {@code Long.expand(word, EVEN)} for the first half and
    * {@code Long.expand(word >>> n / 2, ODD)} for the second, through {@link #emitMaskOfWord}. The
-   * column sits under no arm ({@code Analysis.armChainOf}), so no arm qualifies it.
+   * column sits under no arm ({@code Analysis#armChainsOf}), so no arm qualifies it.
    */
   private static void emitShuffleFreeCheck(CodeBuilder cb, DecimalColumn c, int[] halves,
       boolean dense, Analysis analysis, Slots s) {
@@ -1149,7 +1197,9 @@ final class VarkaVectorWalk {
    * into the target species of the width the emission bakes. A narrow value is widened once at
    * its load and narrowed once at its store, so a conversion node over one names the lane it is
    * already emitted at and emits nothing, and any other pair is a lowering this emitter has not
-   * built: the conversions from a floating lane to an integral one are row 343's second part.
+   * built: of the conversions from a floating lane to an integral one only {@code D2I}, Java's
+   * {@code (int)} of a double, which an fdlibm port takes (`VARKA-345.md` 10.2), and the rest are
+   * row 343's second part.
    * {@code L2F} and {@code L2D} come here at level 3 alone, where x86 has AVX512DQ, the level an
    * aarch64 host resolves to as well; below it they take {@link VarkaConversionLowering}'s
    * forms.
@@ -1169,6 +1219,7 @@ final class VarkaVectorWalk {
         : from == Lane.LONG && to == Lane.DOUBLE ? "L2D"
         : from == Lane.FLOAT && to == Lane.DOUBLE ? "F2D"
         : from == Lane.DOUBLE && to == Lane.FLOAT ? "D2F"
+        : from == Lane.DOUBLE && to == Lane.INT ? "D2I"
         : null;
     if (op == null) {
       throw VarkaErrors.illegalArgument(
@@ -1193,17 +1244,17 @@ final class VarkaVectorWalk {
    * body the load is whole, like {@link #emitLowHalfLoad}'s; in the epilogue it is under the mask
    * of the species' first {@code lanes} lanes and reads part 0. The offset is
    * {@code (long) i * stride}, a linear function of the induction variable that C2 folds into the
-   * address. The epilogue of a kernel driven at the long lane reads its rows one at a time
-   * instead ({@link #emitNarrowRowsLoad}).
+   * address. An epilogue with a baked lane count reads its rows one at a time instead
+   * ({@link #emitNarrowRowsLoad}).
    */
   private static void emitNarrowLoad(
       CodeBuilder cb, ColumnRef c, Lane stored, Analysis analysis, Slots s) {
     if (narrowRowsInEpilogue(analysis, s)) {
-      emitNarrowRowsLoad(cb, c, stored, analysis, s, true);
+      emitNarrowRowsLoad(cb, c, stored, Lane.INT, analysis, s, true);
       return;
     }
     if (narrowRowsInBody(analysis, s, stored)) {
-      emitNarrowRowsLoad(cb, c, stored, analysis, s, false);
+      emitNarrowRowsLoad(cb, c, stored, Lane.INT, analysis, s, false);
       return;
     }
     int groups = analysis.narrowGroups();
@@ -1246,23 +1297,30 @@ final class VarkaVectorWalk {
 
   /**
    * Whether this body moves a narrow value's rows one at a time rather than as a masked vector:
-   * the epilogue of a kernel driven at the long lane with a baked lane count. Where that kernel
-   * converts between lanes its loop stops a long lane group early, so its epilogue runs on every
-   * batch, and a masked byte or short load or store has no C2 lowering without AVX512BW - on AVX2
-   * it runs as the Vector API's Java loop, as the width audit read from the runners. An
-   * epilogue's group holds at most the long lane count of rows ({@code emitMixedEpilogue}), so
-   * the rows unroll to that count. Without a baked count there is none to unroll to, and the
-   * masked form stays.
+   * the epilogue of a kernel with a baked lane count, whatever lane drives it. A masked byte or
+   * short store, and a masked one's load past a segment's end, have no C2 lowering on x86
+   * without AVX512BW ({@code x86.ad} refuses {@code LoadVectorMasked} and
+   * {@code StoreVectorMasked} for a subword type there): on AVX2 they run as the Vector API's
+   * Java loop, once for every batch the lane count does not divide, and on every batch in a
+   * long kernel that converts between lanes, whose loop stops a long lane group early. The width
+   * audit's ragged phase reads both (VARKA-550). An epilogue's group holds at most the drive's
+   * lane count of rows ({@code emitMixedEpilogue}), so the rows unroll to that count, at most 16
+   * since only 2 to 16 lanes are baked: a long lane's or an int lane's, whose values are int
+   * vectors, or a narrow lane's, whose values are its own narrow vectors. Without a baked count
+   * there is none to unroll to, and the masked form stays: that is every narrow lane at 32 or 64
+   * lanes, a byte kernel at 256 and 512 bits and a short one at 512 ({@code VARKA-550.md} 11).
    */
   static boolean narrowRowsInEpilogue(Analysis analysis, Slots s) {
-    return s.epilogue && analysis.lane.bits == Long.SIZE && analysis.lanes != 0;
+    return s.epilogue && analysis.lanes != 0;
   }
 
   /**
-   * Whether a narrow column in the loop body of a kernel driven at the long lane is read one row
-   * at a time as the epilogue reads it: the lane count is baked and the narrow species of twice
-   * the long lanes does not exist, as a byte at two long lanes would need a 32-bit one (VARKA-575).
-   * The loop stops while a whole group fits, so no row is past the batch and no bound is tested.
+   * Whether a narrow value in the loop body of a kernel driven at the long lane moves one row at
+   * a time as the epilogue moves it: the lane count is baked and the narrow species of twice the
+   * long lanes does not exist, as a byte at two long lanes would need a 32-bit one. A column is
+   * read so (VARKA-575), and a root stored so, where the masked store it would otherwise take has
+   * no lowering without AVX512BW (VARKA-550). The loop stops while a whole group fits, so no row
+   * is past the batch and no bound is tested.
    */
   static boolean narrowRowsInBody(Analysis analysis, Slots s, Lane stored) {
     return !s.epilogue
@@ -1272,20 +1330,24 @@ final class VarkaVectorWalk {
   }
 
   /**
-   * A narrow column in the epilogue of a kernel driven at the long lane
-   * ({@link #narrowRowsInEpilogue}): {@code [] -> [int vector]}, the int species of the long
-   * width, zero, with lane {@code k} replaced by row {@code i + k} for each {@code k} below the
-   * long lane count, read one row at a time by {@code VarkaVectorSupport.byteAt} or
-   * {@code shortAt}, and, when {@code bounded}, zero past the remainder {@code lanes}, as a masked
-   * load's inactive lanes read; the loop body's form ({@link #narrowRowsInBody}) reads every row.
-   * The test is on scalars and every path pushes the same vector, so no vector value meets
-   * another at a join. {@code withLane} at a constant index is an insert, which C2 lowers on
-   * every x86 with SSE4.1.
+   * A narrow column read one row at a time ({@link #narrowRowsInEpilogue},
+   * {@link #narrowRowsInBody}): {@code [] -> [vector of into]}, the species of {@code into} this
+   * emission bakes, zero, with lane {@code k} replaced by row {@code i + k} for each {@code k}
+   * below the drive's lane count, read by {@code VarkaVectorSupport.byteAt} or {@code shortAt},
+   * and, when {@code bounded}, zero past the remainder {@code lanes}, as a masked load's inactive
+   * lanes read; the loop body's form reads every row. {@code into} is the int lane where the
+   * column is widened - in a long kernel the int species of the long width, whose low lanes are
+   * the group's - and the column's own lane in a kernel driven at it, whose {@code withLane}
+   * takes the {@code int} the read returns as its {@code byte} or {@code short}. The test is on
+   * scalars and every path pushes the same vector, so no vector value meets another at a join.
+   * {@code withLane} at a constant index is an insert, which C2 lowers on every x86 with SSE4.1.
    */
-  private static void emitNarrowRowsLoad(
-      CodeBuilder cb, ColumnRef c, Lane stored, Analysis analysis, Slots s, boolean bounded) {
-    emitConstantSpecies(cb, Lane.INT, analysis);
-    cb.invokestatic(Lane.INT.vector, "zero", INT_ZERO);
+  private static void emitNarrowRowsLoad(CodeBuilder cb, ColumnRef c, Lane stored, Lane into,
+      Analysis analysis, Slots s, boolean bounded) {
+    MethodTypeDesc zero = MethodTypeDesc.of(into.vector, VECTOR_SPECIES);
+    MethodTypeDesc withLane = MethodTypeDesc.of(into.vector, ConstantDescs.CD_int, into.scalar);
+    emitConstantSpecies(cb, into, analysis);
+    cb.invokestatic(into.vector, "zero", zero);
     for (int k = 0; k < analysis.lanes; k++) {
       Label read = cb.newLabel();
       Label join = cb.newLabel();
@@ -1309,7 +1371,7 @@ final class VarkaVectorWalk {
       if (bounded) {
         cb.labelBinding(join);                                  // [v, k, row]
       }
-      cb.invokevirtual(Lane.INT.vector, "withLane", INT_WITH_LANE);
+      cb.invokevirtual(into.vector, "withLane", withLane);
     }
   }
 
@@ -1506,11 +1568,34 @@ final class VarkaVectorWalk {
     }
     String operator = switch (n.fn()) {
       case SQRT -> "SQRT";
-      case SIN, COS, TAN, ASIN, ACOS, ATAN -> throw VarkaErrors.illegalState(
-          n.fn() + " is a per-lane call");
+      case SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT, SINH, COSH,
+           TANH, POW, ATAN2 ->
+          throw VarkaErrors.illegalState(n.fn() + " is a per-lane call");
     };
     cb.getstatic(VECTOR_OPERATORS, operator, VO_UNARY);
     cb.invokevirtual(lane.vector, "lanewise", MethodTypeDesc.of(lane.vector, VO_UNARY));
+  }
+
+  /**
+   * {@code Fma}: {@code a.fma(b, c)}, the operands pushed in their order, one rounding. In the
+   * masked body a node that owns its word stores the three operands' AND.
+   */
+  private static void emitFma(CodeBuilder cb, Fma n, boolean dense, Analysis analysis, Slots s,
+      Set<VarkaVectorIR> computed) {
+    emitValue(cb, n.a(), dense, analysis, s, computed);
+    emitValue(cb, n.b(), dense, analysis, s, computed);
+    emitValue(cb, n.c(), dense, analysis, s, computed);
+    line(cb, analysis, n);
+    Lane lane = analysis.laneOf(n);
+    cb.invokevirtual(lane.vector, "fma", MethodTypeDesc.of(lane.vector, VECTOR, VECTOR));
+    if (!dense && s.ownWord.contains(n)) {
+      loadWord(cb, s, s.wordRef.get(n.a()));
+      loadWord(cb, s, s.wordRef.get(n.b()));
+      cb.land();
+      loadWord(cb, s, s.wordRef.get(n.c()));
+      cb.land();
+      storeWord(cb, s, s.wordRef.get(n));
+    }
   }
 
   /**
@@ -1546,6 +1631,121 @@ final class VarkaVectorWalk {
       cb.pop();                                                 // [v, k, r]
       cb.invokevirtual(lane.vector, "withLane", DOUBLE_WITH_LANE);
     }
+  }
+
+  /**
+   * {@code MathBinary}: {@code [] -> [r]}, each lane {@code k} of {@code r} the scalar
+   * {@code fn(a.lane(k), b.lane(k))} Spark's code calls, unrolled over the baked lane count as
+   * {@link #emitMathLaneCall} is. No local is taken: {@code b} rides under the vector being
+   * rebuilt, which starts as {@code a} and is still {@code a} at lane {@code k} when lane
+   * {@code k} is read. Per lane, from {@code [b, acc]}: both vectors copied, {@code acc[k]} read,
+   * moved under the copy of {@code b} by {@code dup2_x1} and {@code pop2}, {@code b[k]} read, the
+   * call, then {@code acc.withLane(k, r)} as the one-operand call writes it. Null-intolerant, so
+   * a node that owns its word stores the operands' AND; a null lane is called too, the call being
+   * pure.
+   */
+  private static void emitMathBinary(CodeBuilder cb, MathBinary n, boolean dense,
+      Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    emitValue(cb, n.left(), dense, analysis, s, computed);
+    emitValue(cb, n.right(), dense, analysis, s, computed);
+    line(cb, analysis, n);
+    Lane lane = analysis.laneOf(n);
+    if (lane != Lane.DOUBLE || analysis.lanes == 0 || analysis.lane.bits != Long.SIZE) {
+      throw VarkaErrors.illegalState("a per-lane " + n.fn() + " needs a double vector at a "
+          + "baked lane count of a 64-bit drive lane, not " + lane + " at " + analysis.lanes);
+    }
+    String called =
+        analysis.options.floatingFault() == VarkaEmitOptions.FloatingFault.MATH_OTHER_CLASS
+            ? otherClass(n.fn().owner()) : n.fn().owner();
+    ClassDesc owner = ClassDesc.ofInternalName(called);
+    cb.swap();                                                  // [b, a]
+    for (int k = 0; k < analysis.lanes; k++) {
+      cb.dup2();                                                // [b, acc, b, acc]
+      cb.loadConstant(k);
+      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [b, acc, b, x]
+      cb.dup2_x1();                                             // [b, acc, x, b, x]
+      cb.pop2();                                                // [b, acc, x, b]
+      cb.loadConstant(k);
+      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [b, acc, x, y]
+      cb.invokestatic(owner, n.fn().method(), DOUBLE_FN2);      // [b, acc, r]
+      cb.loadConstant(k);                                       // [b, acc, r, k]
+      cb.dup_x2();                                              // [b, acc, k, r, k]
+      cb.pop();                                                 // [b, acc, k, r]
+      cb.invokevirtual(lane.vector, "withLane", DOUBLE_WITH_LANE);  // [b, acc']
+    }
+    cb.swap();                                                  // [r, b]
+    cb.pop();                                                   // [r]
+    if (!dense && s.ownWord.contains(n)) {
+      emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.left()), s.wordRef.get(n.right()));
+    }
+  }
+
+  /**
+   * {@code MathFinish}: {@code [] -> [r]}, the vector {@code r} whose lane {@code k} is the scalar
+   * {@code fn(left.lane(k), right.lane(k))} where the finish's condition is known true and the
+   * vector is valid, and the vector's own lane elsewhere. The operands go to scratch locals, so
+   * the vector rides on the stack as the accumulator the calls rebuild, and every lane index is a
+   * constant (a finish at a variable index boxes in the library). The calling lanes are one
+   * {@code long}: the dense body's condition mask (every lane is valid there), the masked body's
+   * known-true word ANDed with the vector's word, so a lane whose vector is null is never
+   * called. A batch with no such lane pays one compare and one branch. No word is stored: the
+   * node's word is the vector's.
+   */
+  private static void emitMathFinish(CodeBuilder cb, MathFinish n, boolean dense,
+      Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    int[] tmp = Objects.requireNonNull(s.finishTmp.get(n), "the finish's scratch locals");
+    emitCond(cb, n.rare(), dense, analysis, s, computed);
+    emitValue(cb, n.left(), dense, analysis, s, computed);
+    cb.astore(tmp[1]);                                          // []
+    emitValue(cb, n.right(), dense, analysis, s, computed);
+    cb.astore(tmp[2]);                                          // []
+    emitValue(cb, n.vector(), dense, analysis, s, computed);    // [acc]
+    line(cb, analysis, n);
+    Lane lane = analysis.laneOf(n);
+    if (lane != Lane.DOUBLE || analysis.lanes == 0 || analysis.lane.bits != Long.SIZE) {
+      throw VarkaErrors.illegalState("a finish of " + n.fn() + " needs a double vector at a "
+          + "baked lane count of a 64-bit drive lane, not " + lane + " at " + analysis.lanes);
+    }
+    String called =
+        analysis.options.floatingFault() == VarkaEmitOptions.FloatingFault.MATH_OTHER_CLASS
+            ? otherClass(n.fn().owner()) : n.fn().owner();
+    ClassDesc owner = ClassDesc.ofInternalName(called);
+    if (dense) {
+      cb.aload(s.condMask.get(n.rare()));
+      cb.invokevirtual(VECTOR_MASK, "toLong", TO_LONG);
+    } else {
+      cb.lload(s.kt.get(n.rare()));                             // known true
+      loadWord(cb, s, s.wordRef.get(n.vector()));               // and the vector valid
+      cb.land();
+    }
+    cb.lstore(tmp[0]);                                          // [acc]
+    Label done = cb.newLabel();
+    cb.lload(tmp[0]);
+    cb.lconst_0();
+    cb.lcmp();
+    cb.ifeq(done);                                              // no rare lane: one branch
+    for (int k = 0; k < analysis.lanes; k++) {
+      Label skip = cb.newLabel();
+      cb.lload(tmp[0]);
+      cb.loadConstant(1L << k);
+      cb.land();
+      cb.lconst_0();
+      cb.lcmp();
+      cb.ifeq(skip);                                            // [acc]
+      cb.aload(tmp[1]);
+      cb.loadConstant(k);
+      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [acc, x]
+      cb.aload(tmp[2]);
+      cb.loadConstant(k);
+      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [acc, x, y]
+      cb.invokestatic(owner, n.fn().method(), DOUBLE_FN2);      // [acc, r]
+      cb.loadConstant(k);                                       // [acc, r, k]
+      cb.dup_x2();                                              // [acc, k, r, k]
+      cb.pop();                                                 // [acc, k, r]
+      cb.invokevirtual(lane.vector, "withLane", DOUBLE_WITH_LANE);  // [acc']
+      cb.labelBinding(skip);
+    }
+    cb.labelBinding(done);                                      // [r]
   }
 
   /** The other of {@code java.lang.Math} and {@code StrictMath}, for the planted fault. */
@@ -1731,6 +1931,10 @@ final class VarkaVectorWalk {
   private static void emitBitOp(CodeBuilder cb, BitOp n, boolean dense, Analysis analysis,
       Slots s, Set<VarkaVectorIR> computed) {
     emitValue(cb, n.left(), dense, analysis, s, computed);
+    if (n.right() instanceof VarkaVectorIR.WordConst w) {
+      emitBitOpByConstant(cb, n, w, dense, analysis, s);
+      return;
+    }
     emitValue(cb, n.right(), dense, analysis, s, computed);
     line(cb, analysis, n);
     // The logical operators are declared Associative and the shifts Binary, and a getstatic
@@ -1747,6 +1951,33 @@ final class VarkaVectorWalk {
     cb.swap();
     Lane lane = analysis.laneOf(n);
     cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseBinaryV());
+    if (!dense && s.ownWord.contains(n)) {
+      emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.left()), s.wordRef.get(n.right()));
+    }
+  }
+
+  /**
+   * A {@link BitOp} whose right operand is a {@link VarkaVectorIR.WordConst}, a lowering's mask
+   * or count, as {@code lanewise(op, long)}: the Vector API takes a shift to its scalar-count
+   * form and a logical operator to a broadcast of the constant. Both leave the constant a
+   * constant in C2's graph, a shift's count an {@code RShiftCntV} of a constant and a mask a
+   * replicated one, the two forms {@code MulVLNode::has_uint_inputs} reads (`VARKA-361.md` 0.7).
+   * The constant's word is all true, so the node's is the left operand's.
+   */
+  private static void emitBitOpByConstant(CodeBuilder cb, BitOp n, VarkaVectorIR.WordConst w,
+      boolean dense, Analysis analysis, Slots s) {
+    line(cb, analysis, n);
+    Lane lane = analysis.laneOf(n);
+    switch (n.op()) {
+      case AND -> cb.getstatic(VECTOR_OPERATORS, "AND", VO_ASSOCIATIVE);
+      case OR -> cb.getstatic(VECTOR_OPERATORS, "OR", VO_ASSOCIATIVE);
+      case XOR -> cb.getstatic(VECTOR_OPERATORS, "XOR", VO_ASSOCIATIVE);
+      case SHL -> cb.getstatic(VECTOR_OPERATORS, "LSHL", VO_BINARY);
+      case SHR -> cb.getstatic(VECTOR_OPERATORS, "ASHR", VO_BINARY);
+      case USHR -> cb.getstatic(VECTOR_OPERATORS, "LSHR", VO_BINARY);
+    }
+    cb.loadConstant(w.value());
+    cb.invokevirtual(lane.vector, "lanewise", lane.integral().lanewiseBinaryI());
     if (!dense && s.ownWord.contains(n)) {
       emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.left()), s.wordRef.get(n.right()));
     }
@@ -1947,6 +2178,10 @@ final class VarkaVectorWalk {
   private static void emitRangeMask(CodeBuilder cb, VarkaVectorIR node, int guardTmp,
       Analysis analysis, long lo, long hi) {
     Lane lane = guardLane(node, analysis);
+    if (lane.laneType.isFloating()) {
+      emitFloatingRangeMask(cb, (GuardedRange) node, guardTmp, lane);
+      return;
+    }
     cb.dup();
     cb.astore(guardTmp);
     cb.aload(guardTmp);
@@ -1958,6 +2193,34 @@ final class VarkaVectorWalk {
     lane.pushScalar(cb, hi);
     cb.invokevirtual(lane.vector, "compare", lane.compareVI);
     cb.invokevirtual(VECTOR_MASK, "or", MASK_BINARY);
+  }
+
+  /**
+   * {@link #emitRangeMask} at a floating lane: the lanes not inside {@code [lo, hi]}, as the
+   * complement of {@code v >= lo & v <= hi} under IEEE, so that a NaN, which compares false to
+   * either bound, is outside, where {@code v < lo | v > hi} would let it through. The bounds are
+   * the lane's own values ({@link GuardedRange#floating}). The complement also sets the lanes past
+   * the group's rows that a 32-bit value has in a 64-bit kernel; every reader takes the group's
+   * lanes alone - the collect crosses to the drive through the mask's word, and the word the
+   * nulling arm narrows is read as a mask of the drive's lanes, its higher bits unread.
+   */
+  private static void emitFloatingRangeMask(CodeBuilder cb, GuardedRange node, int guardTmp,
+      Lane lane) {
+    cb.dup();
+    cb.astore(guardTmp);
+    for (int k = 0; k < 2; k++) {
+      cb.aload(guardTmp);
+      cb.getstatic(VECTOR_OPERATORS, k == 0 ? "GE" : "LE", VO_COMPARISON);
+      double bound = k == 0 ? node.loValue() : node.hiValue();
+      if (lane.laneType == VarkaVectorIR.LaneType.FLOAT) {
+        cb.loadConstant((float) bound);
+      } else {
+        cb.loadConstant(bound);
+      }
+      cb.invokevirtual(lane.vector, "compare", lane.compareVI);
+    }
+    cb.invokevirtual(VECTOR_MASK, "and", MASK_BINARY);
+    cb.invokevirtual(VECTOR_MASK, "not", MASK_UNARY);
   }
 
   /**

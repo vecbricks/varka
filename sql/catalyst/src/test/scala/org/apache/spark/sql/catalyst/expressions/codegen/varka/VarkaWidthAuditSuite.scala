@@ -45,7 +45,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaWidthAuditPr
  * produces a mask. Every long-lane guard is built from exactly those.
  *
  * So this suite asks the question for every shape, at every width the host can be asked for.
- * It forks [[VarkaWidthAuditProbe]] once per width under `-XX:MaxVectorSize=<bytes> -Xbatch`
+ * It forks [[VarkaWidthAuditProbe]] once per width and per shard, or once per width at
+ * `-Dvarka.widthAudit.shards=1`, under `-XX:MaxVectorSize=<bytes> -Xbatch`
  * and a `PrintIntrinsics` directive scoped to the emitted classes, and reads the refusals
  * between the probe's per-shape markers. Every probe runs in `beforeAll`, so no test body waits
  * on a child JVM. Two things are then done with them:
@@ -53,7 +54,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaWidthAuditPr
  *  - **an invariant, on every host:** at the host's own preferred width, no coverage row and
  *    no construction other than the opt-in magic form meets a `not supported` refusal, save
  *    the one the design already records - the 64-bit lane's converts without AVX512DQ, see
- *    `knownConversionRefusal`. A failure names the shape, the operation and the CPU, which is
+ *    `knownConversionRefusal` - and the masked subword loads and stores of the epilogues that
+ *    only a batch no lane count divides reaches, see `knownEpilogueRefusal`. Each shape runs a
+ *    second phase at such a length so its epilogue is audited at all (VARKA-550). A failure
+ *    names the shape, the operation and the CPU, which is
  *    what a per-lane rate never does. The other two kinds of line C2 prints are recorded but not
  *    asserted on; see `isRefusal`;
  *  - **a census, pinned:** `sql/varka/width_audit.json` records every width's refusals for
@@ -69,21 +73,32 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaWidthAuditPr
 class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   /**
-   * How long one child JVM may run before it is destroyed and its probe fails by name: 600 s, or
+   * How long one child JVM may run before it is destroyed and its probe fails by name: 1200 s, or
    * `-Dvarka.widthAudit.childTimeoutSeconds`. The slowest probe the runners' JUnit reports show
-   * took 252 s (`plans/m8/results/VARKA-581-probe-times.txt`), and `beforeAll` runs five probes
-   * one after another, so it takes at most five budgets.
+   * took 252 s (`plans/m8/results/VARKA-581-probe-times.txt`) in a job of its own. Inside Spark's
+   * `catalyst/test`, with many test JVMs on one runner, a probe at 128 bits passed 600 s and was
+   * destroyed (vecbricks/varka#1773), so the budget is twice that. `beforeAll` runs at most five
+   * probes, each in `-Dvarka.widthAudit.shards` child JVMs (one unless set), after at most four
+   * flag queries of 60 s each (`probePlan`); each child is bounded by this budget.
    */
   private val childTimeoutSeconds: Long = {
     val key = "varka.widthAudit.childTimeoutSeconds"
     sys.props.get(key).map { v =>
       v.trim.toLongOption.filter(_ > 0).getOrElse(throw new IllegalArgumentException(
-        s"-D$key=$v is not a whole number of seconds above zero, such as -D$key=600"))
-    }.getOrElse(600L)
+        s"-D$key=$v is not a whole number of seconds above zero, such as -D$key=1200"))
+    }.getOrElse(1200L)
   }
 
   /** The widths asked for, in bytes as the JVM names them; a host caps what it cannot do. */
   private val widthsBytes = Seq(16, 32, 64)
+
+  /**
+   * What a probe's own clock and the JVM's compiler account say the run cost: `setupMs` is the
+   * sum of each JVM's one setup line, the next five are the sums of the shapes' times lines, and
+   * `shapesTimed` is how many such lines there were. Nothing rendered from the census reads it.
+   */
+  private case class ProbeTimes(setupMs: Long, emitMs: Long, firstMs: Long,
+      firstCompileMs: Long, secondMs: Long, secondCompileMs: Long, shapesTimed: Int)
 
   /**
    * One width's answers: what C2 refused per shape, and what the compiler declined before C2
@@ -92,7 +107,9 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private case class Census(preferredBits: Int, useAVX: Int, conversionsFallBack: Boolean,
       featuresFailure: Option[String], refusals: Map[String, Seq[String]],
-      declined: Map[String, String], unattributed: Seq[String])
+      declined: Map[String, String], unattributed: Seq[String],
+      epilogueOnly: Map[String, Set[String]], subwordMasksFallBack: Boolean,
+      times: ProbeTimes)
 
   private val cpuModel: String = {
     val info = new File("/proc/cpuinfo")
@@ -110,8 +127,15 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
   /** One audit probe: `name` says which, with its width, `None` for the host's own. */
   private case class Probe(name: String, maxVectorSizeBytes: Option[Int])
 
-  /** Fork `probe` at its width - or at the host's own, for `None` - and read its answers. */
-  private def audit(probe: Probe): Census = {
+  /** `", shard k of n"` when one probe runs in more than one JVM; empty otherwise, k 0-based. */
+  private def shardSuffix(shard: Int): String =
+    if (shards > 1) s", shard ${shard + 1} of $shards" else ""
+
+  /**
+   * Fork `probe`'s shard `shard` of `shards` at its width - or at the host's own, for `None` -
+   * and read its answers.
+   */
+  private def audit(probe: Probe, shard: Int): Census = {
     val flags = new java.util.ArrayList[String]()
     // VarkaHostIsa's feature query, which keys the converts the invariant expects (VARKA-538).
     flags.add("--add-exports=java.base/jdk.internal.vm.vector=ALL-UNNAMED")
@@ -124,19 +148,38 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     flags.add("-XX:CompileCommand=quiet")
     flags.add(s"-XX:CompileCommand=PrintIntrinsics,$CLASS_PREFIX*::*")
     probe.maxVectorSizeBytes.foreach(b => flags.add(s"-XX:MaxVectorSize=$b"))
+    // A forced probe under `ragged` runs its second phase alone: a batch no lane count divides
+    // reaches the loop body and the epilogue together, so the refusals it prints are the union
+    // both phases would print, which is all the census keeps for a forced width (VARKA-695).
+    if (probe.maxVectorSizeBytes.isDefined && forcedPhases == "ragged") {
+      flags.add("-Dvarka.audit.phases=ragged")
+    }
+    flags.add(s"-Dvarka.audit.shard=$shard/$shards")
     val command = VarkaChildProcess.javaCommand(flags,
       VarkaWidthAuditProbe.getClass.getName.stripSuffix("$"),
       java.util.List.of(coverageJson.getAbsolutePath))
     val refusals = mutable.LinkedHashMap.empty[String, mutable.LinkedHashSet[String]]
     val unattributed = mutable.LinkedHashSet.empty[String]
     val declined = mutable.LinkedHashMap.empty[String, String]
+    // Per shape, the lines printed after its epilogue marker that its first phase did not print.
+    val epilogueOnly = mutable.LinkedHashMap.empty[String, mutable.LinkedHashSet[String]]
     var current: Option[String] = None
+    var inEpilogue = false
     var bits = -1
     var useAVX = VarkaEmitOptions.USE_AVX_UNKNOWN
     var fallsBack: Option[Boolean] = None
     var featuresFailure: Option[Option[String]] = None
+    var features = ""
     var done = false
-    val child = s"${probe.name} ($suiteName)"
+    var setupMs = 0L
+    var emitMs = 0L
+    var firstMs = 0L
+    var firstCompileMs = 0L
+    var secondMs = 0L
+    var secondCompileMs = 0L
+    var shapesTimed = 0
+    var reportedShard: Option[String] = None
+    val child = s"${probe.name}${shardSuffix(shard)} ($suiteName)"
     val run = VarkaChildProcess.run(child, new ProcessBuilder(command), childTimeoutSeconds, {
       line =>
         // Markers are found anywhere in a line: a compiler thread's record can share the line
@@ -151,10 +194,24 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         // after it is left out; a line without the end mark reads as an unknown failure.
         featuresFailureIn(line).foreach(f => featuresFailure = Some(f))
         VarkaProbeOutput.after(line, FEATURES_PREFIX).foreach { f =>
-          logInfo(s"the audit probe's JVM reports the features: ${f.trim}")
+          features = f.trim
+          logInfo(s"the audit probe's JVM reports the features: $features")
+        }
+        // The JVM's setup, once a probe, and one times line a shape it ran.
+        VarkaProbeOutput.longAfter(line, SETUP_MS_PREFIX).foreach(ms => setupMs += ms)
+        // The first token, so a compile record or warning glued after the value is left out.
+        VarkaProbeOutput.tokenAfter(line, SHARD_PREFIX).foreach(text => reportedShard = Some(text))
+        timesIn(line).foreach { t =>
+          emitMs += t(0)
+          firstMs += t(1)
+          firstCompileMs += t(2)
+          secondMs += t(3)
+          secondCompileMs += t(4)
+          shapesTimed += 1
         }
         VarkaProbeOutput.between(line, SHAPE_BEGIN_PREFIX, SHAPE_NAME_END).foreach { name =>
           current = Some(name)
+          inEpilogue = false
           refusals.getOrElseUpdate(name, mutable.LinkedHashSet.empty)
         }
         // The compiler's decline belongs to the shape whose markers it sits between, and it is
@@ -164,6 +221,7 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         }
         if (VarkaProbeOutput.has(line, SHAPE_END_PREFIX)) {
           current = None
+          inEpilogue = false
         }
         if (VarkaProbeOutput.has(line, DONE)) {
           done = true
@@ -171,22 +229,41 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         if (trimmed.startsWith("** ")) {
           val what = trimmed.stripPrefix("** ").trim
           current match {
-            case Some(name) => refusals(name) += what
+            case Some(name) =>
+              if (inEpilogue && !refusals(name).contains(what)) {
+                epilogueOnly.getOrElseUpdate(name, mutable.LinkedHashSet.empty) += what
+              }
+              refusals(name) += what
             case None => unattributed += what
           }
         }
+        // After the refusal check, so a loop-body refusal the marker is glued onto stays in the
+        // first phase.
+        if (VarkaProbeOutput.has(line, EPILOGUE_PHASE)) {
+          inEpilogue = current.isDefined
+        }
     })
     run.requireSuccess(done)
+    assert(reportedShard.contains(s"$shard/$shards"),
+      s"${probe.name}${shardSuffix(shard)} printed the shard " +
+        s"${reportedShard.getOrElse("(none)")}, not $shard/$shards")
     assert(bits > 0, s"${probe.name} never reported its preferred vector width")
     assert(fallsBack.isDefined, s"${probe.name} never reported whether its converts fall back")
     assert(featuresFailure.isDefined, s"${probe.name} never reported its feature read")
     Census(bits, useAVX, fallsBack.get, featuresFailure.get,
-      refusals.map { case (k, v) => k -> v.toSeq }.toMap, declined.toMap, unattributed.toSeq)
+      refusals.map { case (k, v) => k -> v.toSeq }.toMap, declined.toMap, unattributed.toSeq,
+      epilogueOnly.map { case (k, v) => k -> v.toSet }.toMap,
+      subwordMasksFallBack(featuresFailure.get, features),
+      ProbeTimes(setupMs, emitMs, firstMs, firstCompileMs, secondMs, secondCompileMs,
+        shapesTimed))
   }
 
   private val preferredProbe = Probe("the audit probe at the host's preferred width", None)
 
-  /** A second probe at the host's preferred width, for the test that two runs agree. */
+  /**
+   * A second probe at the host's preferred width, for the test that two runs agree. That test
+   * guards the census a regeneration writes, so the probe runs only in one (VARKA-695).
+   */
   private val preferredAgainProbe =
     Probe("the second audit probe at the host's preferred width", None)
 
@@ -196,12 +273,122 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
       Some(bytes))
   }.toMap
 
+  /** Whether this run writes the census rather than checks it: `VARKA_AUDIT_REGEN=true`. */
+  private val regenerating: Boolean = sys.env.get("VARKA_AUDIT_REGEN").contains("true")
+
+  /**
+   * The `-XX:MaxVectorSize` a JVM asked for `probe`'s width ends up with, in bytes, read from a
+   * `-XX:+PrintFlagsFinal -version` run of this suite's own `java`, which takes well under a
+   * second. A host caps a request it cannot run - an AVX2 host asked for 64 bytes runs 32 - and
+   * the JVM with no request runs the most the host can. So on a 256-bit runner the preferred
+   * probe and the ones asked for 32 and 64 bytes would be one JVM run three times, about 250 s
+   * each on four cores (VARKA-695). The width flag is the only one a forced probe sets, and on
+   * the laptop the whole flag dump of a JVM asked for 64 bytes matched the default JVM's but for
+   * the randomised `SharedBaseAddress`, so equal answers mean the same probe. `None`, and the
+   * probe runs, when the answer cannot be read.
+   */
+  private def finalMaxVectorSize(probe: Probe): Option[Int] = {
+    val command = new java.util.ArrayList[String]()
+    command.add(new File(new File(System.getProperty("java.home"), "bin"), "java").getPath)
+    probe.maxVectorSizeBytes.foreach(b => command.add(s"-XX:MaxVectorSize=$b"))
+    command.add("-XX:+PrintFlagsFinal")
+    command.add("-version")
+    var bytes: Option[Int] = None
+    val read = Try(VarkaChildProcess.run(s"the flag query for ${probe.name}",
+      new ProcessBuilder(command), 60, { line =>
+        val words = line.trim.split("\\s+")
+        // `intx MaxVectorSize = 32 {C2 product} {default}`
+        if (words.length >= 4 && words(1) == "MaxVectorSize" && words(2) == "=") {
+          bytes = words(3).toIntOption
+        }
+      }).requireSuccess(true))
+    read.failed.foreach(e => logWarning(s"the flag query for ${probe.name} failed, so it runs", e))
+    bytes.filter(_ => read.isSuccess)
+  }
+
+  /** A line in the suite's log and on stdout, which a CI unit's run.log keeps. */
+  private def report(line: String): Unit = {
+    logInfo(line)
+    // scalastyle:off println
+    println(s"VARKA-AUDIT-PROBE $line")
+    // scalastyle:on println
+  }
+
+  /**
+   * Which probes run, and for each probe that does not, the probe whose census stands for it.
+   * The preferred probe comes first, then the forced ones from the narrowest; one whose JVM would
+   * end at a `MaxVectorSize` an earlier probe runs is that probe's census again and is skipped,
+   * so the census still has every width's refusals and the tests reading a forced probe read the
+   * same answers. The preferred-again probe runs only when the census is regenerated.
+   */
+  private def probePlan(): (Seq[Probe], Map[Probe, Probe]) = {
+    val firstAt = mutable.LinkedHashMap.empty[Int, Probe]
+    val toRun = Seq.newBuilder[Probe]
+    val standIns = Map.newBuilder[Probe, Probe]
+    (preferredProbe +: widthsBytes.map(forcedProbes)).foreach { probe =>
+      finalMaxVectorSize(probe) match {
+        case Some(bytes) if firstAt.contains(bytes) =>
+          val ranAs = firstAt(bytes)
+          standIns += probe -> ranAs
+          report(s"${probe.name} skipped: its JVM would run at -XX:MaxVectorSize=$bytes, " +
+            s"the host's cap, as ${ranAs.name} does, so that probe's census stands for it")
+        case found =>
+          found.foreach(firstAt(_) = probe)
+          toRun += probe
+      }
+    }
+    if (regenerating) {
+      toRun += preferredAgainProbe
+    } else {
+      report(s"${preferredAgainProbe.name} skipped: it serves only the test that two censuses " +
+        "of one width agree, which runs when the census is regenerated (VARKA_AUDIT_REGEN=true)")
+    }
+    (toRun.result(), standIns.result())
+  }
+
   /** Each probe's census or its failure; filled by `beforeAll`. */
   @volatile private var results: Map[Probe, Try[Census]] = Map.empty
 
   /**
-   * How many probes run at once: `-Dvarka.widthAudit.parallelProbes`, or one for every four cores
-   * up to the five probes, which is one on a four-core runner and five on the laptop's 24 cores.
+   * Which phases a forced probe runs: `-Dvarka.widthAudit.forcedPhases`, `both` or `ragged`.
+   * Under `ragged` each forced probe runs only its batch no lane count divides, whose refusals
+   * are the loop body's and the epilogue's together; the preferred and preferred-again probes
+   * always run both, since the preferred-width invariant tells their epilogue's refusals from
+   * their loop body's (VARKA-695).
+   */
+  private val forcedPhases: String = {
+    val key = "varka.widthAudit.forcedPhases"
+    sys.props.get(key).map { v =>
+      val phases = v.trim
+      if (phases != "both" && phases != "ragged") {
+        throw new IllegalArgumentException(
+          s"-D$key=$v is neither both nor ragged, such as -D$key=ragged")
+      }
+      phases
+    }.getOrElse("both")
+  }
+
+  /**
+   * How many child JVMs one probe's shapes are split over: `-Dvarka.widthAudit.shards`, an
+   * integer from 1 to 8. Shard `k` of `n` runs the shapes whose index after the name filter is
+   * `k` modulo `n`, and the censuses are merged; the class name keeps the full-list index, so a
+   * shape's emitted class does not depend on `n`. A shard JVM builds every audited shape before
+   * it filters, so each one pays the probe's setup (VARKA-695).
+   */
+  private val shards: Int = {
+    val key = "varka.widthAudit.shards"
+    sys.props.get(key).map { v =>
+      v.trim.toIntOption.filter(n => n >= 1 && n <= 8).getOrElse(
+        throw new IllegalArgumentException(
+          s"-D$key=$v is not an integer from 1 to 8, such as -D$key=2"))
+    }.getOrElse(1)
+  }
+
+  /**
+   * How many child JVMs run at once: `-Dvarka.widthAudit.parallelProbes`, or one for every four
+   * cores up to five, which is one on a four-core runner and five on the laptop's 24 cores; it
+   * caps the JVMs, `probePlan`'s two to five probes each in `-Dvarka.widthAudit.shards` JVMs, so
+   * a pool larger than that is idle.
    * On those 24 cores four at once took 326 s and five at once 262 s where one after another took
    * 762 s (`plans/m8/results/VARKA-626-regen-speedup.txt`), the slowest probe alone 252 s
    * (`VARKA-581-probe-times.txt`), so `childTimeoutSeconds` still holds for each.
@@ -221,35 +408,118 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
   }
 
   /**
-   * Runs the five probes, `parallelProbes` at a time, before any test, so no test body waits on
-   * a child JVM: `beforeAll` is under neither `VarkaTestWatchdog`'s cap nor `spark.test.timeout`,
-   * which both wrap a test body, and `childTimeoutSeconds` bounds each probe. A probe that fails
-   * is kept as its failure, so each test that reads it fails naming it, and the tests that read
-   * none still run.
+   * One probe's shards merged into the census the tests read. Every part's `preferredBits`,
+   * `useAVX`, `conversionsFallBack`, `featuresFailure` and `subwordMasksFallBack` must be equal,
+   * since they describe the probe's JVM and not the shapes it ran; `refusals`, `declined` and
+   * `epilogueOnly` are unions whose key sets must be disjoint, since `inShard` assigns each shape
+   * to one shard; `unattributed` is the parts' in shard order with repeats dropped; `times` is
+   * summed field by field (each JVM's setup included).
+   */
+  private def mergeShards(probe: Probe, parts: Seq[Census]): Census = {
+    def same[A](field: String, of: Census => A): A = {
+      val values = parts.map(of).distinct
+      if (values.length != 1) {
+        throw new IllegalStateException(
+          s"${probe.name}: the shards disagree on $field: ${values.mkString(", ")}")
+      }
+      values.head
+    }
+    def union[V](field: String, of: Census => Map[String, V]): Map[String, V] = {
+      val merged = mutable.LinkedHashMap.empty[String, V]
+      parts.foreach { part =>
+        of(part).foreach { case (shape, value) =>
+          if (merged.contains(shape)) {
+            throw new IllegalStateException(
+              s"${probe.name}: shape '$shape' is in more than one shard's $field")
+          }
+          merged(shape) = value
+        }
+      }
+      merged.toMap
+    }
+    val times = parts.map(_.times)
+    Census(
+      same("preferredBits", _.preferredBits),
+      same("useAVX", _.useAVX),
+      same("conversionsFallBack", _.conversionsFallBack),
+      same("featuresFailure", _.featuresFailure),
+      union("refusals", _.refusals),
+      union("declined", _.declined),
+      parts.flatMap(_.unattributed).distinct,
+      union("epilogueOnly", _.epilogueOnly),
+      same("subwordMasksFallBack", _.subwordMasksFallBack),
+      ProbeTimes(times.map(_.setupMs).sum, times.map(_.emitMs).sum, times.map(_.firstMs).sum,
+        times.map(_.firstCompileMs).sum, times.map(_.secondMs).sum,
+        times.map(_.secondCompileMs).sum, times.map(_.shapesTimed).sum))
+  }
+
+  /**
+   * Runs the probes `probePlan` keeps, each in `shards` child JVMs, `parallelProbes` at a time,
+   * before any test, so no test body waits on a child JVM: `beforeAll` is under neither
+   * `VarkaTestWatchdog`'s cap nor `spark.test.timeout`, which both wrap a test body, and
+   * `childTimeoutSeconds` bounds each child. A probe that fails is kept as its failure, so each
+   * test that reads it fails naming it, and the tests that read none still run. A skipped probe
+   * is given its stand-in's result.
    */
   override def beforeAll(): Unit = {
     super.beforeAll()
-    val probes = Seq(preferredProbe, preferredAgainProbe) ++ widthsBytes.map(forcedProbes)
+    val (probes, standIns) = probePlan()
     val pool = java.util.concurrent.Executors.newFixedThreadPool(parallelProbes)
     try {
-      val running = probes.map { probe =>
-        probe -> pool.submit(new java.util.concurrent.Callable[(Probe, Try[Census])] {
-          override def call(): (Probe, Try[Census]) = {
-            val begun = System.nanoTime()
-            val result = Try(audit(probe))
-            logInfo(s"${probe.name} took ${(System.nanoTime() - begun) / 1000000000L} s")
-            probe -> result
-          }
-        })
-      }
-      // Every probe is waited for, and a probe whose task died of a fatal error is kept as its
-      // failure like any other, so that no sibling's child JVM is left running behind a throw.
-      results = running.map { case (probe, task) =>
-        try task.get()
-        catch {
-          case e: java.util.concurrent.ExecutionException => probe -> Failure(e.getCause)
+      // One task per (probe, shard), probe by probe in the plan's order and shard 0 first, so
+      // the queue keeps that order; the pool's size caps child JVMs, not probes.
+      val running = probes.flatMap { probe =>
+        (0 until shards).map { shard =>
+          (probe, shard) -> pool.submit(
+            new java.util.concurrent.Callable[(Probe, Int, Try[Census])] {
+              override def call(): (Probe, Int, Try[Census]) = {
+                val begun = System.nanoTime()
+                val result = Try(audit(probe, shard))
+                val seconds = (System.nanoTime() - begun) / 1000000000L
+                // Whole seconds, truncated as the wall time is; a compilation time the JVM does
+                // not report stays -1.
+                def secs(ms: Long): String = if (ms < 0) "-1" else (ms / 1000).toString
+                val detail = result.toOption.map { c =>
+                  val t = c.times
+                  s"; setup ${secs(t.setupMs)}, emit ${secs(t.emitMs)}, " +
+                    s"first phase ${secs(t.firstMs)} (compiling ${secs(t.firstCompileMs)}), " +
+                    s"second phase ${secs(t.secondMs)} (compiling ${secs(t.secondCompileMs)}), " +
+                    s"over ${t.shapesTimed} shapes"
+                }.getOrElse("")
+                // On stdout too, which a unit's run.log keeps and the unit tests' log does not,
+                // so that the next probe to pass its budget can be read against the others.
+                report(s"${probe.name}${shardSuffix(shard)} took $seconds s on " +
+                  s"${Runtime.getRuntime.availableProcessors()} processors$detail")
+                (probe, shard, result)
+              }
+            })
         }
       }.toMap
+      // Every task is waited for, and one that died of a fatal error is kept as its failure like
+      // any other, so that no sibling's child JVM is left running behind a throw. A probe's
+      // lowest-numbered failed shard is its failure, named as that shard; else its censuses merge.
+      val ran = probes.map { probe =>
+        val parts = (0 until shards).map { shard =>
+          try {
+            val (_, _, result) = running((probe, shard)).get()
+            shard -> result
+          } catch {
+            case e: java.util.concurrent.ExecutionException => shard -> Failure(e.getCause)
+          }
+        }
+        val failed = parts.collectFirst { case (shard, Failure(e)) => shard -> e }
+        probe -> failed.map { case (shard, e) =>
+          Failure(new RuntimeException(s"${probe.name}${shardSuffix(shard)} failed", e))
+        }.getOrElse(Try(mergeShards(probe, parts.map(_._2.get))))
+      }.toMap
+      // A stand-in's failure is reported under the stand-in's name, so that no one looks for a
+      // child JVM of the skipped probe, which never started.
+      results = ran ++ standIns.map { case (skipped, ranAs) =>
+        skipped -> ran(ranAs).recoverWith { case e =>
+          Failure(new RuntimeException(
+            s"${skipped.name} was not run; ${ranAs.name}, whose census stands for it, failed", e))
+        }
+      }
     } finally {
       pool.shutdownNow()
       pool.awaitTermination(1, java.util.concurrent.TimeUnit.MINUTES)
@@ -328,6 +598,34 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
       line.startsWith("not supported") && line.contains("op=cast#") &&
       line.contains("ismask=0") &&
       (line.contains("etype2=double") || line.contains("etype2=long"))
+
+  /**
+   * The refusal a host without AVX-512BW meets in the epilogue of a kernel that moves a narrow
+   * value under a mask: C2 has no x86 lowering of a masked `BYTE` or `SHORT` store, nor of a
+   * masked one's load past a segment's end, there (`x86.ad` refuses `LoadVectorMasked` and
+   * `StoreVectorMasked` for a subword type without `avx512bw`), and prints
+   * `op=loadMasked` or `op=storeMasked` with `etype=byte` or `etype=short`. Only the epilogue
+   * phase's batches reach those calls, so the line is admitted where that phase alone printed it
+   * for the shape, `epilogueOnly`, and nowhere in a loop body. The int-driven and narrow-driven
+   * epilogues still take the masked forms; they are row 550's work list (`VARKA-550.md` 2.2).
+   */
+  private def knownEpilogueRefusal(
+      subwordMasksFallBack: Boolean, epilogueOnly: Set[String], line: String): Boolean =
+    subwordMasksFallBack && epilogueOnly.contains(line) && maskedSubwordMemory(line)
+
+  /**
+   * Whether the probe's host is known to lack AVX-512BW: an x86 JVM whose feature list was read
+   * and does not name it. An unread list admits nothing, as for the converts.
+   */
+  private def subwordMasksFallBack(featuresFailure: Option[String], features: String): Boolean =
+    VarkaHostIsa.isX86(System.getProperty("os.arch", "")) && featuresFailure.isEmpty &&
+      features.nonEmpty && !VarkaHostIsa.hasFeature(features, "avx512bw")
+
+  /** Whether `line` is C2's refusal of a masked `BYTE` or `SHORT` load or store. */
+  private def maskedSubwordMemory(line: String): Boolean =
+    line.startsWith("not supported: op=") &&
+      (line.contains("op=loadMasked ") || line.contains("op=storeMasked ")) &&
+      (line.contains(" etype=byte ") || line.contains(" etype=short "))
 
   /**
    * The declines the committed census records for one width, shape to the reason the file keeps
@@ -435,8 +733,10 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     val census = atPreferred
     // A decline at the preferred width would mean a coverage row the default emission cannot
     // serve on the host it runs on, which no width choice explains - unless the committed
-    // census records that decline for this width. No width records one since the part-form
-    // widening load (VARKA-329), so every decline fails.
+    // census records that decline for this width. Since the part-form widening load (VARKA-329)
+    // the only ones recorded are the BIGINT conversions to FLOAT and DOUBLE, which only an x86
+    // session's level fuses (VARKA-343, part 343L) and the defaults' unknown level, the one the
+    // audit emits at, declines: the known limit, not a width's. Every other decline fails.
     val recorded = recordedDeclines(census.preferredBits)
     val unexplained = unexplainedDeclines(census.declined, recorded)
     assert(unexplained.isEmpty,
@@ -461,9 +761,22 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
             "the fork's --add-exports of java.base/jdk.internal.vm.vector is missing:\n" +
             converts.toSeq.distinct.map(o => s"    ** $o").mkString("\n"))
       }
+    // The epilogues' masked subword refusals, admitted below, logged as the work list they are.
+    val epilogueWork = census.epilogueOnly.map { case (name, ops) =>
+      name -> ops.filter(maskedSubwordMemory)
+    }.filter(_._2.nonEmpty)
+    if (epilogueWork.nonEmpty) {
+      logInfo(s"on $cpuModel at ${census.preferredBits} bits (UseAVX ${census.useAVX}), " +
+        s"${epilogueWork.size} shape(s) refuse a masked subword load or store in their " +
+        "epilogue alone:\n" + epilogueWork.toSeq.sortBy(_._1).map { case (n, ops) =>
+          s"  $n\n" + ops.toSeq.sorted.map(o => s"    ** $o").mkString("\n")
+        }.mkString("\n"))
+    }
     val refused = census.refusals.map { case (name, ops) =>
+      val epilogue = census.epilogueOnly.getOrElse(name, Set.empty[String])
       name -> ops.filter(o =>
-        isRefusal(o) && !knownConversionRefusal(census.conversionsFallBack, o))
+        isRefusal(o) && !knownConversionRefusal(census.conversionsFallBack, o) &&
+          !knownEpilogueRefusal(census.subwordMasksFallBack, epilogue, o))
     }.filter { case (name, ops) => ops.nonEmpty && !name.contains(magicForm) }
     assert(refused.isEmpty,
       s"on $cpuModel at ${census.preferredBits} bits (UseAVX ${census.useAVX}), C2 refused a " +
@@ -473,6 +786,24 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
   }
 
   private def render(): String = {
+    def ordinal(n: Int): String = {
+      val suffix = if (n % 100 >= 11 && n % 100 <= 13) "th" else n % 10 match {
+        case 1 => "st"
+        case 2 => "nd"
+        case 3 => "rd"
+        case _ => "th"
+      }
+      s"$n$suffix"
+    }
+    // How the shapes were split over JVMs, in the census's own words.
+    val jvms =
+      if (shards == 1) {
+        "taken in one JVM per width with the shapes run in this order"
+      } else {
+        s"taken in $shards JVMs per width, the first running the 1st, ${ordinal(shards + 1)}, " +
+          s"${ordinal(2 * shards + 1)}... shape in this order, the second the 2nd, " +
+          s"${ordinal(shards + 2)}..., and so on"
+      }
     def ordered(pairs: (String, Any)*): java.util.LinkedHashMap[String, Any] = {
       val map = new java.util.LinkedHashMap[String, Any]()
       pairs.foreach { case (k, v) => map.put(k, v) }
@@ -488,7 +819,7 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         "VARKA_AUDIT_REGEN=true build/sbt 'catalyst/testOnly *VarkaWidthAuditSuite'"),
       "description" -> ("For every audited shape and every vector width this host can run, " +
         "the 'not supported' lines C2 printed under PrintIntrinsics for the shape's Vector " +
-        "API calls, taken in one JVM per width with the shapes run in this order. Each is a " +
+        s"API calls, $jvms. Each is a " +
         "refusal: that operation runs as a per-lane Java loop at that width. The two other " +
         "kinds of line C2 prints - 'missing constant', a first late-inline attempt it may " +
         "retry, and 'unbox failed', a vector reaching a call as a heap object once the shared " +
@@ -503,7 +834,16 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         "the double lane reads declined at that width, its reason naming that conjunct where " +
         "the row's other conjuncts fused. A predicate row that fuses in part for another " +
         "reason records its fused kernel. The census is a " +
-        "property of the CPU and the JDK, so the host is part of the record."),
+        "property of the CPU and the JDK, so the host is part of the record." +
+        (if (forcedPhases == "ragged") {
+          " At the host's preferred width each shape runs a batch every lane count divides and " +
+            "then one none divides, so its epilogue's refusals are told from its loop body's; " +
+            "at a forced width it runs only the second batch, whose refusals are the loop " +
+            "body's and the epilogue's together, so no width's column leaves out the epilogue."
+        } else {
+          " Each shape runs a batch every lane count divides and then one none divides, so " +
+            "every width's column includes the epilogue's refusals."
+        })),
       "host" -> ordered(
         "cpu" -> cpuModel,
         "arch" -> System.getProperty("os.arch"),
@@ -519,6 +859,10 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     // every run, where the other two kinds are timing and may not. A second probe at the
     // preferred width has to give the same verdict lines per shape as the first; the raw
     // line sets are allowed to differ, which is exactly why the file does not carry them.
+    if (!regenerating) {
+      cancel("the second probe at the preferred width runs only when the census is " +
+        "regenerated (VARKA_AUDIT_REGEN=true), since only a regeneration writes what this guards")
+    }
     val again = census(preferredAgainProbe)
     assert(again.preferredBits === atPreferred.preferredBits)
     assert(verdicts(again) === verdicts(atPreferred),
@@ -528,7 +872,7 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   test("sql/varka/width_audit.json is this host's census, per width") {
     val path = getWorkspaceFilePath("sql", "varka", "width_audit.json")
-    if (sys.env.get("VARKA_AUDIT_REGEN").contains("true")) {
+    if (regenerating) {
       Files.write(path, render().getBytes(StandardCharsets.UTF_8))
       logInfo(s"regenerated $path")
     } else {
@@ -589,6 +933,31 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(unexplainedDeclines(recorded, Map.empty) === recorded)
   }
 
+  test("the shards' censuses of a width merge into one, and a shard of other answers fails " +
+      "the merge") {
+    // Shard k of n runs the shapes whose index is k modulo n, so two shards' maps never share a
+    // shape; a merge that kept one shard's map would still pass a census with that shard's shapes
+    // alone, which is what this guards.
+    val line = "not supported: arity=2 op=add vlen=4 etype=int ismask=0"
+    def part(shapes: String*): Census = Census(512, 3, false, None,
+      shapes.map(_ -> Seq(line)).toMap, Map.empty, Seq.empty,
+      shapes.map(_ -> Set(line)).toMap, false,
+      ProbeTimes(1, 2, 3, 4, 5, 6, shapes.size))
+    val probe = Probe("test", None)
+    val merged = mergeShards(probe, Seq(part("a", "b"), part("c", "a2")))
+    assert(merged.refusals.keySet === Set("a", "b", "c", "a2"))
+    assert(merged.epilogueOnly.keySet === Set("a", "b", "c", "a2"))
+    assert(merged.times === ProbeTimes(2, 4, 6, 8, 10, 12, 4))
+    // A field describing the probe's JVM disagrees: the merge names the field and the values.
+    val other = part("d").copy(preferredBits = 256)
+    val field = intercept[IllegalStateException](mergeShards(probe, Seq(part("a"), other)))
+    assert(field.getMessage.contains("preferredBits"), field.getMessage)
+    assert(field.getMessage.contains("256"), field.getMessage)
+    // A shape two shards both ran: the merge names the shape.
+    val twice = intercept[IllegalStateException](mergeShards(probe, Seq(part("a"), part("a"))))
+    assert(twice.getMessage.contains("'a'"), twice.getMessage)
+  }
+
   test("a forced 128-bit census declines exactly what the census records for 128 bits") {
     // What the preferred-width test does on a host whose own width is 128 bits, done here on
     // any host that can be asked for it: the real four-int-lane probe against the file's
@@ -644,6 +1013,22 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         cancel(s"$jvm's JDK has no usable HotSpot feature query: $text")
       }
     }
+
+  test("a masked subword load or store is admitted only where the epilogue alone refused it") {
+    // The preferred-width invariant's second allowance (VARKA-550): the line C2 prints for a
+    // masked byte store without AVX-512BW passes where the shape's epilogue phase alone printed
+    // it, and fails where the loop body's phase printed it too, or on a host with AVX-512BW, as
+    // any other refusal does.
+    val store = "not supported: op=storeMasked vlen=8 etype=byte mismatched_ms=0"
+    val load = "not supported: op=loadMasked vlen=16 etype=short mismatched_ms=0"
+    val intStore = "not supported: op=storeMasked vlen=8 etype=int mismatched_ms=0"
+    assert(knownEpilogueRefusal(subwordMasksFallBack = true, Set(store, load), store))
+    assert(knownEpilogueRefusal(subwordMasksFallBack = true, Set(store, load), load))
+    assert(!knownEpilogueRefusal(subwordMasksFallBack = false, Set(store, load), store))
+    assert(!knownEpilogueRefusal(subwordMasksFallBack = true, Set(load), store))
+    assert(!knownEpilogueRefusal(subwordMasksFallBack = true, Set(intStore), intStore))
+    assert(!knownEpilogueRefusal(subwordMasksFallBack = true, Set.empty, store))
+  }
 
   test("the converts' refusal is admitted only where the host says its converts fall back") {
     // Test 3.5 of VARKA-538: the key is the host's answer, so a fallback host reported as

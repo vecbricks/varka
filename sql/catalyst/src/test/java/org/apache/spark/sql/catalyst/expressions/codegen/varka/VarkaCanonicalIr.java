@@ -47,8 +47,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wid
  *
  * <p>A parse is checked by rendering it again: {@link #parse} refuses a string whose tree does not
  * render back to it exactly, so a node this parser reads wrongly is an error here rather than a
- * replay of another kernel. A node type added to the IR without a case here fails that check, and
- * the round-trip test over the every-node-type key and the IR grammar's trees fails with it.
+ * replay of another kernel. The round trip ({@code VarkaReproductionSuite}) reaches every record
+ * of the sealed IR with no exemption, rebuilds each with every enum and boolean value its
+ * constructor admits, and holds the parsed tree equal to the original, so a record or an enum
+ * member without a case here fails it.
  */
 public final class VarkaCanonicalIr {
 
@@ -205,6 +207,7 @@ public final class VarkaCanonicalIr {
       case "bits" -> new ReinterpretLane(node(), lane(parts));
       case "narrow" -> new NarrowLane(node(), lane(parts));
       case "wdec" -> new WidenDecimal(node());
+      case "idec" -> new VarkaVectorIR.InterleaveDecimal(node(), node());
       case "dateDiff" -> new DateDiff(node(), node());
       case "cmp" -> new Compare(CompareOp.valueOf(parts[1]), node(), node());
       case "nullSafeEq" -> new NullSafeEqual(node(), node());
@@ -221,6 +224,10 @@ public final class VarkaCanonicalIr {
       }
       case "null" -> new VarkaVectorIR.NullValue(lane(parts));
       case "bool-out" -> new BoolOutput(cond());
+      case "condConst" -> condConst(parts);
+      case "boolCmp" -> new BoolCompare(CompareOp.valueOf(parts[1]), cond(), cond());
+      case "condIf" -> new CondIf(cond(), cond(), cond());
+      case "boolNullSafeEq" -> new BoolNullSafeEq(cond(), cond());
       case "greatest" -> new Greatest(node(), node());
       case "least" -> new Least(node(), node());
       case "dayOfWeek" -> new DayOfWeek(node());
@@ -255,9 +262,53 @@ public final class VarkaCanonicalIr {
         yield BoundedDivide.of(node(), Integer.parseInt(pair[0]), Integer.parseInt(pair[1]));
       }
       case "bit" -> new BitOp(BitOpKind.valueOf(parts[1]), node(), node());
+      case "wmul" -> {
+        boolean oneLimb = parts.length == 3 && parts[2].equals("1");
+        if (!(parts[1].equals("lo") || parts[1].equals("hi"))
+            || !(parts.length == 2 || oneLimb)) {
+          throw new IllegalArgumentException("a wide product is wmul:lo or wmul:hi, then :1 "
+              + "for one limb, not '" + head + "'");
+        }
+        yield new VarkaVectorIR.WideMul(node(), node(),
+            parts[1].equals("lo") ? VarkaVectorIR.Word.LOW : VarkaVectorIR.Word.HIGH, oneLimb);
+      }
+      case "sdown2", "sdown4" -> {
+        if (parts.length != 5 || !parts[4].startsWith("r")) {
+          throw new IllegalArgumentException("a scale-down is sdown<words>:<k>:<round>:<word>"
+              + ":r<rung>, not '" + head + "'");
+        }
+        int words = parts[0].equals("sdown2") ? 2 : 4;
+        var magnitude = new ArrayList<VarkaVectorIR>(words);
+        for (int i = 0; i < words; i++) {
+          magnitude.add(node());
+        }
+        yield new ScaleDown(magnitude, Integer.parseInt(parts[1]),
+            VarkaDecimalScale.BOUNDS.get(Integer.parseInt(parts[4].substring(1))),
+            ScaleRound.valueOf(parts[2]), Integer.parseInt(parts[3]));
+      }
+      case "pmul2" -> {
+        boolean rightLong = parts.length == 3 && parts[2].equals("l");
+        if (!(parts.length == 2 || rightLong)) {
+          throw new IllegalArgumentException("a pair product is pmul2:<word>, then :l for a "
+              + "long right, not '" + head + "'");
+        }
+        yield new VarkaVectorIR.PairMul(node(), node(), node(), node(), 2,
+            Integer.parseInt(parts[1]), rightLong);
+      }
       case "bitCount" -> new BitCount(node());
       case "math" -> new MathUnary(MathFn.valueOf(parts[1]), node());
+      case "fma" -> new Fma(node(), node(), node());
+      case "frem" -> new FloatRemainder(node(), node());
+      case "math2" -> new MathBinary(MathFn.valueOf(parts[1]), node(), node());
+      case "finish" -> {
+        VarkaVectorIR vector = node();
+        Cond rare = cond();
+        VarkaVectorIR left = node();
+        yield new MathFinish(MathFn.valueOf(parts[1]), rare, vector, left, node());
+      }
       case "round" -> new RoundToIntegral(RoundMode.valueOf(parts[1]), node());
+      case "roundScale" -> new RoundToScale(ScaleMode.valueOf(parts[1]),
+          Integer.parseInt(parts[2]), node(), ScaleOut.valueOf(parts[3]));
       case "canon" -> CanonicalFloat.of(node());
       case "canonBits" -> new CanonicalBits(node());
       case "hash" -> new HashStep(HashMix.valueOf(parts[1]), node(), node());
@@ -276,9 +327,25 @@ public final class VarkaCanonicalIr {
   }
 
   /**
-   * {@code col:N} or {@code lit:N}, each with {@code :long} on the long lane, or
-   * {@code dec:N:long:pP}, a decimal column, which always names its lane and its precision, or
-   * {@code decw:N:lo:pP} and {@code decw:N:hi:pP}, the two words of a 128-bit one.
+   * {@code condConst:TRUTH}, with {@code :long} or another lane after it off the int lane: a head
+   * with no children, so the closing parenthesis follows it.
+   */
+  private static CondConst condConst(String[] parts) {
+    if (parts.length < 2 || parts.length > 3) {
+      throw new IllegalArgumentException("not a condition constant: '" + String.join(":", parts)
+          + "'");
+    }
+    LaneType lane = parts.length == 3
+        ? LaneType.valueOf(parts[2].toUpperCase(Locale.ROOT)) : LaneType.INT;
+    return new CondConst(Truth.valueOf(parts[1]), lane);
+  }
+
+  /**
+   * {@code col:N}, {@code lit:N} or {@code bool:N}, each with {@code :long} on the long lane, or
+   * {@code dec:N:long:pP} or {@code dec:N:int:pP}, a decimal column, which always names its lane
+   * and its precision, or
+   * {@code decw:N:lo:pP} and {@code decw:N:hi:pP}, the two words of a 128-bit one, or
+   * {@code wconst:V:long}, a lowering's word constant.
    */
   private static VarkaVectorIR leaf(String token) {
     String[] parts = token.split(":");
@@ -292,11 +359,20 @@ public final class VarkaCanonicalIr {
           parts[2].equals("lo") ? VarkaVectorIR.Word.LOW : VarkaVectorIR.Word.HIGH,
           Integer.parseInt(parts[3].substring(1)));
     }
+    if (parts[0].equals("wconst")) {
+      if (parts.length != 3) {
+        throw new IllegalArgumentException("not a word constant: '" + token + "'");
+      }
+      // The record refuses a lane other than the long one.
+      return new VarkaVectorIR.WordConst(Long.parseLong(parts[1]),
+          LaneType.valueOf(parts[2].toUpperCase(Locale.ROOT)));
+    }
     if (parts[0].equals("dec")) {
       if (parts.length != 4 || !parts[3].startsWith("p")) {
         throw new IllegalArgumentException("not a decimal leaf: '" + token + "'");
       }
-      // The record refuses a lane other than the long one and a precision outside 1 to 18.
+      // The record refuses a lane other than the long or the int one, and a precision outside 1 to
+      // 18 (9 on the int lane).
       return new DecimalColumn(Integer.parseInt(parts[1]),
           LaneType.valueOf(parts[2].toUpperCase(Locale.ROOT)),
           Integer.parseInt(parts[3].substring(1)));
@@ -310,6 +386,7 @@ public final class VarkaCanonicalIr {
     return switch (parts[0]) {
       case "col" -> new ColumnRef(index, lane);
       case "lit" -> new LiteralSlot(index, lane);
+      case "bool" -> new BoolColumn(index, lane);
       default -> throw new IllegalArgumentException("not a leaf: '" + token + "'");
     };
   }

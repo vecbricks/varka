@@ -18,13 +18,18 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.function.ToIntFunction;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
  * What an emitted loop method may carry and what each node costs against it: the group budget
@@ -180,7 +185,7 @@ final class VarkaEmitBudget {
    * too, and a site's cost differs by shape: a {@code make_date} producer compiles at a count
    * the cheap tails are refused at. The value was read on the cheap tails, at the 512-bit and
    * 128-bit species, on JDK 25; a mask-heavy wide group, such as a split-condition filter's, and
-   * the 256-bit species are uncalibrated ({@code m9/SCOPE.md} item 61).
+   * the 256-bit species are uncalibrated ({@code m10/SCOPE.md} item 61).
    *
    * <p><b>What the budget does.</b> The emitter reads each group method's count off the built
    * class, beside its bytes, and a group whose loop or epilogue is over the budget is split
@@ -250,7 +255,8 @@ final class VarkaEmitBudget {
    * gently with depth while sequential passes collapse linearly, so the cap bounds emitted
    * method size and register pressure by policy, well past any depth a real projection
    * produces, rather than marking a measured performance edge. Condition nodes count. It is what
-   * {@link VarkaEmitOptions#maxChainDepth}'s auto value resolves to on every lane but the int one
+   * {@link VarkaEmitOptions#maxChainDepth}'s auto value resolves to for every tree but one of
+   * the int lane alone, one of the long lane alone at 256 bits or wider, and a port's
    * ({@link #chainDepthCap}); a benchmark raises the option to price the depths past it
    * (VARKA-620).
    */
@@ -266,28 +272,241 @@ final class VarkaEmitBudget {
    * The auto cap of an output whose tree holds only the int lane: a fused chain of int adds,
    * subtractions, multiplications, compares and selects is 8 to 34 times faster than the row path
    * to depth 64 at both vector widths (VARKA-620, {@code VarkaChainDepthBenchmark}). That is the
-   * only shape measured: the BIGINT lane is not in the reading, 128 bits being slower than the
-   * row path (row 628), nor are the narrow and floating lanes, nor the calendar and bounded
-   * division chains, which are int-lane trees too and are admitted to 64 without a measurement.
-   * Any other tree keeps {@link #MAX_CHAIN_DEPTH}.
+   * only int shape measured: the narrow and floating lanes are not in the reading, nor are the
+   * calendar and bounded division chains, which are int-lane trees too and are admitted to 64
+   * without a measurement. The long lane has its own cap, by its width
+   * ({@link #LONG_LANE_MAX_CHAIN_DEPTH}), and so has a port ({@link #PORT_MAX_CHAIN_DEPTH}); any
+   * other tree keeps {@link #MAX_CHAIN_DEPTH}.
    */
   public static final int INT_LANE_MAX_CHAIN_DEPTH = 64;
 
   /**
+   * The auto cap of an output whose tree holds only the long lane, where the long vector is at
+   * least {@link #LONG_LANE_DEEP_MIN_BITS} wide (VARKA-697). The same benchmark's BIGINT chain,
+   * on an AMD EPYC 7763 at 256 bits, is 4.4 to 7.6 times faster fused than on Spark's row path at
+   * depths 16 to 64, and its loop is C2 code at every depth ({@code sql/varka/plans/m8/}
+   * {@code VARKA-620.md} 9, from {@code sql/catalyst/benchmarks/}
+   * {@code VarkaChainDepthBenchmark-jdk25-runner-epyc7763-results.txt}). 64 is the deepest depth
+   * measured. The lowered decimal networks are trees of this lane, 15 to 28 levels high alone
+   * and 26 to 60 once wrapped ({@code results/VARKA-630-decimal-shapes.txt}), so a cap of 16
+   * declines them; the reading is of BIGINT arithmetic and does not price those shapes.
+   */
+  public static final int LONG_LANE_MAX_CHAIN_DEPTH = 64;
+
+  /**
+   * The narrowest long vector, in bits, at which a tree of the long lane takes
+   * {@link #LONG_LANE_MAX_CHAIN_DEPTH}. Under {@code -XX:MaxVectorSize=16} on the same runner,
+   * where a long vector has two lanes, the fused BIGINT chain is 6.4 to 9.3 times slower than the
+   * row path at every depth, depth 16 included ({@code VARKA-620.md} 9, the {@code -128bit-}
+   * results file), so at 128 bits a deeper cap would only fuse more of a chain that loses, and
+   * the cap stays {@link #MAX_CHAIN_DEPTH}. 512 bits has no reading: it takes the deeper cap
+   * because it is wider than the width measured, not because it was measured.
+   */
+  static final int LONG_LANE_DEEP_MIN_BITS = 256;
+
+  /**
+   * The auto cap of an output whose tree holds an fdlibm port ({@code VarkaMathPort},
+   * `VARKA-345.md` 10.2). A port's depth is its C function's operation sequence, which no
+   * rebalancing shortens: {@code exp}'s is 36 levels, its polynomial alone ten, over the double,
+   * long and int lanes, so it hit {@link #MAX_CHAIN_DEPTH}. The cap only keeps a runaway
+   * expansion from being emitted at all; the method byte budget is what bounds a port's size, as
+   * it does every method's. The ports alone build {@link VarkaVectorIR.ReinterpretLane}, a
+   * value's raw bits at the other lane, so a tree holds a port exactly when it holds that node,
+   * and no SQL shape or fuzz draw reaches this cap.
+   */
+  public static final int PORT_MAX_CHAIN_DEPTH = 64;
+
+  /**
+   * The auto cap of an output whose tree holds {@code pow}'s port. e_pow.c is two functions in
+   * sequence, a base-2 logarithm to extra precision and then an exponential of its product with
+   * {@code y}, and its expansion stands 109 levels high over two columns (the vector 106, the
+   * guard 107; {@code VarkaPowPortSuite}'s depth tests read the height as built), over
+   * {@link #PORT_MAX_CHAIN_DEPTH}. Like that cap this one only keeps a runaway expansion from
+   * being emitted; the method byte budget bounds the size. Only {@code VarkaMathPort.pow} builds
+   * a {@link VarkaVectorIR.MathFinish}, so a tree holds this port exactly when it holds one, and
+   * no other tree's cap moves.
+   */
+  public static final int POW_PORT_MAX_CHAIN_DEPTH = 128;
+
+  /**
    * The deepest op path {@code root} may have under {@code options}: its {@code maxChainDepth}
-   * where one is set, on every lane, which lowers the int lane's 64 as well as raising the others'
-   * 16, and where it is auto 64 for a tree that holds the int lane alone and 16 for any other.
-   * The tree, not the root's lane, decides: a BIGINT chain narrowed to an int root is a long-lane
-   * chain, which row 628 measured slower than the row path at 128 bits. An explicit 16 is 16 on the
-   * int lane too, which a default that read 16 as unset could not say.
+   * where one is set, on every lane and at every width, which lowers a 64 as well as raising a
+   * 16, and where it is auto 64 for a tree that holds the int lane alone, 64 for a tree that holds
+   * the long lane alone where the long vector is at least {@link #LONG_LANE_DEEP_MIN_BITS} wide,
+   * and 16 for any other. An explicit 16 is 16 on the int lane too, which a default that read 16
+   * as unset could not say.
+   *
+   * <p>The tree, not the root's lane, decides, and a tree of two lanes is neither's: a BIGINT
+   * chain narrowed to an int root, or an int column widened into a BIGINT chain, keeps 16, since
+   * each reading is of one lane alone. So do the narrow lanes and {@code FLOAT}, which no depth
+   * benchmark has measured, and {@code DOUBLE}: its vector is as wide as the long one, but the
+   * 64-bit reading is of BIGINT arithmetic, not of floating operations. A tree that holds a port
+   * takes {@link #PORT_MAX_CHAIN_DEPTH} by auto, whatever its lanes, and a tree that holds
+   * {@code pow}'s port, a {@link VarkaVectorIR.MathFinish}, takes
+   * {@link #POW_PORT_MAX_CHAIN_DEPTH}.
+   *
+   * <p>This is the cap of a value root, a projection's entry. A condition root, a filter's fold
+   * of conjuncts, is held to it conjunct by conjunct ({@link #chainDepthExcess}).
    */
   public static int chainDepthCap(VarkaEmitOptions options, VarkaVectorIR root) {
+    return capOf(options, VarkaVectorIR.lanesIn(root), VarkaVectorIR.holdsReinterpret(root),
+        VarkaVectorIR.holdsFinish(root));
+  }
+
+  /**
+   * {@link #chainDepthCap} of a tree that holds {@code lanes}, a port where {@code port}, and
+   * {@code pow}'s port where {@code finish}.
+   */
+  private static int capOf(VarkaEmitOptions options, Set<VarkaVectorIR.LaneType> lanes,
+      boolean port, boolean finish) {
     int set = options.maxChainDepth();
     if (set != AUTO_CHAIN_DEPTH) {
       return set;
     }
-    return VarkaVectorIR.lanesIn(root).equals(java.util.Set.of(VarkaVectorIR.LaneType.INT))
-        ? INT_LANE_MAX_CHAIN_DEPTH : MAX_CHAIN_DEPTH;
+    if (finish) {
+      return POW_PORT_MAX_CHAIN_DEPTH;
+    }
+    if (port) {
+      return PORT_MAX_CHAIN_DEPTH;
+    }
+    if (lanes.equals(Set.of(VarkaVectorIR.LaneType.INT))) {
+      return INT_LANE_MAX_CHAIN_DEPTH;
+    }
+    // The width is asked only of a long-lane tree, the one tree whose cap it decides.
+    if (lanes.equals(Set.of(VarkaVectorIR.LaneType.LONG))
+        && longVectorBits(options) >= LONG_LANE_DEEP_MIN_BITS) {
+      return LONG_LANE_MAX_CHAIN_DEPTH;
+    }
+    return MAX_CHAIN_DEPTH;
+  }
+
+  /**
+   * The bits of the long vector the auto cap of a long-lane tree is resolved for. Where
+   * {@code options} name a width ({@link VarkaEmitOptions#chainCapLongBits}), it is that one: a
+   * session resolves it once on the driver and the plan carries it, so the compile at planning
+   * and an executor's compile of the same entry read one value whatever each JVM's own vectors
+   * are. Otherwise it is the width a kernel emitted under {@code options} computes with: the lane
+   * count the emitter bakes for the long lane ({@link Lane#emitLanes}, which is
+   * {@link VarkaEmitOptions#lanesOverride} where a test or the option matrix pins a width), and
+   * where it bakes none this JVM's {@code LongVector.SPECIES_PREFERRED}, which the kernel then
+   * reads at run time and which {@code -XX:MaxVectorSize} narrows.
+   *
+   * <p>A named width decides the cap alone, never what is emitted: an executor whose long vector
+   * is narrower than the driver's emits the tree the driver admitted at its own lane count. The
+   * kernel answers the same and runs slower than the row path there (the 128-bit reading above),
+   * which is the price of one verdict for the whole plan.
+   */
+  static int longVectorBits(VarkaEmitOptions options) {
+    if (options.chainCapLongBits() != 0) {
+      return options.chainCapLongBits();
+    }
+    int baked = Lane.emitLanes(options, Lane.LONG);
+    return (baked != 0 ? baked : Lane.LONG.preferredLanes) * Long.SIZE;
+  }
+
+  /**
+   * The cap {@code root}'s chains are over, or 0 where they fit; {@code height} is the height of
+   * each node of its tree, as the caller counts it. The emitter's analysis and the compiler's
+   * budget check both ask here, so the two cannot disagree.
+   *
+   * <p>A value root is held whole: its height against {@link #chainDepthCap} of its tree.
+   *
+   * <p>A condition root is a filter's fused conjuncts, which the compiler folds into one tree of
+   * {@code And} nodes and the emitter computes in one loop. The cap bounds a chain of values,
+   * and the fold has none of its own: each conjunct, a subtree below the root's {@code And}
+   * nodes, is held to the cap of its own values at its own height, so a conjunct fits or not the
+   * same alone, first or last in the WHERE. A conjunct of a narrower lane is lifted to the lane
+   * the conjuncts meet on by widening the values it compares ({@code VarkaConditionCompiler}'s
+   * lifts). Such a conjunct, one whose every compared value is a {@link VarkaVectorIR.WidenLane},
+   * is read below the widenings, by the lanes and the height it has alone: an int conjunct beside
+   * a BIGINT one keeps the int lane's cap, and the BIGINT one the long lane's. Any other
+   * conjunct is read as it stands, so one that compares a BIGINT value with a widened int one is
+   * a tree of two lanes. The fold's own levels are {@code And}s of the conjuncts' masks, a
+   * logarithm of the conjunct count in the compiler's balanced fold; they count against no
+   * conjunct and are held to {@link #MAX_CHAIN_DEPTH}, or to the option where it is set.
+   */
+  static int chainDepthExcess(VarkaEmitOptions options, VarkaVectorIR root,
+      ToIntFunction<VarkaVectorIR> height) {
+    if (root instanceof VarkaVectorIR.Cond cond) {
+      return foldExcess(options, cond, 0, height, new HashMap<>());
+    }
+    int cap = chainDepthCap(options, root);
+    return height.applyAsInt(root) > cap ? cap : 0;
+  }
+
+  /**
+   * {@link #chainDepthExcess} of the fold below {@code cond}, which sits under {@code levels}
+   * of the root's {@code And} nodes; {@code deepest} is the most levels each node was met under,
+   * so a node the fold shares is asked once.
+   */
+  private static int foldExcess(VarkaEmitOptions options, VarkaVectorIR.Cond cond, int levels,
+      ToIntFunction<VarkaVectorIR> height, Map<VarkaVectorIR, Integer> deepest) {
+    Integer met = deepest.put(cond, levels);
+    if (met != null && met >= levels) {
+      deepest.put(cond, met);
+      return 0;
+    }
+    if (cond instanceof VarkaVectorIR.And and) {
+      int left = foldExcess(options, and.left(), levels + 1, height, deepest);
+      return left != 0 ? left : foldExcess(options, and.right(), levels + 1, height, deepest);
+    }
+    int foldCap =
+        options.maxChainDepth() != AUTO_CHAIN_DEPTH ? options.maxChainDepth() : MAX_CHAIN_DEPTH;
+    if (levels > foldCap) {
+      return foldCap;
+    }
+    var values = new ArrayList<VarkaVectorIR>();
+    comparedValues(cond, values, new HashSet<>());
+    boolean lifted = !values.isEmpty()
+        && values.stream().allMatch(v -> v instanceof VarkaVectorIR.WidenLane);
+    if (!lifted) {
+      int cap = chainDepthCap(options, cond);
+      return height.applyAsInt(cond) > cap ? cap : 0;
+    }
+    Set<VarkaVectorIR.LaneType> lanes = EnumSet.noneOf(VarkaVectorIR.LaneType.class);
+    boolean port = false;
+    boolean finish = false;
+    for (VarkaVectorIR value : values) {
+      VarkaVectorIR own = VarkaVectorIR.unwidened(value);
+      lanes.addAll(VarkaVectorIR.lanesIn(own));
+      port |= VarkaVectorIR.holdsReinterpret(own);
+      finish |= VarkaVectorIR.holdsFinish(own);
+    }
+    int cap = capOf(options, lanes, port, finish);
+    return liftedHeight(cond, height, new HashMap<>()) > cap ? cap : 0;
+  }
+
+  /** The values {@code cond} compares: its condition nodes' children that are no condition. */
+  private static void comparedValues(VarkaVectorIR.Cond cond, List<VarkaVectorIR> values,
+      Set<VarkaVectorIR> seen) {
+    if (!seen.add(cond)) {
+      return;
+    }
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(cond)) {
+      if (child instanceof VarkaVectorIR.Cond c) {
+        comparedValues(c, values, seen);
+      } else {
+        values.add(child);
+      }
+    }
+  }
+
+  /** The height of a lifted conjunct's {@code node} with each compared value read unwidened. */
+  private static int liftedHeight(VarkaVectorIR node, ToIntFunction<VarkaVectorIR> height,
+      Map<VarkaVectorIR, Integer> memo) {
+    if (!(node instanceof VarkaVectorIR.Cond)) {
+      return height.applyAsInt(VarkaVectorIR.unwidened(node));
+    }
+    Integer known = memo.get(node);
+    if (known != null) {
+      return known;
+    }
+    int tallest = -1;
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      tallest = Math.max(tallest, liftedHeight(child, height, memo));
+    }
+    memo.put(node, tallest + 1);
+    return tallest + 1;
   }
 
   /**
@@ -611,7 +830,7 @@ final class VarkaEmitBudget {
   /**
    * {@link VarkaVectorIR.ConstDivide}'s weight at the long lane: the fourteen lane operations
    * {@code emitMagicDivide} spends, the larger of the lane's two lowerings - the conversion form
-   * spends three. See the note at the call site in {@link #weightOf}.
+   * spends three. See the note in {@code ConstDivide.props()}.
    */
   static final int LONG_CONST_DIVIDE_WEIGHT = 14;
 
@@ -621,7 +840,7 @@ final class VarkaEmitBudget {
    * lowerings - the conversion through double lanes spends seven. Each int half widens,
    * multiplies, shifts and narrows, eight operations on {@code LongVector} and {@code Vector},
    * and an {@code or}, a shift and an {@code add} finish the quotient. A negative divisor adds a
-   * multiply by -1, which {@link #weightOf} counts on top.
+   * multiply by -1, which {@code ConstDivide.props()} counts on top.
    */
   static final int INT_CONST_DIVIDE_WEIGHT = 11;
 
@@ -637,6 +856,12 @@ final class VarkaEmitBudget {
   static final int DECIMAL_PAIR_LOAD_WEIGHT = 9;
 
   /**
+   * The long lane count a baked scalar {@code L2F} is weighed at: 512 bits of long lanes, the
+   * most a kernel bakes, so that its {@code scalarCalls} bound the form at every width.
+   */
+  static final int SCALAR_WEIGHT_LANES = 8;
+
+  /**
    * What one node costs against {@link #GROUP_BUDGET} and {@link #FUSED_CEILING}. Every node has
    * weighed 1, because every node was one or two lane ops; the calendar nodes are not - each
    * expands to thirty-odd or more, since a civil-from-days decomposition is mostly division and
@@ -648,147 +873,41 @@ final class VarkaEmitBudget {
    * is written as {@link #CHRONO_PREFIX_WEIGHT} plus a tail: {@code GroupOps} counts the prefix
    * once.
    *
-   * <p>Every node is named in the switch, so a node added to the IR has no weight until it is
-   * given one, rather than a default that would weigh a node emitting about sixteen ops as one
-   * (VARKA-254). {@code VarkaEmitterBudgetSuite}'s register holds each weight to its node's
-   * count.
+   * <p>Each record states its weight in its {@link VarkaVectorIR#props()}, beside the comment that
+   * derives it, and {@code props()} has no default, so a node added to the IR has no weight until
+   * it is given one, rather than a default that would weigh a node emitting about sixteen ops as
+   * one (VARKA-254). The one weight decided here is a long-to-float conversion's under the
+   * options' form, in the overload below. {@code VarkaEmitterBudgetSuite}'s register holds each
+   * weight to its node's count.
    *
    * <p>This is deliberately only about <i>grouping</i>: whether outputs share a loop method is
    * {@code groupOutputs}' question, and how many a kernel may fuse is the byte budget's, with
    * {@link #MAX_FUSED_NODES} counting nodes only where that budget is off.
    */
   static int weightOf(VarkaVectorIR node) {
-    return switch (node) {
-      // The leaves' loads and broadcasts are paid once per column and literal, not per node.
-      // A boolean column and a constant are leaves: a data word read and a constant, no lane call.
-      case ColumnRef _, LiteralSlot _, BoolColumn _, CondConst _ -> 0;
-      // Its broadcast zero; the all-clear word is a scalar store.
-      case NullValue _ -> 1;
-      // A column's load is paid as a leaf's, and the rest per node: the second of its two loads,
-      // the two shuffles that take the low and the high words, the sign shift and its compare,
-      // and the add and unsigned compare of the digit check. The OR that gathers the compares
-      // is a mask call, not a lane call.
-      // On the int lane (VARKA-347 2.3): the three loads past the first, the four shuffles, the
-      // sign shift, its compare, the add and the unsigned compare of each half, the two L2I and
-      // the OR that splices them.
-      case DecimalColumn d -> d.lane() == VarkaVectorIR.LaneType.INT ? 18 : 7;
-      // A 128-bit column's two words share one load a body, which the first visit of either
-      // emits whole: the second of its two loads, the two shuffles and the six compares of the
-      // digit check. Each word weighs the whole load, so that a body holding one word is never
-      // under-charged, and GroupOps takes it back from the second word of a column.
-      case VarkaVectorIR.DecimalWord _ -> DECIMAL_PAIR_LOAD_WEIGHT;
-      // The decimal store: the sign shift, the two interleaves and the second of its two stores;
-      // the first store is the one every value root pays.
-      case WidenDecimal _ -> 4;
-      // One lanewise op, plus the four the sign test costs where there is one. A wrapping narrow
-      // node is the op and, at the int lane where it reduces (Analysis.wrapAt), the shift pair:
-      // the larger form, as below, since the arm and the readers are not known here.
-      // A floating division: the divide, and under FAIL and NULL the zero test's compare.
-      case IntArith n when n.op() == VarkaVectorIR.IntOp.DIV ->
-          n.mode() == Overflow.WRAP ? 1 : 2;
-      case IntArith n -> n.mode() != Overflow.WRAP ? 5 : n.laneType().isNarrow() ? 3 : 1;
-      // The negation or abs, plus one compare where the mode checks, plus the shift pair a
-      // wrapping narrow one may reduce with. A long-lane abs, a decimal's, is the negation, a
-      // compare with zero and a blend: the larger of its two forms, as above, the lanewise ABS of
-      // `decimalAbsLanewise` being one call. A floating negation or abs is one lanewise call.
-      case IntNeg n -> n.mode() != Overflow.WRAP ? 2
-          : n.laneType().isNarrow()
-              || (n.abs() && n.laneType() == VarkaVectorIR.LaneType.LONG) ? 3 : 1;
-      // At a floating lane a compare is Spark's order built from IEEE compares and NaN tests,
-      // and a pick is that compare and its blend: about five lane calls each. An IEEE compare
-      // is the one call, as at an integral lane.
-      case Compare n when n.left().laneType().isFloating() && !n.op().isIeee() ->
-          FLOATING_ORDER_WEIGHT;
-      case NullSafeEqual n when n.left().laneType().isFloating() -> FLOATING_ORDER_WEIGHT;
-      case Greatest n when n.laneType().isFloating() -> FLOATING_ORDER_WEIGHT;
-      case Least n when n.laneType().isFloating() -> FLOATING_ORDER_WEIGHT;
-      // A long converted to a floating lane: one convertShape at level 3, and below it the AVX2
-      // form, the larger, whose calls the weight counts as the long division's does: which one
-      // emits cannot be asked here. For L2D that is the largest of its forms, 343b1's split.
-      case ConvertLane n when n.child().laneType() == VarkaVectorIR.LaneType.LONG ->
-          n.target() == VarkaVectorIR.LaneType.FLOAT
-              ? VarkaConversionLowering.ODD_CALLS : VarkaConversionLowering.SPLIT_CALLS;
-      // One lanewise op each: the add or subtract, the min or max, the blend (its condition is a
-      // node of its own), the narrowing conversion, the compare (an unsigned one too: it is the
-      // lane's own compare operator, intrinsic at more than two long lanes, VARKA-376 9).
-      case AddDays _, SubDays _, DateDiff _, Greatest _, Least _, WidenLane _,
-          NarrowLane _, ConvertLane _, ReinterpretLane _, Compare _, NullSafeEqual _ -> 1;
-      // The blend, plus the shift pair a narrow pick may reduce with at the int lane.
-      case IfElse n -> n.laneType().isNarrow() ? 3 : 1;
-      // The broadcast 0 and the add of 1 under the known-true mask; its validity, the OR of the
-      // two known words, is scalar.
-      case CondValue _ -> 2;
-      // Its writes are the mask's toLong in the dense body (kt, a scalar, in the masked one) and
-      // two bitmap stores, none a lane call; 1 is the connectives' floor, so that it is never
-      // free to join a group.
-      case BoolOutput _ -> 1;
-      // The connectives emit only mask calls, which no weight counts; 1 is a floor, so that a
-      // connective is never free to join any group.
-      case And _, Or _, Not _, CrossLane _, IsNotNull _, BoolCompare _, BoolNullSafeEq _,
-          CondIf _ -> 1;
-      // Emitted as one loop whatever the number of ranges: a start mask and a body of scalar
-      // compares, three lane calls past the column's load. Its time grows with the ranges; its
-      // code does not.
-      case InRanges _ -> 3;
-      case GuardedDay _, GuardedRange _ -> GUARD_WEIGHT;
-      case DayOfWeek _ -> DAY_OF_WEEK_WEIGHT;
-      case WeekDay _ -> WEEK_DAY_WEIGHT;
-      case DayOfWeekIso _ -> DAY_OF_WEEK_ISO_WEIGHT;
-      case NextDay _ -> NEXT_DAY_WEIGHT;
-      case ThursdayOf _ -> THURSDAY_OF_WEIGHT;
-      case MakeDate _ -> MAKE_DATE_WEIGHT;
-      case AddMonths _ -> ADD_MONTHS_WEIGHT;
-      case Year _ -> CHRONO_PREFIX_WEIGHT + YEAR_TAIL_WEIGHT;
-      case Month _ -> CHRONO_PREFIX_WEIGHT + MONTH_TAIL_WEIGHT;
-      case DayOfMonth _ -> CHRONO_PREFIX_WEIGHT + DAY_OF_MONTH_TAIL_WEIGHT;
-      case Quarter _ -> CHRONO_PREFIX_WEIGHT + QUARTER_TAIL_WEIGHT;
-      case DayOfYear _ -> DAY_OF_YEAR_WEIGHT;
-      case LastDay _ -> LAST_DAY_WEIGHT;
-      case WeekOfYear _ -> WEEK_OF_YEAR_WEIGHT;
-      case TruncDate n -> switch (n.level()) {
-        case MONTH -> TRUNC_MONTH_WEIGHT;
-        case YEAR -> TRUNC_YEAR_WEIGHT;
-        case QUARTER -> TRUNC_QUARTER_WEIGHT;
+    VarkaEmitOptions options = VarkaEmitOptions.DEFAULTS;
+    return weightOf(node, options, options.narrowConversionForm());
+  }
+
+  /**
+   * {@link #weightOf(VarkaVectorIR)} under {@code options}, where {@code narrow} is the form a
+   * long to float conversion takes in this kernel: {@code VarkaConversionLowering.narrowForm}
+   * of the kernel's plan, the decision the emission makes from the same inputs. Below emit level
+   * 3 such a conversion weighs that form's calls, as the emitter writes it, so the rounding to
+   * odd keeps its 24 calls and the windowed form, which holds both its arms, its 31 (VARKA-600).
+   * The scalar form, which a kernel with no baked long lane count does not take, is weighed at
+   * {@link #SCALAR_WEIGHT_LANES}.
+   */
+  static int weightOf(VarkaVectorIR node, VarkaEmitOptions options, NarrowConversionForm narrow) {
+    if (node instanceof ConvertLane n && n.child().laneType() == VarkaVectorIR.LaneType.LONG
+        && n.target() == VarkaVectorIR.LaneType.FLOAT && options.convertsFallBack()) {
+      return switch (narrow) {
+        case ROUND_TO_ODD -> VarkaConversionLowering.ODD_CALLS;
+        case WINDOWED -> VarkaConversionLowering.WINDOWED_CALLS;
+        case SCALAR -> VarkaConversionLowering.scalarCalls(SCALAR_WEIGHT_LANES);
       };
-      case TruncDateDynamic _ -> TRUNC_DYNAMIC_WEIGHT;
-      // Weight approximates lane ops, as every entry above does, counted over every vector type
-      // the lowering touches. Each lane has two forms, and which one emits cannot be asked here -
-      // `weightOf` runs while the groups are formed, before an `Analysis` exists - so the larger
-      // is used. Over-weighing costs an extra loop method on a host that did not need one;
-      // under-weighing puts more work in a method than the budget means, which the byte and
-      // call-site budgets correct only when the built class measures over them.
-      case ConstDivide n -> n.laneType() == VarkaVectorIR.LaneType.LONG
-          ? LONG_CONST_DIVIDE_WEIGHT
-          : INT_CONST_DIVIDE_WEIGHT + (n.divisor() < 0 ? 1 : 0);
-      // The single multiply-high and its shift.
-      case BoundedDivide _ -> 2;
-      // One lanewise op: the logical operation, or the shift by its count's vector.
-      case BitOp _ -> 1;
-      // The popcount alone at the long lane; at a narrower lane the popcount, the sign shift,
-      // the mask and the add of the high bits the widening to 64 gains (32, 48 or 56).
-      case BitCount n -> n.laneType() == VarkaVectorIR.LaneType.LONG ? 1 : 4;
-      // The lanewise square root: one call. A per-lane call extracts and inserts each lane, at
-      // most eight double lanes at 512 bits, the larger form as above; the scalar calls between
-      // them are no vector op.
-      case VarkaVectorIR.MathUnary n -> n.fn().laneCall() ? 16 : 1;
-      // The rint construction: the absolute value, the add and subtract of 2^52, the sign's AND
-      // and OR, the compare against 2^52 and the blend, and three reinterpretations, which the
-      // budget counts as calls though they emit no instruction; then the NaN's compare and
-      // blend, where the operand can hold a NaN other than the canonical one.
-      case VarkaVectorIR.RoundToIntegral n ->
-          VarkaRoundingLowering.mayHoldOtherNaN(n) ? 12 : 10;
-      // The canonicalisation: the add of zero, the NaN test and the blend.
-      case VarkaVectorIR.CanonicalFloat _ -> 3;
-      // A reinterpretation: one lane call, which C2 emits as nothing.
-      case VarkaVectorIR.CanonicalBits _ -> 1;
-      // The lane operations of each step (VARKA-337 2.4), the operand fetches not counted.
-      case VarkaVectorIR.HashStep n -> switch (n.mix()) {
-        case MURMUR3_INT, MURMUR3_HIGH -> 17;
-        case MURMUR3_LOW -> 8;
-        case XXH64_INT -> 15;
-        case XXH64_LONG -> 16;
-      };
-    };
+    }
+    return node.props().weight();
   }
 
   /** Whether {@code node} runs a civil-from-days decomposition, and so weighs

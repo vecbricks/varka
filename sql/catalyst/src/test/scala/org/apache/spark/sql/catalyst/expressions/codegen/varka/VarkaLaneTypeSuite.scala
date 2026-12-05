@@ -120,18 +120,25 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     // every type: a node type added without a lane rule would otherwise go unchecked here even
     // though the emitter walks it.
     // The widening is absent: its value is on the long lane by definition, over an int child
-    // (VARKA-28). So is the math function, which exists at a floating lane only (VARKA-342), the
-    // decimal column, an unscaled long whose constructor refuses the int lane until the int arm
-    // of VARKA-347 2.3 is built, the decimal output, which widens a long value into a decimal
+    // (VARKA-28). So are the math functions and the FMA, which exist at a floating lane only
+    // (VARKA-342), the
+    // decimal column, an unscaled long, on the int lane only up to 9 digits
+    // (VARKA-347 2.3), the decimal output, which widens a long value into a decimal
     // slot and refuses an int child (VARKA-157), and the conversion, one side of which is
-    // floating (VARKA-343), as is the reinterpretation's (VARKA-345).
+    // floating (VARKA-343), as is the reinterpretation's (VARKA-345). The wide product and the
+    // word constant are on the long lane by their records (VARKA-360).
     assert(everyIntNode.map(_.getClass).toSet + classOf[WidenLane] + classOf[MathUnary] +
-      classOf[RoundToIntegral] + classOf[CanonicalFloat] +
+      classOf[MathBinary] + classOf[MathFinish] + classOf[Fma] + classOf[FloatRemainder] +
+      classOf[RoundToIntegral] + classOf[RoundToScale] +
+      classOf[CanonicalFloat] +
       classOf[DecimalColumn] + classOf[DecimalWord] + classOf[WidenDecimal] +
-      classOf[ConvertLane] + classOf[ReinterpretLane] ===
+      classOf[VarkaVectorIR.InterleaveDecimal] + classOf[ConvertLane] + classOf[ReinterpretLane] +
+      classOf[WideMul] + classOf[WordConst] + classOf[ScaleDown] +
+      classOf[PairMul] === // long-lane only (362a)
       concreteNodeTypes(classOf[VarkaVectorIR]) - classOf[CrossLane]) // its child: another lane
     val doubleCol = new ColumnRef(0, LaneType.DOUBLE)
     assert(new MathUnary(MathFn.SQRT, doubleCol).laneType() === LaneType.DOUBLE)
+    assert(new Fma(doubleCol, doubleCol, doubleCol).laneType() === LaneType.DOUBLE)
     everyIntNode.foreach { node =>
       assert(node.laneType() === LaneType.INT, s"${VarkaVectorIR.canonical(node)}")
     }
@@ -444,7 +451,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       val l = new LiteralSlot(0, lane)
       try Some(cls.getSimpleName match {
         case "ColumnRef" => c
-        // Refused off the long lane by its constructor (VARKA-347).
+        // Refused off the long and the int lane by its constructor, and on the int lane past 9
+        // digits (VARKA-347 2.3).
         case "DecimalColumn" => new DecimalColumn(0, lane, 9)
         // A long-lane leaf by its record (VARKA-359), so refused at every other lane here.
         case "DecimalWord" =>
@@ -489,6 +497,9 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "WidenLane" => new WidenLane(new ColumnRef(0, LaneType.INT))
         // A decimal output is a long value's store whatever the row, emitted at the long lane.
         case "WidenDecimal" => new WidenDecimal(new ColumnRef(0, LaneType.LONG))
+        // The pair's store: two long words, emitted at the long lane (VARKA-359).
+        case "InterleaveDecimal" => new VarkaVectorIR.InterleaveDecimal(
+          new ColumnRef(0, LaneType.LONG), new ColumnRef(1, LaneType.LONG))
         case "AddDays" => new AddDays(c, l)
         case "SubDays" => new SubDays(c, l)
         case "DateDiff" => new DateDiff(c, c1)
@@ -510,7 +521,13 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "WeekOfYear" => new WeekOfYear(new ThursdayOf(c))
         // A floating lane's only: refused at both integral lanes, and emitted at DOUBLE below.
         case "MathUnary" => new MathUnary(MathFn.SQRT, c)
+        case "Fma" => new Fma(c, l, c)
+        case "FloatRemainder" => new FloatRemainder(c, c)
+        case "MathBinary" => new MathBinary(MathFn.POW, c, c)
+        case "MathFinish" =>
+          new MathFinish(MathFn.POW, new Compare(CompareOp.IEEE_LT, c, c), c, c, c)
         case "RoundToIntegral" => new RoundToIntegral(RoundMode.RINT, c)
+        case "RoundToScale" => new RoundToScale(ScaleMode.HALF_UP, 2, c, ScaleOut.DOUBLE)
         case "CanonicalFloat" => CanonicalFloat.of(c)
         // A hash step on the lane's own primitive, and a canonical floating value's bits at the
         // integral lane of its width (VARKA-337).
@@ -527,6 +544,14 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "ReinterpretLane" => new ReinterpretLane(c,
           if (lane == LaneType.INT) LaneType.FLOAT else LaneType.DOUBLE)
         case "CrossLane" => new CrossLane(new IsNotNull(c), LaneType.DOUBLE)
+        // Long-lane only by their records (VARKA-360); the product is lowered at emission.
+        case "WordConst" => new BitOp(BitOpKind.SHR, c, new WordConst(63, lane))
+        case "WideMul" => new WideMul(c, c1, Word.HIGH, false)
+        // A bound of one word and k = 6, whose network is within the height budget (363a).
+        case "ScaleDown" => new ScaleDown(java.util.List.of(c, c1), 6,
+          java.math.BigInteger.ONE.shiftLeft(64).subtract(java.math.BigInteger.ONE),
+          ScaleRound.HALF_UP, 0)
+        case "PairMul" => new PairMul(c, c1, c1, c, 2, 1, false)
         case other => fail(s"no instance recipe for $other; a node type was added")
       }) catch {
         // The IR's own refusal: a calendar node over a wider child cannot be built at all.
@@ -539,6 +564,9 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
       cls <- types
       node <- instance(cls, lane)
     } yield {
+      // Its validity's and overflow check's shapes, for the records no grammar draws (VARKA-489).
+      VarkaNodePropsSuite.assertValidityShape(node)
+      VarkaNodePropsSuite.assertOverflowCheckShape(node)
       // A `WeekOfYear` needs its `ThursdayOf`; both are int-only, and the guarded day's range
       // check means a bare column root would decline rather than emit, so it is wrapped.
       val roots = Seq[VarkaVectorIR](node)
@@ -550,27 +578,65 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     }
     val atLong = buildable.filter(_._1 == LaneType.LONG).map(_._2).toSet
     val atInt = buildable.filter(_._1 == LaneType.INT).map(_._2).toSet
-    assert(atInt + "MathUnary" + "RoundToIntegral" + "CanonicalFloat" ===
-      types.map(_.getSimpleName).toSet - "DecimalColumn" - "DecimalWord",
-      "every integral node type is emittable at INT but the decimal column and the decimal word")
+    assert(atInt + "MathUnary" + "MathBinary" + "MathFinish" + "Fma" + "FloatRemainder" +
+      "RoundToIntegral" + "RoundToScale" +
+      "CanonicalFloat" ===
+      types.map(_.getSimpleName).toSet - "DecimalWord" - "WideMul" - "WordConst" -
+        "ScaleDown" - "PairMul",
+      "every integral node type is emittable at INT but the decimal word, the wide product, " +
+        "the word constant, the scale-down and the pair product")
     val sqrt = new MathUnary(MathFn.SQRT, new ColumnRef(0, LaneType.DOUBLE))
     val sqrtBytes = VarkaLoopEmitter.emit("VarkaReachMathUnaryDOUBLE",
       java.util.List.of[VarkaVectorIR](sqrt), 1, 0, null, null, VarkaMatrix.base)
     assert(VarkaEmitterTestSupport.verify(sqrtBytes).isEmpty, "MathUnary at DOUBLE verifies")
+    val fd = new ColumnRef(0, LaneType.DOUBLE)
+    val fmaBytes = VarkaLoopEmitter.emit("VarkaReachFmaDOUBLE",
+      java.util.List.of[VarkaVectorIR](new Fma(fd, fd, new ColumnRef(1, LaneType.DOUBLE))), 2, 0,
+      null, null, VarkaMatrix.base)
+    assert(VarkaEmitterTestSupport.verify(fmaBytes).isEmpty, "Fma at DOUBLE verifies")
+    // A two-operand call unrolls over a baked lane count, so it is emitted at eight lanes; under
+    // an option that bakes none (validityByWidth=false) the plan refuses the call, as
+    // `VarkaMathExactSuite`'s emitting tests assume, and only the emission is passed over.
+    val pow = new MathBinary(MathFn.POW, fd, new ColumnRef(1, LaneType.DOUBLE))
+    val finish = new MathFinish(MathFn.POW,
+      new Compare(CompareOp.IEEE_LT, fd, new ColumnRef(1, LaneType.DOUBLE)), pow, fd,
+      new ColumnRef(1, LaneType.DOUBLE))
+    val powOptions = VarkaMatrix.base.withLanesOverride(8)
+    if (Lane.emitLanes(powOptions, Lane.DOUBLE) != 0) {
+      val powBytes = VarkaLoopEmitter.emit("VarkaReachMathBinaryDOUBLE",
+        java.util.List.of[VarkaVectorIR](pow), 2, 0, null, null, powOptions)
+      assert(VarkaEmitterTestSupport.verify(powBytes).isEmpty, "MathBinary at DOUBLE verifies")
+      val finishBytes = VarkaLoopEmitter.emit("VarkaReachMathFinishDOUBLE",
+        java.util.List.of[VarkaVectorIR](finish), 2, 0, null, null, powOptions)
+      assert(VarkaEmitterTestSupport.verify(finishBytes).isEmpty, "MathFinish at DOUBLE verifies")
+    }
+    // The floating records, which the loop cannot build at an integral lane: their validity's
+    // and overflow check's shapes at DOUBLE (VARKA-489).
+    Seq[VarkaVectorIR](sqrt, new Fma(fd, fd, new ColumnRef(1, LaneType.DOUBLE)), pow, finish,
+      new RoundToIntegral(RoundMode.RINT, fd), CanonicalFloat.of(fd),
+      new RoundToScale(ScaleMode.HALF_UP, 2, fd, ScaleOut.DOUBLE),
+      new FloatRemainder(fd, new ColumnRef(1, LaneType.DOUBLE)))
+      .foreach { n =>
+        VarkaNodePropsSuite.assertValidityShape(n)
+        VarkaNodePropsSuite.assertOverflowCheckShape(n)
+      }
     // The subset VARKA-85.md 3.1 names, and nothing else: a calendar node at the long lane
     // is refused by its constructor, which is why it never reaches the emitter.
     assert(atLong === Set("ColumnRef", "LiteralSlot", "IntArith", "IntNeg", "Greatest", "Least",
       "Compare", "NullSafeEqual", "And", "Or", "Not", "IsNotNull", "IfElse", "ConstDivide",
       "BoolColumn", "CondConst", "BoolCompare", "CondIf", "BoolNullSafeEq", "CondValue",
       "BoolOutput", "GuardedRange", "NarrowLane", "WidenLane", "BitOp", "BitCount",
-      "DecimalColumn", "DecimalWord", "NullValue", "WidenDecimal", "ConvertLane", "CrossLane",
-      "HashStep", "CanonicalBits", "ReinterpretLane"),
+      "DecimalColumn", "DecimalWord", "NullValue", "WidenDecimal", "InterleaveDecimal",
+      "ConvertLane", "CrossLane",
+      "HashStep", "CanonicalBits", "ReinterpretLane", "WideMul", "WordConst", "ScaleDown",
+      "PairMul"),
       "the long lane serves the lane-generic subset, VARKA-88's division, VARKA-102's guard, " +
         "the two conversions, which build over the other lane's child whatever the row, " +
         "VARKA-335's bitwise operations, VARKA-336's null-safe equality, VARKA-460's " +
         "condition as a value, VARKA-27's boolean output, VARKA-347's decimal column, " +
         "VARKA-157's decimal output, VARKA-343's conversion to the double lane and VARKA-333's " +
-        "null leaf, VARKA-337's hash step and floating bits, and VARKA-345's reinterpretation")
+        "null leaf, VARKA-337's hash step and floating bits, VARKA-345's reinterpretation, " +
+        "and VARKA-360's wide product and word constant")
   }
 
   test("a narrowing is an int over a long child, and a kernel that holds one is driven at the " +

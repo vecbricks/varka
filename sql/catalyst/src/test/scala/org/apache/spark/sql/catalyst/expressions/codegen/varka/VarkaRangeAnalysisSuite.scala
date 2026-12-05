@@ -22,6 +22,7 @@ import java.util.Random
 import java.util.function.{IntConsumer, IntUnaryOperator}
 
 import scala.collection.mutable
+import scala.jdk.CollectionConverters._
 
 import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar._
@@ -418,6 +419,11 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
         case _: DecimalColumn =>
         case _: DecimalWord =>
         case _: LiteralSlot =>
+        case _: WordConst =>
+        // A product word of the long lane, which no range rule reads.
+        case x: WideMul => value(x.left(), Kind.INT); value(x.right(), Kind.INT)
+        case x: ScaleDown => x.magnitude().asScala.foreach(value(_, Kind.INT))
+        case x: PairMul => Seq(x.xLo(), x.xHi(), x.yLo(), x.yHi()).foreach(value(_, Kind.INT))
         // A typed null reads no column, so it gives no column a role; its range at the int lane
         // is the zero its vector holds.
         case _: NullValue =>
@@ -437,6 +443,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
         case x: NarrowLane => value(x.child(), kind)
         // A decimal output root stores its long-lane child's value unchanged.
         case x: WidenDecimal => value(x.child(), kind)
+        case x: InterleaveDecimal => value(x.lo(), kind); value(x.hi(), kind)
         case x: Greatest => value(x.left(), kind); value(x.right(), kind)
         case x: Least => value(x.left(), kind); value(x.right(), kind)
         case x: IfElse => cond(x.cond()); value(x.thenNode(), kind); value(x.elseNode(), kind)
@@ -459,7 +466,14 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
         case x: BitOp => value(x.left(), Kind.INT); value(x.right(), Kind.INT)
         case x: BitCount => value(x.child(), Kind.INT)
         case x: MathUnary => value(x.child(), Kind.INT)
+        case x: Fma => value(x.a(), Kind.INT); value(x.b(), Kind.INT); value(x.c(), Kind.INT)
+        case x: FloatRemainder => value(x.dividend(), Kind.INT); value(x.divisor(), Kind.INT)
+        case x: MathBinary => value(x.left(), Kind.INT); value(x.right(), Kind.INT)
+        case x: MathFinish =>
+          cond(x.rare()); value(x.vector(), Kind.INT); value(x.left(), Kind.INT)
+          value(x.right(), Kind.INT)
         case x: RoundToIntegral => value(x.child(), Kind.INT)
+        case x: RoundToScale => value(x.child(), Kind.INT)
         case x: CanonicalFloat => value(x.child(), Kind.INT)
         case x: CanonicalBits => value(x.child(), Kind.INT)
         case x: HashStep => value(x.seed(), Kind.INT); value(x.word(), Kind.INT)
@@ -526,6 +540,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
       case x: NarrowLane => go(x.child(), armed)
       // The decimal store declines no row: it writes the child's word and its sign extension.
       case x: WidenDecimal => go(x.child(), armed)
+      case x: InterleaveDecimal => go(x.lo(), armed) && go(x.hi(), armed)
       case x: AddMonths =>
         within(v(x.days()), VarkaChrono.NARROW_MIN_DAYS, VarkaChrono.NARROW_DECOMPOSE_MAX_DAYS) &&
           (x.months().isInstanceOf[LiteralSlot] || within(v(x.months()),
@@ -566,8 +581,20 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
       case x: BoundedDivide => go(x.child(), armed)
       case x: BitOp => go(x.left(), armed) && go(x.right(), armed)
       case x: BitCount => go(x.child(), armed)
+      case x: WideMul => go(x.left(), armed) && go(x.right(), armed)
+      case x: ScaleDown => x.magnitude().asScala.forall(go(_, armed))
+      case x: PairMul => go(x.xLo(), armed) && go(x.xHi(), armed) &&
+        go(x.yLo(), armed) && go(x.yHi(), armed)
+      case _: WordConst => true
       case x: MathUnary => go(x.child(), armed)
+      case x: Fma => go(x.a(), armed) && go(x.b(), armed) && go(x.c(), armed)
+      case x: FloatRemainder => go(x.dividend(), armed) && go(x.divisor(), armed)
+      case x: MathBinary => go(x.left(), armed) && go(x.right(), armed)
+      case x: MathFinish =>
+        goCond(x.rare(), armed) && go(x.vector(), armed) && go(x.left(), armed) &&
+          go(x.right(), armed)
       case x: RoundToIntegral => go(x.child(), armed)
+      case x: RoundToScale => go(x.child(), armed)
       case x: CanonicalFloat => go(x.child(), armed)
       case x: CanonicalBits => go(x.child(), armed)
       case x: HashStep => go(x.seed(), armed) && go(x.word(), armed)

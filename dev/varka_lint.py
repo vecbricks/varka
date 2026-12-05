@@ -45,7 +45,7 @@ naming files on the command line turns that scoping off.
   shell-usage      a script printing its usage with a hard-coded line range of "$0"
   shell-java-opts  JAVA_OPTS or SBT_OPTS given a -XX flag in a script that runs build/sbt: the
                    test JVMs sbt forks never see it (build-and-environment.md)
-  guava            a Guava import in Varka code (sql/varka/AGENTS.md)
+  guava            a Guava import in Varka code (sql/varka/.agents/java.md)
   nan-compare      in Varka code, two floating answers held equal by their raw bits or two NaNs
                    accepted by `isNaN(a) && isNaN(b)` outside VarkaSameAnswer and its contract
                    suites: a comparator states its NaN rule there, at a level (VARKA-556)
@@ -412,11 +412,26 @@ def platform_names():
         sys.path.pop(0)
 
 
+def seeded_draws():
+    """The tests a `draws` line may name, by suite: the start of each one's name, read from the
+    SEEDED_DRAWS block of VarkaMatrixRuns."""
+    text = read(MATRIX_RUNS)
+    block = text[text.find("seeded-draws-begin") : text.find("seeded-draws-end")]
+    out = {}
+    for m in re.finditer(r'"(\w+Suite)",\s*List\.of\(([^)]*)\)', joined(block)):
+        out[m.group(1)] = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(2))
+    return out
+
+
+def seeded(suite, test):
+    return any(test.startswith(p) for p in seeded_draws().get(suite, []))
+
+
 def rule_skips_tsv(ch):
     if SKIPS not in ch.files:
         return
     options = option_names()
-    seen = {}
+    seen, keys = {}, {}
     for n, line in enumerate(read(SKIPS).splitlines(), 1):
         if not line.strip() or line.startswith("#"):
             continue
@@ -424,6 +439,13 @@ def rule_skips_tsv(ch):
             yield f"{SKIPS}:{n}: skips-tsv: repeats line {seen[line]}"
             continue
         seen[line] = n
+        # Git merges the file by union, which keeps both the old and the new form of a line one
+        # side edited; the matrix acts on the first fails line for a test and ignores the rest.
+        key = tuple(line.split("\t")[:3])
+        if key in keys:
+            yield f"{SKIPS}:{n}: skips-tsv: names the test of line {keys[key]} again"
+            continue
+        keys[key] = n
         if not ch.wrote(SKIPS, n):
             continue
         fields = line.split("\t")
@@ -446,8 +468,14 @@ def rule_skips_tsv(ch):
             and not inherited_test(test)
         ):
             yield f"{SKIPS}:{n}: skips-tsv: {suite} has no test named '{test}'"
-        if kind not in ("fails", "declines"):
-            yield f"{SKIPS}:{n}: skips-tsv: kind '{kind}' is neither fails nor declines"
+        if kind not in ("fails", "declines", "draws"):
+            yield f"{SKIPS}:{n}: skips-tsv: kind '{kind}' is not fails, declines or draws"
+        elif kind == "draws" and not seeded(suite, test):
+            yield (
+                f"{SKIPS}:{n}: skips-tsv: a draws line names '{test}' of {suite}, which draws "
+                "nothing from a seed: only the tests SEEDED_DRAWS of VarkaMatrixRuns names may "
+                "carry one, and any other takes a fails line, which goes stale when it passes"
+            )
         if not reason.strip():
             yield f"{SKIPS}:{n}: skips-tsv: no reason"
 
@@ -575,7 +603,7 @@ def rule_guava(ch):
             if re.match(r"\s*import\s+com\.google\.common\b", line) and ch.wrote(path, n):
                 yield (
                     f"{path}:{n}: guava: Varka code does not take new Guava dependencies "
-                    "(sql/varka/AGENTS.md); use the JDK"
+                    "(sql/varka/.agents/java.md); use the JDK"
                 )
 
 
@@ -980,6 +1008,34 @@ def selftest():
             "skips-tsv",
             False,
         )
+        runs = lic + (
+            "// varka-lint: seeded-draws-begin\n"
+            'Map.of("VarkaShapeSuite", List.of("a name split"));\n'
+            "// varka-lint: seeded-draws-end\n"
+        )
+        draws = "a=1\tVarkaShapeSuite\t%s\tdraws\tthe reason\n"
+        case(
+            "a draws line naming a test that draws from a seed",
+            {
+                tables: split,
+                suite: lic + "class VarkaShapeSuite {}\n",
+                MATRIX_RUNS: runs,
+                SKIPS: draws % "a name split across two lines",
+            },
+            "skips-tsv",
+            False,
+        )
+        case(
+            "a draws line naming a test that draws nothing from a seed",
+            {
+                tables: split + '@DisplayName("a fixed case")\nvoid u() {}\n',
+                suite: lic + "class VarkaShapeSuite {}\n",
+                MATRIX_RUNS: runs,
+                SKIPS: draws % "a fixed case",
+            },
+            "skips-tsv:which draws nothing from a seed",
+            True,
+        )
         case(
             "a skip line naming no test of a suite with a template",
             {
@@ -989,6 +1045,17 @@ def selftest():
                 SKIPS: skip % "another template of 1",
             },
             "skips-tsv:has no test named",
+            True,
+        )
+        case(
+            "a skip line kept in its old and its edited form, as a union merge leaves it",
+            {
+                tables: split,
+                suite: lic + "class VarkaShapeSuite {}\n",
+                SKIPS: skip % "a name split across two lines"
+                + (skip % "a name split across two lines").replace("the reason", "another"),
+            },
+            "skips-tsv:names the test of line",
             True,
         )
         case(
@@ -1237,7 +1304,7 @@ def selftest():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] in (["-h"], ["--help"]):
+    if "-h" in sys.argv[1:] or "--help" in sys.argv[1:]:
         print(__doc__)
         sys.exit(0)
     if sys.argv[1:2] == ["--selftest"]:

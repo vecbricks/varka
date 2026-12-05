@@ -487,7 +487,7 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        have no nulls. False, the AND with an all-ones C2 cannot fold where the guard is on and
  *        folds away where it is off, is right on every host and JDK; true is the losing arm, an
  *        AND a site cheaper on x86 below AVX-512, kept for the A/B and for the JDKs that fix the
- *        rule ({@code m9/SCOPE.md} item 114).
+ *        rule ({@code m10/SCOPE.md} item 114).
  * @param maskFromWord whether every word an emitted kernel turns into a mask is built by the
  *        construction of {@link VarkaMaskFromWord} - a broadcast, an {@code AND} with each lane's
  *        bit and a compare with zero, emitted in the kernel - rather than by
@@ -512,9 +512,73 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        What the slot table plants to show it catches a leaf that misses its bound. A 128-bit
  *        column's word pair, whose check is the digit check alone, checks nothing under it.
  *        False in production.
- * @param decimalStore how a {@code WidenDecimal} root interleaves its words into Arrow's
- *        sixteen-byte decimal slots (VARKA-157 2.2): see {@link DecimalStore}. No other root reads
- *        it, so every shape without a decimal output emits the same bytes under either value.
+ * @param decimalStore how a {@code WidenDecimal} or {@code InterleaveDecimal} root interleaves
+ *        its words into Arrow's sixteen-byte decimal slots (VARKA-157 2.2): see
+ *        {@link DecimalStore}. No other root reads it, so every shape without a decimal output
+ *        emits the same bytes under either value.
+ * @param wideConversionForm the form of {@code L2D} where {@link #convertsFallBack()} holds:
+ *        see {@link WideConversionForm}. No other shape reads it.
+ * @param roundToOddByShifts how {@code L2F}'s form where {@link #convertsFallBack()} holds takes
+ *        its sign and picks its arm ({@code VarkaConversionLowering}, VARKA-583). False, the
+ *        default, by a logical shift and a negation for the sign and a subtraction, a shift and
+ *        a decrement for the arm; true, the arm kept to be measured against it, by part 343b1's
+ *        arithmetic shift, which AVX2 has no 64-bit instruction for, and its four steps. Both
+ *        give {@code (float) v} ({@code round_to_odd.smt2}). No other shape reads it.
+ * @param narrowConversionForm the form of {@code L2F} where {@link #convertsFallBack()} holds:
+ *        see {@link NarrowConversionForm}. {@code roundToOddByShifts} picks the steps of its
+ *        rounding to odd wherever that form is emitted. No other shape reads it.
+ * @param mathUlpContract whether a math function may take the Vector API's library operator,
+ *        within its contracted bound of Spark's answer, where its binding on this host has a
+ *        contract entry ({@code spark.sql.codegen.varka.math.ulpContract.enabled},
+ *        {@code VARKA-345.md} 2.5 and 2.6). False, the default, keeps every math function bit
+ *        for bit Spark's. Read by the compiler when it chooses a math node's form, never by a
+ *        kernel; no math node is built yet, so neither value moves a byte.
+ * @param narrowGroupStore how a narrow root of a kernel driven at the int lane stores when its
+ *        species reaches past one int lane group - a byte at four int lanes stores an eight-lane
+ *        species, two groups' rows. {@link NarrowGroupStore#MASKED}, the default, stores each
+ *        group under the mask of its own lanes; x86 without AVX-512BW has no predicated subword
+ *        store, so C2 leaves that store as the Vector API's Java loop, which allocates
+ *        ({@code VARKA-603.md} 0). {@link NarrowGroupStore#COMBINED} converts each group's
+ *        {@code I2B} or {@code I2S} at its own part, ORs it into an accumulator and stores the
+ *        accumulator whole once every {@code parts} groups, at the run's first row; both answer
+ *        every row, and the epilogue stores its rows one at a time under either (VARKA-550).
+ *        Which is faster on a host where both lower is a measurement's, so the losing form stays
+ *        the reference the differential checks against. It also sizes the loop's iteration: under
+ *        {@code COMBINED} the group count counts the narrow roots stored as well as the narrow
+ *        values loaded, since a store's parts, unlike a load's, need not be counted by any input
+ *        (a {@code CAST(i AS TINYINT)} reads no narrow value at all).
+ * @param floatingFault a fault injector for the floating arithmetic (milestone 8 row 504): one
+ *        of the plausible wrong lowerings a test asks the compiler and the emitter for, so that
+ *        the checks over them can be shown to fail. It travels as an option rather than a
+ *        JVM-wide static, so a faulty compile is keyed by its own shape key and no other compile
+ *        in the JVM can see it (VARKA-548). {@link FloatingFault#NONE} in production.
+ * @param intervalFault the same for the day-time interval lowerings (milestone 8 row 504,
+ *        {@code VARKA-103.md} 3.7). {@link IntervalFault#NONE} in production.
+ * @param maxChainDepth the deepest op path one output may have, which the emitter's analysis and
+ *        the compiler's budget check both refuse past. Zero, the default, is auto: the cap of the
+ *        output's tree, {@link VarkaEmitBudget#chainDepthCap} (64 for a tree of the int lane
+ *        alone, for a tree of the long lane alone where the long vector is 256 bits or wider,
+ *        and for one holding a math port; 16 for any other, a long-lane tree at 128 bits
+ *        included); any other value is the cap on every lane at every width, so one below 64
+ *        lowers a 64 too. A measurement knob (VARKA-620): a benchmark sets it to price depths
+ *        past a cap, and no session conf sets it.
+ * @param uncountedMainLoop whether the main lane-group loop, and the epilogue loop of a kernel
+ *        that converts between lanes or whose narrowing load spans more than one group, step by a
+ *        value C2 cannot fold ({@link VarkaLoopStride#one()} times the lane count) rather than by
+ *        the bytecode constant, so that C2 does not compile them as counted loops
+ *        ({@code VARKA-383.md} 9.5). False,
+ *        the default, steps by the constant: C2 then counts the loop and, because its Arrow
+ *        accesses carry {@code long} range checks, nests it to eliminate them, adding the nest's
+ *        loop predicates under the back edge's state with no per-bytecode trap limit; a profiled
+ *        one of them that fails is recompiled and fails again until the method's trap limit, and
+ *        the warm-up releases the kernel still allocating. True keeps every range check in the
+ *        loop and every answer the same.
+ * @param chainCapLongBits the width in bits of the long vector that the auto
+ *        {@code maxChainDepth} of a long-lane tree is resolved for
+ *        ({@link VarkaEmitBudget#longVectorBits}), or 0, the default, for the width this compile
+ *        emits at. A session names the driver's width here (sql/core's {@code VarkaSessionEmit},
+ *        VARKA-697), so that the plan's compile and an executor's admit the same trees. It
+ *        changes which trees are admitted and no byte of one that is.
  * @param decimalLoad how a {@code DecimalColumn} takes its rows' low words out of a lane group's
  *        two vectors of sixteen-byte slots (VARKA-347 2.2): see {@link DecimalLoad}. A 128-bit
  *        column's word pair keeps the {@code rearrange} under every value, so every shape without
@@ -531,47 +595,23 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        its leaf's int arm (VARKA-347 2.3, {@code VarkaDecimalIntArm}): twice the rows a
  *        register for a wider load. False, the long lane, is the default; true is the arm kept
  *        to be measured against it. Both answer every row alike.
- * @param wideConversionForm the form of {@code L2D} where {@link #convertsFallBack()} holds:
- *        see {@link WideConversionForm}. No other shape reads it.
- * @param roundToOddByShifts how {@code L2F}'s form where {@link #convertsFallBack()} holds takes
- *        its sign and picks its arm ({@code VarkaConversionLowering}, VARKA-583). False, the
- *        default, by a logical shift and a negation for the sign and a subtraction, a shift and
- *        a decrement for the arm; true, the arm kept to be measured against it, by part 343b1's
- *        arithmetic shift, which AVX2 has no 64-bit instruction for, and its four steps. Both
- *        give {@code (float) v} ({@code round_to_odd.smt2}). No other shape reads it.
- * @param mathUlpContract whether a math function may take the Vector API's library operator,
- *        within its contracted bound of Spark's answer, where its binding on this host has a
- *        contract entry ({@code spark.sql.codegen.varka.math.ulpContract.enabled},
- *        {@code VARKA-345.md} 2.5 and 2.6). False, the default, keeps every math function bit
- *        for bit Spark's. Read by the compiler when it chooses a math node's form, never by a
- *        kernel; no math node is built yet, so neither value moves a byte.
- * @param narrowGroupStore how a narrow root of a kernel driven at the int lane stores when its
- *        species reaches past one int lane group - a byte at four int lanes stores an eight-lane
- *        species, two groups' rows. {@link NarrowGroupStore#MASKED}, the default, stores each
- *        group under the mask of its own lanes; x86 without AVX-512BW has no predicated subword
- *        store, so C2 leaves that store as the Vector API's Java loop, which allocates
- *        ({@code VARKA-603.md} 0). {@link NarrowGroupStore#COMBINED} converts each group's
- *        {@code I2B} or {@code I2S} at its own part, ORs it into an accumulator and stores the
- *        accumulator whole once every {@code parts} groups, at the run's first row; both answer
- *        every row, and the epilogue keeps the masked store under either, cold on an even batch.
- *        Which is faster on a host where both lower is a measurement's, so the losing form stays
- *        the reference the differential checks against. It also sizes the loop's iteration: under
- *        {@code COMBINED} the group count counts the narrow roots stored as well as the narrow
- *        values loaded, since a store's parts, unlike a load's, need not be counted by any input
- *        (a {@code CAST(i AS TINYINT)} reads no narrow value at all).
- * @param floatingFault a fault injector for the floating arithmetic (milestone 8 row 504): one
- *        of the plausible wrong lowerings a test asks the compiler and the emitter for, so that
- *        the checks over them can be shown to fail. It travels as an option rather than a
- *        JVM-wide static, so a faulty compile is keyed by its own shape key and no other compile
- *        in the JVM can see it (VARKA-548). {@link FloatingFault#NONE} in production.
- * @param intervalFault the same for the day-time interval lowerings (milestone 8 row 504,
- *        {@code VARKA-103.md} 3.7). {@link IntervalFault#NONE} in production.
- * @param maxChainDepth the deepest op path one output may have, which the emitter's analysis and
- *        the compiler's budget check both refuse past. Zero, the default, is auto: the cap of the
- *        output's tree, {@link VarkaEmitBudget#chainDepthCap} (64 for a tree of the int lane alone,
- *        16 for any other); any other value is the cap on every lane, so one below 64 lowers the
- *        int lane's cap too. A measurement knob (VARKA-620): a benchmark sets it to price depths
- *        past a cap, and no session conf sets it.
+ * @param mathPortSinh whether the compiler builds {@code sinh} as its fdlibm port,
+ *        {@code VarkaMathPort.sinh}: {@code e_sinh.c}'s sequence as ordinary IR nodes inline in
+ *        the kernel, rather than a per-lane {@code Math.sinh} call. Both are {@code Math.sinh}'s
+ *        bits wherever the compiler builds the port, JDK 25, where {@code Math.sinh} is
+ *        {@code StrictMath}'s fdlibm. Read by the compiler when it builds the node, never by the
+ *        emitter, so the two forms are two trees and key apart by construction. False, the
+ *        default, the call, until the port measures faster on the EPYC runners; the compiler
+ *        keeps the call where the port would box, not fit the budgets, or not be Spark's bits
+ *        ({@code VARKA-357.md} 12.3.4). One flag per built port, not a set of functions (the
+ *        owner, 22 November 2026).
+ * @param mathPortCosh the same for {@code cosh}: {@code VarkaMathPort.cosh}, {@code e_cosh.c}'s
+ *        sequence as IR nodes, in place of the per-lane {@code Math.cosh} call.
+ * @param mathPortTanh the same for {@code tanh}: {@code VarkaMathPort.tanh}, {@code s_tanh.c}'s
+ *        sequence as IR nodes, in place of the per-lane {@code Math.tanh} call. It is
+ *        {@code StrictMath.tanh}'s bits in every lane, and {@code Math.tanh}'s only where the
+ *        JVM's {@code Math.tanh} is fdlibm, JDK 25 on aarch64: on x86 it is an Intel stub, so
+ *        the compiler keeps the call there whatever the flag.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -626,16 +666,22 @@ public record VarkaEmitOptions(
     boolean decimalAbsLanewise,
     boolean dropDecimalBound,
     DecimalStore decimalStore,
-    DecimalLoad decimalLoad,
-    boolean decimalCheckShuffleFree,
-    boolean decimalIntLane,
     WideConversionForm wideConversionForm,
     boolean roundToOddByShifts,
+    NarrowConversionForm narrowConversionForm,
     boolean mathUlpContract,
     NarrowGroupStore narrowGroupStore,
     FloatingFault floatingFault,
     IntervalFault intervalFault,
-    int maxChainDepth) {
+    int maxChainDepth,
+    boolean uncountedMainLoop,
+    int chainCapLongBits,
+    DecimalLoad decimalLoad,
+    boolean decimalCheckShuffleFree,
+    boolean decimalIntLane,
+    boolean mathPortSinh,
+    boolean mathPortCosh,
+    boolean mathPortTanh) {
 
   /**
    * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -724,6 +770,18 @@ public record VarkaEmitOptions(
    */
   public enum WideConversionForm { SPLIT, MAGIC, XOR_SPLIT }
 
+  /**
+   * The AVX2 forms of {@code L2F} ({@code VarkaConversionLowering}, VARKA-600), each Java's
+   * {@code (float) v} on every long. {@link #ROUND_TO_ODD}, the default, rounds the magnitude to
+   * odd at the bit {@code 2^12} and converts that exact double, with no branch and no mask.
+   * {@link #WINDOWED} tests each lane group for {@code -2^51 <= v < 2^51} by a shift and an OR
+   * reduction, a scalar with no mask, and inside it takes the bounded magic and one {@code D2F};
+   * a group with a lane outside takes the rounding to odd. {@link #SCALAR} converts the lanes one
+   * at a time by Java's own cast, a lane read and a lane insert each. The two the default does
+   * not take are arms kept to be measured against it.
+   */
+  public enum NarrowConversionForm { ROUND_TO_ODD, WINDOWED, SCALAR }
+
   /** The two {@code trunc(date, ...)} lowerings; see {@link #truncDate}. */
   public enum TruncDateForm { SUBTRACT, RECOMPOSE }
 
@@ -760,11 +818,29 @@ public record VarkaEmitOptions(
     CANONICAL_ZERO_DROPPED,
     /**
      * A math function's per-lane call of the other class's method, {@code StrictMath.sin} for
-     * Spark's {@code Math.sin} and {@code Math.asin} for {@code StrictMath.asin}: on x86 the
-     * first differs from Spark's answer for {@code sin}, {@code cos} and {@code tan} on thousands
-     * of inputs in a million, and the second never does, since {@code Math} delegates there.
+     * Spark's {@code Math.sin} and {@code StrictMath.asin} for Spark's {@code Math.asin}: on x86
+     * the first differs from Spark's answer for {@code sin}, {@code cos} and {@code tan} on
+     * thousands of inputs in a million, and the second never does on JDK 25, where {@code Math}
+     * delegates to {@code StrictMath} for {@code asin}, {@code acos} and {@code atan}.
      */
-    MATH_OTHER_CLASS;
+    MATH_OTHER_CLASS,
+    /**
+     * The log family's domain null at {@code x < threshold} rather than Spark's {@code <=}
+     * ({@link VarkaMathDomain}): {@code ln(0.0)} answers {@code -inf} where Spark answers null, and
+     * every other input agrees.
+     */
+    MATH_DOMAIN_LT,
+    /**
+     * Spark's {@code atan2} without its {@code + 0.0}: {@code atan2(-0.0, -1.0)} answers
+     * {@code -pi} where Spark answers {@code pi}.
+     */
+    MATH_ATAN2_BARE,
+    /**
+     * The {@code 2^28} test of {@code asinh} and {@code acosh} ({@link VarkaMathHyperbolic}) one
+     * double low: {@code asinh}'s neighbouring branch answers one step away at {@code 2^28} itself
+     * and {@code acosh}'s at the double below it, which the fixed vectors hold.
+     */
+    MATH_EDGE_2P28;
   }
 
   /**
@@ -780,7 +856,13 @@ public record VarkaEmitOptions(
      * magnitude {@code (x ^ (x >> 63)) - (x >> 63)} by an arithmetic shift: it wraps at
      * {@code Long.MIN_VALUE}, where the day count comes out positive.
      */
-    DAY_BY_MAGNITUDE;
+    DAY_BY_MAGNITUDE,
+    /**
+     * {@code dt / k} by an even divisor of a day with a non-negative {@code x}'s bias,
+     * {@code |k| >> 1}, for a negative one too: a negative half then rounds toward zero, so
+     * {@code -3 / 2} answers {@code -1} for Guava's {@code -2}.
+     */
+    HALF_UP_BIAS_UNSIGNED;
   }
 
   /**
@@ -877,10 +959,10 @@ public record VarkaEmitOptions(
           true, true, true, true,
           VarkaEmitBudget.CALL_SITE_BUDGET, VarkaEmitBudget.HEAVY_GROUP_OUTPUTS,
           true, true, true, true, true, true, true, 0, 0, 0, false, false, false, 0, false,
-          false, false, false, DecimalStore.REARRANGE, DecimalLoad.REARRANGE, false, false,
-          WideConversionForm.XOR_SPLIT, false,
-          false, NarrowGroupStore.MASKED, FloatingFault.NONE, IntervalFault.NONE,
-          VarkaEmitBudget.AUTO_CHAIN_DEPTH);
+          false, false, false, DecimalStore.REARRANGE, WideConversionForm.XOR_SPLIT, false,
+          NarrowConversionForm.ROUND_TO_ODD, false, NarrowGroupStore.MASKED, FloatingFault.NONE,
+          IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
+          false, false, false, false, false);
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {
@@ -923,6 +1005,9 @@ public record VarkaEmitOptions(
     if (wideConversionForm == null) {
       throw VarkaErrors.illegalArgument("wideConversionForm must not be null");
     }
+    if (narrowConversionForm == null) {
+      throw VarkaErrors.illegalArgument("narrowConversionForm must not be null");
+    }
     if (narrowGroupStore == null) {
       throw VarkaErrors.illegalArgument("narrowGroupStore must not be null");
     }
@@ -934,6 +1019,10 @@ public record VarkaEmitOptions(
     }
     if (maxChainDepth < 0) {
       throw VarkaErrors.illegalArgument("maxChainDepth must not be negative: " + maxChainDepth);
+    }
+    if (chainCapLongBits < 0) {
+      throw VarkaErrors.illegalArgument(
+          "chainCapLongBits must not be negative: " + chainCapLongBits);
     }
     if (lanesOverride != 0 && (lanesOverride < 1 || Integer.bitCount(lanesOverride) != 1)) {
       throw VarkaErrors.illegalArgument(
@@ -1008,16 +1097,22 @@ public record VarkaEmitOptions(
       b.decimalAbsLanewise = decimalAbsLanewise;
       b.dropDecimalBound = dropDecimalBound;
       b.decimalStore = decimalStore;
-      b.decimalLoad = decimalLoad;
-      b.decimalCheckShuffleFree = decimalCheckShuffleFree;
-      b.decimalIntLane = decimalIntLane;
       b.wideConversionForm = wideConversionForm;
       b.roundToOddByShifts = roundToOddByShifts;
+      b.narrowConversionForm = narrowConversionForm;
       b.mathUlpContract = mathUlpContract;
       b.narrowGroupStore = narrowGroupStore;
       b.floatingFault = floatingFault;
       b.intervalFault = intervalFault;
       b.maxChainDepth = maxChainDepth;
+      b.uncountedMainLoop = uncountedMainLoop;
+      b.chainCapLongBits = chainCapLongBits;
+      b.decimalLoad = decimalLoad;
+      b.decimalCheckShuffleFree = decimalCheckShuffleFree;
+      b.decimalIntLane = decimalIntLane;
+      b.mathPortSinh = mathPortSinh;
+      b.mathPortCosh = mathPortCosh;
+      b.mathPortTanh = mathPortTanh;
     return b;
   }
 
@@ -1075,16 +1170,22 @@ public record VarkaEmitOptions(
     private boolean decimalAbsLanewise;
     private boolean dropDecimalBound;
     private DecimalStore decimalStore;
-    private DecimalLoad decimalLoad;
-    private boolean decimalCheckShuffleFree;
-    private boolean decimalIntLane;
     private WideConversionForm wideConversionForm;
     private boolean roundToOddByShifts;
+    private NarrowConversionForm narrowConversionForm;
     private boolean mathUlpContract;
     private NarrowGroupStore narrowGroupStore;
     private FloatingFault floatingFault;
     private IntervalFault intervalFault;
     private int maxChainDepth;
+    private boolean uncountedMainLoop;
+    private int chainCapLongBits;
+    private DecimalLoad decimalLoad;
+    private boolean decimalCheckShuffleFree;
+    private boolean decimalIntLane;
+    private boolean mathPortSinh;
+    private boolean mathPortCosh;
+    private boolean mathPortTanh;
 
     private Builder() {
     }
@@ -1349,21 +1450,6 @@ public record VarkaEmitOptions(
       return this;
     }
 
-    public Builder decimalLoad(DecimalLoad form) {
-      this.decimalLoad = form;
-      return this;
-    }
-
-    public Builder decimalCheckShuffleFree(boolean shuffleFree) {
-      this.decimalCheckShuffleFree = shuffleFree;
-      return this;
-    }
-
-    public Builder decimalIntLane(boolean intLane) {
-      this.decimalIntLane = intLane;
-      return this;
-    }
-
     public Builder wideConversionForm(WideConversionForm form) {
       this.wideConversionForm = form;
       return this;
@@ -1371,6 +1457,11 @@ public record VarkaEmitOptions(
 
     public Builder roundToOddByShifts(boolean byShifts) {
       this.roundToOddByShifts = byShifts;
+      return this;
+    }
+
+    public Builder narrowConversionForm(NarrowConversionForm form) {
+      this.narrowConversionForm = form;
       return this;
     }
 
@@ -1399,6 +1490,46 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder uncountedMainLoop(boolean uncounted) {
+      this.uncountedMainLoop = uncounted;
+      return this;
+    }
+
+    public Builder chainCapLongBits(int bits) {
+      this.chainCapLongBits = bits;
+      return this;
+    }
+
+    public Builder decimalLoad(DecimalLoad form) {
+      this.decimalLoad = form;
+      return this;
+    }
+
+    public Builder decimalCheckShuffleFree(boolean shuffleFree) {
+      this.decimalCheckShuffleFree = shuffleFree;
+      return this;
+    }
+
+    public Builder decimalIntLane(boolean intLane) {
+      this.decimalIntLane = intLane;
+      return this;
+    }
+
+    public Builder mathPortSinh(boolean port) {
+      this.mathPortSinh = port;
+      return this;
+    }
+
+    public Builder mathPortCosh(boolean port) {
+      this.mathPortCosh = port;
+      return this;
+    }
+
+    public Builder mathPortTanh(boolean port) {
+      this.mathPortTanh = port;
+      return this;
+    }
+
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
           groupBudget, fusedCeiling, cse, shareChronoPrefix, denseValidityOnce,
@@ -1413,10 +1544,12 @@ public record VarkaEmitOptions(
           elideUnreadLocals, planSize, misdescribeDriverBytes, forceResidualAt,
           misdescribeRollback, exactRefusalStatus, groupBudgetUnderPrediction, dropStackMaps,
           misdescribeDataBytes, fromLongMasks, maskFromWord, decimalAbsLanewise, dropDecimalBound,
-          decimalStore, decimalLoad, decimalCheckShuffleFree, decimalIntLane, wideConversionForm,
-          roundToOddByShifts, mathUlpContract,
+          decimalStore, wideConversionForm, roundToOddByShifts, narrowConversionForm,
+          mathUlpContract,
           narrowGroupStore,
-          floatingFault, intervalFault, maxChainDepth);
+          floatingFault, intervalFault, maxChainDepth, uncountedMainLoop, chainCapLongBits,
+          decimalLoad, decimalCheckShuffleFree, decimalIntLane, mathPortSinh, mathPortCosh,
+          mathPortTanh);
     }
   }
 
@@ -1439,6 +1572,31 @@ public record VarkaEmitOptions(
 
   public VarkaEmitOptions withMaxChainDepth(int depth) {
     return toBuilder().maxChainDepth(depth).build();
+  }
+
+  public VarkaEmitOptions withMathPortSinh(boolean port) {
+    return toBuilder().mathPortSinh(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortCosh(boolean port) {
+    return toBuilder().mathPortCosh(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortTanh(boolean port) {
+    return toBuilder().mathPortTanh(port).build();
+  }
+
+  public VarkaEmitOptions withChainCapLongBits(int bits) {
+    return toBuilder().chainCapLongBits(bits).build();
+  }
+
+  /**
+   * The bits of the long vector a lane count pinned by {@link #lanesOverride} bakes
+   * ({@link Lane#emitLanes}), or 0 where none is pinned or the pinned one is not baked: the
+   * width a session carries in place of its host's when a suite's options pin one.
+   */
+  public int pinnedLongBits() {
+    return lanesOverride == 0 ? 0 : Lane.emitLanes(this, Lane.LONG) * Long.SIZE;
   }
 
   public VarkaEmitOptions withHeavyGroupOutputs(int outputs) {
@@ -1622,10 +1780,6 @@ public record VarkaEmitOptions(
     return toBuilder().decimalStore(form).build();
   }
 
-  public VarkaEmitOptions withDecimalLoad(DecimalLoad form) {
-    return toBuilder().decimalLoad(form).build();
-  }
-
   /**
    * The narrow store's form ({@link #narrowGroupStore}): the masked per-group store that ships,
    * or the combined whole store kept to be measured against it on a host without a predicated
@@ -1641,6 +1795,10 @@ public record VarkaEmitOptions(
 
   public VarkaEmitOptions withRoundToOddByShifts(boolean byShifts) {
     return toBuilder().roundToOddByShifts(byShifts).build();
+  }
+
+  public VarkaEmitOptions withNarrowConversionForm(NarrowConversionForm form) {
+    return toBuilder().narrowConversionForm(form).build();
   }
 
   /**
@@ -1674,6 +1832,14 @@ public record VarkaEmitOptions(
    */
   public VarkaEmitOptions withIntervalFault(IntervalFault fault) {
     return toBuilder().intervalFault(fault).build();
+  }
+
+  public VarkaEmitOptions withUncountedMainLoop(boolean uncounted) {
+    return toBuilder().uncountedMainLoop(uncounted).build();
+  }
+
+  public VarkaEmitOptions withDecimalLoad(DecimalLoad form) {
+    return toBuilder().decimalLoad(form).build();
   }
 
   public boolean isDefault() {

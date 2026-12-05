@@ -1,5 +1,9 @@
 # VARKA-356: Spark's math family, bit for bit: trigonometric, hyperbolic, exp, log, pow, roots
 
+*Changed on 28 November 2026: section 12 is new (what is left of row 356 for the close, cut
+into parts). Sections 0 to 11 are unchanged, word for word. Rows 357 and 358 have plans of their
+own from that day, `VARKA-357.md` and `VARKA-358.md`, which hold what is left of them.*
+
 This file plans three rows of the milestone table: **356**, the trigonometric functions; **357**,
 the hyperbolic functions; **358**, the exponential, logarithmic, power and root functions. They
 share one design, row 345's (`VARKA-345.md`), and one kernel shape, so they are planned together;
@@ -333,6 +337,10 @@ only `e_exp.c` is fetched; each port's pull request confirms its edges in the C 
    `results/VARKA-345-exact-admission.txt`), the one most likely to meet the method budget, and
    the one whose branch layout (the weak branch included) gains most from the others' lessons.
 
+*27 November 2026, by the owner's word:* `pow` is built before `hypot`, so items 4 and 5 change
+places; the parts keep their names, 358f for `pow` and 358e for `hypot` (section 11, the
+decision at its end).
+
 A port's own branch layout is planned in its pull request by 2.5's method: its branches as the C
 source has them, the rare ones finished per lane by the interval or mask that bounds them, the
 alternative blended, the integer and exponent operations by the helpers 2.5 picked.
@@ -487,7 +495,8 @@ Predictions, registered before the build:
    runners, and `mathPort`'s default holding `EXP` only if the port is faster there.
 5. **The ports in 2.6's order**, each a `vfdlibm` and Varka pair, each with its measurement and
    default decision: 358c `expm1`, 357b `sinh` and `cosh`, 358d `log`, `log10`, `log1p`, 356b
-   `atan` and `atan2`, 356c `asin` and `acos`, 358e `hypot`, 358f `pow`.
+   `atan` and `atan2`, 356c `asin` and `acos`, 358f `pow`, 358e `hypot` (*until 27 November
+   2026:* 358e before 358f).
 6. **The opt-in entries** (2.7), per row, after 367 commits a host's lines.
 
 | file | what |
@@ -639,3 +648,535 @@ wrote coverage, docs, emitted bytes, width audit and census; no existing shape's
    ported to `vfdlibm` from its committed C, never the JDK, any departure proven in `PROOFS.md`,
    and Varka's kernel is cross-checked lane for lane against `VFdlibm.<fn>`. Varka's side needs
    345b's `PORT` frame and the `exp` template first.
+
+### 10.2 358a1: the exponentials, logarithms and `cbrt` in `LANE_CALL` (20 November 2026)
+
+Built on branch `varka-358-math-family`, stacked on `varka-356-trig` (356a1's `LANE_CALL`
+lowering), while the owner was away; row 358's decisions are listed below, apart from 356's.
+
+**As built.** `MathFn` gains `EXP`, `EXPM1`, `LOG`, `LOG10`, `LOG1P` (`java.lang.StrictMath`, the
+class Spark's code names) and `CBRT` (`java.lang.Math`); each lowers through 356a1's unrolled
+call with no emitter change beyond the operator switch. The log family's null (2.3) is
+`VarkaMathDomain.nullAtOrBelow`: `IfElse(Compare(IEEE_LE, x, t), NullValue(DOUBLE),
+MathUnary(fn, x))`, `t` a literal slot holding `0.0`, or `-1.0` for `log1p`. `IEEE_LE` is Java's
+`<=`, so `-0.0` is null and NaN reaches the call, as in Spark (item 0.2). `VarkaMathCompiler`
+lowers `exp`, `expm1` and `cbrt` to the call, and `ln`, `log10` and `log1p` to the call under the
+null. `log2` is `DIV WRAP(ln, StrictMath.log(2))`. `log` with `EulerNumber` on the left is `ln`,
+with no divide, as Spark's code generator writes it. With a foldable base it is `ln(x)` divided
+by `StrictMath.log(b)` folded, and a base at or below `0.0`, or null, declines by name. That
+includes the optimizer's `Literal(Math.E)`, which Spark's code then divides by too. With a column
+base it is `DIV WRAP(ln(x), ln(b))`, null where either is. `pow` and `hypot` still decline as
+"... is row 358's: not fused yet". A test-only `FloatingFault.MATH_DOMAIN_LT` plants `<` for
+`<=`.
+
+**Tests written.** `VarkaMathExactSuite` covers the 18 functions and compositions of rows 356 and
+358. It now reads the output validity in both checks: a lane Spark nulls must be null, every
+other lane valid with Spark's bits. It gains a second column for `log(b, x)`, Spark's order
+`log(x) / log(b)`. Its own draws are `[-750, 712]` for the exponentials, and for the log family
+subnormals, `[0.5, 2]`, the non-positive half and both zeros, with the same about `-1` for
+`log1p`. The fixed vectors gain `exp`'s overflow, subnormal and underflow edges, `2.0` and `0.5`.
+The other-class plant is expected to fail for `exp`, `ln`, `log10`, `cbrt` and the compositions
+over `ln`, and to change nothing for `expm1` and `log1p` (item 0.3). The new `MATH_DOMAIN_LT`
+plant must fail the fixed vectors for every function with the domain null and move no other
+function. `VarkaMathCompilerSuite`'s fused table gains the nine functions, `log(2.0D, x)`, `log(y, x)` and
+`exp(i)`, and a constant base at or below `0.0` declines by name. Coverage gains 11 "Math
+functions" rows. `VarkaMathBaselineBenchmark` marks `cbrt`, `exp`, `expm1`, `log`, `log10`,
+`ln`, `log1p`, `log2`, `log(2.0, p)`, `log(c, p)`, `ln(q)` and `exp(x) * 2 + 1` `WHOLE`; 358's eight census lines wait for the regeneration (decision 5).
+
+**Run in the window**: `catalyst/Test/compile` and `sql/Test/compile`, both clean, and one
+targeted run of `VarkaMathExactSuite` and `VarkaMathCompilerSuite`: 11 tests, all passed
+(the exact suite's five in 443 s, the compiler suite's six in 20 s, at a load average of 31
+from other worktrees' jobs). Owed:
+`dev/varka_regen_generated.sh --all` (coverage, docs, emitted bytes, width audit, census), the
+`-XX:UseAVX=2` width audit, the coverage and Spark-level differentials, the fuzz, the option
+matrix, the Arm runner's cell and every runner measurement of section 4.
+
+**Predictions.** 1 (no existing shape's bytes move) holds by construction: no emitter path
+changed, and only new shapes are added. It is unchecked until the regeneration. 2 to 6 wait for
+the runner. 7, the suite's time, was scored at 33 s for nine functions in 356a1. For 18 it is
+predicted at 70 s, twice that, since the sampled differential is linear in the functions.
+Measured: 443 s on a laptop at a load average of 31, so the prediction missed by six times. The
+load explains some of it: 356a1's 33 s was measured on a quieter machine. The other-class plant
+also reruns the sampled differential for all 18 functions. A quiet rerun is owed before this
+joins the calibration table.
+
+**Left of 358a.** `pow` and `hypot` (358a2: the `MathBinary` node, which 356's `atan2` needs
+too, with the registry suites a new node owes); the IR fuzz productions; the vectors files; the
+warm-up reach and cost register entries; the runner measurement.
+
+**Rebuilt on master (22 November 2026).** 356 merged as #1567 in a different form from the
+branch 358a1 stood on, so 358a1 was rebuilt on master as branch `varka-358a-r`: the plant moves
+into `VarkaEmitOptions.FloatingFault.MATH_DOMAIN_LT`, read from the compiler's options, since
+master has no `VarkaMathFault`; the coverage rows carry master's math cells; the benchmark's
+newer sections over these functions turn `WHOLE`; `skips.tsv` gains the 11 rows under
+`validityByWidth=false` and `lanesOverride=16`. The high review found that a constant base
+whose evaluation throws failed the query at planning; it now declines. Owed: the regeneration,
+the targeted suites, the gate and every runner measurement.
+
+### Decisions taken while the owner was away (20 November 2026), row 358
+
+1. **358a1 is stacked on 356a1, not on 345b.** The 345b branches add the bit view and `exp`'s
+   `PORT` expansion (`VarkaMathPort`) with no `MathFn` member and no compiler arm. 358a's
+   `LANE_CALL` form needs only 356a1's lowering, so the stacks are disjoint. 358b, which measures
+   the port against this form, needs both.
+2. **The log family's null is composed from existing nodes, not the `nullAtOrBelow` field of
+   open point 1 (a).** That recommendation rested on the call skipping null lanes by itself, and
+   on (b) needing a new node with its own production and reference case. Neither holds as built.
+   356a1's lowering calls every lane (`emitMathLaneCall`), so the field would skip
+   nothing. And `IfElse`, the IEEE
+   `<=` and `NullValue` exist already, so the composition adds no node, no emitter path, no
+   reference case and no shape-key field. Admission is the same at two lanes: the two-lane
+   refusal is a filter root's (`VarkaKernelPlan.hostRefusal`), and a projection over a
+   `NullValue` fuses there, as `if(x IS NULL, x2, NULL)` does. If the live-word narrowing of 345b
+   (2.9) lands, it can read the `IfElse`'s mask, or the field can replace the composition then.
+3. **`pow` and `hypot` are the next part, 358a2**, on a branch stacked on this one: `MathBinary`
+   is a new sealed record, which every exhaustive switch over the IR and the registry suites
+   must take, and this part's size leaves no room for it.
+4. **A foldable base is folded by Catalyst's own `eval`** at compile time, the double Spark
+   computes a row, and a null base declines with every row null. 2.1's rule covers the literal
+   base; the generalisation covers `log(2, x)`, whose int literal arrives under a cast.
+5. **The census lines' rewrite to `done` waits for the regeneration** (open point 5). The
+   pre-commit hook runs `dev/varka_census.py --check`, which fails a curated `done` line until
+   `coverage.json` holds a row with the class, and regeneration is not run in this window. The
+   eight lines are written (`double|done|358` with the form named) and are committed with the
+   regenerated files.
+
+## 11. What `vfdlibm` 0.2.0 to 0.3.1 fixes and measures, as constraints on the ports (27 November 2026)
+
+`vfdlibm` released 0.2.0 on 22 November, 0.3.0 on 25 November and 0.3.1 on 27 November 2026, and
+holds all thirteen functions. Each item below is a fix or a measurement of the library that a
+port of 2.6 takes in. A port's pull request cites the item it follows. The commit and file names
+are `vfdlibm`'s, at tag `v0.3.1`.
+
+1. **`hypot` orders its arguments by magnitude; the C alone is not `StrictMath`** (358e;
+   vecbricks/vfdlibm#173 and #174, vecbricks/varka#1691). Line 60 of `e_hypot.c` swaps the
+   arguments by their high words alone. Where the high words are equal and `|y| > |x|`, the C
+   keeps `a = x`, and lines 101 to 108 split the low words the other way round. `StrictMath.hypot`
+   on JDK 17, 21 and 25 equals the C called with the larger magnitude first. The library's
+   nightly fuzz found the first pair after about 5 * 10^9 draws: `hypot(0x5f201b45bbc5eac3,
+   0x5f201b45fffffffe)` is `0x5f26c7304042d063` by `StrictMath` and `...d062` by the C as written.
+   So the port compares the sign-cleared 64-bit patterns as signed longs and swaps on that; every
+   line after the swap is the C's. Lemma L21 of `PROOFS.md` proves that the two swaps agree where
+   the high words differ; that `StrictMath` equals the C on `(max, min)` is observed, not proven.
+   The port's tests take `hard-cases/hypot-order.txt` (19 base pairs, 152 lines), a planted fault
+   that puts the high-word compare back, and a draw of pairs of one high word with both low words
+   random, since a patterned draw finds none (18 pairs in 9 * 10^8).
+2. **`hypot` has no lane finished by a call** (358e; #186 and #187). The lanes with an infinity or
+   a NaN are lines 66 to 70 as blends over line 63's `a + b`: `a` where `a` is an infinity, then
+   `b` where `b` is one, in the C's order. Lemma L22 proves the selection, and that under the
+   magnitude order only line 69's rule (a NaN beside an infinite `b`) can change a lane. Which NaN
+   a vector sum keeps is not specified and is recorded as observed, so the port's test compares
+   NaN lanes with `StrictMath` in a JVM per JIT mode at every width, as
+   `HypotTest.nanLanesAreStrictMathInEveryJitMode` does, and a lane of two NaNs with different
+   bits is compared with the two candidates and not bit for bit. The measurement behind it: with
+   the per-lane finish, one pair in 16 special made the library 0.70x to 0.75x of `StrictMath` on
+   the EPYC 7763; as blends it reads 1.38x to 1.41x there
+   (`bench/results/hypot-epyc7763-2026-11-26.txt`). This is `VARKA-345.md` 2.4's rule with a measured case: a branch that is
+   cheap in lanes is blended even when it is rare.
+3. **`expm1` and `log1p`: the finish arm is the library's default from 0.3.0** (358c, 358d; #165).
+   On the Xeon 8573C and the EPYC 7763, a run and a re-run each, neither the guarded nor the
+   blended arm reads lower than the finish by more than 1.3x at any species, and the library's
+   rule gives such a tie to the finish. Varka's `expm1` port (#1629) and its `log1p` port emit the
+   blended arm, chosen on 20 November because `LANE_CALL` was not on master (`VARKA-345.md` 10.2,
+   decision 1). `LANE_CALL` is on master since #1567, so the finish form of both is now buildable
+   as the measured alternative. The library's tie says that neither form is expected to win by
+   1.3x; the port keeps the blended arm unless Varka's own pair on the EPYC runners says other.
+4. **`pow` computes the common path only** (358f; #160). The vector holds lines 210 to 307 of
+   `e_pow.c` for a positive normal `x` that is not 1 and a finite `y` with `iy <= 0x41e00000` that
+   is not 0, +-1, 2 or 0.5, with `z` inside lines 266 and 272 and a normal result; the C's choices
+   (`bp[k]`, `dp_h[k]`, `dp_l[k]`, line 220's `n += 1`, lines 285 to 293 and line 291's sign) are
+   blends. Every other lane is finished by `StrictMath.pow`: a special, negative or subnormal `x`,
+   a special or huge `y`, overflow, underflow and line 306's subnormal results. Lemmas L19 (the
+   guard admits only lanes that take no early return) and L20 carry it. For the port this means
+   (a) the guard is L19's, and its two redundant parts are named there; (b) the weak branch of
+   owner's decision A3 (`|y| > 2^31`) is outside the vector, on the `LANE_CALL` finish, so the
+   port follows the running JDK there and JDK-8326547 does not reach its vector code; (c) the
+   exact exponents `y == 2`, `0.5` and `+-1` stay Varka's exact nodes before the port; (d) the
+   port's tests take `hard-cases/pow.txt` (4,168 pairs) and the three planted faults
+   (`pow.guardAdmitsNegativeX`, `pow.guardMissesSubnormal`, `pow.dropT2`).
+5. **The finish writes its first eight lanes with constant indices** (every port with a finish;
+   0.2.0). At `DoubleVector.SPECIES_MAX` a finish at a variable index allocated 30,432 to 36,992
+   B/op on mixed data in the library; with constant indices every row reads under 0.1 B/op. The
+   kernel's `LANE_CALL` finish is checked for the same thing: the port's benchmark records the
+   allocation of a warmed pass on mixed data (`VarkaMathPortBenchmark`'s note), and a finish
+   that allocates is a finding of its pull request.
+6. **Words in long lanes are proven per function** (every port; #133, #147, #155). The library
+   keeps the C's int words in int lanes, and Varka's kernel keeps them in long lanes with signed
+   compares of the raw bits. `PROOFS.md` has a lemma for that form of `expm1` (L15), `log10`
+   (L17) and `log1p` (L18, with hypotheses H19 and H20 on the lanes that must be blended over).
+   Each later port whose kernel departs from int words asks for its lemma in the paired `vfdlibm`
+   pull request, before the Varka pull request merges.
+7. **The C2 code of every arm is asserted in the library** (#139, #153): the lane width, no FMA,
+   no scalar arithmetic and no call, at 128, 256 and 512 bits. A port's kernel is read the same
+   way once, by `dev/varka_emit.sh --asm`, and its pull request states the result.
+8. **Hard cases from CORE-MATH** (358e, 358f, and row 367; #144, #167).
+   `hard-cases/hypot-coremath.txt` (20 source pairs, 160 lines) and `hard-cases/pow-coremath.txt` (848 pairs) are
+   selected from CORE-MATH's published worst-case lists (MIT). The whole lists match `StrictMath`
+   in the library, so they are fixed vectors and not a fix. The ports' vectors files
+   (`sql/varka/math/`) take them with their headers, source and licence notice.
+9. **Speed, as a prior and not a result.** The library's own table for 0.3.1, `StrictMath` once a
+   lane over the default arm at the preferred species, common and mixed data:
+
+   | function | Xeon 8573C (AVX-512) | EPYC 7763 (AVX2) |
+   |---|---|---|
+   | `expm1` | 4.03x / 3.03x | 1.90x / 1.74x |
+   | `log` | 4.12x / 2.38x | 2.44x / 1.97x |
+   | `log10` | 4.41x / 2.76x | 2.30x / 1.86x |
+   | `log1p` | 3.39x / 2.81x | 1.95x / 1.56x |
+   | `sinh` | 3.53x / 2.74x | 2.12x / 1.68x |
+   | `cosh` | 3.49x / 1.84x | 2.20x / 1.71x |
+   | `asin` | 2.31x / 2.08x | 2.07x / 1.52x |
+   | `atan` | 3.48x / 2.30x | 1.77x / 1.51x |
+   | `acos` | 2.21x / 1.90x | 1.99x / 1.36x |
+   | `atan2` | 2.72x / 2.08x | 1.72x / 1.55x |
+   | `hypot` | no file of this code | 1.33x / 1.38x |
+   | `pow` | 11.79x / 7.43x | 4.88x / 4.28x |
+
+   These time the library's loop with its bodies inlined, at four or eight lanes. They do not
+   time a kernel, and at two lanes row 635 measured both the library and the kernel several
+   times slower than `StrictMath` (row 636). Each port still registers its own prediction and is
+   the default only where its kernel measures faster on the EPYC runners. What the table changes
+   is the expected value of each port: `pow` has the largest gain on both hosts and is last in
+   2.6's order, and `hypot` and `acos` have the smallest on AVX2.
+
+**The order of `pow` and `hypot`, the owner's decision of 27 November 2026.** 2.6 put `pow` last
+because it is the largest port and gains most from the others' lessons. The library is done, so
+those lessons exist, and `pow` is the port with the largest measured gain. The owner decided:
+`atan` to `acos` keep their order, and the `pow` port (358f) is built before the `hypot` port
+(358e).
+
+## 12. What is left of row 356 for the close, and how it is built (new, 28 November 2026)
+
+*This section is new and stands alone for a builder. Rows 357 and 358 now have plans of their
+own, `VARKA-357.md` and `VARKA-358.md`; sections 0 to 11 above stay as the three rows' shared
+design and record. The code facts below were checked on master `6dafb8bd2f6`. No JVM was started
+for this section.*
+
+*Revised the same day after review 1: 12.1's table (356b waits on nothing), 12.5 (step 4's
+`operands`, step 6's line, command 2), 12.6 (356c's oracle, 356b's start), 12.7 and 12.8.*
+
+### 12.1 What the close asks of row 356
+
+Item 5 of `m8/PLAN.md` 1.1 is read by the close path (12.5, decision 3 of 27 November 2026) as
+met by the per-lane calls and the ports that exist, and "the per-lane calls the item asks for
+and master lacks stay owed here: `atan2` (356)". Nine of the row's ten functions fuse since
+#1567. So the row owes:
+
+| part | what | counted lines | builder | waits on |
+| :--- | :--- | ---: | :--- | :--- |
+| 356a2 | `atan2` as `Math.atan2(y + 0.0, x + 0.0)` over the two-operand call node | about 200 (the sum of 12.5's steps; 300 before the sheet sweep of 28 November 2026) | Sonnet-class | 358a2 of `VARKA-358.md`, which adds `MathBinary` |
+| 356c | the exact suite on the Arm runner | about 25 | Sonnet-class | 356a2 |
+| 356b | `asin`, `acos` and `atan` call `Math`, as Spark's code does | about 40 | Sonnet-class | nothing: it starts from master, built by the default of 12.7, question 1 |
+
+The runner measurement of `atan2`'s section is part 358r of `VARKA-358.md`.
+
+Not owed for the close and not built from this section (defaults; 12.7 asks the owner): the
+`PORT` arms of `atan`, `atan2`, `asin` and `acos` (`m10/SCOPE.md` item 140, the owner's decision
+3); the call that skips null lanes ("the live-word narrowing"); the IR fuzz productions and the
+vectors files (`VARKA-358.md` section 10, questions 3 and 4); the opt-in entries, which wait on
+row 367 in milestone 10.
+
+### 12.2 What a builder must know
+
+Spark's `atan2(y, x)` generates `java.lang.Math.atan2(c1 + 0.0, c2 + 0.0)`, and evaluates the
+same interpreted. It is null only where an operand is null. The `+ 0.0` changes answers: it
+turns `-0.0` into `+0.0` before the call, so `atan2(-0.0, -1.0)` is `pi` in Spark and `-pi` by
+the bare method, and `atan2(-0.0, -0.0)` is `0.0` and not `-pi`
+(`results/VARKA-356-admission.txt` part 6). A kernel must add the zero, never drop it.
+
+The names the part reads, all on master once 358a2 is merged:
+
+| name | where | meaning |
+| :--- | :--- | :--- |
+| `MathBinary(MathFn fn, VarkaVectorIR left, VarkaVectorIR right)` | `VarkaVectorIR` | a two-operand per-lane call; null where either operand is |
+| `MathFn.binary()` | `VarkaVectorIR` | true for a member a `MathBinary` takes |
+| `IntArith(IntOp.ADD, Overflow.WRAP, a, b)` | `VarkaVectorIR` | the IEEE sum at the double lane |
+| `VarkaMathDomain` | catalyst main | a tree builder the compiler and the suite share |
+| `VarkaSameAnswer`, `Step.Arith(left, right, true)` | catalyst main | a NaN made from two NaN operands of different bits may carry either payload |
+| `FloatingFault`, `DeclineSink.floatingFault()` | `VarkaEmitOptions`, `DeclineSink` | the planted faults, read by the compiler |
+
+A node holds no literal value, only a literal slot's index, so the emitter cannot fold `v + 0.0`
+away: it does not know the slot holds a zero.
+
+### 12.3 The admission check
+
+1. `grep -c 'Map.entry(Atan2.class, new Owner("atan2", 356))'` on `VarkaMathCompiler.java`
+   prints `1`: `atan2` declines today.
+2. `grep -c 'record MathBinary'` on `VarkaVectorIR.java` prints `1`. On master `6dafb8bd2f6`
+   it prints `0`: 358a2 is not merged, and this part waits.
+3. `grep -c -F 'java.lang.Math.atan2($c1 + 0.0, $c2 + 0.0)'` on `mathExpressions.scala` prints `1`.
+4. On JDK 25 `Math.atan2` is `StrictMath.atan2` at every tier: the intrinsic's name exists and
+   C2 refuses it.
+
+        grep -n -B1 -A1 'case vmIntrinsics::_datan2:' /home/max/proj/openjdk-build/jdk25/src/hotspot/share/opto/library_call.cpp | grep -c 'not yet correctly implemented\|return false'
+
+   prints `2` (the comment and the `return false` of the second site).
+5. `git branch --list 'varka-356a2*' 'varka-356b*' 'varka-356c*'` prints nothing. No branch
+   holds `atan2`: `varka-356-trig` is the merged #1567's branch, 27 commits that master has
+   in squashed form, and no part starts from it.
+
+### 12.4 The design of 356a2
+
+**The member.** `ATAN2("java/lang/Math", "atan2", true)`, after `HYPOT`. It names the class
+Spark's generated code names (`VARKA-358.md` 4.1 gives the reason and the evidence: a method
+that delegates to `StrictMath` on JDK 25 can be a host routine on the next JDK).
+
+**The tree.** In `VarkaMathDomain`, beside `nullAtOrBelow`, shared by the compiler and the suite:
+
+    /**
+     * Spark's {@code atan2}: {@code Math.atan2(y + 0.0, x + 0.0)}. {@code zero} is a
+     * {@code DOUBLE} literal slot holding {@code 0.0}; the sum turns {@code -0.0} into
+     * {@code +0.0} before the call, as Spark's code does, and
+     * {@link FloatingFault#MATH_ATAN2_BARE} leaves it out.
+     */
+    public static VarkaVectorIR atan2(VarkaVectorIR y, VarkaVectorIR x, VarkaVectorIR zero,
+        FloatingFault fault) {
+      if (fault == FloatingFault.MATH_ATAN2_BARE) {
+        return new MathBinary(MathFn.ATAN2, y, x);
+      }
+      return new MathBinary(MathFn.ATAN2, new IntArith(IntOp.ADD, Overflow.WRAP, y, zero),
+          new IntArith(IntOp.ADD, Overflow.WRAP, x, zero));
+    }
+
+**The compiler arm**, in `VarkaMathCompiler.arm`:
+
+    case Atan2 f -> () -> atan2(f, inputs, literals, sink);
+
+    /** Spark's {@code atan2(y, x)}: the per-lane call over each operand plus {@code 0.0}. */
+    private static Optional<VarkaVectorIR> atan2(Atan2 f, VarkaSlotTable inputs,
+        VarkaSlotTable literals, DeclineSink sink) {
+      Optional<VarkaVectorIR> y = operand(f.left(), inputs, literals, sink);
+      if (y.isEmpty()) {
+        return y;
+      }
+      return operand(f.right(), inputs, literals, sink).map(x -> VarkaMathDomain.atan2(y.get(),
+          x, VarkaNodeCompiler.doubleSlot(0.0, sink), sink.floatingFault()));
+    }
+
+**The special cases** (each is the method's own answer once the zeros are added; the pair test
+of 12.5 holds each):
+
+| `y`, `x` | Spark's answer | what goes wrong without the `+ 0.0` |
+| :--- | :--- | :--- |
+| `-0.0`, `-1.0` | `pi` | `-pi` |
+| `-0.0`, `-0.0` | `0.0` | `-pi` |
+| `+0.0`, `-0.0` | `0.0` | `pi` |
+| `-0.0`, `+1.0` | `+0.0` | `-0.0` |
+| `+-1.0`, `+-0.0` | `+-pi/2` | the same |
+| `+-inf`, `+-inf` | `+-pi/4` or `+-3pi/4` | the same |
+| a NaN and a number | the NaN, quieted by the sum | the same payload |
+| two NaNs of different bits | a NaN, either payload | 12.4's last paragraph |
+| a null in either operand | null | |
+
+**Two NaN operands.** fdlibm's `atan2` answers `x + y` where either operand is a NaN. With two
+different NaNs the payload of that sum is the processor's rule over the order the JIT gave the
+operands, and the interpreter and C2 differ (`VARKA-358.md` 4.4, measured for `hypot`). The IR
+front of `VarkaSameAnswer` already reads every `MathBinary` as `Step.Arith(left, right, true)`.
+This part adds `Atan2` to the Catalyst front beside `Pow` and `Hypot`, so that the coverage
+differential opens the same lanes.
+
+### 12.5 The build sheet of 356a2
+
+- **Title:** `[VARKA-356] Fuse atan2 bit for bit, with Spark's + 0.0 on both operands`
+- **Branch:** `varka-356a2-atan2`, from master after 358a2 merged.
+
+**B0.** 12.3's lines 1 to 3 print `1`, and line 5 prints nothing.
+
+Every sbt line is run as
+
+    JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 SPARK_LOCAL_IP=127.0.0.1 build/sbt '<task>'
+
+**Steps.**
+
+1. `VarkaVectorIR.MathFn`: the member of 12.4; the enum's Javadoc gains a sentence on it.
+   `VarkaEmitOptions.FloatingFault`: `MATH_ATAN2_BARE`, with the comment "Spark's `atan2`
+   without its `+ 0.0`: `atan2(-0.0, -1.0)` answers `-pi` where Spark answers `pi`."
+2. `build/sbt catalyst/Test/compile` names the switches that lack `ATAN2`:
+   `VarkaVectorWalk.emitMathUnary`'s arm that throws "is a per-lane call", and in `VarkaReference`
+   (a test class, under `sql/catalyst/src/test`) the two-operand evaluator 358a2 added (`case
+   ATAN2 -> Math.atan2(a, b);`, by name) and the two one-operand switches' throwing arms.
+3. `VarkaMathDomain.atan2` and the compiler arm (12.4; `VarkaMathCompiler`'s `OWNERS` table keeps
+   its `atan2` entry); `VarkaSameAnswer`'s Catalyst front
+   (`if (n instanceof Atan2 a) { return new Step.Arith<>(a.left(), a.right(), true); }`).
+4. `VarkaMathExactSuite`:
+   - the cell, in `functions(fault)` after `hypot`:
+
+            new Fn("atan2", VarkaMathDomain.atan2(X, B, lit(0), fault), bits(0.0), 2,
+                (c, b) -> Math.atan2(c + 0.0, b + 0.0), Domain.PLAIN, false, false),
+
+     `X` is `y` and `B` is `x`, Spark's order.
+   - the row helper `operands`. Part 358a2 added it to this suite, directly after `mismatch`;
+     its whole text is `VARKA-358.md` 5.1, step 7, piece f. Its signature is
+     `private static VarkaSameAnswer.IrRow operands(VarkaVectorIR root, double want, double x,
+     double b)`: it returns the row `VarkaSameAnswer` reads, an object with two methods,
+     `OptionalLong value(VarkaVectorIR node)` and `boolean holds(VarkaVectorIR.Cond cond)`.
+     As 358a2 leaves it, `value` answers only the root and the two columns. `atan2`'s operands
+     are the two sums, so `value` becomes (the two `if` statements are new, the `return` is
+     358a2's):
+
+            @Override public OptionalLong value(VarkaVectorIR node) {
+              if (node instanceof IntArith sum && sum.left().equals(X)) {
+                return OptionalLong.of(Double.doubleToRawLongBits(x + 0.0));
+              }
+              if (node instanceof IntArith sum && sum.left().equals(B)) {
+                return OptionalLong.of(Double.doubleToRawLongBits(b + 0.0));
+              }
+              return node.equals(root) ? OptionalLong.of(Double.doubleToRawLongBits(want))
+                  : node.equals(X) ? OptionalLong.of(Double.doubleToRawLongBits(x))
+                  : node.equals(B) ? OptionalLong.of(Double.doubleToRawLongBits(b))
+                  : OptionalLong.empty();
+            }
+
+     `holds` stays as it is. B0 of this part already asks that `MathBinary` is on master; the
+     helper came with it (`grep -c 'private static VarkaSameAnswer.IrRow operands'` on the
+     suite's file prints `1`).
+   - a test of the zero and sign cells, which the reversed second column of the fixed vectors
+     never pairs. It runs these 22 pairs `(y, x)` through the kernel at 2 and 8 lanes
+     (`VarkaMatrixRuns.BASE.withLanesOverride(lanes)`, the columns built as
+     `fixedVectorFailures` builds them) and asserts `mismatch(...)` is null for each: every
+     pair of `{+0.0, -0.0}` with `{+0.0, -0.0, +1.0, -1.0, +inf, -inf}` (12 pairs), the same
+     with the operands swapped for the four non-zero values (8 pairs), and `(+inf, -inf)` and
+     `(-inf, -inf)`. Its display name: "atan2 answers Spark's bits on every pairing of the
+     zeros with the zeros, the ones and the infinities".
+   - a test of the plant, in the form of `domainAtLessThanIsCaught`: the same pairs through
+     `functions(FloatingFault.MATH_ATAN2_BARE)`'s `atan2` cell must give at least one
+     mismatch, and one of them must start `atan2(-0.0 (0x8000000000000000), base -1.0` (the pair
+     `(-0.0, -1.0)`, `-pi` against `pi`). It is looked for among all of them: in the order above
+     the first mismatch is `(+0.0, -0.0)`'s, which starts `atan2(0.0`.
+5. `VarkaMathCompilerSuite`: `atan2(y, x)` moves from `FUNCTIONS` to `FUSED` (delete its
+   `m.put` in `functions()`, add `"atan2(y, x)"` to `FUSED`'s second `Stream.of`; the size
+   assertion beside them holds unchanged).
+   `VarkaCoverageSuite`, family "Math functions":
+
+        Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
+          + "a -0.0 operand +0.0 before the call",
+          math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ATAN2)))),
+
+6. `skips.tsv`: two lines for the row, copied from the lines of
+   `Math functions: expm1(x) matches the row engine under both consumers`, the function list
+   `(atan2)` and the row `(VARKA-356)`. The file is tab separated, five fields a line; the
+   first of the two lines, with `<TAB>` standing for one tab character (the second is the
+   `lanesOverride=16` line of the same `expm1` test, edited the same way):
+
+        validityByWidth=false<TAB>VarkaCoverageHarnessSuite<TAB>Math functions: atan2(x, x2) matches the row engine under both consumers<TAB>fails<TAB>validityByWidth=false leaves no baked lane count, and a per-lane math call (atan2) is unrolled over the baked double lanes, so the compiler declines the row (VARKA-356); the row engine answers it
+
+   `VarkaMathBaselineBenchmark`: `atan2(Y, X)` becomes
+   `Fusion.WHOLE`. `census_curated.txt`: this line replaces master's
+   `atan2|double|double||ulp|367,356|Math`:
+
+        atan2|double|double|double|done|356|exact: a per-lane Math.atan2 call over y + 0.0 and x + 0.0, as Spark writes it (VARKA-356)
+
+7. This file: 12.8's entry; `PLAN.md`: row 356's text opens as 12.8 gives it.
+
+**The commands, in order.**
+
+1. `catalyst/Test/compile`, then `sql/Test/compile`: `[success]`.
+2. `catalyst/testOnly *VarkaMathExactSuite *VarkaMathCompilerSuite
+   *VarkaSameAnswerContractSuite`: `Failed 0, Errors 0`; the exact suite runs its count before
+   the part plus 2 (step 4's two tests), the other two suites their counts before the part.
+   The count before is `grep -c '^  @Test$' <the suite's file>`, read before the first edit;
+   it depends on which parts of rows 357 and 358 merged first, so no number is written here.
+3. `dev/varka_regen_generated.sh --all` (bare: it takes the heavy lock itself), then
+   `catalyst/testOnly *VarkaCoverageSuite`: `All tests passed.` The suite reads the files the
+   regeneration writes and fails before it.
+4. `dev/varka_matrix.sh --config validityByWidth=false --config lanesOverride=16 --suites
+   VarkaCoverageHarnessSuite,VarkaCoverageDifferentialSuite`: no failing test, no stale line.
+5. `dev/varka_ops/pre-pr-slot.sh <worktree>`: `pre-pr: passed on <sha>`; in the regenerated
+   files only `atan2`'s row, shape and census line move.
+
+**Done when** merged with a green Build and a green option matrix; `VarkaMathCompilerSuite`'s
+`FUNCTIONS` no longer holds `atan2`; the census reads one more entry fused.
+
+**Not here.** No port of `atan2`. No change to `ASIN`, `ACOS`, `ATAN` (356b). No fuzz draw.
+
+### 12.6 The build sheets of 356c and 356b
+
+**356c, `[VARKA-356] Run the math family's exact suite on the Arm runner`** (branch
+`varka-356c-arm`). `Math`'s answer is per host, and section 9 asks for the sampled differential
+on the Arm runner; today that job runs `VarkaMathBindingSuite` alone.
+
+- B0: `grep -c 'VarkaMathExactSuite' .github/workflows/varka-width-audit.yml` prints `0`.
+- Step 1: in `.github/workflows/varka-width-audit.yml`, after the step "Check the math library
+  binding", a step "Check the math family's exact forms" with the same `if:` line, a comment
+  saying that the kernel's per-lane calls are held to Spark's code on this host and that a
+  failure is a finding, and the run lines `set -o pipefail` and
+  `./build/sbt "catalyst/testOnly *VarkaMathExactSuite" 2>&1 | tail -60`.
+- Step 2: under `on: push: paths:`, add the paths of `VarkaMathExactSuite.java`,
+  `VarkaMathDomain.java` and `VarkaMathHyperbolic.java`, so that a change to them runs the job.
+- The oracle: the workflow run of the pull request's push, job "Width audit on aarch64", whose
+  step prints the JUnit summary. Two things must hold, and the second is what makes the first
+  mean anything. First, `Failed 0, Errors 0`. Second, the count of tests that ran: with N the
+  number `grep -c '^  @Test$'` prints on `VarkaMathExactSuite.java` at the pull request's head
+  (`5` on master `6dafb8bd2f6`, more after the parts of rows 356 to 358), the summary shows N
+  tests in total, N minus 1 passed and 1 skipped. The one skip is `otherClassIsCaught`, by its
+  own `assumeTrue` on x86. Every other test opens with `assumeTrue(Lane.emitLanes(...) != 0)`,
+  so on a runner whose width bakes no lane count the whole suite skips and the step is green
+  with nothing checked: any skip beyond the one is red for this part. The one more skip that
+  is not red is `noAllocationPerBatch` saying "thread allocation accounting unavailable";
+  name it in 12.8 if it shows. Write N and the three numbers into 12.8.
+- Registered before the run: the step takes under 30 minutes of the job's 90.
+- If the step is red, do not edit the suite: copy the failing lines into 12.8 as a finding and
+  report. A red step on Arm is a result about that host, and what to do with it is the lead's.
+- Not here: no change to the suite, no new runner.
+
+**356b, `[VARKA-356] Call Math for asin, acos and atan, as Spark's code does`** (branch
+`varka-356b-math-owner`, from master; it waits on no other part and on no answer: 12.7,
+question 1, applies the default that it is built).
+
+- B0: `grep -c 'ASIN("java/lang/StrictMath", "asin")'` on `VarkaVectorIR.java` prints `1`.
+- Steps: the three members' owner becomes `java/lang/Math`; the enum's Javadoc and
+  `VarkaMathCompiler`'s say that the call names Spark's class, which is fdlibm's on JDK 25; the
+  three coverage rows' notes read "exact: a per-lane Math.asin call, as Spark's code makes"
+  (and `acos`, `atan`) with `exactForms(2)`; the three `census_curated.txt` notes the same.
+  `VarkaMathExactSuite`'s cells stay as they are: their `classesDiffer` is `false` either way.
+- Commands: `dev/varka_regen_generated.sh --all` (bare), then `catalyst/testOnly
+  *VarkaMathExactSuite *VarkaMathCompilerSuite *VarkaCoverageSuite` (the coverage suite fails
+  until the regeneration has run), then the gate. In the regenerated `emitted_bytes.json` exactly
+  the shapes that hold `asin`, `acos` or `atan` move (the class name in their constant pool), and
+  no other; say so in the pull request, since "no existing shape's bytes move" is broken here on
+  purpose.
+- Not here: `SIN`, `COS`, `TAN` and the rest already name Spark's class.
+
+### 12.7 Questions for the owner
+
+1. **Should `asin`, `acos` and `atan` call `Math`, as Spark's code does?** This is one case of
+   `VARKA-358.md` section 10, question 1 (which class a call names where Spark calls `Math` and
+   JDK 25 delegates to `StrictMath`); the question is asked once, there, and this entry only
+   says what it means for this row. (a) `Math`, part 356b: exact on every JDK. (b) Keep
+   `StrictMath` and rely on the build requiring JDK 25. Evidence for (a): the JDK 26 runtime
+   on this laptop holds an intrinsic for `Math.sinh` that JDK 25 lacks (`VARKA-358.md` 4.1),
+   so delegation is a fact of one JDK; and JDK 25's own source already names an `atan2`
+   intrinsic it does not yet implement (12.3, line 4). *Recommended: (a).* **Answered on 28 November
+   2026: (a). The new member `ATAN2` names `Math`, and 356b is built.**
+2. **Is the Arm runner's cell (356c) part of the close?** Section 9 asks it; item 5 of 1.1 does
+   not name a host. (a) Yes, 356c. (b) No, a milestone 10 row. *Recommended: (a)*: it is one
+   workflow step, and `tan`, `tanh` and `cbrt` are other routines on aarch64. **Default applied:
+   (a).**
+3. **The call that skips null and masked lanes** (2.2's live word). *Recommended: not in this
+   milestone*; the bits do not depend on it. **Default applied: not built.**
+
+### 12.8 Outcome of the parts of this section
+
+To be written by each part. 356a2 opens row 356's text in `PLAN.md` with: "**Done in part**
+(*<date>*: 356a2 built on `varka-356a2-atan2`: `atan2` fuses as `Math.atan2(y + 0.0, x
++ 0.0)` over the two-operand call node, bit for bit, a lane of two different NaNs open; all ten
+functions of the row fuse; left: 356c, the Arm runner's cell, 356b unless it merged first, and the
+runner measurement, part 358r of `VARKA-358.md`; moved to `m10/SCOPE.md` item 140: the four ports)";
+the lead writes "merged as #<n>" in place of "PR #<n> open" at the merge. 356c writes here the test
+counts its oracle asks for. 356b writes here which shapes' bytes moved.
+
+**356b** (*30 November 2026*), built on `varka-356b-math-calls`, PR #1903 open, by the default of
+12.7, question 1. `ASIN`, `ACOS` and `ATAN` name `java/lang/Math`; the three coverage rows and the
+three census notes read "exact: a per-lane Math.<fn> call, as Spark's code makes" with
+`exactForms(2)`. The bytes that moved in `emitted_bytes.json`: the coverage shapes `asin(x)`,
+`acos(x)` and `atan(x)` at 4 and 16 lanes, and the option arms' digests, which fold in the whole
+coverage list; no other coverage shape moved.
+
+**356a2** (*1 December 2026*, built on `varka-356a2-atan2`): `ATAN2` is a `MathFn` member naming
+`java/lang/Math`; `VarkaMathDomain.atan2` builds `MathBinary(ATAN2, y + 0.0, x + 0.0)`, the sum an
+`IntArith` over a literal slot holding `0.0`, and `FloatingFault.MATH_ATAN2_BARE` leaves it out.
+Adapted to master: `hypot` is not on `MathBinary` yet (it is row 358's later part), so the cell
+follows `pow`'s; `Fn` has a `base` component, so the cell names `MathFn.ATAN2` there; the
+plant's message names the pair as `atan2(-0.0 (0x8000000000000000), -1.0`, the form `mismatch`
+prints. The admission check's line 5 prints `varka-356b-math-calls`, the branch of the open
+356b part, and this part's own.

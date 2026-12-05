@@ -37,6 +37,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.Analysis.BitmapPa
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InterleaveDecimal;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
@@ -244,7 +245,7 @@ final class VarkaBodyEmitter {
           cb.astore(e.getValue() + k);
         }
       }
-      emitDecimalShuffles(cb, s, analysis);
+      emitDecimalShuffles(cb, analysis, s);
     }
     switch (mode) {
       case LOOP -> emitVectorLoop(cb, dense, outputs, bodyOutputs, analysis, s);
@@ -268,7 +269,7 @@ final class VarkaBodyEmitter {
    * driven at the int lane, whose decimal columns are the int arm's (VARKA-347 2.3), they are of
    * the long species of the int species' width ({@code VarkaVectorWalk.emitIntArmSpecies}).
    */
-  private static void emitDecimalShuffles(CodeBuilder cb, Slots s, Analysis analysis) {
+  private static void emitDecimalShuffles(CodeBuilder cb, Analysis analysis, Slots s) {
     if (s.decimalShuffle == null) {
       return;
     }
@@ -302,7 +303,7 @@ final class VarkaBodyEmitter {
           cb.lneg();
           cb.lxor();
         }
-        cb.invokestatic(VECTOR_MASK, "fromLong", FROM_LONG);
+        VarkaVectorWalk.emitFromLong(cb, Lane.LONG, analysis);
         cb.astore(s.decimalLaneMasks[k]);
       }
     }
@@ -463,7 +464,7 @@ final class VarkaBodyEmitter {
       List<VarkaVectorIR> outputs, List<Integer> prologueOutputs, Analysis analysis, Slots s) {
     for (int o : prologueOutputs) {
       VarkaVectorIR root = outputs.get(o);
-      if (root instanceof WidenDecimal) {
+      if (root instanceof WidenDecimal || root instanceof InterleaveDecimal) {
         // A decimal output writes Arrow's sixteen-byte slot a row, whatever the driving lane's
         // stride; tested first, as a decimal input's segment is.
         loadDecimalSegment(cb, analysis, P_DST_DATA, o, s.dstSeg[o]);
@@ -937,6 +938,7 @@ final class VarkaBodyEmitter {
 
       cb.iload(s.iVar);
       cb.iload(s.lanes);
+      emitUncountedStride(cb, analysis);
       cb.iadd();
       cb.istore(s.iVar);
     }
@@ -952,7 +954,9 @@ final class VarkaBodyEmitter {
    * {@code loopBound} with no back edge, {@code lanes} becomes the remainder so every
    * validity helper is bounded by it, and {@code indexInRange} supplies the mask the loads
    * and the stores take. Nothing between a load and a store is masked, exactly as in the
-   * loop.
+   * loop. A narrow value is the exception where the lane count is baked: it is loaded and
+   * stored one row at a time, bounded by the remainder, since x86 without AVX512BW has no
+   * masked byte or short store ({@code VarkaVectorWalk.narrowRowsInEpilogue}).
    *
    * <p>A kernel whose loop stops early is the exception to "no back edge": its epilogue runs
    * this body in a loop of its own ({@code emitMixedEpilogue}). A kernel that converts between
@@ -1042,10 +1046,26 @@ final class VarkaBodyEmitter {
     emitLaneGroup(cb, dense, outputs, outputIdx, analysis, s);
     cb.iload(s.iVar);
     emitLaneCount(cb, analysis, s);
+    emitUncountedStride(cb, analysis);
     cb.iadd();
     cb.istore(s.iVar);
     cb.goto_(top);
     cb.labelBinding(done);
+  }
+
+  /**
+   * Under {@code uncountedMainLoop}, multiplies the step on the stack by
+   * {@code VarkaLoopStride.one()}: a value C2 cannot fold, so it does not count the loop and never
+   * nests it over its Arrow accesses' {@code long} range checks ({@link VarkaLoopStride} says
+   * why). Every loop whose body holds those accesses takes it: the main loop and the epilogue loop
+   * of {@link #emitMixedEpilogue}. The range-table loop of {@code VarkaVectorWalk} walks a static
+   * {@code int[]} with no {@code long} range check, so it keeps its constant step.
+   */
+  private static void emitUncountedStride(CodeBuilder cb, Analysis analysis) {
+    if (analysis.options.uncountedMainLoop()) {
+      cb.invokestatic(LOOP_STRIDE, "one", STRIDE_ONE);
+      cb.imul();
+    }
   }
 
   /** The driving lane's count: the baked constant, or the species' length where none is. */
@@ -1210,6 +1230,22 @@ final class VarkaBodyEmitter {
   }
 
   /**
+   * The store of an {@link InterleaveDecimal} root: {@code [low words] -> []}, its high words
+   * parked by the walk ({@code VarkaVectorWalk}), then the interleaved store of the two as
+   * {@link #emitDecimalStore} makes it of a long and its sign extension (`m8/VARKA-359.md` 2.4).
+   */
+  private static void emitDecimalPairStore(CodeBuilder cb, Analysis analysis, Slots s, int o,
+      VarkaVectorIR root) {
+    int[] tmp = s.decimalStoreTmp.get(root);
+    if (tmp == null || s.decimalZip == null) {
+      throw VarkaErrors.illegalState("a decimal pair output with no store planned: "
+          + VarkaVectorIR.canonical(root));
+    }
+    cb.astore(tmp[0]);                                          // lo; hi is tmp[1]
+    emitInterleavedStore(cb, analysis, s, o, tmp[0], tmp[1]);
+  }
+
+  /**
    * The interleaved store of two word vectors parked in {@code lo} and {@code hi}, row {@code r}'s
    * slot taking lane {@code r} of each: the two halves {@code out0} and {@code out1} of
    * {@link #emitDecimalStore}, whole in the loop and masked in the epilogue. It takes the high
@@ -1245,10 +1281,13 @@ final class VarkaBodyEmitter {
    * and stored whole in a loop body where that species is no wider than an int group, under the
    * mask of its first {@code lanes} lanes otherwise and in an epilogue. In a kernel driven at the
    * long lane the same holds of the int group of the long width, whose loop bound leaves room for
-   * it; AVX2 has no masked byte or short store, so a masked one in the loop scalarises, and that
-   * kernel's epilogue, which runs on every batch, stores its rows one at a time
-   * ({@link #emitNarrowRowsStore}). The truncation is Spark's {@code CAST(int AS TINYINT)} under
-   * {@code LEGACY}, which is what a {@code TINYINT} expression's result is.
+   * it. AVX2 has no masked byte or short store, so a masked one scalarises: an epilogue with a
+   * baked lane count stores its rows one at a time ({@link #emitNarrowRowsStore}), and so does
+   * the loop body of a long kernel whose int group has no narrow species of its own, a byte at
+   * two long lanes. A loop body of an int kernel whose narrow species is wider than its group,
+   * a byte at four int lanes, keeps the masked store under {@code MASKED}: the combined form
+   * serves it ({@code VARKA-550.md} 11). The truncation is Spark's {@code CAST(int AS TINYINT)}
+   * under {@code LEGACY}, which is what a {@code TINYINT} expression's result is.
    *
    * <p>A loop body's store of a species wider than the int group takes the combined form under
    * {@link VarkaEmitOptions.NarrowGroupStore#COMBINED} ({@link #emitCombinedNarrowStore}).
@@ -1263,7 +1302,11 @@ final class VarkaBodyEmitter {
           + "this kernel is driven at the " + analysis.lane + " lane");
     }
     if (VarkaVectorWalk.narrowRowsInEpilogue(analysis, s)) {
-      emitNarrowRowsStore(cb, stored, analysis, s, o);
+      emitNarrowRowsStore(cb, stored, Lane.INT, analysis, s, o, true);
+      return;
+    }
+    if (VarkaVectorWalk.narrowRowsInBody(analysis, s, stored)) {
+      emitNarrowRowsStore(cb, stored, Lane.INT, analysis, s, o, false);
       return;
     }
     // The narrow species the widening load reads, which {@code convertShape} fills from part 0
@@ -1292,8 +1335,9 @@ final class VarkaBodyEmitter {
     cb.getstatic(BYTE_ORDER, "LITTLE_ENDIAN", BYTE_ORDER);
     // In a kernel driven at the long lane the group is the low half of the int species, and the
     // store is whole in the loop only where the plan says the loop bound leaves room for the
-    // whole species and the species is the int group's own (`wholeNarrowStoreAtLong`): a byte at
-    // two long lanes, or a width with no baked lane count, stays masked. The upper half's rows
+    // whole species and the species is the int group's own (`wholeNarrowStoreAtLong`); a byte at
+    // two long lanes is stored a row at a time before this (`narrowRowsInBody`), and a width with
+    // no baked lane count stays masked. The upper half's rows
     // are the next lane group's, which that group stores over, as `emitLowHalfStore` does
     // (VARKA-332).
     boolean wholeFits = analysis.lane != Lane.LONG || analysis.wholeNarrowStoreAtLong(stored);
@@ -1376,19 +1420,24 @@ final class VarkaBodyEmitter {
   }
 
   /**
-   * A narrow root in the epilogue of a kernel driven at the long lane
-   * ({@code VarkaVectorWalk.narrowRowsInEpilogue}): {@code [int vector] -> []}, lane {@code k}
+   * A narrow root stored one row at a time ({@code VarkaVectorWalk.narrowRowsInEpilogue},
+   * {@code VarkaVectorWalk.narrowRowsInBody}): {@code [vector of from] -> []}, lane {@code k}
    * read with {@code lane(k)} at a constant index and stored as row {@code i + k} by
    * {@code VarkaVectorSupport.putByteAt} or {@code putShortAt}, which truncate as {@code I2B} and
-   * {@code I2S} do, for each {@code k} below the remainder {@code lanes}. The rows past it are
-   * past the batch, so the first {@code k} at or past it ends the stores. Each store reads a copy
-   * of the vector, so the one that reaches the end is the same value on every path.
+   * {@code I2S} do, for each {@code k} below the drive's lane count. {@code from} is the int lane
+   * where the value is computed widened, and the root's own lane in a kernel driven at it, whose
+   * {@code lane(k)} returns the {@code byte} or {@code short} the store takes as an {@code int}.
+   * When {@code bounded}, in an epilogue, the rows past the remainder {@code lanes} are past the
+   * batch, so the first {@code k} at or past it ends the stores; a loop body's group is whole.
+   * Each store reads a copy of the vector, so the one that reaches the end is the same value on
+   * every path.
    */
-  private static void emitNarrowRowsStore(
-      CodeBuilder cb, Lane stored, Analysis analysis, Slots s, int o) {
+  private static void emitNarrowRowsStore(CodeBuilder cb, Lane stored, Lane from,
+      Analysis analysis, Slots s, int o, boolean bounded) {
+    MethodTypeDesc laneAt = MethodTypeDesc.of(from.scalar, ConstantDescs.CD_int);
     Label done = cb.newLabel();
     for (int k = 0; k < analysis.lanes; k++) {
-      if (k > 0) {
+      if (bounded && k > 0) {
         // The epilogue's group holds at least one row, so the first store needs no test.
         cb.iload(s.lanes);
         cb.loadConstant(k);
@@ -1396,7 +1445,7 @@ final class VarkaBodyEmitter {
       }
       cb.dup();
       cb.loadConstant(k);
-      cb.invokevirtual(Lane.INT.vector, "lane", INT_LANE);      // [v, lane k]
+      cb.invokevirtual(from.vector, "lane", laneAt);            // [v, lane k]
       cb.aload(s.dstSeg[o]);
       cb.iload(s.iVar);
       cb.loadConstant(k);
@@ -1559,6 +1608,8 @@ final class VarkaBodyEmitter {
       Lane stored = Lane.of(root.laneType());
       if (root instanceof WidenDecimal) {
         emitDecimalStore(cb, analysis, s, o, root);
+      } else if (root instanceof InterleaveDecimal) {
+        emitDecimalPairStore(cb, analysis, s, o, root);
       } else if (root instanceof NarrowLane narrowRoot && narrowRoot.target().isNarrow()) {
         // A narrow-typed value computed on the int lane - a choice one of whose guards or
         // branches is int-typed (VARKA-329): the value arrived widened and is truncated once,
@@ -1577,6 +1628,12 @@ final class VarkaBodyEmitter {
         emitNarrowTypeStore(cb, stored, analysis, s, o, root);
       } else if (!analysis.sameCount(analysis.laneOf(root))) {
         emitLowHalfStore(cb, analysis.laneOf(root), analysis, s, o);
+      } else if (analysis.laneOf(root).isNarrow()
+          && VarkaVectorWalk.narrowRowsInEpilogue(analysis, s)) {
+        // A narrow-driven kernel's own root in its epilogue: its rows one at a time, as a
+        // widened root's are, since the masked subword store has no lowering on AVX2.
+        Lane at = analysis.laneOf(root);
+        emitNarrowRowsStore(cb, at, at, analysis, s, o, true);
       } else {
         // The drive's lane, or the other lane of its width, whose vector is as long: stored
         // whole at its own class, under the bounds mask cast to its species in an epilogue.
@@ -1723,6 +1780,12 @@ final class VarkaBodyEmitter {
    * rejects.
    */
   private static boolean wordKnownBeforeCompute(Analysis analysis, Slots s, VarkaVectorIR root) {
+    // Without the liveness pass a pair store's validity reads both words' (emitRootValidityOr),
+    // so both must be known.
+    if (root instanceof InterleaveDecimal pair && s.liveWordOwners == null
+        && !wordKnownBeforeCompute(analysis, s, pair.hi())) {
+      return false;
+    }
     int ref = s.wordRef.get(root);
     if (ref == WORD_ALL_TRUE) {
       return true;
@@ -1742,7 +1805,23 @@ final class VarkaBodyEmitter {
       if (dense) {
         cb.loadConstant(-1L);
       } else {
-        loadWord(cb, s, s.wordRef.get(root));
+        int ref = s.wordRef.get(root);
+        loadWord(cb, s, ref);
+        // A pair store's two words are valid on the same rows. With the liveness pass on, the
+        // high word's own word (a choice's blend per word) is dead and never computed; without
+        // it every own word is computed, so the high one is read here too, ANDed with the low
+        // one it equals, and no word is computed for nothing (assertWordsLive).
+        if (root instanceof InterleaveDecimal pair && s.liveWordOwners == null) {
+          Integer hi = s.wordRef.get(pair.hi());
+          if (hi == null) {
+            throw VarkaErrors.illegalState("a decimal pair output whose high word has no word "
+                + "planned: " + VarkaVectorIR.canonical(root));
+          }
+          if (hi != ref) {
+            loadWord(cb, s, hi);
+            cb.land();
+          }
+        }
       }
     });
   }

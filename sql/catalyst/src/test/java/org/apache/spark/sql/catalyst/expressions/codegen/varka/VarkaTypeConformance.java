@@ -31,11 +31,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiFunction;
 import java.util.function.LongFunction;
 import java.util.stream.LongStream;
 
@@ -55,6 +57,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.CallHook;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.LongBatch;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelChecks.SparkAnswers;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes.IntegralRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.internal.SQLConf;
@@ -63,13 +66,14 @@ import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
+import org.apache.spark.sql.types.IntegralType;
 
 /**
  * The conformance contract a type is held to (VARKA-484, `VARKA-475.md` 3.1): seven checks -
- * load, round trip, null handling, SQL ordering, choice, the type's row of the cast matrix and
- * overflow in LEGACY, ANSI and TRY - each over fixtures generated from the type's values rather
- * than written per suite. A suite per type supplies the type and carries {@code @VarkaSuite};
- * the checks are inherited.
+ * load, round trip, null handling, SQL ordering, choice, the type's row of the cast matrix (one
+ * test per target type) and overflow in LEGACY, ANSI and TRY - each over fixtures generated from
+ * the type's values rather than written per suite. A suite per type supplies the type and
+ * carries {@code @VarkaSuite}; the checks are inherited.
  *
  * <p>Each check compiles Catalyst expressions over two columns of the type, {@code x} and
  * {@code y}, through {@link VarkaExpressionCompiler}, and runs the emitted class over every pair
@@ -83,7 +87,8 @@ import org.apache.spark.sql.types.DecimalType;
  * type fused today must compile and agree; one it does not mark must decline, and is owed to the
  * rows the register names. The one exception is the {@code BIGINT} casts to {@code FLOAT} and
  * {@code DOUBLE}, which the compiler admits by the options' {@code useAVX} level and which this
- * class takes from that level rather than the register ({@link CastPair#fusedIn}). A check whose
+ * class owes at the unknown level, whatever the register, written at
+ * {@code VarkaMatrixRuns.CREDIT}, says ({@link CastPair#fusedIn}). A check whose
  * forms all hold passes; one with an owed form is cancelled naming the owners, after its fused
  * forms have run. A type the census marks fused in part for an operator (one band of it, as a
  * decimal at one scale) may do either: the form is held to the answers where it fuses and owed
@@ -266,7 +271,8 @@ public abstract class VarkaTypeConformance {
    * as its value's exact literal at the scale, which type coercion widens to the column's type at
    * the same scale, so a comparison reads it as a constant of the column's representation. The
    * pair form is {@code x < y}: null-intolerant, and fused over two columns of either
-   * representation, where {@code x + y} is row 360's.
+   * representation, where {@code x + y} declines once Spark caps it at 38 digits (rows 360 and
+   * 363's).
    */
   protected static ConformanceType decimal(DecimalType type, BigInteger[] slots, long[] picks) {
     return new ConformanceType("dec", type, type.sql(),
@@ -352,27 +358,169 @@ public abstract class VarkaTypeConformance {
     }
   }
 
+  // The type's row of the cast matrix is one test per census type as a target, so that a cast
+  // the registers owe cancels its own test and a cast that ran reports its own verdict. Every
+  // test checks that the targets here are the registry's census types, so a type the registry
+  // gains fails every suite until it has its test below.
+
   @Test
-  @DisplayName("the type's row of the cast matrix, in LEGACY, ANSI and TRY")
-  void castRow() {
+  @DisplayName("the cast to BIGINT, in LEGACY, ANSI and TRY")
+  void castToBigint() {
+    castTo("bigint");
+  }
+
+  @Test
+  @DisplayName("the cast to BOOLEAN, in LEGACY, ANSI and TRY")
+  void castToBoolean() {
+    castTo("bool");
+  }
+
+  @Test
+  @DisplayName("the cast to TINYINT, in LEGACY, ANSI and TRY")
+  void castToTinyint() {
+    castTo("byte");
+  }
+
+  @Test
+  @DisplayName("the cast to DATE, in LEGACY, ANSI and TRY")
+  void castToDate() {
+    castTo("date");
+  }
+
+  @Test
+  @DisplayName("the cast to DECIMAL, in LEGACY, ANSI and TRY")
+  void castToDecimal() {
+    castTo("dec");
+  }
+
+  @Test
+  @DisplayName("the cast to DOUBLE, in LEGACY, ANSI and TRY")
+  void castToDouble() {
+    castTo("double");
+  }
+
+  @Test
+  @DisplayName("the cast to INTERVAL DAY, in LEGACY, ANSI and TRY")
+  void castToDayTimeInterval() {
+    castTo("dt");
+  }
+
+  @Test
+  @DisplayName("the cast to FLOAT, in LEGACY, ANSI and TRY")
+  void castToFloat() {
+    castTo("float");
+  }
+
+  @Test
+  @DisplayName("the cast to INT, in LEGACY, ANSI and TRY")
+  void castToInt() {
+    castTo("int");
+  }
+
+  @Test
+  @DisplayName("the cast to TIMESTAMP_NTZ, in LEGACY, ANSI and TRY")
+  void castToTimestampNtz() {
+    castTo("ntz");
+  }
+
+  @Test
+  @DisplayName("the cast to SMALLINT, in LEGACY, ANSI and TRY")
+  void castToSmallint() {
+    castTo("short");
+  }
+
+  @Test
+  @DisplayName("the cast to TIME, in LEGACY, ANSI and TRY")
+  void castToTime() {
+    castTo("time");
+  }
+
+  @Test
+  @DisplayName("the cast to INTERVAL MONTH, in LEGACY, ANSI and TRY")
+  void castToYearMonthInterval() {
+    castTo("ym");
+  }
+
+  /** The census types the cast tests above are named for, one test each. */
+  private static final List<String> CAST_TESTS = List.of(
+      "bigint", "bool", "byte", "date", "dec", "double", "dt", "float", "int", "ntz", "short",
+      "time", "ym");
+
+  /**
+   * The forms of the type's casts to the census type {@code to}, in every mode Spark's analyzer
+   * accepts: each fused form is held to the answers, and the test is cancelled when an owed one
+   * is left or when the type has no cast to {@code to} (its identity cast, which the analyzer
+   * removes, or a pair {@code casts.tsv} lacks).
+   */
+  private void castTo(String to) {
+    assertEquals(CAST_TARGETS.keySet(), Set.copyOf(CAST_TESTS), "the cast tests are one per "
+        + "census type: add a test for each census type the registry names");
+    List<CastPair> row = Registers.casts(type().census());
+    assertTrue(!row.isEmpty(), "casts.tsv has no row from " + type().census());
+    Optional<CastPair> pair = row.stream().filter(p -> p.to().equals(to)).findFirst();
+    assumeTrue(pair.isPresent(), "casts.tsv has no cast from " + type().census() + " to " + to
+        + (to.equals(type().census()) ? ": the identity cast, which the analyzer removes" : ""));
+    String target = CAST_TARGETS.get(to);
+    boolean toBoolean = to.equals("bool");
     var forms = new ArrayList<Form>();
-    for (CastPair pair : Registers.casts(type().census())) {
-      String target = CAST_TARGETS.get(pair.to());
-      boolean toBoolean = pair.to().equals("bool");
-      for (Mode mode : Mode.values()) {
-        // A cast Spark's analyzer rejects in a mode (DATE to a number under ANSI) has no form
-        // there to fuse or decline.
-        if (Registers.illegal(type().spark(), DataType.fromDDL(target), mode)) {
-          continue;
-        }
-        String sql = (mode == Mode.TRY ? "try_cast" : "CAST") + "(x AS " + target + ")";
-        Form f = new Form(sql, toBoolean ? Kind.CONDITION : Kind.VALUE,
-            "cast:" + pair.to(), mode, false).over(castValues(pair.to()));
-        forms.add(f);
+    for (Mode mode : Mode.values()) {
+      // A cast Spark's analyzer rejects in a mode (DATE to a number under ANSI) has no form
+      // there to fuse or decline.
+      if (Registers.illegal(type().spark(), DataType.fromDDL(target), mode)) {
+        continue;
+      }
+      String sql = (mode == Mode.TRY ? "try_cast" : "CAST") + "(x AS " + target + ")";
+      Form f = new Form(sql, toBoolean ? Kind.CONDITION : Kind.VALUE, "cast:" + to, mode,
+          false).over(castValues(to));
+      // An ANSI narrowing raises on the type's values, and so does an interval cast under
+      // LEGACY too; TRY never raises.
+      Optional<Form> twin = mode == Mode.TRY ? Optional.empty()
+          : inRange(f, DataType.fromDDL(target));
+      forms.add(twin.isPresent() ? f.raising() : f);
+      twin.ifPresent(forms::add);
+    }
+    assumeTrue(!forms.isEmpty(), "Spark's analyzer rejects the cast from " + type().census()
+        + " to " + to + " in every mode");
+    run(forms);
+  }
+
+  /**
+   * The cast {@code f} over the values Spark answers it on: those of its fixture, and for an
+   * integral source and target the ends of the target's range and their neighbours inside it
+   * ({@link #integralValues}), kept where Spark's cast does not raise. Over the whole fixture an
+   * ANSI narrowing, or an interval cast in either mode, raises on a row of every batch but a lone
+   * null one, so the kernel declines them all and no answer is compared; over these values it
+   * declines none, and every row is held to Spark's (VARKA-332 3.6). Empty when Spark raises on
+   * no value of the fixture, whose form is then compared already.
+   */
+  private Optional<Form> inRange(Form f, DataType target) {
+    var candidates = new LinkedHashSet<Long>();
+    for (long v : f.values() != null ? f.values() : type().values()) {
+      candidates.add(v);
+    }
+    if (type().spark() instanceof IntegralType && target instanceof IntegralType) {
+      IntegralRange source = VarkaTypes.integralRange(type().lane());
+      IntegralRange to = VarkaTypes.integralRange(VarkaTypes.lane(target).orElseThrow());
+      for (long v : integralValues(Math.max(to.min(), source.min()),
+          Math.min(to.max(), source.max()))) {
+        candidates.add(v);
       }
     }
-    assertTrue(!forms.isEmpty(), "casts.tsv has no row from " + type().census());
-    run(forms);
+    var oracle = new VarkaSparkOracle(CollectionConverters.asScala(List.of(resolve(f))).toSeq(),
+        CollectionConverters.asScala(List.of(columns().get(0))).toSeq());
+    var answered = new ArrayList<Long>();
+    for (long v : candidates) {
+      if (!(spark(oracle, 0, new long[] {v}, new boolean[] {false})
+          instanceof VarkaSparkOracle.Raised)) {
+        answered.add(v);
+      }
+    }
+    if (answered.size() == candidates.size()) {
+      return Optional.empty();
+    }
+    assertTrue(!answered.isEmpty(), f + ": Spark raises on every value of the fixture, so no "
+        + "answer of it can be compared: give the suite's castValues an in-range set");
+    return Optional.of(f.inRange(answered.stream().mapToLong(Long::longValue).toArray()));
   }
 
   /**
@@ -392,17 +540,17 @@ public abstract class VarkaTypeConformance {
     var forms = new ArrayList<Form>();
     for (Mode mode : List.of(Mode.LEGACY, Mode.ANSI)) {
       for (String op : List.of("+", "-", "*")) {
-        forms.add(value("x " + op + " y", op).in(mode).reachingOverflow());
+        forms.add(overflowing(value("x " + op + " y", op).in(mode)));
       }
-      forms.add(value("-x", "negative").in(mode).reachingOverflow());
-      forms.add(value("abs(x)", "abs").in(mode).reachingOverflow());
+      forms.add(overflowing(value("-x", "negative").in(mode)));
+      forms.add(overflowing(value("abs(x)", "abs").in(mode)));
     }
     for (String fn : List.of("try_add", "try_subtract", "try_multiply")) {
-      forms.add(value(fn + "(x, y)", fn).in(Mode.TRY).reachingOverflow());
+      forms.add(overflowing(value(fn + "(x, y)", fn).in(Mode.TRY)));
     }
     for (OverflowForm f : overflowForms()) {
       for (Mode mode : List.of(Mode.LEGACY, Mode.ANSI)) {
-        forms.add(value(f.sql(), f.register()).in(mode).reachingOverflow());
+        forms.add(overflowing(value(f.sql(), f.register()).in(mode)));
       }
     }
     forms.removeIf(f -> !Registers.census(f.register()).types().contains(type().census()));
@@ -410,6 +558,21 @@ public abstract class VarkaTypeConformance {
       return;
     }
     run(forms);
+  }
+
+  /**
+   * Whether the type's values can reach the overflow of the register's operator as a value
+   * output. True by default; a type whose result type always holds the operator's result (a
+   * 64-bit decimal's sum, difference, negation and {@code abs} of values within 17 digits)
+   * returns false, so that the form is held to Spark's answers without the fixture having to
+   * reach an overflow that cannot happen.
+   */
+  protected boolean overflowReachable(String register) {
+    return true;
+  }
+
+  private Form overflowing(Form f) {
+    return overflowReachable(f.register()) ? f.reachingOverflow() : f;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -429,9 +592,9 @@ public abstract class VarkaTypeConformance {
    * ({@code null} for the type's own).
    */
   private record Form(String sql, Kind kind, String register, Mode mode, boolean overflowing,
-      long[] values) {
+      boolean raises, boolean inRange, long[] values) {
     Form(String sql, Kind kind, String register, Mode mode, boolean overflowing) {
-      this(sql, kind, register, mode, overflowing, null);
+      this(sql, kind, register, mode, overflowing, false, false, null);
     }
 
     Form legacy() {
@@ -439,36 +602,48 @@ public abstract class VarkaTypeConformance {
     }
 
     Form in(Mode m) {
-      return new Form(sql, kind, register, m, overflowing, values);
+      return new Form(sql, kind, register, m, overflowing, raises, inRange, values);
     }
 
     Form reachingOverflow() {
-      return new Form(sql, kind, register, mode, true, values);
+      return new Form(sql, kind, register, mode, true, raises, inRange, values);
     }
 
     /** This form over {@code v} rather than the type's values; {@code null} keeps them. */
     Form over(long[] v) {
-      return new Form(sql, kind, register, mode, overflowing, v);
+      return new Form(sql, kind, register, mode, overflowing, raises, inRange, v);
+    }
+
+    /** This cast over {@code v}, values on none of which Spark raises: its answers compared. */
+    Form inRange(long[] v) {
+      return new Form(sql, kind, register, mode, overflowing, false, true, v);
+    }
+
+    /** This cast, which Spark raises on over its fixture: held to declining those batches. */
+    Form raising() {
+      return new Form(sql, kind, register, mode, overflowing, true, inRange, values);
     }
 
     /**
      * Whether Spark raising on the fixture is the point of the form, so that the batches the
-     * kernel answers need not discriminate it: an overflow form, and an ANSI cast, which raises
-     * on the values outside its target's range. Over the type's extremes a narrowing one raises
-     * on a row of every batch but a tail of one null row, so it is held to declining them; its
-     * LEGACY and TRY twins answer the same fixture and are held to the rule.
+     * kernel answers need not discriminate it: an overflow form, and a cast Spark raises on over
+     * its fixture (an ANSI narrowing, an interval cast in LEGACY too). Over the type's extremes
+     * such a cast raises on a row of every batch but a tail of one null row, so it is held to
+     * declining them; its twin over the values Spark answers declines no batch and is held to
+     * the rule, as is every cast Spark does not raise on.
      */
     boolean meantToRaise() {
-      return overflowing || (mode == Mode.ANSI && register != null && register.startsWith("cast:"));
+      return overflowing || raises;
     }
 
     /** The same expression as a projection output: a condition's BOOLEAN column (VARKA-27). */
     Form asValue() {
-      return new Form(sql, Kind.VALUE, register, mode, overflowing, values);
+      return new Form(sql, Kind.VALUE, register, mode, overflowing, raises, inRange, values);
     }
 
     @Override public String toString() {
-      return sql + " (" + mode + (kind == Kind.VALUE ? ", value" : "") + ")";
+      return sql + " (" + mode + (kind == Kind.VALUE ? ", value" : "")
+          + (inRange ? ", in range" : "") + ")";
     }
   }
 
@@ -587,6 +762,7 @@ public abstract class VarkaTypeConformance {
     var owed = new ArrayList<String>();
     var drift = new ArrayList<String>();
     var unbaked = new ArrayList<String>();
+    var pairStores = new ArrayList<String>();
     // Each declinesInPart() entry this check runs a form of, and whether one of them declined.
     var listedDeclined = new HashMap<String, Boolean>();
     for (Form f : forms) {
@@ -597,6 +773,12 @@ public abstract class VarkaTypeConformance {
         if (fusedInPart(f)) {
           // The census marks the type fused in part: a form in the band that fuses is held to
           // the answers rather than called drift, and one the suite names as outside it is owed.
+          // A form that stores a pair fuses but is not held to the answers here: it is unverified,
+          // and so counts neither as fused nor as declined for declinesInPart.
+          if (compiled.isPresent() && storesPair(compiled.get())) {
+            pairStores.add(f.toString());
+            continue;
+          }
           boolean listed = declinesInPart().contains(f.register());
           if (listed) {
             listedDeclined.merge(f.register(), compiled.isEmpty(), Boolean::logicalOr);
@@ -629,6 +811,10 @@ public abstract class VarkaTypeConformance {
             + f.register() + declineReason(f, expr));
         continue;
       }
+      if (storesPair(compiled.get())) {
+        pairStores.add(f.toString());
+        continue;
+      }
       check(f, compiled.get());
     }
     listedDeclined.forEach((register, declined) -> {
@@ -645,6 +831,19 @@ public abstract class VarkaTypeConformance {
     assumeTrue(unbaked.isEmpty(), "this configuration bakes no lane count for a narrow value "
         + "these forms read or store, so the compiler declines them and the row engine answers "
         + "them: " + String.join("; ", unbaked));
+    // Last, so that a check's other cancellations are named first (`m8/VARKA-359.md` 10.8).
+    assumeTrue(pairStores.isEmpty(), "unverified here: these forms fuse as the lane pair's "
+        + "store, whose two words the slot lane's reference and oracle do not read (row 359 owes "
+        + "that harness; VarkaDecimalPairSuite holds the same shapes to Spark): "
+        + String.join("; ", pairStores));
+  }
+
+  /**
+   * Whether {@code c} stores a decimal wider than 18 digits as its two words
+   * ({@code InterleaveDecimal}, VARKA-359), an output the slot lane's harness does not read.
+   */
+  private static boolean storesPair(Compiled c) {
+    return c.roots().stream().anyMatch(r -> r instanceof VarkaVectorIR.InterleaveDecimal);
   }
 
   /** Why the compiler declines a value form, as it reports it, for a message; empty otherwise. */
@@ -1034,18 +1233,28 @@ public abstract class VarkaTypeConformance {
     return false;
   }
 
+  /**
+   * A stub for the answer the checks hold the reference to, given a row's values and Spark's
+   * answer, or null for Spark's own. A planted-fault test sets one that answers wrong, which
+   * every check must then fail on (VARKA-504, {@code VarkaConformancePlantSuite}).
+   */
+  BiFunction<long[], VarkaKernelChecks.Answer, VarkaKernelChecks.Answer> plantedAnswer;
+
   /** Spark's answers for one batch, as {@link VarkaKernelChecks} reads them. */
   private SparkAnswers answers(VarkaSparkOracle oracle) {
     return new SparkAnswers() {
       @Override
       public VarkaKernelChecks.Answer answer(int output, long[] values, boolean[] isNull) {
         VarkaSparkOracle.Answer a = spark(oracle, output, values, isNull);
+        VarkaKernelChecks.Answer answer;
         if (a instanceof VarkaSparkOracle.Value v) {
-          return new VarkaKernelChecks.Answer.Value(v.v());
+          answer = new VarkaKernelChecks.Answer.Value(v.v());
         } else if (a instanceof VarkaSparkOracle.Raised r) {
-          return new VarkaKernelChecks.Answer.Raised(r.e());
+          answer = new VarkaKernelChecks.Answer.Raised(r.e());
+        } else {
+          answer = new VarkaKernelChecks.Answer.Null();
         }
-        return new VarkaKernelChecks.Answer.Null();
+        return plantedAnswer == null ? answer : plantedAnswer.apply(values, answer);
       }
 
       @Override
@@ -1088,15 +1297,15 @@ public abstract class VarkaTypeConformance {
   private record CastPair(String from, String to, String rows) {
     boolean fusedIn(Mode mode, DataType source, DataType target) {
       String answer = Registers.answers(source, target)[mode.ordinal()];
-      // The compiler writes the register at the defaults' unknown level, where the BIGINT casts
-      // to FLOAT and DOUBLE decline because the level says neither that the conversion is one
-      // instruction nor that it needs its AVX2 form (VarkaKernelPlan.conversionRefusal). A
-      // configuration that names a level (useAVX=2, useAVX=3) fuses them in every mode, so their
-      // fused forms are held to the reference and to Spark there instead of being reported as
-      // drift. A register that marks them fused stands.
-      if (answer.equals("declined") && source.equals(DataTypes.LongType)
-          && (target.equals(DataTypes.FloatType) || target.equals(DataTypes.DoubleType))) {
-        return !VarkaMatrixRuns.BASE.levelUnknown();
+      // The compiler writes the register at VarkaMatrixRuns.CREDIT, an x86 session's emit
+      // level (VARKA-343, part 343L). A cast to FLOAT or DOUBLE from a BIGINT or a DECIMAL
+      // fuses there and at level 3, and declines at the unknown level, the defaults', where
+      // the kernel plan refuses it (VarkaKernelPlan.conversionRefusal); there it is owed,
+      // whatever the register says (VARKA-350's decimal arm, 350b1).
+      if ((source.equals(DataTypes.LongType) || source instanceof DecimalType)
+          && (target.equals(DataTypes.FloatType) || target.equals(DataTypes.DoubleType))
+          && VarkaMatrixRuns.BASE.levelUnknown()) {
+        return false;
       }
       return answer.equals("fused");
     }

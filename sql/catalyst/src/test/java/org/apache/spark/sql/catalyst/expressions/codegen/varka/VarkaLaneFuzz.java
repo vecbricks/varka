@@ -18,7 +18,9 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -323,8 +325,14 @@ public final class VarkaLaneFuzz {
         args[k] = false;
       } else if (t.isEnum()) {
         args[k] = t.getEnumConstants()[0];
+      } else if (t == BigInteger.class) {
+        // A bound as a value: one normalises to the first rung of the table.
+        args[k] = BigInteger.ONE;
       } else if (t == List.class) {
-        args[k] = List.of(1, 2);
+        // A list of children is a magnitude; the other lists are values, a range set's bounds.
+        var generic = (ParameterizedType) components[k].getGenericType();
+        args[k] = generic.getActualTypeArguments()[0] == VarkaVectorIR.class
+            ? List.of(col, col) : List.of(1, 2);
       } else {
         throw new IllegalStateException(cls.getSimpleName() + "." + components[k].getName()
             + " has a component type this probe cannot build: " + t.getName());
