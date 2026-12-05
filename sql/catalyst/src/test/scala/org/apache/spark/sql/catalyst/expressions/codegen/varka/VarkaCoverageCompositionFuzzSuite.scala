@@ -610,6 +610,14 @@ class VarkaCoverageCompositionFuzzSuite
     val className = s"org.apache.spark.sql.varka.execution.VarkaCompositionWide$kernelCounter"
     val bytes = kernelBytes.getOrElse(VarkaLoopEmitter.emit(className, plan.outputs, numInputs,
       plan.numLiterals, null, null, opts))
+    // One mask reports every reason the kernel's body holds, not only the guards that fired
+    // (VarkaBodyEmitter.emitStatusReturn), so a forced decline sharing a kernel with a checked
+    // int node names INT_OVERFLOW too. A status with a reason outside the forced set is re-read
+    // here, where each reason's own mask reports alone, to tell a fired guard from a mere one.
+    // A planted kernel keeps its own bytes: re-emitting the plan's would hide the fault.
+    lazy val exactBytes = if (kernelBytes.isDefined) bytes else
+      VarkaLoopEmitter.emit(className + "Exact", plan.outputs, numInputs, plan.numLiterals,
+        null, null, opts.withExactRefusalStatus(true))
     val length = if (poisoned) PoisonedLength else Seq(1, 7, 64, 100, 257, 1000)(rnd.nextInt(6))
     val patterns: Seq[Int => Boolean] = if (poisoned) {
       patternsOf(numInputs)
@@ -639,6 +647,7 @@ class VarkaCoverageCompositionFuzzSuite
     val masks = Seq[(Int, Int) => Boolean]((_, _) => false, (i, row) => patterns(i)(row))
     var stuck = 0
     var lastStatus = 0
+    var lastFired = 0
     def attempt(scale: Int): Boolean = if (plan.lane(opts).bits() == java.lang.Long.SIZE) {
       def longValue(i: Int, scale: Int): Long = {
         val dataType = inputs(plan.inputOrdinals.get(i)).dataType
@@ -658,9 +667,14 @@ class VarkaCoverageCompositionFuzzSuite
         VarkaKernelCheck.runOwnBodyLong(context, className, bytes, roots, numInputs, lits, batch,
           declineAllowed = true, spark = spark, intLits = intLits)
       } else {
-        lastStatus = VarkaKernelCheck.runAndCompareLongStatus(context, className, bytes, roots,
+        val packed = VarkaKernelCheck.runAndCompareLongStatus(context, className, bytes, roots,
           numInputs, lits, intLits, batch, declineAllowed = true)
-        lastStatus == 0
+        lastStatus = packed
+        lastFired = if ((packed & ~DrawForcedStatuses) == 0) packed else
+          VarkaKernelCheck.runAndCompareLongStatus(context + " (each reason's own mask)",
+            className + "Exact", exactBytes, roots, numInputs, lits, intLits, batch,
+            declineAllowed = true)
+        packed == 0
       }
     } else {
       val drawn = Array.tabulate(numInputs)(i => Array.fill(length)(intValue(i, scale).toLong))
@@ -675,9 +689,13 @@ class VarkaCoverageCompositionFuzzSuite
         VarkaKernelCheck.runOwnBody(context, className, bytes, roots, numInputs, lits, batch,
           declineAllowed = true, spark = spark)
       } else {
-        lastStatus = VarkaKernelCheck.runAndCompareStatus(context, className, bytes, roots,
+        val packed = VarkaKernelCheck.runAndCompareStatus(context, className, bytes, roots,
           numInputs, lits, batch, declineAllowed = true)
-        lastStatus == 0
+        lastStatus = packed
+        lastFired = if ((packed & ~DrawForcedStatuses) == 0) packed else
+          VarkaKernelCheck.runAndCompareStatus(context + " (each reason's own mask)",
+            className + "Exact", exactBytes, roots, numInputs, lits, batch, declineAllowed = true)
+        packed == 0
       }
     }
     val compared = (0 until 3).exists { scale =>
@@ -694,10 +712,11 @@ class VarkaCoverageCompositionFuzzSuite
       // bound is the draw's values leaving the kernel's reading, and is recorded; any other
       // status is a guard refusing every draw and fails here, naming it (VARKA-346).
       declinedByLane(plan.lane(opts)) = declinedByLane.getOrElse(plan.lane(opts), 0) + 1
-      declinedByStatus(lastStatus) = declinedByStatus.getOrElse(lastStatus, 0) + 1
-      assert((lastStatus & ~DrawForcedStatuses) == 0,
-        s"$context: after three draws the kernel declined with status $lastStatus, which neither " +
-          s"the draw's values nor a derived operand forces")
+      declinedByStatus(lastFired) = declinedByStatus.getOrElse(lastFired, 0) + 1
+      assert((lastFired & ~DrawForcedStatuses) == 0,
+        s"$context: after three draws the kernel declined with status $lastStatus" +
+          (if (lastFired != lastStatus) s" (each reason's own mask: $lastFired)" else "") +
+          s", which neither the draw's values nor a derived operand forces")
     }
     compared
   }
