@@ -1618,5 +1618,5 @@ not written here yet.
   exist; the fixed vectors are in the suites.
 - `m8/PLAN.md` 2.7.1 says every `PORT` arm "declines on a JDK feature version above 25". No
   code reads the JDK's version; no port is wired, so nothing can decline yet.
-- The row's note says `log1p` is "built on `varka-345e-log1p-r` (3 commits)". True; its paired
+- The row's note says `log1p` is "built on `varka-345e-log1p-r` (3 commits)". True; the branch was superseded by `varka-345e-log1p-r2`, merged as #1877 (`9a7ecb78558`); its paired
   `vfdlibm` lemma L18 is already in the library's releases from 0.3.0.

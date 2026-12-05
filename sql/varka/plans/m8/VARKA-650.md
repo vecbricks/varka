@@ -240,7 +240,7 @@ The date sections are `INT`-lane kernels and fuse at every width.
 
 ### Part 650a: `[VARKA-650] Time the pi query and two counted filters before the fused count`
 
-Branch `varka-650a-count-benchmark`, from `origin/master`. Builder: Sonnet-class.
+Branch `varka-650a-count-benchmark`, from `origin/master` (built as `varka-650a-pi-baseline`, merged as #1930, `cb17d1cc1eb`). Builder: Sonnet-class.
 
 **B0, the premises.**
 
@@ -375,7 +375,7 @@ of 4.1, and 650b repeats #1635.
 
 ## 9. Outcome
 
-**650a built on `varka-650a-pi-baseline`** (3 December 2026): `VarkaCountBenchmark`, in
+**650a built on `varka-650a-pi-baseline`** (3 December 2026), merged as #1930 (`cb17d1cc1eb`): `VarkaCountBenchmark`, in
 `sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/`, with the pi table, the two
 `COUNT(*)` sections and the guards of 4.1. `sql/Test/compile` ended `[success]`, `dev/lint-java`
 passed, and the dry check (5, step 4) exited 0 on the laptop, so `x * x + y * y < 1` fuses whole

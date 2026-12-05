@@ -953,7 +953,7 @@ form does not, which 11.3 decision 5 reads.
 
 | branch | tip, date | holds | verdict |
 |---|---|---|---|
-| `varka-347d-decimal-int-lane-r` | `dc86eb421c9`, 22 November | ten commits on master `6f6c9dbd171` (21 November): parts 347a, 347b, 347c and 347d of 10.4 to 10.7, rebased, and `dc86eb421c9`, which makes two `emitMaskOfWord` calls compile on master's signature (it takes the lane since #1568) and adds one test | **every code part starts from it**, by cherry-picks onto master |
+| `varka-347d-decimal-int-lane-r` | `dc86eb421c9`, 22 November | ten commits on master `6f6c9dbd171` (21 November): parts 347a, 347b, 347c and 347d of 10.4 to 10.7, rebased, and `dc86eb421c9`, which makes two `emitMaskOfWord` calls compile on master's signature (it takes the lane since #1568) and adds one test | **every code part starts from it**, by cherry-picks onto master; 347a, 347b and 347c merged (#1863, #1896, #1924), while 347d's `decimalIntLane` is not on master, so the branch is the build to revive |
 | `varka-347-decimal-load` | `a2b02245d56`, 20 November | 347a before the rebase | superseded |
 | `varka-347b-decimal-int` | `22320a61cab`, 20 November | 347b before the rebase | superseded |
 | `varka-347c-decimal-bench` | `04408407f8f`, 20 November | 347c before the rebase | superseded |
