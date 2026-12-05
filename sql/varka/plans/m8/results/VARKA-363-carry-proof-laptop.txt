@@ -17,5 +17,14 @@ The planted column-1 sum, k = 1:
   bound 2^128-1, N free        sat?   z3 had not answered after 120 s; stopped
   bound 2^128-1, N = 2^64-1    sat    (z3 0.03 s, cvc5 0.06 s), the form rendered
 
-The rendered file is owed to the regeneration (VARKA_PROOFS_REGEN=true build/sbt
-'catalyst/testOnly *VarkaProofFilesSuite', then dev/varka_prove.sh --solver both).
+The rendered file, 5 December 2026
+
+VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite' rewrote
+decimal_scale.smt2 (4132 checks: the 3935 there before and 197 here, the 195 two-word entries and
+the two planted checks), and dev/varka_prove.sh --solver both then gave
+
+  z3    decimal_scale.smt2  4132 checks  2.21 s  holds
+  cvc5  decimal_scale.smt2  4132 checks  5.51 s  holds
+
+so the rendered layer decides the whole file in a fraction of the ten seconds the hand
+transcription took for the two-word checks alone, and under the sheet's 60 s stop.
