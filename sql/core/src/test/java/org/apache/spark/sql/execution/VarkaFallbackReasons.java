@@ -72,9 +72,9 @@ public final class VarkaFallbackReasons {
    * node's reason metrics, not the session's latest, because another execution can be numbered
    * after the checked one. A reason that no task ever bumped has no entry, so any of the node's
    * reasons identifies the execution. Waits for the listener bus first, since the UI's store is
-   * filled from it; the suite pins the store's writes to the listener thread
-   * ({@code spark.appStateStore.asyncTracking.enable=false}), so draining the bus also completes
-   * the store, which otherwise lags it (row 643).
+   * filled from it; a caller that reads a query's own execution pins the store's writes to the
+   * listener thread ({@code spark.appStateStore.asyncTracking.enable=false}), so draining the bus
+   * also completes the store, which otherwise lags it (row 643).
    */
   public static Map<String, String> rendered(SparkSession session, SparkPlan node)
       throws TimeoutException {

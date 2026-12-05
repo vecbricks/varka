@@ -724,8 +724,11 @@ node's ids. The suite now sets `spark.appStateStore.asyncTracking.enable=false`,
 suites do (`AllExecutionsPageSuite`), so the cleanup runs on the listener thread before the next
 event. `VarkaFallbackReasons.rendered`'s failure message also lists the store's executions, their
 plan metric ids and the node's reason ids (row 643's first step), so the next occurrence names
-its state. The suite passes in the defaults and under `validityByWord=true`; the failure was not
-reproduced locally before the fix, so this record does not meet row 643's done-when.
+its state. The review's blocking finding: `VarkaRunbookSuite` is the helper's other caller and
+runs the same expected-then-checked sequence without the pin; it now pins the same config, and
+the helper's doc states the pin as a requirement on the caller. The suite passes in the defaults
+and under `validityByWord=true`; the failure was not reproduced locally before the fix, so this
+record does not meet row 643's done-when.
 
 *Left there.* The binary32 twin and the binary64 sampling are 346b3's, on the sweeps branch
 (11.1); 346c, 346p1, 346m and the measurement are still open.
