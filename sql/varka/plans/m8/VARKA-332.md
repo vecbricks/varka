@@ -907,6 +907,97 @@ values share each aligned batch with values Spark raises on, and no answer would
   every batch but the first. A sample runs 17 main-pass batches (the end batches and the last
   add up to three), not the 257 above.
 
+### 10.7 The measurement on the EPYC 7763 and the scored predictions (5 December 2026, branch `varka-332m-baseline`)
+
+Part 332m of section 11.7. The baseline class, unchanged, was dispatched on master's head
+`7aebcf13cd0` after 332p (#1904) and 332s (#1906) merged, through `benchmark.yml` with
+`expected-cpu="AMD EPYC 7763"`: once at the default width (run 47529101047, attempt 2) and once
+with `-XX:MaxVectorSize=16` (run 47530388900, attempt 3). Both landed on an AMD EPYC 7763; five
+earlier attempts and one re-dispatch were stopped by the CPU check (9V74, Xeon 8573C, 6973P-C,
+9V45 and 6975P-C) before the build, and those runs are not committed. All 22 sections fuse whole
+on the varka on arm, as each new file's header notes. The two runs are committed beside the
+baseline, each with its provenance file:
+
+    sql/core/benchmarks/VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-2-results.txt
+    sql/core/benchmarks/VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-128bit-2-results.txt
+
+The table quotes each section's `varka on` line as Best Time(ms) / Relative, the new file beside
+the baseline file. The baseline timed every section on the row path; the control, which fused in
+both files, reads 5.80X and 6.70X against 6.80X and 7.70X at 256 bits and 5.20X and 6.50X against
+6.70X and 7.30X at 128 bits, so the two runs are comparable.
+
+| section | baseline 256 | fused 256 | baseline 128 | fused 128 |
+| :--- | ---: | ---: | ---: | ---: |
+| INT CAST(i AS TINYINT), LEGACY, no nulls | 79 / 1.10X | 22 / 3.60X | 85 / 1.10X | 35 / 2.40X |
+| INT CAST(i AS TINYINT), LEGACY, one row in ten null | 76 / 1.00X | 10 / 7.90X | 83 / 1.00X | 24 / 3.50X |
+| INT CAST(j AS TINYINT), ANSI, no nulls | 79 / 1.00X | 18 / 4.90X | 81 / 1.00X | 37 / 2.30X |
+| INT CAST(j AS TINYINT), ANSI, one row in ten null | 78 / 1.00X | 11 / 7.50X | 85 / 1.00X | 24 / 3.50X |
+| INT try_cast(k AS TINYINT), no nulls | 208 / 1.00X | 17 / 12.90X | 220 / 1.00X | 30 / 7.50X |
+| INT try_cast(k AS TINYINT), one row in ten null | 214 / 1.00X | 11 / 20.20X | 224 / 1.00X | 25 / 9.20X |
+| INT CAST(k AS TINYINT), LEGACY, no nulls | 73 / 1.00X | 15 / 5.20X | 78 / 1.00X | 29 / 2.70X |
+| INT CAST(k AS TINYINT), LEGACY, one row in ten null | 77 / 1.00X | 11 / 7.70X | 83 / 1.00X | 23 / 3.50X |
+| BIGINT CAST(l AS SMALLINT), LEGACY, no nulls | 78 / 1.00X | 14 / 5.60X | 82 / 1.00X | 15 / 5.80X |
+| BIGINT CAST(l AS SMALLINT), LEGACY, one row in ten null | 76 / 1.00X | 13 / 6.50X | 83 / 1.00X | 11 / 7.20X |
+| TINYINT CAST(y AS BIGINT), no nulls | 75 / 1.00X | 14 / 5.90X | 86 / 1.00X | 14 / 5.70X |
+| TINYINT CAST(y AS BIGINT), one row in ten null | 74 / 1.00X | 12 / 6.80X | 80 / 1.00X | 11 / 7.00X |
+| BOOLEAN CAST(b AS INT), no nulls | 76 / 1.00X | 12 / 6.50X | 84 / 1.00X | 13 / 6.50X |
+| BOOLEAN CAST(b AS INT), one row in ten null | 77 / 1.00X | 11 / 7.00X | 78 / 1.00X | 11 / 7.20X |
+| INT filter CAST(i AS BOOLEAN), no nulls | 76 / 1.00X | 18 / 4.20X | 80 / 1.00X | 20 / 3.80X |
+| INT filter CAST(i AS BOOLEAN), one row in ten null | 70 / 1.00X | 22 / 3.40X | 75 / 1.00X | 29 / 2.60X |
+| INT CAST(m AS INTERVAL YEAR), no nulls | 77 / 1.00X | 12 / 6.80X | 83 / 1.00X | 12 / 6.80X |
+| INT CAST(m AS INTERVAL YEAR), one row in ten null | 75 / 1.00X | 12 / 6.90X | 82 / 1.00X | 11 / 7.40X |
+| INTERVAL DAY TO SECOND CAST(dt AS BIGINT), no nulls | 79 / 1.00X | 15 / 5.30X | 79 / 1.00X | 130 / 0.60X |
+| INTERVAL DAY TO SECOND CAST(dt AS BIGINT), one row in ten null | 74 / 1.00X | 13 / 6.10X | 78 / 1.00X | 183 / 0.50X |
+| INT CAST(i AS BIGINT), control, fuses today, no nulls | 13 / 5.80X | 12 / 6.80X | 15 / 5.20X | 12 / 6.70X |
+| INT CAST(i AS BIGINT), control, fuses today, one row in ten null | 11 / 6.70X | 10 / 7.70X | 12 / 6.50X | 11 / 7.30X |
+
+**Prediction 1 holds.** At 256 bits the six sections read 3.60X and 7.90X (`INT CAST(i AS
+TINYINT), LEGACY`), 4.90X and 7.50X (`INT CAST(j AS TINYINT), ANSI`), 12.90X and 20.20X (`INT
+try_cast(k AS TINYINT)`), 5.20X and 7.70X (`INT CAST(k AS TINYINT), LEGACY`), 5.60X and 6.50X
+(`BIGINT CAST(l AS SMALLINT), LEGACY`) and 6.50X and 7.00X (`BOOLEAN CAST(b AS INT)`), each at or
+above 3.0X at both densities. The TRY clause reads these `varka on` lines, Best Time(ms) first:
+
+    INT try_cast(k AS TINYINT), no nulls                 17 ms, 12.9X   (baseline 208 ms, 1.0X)
+    INT CAST(k AS TINYINT), LEGACY, no nulls             15 ms,  5.2X   (baseline  73 ms, 1.0X)
+    INT try_cast(k AS TINYINT), one row in ten null      11 ms, 20.2X   (baseline 214 ms, 1.0X)
+    INT CAST(k AS TINYINT), LEGACY, one row in ten null   11 ms,  7.7X   (baseline  77 ms, 1.0X)
+
+so the TRY best time is 17/15 = 1.13 times its LEGACY twin with no nulls and 11/11 = 1.00 with one
+row in ten null, inside 1.3. The TRY form beat the predicted 3-to-10 range (12.90X and 20.20X)
+because Spark's TRY path raises and catches an exception for each out-of-range row; 11.7 step 3
+reads only the 3.0X floor.
+
+**Prediction 2 holds.** At 256 bits the two `varka on` lines are 15 ms, 5.3X for `INTERVAL DAY TO
+SECOND CAST(dt AS BIGINT), no nulls` and 12 ms, 6.8X for `INT CAST(m AS INTERVAL YEAR), no
+nulls`, and 13 ms, 6.1X against 12 ms, 6.9X with one row in ten null: the day-time cast is 15/12 =
+1.25 times the year cast with no nulls and 13/12 = 1.08 with one row in ten null, inside 1.5.
+
+**Prediction 3 holds.** At 128 bits the four `INT ... TINYINT` sections read 2.40X and 3.50X (i,
+LEGACY), 2.30X and 3.50X (j, ANSI), 7.50X and 9.20X (`try_cast` of k) and 2.70X and 3.50X
+(`CAST(k AS TINYINT)`, LEGACY), each at or above 2.0X at both densities; `BOOLEAN CAST(b AS INT)`
+reads 6.50X and 7.20X; and the long-driven `TINYINT CAST(y AS BIGINT)` reads 5.70X and 7.00X,
+past the tie the prediction asked for.
+
+**Prediction 4 is missed as written, in the safe direction.** 332c's line (11.4 step 4) is
+`python3 dev/varka_bytes_moved.py origin/master -> prints nothing, or only keys under
+option_arms`, and 10.4 records "The bytes oracle moves no existing shape: `emitted_bytes.json`
+gains the new rows and only the option-arm digests that hash every shape change." The isolated
+fusing commits say the same for the whole row: `dev/varka_bytes_moved.py 7bf0e278276^ --head
+7bf0e278276 --ignore option_arms` and `dev/varka_bytes_moved.py d0ef2d43699^ --head d0ef2d43699
+--ignore option_arms` both print nothing. So no existing shape's bytes move. The prediction's
+exception, `try_cast` of a bigint to int, is not borne out: 332b added that pair as a new
+coverage row (PR #1384, "No existing shape's emitted bytes move"), and it moved no existing pin.
+The main clause holds and the exception is wrong; the row's changes are byte-neutral for every
+existing shape.
+
+**A finding the predictions do not cover.** `INTERVAL DAY TO SECOND CAST(dt AS BIGINT)` at 128
+bits is 130 ms (0.60X) with no nulls and 183 ms (0.50X) with one row in ten null, against the row
+path's 82 and 83 ms, with stdev 3 and 2 ms; at 256 bits the same section is 5.30X and 6.10X. The
+2.4 day-time division's guarded exact form, fast at four long lanes, runs 1.6 to 2.2 times the row
+engine's time at two long lanes. Prediction 2 reads 256 bits only and prediction 3 does not name
+this section, so no prediction claims it; it is a slow path stated for the row's record and for a
+later row.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branch
