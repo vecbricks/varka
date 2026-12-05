@@ -307,8 +307,13 @@ public final class VarkaCanonicalIr {
         yield new MathFinish(MathFn.valueOf(parts[1]), rare, vector, left, node());
       }
       case "round" -> new RoundToIntegral(RoundMode.valueOf(parts[1]), node());
-      case "roundScale" -> new RoundToScale(ScaleMode.valueOf(parts[1]),
-          Integer.parseInt(parts[2]), node(), ScaleOut.valueOf(parts[3]));
+      // An unscaled answer renders its precision after the name: UNSCALED10.
+      case "roundScale" -> parts[3].startsWith(ScaleOut.UNSCALED.name())
+          ? new RoundToScale(ScaleMode.valueOf(parts[1]), Integer.parseInt(parts[2]), node(),
+              ScaleOut.UNSCALED,
+              Integer.parseInt(parts[3].substring(ScaleOut.UNSCALED.name().length())))
+          : new RoundToScale(ScaleMode.valueOf(parts[1]), Integer.parseInt(parts[2]), node(),
+              ScaleOut.valueOf(parts[3]));
       case "canon" -> CanonicalFloat.of(node());
       case "canonBits" -> new CanonicalBits(node());
       case "hash" -> new HashStep(HashMix.valueOf(parts[1]), node(), node());

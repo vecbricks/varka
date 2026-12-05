@@ -1793,7 +1793,8 @@ final class VarkaDecimalCompiler {
       boolean floating = DataTypes.FloatType.equals(source)
           || DataTypes.DoubleType.equals(source);
       return sink.decline("a cast from " + source.simpleString() + " to a decimal is "
-          + (floating ? "row 346's" : "not fused; `VARKA-350.md` 7 names its row"), c);
+          + (floating ? "row 364's above 18 digits" : "not fused; `VARKA-350.md` 7 names "
+          + "its row"), c);
     }
     int k = to.scale() - from.scale();
     // A cast down from a wide value names the wide rows as a wide cast does, 363 for a lower

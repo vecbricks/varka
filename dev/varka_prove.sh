@@ -97,15 +97,14 @@ CVC5_IN_LINT=(long_divide.smt2 decimal_divide.smt2)
 # The proofs --lint skips, and refuses when named, for the nightly's run under both solvers
 # (varka-fuzz.yml's proofs job, --nightly-only):
 # fp_half_up.smt2 takes Z3 51 to 128 s and cvc5 88 to 208 s on the laptop, by its load
-# (VARKA-342.md 5.2); decimal_divide.smt2, the decimal casts' 24 divisors, Z3 about 220 s and
-# cvc5 about 90 s (VARKA-350.md 10.4).
-NIGHTLY_ONLY=(fp_half_up.smt2 decimal_divide.smt2)
+# (VARKA-342.md 5.2).
+NIGHTLY_ONLY=(fp_half_up.smt2)
 limit_ms="${VARKA_PROVE_LIMIT_MS:-10000}"
 run_limit="${VARKA_PROVE_RUN_LIMIT:-300}"
 # A NIGHTLY_ONLY file's limits where the environment sets none: cvc5 left one check of
 # fp_half_up.smt2 unknown at an 8 s limit and Z3 one past 10 s on a loaded laptop
-# (VARKA-342.md 5.2), too near the defaults for a runner. Four runs at the run limit, the two
-# files under both solvers, fit the nightly job's 50 minutes.
+# (VARKA-342.md 5.2), too near the defaults for a runner. Two runs at the run limit fit the
+# nightly job's 30 minutes.
 nightly_limit_ms="${VARKA_PROVE_LIMIT_MS:-30000}"
 nightly_run_limit="${VARKA_PROVE_RUN_LIMIT:-600}"
 

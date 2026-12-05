@@ -171,20 +171,6 @@ class VarkaFallbackReasonSuite extends QueryTest with VarkaSharedSessions with V
     }
   }
 
-  test("a double rounded to a scale with a value in its band is counted under rounding-band") {
-    // At scale 2 the band is the non-integral values in [2^43, 10^14): 1.0E13 + 0.5 is one, so
-    // its batch declines with STATUS_ROUNDING_BAND (VARKA-346) and the row engine answers it.
-    for (s <- Seq(spark, varkaSpark)) {
-      s.createDataFrame(Seq(Tuple1(2.675), Tuple1(1.0E13 + 0.5), Tuple1(-0.004), Tuple1(1.0E13)))
-        .toDF("x").createOrReplaceTempView("varka_band")
-      s.catalog.cacheTable("varka_band")
-    }
-    val node = checkVarkaAnswerAndFallbackReason(
-      "SELECT round(x, 2) AS v FROM varka_band", "rounding-band")
-    val counts = VarkaFallbackReasons.counts(node).asScala
-    assert(counts(VarkaFallbackAccounting.UNRECOGNISED) === 0L, counts)
-  }
-
   test("under adaptive execution the final plan's Varka node carries the reasons, and EXPLAIN " +
       "after the run still names the residual entry's reason") {
     // m10/SCOPE.md item 28: Gluten loses its fallback tags when AQE builds a stage's plan anew.
