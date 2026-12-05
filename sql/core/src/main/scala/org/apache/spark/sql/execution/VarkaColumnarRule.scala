@@ -23,7 +23,7 @@ import scala.jdk.OptionConverters._
 import org.apache.spark.internal.Logging
 import org.apache.spark.internal.LogKeys.{DESCRIPTION, REASON}
 import org.apache.spark.sql.catalyst.expressions.{Alias, And, Attribute, AttributeSeq, BindReferences, Expression, Literal, NamedExpression}
-import org.apache.spark.sql.catalyst.expressions.aggregate.{AggregateExpression, Count, Partial}
+import org.apache.spark.sql.catalyst.expressions.aggregate.{AggregateExpression, Complete, Count, Partial}
 import org.apache.spark.sql.catalyst.expressions.codegen.{PartialVarkaProjection, VarkaExpressionCompiler,
   VarkaOutputSpec}
 import org.apache.spark.sql.catalyst.rules.Rule
@@ -52,7 +52,8 @@ import org.apache.spark.sql.vectorized.ArrowColumnVector
  * rest stay in a row `FilterExec` above the Varka node - see [[rewriteFilter]].
  *
  * An ungrouped `count(*)` over a row filter node becomes a [[VarkaFilterCountExec]] when
- * `spark.sql.codegen.varka.fusedCount.enabled` is set.
+ * `spark.sql.codegen.varka.fusedCount.enabled` is set: the node stands for the partial aggregate,
+ * or under Spark's result projection for the one aggregate Spark merged the two into.
  *
  * The rewrite happens in two stages, on either side of the transition insertion that
  * [[ApplyColumnarRulesAndInsertTransitions]] does between them, because which of the two Varka
@@ -183,6 +184,19 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
             case Some(filter) =>
               VarkaFilterCountExec(filter.condition, agg.resultExpressions, filter.child,
                 Partial, filter.wholeCondition, filter.sessionEmit)
+            case None => agg
+          }
+        // The same count where Spark merged the two aggregates into one (its rule
+        // CombineAdjacentAggregation, over a child of one partition): the node emits the
+        // count as the aggregate's result attribute, and the aggregate's result expressions
+        // stay Spark's, in a projection above it.
+        case agg: BaseAggregateExec
+            if SQLConf.get.varkaFusedCountEnabled && isCompleteCountStar(agg) =>
+          countedFilter(agg.child) match {
+            case Some(filter) =>
+              ProjectExec(agg.resultExpressions,
+                VarkaFilterCountExec(filter.condition, agg.aggregateAttributes, filter.child,
+                  Complete, filter.wholeCondition, filter.sessionEmit))
             case None => agg
           }
       }
@@ -377,6 +391,29 @@ object VarkaColumnarRule extends ColumnarRule with Logging {
             Count(Seq(Literal(value, _))), Partial, false, None, _)) =>
           value != null && agg.resultExpressions.size == 1 &&
             agg.resultExpressions.head.dataType == LongType
+        case _ => false
+      })
+
+  /**
+   * Whether `agg` is one ungrouped `count(*)` computed whole, the node Spark's
+   * `CombineAdjacentAggregation` makes of a partial and a final aggregate with no exchange
+   * between them, and nothing else. It required every row in one partition, which is what
+   * makes one count row the answer; its result expressions read the count alone, so they
+   * can run in a projection over it.
+   */
+  private def isCompleteCountStar(agg: BaseAggregateExec): Boolean =
+    !agg.isStreaming && agg.groupingExpressions.isEmpty &&
+      agg.requiredChildDistributionExpressions.exists(_.isEmpty) &&
+      agg.initialInputBufferOffset == 0 &&
+      (agg.aggregateExpressions match {
+        case Seq(AggregateExpression(
+            Count(Seq(Literal(value, _))), Complete, false, None, _)) =>
+          value != null && (agg.aggregateAttributes match {
+            case Seq(count) =>
+              count.dataType == LongType && agg.resultExpressions.forall(
+                _.references.forall(_.exprId == count.exprId))
+            case _ => false
+          })
         case _ => false
       })
 

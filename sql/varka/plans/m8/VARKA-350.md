@@ -956,7 +956,7 @@ malformed-slot twin, test the fused cast over the cache's slots.
 ### 10.6 Step 3, part 350a1b: into a decimal from the integral types and `BOOLEAN`
 
 *30 November 2026, on branch `varka-350a1b-r2`, from master after #1884; 350a1b built on
-`varka-350a1b-r2`, PR #1907 open.* The casts into a `DECIMAL(P, S)` with `P <= 18` from `TINYINT`,
+`varka-350a1b-r2`, merged as #1907 (`bbf4cb5ef29`).* The casts into a `DECIMAL(P, S)` with `P <= 18` from `TINYINT`,
 `SMALLINT`, `INT`, `BIGINT` and `BOOLEAN` fuse in LEGACY, ANSI and TRY, the code of `2b2ee08070b`
 ported by hand: the value on the long lane (a narrow one under `WidenLane`) behind
 `|v| <= 10^(P - S) - 1`, times `10^S`, the guard left out where the type's digits (3, 5, 10, 20)
@@ -987,7 +987,7 @@ long lane has no widening load there).
 ### 10.7 Step 4, part 350b1: the casts to `DOUBLE` and to `FLOAT`
 
 *30 November 2026, on branch `varka-350b1-floating-targets`, from master `18db1cf5c6f`, after
-350a1n (#1884); built on that branch, PR #1898 open.* A decimal of precision 18 or less now casts to
+350a1n (#1884); built on that branch, merged as #1898 (`2af9ae9d1e9`).* A decimal of precision 18 or less now casts to
 `DOUBLE` and to `FLOAT` in `VarkaDecimalCastCompiler.toFloating`: at scale 0 one `ConvertLane` of the
 unscaled long to the target; at a scale of 1 or more, for `DOUBLE` at precision 15 or less and for
 `FLOAT` at precision 7 or less, `ConvertLane(u, DOUBLE) / 10^s` as an `IntArith(DIV, WRAP)` over
@@ -1091,12 +1091,12 @@ the planted fault's home, row 504's planted-fault harness, left the milestone.
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 350a1n | the casts to `TINYINT`, `SMALLINT` and `INT`; first, the gate test of #1708's answer | about 435 (the picks count 422 and 13; the deleted decline and the new test about even) | Sonnet-class | `varka-350a1n-r2`, two cherry-picks | nothing |
-| 350a1b | the casts into a decimal from the integral types and `BOOLEAN` | about 620 | Sonnet-class | master, by hand from `2b2ee08070b` | 350a1n |
-| 350b1 | the casts to `DOUBLE` at precision 15 or less and to `FLOAT` at 7 or less, and both at scale 0 | about 450 | Sonnet-class | master | 350a1n, and the two checks of 11.9 |
-| 350m | the measurement, the predictions scored, the row marked | about 120, results files apart | Sonnet-class | master | the three above, and row 597's part 597b if it merged |
+| 350a1n | the casts to `TINYINT`, `SMALLINT` and `INT`; first, the gate test of #1708's answer | about 435 (the picks count 422 and 13; the deleted decline and the new test about even) | Sonnet-class | `varka-350a1n-r2`, two cherry-picks, merged as #1884 (`576a19fa4f0`) | nothing |
+| 350a1b | the casts into a decimal from the integral types and `BOOLEAN` | about 620 | Sonnet-class | master, by hand from `2b2ee08070b`, merged as #1907 (`bbf4cb5ef29`) | 350a1n |
+| 350b1 | the casts to `DOUBLE` at precision 15 or less and to `FLOAT` at 7 or less, and both at scale 0 | about 450 | Sonnet-class | master, merged as #1898 (`2af9ae9d1e9`) | 350a1n, and the two checks of 11.9 |
+| 350m | the measurement, the predictions scored, the row marked | about 120, results files apart | Sonnet-class | master; not on master (checked 5 December 2026) | the three above, and row 597's part 597b if it merged |
 
-*350b1: built on `varka-350b1-floating-targets`, PR #1898 open (30 November 2026); section 10.7 is its record.*
+*350b1: built on `varka-350b1-floating-targets` (30 November 2026), merged as #1898 (`2af9ae9d1e9`); section 10.7 is its record.*
 
 **The order and its reason.** 350a1n first: it is built, and it rewrites the class javadoc and
 `toIntegral`, which the other two extend. 350a1b second: row 346's part 346c edits the same arm

@@ -855,7 +855,7 @@ Built in the owner's absence, in one branch of two commits.
 
 ### 10.5 The 64-bit sources' proof (30 November 2026, branch `varka-332p-interval-proof`)
 
-332p built on `varka-332p-interval-proof`, PR #1904 open.
+332p built on `varka-332p-interval-proof`, merged as #1904 (`b97f7fe537d`).
 
 `casts.smt2` holds twenty new checks, 38 in all (16 `unsat`, 22 `sat`): for `INTERVAL YEAR` and
 for each day-time unit (day, hour, minute, second), the guard of a bigint holds exactly where
@@ -958,10 +958,10 @@ What master changed under the branch's files since `767dcddce50` (`git log --one
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 332c | the remaining integral-interval casts and the in-range conformance twins | about 650 | Sonnet-class | master, one cherry-pick | nothing |
-| 332p | `casts.smt2`'s twenty checks of the 64-bit sources' interval guards | about 110 | Sonnet-class | master after 332c | 332c |
-| 332s | the 24 sweeps of 2^32 of the 32-bit sources, opt-in, on the weekly sweep job, with a 2^24 slice of each on every build | **Built** on `varka-332s-sweeps`, PR #1906 open; about 420 (11.6's code is 406 lines) | Sonnet-class | master after 332c | 332c |
-| 332m | the baseline's sections measured fused on the EPYC 7763 at 256 and 128 bits, the predictions scored, the row's record | about 120, results files apart | Sonnet-class; the lead dispatches | master after 332p and 332s | 332p, 332s |
+| 332c | the remaining integral-interval casts and the in-range conformance twins | about 650 | Sonnet-class | master, one cherry-pick, merged as #1858 (`d0ef2d43699`) | nothing |
+| 332p | `casts.smt2`'s twenty checks of the 64-bit sources' interval guards | about 110 | Sonnet-class | master after 332c, merged as #1904 (`b97f7fe537d`) | 332c |
+| 332s | the 24 sweeps of 2^32 of the 32-bit sources, opt-in, on the weekly sweep job, with a 2^24 slice of each on every build | **Built** on `varka-332s-sweeps`, merged as #1906 (`5f7da9fc0c5`); about 420 (11.6's code is 406 lines) | Sonnet-class | master after 332c | 332c |
+| 332m | the baseline's sections measured fused on the EPYC 7763 at 256 and 128 bits, the predictions scored, the row's record | about 120, results files apart | Sonnet-class; the lead dispatches | master after 332p and 332s; not on master (checked 5 December 2026) | 332p, 332s |
 
 **No part is full strength**, and none is deferred by the owner's decision E1 of 28 November
 2026. The one proof part, 332p, has every check written out below as SMT-LIB and as the Java that
@@ -2052,7 +2052,7 @@ Each is written in the file named; read it there.
 ## 14. Stale against the tree, found while planning (28 November 2026)
 
 1. **The row's note in `PLAN.md`** lists as left "332b's in-range value sets" and "the other
-   interval casts": both are built on `varka-332-integral-casts` (11.1), not merged.
+   interval casts": both were built on `varka-332-integral-casts` (11.1) and have since merged as part 332c (#1858).
 2. **Section 10 has two subsections numbered 10.2** ("The measurement on Arm" and "332b, the TRY
    narrowings"). History, kept as written; the new subsections are 10.4 (the branch's) to 10.7.
 3. **Section 0 item 14 and question 1's context**: the sweep budget "is not in `PLAN.md` yet"; row

@@ -107,9 +107,9 @@ None: this row is about answers, not speed.
 
 | part | where | what | waits on | builder |
 |---|---|---|---|---|
-| 716a | fork branch `varka-716-port-repeat-diag` | the repeat and its reading | nothing | the lead |
-| 716b | Varka, `varka-716b-diagnostics`, master | the differential records a failure's evidence (3.1b), about 150 lines | 716a's two runs | Sonnet-class |
-| 716c | planned in 9 from what 716b catches | the fix | 716b | to be decided |
+| 716a | fork branch `varka-716-port-repeat-diag` | the repeat and its reading. *Never merged: a diagnostic branch (checked 5 December 2026).* | nothing | the lead |
+| 716b | Varka, `varka-716b-diagnostics`, master | the differential records a failure's evidence (3.1b), about 150 lines. *Merged as #1897 (`9ca6b57ca20`).* | 716a's two runs | Sonnet-class |
+| 716c | planned in 9 from what 716b catches | the fix. *Not on master (checked 5 December 2026).* | 716b | to be decided |
 
 357b6 and 358f5 are held until this row names the cause: the owner's word of 30 November 2026,
 asked whether two unexplained failures are enough to hold them, was "Hold".
@@ -164,7 +164,7 @@ Every sbt line runs as `sql/varka/CLAUDE.md` says: `dev/varka_bg.sh start <name>
    Revert the line; the test passes and prints no block. Quote both outputs in the report.
 7. Run `build/sbt 'catalyst/testOnly *VarkaMathPortSuite'` under the defaults: all pass.
 8. The plan: row 716 of `m8/PLAN.md` opens with **Started** and "716b built on
-   `varka-716b-diagnostics`, PR #1897 open"; section 9 the same.
+   `varka-716b-diagnostics`, merged as #1897 (`9ca6b57ca20`)"; section 9 the same.
 
 **Not here:** no change to what the test checks, its inputs, its count or its message.
 
@@ -179,7 +179,7 @@ passed. Run 46456724203, the test beside a heavy unit (`VarkaIrFuzzSuite` and
 jobs (9 on the EPYC 9V74), all passed. On the laptop, with C2 off (`-XX:TieredStopAtLevel=1`)
 under `useAVX=3`, the test passed too. 716b records the next natural failure (3.1b).
 
-**Started** (30 November 2026): 716b built on `varka-716b-diagnostics`, PR #1897 open. The
+**Started** (30 November 2026): 716b built on `varka-716b-diagnostics`, merged as #1897 (`9ca6b57ca20`). The
 sampled differential keeps failing as before and, on a mismatch, prints one block between
 `VARKA-716 EVIDENCE <fn>` and `VARKA-716 END <fn>` (3.1b). A planted wrong lane (draw 1, batch 3,
 lane 0) printed one block whose re-runs read right; the clean suite printed none.

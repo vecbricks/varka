@@ -191,6 +191,7 @@ EXCLUDED=(
   "VarkaEmittedBytesSuite:compares the emitted bytes with the defaults' committed oracle"
   "VarkaEmitCostAuditSuite:compares the cost audit with the defaults' committed oracle"
   "VarkaEmitOptionSuite:checks the defaults themselves"
+  "VarkaEmitOptionClassSuite:holds the options' local/global table, which no configuration moves"
   "VarkaMatrixSuite:checks the matrix's own machinery, not an answer"
   "VarkaSuiteHarnessSuite:checks the JUnit face of the matrix's machinery, not an answer"
   "VarkaChildProcessSuite:checks the probe launcher on plain programs, not an answer"

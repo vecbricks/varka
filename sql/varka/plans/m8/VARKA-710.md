@@ -749,7 +749,7 @@ second form, built if `dt / 2` loses.*
 
 ### 9.1 Part 710a
 
-Built on `varka-710a-two-lane-declines` from `origin/master` `e5aed800d9c`, not pushed. Both new
+Built on `varka-710a-two-lane-declines` from `origin/master` `e5aed800d9c`, merged as #1882 (`6cc1a91dd66`). Both new
 reasons (`TWO_LANE_DAY_TIME_DIVIDE_REASON`, `TWO_LANE_NTZ_MAKE_REASON`) are in `VarkaKernelPlan`;
 `dayTimeDivide` declines an integral divisor that is not a power of two and `makeTimestampNtz` a
 date that is not a literal, both only where `declinesTwoLaneChecks` holds. The day-time baseline

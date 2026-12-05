@@ -34,6 +34,21 @@ import org.apache.spark.sql.internal.SQLConf
  */
 class VarkaFallbackReasonSuite extends QueryTest with VarkaSharedSessions with VarkaTestWatchdog {
 
+  /**
+   * The SQL UI's store writes asynchronously by default. A finished execution's aggregation runs
+   * the listener's stage-metric cleanup on the store's worker thread, and that cleanup reads the
+   * live executions' stage ids: `onJobStart` registers a new execution's stage metrics just before
+   * it adds the stage ids to the execution, so a cleanup landing in that gap deletes them and
+   * every task-side metric of the execution (the reason metrics among them) is lost from the
+   * store, while the driver's accumulators keep their counts. `rendered` then finds no execution
+   * reporting the node's metrics - row 643's random option-matrix red, which failed the
+   * day-producer test in the matrix of #1956. Spark's own UI suites pin the same config for the
+   * same reason (AllExecutionsPageSuite); with it the cleanup runs on the listener thread before
+   * the next event is handled.
+   */
+  override protected def sparkConf = super.sparkConf
+    .set(org.apache.spark.internal.config.Status.ASYNC_TRACKING_ENABLED, false)
+
   private val reasons = VarkaFallbackAccounting.REASONS.asScala.toSeq
 
   /** The query's Varka node, inside adaptive query stages too. */
@@ -169,6 +184,20 @@ class VarkaFallbackReasonSuite extends QueryTest with VarkaSharedSessions with V
       val counts = VarkaFallbackReasons.counts(node).asScala
       assert(counts(VarkaFallbackAccounting.UNRECOGNISED) === 0L, counts)
     }
+  }
+
+  test("a double rounded to a scale with a value in its band is counted under rounding-band") {
+    // At scale 2 the band is the non-integral values in [2^43, 10^14): 1.0E13 + 0.5 is one, so
+    // its batch declines with STATUS_ROUNDING_BAND (VARKA-346) and the row engine answers it.
+    for (s <- Seq(spark, varkaSpark)) {
+      s.createDataFrame(Seq(Tuple1(2.675), Tuple1(1.0E13 + 0.5), Tuple1(-0.004), Tuple1(1.0E13)))
+        .toDF("x").createOrReplaceTempView("varka_band")
+      s.catalog.cacheTable("varka_band")
+    }
+    val node = checkVarkaAnswerAndFallbackReason(
+      "SELECT round(x, 2) AS v FROM varka_band", "rounding-band")
+    val counts = VarkaFallbackReasons.counts(node).asScala
+    assert(counts(VarkaFallbackAccounting.UNRECOGNISED) === 0L, counts)
   }
 
   test("under adaptive execution the final plan's Varka node carries the reasons, and EXPLAIN " +

@@ -661,7 +661,8 @@ decisions) is not on master; a part that lands a branch's code brings those para
 ### 11.2 What in sections 0 to 10 is stale or wrong today
 
 1. **10.2's last sentence and the row's note, "the kernels, 363a0 onward, are not built".**
-   363a0 merged as #1402 on 8 November 2026. The kernels from 363a on are not built.
+   363a0 merged as #1402 on 8 November 2026 and 363a1 as #1938 on 3 December 2026; the
+   kernels from 363a2 on are not built.
 2. **0 item 11 and 2.1, "it has not run".** 359's spike ran (#1250, `VARKA-359.md` 10.1); its loop
    7 is this row's form M at `k = 6` over a 128-bit dividend. 11.3 decision 1 reads it.
 3. **2.5, class C at two scales, "`WIDE` or `SPLIT`".** Both are replaced by one form on 128-bit
@@ -758,7 +759,7 @@ decisions) is not on master; a part that lands a branch's code brings those para
    `VARKA-360.md` 11.7, "The two-lane rule once row 597's part 597b merges"); row 698 measures
    whether a pair can win there. On aarch64 at 128 bits the cap
    is 16 and every shape of this row is taller, so each declines with the cap's reason.
-9. **The cap.** Every caller needs row 697 (#1798, open): the long lane's auto cap of 64 at 256
+9. **The cap.** Every caller needs row 697 (#1798, merged as `2a503c6da45`): the long lane's auto cap of 64 at 256
    bits and wider. By the model (a leaf counts 0; the taller of an output root and a comparison
    with a column): a cut product over a 128-bit dividend 36 to 40, a cut sum of one scale 36,
    the split form 40 to 50, the digit form 48 to 54, the guarded split form 43 to 52, a cut
@@ -1027,7 +1028,7 @@ here and there differ, that table holds. What this row takes:
 | `decimalOverflow(Object evalMode)`, `evalModeOf(Expression e)`, `outside38(lo, hi, sink)`, `guardedPair(over, lo, hi, mode, type)` | 360c1 | every live check: 363b2, 363c1, 363c3 |
 | `rescaleGuard(Pair x, int k, DeclineSink sink)` | 360c2 | 363c3's guard on its rescaled operand |
 | `productWords`, `ProductForm.CUT`, `PairMul` with `words = 4` | 362a2, 362b1 | 363a3, 363b1, 363b2 |
-| `VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH` (64) | row 697, #1798, branch `varka-long-lane-chain-cap`, not merged | every caller: 363a3, 363b2, 363c1, 363c2, 363c3 |
+| `VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH` (64) | row 697, #1798, branch `varka-long-lane-chain-cap`, merged as `2a503c6da45` | every caller: 363a3, 363b2, 363c1, 363c2, 363c3 |
 
 Nothing of row 361 is needed. No guard is written a second time: a part with a live check waits
 on 360c1 and calls its helpers, and 363c3 waits on 360c2; there is no "if it is on master" case.
@@ -1055,16 +1056,16 @@ named in the parts.
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 363a1 | `ScaleDown`, its lowering, the NULL rule fixed | about 780 | Sonnet-class | master, code from `varka-363-precision-loss` | 360b1; 362b1 in the lowering file's queue |
-| 363a2 | the two-word carry network's proof | about 250 | Sonnet-class | master, code from `varka-363-precision-loss` | 363a1 |
-| 363a3 | the cut product and the cut sum over 128 bits | about 600 | Sonnet-class | master, code from `varka-363a2-callers` | 363a1, 362a2, row 697 |
-| 363b1 | `PairMul`'s unsigned form | about 250 | Sonnet-class | master | 362b1; 363a1 in the file queue |
-| 363b2 | the cut product over 256 bits, the live check, the products' class sweep | about 750 | Sonnet-class | master | 363b1, 363a3, 362b2, 360c1, row 697 |
-| 363b3 | the four-word carry network's proof | 200 to 400 | **January 2027, full strength; not a gate before then** (E1, 11.9) | master | 363a2; nothing waits on it |
-| 363c1 | class C at two scales, the split form | about 750 | Sonnet-class | master | 363a3, 360b2, 360c1, row 697 |
-| 363c2 | class C at two scales with `k = j + 1`, the digit form | 600 to 750 | Sonnet-class, with a stop rule on the method byte budget | master | 363c1, row 697 |
-| 363c3 | class C at two scales past 38 rescaled digits, the guarded split form; the sums' class sweep | 400 to 550 | Sonnet-class | master | 363c2 (the file queue), 360c2, 363b2 (`AUTO_CAP`; fix round 3), row 697 |
-| 363d | the runner's readings, predictions scored, the row closed | under 100 and results | Sonnet-class | master | 363b2, 363c3 |
+| 363a1 | `ScaleDown`, its lowering, the NULL rule fixed | about 780 | Sonnet-class | master, code from `varka-363-precision-loss`, merged as #1938 (`56ac5528f98`) | 360b1; 362b1 in the lowering file's queue |
+| 363a2 | the two-word carry network's proof | about 250 | Sonnet-class | master, code from `varka-363-precision-loss`; not on master (checked 5 December 2026) | 363a1 |
+| 363a3 | the cut product and the cut sum over 128 bits | about 600 | Sonnet-class | master, code from `varka-363a2-callers`; not on master (checked 5 December 2026) | 363a1, 362a2, row 697 |
+| 363b1 | `PairMul`'s unsigned form | about 250 | Sonnet-class | master; not on master (checked 5 December 2026) | 362b1; 363a1 in the file queue |
+| 363b2 | the cut product over 256 bits, the live check, the products' class sweep | about 750 | Sonnet-class | master; not on master (checked 5 December 2026) | 363b1, 363a3, 362b2, 360c1, row 697 |
+| 363b3 | the four-word carry network's proof | 200 to 400 | **January 2027, full strength; not a gate before then** (E1, 11.9) | master; not on master (checked 5 December 2026) | 363a2; nothing waits on it |
+| 363c1 | class C at two scales, the split form | about 750 | Sonnet-class | master; not on master (checked 5 December 2026) | 363a3, 360b2, 360c1, row 697 |
+| 363c2 | class C at two scales with `k = j + 1`, the digit form | 600 to 750 | Sonnet-class, with a stop rule on the method byte budget | master; not on master (checked 5 December 2026) | 363c1, row 697 |
+| 363c3 | class C at two scales past 38 rescaled digits, the guarded split form; the sums' class sweep | 400 to 550 | Sonnet-class | master; not on master (checked 5 December 2026) | 363c2 (the file queue), 360c2, 363b2 (`AUTO_CAP`; fix round 3), row 697 |
+| 363d | the runner's readings, predictions scored, the row closed | under 100 and results | Sonnet-class | master; not on master (checked 5 December 2026) | 363b2, 363c3 |
 
 The order: the node with its fix before any caller (`PLAN.md` 12.5: the wrong answer is fixed in
 363 before it lands); the 128-bit callers next, since they are the smallest step that fuses a

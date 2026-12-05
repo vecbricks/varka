@@ -413,7 +413,7 @@ and 128 bits, committed in the class's two results files; then step 3, the spike
 
 ### 10.3 361s: the spike loops (30 November 2026)
 
-Built on branch `varka-361s-spike-loops`, from master, by hand from the commit `14ec20087d1` of
+Built on branch `varka-361s-spike-loops`, merged as #1913, from master, by hand from the commit `14ec20087d1` of
 `varka-361-widening-multiply`, which was cut on row 362's old stack.
 `VarkaDecimalPairSpikeBenchmark` gains loops 14 to 16, 2.1's three, every arm checked against
 `BigInteger` before it is timed and again in compiled code, over a generator of their own (seed
@@ -444,7 +444,7 @@ part: the laptop and runner readings are part 361c's, with the command in the cl
 
 ### 10.4 361a: the widening product (1 December 2026)
 
-361a built on `varka-361a-widening-product`. The compiler's arm is the sheet's: `longValued`,
+361a built on `varka-361a-widening-product`, merged as #1936. The compiler's arm is the sheet's: `longValued`,
 `pairWidening`, `longOperand`, `oneLimb` and `wideningProduct`, the `Multiply` case in `pair`, and
 `pairWidening` added wherever `uncappedSum(x)` decides that a value is a pair's. One row of the
 sheet's step 3 table is wrong: `CAST(a * b AS BIGINT)` declines by the cast's own row, 364's, not
@@ -479,7 +479,80 @@ emits the product on both sides, and without common-subexpression elimination th
 Measured against a zero literal of the product's type, the product fuses in both configurations,
 and the planted swap of `Word.LOW` and `Word.HIGH` is still caught by `VarkaWideningProductSuite`.
 
-**Owed after this part**
+**Correction: one product alone was over the budget under `cse=false`** (5 December 2026). The
+paragraph above measured the suite's pinned `DEEP`, whose `cse` is the defaults' on; it did not
+measure the matrix's `cse=false` bin. That bin now fails the coverage harness's null tests,
+`CASE WHEN (d9 * d9b > 0.0000) IS NULL THEN ...`, with `epilogueMasked0` over the budget. The
+emit tool confirms the cause and shows the duplication was not the suite's device at all:
+
+    shape                                          cse=false   defaults
+    d9 * d9b > 0.0000                             8122        1206
+    (d9 * d9b > 0.0000) IS NULL                   8137        1221
+    CASE WHEN ... IS NULL THEN l ELSE l2 END      8375        1459
+
+Each figure is `epilogueMasked0` in bytes with the method budget on; every shape declines under
+`cse=false`. The words of one product are lowered independently, so with common-subexpression
+elimination off each word - and each repeated use of it, the decimal columns' loads and checks
+included - re-emits the whole limb network. A single product's comparison was therefore past the
+budget before any null test was added.
+
+**The fix, a design decision.** A widening product is one network by construction, not two
+subtrees that CSE may or may not collapse. `VarkaDecimalLowering.lowerAllAndShared` returns,
+beside the lowered outputs, the nodes the two words of one `WideMul` share (the intersection of
+the two lowered word graphs, less the leaves the emitter never shares); the analysis carries
+them, and a body gives them a shared slot and a local whatever `VarkaEmitOptions.cse` says. The
+rule is the one `VARKA-361.md` 2.2 states: "the two words of one product share one network". After
+it, `cse=false` emits 1331, 1346 and 1584 bytes on the three shapes above, the defaults' figures
+are unchanged, and the two configurations agree to within the shared slots'
+`dup`/`astore`/`load` that CSE instead elides. The mechanism is `WideMul`'s alone: `PairMul`
+(362) and `ScaleDown` (363) lower their words independently too, and their words remain
+CSE-dependent until their compilers land; the same pairing takes them when their rows do.
+
+**Owed after this part** nothing.
+
+### 10.5 361p: the proofs (5 December 2026)
+
+Built on `varka-361p-proof`, from master after 361a (`ce21eef4e57`) and 360b1p (`a55c90cf524`).
+`VarkaProofFiles.decimal128Column` renders `decimal128.smt2`'s column layer (214 lines, the file
+240 checks from 228): `WideMul(x, y)` of two signed longs as `VarkaDecimalLowering.productWord`
+lowers it, in section 3 item 6's four claims, at 32-bit limbs and again at 16, the reduced width a
+cross-check only.
+
+**The claim.** For every pair of longs, the network's `hi * 2^64 + lo`, `hi` read signed and `lo`
+unsigned, is the exact product `x * y`. Section 0 item 4 states the condition: with
+`|x| <= 10^p1 - 1` and `|y| <= 10^p2 - 1`, `p1, p2 <= 18`, "the product is below
+`10^(p1 + p2) <= 10^36 < 2^120`"; 2.3 gives the bound the high word's wrap uses, "the result read
+as a signed 128-bit value is `X * Y` since `|X * Y| <= 2^126`", and "No intermediate wraps: `t`
+and `u` are at most `(2^32 - 1)^2 + 2^32 - 1 < 2^64` and `hi` before the correction at most
+`2^64 - 1`". The layer proves exactly that: the ring identity (the four limb products' weighted
+sum is the unsigned product `x_u * y_u`, a polynomial identity both solvers normalise), the carry
+network with the four products free in `[0, (2^32 - 1)^2]` (no sum wraps, and the words are the
+weighted sum), the two corrections
+`X * Y = x_u * y_u - 2^64 * ([x < 0] y_u + [y < 0] x_u) + 2^128 [x < 0][y < 0]` with the wrapped
+high word, and `|X * Y| <= 2^126` as a check of its own. The 16-bit limbs carry the same claims at
+their own bound, `2^62`.
+
+**The planted carry.** Section 3.1: "Under a test flag the middle column is summed in one word,
+`t = p1 + p2 + (p0 >>> 32)` and `hi = p3 + (t >>> 32)`, QuestDB's `a0 * m1 + a1 * m0`". The
+capture is `p1 + p2` passing `2^64` where a negative operand's all-ones high limb meets two large
+limbs; the layer shows the planted one-word sum wraps (`sat`) and the carry-free network's does
+not. `VarkaWideMulSuite`'s eighth test, "the planted middle column fails a column product at a
+witness of each sign class", runs `VarkaLoopEmitter.emitPlantedForTest` over 11.3 decision 8's
+committed witnesses, `818970913745787777 * -37375742756067484` (one negative) and
+`-122646352919130545 * -34701017952321210` (two): their planted high words differ from
+`BigInteger`'s and the emitted kernel fails its cross-check there. `-(10^18 - 1)` squared, the
+row text's draw, is answered right by the planted order and passes. With
+`VarkaDecimalLowering.productWord`'s `planted` line set to `false`, the suite fails in that test at
+the first witness, "the planted order at 818970913745787777 * -37375742756067484 ==> expected:
+<true> but was: <false>", and passes again restored.
+
+**What the commands say.** `dev/varka_prove.sh --solver both decimal128.smt2`: 240 checks, Z3
+5.1.0 2.16 s and cvc5 1.4.1 1.09 s on the laptop, "every proof holds". The suite trio passes:
+`VarkaProofFilesSuite` 1, `VarkaCoverageSuite` 18 (1 canceled, its usual two-lane admission) and
+`VarkaWideMulSuite` 8, 26 passed in all. `VarkaCoverageSuite`'s two 361a families are now
+`Proved("decimal128.smt2")`, and `dev/varka_regen_generated.sh --all` moved only `coverage.json`
+and `docs/sql-varka.md`, their eleven `verified` lines and the docs table that renders them.
+`python3 results/VARKA-361-verify.py` prints `OK: 5507920 checks, 0 failures`.
 
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
@@ -533,11 +606,11 @@ three pull requests of 360a. None can be rebased as it is: each sits on row 362'
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 361a | the product of two 64-bit values past 18 digits, in the compiler | 600 to 750 | Sonnet-class | master, hunks of `varka-361a-column-product` | `VARKA-360.md`'s 360b1, 360b2, 360b1p (the totals of `VarkaWideMulSuite`; fix round 3) and, in the compiler file's queue, 360c1 |
-| 361p | the column product's proof layer and its planted carry | 200 to 300 | Sonnet-class | master | 361a, 360b1p |
-| 361b | the options `decimalWideMulLow` and `decimalSignWord` | 300 to 400 | Sonnet-class | master, hunks of `varka-361a2-mul-low-option` | 361p |
-| 361s | the spike loops 14 to 16 | 450 to 550 | Sonnet-class | master, hunks of `varka-361-widening-multiply` | #1799 merged |
-| 361c | the runner readings, the instruction mix, the options' defaults by rule, the row closed | 80 to 150, and results files | Sonnet-class, after the lead's dispatches | master | 361b, 361s |
+| 361a | the product of two 64-bit values past 18 digits, in the compiler | 600 to 750 | Sonnet-class | master, hunks of `varka-361a-column-product`, merged as #1936 (`ce21eef4e57`) | `VARKA-360.md`'s 360b1, 360b2, 360b1p (the totals of `VarkaWideMulSuite`; fix round 3) and, in the compiler file's queue, 360c1 |
+| 361p | the column product's proof layer and its planted carry | 200 to 300 | Sonnet-class | master; not on master (checked 5 December 2026) | 361a, 360b1p |
+| 361b | the options `decimalWideMulLow` and `decimalSignWord` | 300 to 400 | Sonnet-class | master, hunks of `varka-361a2-mul-low-option`; not on master (checked 5 December 2026) | 361p |
+| 361s | the spike loops 14 to 16 | 450 to 550 | Sonnet-class | master, hunks of `varka-361-widening-multiply`, merged as #1913 (`64b3f17a962`) | #1799 merged |
+| 361c | the runner readings, the instruction mix, the options' defaults by rule, the row closed | 80 to 150, and results files | Sonnet-class, after the lead's dispatches | master; not on master (checked 5 December 2026) | 361b, 361s |
 
 No part of this row is full strength: the node, its lowering and its registries are row 360's
 360b1, which is; what is left here is a compiler arm over that node, its tests, two options by
