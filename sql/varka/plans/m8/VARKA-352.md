@@ -835,6 +835,20 @@ decision 5 decides and whose javadoc already says a lane-pair decimal's values a
 draw's, not this source; that no fuzzer reads `VarkaFuzzTypes.values(DECIMAL)` is the descriptor's
 business, and wiring a consumer is not this part.
 
+*Synced onto master (5 December 2026).* Master's #1941 (row 719's pair form of a wide decimal,
+`93c38845408`) made the merge's only conflict, in `DS`: master had added local `decimal`, `wide`
+and `pair` helpers and a `wideDecimals` switch to `fixtureView`, where this part had moved the
+builders to the companion object. The resolution keeps the companion structure and re-expresses
+the switch on it: `wideColumn(long)` is master's `wide` helper moved to the companion with its
+comment, and `decimalColumns` takes `wideDecimals: Boolean = false`, reading `wideColumn("l")`
+and `wideColumn("l2")` for `d38` and `d38b` in place of `pairColumn` when it is set;
+`fixtureView` passes its own `wideDecimals` through, so the default view and `VarkaSparkFuzz`'s
+call keep the thirty-five-digit pair, and `wideDecimalView` gets the wide form. No helper carries
+two names for the same SQL. `dev/varka_regen_generated.sh --all` exited 0 and moved nothing.
+After the merge: `VarkaCoverageDifferentialSuite` 85, `VarkaCoverageHarnessSuite` 3,095,
+`VarkaSparkFuzzSuite` 33 and `VarkaFuzzTypesSuite` 7, all passing; the 700-composition run
+printed `compared 700, fused 663, both errored 63`, none disagreeing.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branches
