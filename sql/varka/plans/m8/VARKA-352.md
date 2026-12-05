@@ -823,6 +823,18 @@ errored 63`, 350 of them with nested trees and none disagreeing, over 12 rows a 
 line; `coverage.json`, the census and cast tables, `emitted_bytes.json`, `width_audit.json` and
 the docs blocks did not move.
 
+*Review.* `/code-review high` found no correctness fault and five doc findings. Fixed: the
+fixture comment counted "the eighteen columns" though the view now selects 35 (now "the fixture's
+eighteen `VALUES` columns", the families after it named); the `D9s4Unscaled` comment read as if
+its factor matched the differential suite's (it is constant here, because the Spark-level fixture
+has no row id - the differential varies it by `rid`); the `DECIMAL_VALUES` comment said a column
+clamps the edges where it is the bound a caller passes that does; and the decimal sentence said
+the columns come from `l` and `l2` where `d9s4` is also null where `i` is. Kept: `D9s4Unscaled`'s
+constant factor, which 11.6 specifies, and the descriptor's `Present` `values` site, which 11.3
+decision 5 decides and whose javadoc already says a lane-pair decimal's values are the IR's pair
+draw's, not this source; that no fuzzer reads `VarkaFuzzTypes.values(DECIMAL)` is the descriptor's
+business, and wiring a consumer is not this part.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branches

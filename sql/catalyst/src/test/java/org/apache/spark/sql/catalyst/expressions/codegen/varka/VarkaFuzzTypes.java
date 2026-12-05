@@ -295,8 +295,9 @@ public final class VarkaFuzzTypes {
 
   /**
    * The long lane's edges of a DECIMAL(18, s): the largest unscaled values of precision 18 and
-   * of precision 9, and -1, 0 and 1. A column of a lower precision clamps them to its bound. A
-   * lane-pair decimal's values are two words, which the IR's pair draw makes, not this source.
+   * of precision 9, and -1, 0 and 1. A caller drawing a column of a lower precision passes that
+   * column's bound, which clamps them to it. A lane-pair decimal's values are two words, which
+   * the IR's pair draw makes, not this source.
    */
   private static final ValueSource DECIMAL_VALUES = integral(-999999999999999999L,
       -999999999L, -1, 0, 1, 999999999L, 999999999999999999L);

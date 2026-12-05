@@ -91,22 +91,23 @@ object VarkaSparkFuzz {
     s"SELECT $select FROM fz AS fz${where.map(w => s" WHERE $w").getOrElse("")}"
 
   /**
-   * The eighteen columns, as the fixtures of `VarkaCoverageDifferentialSuite` build them, except
-   * that the year-month columns built from `y` are NULL where the cast or the construction would
-   * overflow: a view that raises while it is built (the cached one computes every column, the
-   * row engine prunes the unused ones) makes a composition compare which of two legitimate errors
-   * came first, and about a tenth of the compositions did (VARKA-372). The hostile years are the
-   * largest ones that still fit, so the interval operations of a composition are what overflow.
-   * The TIMESTAMP_NTZ columns are derived, `ntz` from `d` at the time `t` and `ntz2` from `d2` at
-   * `t2`, as the differential suite derives them; every date drawn here converts without
-   * overflow. The floating columns are the differential suite's (VARKA-341), each picked by
-   * the value of `l`, `l2`, `i` or `d2` modulo the lists' length. The narrow columns `y1`, `y2`
-   * (TINYINT), `s1`, `s2` (SMALLINT) and the BOOLEAN `b`, `b2` are `VALUES` columns of their own
-   * (VARKA-352), the last six, which [[drawData]] fills from a stream of its own, so the first
-   * twelve columns' cells do not depend on them. The eleven DECIMAL columns are derived from `l`
-   * and `l2` by the differential suite's `decimalColumns`, so a decimal cell moves with the bigint
-   * it is built from and takes no draw of its own. Which coverage rows a seed's compositions take
-   * follows the table, and a stored reproducer replays its own text.
+   * The fixture's eighteen `VALUES` columns, as the fixtures of `VarkaCoverageDifferentialSuite`
+   * build them, except that the year-month columns built from `y` are NULL where the cast or the
+   * construction would overflow: a view that raises while it is built (the cached one computes
+   * every column, the row engine prunes the unused ones) makes a composition compare which of two
+   * legitimate errors came first, and about a tenth of the compositions did (VARKA-372). The
+   * hostile years are the largest ones that still fit, so the interval operations of a composition
+   * are what overflow. The TIMESTAMP_NTZ columns are derived, `ntz` from `d` at the time `t` and
+   * `ntz2` from `d2` at `t2`, as the differential suite derives them; every date drawn here
+   * converts without overflow. The floating columns are the differential suite's (VARKA-341),
+   * each picked by the value of `l`, `l2`, `i` or `d2` modulo the lists' length. The narrow
+   * columns `y1`, `y2` (TINYINT), `s1`, `s2` (SMALLINT) and the BOOLEAN `b`, `b2` are `VALUES`
+   * columns of their own (VARKA-352), the last six, which [[drawData]] fills from a stream of its
+   * own, so the first twelve columns' cells do not depend on them. The eleven DECIMAL columns are
+   * derived from `l` and `l2` by the differential suite's `decimalColumns`, and `d9s4` is null
+   * where `i` is, so a decimal cell moves with the columns it is built from and takes no draw of
+   * its own. Which coverage rows a seed's compositions take follows the table, and a stored
+   * reproducer replays its own text.
    */
   def fixtureSql(data: Seq[Seq[String]]): String =
     fixtureRows(data.map(_.mkString("(", ", ", ")")))
@@ -391,8 +392,9 @@ object VarkaSparkFuzz {
 
   /**
    * The unscaled value of `d9s4` in the Spark-level fixture: seven digits of a bigint times 100,
-   * within nine digits, null where `i` is, as the differential suite's is; it has no row id to
-   * vary the factor by (VARKA-352 part 352d).
+   * within nine digits, and null where `i` is, as the differential suite's is null there. The
+   * differential suite varies the factor by its row id; the fixture has none, so this one is
+   * constant (VARKA-352 part 352d).
    */
   private val D9s4Unscaled = "CASE WHEN i IS NOT NULL THEN coalesce(l, l2) % 10000000 * 100 END"
 
