@@ -78,19 +78,20 @@ and every answer equal to the reference's). Start from `VarkaMatrixRuns.BASE` (`
 in Scala), not `VarkaEmitOptions.DEFAULTS`. In `VarkaEmitOptionSuite`, the test "the reasons the
 table records" pins the reason: add the option's line there, as the sibling has.
 
-> *Check:* `build/sbt 'catalyst/testOnly *VarkaDemoOptionSuite *VarkaEmitOptionSuite'`.
+> *Check:* `build/sbt 'catalyst/testOnly *VarkaDemoOptionSuite *VarkaEmitOptionSuite *VarkaEmitOptionClassSuite'`.
 
 **5. The option matrix and the hand-kept lists.** The matrix configurations are not declared
 anywhere: `VarkaMatrixRuns.configurations()` derives them from `TABLE`, so a drawn flag gets the
 configuration `demoOption=<non-default value>` by its table entry (`dev/varka_matrix.sh --list`
-prints them, after a build). The `varka-option-matrix` workflow, the script and the tables under
-`sql/varka/matrix/` need no edit: a configuration with no timing line is weighed at the median.
-Four lists are kept by hand and no test compares them with what the option does, so decide each
-by its rule. Each list says why an entry is there, in its comment; the rules below are those
-reasons, with the cases left out:
+prints them, after a build). The `varka-option-matrix` workflow, the script and the timing tables
+under `sql/varka/matrix/` need no edit: a configuration with no timing line is weighed at the
+median. Five lists are kept by hand; no test compares the first four with what the option does,
+so decide each by its rule, and the fifth the conformance suite checks. Each list says why an
+entry is there, in its comment; the rules below are those reasons, with the cases left out:
 
 | list | add the option when | leave it out when |
 | :--- | :--- | :--- |
+| `sql/varka/matrix/option-classes.tsv` | always: the option's row, with its scope (local or global), the family and node kind(s) that make a local option local, the accessor or method that consumes it, the reader files and the reason; `VarkaEmitOptionClassSuite` holds the row to the registry and the source, including that only the family builds a local option's node kind | never: an option without a row fails the suite's registry test, and a reader file the row does not name fails its source test |
 | `C2_OPTIONS` in `VarkaMatrixRuns.java` | it changes what C2 is given beyond the bytes: a second vector species in the JVM (`lanesOverride`, `narrowHalfSpecies`), the instruction set (`useAVX`), an intrinsic replaced by a construction of several calls (`maskFromWord`), or the loop nest (`uncountedMainLoop`) | it chooses between Vector API calls on the species the kernel has (`narrowGroupStore`, `decimalStore`): that is bytes only, even where one call has no intrinsic on some host (`plans/m8/VARKA-603.md` 10, item 11) |
 | `FULL` in `VarkaTestReach.java` | code other than the compiler and the emitter reads it, or it changes more than what a test compiles and emits: the kernels a plan has (`splitDriver`), a species every later kernel meets (`lanesOverride`), the sessions' batches, a value the evaluator reads as a kernel runs (`exactRefusalStatus`) | only the compiler or the emitter reads it: the reach record then sees every test it moves (the class comment) |
 | `pairGroups` in `VarkaEmittedBytesSuite.scala` | it reads the part of the emission one of the three groups reads (the validity layout; division and lanes; grouping and size) | it reads one node's form or another part: the pairs audit is opt-in, its record is `plans/m8/results/VARKA-pairs-audit.txt`, and no group is opened for one option; the fuzzer's draws combine options |
