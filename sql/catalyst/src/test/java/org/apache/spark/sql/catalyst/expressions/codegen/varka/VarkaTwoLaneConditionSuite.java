@@ -71,7 +71,10 @@ public final class VarkaTwoLaneConditionSuite {
   private static final ColumnRef F2 = new ColumnRef(7, LaneType.FLOAT);
 
   private static Optional<Refusal> admit(VarkaVectorIR root, boolean twoLaneHost) {
-    return VarkaKernelPlan.admit(List.of(root), VarkaMatrixRuns.BASE, twoLaneHost);
+    // These are the defaults' refusals: under decimalIntLane the int arm narrows a literal-free
+    // decimal condition before the two-lane refusal reads its lane, so pin the flag off.
+    return VarkaKernelPlan.admit(List.of(root),
+        VarkaMatrixRuns.BASE.toBuilder().decimalIntLane(false).build(), twoLaneHost);
   }
 
   @Test
