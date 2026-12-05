@@ -9,3 +9,7 @@ kernel:      7.0.0-1020-azure
 cpu:         AMD EPYC 7763 64-Core Processor
 datapath:    45.1 / 90.5 / 90.5 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.01 (control), 512:256 = 1.00 (dev/varka_datapath.sh)
 pinned to:   none (the runner is not pinned)
+spliced:     2026-12-05, 40 sections re-timed: row 350's 64-bit decimal casts (the integer targets, the rescales, the integral source, the floating targets and the BOOLEAN filter), at both null densities, from
+             https://github.com/vecbricks/varka/actions/runs/47529461498, commit 7aebcf13cd0 (master of vecbricks/varka), AMD EPYC 7763,
+             extra-java-options=<none>, datapath 45.0 / 90.4 / 90.4 lane-ops/ns at 128 / 256 / 512 bits, run at 2026-12-05T15:20:54Z, by dev/varka_bench_sections.py splice; every other section is the
+             runs above

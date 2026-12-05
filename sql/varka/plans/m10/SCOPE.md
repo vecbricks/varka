@@ -6396,6 +6396,11 @@ Leftovers of rows marked done the same day come here too, since none is in its r
 * **Row 629's other lanes.** The narrow and `FLOAT` lanes keep a chain cap of 16 until a depth
   benchmark measures them, and no arm prices the calendar chains or the bounded divisions that the
   int lane now admits to 64.
+* **Row 350's leftovers.** 350d, the `LIMB_MAGIC` arm measured against `GUARD` at the twelve
+  `(p, k)` pairs; the planted multiply-then-check fault of row 504's kind; and the cast rows'
+  refinement in `decimal_refinement.smt2` (`m8/VARKA-350.md` 10.4 and 12, the owner's answers 1
+  and 3 of 28 November 2026). The floating targets past the two exact precisions are row 366 of
+  `m9/PLAN.md`, not this item.
 
 ## 5. Ordering
 
