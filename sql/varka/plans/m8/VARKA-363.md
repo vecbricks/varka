@@ -604,8 +604,22 @@ each is about the spike or the build; these are the row-path times its predictio
 against when the kernels land. The baseline step is complete. The kernels, 363a0 onward, are not
 built.
 
-## 11. The build plan for what is left (28 November 2026)
+### 10.3 Part 363a1, the node and its lowering (3 December 2026)
 
+363a1 built on `varka-363a1-scaledown-node`. `VarkaVectorIR` gains `ScaleDown` and its
+`ScaleRound`, the bound held as its rung; `VarkaDecimalLowering` lowers its word to the
+pre-shifted limb products by the table's constant, one carry pass and three limbs joined, with
+`PlantedFault.SCALE_COLUMN_ONE_WORD` and `laneCalls(ScaleDown)`. The node is null where any
+magnitude word is: a word the graph does not read is ANDed with a zero constant and ORed in, so
+its null reaches the emitted word's validity. It joins every registry of the sealed IR, and a
+draw of its own at the long lane holds it to `VarkaReference`'s `BigInteger` division under the
+cap of 64. `VarkaScaleDownSuite` holds every entry in both roundings at every word, the ties and
+the divisor table, the null rows, the rung and the rendering, the planted column, the heights,
+the kernel regression at two, four and eight lanes, and the reach of every magnitude word. The
+four-word carry network's proof is part 363b3, January 2027, by the owner's decision E1 of 28
+November 2026.
+
+## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;
 the unmerged branches were read with `git show` and `git diff`, nothing was built or run but

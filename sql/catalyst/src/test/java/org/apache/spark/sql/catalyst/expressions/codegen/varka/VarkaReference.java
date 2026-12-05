@@ -105,6 +105,8 @@ public final class VarkaReference {
           throw new IllegalArgumentException("a word constant is on the long lane: " + w);
       case VarkaVectorIR.WideMul m ->
           throw new IllegalArgumentException("a wide product is on the long lane: " + m);
+      case ScaleDown d ->
+          throw new IllegalArgumentException("a scale-down is on the long lane: " + d);
       case VarkaVectorIR.PairMul m ->
           throw new IllegalArgumentException("a pair product is on the long lane: " + m);
       case AddDays(var days, var offset, _) ->
@@ -545,6 +547,23 @@ public final class VarkaReference {
               : row[c.ordinal()] >> 63);
       case LiteralSlot l -> OptionalLong.of(lits[l.index()]);
       case VarkaVectorIR.WordConst w -> OptionalLong.of(w.value());
+      // The quotient's word from BigInteger division, not the table: the magnitude words read
+      // unsigned, n / 10^k rounded half up as floor((n + 10^k / 2) / 10^k), or down. Null where
+      // any word is.
+      case ScaleDown d -> {
+        BigInteger n = BigInteger.ZERO;
+        for (int i = 0; i < d.magnitude().size(); i++) {
+          var v = longValue(d.magnitude().get(i), row, isNull, lits);
+          if (v.isEmpty()) {
+            yield v;
+          }
+          n = n.or(new BigInteger(Long.toUnsignedString(v.getAsLong())).shiftLeft(64 * i));
+        }
+        BigInteger ten = BigInteger.TEN.pow(d.k());
+        BigInteger q = (d.round() == ScaleRound.HALF_UP ? n.add(ten.shiftRight(1)) : n)
+            .divide(ten);
+        yield OptionalLong.of(q.shiftRight(64 * d.word()).longValue());
+      }
       // The words of the two pairs' BigInteger product modulo 2^128, the low one unsigned.
       // Null where any of the four operand words is (11.3 decision 11).
       case VarkaVectorIR.PairMul m -> {

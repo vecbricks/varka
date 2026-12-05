@@ -1801,6 +1801,8 @@ final class Slots {
         case HashStep x -> demand(analysis.wordOwner.get(x.word()));
         case VarkaVectorIR.WideMul x ->
             throw VarkaErrors.illegalState("WideMul is lowered before the analysis");
+        case VarkaVectorIR.ScaleDown x ->
+            throw VarkaErrors.illegalState("ScaleDown is lowered before the analysis");
         case VarkaVectorIR.PairMul x ->
             throw VarkaErrors.illegalState("PairMul is lowered before the analysis");
         case IfElse x -> { }

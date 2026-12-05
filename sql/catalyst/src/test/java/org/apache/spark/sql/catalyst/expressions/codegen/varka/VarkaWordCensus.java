@@ -164,6 +164,13 @@ public final class VarkaWordCensus {
       case BitCount x -> pure(x.child(), coalesce, absorb);
       case VarkaVectorIR.WideMul x -> andW(pure(x.left(), coalesce, absorb),
           pure(x.right(), coalesce, absorb), absorb);
+      case VarkaVectorIR.ScaleDown x -> {
+        var w = pure(x.magnitude().get(0), coalesce, absorb);
+        for (int i = 1; i < x.magnitude().size(); i++) {
+          w = andW(w, pure(x.magnitude().get(i), coalesce, absorb), absorb);
+        }
+        yield w;
+      }
       case VarkaVectorIR.PairMul x -> andW(
           andW(pure(x.xLo(), coalesce, absorb), pure(x.xHi(), coalesce, absorb), absorb),
           andW(pure(x.yLo(), coalesce, absorb), pure(x.yHi(), coalesce, absorb), absorb), absorb);
