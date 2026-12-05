@@ -791,6 +791,38 @@ passed, the accounting reads `881 rows, 599 drawn, 281 left out by a filter, 0 d
 and the compile-only tests draw all 881, the count `coverage.json` holds. The regeneration
 changed nothing.
 
+### 10.5 The decimal columns at the Spark level (5 December 2026)
+
+*What it builds.* `VarkaCoverageDifferentialSuite` gains `decimalColumn`, `pairColumn` and
+`decimalColumns(d9s4Unscaled)`, the eleven DECIMAL columns moved out of `fixtureView` to the
+companion object so that both fixtures build them from one text; the differential view's SQL
+differs from before in whitespace only. `VarkaSparkFuzz.fixtureRows` appends the eleven columns
+after its floating ones, with `D9s4Unscaled` (`CASE WHEN i IS NOT NULL THEN coalesce(l, l2) %
+10000000 * 100 END`) in place of the differential view's `rid`-varied factor, and its doc comment
+says a decimal cell moves with the bigint it is built from and takes no draw of its own.
+`leftOut` and `coverageRows`' filter are deleted: the Spark-level fuzzer now draws every row of
+the table, and `VarkaSparkFuzzSuite`'s column test holds all 35 columns of `coverage.json`, its
+count reading 35. `VarkaFuzzTypes`' `DECIMAL` entry is `Present` at all three sites: the eleven
+derived columns, `d9`, `d9b`, `d18`, `d18b`, `d9s4`, `d16s9`, `d8`, `d19`, `d38`, `d38b` and
+`d3810`, with each column's `DataType.sql`, and `DECIMAL_VALUES`, the long lane's edge values at
+precision 18 - `+-(10^18 - 1)`, `+-(10^9 - 1)`, -1, 0 and 1 - of kind `INTEGRAL`, a lane-pair
+decimal's values being the IR's pair draw's. `sql/varka/fuzz/types.tsv` regenerates with
+`present`, the eleven names and `present`, and no `owed` cell.
+
+*Expected errors.* None were added. The two narrowing decimal casts of 11.3 decision 6 raise
+`NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION` under ANSI on both engines, a condition the file
+already lists `both` `ANSI`; the 700-composition run raised it 3 times on each side, and the
+list's overlap check forbids a second line with the same condition and mode.
+
+*Measured.* `catalyst/Test/compile sql/Test/compile`: `[success]`. `VarkaFuzzTypesSuite` 7 tests,
+`VarkaCoverageDifferentialSuite` 85, `VarkaCoverageHarnessSuite` 3,093 and `VarkaSparkFuzzSuite`
+33 at its defaults, all passing (the main test `compared 200, fused 185, both errored 15`). The
+700-composition run at the default seed printed `700 of them` and `compared 700, fused 663, both
+errored 63`, 350 of them with nested trees and none disagreeing, over 12 rows a composition
+(8,400 rows). `dev/varka_regen_generated.sh --all` exited 0 and moved only `types.tsv`'s DECIMAL
+line; `coverage.json`, the census and cast tables, `emitted_bytes.json`, `width_audit.json` and
+the docs blocks did not move.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branches
