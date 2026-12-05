@@ -304,7 +304,7 @@ its `conversionRefusal` hunk differ (review 1, F3), and there was no variant for
 | part | title | size, counted | builder | starts from | waits on |
 | :--- | :--- | ---: | :--- | :--- | :--- |
 | 343L | `[VARKA-343] Credit the cast matrix and the coverage table at an x86 session's emit level` | 190 | Sonnet-class | master, merged as #1923 (`ee49ade795d`) | nothing (Q1 answered (c), 28 November 2026) |
-| 343b2a1 | `[VARKA-343] Guard a floating value's range, NaN outside` | 380 | Sonnet-class | master; code written out below and on `varka-343b2a-r2`, merged as #1902 (`66fb475e2fa`) | nothing |
+| 343b2a1 | `[VARKA-343] Guard a floating value's range, NaN outside` | 380 | Sonnet-class | master; the part merged as #1902 (`66fb475e2fa`), from code written out below and on `varka-343b2a-r2` (the branch itself is not merged) | nothing |
 | 343b2a2 | `[VARKA-343] Cast FLOAT and DOUBLE to the integral types in three modes` | 780 | Sonnet-class | master after 343b2a1 and 343L; `varka-343b2a-r2`; not on master (checked 5 December 2026) | 343b2a1, 343L |
 | 343b2b | `[VARKA-343] Convert DOUBLE and FLOAT to BIGINT on AVX2 by the integer assembled from the bits` | 560 | Sonnet-class | `varka-343b2b-r2`; not on master (checked 5 December 2026) | 343b2a2 (so 343L) |
 | 343b3 | `[VARKA-343] Fuse time_from_seconds over a floating value` | 330 | Sonnet-class | master; not on master (checked 5 December 2026) | 343b2b |

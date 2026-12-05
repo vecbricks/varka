@@ -661,7 +661,8 @@ decisions) is not on master; a part that lands a branch's code brings those para
 ### 11.2 What in sections 0 to 10 is stale or wrong today
 
 1. **10.2's last sentence and the row's note, "the kernels, 363a0 onward, are not built".**
-   363a0 merged as #1402 on 8 November 2026. The kernels from 363a on are not built.
+   363a0 merged as #1402 on 8 November 2026 and 363a1 as #1938 on 3 December 2026; the
+   kernels from 363a2 on are not built.
 2. **0 item 11 and 2.1, "it has not run".** 359's spike ran (#1250, `VARKA-359.md` 10.1); its loop
    7 is this row's form M at `k = 6` over a 128-bit dividend. 11.3 decision 1 reads it.
 3. **2.5, class C at two scales, "`WIDE` or `SPLIT`".** Both are replaced by one form on 128-bit

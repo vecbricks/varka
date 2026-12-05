@@ -1001,8 +1001,9 @@ settles it.
 | 347f | only if 347m's verdict names a default other than `REARRANGE`: the default flips | about 40, generated files apart | Sonnet-class | master after 347m; not on master (checked 5 December 2026) | 347m |
 
 **No part is full strength**, and none is deferred by the owner's decision E1 of 28 November
-2026: every part but 347f is built code on a branch, picked onto master, and the verdict of 347m
-is a rule a script computes (11.8). No part adds an IR node, a proof or a bounded lowering: the
+2026: every part but 347f is built code on a branch, its hunks picked onto master as each lands:
+347a, 347b and 347c merged, 347d not yet, and the verdict of 347m is a rule a script computes
+(11.8). No part adds an IR node, a proof or a bounded lowering: the
 load forms are exact over every slot, and their check is the step 3 check, whose digit compare
 `proofs/decimal_slot.smt2` already proves (10.3, the second review's finding 2).
 

@@ -2052,7 +2052,7 @@ Each is written in the file named; read it there.
 ## 14. Stale against the tree, found while planning (28 November 2026)
 
 1. **The row's note in `PLAN.md`** lists as left "332b's in-range value sets" and "the other
-   interval casts": both are built on `varka-332-integral-casts` (11.1), not merged.
+   interval casts": both were built on `varka-332-integral-casts` (11.1) and have since merged as part 332c (#1858).
 2. **Section 10 has two subsections numbered 10.2** ("The measurement on Arm" and "332b, the TRY
    narrowings"). History, kept as written; the new subsections are 10.4 (the branch's) to 10.7.
 3. **Section 0 item 14 and question 1's context**: the sweep budget "is not in `PLAN.md` yet"; row

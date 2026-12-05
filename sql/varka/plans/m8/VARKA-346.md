@@ -1551,7 +1551,7 @@ in both orders the cast declines at two long lanes, and the benchmark rule of st
    outputs (11.3 decision 6), `CAST(x AS DECIMAL(10, 2))` and `CAST(f AS DECIMAL(9, 1))`, each
    with the same `domain` string as its `BIGINT` row.
    *[E1 rework, 28 November 2026.]* These rows carry the band's guard, `ROUNDING_BAND`: if
-   `grep -c '"ROUNDING_BAND"' ST/VarkaCoverageSuite.scala` prints `0` (346b1b not merged yet),
+   `grep -c '"ROUNDING_BAND"' ST/VarkaCoverageSuite.scala` prints `0` (only before 346b1b merged as #1921),
    add `"ROUNDING_BAND"` to the set of guards the rows carry (the test "every row whose kernel
    can decline a batch names its domain") in its sorted place, before `"VALUE_RANGE"`.
 8. `sql/varka/plans/m8/PLAN.md` and `VARKA-346.md`: a record of at most 15 lines.
