@@ -914,17 +914,17 @@ Part 332m of section 11.7. The baseline class, unchanged, was dispatched on mast
 `expected-cpu="AMD EPYC 7763"`: once at the default width (run 47529101047, attempt 2) and once
 with `-XX:MaxVectorSize=16` (run 47530388900, attempt 3). Both landed on an AMD EPYC 7763; nine
 earlier attempts across three runs were stopped by the CPU check (9V74, Xeon 8573C, 6973P-C,
-9V45 and 6975P-C) before the build, and only the successful attempts are committed. All 22 sections fuse whole
-on the varka on arm, as each new file's header notes. The two runs are committed beside the
-baseline, each with its provenance file:
+9V45 and 6975P-C) before the build, and only the successful attempts are committed. All 22
+sections fuse whole on the varka on arm, as each new file's header notes. The two runs are
+committed beside the baseline, each with its provenance file:
 
     sql/core/benchmarks/VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-2-results.txt
     sql/core/benchmarks/VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-128bit-2-results.txt
 
 The table quotes each section's `varka on` line as Best Time(ms) / Relative, the new file beside
-the baseline file. The baseline timed every section on the row path; the control, which fused in
-both files, reads 5.80X and 6.70X against 6.80X and 7.70X at 256 bits and 5.20X and 6.50X against
-6.70X and 7.30X at 128 bits, so the two runs are comparable.
+the baseline file. The baseline timed every section on the row path but the control, which fused
+in both files: the control reads 5.80X and 6.70X against 6.80X and 7.70X at 256 bits and 5.20X
+and 6.50X against 6.70X and 7.30X at 128 bits, so the two runs are comparable.
 
 | section | baseline 256 | fused 256 | baseline 128 | fused 128 |
 | :--- | ---: | ---: | ---: | ---: |
@@ -997,8 +997,9 @@ existing shape.
 
 **A finding the predictions do not cover.** `INTERVAL DAY TO SECOND CAST(dt AS BIGINT)` at 128
 bits is 130 ms (stdev 3, 0.60X) with no nulls and 183 ms (stdev 2, 0.50X) with one row in ten
-null, against the row path's 82 ms (stdev 6) and 83 ms (stdev 2); at 256 bits the same section is 5.30X and 6.10X. The
-2.4 day-time division's guarded exact form, fast at four long lanes, runs 1.6 to 2.2 times the row
+null, against the row path's 82 ms (stdev 6) and 83 ms (stdev 2); at 256 bits the same section is
+5.30X and 6.10X. The 2.4 day-time division's guarded exact form, fast at four long lanes, runs
+1.6 to 2.2 times the row
 engine's time at two long lanes. Prediction 2 reads 256 bits only and prediction 3 does not name
 this section, so no prediction claims it; it is a slow path stated for the row's record and for a
 later row.
