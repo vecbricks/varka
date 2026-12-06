@@ -156,43 +156,46 @@ class VarkaEmitterContractSuite extends VarkaEmitterTestBase {
     "7=(cmp:GE 1 2)",
     "8=(isNotNull 1)",
     "9=(and 7 8)",
-    "10=(and 6 9)",
-    "11=(addDays 1 2)",
-    "12=(subDays 1 2)",
-    "13=(greatest 11 12)",
-    "14=(year 1)",
-    "15=(month 1)",
+    "10=(cmp:LE 1 2)",
+    "11=(isNull 10)",
+    "12=(and 9 11)",
+    "13=(and 6 12)",
+    "14=(addDays 1 2)",
+    "15=(subDays 1 2)",
     "16=(greatest 14 15)",
-    "17=(dayOfMonth 1)",
-    "18=(quarter 1)",
-    "19=(lastDay 1)",
-    "20=(truncDate:YEAR 1)",
-    "21=(least 19 20)",
-    "22=(least 18 21)",
-    "23=(greatest 17 22)",
-    "24=(least 16 23)",
-    "25=(dayOfYear 1)",
-    "26=(thursdayOf 1)",
-    "27=(weekOfYear 26)",
-    "28=(greatest 25 27)",
-    "29=(greatest 24 28)",
-    "30=(dayOfWeek 1)",
-    "31=(dateDiff 29 30)",
-    "32=(weekDay 1)",
-    "33=(dayOfWeekIso 1)",
-    "34=(least 32 33)",
-    "35=(nextDay 1 2)",
-    "36=(addMonths 1 2)",
-    "37=(truncDateDynamic 1 1)",
-    "38=(makeDate:NULL 1 2 2)",
-    "39=(makeDate:ANSI 1 2 2)",
-    "40=(least 38 39)",
-    "41=(least 37 40)",
-    "42=(least 36 41)",
-    "43=(least 35 42)",
-    "44=(least 34 43)",
-    "45=(least 31 44)",
-    "46=(if 10 13 45)").mkString("\n")
+    "17=(year 1)",
+    "18=(month 1)",
+    "19=(greatest 17 18)",
+    "20=(dayOfMonth 1)",
+    "21=(quarter 1)",
+    "22=(lastDay 1)",
+    "23=(truncDate:YEAR 1)",
+    "24=(least 22 23)",
+    "25=(least 21 24)",
+    "26=(greatest 20 25)",
+    "27=(least 19 26)",
+    "28=(dayOfYear 1)",
+    "29=(thursdayOf 1)",
+    "30=(weekOfYear 29)",
+    "31=(greatest 28 30)",
+    "32=(greatest 27 31)",
+    "33=(dayOfWeek 1)",
+    "34=(dateDiff 32 33)",
+    "35=(weekDay 1)",
+    "36=(dayOfWeekIso 1)",
+    "37=(least 35 36)",
+    "38=(nextDay 1 2)",
+    "39=(addMonths 1 2)",
+    "40=(truncDateDynamic 1 1)",
+    "41=(makeDate:NULL 1 2 2)",
+    "42=(makeDate:ANSI 1 2 2)",
+    "43=(least 41 42)",
+    "44=(least 40 43)",
+    "45=(least 39 44)",
+    "46=(least 38 45)",
+    "47=(least 37 46)",
+    "48=(least 34 47)",
+    "49=(if 13 16 48)").mkString("\n")
 
   /** The class's own LineNumberTable key, parsed back into line -> rendered IR node. */
   private def lineKey(bytes: Array[Byte]): Map[Int, String] = {
@@ -216,7 +219,7 @@ class VarkaEmitterContractSuite extends VarkaEmitterTestBase {
   test("the shallow rendering of every node type is pinned, like the shape hash") {
     // The line map travels inside the class bytes and is read back by tooling with no live
     // session, so its rendering is a contract, not an implementation detail - and not
-    // Record.toString, whose format no JDK promises. One key using all 24 node types (and
+    // Record.toString, whose format no JDK promises. One key using every node type (and
     // three CompareOps), so a change to any rendering, to the operand order, or to the
     // topological schedule fails here. If it does: make sure the change is intended, then
     // update the literal and say so in the task plan - the same rule as the pinned shape
@@ -224,7 +227,8 @@ class VarkaEmitterContractSuite extends VarkaEmitterTestBase {
     // re-pinned it (VARKA-26.md); VARKA-33 added NextDay, VARKA-40 added AddMonths, VARKA-36
     // added LastDay, VARKA-34 added DayOfYear and VARKA-61 added TruncDateDynamic, each
     // re-pinning it again (VARKA-33.md, VARKA-40.md, VARKA-36.md, VARKA-34.md,
-    // VARKA-61.md). Re-pinned from the failing
+    // VARKA-61.md). VARKA-726 added IsNull and re-pinned it (`m8/PLAN.md` row 726). Re-pinned
+    // from the failing
     // assertion's own output, never carried over from one side of a merge: a line map that is
     // right for one node set is wrong for the union of two.
     val col = new ColumnRef(0)
@@ -233,7 +237,9 @@ class VarkaEmitterContractSuite extends VarkaEmitterTestBase {
       new Or(
         new Compare(CompareOp.LT, col, lit),
         new Not(new Compare(CompareOp.EQ, col, lit))),
-      new And(new Compare(CompareOp.GE, col, lit), new IsNotNull(col)))
+      new And(
+        new And(new Compare(CompareOp.GE, col, lit), new IsNotNull(col)),
+        new IsNull(new Compare(CompareOp.LE, col, lit))))
     val chrono = new Greatest(
       new Least(
         new Greatest(new Year(col), new Month(col)),

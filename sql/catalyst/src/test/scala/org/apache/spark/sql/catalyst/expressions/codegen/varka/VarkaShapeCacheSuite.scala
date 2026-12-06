@@ -488,7 +488,8 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
     // NextDay, VARKA-40 added AddMonths, VARKA-36 added LastDay, VARKA-34 added DayOfYear and
     // VARKA-35 added TruncDate and VARKA-61 added TruncDateDynamic, each re-pinning it again
     // (VARKA-33.md, VARKA-40.md, VARKA-36.md, VARKA-34.md, VARKA-35.md,
-    // VARKA-61.md). This value is re-pinned from the
+    // VARKA-61.md). VARKA-726 added IsNull and re-pinned it (`m8/PLAN.md` row 726). This value
+    // is re-pinned from the
     // failing assertion's own output on every such change - never carried over from either
     // side of a merge, since a hash that is right for one node set is wrong for the union of
     // two.
@@ -497,7 +498,9 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
       new Or(
         new Compare(CompareOp.LT, columnRef, literal),
         new Not(new Compare(CompareOp.EQ, columnRef, literal))),
-      new And(new Compare(CompareOp.GE, columnRef, literal), new IsNotNull(columnRef)))
+      new And(
+        new And(new Compare(CompareOp.GE, columnRef, literal), new IsNotNull(columnRef)),
+        new IsNull(new Compare(CompareOp.LE, columnRef, literal))))
     val chrono = new Greatest(
       new Least(
         new Greatest(new Year(columnRef), new Month(columnRef)),
@@ -515,7 +518,7 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
               new Least(new TruncDateDynamic(columnRef, columnRef),
                 new Least(new MakeDate(columnRef, literal, literal, false),
                   new MakeDate(columnRef, literal, literal, true))))))))
-    assert(VarkaShapeCache.shapeHash(keyOf(everyNode)) === "1661b1b146818e6a")
+    assert(VarkaShapeCache.shapeHash(keyOf(everyNode)) === "da94043e12abee97")
   }
 
   test("side-table identities are recorded truncated, so one entry cannot grow unbounded") {

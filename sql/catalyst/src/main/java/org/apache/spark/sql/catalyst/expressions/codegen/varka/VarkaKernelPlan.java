@@ -668,23 +668,21 @@ public final class VarkaKernelPlan {
   }
 
   /**
-   * Whether {@code n} tests a column, bare or through a chain of widenings. A narrow widening in
-   * the chain is not checked here: the caller's walk visits it as a node of its own.
+   * Whether the null test {@code n} tests a column, bare or through a chain of widenings. A
+   * narrow widening in the chain is not checked here: the caller's walk visits it as a node of
+   * its own. Both null tests take this form over a column and read its word alone.
    */
-  private static boolean readsColumnWord(VarkaVectorIR.IsNotNull n) {
-    return VarkaVectorIR.unwidened(n.child()) instanceof VarkaVectorIR.ColumnRef;
-  }
-
-  /** {@link #readsColumnWord(VarkaVectorIR.IsNotNull)} for the other null test. */
-  private static boolean readsColumnWord(VarkaVectorIR.IsNull n) {
-    return VarkaVectorIR.unwidened(n.child()) instanceof VarkaVectorIR.ColumnRef;
+  private static boolean readsColumnWord(VarkaVectorIR n) {
+    VarkaVectorIR child = n instanceof VarkaVectorIR.IsNotNull known ? known.child()
+        : ((VarkaVectorIR.IsNull) n).child();
+    return VarkaVectorIR.unwidened(child) instanceof VarkaVectorIR.ColumnRef;
   }
 
   /**
    * Whether every narrow node of {@code root} is a column, read as a value or for its validity
    * word alone, and the root itself is not narrow: the narrow nodes a double kernel lowers, a
    * value through the long kernel's narrow load and a null test through the word, a bit per row
-   * at every lane. The test is {@code IS NOT NULL} of a narrow column, as the optimizer infers
+   * at every lane. The test is a null test of a narrow column, as the optimizer infers
    * it on a cast's source: the column bare or under widenings, and nothing narrow below the test
    * but that column.
    */

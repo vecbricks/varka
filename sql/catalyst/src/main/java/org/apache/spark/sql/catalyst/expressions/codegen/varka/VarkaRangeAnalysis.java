@@ -467,7 +467,8 @@ public final class VarkaRangeAnalysis {
    * once after it - and its status declines the batch, so the bound costs no pass of its own over
    * the column and no read of its validity.
    *
-   * <p>Two uses are left bare. An {@link IsNotNull}'s column, whose validity is all it reads and
+   * <p>Two uses are left bare. A null test's ({@link IsNotNull} or {@link IsNull}) column, whose
+   * validity is all it reads and
    * which must stay a column ({@code Analysis}); over a condition it is guarded as any condition
    * is, since whether a conjunction or a disjunction is known depends on its operands' values.
    * And a column in a restricted operand position ({@link VarkaOperandPosition}), none of which

@@ -325,7 +325,7 @@ final class Analysis {
   /**
    * Whether the subtree holds a node with a known output from a null input: the null-skipping
    * values (IfElse, Greatest, Least) and the conditions that can be known over a null (And, Or,
-   * IsNotNull, CondIf, BoolNullSafeEq, NullSafeEqual). The all-null shortcut reads it.
+   * IsNotNull, IsNull, CondIf, BoolNullSafeEq, NullSafeEqual). The all-null shortcut reads it.
    */
   final Map<VarkaVectorIR, Boolean> skipping = new HashMap<>();
   /**
@@ -468,7 +468,7 @@ final class Analysis {
   /**
    * Whether the kernel has no dense body: {@link #nullsFromValidInputs}, {@link
    * #guardUnderNullTest}, or a calendar prefix {@link #materialized} for a date some calendar node
-   * under an {@link IsNotNull} over a condition reads. A dense body does not lower that condition,
+   * under a null test over a condition reads. A dense body does not lower that condition,
    * so a group that reaches the date only there would never store the prefix a later group loads.
    * Read at emission, since the materialized prefixes are planned per grouping.
    */

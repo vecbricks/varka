@@ -529,9 +529,15 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       // A condition's store is a mask call, and a null test over a column reads its column's
       // validity, never its values, so neither pays a lane call there.
       val store = if (root.isInstanceOf[Cond] || root.isInstanceOf[BoolOutput]) 0 else 1
-      // A boolean column reads its data word as bits, not as a vector load.
-      val loads = if (root.isInstanceOf[IsNotNull] ||
-        (root.isInstanceOf[IsNull] && !root.asInstanceOf[IsNull].overCondition())) 0
+      // A null test over a column reads the validity word rather than the values; over a
+      // condition it lowers the condition and pays its loads. A boolean column reads its data
+      // word as bits, not as a vector load.
+      val onColumnWord = root match {
+        case n: IsNotNull => !n.overCondition()
+        case n: IsNull => !n.overCondition()
+        case _ => false
+      }
+      val loads = if (onColumnWord) 0
         else inputs - all.collect { case b: BoolColumn => b.ordinal }.size
       // The decimal store's two interleaves are built once a body, in its prologue, and are paid
       // as a leaf's load is, by no weight: per part an iota (zero, addIndex), the second part's

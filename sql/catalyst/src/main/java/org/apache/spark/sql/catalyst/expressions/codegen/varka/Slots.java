@@ -1386,10 +1386,11 @@ final class Slots {
    * word, always - it stores it unconditionally and its guard reads it - and so, by propagation,
    * its three inputs';</li> <li>{@code Greatest}/{@code Least}, emitted at all: both operands'
    * words, for the value;</li> <li>{@code HashStep}, emitted at all: its word's, for the null
-   * skip's blend;</li> <li>every {@code Compare} and {@code NullSafeEqual}, and every
-   * {@code IsNotNull} over a column, reached, whether under an {@code IfElse} or a {@code Cond}
+   * skip's blend;</li> <li>every {@code Compare} and {@code NullSafeEqual}, and every null test
+   * ({@code IsNotNull} or {@code IsNull}) over a column, reached, whether under an
+   * {@code IfElse} or a {@code Cond}
    * root: its operands' words,
-   * for the known-true/false pair (an {@code IsNotNull} over a condition reads the condition's
+   * for the known-true/false pair (a null test over a condition reads the condition's
    * pair, whose own arm demands its words).</li> </ul> Propagation: a demanded own word demands
    * what its arm loads - both operands for the AND family and the picks, the two branches for
    * {@code IfElse} (its condition's leaves are demanded by the walk already), the three inputs
@@ -1472,9 +1473,11 @@ final class Slots {
    * is computed in place, where a slot would cost a {@code dup} and a store nothing reads. Once per
    * output root the body serves, and once per edge from a node it emits: a node is emitted once,
    * into its slot when it has one, so each of its edges is followed once. Three kinds of edge
-   * are not followed. An {@link IsNotNull} reads its column's validity word and never its vector
+   * are not followed. A null test ({@link IsNotNull} or {@link IsNull}) reads its column's
+   * validity word and never its vector
    * ({@code VarkaVectorWalk}'s condition lowering), and over a condition in a dense body it is
-   * constant true and does not lower the condition at all. And by the rule
+   * constant (true for IS NOT NULL, false for IS NULL) and does not lower the condition at all.
+   * And by the rule
    * {@code VarkaChronoLowering.emitChronoPrefixOnce} emits by, only the first calendar node of a
    * prefix fragment visits the date, since the others find the prefix in the fragment's locals,
    * and none visits a date whose materialized prefix the body loads, unless
@@ -1610,8 +1613,8 @@ final class Slots {
   /**
    * The nodes a body of {@code group} emits: its outputs' subtrees, except that the date of a
    * calendar node whose materialized prefix the group loads is entered only when {@code visits}
-   * says the lowering visits it, and that a dense body does not enter the condition under an
-   * {@link IsNotNull}, which it answers constant true. Only the skipped position is skipped, and
+   * says the lowering visits it, and that a dense body does not enter the condition under a
+   * null test, which it answers constant. Only the skipped position is skipped, and
    * another path into the same node still reaches it, as the emission does.
    *
    * <p>This owns which nodes the body emits; how often it visits each is {@link #bodyUses}'
