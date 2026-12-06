@@ -243,6 +243,11 @@ final class VarkaSmtNodes {
         Outcome c = child.apply(n.child());
         yield new Outcome(c.decline(), new Flag(true), c.valid());
       }
+      // The complement: true exactly where the child is unknown (or a value child is null).
+      case IsNull n -> {
+        Outcome c = child.apply(n.child());
+        yield new Outcome(c.decline(), new Flag(true), not(c.valid()));
+      }
       case Not n -> {
         Outcome c = child.apply(n.child());
         yield new Outcome(c.decline(), c.valid(), not(c.data()));

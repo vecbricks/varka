@@ -216,6 +216,7 @@ public final class VarkaCanonicalIr {
       case "not" -> new Not(cond());
       case "cross" -> new CrossLane(cond(), lane(parts));
       case "isNotNull" -> new IsNotNull(node());
+      case "isNull" -> new IsNull(node());
       case "inRanges" -> new InRanges(node(), ranges(next()));
       case "if" -> new IfElse(cond(), node(), node());
       case "condValue" -> {

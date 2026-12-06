@@ -52,6 +52,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LastDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
@@ -466,7 +467,8 @@ public final class VarkaRangeAnalysis {
    * once after it - and its status declines the batch, so the bound costs no pass of its own over
    * the column and no read of its validity.
    *
-   * <p>Two uses are left bare. An {@link IsNotNull}'s column, whose validity is all it reads and
+   * <p>Two uses are left bare. A null test's ({@link IsNotNull} or {@link IsNull}) column, whose
+   * validity is all it reads and
    * which must stay a column ({@code Analysis}); over a condition it is guarded as any condition
    * is, since whether a conjunction or a disjunction is known depends on its operands' values.
    * And a column in a restricted operand position ({@link VarkaOperandPosition}), none of which
@@ -504,6 +506,10 @@ public final class VarkaRangeAnalysis {
         rebuilt = c;
       }
     } else if (node instanceof IsNotNull n && !(n.child() instanceof Cond)) {
+      rebuilt = node;
+    } else if (node instanceof IsNull n && !(n.child() instanceof Cond)) {
+      // Its column's validity word is all it reads too; over a condition it is guarded as any
+      // condition is.
       rebuilt = node;
     } else {
       VarkaVectorIR[] children = VarkaVectorIR.childrenOf(node);

@@ -66,6 +66,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LastDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
@@ -3282,6 +3283,47 @@ final class VarkaVectorWalk {
           loadWord(cb, s, ref);
           cb.loadConstant(-1L);
           cb.lxor();
+          cb.lstore(s.kf.get(node));
+        }
+      }
+      case IsNull n when !dense && n.overCondition() -> {
+        Cond c = (Cond) n.child();
+        // Over a condition: unknown where it is neither known true nor known false.
+        // kF = kT(c) | kF(c), kT = ~kF - total, as IsNotNull's condition form with its two
+        // halves swapped. A dense body takes the arm below: no lane is unknown there.
+        emitCond(cb, c, false, analysis, s, computed);
+        line(cb, analysis, node);
+        emitOr(cb, s.kt.get(c), s.kf.get(c));
+        cb.lstore(s.kf.get(node));
+        emitNot(cb, s.kf.get(node));
+        cb.lstore(s.kt.get(node));
+      }
+      case IsNull n -> {
+        if (n.child() instanceof DecimalColumn || n.child() instanceof DecimalWord) {
+          // The decimal leaf's load and slot check, as IsNotNull's above (VARKA-347).
+          emitValue(cb, n.child(), dense, analysis, s, computed);
+          cb.pop();
+        }
+        line(cb, analysis, node);
+        if (dense) {
+          // The dense body ran because every referenced input is null-free and no node makes
+          // a null of valid inputs, so IS NULL is constant false, over a column or a
+          // condition alike.
+          cb.aload(s.species(analysis.laneOf(node)));
+          cb.loadConstant(0L);
+          emitFromLong(cb, analysis.laneOf(node), analysis);
+          cb.astore(s.condMask.get(node));
+        } else {
+          // kT = ~word(child); kF = word(child) - total, IsNotNull's column form with its two
+          // masks swapped. The ~ inverts a word's undefined bits above `lanes`; every consumer
+          // truncates, as the comment on IsNotNull's arm records.
+          int ref = n.child() instanceof BoolColumn b ? s.word[b.ordinal()]
+              : s.wordRef.get(n.child());
+          loadWord(cb, s, ref);
+          cb.loadConstant(-1L);
+          cb.lxor();
+          cb.lstore(s.kt.get(node));
+          loadWord(cb, s, ref);
           cb.lstore(s.kf.get(node));
         }
       }

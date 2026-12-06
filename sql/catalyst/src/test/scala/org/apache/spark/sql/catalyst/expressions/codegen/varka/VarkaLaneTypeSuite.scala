@@ -79,6 +79,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     new Or(new IsNotNull(intCol), new IsNotNull(intCol)),
     new Not(new IsNotNull(intCol)),
     new IsNotNull(intCol),
+    new IsNull(intCol),
     new IfElse(new IsNotNull(intCol), intCol, intLit),
     new Greatest(intCol, intLit),
     new Least(intCol, intLit),
@@ -103,7 +104,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
   private val derivesItsLane: Set[Class[_]] = Set(
     classOf[IntArith], classOf[IntNeg], classOf[Greatest], classOf[Least], classOf[IfElse],
     classOf[Compare], classOf[NullSafeEqual], classOf[And], classOf[Or], classOf[Not],
-    classOf[IsNotNull], classOf[BoolCompare], classOf[CondIf], classOf[BoolNullSafeEq],
+    classOf[IsNotNull], classOf[IsNull], classOf[BoolCompare], classOf[CondIf],
+    classOf[BoolNullSafeEq],
     classOf[ConstDivide], classOf[GuardedRange], classOf[BitOp], classOf[BitCount],
     classOf[CondValue], classOf[BoolOutput],
     // A hash step's lane is its primitive's, and a floating value's bits are at its width.
@@ -486,6 +488,7 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
         case "Or" => new Or(new IsNotNull(c), new IsNotNull(c1))
         case "Not" => new Not(new IsNotNull(c))
         case "IsNotNull" => new IsNotNull(c)
+        case "IsNull" => new IsNull(c)
         case "IfElse" => new IfElse(new IsNotNull(c), c, c1)
         case "GuardedDay" => new GuardedDay(c)
         case "GuardedRange" => new GuardedRange(c, -10, 10)
@@ -623,7 +626,8 @@ class VarkaLaneTypeSuite extends SparkFunSuite with VarkaTestWatchdog {
     // The subset VARKA-85.md 3.1 names, and nothing else: a calendar node at the long lane
     // is refused by its constructor, which is why it never reaches the emitter.
     assert(atLong === Set("ColumnRef", "LiteralSlot", "IntArith", "IntNeg", "Greatest", "Least",
-      "Compare", "NullSafeEqual", "And", "Or", "Not", "IsNotNull", "IfElse", "ConstDivide",
+      "Compare", "NullSafeEqual", "And", "Or", "Not", "IsNotNull", "IsNull", "IfElse",
+      "ConstDivide",
       "BoolColumn", "CondConst", "BoolCompare", "CondIf", "BoolNullSafeEq", "CondValue",
       "BoolOutput", "GuardedRange", "NarrowLane", "WidenLane", "BitOp", "BitCount",
       "DecimalColumn", "DecimalWord", "NullValue", "WidenDecimal", "InterleaveDecimal",

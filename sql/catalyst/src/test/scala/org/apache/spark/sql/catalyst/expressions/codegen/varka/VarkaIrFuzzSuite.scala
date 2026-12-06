@@ -1272,6 +1272,10 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     // test after it asserts its reach.
     // The reinterpretation (VARKA-345) is a floating node too, built by the fdlibm ports alone;
     // `VarkaMathPortSuite` holds it and the port it serves to the reference and to StrictMath.
+    // The unknownness node (VARKA-726) is the null-safe equality's case again: a production
+    // moves every seeded shape after it and the cost corpus, so it is covered by the coverage
+    // rows' composition and by `VarkaCoverageHarnessSuite`, and the production waits for the
+    // refit.
     // The two-operand math call (VARKA-358) is drawn by no sequence: the floating arithmetic
     // sequences draw MathUnary's SQRT and the FMA alone, and the per-lane calls' productions,
     // which need the open NaN of two NaN operands in the fuzzer's compare, are left for a later
@@ -1285,7 +1289,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       "MathBinary" - "MathFinish" -
       "WideMul" - "WordConst" - // their own long draws (VARKA-360)
       "ScaleDown" - // the scale-down's own draw (VARKA-363)
-      "PairMul" // in the wide products' draw (VARKA-362a)
+      "PairMul" - // in the wide products' draw (VARKA-362a)
+      "IsNull" // the null test's own suite, a production with the next refit (VARKA-726)
     assert(missing.isEmpty,
       s"the generator never built: ${missing.toSeq.sorted.mkString(", ")} - add an arm, or " +
         "state here why the node type is deliberately out of the fuzzer's reach")
@@ -1305,7 +1310,8 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     "NullValue", "InterleaveDecimal",
     "WideMul", "WordConst", // the wide products' own draw (VARKA-360)
     "ScaleDown", // the scale-down's own draw (VARKA-363)
-    "PairMul") // in the wide products' draw (VARKA-362a)
+    "PairMul", // in the wide products' draw (VARKA-362a)
+    "IsNull") // VARKA-726: the null test's own suite, a production with the next refit
 
   test("the long-lane generator reaches every node type that admits 64-bit lanes") {
     // The same assertion for the second corpus, against the set the IR itself defines: a node

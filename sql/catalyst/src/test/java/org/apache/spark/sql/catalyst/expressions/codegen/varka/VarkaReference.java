@@ -513,6 +513,11 @@ public final class VarkaReference {
       case IsNotNull n -> n.child() instanceof Cond c
           ? Truth.of(cond(c, row, isNull, lits) != Truth.UNKNOWN)
           : Truth.of(value(n.child(), row, isNull, lits).isPresent());
+      // Its complement over a condition: true exactly where the condition is unknown. A value
+      // child's null test is the same statement over its validity.
+      case IsNull n -> n.child() instanceof Cond c
+          ? Truth.of(cond(c, row, isNull, lits) == Truth.UNKNOWN)
+          : Truth.of(value(n.child(), row, isNull, lits).isEmpty());
     };
   }
 
@@ -1093,6 +1098,9 @@ public final class VarkaReference {
       case IsNotNull n -> n.child() instanceof Cond c
           ? Truth.of(longCond(c, row, isNull, lits) != Truth.UNKNOWN)
           : Truth.of(longValue(n.child(), row, isNull, lits).isPresent());
+      case IsNull n -> n.child() instanceof Cond c
+          ? Truth.of(longCond(c, row, isNull, lits) == Truth.UNKNOWN)
+          : Truth.of(longValue(n.child(), row, isNull, lits).isEmpty());
       case InRanges n -> throw new IllegalArgumentException(
           "a range set is on the int lane only: " + n);
     };

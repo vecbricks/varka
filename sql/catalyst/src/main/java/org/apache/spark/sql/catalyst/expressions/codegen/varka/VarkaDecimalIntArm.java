@@ -29,6 +29,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Com
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NullSafeEqual;
@@ -95,6 +96,7 @@ final class VarkaDecimalIntArm {
       case Compare c -> narrowable(c.left()) && narrowable(c.right());
       case NullSafeEqual e -> narrowable(e.left()) && narrowable(e.right());
       case IsNotNull n -> narrowable(n.child());
+      case IsNull n -> narrowable(n.child());
       // A range set, a boolean column or constant and the boolean value nodes read no decimal
       // leaf the arm narrows, and a lane crossing is a tree of two lanes.
       case VarkaVectorIR.CrossLane _, VarkaVectorIR.InRanges _, VarkaVectorIR.BoolColumn _,
