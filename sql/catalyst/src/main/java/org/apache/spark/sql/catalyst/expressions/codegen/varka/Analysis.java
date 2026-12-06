@@ -1950,9 +1950,11 @@ final class Analysis {
     VarkaVectorIR column = VarkaVectorIR.unwidened(child);
     if (!(column instanceof ColumnRef) && !(child instanceof DecimalColumn)
         && !(child instanceof DecimalWord) && !(child instanceof Cond)) {
-      throw VarkaErrors.illegalArgument(node.getClass().getSimpleName()
-          + " child must be a ColumnRef, a widened one, "
-          + "a DecimalColumn, a DecimalWord or a Cond, got " + child);
+      String message = node instanceof IsNull
+          ? "IsNull child must be a "
+          : "IsNotNull child must be a ";
+      throw VarkaErrors.illegalArgument(message
+          + "ColumnRef, a widened one, a DecimalColumn, a DecimalWord or a Cond, got " + child);
     }
     if (lane == Lane.LONG) {
       // Every narrow node of the chain is read for the word alone: the column, and a
