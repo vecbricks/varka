@@ -289,12 +289,12 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | Type | Lanes | Entries | Fused | In part | Left, by need | Declined | Coverage rows |
 | :--- | :--- | ---: | ---: | ---: | :--- | ---: | :--- |
 | `BooleanType` (`bool`) | bitmap | 41 | 31 | 3 | plumbing 4, semantics 3 | 0 | 44 |
-| `ByteType` (`byte`) | BYTE, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 63 |
-| `ShortType` (`short`) | SHORT, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 61 |
-| `IntegerType` (`int`) | INT | 94 | 69 | 3 | plumbing 4, semantics 18 | 0 | 142 |
-| `LongType` (`bigint`) | LONG | 89 | 64 | 3 | plumbing 5, semantics 17 | 0 | 112 |
-| `FloatType` (`float`) | FLOAT | 68 | 38 | 2 | plumbing 5, semantics 23 | 0 | 66 |
-| `DoubleType` (`double`) | DOUBLE | 104 | 73 | 2 | plumbing 4, semantics 24, ulp 1 | 0 | 115 |
+| `ByteType` (`byte`) | BYTE, INT | 77 | 54 | 3 | plumbing 4, semantics 16 | 0 | 63 |
+| `ShortType` (`short`) | SHORT, INT | 77 | 54 | 3 | plumbing 4, semantics 16 | 0 | 61 |
+| `IntegerType` (`int`) | INT | 92 | 69 | 3 | plumbing 4, semantics 16 | 0 | 142 |
+| `LongType` (`bigint`) | LONG | 87 | 64 | 3 | plumbing 5, semantics 15 | 0 | 112 |
+| `FloatType` (`float`) | FLOAT | 68 | 38 | 3 | plumbing 5, semantics 22 | 0 | 67 |
+| `DoubleType` (`double`) | DOUBLE | 104 | 73 | 3 | plumbing 4, semantics 23, ulp 1 | 0 | 116 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 150: 103 to precision 18, 47 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 52 | 0 | plumbing 1, semantics 1 | 0 | 81 |
@@ -344,8 +344,8 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `short` | fused | fused | = | fused | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused |
-| `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
-| `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
+| `float` | fused | declined | declined | declined | declined | = | fused | 2 of 5 |  |  |  |  |  |
+| `double` | fused | declined | declined | declined | declined | fused | = | 2 of 5 |  |  |  |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 7 of 20 |  |  |  | declined | declined |
 | `date` | declined | declined | declined | declined | declined | declined | declined | declined | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
@@ -359,6 +359,8 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 * `short` to `dec` (scale up), 2 of 5 forms; declined: SMALLINT to DECIMAL precision 19 to 38
 * `int` to `dec` (scale up), 2 of 5 forms; declined: INT to DECIMAL precision 19 to 38
 * `bigint` to `dec` (scale up), 4 of 5 forms; declined: BIGINT to DECIMAL precision 19 to 38
+* `float` to `dec` (shortest digits), 2 of 5 forms; declined: FLOAT to DECIMAL precision 19 to 38
+* `double` to `dec` (shortest digits), 2 of 5 forms; declined: DOUBLE to DECIMAL precision 19 to 38
 * `dec` to `bool` (test), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
 * `dec` to `byte` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to TINYINT
 * `dec` to `short` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to SMALLINT
@@ -383,8 +385,8 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `short` | fused | fused | = | fused | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused |
-| `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
-| `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
+| `float` | fused | declined | declined | declined | declined | = | fused | 2 of 5 |  |  |  |  |  |
+| `double` | fused | declined | declined | declined | declined | fused | = | 2 of 5 |  |  |  |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 7 of 20 |  |  |  | declined | declined |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
@@ -398,6 +400,8 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 * `short` to `dec` (scale up), 2 of 5 forms; declined: SMALLINT to DECIMAL precision 19 to 38
 * `int` to `dec` (scale up), 2 of 5 forms; declined: INT to DECIMAL precision 19 to 38
 * `bigint` to `dec` (scale up), 4 of 5 forms; declined: BIGINT to DECIMAL precision 19 to 38
+* `float` to `dec` (shortest digits), 2 of 5 forms; declined: FLOAT to DECIMAL precision 19 to 38
+* `double` to `dec` (shortest digits), 2 of 5 forms; declined: DOUBLE to DECIMAL precision 19 to 38
 * `dec` to `bool` (test), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
 * `dec` to `byte` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to TINYINT
 * `dec` to `short` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to SMALLINT
@@ -422,8 +426,8 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `short` | fused | fused | = | fused | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused |
-| `float` | fused | declined | declined | declined | declined | = | fused | declined |  |  |  |  |  |
-| `double` | fused | declined | declined | declined | declined | fused | = | declined |  |  |  |  |  |
+| `float` | fused | declined | declined | declined | declined | = | fused | 2 of 5 |  |  |  |  |  |
+| `double` | fused | declined | declined | declined | declined | fused | = | 2 of 5 |  |  |  |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 7 of 20 |  |  |  | declined | declined |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
@@ -437,6 +441,8 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 * `short` to `dec` (scale up), 2 of 5 forms; declined: SMALLINT to DECIMAL precision 19 to 38
 * `int` to `dec` (scale up), 2 of 5 forms; declined: INT to DECIMAL precision 19 to 38
 * `bigint` to `dec` (scale up), 4 of 5 forms; declined: BIGINT to DECIMAL precision 19 to 38
+* `float` to `dec` (shortest digits), 2 of 5 forms; declined: FLOAT to DECIMAL precision 19 to 38
+* `double` to `dec` (shortest digits), 2 of 5 forms; declined: DOUBLE to DECIMAL precision 19 to 38
 * `dec` to `bool` (test), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to BOOLEAN
 * `dec` to `byte` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to TINYINT
 * `dec` to `short` (truncation), 2 of 5 forms; declined: DECIMAL precision 19 to 38 to SMALLINT
@@ -1527,6 +1533,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `round(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_UP: 2.675 gives 2.68, as the shortest decimal does | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
 | `bround(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_EVEN of the shortest decimal | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
 | `truncate(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | DOWN of the shortest decimal | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
+| `CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)` | `decimalCast` | `isnan(x) OR abs(x) < 1.0E8D OR abs(x) > 1.7976931348623157E308D` | the shortest decimal's HALF_UP integer at scale 2 as the unscaled value, behind the operand's nulling guard, which answers NaN and the infinities null in every mode, and the precision check, which nulls an overflow under the legacy mode and TRY and declines it under ANSI | not emitted: a decimal cast on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal load, the division's sign and the guards would run the Vector API's Java fallback |
+| `CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)` | `decimalCast` | `isnan(f) OR abs(f) < 1.0E8D OR abs(f) > 1.7976931348623157E308D` | the float widened first, as Spark's (double) f is | not emitted: a decimal cast on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal load, the division's sign and the guards would run the Vector API's Java fallback |
 
 #### Floating casts to BOOLEAN
 
@@ -1832,10 +1840,10 @@ operands (a row counts once for each type it reads):
 | `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 159 | 1 | 50 | 70 | 0 | 0 | 38 |
-| `double` | 130 | 0 | 0 | 1 | 0 | 9 | 120 |
+| `dec` | 161 | 1 | 50 | 70 | 0 | 2 | 38 |
+| `double` | 131 | 0 | 0 | 1 | 0 | 10 | 120 |
 | `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
-| `float` | 67 | 0 | 0 | 0 | 0 | 0 | 67 |
+| `float` | 68 | 0 | 0 | 0 | 0 | 1 | 67 |
 | `int` | 204 | 14 | 0 | 6 | 1 | 5 | 178 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 61 | 0 | 0 | 1 | 0 | 8 | 52 |

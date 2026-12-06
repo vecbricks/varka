@@ -165,6 +165,9 @@ public final class VarkaReproductionSuite {
         // A double's rounding to a scale, the shortest decimal's (VARKA-346).
         new VarkaVectorIR.RoundToScale(VarkaVectorIR.ScaleMode.HALF_EVEN, 2,
             new ColumnRef(0, LaneType.DOUBLE), VarkaVectorIR.ScaleOut.DOUBLE),
+        // The cast's unscaled value, whose rendering carries the target's precision (VARKA-346).
+        new VarkaVectorIR.RoundToScale(VarkaVectorIR.ScaleMode.HALF_UP, 2,
+            new ColumnRef(0, LaneType.DOUBLE), VarkaVectorIR.ScaleOut.UNSCALED, 10),
         // The canonicalisation over a float sum (VARKA-337).
         VarkaVectorIR.CanonicalFloat.of(new IntArith(IntOp.ADD, Overflow.WRAP,
             new ColumnRef(0, LaneType.FLOAT), new LiteralSlot(0, LaneType.FLOAT))),

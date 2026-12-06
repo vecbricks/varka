@@ -54,7 +54,7 @@ float	int	yes	yes	yes	truncation	LEGACY saturates, NaN to 0; ANSI and TRY range-
 float	bigint	yes	yes	yes	truncation	LEGACY saturates, NaN to 0; ANSI and TRY range-check on the double against Long.MaxValue.toDouble, which is 2^63, so 2^63 passes and saturates; NaN raises or nulls	exhaustion		343	
 float	float	yes	yes	yes	identity		exhaustion		343	
 float	double	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
-float	dec	yes	yes	yes	shortest digits	Decimal(double) is the double's shortest decimal: a lanewise guard from the rounding interval and an integer arm in lanes, the exact shortest-digits path for the rest (346)	exhaustion		346,350,364	
+float	dec	yes	yes	yes	shortest digits	Decimal(double) is the double's shortest decimal: a lanewise guard from the rounding interval and an integer arm in lanes, the exact shortest-digits path for the rest (346)	exhaustion	LEGACY,ANSI,TRY	346,350,364	2 of 5
 double	bool	yes	yes	yes	test	x != 0 (a NaN is true)	sampled regions and the fuzzer	LEGACY,ANSI,TRY	343	all
 double	byte	yes	yes	yes	truncation	LEGACY saturates to int then wraps; ANSI and TRY range-check, NaN raises or nulls	sampled regions and the fuzzer		343	
 double	short	yes	yes	yes	truncation	LEGACY saturates to int then wraps; ANSI and TRY range-check, NaN raises or nulls	sampled regions and the fuzzer		343	
@@ -62,7 +62,7 @@ double	int	yes	yes	yes	truncation	LEGACY saturates, NaN to 0; ANSI and TRY range
 double	bigint	yes	yes	yes	truncation	LEGACY saturates, NaN to 0; ANSI and TRY range-check on the double against Long.MaxValue.toDouble, which is 2^63, so 2^63 passes and saturates; NaN raises or nulls	sampled regions and the fuzzer		343	
 double	float	yes	yes	yes	rounding	round to nearest even; overflow to infinity, no error	sampled regions and the fuzzer	LEGACY,ANSI,TRY	343	all
 double	double	yes	yes	yes	identity		sampled regions and the fuzzer		343	
-double	dec	yes	yes	yes	shortest digits	Decimal(double) is the double's shortest decimal: a lanewise guard from the rounding interval and an integer arm in lanes, the exact shortest-digits path for the rest (346)	sampled regions and the fuzzer		346,350,364	
+double	dec	yes	yes	yes	shortest digits	Decimal(double) is the double's shortest decimal: a lanewise guard from the rounding interval and an integer arm in lanes, the exact shortest-digits path for the rest (346)	sampled regions and the fuzzer	LEGACY,ANSI,TRY	346,350,364	2 of 5
 dec	bool	yes	yes	yes	test	x != 0 (a NaN is true)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	2 of 5
 dec	byte	yes	yes	yes	truncation	toward zero; LEGACY exact, keeping the low bits; ANSI and TRY range-check the truncated value exactly at every precision (Decimal.roundToNumeric, over a long-backed and a BigDecimal-backed value alike)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	2 of 5
 dec	short	yes	yes	yes	truncation	toward zero; LEGACY exact, keeping the low bits; ANSI and TRY range-check the truncated value exactly at every precision (Decimal.roundToNumeric, over a long-backed and a BigDecimal-backed value alike)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	2 of 5

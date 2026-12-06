@@ -135,15 +135,15 @@ VarkaCastWithAnsiOffSuite	double	-	DOUBLE	VARCHAR(10)	legacy	declined	a cast fro
 VarkaCastWithAnsiOffSuite	double	bigint	DOUBLE	BIGINT	legacy	declined	a cast from a floating type (row 343's second part)
 VarkaCastWithAnsiOffSuite	double	bool	DOUBLE	BOOLEAN	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	byte	DOUBLE	TINYINT	legacy	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(1,0)	legacy	declined	a cast from double to a decimal is row 346's
-VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(10,0)	legacy	declined	a cast from double to a decimal is row 346's
-VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(2,0)	legacy	declined	a cast from double to a decimal is row 346's
-VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(2,1)	legacy	declined	a cast from double to a decimal is row 346's
+VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(1,0)	legacy	fused	
+VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(10,0)	legacy	fused	
+VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(2,0)	legacy	fused	
+VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(2,1)	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(20,5)	legacy	declined	a decimal wider than 18 digits is row 359's
-VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(3,1)	legacy	declined	a cast from double to a decimal is row 346's
-VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(3,2)	legacy	declined	a cast from double to a decimal is row 346's
+VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(3,1)	legacy	fused	
+VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(3,2)	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(38,18)	legacy	declined	a decimal wider than 18 digits is row 359's
-VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(4,2)	legacy	declined	a cast from double to a decimal is row 346's
+VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(4,2)	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	double	DOUBLE	DOUBLE	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	float	DOUBLE	FLOAT	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	int	DOUBLE	INT	legacy	declined	a cast from a floating type (row 343's second part)
@@ -230,8 +230,8 @@ VarkaCastWithAnsiOffSuite	float	-	FLOAT	TIMESTAMP	legacy	declined	a cast from a 
 VarkaCastWithAnsiOffSuite	float	bigint	FLOAT	BIGINT	legacy	declined	a cast from a floating type (row 343's second part)
 VarkaCastWithAnsiOffSuite	float	bool	FLOAT	BOOLEAN	legacy	fused	
 VarkaCastWithAnsiOffSuite	float	byte	FLOAT	TINYINT	legacy	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOffSuite	float	dec	FLOAT	DECIMAL(10,0)	legacy	declined	a cast from float to a decimal is row 346's
-VarkaCastWithAnsiOffSuite	float	dec	FLOAT	DECIMAL(2,1)	legacy	declined	a cast from float to a decimal is row 346's
+VarkaCastWithAnsiOffSuite	float	dec	FLOAT	DECIMAL(10,0)	legacy	fused	
+VarkaCastWithAnsiOffSuite	float	dec	FLOAT	DECIMAL(2,1)	legacy	fused	
 VarkaCastWithAnsiOffSuite	float	dec	FLOAT	DECIMAL(20,5)	legacy	declined	a decimal wider than 18 digits is row 359's
 VarkaCastWithAnsiOffSuite	float	dec	FLOAT	DECIMAL(38,18)	legacy	declined	a decimal wider than 18 digits is row 359's
 VarkaCastWithAnsiOffSuite	float	double	FLOAT	DOUBLE	legacy	fused	
@@ -469,9 +469,9 @@ VarkaCastWithAnsiOnSuite	double	-	DOUBLE	VARCHAR(10)	ansi	declined	a cast from a
 VarkaCastWithAnsiOnSuite	double	bigint	DOUBLE	BIGINT	ansi	declined	a cast from a floating type (row 343's second part)
 VarkaCastWithAnsiOnSuite	double	bool	DOUBLE	BOOLEAN	ansi	fused	
 VarkaCastWithAnsiOnSuite	double	byte	DOUBLE	TINYINT	ansi	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOnSuite	double	dec	DOUBLE	DECIMAL(10,0)	ansi	declined	a cast from double to a decimal is row 346's
+VarkaCastWithAnsiOnSuite	double	dec	DOUBLE	DECIMAL(10,0)	ansi	fused	
 VarkaCastWithAnsiOnSuite	double	dec	DOUBLE	DECIMAL(20,5)	ansi	declined	a decimal wider than 18 digits is row 359's
-VarkaCastWithAnsiOnSuite	double	dec	DOUBLE	DECIMAL(3,2)	ansi	declined	a cast from double to a decimal is row 346's
+VarkaCastWithAnsiOnSuite	double	dec	DOUBLE	DECIMAL(3,2)	ansi	fused	
 VarkaCastWithAnsiOnSuite	double	dec	DOUBLE	DECIMAL(38,18)	ansi	declined	a decimal wider than 18 digits is row 359's
 VarkaCastWithAnsiOnSuite	double	double	DOUBLE	DOUBLE	ansi	fused	
 VarkaCastWithAnsiOnSuite	double	float	DOUBLE	FLOAT	ansi	fused	
@@ -518,7 +518,7 @@ VarkaCastWithAnsiOnSuite	float	-	FLOAT	TIMESTAMP	ansi	declined	a cast from a flo
 VarkaCastWithAnsiOnSuite	float	bigint	FLOAT	BIGINT	ansi	declined	a cast from a floating type (row 343's second part)
 VarkaCastWithAnsiOnSuite	float	bool	FLOAT	BOOLEAN	ansi	fused	
 VarkaCastWithAnsiOnSuite	float	byte	FLOAT	TINYINT	ansi	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOnSuite	float	dec	FLOAT	DECIMAL(10,0)	ansi	declined	a cast from float to a decimal is row 346's
+VarkaCastWithAnsiOnSuite	float	dec	FLOAT	DECIMAL(10,0)	ansi	fused	
 VarkaCastWithAnsiOnSuite	float	dec	FLOAT	DECIMAL(20,5)	ansi	declined	a decimal wider than 18 digits is row 359's
 VarkaCastWithAnsiOnSuite	float	dec	FLOAT	DECIMAL(38,18)	ansi	declined	a decimal wider than 18 digits is row 359's
 VarkaCastWithAnsiOnSuite	float	double	FLOAT	DOUBLE	ansi	fused	
@@ -732,9 +732,9 @@ VarkaTryCastSuite	double	-	DOUBLE	VARCHAR(10)	try	declined	a cast from a floatin
 VarkaTryCastSuite	double	bigint	DOUBLE	BIGINT	try	declined	a cast from a floating type (row 343's second part)
 VarkaTryCastSuite	double	bool	DOUBLE	BOOLEAN	try	fused	
 VarkaTryCastSuite	double	byte	DOUBLE	TINYINT	try	declined	a cast from a floating type (row 343's second part)
-VarkaTryCastSuite	double	dec	DOUBLE	DECIMAL(10,0)	try	declined	a cast from double to a decimal is row 346's
+VarkaTryCastSuite	double	dec	DOUBLE	DECIMAL(10,0)	try	fused	
 VarkaTryCastSuite	double	dec	DOUBLE	DECIMAL(20,5)	try	declined	a decimal wider than 18 digits is row 359's
-VarkaTryCastSuite	double	dec	DOUBLE	DECIMAL(3,2)	try	declined	a cast from double to a decimal is row 346's
+VarkaTryCastSuite	double	dec	DOUBLE	DECIMAL(3,2)	try	fused	
 VarkaTryCastSuite	double	dec	DOUBLE	DECIMAL(38,18)	try	declined	a decimal wider than 18 digits is row 359's
 VarkaTryCastSuite	double	double	DOUBLE	DOUBLE	try	fused	
 VarkaTryCastSuite	double	float	DOUBLE	FLOAT	try	fused	
@@ -782,7 +782,7 @@ VarkaTryCastSuite	float	-	FLOAT	TIMESTAMP	try	declined	a cast from a floating ty
 VarkaTryCastSuite	float	bigint	FLOAT	BIGINT	try	declined	a cast from a floating type (row 343's second part)
 VarkaTryCastSuite	float	bool	FLOAT	BOOLEAN	try	fused	
 VarkaTryCastSuite	float	byte	FLOAT	TINYINT	try	declined	a cast from a floating type (row 343's second part)
-VarkaTryCastSuite	float	dec	FLOAT	DECIMAL(10,0)	try	declined	a cast from float to a decimal is row 346's
+VarkaTryCastSuite	float	dec	FLOAT	DECIMAL(10,0)	try	fused	
 VarkaTryCastSuite	float	dec	FLOAT	DECIMAL(20,5)	try	declined	a decimal wider than 18 digits is row 359's
 VarkaTryCastSuite	float	dec	FLOAT	DECIMAL(38,18)	try	declined	a decimal wider than 18 digits is row 359's
 VarkaTryCastSuite	float	double	FLOAT	DOUBLE	try	fused	

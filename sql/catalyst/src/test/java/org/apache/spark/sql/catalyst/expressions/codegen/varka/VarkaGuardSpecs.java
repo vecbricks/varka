@@ -583,7 +583,7 @@ public final class VarkaGuardSpecs {
       boolean isLong, List<Shift> shifts) {
     if (reason == Analysis.Refusal.ROUNDING_BAND) {
       BigInteger v = values.value(((RoundToScale) node).child());
-      return v != null && VarkaScaleRoundingLowering.inBand(((RoundToScale) node).scale(),
+      return v != null && VarkaScaleRoundingLowering.inBand((RoundToScale) node,
           Math.abs(Double.longBitsToDouble(v.longValue())));
     }
     if (reason == Analysis.Refusal.REMAINDER_BAND) {

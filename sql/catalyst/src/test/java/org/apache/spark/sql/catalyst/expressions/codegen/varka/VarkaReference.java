@@ -660,6 +660,18 @@ public final class VarkaReference {
           yield c;
         }
         double v = Double.longBitsToDouble(c.getAsLong());
+        if (n.out() == VarkaVectorIR.ScaleOut.UNSCALED) {
+          // Spark's cast: changePrecision of decimal(v), HALF_UP at the scale; a lane past the
+          // target's integral digits, NaN and the infinities take the node's 10^p, which the
+          // guard over it nulls or raises on.
+          long over = VarkaScaleRoundingLowering.longPower(n.precision());
+          if (!(Math.abs(v) < VarkaScaleRoundingLowering.overflowBound(n.scale(),
+              n.precision()))) {
+            yield OptionalLong.of(over);
+          }
+          yield OptionalLong.of(java.math.BigDecimal.valueOf(v)
+              .setScale(n.scale(), java.math.RoundingMode.HALF_UP).unscaledValue().longValue());
+        }
         if (Double.isNaN(v) || Double.isInfinite(v)) {
           yield c;
         }
@@ -743,6 +755,14 @@ public final class VarkaReference {
           "a decimal pair output has no one long value: " + VarkaVectorIR.canonical(n));
       case WidenLane n -> throw new IllegalArgumentException(
           "a widening reads int rows, and is evaluated through mixedValue: " + n);
+      // A conversion between the two 64-bit lanes keeps the row at its width, as `value` reads
+      // the int lane's 32-bit pair: a long's value as a double's bits, or the reverse.
+      case ConvertLane n when n.target().bits() == Long.SIZE
+          && n.child().laneType().bits() == Long.SIZE -> {
+        var c = longValue(n.child(), row, isNull, lits);
+        yield c.isEmpty() ? c
+            : OptionalLong.of(convert(n.child().laneType(), n.target(), c.getAsLong()));
+      }
       case ConvertLane n -> throw new IllegalArgumentException(
           "a conversion is evaluated through mixedValue: " + n);
       // A double's bits are its long row, so the view at the other 64-bit lane is the row itself.

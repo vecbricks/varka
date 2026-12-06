@@ -315,6 +315,12 @@ guard and the keep blend.
 
 `FLOAT` widens first. The result is 350's `Scaled` value and 157's store.
 
+*[Outcome, 5 December 2026.]* The lowering converts by the `2^52` form
+(`bits(t + 2^52) - bits(2^52)`, exact for `0 <= t <= 2^52`) rather than 343's `D2L`, which
+corrects this section: the integral arm covers `a < 2^52`, and the band is a non-integral `a` in
+`[L_s, 10^(p - s))` and any `a` in `[2^52, 10^(p - s))`, so `[2^52, 2^53)` declines rather than
+fusing. Section 10's outcome records the built form.
+
 ### 2.5 The floating remainder
 
 Over `ax = |x|`, `ay = |y|`, with `x`'s sign bit `sx`:
@@ -668,6 +674,108 @@ the lowering's NaN carries the dividend's sign and Java's does not (`VarkaFloati
 it at the row level); and its two cases that named `x1 % 2.5D` and `pmod(f1, 2.5F)` as declined
 now check them fused.
 
+### 346c built and re-ported: the floating cast into a decimal (5 December 2026)
+
+Built on `varka-346c-decimal-cast`, cut from `varka-350a2-proofs` with 346b's stack merged, then
+re-ported onto master at `fbf09e50dbf` on `varka-346c-revive` after #1898 reworked
+`VarkaDecimalCastCompiler`. `CAST(d AS DECIMAL(p, s))` for a `DOUBLE` or `FLOAT` `d` and
+`p <= 18`, in LEGACY, ANSI and TRY, is `GuardedRange(RoundToScale(HALF_UP, s, d, UNSCALED, p),
+-(10^p - 1), 10^p - 1, mode)` under the decimal cast family, a float widened by `F2D` first:
+
+- `RoundToScale` gains the output `UNSCALED` and a `precision` component (0 for `DOUBLE`), and
+  answers on the long lane; its lowering takes 2.3's `HALF_UP` test for `n`, converts it by the
+  `2^52` form, and below `L_s` answers it; from `L_s` up an integral `a` below `2^52` answers
+  `a * 10^s`; the sign is put back by a negation; and NaN, the infinities and
+  `a >= 10^(p - s)` answer `10^p` (decision 6). Every choice is a compare of `bits(|d|)` on the
+  long lane, where a NaN's bits lie above the infinity's, so a NaN selects the overflow value
+  positively and never a computed arm.
+- The band (`ROUNDING_BAND`) is a non-integral `a` in `[L_s, 10^(p - s))` and any `a` in
+  `[2^52, 10^(p - s))` (decision 7); a target whose `L_s` is at or above `10^(p - s)` has none,
+  `DECIMAL(10, 2)` among them.
+- The re-port onto master's structure: `claimsIntoDecimal` admits a floating source,
+  `intoDecimal` builds the node behind `guardDigits`, and `floatingOperand` widens a `FLOAT`
+  first; `floatingDecline` admits the floating-to-decimal cast and names row 364 above 18
+  digits. #1898's decimal-to-floating casts and the integral and `BOOLEAN` arms are untouched.
+- The reference evaluates the node by Spark's calls (`BigDecimal.valueOf`, `setScale(s,
+  HALF_UP)`, the unscaled value, `10^p` past the bound); `VarkaGuardSpecs` predicts the band by
+  the same predicate the lowering emits; the canonical rendering carries the precision
+  (`UNSCALED10`), which `VarkaCanonicalIr` parses.
+
+**Tests.** `VarkaEmitterFloatDecimalCastSuite` (3): the node, as the compiler builds it, against
+Spark's `Cast` under LEGACY at fourteen targets from `DECIMAL(2, 1)` to `DECIMAL(18, 18)` over
+3.1's cells, each target's overflow bound, `L_s`, the powers of two below it, 400 seeded decimals
+near a tie in both signs and NaN payloads; the named vectors with their stated unscaled values;
+and the band's declines. `VarkaFloatDecimalCastQuerySuite` (5, in its own stacked pull request so that this one stays under the size cap): the compiled casts through
+`BIGINT`, comparisons and filters in the three modes against vanilla Spark, including `9.95f`
+into `DECIMAL(9, 1)` as 9.9 and the ANSI `NUMERIC_VALUE_OUT_OF_RANGE`. Two coverage rows join
+"Shortest decimal".
+
+**Tested, 5 December 2026, on the laptop (AVX-512).** `build/sbt catalyst/Test/compile
+sql/Test/compile` passes. The catalyst suites rerun green: 331 tests, the cast table 5, the
+emitter suite 3, the scale-rounding suite 4, the rounding suite 7 with its 2 opt-in
+`-Dvarka.sweep=true` tests canceled, the reproduction suite 26, and the coverage, lane-type,
+budget, cost, expression-compiler and with-children suites; no failure. The six sql/core suites
+pass, 466 tests: the floating-cast query suite 5, the round/bround/truncate query suite, the
+decimal cast query suite and the three cast-mode suites. The one suite the first run caught
+compared Spark's `NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION` with the bare name, so it now
+compares the condition's class; the rerun is green.
+
+**The pre-push gate's poisoned batch (fix round, 5 December 2026).** `pre-pr-slot.sh` failed in
+`VarkaCoverageCompositionFuzzSuite`'s "every coverage row's kernel agrees with the reference
+evaluator" at 1266 of 1270 kernels compared on a poisoned batch. The four were the two new
+coverage rows, `CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)` and
+`CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)`, at both widths: each declined all three attempts of
+its poisoned batch. Their kernel is
+`Scaled(GuardedRange(RoundToScale(HALF_UP, s, d, UNSCALED, p), -(10^p - 1), 10^p - 1, mode),
+decimal)`, a range guard over a value computed from the floating input, so a batch lies outside
+the row's domain (then `abs(x) <= 99999999.99D`, `abs(f) < 1.0E8F`) whenever any row draws an
+extreme, and, before the operand's nulling guard, a NaN or an infinity too. The int and long
+draws step towards zero at each attempt, but
+`floatingInput` drew Spark's special values at every attempt - the `banded` set of the floating
+remainder still holds NaN and the infinities - so no attempt could be compared. The fuzzer now
+detects such a guard (`floatingRangeGuards`: a `GuardedRange` whose subtree names a floating
+lane, since the guard's own lane is the long one) and `floatingInput`'s `rangeGuarded` draws
+only the zeros, 1.5 and -2.5 on the last attempt. The test's failure message also names the
+kernels no attempt compared. Rerun: 1270 of 1270 kernels on a poisoned batch, 326,390 answers
+held to Spark.
+
+**Review round, 5 December 2026.** `/code-review high` on the branch found the `UNSCALED` weight
+counting the band's second compare (`a >= 2^52`) where `emitCastBand` emits it only when the
+overflow bound is above `2^52`, so a cast into e.g. `DECIMAL(15, 1)` weighed one lane call more
+than it emits; the weight is now conditional, and `VarkaEmitterBudgetSuite`'s register holds a
+`(15, 1)` row. Its class javadoc no longer says scale 0 has no band: the `UNSCALED` answer has
+one from `2^52` to `10^p`.
+
+**The conformance suite's NaN batch (fix round, 5 December 2026).** `VarkaFloatConformanceSuite`'s
+"the cast to DECIMAL" failed in Build and the option matrix at
+`CAST(x AS DECIMAL(10, 2)) (ANSI, value) batch 4 length 7: the kernel declined the batch
+(status 32)`. The batch's live lanes hold `Float.NaN` (`0x7fc00000`, at offsets 4, 6 and 8, the
+others null); Spark answers NaN null in every mode - `Cast`'s fractional-to-decimal arm catches
+the `NumberFormatException` of `BigDecimal.valueOf` - so the check requires an answer, and this
+form declined. Cause (a): the built form left out 2.4's floating nulling guard and
+let the unscaled node map NaN and the infinities to `10^p`, so `VALUE_RANGE`'s `FAIL` under ANSI
+declined the batch instead of nulling the lane. `intoDecimal` now wraps the widened operand in
+`GuardedRange.floating(x, -Double.MAX_VALUE, Double.MAX_VALUE, Overflow.NULL)`, as 2.4
+specifies, so they are nulled before the rounding; only `|d| >= 10^(P - S)` reaches the ANSI
+digit guard. The emitter suite builds the compiler's new shape, the cast's coverage row says NaN
+and the infinities are null in every mode, and the two cast rows' domains now include them
+(`isnan(x) OR abs(x) < 10^(p - s)D OR abs(x) > Double.MAX_VALUE`, and the float row's), where
+the harness's outside partition had excluded them.
+
+**Generated files.** `dev/varka_regen_generated.sh --all` moves `coverage.json` (2 rows),
+`docs/sql-varka.md`, `casts.tsv` (float and double to `dec` now `2 of 5` forms in all three
+modes), `casts_fused.tsv`, `casts_suites.tsv`, `census.tsv` (the decimal `Cast` row's fused
+targets gain `float` and `double`), `VARKA-612-refused.txt` (54 of 611 to 56 of 613),
+`width_audit.json` and `emitted_bytes.json`. The census moves by two pairs, `DOUBLE` and `FLOAT`
+to `DECIMAL(p, s)`, each 2 of the cast matrix's 5 forms within 18 digits, the other three
+declined by the 18-digit bound.
+
+**Owed.** The proof file for the `2^52` conversion form (346p1); the in-lane null under ANSI
+(343b2); a test of the cast as a decimal output root over a floating column (row 348b's store
+merged, so it fuses; the sql/core suite reads the cast under a comparison); the sweep of the
+cast through the binary64 sampling of 3.5; the ANSI `FAIL` guard and null rows under the node.
+`VarkaFloatingBaselineBenchmark`'s `CAST(x AS DECIMAL(10, 2))` section follows the two-lane
+refusal (`NONE` under it, `WHOLE` otherwise), as row 503's sections do.
 ### 346b2, the probes and the binary16 twin, revived (5 December 2026)
 
 Revived from `varka-346b2-twins` at `8acb383f41f` as `varka-346b2-revive`, synced onto master's
@@ -731,7 +839,7 @@ and under `validityByWord=true`; the failure was not reproduced locally before t
 record does not meet row 643's done-when.
 
 *Left there.* The binary32 twin and the binary64 sampling are 346b3's, on the sweeps branch
-(11.1); 346c, 346p1, 346m and the measurement are still open.
+(11.1); 346c's merge, 346p1, 346m and the measurement are still open.
 
 ## 11. What is left, cut into parts (28 November 2026)
 
@@ -1597,7 +1705,9 @@ in both orders the cast declines at two long lanes, and the benchmark rule of st
    band test expects a kernel. One test more,
    written here: "at the two-lane refusal the cast declines and answers as Spark does", which
    sets the same key to `"true"` and checks `CAST(x AS DECIMAL(10, 2))` over the suite's double
-   column in the suite's three modes, the answers only.
+   column in the suite's three modes, the answers only. *[Outcome, 5 December 2026.]* Neither the
+   wrap nor the sixth test was added: the five written tests pass as written, and the shared
+   sessions pin the key to `false`.
 3. `VT/VarkaCanonicalIr.java`: `1a7e5cd2ca6`'s hunk (the `UNSCALED<p>` parse).
 4. `VT/VarkaGuardSpecs.java` (`inBand((RoundToScale) node, ...)`), `VT/VarkaReference.java` (the
    `UNSCALED` arm). Added here: a `VT/VarkaReproductionSuite.java` entry
@@ -1605,16 +1715,17 @@ in both orders the cast declines at two long lanes, and the benchmark rule of st
    new ColumnRef(0, LaneType.DOUBLE), VarkaVectorIR.ScaleOut.UNSCALED, 10),` (the round trip
    `1a7e5cd2ca6` exists for), and a `ST/VarkaEmitterBudgetSuite.scala` row
    `(new RoundToScale(ScaleMode.HALF_UP, 2, dc, ScaleOut.UNSCALED, 10), 1, 0, VarkaMatrix.base),`.
-5. `B/VarkaFloatingBaselineBenchmark.java` (e8): the cast section takes
-   `declinesLongConditions ? Fusion.NONE : Fusion.WHOLE`, and the javadoc's sentence on row 346
-   says the cast is fused since 346c, except at the two-lane refusal.
+5. *[Outcome, 5 December 2026: withdrawn.]* `B/VarkaFloatingBaselineBenchmark.java` (e8) stays
+   as it is: the cast's `DOUBLE`/`FLOAT` output root still declines until 348b's decimal values,
+   so its cast section stays `Fusion.NONE` and its javadoc is unchanged. Only the `BIGINT`-read
+   coverage rows fuse.
 6. The tests e10 lists: an assertion that a `DOUBLE` or `FLOAT` source into a decimal of 18
    digits or fewer declines "row 346's" becomes the fused form beside it in the same test (as
    350a1b's sheet did for the integral source); one at more than 18 digits asserts
    "row 364's above 18 digits".
-7. `ST/VarkaCoverageSuite.scala`: the branch's two rows read through `BIGINT`, and two more as
-   outputs (11.3 decision 6), `CAST(x AS DECIMAL(10, 2))` and `CAST(f AS DECIMAL(9, 1))`, each
-   with the same `domain` string as its `BIGINT` row.
+7. `ST/VarkaCoverageSuite.scala`: the branch's two rows read through `BIGINT`. *[Outcome,
+   5 December 2026.]* The two output rows were not added: a decimal output root still declines
+   until 348b, so only the `BIGINT`-read rows fuse.
    *[E1 rework, 28 November 2026.]* These rows carry the band's guard, `ROUNDING_BAND`: if
    `grep -c '"ROUNDING_BAND"' ST/VarkaCoverageSuite.scala` prints `0` (only before 346b1b merged as #1921),
    add `"ROUNDING_BAND"` to the set of guards the rows carry (the test "every row whose kernel

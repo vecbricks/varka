@@ -435,7 +435,11 @@ final class VarkaNodeCompiler {
             || DataTypes.BooleanType.equals(c.dataType())))
         // A decimal's cast to a floating type (VARKA-350), served by its family's arm.
         || (e instanceof Cast c && c.child().dataType() instanceof DecimalType
-            && isFloating(c.dataType()))) {
+            && isFloating(c.dataType()))
+        // A floating value into a decimal of 18 digits or fewer is the decimal cast family's
+        // (VARKA-346, part 346c), which declines it as an output by its own reason.
+        || (e instanceof Cast fc && isFloating(fc.child().dataType())
+            && fc.dataType() instanceof DecimalType fd && fd.precision() <= 18)) {
       return Optional.empty();
     }
     String what = switch (e) {
@@ -443,7 +447,7 @@ final class VarkaNodeCompiler {
           "a cast of DATE to a floating type, always null (row 343)";
       case Cast c when c.child().dataType() instanceof DecimalType
           || c.dataType() instanceof DecimalType -> "a cast of a floating value to a decimal "
-          + "(row 346)";
+          + "above 18 digits (row 364)";
       case Cast c when isFloating(c.child().dataType()) ->
           "a cast from a floating type (row 343's second part)";
       case Cast c when DataTypes.LongType.equals(c.child().dataType()) ->
