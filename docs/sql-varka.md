@@ -289,10 +289,10 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | Type | Lanes | Entries | Fused | In part | Left, by need | Declined | Coverage rows |
 | :--- | :--- | ---: | ---: | ---: | :--- | ---: | :--- |
 | `BooleanType` (`bool`) | bitmap | 41 | 31 | 3 | plumbing 4, semantics 3 | 0 | 44 |
-| `ByteType` (`byte`) | BYTE, INT | 77 | 54 | 3 | plumbing 4, semantics 16 | 0 | 63 |
-| `ShortType` (`short`) | SHORT, INT | 77 | 54 | 3 | plumbing 4, semantics 16 | 0 | 61 |
-| `IntegerType` (`int`) | INT | 92 | 69 | 3 | plumbing 4, semantics 16 | 0 | 142 |
-| `LongType` (`bigint`) | LONG | 87 | 64 | 3 | plumbing 5, semantics 15 | 0 | 112 |
+| `ByteType` (`byte`) | BYTE, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 63 |
+| `ShortType` (`short`) | SHORT, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 61 |
+| `IntegerType` (`int`) | INT | 94 | 69 | 3 | plumbing 4, semantics 18 | 0 | 142 |
+| `LongType` (`bigint`) | LONG | 89 | 64 | 3 | plumbing 5, semantics 17 | 0 | 112 |
 | `FloatType` (`float`) | FLOAT | 68 | 38 | 3 | plumbing 5, semantics 22 | 0 | 67 |
 | `DoubleType` (`double`) | DOUBLE | 104 | 73 | 3 | plumbing 4, semantics 23, ulp 1 | 0 | 116 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 150: 103 to precision 18, 47 at precision 19 to 38 |
