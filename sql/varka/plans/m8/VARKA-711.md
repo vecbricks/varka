@@ -525,3 +525,11 @@ Two fixture decisions were the lead's, taken to keep the tests' subjects:
 - `VarkaCoverageHarnessSuite`'s `coalesce(i, datediff(d, d2))` row gained an EDGES row, `i` NULL
   beside a day past the column contract, rather than a `TOTAL` entry: a `TOTAL` entry claims the
   domain covers every row, and an actual outside row makes the harness's outside partition real.
+
+CI's option matrix (`methodByteBudget=0`, bin `b008`) then found `VarkaExpressionCompilerSuite`'s
+input-column budget case. A bounded `datediff` now carries its two column-bound guards, so each
+entry is three fused nodes where it was one, and with the byte budget off the 64-op cap binds
+before the 64-column cap: 21 entries fit (63 ops) and the remaining 12 demote. The mirroring is
+right - the emitter counts those guards too, so excluding them would admit a shape it refuses -
+and the block now pins the default byte budget so that it tests the input-column cap it names;
+its comment records the 12-versus-1 consequence of a byte-budget-off configuration.
