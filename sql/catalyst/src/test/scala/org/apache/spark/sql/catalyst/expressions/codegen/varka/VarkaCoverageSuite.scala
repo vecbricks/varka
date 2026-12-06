@@ -244,6 +244,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private val dayBound =
     s"unix_date(d) BETWEEN ${VarkaChrono.CONTRACT_MIN_DAYS} AND ${VarkaChrono.CONTRACT_MAX_DAYS}"
+  /** The column bound on both date columns: a datediff's answer rests on it. */
+  private val pairBound = s"$dayBound AND unix_date(d2) BETWEEN " +
+    s"${VarkaChrono.CONTRACT_MIN_DAYS} AND ${VarkaChrono.CONTRACT_MAX_DAYS}"
   /** The largest count of a unit inside the day: the time conversions' range guard. */
   private def dayOf(nanosPerUnit: Long): Long = (NANOS_PER_DAY - 1) / nanosPerUnit
   /** The largest day count whose microseconds are a long: `date - date`'s range guard. */
@@ -455,7 +458,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("d + CAST(i AS INTERVAL DAY)", "the day-interval spelling of a column offset; past the "
         + "bound the cast itself throws in every mode, so the batch declines and the row engine "
         + "raises", domain = Some(s"i BETWEEN -$dayLimit AND $dayLimit")),
-      Row("datediff(d2, d)"),
+      Row("datediff(d2, d)", "an int day count; Spark raises DATETIME_OVERFLOW where it " +
+        "leaves INT, in every mode (SPARK-60910), so the answer rests on the column " +
+        "bound and a batch past it declines", domain = Some(pairBound)),
       Row("d2 - d", "a day-time interval in microseconds, not datediff's day count; Spark raises " +
         "where the int day count overflows or its product overflows a long, in every mode, so " +
         "the batch declines and the row engine raises. The legacy CalendarInterval result is " +
@@ -1171,8 +1176,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("if(i < 0, i, i + 1)", "an int branch is a column, a literal or int arithmetic; the "
         + "checked add is qualified by its arm, so only a row taking the ELSE can overflow",
         domain = Some(s"i < ${Int.MaxValue}")),
-      Row("CASE WHEN d < d2 THEN i ELSE datediff(d, d2) END"),
-      Row("coalesce(i, datediff(d, d2))"),
+      Row("CASE WHEN d < d2 THEN i ELSE datediff(d, d2) END", domain = Some(pairBound)),
+      Row("coalesce(i, datediff(d, d2))", "the columns are read under the arm where i " +
+        "is null, which the guard is qualified by",
+        domain = Some(s"i IS NOT NULL OR ($pairBound)")),
       Row("coalesce(i, 0)"),
       Row("zeroifnull(i)", "rewritten to coalesce(i, 0)"),
       Row("greatest(i, 7)"),

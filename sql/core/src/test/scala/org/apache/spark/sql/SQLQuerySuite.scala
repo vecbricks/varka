@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import scala.collection.mutable
 
 import org.apache.spark.{AccumulatorSuite, SPARK_DOC_ROOT, SparkArithmeticException, SparkDateTimeException, SparkException, SparkNumberFormatException, SparkRuntimeException}
+import org.apache.spark.internal.config.LEGACY_RANGE_PARTITIONER_RDD_ID_SEED
 import org.apache.spark.scheduler.{SparkListener, SparkListenerJobStart}
 import org.apache.spark.sql.catalyst.ExtendedAnalysisException
 import org.apache.spark.sql.catalyst.expressions.{CodegenObjectFactoryMode, GenericRow, Hex}
@@ -40,6 +41,7 @@ import org.apache.spark.sql.catalyst.parser.ParseException
 import org.apache.spark.sql.catalyst.plans.logical.{LocalLimit, Project, RepartitionByExpression, Sort}
 import org.apache.spark.sql.connector.catalog.CatalogManager
 import org.apache.spark.sql.connector.catalog.CatalogManager.SESSION_CATALOG_NAME
+import org.apache.spark.sql.errors.QueryCompilationErrors
 import org.apache.spark.sql.execution.{CommandResultExec, OneRowRelationExec, UnionExec}
 import org.apache.spark.sql.execution.adaptive.AdaptiveSparkPlanHelper
 import org.apache.spark.sql.execution.aggregate._
@@ -2701,11 +2703,12 @@ class SQLQuerySuite extends SharedSparkSession with AdaptiveSparkPlanHelper
         sql("SELECT nvl(1, 2, 3)")
       },
       condition = "WRONG_NUM_ARGS.WITHOUT_SUGGESTION",
+      sqlState = "42605",
       parameters = Map(
         "functionName" -> toSQLId("nvl"),
         "expectedNum" -> "2",
         "actualNum" -> "3",
-        "docroot" -> SPARK_DOC_ROOT
+        "docroot" -> QueryCompilationErrors.sqlFunctionsDocumentationRoot
       ),
       context = ExpectedContext(
         start = 7,
@@ -3377,6 +3380,28 @@ class SQLQuerySuite extends SharedSparkSession with AdaptiveSparkPlanHelper
       val ifQuery =
         "select if(id = 0, false, (1 / id + 1 / id) > 0) and id >= 0 from range(0, 1, 1, 1)"
       checkAnswer(sql(ifQuery), Row(false))
+    }
+  }
+
+  test("SPARK-60418: subexpression elimination respects IN short-circuit") {
+    // `IN` evaluates the list elements until one matches, so an element past the match is never
+    // evaluated. `1 / id` is repeated inside such an element, so it is a common subexpression
+    // that only that element needs. For id = 0 the first element matches, so `1 / id` should
+    // never be computed; recursing into every child of the `IN` hoisted it out of the list and
+    // raised [DIVIDE_BY_ZERO]. The second query is the shape the JIRA reported, where two `IN`s
+    // share the element, so the element is common while neither `IN` is. ANSI mode is pinned on
+    // because that is what turns the extra evaluation into a failure: with it off the division
+    // returns null and both answers hold either way.
+    withSQLConf(
+      SQLConf.ANSI_ENABLED.key -> "true",
+      SQLConf.SUBEXPRESSION_ELIMINATION_ENABLED.key -> "true",
+      SQLConf.SUBEXPRESSION_ELIMINATION_SKIP_FOR_SHORTCUT_EXPR.key -> "true") {
+      val inQuery = "select id in (id, 1 / id + 1 / id) from range(0, 1, 1, 1)"
+      checkAnswer(sql(inQuery), Row(true))
+
+      val sharedQuery = "select id in (id, 1 / id), id in (id, 1 / id, 7) " +
+        "from range(0, 1, 1, 1)"
+      checkAnswer(sql(sharedQuery), Row(true, true))
     }
   }
 
@@ -5399,6 +5424,43 @@ class SQLQuerySuite extends SharedSparkSession with AdaptiveSparkPlanHelper
       checkAnswer(
         sql("SELECT * FROM (SELECT id FROM range(3) OFFSET 0) ORDER BY id"),
         Seq(Row(0), Row(1), Row(2)))
+    }
+  }
+
+  // Runs a REPEATABLE sample over ORDER BY twice, and once as a CTE read twice in one query.
+  private def repeatableSampleOverOrderBy(): (Set[Long], Set[Long], Long) = {
+    var result: (Set[Long], Set[Long], Long) = null
+    withTable("t") {
+      spark.range(0, 20000, 1, 4).selectExpr("id AS k", "concat('v', id) AS v")
+        .write.format("parquet").saveAsTable("t")
+      withSQLConf(
+          SQLConf.SHUFFLE_PARTITIONS.key -> "4",
+          SQLConf.COALESCE_PARTITIONS_ENABLED.key -> "false",
+          SQLConf.RANGE_EXCHANGE_SAMPLE_SIZE_PER_PARTITION.key -> "100") {
+        val sampled = "(SELECT * FROM (SELECT * FROM t ORDER BY k) " +
+          "TABLESAMPLE (10 PERCENT) REPEATABLE (42))"
+        def run(): Set[Long] = sql(s"SELECT k FROM $sampled").collect().map(_.getLong(0)).toSet
+        val leftover = sql(s"WITH s AS $sampled SELECT count(*) FROM " +
+          "(SELECT k FROM s EXCEPT SELECT k FROM s WHERE v IS NOT NULL)").head().getLong(0)
+        result = (run(), run(), leftover)
+      }
+    }
+    result
+  }
+
+  test("SPARK-61561: TABLESAMPLE REPEATABLE over ORDER BY returns the same rows " +
+      "on every execution") {
+    val (first, second, leftover) = repeatableSampleOverOrderBy()
+    assert(first.size > 1000 && first.size < 3000)
+    assert(first === second && leftover === 0L)
+  }
+
+  test("SPARK-61561: with the legacy RDD-id seed on, TABLESAMPLE REPEATABLE over ORDER BY " +
+      "can return different rows across executions") {
+    withSparkContextConf(LEGACY_RANGE_PARTITIONER_RDD_ID_SEED.key -> "true") {
+      val (first, second, leftover) = repeatableSampleOverOrderBy()
+      assert(first !== second)
+      assert(leftover > 0L)
     }
   }
 

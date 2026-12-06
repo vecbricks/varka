@@ -60,8 +60,10 @@ exp	Exp	mathExpressions	in		double	double	double	double	done	358	exact: a per-la
 expm1	Expm1	mathExpressions	in		double	double	double	double	done	358	exact: a per-lane StrictMath.expm1 call (VARKA-358)	
 floor	FloorExpressionBuilder	mathExpressions	in		byte,short,int,bigint,float,double,dec	bigint,dec	int,bigint	byte,short,float,double,dec	semantics	344,351,363	double and integral give bigint, decimal a decimal of scale 0; fused for int in `floor(i)`, the int under a cast to double	
 factorial	Factorial	mathExpressions	in		int	bigint			semantics	344	a table of 21 entries, null outside it; unbuilt: no compiler arm matches Factorial, which declines a batch as an unsupported expression, and the arm is m10/SCOPE.md item 140's, under row 344 (VARKA-623.md 1 and 2)	
+gcd	Gcd	mathExpressions	in		byte,short,int,bigint	bigint		byte,short	semantics		new in the upstream sync of 5 December 2026 (SPARK-58965): a binary over the integral types whose result is LONG; an overflowing result is null outside ANSI and raises inside it, and no lowering exists	
 hex	Hex	mathExpressions	out	STRING input or output: owner's decision, 14 October 2026								
 hypot	Hypot	mathExpressions	in		double	double		double	ulp	367,358	Math	
+lcm	Lcm	mathExpressions	in		byte,short,int,bigint	bigint		byte,short	semantics		new in the upstream sync of 5 December 2026 (SPARK-58965): a binary over the integral types whose result is LONG; an overflowing result is null outside ANSI and raises inside it, and no lowering exists	
 log	Logarithm	mathExpressions	in		double	double	double	double	done	358	exact: StrictMath.log per lane under its null; with a base, Spark's quotient (VARKA-358)	
 log10	Log10	mathExpressions	in		double	double	double	double	done	358	exact: a per-lane StrictMath.log10 call under its null (VARKA-358)	
 log1p	Log1p	mathExpressions	in		double	double	double	double	done	358	exact: a per-lane StrictMath.log1p call under its null (VARKA-358)	

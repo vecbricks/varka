@@ -95,8 +95,8 @@
     "casts" : [ ],
     "operands" : [ "DateDiff:date" ],
     "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled" ],
-    "domain" : "",
-    "note" : "",
+    "domain" : "unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896",
+    "note" : "an int day count; Spark raises DATETIME_OVERFLOW where it leaves INT, in every mode (SPARK-60910), so the answer rests on the column bound and a batch past it declines",
     "verified" : "refinement: datediff(a, b)"
   }, {
     "sql" : "d2 - d",
@@ -4667,7 +4667,7 @@
     "casts" : [ ],
     "operands" : [ "CaseWhen:int", "DateDiff:date", "LessThan:date" ],
     "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled", "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.condition.enabled" ],
-    "domain" : "",
+    "domain" : "unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896",
     "note" : "",
     "verified" : "differential"
   }, {
@@ -4679,8 +4679,8 @@
     "casts" : [ ],
     "operands" : [ "Coalesce:int", "DateDiff:date" ],
     "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled", "spark.sql.codegen.varka.family.condition.enabled" ],
-    "domain" : "",
-    "note" : "",
+    "domain" : "i IS NOT NULL OR (unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896)",
+    "note" : "the columns are read under the arm where i is null, which the guard is qualified by",
     "verified" : "differential"
   }, {
     "sql" : "coalesce(i, 0)",

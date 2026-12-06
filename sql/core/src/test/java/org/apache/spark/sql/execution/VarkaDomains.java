@@ -284,7 +284,8 @@ public final class VarkaDomains {
         row("y1", "NULL", "y2", "NULL", "s1", "NULL", "s2", "NULL"),
         "(NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, "
             + "NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
-        row("i", "NULL"), row("d", "NULL"), row("m", "NULL", "y", "NULL", "mm", "NULL"),
+        row("i", "NULL"), row("i", "NULL", "d", day(VarkaChrono.CONTRACT_MAX_DAYS + 1)),
+        row("d", "NULL"), row("m", "NULL", "y", "NULL", "mm", "NULL"),
         row("t", "NULL", "t2", "NULL")));
     return VarkaCoverageDifferentialSuite$.MODULE$.wideDecimalView(
         CollectionConverters.asScala(rows).toList());

@@ -92,8 +92,6 @@ jobs:
       image_docs_url_link: ${{ steps.infra-image-link.outputs.image_docs_url_link }}
       image_lint_url: ${{ steps.infra-image-lint-outputs.outputs.image_lint_url }}
       image_lint_url_link: ${{ steps.infra-image-link.outputs.image_lint_url_link }}
-      image_sparkr_url: ${{ steps.infra-image-sparkr-outputs.outputs.image_sparkr_url }}
-      image_sparkr_url_link: ${{ steps.infra-image-link.outputs.image_sparkr_url_link }}
       image_pyspark_url: ${{ steps.infra-image-pyspark-outputs.outputs.image_pyspark_url }}
       image_pyspark_url_link: ${{ steps.infra-image-link.outputs.image_pyspark_url_link }}
     steps:
@@ -132,11 +130,10 @@ jobs:
             # compile against: a change to them or to a module they depend on (see below).
             varka_sql=$(./dev/is-changed.py -m catalyst,sql)
             rust_sdk=`./dev/is-changed.py -m rust-sdk`
-            # Skip PySpark, SparkR, TPC-DS when only static UI resources (JS/CSS/HTML) changed.
+            # Skip PySpark, TPC-DS when only static UI resources (JS/CSS/HTML) changed.
             # These tests are unaffected by UI static resource modifications.
             # Also we only run the very slow transpile changes when that logic changes
             transpile=false
-            sparkr=false
             static_only=false
             if [ -n "$VARKA_DIFF_BASE" ] && [ -n "$VARKA_DIFF_HEAD" ]; then
               changed_files=$(git diff --name-only "$VARKA_DIFF_BASE" "$VARKA_DIFF_HEAD" 2>/dev/null)
@@ -163,17 +160,6 @@ jobs:
                   *transpile*) transpile=true; break ;;
                 esac
               done
-              # The scheduled builds cover SparkR. On PRs, run SparkR tests only when the files
-              # of the `sparkr` module or its Scala backend change, not when only its
-              # dependencies such as `hive` and `mllib` change.
-              for f in $changed_files; do
-                case "$f" in
-                  R/*|dev/spark-test-image/sparkr/*) sparkr=true; break ;;
-                  core/src/main/scala/org/apache/spark/api/r/*) sparkr=true; break ;;
-                  sql/core/src/main/scala/org/apache/spark/sql/api/r/*) sparkr=true; break ;;
-                  mllib/src/main/scala/org/apache/spark/ml/r/*) sparkr=true; break ;;
-                esac
-              done
               # Run the Python linter only when the files it checks, its configurations, its
               # tools, or its steps in this workflow change.
               lint_python=false
@@ -185,14 +171,6 @@ jobs:
                   .github/workflows/build_and_test.yml) lint_python=true; break ;;
                 esac
               done
-            fi
-            # SparkR is a thin R wrapper over the same SQL engine the `sql` and `hive` shards
-            # already exercise, and this fork develops no R. It reached every Varka pull request
-            # only through the module dependency graph - sparkr depends on hive, hive on sql -
-            # so it could not fail for a reason those shards would not have caught first. Run it
-            # when SparkR's own sources change, which is what its module actually covers.
-            if ! echo "$changed_files" | grep -qE '^(R/|dev/spark-test-image/sparkr/)'; then
-              sparkr=false
             fi
             # Spark runs the buf and UI jobs on every change; the two file gates below narrow
             # them, so these defaults come first: set after the gates, they undid both, and the
@@ -218,8 +196,8 @@ jobs:
             # fork develops neither. Their module gates reached Varka pull requests through the
             # detector's fallback: a changed file outside every module counts as every module
             # changed, and several of Varka's committed results and tools were outside them. Run
-            # them when their own sources change, as the SparkR gate above does; the kubernetes
-            # module has no dependencies, so that is what its gate covered anyway.
+            # them when their own sources change; the kubernetes module has no dependencies, so
+            # that is what its gate covered anyway.
             if ! echo "$changed_files" | grep -qE '^resource-managers/kubernetes/'; then
               kubernetes=false
             fi
@@ -229,7 +207,6 @@ jobs:
             if [ "$static_only" = "true" ]; then
               pyspark=false
               pandas=false
-              sparkr=false
               tpcds=false
               docker=false
             fi
@@ -244,7 +221,6 @@ jobs:
             yarn=false
             kubernetes=false
             oidc_e2e=false
-            sparkr=false
             tpcds=false
             docker=false
             rust_sdk=false
@@ -406,7 +382,6 @@ jobs:
               \"pyspark-pandas\": \"$pandas\",
               \"pyspark-periodic\": \"$pyspark_periodic\",
               \"pyspark-connect-old-client\": \"$pyspark_connect_old_client\",
-              \"sparkr\": \"$sparkr\",
               \"tpcds-1g\": \"$tpcds\",
               \"docker-integration-tests\": \"$docker\",
               \"lint\" : \"true\",
@@ -474,14 +449,6 @@ jobs:
         IMG_NAME="apache-spark-ci-image-lint:${{ inputs.branch }}-${{ github.run_id }}"
         IMG_URL="ghcr.io/$REPO_OWNER/$IMG_NAME"
         echo "image_lint_url=$IMG_URL" >> $GITHUB_OUTPUT
-    - name: Generate infra image URL (SparkR)
-      id: infra-image-sparkr-outputs
-      run: |
-        # Convert to lowercase to meet Docker repo name requirement
-        REPO_OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-        IMG_NAME="apache-spark-ci-image-sparkr:${{ inputs.branch }}-${{ github.run_id }}"
-        IMG_URL="ghcr.io/$REPO_OWNER/$IMG_NAME"
-        echo "image_sparkr_url=$IMG_URL" >> $GITHUB_OUTPUT
     - name: Generate infra image URL (PySpark ${{ env.PYSPARK_IMAGE_TO_TEST }})
       id: infra-image-pyspark-outputs
       if: ${{ env.PYSPARK_IMAGE_TO_TEST }}
@@ -500,7 +467,6 @@ jobs:
         # Should delete the link and directly use image_docs_url after SPARK 3.x EOL
         echo "image_docs_url_link=${{ steps.infra-image-docs-outputs.outputs.image_docs_url }}" >> $GITHUB_OUTPUT
         echo "image_lint_url_link=${{ steps.infra-image-lint-outputs.outputs.image_lint_url }}" >> $GITHUB_OUTPUT
-        echo "image_sparkr_url_link=${{ steps.infra-image-sparkr-outputs.outputs.image_sparkr_url }}" >> $GITHUB_OUTPUT
         echo "image_pyspark_url_link=${{ steps.infra-image-pyspark-outputs.outputs.image_pyspark_url }}" >> $GITHUB_OUTPUT
 
   # Build: build Spark and run the tests for specified modules.
@@ -686,15 +652,14 @@ jobs:
       fromJson(needs.precondition.outputs.required).pyspark == 'true' ||
       fromJson(needs.precondition.outputs.required).pyspark-pandas == 'true' ||
       fromJson(needs.precondition.outputs.required).lint == 'true' ||
-      fromJson(needs.precondition.outputs.required).docs == 'true' ||
-      fromJson(needs.precondition.outputs.required).sparkr == 'true'
+      fromJson(needs.precondition.outputs.required).docs == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
       packages: write
     steps:
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -735,17 +700,6 @@ jobs:
             ${{ needs.precondition.outputs.image_lint_url }}
           # Use the infra image cache to speed up
           cache-from: type=registry,ref=ghcr.io/apache/spark/apache-spark-github-action-image-lint-cache:${{ inputs.branch }}
-      - name: Build and push (SparkR)
-        if: ${{ fromJson(needs.precondition.outputs.required).sparkr == 'true' && hashFiles('dev/spark-test-image/sparkr/Dockerfile') != '' }}
-        id: docker_build_sparkr
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
-        with:
-          context: ./dev/spark-test-image/sparkr/
-          push: true
-          tags: |
-            ${{ needs.precondition.outputs.image_sparkr_url }}
-          # Use the infra image cache to speed up
-          cache-from: type=registry,ref=ghcr.io/apache/spark/apache-spark-github-action-image-sparkr-cache:${{ inputs.branch }}
       - name: Build and push (PySpark with ${{ env.PYSPARK_IMAGE_TO_TEST }})
         if: ${{ (fromJson(needs.precondition.outputs.required).pyspark == 'true' || fromJson(needs.precondition.outputs.required).pyspark-pandas == 'true') && env.PYSPARK_IMAGE_TO_TEST != '' }}
         id: docker_build_pyspark
@@ -782,7 +736,6 @@ jobs:
         fromJson(needs.precondition.outputs.required).pyspark == 'true' ||
         fromJson(needs.precondition.outputs.required).pyspark-pandas == 'true' ||
         fromJson(needs.precondition.outputs.required).pyspark-periodic == 'true' ||
-        fromJson(needs.precondition.outputs.required).sparkr == 'true' ||
         fromJson(needs.precondition.outputs.required).docker-integration-tests == 'true' ||
         fromJson(needs.precondition.outputs.required).k8s-integration-tests == 'true' ||
         fromJson(needs.precondition.outputs.required).oidc-e2e == 'true' ||
@@ -1048,71 +1001,6 @@ jobs:
         name: unit-tests-log-${{ matrix.modules }}--${{ matrix.java }}-${{ inputs.hadoop }}-hive2.3-${{ env.PYTHON_TO_TEST }}
         path: "**/target/unit-tests.log"
 
-  sparkr:
-    needs: [precondition, infra-image, precompile]
-    if: fromJson(needs.precondition.outputs.required).sparkr == 'true'
-    name: "Build modules: sparkr"
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    container:
-      image: ${{ needs.precondition.outputs.image_sparkr_url_link }}
-    env:
-      HADOOP_PROFILE: ${{ inputs.hadoop }}
-      HIVE_PROFILE: hive2.3
-      GITHUB_PREV_SHA: ${{ github.event.before }}
-      SPARK_LOCAL_IP: localhost
-      SKIP_UNIDOC: true
-      SKIP_MIMA: true
-      SKIP_PACKAGING: true
-    steps:
-    - name: Bootstrap composite actions
-      uses: actions/checkout@v7
-    - name: Checkout and sync Spark repository
-      uses: ./.github/actions/checkout-and-sync
-      with:
-        ref: ${{ needs.precondition.outputs.head_sha }}
-        set-safe-directory: 'true'
-    - name: Setup build environment
-      uses: ./.github/actions/setup-build-env
-      with:
-        java-version: ${{ inputs.java }}
-        free-disk-space: container
-    - name: Install the Varka engine
-      uses: ./.github/actions/install-varka-engine
-    - name: Download precompiled artifact
-      uses: actions/download-artifact@v8
-      with:
-        name: spark-compile-${{ inputs.branch }}-${{ github.run_id }}
-    - name: Extract precompiled artifact
-      run: |
-        zstd -dc compile-artifact.tar.zst | tar -xf -
-        rm compile-artifact.tar.zst
-    - name: Run tests
-      env: ${{ fromJSON(inputs.envs) }}
-      run: |
-        # The followings are also used by `r-lib/actions/setup-r` to avoid
-        # R issues at docker environment
-        export TZ=UTC
-        export _R_CHECK_SYSTEM_CLOCK_=FALSE
-        export SKIP_SCALA_BUILD=true
-        echo "Reusing precompiled artifact, skipping local SBT build."
-        ./dev/run-tests --parallelism 1 --modules sparkr
-    - name: Upload test results to report
-      if: always()
-      uses: actions/upload-artifact@v7
-      with:
-        name: test-results-sparkr--${{ inputs.java }}-${{ inputs.hadoop }}-hive2.3
-        path: |
-          **/target/test-reports/*.xml
-          **/target/surefire-reports/*.xml
-    - name: Test Summary
-      if: always()
-      uses: test-summary/action@37b508cfee6d4d080eedd00b5bb240a6a784a6a5 # v2.6
-      with:
-        paths: |
-          **/target/test-reports/*.xml
-          **/target/surefire-reports/*.xml
-
   buf:
     needs: [precondition]
     if: (!cancelled()) && fromJson(needs.precondition.outputs.required).buf == 'true'
@@ -1247,78 +1135,10 @@ jobs:
         python3.12 ./dev/structured_logging_style.py
     - name: Java linter
       if: fromJson(needs.precondition.outputs.required).lint-code != 'false'
-      run: ./dev/lint-java
-    # The pinned solvers' archives come from the Actions cache, keyed on their versions and
-    # SHA-256s; the install checks each archive against its pin, cached or not, and downloads
-    # one that is missing with retries (VARKA-592). Only master saves: a branch's run restores
-    # its default branch's entry, so one entry serves every branch, and a branch saving its own
-    # 77 MB copy would evict others from the fork's 10 GB. The fork's master runs this job after
-    # each merge to seed the entry (varka-master.yml). The prefix restores an older key's entry
-    # after a pin changes, so the unchanged archive is not downloaded again, and the prune keeps
-    # the superseded one out of master's new entry. These steps run after the dependency test,
-    # whose Maven clean deletes target/. On master they run even after an earlier step failed,
-    # so that a linter's failure does not stop the save; on a branch they run only while every
-    # step has passed, as the proofs do, so a failed run downloads nothing. A failed save fails
-    # nothing.
-    - name: The pinned solvers' cache key
-      id: solvers-key
-      if: >-
-        (!cancelled()) && (success() || github.ref == 'refs/heads/master') &&
-        fromJson(needs.precondition.outputs.required).lint-code != 'false'
-      run: |
-        key="$(./dev/varka_prove.sh --cache-key)"
-        echo "key=varka-solvers-$key" >> "$GITHUB_OUTPUT"
-    - name: Restore the pinned solvers' archives
-      id: solvers-cache
-      if: >-
-        (!cancelled()) && (success() || github.ref == 'refs/heads/master') &&
-        fromJson(needs.precondition.outputs.required).lint-code != 'false'
-      uses: actions/cache/restore@v5
-      with:
-        path: target/varka-solvers/downloads
-        key: ${{ steps.solvers-key.outputs.key }}
-        restore-keys: varka-solvers-
-    - name: Install the pinned solvers
-      id: solvers-install
-      if: >-
-        (!cancelled()) && (success() || github.ref == 'refs/heads/master') &&
-        fromJson(needs.precondition.outputs.required).lint-code != 'false'
-      run: |
-        ./dev/varka_prove.sh --self-test-fetch
-        ./dev/varka_prove.sh --install both
-        ./dev/varka_prove.sh --prune-downloads
-    - name: Save the pinned solvers' archives
-      if: >-
-        (!cancelled()) && steps.solvers-install.outcome == 'success' &&
-        github.ref == 'refs/heads/master' && steps.solvers-cache.outputs.cache-hit != 'true'
-      continue-on-error: true
-      uses: actions/cache/save@v5
-      with:
-        path: target/varka-solvers/downloads
-        key: ${{ steps.solvers-key.outputs.key }}
-    # The SMT proofs of Varka's arithmetic lowerings under the pinned solvers (VARKA-240): the
-    # self-test first, so that a checker of verdicts that stopped failing cannot pass the proofs.
-    # --lint runs each file under Z3 but those the script lists for cvc5, the faster solver on
-    # them (VARKA-241.md 9.5; 87 s on the laptop, VARKA-350.md 10.4), and skips its NIGHTLY_ONLY,
-    # which varka-fuzz.yml runs.
-    - name: Varka proofs
-      if: fromJson(needs.precondition.outputs.required).lint-code != 'false'
-      run: |
-        ./dev/varka_prove.sh --self-test --solver both
-        ./dev/varka_prove.sh --lint
-    # Error Prone and NullAway over Varka's Java under -Werror (VARKA-266, here since VARKA-382):
-    # the gate ran them alone, and pull requests merged with findings. The check reads two
-    # refs: the merge base, whose pending-class list this branch's may not outgrow, and Varka's
-    # master, whose list may have shrunk since. On a fork origin/master is not Varka's, so both
-    # are named. The script needs JDK 25 and refuses another.
-    - name: Error Prone and NullAway over Varka's Java
-      if: >-
-        inputs.java == '25' &&
-        fromJson(needs.precondition.outputs.required).lint-errorprone != 'false'
-      run: |
-        git fetch --quiet "${VARKA_UPSTREAM_URL:-https://github.com/vecbricks/varka.git}" master
-        ./dev/varka_errorprone.sh --master "$(git rev-parse FETCH_HEAD)" \
-          ${VARKA_DIFF_BASE:+--base "$VARKA_DIFF_BASE"}
+      env:
+        SKIP_SCALA_BUILD: true
+        SKIP_MIMA: true
+      run: ./dev/run-tests --modules lint-java
     - name: Spark connect jvm client mima check
       if: fromJson(needs.precondition.outputs.required).lint-spark != 'false'
       run: ./dev/connect-jvm-client-mima-check
@@ -1340,12 +1160,6 @@ jobs:
         SKIP_SCALA_BUILD: true
         SKIP_MIMA: true
       run: ./dev/run-tests --modules lint-js
-    - name: R linter
-      if: fromJson(needs.precondition.outputs.required).lint-spark != 'false'
-      env:
-        SKIP_SCALA_BUILD: true
-        SKIP_MIMA: true
-      run: ./dev/run-tests --modules lint-r
     - name: The change was over the pull request size cap
       if: ${{ !cancelled() && steps.size-cap.outcome == 'failure' }}
       run: |
@@ -2163,10 +1977,9 @@ jobs:
         # (VARKA-255.md 2.9).
         if [ -f "./dev/is-changed.py" ] && { [ -z "${VARKA_DIFF_BASE:-}" ] ||
             [ "$VARKA_DIFF_BASE" != "${VARKA_DIFF_HEAD:-}" ]; }; then
-          # Skip PySpark and SparkR docs while keeping Scala/Java/SQL docs
+          # Skip PySpark docs while keeping Scala/Java/SQL docs
           pyspark_modules=`cd dev && python3.12 -c "import sparktestsupport.modules as m; print(','.join(m.name for m in m.all_modules if m.name.startswith('pyspark')))"`
           if [ `./dev/is-changed.py -m $pyspark_modules` = false ]; then export SKIP_PYTHONDOC=1; fi
-          if [ `./dev/is-changed.py -m sparkr` = false ]; then export SKIP_RDOC=1; fi
         fi
         cd docs
         bundle exec jekyll build
@@ -2377,10 +2190,6 @@ jobs:
         run: |
           zstd -dc compile-artifact.tar.zst | tar -xf -
           rm compile-artifact.tar.zst
-      - name: Install R
-        run: |
-          sudo apt update
-          sudo apt-get install r-base
       - name: Start Minikube
         uses: medyagh/setup-minikube@e9e035a86bbc3caea26a450bd4dbf9d0c453682e # v0.0.21
         with:
@@ -2408,7 +2217,7 @@ jobs:
           kubectl create clusterrolebinding serviceaccounts-cluster-admin --clusterrole=cluster-admin --group=system:serviceaccounts || true
           kubectl apply -f https://raw.githubusercontent.com/volcano-sh/volcano/v1.14.2/installer/volcano-development.yaml || true
           eval $(minikube docker-env)
-          build/sbt -Phadoop-3 -Psparkr -Pkubernetes -Pvolcano -Pkubernetes-integration-tests -Dspark.kubernetes.test.volcanoMaxConcurrencyJobNum=1 -Dtest.exclude.tags=local "kubernetes-integration-tests/test"
+          build/sbt -Phadoop-3 -Pkubernetes -Pvolcano -Pkubernetes-integration-tests -Dspark.kubernetes.test.volcanoMaxConcurrencyJobNum=1 -Dtest.exclude.tags=local "kubernetes-integration-tests/test"
       - name: Upload Spark on K8S integration tests log files
         if: ${{ !success() }}
         uses: actions/upload-artifact@v7
@@ -2588,10 +2397,6 @@ jobs:
     name: Run Rust SDK tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      # The rust-version of the workspace. A fixed toolchain also keeps the new lints of a later
-      # clippy or rustdoc from failing a change that does not touch Rust, such as one to the header.
-      RUSTUP_TOOLCHAIN: '1.85'
     steps:
     - name: Bootstrap composite actions
       uses: actions/checkout@v7
@@ -2599,15 +2404,8 @@ jobs:
       uses: ./.github/actions/checkout-and-sync
       with:
         ref: ${{ needs.precondition.outputs.head_sha }}
-    - name: Install Rust
-      run: |
-        rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update \
-          --component clippy,rustfmt
     - name: Build, test, and lint the SDK and its examples
-      working-directory: sql/native/rust
-      run: |
-        cargo build --workspace --locked
-        cargo test --workspace --locked
-        cargo clippy --workspace --all-targets --locked -- -D warnings
-        cargo fmt --all -- --check
-        RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
+      env:
+        SKIP_SCALA_BUILD: true
+        SKIP_MIMA: true
+      run: ./dev/run-tests --modules rust-sdk

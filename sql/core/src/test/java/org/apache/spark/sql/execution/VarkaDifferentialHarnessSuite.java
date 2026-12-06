@@ -741,14 +741,14 @@ public final class VarkaDifferentialHarnessSuite {
         List.of(ansi(true, INTS_OVERFLOW, shape("big + i AS a", FUSED),
             shape("-big AS a", FUSED)))));
     // Each lost its ANSI check to a wrong bound once: the multiply now declines at compile
-    // time, and the add keeps the check the bound does not remove. With ANSI off both wrap
-    // alike.
+    // time, and the add keeps the check the bound does not remove. With ANSI off the multiply
+    // wraps alike, and the datediff raises in every mode (SPARK-60910).
     out.add(new Case("the shapes whose bound was a fiction raise the row engine's error, not an "
         + "answer", List.of(
             ansi(true, DATES, shape("quarter(d) * 536870912 AS a", NOT_FUSED),
                 shape("datediff(date_add(d, 2147483647), d) + 1 AS a", FUSED)),
-            ansi(false, DATES, shape("quarter(d) * 536870912 AS a, "
-                + "datediff(date_add(d, 2147483647), d) + 1 AS b", RUNS)))));
+            ansi(false, DATES, shape("quarter(d) * 536870912 AS a", RUNS),
+                shape("datediff(date_add(d, 2147483647), d) + 1 AS b", FUSED)))));
     // The TRY mode nulls the overflowing lane rather than declining.
     out.add(new Case("try_add gives NULL for the row that would have raised, and the batch runs "
         + "on", bothModes(INTS_OVERFLOW,

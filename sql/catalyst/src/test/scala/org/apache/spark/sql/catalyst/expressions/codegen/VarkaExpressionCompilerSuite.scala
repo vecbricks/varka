@@ -110,16 +110,16 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("literal slots are assigned per distinct value, so equal subtrees compile equal") {
     val a = DateAdd(d, Literal(1))
-    val b = DateDiff(DateAdd(d, Literal(1)), d2)
+    val b = DateSub(DateAdd(d, Literal(1)), Literal(2))
     val compiled = VarkaExpressionCompiler.compile(Seq(out(a), out(b)), childOutput).get
     val sharedNode = new AddDays(new ColumnRef(0), new LiteralSlot(0))
     assert(compiled.outputs.asScala.toSeq === Seq(
-      sharedNode, new IRDateDiff(sharedNode, new ColumnRef(1))))
+      sharedNode, new SubDays(sharedNode, new LiteralSlot(1))))
     assert(compiled.outputs.asScala.head ===
-        compiled.outputs.get(1).asInstanceOf[IRDateDiff].end(),
+        compiled.outputs.get(1).asInstanceOf[SubDays].days(),
       "the two occurrences of date_add(d, 1) must compile to equal records or CSE cannot fire")
-    assert(compiled.outputTypes.asScala.toSeq === Seq(DateType, IntegerType))
-    assert(compiled.literals.asScala.toSeq === Seq(1))
+    assert(compiled.outputTypes.asScala.toSeq === Seq(DateType, DateType))
+    assert(compiled.literals.asScala.toSeq === Seq(1, 2))
   }
 
   test("input ordinals map densely in first-occurrence order") {
@@ -128,7 +128,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val compiled = VarkaExpressionCompiler.compile(Seq(out(expr)), childOutput).get
     assert(compiled.inputOrdinals.asScala.toSeq === Seq(1, 0))
     assert(compiled.outputs.asScala.toSeq === Seq(new IRDateDiff(
-      new ColumnRef(0), new AddDays(new ColumnRef(1), new LiteralSlot(0)))))
+      inBound(0), new AddDays(inBound(1), new LiteralSlot(0)))))
   }
 
   test("CASE WHEN right-folds into nested IfElse; no ELSE is the null leaf") {
@@ -1000,10 +1000,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(minus.longLiterals.asScala.toSeq === Seq(86400000000L))
     assert(minus.outputTypes.asScala.toSeq === Seq(DayTimeIntervalType(DayTimeIntervalType.DAY)))
     assert(minus.lane(VarkaEmitOptions.DEFAULTS) === LaneType.LONG)
-    // datediff is a different expression with an int result, and compiles as it always did.
+    // datediff is a different expression with an int result, which rests on the column bound.
     val diff = VarkaExpressionCompiler.compile(Seq(out(DateDiff(d, d2))), childOutput).get
-    assert(diff.outputs.asScala.toSeq === Seq(new IRDateDiff(new ColumnRef(0),
-      new ColumnRef(1))))
+    assert(diff.outputs.asScala.toSeq === Seq(new IRDateDiff(inBound(0), inBound(1))))
     assert(diff.outputTypes.asScala.toSeq === Seq(IntegerType))
     assert(diff.lane(VarkaEmitOptions.DEFAULTS) === LaneType.INT)
   }
@@ -2689,13 +2688,18 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(partialOf(65, VarkaEmitOptions.DEFAULTS).specs.asScala.head ===
       VarkaOutputSpec.RESIDUAL)
     // The input-column budget is mirrored too: 33 shallow datediff entries over 66 distinct
-    // columns are only 33 ops at height 1, but 66 kernel inputs - the 33rd entry (the one
-    // that pushes past 64 columns) demotes instead of blowing up at emission.
+    // columns. A bounded datediff carries its two column-bound guards (VARKA-379), so each
+    // entry is three fused nodes where it was one; with the byte budget off, the 64-op cap
+    // would bind first and demote 12 entries. This block states the input-column cap, so it
+    // pins the default byte budget, under which 32 entries use 64 columns and the 33rd (the
+    // one that pushes past 64) demotes instead of blowing up at emission.
+    val inputBudget =
+      oneKernel.withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget())
     val wide = (0 until 66).map(k => AttributeReference(s"w$k", DateType)())
     val wideEntries = (0 until 33).map { k =>
       out(DateDiff(wide(2 * k), wide(2 * k + 1)))
     }
-    val widePartial = VarkaExpressionCompiler.compilePartial(wideEntries, wide, oneKernel).get
+    val widePartial = VarkaExpressionCompiler.compilePartial(wideEntries, wide, inputBudget).get
     assert(widePartial.specs.asScala.count(_ == VarkaOutputSpec.RESIDUAL) === 1)
     assert(widePartial.specs.asScala.last === VarkaOutputSpec.RESIDUAL)
     assert(widePartial.declines.asScala(32).reason === "exceeds the emitter's fused budget")
@@ -2973,9 +2977,11 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("a declining conjunct rolls the shared tables back") {
     // The first conjunct registers d2 and the literal 9 before its int operand declines it;
-    // the second fuses. The kernel must read only what the fused conjunct references.
+    // the second fuses. The kernel must read only what the fused conjunct references. The
+    // int operand is a date_add's start date, which a value position declines; a comparison
+    // against the int column itself would fuse, since dates and ints share the int lane.
     val condition = org.apache.spark.sql.catalyst.expressions.And(
-      LessThan(DateDiff(DateAdd(d2, Literal(9)), i), Literal(3)),
+      LessThan(DateAdd(d2, Literal(9)), DateAdd(i, Literal(0))),
       GreaterThan(d, Literal(11, DateType)))
     val predicate = VarkaExpressionCompiler.compilePredicate(condition, childOutput,
       VarkaEmitOptions.DEFAULTS, VarkaAdmission.NO_HOST_REFUSAL).get
@@ -3146,6 +3152,11 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       Seq(out(Add(wrapped, Literal(1), EvalMode.ANSI))), childOutput).get.outputs.asScala.head
       .asInstanceOf[IntArith].mode() === Overflow.FAIL,
       "a datediff over a wrapping shift is unbounded, so the check has to stay")
+    val inner = VarkaExpressionCompiler.compile(
+      Seq(out(Add(wrapped, Literal(1), EvalMode.ANSI))), childOutput).get.outputs.asScala
+      .head.asInstanceOf[IntArith].left().asInstanceOf[IntArith]
+    assert(inner.op() === IntOp.SUB && inner.mode() === Overflow.FAIL,
+      "a datediff no bound covers is a checked subtraction")
     // The ordinary shapes still lose their check: two date columns, and a bounded shift.
     for (shape <- Seq(DateDiff(d, d2), DateDiff(DateAdd(d, Literal(30)), d2))) {
       assert(VarkaExpressionCompiler.compile(
