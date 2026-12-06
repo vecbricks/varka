@@ -660,6 +660,18 @@ public final class VarkaReference {
           yield c;
         }
         double v = Double.longBitsToDouble(c.getAsLong());
+        if (n.out() == VarkaVectorIR.ScaleOut.UNSCALED) {
+          // Spark's cast: changePrecision of decimal(v), HALF_UP at the scale; a lane past the
+          // target's integral digits, NaN and the infinities take the node's 10^p, which the
+          // guard over it nulls or raises on.
+          long over = VarkaScaleRoundingLowering.longPower(n.precision());
+          if (!(Math.abs(v) < VarkaScaleRoundingLowering.overflowBound(n.scale(),
+              n.precision()))) {
+            yield OptionalLong.of(over);
+          }
+          yield OptionalLong.of(java.math.BigDecimal.valueOf(v)
+              .setScale(n.scale(), java.math.RoundingMode.HALF_UP).unscaledValue().longValue());
+        }
         if (Double.isNaN(v) || Double.isInfinite(v)) {
           yield c;
         }

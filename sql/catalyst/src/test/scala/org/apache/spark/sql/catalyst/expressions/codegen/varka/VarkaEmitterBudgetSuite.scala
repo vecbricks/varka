@@ -410,6 +410,15 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new RoundToScale(ScaleMode.HALF_EVEN, 2, dc, ScaleOut.DOUBLE), 1, 0, VarkaMatrix.base),
       (new RoundToScale(ScaleMode.DOWN, 2, dc, ScaleOut.DOUBLE), 1, 0, VarkaMatrix.base),
       (new RoundToScale(ScaleMode.HALF_UP, 0, dc, ScaleOut.DOUBLE), 1, 0, VarkaMatrix.base),
+      // The cast's unscaled output, without a band at (10, 2) and with one at (18, 2), whose
+      // overflow bound (10^16) is above 2^52, and at (15, 1), whose (10^14) is below it: the
+      // band's second compare is emitted only in the first.
+      (new RoundToScale(ScaleMode.HALF_UP, 2, dc, ScaleOut.UNSCALED, 10), 1, 0,
+        VarkaMatrix.base),
+      (new RoundToScale(ScaleMode.HALF_UP, 2, dc, ScaleOut.UNSCALED, 18), 1, 0,
+        VarkaMatrix.base),
+      (new RoundToScale(ScaleMode.HALF_UP, 1, dc, ScaleOut.UNSCALED, 15), 1, 0,
+        VarkaMatrix.base),
       (new IntArith(IntOp.DIV, Overflow.WRAP, dc, dc1), 2, 0, VarkaMatrix.base),
       (new IntArith(IntOp.DIV, Overflow.NULL, dc, dc1), 2, 0, VarkaMatrix.base),
       (new IntArith(IntOp.DIV, Overflow.FAIL, dc, dc1), 2, 0, VarkaMatrix.base),

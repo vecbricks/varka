@@ -209,7 +209,7 @@ public sealed interface VarkaVectorIR
       case MathBinary n -> LaneType.DOUBLE;
       case MathFinish n -> LaneType.DOUBLE;
       case RoundToIntegral n -> n.child().laneType();
-      case RoundToScale n -> LaneType.DOUBLE;
+      case RoundToScale n -> n.out() == ScaleOut.UNSCALED ? LaneType.LONG : LaneType.DOUBLE;
       case CanonicalFloat n -> n.child().laneType();
       case CanonicalBits n -> n.lane();
       case HashStep n -> n.mix().lane();
@@ -773,10 +773,12 @@ public sealed interface VarkaVectorIR
 
   /**
    * What a {@link RoundToScale} answers: {@code DOUBLE}, the rounded decimal as a double, which
-   * is {@code BigDecimal.doubleValue}. The {@code FLOAT} result, narrowed by rounding to odd, and
-   * the cast's unscaled long join it with the lowerings that build them (VARKA-346 2.6).
+   * is {@code BigDecimal.doubleValue}; or {@code UNSCALED}, the {@code HALF_UP} rounding's
+   * integer with the operand's sign on the long lane, the unscaled value of
+   * {@code CAST(d AS DECIMAL(p, s))} (VARKA-346 2.4). The {@code FLOAT} result, narrowed by
+   * rounding to odd, joins them with the lowering that builds it (VARKA-346 2.6).
    */
-  enum ScaleOut { DOUBLE }
+  enum ScaleOut { DOUBLE, UNSCALED }
 
   /**
    * The lane-wise bitwise operation a {@link BitOp} performs: the three logical ones and Java's
@@ -2514,9 +2516,20 @@ public sealed interface VarkaVectorIR
    * scale, answers the operand from a second bound up, and declines a batch holding a
    * non-integral value between them, the band whose shortest decimal no lane selects
    * ({@code Analysis.Refusal.ROUNDING_BAND}). Null-intolerant: the validity is the child's.
+   *
+   * <p>With {@link ScaleOut#UNSCALED} it is the unscaled value of Spark's
+   * {@code CAST(d AS DECIMAL(precision, scale))}, {@code HALF_UP} of the same decimal times
+   * {@code 10^scale} with {@code d}'s sign, on the long lane. A lane whose answer would not fit,
+   * {@code |d| >= 10^(precision - scale)}, and NaN and the infinities, which Spark answers null
+   * in every mode, take the value {@code 10^precision}, outside every guard of the target's
+   * digits; a rounding that carries into {@code 10^precision} reaches the same guard by its own
+   * value. The node nulls and raises nothing itself: the compiler puts the target's guard over
+   * it. Its band is the non-integral values from the scale's lower bound to
+   * {@code 10^(precision - scale)}, and every value from {@code 2^52} to there.
+   * {@code precision} is 0 for a {@link ScaleOut#DOUBLE} answer.
    */
-  record RoundToScale(ScaleMode mode, int scale, VarkaVectorIR child, ScaleOut out, int hash)
-      implements VarkaVectorIR {
+  record RoundToScale(ScaleMode mode, int scale, VarkaVectorIR child, ScaleOut out,
+      int precision, int hash) implements VarkaVectorIR {
     public RoundToScale {
       Objects.requireNonNull(mode, "mode");
       Objects.requireNonNull(out, "out");
@@ -2528,14 +2541,32 @@ public sealed interface VarkaVectorIR
         throw VarkaErrors.illegalArgument("a rounding scale outside [0, " + MAX_SCALE + "]: "
             + scale);
       }
-      hash = hashOf(mode, scale, child, out);
+      if (out == ScaleOut.DOUBLE && precision != 0) {
+        throw VarkaErrors.illegalArgument("a double answer has no precision: " + precision);
+      }
+      if (out == ScaleOut.UNSCALED && (mode != ScaleMode.HALF_UP || precision < 1
+          || precision > MAX_PRECISION || scale > precision)) {
+        throw VarkaErrors.illegalArgument("an unscaled answer is HALF_UP into a DECIMAL(p, s) "
+            + "with s <= p <= " + MAX_PRECISION + ", not " + mode + " into (" + precision + ", "
+            + scale + ")");
+      }
+      hash = hashOf(mode, scale, child, out, precision);
     }
 
     /** The largest scale: {@code 10^22} is the largest power of ten exact as a double. */
     public static final int MAX_SCALE = 22;
 
+    /** The widest decimal an unscaled answer serves, the long lane's 18 digits. */
+    public static final int MAX_PRECISION = 18;
+
+    /** A {@link ScaleOut#DOUBLE} answer, which has no precision. */
     public RoundToScale(ScaleMode mode, int scale, VarkaVectorIR child, ScaleOut out) {
-      this(mode, scale, child, out, 0);
+      this(mode, scale, child, out, 0, 0);
+    }
+
+    public RoundToScale(ScaleMode mode, int scale, VarkaVectorIR child, ScaleOut out,
+        int precision) {
+      this(mode, scale, child, out, precision, 0);
     }
     @Override public int hashCode() { return hash; }
 
@@ -2546,8 +2577,9 @@ public sealed interface VarkaVectorIR
       // band's compares and rint. A feature per mode and output, and per band: the guard is
       // its own lowering. Null where the child is.
       return new VarkaNodeProps(NEVER, false, STRICT, VarkaScaleRoundingLowering.weight(this),
-          getClass().getSimpleName() + '/' + mode + '/' + out
-              + (VarkaScaleRoundingLowering.hasBand(scale) ? "/band" : ""),
+          getClass().getSimpleName() + '/' + mode + '/'
+              + (out == ScaleOut.UNSCALED ? out + Integer.toString(precision) : out)
+              + (VarkaScaleRoundingLowering.hasBand(this) ? "/band" : ""),
           FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }
@@ -3664,6 +3696,17 @@ public sealed interface VarkaVectorIR
   }
 
   /**
+   * A {@link RoundToScale}'s answer as its renderings write it: {@code DOUBLE}, or
+   * {@code UNSCALED} with the target's precision, which changes the overflow bound.
+   */
+  private static String scaleOutName(RoundToScale n) {
+    return switch (n.out()) {
+      case DOUBLE -> n.out().name();
+      case UNSCALED -> n.out().name() + n.precision();
+    };
+  }
+
+  /**
    * A canonical rendering of a node, pinned by hand because the shape hash is
    * derived from it and must be stable across JVMs, restarts and JDK releases - one shape,
    * one {@code VarkaFusedProjection_<hash>} name, everywhere. {@link Record#toString} makes
@@ -3781,7 +3824,7 @@ public sealed interface VarkaVectorIR
           + kid.apply(n.rare()) + " " + kid.apply(n.left()) + " " + kid.apply(n.right()) + ")";
       case RoundToIntegral n -> "(round:" + n.mode().name() + " " + kid.apply(n.child()) + ")";
       case RoundToScale n -> "(roundScale:" + n.mode().name() + ":" + n.scale() + ":"
-          + n.out().name() + " " + kid.apply(n.child()) + ")";
+          + scaleOutName(n) + " " + kid.apply(n.child()) + ")";
       case CanonicalFloat n -> "(canon " + kid.apply(n.child()) + ")";
       case CanonicalBits n -> "(canonBits " + kid.apply(n.child()) + ")";
       case HashStep n -> "(hash:" + n.mix().name() + " " + kid.apply(n.seed()) + " "
@@ -3922,7 +3965,7 @@ public sealed interface VarkaVectorIR
       case RoundToIntegral n ->
           "(round:" + n.mode().name() + " " + lineOf.applyAsInt(n.child()) + ")";
       case RoundToScale n -> "(roundScale:" + n.mode().name() + ":" + n.scale() + ":"
-          + n.out().name() + " " + lineOf.applyAsInt(n.child()) + ")";
+          + scaleOutName(n) + " " + lineOf.applyAsInt(n.child()) + ")";
       case CanonicalFloat n -> "(canon " + lineOf.applyAsInt(n.child()) + ")";
       case CanonicalBits n -> "(canonBits " + lineOf.applyAsInt(n.child()) + ")";
       case HashStep n -> "(hash:" + n.mix().name() + " " + lineOf.applyAsInt(n.seed()) + " "
@@ -4326,7 +4369,8 @@ public sealed interface VarkaVectorIR
       case MathFinish n ->
           new MathFinish(n.fn(), asCond(children[1]), children[0], children[2], children[3]);
       case RoundToIntegral n -> new RoundToIntegral(n.mode(), children[0]);
-      case RoundToScale n -> new RoundToScale(n.mode(), n.scale(), children[0], n.out());
+      case RoundToScale n ->
+          new RoundToScale(n.mode(), n.scale(), children[0], n.out(), n.precision());
       case CanonicalFloat n -> CanonicalFloat.of(children[0]);
       case CanonicalBits n -> new CanonicalBits(children[0]);
       case HashStep n -> new HashStep(n.mix(), children[0], children[1]);
