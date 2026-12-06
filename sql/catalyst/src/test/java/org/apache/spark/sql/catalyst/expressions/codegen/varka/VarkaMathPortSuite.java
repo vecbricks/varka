@@ -27,6 +27,7 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -1100,6 +1101,26 @@ public final class VarkaMathPortSuite {
       }
     }
     assertEquals(List.of(), failures);
+  }
+
+  @Test
+  @DisplayName("the reduction's k is one D2L at every width, with no int species")
+  void reductionCastShape() {
+    Built built = SINH.build();
+    var baked = portBase().withValidityByWidth(true);
+    for (int lanes : new int[] {2, 4, 8}) {
+      String bytes = new String(VarkaEmitterFixtures.emit(
+          List.of(built.root()), 2, built.lits().length, baked.withLanesOverride(lanes)).bytes(),
+          StandardCharsets.ISO_8859_1);
+      assertTrue(bytes.contains("D2L"), lanes + " long lanes: the k cast is one D2L");
+      assertFalse(bytes.contains("D2I"), lanes + " long lanes: no int species");
+      assertFalse(bytes.contains("I2L"), lanes + " long lanes: no widening through the int lane");
+    }
+    // The claim is about a baked lane count, which validityByWidth off withholds: pin it on.
+    String unbaked = new String(VarkaEmitterFixtures.emit(
+        List.of(built.root()), 2, built.lits().length,
+        portBase().withValidityByWidth(false)).bytes(), StandardCharsets.ISO_8859_1);
+    assertTrue(unbaked.contains("D2L"), "an unbaked count heeds the runtime species and is D2L");
   }
 
   // -------------------------------------------------------------------------------------------

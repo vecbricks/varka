@@ -1218,6 +1218,7 @@ final class VarkaVectorWalk {
         : from == Lane.INT && to == Lane.DOUBLE ? "I2D"
         : from == Lane.LONG && to == Lane.FLOAT ? "L2F"
         : from == Lane.LONG && to == Lane.DOUBLE ? "L2D"
+        : from == Lane.DOUBLE && to == Lane.LONG ? "D2L"
         : from == Lane.FLOAT && to == Lane.DOUBLE ? "F2D"
         : from == Lane.DOUBLE && to == Lane.FLOAT ? "D2F"
         : from == Lane.DOUBLE && to == Lane.INT ? "D2I"

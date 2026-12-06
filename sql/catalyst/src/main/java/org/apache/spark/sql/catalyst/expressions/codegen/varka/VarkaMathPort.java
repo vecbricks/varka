@@ -66,7 +66,6 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 
 /**
  * The {@code PORT} form's expansion frame (`VARKA-345.md` 2.2): an fdlibm 5.3 function written
@@ -365,19 +364,21 @@ public final class VarkaMathPort {
    * not above {@code 0.5 ln2} gets {@code k = 0} from the blend before the cast, so
    * {@code t = +0}, {@code hi = x} and {@code lo = +0} ({@code vfdlibm}'s L1); the near band takes
    * the far form's values exactly (L2, L10); and {@code (xsb==0 ? 0.5 : -0.5)} is 0.5 with
-   * {@code x}'s sign bit (L5). {@code D2I} truncates toward zero as the C's {@code (int)} does; a
-   * NaN or a huge {@code |x|} is a lane the filter answers, whose {@code k} is never kept.
-   * {@code k} passes through the int lane as the C's {@code int k} does, {@code D2I} then
-   * {@code I2D} and {@code I2L}: x86 lowers {@code D2L} only with AVX512DQ.
+   * {@code x}'s sign bit (L5). The cast is one {@code D2L}, Java's {@code (long)} of the double,
+   * which truncates toward zero as the C's {@code (int)} does: every lane whose result is kept
+   * has {@code |kArg|} below {@code 2^31}, and a lane the filter answers has a {@code k} no
+   * caller reads, so {@code D2L}'s longer range changes no kept answer. Below AVX512DQ the vector
+   * API answers {@code D2L} as its Java loop, so the int species of twice the long lane count,
+   * half of it padding, is not built at any width. {@code t = (double)k} is the magic sum
+   * {@code dk} reads without {@code L2D} (L7).
    */
   Reduction reduce(VarkaVectorIR x, VarkaVectorIR bits, VarkaVectorIR absBits, double ln2hi) {
     Cond reduced = hiAbove(absBits, HX_HALF_LN2);
     VarkaVectorIR halF = fromBits(new BitOp(BitOpKind.OR,
         new BitOp(BitOpKind.AND, bits, lit(Long.MIN_VALUE)), lit(HALF_BITS)));
     VarkaVectorIR kArg = blend(reduced, add(mul(x, lit(INVLN2)), halF), lit(0.0));
-    VarkaVectorIR kInt = new ConvertLane(kArg, LaneType.INT);
-    VarkaVectorIR t = new ConvertLane(kInt, LaneType.DOUBLE);
-    VarkaVectorIR k = new WidenLane(kInt, LaneType.LONG);
+    VarkaVectorIR k = new ConvertLane(kArg, LaneType.LONG);
+    VarkaVectorIR t = dk(add(k, lit(DK_MAGIC_BITS)));
     VarkaVectorIR hi = sub(x, mul(t, lit(ln2hi)));
     VarkaVectorIR lo = mul(t, lit(LN2LO_0));
     return new Reduction(k, t, hi, lo, sub(hi, lo));
@@ -430,10 +431,9 @@ public final class VarkaMathPort {
    *
    * <p>Two compares are the IEEE forms the IR has, with the same masks as the library's: the
    * library's {@code x > O_THRESHOLD} is {@code O_THRESHOLD < x}, and its {@code IS_NAN} test is
-   * {@code !(x == x)}, both false or true at exactly the same lanes, NaN included. And {@code k}
-   * passes through the int lane as the C's {@code int k} does, {@code D2I} then {@code I2D} and
-   * {@code I2L}, which the library writes the same way for the same reason: x86 lowers
-   * {@code D2L} only with AVX512DQ.
+   * {@code !(x == x)}, both false or true at exactly the same lanes, NaN included. The cast's
+   * {@code k} is {@link #reduce}'s: one {@code D2L} at every width, and {@code (double)k} by
+   * {@link #dk} without {@code L2D}.
    *
    * <p>A null {@code x} answers null because the arm each blend chooses for it reads {@code x}:
    * a condition over {@code x} is unknown there, so the lane takes the {@code otherwise} arm,

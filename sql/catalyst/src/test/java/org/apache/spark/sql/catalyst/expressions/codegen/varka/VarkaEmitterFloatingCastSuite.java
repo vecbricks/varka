@@ -923,18 +923,20 @@ public final class VarkaEmitterFloatingCastSuite {
   }
 
   @Test
-  @DisplayName("the plan refuses a floating source converted to an integral lane but D2I, at "
-      + "every level")
+  @DisplayName("the plan refuses a floating source converted to an integral lane but D2I and "
+      + "D2L, at every level")
   void conversionRefusal() {
-    for (var c : List.of(convert(F, LaneType.INT), convert(F, LaneType.LONG),
-        convert(X, LaneType.LONG))) {
+    for (var c : List.of(convert(F, LaneType.INT), convert(F, LaneType.LONG))) {
       var refusal = VarkaKernelPlan.of(List.of(c), VarkaMatrixRuns.BASE).refusal();
       assertTrue(refusal.isPresent(), VarkaVectorIR.canonical(c));
       assertEquals(VarkaKernelPlan.Kind.CONVERSION, refusal.get().kind());
     }
-    // D2I is an fdlibm port's int k (`VARKA-345.md` 10.2), Java's (int) on every host; no SQL
-    // cast builds it.
-    var d2i = convert(X, LaneType.INT);
-    assertTrue(VarkaKernelPlan.of(List.of(d2i), VarkaMatrixRuns.BASE).refusal().isEmpty());
+    // D2I and D2L are an fdlibm port's k (`VARKA-345.md` 10.2, VARKA-728): Java's (int) and
+    // (long) of a double on every host, the long one direct at eight long lanes and through the
+    // int lane below them; no SQL cast builds either.
+    for (var c : List.of(convert(X, LaneType.INT), convert(X, LaneType.LONG))) {
+      assertTrue(VarkaKernelPlan.of(List.of(c), VarkaMatrixRuns.BASE).refusal().isEmpty(),
+          VarkaVectorIR.canonical(c));
+    }
   }
 }
