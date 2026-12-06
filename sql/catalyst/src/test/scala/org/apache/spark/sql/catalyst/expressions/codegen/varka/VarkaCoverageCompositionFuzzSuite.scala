@@ -615,9 +615,12 @@ class VarkaCoverageCompositionFuzzSuite
     // int node names INT_OVERFLOW too. A status with a reason outside the forced set is re-read
     // here, where each reason's own mask reports alone, to tell a fired guard from a mere one.
     // A planted kernel keeps its own bytes: re-emitting the plan's would hide the fault.
-    lazy val exactBytes = if (kernelBytes.isDefined) bytes else
+    lazy val exactBytes = if (kernelBytes.isDefined) {
+      bytes
+    } else {
       VarkaLoopEmitter.emit(className + "Exact", plan.outputs, numInputs, plan.numLiterals,
         null, null, opts.withExactRefusalStatus(true))
+    }
     val length = if (poisoned) PoisonedLength else Seq(1, 7, 64, 100, 257, 1000)(rnd.nextInt(6))
     val patterns: Seq[Int => Boolean] = if (poisoned) {
       patternsOf(numInputs)
@@ -670,10 +673,13 @@ class VarkaCoverageCompositionFuzzSuite
         val packed = VarkaKernelCheck.runAndCompareLongStatus(context, className, bytes, roots,
           numInputs, lits, intLits, batch, declineAllowed = true)
         lastStatus = packed
-        lastFired = if ((packed & ~DrawForcedStatuses) == 0) packed else
+        lastFired = if ((packed & ~DrawForcedStatuses) == 0) {
+          packed
+        } else {
           VarkaKernelCheck.runAndCompareLongStatus(context + " (each reason's own mask)",
             className + "Exact", exactBytes, roots, numInputs, lits, intLits, batch,
             declineAllowed = true)
+        }
         packed == 0
       }
     } else {
@@ -692,9 +698,12 @@ class VarkaCoverageCompositionFuzzSuite
         val packed = VarkaKernelCheck.runAndCompareStatus(context, className, bytes, roots,
           numInputs, lits, batch, declineAllowed = true)
         lastStatus = packed
-        lastFired = if ((packed & ~DrawForcedStatuses) == 0) packed else
+        lastFired = if ((packed & ~DrawForcedStatuses) == 0) {
+          packed
+        } else {
           VarkaKernelCheck.runAndCompareStatus(context + " (each reason's own mask)",
             className + "Exact", exactBytes, roots, numInputs, lits, batch, declineAllowed = true)
+        }
         packed == 0
       }
     }
