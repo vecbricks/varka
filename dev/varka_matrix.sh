@@ -309,9 +309,30 @@ if [ "$build" = 1 ]; then
   project=sql
   [ "${modules[*]}" = catalyst ] && project=catalyst
   echo "== build: $project's test classes, its test classpath and JVM options"
-  build/sbt -batch "${sbt_args[@]}" "$project/Test/compile" \
-    "export $project/Test/fullClasspath" "show $project/Test/javaOptions" \
-    > "$BUILD/build.log" 2>&1 || { echo "build failed; see $BUILD/build.log" >&2; exit 1; }
+  if ! build/sbt -batch "${sbt_args[@]}" "$project/Test/compile" \
+      "export $project/Test/fullClasspath" "show $project/Test/javaOptions" \
+      > "$BUILD/build.log" 2>&1; then
+    # CI starts a Build from a compile state a recent run saved (VARKA-520), and a state from an
+    # unrelated tree cannot satisfy zinc: the sync of #1971 restored one whose class files were
+    # compiled against the previous LogicalPlanResolver, and every shard failed on
+    # "A full rebuild may help if ... was compiled against an incompatible version". The compiler
+    # is right: wipe the class outputs and build once from clean, which is what a missing state
+    # would have done, and fail only if that fails too.
+    if grep -qE 'compiled against an incompatible version|is missing from the classpath' \
+        "$BUILD/build.log"; then
+      echo "== the restored compile state does not match this tree; rebuilding from clean"
+      find . -path ./target -prune -o -type d \
+        \( -name classes -o -name test-classes \) -path '*/target/scala-2.13/*' -print0 \
+        | xargs -0 -r rm -rf
+      build/sbt -batch "${sbt_args[@]}" "$project/Test/compile" \
+        "export $project/Test/fullClasspath" "show $project/Test/javaOptions" \
+        >> "$BUILD/build.log" 2>&1 \
+        || { echo "build failed; see $BUILD/build.log" >&2; exit 1; }
+    else
+      echo "build failed; see $BUILD/build.log" >&2
+      exit 1
+    fi
+  fi
   # The exported classpath is the one line that is a colon-separated list of paths.
   # Under CI sbt colours its output, so its escape sequences and carriage returns are stripped
   # before the classpath and the JVM options are read off the log, as varka-fuzz.yml does.
