@@ -2688,13 +2688,18 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(partialOf(65, VarkaEmitOptions.DEFAULTS).specs.asScala.head ===
       VarkaOutputSpec.RESIDUAL)
     // The input-column budget is mirrored too: 33 shallow datediff entries over 66 distinct
-    // columns are only 33 ops at height 1, but 66 kernel inputs - the 33rd entry (the one
-    // that pushes past 64 columns) demotes instead of blowing up at emission.
+    // columns. A bounded datediff carries its two column-bound guards (VARKA-379), so each
+    // entry is three fused nodes where it was one; with the byte budget off, the 64-op cap
+    // would bind first and demote 12 entries. This block states the input-column cap, so it
+    // pins the default byte budget, under which 32 entries use 64 columns and the 33rd (the
+    // one that pushes past 64) demotes instead of blowing up at emission.
+    val inputBudget =
+      oneKernel.withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget())
     val wide = (0 until 66).map(k => AttributeReference(s"w$k", DateType)())
     val wideEntries = (0 until 33).map { k =>
       out(DateDiff(wide(2 * k), wide(2 * k + 1)))
     }
-    val widePartial = VarkaExpressionCompiler.compilePartial(wideEntries, wide, oneKernel).get
+    val widePartial = VarkaExpressionCompiler.compilePartial(wideEntries, wide, inputBudget).get
     assert(widePartial.specs.asScala.count(_ == VarkaOutputSpec.RESIDUAL) === 1)
     assert(widePartial.specs.asScala.last === VarkaOutputSpec.RESIDUAL)
     assert(widePartial.declines.asScala(32).reason === "exceeds the emitter's fused budget")
