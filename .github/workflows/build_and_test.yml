@@ -1855,6 +1855,21 @@ jobs:
         fi
         ./dev/varka_scoped_suites.sh ${{ matrix.module }} \
           --shard "$(( ${{ matrix.job }} - 1 ))/${{ env.VARKA_JOBS }}"
+    # A scoped run that cannot build its module stops with "build failed; see
+    # target/varka-scoped/build.log" and uploads no test results, so the reason lived only on the
+    # runner: #1971's sync failed three sql jobs this way on five attempts, the same tree compiling
+    # and running 3,564 tests locally (VARKA-725). This uploads the log whenever the run fails, so
+    # a CI-only build failure can be read from the run like any other failure.
+    - name: Upload the scoped run's build log
+      if: ${{ failure() }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: varka-build-log-${{ matrix.module }}-${{ matrix.job }}of${{ env.VARKA_JOBS }}
+        path: |
+          target/varka-scoped/build.log
+          target/varka-scoped/build.plain.log
+        if-no-files-found: ignore
+        retention-days: 7
     # The width audit prints one VARKA-AUDIT-PROBE line per child JVM - when it ran, how long it
     # took, and the times of its phases (VARKA-695). The scoped runner keeps a unit's stdout in
     # its own run.log, which no other step prints, so a Build's log would otherwise show no
