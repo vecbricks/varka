@@ -5063,7 +5063,9 @@ final class VarkaProofFiles {
    * which compose with the claim into the whole division. As one check the nested divisions are
    * beyond cvc5 at 256 bits, where each step alone is instant, so the suite holds the composition
    * to {@code BigDecimal}; per digit count and {@code k}, the
-   * precision-loss lemma of 2.4; and per quotient digit count and {@code k}, the bounds of 0.7.
+   * precision-loss lemma of 2.4; per quotient digit count and {@code k}, the bounds of 0.7; and
+   * per two-word table entry, the carry network of {@code N * c + 2^L} with its planted column-1
+   * checks (2.3 and 2.7).
    */
   static String decimalScale() {
     var out = new StringBuilder(LICENSE);
@@ -5085,6 +5087,10 @@ final class VarkaProofFiles {
         ; are out of cvc5's reach at 256 bits, and VarkaDecimalScaleSuite holds the composition
         ; to BigDecimal. The precision-loss lemma (2.4) and the bounds of the 10^38 check (0.7)
         ; follow. A refuted neighbour of each identity shows the statement is not vacuous.
+        ;
+        ; Per two-word table entry, the carry network of N * c + 2^L (2.3): no limb column's sum
+        ; reaches 2^63, the last carry is 0, and the kept limbs are the product's digits. Then the
+        ; planted column-1 sum (2.7), refuted where it cannot fire and witnessed where it can.
         """);
     out.append(RENDERED);
     String n = "(declare-const n Int)";
@@ -5127,9 +5133,137 @@ final class VarkaProofFiles {
       check(out, "and N = " + first + ", the first failure, is not", "sat", List.of(n,
           "(assert (= n " + first + "))", "(assert " + claim + ")"));
     }
+    carryNetwork(out);
     precisionLossLemma(out, big);
     checkBounds(out, n);
     return out.toString();
+  }
+
+  /** The limb width, {@code 2^32}, as an SMT-LIB literal. */
+  private static final String LIMB = "4294967296";
+
+  /**
+   * VARKA-363 2.3 and 2.7: {@code VarkaDecimalLowering}'s network for {@code N * c + 2^L}, per
+   * table entry of a two-word rung (363a's callers; the four-word rungs are 363b3's),
+   * transcribed from the lowering: the pre-shifted dividend's 32-bit limbs within {@code Nmax},
+   * each nonzero constant limb's product split into a low and a high half by a named quotient,
+   * the halves and {@code 2^L} summed into their columns, and one carry
+   * pass, each column's sum split into its kept limb and its carry. The claim: no column's sum
+   * reaches {@code 2^63}, so no long wraps, the last carry is 0, and the kept limbs are the
+   * digits of {@code N * c + 2^L}, so the word the lowering reads from them is the quotient's.
+   * The planted column-1 sum of 2.7, two products in one wrapping word, then: it cannot change
+   * the limbs at the class C sum's entry, whose two low constant limbs sum below {@code 2^32},
+   * and it does at {@code k = 1} under {@code 2^128 - 1} at {@code N = 2^64 - 1}, the witness
+   * {@code VarkaScaleDownSuite} holds.
+   */
+  private static void carryNetwork(StringBuilder out) {
+    out.append("""
+
+        ; The carry network of N * c + 2^L (VARKA-363 2.3), as VarkaDecimalLowering lowers it,
+        ; per entry of a two-word rung: the limbs n_i of N, each product's halves, the columns and
+        ; one carry pass. No column wraps a long, and the kept limbs are N * c + 2^L. Then the
+        ; planted column-1 sum (2.7): refuted where it cannot fire, a witness where it can.
+        """);
+    for (VarkaDecimalScale.Entry entry : VarkaDecimalScale.TABLE) {
+      if (entry.bound().bitLength() > 128) {
+        continue;
+      }
+      check(out, "k = " + entry.k() + ", bound " + entry.bound().bitLength() + " bits ("
+          + entry.bound() + "): the limb columns of N * c + 2^" + entry.shift() + " wrap no long "
+          + "and are its digits", "unsat", carryBody(entry, false, null));
+    }
+    BigInteger sum = VarkaDecimalScale.BOUNDS.get(3);
+    check(out, "k = 1, bound " + sum + ": the planted column-1 sum never changes the limbs",
+        "unsat", carryBody(VarkaDecimalScale.of(1, sum), true, null));
+    // Pinned to the suite's witness: left free, the search for one takes z3 minutes.
+    BigInteger word = VarkaDecimalScale.BOUNDS.get(4);
+    BigInteger witness = BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
+    check(out, "k = 1, bound " + word + ": and there N = " + witness + " changes them", "sat",
+        carryBody(VarkaDecimalScale.of(1, word), true, witness));
+  }
+
+  /**
+   * The body of one carry-network check: the claim negated, or, {@code planted}, the limbs'
+   * failure to be the product with column 1's two products summed in one wrapping word, at
+   * {@code witness} where one is given.
+   */
+  private static List<String> carryBody(VarkaDecimalScale.Entry entry, boolean planted,
+      BigInteger witness) {
+    var body = new ArrayList<String>();
+    int k = entry.k();
+    long[] c = entry.limbs();
+    int limbs = Math.min(entry.dividendLimbs(), (128 - (k - 1) + 31) / 32);
+    int shift = entry.shift();
+    int columns = Math.max(limbs + c.length, shift / 32 + 1) + 1;
+    var n = new StringBuilder("(+ 0");
+    for (int i = 0; i < limbs; i++) {
+      body.add("(declare-const n" + i + " Int)");
+      body.add("(assert (and (<= 0 n" + i + ") (< n" + i + " " + LIMB + ")))");
+      n.append(" (* ").append(BigInteger.ONE.shiftLeft(32 * i)).append(" n").append(i).append(')');
+    }
+    n.append(')');
+    body.add("(assert (<= " + n + " " + entry.maxPreShifted() + "))");
+    if (witness != null) {
+      body.add("(assert (= " + n + " " + witness + "))");
+    }
+    var terms = new ArrayList<List<String>>();
+    for (int t = 0; t < columns; t++) {
+      terms.add(new ArrayList<>());
+    }
+    for (int i = 0; i < limbs; i++) {
+      for (int j = 0; j < c.length; j++) {
+        if (c[j] == 0 || planted && i + j == 1) {
+          continue;
+        }
+        String p = "p" + i + "_" + j;
+        halves(body, p, "(* " + c[j] + " n" + i + ")");
+        terms.get(i + j).add(p + "l");
+        terms.get(i + j + 1).add(p + "h");
+      }
+    }
+    if (planted) {
+      // Two products in one long: their sum less 2^64 where it wraps, a named quotient.
+      String two = "(+ (* " + c[1] + " n0) (* " + c[0] + " n1))";
+      body.add("(declare-const w Int)");
+      body.add("(assert (or (= w 0) (= w 1)))");
+      String wrapped = "(- " + two + " (* " + BigInteger.ONE.shiftLeft(64) + " w))";
+      body.add("(assert (and (<= 0 " + wrapped + ") (< " + wrapped + " "
+          + BigInteger.ONE.shiftLeft(64) + ")))");
+      halves(body, "s", wrapped);
+      terms.get(1).add("sl");
+      terms.get(2).add("sh");
+    }
+    terms.get(shift / 32).add(Long.toString(1L << (shift % 32)));
+    var digits = new StringBuilder("(+ 0");
+    var wraps = new StringBuilder("(or false");
+    for (int t = 0; t < columns; t++) {
+      List<String> in = terms.get(t);
+      if (t > 0) {
+        in.add("q" + (t - 1));
+      }
+      String column = in.isEmpty() ? "0" : in.size() == 1 ? in.get(0)
+          : "(+ " + String.join(" ", in) + ")";
+      body.add("(declare-const r" + t + " Int) (declare-const q" + t + " Int)");
+      body.add("(assert (= " + column + " (+ r" + t + " (* " + LIMB + " q" + t + "))))");
+      body.add("(assert (and (<= 0 r" + t + ") (< r" + t + " " + LIMB + ")))");
+      wraps.append(" (>= ").append(column).append(' ').append(BigInteger.ONE.shiftLeft(63))
+          .append(')');
+      digits.append(" (* ").append(BigInteger.ONE.shiftLeft(32 * t)).append(" r").append(t)
+          .append(')');
+    }
+    String product = "(and (= " + digits + ") (+ (* " + n + " " + entry.multiplier() + ") "
+        + BigInteger.ONE.shiftLeft(shift) + ")) (= q" + (columns - 1) + " 0))";
+    body.add(planted ? "(assert (not " + product + "))"
+        : "(assert (not (and " + product + " (not " + wraps + ")))))");
+    return body;
+  }
+
+  /** {@code name}'s halves: {@code value = name_l + 2^32 name_h}, the low half a limb. */
+  private static void halves(List<String> body, String name, String value) {
+    body.add("(declare-const " + name + "l Int) (declare-const " + name + "h Int)");
+    body.add("(assert (= " + value + " (+ " + name + "l (* " + LIMB + " " + name + "h))))");
+    body.add("(assert (and (<= 0 " + name + "l) (< " + name + "l " + LIMB + ") (<= 0 " + name
+        + "h)))");
   }
 
   /** {@code floor((2x + t) / 2t)} for {@code t = 10^k}: x / t rounded half up, for x >= 0. */

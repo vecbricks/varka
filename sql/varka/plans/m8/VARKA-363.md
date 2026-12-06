@@ -619,6 +619,32 @@ the kernel regression at two, four and eight lanes, and the reach of every magni
 four-word carry network's proof is part 363b3, January 2027, by the owner's decision E1 of 28
 November 2026.
 
+### 10.4 Part 363a2, the two-word carry proof (5 December 2026)
+
+363a2 built on `varka-363a2-carry-proof`. `VarkaProofFiles.carryNetwork`, with `carryBody` and
+`split`, transcribes `VarkaDecimalLowering`'s network for `N * c + 2^L` per entry of a two-word
+rung: the pre-shifted dividend's 32-bit limbs, each nonzero constant limb's product split into
+its low and high halves by a named quotient, the halves and `2^L` summed into their columns, and
+one carry pass. Each of the 195 entries (the five rungs `2^64 - 1`, `2^96 - 1`, `10^38 - 1`,
+`2 * 10^38 - 2` and `2^128 - 1`, at `k = 1` to 39) is one `unsat` check: no column's sum reaches
+`2^63`, the last carry is 0, and the kept limbs are the digits of `N * c + 2^L`. The four-word
+rungs are part 363b3's and are not rendered.
+
+The planted column-1 sum of the lowering's fault, two products summed in one wrapping long, is
+refuted at the class C sum's entry, `k = 1` under `2 * 10^38 - 2`, whose two low constant limbs
+sum below `2^32`; it is witnessed at `k = 1` under `2^128 - 1` at `N = 2^64 - 1`, the value
+`VarkaScaleDownSuite` holds. Both are rendered, the witness pinned so the solver need not search.
+
+`decimal_scale.smt2` was regenerated with
+`VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'` (the general
+regeneration script does not write proof files), and the drift suite then held. The file grew
+from 3935 checks to 4132, the 197 being the 195 entries and the two planted checks:
+**Z3 2.21 to 2.45 s and cvc5 5.51 to 7.83 s** over two runs on the shared laptop, against 1.3 to
+1.5 s and 3.8 to 5.5 s before, and well inside the sheet's 60 s stop. The branch's hand
+transcription ran the 195 two-word checks
+in 4.56 s under Z3 and 6.66 s under cvc5; `results/VARKA-363-carry-proof-laptop.txt` records it
+and the rendered file's run.
+
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;
@@ -633,7 +659,7 @@ quoted here.]*
 | fact | command, from the repository root | prints |
 |---|---|---|
 | 363a0 is on master: the constant table | `grep -c 'static Entry of(int k, BigInteger bound)' sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaDecimalScale.java` | `1` |
-| its proof file, 3935 checks | `grep -c 'check-sat' sql/varka/proofs/decimal_scale.smt2` | `3935` |
+| its proof file, 3935 checks when read; 4132 after 363a2 (10.4) | `grep -c 'check-sat' sql/varka/proofs/decimal_scale.smt2` | `4132` |
 | no node, no caller | `grep -c 'ScaleDown' sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaVectorIR.java` | `0` |
 | the cuts decline naming this row | `grep -c "row 363's" sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCompiler.java` | `2` |
 | the baseline's six sections | `grep -c 'as a value, its scale cut' sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaDecimalBaselineBenchmark.java` | `3` (each at two null densities) |
