@@ -78,6 +78,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InR
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LastDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
@@ -1385,10 +1386,11 @@ final class Slots {
    * word, always - it stores it unconditionally and its guard reads it - and so, by propagation,
    * its three inputs';</li> <li>{@code Greatest}/{@code Least}, emitted at all: both operands'
    * words, for the value;</li> <li>{@code HashStep}, emitted at all: its word's, for the null
-   * skip's blend;</li> <li>every {@code Compare} and {@code NullSafeEqual}, and every
-   * {@code IsNotNull} over a column, reached, whether under an {@code IfElse} or a {@code Cond}
+   * skip's blend;</li> <li>every {@code Compare} and {@code NullSafeEqual}, and every null test
+   * ({@code IsNotNull} or {@code IsNull}) over a column, reached, whether under an
+   * {@code IfElse} or a {@code Cond}
    * root: its operands' words,
-   * for the known-true/false pair (an {@code IsNotNull} over a condition reads the condition's
+   * for the known-true/false pair (a null test over a condition reads the condition's
    * pair, whose own arm demands its words).</li> </ul> Propagation: a demanded own word demands
    * what its arm loads - both operands for the AND family and the picks, the two branches for
    * {@code IfElse} (its condition's leaves are demanded by the walk already), the three inputs
@@ -1471,9 +1473,11 @@ final class Slots {
    * is computed in place, where a slot would cost a {@code dup} and a store nothing reads. Once per
    * output root the body serves, and once per edge from a node it emits: a node is emitted once,
    * into its slot when it has one, so each of its edges is followed once. Three kinds of edge
-   * are not followed. An {@link IsNotNull} reads its column's validity word and never its vector
+   * are not followed. A null test ({@link IsNotNull} or {@link IsNull}) reads its column's
+   * validity word and never its vector
    * ({@code VarkaVectorWalk}'s condition lowering), and over a condition in a dense body it is
-   * constant true and does not lower the condition at all. And by the rule
+   * constant (true for IS NOT NULL, false for IS NULL) and does not lower the condition at all.
+   * And by the rule
    * {@code VarkaChronoLowering.emitChronoPrefixOnce} emits by, only the first calendar node of a
    * prefix fragment visits the date, since the others find the prefix in the fragment's locals,
    * and none visits a date whose materialized prefix the body loads, unless
@@ -1492,14 +1496,13 @@ final class Slots {
     for (VarkaVectorIR node : body) {
       // The one edge of this node the emission does not follow, or null.
       VarkaVectorIR skipped = null;
-      if (node instanceof IsNotNull isNotNull
-          && (!isNotNull.overCondition() || dense)
-          && !(isNotNull.child() instanceof DecimalColumn)
-          && !(isNotNull.child() instanceof DecimalWord)) {
-        // Over a column, widened or not, it reads the word, and over a condition in a dense body
-        // it is constant true; only a masked body lowers a condition child, to read its masks.
-        // A decimal column is visited all the same, in both bodies, for its slot check.
-        skipped = isNotNull.child();
+      VarkaVectorIR nullTested = nullTestedChild(node, dense);
+      if (nullTested != null) {
+        // Over a column, widened or not, the test reads the word, and over a condition in a
+        // dense body it is constant (true for IS NOT NULL, false for IS NULL); only a masked
+        // body lowers a condition child, to read its masks. A decimal column is visited all the
+        // same, in both bodies, for its slot check.
+        skipped = nullTested;
       } else if (isChrono(node)) {
         VarkaVectorIR date = chronoChild(node);
         boolean first = !share || fragments.add(fragmentKey(node, dense, s, analysis));
@@ -1520,6 +1523,26 @@ final class Slots {
       uses.merge(outputs.get(o), 1, Integer::sum);
     }
     return uses;
+  }
+
+  /**
+   * The child edge a null test does not follow, or null when it follows its one child. Over a
+   * column, widened or not, the test reads the word and the value is not emitted; in a dense
+   * body, over a condition, the test is constant and the condition is not lowered. A decimal
+   * leaf is followed in both bodies for its slot check.
+   */
+  private static VarkaVectorIR nullTestedChild(VarkaVectorIR node, boolean dense) {
+    if (node instanceof IsNotNull n) {
+      return (!n.overCondition() || dense)
+          && !(n.child() instanceof DecimalColumn) && !(n.child() instanceof DecimalWord)
+          ? n.child() : null;
+    }
+    if (node instanceof IsNull n) {
+      return (!n.overCondition() || dense)
+          && !(n.child() instanceof DecimalColumn) && !(n.child() instanceof DecimalWord)
+          ? n.child() : null;
+    }
+    return null;
   }
 
   /**
@@ -1590,8 +1613,8 @@ final class Slots {
   /**
    * The nodes a body of {@code group} emits: its outputs' subtrees, except that the date of a
    * calendar node whose materialized prefix the group loads is entered only when {@code visits}
-   * says the lowering visits it, and that a dense body does not enter the condition under an
-   * {@link IsNotNull}, which it answers constant true. Only the skipped position is skipped, and
+   * says the lowering visits it, and that a dense body does not enter the condition under a
+   * null test, which it answers constant. Only the skipped position is skipped, and
    * another path into the same node still reaches it, as the emission does.
    *
    * <p>This owns which nodes the body emits; how often it visits each is {@link #bodyUses}'
@@ -1611,7 +1634,8 @@ final class Slots {
       if (!nodes.add(n)) {
         continue;
       }
-      if (dense && n instanceof IsNotNull isNotNull && isNotNull.overCondition()) {
+      if (dense && ((n instanceof IsNotNull isNotNull && isNotNull.overCondition())
+          || (n instanceof IsNull isNull && isNull.overCondition()))) {
         continue;
       }
       VarkaVectorIR loaded = loadedPrefixDate(analysis, group, n);
@@ -1709,6 +1733,11 @@ final class Slots {
         // A condition child has no word: it computes its masks from its own operands' words,
         // which its own arm demands.
         case IsNotNull c -> {
+          if (!c.overCondition()) {
+            demand(analysis.wordOwner.get(c.child()));
+          }
+        }
+        case IsNull c -> {
           if (!c.overCondition()) {
             demand(analysis.wordOwner.get(c.child()));
           }
@@ -1910,10 +1939,11 @@ final class Slots {
         s.fragmentReads.merge(fragmentKey(node, dense, s, analysis), reads, (a, b) -> a | b);
       }
       // The walk follows the emission, as emittedNodes does: a dense body does not enter the
-      // condition under an IsNotNull. And under elideUnreadLocals a date whose materialized
+      // condition under a null test. And under elideUnreadLocals a date whose materialized
       // prefix the group loads and does not visit is never emitted, so a tail under it reads no
       // month and no vector of any prefix here.
-      if (dense && node instanceof IsNotNull isNotNull && isNotNull.overCondition()) {
+      if (dense && ((node instanceof IsNotNull isNotNull && isNotNull.overCondition())
+          || (node instanceof IsNull isNull && isNull.overCondition()))) {
         continue;
       }
       VarkaVectorIR skipped = elide ? loadedPrefixDate(analysis, s.group, node) : null;

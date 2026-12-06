@@ -467,18 +467,24 @@ class VarkaEmitterValiditySuite extends VarkaEmitterTestBase with VarkaOwnJvm {
   test("a null test over a condition answers as the reference under every null pattern, " +
       "beside the same condition as well as alone") {
     // The masks of the condition child are read by the null test and, in the shared shapes, by
-    // a second parent too; the child is lowered once and both read the same pair.
+    // a second parent too; the child is lowered once and both read the same pair. The "one node"
+    // rows are the compiler's form (VARKA-726), and the pair rows the IR still accepts.
     val (d, d2, d3) = (new ColumnRef(0), new ColumnRef(1), new ColumnRef(2))
     val cmp = new Compare(CompareOp.LT, d, d2)
     val conj = new And(cmp, new Compare(CompareOp.GT, d3, d))
     for ((name, root) <- Seq[(String, VarkaVectorIR)](
         ("(d < d2) IS NOT NULL", new IsNotNull(cmp)),
         ("(d < d2) IS NULL", new Not(new IsNotNull(cmp))),
+        ("(d < d2) IS NULL, one node", new IsNull(cmp)),
         ("(d < d2 AND d3 > d) IS NULL", new Not(new IsNotNull(conj))),
+        ("(d < d2 AND d3 > d) IS NULL, one node", new IsNull(conj)),
         ("(NOT (d < d2)) IS NOT NULL", new IsNotNull(new Not(cmp))),
         ("(d < d2) IS NULL OR d < d2", new Or(new Not(new IsNotNull(cmp)), cmp)),
+        ("(d < d2) IS NULL OR d < d2, one node", new Or(new IsNull(cmp), cmp)),
         ("if((d < d2) IS NULL, d3, if(d < d2, d, d2))",
-          new IfElse(new Not(new IsNotNull(cmp)), d3, new IfElse(cmp, d, d2))))) {
+          new IfElse(new Not(new IsNotNull(cmp)), d3, new IfElse(cmp, d, d2))),
+        ("if((d < d2) IS NULL, d3, if(d < d2, d, d2)), one node",
+          new IfElse(new IsNull(cmp), d3, new IfElse(cmp, d, d2))))) {
       checkMatrix(Seq(root), 3, Array.empty[Int], Seq(17, 64, 65, 1000),
         combos(3), ctx = name)
     }
@@ -487,8 +493,9 @@ class VarkaEmitterValiditySuite extends VarkaEmitterTestBase with VarkaOwnJvm {
   test("a null test over a comparison adds no vector call to the masked body and lowers no " +
       "comparison in the dense one", PinsDefaults) {
     // Masked, the test is two long operations over the comparison's known-true and known-false
-    // words; dense, no lane is unknown, so it is the constant all-true mask and the comparison
-    // is never lowered. Beside the same comparison, the comparison is lowered once.
+    // words; dense, no lane is unknown, so it is a constant mask (all true for IS NOT NULL, all
+    // false for IS NULL) and the comparison is never lowered. Beside the same comparison, the
+    // comparison is lowered once.
     val (d, d2) = (new ColumnRef(0), new ColumnRef(1))
     val cmp = new Compare(CompareOp.LT, d, d2)
     def calls(roots: Seq[VarkaVectorIR], body: String): (Int, Int) = {
@@ -499,17 +506,25 @@ class VarkaEmitterValiditySuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     val bare = Seq[VarkaVectorIR](cmp)
     val overCond = Seq[VarkaVectorIR](new IsNotNull(cmp))
     val overColumn = Seq[VarkaVectorIR](new IsNotNull(d))
+    val overCondNull = Seq[VarkaVectorIR](new IsNull(cmp))
     val beside = Seq[VarkaVectorIR](new Or(new Not(new IsNotNull(cmp)), cmp))
+    val besideNull = Seq[VarkaVectorIR](new Or(new IsNull(cmp), cmp))
     assert(calls(overCond, "loopMasked0") === calls(bare, "loopMasked0"))
     assert(calls(beside, "loopMasked0") === calls(bare, "loopMasked0"))
+    assert(calls(overCondNull, "loopMasked0") === calls(bare, "loopMasked0"))
+    assert(calls(besideNull, "loopMasked0") === calls(bare, "loopMasked0"))
     assert(calls(overCond, "loopDense0") === calls(overColumn, "loopDense0"))
     assert(calls(overCond, "loopDense0")._1 === 0)
+    assert(calls(overCondNull, "loopDense0") === calls(overColumn, "loopDense0"))
+    assert(calls(overCondNull, "loopDense0")._1 === 0)
     assert(calls(beside, "loopDense0")._1 === calls(bare, "loopDense0")._1)
+    assert(calls(besideNull, "loopDense0")._1 === calls(bare, "loopDense0")._1)
   }
 
   test("a guard under a null test over a condition leaves the kernel no dense body") {
-    // The dense body would answer the test constant true without lowering the condition, and so
-    // serve a batch the masked body's guard declines; with no dense body both see one verdict.
+    // The dense body would answer the test without lowering the condition - true for IS NOT
+    // NULL, false for IS NULL - and so serve a batch the masked body's guard declines; with no
+    // dense body both see one verdict.
     val d = new ColumnRef(0)
     val guarded = new Year(new GuardedRange(d, VarkaChrono.CONTRACT_MIN_DAYS,
       VarkaChrono.CONTRACT_MAX_DAYS))
@@ -517,10 +532,15 @@ class VarkaEmitterValiditySuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       new Compare(CompareOp.GT, new ColumnRef(1), new LiteralSlot(0)))
     val names = VarkaEmitterTestSupport.methodNames(emitMulti(Seq(new IsNotNull(cond)), 2, 1)._2)
     assert(!names.contains("runDense") && names.contains("runMasked"), names)
+    val namesNull = VarkaEmitterTestSupport.methodNames(
+      emitMulti(Seq(new IsNull(cond)), 2, 1)._2)
+    assert(!namesNull.contains("runDense") && namesNull.contains("runMasked"), namesNull)
     val unguarded = new And(new Compare(CompareOp.EQ, new Year(d), new LiteralSlot(0)),
       new Compare(CompareOp.GT, new ColumnRef(1), new LiteralSlot(0)))
     assert(VarkaEmitterTestSupport.methodNames(
       emitMulti(Seq(new IsNotNull(unguarded)), 2, 1)._2).contains("runDense"))
+    assert(VarkaEmitterTestSupport.methodNames(
+      emitMulti(Seq(new IsNull(unguarded)), 2, 1)._2).contains("runDense"))
   }
 
   test("a calendar prefix materialized under a null test over a condition is stored before a " +
@@ -530,32 +550,36 @@ class VarkaEmitterValiditySuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     // group loads; such a kernel has no dense body. last_day(c0) keeps the three in groups of
     // their own, as in the guarded-prefix shapes above.
     val (c0, c1) = (new ColumnRef(0), new ColumnRef(1))
-    val roots = Seq[VarkaVectorIR](
-      new IsNotNull(new Compare(CompareOp.EQ, new Year(c1), new LiteralSlot(0))),
-      new LastDay(c0), new Month(c1))
-    // The three groups, and a prefix shared between them, are the emit defaults' grouping of
-    // these roots: a matrix configuration that stops sharing, raises the group budget past the
-    // shape or drops the method byte budget leaves no group to load a prefix (VARKA-411), and
-    // grouping under prediction and a materialized prefix are the case itself. Other options
-    // (elideChronoMonth, division) are not pinned: the assertion below checks the premise, a
-    // prefix materialized, under the configurations they come with.
-    val defaults = VarkaEmitOptions.DEFAULTS
-    val options = VarkaMatrix.base.withGroupBudgetUnderPrediction(true)
-      .withMaterializeChronoPrefix(true)
-      .withShareChronoPrefix(defaults.shareChronoPrefix())
-      .withGroupBudget(defaults.groupBudget())
-      .withMethodByteBudget(defaults.methodByteBudget())
-    for (lanes <- Seq(4, 16)) {
-      val named = emitMulti(roots, 2, 1, options.withLanesOverride(lanes))
-      val (kernel, loader) = load(named)
-      try {
-        assert(kernel.scratchBytesPerRow() > 0, s"$lanes lanes: no prefix is materialized")
-      } finally {
-        loader.release()
+    val test = new Compare(CompareOp.EQ, new Year(c1), new LiteralSlot(0))
+    // Both null tests over the condition: a dense body answers either without lowering it.
+    for ((testName, testRoot) <- Seq[(String, VarkaVectorIR)](
+        ("IS NOT NULL", new IsNotNull(test)), ("IS NULL", new IsNull(test)))) {
+      val roots = Seq(testRoot, new LastDay(c0), new Month(c1))
+      // The three groups, and a prefix shared between them, are the emit defaults' grouping of
+      // these roots: a matrix configuration that stops sharing, raises the group budget past the
+      // shape or drops the method byte budget leaves no group to load a prefix (VARKA-411), and
+      // grouping under prediction and a materialized prefix are the case itself. Other options
+      // (elideChronoMonth, division) are not pinned: the assertion below checks the premise, a
+      // prefix materialized, under the configurations they come with.
+      val defaults = VarkaEmitOptions.DEFAULTS
+      val options = VarkaMatrix.base.withGroupBudgetUnderPrediction(true)
+        .withMaterializeChronoPrefix(true)
+        .withShareChronoPrefix(defaults.shareChronoPrefix())
+        .withGroupBudget(defaults.groupBudget())
+        .withMethodByteBudget(defaults.methodByteBudget())
+      for (lanes <- Seq(4, 16)) {
+        val named = emitMulti(roots, 2, 1, options.withLanesOverride(lanes))
+        val (kernel, loader) = load(named)
+        try {
+          assert(kernel.scratchBytesPerRow() > 0,
+            s"$testName, $lanes lanes: no prefix is materialized")
+        } finally {
+          loader.release()
+        }
+        checkMatrix(roots, 2, Array(2021), Seq(1, 17, 1031),
+          Seq(Seq.fill(2)((_: Int) => false), Seq.tabulate(2)(c => (i: Int) => (i + c) % 5 == 0)),
+          ctx = s"$testName, $lanes lanes", options = options.withLanesOverride(lanes))
       }
-      checkMatrix(roots, 2, Array(2021), Seq(1, 17, 1031),
-        Seq(Seq.fill(2)((_: Int) => false), Seq.tabulate(2)(c => (i: Int) => (i + c) % 5 == 0)),
-        ctx = s"$lanes lanes", options = options.withLanesOverride(lanes))
     }
   }
 

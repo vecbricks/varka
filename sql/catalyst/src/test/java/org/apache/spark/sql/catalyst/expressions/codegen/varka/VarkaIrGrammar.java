@@ -61,6 +61,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LastDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
@@ -396,6 +397,7 @@ public final class VarkaIrGrammar {
       case Not n -> new Bounds(0L, guard(n.child()));
       case CrossLane n -> new Bounds(0L, guard(n.child()));
       case IsNotNull n -> new Bounds(0L, guard(n.child()));
+      case IsNull n -> new Bounds(0L, guard(n.child()));
       case InRanges n -> new Bounds(0L, guard(n.child()));
       // The mod-7 family: exact for every int32 day, so the value is small whatever it is
       // over - which is precisely why the producers underneath stay visible in the guard bound.

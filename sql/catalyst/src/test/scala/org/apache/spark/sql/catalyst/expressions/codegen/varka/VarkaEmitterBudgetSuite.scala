@@ -438,6 +438,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new Or(lt, new Compare(CompareOp.GT, c, l)), 2, 1, VarkaMatrix.base),
       (new Not(lt), 2, 0, VarkaMatrix.base),
       (new IsNotNull(c), 1, 0, VarkaMatrix.base),
+      (new IsNull(c), 1, 0, VarkaMatrix.base),
       (new InRanges(c, java.util.List.of[Integer](1, 5, 9, 12)), 1, 0, VarkaMatrix.base),
       (new IfElse(lt, c, c1), 2, 0, VarkaMatrix.base),
       (new Greatest(c, c1), 2, 0, VarkaMatrix.base),
@@ -506,7 +507,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     def elidesMonthStep(n: VarkaVectorIR): Boolean =
       VarkaEmitBudget.isChrono(n) && !VarkaChronoLowering.tailReadsMarchMonth(n)
     def isConnective(n: VarkaVectorIR): Boolean = n match {
-      case _: And | _: Or | _: Not | _: IsNotNull | _: BoolCompare | _: CondIf |
+      case _: And | _: Or | _: Not | _: IsNotNull | _: IsNull | _: BoolCompare | _: CondIf |
           _: BoolNullSafeEq | _: CrossLane => true
       case _ => false
     }
@@ -525,11 +526,18 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     for ((root, inputs, lits, options) <- rows) {
       val all = nodes(root)
       all.foreach(n => covered += n.getClass)
-      // A condition's store is a mask call, and IS NOT NULL reads its column's validity, never
-      // its values, so neither pays a lane call there.
+      // A condition's store is a mask call, and a null test over a column reads its column's
+      // validity, never its values, so neither pays a lane call there.
       val store = if (root.isInstanceOf[Cond] || root.isInstanceOf[BoolOutput]) 0 else 1
-      // A boolean column reads its data word as bits, not as a vector load.
-      val loads = if (root.isInstanceOf[IsNotNull]) 0
+      // A null test over a column reads the validity word rather than the values; over a
+      // condition it lowers the condition and pays its loads. A boolean column reads its data
+      // word as bits, not as a vector load.
+      val onColumnWord = root match {
+        case n: IsNotNull => !n.overCondition()
+        case n: IsNull => !n.overCondition()
+        case _ => false
+      }
+      val loads = if (onColumnWord) 0
         else inputs - all.collect { case b: BoolColumn => b.ordinal }.size
       // The decimal store's two interleaves are built once a body, in its prologue, and are paid
       // as a leaf's load is, by no weight: per part an iota (zero, addIndex), the second part's
