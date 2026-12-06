@@ -417,6 +417,9 @@ final class VarkaConditionCompiler {
       case VarkaVectorIR.IsNotNull n -> n.child() instanceof Cond c
           ? new VarkaVectorIR.IsNotNull(onIntLane(c, memo))
           : new VarkaVectorIR.IsNotNull(onIntValue(n.child()));
+      case VarkaVectorIR.IsNull n -> n.child() instanceof Cond c
+          ? new VarkaVectorIR.IsNull(onIntLane(c, memo))
+          : new VarkaVectorIR.IsNull(onIntValue(n.child()));
       case InRanges r -> new InRanges(onIntValue(r.child()), r.bounds());
       case VarkaVectorIR.And a ->
           new VarkaVectorIR.And(onIntLane(a.left(), memo), onIntLane(a.right(), memo));
@@ -678,6 +681,10 @@ final class VarkaConditionCompiler {
       case VarkaVectorIR.IsNotNull n -> n.child() instanceof Cond c
           ? onLongLane(c, memo).map(l -> (Cond) new VarkaVectorIR.IsNotNull(l))
           : Optional.of(new VarkaVectorIR.IsNotNull(
+              new VarkaVectorIR.WidenLane(VarkaVectorIR.unwidened(n.child()))));
+      case VarkaVectorIR.IsNull n -> n.child() instanceof Cond c
+          ? onLongLane(c, memo).map(l -> (Cond) new VarkaVectorIR.IsNull(l))
+          : Optional.of(new VarkaVectorIR.IsNull(
               new VarkaVectorIR.WidenLane(VarkaVectorIR.unwidened(n.child()))));
       case VarkaVectorIR.And a -> onLongLane(a.left(), memo).flatMap(l ->
           onLongLane(a.right(), memo).map(r -> (Cond) new VarkaVectorIR.And(l, r)));
@@ -1031,10 +1038,18 @@ final class VarkaConditionCompiler {
       case Not not ->
           () -> compileCond(not.child(), inputs, literals, sink).map(v -> new VarkaVectorIR.Not(v));
       // The validity predicates: IS NOT NULL is the IR's first total condition
-      // (never unknown), and IS NULL is its NOT - a slot swap in the emitter, no code.
+      // (never unknown), and IS NULL of a predicate is its unknownness, one node over the
+      // condition itself so that the derived null test costs one level of an operation path.
       case IsNotNull n -> () -> compileValidity(n.child(), expr, inputs, literals, sink);
-      case IsNull n -> () -> compileValidity(n.child(), expr, inputs, literals, sink)
-          .map(v -> new VarkaVectorIR.Not(v));
+      case IsNull n -> () -> {
+        if (n.child().dataType().equals(DataTypes.BooleanType)) {
+          return compileCond(n.child(), inputs, literals, sink)
+              .map(v -> new VarkaVectorIR.IsNull(v));
+        }
+        // A value's null test: its validity-derived condition inverted, which is total.
+        return compileValidity(n.child(), expr, inputs, literals, sink)
+            .map(v -> new VarkaVectorIR.Not(v));
+      };
       default -> null;
     };
   }

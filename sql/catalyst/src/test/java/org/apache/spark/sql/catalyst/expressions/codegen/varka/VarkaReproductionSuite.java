@@ -77,8 +77,10 @@ public final class VarkaReproductionSuite {
     var c = new ColumnRef(0);
     var l = new LiteralSlot(0);
     Cond cond = new And(
-        new Or(new Compare(CompareOp.LT, c, l), new Not(new Compare(CompareOp.EQ, c, l))),
-        new And(new Compare(CompareOp.GE, c, l), new IsNotNull(c)));
+        new And(
+            new Or(new Compare(CompareOp.LT, c, l), new Not(new Compare(CompareOp.EQ, c, l))),
+            new And(new Compare(CompareOp.GE, c, l), new IsNotNull(c))),
+        new IsNull(new Compare(CompareOp.LE, c, l)));
     VarkaVectorIR chrono = new Greatest(
         new Least(new Greatest(new Year(c), new Month(c)),
             new Greatest(new DayOfMonth(c), new Least(new Quarter(c),

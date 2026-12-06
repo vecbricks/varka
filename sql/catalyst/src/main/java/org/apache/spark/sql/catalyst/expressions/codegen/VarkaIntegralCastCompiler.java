@@ -41,6 +41,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
@@ -295,6 +296,9 @@ final class VarkaIntegralCastCompiler {
       case IsNotNull n when n.child() instanceof Cond inner ->
           up.apply(inner).map(IsNotNull::new);
       case IsNotNull n -> Optional.empty();
+      case IsNull n when n.child() instanceof Cond inner ->
+          up.apply(inner).map(IsNull::new);
+      case IsNull n -> Optional.empty();
       case Compare x -> Optional.empty();
       case VarkaVectorIR.NullSafeEqual x -> Optional.empty();
       case VarkaVectorIR.InRanges x -> Optional.empty();

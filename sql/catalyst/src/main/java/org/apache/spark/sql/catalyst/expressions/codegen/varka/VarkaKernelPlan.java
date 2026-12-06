@@ -675,6 +675,11 @@ public final class VarkaKernelPlan {
     return VarkaVectorIR.unwidened(n.child()) instanceof VarkaVectorIR.ColumnRef;
   }
 
+  /** {@link #readsColumnWord(VarkaVectorIR.IsNotNull)} for the other null test. */
+  private static boolean readsColumnWord(VarkaVectorIR.IsNull n) {
+    return VarkaVectorIR.unwidened(n.child()) instanceof VarkaVectorIR.ColumnRef;
+  }
+
   /**
    * Whether every narrow node of {@code root} is a column, read as a value or for its validity
    * word alone, and the root itself is not narrow: the narrow nodes a double kernel lowers, a
@@ -698,6 +703,11 @@ public final class VarkaKernelPlan {
         return false;
       }
       if (node instanceof VarkaVectorIR.IsNotNull n
+          && VarkaVectorIR.lanesIn(n).stream().anyMatch(LaneType::isNarrow)
+          && !readsColumnWord(n)) {
+        return false;
+      }
+      if (node instanceof VarkaVectorIR.IsNull n
           && VarkaVectorIR.lanesIn(n).stream().anyMatch(LaneType::isNarrow)
           && !readsColumnWord(n)) {
         return false;
@@ -882,7 +892,8 @@ public final class VarkaKernelPlan {
       case VarkaVectorIR.CrossLane c -> LongNarrowRole.COND;
       case VarkaVectorIR.BoolOutput b -> LongNarrowRole.OUTPUT;
       // Every other node, each named so that a new one is a compile error until it is placed.
-      case VarkaVectorIR.IsNotNull _, VarkaVectorIR.InRanges _, VarkaVectorIR.BoolColumn _,
+      case VarkaVectorIR.IsNotNull _, VarkaVectorIR.IsNull _, VarkaVectorIR.InRanges _,
+          VarkaVectorIR.BoolColumn _,
           VarkaVectorIR.CondConst _, VarkaVectorIR.BoolCompare _, VarkaVectorIR.CondIf _,
           VarkaVectorIR.BoolNullSafeEq _, VarkaVectorIR.Chrono _, VarkaVectorIR.DecimalColumn _,
           VarkaVectorIR.DecimalWord _,

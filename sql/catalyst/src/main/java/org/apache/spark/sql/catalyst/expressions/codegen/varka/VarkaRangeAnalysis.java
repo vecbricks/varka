@@ -52,6 +52,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LastDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
@@ -504,6 +505,10 @@ public final class VarkaRangeAnalysis {
         rebuilt = c;
       }
     } else if (node instanceof IsNotNull n && !(n.child() instanceof Cond)) {
+      rebuilt = node;
+    } else if (node instanceof IsNull n && !(n.child() instanceof Cond)) {
+      // Its column's validity word is all it reads too; over a condition it is guarded as any
+      // condition is.
       rebuilt = node;
     } else {
       VarkaVectorIR[] children = VarkaVectorIR.childrenOf(node);

@@ -98,7 +98,7 @@ class VarkaEmitCostSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       "RoundToScale", "CanonicalFloat", "ConvertLane",
       "CrossLane", "CanonicalBits", "HashStep", "ReinterpretLane", "Compare/ULT",
       "Compare/ULE", "Compare/UGT", "Compare/UGE", "WordConst", "WideMul",
-      "ScaleDown", "PairMul")
+      "ScaleDown", "PairMul", "IsNull")
     assert(awaitingRefit.forall(t => !expected.exists(f => f == t || f.startsWith(t + "/"))),
       s"${awaitingRefit.toSeq.sorted} is priced: take it off the list of nodes awaiting a refit")
     val unnamed = irTypes().filterNot(awaitingRefit.contains)

@@ -231,6 +231,7 @@ public sealed interface VarkaVectorIR
       case Not n -> n.child().laneType();
       case CrossLane n -> n.lane();
       case IsNotNull n -> n.child().laneType();
+      case IsNull n -> n.child().laneType();
       case InRanges n -> n.child().laneType();
       case AddDays n -> LaneType.INT;
       case SubDays n -> LaneType.INT;
@@ -396,6 +397,11 @@ public sealed interface VarkaVectorIR
           narrowValuesIn(c, lanes, seen);
         }
       }
+      case IsNull n -> {
+        if (n.child() instanceof Cond c && !(c instanceof BoolColumn)) {
+          narrowValuesIn(c, lanes, seen);
+        }
+      }
       case ColumnRef c -> {
         if (c.laneType().isNarrow()) {
           lanes.add(c.laneType());
@@ -448,6 +454,8 @@ public sealed interface VarkaVectorIR
       // Over a condition the word is computed from the condition's operands, which may read
       // values; over a value it is the input validity words alone.
       case IsNotNull n -> n.child() instanceof Cond c && !(c instanceof BoolColumn)
+          && needsNarrowSpecies(c, seen);
+      case IsNull n -> n.child() instanceof Cond c && !(c instanceof BoolColumn)
           && needsNarrowSpecies(c, seen);
       case ColumnRef c -> c.laneType().isNarrow();
       case LiteralSlot l -> l.laneType().isNarrow();
@@ -838,17 +846,18 @@ public sealed interface VarkaVectorIR
    * a NULL predicate drops the row - and the emitter gets it for free for every condition but the
    * <i>total</i> ones: the known-true mask is a subset of the operands' validity by construction,
    * except for a condition such as {@link NullSafeEqual} (true where both operands are null) or
-   * {@link IsNotNull} (never unknown) and a {@link Not} of either, which is not confined to valid
-   * lanes. Whoever reads a condition's mask against a validity word (a selection bitmap, a
-   * validity AND) must not assume the subset for those. Interior semantics are unchanged:
+   * {@link IsNotNull} and {@link IsNull} (never unknown) and a {@link Not} of any of them, which
+   * is not confined to valid lanes. Whoever reads a condition's mask against a validity word (a
+   * selection bitmap, a validity AND) must not assume the subset for those. Interior semantics
+   * are unchanged:
    * {@code IfElse} still distinguishes unknown from known false (both take ELSE today, but
    * validity follows the branch), and the known-false mask keeps {@link Not} a zero-cost slot
    * swap. In the emitter's dense body every input is valid, so no lane is unknown and the
    * degenerate single-mask form gives the same answer.
    */
   sealed interface Cond extends VarkaVectorIR
-      permits Compare, NullSafeEqual, And, Or, Not, CrossLane, IsNotNull, InRanges, BoolColumn,
-          CondConst, BoolCompare, CondIf, BoolNullSafeEq {}
+      permits Compare, NullSafeEqual, And, Or, Not, CrossLane, IsNotNull, IsNull, InRanges,
+          BoolColumn, CondConst, BoolCompare, CondIf, BoolNullSafeEq {}
 
   /**
    * The input column at {@code ordinal}, loaded once per lane group however often it is used,
@@ -3037,7 +3046,7 @@ public sealed interface VarkaVectorIR
    * {@code kF = ~valid(child)}). {@link And}/{@link Or}'s pair rules combine only their
    * children's pairs, so totality composes without change; what it retires is the reading that
    * an unknown lane always means "some operand was null" - here no lane is ever unknown.
-   * {@code IS NULL} is {@link Not} over this node (a slot swap, no emitted code). The child is
+   * {@code IS NULL} of a predicate is {@link IsNull} over it, its own node. The child is
    * a {@link ColumnRef} or a {@link Cond}, never another computed node: a column's validity word
    * is live at every lane group unconditionally, while a computed node's word materializes only
    * during its value walk, which runs after condition emission. Over a condition the node is the
@@ -3057,6 +3066,46 @@ public sealed interface VarkaVectorIR
      * Whether the test is over a condition's known-ness rather than over an input's validity word.
      * A {@link BoolColumn} is a condition, but its validity word is the column's, so a test over
      * it is the column form, with none of the special cases a test over a larger predicate has.
+     */
+    public boolean overCondition() {
+      return child instanceof Cond && !(child instanceof BoolColumn);
+    }
+
+    @Override
+    public VarkaNodeProps props() {
+      // The connectives emit only mask calls, which no weight counts; 1 is a floor, so that
+      // a connective is never free to join a group.
+      return new VarkaNodeProps(NEVER, false, NO_WORD, 1,
+          getClass().getSimpleName() + (overCondition() ? "/cond/" : "/") + laneType(),
+          FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.VALUE_OR_COND);
+    }
+  }
+
+  /**
+   * The unknownness predicate: true exactly where {@code child} is unknown, and total like
+   * {@link IsNotNull}, of which it is the condition form's complement. Over a condition
+   * {@code kT = ~(kT(child) | kF(child))} and {@code kF = kT(child) | kF(child)}, so SQL's
+   * {@code (a < b) IS NULL} is this node over the comparison (VARKA-334); over a column or a
+   * decimal leaf it is the input's validity word, negated. A dense body has no unknown lane, so
+   * there it is false.
+   *
+   * <p>It is one node rather than {@link Not} over {@link IsNotNull} because the two masks are
+   * one computation, and because a derived null test then costs one level of an operation path
+   * instead of two: a null test over a deep condition fits a chain cap that the same test
+   * written as a pair cannot.
+   */
+  record IsNull(VarkaVectorIR child, int hash) implements Cond {
+    public IsNull {
+      hash = hashOf(child);
+    }
+
+    public IsNull(VarkaVectorIR child) { this(child, 0); }
+    @Override public int hashCode() { return hash; }
+
+    /**
+     * Whether the test is over a condition's unknown-ness rather than over an input's validity
+     * word, answered as {@link IsNotNull#overCondition} answers it: a {@link BoolColumn} is a
+     * condition, but its validity word is the column's.
      */
     public boolean overCondition() {
       return child instanceof Cond && !(child instanceof BoolColumn);
@@ -3772,6 +3821,7 @@ public sealed interface VarkaVectorIR
       case Not n -> "(not " + kid.apply(n.child()) + ")";
       case CrossLane n -> "(cross:" + n.lane().name() + " " + kid.apply(n.child()) + ")";
       case IsNotNull n -> "(isNotNull " + kid.apply(n.child()) + ")";
+      case IsNull n -> "(isNull " + kid.apply(n.child()) + ")";
       case InRanges n -> "(inRanges " + kid.apply(n.child()) + " " + n.renderBounds() + ")";
       case IfElse n -> "(if " + kid.apply(n.cond()) + " " + kid.apply(n.thenNode()) + " "
           + kid.apply(n.elseNode()) + ")";
@@ -3903,6 +3953,7 @@ public sealed interface VarkaVectorIR
       case CrossLane n -> "(cross:" + n.lane().name() + " "
           + lineOf.applyAsInt(n.child()) + ")";
       case IsNotNull n -> "(isNotNull " + lineOf.applyAsInt(n.child()) + ")";
+      case IsNull n -> "(isNull " + lineOf.applyAsInt(n.child()) + ")";
       case InRanges n -> "(inRanges " + lineOf.applyAsInt(n.child()) + " " + n.ranges()
           + " ranges)";
       case IfElse n -> "(if " + lineOf.applyAsInt(n.cond()) + " "
@@ -4256,6 +4307,7 @@ public sealed interface VarkaVectorIR
       case Not n -> new VarkaVectorIR[] {n.child()};
       case CrossLane n -> new VarkaVectorIR[] {n.child()};
       case IsNotNull n -> new VarkaVectorIR[] {n.child()};
+      case IsNull n -> new VarkaVectorIR[] {n.child()};
       case InRanges n -> new VarkaVectorIR[] {n.child()};
       case IntArith n -> new VarkaVectorIR[] {n.left(), n.right()};
       case WideMul n -> new VarkaVectorIR[] {n.left(), n.right()};
@@ -4350,6 +4402,7 @@ public sealed interface VarkaVectorIR
       case Not n -> new Not(asCond(children[0]));
       case CrossLane n -> new CrossLane(asCond(children[0]), n.lane());
       case IsNotNull n -> new IsNotNull(children[0]);
+      case IsNull n -> new IsNull(children[0]);
       case InRanges n -> new InRanges(children[0], n.bounds());
       case IntArith n -> new IntArith(n.op(), n.mode(), children[0], children[1]);
       case WideMul n -> new WideMul(children[0], children[1], n.word(), n.rightOneLimb());

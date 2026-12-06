@@ -110,6 +110,8 @@ final class VarkaSmtSamples {
         new Compare(CompareOp.EQ, hiA, hiB), new Compare(CompareOp.ULT, loA, loB))));
     out.add(new And(new NullSafeEqual(hiA, hiB), new NullSafeEqual(loA, loB)));
     out.add(new Not(new IsNotNull(loA)));
+    // The unknownness node over the same column, the derived null test's own record (VARKA-726).
+    out.add(new IsNull(loA));
     VarkaVectorIR sign = new BitOp(BitOpKind.SHR, x, new LiteralSlot(0, l));
     for (BitOpKind op : List.of(BitOpKind.SHL, BitOpKind.SHR, BitOpKind.USHR)) {
       for (int count : new int[] {0, 1, 3, 5}) {
