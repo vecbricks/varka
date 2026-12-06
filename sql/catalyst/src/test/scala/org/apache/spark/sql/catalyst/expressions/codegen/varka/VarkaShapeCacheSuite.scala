@@ -497,10 +497,8 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
     val cond = new And(
       new Or(
         new Compare(CompareOp.LT, columnRef, literal),
-        new Not(new Compare(CompareOp.EQ, columnRef, literal))),
-      new And(
-        new And(new Compare(CompareOp.GE, columnRef, literal), new IsNotNull(columnRef)),
-        new IsNull(new Compare(CompareOp.LE, columnRef, literal))))
+        new IsNull(new Not(new Compare(CompareOp.EQ, columnRef, literal)))),
+      new And(new Compare(CompareOp.GE, columnRef, literal), new IsNotNull(columnRef)))
     val chrono = new Greatest(
       new Least(
         new Greatest(new Year(columnRef), new Month(columnRef)),
@@ -518,7 +516,7 @@ class VarkaShapeCacheSuite extends SparkFunSuite with VarkaTestWatchdog {
               new Least(new TruncDateDynamic(columnRef, columnRef),
                 new Least(new MakeDate(columnRef, literal, literal, false),
                   new MakeDate(columnRef, literal, literal, true))))))))
-    assert(VarkaShapeCache.shapeHash(keyOf(everyNode)) === "da94043e12abee97")
+    assert(VarkaShapeCache.shapeHash(keyOf(everyNode)) === "d61e25cb20d7c05d")
   }
 
   test("side-table identities are recorded truncated, so one entry cannot grow unbounded") {
