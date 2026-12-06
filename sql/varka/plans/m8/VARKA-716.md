@@ -213,3 +213,22 @@ the Build records on that host a bin on another CPU runs the differential under 
 configuration; the suite takes 30.8 s by `results/suite-times.tsv`, and the differential most of
 it. The ports' flags are off, so no production path reaches these kernels there, and 357b6 and
 358f5 stay held (8).
+
+*6 December 2026: a second host class, the same fingerprint.* Row 728's bin b173
+(`splitDriver=false`, master `4eaa681e368`) failed `sinh`'s differential on an AMD EPYC 9V45,
+51 wrong lanes, and its record has the same shape as this section's 9V74 sightings: every wrong
+lane in one draw-3 batch (batch 70), every wrong lane in the high four of its eight-lane vector
+(lane mod 8 in 4 to 7), every one in the batch's upper half (lane at least 8192 of 16384), and
+every re-run right. The two recorded 9V74 failures, MaxGekk/spark 46595029738 bin b185 (64 lanes
+recorded) and 46583575043 bin b191 (52), have the same two properties - one batch each, lane mod
+8 in 4 to 7, lane at least 8212 - so the fingerprint, not the CPU model alone, is the defect's
+signature. The 9V45's JIT record puts the level-4 non-OSR `loopDense0` compile at the batch
+before the wrong one, and the emitted class is one eight-lane load and one store with no lane
+index but the induction variable, so the wrongness lives in one compiled form and not in the
+emission. The eight-lane-specific shape row 728's fix removes is the reduction's `D2I` into the
+int species of twice the long lane count - a 512-bit int vector half of it padding - followed by
+`I2L`; the port's cast is now one `D2L` at every width and no int species is built
+(`VarkaMathPort.reduce`, `VarkaVectorWalk.emitShapeConversion`). The failure also matches the
+class JDK-8365196 names, AVX-512 register state lost across a safepoint poll, reproduced on the
+EPYC 9V45 and 9V74 with `UseAVX=3` and `MaxVectorSize=64`; if b173 still fails with the shape
+change, that report is the reading, and its `-XX:UseAVX=2` workaround is the fallback.
