@@ -148,7 +148,10 @@ division (out of the milestone).
 - **The sign word, three ways.** `x >> 63` (`ASHR`, the five-instruction emulation on AVX2),
   `-(x >>> 63)` (`LSHR` then a subtraction from zero, two instructions everywhere), and a compare
   with a blend (a mask, the Java fallback at two lanes on x86). Option `decimalSignWord` (`ASHR`,
-  `NEG_LSHR`, `BLEND`); 360's sign extension takes the same option.
+  `NEG_LSHR`, `BLEND`); 360's sign extension takes the same option. *[7 December 2026: the
+  compiler's own sign extension, `VarkaDecimalCompiler.signExtended`, is not under it, since the
+  compiler reads no emit option (`VARKA-360.md` 11.3 decision 8); 10.6 says what the option
+  reaches.]*
 - **S, the scalar loop.** `Math.multiplyHigh(a, b)` and `a * b` per row: the reference arm under
   359's answered question 3 (a), measured, not emitted.
 - **E, the emulated control.** The same network with the masks from the literal table, so every
@@ -554,6 +557,56 @@ the first witness, "the planted order at 818970913745787777 * -37375742756067484
 and `docs/sql-varka.md`, their eleven `verified` lines and the docs table that renders them.
 `python3 results/VARKA-361-verify.py` prints `OK: 5507920 checks, 0 failures`.
 
+### 10.6 361b: the options (7 December 2026)
+
+Built on `varka-361b-product-options`, from master after 361p (`e94f578f1f5`). The two machine
+options of 11.3 decision 6:
+
+- **`decimalWideMulLow` (`LIMBS`, `MULVL`), default `LIMBS`**: under `MULVL` a `WideMul`'s low
+  word is one wrapping long multiply of its operands (`VarkaDecimalLowering.lower(WideMul)`), one
+  `evpmullq` where the host has AVX-512DQ; its high word is the limb network's either way, and a
+  `PairMul`'s words are its own, since the option's subject is `WideMul` alone.
+- **`decimalSignWord` (`ASHR`, `NEG_LSHR`, `BLEND`), default `ASHR`**: the sign word of every
+  partial product's correction (`VarkaDecimalLowering.productWord`), so a `PairMul` form N's
+  words read it too, built as the arithmetic shift, as the negated logical shift, or as a compare
+  against zero and a choice. Form C builds its own sign words, which row 362's `decimalWideSign`
+  owns.
+
+Both are `Reason.MACHINE`, `readOnlyBy` a `WideMul`, and local in `option-classes.tsv` (the
+`VarkaDecimal` family). `VarkaMatrixRuns.COMPILED_NODE_KINDS` gains `WideMul`, so the matrix runs
+`decimalWideMulLow=MULVL` and `decimalSignWord=NEG_LSHR` and `decimalSignWord=BLEND` over the
+coverage rows.
+
+**The hunks taken, and the branch's three review faults.** From `varka-361a2-mul-low-option` (182
+counted lines in 3 commits): the option's declaration, its lowering read, the `MULVL` low word as
+one multiply, and its test. The branch's `decimalSignWord` commit is not taken: it argued the
+option was 360b's and left it unbuilt, where 11.5's 361b sheet builds both. The three faults the
+branch's review found, each fixed here: the two options were missing from
+`VarkaEmitOptionSuite`'s pinned read-only and reason lists, so the suite failed; `WideMul` was not
+in `VarkaMatrixRuns.COMPILED_NODE_KINDS`, so no matrix configuration ran either option over a
+shape holding one (the old review's "matrix misses node"); and no fuzz sequence drew `MULVL`,
+since `readOnlyBy` keeps it out of the general draws, so `VarkaIrFuzzSuite`'s wide product sequence
+now runs once under each non-default arm by name, over a draw holding both words and asserting
+that the arm moves a byte before it checks the answers.
+
+**What the commands say.** `VarkaWideMulSuite` 10 of 10: its new test runs the six arm pairs over
+a constant and a column product at every width and length, each word against `BigInteger`, and
+holds `MULVL`'s low word to one multiply and each sign arm to its own node. `VarkaEmitOptionSuite`,
+`VarkaEmitOptionClassSuite` and `VarkaMatrixSuite` 23 passed; `VarkaIrFuzzSuite` 50 passed with
+its 2 steering opt-ins canceled; `VarkaEmittedBytesSuite`, `VarkaEmitterBudgetSuite`,
+`VarkaShapeCacheSuite` and `VarkaWideningProductSuite` passed, 131 in all with 4 canceled.
+`SparkConfigBindingPolicySuite` passes with no new configuration. The regeneration moves only
+`emitted_bytes.json` (13 insertions, 1 deletion): its `option_arms` gains
+`decimalWideMulLow=MULVL`, `decimalSignWord=NEG_LSHR` and `decimalSignWord=BLEND`, pinned in
+`VarkaEmittedBytesSuite.wideArms` for the reason the combined store is, and no existing digest,
+`lanes` entry or other generated file moves.
+
+**The suite's total.** 11.2's "8 after 361p, 9 after 361b" is stale: 361a's later budget fix added
+`oneNetworkWithoutCse` after 361p merged, so master held 9 before this part and
+`VarkaWideMulSuite` now holds 10.
+
+**Owed after this part:** nothing of the options; 361c owns the defaults and the readings.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New section, written on 28 November 2026 by a planner that built nothing. Sections 0 to 10 above
@@ -578,7 +631,7 @@ same path under `src/test/scala`. `DC` is `CODEGEN/VarkaDecimalCompiler.java`.
 | step 2, the baseline's five sections and their runner results | master (#1460, #1475, #1797) | done; 10.2. Every section runs the row path on both arms |
 | step 3, the spike loops 14 to 16 | `varka-361-widening-multiply` | built as part 361s, `varka-361s-spike-loops`, 10.3 above; never run, timing is part 361c's |
 | 361a, the column product in the compiler | `varka-361a-column-product` | built on 20 November on top of row 362's old stack; one suite run once |
-| the option `decimalWideMulLow` | `varka-361a2-mul-low-option` | built, compiled only; its review found `VarkaEmitOptionSuite` failing |
+| the options `decimalWideMulLow` and `decimalSignWord` | `varka-361a2-mul-low-option`, `varka-361b-product-options` | built in 361b; `decimalWideMulLow` from the branch's hunks, its review's three faults fixed, and `decimalSignWord` built here (10.6) |
 | `WideMul` on master | none | `VARKA-360.md` 11, part 360b1, lands it |
 
 The premises, each a command run on 28 November 2026:
@@ -608,9 +661,9 @@ three pull requests of 360a. None can be rebased as it is: each sits on row 362'
 |---|---|---|---|---|---|
 | 361a | the product of two 64-bit values past 18 digits, in the compiler | 600 to 750 | Sonnet-class | master, hunks of `varka-361a-column-product`, merged as #1936 (`ce21eef4e57`) | `VARKA-360.md`'s 360b1, 360b2, 360b1p (the totals of `VarkaWideMulSuite`; fix round 3) and, in the compiler file's queue, 360c1 |
 | 361p | the column product's proof layer and its planted carry | 200 to 300 | Sonnet-class | master, merged as #1960 (`e94f578f1f5`) | 361a, 360b1p |
-| 361b | the options `decimalWideMulLow` and `decimalSignWord` | 300 to 400 | Sonnet-class | master, hunks of `varka-361a2-mul-low-option`; not on master (checked 5 December 2026) | 361p |
+| 361b | the options `decimalWideMulLow` and `decimalSignWord` | 300 to 400 | Sonnet-class | master, hunks of `varka-361a2-mul-low-option`; built on `varka-361b-product-options` (7 December 2026), the lead opens the pull request | 361p |
 | 361s | the spike loops 14 to 16 | 450 to 550 | Sonnet-class | master, hunks of `varka-361-widening-multiply`, merged as #1913 (`64b3f17a962`) | #1799 merged |
-| 361c | the runner readings, the instruction mix, the options' defaults by rule, the row closed | 80 to 150, and results files | Sonnet-class, after the lead's dispatches | master; not on master (checked 5 December 2026) | 361b, 361s |
+| 361c | the runner readings, the instruction mix, the options' defaults by rule, the row closed | 80 to 150, and results files | Sonnet-class, after the lead's dispatches | master; not on master (checked 5 December 2026) | 361b; the only part left after it (361a, 361p and 361s merged) |
 
 No part of this row is full strength: the node, its lowering and its registries are row 360's
 360b1, which is; what is left here is a compiler arm over that node, its tests, two options by
@@ -619,6 +672,8 @@ an existing template and a benchmark port.
 **The order and why.** 361a first: it is what fuses, and row 362's shortcut product is cut on
 top of it. Then 361p, then 361b, in that order and no other: both add a test to
 `VarkaWideMulSuite`, and the totals the sheets give (8 after 361p, 9 after 361b) hold only so.
+*[7 December 2026: 361a's later budget fix added `oneNetworkWithoutCse` after 361p merged, so
+master held 9 before 361b and holds 10 after it; see 10.6.]*
 361s is independent of all three and can be built at any time after #1799; it only feeds 361c.
 This departs from section 5, which has the spike before 361a: the spike's verdict names the
 defaults of two options and nothing else, and 361a builds the forms the old branch proved (the

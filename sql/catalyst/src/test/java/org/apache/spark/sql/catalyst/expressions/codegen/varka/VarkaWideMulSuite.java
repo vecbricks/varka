@@ -37,12 +37,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalLowering.PlantedFault;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalSignWord;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalWideMulLow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BoolOutput;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
@@ -267,7 +272,9 @@ public final class VarkaWideMulSuite {
   @Test
   @DisplayName("the two words share one limb network, and a tree without a product is kept")
   void wordsShareTheirNetwork() {
-    var base = VarkaMatrixRuns.BASE;
+    // The subject is the default lowering's own network, so pin LIMBS whatever the matrix
+    // configuration emits with (VARKA-361.md 361b).
+    var base = VarkaMatrixRuns.BASE.withDecimalWideMulLow(DecimalWideMulLow.LIMBS);
     var lo = VarkaDecimalLowering.lower(mul(Long.MAX_VALUE, Word.LOW), base, Set.of());
     var hi = VarkaDecimalLowering.lower(mul(Long.MAX_VALUE, Word.HIGH), base, Set.of());
     assertEquals(3, multiplies(lo, new HashSet<>()), "the low word reads p0, p1 and p2");
@@ -440,6 +447,129 @@ public final class VarkaWideMulSuite {
             + ", columns", e.className(), e.bytes(), roots, 2, new long[0], batch, false, null));
       }
     }
+  }
+
+  @Test
+  @DisplayName("every arm of the low word and of the sign word gives BigInteger's two words")
+  void everyArmOfTheLowWordAndTheSignWordIsExact() {
+    // VARKA-361.md 2.1, 11.5 part 361b: decimalWideMulLow's two forms and decimalSignWord's
+    // three, in every pair, over a constant product and a column product, at the suite's widths
+    // and lengths, each word against BigInteger. The defaults are LIMBS and ASHR; 361c moves
+    // them only by the spike's rule, and every arm here must answer the same words either way.
+    long[] xs = operands(300, 21L);
+    long[] ys = operands(300, 22L);
+    // A negative constant, so both sign corrections are live under every sign word.
+    long c = -12345678901L;
+    for (DecimalWideMulLow low : DecimalWideMulLow.values()) {
+      for (DecimalSignWord sign : DecimalSignWord.values()) {
+        var options = at(4).withDecimalWideMulLow(low).withDecimalSignWord(sign);
+        String what = low + ", " + sign;
+        // The lowered networks: the low word is one multiply under MULVL, and the sign word is
+        // each arm's own node, so the answer test below covers the arm it names.
+        VarkaVectorIR lowWord = VarkaDecimalLowering.lower(columns(Word.LOW), options, Set.of());
+        VarkaVectorIR highWord = VarkaDecimalLowering.lower(columns(Word.HIGH), options, Set.of());
+        if (low == DecimalWideMulLow.MULVL) {
+          assertEquals(new IntArith(IntOp.MUL, Overflow.WRAP, new ColumnRef(0, LaneType.LONG),
+              new ColumnRef(1, LaneType.LONG)), lowWord, what + ": one long multiply");
+          assertEquals(4, multiplies(highWord, new HashSet<>()),
+              what + ": the high word is the network's");
+        }
+        switch (sign) {
+          case ASHR -> assertTrue(holdsSignBit(highWord, new HashSet<>()),
+              what + ": no arithmetic shift");
+          case NEG_LSHR -> assertTrue(holdsKind(highWord, IntNeg.class, new HashSet<>()),
+              what + ": no negation of a logical shift");
+          case BLEND -> assertTrue(holdsKind(highWord, IfElse.class, new HashSet<>()),
+              what + ": no compare and choice");
+        }
+        for (Word word : Word.values()) {
+          VarkaVectorIR constant = VarkaDecimalLowering.lower(mul(c, word), options, Set.of());
+          for (long x : xs) {
+            long want = exact(x, c, word);
+            assertEquals(want, eval(constant, x, c), () -> what + ", constant " + x);
+          }
+          VarkaVectorIR column = VarkaDecimalLowering.lower(columns(word), options, Set.of());
+          for (long x : xs) {
+            for (long y : ys) {
+              long want = exact(x, y, word);
+              assertEquals(want, eval2(column, x, y), () -> what + ", column " + x + " * " + y);
+            }
+          }
+        }
+        // The emitted kernels, over both shapes at every width and length.
+        List<VarkaVectorIR> constantRoots = List.of(mul(c, Word.LOW), mul(c, Word.HIGH));
+        List<VarkaVectorIR> columnRoots = List.of(columns(Word.LOW), columns(Word.HIGH));
+        long seed = 300;
+        for (int lanes : WIDTHS) {
+          var constantKernel = VarkaEmitterFixtures.emit(constantRoots, 1, 1,
+              options.withLanesOverride(lanes));
+          assertTrue(VarkaEmitterTestSupport.verify(constantKernel.bytes()).isEmpty(),
+              "the class verifies");
+          var columnKernel = VarkaEmitterFixtures.emit(columnRoots, 2, 0,
+              options.withLanesOverride(lanes));
+          assertTrue(VarkaEmitterTestSupport.verify(columnKernel.bytes()).isEmpty(),
+              "the class verifies");
+          for (int length : LENGTHS) {
+            var random = new Random(++seed);
+            boolean[][] constantNulls = {new boolean[length]};
+            for (int i = 0; i < length; i++) {
+              constantNulls[0][i] = random.nextInt(4) == 0;
+            }
+            var constantBatch = new VarkaKernelChecks.LongBatch(length, constantNulls,
+                new long[][] {operands(length, seed)}, false);
+            assertTrue(VarkaKernelChecks.runAndCompareLong(
+                label(lanes) + ", " + what + ", constant, length " + length,
+                constantKernel.className(), constantKernel.bytes(), constantRoots, 1,
+                new long[] {c}, constantBatch, false, null));
+            boolean[][] columnNulls = {new boolean[length], new boolean[length]};
+            for (int c0 = 0; c0 < 2; c0++) {
+              for (int i = 0; i < length; i++) {
+                columnNulls[c0][i] = random.nextInt(4) == 0;
+              }
+            }
+            var columnBatch = new VarkaKernelChecks.LongBatch(length, columnNulls,
+                new long[][] {operands(length, seed), operands(length, seed + 7)}, false);
+            assertTrue(VarkaKernelChecks.runAndCompareLong(
+                label(lanes) + ", " + what + ", column, length " + length,
+                columnKernel.className(), columnKernel.bytes(), columnRoots, 2, new long[0],
+                columnBatch, false, null));
+          }
+        }
+      }
+    }
+  }
+
+  /** Whether {@code node} holds an arithmetic shift, the {@code ASHR} sign word. */
+  private static boolean holdsSignBit(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
+    if (!seen.add(node)) {
+      return false;
+    }
+    if (node instanceof BitOp b && b.op() == BitOpKind.SHR) {
+      return true;
+    }
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      if (holdsSignBit(child, seen)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether {@code node} holds a node of {@code kind}. */
+  private static boolean holdsKind(VarkaVectorIR node, Class<? extends VarkaVectorIR> kind,
+      Set<VarkaVectorIR> seen) {
+    if (!seen.add(node)) {
+      return false;
+    }
+    if (kind.isInstance(node)) {
+      return true;
+    }
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      if (holdsKind(child, kind, seen)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The distinct multiplies under {@code node}, {@code seen} shared across calls. */
