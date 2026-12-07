@@ -573,6 +573,30 @@ instead of sharing it (the default `cse=true` dedups equal nodes). The fix is a 
 `collectProducts`; `VarkaDecimalLowering` is part 362a1's file and not this part's, so the gap
 is recorded here for a follow-up row rather than changed.
 
+### 10.6 362a3: the shortcut's proof layer
+
+Part 362a3 added `decimal128.smt2`'s shortcut layer, copied from the branch
+`varka-362a-shortcut` (`4ca896e0295`) with nothing else of its file: `VarkaProofFiles` gains
+`decimal128Shortcut`, its Javadoc and body (119 lines on the branch, 122 lines re-pointed), and
+its call after `decimal128Check` in `decimal128()`. Two re-pointings: the Javadoc names
+`PairMul`'s form N and the lowering that builds it (11.4.2), and the SMT comment says the same.
+The `decimal128.smt2` entry in `sql/varka/proofs/README.md` gains the layer's sentence. The
+commands, in order:
+
+1. Before: `dev/varka_prove.sh --solver both sql/varka/proofs/decimal128.smt2`: 283 checks,
+   z3 1.87 s and cvc5 1.21 s, both `holds`.
+2. `VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'`: rewrote
+   `decimal128.smt2`, 175 lines added.
+3. After: the same prove line: 298 checks, z3 1.89 s and cvc5 1.22 s, both `holds`.
+4. `build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'`: `[success]`.
+
+The fifteen checks added are the four steps' claims (the pair's split, its high part modulo
+`2^64`, the ring identity, and the words modulo `2^128` with each wrap a named quotient), the
+dropped cross term's `sat` witness, the congruence below `2^127`, the bound by sign case, and
+the bounds at `p1 + p2` = 36, 37, 38 and 39 - Velox's `P < 38`, the row's `P <= 38`, the sharp
+`P <= 39`, and one digit past it. No check answered `unknown` or took over 60 s, so none moves
+to part 362b3's January text.
+
 ## Decisions taken while the owner was away (20 November 2026)
 
 1. **The checked sections read narrower columns than section 4 names.** Section 4 names
