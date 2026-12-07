@@ -6339,7 +6339,8 @@ ordered against this catalogue's spine; each re-enters with its own argument.
 
 Five rows of the same reading went to milestone 9's task plan instead, not here: 577, 604, 579, 609
 and 646 (`m9/PLAN.md` 3.2). Row 544 was withdrawn, overtaken by #1708. Row 332's three lines
-are parts of a row that closed in milestone 8 (`m8/VARKA-332.md` 11.7).
+are parts of a row that closed in milestone 8 (`m8/VARKA-332.md` 11.7). Row 352's eight lines are
+parts of a row that closed in milestone 8 (`m8/VARKA-352.md` 11.7).
 
 | task | what it is | where its design is | why it left milestone 8 |
 | ---: | :--- | :--- | :--- |
@@ -6351,6 +6352,14 @@ are parts of a row that closed in milestone 8 (`m8/VARKA-332.md` 11.7).
 | 337 | 337b only: `hash` and `xxhash64` over a decimal above 18 digits; with it the grammar productions, `hash.smt2`, two planted faults, the baseline and the spike | `m8/VARKA-337.md` | the owner's decision 1: two census pairs, each function's `dec`, named under item 2's gap; the rest of the row is done (#1566, #1573, #1711); unbuilt, no branch |
 | 344 | 344a3, 344b and 344c only: `BIGINT` rounding at a negative scale; `floor`, `ceil` and `ceiling` over the narrow and floating types; `factorial` and `width_bucket`; the `rint(-NaN)` probe and the measurement | `m8/VARKA-344.md` | the owner's decision 1: 13 pairs of `floor`, `ceil` and `ceiling` (12 since row 622 credited `ceiling` over `INT`), `factorial`'s one and `width_bucket`'s four, named under item 2's gap (rows 622 and 623 give the integral `ceil` pairs and `factorial` their reason); the rest of the row is done (#1257, #1350, #1404, #1418); unbuilt, no branch |
 | 345 | The eight `PORT` arms with no Varka expansion: `pow`, `hypot`, `asin`, `acos`, `atan`, `atan2`, `sinh` and `cosh` (*28 November 2026*: `sinh` and `cosh` leave this item, back in milestone 8 as row 357's part 357b with a `tanh` port, by the owner's word of that day, `m8/VARKA-357.md` 12; six arms stay here; *29 November 2026*: `pow` leaves as well, back in milestone 8 as row 358's part 358f, by the owner's answer 2(b) of that day, `m8/VARKA-358.md` 12; five arms stay here, `hypot`, `asin`, `acos`, `atan` and `atan2`) | `m8/VARKA-345.md` 2.1; `m8/PLAN.md` 13.2 item 4 | the owner's decision 3: a port is an option arm and moves no census pair, and item 5 is read as met without them; `vfdlibm` 0.3.1 holds the library half of all eight; row 345 stays in milestone 8 for `log1p`'s port |
+| 352 | The TLP oracle's raise rule under ANSI and its second pool of values | `m8/VARKA-352.md` 2.4 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
+| 352 | The fuzzers' cross-mode properties: one tree under LEGACY, ANSI and TRY, its answers held to each other | `m8/VARKA-352.md` 2.6 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
+| 352 | The IR fuzzer's cast productions between every pair of types | `m8/VARKA-352.md` 2.5 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
+| 352 | The generators' sweeps: specials beyond the value sources, the decimal shapes sweep, the tie windows | `m8/VARKA-352.md` 2.5 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
+| 352 | The Spark-level fuzzer's run in CI's nightly | `m8/VARKA-352.md` 2.7 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
+| 352 | Refits A and B of the committed IR sequences | `m8/VARKA-352.md` 2.3 | rows 431 and 432, which refit A was to take, moved to milestone 9 on 23 November 2026 (11.3 decision 2) |
+| 352 | The catalyst grammar's decimal operand types, from Spark's rules | `m8/VARKA-352.md` 2.5 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
+| 352 | The composition fuzzer's kernel tests over narrow, boolean and decimal inputs | `m8/VARKA-352.md` 10.4, step 2d | a third fuzzer, which item 1 of `m8/PLAN.md` 1.1 does not name (11.3 decision 3) |
 | 367 | The opt-in math mode's measurement: the probe's second part, a run on each of three host libraries, the worst-case tables | `m8/VARKA-367.md` | item 5 holds without it while the opt-in mode contracts no entry, which was not checked: if the contract table holds one, the row is owed before milestone 8's close; `varka-367a1-r2` (8 commits, 23 November 2026) is kept |
 | 368 | 368c: Spark's hash suite run under Varka | `m8/VARKA-368.md` | item 3's clause is the cast half, merged (#1636, #1646, #1669); `varka-368c-hash-suites` (17 commits, 23 November 2026) is kept, over the size cap |
 | 369 | The Spark-level fuzzer's count arm, its reproducer and its planted faults | `m8/VARKA-369.md` | fuzzer reach that no item of 1.1 names; three stacked branches kept: `varka-369-fuzz-count-arm` (5 commits), `varka-369a2-reproducer` (7), `varka-369a3-plants-r` (10), all of 23 November 2026 |
