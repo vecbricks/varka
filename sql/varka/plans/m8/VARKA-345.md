@@ -1277,13 +1277,13 @@ binding check on the x86 and Arm runners". The row's done-when, clause by clause
 | clause of the row's done-when | state | the command that shows it |
 | :--- | :--- | :--- |
 | with the configuration off no kernel holds a library call | holds: no `LIBRARY` form exists; the emitter's lanewise operator switch names `SQRT` alone | `grep -c 'case SQRT -> "SQRT";'` on `VarkaVectorWalk.java` prints `1` |
-| every exact form admitted is bit-identical by the three tests | holds for what is built: `VarkaMathExactSuite` (calls), `VarkaMathPortSuite` (ports); `log1p`'s port is on a branch | part 345e |
+| every exact form admitted is bit-identical by the three tests | holds for what is built: `VarkaMathExactSuite` (calls), `VarkaMathPortSuite` (ports); `log1p`'s port merged as #1877 | part 345e |
 | with it on, the library operator appears only on a binding with a contract entry | holds: the contract table is empty and no code reads the option | `grep -c 'ENTRIES = List.of();'` on `VarkaMathContract.java` prints `1` |
 | a within-bound comparison catches a lane two steps further out and refuses opposite signs | merged, #1428 | `git ls-files \| grep -c VarkaMathBoundSuite` prints `1` |
-| the binding check passes on the x86 and Arm runners | the suite runs on both; no run is recorded in the tree | part 345f |
+| the binding check passes on the x86 and Arm runners | holds: both runs are recorded in 11.8 (345f) | part 345f |
 | the dated corrections record the exact default | merged, #1428 | 10.1 above |
 
-So two parts are left:
+So two parts were left, and both landed: 345e as #1877 (`9a7ecb78558`), and 345f in 11.8.
 
 | part | what | counted lines | builder | starts from |
 | :--- | :--- | ---: | :--- | :--- |
@@ -1605,6 +1605,19 @@ head (11.3, command 2), and the count of fused multiply-add instructions in the 
 code files, `VarkaMathPort.java` and `VarkaMathPortSuite.java`, taken as they were (B0 held: the
 files had not moved). The 512-bit run and the fused-multiply-add count are the lead's and are
 not written here yet.
+
+**345f (7 December 2026).** The binding check passed on both runners; nothing is red. x86: Build
+run https://github.com/vecbricks/varka/actions/runs/46372502489 of 30 November 2026, on
+`9a7ecb78558` (the merge of 345e), green. Its `Varka suites: catalyst 3 of 4` job names
+`VarkaMathBindingSuite` in the split it ran, and the job's uploaded JUnit
+`TEST-...VarkaMathBindingSuite.xml` records `tests="3"`, `failures="0"`, `errors="0"`; the Build
+log prints the split, not the per-suite count. It printed Zulu JDK 25.0.5+1.2 (zulu25.38.201) on
+x64. Arm: width-audit run https://github.com/vecbricks/varka/actions/runs/47431487393 of
+4 December 2026, on `a14a944eed0`, green; its "Check the math library binding" step's tail reads
+`VarkaMathBindingSuite:` with the three test names and `Passed: Total 3, Failed 0, Errors 0,
+Passed 3`. It printed Zulu JDK 25.0.5+1.2 (zulu25.38.201) on arm64. The two lines 11.8 owes (the
+512-bit `VarkaMathPortSuite` run and the fused-multiply-add count) are still the lead's and are
+not part of 345f.
 
 ### 11.9 What in this plan and in the row's note is stale against the tree
 

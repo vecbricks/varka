@@ -274,11 +274,13 @@ public final class VarkaMatrixRuns {
    * {@code narrowConversionForm}'s two other arms run, over {@code useAVX=2}, where the forms are
    * read; and a {@code MathUnary} is every math row's, so {@code mathPortSinh=true} and
    * {@code mathPortCosh=true} and {@code mathPortTanh=true} run, the compiler building the
-   * function's port in its place.
+   * function's port in its place. A {@code WideMul} is every widening product's and every
+   * rescale's word pair since row 361a, so {@code decimalWideMulLow=MULVL} and
+   * {@code decimalSignWord}'s two other arms run (VARKA-361.md 361b).
    */
   static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS = Set.of(
       VarkaVectorIR.WidenDecimal.class, VarkaVectorIR.ConvertLane.class,
-      VarkaVectorIR.MathUnary.class);
+      VarkaVectorIR.MathUnary.class, VarkaVectorIR.WideMul.class);
 
   /**
    * The options of a {@code DecimalColumn} the matrix runs: the decimal load's forms, which every
