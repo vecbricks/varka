@@ -48,12 +48,16 @@ import org.apache.spark.sql.execution.VarkaProjectExec;
  *       with selected rows, so the high-selectivity rungs are its worst case.</li>
  *   <li><b>row consumer</b> ({@code toRdd}): the varka side is {@link
  *       VarkaFilterColumnarToRowExec} - the mask kernel plus the bitmap-guided row skip, no
- *       compaction at all. The dominant WHERE-plus-aggregate shape consumes this way.</li>
+ *       compaction at all. A consumer other than an ungrouped count(*) over the filter consumes
+ *       this way; the counted shape is priced by the COUNT(*) cases below.</li>
  * </ul>
  *
  * <p>Two stacked cases price the filter-feeds-projection contract (the compacted batch keeps the
  * Arrow invariant, so {@link VarkaProjectExec} runs its kernels right on top), and two COUNT(*)
- * cases tie the ladder to the survey's end-to-end shape.
+ * cases tie the ladder to the survey's end-to-end shape. Through the default the count cases plan
+ * the fused count ({@link VarkaFilterCountExec}), which counts each batch from the selection
+ * bitmap and converts no selected row, so their Varka arm prices that node rather than the row
+ * conversion.
  *
  * <p>Sessions, tables and methodology follow {@code VarkaThroughputBenchmark} (Arrow cache
  * serializer, session hygiene around {@code getOrCreate}, 2M rows with a null every 31 - the

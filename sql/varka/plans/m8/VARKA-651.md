@@ -1818,6 +1818,48 @@ the shared `isVarkaNode` is `VarkaFusedCountSuite`; `VarkaFilterCountExecSuite` 
 over hand-built plans and does not use it, so the added case changes no plan elsewhere. No
 generated file moved but `SKILLS.md`'s contents block, which the new skills section required.
 
+### Part 3a, built on `varka-651d-count-default`
+
+Part 3a flipped `spark.sql.codegen.varka.fusedCount.enabled` to true, in the conf's doc and in
+the docs row, whose text adds the sentence that false plans Spark's aggregate. The docs'
+execution-plan narrative now names the count node too. `VarkaFusedCountSuite` pins the switch
+false in the two admission tests and in `fusedToday`, keeps `withFusedCount` on true, and adds
+"with no setting, the count node is planned" over `cacheOne(1024)` and `cacheBoth(1024, parts =
+4)`. `VarkaCountBenchmark`'s second arm pins the setting off through `ROW_COUNT`, keeping the row
+filter node under Spark's aggregate; its third arm runs with no setting; `fused` is read under
+`ROW_COUNT`, and the class Javadoc says why. `VarkaInExpressionBenchmark.isVarkaNode` and
+`VarkaFilterBenchmark.requireFused` name the count node, the latter for consistency only (it is
+called for the filter and stacked queries, not a counted one).
+`VarkaDecimalBaselineQueriesSuite.withTable` pins the count off, because its tests ask which
+conjuncts fuse. `VarkaSharedSessions.withBothConf` and `withFusedCount` read presence with
+`contains`, so an unset key is restored unset instead of pinned to the registered default.
+
+**Went differently from the sheet.** The option-matrix configuration
+`checkIntOverflow=false` failed the edge-value test: its ANSI-true half expects
+`ARITHMETIC_OVERFLOW` from `i + 1`, and with the emitter's check off the kernel wraps instead.
+That half now pins `checkIntOverflow` on around the query; the ANSI-false half is unchanged and
+still tests the wrap. The sheet's step-2 assertion `assert(varkaSpark.conf.getOption(key)
+.isEmpty)` was already `assert(varkaSpark.conf.get(key) === "false")` on master (part 1's
+outcome), so the admission tests were wrapped in `withBothConf(key, "false")` and their titles
+read "with the switch set false".
+
+**The review round.** It found the `withBothConf` default-restore bug above (fixed for the
+helper and `withFusedCount`), the missing count-node narrative in `docs/sql-varka.md` (added),
+`VarkaFilterBenchmark`'s Javadoc still saying the counted shape consumes the row-filter node
+(corrected), and the stale row 651 state (this entry and the row's `**Started**`). No correctness
+bug was found in the flip.
+
+Tests run (from the worktree): `sql/Test/compile` [success]; `VarkaFusedCountSuite` and
+`VarkaFilterCountExecSuite` 31 succeeded; `VarkaFusedCountSuite` 19 under the default ANSI mode
+and 19 under `SPARK_ANSI_SQL_MODE=false`; under the option matrix's `checkIntOverflow=false`,
+19 succeeded beside 19 at the defaults; `SQLConfSuite` 43 succeeded; the dry runs of
+`VarkaCountBenchmark` and the five counted classes of part 3b's table each ended `[success]`.
+The full `sql/testOnly *Varka*` run had 1388 tests, 1387 succeeded, 18 canceled and one failed:
+`VarkaCastWithAnsiOnSuite`'s "SPARK-35112: Cast string to day-time interval" (non-codegen mode,
+expected `long overflow`, none raised). It has no counted query and passed when run alone and
+beside `VarkaDayTimeIntervalBaselineQueriesSuite`, so it is an order-dependent failure unrelated
+to the flip; no assertion was changed for it. No generated file moved.
+
 ## 12. Questions for the owner
 
 **Answered by the owner on 28 November 2026, now decisions.**

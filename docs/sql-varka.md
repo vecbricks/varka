@@ -2599,6 +2599,13 @@ converter; a selection vector never travels to a non-Varka consumer, because
 no Spark operator understands one. Output nullability follows `FilterExec`'s
 tightening rule exactly.
 
+An ungrouped `count(*)` directly over that node plans `VarkaFilterCountExec`
+in its place. The node stands for the partial aggregate or, over one
+partition, for the merged aggregate under Spark's result projection, and
+counts each batch from the selection bitmap without converting a selected row.
+`spark.sql.codegen.varka.fusedCount.enabled` set false plans Spark's aggregate
+over the filter's rows instead.
+
 Both nodes run the same kernels through `VarkaKernelEvaluator`, and differ only
 in what they do with its output batch and in how they fall back:
 `VarkaColumnarToRowExec` converts to rows and, when the kernels cannot serve a

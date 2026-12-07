@@ -66,7 +66,9 @@ class VarkaFusedCountSuite extends QueryTest with VarkaSharedSessions with Varka
 
   /** Runs `body` with the fused count on in the Varka session. */
   private def withFusedCount[T](body: => T): T = {
-    val saved = varkaSpark.conf.getOption(key)
+    // `getOption` answers the registered default when nothing set the key; `contains` tells
+    // whether a value was set, so an unset key stays unset.
+    val saved = if (varkaSpark.conf.contains(key)) Some(varkaSpark.conf.get(key)) else None
     varkaSpark.conf.set(key, "true")
     try body finally saved match {
       case Some(v) => varkaSpark.conf.set(key, v)
@@ -171,9 +173,9 @@ class VarkaFusedCountSuite extends QueryTest with VarkaSharedSessions with Varka
   }
 
   test("with no setting, the count node is planned") {
-    // A helper that pinned the switch leaves its default set on the session; unset it so this
-    // test reads the session's own default, which is on.
-    val saved = varkaSpark.conf.getOption(key)
+    // Read the session's own default rather than any value a helper might have left: unset the
+    // switch and check it has none.
+    val saved = if (varkaSpark.conf.contains(key)) Some(varkaSpark.conf.get(key)) else None
     varkaSpark.conf.unset(key)
     try {
       assert(!varkaSpark.conf.contains(key), "the switch has a value set")
