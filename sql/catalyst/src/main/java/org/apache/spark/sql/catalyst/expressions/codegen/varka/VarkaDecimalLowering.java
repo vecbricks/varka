@@ -30,9 +30,15 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalSignWord;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalWideMulLow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.PairMul;
@@ -302,9 +308,16 @@ final class VarkaDecimalLowering {
   /**
    * {@code n}'s word as primitive long-lane nodes, every operation wrapping, both operands read
    * signed. The two words of one product build equal limbs, products and middle sums, which the
-   * walk computes once.
+   * walk computes once. Under {@link DecimalWideMulLow#MULVL} the low word is instead one wrapping
+   * multiply of the operands (`VARKA-361.md` 2.1): the same 64 bits, one {@code evpmullq} where
+   * the host has AVX-512DQ, and the network's high word either way.
    */
   static VarkaVectorIR lower(WideMul n, VarkaEmitOptions options, Set<PlantedFault> faults) {
+    // The option's subject is WideMul alone: a PairMul's words are its own (`VARKA-361.md`
+    // 11.7).
+    if (n.word() == Word.LOW && options.decimalWideMulLow() == DecimalWideMulLow.MULVL) {
+      return mul(n.left(), n.right());
+    }
     return productWord(options, n.left(), n.right(), n.word(), n.rightOneLimb(), true, true,
         faults);
   }
@@ -440,7 +453,7 @@ final class VarkaDecimalLowering {
     var corrections = new ArrayList<VarkaVectorIR>();
     if (xSigned) {
       // y where x is negative: the unsigned reading of x is x + 2^64 there.
-      corrections.add(bit(BitOpKind.AND, y, bit(BitOpKind.SHR, x, SIGN)));
+      corrections.add(bit(BitOpKind.AND, y, signWord(options, x)));
     }
     if (rightOneLimb) {
       if (!faults.isEmpty()) {
@@ -457,7 +470,7 @@ final class VarkaDecimalLowering {
     VarkaVectorIR p2 = mul(xl, yh);
     VarkaVectorIR p3 = mul(xh, yh);
     if (ySigned) {
-      corrections.add(bit(BitOpKind.AND, x, bit(BitOpKind.SHR, y, SIGN)));
+      corrections.add(bit(BitOpKind.AND, x, signWord(options, y)));
     }
     boolean planted = faults.contains(PlantedFault.MIDDLE_COLUMN_ONE_WORD);
     VarkaVectorIR t = planted ? add(add(p1, p2), p0High) : add(p1, p0High);
@@ -474,6 +487,22 @@ final class VarkaDecimalLowering {
           : add(corrections.get(0), corrections.get(1)));
     }
     return planted ? high : add(high, bit(BitOpKind.USHR, u, HALF));
+  }
+
+  /**
+   * The sign word of {@code v}, all ones where it is negative and zero elsewhere, in the form
+   * {@code VarkaEmitOptions#decimalSignWord} names (`VARKA-361.md` 2.1): the arithmetic shift
+   * {@code v >> 63}, its logical shift negated {@code -(v >>> 63)}, or a compare against zero
+   * and a choice. The three give the same word; which is fastest depends on the host, and
+   * {@link DecimalSignWord#BLEND} is a mask that falls back at two lanes on x86.
+   */
+  private static VarkaVectorIR signWord(VarkaEmitOptions options, VarkaVectorIR v) {
+    return switch (options.decimalSignWord()) {
+      case ASHR -> bit(BitOpKind.SHR, v, SIGN);
+      case NEG_LSHR -> new IntNeg(Overflow.WRAP, bit(BitOpKind.USHR, v, SIGN));
+      case BLEND -> new IfElse(new Compare(CompareOp.LT, v, new WordConst(0)),
+          new WordConst(-1), new WordConst(0));
+    };
   }
 
   /**

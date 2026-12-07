@@ -615,6 +615,24 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        {@code StrictMath.tanh}'s bits in every lane, and {@code Math.tanh}'s only where the
  *        JVM's {@code Math.tanh} is fdlibm, JDK 25 on aarch64: on x86 it is an Intel stub, so
  *        the compiler keeps the call there whatever the flag.
+ * @param decimalWideMulLow how a {@code WideMul}'s low word is lowered ({@code VARKA-361.md}
+ *        2.1): {@link DecimalWideMulLow#LIMBS}, the default, from the limb network's own
+ *        products, {@code (u << 32) | (p0 & M)}, every multiply a {@code vpmuludq} on x86;
+ *        {@link DecimalWideMulLow#MULVL} as one wrapping long multiply of the operands, one
+ *        {@code evpmullq} with AVX-512DQ and C2's emulation without it. Both give the same word;
+ *        which is faster is the spike's runner reading, so the losing form stays behind the
+ *        option. The high word is the network's under either, and a {@code PairMul}'s words are
+ *        its own under either, since the option's subject is {@code WideMul} alone.
+ * @param decimalSignWord how the sign word {@code x >> 63} of a 64 by 64 product's correction is
+ *        made ({@code VARKA-361.md} 2.1): {@link DecimalSignWord#ASHR}, the default, the
+ *        arithmetic shift, a five-instruction emulation on AVX2; {@link DecimalSignWord#NEG_LSHR}
+ *        a logical shift and a subtraction from zero, two instructions everywhere; and
+ *        {@link DecimalSignWord#BLEND}, a compare against zero and a choice, a mask, which falls
+ *        back to the Java loop at two lanes on x86 and so can never be the default. Every word
+ *        {@code VarkaDecimalLowering.productWord} builds reads it, a {@code PairMul} form N's
+ *        words included; form C builds its own sign words, which row 362's {@code decimalWideSign}
+ *        owns. The compiler's own sign extension is not under it, since the compiler reads no
+ *        emit option.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -684,7 +702,9 @@ public record VarkaEmitOptions(
     boolean decimalIntLane,
     boolean mathPortSinh,
     boolean mathPortCosh,
-    boolean mathPortTanh) {
+    boolean mathPortTanh,
+    DecimalWideMulLow decimalWideMulLow,
+    DecimalSignWord decimalSignWord) {
 
   /**
    * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -761,6 +781,20 @@ public record VarkaEmitOptions(
    * whole vector and stores that once a run of groups. Both give the same bytes in the column.
    */
   public enum NarrowGroupStore { MASKED, COMBINED }
+
+  /**
+   * The forms of a {@code WideMul}'s low word ({@link VarkaEmitOptions#decimalWideMulLow}):
+   * {@link #LIMBS} from the limb network's own products, {@link #MULVL} one long multiply.
+   */
+  public enum DecimalWideMulLow { LIMBS, MULVL }
+
+  /**
+   * The forms of the sign word {@code x >> 63} a 64 by 64 product's correction reads
+   * ({@link VarkaEmitOptions#decimalSignWord}): {@link #ASHR} the arithmetic shift,
+   * {@link #NEG_LSHR} a logical shift and a subtraction from zero, and {@link #BLEND} a compare
+   * against zero and a choice.
+   */
+  public enum DecimalSignWord { ASHR, NEG_LSHR, BLEND }
 
   /**
    * The AVX2 forms of {@code L2D} ({@code VarkaConversionLowering}). {@link #XOR_SPLIT}, the
@@ -965,7 +999,7 @@ public record VarkaEmitOptions(
           false, false, false, DecimalStore.REARRANGE, WideConversionForm.XOR_SPLIT, false,
           NarrowConversionForm.ROUND_TO_ODD, false, NarrowGroupStore.MASKED, FloatingFault.NONE,
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
-          false, false, false, false, false);
+          false, false, false, false, false, DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR);
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {
@@ -1013,6 +1047,12 @@ public record VarkaEmitOptions(
     }
     if (narrowGroupStore == null) {
       throw VarkaErrors.illegalArgument("narrowGroupStore must not be null");
+    }
+    if (decimalWideMulLow == null) {
+      throw VarkaErrors.illegalArgument("decimalWideMulLow must not be null");
+    }
+    if (decimalSignWord == null) {
+      throw VarkaErrors.illegalArgument("decimalSignWord must not be null");
     }
     if (floatingFault == null) {
       throw VarkaErrors.illegalArgument("floatingFault must not be null");
@@ -1116,6 +1156,8 @@ public record VarkaEmitOptions(
       b.mathPortSinh = mathPortSinh;
       b.mathPortCosh = mathPortCosh;
       b.mathPortTanh = mathPortTanh;
+      b.decimalWideMulLow = decimalWideMulLow;
+      b.decimalSignWord = decimalSignWord;
     return b;
   }
 
@@ -1189,6 +1231,8 @@ public record VarkaEmitOptions(
     private boolean mathPortSinh;
     private boolean mathPortCosh;
     private boolean mathPortTanh;
+    private DecimalWideMulLow decimalWideMulLow;
+    private DecimalSignWord decimalSignWord;
 
     private Builder() {
     }
@@ -1533,6 +1577,16 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder decimalWideMulLow(DecimalWideMulLow form) {
+      this.decimalWideMulLow = form;
+      return this;
+    }
+
+    public Builder decimalSignWord(DecimalSignWord form) {
+      this.decimalSignWord = form;
+      return this;
+    }
+
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
           groupBudget, fusedCeiling, cse, shareChronoPrefix, denseValidityOnce,
@@ -1552,7 +1606,7 @@ public record VarkaEmitOptions(
           narrowGroupStore,
           floatingFault, intervalFault, maxChainDepth, uncountedMainLoop, chainCapLongBits,
           decimalLoad, decimalCheckShuffleFree, decimalIntLane, mathPortSinh, mathPortCosh,
-          mathPortTanh);
+          mathPortTanh, decimalWideMulLow, decimalSignWord);
     }
   }
 
@@ -1843,6 +1897,16 @@ public record VarkaEmitOptions(
 
   public VarkaEmitOptions withDecimalLoad(DecimalLoad form) {
     return toBuilder().decimalLoad(form).build();
+  }
+
+  /** The form of every {@code WideMul}'s low word ({@link #decimalWideMulLow}). */
+  public VarkaEmitOptions withDecimalWideMulLow(DecimalWideMulLow form) {
+    return toBuilder().decimalWideMulLow(form).build();
+  }
+
+  /** The form of every partial product's sign word ({@link #decimalSignWord}). */
+  public VarkaEmitOptions withDecimalSignWord(DecimalSignWord form) {
+    return toBuilder().decimalSignWord(form).build();
   }
 
   public boolean isDefault() {

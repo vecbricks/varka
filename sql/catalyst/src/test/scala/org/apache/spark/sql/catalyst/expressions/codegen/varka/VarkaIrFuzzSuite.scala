@@ -2484,6 +2484,40 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       assert(!committed.exists(t => t.contains("(wmul:") || t.contains("(pmul") ||
         t.contains("wconst:")),
         "the committed long draw reaches a wide product or a word constant")
+      // The two options a WideMul's lowering reads (VARKA-361.md 2.1, part 361b): readOnlyBy
+      // keeps them out of the random draws, so each non-default arm runs once by name over a
+      // drawn case. The sample holds both words, since the low word carries the first option
+      // and the high word's correction the second, and each arm must move a byte: an arm the
+      // sample never reaches would otherwise pass without being emitted.
+      val sample = ks.iterator
+        .map(k => drawLong(k, wideProductSeed, base = VarkaDecimalPairSuite.DEEP,
+          wideProducts = true))
+        .find { c =>
+          val text = c.roots.asScala.map(r => VarkaVectorIR.canonical(r)).mkString
+          text.contains("wmul:lo") && text.contains("wmul:hi")
+        }
+        .getOrElse(fail("no wide product draw holds both words to run the options' arms over"))
+      val pinned = sample.withOptions(sample.options
+        .withMaxChainDepth(VarkaDecimalPairSuite.DEEP.maxChainDepth())
+        .withMethodByteBudget(VarkaDecimalPairSuite.DEEP.methodByteBudget())
+        .withCse(VarkaDecimalPairSuite.DEEP.cse()))
+      val baseBytes = VarkaLoopEmitter.emit("org.apache.spark.sql.varka.execution.VarkaFuzzArm",
+        pinned.roots, pinned.numInputs, pinned.lits.length, null, null, pinned.options)
+      for (name <- Seq("decimalWideMulLow", "decimalSignWord")) {
+        val option = VarkaEmitOption.named(name)
+        for (arm <- option.arms.asScala) {
+          val options = arm.apply().apply(pinned.options)
+          if (!options.equals(pinned.options)) {
+            val c = pinned.withOptions(options)
+            val bytes = VarkaLoopEmitter.emit(
+              "org.apache.spark.sql.varka.execution.VarkaFuzzArm", c.roots, c.numInputs,
+              c.lits.length, null, null, options)
+            assert(!java.util.Arrays.equals(baseBytes, bytes),
+              s"${arm.name}: the drawn wide product never reaches the arm")
+            assert(runChecked(c), s"${arm.name}: the drawn wide product did not run")
+          }
+        }
+      }
     }
     reportSkipped()
   }
