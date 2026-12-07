@@ -13,3 +13,7 @@ spliced:     2026-11-21, 14 sections new to this file: row 346's floating remain
              https://github.com/vecbricks/varka/actions/runs/44827039786, commit 5b443904bfc
              (refs/pull/1586/head, merged), AMD EPYC 7763, extra-java-options=<none>, run at 2026-11-20T23:34:04Z, by
              dev/varka_bench_sections.py splice; every other section is the runs above
+spliced:     2026-12-07, 10 sections of row 346 replaced in this file: the floating remainder, pmod and the DOUBLE to DECIMAL(10, 2) cast, at both null densities, from
+             https://github.com/vecbricks/varka/actions/runs/47801516966, commit 9343e119ba6
+             (master of vecbricks/varka), AMD EPYC 7763, extra-java-options=<none>, run at 2026-12-07T11:56:30Z, by
+             dev/varka_bench_sections.py splice; every other section is the runs above

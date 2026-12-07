@@ -6412,6 +6412,21 @@ Leftovers of rows marked done the same day come here too, since none is in its r
   and 3 of 28 November 2026). The floating targets past the two exact precisions are row 366 of
   `m9/PLAN.md`, not this item.
 
+### Item 141. The floating remainder past a quotient of 2^53
+
+*Added 7 December 2026, from `m8/PLAN.md` row 346, on the owner's answer of
+28 November 2026 to question 3 of `m8/VARKA-346.md` section 12.* Row 346's
+`FloatRemainder` (`%`, `mod`, `try_mod` and `pmod` over `DOUBLE` and `FLOAT`) takes one
+truncated quotient and one FMA, exact while `|x / y|` is below `2^53`
+(`m8/VARKA-346.md` 2.5); a batch with a live lane at or past it declines under
+`REMAINDER_BAND`, and the row engine answers. SLEEF's `xfmod` covers the rest by a loop
+of at most 21 such passes, each exact, that leaves when every lane's remainder is below
+`|y|` (`m8/READING_SLEEF.md` 2 and 4). **Done when** the remainder fuses at every
+quotient, behind an emit option whose losing arm is the declined band; its pass loop
+has a proof file of one pass and a bound on the pass count for binary64 and binary32;
+`VarkaFloatingBaselineBenchmark` times a section whose operands lie past the band; and
+the census reason of the four forms no longer names the band.
+
 ## 5. Ordering
 
 The survey supports an order this time rather than an argument. Item 8 leads
