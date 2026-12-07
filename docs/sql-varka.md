@@ -295,7 +295,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `LongType` (`bigint`) | LONG | 89 | 64 | 3 | plumbing 5, semantics 17 | 0 | 112 |
 | `FloatType` (`float`) | FLOAT | 68 | 38 | 3 | plumbing 5, semantics 22 | 0 | 67 |
 | `DoubleType` (`double`) | DOUBLE | 104 | 73 | 3 | plumbing 4, semantics 23, ulp 1 | 0 | 116 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 150: 103 to precision 18, 47 at precision 19 to 38 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 152: 103 to precision 18, 49 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 52 | 0 | plumbing 1, semantics 1 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 49 | 36 | 3 | plumbing 1, semantics 9 | 0 | 49 |
@@ -1691,6 +1691,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `d19 + d9s4 < d19` | `predicate` |  | DECIMAL(22, 4): the pair times 10^2, a one-limb WideMul of its low word | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `l + d9 < d19` | `predicate` |  | DECIMAL(23, 2): the BIGINT times 10^2 into the pair | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `CAST(d18 AS DECIMAL(38, 10)) > d3810` | `predicate` |  | the infallible rescaling cast, a 64-bit value times 10^8 | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `d38 - d9s4 < 0` | `predicate` | `abs(d38) < 10000000000000000000000000000000000 AND if(d38 IS NULL OR d9s4 IS NULL, NULL, try_subtract(d38, d9s4) IS NOT NULL)` | capped at DECIMAL(38, 4): d38 times 10^2 behind the guard \|d38\| <= 10^36 - 1, the words then checked against 10^38 - 1 (VARKA-360c2) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `d38 - d38b < d38` | `predicate` | `if(d38 IS NULL OR d38b IS NULL, NULL, try_subtract(d38, d38b) IS NOT NULL)` | capped at DECIMAL(38, 2): the wrapped words checked against 10^38 - 1, null under LEGACY, a declined batch under ANSI (VARKA-360c1) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `try_add(d38, d38b) <= d38` | `predicate` |  | the capped sum's TRY form, null past 10^38 - 1 | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 
@@ -1708,6 +1709,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `CAST(d18 AS DECIMAL(38, 10))` | none |  | a 64-bit value times 10^8 into the pair | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 | `CAST(d16s9 AS DECIMAL(36, 29))` | none |  | a 64-bit value times 10^20, the constant's two words | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 | `CAST(l AS DECIMAL(38, 4))` | none |  | a BIGINT times 10^4, its 19 integral digits kept | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `d38 + d9s4` | none | `abs(d38) < 10000000000000000000000000000000000 AND if(d38 IS NULL OR d9s4 IS NULL, NULL, try_add(d38, d9s4) IS NOT NULL)` | capped at DECIMAL(38, 4): d38 times 10^2 behind the guard \|d38\| <= 10^36 - 1, both words then checked against 10^38 - 1 (VARKA-360c2) | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 | `d38 + d38b` | none | `if(d38 IS NULL OR d38b IS NULL, NULL, try_add(d38, d38b) IS NOT NULL)` | capped at DECIMAL(38, 2): both words behind the 10^38 - 1 check | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 | `try_subtract(d38, d38b)` | none |  | the capped difference's TRY form, null past 10^38 - 1 | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 
@@ -1840,11 +1842,11 @@ operands (a row counts once for each type it reads):
 | `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 161 | 1 | 50 | 70 | 0 | 2 | 38 |
+| `dec` | 163 | 1 | 50 | 72 | 0 | 2 | 38 |
 | `double` | 131 | 0 | 0 | 1 | 0 | 10 | 120 |
 | `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
 | `float` | 68 | 0 | 0 | 0 | 0 | 1 | 67 |
-| `int` | 204 | 14 | 0 | 6 | 1 | 5 | 178 |
+| `int` | 205 | 14 | 0 | 7 | 1 | 5 | 178 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 61 | 0 | 0 | 1 | 0 | 8 | 52 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |

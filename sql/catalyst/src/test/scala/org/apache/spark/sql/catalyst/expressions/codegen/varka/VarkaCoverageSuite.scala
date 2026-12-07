@@ -1931,6 +1931,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("l + d9 < d19", "DECIMAL(23, 2): the BIGINT times 10^2 into the pair"),
       Row("CAST(d18 AS DECIMAL(38, 10)) > d3810", "the infallible rescaling cast, a 64-bit "
         + "value times 10^8"),
+      Row("d38 - d9s4 < 0", "capped at DECIMAL(38, 4): d38 times 10^2 behind the guard |d38| "
+        + "<= 10^36 - 1, the words then checked against 10^38 - 1 (VARKA-360c2)",
+        domain = Some("abs(d38) < 10000000000000000000000000000000000 AND "
+          + tryDomain("try_subtract(d38, d9s4)", "d38", "d9s4"))),
       Row("d38 - d38b < d38", "capped at DECIMAL(38, 2): the wrapped words checked against "
         + "10^38 - 1, null under LEGACY, a declined batch under ANSI (VARKA-360c1)",
         domain = Some(tryDomain("try_subtract(d38, d38b)", "d38", "d38b"))),
@@ -1954,6 +1958,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(d16s9 AS DECIMAL(36, 29))", "a 64-bit value times 10^20, the constant's two "
         + "words"),
       Row("CAST(l AS DECIMAL(38, 4))", "a BIGINT times 10^4, its 19 integral digits kept"),
+      Row("d38 + d9s4", "capped at DECIMAL(38, 4): d38 times 10^2 behind the guard |d38| <= "
+        + "10^36 - 1, both words then checked against 10^38 - 1 (VARKA-360c2)",
+        domain = Some("abs(d38) < 10000000000000000000000000000000000 AND "
+          + tryDomain("try_add(d38, d9s4)", "d38", "d9s4"))),
       Row("d38 + d38b", "capped at DECIMAL(38, 2): both words behind the 10^38 - 1 check",
         domain = Some(tryDomain("try_add(d38, d38b)", "d38", "d38b"))),
       Row("try_subtract(d38, d38b)", "the capped difference's TRY form, null past 10^38 - 1"))),

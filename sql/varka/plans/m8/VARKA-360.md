@@ -902,6 +902,69 @@ defaults, under `cse=false` and under `lanesOverride=4`. The part's own suites p
 Failed 0`, `decimal128.smt2` holds under Z3 (244 checks, 2.20 s) and cvc5 (244, 1.45 s), and
 `dev/varka_census.py --check` exits 0.
 
+### Section 10.11: 360c2, class K over a rescaled operand (7 December 2026)
+
+- **What fuses.** A sum or difference Spark caps at 38 digits with its scale kept now reads an
+  operand of another scale: `atCappedScale` returns true for every operand but a pair rescaled by
+  more than 18 digits, and `widePair`'s capped branch sends each operand through the new
+  `atCappedPairScale` (`atScale(..., capped)`): a pair times `10^k`, `k <= 18`, by
+  `pairTimesWord`; a value within 18 digits or a `BIGINT` under coercion's cast by `wideRescale`
+  or `longTimesTwoWords`; a constant folded at the sum's scale. Where the rescale can leave 38
+  digits (`p + k > 38`) the operand first meets its guard `|x| <= 10^(38 - k) - 1`:
+  `rescaleGuard` on a pair (the helper of section 11.7 that part 363c3 calls), a
+  `GuardedRange(x, -G, G)` on a long. The guard is `FAIL` in every mode, so the batch goes to the
+  row engine, which answers where the exact sum still fits (Trino's vectors). The words' own
+  `10^38 - 1` check is 360c1's, unchanged.
+- **The planted order.** `PLANTED_RESCALE_THEN_CHECK`, a per-thread flag in `DC` read once where
+  the guard is built, builds the check after the rescale: over the wrapped pair against
+  `+-(10^38 - 1)`. Test 3's witness (`k = 1`, `x = 94967449697919733291807668211216319782`, whose
+  wrapped product by 10 is `-71172603783618057472047140183141436548`) declines its batch with the
+  flag off and answers the wrapped product with it on, while Spark answers null under LEGACY.
+- **The reasons.** The scale-kept-over-a-rescaled-operand text ("over an operand rescaled to its
+  scale is row 360's guarded rescale") is gone: that shape fuses. A pair rescaled by more than 18
+  digits declines with "a decimal sum capped at 38 digits over a wide operand rescaled by more
+  than 18 digits is no row's in this milestone", and emits nothing. The four census entries
+  (`+`, `-`, `try_add`, `try_subtract`) drop "at one scale" and name the declined pair rescale;
+  `m10/SCOPE.md` item 140 gains the line.
+- **Tests.** `VarkaDecimalPairSuite` 36 to 40, not the sheet's 37 to 41: 360c1 moved its test 8
+  (`decimalOverflow` by mode) to `VarkaDecimalCastTableSuite`, so the suite stood at 36. The
+  four: `cappedRescaledSums` (four type pairs, ANSI and LEGACY, the boundary `10^(38-k) - 1` and
+  one past it in both signs added to the rows), `trinoVectors`, `plantedRescaleThenCheckFails`,
+  `cappedRescalePastEighteenDeclines`. `storedOrDeclined` gains `pastGuard`, a row past the guard
+  going to the declined batches whatever Spark answers; 360c1's callers pass `r -> false`.
+  `cappedAndRescaledSumsDecline` and its output twin hold the past-18 decline under
+  `allowPrecisionLoss=false`. The sheet's test 3 sets the switch from the pair suite, but
+  `VarkaDecimalCompiler` is package-private to `codegen` and the suite is in `codegen.varka`, so
+  the suite reaches the flag by reflection, commented.
+- **Coverage and proofs.** "DECIMAL wide add" gains `d38 - d9s4 < 0` and "DECIMAL wide add
+  values" `d38 + d9s4`, each domain `abs(d38) < 10^34 AND try_...` (`d38` times `10^2` is
+  guarded at `10^36 - 1`). The guard layer of `decimal128.smt2`
+  proves, for every `k` from 1 to 37, `|x| <= 10^(38-k) - 1` exactly where
+  `|x * 10^k| <= 10^38 - 1`, and the planted order's witness is `sat`; 282 checks hold under Z3
+  (1.59 s) and cvc5 (0.90 s).
+- **The regeneration** moved `coverage.json` (two rows), `docs/sql-varka.md` (the dec cells and
+  the two rows), `width_audit.json` (the two rows), `emitted_bytes.json` (the two rows; no
+  existing shape's bytes moved, the `option_arms` digests only, and the 128-bit row is a width
+  decline), `results/VARKA-612-refused.txt` (58 of 615 to 59 of 616 value rows), `census.tsv` and
+  `decimal128.smt2` (+270 lines).
+- **The bytes oracle at 128 bits.** The new rows are past the 128-bit auto cap of 16 and
+  `VarkaEmittedBytesSuite` emits every coverage row at its second width, where an emission over
+  the cap throws rather than declining. The suite now records that width's answer as
+  `<declined>`, as it records an arm's `VarkaEmitDeclined`.
+- **Heights measured.** The emitter's own cap, the smallest `maxChainDepth` a shape compiles at
+  (`dev/varka_emit.sh --options maxChainDepth=N`), is 25 for `a + b` over `(38, 0)` and `(38, 1)`
+  -- a guarded pair times `10^1`, stored -- and 18 for `(20, 0)` with `(38, 6)`, which needs no
+  guard. the table of section 11.3 says 19 and 13: the model counts a composite `WideMul` at one level where
+  the analysis sees its lowered network (~6 levels), the off-by-more-than-one that section 11.9 item 6
+  allows. Both fit `DEEP`'s 64 and decline at the 128-bit cap, as the oracle records; no cap
+  moved.
+- **What ran** (the laptop, 7 December 2026): `catalyst/testOnly`'s command `Passed: Total 455,
+  Failed 0, Errors 0, Passed 455, Canceled 30` (the opt-ins; `VarkaDecimalPairSuite` 40), the
+  registry and node-walking suites `Passed: Total 203, Failed 0, Errors 0, Passed 203, Canceled
+  2`, `sql/testOnly`'s `675` tests with 0 failures, the AVX2 `VarkaDecimalPairSuite` `Total 40,
+  Failed 0`, `decimal128.smt2` holds under both solvers, and `dev/varka_census.py --check` exits
+  0.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New section, written on 28 November 2026 by a planner that built nothing. Sections 0 to 10 above
