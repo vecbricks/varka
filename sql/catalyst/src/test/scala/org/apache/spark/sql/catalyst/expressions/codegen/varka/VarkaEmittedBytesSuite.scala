@@ -128,6 +128,10 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
     arm(VarkaMatrix.base.withLanesOverride(laneCount))
   }
 
+  /** Whether {@code e} is the emitter's chain-depth refusal (VARKA-697's auto cap). */
+  private def capExceeded(e: Throwable): Boolean =
+    String.valueOf(e.getMessage).contains("chain deeper than MAX_CHAIN_DEPTH=")
+
   private def methodHashes(roots: Seq[VarkaVectorIR], numInputs: Int, numLiterals: Int,
       lanes: Int,
       arm: VarkaEmitOptions => VarkaEmitOptions = identity): Seq[(String, String)] = {
@@ -153,6 +157,12 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
         // An arm may decline a shape the defaults emit (VARKA-87's byte budget on a heavy single
         // output); the audit records that as the arm's answer rather than failing on it.
         case d: VarkaEmitDeclined => return Seq("<declined>" -> sha(d.getMessage))
+        // A shape admitted at the defaults' width is past the cap of a narrower width the oracle
+        // pins (VARKA-697's auto cap: 256 bits or wider takes 64, 128 bits keeps 16), so this
+        // width's answer is the cap's decline; VARKA-360c2's guarded rescale is the first row
+        // whose height the 128-bit width refuses.
+        case e: IllegalArgumentException if capExceeded(e) =>
+          return Seq("<declined>" -> sha(Option(VarkaErrors.siteText(e)).getOrElse(e.getMessage)))
         // The form without a byte budget, a pinned reference arm, caps a shape's distinct ops
         // (MAX_FUSED_NODES) and rejects one over it, which the defaults emit: the arm's answer
         // too. Any other rejection is a contract violation and fails the suite (VARKA-306).
@@ -731,6 +741,9 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
               null, options))
           } catch {
             case d: VarkaEmitDeclined => Left(d.getMessage)
+            // A width narrower than the shape's admission (VARKA-697's auto cap) refuses it with
+            // the cap's message; every thread sees the same refusal.
+            case e: IllegalArgumentException if capExceeded(e) => Left(String.valueOf(e.getMessage))
           }
         }
         val alone = corpus.indices.map(emitted)

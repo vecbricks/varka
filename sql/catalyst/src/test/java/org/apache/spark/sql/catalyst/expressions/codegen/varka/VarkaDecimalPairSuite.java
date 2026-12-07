@@ -21,6 +21,7 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecim
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalValueSuite.compile;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalValueSuite.seq;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.foreign.Arena;
@@ -31,6 +32,7 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.function.Predicate;
 
 import scala.runtime.BoxedUnit;
 
@@ -86,6 +88,14 @@ public final class VarkaDecimalPairSuite {
   private static final List<String> OPS = List.of("<", "<=", ">", ">=", "=", "<>", "<=>");
   private static final BigInteger TWO_63 = BigInteger.ONE.shiftLeft(63);
   private static final BigInteger TWO_64 = BigInteger.ONE.shiftLeft(64);
+
+  /** The reason class K declines a pair rescaled by more than 18 digits. */
+  private static String cappedRescalePast18(String what) {
+    return "a decimal " + what + " capped at 38 digits over a wide operand rescaled by more "
+        + "than 18 digits is no row's in this milestone";
+  }
+
+  private static final String CAPPED_RESCALE_PAST_18 = cappedRescalePast18("sum");
 
   /** The options of a kernel test of a wide decimal shape. A tree deeper than the long
    *  lane's cap of 16 (VARKA-360.md 11.3 decision 5); more than MAX_FUSED_NODES = 64
@@ -665,12 +675,27 @@ public final class VarkaDecimalPairSuite {
    */
   private static void storedOrDeclined(String sql, DecimalType ta, DecimalType tb,
       boolean ansi, VarkaEmitOptions options) {
-    storedOrDeclined(sql, ta, tb, ansi, options, null);
+    storedOrDeclined(sql, ta, tb, ansi, options, null, r -> false);
   }
 
   /** {@link #storedOrDeclined} over {@code given} rows, or the suite's own where it is null. */
   private static void storedOrDeclined(String sql, DecimalType ta, DecimalType tb,
       boolean ansi, VarkaEmitOptions options, List<Row> given) {
+    storedOrDeclined(sql, ta, tb, ansi, options, given, r -> false);
+  }
+
+  /**
+   * {@link #storedOrDeclined} over the suite's own rows where {@code pastGuard} holds of the
+   * row's rescaled operand: a row past a class K rescale's guard declines its batch whatever
+   * Spark answers, since the guard is {@code FAIL} in every mode (VARKA-360's part 360c2).
+   */
+  private static void storedOrDeclined(String sql, DecimalType ta, DecimalType tb,
+      boolean ansi, VarkaEmitOptions options, Predicate<Row> pastGuard) {
+    storedOrDeclined(sql, ta, tb, ansi, options, null, pastGuard);
+  }
+
+  private static void storedOrDeclined(String sql, DecimalType ta, DecimalType tb,
+      boolean ansi, VarkaEmitOptions options, List<Row> given, Predicate<Row> pastGuard) {
     inMode(ansi, () -> {
       List<Attribute> columns =
           List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
@@ -684,6 +709,10 @@ public final class VarkaDecimalPairSuite {
       var answered = new ArrayList<Row>();
       var raised = new ArrayList<Row>();
       for (Row r : given == null ? rows(ta, tb) : given) {
+        if (pastGuard.test(r)) {
+          raised.add(r);
+          continue;
+        }
         try {
           bound.eval(new GenericInternalRow(
               new Object[] {value(r.a(), ta), value(r.b(), tb)}));
@@ -871,8 +900,8 @@ public final class VarkaDecimalPairSuite {
   }
 
   @Test
-  @DisplayName("a wide sum Spark caps at 38 digits with its scale cut, or over an operand "
-      + "rescaled to its scale, declines naming its row")
+  @DisplayName("a wide sum Spark caps at 38 digits with its scale cut declines naming row 363, "
+      + "and class K declines a pair rescaled by more than 18 digits")
   void cappedAndRescaledSumsDecline() {
     // The worked case: DECIMAL(39, 10) exact, capped with the scale cut by the default setting.
     var t3810 = new DecimalType(38, 10);
@@ -881,9 +910,11 @@ public final class VarkaDecimalPairSuite {
       String reason = decline(sql, t3810, t3810);
       assertTrue(reason.contains("with its scale cut, is row 363's"), () -> sql + ": " + reason);
     }
-    String rescaled = decline("a + b < 0.0", new DecimalType(38, 0), new DecimalType(38, 1));
-    assertTrue(rescaled.endsWith("over an operand rescaled to its scale is row 360's guarded "
-        + "rescale"), rescaled);
+    // With every digit kept, a pair rescaled by more than 18 digits has no form (VARKA-360c2).
+    withConf(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS().key(), "false", () -> {
+      assertEquals(CAPPED_RESCALE_PAST_18,
+          decline("a + b < 0.0", new DecimalType(38, 0), new DecimalType(38, 30)));
+    });
   }
 
   /**
@@ -973,15 +1004,17 @@ public final class VarkaDecimalPairSuite {
 
   @Test
   @DisplayName("a wide sum as an output declines where it declines under a comparison: capped at "
-      + "38 digits with its scale cut, or over an operand rescaled to its scale")
+      + "38 digits with its scale cut, or a pair rescaled by more than 18 digits")
   void cappedAndRescaledSumsDeclineAsOutputs() {
     var t3810 = new DecimalType(38, 10);
     for (String sql : List.of("a + b", "a - b", "try_add(a, b)", "-(a + b)")) {
       String reason = outputDecline(sql, t3810, t3810);
       assertTrue(reason.contains("with its scale cut, is row 363's"), () -> sql + ": " + reason);
     }
-    String rescaled = outputDecline("a - b", new DecimalType(38, 0), new DecimalType(38, 1));
-    assertTrue(rescaled.endsWith("row 360's guarded rescale"), rescaled);
+    withConf(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS().key(), "false", () -> {
+      assertEquals(cappedRescalePast18("difference"),
+          outputDecline("a - b", new DecimalType(38, 0), new DecimalType(38, 30)));
+    });
   }
 
   /**
@@ -1254,6 +1287,179 @@ public final class VarkaDecimalPairSuite {
         }
       }
     }
+  }
+
+  @Test
+  @DisplayName("a capped decimal sum over a rescaled operand fuses, its guard declining the "
+      + "batches past 10^(38 - k) - 1, the guard's own boundary included")
+  void cappedRescaledSums() {
+    record Types(DecimalType ta, DecimalType tb) { }
+    for (Types t : List.of(new Types(new DecimalType(38, 0), new DecimalType(38, 1)),
+        new Types(new DecimalType(38, 2), new DecimalType(9, 4)),
+        new Types(new DecimalType(38, 0), new DecimalType(38, 6)),
+        new Types(new DecimalType(20, 0), new DecimalType(38, 6)))) {
+      int k = t.tb().scale() - t.ta().scale();
+      BigInteger guard = BigInteger.TEN.pow(38 - k).subtract(BigInteger.ONE);
+      var given = new ArrayList<>(rows(t.ta(), t.tb()));
+      if (guard.compareTo(bound(t.ta())) <= 0) {
+        // The rescaled operand's values at the guard and one past it, in both signs.
+        for (BigInteger v : List.of(guard, guard.add(BigInteger.ONE), guard.negate(),
+            guard.add(BigInteger.ONE).negate())) {
+          given.add(new Row(v, BigInteger.ZERO));
+        }
+      }
+      Predicate<Row> pastGuard = r -> r.a() != null && r.a().abs().compareTo(guard) > 0;
+      for (boolean ansi : new boolean[] {true, false}) {
+        for (String sql : List.of("a + b", "a - b")) {
+          storedOrDeclined(sql, t.ta(), t.tb(), ansi, DEEP, given, pastGuard);
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("Trino's vectors: 17014 and 17015 times 10^33 plus -7014 and -7015 times 10^33 "
+      + "less 0.1 are past the rescale's guard, so both batches decline, and Spark's answer of "
+      + "each row is 38 nines at scale 1")
+  void trinoVectors() {
+    var ta = new DecimalType(38, 0);
+    var tb = new DecimalType(38, 1);
+    List<Row> vectors = List.of(
+        new Row(new BigInteger("17014000000000000000000000000000000000"),
+            new BigInteger("-70140000000000000000000000000000000001")),
+        new Row(new BigInteger("17015000000000000000000000000000000000"),
+            new BigInteger("-70150000000000000000000000000000000001")));
+    BigInteger nines = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> {
+        List<Attribute> columns =
+            List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+        Expression e = VarkaSqlResolve.parse("a + b", seq(columns));
+        Expression bound = VarkaSqlResolve.bind(VarkaSqlResolve.replaced(e), seq(columns));
+        CompiledVarkaProjection p = storedProjection(e, columns, DEEP);
+        for (Row r : vectors) {
+          Object spark = bound.eval(new GenericInternalRow(
+              new Object[] {value(r.a(), ta), value(r.b(), tb)}));
+          assertTrue(spark != null, () -> "Spark answers " + r);
+          assertEquals(nines, ((Decimal) spark).toJavaBigDecimal().setScale(1).unscaledValue(),
+              () -> "Spark's answer of " + r);
+          for (int lanes : WIDTHS) {
+            int status = run(p, List.of(r), ta, tb, DEEP, lanes, new BigInteger[1]);
+            assertTrue((status & VarkaFusedKernel.STATUS_VALUE_RANGE) != 0,
+                () -> "the batch of " + r + " " + label(lanes) + " must decline");
+          }
+        }
+      });
+    }
+  }
+
+  @Test
+  @DisplayName("the planted order, the rescale then the check on the wrapped product, passes the "
+      + "witness row whose exact sum leaves 38 digits; the guard before the rescale declines it")
+  void plantedRescaleThenCheckFails() {
+    var ta = new DecimalType(38, 0);
+    var tb = new DecimalType(38, 1);
+    var x = new BigInteger("94967449697919733291807668211216319782");
+    // x times 10 reduced into [-2^127, 2^127): inside 10^38 - 1, so the planted check passes it.
+    var wrapped = new BigInteger("-71172603783618057472047140183141436548");
+    List<Row> rows = List.of(new Row(x, BigInteger.ZERO));
+    inMode(false, () -> {
+      List<Attribute> columns =
+          List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+      Expression e = VarkaSqlResolve.parse("a + b", seq(columns));
+      Expression bound = VarkaSqlResolve.bind(VarkaSqlResolve.replaced(e), seq(columns));
+      Object spark = bound.eval(new GenericInternalRow(
+          new Object[] {value(x, ta), value(BigInteger.ZERO, tb)}));
+      assertNull(spark, "the exact sum leaves DECIMAL(38, 1) under LEGACY");
+      CompiledVarkaProjection guarded = storedProjection(e, columns, DEEP);
+      for (int lanes : WIDTHS) {
+        int status = run(guarded, rows, ta, tb, DEEP, lanes, new BigInteger[1]);
+        assertTrue((status & VarkaFusedKernel.STATUS_VALUE_RANGE) != 0,
+            () -> "the guard before the rescale must decline " + label(lanes));
+      }
+      plantedRescaleThenCheck(true);
+      try {
+        CompiledVarkaProjection planted = storedProjection(e, columns, DEEP);
+        BigInteger[] got = new BigInteger[1];
+        assertEquals(0, run(planted, rows, ta, tb, DEEP, 4, got),
+            "the planted order's wrapped product is inside the check");
+        assertEquals(wrapped, got[0], "the planted order answers the wrapped product");
+      } finally {
+        plantedRescaleThenCheck(false);
+      }
+    });
+  }
+
+  @Test
+  @DisplayName("class K declines a pair rescaled past 18 digits, and reads a 64-bit operand "
+      + "rescaled by 37 behind a guard at 9")
+  void cappedRescalePastEighteenDeclines() {
+    var wide = new DecimalType(38, 0);
+    var fine = new DecimalType(38, 30);
+    var narrow = new DecimalType(5, 0);
+    var finest = new DecimalType(38, 37);
+    BigInteger guard = BigInteger.valueOf(9);
+    withConf(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS().key(), "false", () -> {
+      assertEquals(CAPPED_RESCALE_PAST_18, outputDecline("a + b", wide, fine));
+      var given = new ArrayList<>(rows(narrow, finest));
+      for (BigInteger v : List.of(guard, BigInteger.TEN, guard.negate(),
+          BigInteger.TEN.negate())) {
+        given.add(new Row(v, BigInteger.ZERO));
+      }
+      Predicate<Row> pastGuard = r -> r.a() != null && r.a().abs().compareTo(guard) > 0;
+      for (boolean ansi : new boolean[] {true, false}) {
+        storedOrDeclined("a + b", narrow, finest, ansi, DEEP, given, pastGuard);
+      }
+      // A BIGINT under coercion's cast is read as a long of 19 digits, so at a sum scale of 21
+      // its guard is 10^17 - 1: this drives atScale's BIGINT arm, not a pair's or a narrow
+      // value's.
+      var bigint = new DecimalType(18, 0);
+      var bigintScale = new DecimalType(38, 21);
+      BigInteger bigGuard = BigInteger.TEN.pow(17).subtract(BigInteger.ONE);
+      var bigintRows = new ArrayList<>(rows(bigint, bigintScale));
+      for (BigInteger v : List.of(bigGuard, bigGuard.add(BigInteger.ONE), bigGuard.negate(),
+          bigGuard.add(BigInteger.ONE).negate())) {
+        bigintRows.add(new Row(v, BigInteger.ZERO));
+      }
+      Predicate<Row> pastBigintGuard =
+          r -> r.a() != null && r.a().abs().compareTo(bigGuard) > 0;
+      for (boolean ansi : new boolean[] {true, false}) {
+        storedOrDeclined("CAST(a AS BIGINT) + b", bigint, bigintScale, ansi, DEEP, bigintRows,
+            pastBigintGuard);
+      }
+    });
+  }
+
+  /**
+   * Sets 360c2's planted-order switch, which is package-private to {@code codegen} and so out of
+   * this package's reach. The reflection is the sheet's test 3 accommodation, not the test's
+   * subject; it rethrows as the neighbouring reflective tests reach the compiler's internals.
+   */
+  @SuppressWarnings("unchecked")
+  private static void plantedRescaleThenCheck(boolean planted) {
+    try {
+      var flag = Class.forName(
+          "org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecimalCompiler")
+          .getDeclaredField("PLANTED_RESCALE_THEN_CHECK");
+      flag.setAccessible(true);
+      var values = (ThreadLocal<Boolean>) flag.get(null);
+      if (planted) {
+        values.set(true);
+      } else {
+        values.remove();
+      }
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("360c2's planted-order switch is out of reach", e);
+    }
+  }
+
+  /** {@code e} compiled as a projection's one output over {@code columns}. */
+  private static CompiledVarkaProjection storedProjection(Expression e, List<Attribute> columns,
+      VarkaEmitOptions options) {
+    return VarkaExpressionCompiler.compile(
+        CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toSeq(),
+        seq(columns), options)
+        .orElseThrow(() -> new AssertionError(e + " does not fuse as an output"));
   }
 
   @Test
