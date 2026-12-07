@@ -7945,7 +7945,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
     "domain" : "CASE WHEN x IS NOT NULL THEN 2.5D <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(2.5D) >= 9007199254740992.0D) END",
     "note" : "a non-zero literal divisor has no zero test",
-    "verified" : "owed: row 346"
+    "verified" : "exhaustive: VarkaEmitterFloatRemainderSuite, a literal divisor needs no zero test"
   }, {
     "sql" : "x % x2",
     "executable" : "x % x2",
@@ -7957,7 +7957,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
     "domain" : "CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
     "note" : "Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI",
-    "verified" : "owed: row 346"
+    "verified" : "exhaustive: VarkaEmitterFloatRemainderSuite, x % y and pmod(x, y) over doubles are Spark's on the cells"
   }, {
     "sql" : "mod(x, x2)",
     "executable" : "mod(x, x2)",
@@ -7969,7 +7969,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
     "domain" : "CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
     "note" : "the same remainder",
-    "verified" : "owed: row 346"
+    "verified" : "exhaustive: VarkaEmitterFloatRemainderSuite, x % y and pmod(x, y) over doubles are Spark's on the cells"
   }, {
     "sql" : "try_mod(x, x2)",
     "executable" : "try_mod(x, x2)",
@@ -7981,7 +7981,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
     "domain" : "CASE WHEN x IS NOT NULL THEN x2 = 0.0D OR NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
     "note" : "null on a zero divisor in every mode",
-    "verified" : "owed: row 346"
+    "verified" : "exhaustive: VarkaEmitterFloatRemainderSuite, x % y and pmod(x, y) over doubles are Spark's on the cells"
   }, {
     "sql" : "pmod(x, x2)",
     "executable" : "pmod(x, x2)",
@@ -7993,7 +7993,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
     "domain" : "CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
     "note" : "MathUtils.pmod: a negative remainder plus the divisor, then its remainder again",
-    "verified" : "owed: row 346"
+    "verified" : "exhaustive: VarkaEmitterFloatRemainderSuite, x % y and pmod(x, y) over doubles are Spark's on the cells"
   }, {
     "sql" : "rint(x)",
     "executable" : "rint(x)",
@@ -9117,7 +9117,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
     "domain" : "",
     "note" : "HALF_UP of the shortest decimal; at scale 0 nothing declines, and a zero is +0.0",
-    "verified" : "owed: row 346"
+    "verified" : "exhaustive: VarkaEmitterScaleRoundingSuite, round, bround and truncate of a double are Spark's at every scale"
   }, {
     "sql" : "round(x, 2)",
     "executable" : "round(x, 2)",
@@ -9129,7 +9129,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
     "domain" : "NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))",
     "note" : "HALF_UP: 2.675 gives 2.68, as the shortest decimal does",
-    "verified" : "owed: row 346"
+    "verified" : "exhaustive: VarkaEmitterScaleRoundingSuite, round, bround and truncate of a double are Spark's at every scale"
   }, {
     "sql" : "bround(x, 2)",
     "executable" : "bround(x, 2)",
@@ -9141,7 +9141,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
     "domain" : "NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))",
     "note" : "HALF_EVEN of the shortest decimal",
-    "verified" : "owed: row 346"
+    "verified" : "exhaustive: VarkaEmitterScaleRoundingSuite, round, bround and truncate of a double are Spark's at every scale"
   }, {
     "sql" : "truncate(x, 2)",
     "executable" : "truncate(x, 2)",
@@ -9153,7 +9153,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
     "domain" : "NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))",
     "note" : "DOWN of the shortest decimal",
-    "verified" : "owed: row 346"
+    "verified" : "exhaustive: VarkaEmitterScaleRoundingSuite, round, bround and truncate of a double are Spark's at every scale"
   }, {
     "sql" : "CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)",
     "executable" : "CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)",
@@ -9165,7 +9165,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "isnan(x) OR abs(x) < 1.0E8D OR abs(x) > 1.7976931348623157E308D",
     "note" : "the shortest decimal's HALF_UP integer at scale 2 as the unscaled value, behind the operand's nulling guard, which answers NaN and the infinities null in every mode, and the precision check, which nulls an overflow under the legacy mode and TRY and declines it under ANSI",
-    "verified" : "owed: row 346"
+    "verified" : "exhaustive: VarkaEmitterFloatDecimalCastSuite, a double cast to a decimal of 18 digits or fewer is Spark's unscaled value"
   }, {
     "sql" : "CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)",
     "executable" : "CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)",
@@ -9177,7 +9177,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "isnan(f) OR abs(f) < 1.0E8D OR abs(f) > 1.7976931348623157E308D",
     "note" : "the float widened first, as Spark's (double) f is",
-    "verified" : "owed: row 346"
+    "verified" : "differential"
   }, {
     "sql" : "CAST(x AS BOOLEAN)",
     "executable" : "CAST(x AS BOOLEAN)",

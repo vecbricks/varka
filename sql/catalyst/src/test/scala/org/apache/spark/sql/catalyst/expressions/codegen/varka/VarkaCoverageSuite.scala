@@ -2810,9 +2810,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   /** Each family's verification, where its rows share one; the others are `Differential`. */
   private val familyVerified: Map[String, Verified] = Map(
     "Narrow arithmetic" -> Owed(490),
-    // The binary16 and binary32 twins and the binary64 sampling are 346's to build.
-    "Shortest decimal" -> Owed(346),
-    "Floating remainder" -> Owed(346),
+    // 346b's four rounding rows are swept by the scale rounding suite's cells, at every scale
+    // and on both sides of the band; 346c's two cast rows are overridden below.
+    "Shortest decimal" -> Exhausted("VarkaEmitterScaleRoundingSuite",
+      "round, bround and truncate of a double are Spark's at every scale"),
+    // 346a's remainder: the cells and the exponent pairs, in every mode.
+    "Floating remainder" -> Exhausted("VarkaEmitterFloatRemainderSuite",
+      "x % y and pmod(x, y) over doubles are Spark's on the cells"),
     "Boolean columns" -> Exhausted("VarkaEmitterBoolSuite",
       "boolean comparisons, null-safe equality, choice and constants over every leaf state"),
     // The value picks over a date or a long column are not swept: only the condition is.
@@ -2910,6 +2914,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // rint's 2^52 construction equals fp.roundToIntegral RNE for every double, both zeros, both
     // infinities and NaN included (VARKA-344); floor and ceil over l and i stay differential.
     "rint(x)" -> Proved("fp_round.smt2"),
+    // 346a's literal divisor drops the zero test, which that test alone covers; 346c's double
+    // cast row is swept by the cast suite over every target. The float cast row widens exactly
+    // first, and only the differential query suite in sql/core runs that composition: no
+    // catalyst test sweeps it, so it stays differential and is a finding for the lead.
+    "x % 2.5D" -> Exhausted("VarkaEmitterFloatRemainderSuite",
+      "a literal divisor needs no zero test"),
+    "CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)" -> Exhausted(
+      "VarkaEmitterFloatDecimalCastSuite",
+      "a double cast to a decimal of 18 digits or fewer is Spark's unscaled value"),
+    "CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)" -> Differential,
     // The casts with TIMESTAMP_NTZ (VARKA-338): the floor division proven over every long, and
     // the multiply's guard and factor, read from the compiled tree, held to multiplyExact over
     // every int day (the kernel itself runs at the guard's edges).
