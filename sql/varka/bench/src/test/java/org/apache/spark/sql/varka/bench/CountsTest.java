@@ -70,8 +70,21 @@ public class CountsTest {
       assertEquals(DataTypes.LongType, spark.sql(q).schema().fields()[0].dataType(), q);
       long selected = rows.get(0).getLong(0);
       assertTrue(selected > 0 && selected <= 1_000L, q + " selected " + selected);
+      // The predicate selects a point of the unit square with the quarter circle's
+      // probability, so four times this share estimates pi. The range checks below would also
+      // pass over a degenerate table (a constant, or y = x), whose estimate would not be pi.
+      double share = selected / 1_000.0;
+      assertTrue(share > 0.70 && share < 0.87,
+          q + " selected " + share + " of the rows, not the quarter circle");
       assertEquals(DateSurfaceBenchmark.Fusion.PLAIN,
           DateSurfaceBenchmark.plansVarka(spark, q), q);
+      // The driver times the columnar-consumer shape too, and it selects the filter column
+      // TableShape.UNIT names; planning it here catches a wrong column before the dispatch.
+      String qc = DateSurfaceBenchmark.filterColumnarQuery(e, UNIT);
+      assertEquals(DataTypes.DoubleType, spark.sql(qc).schema().fields()[0].dataType(), qc);
+      assertTrue(spark.sql(qc).count() <= 1_000L, qc);
+      assertEquals(DateSurfaceBenchmark.Fusion.PLAIN,
+          DateSurfaceBenchmark.plansVarka(spark, qc), qc);
     }
   }
 

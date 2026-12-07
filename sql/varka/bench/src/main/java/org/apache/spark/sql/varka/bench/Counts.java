@@ -25,7 +25,8 @@ import java.util.List;
  * shape, {@code SELECT count(*) FROM <table> WHERE <predicate>}, is exactly the pi query
  * {@code SELECT 4 * count(*) / n FROM <table> WHERE x * x + y * y < 1} less its final
  * arithmetic: the counted rows are the estimate's numerator, and the multiply and divide are
- * constants applied by whoever reads the file.
+ * constants applied by whoever reads the file. The driver times the entry's columnar consumer
+ * too, as it does for every filter entry; the counted row is the pi number.
  *
  * <p>The table is {@code varka_unit} ({@code DateSurfaceBenchmark.TableShape#UNIT}): {@code x}
  * and {@code y}, two {@code DOUBLE} columns of uniform draws in {@code [0, 1)}, hashes of the

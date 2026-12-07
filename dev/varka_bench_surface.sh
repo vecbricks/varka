@@ -69,7 +69,9 @@
 # --benchmark count runs Counts, the count surface (VARKA-650), writing
 # CountSurface-<label>-results.txt over its own table, varka_unit: two DOUBLE columns, x and
 # y, uniform draws in [0, 1). Its one entry is the pi query's predicate x * x + y * y < 1,
-# timed as the driver's counted filter; four times the share of rows it selects estimates pi.
+# timed as the driver times every filter entry, as a columnar consumer and as a counted
+# filter; the counted row is the pi number. Four times the share of rows it selects estimates
+# pi.
 #
 # --benchmark ladder runs LadderBenchmark, VARKA-171's size ladder on every distribution
 # (VARKA-194), writing VarkaLadder-<label>-results.txt: the same projection widened rung by

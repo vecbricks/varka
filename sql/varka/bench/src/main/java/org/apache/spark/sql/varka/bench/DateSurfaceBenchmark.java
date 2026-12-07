@@ -423,8 +423,9 @@ public final class DateSurfaceBenchmark {
   /**
    * Which columns the benchmark table carries.
    *
-   * <p>{@link #ALL} is the table every committed file was measured over. {@link #DATES} is the
-   * three columns it carried before the year-month interval columns were added, and exists for
+   * <p>{@link #ALL} is the table the surface's and chains' files are measured over. {@link #DATES}
+   * is the three columns it carried before the year-month interval columns were added, and exists
+   * for
    * one question: whether a memory-bandwidth-bound entry - one reading four bytes and writing
    * four, where the arithmetic is irrelevant and the memory system is everything - is measured
    * differently when the rest of the row is twice as wide. The kernel reads the same column
