@@ -1286,8 +1286,8 @@ public final class VarkaDecimalPairSuite {
   }
 
   @Test
-  @DisplayName("a capped decimal sum over an operand rescaled to its scale fuses, its guard "
-      + "declining the batches past 10^(38 - k) - 1, the guard's own boundary included")
+  @DisplayName("a capped decimal sum over a rescaled operand fuses, its guard declining the "
+      + "batches past 10^(38 - k) - 1, the guard's own boundary included")
   void cappedRescaledSums() {
     record Types(DecimalType ta, DecimalType tb) { }
     for (Types t : List.of(new Types(new DecimalType(38, 0), new DecimalType(38, 1)),
