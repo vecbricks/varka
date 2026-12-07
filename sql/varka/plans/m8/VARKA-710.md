@@ -786,6 +786,95 @@ copy-restored file, failed the new catalyst test in its declined loop: `Long.bit
 rechecked by the new catalyst test, the day-time queries suite and `VarkaTwoLaneDefault128Suite`,
 all passing.
 
+### 9.2 Part 710b, the reruns
+
+*7 December 2026.* The three readings are committed on master. Their provenance files name an AMD
+EPYC 7763 and Zulu 25.0.5.1+2-LTS, and their datapath control reads 2.00 or 2.01 for 256:128, so
+the two widths behaved:
+
+| results file | width | run |
+|---|---|---|
+| `VarkaDayTimeIntervalBaselineBenchmark-jdk25-runner-epyc7763-results.txt` | 256 | 47886483784 |
+| `VarkaTimestampNtzFieldsBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt` | 128 | 47877730491 |
+| `VarkaDayTimeIntervalBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt` | 128 | 47919956812 |
+
+The two 128-bit files name `extra-java-options=-XX:MaxVectorSize=16`; the 256-bit file names none.
+The two runs of the first two files are merged as #2006 and the day-time 128-bit run as #2009. The
+last is row 612's second 128-bit run, whose step 3 is scored in `VARKA-612.md` 9.7. The committed
+files these replace came from run 46055735411 (the day-time 256-bit file), run 46137364599 (the
+NTZ 128-bit file) and run 46141665054 (the day-time 128-bit file). Every ratio below is the row
+path's best time over the varka on arm's, the direction sections 1 and 6 use.
+
+**Prediction 1, `dt / 24` and `make_timestamp_ntz(d, tm)` at 1.0X within 0.9X to 1.1X at both
+densities: right.** `dt / 24` reads 1.00x without nulls (92 / 92 ms) and 1.01x with one row in ten
+null (93 / 92 ms) in the day-time 128-bit file; `make_timestamp_ntz(d, tm)` reads 0.99x (193 / 194
+ms) and 1.00x (171 / 171 ms) in the NTZ file. Both arms run the row path, as the declines leave
+them, so the ratios are the runs' noise.
+
+**Prediction 2, `dt / 1.5` at 1.0X within the same band: right.** It reads 1.03x (654 / 633 ms)
+and 0.98x (598 / 609 ms) in the day-time 128-bit file. Its 128-bit row path is about seven times
+the other sections', a property of the decimal divisor, and the same on both arms.
+
+**Prediction 3, `dt / 2` at 0.8X or better at both densities: right.** It reads 1.12x (86 / 77 ms)
+and 1.24x (89 / 72 ms) in the same file. As far as one run says, the pattern of 2 holds: a
+quotient that divides by one long constant does not lose, so `Long.bitCount(fraction[1]) > 1`
+stays as 3.1 chose it. Both readings clear the 0.8X bar by 0.32X and 0.44X, so the row's decision
+does not turn on this run's noise; as a general tie the numbers would want a second run before
+they were quoted (the 1.3x rule of `.agents/measurements.md`).
+
+**Prediction 4: the two new sections win at 256 bits, held; its under-15% clause failed as
+written, through no part of 710.** `dt / 1.5` reads 31.05X without nulls (683 / 22 ms) and 30.35X
+with nulls (607 / 20 ms), and `dt / 2` 4.50X (81 / 18 ms) and 5.06X (81 / 16 ms), against the 2X
+asked. Every shared section's class is unchanged from the committed 256-bit file (run
+46055735411): the new header lists ten sections fused in each density, the two new ones among
+them (the committed file's eight plus `dt / 1.5` and `dt / 2`), and `dt / 24`, `dt * 1.5`, the
+`CASE WHEN` blend and `extract(DAY FROM dt)` are among the shared eight. The two forms
+declined at two lanes keep their 256-bit wins: `dt / 24` reads 3.91x (86 / 22 ms) and 4.67x
+(84 / 18 ms) in the new day-time file, and `make_timestamp_ntz(d, tm)` 10.71x (182 / 17 ms) and
+11.47x (172 / 15 ms) in the committed NTZ 256-bit file (run 46055743205). The clause is read on
+the varka arm, and the moves there are not all under 15%: the four-extract blend (row 613's part
+613b) reads 0.98x against 0.69x without nulls and 0.98x against 0.74x with them, -30.6% at both
+densities, and `extract(DAY FROM dt)` with nulls moves -17.6%; `dt * 3` and `extract(DAY FROM
+dt)` without nulls sit exactly at -15.0%. The row path itself moves by up to -16.4% (`filter
+extract(HOUR FROM dt) >= 12` with nulls), so 15% sits inside this pair's noise on either arm. Row
+613's part 613b (#1880) merged between the two files, so the blend's move is its own; the
+declines cannot fire at four lanes, where
+`declinesTwoLaneChecks` is false. The clause is recorded failed as written; the class control it
+shares holds.
+
+**Prediction 5: the cast clause held; the under-15% clause failed as written, through rows 613
+and 709 and the pair's noise.** `CAST(tm AS TIMESTAMP_NTZ)` still fuses and reads 1.25x without
+nulls (130 / 104 ms) and 0.99x with nulls (141 / 142 ms) in the NTZ 128-bit file, within a pair's
+14% of the predicted 1.17x and 0.93x. Every shared section other than the four forms predictions
+1 to 3 name is within 15% of its committed file on the varka arm, with three exceptions; the four
+are left out because 710 set their class by design (three declined, `dt / 2` new). The three:
+the four-extract blend moves -48.1% without nulls and -45.9% with them on the day-time file (row
+613's part 613b, as in prediction 4); `CAST(ntz AS TIME(3))` moves -32.3% and -27.9% on the NTZ
+file, which is row 709's decline (`8fb1dce559e`, merged before the runs); and `CAST(dt AS
+INTERVAL HOUR)` without nulls moves +18.2% on an arm that does not fuse at 128 bits. The pair's
+own noise reaches the bar too: the row path of `dt * 1.5` moves from 128 to 151 ms (+18.0%). None
+of these three is 710's: 710's declines reach `dt / 24`, `dt / 1.5` and `make_timestamp_ntz(d, tm)`
+only.
+
+**The control claim the 256-bit run exists for: the two declines moved no 256-bit section.** The
+256-bit header lists the same sections fused as the committed file does, `dt / 24` among them;
+both declines are gated on `declinesTwoLaneChecks`, false on a host with four long lanes. The time
+moves are row 613's and the pair's noise, not the declines'. No new 256-bit NTZ run was made: its
+class lists `make_timestamp_ntz(d, tm)` fused wherever the session does not decline two-lane
+checks, so the committed 256-bit NTZ file stays right. At 128 bits the day-time header still lists
+`dt * 1.5`, `extract(DAY FROM dt)` and the `CASE WHEN` blend fused, and the NTZ header lists ten
+of the twelve sections other than `make_timestamp_ntz(d, tm)` fused; the other two,
+`CAST(ntz AS TIME(3))` at both densities, are `NONE` through row 709's decline, not 710's.
+`make_timestamp_ntz(d, tm)` itself is `NONE`, which is 710's.
+
+**710c: not built.** 8.2 and 8.3 build it if `dt / 1.5` reads past 20% slower at either density
+or `dt / 2` reads under 0.8X. `dt / 1.5` is declined already and reads 1.03x and 0.98x, and
+`dt / 2` reads 1.12x and 1.24x, so neither form meets the condition; 710c's first form is in
+710a (3.1) and its second, every integral divisor above 1, has no reading that asks for it.
+
+The row's Filed text now spells the fraction `abs(k)` where 3.1 writes `|k|`: the literal pipes
+were splitting its table row into extra cells, and this sentence is the correction.
+
 ## 10. Questions for the owner
 
 1. **Which integral divisors decline: all above 1, or only those that are not a power of two.**
