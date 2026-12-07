@@ -629,8 +629,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        a logical shift and a subtraction from zero, two instructions everywhere; and
  *        {@link DecimalSignWord#BLEND}, a compare against zero and a choice, a mask, which falls
  *        back to the Java loop at two lanes on x86 and so can never be the default. Every word
- *        of every partial product reads it ({@code VarkaDecimalLowering.productWord}), so a
- *        {@code PairMul}'s words read it too; the compiler's own sign extension is not under it.
+ *        {@code VarkaDecimalLowering.productWord} builds reads it, a {@code PairMul} form N's
+ *        words included; form C builds its own sign words, which row 362's {@code decimalWideSign}
+ *        owns. The compiler's own sign extension is not under it, since the compiler reads no
+ *        emit option.
  */
 public record VarkaEmitOptions(
     int groupBudget,

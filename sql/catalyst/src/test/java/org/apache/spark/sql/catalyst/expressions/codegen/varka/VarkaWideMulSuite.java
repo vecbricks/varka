@@ -272,7 +272,9 @@ public final class VarkaWideMulSuite {
   @Test
   @DisplayName("the two words share one limb network, and a tree without a product is kept")
   void wordsShareTheirNetwork() {
-    var base = VarkaMatrixRuns.BASE;
+    // The subject is the default lowering's own network, so pin LIMBS whatever the matrix
+    // configuration emits with (VARKA-361.md 361b).
+    var base = VarkaMatrixRuns.BASE.withDecimalWideMulLow(DecimalWideMulLow.LIMBS);
     var lo = VarkaDecimalLowering.lower(mul(Long.MAX_VALUE, Word.LOW), base, Set.of());
     var hi = VarkaDecimalLowering.lower(mul(Long.MAX_VALUE, Word.HIGH), base, Set.of());
     assertEquals(3, multiplies(lo, new HashSet<>()), "the low word reads p0, p1 and p2");

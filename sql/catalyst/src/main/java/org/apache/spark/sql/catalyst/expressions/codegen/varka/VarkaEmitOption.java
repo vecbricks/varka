@@ -747,9 +747,9 @@ public sealed interface VarkaEmitOption
           Optional.of(WideMul.class)),
       // A machine choice (361b): the sign word x >> 63 of a 64 by 64 product's correction, by the
       // arithmetic shift, by a logical shift and a negation, or by a compare and a choice. Read
-      // by VarkaDecimalLowering.productWord, so by every partial product, a PairMul's included;
-      // BLEND is a mask and falls back at two lanes, so it can never be the default. Its tag
-      // keeps the default's rendering empty.
+      // by VarkaDecimalLowering.productWord, so by a WideMul's and a PairMul form N's words;
+      // form C builds its own, row 362's decimalWideSign. BLEND is a mask and falls back at two
+      // lanes, so it can never be the default. Its tag keeps the default's rendering empty.
       new Choice<>("decimalSignWord", Reason.MACHINE, DecimalSignWord.class,
           DecimalSignWord.ASHR, VarkaEmitOptions::decimalSignWord, Builder::decimalSignWord,
           new ChoiceTag("decimalSignWord="), Optional.of(WideMul.class)));

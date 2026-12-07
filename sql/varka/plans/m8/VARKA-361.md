@@ -148,7 +148,10 @@ division (out of the milestone).
 - **The sign word, three ways.** `x >> 63` (`ASHR`, the five-instruction emulation on AVX2),
   `-(x >>> 63)` (`LSHR` then a subtraction from zero, two instructions everywhere), and a compare
   with a blend (a mask, the Java fallback at two lanes on x86). Option `decimalSignWord` (`ASHR`,
-  `NEG_LSHR`, `BLEND`); 360's sign extension takes the same option.
+  `NEG_LSHR`, `BLEND`); 360's sign extension takes the same option. *[7 December 2026: the
+  compiler's own sign extension, `VarkaDecimalCompiler.signExtended`, is not under it, since the
+  compiler reads no emit option (`VARKA-360.md` 11.3 decision 8); 10.6 says what the option
+  reaches.]*
 - **S, the scalar loop.** `Math.multiplyHigh(a, b)` and `a * b` per row: the reference arm under
   359's answered question 3 (a), measured, not emitted.
 - **E, the emulated control.** The same network with the masks from the literal table, so every
@@ -564,9 +567,10 @@ options of 11.3 decision 6:
   `evpmullq` where the host has AVX-512DQ; its high word is the limb network's either way, and a
   `PairMul`'s words are its own, since the option's subject is `WideMul` alone.
 - **`decimalSignWord` (`ASHR`, `NEG_LSHR`, `BLEND`), default `ASHR`**: the sign word of every
-  partial product's correction (`VarkaDecimalLowering.productWord`), so a `PairMul`'s words read
-  it too, built as the arithmetic shift, as the negated logical shift, or as a compare against
-  zero and a choice.
+  partial product's correction (`VarkaDecimalLowering.productWord`), so a `PairMul` form N's
+  words read it too, built as the arithmetic shift, as the negated logical shift, or as a compare
+  against zero and a choice. Form C builds its own sign words, which row 362's `decimalWideSign`
+  owns.
 
 Both are `Reason.MACHINE`, `readOnlyBy` a `WideMul`, and local in `option-classes.tsv` (the
 `VarkaDecimal` family). `VarkaMatrixRuns.COMPILED_NODE_KINDS` gains `WideMul`, so the matrix runs
@@ -582,7 +586,8 @@ branch's review found, each fixed here: the two options were missing from
 in `VarkaMatrixRuns.COMPILED_NODE_KINDS`, so no matrix configuration ran either option over a
 shape holding one (the old review's "matrix misses node"); and no fuzz sequence drew `MULVL`,
 since `readOnlyBy` keeps it out of the general draws, so `VarkaIrFuzzSuite`'s wide product sequence
-now runs once under each non-default arm by name.
+now runs once under each non-default arm by name, over a draw holding both words and asserting
+that the arm moves a byte before it checks the answers.
 
 **What the commands say.** `VarkaWideMulSuite` 10 of 10: its new test runs the six arm pairs over
 a constant and a column product at every width and length, each word against `BigInteger`, and
