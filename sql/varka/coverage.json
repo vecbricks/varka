@@ -10580,7 +10580,7 @@
     "operands" : [ "Cast:dec", "Cast:int", "LessThan:dec", "Subtract:dec" ],
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
     "domain" : "abs(d38) < 10000000000000000000000000000000000 AND if(d38 IS NULL OR d9s4 IS NULL, NULL, try_subtract(d38, d9s4) IS NOT NULL)",
-    "note" : "capped at DECIMAL(38, 4): d38 times 10^2 behind the guard |d38| <= 10^36 - 1, the words then checked against 10^38 - 1 (VARKA-360c2)",
+    "note" : "capped at DECIMAL(38, 4): d38 times 10^2 behind the guard |d38| <= 10^36 - 1, the words then checked against 10^38 - 1 (VARKA-360c2); it fuses at four and eight long lanes only: 28 levels (maxChainDepth measured: compiles at 28, declines at 27) against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
     "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "d38 - d38b < d38",
@@ -10736,7 +10736,7 @@
     "operands" : [ "Add:dec" ],
     "switches" : [ ],
     "domain" : "abs(d38) < 10000000000000000000000000000000000 AND if(d38 IS NULL OR d9s4 IS NULL, NULL, try_add(d38, d9s4) IS NOT NULL)",
-    "note" : "capped at DECIMAL(38, 4): d38 times 10^2 behind the guard |d38| <= 10^36 - 1, both words then checked against 10^38 - 1 (VARKA-360c2)",
+    "note" : "capped at DECIMAL(38, 4): d38 times 10^2 behind the guard |d38| <= 10^36 - 1, both words then checked against 10^38 - 1 (VARKA-360c2); it fuses at four and eight long lanes only: 25 levels (maxChainDepth measured: compiles at 25, declines at 24) against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
     "verified" : "proof: decimal128.smt2"
   }, {
     "sql" : "d38 + d38b",
