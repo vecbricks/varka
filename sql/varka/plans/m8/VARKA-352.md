@@ -919,7 +919,7 @@ filter in its own `coverageRows`. 11.4 step 2 reconciles the two. `FS` has two m
 |---|---|---|---|---|---|
 | 352b | the boolean and narrow columns at the Spark level | about 390 | Sonnet-class | master, six picks, merged as #1885 (`ef0b6517655`); if row 332's part 332c has merged, its seventeen interval-cast rows over the narrow columns are drawn too (11.4's stop rule) | nothing |
 | 352c | the composition fuzzer's compile-only tests over every row | about 180 | Sonnet-class | master, five picks, merged as #1881 (`663ec901b92`) | nothing |
-| 352d | the decimal columns at the Spark level, and the decimal's value source | about 220 | Sonnet-class | master after 352b; not on master (checked 5 December 2026) | 352b, and row 347's part 347d (`VARKA-347.md` 11.2); not 347m, which no longer edits the descriptor |
+| 352d | the decimal columns at the Spark level, and the decimal's value source | about 220 | Sonnet-class | master after 352b, merged as #1966 (`6ad702a2c77`) | 352b, and row 347's part 347d (`VARKA-347.md` 11.2); not 347m, which no longer edits the descriptor |
 | 352z | the row's record and its close: what moved, `types.tsv` with no owed cell | about 60 | Sonnet-class, or the lead | master after 352d; not on master (checked 5 December 2026) | 352d, and question 1 of section 12 |
 
 **No part is full strength**, and none is deferred by the owner's decision E1 of 28 November

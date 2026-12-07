@@ -3,8 +3,8 @@
 *Planned on 29 November 2026, by the owner's word of that day, for a builder that has only this
 file and the repository's `AGENTS.md` files. Its code facts were checked on master `9c2f369b553`.
 No JVM was started for this plan; section 7 lists what only a JVM settles, with the command that
-settles it. The build waits on the upstream sync that brings apache/spark `64f053a035c` (section
-8, step 0).*
+settles it. Built on `varka-711-datediff` and merged in the upstream sync #1971
+(`4eaa681e368`) on 6 December 2026; section 8's step 0 wait had been satisfied.*
 
 ## 1. Where this came from
 
@@ -24,8 +24,8 @@ holds it.
 
 Checked on `origin/master` `9c2f369b553`, with no JVM:
 
-1. `git merge-base --is-ancestor 64f053a035c origin/master` exits 1: the fork does not hold the
-   change yet. The last sync is #1773 (`varka-sync-apache-1126`, merged on 27 November 2026);
+1. `git merge-base --is-ancestor 64f053a035c origin/master` exited 1 at the check: the fork did
+   not hold the change then. The last sync was #1773 (`varka-sync-apache-1126`, merged on 27 November 2026);
    `upstream/master` is 14 commits ahead of `origin/master`.
 2. `VarkaChronoCompiler.java:151-158` compiles `DateDiff` to `VarkaVectorIR.DateDiff`, a wrapping
    int subtraction, with no guard and no range question.
@@ -226,7 +226,7 @@ with `VARKA_HEAVY_LOCK` the slot the lead gave you (`/home/max/varka-ops/locks/h
 none), and is done when the log (`target/bg/<name>.log`) prints `[success]`. Call
 `dev/varka_regen_generated.sh` bare, never under `flock`: it takes the lock itself.
 
-**Step 0, the wait.** The build starts only once the sync that brings SPARK-60910 is on master:
+**Step 0, the wait.** The build started once the sync that brings SPARK-60910 was on master:
 
     git fetch -q origin master
     git merge-base --is-ancestor 64f053a035c origin/master; echo $?

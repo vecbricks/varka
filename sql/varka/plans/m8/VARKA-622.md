@@ -1,7 +1,7 @@
 # VARKA-622: name in the census why `positive` and the narrow `ceil` stay unfused
 
-*Planned on 28 November 2026. This plan stands alone. Not started: no branch holds any of it
-(`git branch -a --list '*varka-622*'` prints nothing). The facts were checked on master
+*Planned on 28 November 2026. This plan stands alone. Built on `varka-622a-census-reasons` and
+merged as #1931 (`d7f286821b5`) on 4 December 2026. The facts were checked on master
 `6dafb8bd2f6`. Every section is new on this day: the row had no plan file before.*
 
 ## 1. What this row is
