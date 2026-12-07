@@ -4899,13 +4899,15 @@ final class VarkaProofFiles {
    * words, {@code WideMul}'s of the low words with the cross terms' low words added to its high
    * word, are the product modulo {@code 2^128}, the products free integers and each long multiply
    * Java's, its operands' product modulo {@code 2^64}, and with a cross term dropped they are
-   * not; and words congruent to a value below {@code 2^127} in magnitude are that value. The
+   * not; and words congruent to a value in {@code [-2^127, 2^127)} are that value. The
    * shortcut's bound closes it: {@code |x| <= 10^p1 - 1} and {@code |y| <= 10^p2 - 1} give
    * {@code |x * y| <= (10^p1 - 1)(10^p2 - 1)}, stated by sign case, which is at most
-   * {@code 10^38 - 1} for every {@code p1 + p2 <= 38} and past {@code 2^127} at 39. Velox's
-   * {@code P < 38} and the row's {@code P <= 38} are the bound at {@code p1 + p2} of 36 and 37,
-   * weaker lines the sharp one contains. {@code WideMul}'s own words are the product layer's
-   * claim, taken here as given.
+   * {@code 10^38 - 1} for every {@code p1 + p2 <= 38}, and past {@code 2^127} at
+   * {@code p1 + p2 = 39}. Velox's {@code P < 38} and the row's {@code P <= 38} are the bound at
+   * {@code p1 + p2} of 36 and 37, weaker lines the sharp one contains. The bound is checked
+   * ground over every pair the shortcut admits, not only the balanced sums, and
+   * {@code 10^38 - 1} is checked below {@code 2^127}. {@code WideMul}'s own words are the
+   * product layer's claim, taken here as given.
    */
   private static void decimal128Shortcut(StringBuilder out, String two64) {
     String two128 = BigInteger.ONE.shiftLeft(128).toString();
@@ -4913,7 +4915,7 @@ final class VarkaProofFiles {
     out.append("""
 
         ; The shortcut layer (VARKA-362a): PairMul's form N, x * y over two pairs whose
-        ; operands' digits are at most 38, lo = WideMul(lx, ly).lo and
+        ; operands' digits sum to at most 38, lo = WideMul(lx, ly).lo and
         ; hi = WideMul(lx, ly).hi + (Hx * ly) + (Hy * lx), every operation a wrapping Java
         ; long one, H = hi + (lo >>> 63) per operand; a 64-bit operand's H is zero and its
         ; term dropped.
@@ -4972,7 +4974,7 @@ final class VarkaProofFiles {
         "(assert (not (= m 0)))");
     var below = new ArrayList<>(congruent);
     below.add("(assert (and (<= (- " + two127 + ") v) (< v " + two127 + ")))");
-    check(out, "words congruent to a value below 2^127 in magnitude are the value", "unsat",
+    check(out, "words congruent to a value in [-2^127, 2^127) are the value", "unsat",
         below);
     var at = new ArrayList<>(congruent);
     at.add("(assert (= v " + two127 + "))");
@@ -5008,6 +5010,25 @@ final class VarkaProofFiles {
         check(out, line + ": (10^" + p1 + " - 1)(10^" + (n - p1) + " - 1) passes 2^127", "sat",
             List.of("(assert (> " + bound + " " + two127 + "))"));
       }
+    }
+    // The shortcut admits every pair whose digit counts sum to 38 or fewer, so the two facts
+    // the exactness chain needs are checked ground over all of them, not only the balanced
+    // sums: the constant below 2^127, and every partition's bound at most 10^38 - 1.
+    check(out, "10^38 - 1 is below 2^127", "unsat",
+        List.of("(assert (>= " + max38 + " " + two127 + "))"));
+    for (int n = 2; n <= 38; n++) {
+      StringBuilder bounds = new StringBuilder();
+      for (int p1 = 1; p1 < n; p1++) {
+        if (bounds.length() > 0) {
+          bounds.append(" ");
+        }
+        bounds.append("(> ")
+            .append(BigInteger.TEN.pow(p1).subtract(BigInteger.ONE)
+                .multiply(BigInteger.TEN.pow(n - p1).subtract(BigInteger.ONE)))
+            .append(" ").append(max38).append(")");
+      }
+      check(out, "p1 + p2 = " + n + ": every partition's (10^p1 - 1)(10^p2 - 1) is at most "
+          + "10^38 - 1", "unsat", List.of("(assert (or " + bounds + "))"));
     }
   }
 
