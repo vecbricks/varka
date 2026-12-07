@@ -17,12 +17,16 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,6 +48,11 @@ import org.junit.jupiter.api.Test;
  * {@code 2^10} at scale 0. Below {@code L_s} the construction must equal the oracle; from
  * {@code K_s} up, and for an integral value in between, the oracle must be the value itself; a
  * non-integral value in between is the band, counted, which the kernel declines.
+ *
+ * <p>The binary32 twin ({@code VARKA-346.md} 3.4) runs the construction in Java's float
+ * arithmetic over every positive float below its {@code L_s}, at scales 0 to 10, against
+ * {@code new BigDecimal(Float.toString(f))} rounded by {@code setScale}. It is opt-in
+ * ({@code -Dvarka.sweep=true}): it walks about 1.3 billion floats, too slow for a build.
  */
 @VarkaSuite
 public final class VarkaShortestRoundTwinSuite {
@@ -251,5 +260,81 @@ public final class VarkaShortestRoundTwinSuite {
     assertTrue(below > 0, "the twin compares the construction below L_s");
     assertTrue(kept > 0, "the twin checks the value itself from K_s up and on integers");
     assertTrue(band > 0, "the twin has a band");
+  }
+
+  /** {@code 2^23} construction of {@code rint} at binary32, in Java's float arithmetic. */
+  private static float rint32(float v) {
+    return (v + 0x1.0p23f) - 0x1.0p23f;
+  }
+
+  /**
+   * {@code L_s} at binary32: {@code 2^E} for the largest {@code E} with {@code 2^(E - 24)} below
+   * {@code 10^-(s + 1)}, and {@code 2^23} at scale 0.
+   */
+  static float lower32(int s) {
+    if (s == 0) {
+      return 0x1.0p23f;
+    }
+    BigDecimal limit = BigDecimal.ONE.movePointLeft(s + 1);
+    int e = 23;
+    while (pow2(e - 24).compareTo(limit) >= 0) {
+      e--;
+    }
+    return Math.scalb(1.0f, e);
+  }
+
+  /** The construction at binary32 over a magnitude {@code a < L_s}, every operation a float's. */
+  static float construct32(float a, int s, RoundingMode mode) {
+    float p = (float) Math.pow(10, s);
+    float y = a * p;
+    float n;
+    if (mode == RoundingMode.DOWN) {
+      float m = rint32(y);
+      n = a < m / p ? m - 1 : m;
+    } else {
+      float r = rint32(y);
+      float k = r > y ? r - 1 : r;
+      float t = (k * 2 + 1) / (2 * p);
+      boolean odd = rint32(k * 0.5f) != k * 0.5f;
+      boolean up = mode == RoundingMode.HALF_UP ? a >= t : a > t || (a == t && odd);
+      n = up ? k + 1 : k;
+    }
+    return n / p + 0.0f;
+  }
+
+  @Test
+  @DisplayName("the construction at binary32 is the shortest decimal's rounding over every float "
+      + "below L_s, at scales 0 to 10 (opt-in: -Dvarka.sweep=true)")
+  void everyBinary32BelowTheBound() {
+    assumeTrue(Boolean.getBoolean("varka.sweep"), "an opt-in sweep: -Dvarka.sweep=true");
+    int maxScale = 10;
+    float[] lower = new float[maxScale + 1];
+    for (int s = 0; s <= maxScale; s++) {
+      lower[s] = lower32(s);
+    }
+    var failure = new AtomicReference<String>();
+    IntStream.range(1, Float.floatToRawIntBits(lower[0])).parallel()
+        .forEach(bits -> {
+          if (failure.get() != null) {
+            return;
+          }
+          // The shortest decimal once a float, by the JDK's Float.toString, as 3.4 states.
+          float a = Float.intBitsToFloat(bits);
+          BigDecimal t = new BigDecimal(Float.toString(a));
+          for (int s = 0; s <= maxScale && a < lower[s]; s++) {
+            for (RoundingMode mode : MODES) {
+              float want = t.setScale(s, mode).floatValue() + 0.0f;
+              float got = construct32(a, s, mode);
+              // The bits, comparing exact answers: both sides are finite and neither is a NaN.
+              int wantBits = Float.floatToRawIntBits(want);
+              int gotBits = Float.floatToRawIntBits(got);
+              if (wantBits != gotBits) {
+                failure.compareAndSet(null, "binary32 " + a + " at scale " + s + ", " + mode
+                    + ": want " + want + ", got " + got);
+              }
+            }
+          }
+        });
+    assertNull(failure.get(), "the binary32 twin's answer");
   }
 }

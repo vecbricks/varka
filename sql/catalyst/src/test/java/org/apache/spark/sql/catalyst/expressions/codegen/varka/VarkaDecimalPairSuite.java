@@ -32,6 +32,8 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 
 import scala.runtime.BoxedUnit;
@@ -1201,7 +1203,7 @@ public final class VarkaDecimalPairSuite {
   }
 
   /** The shape hash of {@code sql} as a projection's one output, compiled under DEEP. */
-  private static String shapeHash(String sql, DecimalType ta, DecimalType tb) {
+  static String shapeHash(String sql, DecimalType ta, DecimalType tb) {
     List<Attribute> columns =
         List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
     NamedExpression entry = VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, seq(columns)), "c");
@@ -1507,6 +1509,73 @@ public final class VarkaDecimalPairSuite {
   /** The decline reason of the one conjunct {@code sql} over {@code a}, {@code b}, or "fused". */
   static String decline(String sql, DataType ta, DecimalType tb) {
     return decline(sql, ta, tb, VarkaMatrixRuns.BASE);
+  }
+
+  /**
+   * The shortcut product as a projection's one output, its words under the pair's store
+   * (VARKA-359), in LEGACY, ANSI and TRY alike: the product always fits 128 bits, so its kernel
+   * has no check.
+   */
+  @Test
+  @DisplayName("a shortcut product as an output is stored as its two words in LEGACY, ANSI and "
+      + "TRY")
+  void shortcutProductStored() {
+    var ta = new DecimalType(20, 2);
+    var tb = new DecimalType(17, 2);
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> checkStored("a * b", ta, tb, DEEP));
+    }
+    inMode(false, () -> checkStored("try_multiply(a, b)", ta, tb, DEEP));
+    // The sharp edge p1 + p2 = 38: Spark types DECIMAL(39, 4) and caps it to DECIMAL(38, 4),
+    // keeping the scale, and the product is still below 10^38.
+    var edge = new DecimalType(19, 2);
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> checkStored("a * b", edge, edge, DEEP));
+    }
+  }
+
+  /**
+   * The shortcut product's two-lane refusals, each by the call that makes it: the root's, by
+   * {@link VarkaKernelPlan#admit} over the stored product and the filter, and the arm's own, by
+   * the compiler's two-lane admission, which leaves the value under a value root.
+   */
+  @Test
+  @DisplayName("a shortcut product declines at two long lanes by its root stored or filtered, "
+      + "and by its own arm as a value")
+  void shortcutProductTwoLaneRefusals() {
+    var ta = new DecimalType(20, 2);
+    var tb = new DecimalType(17, 2);
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
+    NamedExpression entry = VarkaSqlResolve.named(VarkaSqlResolve.parse("a * b", seq(columns)),
+        "c");
+    CompiledVarkaProjection p = VarkaExpressionCompiler.compile(
+        CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns), DEEP)
+        .orElseThrow(() -> new AssertionError("a * b does not fuse as an output"));
+    Optional<VarkaKernelPlan.Refusal> refused = VarkaKernelPlan.admit(
+        List.of(p.outputs().get(0)), VarkaMatrixRuns.BASE, true);
+    assertEquals(VarkaKernelPlan.TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON,
+        refused.orElseThrow().reason());
+    assertTrue(VarkaKernelPlan.admit(List.of(p.outputs().get(0)), VarkaMatrixRuns.BASE, false)
+        .isEmpty());
+    CompiledVarkaPredicate filter = VarkaExpressionCompiler.compilePredicate(
+        VarkaSqlResolve.parse("a * b < b", seq(columns)), seq(columns), DEEP,
+        VarkaAdmission.NO_HOST_REFUSAL)
+        .orElseThrow(() -> new AssertionError("a * b < b does not fuse"));
+    var root = filter.fused().outputs().get(0);
+    refused = VarkaKernelPlan.admit(List.of(root), VarkaMatrixRuns.BASE, true);
+    assertEquals(VarkaKernelPlan.TWO_LANE_CONDITION_REASON, refused.orElseThrow().reason());
+    assertTrue(VarkaKernelPlan.admit(List.of(root), VarkaMatrixRuns.BASE, false).isEmpty());
+    // VarkaDecimalCompiler.TWO_LANE_WIDE_REASON, a constant of a class this package cannot see.
+    String twoLane = "a decimal rescale, checked sum or product past 18 digits, on an x86 host "
+        + "whose 64-bit species have two lanes or fewer: a pair is loaded and stored by "
+        + "two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698)";
+    var entries = CollectionConverters.asScala(List.of(entry)).toSeq();
+    var declines = VarkaExpressionCompiler.declines(entries, seq(columns), VarkaMatrixRuns.BASE,
+        new VarkaAdmission(Set.of(), true));
+    assertEquals(1, declines.size());
+    assertEquals(twoLane, declines.get(declines.firstKey()).reason());
+    assertTrue(VarkaExpressionCompiler.compile(entries, seq(columns), DEEP).isPresent());
   }
 
   /** {@link #decline(String, DataType, DecimalType)} under {@code options}. */

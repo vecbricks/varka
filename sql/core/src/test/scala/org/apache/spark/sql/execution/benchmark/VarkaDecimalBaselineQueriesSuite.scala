@@ -378,8 +378,9 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
 
   test("a filter of which only the inferred IS NOT NULL tests would fuse stays whole on the " +
       "row path at every emit level", PinsDefaults) {
-    // VARKA-598. No lowering computes the DECIMAL(38, 4) product of a pair (row 362), so of
-    // `x * y < z` only the IS NOT NULL tests Spark infers would fuse, under a row filter
+    // VARKA-598. The shortcut product now fuses (VARKA-362), so this reads a product whose
+    // scale Spark keeps past 38 operand digits, the column sum of part 362b: of
+    // `x * w < z` only the IS NOT NULL tests Spark infers would fuse, under a row filter
     // holding the comparison; the filter declines whole, at the unnamed emit level and the
     // named ones the runners and the laptop resolve. A null test with nothing left over
     // still fuses, and so does an IS NULL beside a conjunct that does not, and both
@@ -395,9 +396,10 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
               case f: VarkaFilterColumnarToRowExec => f
             }.size
             val from = "FROM varka_decimal WHERE "
-            val product = s"SELECT x20$n $from x20$n * y17s2$n < z20$n"
-            val tested = s"SELECT x20$n $from x20$n IS NOT NULL"
-            val isNull = s"SELECT x20$n $from y17s2$n IS NULL AND (x20$n * y17s2$n) IS NULL"
+            val product = s"SELECT x38s2$n $from x38s2$n * w38s2$n < z20$n"
+            val tested = s"SELECT x38s2$n $from x38s2$n IS NOT NULL"
+            val isNull = s"SELECT x38s2$n $from w38s2$n IS NULL AND " +
+              s"(x38s2$n * w38s2$n) IS NULL"
             assert(varkaFilters(plan(product)) === 0, plan(product).treeString)
             assert(VarkaSqlBenchmarkBase.fusion(plan(product)) ===
               Optional.of(VarkaSqlBenchmarkBase.Fusion.NONE))
@@ -449,15 +451,14 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
 
   test("a split filter whose fused part reads a value is SPLIT, and only on its own",
       PinsDefaults) {
-    // VARKA-601. The DECIMAL(38, 4) product of a pair has no lowering, so beside the 64-bit
-    // comparison it is the residual of a split: a row FilterExec above the to-row Varka
-    // filter. Under a sort
-    // the plan has a second row operator and fits no class, and a filter of null tests beside
-    // the same residual is still NULL_TESTS, not SPLIT.
+    // VARKA-601. The DECIMAL(38, 4) column sum of a pair has no lowering until part 362b, so
+    // beside the 64-bit comparison it is the residual of a split: a row FilterExec above the
+    // to-row Varka filter. Under a sort the plan has a second row operator and fits no class,
+    // and a filter of null tests is still NULL_TESTS, not SPLIT.
     withTable(100) {
       def fusion(query: String): Optional[VarkaSqlBenchmarkBase.Fusion] =
         VarkaSqlBenchmarkBase.fusion(varkaSpark.sql(query).queryExecution.executedPlan)
-      val split = "FROM varka_decimal WHERE x9 < y9 AND x20 * y17s2 < z20"
+      val split = "FROM varka_decimal WHERE x9 < y9 AND x38s2 * w38s2 < z20"
       val plan = varkaSpark.sql(s"SELECT x9 $split").queryExecution.executedPlan
       assert(plan.exists {
         case f: VarkaFilterColumnarToRowExec => f.wholeCondition.isDefined
@@ -467,8 +468,9 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
         Optional.of(VarkaSqlBenchmarkBase.Fusion.SPLIT))
       assert(fusion(s"SELECT x9 $split ORDER BY x9") === Optional.empty())
       assert(fusion(s"SELECT count(*) AS c $split") === Optional.empty())
-      assert(fusion("SELECT x20n FROM varka_decimal WHERE y17s2n IS NULL AND " +
-        "(x20n * y17s2n) IS NULL") === Optional.of(VarkaSqlBenchmarkBase.Fusion.NULL_TESTS))
+      assert(fusion("SELECT x20n FROM varka_decimal WHERE x20n IS NULL AND " +
+        "(x38s2n * w38s2n) IS NULL") ===
+        Optional.of(VarkaSqlBenchmarkBase.Fusion.NULL_TESTS))
       checkAnswer(varkaSpark.sql(s"SELECT x9 $split"), spark.sql(s"SELECT x9 $split"))
     }
   }

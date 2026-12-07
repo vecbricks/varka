@@ -81,7 +81,7 @@ public final class VarkaDecimalConformanceSuite extends VarkaTypeConformance {
   /**
    * The product's forms decline at this suite's type even as the census marks {@code dec} fused
    * in part for them: two {@code DECIMAL(30, 4)} operands make an exact product of 61 digits,
-   * capped at 38 with the scale cut, which is rows 362 and 363's (VARKA-361.md 11.3, decision 1
+   * capped at 38 with the scale cut, which is row 363's (VARKA-361.md 11.3, decision 1
    * keeps the scale). 361a's widening product fuses two 64-bit operands with the scale kept, and
    * this fixture is not that pair.
    */

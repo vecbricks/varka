@@ -72,6 +72,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NullSafeEqual;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Or;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.PairMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Truth;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
@@ -127,16 +128,17 @@ import org.apache.spark.sql.types.DecimalType;
  * {@link Pair} of words instead (VARKA-359): a column's two {@code DecimalWord} leaves, a
  * literal's two slots, a value within 18 digits and its sign extension, a {@code BIGINT} under
  * coercion's cast and its sign extension, a sum or difference of such values whose exact type
- * is within 38 digits (VARKA-360, {@link #widePair}), or a product of two 64-bit values whose
- * scale Spark keeps (VARKA-361, {@link #wideningProduct}), and compares the words
+ * is within 38 digits (VARKA-360, {@link #widePair}), a product of two 64-bit values whose
+ * scale Spark keeps (VARKA-361, {@link #wideningProduct}), or a product whose operands' digits
+ * sum to 38 or fewer (VARKA-362, {@link #pairProduct}), and compares the words
  * ({@code DecimalWords.compare}). An output of such a type is its {@link Pair}, a sum or
- * difference or widening product included, stored by an {@code InterleaveDecimal} root.
+ * difference or a product included, stored by an {@code InterleaveDecimal} root.
  *
  * <p>What declines, each naming its row: any other form of a type wider than 18 digits (row 359);
  * a sum or difference Spark caps at 38 digits with its scale cut (row 363) or, class K's, over a
  * pair rescaled by more than 18 digits (no row's in this milestone); a
- * product past 18 digits whose scale Spark cuts (row 363), or past 38 or over an operand past 18
- * (rows 362 and 363); a
+ * product past 18 digits whose scale Spark cuts (row 363), or one past 38 digits with its scale
+ * kept (row 362's column sum); a
  * negative scale (the milestone plan's 2.8); and every operator no arm here claims yet. One
  * decline names no row, as no row of this milestone owns it: a wide value rescaled by more than
  * 18 digits in class U ({@link #atPairScale}), which a cast keeping every digit can ask for.
@@ -293,9 +295,11 @@ final class VarkaDecimalCompiler {
       case Expression a when uncappedSum(a) || cappedKeepingScale(a) -> "a decimal sum or "
           + "difference past " + MAX_PRECISION
           + " digits is two words, which a consumer of one long does not read (row 359's)";
-      // A widening product is two words too, so only a consumer of one long declines it.
-      case Expression a when pairWidening(a) -> "a decimal product past " + MAX_PRECISION
-          + " digits is two words, which a consumer of one long does not read (row 359's)";
+      // A widening or shortcut product is two words too, so only a consumer of one long
+      // declines it.
+      case Expression a when pairWidening(a) || pairShortcut(a) -> "a decimal product past "
+          + MAX_PRECISION + " digits is two words, which a consumer of one long does not read "
+          + "(row 359's)";
       case Add a when a.left().dataType() instanceof DecimalType t1
           && a.right().dataType() instanceof DecimalType t2 -> sumReason("sum", a, t1, t2);
       case Subtract a when a.left().dataType() instanceof DecimalType t1
@@ -342,11 +346,11 @@ final class VarkaDecimalCompiler {
     for (Expression child : CollectionConverters.asJava(e.children())) {
       Expression at = child instanceof RuntimeReplaceable r ? r.replacement() : child;
       if (at.dataType() instanceof DecimalType t && t.precision() > MAX_PRECISION) {
-        // An uncapped sum, one capped with its scale kept, and a widening product are a Pair's
-        // (widePair, cappedKeepingScale, wideningProduct), so over any only the wide form above
-        // is owed.
+        // An uncapped sum, one capped with its scale kept, a widening product and a shortcut
+        // product are a Pair's (widePair, cappedKeepingScale, wideningProduct, pairProduct), so
+        // over any only the wide form above is owed.
         Optional<String> below = uncappedSum(at) || cappedKeepingScale(at) || pairWidening(at)
-            ? Optional.empty()
+            || pairShortcut(at) ? Optional.empty()
             : at instanceof Add || at instanceof Subtract || at instanceof Multiply
             ? Optional.of(wideReason(at, t)) : wideArithmeticBelow(at);
         named |= below.isPresent();
@@ -505,23 +509,69 @@ final class VarkaDecimalCompiler {
   }
 
   /**
-   * Why a product past 18 digits declines: an operand's, or its result's, row. Two 64-bit values
-   * whose scale is kept fuse ({@link #pairWidening}); where Spark caps the type at 38 digits and
-   * cuts the scale, the rounding is row 363's.
+   * Why a product past 18 digits declines: the row its {@link ProductForm} names. The shortcut
+   * has no reason of its own, since {@link #pairProduct} builds it; its form is listed with the
+   * long and widening products' text for an unreachable case.
    */
   private static String productReason(Multiply m, DecimalType t1, DecimalType t2) {
     int digits = ResultType.ofProduct(t1, t2).precision();
-    if (digits > DecimalType.MAX_PRECISION() && longValued(m.left()) && longValued(m.right())) {
-      return "a decimal product of " + digits + " digits, capped at "
+    return switch (ProductForm.of(t1, t2, (DecimalType) m.dataType(),
+        longValued(m.left()) && longValued(m.right()))) {
+      case LONG, WIDENING, SHORTCUT -> arithmeticReason("product", digits, "361", "362 and 363");
+      case COLUMN_SUM -> "a decimal product of " + digits + " digits, capped at "
+          + DecimalType.MAX_PRECISION() + " with its scale kept, is row 362's column sum";
+      case CUT -> "a decimal product of " + digits + " digits, capped at "
           + DecimalType.MAX_PRECISION() + " with its scale cut, is row 363's";
+    };
+  }
+
+  /**
+   * Which row computes a decimal product of {@code t1} and {@code t2} that Spark types
+   * {@code result} (`VARKA-362.md` 11.4.1): a pure function of the types, but for whether both
+   * operands are 64-bit values, which a {@code BIGINT} under coercion's cast is whatever its
+   * precision says. The order is the plan's: the cut test before the widening test, so that a
+   * {@code BIGINT} times a {@code DECIMAL(18, s)} with {@code s > 6} is row 363's.
+   */
+  enum ProductForm {
+    /** A result within 18 digits: one long multiply (row 349). */
+    LONG,
+    /** The scale cut, by either setting of {@code allowPrecisionLoss} (row 363). */
+    CUT,
+    /** Two 64-bit values whose product passes 18 digits: the widening multiply (row 361). */
+    WIDENING,
+    /**
+     * The scale kept and the operands' digits {@code p1 + p2 <= 38}: the product is below
+     * {@code 10^38 - 1}, so it fits 128 bits and Spark's check is dead in every mode
+     * (`VARKA-362.md` 11.4.2), and {@link #pairProduct} builds it.
+     */
+    SHORTCUT,
+    /** The scale kept and {@code p1 + p2 >= 39}: 256 bits and a live check (362b). */
+    COLUMN_SUM;
+
+    static ProductForm of(DecimalType t1, DecimalType t2, DecimalType result,
+        boolean bothLongValued) {
+      if (result.precision() <= MAX_PRECISION) {
+        return LONG;
+      }
+      if (result.scale() != t1.scale() + t2.scale()) {
+        return CUT;
+      }
+      if (bothLongValued) {
+        return WIDENING;
+      }
+      return t1.precision() + t2.precision() <= DecimalType.MAX_PRECISION() ? SHORTCUT
+          : COLUMN_SUM;
     }
-    if (ResultType.ofProduct(t1, t2).precision() <= DecimalType.MAX_PRECISION()
-        && (t1.precision() > MAX_PRECISION || t2.precision() > MAX_PRECISION)) {
-      return "a decimal product over an operand wider than " + MAX_PRECISION
-          + " digits is rows 362 and 363's";
-    }
-    return arithmeticReason("product", ResultType.ofProduct(t1, t2).precision(), "361",
-        "362 and 363");
+  }
+
+  /** Whether {@code e} is a product {@link #pairProduct} builds, reached through a TRY form. */
+  private static boolean pairShortcut(Expression e) {
+    Expression at = e instanceof RuntimeReplaceable r ? r.replacement() : e;
+    return at instanceof Multiply m && m.left().dataType() instanceof DecimalType t1
+        && m.right().dataType() instanceof DecimalType t2
+        && m.dataType() instanceof DecimalType type
+        && ProductForm.of(t1, t2, type, longValued(m.left()) && longValued(m.right()))
+            == ProductForm.SHORTCUT;
   }
 
   /**
@@ -687,7 +737,8 @@ final class VarkaDecimalCompiler {
    * under its cast to a type of 19 integral digits, rescaled to its scale ({@link #bigintPair}),
    * an uncapped sum or difference and one capped at 38 digits with its scale kept
    * ({@link #widePair}, {@link #cappedKeepingScale}), a product of two 64-bit values
-   * ({@link #wideningProduct}),
+   * ({@link #wideningProduct}) or one whose operands' digits sum to 38 or fewer
+   * ({@link #pairProduct}),
    * and, over any of these whose validity is its operands', the forms of 2.5 that cannot fail:
    * {@code -x} and {@code abs(x)} by the words' borrow ({@link #negated}), and the choices and
    * picks word by word under one condition ({@link #pairChoice}, {@link #pairPick}). A pick over
@@ -730,6 +781,7 @@ final class VarkaDecimalCompiler {
           bigintPair(c, type, inputs, literals, sink);
       case Add a -> widePair(a, IntOp.ADD, a.left(), a.right(), type, inputs, literals, sink);
       case Subtract a -> widePair(a, IntOp.SUB, a.left(), a.right(), type, inputs, literals, sink);
+      case Multiply m when pairShortcut(m) -> pairProduct(m, type, inputs, literals, sink);
       case Multiply m when pairWidening(m) ->
           wideningProduct(m, type, inputs, literals, sink);
       // Neither can fail or leave the precision: |-v| = |v| <= 10^p - 1, and Spark negates a
@@ -1128,6 +1180,79 @@ final class VarkaDecimalCompiler {
     }
     OptionalLong c = sink.longLiteralAt(slot.index());
     return c.isPresent() && c.getAsLong() >= 0 && c.getAsLong() < 1L << 32;
+  }
+
+  /**
+   * {@code x * y} over decimals typed past 18 digits whose product always fits 128 bits, the
+   * shortcut of {@link ProductForm} (`VARKA-362.md` 11.4.2, form N), as a {@link Pair}. The
+   * operands' digits {@code p1 + p2 <= 38} keep {@code |x * y| <= (10^p1 - 1)(10^p2 - 1)
+   * < 10^38 - 1 < 2^127}, within the node's type, uncapped {@code (p1 + p2 + 1, s1 + s2)} or,
+   * at {@code p1 + p2 = 38}, capped to {@code (38, s1 + s2)} with the scale kept. So Spark's
+   * check passes in every mode and one kernel answers LEGACY, ANSI and TRY, and the low 128 bits
+   * of the words' product are the product itself.
+   *
+   * <p>With each operand written {@code v = H * 2^64 + l}, {@code l} its low word read signed and
+   * {@code H = hi + (lo >>> 63)} (the unsigned reading of a negative low word is {@code 2^64}
+   * more), {@code x * y = lx * ly + 2^64 (Hx * ly + Hy * lx) + 2^128 Hx Hy}. Modulo
+   * {@code 2^128}: the low word is {@code WideMul}'s low word of {@code lx * ly}, and the high
+   * word its high word plus the low words of {@code Hx * ly} and {@code Hy * lx}, every operation
+   * wrapping: the two words of a {@code PairMul}, which {@code VarkaDecimalLowering} lowers so.
+   * An operand that is a long's sign extension has {@code H = 0}, so it goes on the right, where
+   * {@code rightLong} drops its term: a 128 by 64 product is one {@code WideMul} and one long
+   * multiply.
+   */
+  private static Optional<Pair> pairProduct(Multiply m, DecimalType type, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(TWO_LANE_WIDE_REASON, m);
+    }
+    DecimalType t1 = (DecimalType) m.left().dataType();
+    DecimalType t2 = (DecimalType) m.right().dataType();
+    ResultType rule = ResultType.ofProduct(t1, t2);
+    // The rule's type, capped at 38 with the scale kept, which pairShortcut has checked.
+    var capped = new ResultType(Math.min(rule.precision(), DecimalType.MAX_PRECISION()),
+        rule.scale());
+    Optional<String> mistyped = mistyped(m, "product", capped, type);
+    if (mistyped.isPresent()) {
+      return sink.decline(mistyped.get(), m);
+    }
+    return productWords(m, type, inputs, literals, sink);
+  }
+
+  /**
+   * The two words of {@code m}'s product modulo {@code 2^128} as a {@link Pair} of {@code type},
+   * {@link #pairProduct}'s network: exact wherever the caller's bound keeps the product within
+   * 127 bits.
+   */
+  private static Optional<Pair> productWords(Multiply m, DecimalType type, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    Optional<Pair> x = pair(m.left(), inputs, literals, sink);
+    if (x.isEmpty()) {
+      return Optional.empty();
+    }
+    Optional<Pair> y = pair(m.right(), inputs, literals, sink);
+    if (y.isEmpty()) {
+      return Optional.empty();
+    }
+    // A 64-bit operand goes on the right, where PairMul drops its high part's term.
+    boolean xLong = signExtension(x.get(), sink);
+    Pair a = xLong ? y.get() : x.get();
+    Pair b = xLong ? x.get() : y.get();
+    boolean rightLong = xLong || signExtension(b, sink);
+    return Optional.of(new Pair(new PairMul(a.lo(), a.hi(), b.lo(), b.hi(), 2, 0, rightLong),
+        new PairMul(a.lo(), a.hi(), b.lo(), b.hi(), 2, 1, rightLong), type));
+  }
+
+  /**
+   * Whether {@code v} is a long's sign extension ({@link #signExtended}), whose high part is 0:
+   * its high word {@code lo >> 63}, the count a slot of the long table. Read without interning,
+   * so asking adds no slot to the kernel's table.
+   */
+  private static boolean signExtension(Pair v, DeclineSink sink) {
+    return v.hi() instanceof BitOp shift && shift.op() == BitOpKind.SHR
+        && shift.left().equals(v.lo()) && shift.right() instanceof LiteralSlot slot
+        && slot.lane() == LaneType.LONG
+        && sink.longLiteralAt(slot.index()).equals(OptionalLong.of(Long.SIZE - 1));
   }
 
   /**

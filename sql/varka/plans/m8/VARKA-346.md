@@ -841,6 +841,31 @@ record does not meet row 643's done-when.
 *Left there.* The binary32 twin and the binary64 sampling are 346b3's, on the sweeps branch
 (11.1); 346c's merge, 346p1, 346m and the measurement are still open.
 
+### 346b3 built: the binary32 twin and the binary64 sampling (8 December 2026)
+
+*The binary32 twin (3.4).* `VarkaShortestRoundTwinSuite` gains it behind `-Dvarka.sweep=true`:
+the construction in Java's float arithmetic over every positive float below its scale's `L_s`
+(`2^23` at scale 0), at scales 0 to 10 and the three modes, against
+`new BigDecimal(Float.toString(f))` rounded by `setScale` and `floatValue`, the shortest decimal
+computed once a float and the floats run in parallel. Opt-in: it walks about 1.3 billion floats.
+
+*The binary64 sampling (3.5).* `VarkaShortestRoundSweepSuite` runs the kernel at every scale and
+mode: forty seeded mantissas a binade from the subnormals to three binades past `K_s`, and 20000
+decimals of `s + 1` digits below `L_s`, half of them ties, each with three doubles either side,
+in both signs, against Spark's `BigDecimal` calls, the oracle the bound suite's expression makes;
+a band value is left out. Opt-in behind the same switch.
+
+Both are registered in `sql/varka/ci/sweeps.tsv` for the sweep job, and a default build skips
+both: its only run of the twin is the binary16 one, and the sampling's test is canceled.
+*Corrects 3.5:* the seeded tenth in the pull-request build is dropped by the lead's rule that an
+opt-in sweep runs in no default build; the whole sampling runs only under the switch.
+
+*Tested, 8 December 2026, on the laptop (AVX-512).* `catalyst/testOnly` over the three suites
+under the defaults: 10 passed, 0 failed and the two opt-in tests canceled (the cells' 7 in 6.9 s,
+the twin's 3 in 2.7 s, the sampling canceled in 0.8 s). The same three with `-Dvarka.sweep=true`
+and the sweep's watchdog: 12 passed, 0 failed, the twin's 4 in 140 s (about 137 s of it the
+binary32 sweep) and the sampling's 1 in 8.3 s, the sbt session 169 s.
+
 ### 346p1 built: the proof files' claims A, B and D (7 December 2026)
 
 Built on `varka-346p1-proof` from master `4c2d0957671`. `fp_round.smt2` gains claim A, the
@@ -990,7 +1015,8 @@ band column; the measurement.
 |---|---|---|---|---|---|
 | 346b1a | the node `RoundToScale`, its `props()`, its lowering, `ROUNDING_BAND` at bit 8 and the runner's bits moved, the registry fixtures, the node's suite built by hand; no compiler arm | about 850 (11.4 has the size stop rule) | Sonnet-class once **the lead's registry run** on it has passed (11.4, 346b1a's sheet) | `0345dd29a53`, re-ported onto `props()`, merged as #1832 (`940154a6141`) | the lead's registry run |
 | 346b1b | the compiler arm of `round`, `bround`, `truncate` over a `DOUBLE`, the coverage family, the benchmark flags, the session tests | about 160 and the regenerated rows (11.4, its step 7) | Sonnet-class, on 346b1a's condition | the compiler and test hunks of `0345dd29a53`, merged as #1921 (`3b0f21cd21b`) | 346b1a |
-| 346b2 | the probes and the binary16 twin; the binary32 twin and the binary64 sampling are the sweeps branch's 346b3 (11.1) | about 350 (346b3's 243 apart) | Sonnet-class | `e6e639c4056`, re-ported, merged as #1956 (`7aebcf13cd0`) | 346b1b |
+| 346b2 | the probes and the binary16 twin | about 350 | Sonnet-class | `e6e639c4056`, re-ported, merged as #1956 (`7aebcf13cd0`) | 346b1b |
+| 346b3 | the binary32 twin and the binary64 sampling, both opt-in behind `-Dvarka.sweep=true`, registered in `sql/varka/ci/sweeps.tsv` | about 240, tests only | Sonnet-class | master `4388b92bd7b`; built on `varka-346b3-sweeps-b`, not yet merged | 346b2 |
 | 346a | the floating remainder and `pmod` over `DOUBLE` and `FLOAT`: the node, `REMAINDER_BAND` | about 930 (968 on the branch); split off the query suite if it passes the cap | Sonnet-class, with 346b1a's merged pull request as its worked example (and 346b1b's, if merged) | `bb377a93cbf`, re-ported, merged as #1922 (`7381b2c272b`) | 346b1a |
 | 346c | the cast of `DOUBLE` and `FLOAT` into a decimal of 18 digits or fewer | about 820 (858 on the branch) | Sonnet-class | `9ca2d818541` and `1a7e5cd2ca6`, re-ported, merged as #1961 (`11129d1f676`), with its query in #1973 (`742943c290a`) | 346b1a, and row 350's part 350a1b |
 | 346p1 | the proof files' claims A, B and D: the `2^52` conversion, the float sum, the stepped floor (each decided here under both solvers or one) | about 150 to 250 | Sonnet-class | `varka-346p1-proof` from master `4c2d0957671`; built and tested (section 10) | 346a, 346c |
