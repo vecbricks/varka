@@ -530,6 +530,49 @@ product is part 362b2's. The commands, in order:
    `emitted_bytes.json`, `width_audit.json`, the census and the proof files did not move, since no
    SQL shape draws form C yet.
 
+### 10.5 362a2: the shortcut product in the compiler
+
+Part 362a2 fused the shortcut, form N (`VARKA-362.md` 11.4.2), into the compiler.
+`VarkaDecimalCompiler` gains `ProductForm` with its `of` in 11.4.1's order (the cut test before
+the widening test), `pairShortcut`, `pairProduct`, `productWords` and `signExtension`, the `pair`
+arm ahead of its default, the per-form `productReason` (the column sum's "row 362's column sum"
+and row 363's cut text), and the shortcut in `wideReason` and `wideArithmeticBelow`; a product as
+an output is `InterleaveDecimal`'s store. A product whose scale Spark keeps and whose operands'
+digits sum to 38 or fewer fuses under a comparison and as a projection, in LEGACY, ANSI and TRY,
+and declines at two long lanes with `TWO_LANE_WIDE_REASON`. The two coverage families "DECIMAL
+full multiply" (four predicate rows) and "DECIMAL full multiply values" (one projection) document
+it; the census's `*` and `try_multiply` notes name the shortcut, `dec^` already in their types
+cells. The baseline's two shortcut sections move from `Fusion.NONE` to `fusedFilter`; the queries
+suite's VARKA-598 and VARKA-601 tests read the column-sum product instead, since the shortcut no
+longer declines. The shortcut's four predicate rows measure 14 chain levels (14 compiles, 13
+declines) and its projection 11, all within the 128-bit cap of 16, so no matrix skip was
+declared. The commands, in order:
+
+1. `catalyst/Test/compile`: `[success]`.
+2. `VarkaDecimalProductFormSuite` (2 tests), `VarkaDecimalProductSuite` (6),
+   `VarkaDecimalArithmeticSuite` (12), `VarkaDecimalPairSuite` (42),
+   `VarkaExpressionCompilerSuite` (6), `VarkaCoverageSuite` (17, one opt-in canceled) and
+   `VarkaWarmupReachSuite` (5): all pass. The pair suite first failed its two-lane test, which
+   passed a `CondValue` root the plan does not refuse, and the queries suite first failed its
+   NULL_TESTS witness, a filter of column null tests that now fuses whole; both were fixed in the
+   tests.
+3. The registry and node-walking suites (`VarkaNodePropsSuite` through `VarkaPairMulSuite`):
+   `Tests: succeeded 147, failed 0, canceled 2` (the two opt-in tests).
+4. `sql/testOnly *VarkaDecimalBaselineQueriesSuite *VarkaDifferentialHarnessSuite`: 13 and 74
+   pass.
+5. `dev/varka_regen_generated.sh --all`: `varka regen: done`; `coverage.json` gains the five rows,
+   `docs/sql-varka.md` the two families, `emitted_bytes.json` the five shapes and the option
+   arms' digests, `width_audit.json` the five rows, and `results/VARKA-612-refused.txt` the
+   projection as its 617th value row; the census's two notes move.
+6. `dev/varka_emit.sh "x * y" --columns x:dec20s2,y:dec17s2`: `FusedOutput(0)`;
+   `python3 dev/varka_census.py --check`: nothing.
+
+The review found one gap outside this part's files: `VarkaDecimalLowering.sharedWords` pairs
+only `WideMul`, so under `cse=false` form N's two `PairMul` words emit their limb network twice
+instead of sharing it (the default `cse=true` dedups equal nodes). The fix is a `PairMul` arm of
+`collectProducts`; `VarkaDecimalLowering` is part 362a1's file and not this part's, so the gap
+is recorded here for a follow-up row rather than changed.
+
 ## Decisions taken while the owner was away (20 November 2026)
 
 1. **The checked sections read narrower columns than section 4 names.** Section 4 names

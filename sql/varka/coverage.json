@@ -10895,6 +10895,66 @@
     "note" : "DECIMAL(21, 3): a constant below 2^32, one limb",
     "verified" : "proof: decimal128.smt2"
   }, {
+    "sql" : "d19 * d18b < d19",
+    "executable" : "d19 * d18b < d19",
+    "family" : "DECIMAL full multiply",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThan", "Multiply" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "LessThan:dec", "Multiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 4): the shortcut, a WideMul and two cross terms",
+    "verified" : "differential"
+  }, {
+    "sql" : "d19 * d19 > d19",
+    "executable" : "d19 * d19 > d19",
+    "family" : "DECIMAL full multiply",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "GreaterThan", "Multiply" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "GreaterThan:dec", "Multiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(39, 4) capped to DECIMAL(38, 4), its scale kept: the sharp shortcut, the product still below 10^38",
+    "verified" : "differential"
+  }, {
+    "sql" : "d19 * d9 <= d9b",
+    "executable" : "d19 * d9 <= d9b",
+    "family" : "DECIMAL full multiply",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThanOrEqual", "Multiply" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "LessThanOrEqual:dec", "Multiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(29, 4), 128 by 64: the 64-bit operand's term dropped",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_multiply(d19, d18b) >= d19",
+    "executable" : "try_multiply(d19, d18b) >= d19",
+    "family" : "DECIMAL full multiply",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "GreaterThanOrEqual", "Multiply", "TryMultiply" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "GreaterThanOrEqual:dec", "Multiply:dec", "TryMultiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "TRY's kernel is LEGACY's and ANSI's",
+    "verified" : "differential"
+  }, {
+    "sql" : "d19 * d18b",
+    "executable" : "d19 * d18b",
+    "family" : "DECIMAL full multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 4): both words of the pair product in Arrow's sixteen-byte slot",
+    "verified" : "differential"
+  }, {
     "sql" : "d9 + d9b < d18",
     "executable" : "d9 + d9b < d18",
     "family" : "DECIMAL arithmetic",

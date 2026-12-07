@@ -1998,6 +1998,26 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_multiply(d18, d18b)", "TRY's kernel is LEGACY's and ANSI's"),
       Row("d18 * 3.0", "DECIMAL(21, 3): a constant below 2^32, one limb"))),
 
+    // Decimal * of two operands whose digits sum to 38 or fewer, so the product is below
+    // 10^38 - 1 and fits 128 bits (VARKA-362, form N): the low 128 bits of the words' product
+    // are the product itself, Spark's check is dead in every mode, and one kernel serves
+    // LEGACY, ANSI and TRY; no row names a domain. The words are a WideMul of the low words and
+    // the low words of each operand's high part times the other's low word, a 64-bit operand's
+    // term dropped. The family below holds the same products as outputs.
+    Family("DECIMAL full multiply", predicates = true, Seq(
+      Row("d19 * d18b < d19", "DECIMAL(38, 4): the shortcut, a WideMul and two cross terms"),
+      Row("d19 * d19 > d19", "DECIMAL(39, 4) capped to DECIMAL(38, 4), its scale kept: the "
+        + "sharp shortcut, the product still below 10^38"),
+      Row("d19 * d9 <= d9b", "DECIMAL(29, 4), 128 by 64: the 64-bit operand's term dropped"),
+      Row("try_multiply(d19, d18b) >= d19", "TRY's kernel is LEGACY's and ANSI's"))),
+
+    // The same products as a projection's output (VARKA-362): the product's two words under the
+    // lane pair's store (VARKA-359), in every mode, since none can overflow. At two long lanes
+    // on x86 the product declines, as every form of the pair that multiplies does.
+    Family("DECIMAL full multiply values", predicates = false, Seq(
+      Row("d19 * d18b", "DECIMAL(38, 4): both words of the pair product in Arrow's sixteen-byte "
+        + "slot"))),
+
     // Decimal +, - and * whose result stays within 18 digits (VARKA-349), under a comparison:
     // a sum or difference is one long add or subtract of the operands rescaled to the result's
     // scale, a product one long multiply. Within 18 digits the exact result always fits Spark's

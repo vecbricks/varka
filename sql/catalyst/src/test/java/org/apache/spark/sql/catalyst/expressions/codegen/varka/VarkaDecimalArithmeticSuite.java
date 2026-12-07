@@ -263,15 +263,16 @@ public final class VarkaDecimalArithmeticSuite {
 
   @Test
   @DisplayName("an operand past 18 digits fuses under + and - at one scale and rescaled, and "
-      + "names rows 362 and 363 under *")
-  void wideOperandsDecline() {
+      + "under * as the shortcut product")
+  void wideOperandsFuse() {
     var narrow = new DecimalType(9, 2);
     var finer = new DecimalType(9, 4);
     var wide = new DecimalType(20, 2);
     for (Op op : Op.values()) {
       if (op == Op.MUL) {
-        String reason = declineOf(op, wide, narrow);
-        assertTrue(reason.contains("rows 362 and 363"), () -> "* over " + wide + ": " + reason);
+        // DECIMAL(20, 2) * DECIMAL(9, 2) is DECIMAL(29, 4), within the shortcut's bound
+        // (VARKA-362): a 128-bit product whose check is dead.
+        assertEquals("fused", declineOf(op, wide, narrow, VarkaDecimalPairSuite.DEEP), op.sql);
       } else {
         assertEquals("fused", declineOf(op, wide, narrow), op.sql);
         assertEquals("fused", declineOf(op, wide, finer, VarkaDecimalPairSuite.DEEP),
@@ -282,14 +283,14 @@ public final class VarkaDecimalArithmeticSuite {
 
   @Test
   @DisplayName("a sum past 38 digits at one scale fuses, its check the capped sum's, and a "
-      + "product declines naming rows 362 and 363, and a cast, a negation or a choice over wide "
+      + "product declines naming 362's column sum, and a cast, a negation or a choice over wide "
       + "values names every one's rows, in either operand order")
   void wideArithmeticReasons() {
     var widest = new DecimalType(38, 0);
     for (Op op : Op.values()) {
       if (op == Op.MUL) {
         String reason = declineOf(op, widest, widest);
-        assertTrue(reason.contains("rows 362 and 363"), () -> op.sql + ": " + reason);
+        assertTrue(reason.contains("row 362's column sum"), () -> op.sql + ": " + reason);
       } else {
         // Class K at one scale (VARKA-360c1): a capped sum's kernel, so DEEP (VARKA-360.md 11.3
         // decision 5).
