@@ -22,8 +22,8 @@
 #       [--driver-memory 16g] \
 #       [--max-fixed-share PERCENT] [--force] [--only REGEX] [--replace] [--shard I/N] \
 #       [--skip-build] \
-#       [--benchmark surface|chains|time|timechains|ladder|math] \
-#       [--table-columns all|dates|times|doubles] \
+#       [--benchmark surface|chains|time|timechains|ladder|math|count] \
+#       [--table-columns all|dates|times|doubles|unit] \
 #       [--input cache|parquet] \
 #       LABEL=SPARK_HOME:JAVA_HOME[:conf=value,conf=value...] ...
 #
@@ -65,6 +65,13 @@
 # in [-10, 10) and u in (-1, 1). Its entries are the math functions Varka fuses, each held
 # to --expect-fused on the Varka arm, so a stock arm times Spark's own call of the function
 # against Varka's kernel.
+#
+# --benchmark count runs Counts, the count surface (VARKA-650), writing
+# CountSurface-<label>-results.txt over its own table, varka_unit: two DOUBLE columns, x and
+# y, uniform draws in [0, 1). Its one entry is the pi query's predicate x * x + y * y < 1,
+# timed as the driver times every filter entry, as a columnar consumer and as a counted
+# filter; the counted row is the pi number. Four times the share of rows it selects estimates
+# pi.
 #
 # --benchmark ladder runs LadderBenchmark, VARKA-171's size ladder on every distribution
 # (VARKA-194), writing VarkaLadder-<label>-results.txt: the same projection widened rung by
@@ -110,7 +117,8 @@
 #
 # Each LABEL names one run and its results file,
 # sql/varka/bench/benchmarks/<STEM>-<LABEL>-results.txt, where STEM is DateSurface,
-# DateChain, TimeSurface, TimeChain, VarkaLadder or MathSurface by --benchmark. SPARK_HOME is a
+# DateChain, TimeSurface, TimeChain, VarkaLadder, MathSurface or CountSurface by --benchmark.
+# SPARK_HOME is a
 # distribution's root - a downloaded release, or this checkout after
 # `build/sbt package` (its bin/spark-submit runs the assembled jars). The third
 # field is a comma-separated list of extra `--conf` settings; the word `varka`
@@ -189,15 +197,16 @@ case "$benchmark" in
   timechains) main_class=org.apache.spark.sql.varka.bench.TimeChainBenchmark; stem=TimeChain ;;
   ladder)  main_class=org.apache.spark.sql.varka.bench.LadderBenchmark;      stem=VarkaLadder ;;
   math)    main_class=org.apache.spark.sql.varka.bench.MathSurfaceBenchmark; stem=MathSurface ;;
-  *) echo "--benchmark wants surface, chains, time, timechains, ladder or math," \
+  count)   main_class=org.apache.spark.sql.varka.bench.CountSurfaceBenchmark; stem=CountSurface ;;
+  *) echo "--benchmark wants surface, chains, time, timechains, ladder, math or count," \
        "got '$benchmark'" >&2
      exit 2 ;;
 esac
 
-# The math table is measured over the cache only (VARKA-633), refused here rather than in the
-# first arm's JVM after the machine checks.
-if [ "$benchmark" = math ] && [ "$input" = parquet ]; then
-  echo "--benchmark math reads the cached varka_doubles table; drop --input parquet" >&2
+# The math and count tables are measured over the cache only (VARKA-633, VARKA-650), refused
+# here rather than in the first arm's JVM after the machine checks.
+if [ "$input" = parquet ] && { [ "$benchmark" = math ] || [ "$benchmark" = count ]; }; then
+  echo "--benchmark $benchmark is measured over the cache only; drop --input parquet" >&2
   exit 2
 fi
 
