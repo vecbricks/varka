@@ -737,7 +737,8 @@ final class VarkaDecimalCompiler {
    * under its cast to a type of 19 integral digits, rescaled to its scale ({@link #bigintPair}),
    * an uncapped sum or difference and one capped at 38 digits with its scale kept
    * ({@link #widePair}, {@link #cappedKeepingScale}), a product of two 64-bit values
-   * ({@link #wideningProduct}),
+   * ({@link #wideningProduct}) or one whose operands' digits sum to 38 or fewer
+   * ({@link #pairProduct}),
    * and, over any of these whose validity is its operands', the forms of 2.5 that cannot fail:
    * {@code -x} and {@code abs(x)} by the words' borrow ({@link #negated}), and the choices and
    * picks word by word under one condition ({@link #pairChoice}, {@link #pairPick}). A pick over

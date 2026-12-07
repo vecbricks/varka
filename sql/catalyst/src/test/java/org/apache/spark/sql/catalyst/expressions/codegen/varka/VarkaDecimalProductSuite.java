@@ -29,10 +29,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Random;
 
+import scala.runtime.BoxedUnit;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.Row;
+import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DecimalType;
@@ -114,6 +117,17 @@ public final class VarkaDecimalProductSuite {
         }
       });
     }
+  }
+
+  /** Runs {@code body} with {@code allowPrecisionLoss} set to {@code allow}. */
+  private static void withPrecisionLoss(boolean allow, Runnable body) {
+    SQLConf conf = SQLConf.get().clone();
+    conf.setConfString(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS().key(),
+        Boolean.toString(allow));
+    SQLConf.withExistingConf(conf, () -> {
+      body.run();
+      return BoxedUnit.UNIT;
+    });
   }
 
   /**
@@ -260,6 +274,22 @@ public final class VarkaDecimalProductSuite {
           assertTrue(reason.contains(c.row()), () -> c + ": " + reason);
         });
       }
+    }
+    // The setting moves the type rule too: DECIMAL(19, 2) by DECIMAL(19, 8) is DECIMAL(39, 10)
+    // cut to DECIMAL(38, 9) under the default, row 363's, and bounded to DECIMAL(38, 10) with
+    // the scale kept without precision loss, where the operands' digits sum to 38 and the
+    // shortcut fuses (VARKA-362.md 11.4.1).
+    var ta = new DecimalType(19, 2);
+    var tb = new DecimalType(19, 8);
+    withPrecisionLoss(false, () -> {
+      for (boolean ansi : new boolean[] {true, false}) {
+        inMode(ansi, () -> check("a * b = b * a", ta, tb, rows(ta, tb), DEEP));
+      }
+    });
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> assertTrue(
+          decline("a * b = a * b", ta, tb, DEEP).contains("row 363"),
+          "DECIMAL(19, 2) * DECIMAL(19, 8) cuts its scale by default"));
     }
   }
 }

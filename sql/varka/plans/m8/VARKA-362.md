@@ -567,6 +567,12 @@ declared. The commands, in order:
 6. `dev/varka_emit.sh "x * y" --columns x:dec20s2,y:dec17s2`: `FusedOutput(0)`;
    `python3 dev/varka_census.py --check`: nothing.
 
+The review found one gap outside this part's files: `VarkaDecimalLowering.sharedWords` pairs
+only `WideMul`, so under `cse=false` form N's two `PairMul` words emit their limb network twice
+instead of sharing it (the default `cse=true` dedups equal nodes). The fix is a `PairMul` arm of
+`collectProducts`; `VarkaDecimalLowering` is part 362a1's file and not this part's, so the gap
+is recorded here for a follow-up row rather than changed.
+
 ## Decisions taken while the owner was away (20 November 2026)
 
 1. **The checked sections read narrower columns than section 4 names.** Section 4 names
