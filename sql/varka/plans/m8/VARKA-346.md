@@ -880,6 +880,60 @@ left the default and `--solver both` runs failing under Z3 (a `CVC5_ONLY` list n
 and the README says so). It also asked that claim D's prose say `-0` is excluded and that the
 new renderer sit in its own section; both are done.
 
+### 346m: the measurement, the census's bands and the row marked (7 December 2026)
+
+Built on `varka-346m-close` from master `9343e119ba6`. The row's sections were measured on
+the AMD EPYC 7763 at both widths - the 256-bit runs 47801493740 (rounding) and 47801516966
+(floating), the 128-bit runs 47801506431 and 47801526811, jdk 25, `-XX:MaxVectorSize=16` at
+the narrow width - and spliced into the four committed files by `dev/varka_bench_sections.py
+splice`: the rounding class's ten row sections and the floating class's ten, at both null
+densities, in each width's pair; every other section is as committed, and each provenance
+file gained a `spliced:` note naming its run.
+
+**The predictions scored** (`results/VARKA-346/score.py`, its output committed as
+`score.txt`, which holds each section's ratio). **P2 FAILED** over the 10 rounding and cast
+sections at 256 bits: `bround(x, 2)`, `round(x, 2)` and the cast each fall a little under the
+ten the prediction names, while `round(x, 0)` and `truncate(x, 2)` are above it. **P3 HELD**
+over the 8 remainder sections, every ratio at or above three. **P4 rounding FAILED** over 8:
+`round(x, 0)` is still faster at both densities, but `round(x, 2)`, `truncate(x, 2)` and
+`bround(x, 2)` are slower. **P4 remainder HELD** over 8, every ratio below 1.1; so **P4 is
+FAILED**. The `FLOAT round(f, 1)` sections are unscored (question 1 (a)), and the cast's
+128-bit sections are unscored (they decline at two lanes). Predictions 2 and 4's rounding
+half are recorded failed as measured and are not rerun.
+
+**P1.** The sheet's literal command, from the pre-row base `aa037349f4a`, lists 132 moved
+existing digests (546 from the branch's merge base `6f6c9dbd171`), every one an unrelated
+shape - `datediff`, `CASE WHEN`, `asin`, `acos`, `atan`, comparisons - moved by other rows'
+emitter merges between 28 November and today, so the literal base predates them. Per part,
+`dev/varka_bytes_moved.py <part>^ --head <part> --ignore option_arms` lists 0 for all seven
+row commits - 346b1a, 346b1b, 346a, 346b2, 346c's merge and query, and 346p1 - so the row
+moved no existing shape's bytes, as prediction 1 says.
+
+**P5.** Owed from the pull request's own CI run: the Build's time for the row's suites
+(the sheet's under 60 s) and 346b2's sweep-step time (under 600 s); the lead supplies both
+with the run ids once the pull request opens.
+
+**The census.** Nine curated lines carry the bands. `round`, `bround` and `truncate` name a
+non-integral value in `[L_s, K_s)`; `%`, `mod`, `pmod` and `try_mod` name
+`abs(x / y) >= 2^53` and end with `m10/SCOPE.md` item 141; `cast` and `try_cast` carry
+2.4's band, a non-integral value from `L_s` and every value from `2^52` below `10^(p - s)`.
+Step 5 names `census_curated.txt` for the cast, but the cast's per-pair semantics live in
+generated `casts.tsv`, whose text is `dev/varka_census.py`'s; the band is therefore noted on
+the curated cast entries, and this gap is recorded here rather than edited in the generator.
+`dev/varka_regen_generated.sh --all` moved `census.tsv` only (nine lines), and
+`dev/varka_census.py --check` passes.
+
+**The scope item.** `m10/SCOPE.md` item 141, "The floating remainder past a quotient of
+2^53", added verbatim from section 12 question 3 (the owner's answer (a) of 28 November
+2026), as the file's next free number after 140.
+
+**The row.** **Done** by step 6's rule: every form of section 1 but the `FLOAT` rounding
+output fuses or declines its band, and question 1 is answered (a). Part 346p2, the
+remainder's SMT claim C, is January 2027's, by the owner's E1 of 28 November 2026, and is
+not a gate; section 9's "proven at binary16 and binary32" for `fp_remainder.smt2` is not met
+until it, with 346a's tests holding the remainder. 346b3's binary32 twin and binary64
+sampling remain on `varka-346b3-sweeps-r` (`299c082ccbc`), outside this part's rule.
+
 ## 11. What is left, cut into parts (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `6dafb8bd2f6` and on the local branches

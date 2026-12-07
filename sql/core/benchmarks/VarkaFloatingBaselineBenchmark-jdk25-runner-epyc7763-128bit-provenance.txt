@@ -9,3 +9,7 @@ kernel:      7.0.0-1020-azure
 cpu:         AMD EPYC 7763 64-Core Processor
 datapath:    45.1 / 90.5 / 90.4 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.01 (control), 512:256 = 1.00 (dev/varka_datapath.sh)
 pinned to:   none (the runner is not pinned)
+spliced:     2026-12-07, 10 sections of row 346 replaced in this file: the floating remainder, pmod and the DOUBLE to DECIMAL(10, 2) cast, at both null densities, from
+             https://github.com/vecbricks/varka/actions/runs/47801526811, commit 9343e119ba6
+             (master of vecbricks/varka), AMD EPYC 7763, extra-java-options=-XX:MaxVectorSize=16, run at 2026-12-07T10:57:34Z, by
+             dev/varka_bench_sections.py splice; every other section is the runs above
