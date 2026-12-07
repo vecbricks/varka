@@ -34,6 +34,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Bit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.PairMul;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.PairMul.Sign;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WordConst;
 
 /**
@@ -49,7 +50,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
  * {@code 2^32 - 1} in each limb), the decimal bounds {@code +-(10^38 - 1)}, the pattern extremes
  * {@code -2^127} and {@code 2^127 - 1}, and the row's named draws {@code (2^64 - 1) * (2^34 - 1)}
  * and {@code 2^112 * 2^112}. One test emits the node's kernel over null columns, for the null
- * rule.
+ * rule. The unsigned form, which part 363b2 builds over magnitudes, has one test of its own: its
+ * four words against the {@code BigInteger} product of the operands read unsigned.
  */
 @VarkaSuite
 public final class VarkaPairMulSuite {
@@ -111,14 +113,27 @@ public final class VarkaPairMulSuite {
   }
 
   /**
-   * The node's word over columns 0 to 3, {@code y}'s high word its sign under a long right.
+   * The node's word over columns 0 to 3, {@code y}'s high word its sign under a long right, and
+   * under {@code UNSIGNED} a long right's the magnitude pair's own high word: zero on every
+   * valid lane and valid exactly where {@code yLo} is (`VARKA-363.md` 11.4.5).
    */
-  private static PairMul node(int words, int word, boolean rightLong) {
+  private static PairMul node(int words, int word, boolean rightLong, Sign sign) {
     VarkaVectorIR yLo = new ColumnRef(2, LaneType.LONG);
-    VarkaVectorIR yHi = rightLong ? new BitOp(BitOpKind.SHR, yLo, new WordConst(63))
-        : new ColumnRef(3, LaneType.LONG);
+    VarkaVectorIR yHi;
+    if (!rightLong) {
+      yHi = new ColumnRef(3, LaneType.LONG);
+    } else if (sign == Sign.UNSIGNED) {
+      yHi = new BitOp(BitOpKind.AND, yLo, new WordConst(0));
+    } else {
+      yHi = new BitOp(BitOpKind.SHR, yLo, new WordConst(63));
+    }
     return new PairMul(new ColumnRef(0, LaneType.LONG), new ColumnRef(1, LaneType.LONG), yLo,
-        yHi, words, word, rightLong);
+        yHi, words, word, rightLong, sign);
+  }
+
+  /** The signed node, the form every caller but part 363b2 builds. */
+  private static PairMul node(int words, int word, boolean rightLong) {
+    return node(words, word, rightLong, Sign.TWOS);
   }
 
   private static long eval(VarkaVectorIR n, long[] row) {
@@ -154,6 +169,47 @@ public final class VarkaPairMulSuite {
       assertEquals(want, eval(n, row), () -> "reference " + n + " at " + x + ", " + y);
       assertEquals(want, eval(VarkaDecimalLowering.lower(n, VarkaMatrixRuns.BASE, Set.of()),
           row), () -> "lowered word " + w + " at " + x + " * " + y);
+    }
+  }
+
+  /** The pairs of unsigned operands: 362a1's edges read unsigned, then 20000 seeded pairs. */
+  private static List<BigInteger[]> unsignedOperands() {
+    BigInteger one28 = BigInteger.ONE.shiftLeft(128);
+    var e = new ArrayList<BigInteger>();
+    for (BigInteger v : edges()) {
+      e.add(v.mod(one28));
+    }
+    var out = new ArrayList<BigInteger[]>();
+    for (BigInteger x : e) {
+      for (BigInteger y : e) {
+        out.add(new BigInteger[] {x, y});
+      }
+    }
+    var r = new Random(363);
+    for (int i = 0; i < 20000; i++) {
+      out.add(new BigInteger[] {draw(r).mod(one28), draw(r).mod(one28)});
+    }
+    return out;
+  }
+
+  /**
+   * The unsigned product's four words against {@link BigInteger}, by the reference and by the
+   * lowered network, read as magnitudes. A long right's {@code y} is one unsigned 64-bit word.
+   */
+  private static void checkUnsigned(boolean rightLong) {
+    for (BigInteger[] xy : unsignedOperands()) {
+      BigInteger x = xy[0];
+      BigInteger y = rightLong ? xy[1].mod(TWO64) : xy[1];
+      long[] row = words(x, y);
+      for (int word = 0; word < 4; word++) {
+        PairMul n = node(4, word, rightLong, Sign.UNSIGNED);
+        VarkaVectorIR lowered = VarkaDecimalLowering.lower(n, VarkaMatrixRuns.BASE, Set.of());
+        long want = x.multiply(y).shiftRight(64 * word).longValue();
+        int w = word;
+        assertEquals(want, eval(n, row), () -> "reference " + n + " at " + x + ", " + y);
+        assertEquals(want, eval(lowered, row), () -> "lowered word " + w + " at " + x + " * "
+            + y);
+      }
     }
   }
 
@@ -217,6 +273,13 @@ public final class VarkaPairMulSuite {
   void columnSumWords() {
     checkForm(4, false);
     checkForm(4, true);
+  }
+
+  @Test
+  @DisplayName("the unsigned form's four words are the exact product of two magnitudes")
+  void unsignedProduct() {
+    checkUnsigned(false);
+    checkUnsigned(true);
   }
 
   @Test
@@ -433,6 +496,19 @@ public final class VarkaPairMulSuite {
               + (rightLong ? ":l" : "") + " "), text);
           assertEquals(n, VarkaCanonicalIr.parse(text), text);
         }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("the unsigned canonical text parses back, :u after :l where both are set")
+  void unsignedCanonicalTextParsesBack() {
+    for (boolean rightLong : new boolean[] {false, true}) {
+      for (int word = 0; word < 4; word++) {
+        PairMul n = node(4, word, rightLong, Sign.UNSIGNED);
+        String text = VarkaVectorIR.canonical(n);
+        assertTrue(text.startsWith("(pmul4:" + word + (rightLong ? ":l" : "") + ":u "), text);
+        assertEquals(n, VarkaCanonicalIr.parse(text), text);
       }
     }
   }

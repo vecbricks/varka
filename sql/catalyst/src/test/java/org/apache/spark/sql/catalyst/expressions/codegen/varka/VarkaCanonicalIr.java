@@ -288,14 +288,24 @@ public final class VarkaCanonicalIr {
             ScaleRound.valueOf(parts[2]), Integer.parseInt(parts[3]));
       }
       case "pmul2", "pmul4" -> {
-        boolean rightLong = parts.length == 3 && parts[2].equals("l");
-        if (!(parts.length == 2 || rightLong)) {
+        int at = 2;
+        boolean rightLong = at < parts.length && parts[at].equals("l");
+        if (rightLong) {
+          at++;
+        }
+        boolean unsigned = at < parts.length && parts[at].equals("u");
+        if (unsigned) {
+          at++;
+        }
+        if (at != parts.length) {
           throw new IllegalArgumentException("a pair product is pmul<words>:<word>, then :l "
-              + "for a long right, not '" + head + "'");
+              + "for a long right and :u for the unsigned reading, in that order, not '"
+              + head + "'");
         }
         int words = parts[0].equals("pmul2") ? 2 : 4;
         yield new VarkaVectorIR.PairMul(node(), node(), node(), node(), words,
-            Integer.parseInt(parts[1]), rightLong);
+            Integer.parseInt(parts[1]), rightLong, unsigned
+                ? VarkaVectorIR.PairMul.Sign.UNSIGNED : VarkaVectorIR.PairMul.Sign.TWOS);
       }
       case "bitCount" -> new BitCount(node());
       case "math" -> new MathUnary(MathFn.valueOf(parts[1]), node());

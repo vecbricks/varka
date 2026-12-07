@@ -570,8 +570,8 @@ public final class VarkaReference {
         yield OptionalLong.of(q.shiftRight(64 * d.word()).longValue());
       }
       // The words of the two pairs' BigInteger product: form N's modulo 2^128, form C's the
-      // exact 256-bit product, the low word unsigned. Null where any of the four operand words
-      // is (11.3 decision 11).
+      // exact 256-bit product, the low word unsigned. An unsigned pair is read as a magnitude,
+      // both words unsigned. Null where any of the four operand words is (11.3 decision 11).
       case VarkaVectorIR.PairMul m -> {
         long[] w = new long[4];
         VarkaVectorIR[] in = {m.xLo(), m.xHi(), m.yLo(), m.yHi()};
@@ -582,9 +582,15 @@ public final class VarkaReference {
           }
           w[i] = v.getAsLong();
         }
-        BigInteger x = new DecimalWords(w[0], w[1]).value();
-        BigInteger y = m.rightLong() ? BigInteger.valueOf(w[2])
-            : new DecimalWords(w[2], w[3]).value();
+        boolean unsigned = m.sign() == VarkaVectorIR.PairMul.Sign.UNSIGNED;
+        BigInteger x = unsigned ? unsignedValue(w[0], w[1])
+            : new DecimalWords(w[0], w[1]).value();
+        BigInteger y;
+        if (m.rightLong()) {
+          y = unsigned ? new BigInteger(Long.toUnsignedString(w[2])) : BigInteger.valueOf(w[2]);
+        } else {
+          y = unsigned ? unsignedValue(w[2], w[3]) : new DecimalWords(w[2], w[3]).value();
+        }
         yield OptionalLong.of(x.multiply(y).shiftRight(64 * m.word()).longValue());
       }
       // The exact product's word, as Math.multiplyHigh and the wrapping multiply give them.
@@ -1441,6 +1447,12 @@ public final class VarkaReference {
       return OptionalLong.of(op.applyAsLong(a.getAsLong(), b.getAsLong()));
     }
     return a.isPresent() ? a : b;
+  }
+
+  /** The 128-bit value two words hold read unsigned: {@code hi * 2^64 + lo}, both unsigned. */
+  private static BigInteger unsignedValue(long lo, long hi) {
+    return new BigInteger(Long.toUnsignedString(hi)).shiftLeft(64)
+        .add(new BigInteger(Long.toUnsignedString(lo)));
   }
 
   /**
