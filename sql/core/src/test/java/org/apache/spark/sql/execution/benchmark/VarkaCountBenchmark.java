@@ -124,8 +124,9 @@ public class VarkaCountBenchmark extends VarkaSqlBenchmarkBase {
     // then no kernel runs: the arm says so instead of carrying the kernel's name.
     boolean fused = holdsVarkaNode(varka.sql(query).queryExecution().executedPlan());
     if (fused) {
-      // The fused count is a plan shape of its own: a section that fuses the filter must also
-      // plan the count node, or its third arm would time the row path under the node's name.
+      // The count-off plan the second arm times runs a kernel; the third arm's plan is checked
+      // next, under the switch, because its count node is a plan shape of its own.
+      requireKernel(varka, name, query);
       withConf(varka, FUSED_COUNT, () -> {
         SparkPlan plan = varka.sql(query).queryExecution().executedPlan();
         Option<SparkPlan> node = plan.find(p -> p instanceof VarkaFilterCountExec);

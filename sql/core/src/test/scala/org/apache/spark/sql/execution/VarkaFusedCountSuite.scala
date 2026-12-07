@@ -20,7 +20,7 @@ package org.apache.spark.sql.execution
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.aggregate.{AggregateMode, Complete, Partial}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaKernelWarmup,
-  VarkaTestWatchdog}
+  VarkaShapeCache, VarkaTestWatchdog}
 import org.apache.spark.sql.execution.aggregate.BaseAggregateExec
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.LongType
@@ -349,17 +349,23 @@ class VarkaFusedCountSuite extends QueryTest with VarkaSharedSessions with Varka
 
   test("while the kernel warms, the row path counts") {
     cacheBoth(1024, parts = 4)
-    // A predicate no other test runs, so its kernel is a shape this JVM has not met.
+    // The shape key holds the literals' count, not their values, so a shape another suite
+    // warmed is not "new"; start from an empty cache so this query's kernel is really new.
+    VarkaShapeCache.invalidateAll()
     val query = "SELECT count(*) FROM varka_dates_big WHERE d < DATE'2020-03-17'"
     varkaSpark.conf.set(SQLConf.VARKA_WARMUP_ENABLED.key, "true")
     try {
       val plan = counted(query, expectNode = true)
       // Every batch went to the kernel or waited on its warm-up; none took another fallback.
+      assert(metric(plan, "numInputBatches") > 0, plan.treeString)
       assert(metric(plan, "numWarmupBatches") + metric(plan, "numVarkaBatches")
         === metric(plan, "numInputBatches"), plan.treeString)
     } finally {
-      VarkaKernelWarmup.awaitIdle(150000)
-      varkaSpark.conf.set(SQLConf.VARKA_WARMUP_ENABLED.key, "false")
+      try {
+        VarkaKernelWarmup.awaitIdle(150000)
+      } finally {
+        varkaSpark.conf.set(SQLConf.VARKA_WARMUP_ENABLED.key, "false")
+      }
     }
   }
 

@@ -1801,15 +1801,22 @@ corrected to `count(d)` and `md5`; part 2 reuses that constant, so the correctio
 assertions ran as written, and the benchmark's guard planned the count node in every section its
 `if (fused)` covers.
 
+**The review round.** It found five nits, all taken: the benchmark keeps the count-off plan's
+kernel check beside the fused count's; the warm-up test clears the shape cache so its kernel is
+new and asserts it read batches; the warm-up's conf reset runs in an inner `finally`, so a
+waiting failure cannot leave it on; the record's "no other suite enables the switch" now names
+`VarkaFilterCountExecSuite` and why it is unaffected; and the skills lesson says the rule never
+plans the node as a root, not that it never is one.
+
 Tests run (from the worktree): `VarkaFusedCountSuite` 18 succeeded under the default ANSI mode
 and 18 under `SPARK_ANSI_SQL_MODE=false`, about 17 s a run; `VarkaFilterCountExecSuite` 12 and
 `VarkaDifferentialSuite` 37, 49 together; and `VarkaWarmupEndToEndSuite`, which reads the shared
 `isVarkaNode`, 5 succeeded with its two sanitizer tests canceled as before. The benchmark dry run
 (`-Dvarka.bench.dryRun=true`) built both sessions' tables, ran every guard with the fused count's
-among them, and timed nothing. No other suite enables the switch, so the added `isVarkaNode` case
-changes no plan
-outside `VarkaFusedCountSuite`. No generated file moved but `SKILLS.md`'s contents block, which
-the new skills section required.
+among them, and timed nothing. The only suite that enables the switch over a session and reads
+the shared `isVarkaNode` is `VarkaFusedCountSuite`; `VarkaFilterCountExecSuite` plants the node
+over hand-built plans and does not use it, so the added case changes no plan elsewhere. No
+generated file moved but `SKILLS.md`'s contents block, which the new skills section required.
 
 ## 12. Questions for the owner
 

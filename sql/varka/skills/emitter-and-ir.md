@@ -1146,7 +1146,7 @@ a split whose fused part reads a value pays the same copy, but only for the rows
 VARKA-651. `VarkaFilterCountExec` reads its child's `executeColumnar()` batches and emits one row
 a partition, but it is not a `ColumnarToRowTransition`: a consumer that strips a transition to
 reach a columnar plan (`CachedBatchSerializer.convertToColumnarPlanIfPossible`) would drop the
-count. It is an ordinary row node over a columnar child and never the root of a plan, with an
-aggregate or Spark's result projection above it. It overrides `producedAttributes` to
-`AttributeSet(output)` because the result attribute is made by the node, not read from the child;
-without that, `QueryPlan.missingInput` counts it as a missing input and the plan prints a `!`.
+count. It is an ordinary row node over a columnar child; the rule never plans it as the root,
+always with an aggregate or Spark's result projection above it. It overrides `producedAttributes`
+to `AttributeSet(output)` because the result attribute is made by the node, not read from the
+child; without that `QueryPlan.missingInput` counts it as a missing input and a plan prints a `!`.
