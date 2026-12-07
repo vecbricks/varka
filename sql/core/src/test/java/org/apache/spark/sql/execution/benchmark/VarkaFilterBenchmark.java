@@ -29,6 +29,7 @@ import org.apache.spark.sql.VarkaBenchmark;
 import org.apache.spark.sql.execution.SparkPlan;
 import org.apache.spark.sql.execution.VarkaColumnarToRowExec;
 import org.apache.spark.sql.execution.VarkaFilterColumnarToRowExec;
+import org.apache.spark.sql.execution.VarkaFilterCountExec;
 import org.apache.spark.sql.execution.VarkaFilterExec;
 import org.apache.spark.sql.execution.VarkaProjectExec;
 
@@ -129,8 +130,12 @@ public class VarkaFilterBenchmark extends VarkaSqlBenchmarkBase {
     Dataset<Row> df = varka.sql(query);
     df.queryExecution().toRdd().count();
     SparkPlan plan = df.queryExecution().executedPlan();
+    // The count node is named for consistency with the other guards. This one is called for the
+    // filter and stacked queries, never for a counted one, so it would not fail without it.
     Option<SparkPlan> node = plan.find(p -> p instanceof VarkaFilterExec
-        || p instanceof VarkaFilterColumnarToRowExec || p instanceof VarkaProjectExec
+        || p instanceof VarkaFilterColumnarToRowExec
+        || p instanceof VarkaFilterCountExec
+        || p instanceof VarkaProjectExec
         || p instanceof VarkaColumnarToRowExec);
     if (node.isEmpty()) {
       throw new IllegalStateException(

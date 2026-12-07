@@ -89,9 +89,11 @@ class VarkaFusedCountSuite extends QueryTest with VarkaSharedSessions with Varka
 
   /** Whether, with the switch off, the Varka session plans `query` over the row filter node. */
   private def fusedToday(query: String): Boolean =
-    collectFirst(varkaSpark.sql(query).queryExecution.executedPlan) {
-      case f: VarkaFilterColumnarToRowExec => f
-    }.isDefined
+    withBothConf(key, "false") {
+      collectFirst(varkaSpark.sql(query).queryExecution.executedPlan) {
+        case f: VarkaFilterColumnarToRowExec => f
+      }.isDefined
+    }
 
   /** The partitions of the cached fixture, which is what the count node emits a row for. */
   private def partitions: Int = varkaSpark.table("varka_dates_big").rdd.getNumPartitions
@@ -121,51 +123,71 @@ class VarkaFusedCountSuite extends QueryTest with VarkaSharedSessions with Varka
     Iterator.iterate(t)(_.getCause).takeWhile(_ != null)
       .flatMap(e => Option(e.getMessage)).mkString(" | ")
 
-  test("with the switch off, a counted fused filter is a partial aggregate over an empty " +
-      "projection over the row filter node") {
-    cacheBoth(1024, parts = 4)
-    // The switch defaults to false, so the session reads that default: off.
-    assert(varkaSpark.conf.get(key) === "false")
-    val plan = varkaSpark.sql(Q).queryExecution.executedPlan
-    assert(collectFirst(plan) { case c: VarkaFilterCountExec => c }.isEmpty, plan.treeString)
-    val partial = collectFirst(plan) {
-      case a: BaseAggregateExec if a.aggregateExpressions.exists(_.mode == Partial) => a
-    }.getOrElse(fail(plan.treeString))
-    // The executed plan is the rule's result after CollapseCodegenStages wrapped it: the
-    // aggregate and the projection are compiled together, and the row filter node, which is not
-    // compiled, sits under an InputAdapter. The rule itself sees no such wrapper.
-    partial.child match {
-      case ProjectExec(Seq(), InputAdapter(_: VarkaFilterColumnarToRowExec)) =>
-      case ProjectExec(Seq(), _: VarkaFilterColumnarToRowExec) =>
-      case _ => fail("not the shape VARKA-651.md 3 (F8) plans for:\n" + plan.treeString)
+  test("with the switch set false, a counted fused filter is a partial aggregate over an " +
+      "empty projection over the row filter node") {
+    withBothConf(key, "false") {
+      cacheBoth(1024, parts = 4)
+      val plan = varkaSpark.sql(Q).queryExecution.executedPlan
+      assert(collectFirst(plan) { case c: VarkaFilterCountExec => c }.isEmpty, plan.treeString)
+      val partial = collectFirst(plan) {
+        case a: BaseAggregateExec if a.aggregateExpressions.exists(_.mode == Partial) => a
+      }.getOrElse(fail(plan.treeString))
+      // The executed plan is the rule's result after CollapseCodegenStages wrapped it: the
+      // aggregate and the projection are compiled together, and the row filter node, which is
+      // not compiled, sits under an InputAdapter. The rule itself sees no such wrapper.
+      partial.child match {
+        case ProjectExec(Seq(), InputAdapter(_: VarkaFilterColumnarToRowExec)) =>
+        case ProjectExec(Seq(), _: VarkaFilterColumnarToRowExec) =>
+        case _ => fail("not the shape VARKA-651.md 3 (F8) plans for:\n" + plan.treeString)
+      }
     }
   }
 
-  test("with the switch off, one partition plans one Complete aggregate over the same " +
+  test("with the switch set false, one partition plans one Complete aggregate over the same " +
       "shape") {
     // The shape this test asserts is the one Spark's merge rule makes of the two aggregates;
     // pin the rule on, so a changed default shows as itself rather than as a plan regression.
     withBothConf(SQLConf.COMBINE_ADJACENT_AGGREGATION_ENABLED.key, "true") {
-      cacheOne(1024)
-      // The switch defaults to false, so the session reads that default: off.
-      assert(varkaSpark.conf.get(key) === "false")
-      assert(partitions === 1)
-      val plan = varkaSpark.sql(Q).queryExecution.executedPlan
-      val aggregates = collect(plan) { case a: BaseAggregateExec => a }
-      assert(aggregates.size === 1, plan.treeString)
-      val agg = aggregates.head
-      assert(agg.aggregateExpressions.map(_.mode) === Seq(Complete), plan.treeString)
-      assert(agg.requiredChildDistributionExpressions === Some(Nil), plan.treeString)
-      assert(agg.initialInputBufferOffset === 0 && agg.aggregateAttributes.size === 1)
-      val count = agg.aggregateAttributes.head
-      assert(count.dataType === LongType && !count.nullable)
-      assert(agg.resultExpressions.forall(_.references.forall(_.exprId == count.exprId)))
-      agg.child match {
-        case ProjectExec(Seq(), InputAdapter(_: VarkaFilterColumnarToRowExec)) =>
-        case ProjectExec(Seq(), _: VarkaFilterColumnarToRowExec) =>
-        case _ => fail("not the shape VARKA-651.md 3 (F8, F10) plans for:\n" + plan.treeString)
+      withBothConf(key, "false") {
+        cacheOne(1024)
+        assert(partitions === 1)
+        val plan = varkaSpark.sql(Q).queryExecution.executedPlan
+        val aggregates = collect(plan) { case a: BaseAggregateExec => a }
+        assert(aggregates.size === 1, plan.treeString)
+        val agg = aggregates.head
+        assert(agg.aggregateExpressions.map(_.mode) === Seq(Complete), plan.treeString)
+        assert(agg.requiredChildDistributionExpressions === Some(Nil), plan.treeString)
+        assert(agg.initialInputBufferOffset === 0 && agg.aggregateAttributes.size === 1)
+        val count = agg.aggregateAttributes.head
+        assert(count.dataType === LongType && !count.nullable)
+        assert(agg.resultExpressions.forall(_.references.forall(_.exprId == count.exprId)))
+        agg.child match {
+          case ProjectExec(Seq(), InputAdapter(_: VarkaFilterColumnarToRowExec)) =>
+          case ProjectExec(Seq(), _: VarkaFilterColumnarToRowExec) =>
+          case _ => fail("not the shape VARKA-651.md 3 (F8, F10) plans for:\n" + plan.treeString)
+        }
       }
     }
+  }
+
+  test("with no setting, the count node is planned") {
+    // A helper that pinned the switch leaves its default set on the session; unset it so this
+    // test reads the session's own default, which is on.
+    val saved = varkaSpark.conf.getOption(key)
+    varkaSpark.conf.unset(key)
+    try {
+      assert(!varkaSpark.conf.contains(key), "the switch has a value set")
+      def check(): Unit = {
+        val plan = varkaSpark.sql(Q).queryExecution.executedPlan
+        assert(collectFirst(plan) { case c: VarkaFilterCountExec => c }.isDefined,
+          plan.treeString)
+        checkAnswer(varkaSpark.sql(Q), spark.sql(Q).collect().toSeq)
+      }
+      cacheOne(1024)
+      check()
+      cacheBoth(1024, parts = 4)
+      check()
+    } finally saved.foreach(varkaSpark.conf.set(key, _))
   }
 
   test("with the switch on, the count node answers as Spark does") {
