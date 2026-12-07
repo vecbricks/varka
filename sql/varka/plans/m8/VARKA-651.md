@@ -1803,9 +1803,11 @@ assertions ran as written, and the benchmark's guard planned the count node in e
 
 Tests run (from the worktree): `VarkaFusedCountSuite` 18 succeeded under the default ANSI mode
 and 18 under `SPARK_ANSI_SQL_MODE=false`, about 17 s a run; `VarkaFilterCountExecSuite` 12 and
-`VarkaDifferentialSuite` 37, 49 together. The benchmark dry run (`-Dvarka.bench.dryRun=true`)
-built both sessions' tables, ran every guard with the fused count's among them, and timed
-nothing. No other suite enables the switch, so the added `isVarkaNode` case changes no plan
+`VarkaDifferentialSuite` 37, 49 together; and `VarkaWarmupEndToEndSuite`, which reads the shared
+`isVarkaNode`, 5 succeeded with its two sanitizer tests canceled as before. The benchmark dry run
+(`-Dvarka.bench.dryRun=true`) built both sessions' tables, ran every guard with the fused count's
+among them, and timed nothing. No other suite enables the switch, so the added `isVarkaNode` case
+changes no plan
 outside `VarkaFusedCountSuite`. No generated file moved but `SKILLS.md`'s contents block, which
 the new skills section required.
 
