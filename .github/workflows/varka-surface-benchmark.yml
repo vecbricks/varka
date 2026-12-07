@@ -261,9 +261,10 @@ jobs:
         set -euo pipefail
         cp conf/log4j2.properties.template conf/log4j2.properties
         sed -i 's/rootLogger.level = info/rootLogger.level = warn/g' conf/log4j2.properties
-        # A dependency fetch that misses from the restored ~/.m2 fails the build, and a plain
-        # rerun reads the same repository; the script recognizes that signature, clears the
-        # caches it reads and runs the failing build once more (dev/varka_surface_build.sh).
+        # sbt's dependency fetch that misses from the restored ~/.m2 fails the build, and a
+        # plain rerun reads the same repository; the script recognizes that signature, clears
+        # the caches it reads and runs the failing build once more
+        # (dev/varka_surface_build.sh).
         dev/varka_surface_build.sh
 
   measure:

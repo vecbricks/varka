@@ -270,8 +270,9 @@ an idle machine and refuse a busy one.
   after another, with the table that compares them. Long. `[sbt]`
   `dev/varka_bench_surface.sh [--benchmark surface|chains|...] LABEL=SPARK_HOME:JAVA_HOME ...`
 - `dev/varka_surface_build.sh`: what the date-surface benchmark's Build job builds - the
-  assembly, the bench drivers and the engine jar - retrying once from clean when a dependency
-  fetch misses from the restored local Maven repository. `[sbt]` `dev/varka_surface_build.sh`
+  assembly, the bench drivers and the engine jar - retrying the sbt build once from clean when
+  its coursier misses an artifact in the restored local Maven repository. `[sbt]`
+  `dev/varka_surface_build.sh`
 - `dev/varka_surface_shards.py`: dispatch one sharded surface run across GitHub runners and
   dispatch again the shards that miss. `[no JVM]` needs GitHub.
   `dev/varka_surface_shards.py run --shards 8 --benchmark chains --rows 100000000`
