@@ -265,6 +265,17 @@ public final class VarkaMaskOfWordSuite {
             options);
       } catch (VarkaEmitDeclined d) {
         continue;
+      } catch (IllegalArgumentException e) {
+        // A matrix configuration can cap a chain below a coverage shape's height: chainDepth=16
+        // is one of VarkaEmitOption.TABLE's arms, and part 360c2's guarded rescale is 25 levels.
+        // The emitter states that cap as an IllegalArgumentException rather than a
+        // VarkaEmitDeclined, and the configuration has no kernel to scan; the shape is still
+        // scanned under every configuration whose cap admits it, and at the defaults by
+        // noComputedFromLong. Any other rejection is a contract violation and fails the suite.
+        if (String.valueOf(e.getMessage()).contains("chain deeper than MAX_CHAIN_DEPTH=")) {
+          continue;
+        }
+        throw e;
       }
       scanned.incrementAndGet();
       for (String site : computedFromLongs(bytes)) {
