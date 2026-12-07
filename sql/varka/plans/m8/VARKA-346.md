@@ -841,6 +841,45 @@ record does not meet row 643's done-when.
 *Left there.* The binary32 twin and the binary64 sampling are 346b3's, on the sweeps branch
 (11.1); 346c's merge, 346p1, 346m and the measurement are still open.
 
+### 346p1 built: the proof files' claims A, B and D (7 December 2026)
+
+Built on `varka-346p1-proof` from master `4c2d0957671`. `fp_round.smt2` gains claim A, the
+cast's conversion `bits(t + 2^52) - bits(2^52) = t` for every integral `t` in `[-0, 2^52]`,
+wrong at `2^52 + 1`, and claim D, the stepped floor the rounding and the remainder lowerings
+build, `rint(Q)` stepped down where it passed `Q` below `2^52` and `Q` itself above, equal to
+`fp.roundToIntegral RTN` for every positive or `+0` binary64 `Q` (`-0` excluded, the lowerings
+see magnitudes) and wrong without the step; both are rendered by `fpRound()`, claim A's `C` from
+`VarkaScaleRoundingLowering.TWO_52_BITS` and claim D's from `VarkaRoundingLowering.TWO_52`.
+`fp_remainder.smt2` is new, rendered by `fpRemainder()`, and holds claim B, the float sum
+`RN32(RN64(a + b)) = RN32(a + b)` for every binary32 `a` and `b`, wrong narrowed toward zero.
+Its unsat check takes the operands in the order `|a| <= |b|` when neither is NaN, which loses
+nothing by the commutativity of addition and both roundings, a NaN operand kept explicit; the
+plan's draft form left Z3's 280 s undecided and cvc5 at 15 s, past the runner's 10 s per-check
+limit, while the ordered form cvc5 proves in about 7 s. Claim C stays 346p2's.
+`fp_remainder.smt2` joins `CVC5_IN_LINT`, and the README rows of both files and the files list
+name the new claims.
+
+**Master against the sheet.** `VarkaScaleRoundingLowering.TWO_52_BITS` was `private` on master,
+not package-private as 346c's record says; 346p1 makes it package-private, as the sheet intended,
+so the renderer reads the lowering's own constant.
+
+**Tested, 7 December 2026, on the laptop.** `VARKA_PROOFS_REGEN=true build/sbt
+'catalyst/testOnly *VarkaProofFilesSuite'` writes both files and the drift check then passes.
+`dev/varka_prove.sh --solver both fp_round.smt2`: 10 checks, Z3 5.3 s and cvc5 5.4 s, both
+hold. `dev/varka_prove.sh --solver both fp_remainder.smt2`: the Z3 pass skips the file and cvc5
+proves its 2 checks in 5.3 s; naming it for Z3 alone is refused. `dev/varka_prove.sh --lint`:
+34 files hold in about 104 s, `fp_remainder.smt2` under cvc5 in 5.4 s and `fp_half_up.smt2`
+skipped, so no file joins `NIGHTLY_ONLY`. The runner's `CVC5_ONLY` list is what skips the file
+under Z3 in the default and `--solver both` runs, so the nightly's prove step still holds.
+
+**Review round, 7 December 2026.** `/code-review high` found claim A's bound three lines short
+of the code's documented `0 <= t <= 2^52` (the endpoint is reachable and exact, so the check
+now takes `fp.leq`); claim D's `C` read from the cast's `TWO_52_BITS` rather than the rounding
+construction's `VarkaRoundingLowering.TWO_52` (now its own); and a `CVC5_IN_LINT` entry that
+left the default and `--solver both` runs failing under Z3 (a `CVC5_ONLY` list now skips it,
+and the README says so). It also asked that claim D's prose say `-0` is excluded and that the
+new renderer sit in its own section; both are done.
+
 ## 11. What is left, cut into parts (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `6dafb8bd2f6` and on the local branches
@@ -900,7 +939,7 @@ band column; the measurement.
 | 346b2 | the probes and the binary16 twin; the binary32 twin and the binary64 sampling are the sweeps branch's 346b3 (11.1) | about 350 (346b3's 243 apart) | Sonnet-class | `e6e639c4056`, re-ported, merged as #1956 (`7aebcf13cd0`) | 346b1b |
 | 346a | the floating remainder and `pmod` over `DOUBLE` and `FLOAT`: the node, `REMAINDER_BAND` | about 930 (968 on the branch); split off the query suite if it passes the cap | Sonnet-class, with 346b1a's merged pull request as its worked example (and 346b1b's, if merged) | `bb377a93cbf`, re-ported, merged as #1922 (`7381b2c272b`) | 346b1a |
 | 346c | the cast of `DOUBLE` and `FLOAT` into a decimal of 18 digits or fewer | about 820 (858 on the branch) | Sonnet-class | `9ca2d818541` and `1a7e5cd2ca6`, re-ported, merged as #1961 (`11129d1f676`), with its query in #1973 (`742943c290a`) | 346b1a, and row 350's part 350a1b |
-| 346p1 | the proof files' claims A, B and D: the `2^52` conversion, the float sum, the stepped floor (each decided here under both solvers or one) | about 150 to 250 | Sonnet-class | master; not on master (checked 5 December 2026) | 346a, 346c |
+| 346p1 | the proof files' claims A, B and D: the `2^52` conversion, the float sum, the stepped floor (each decided here under both solvers or one) | about 150 to 250 | Sonnet-class | `varka-346p1-proof` from master `4c2d0957671`; built and tested (section 10) | 346a, 346c |
 | 346p2 | claim C, the remainder's construction in SMT | about 50 to 150 | **January 2027, full strength; not a gate before then** (the owner's E1, section 12) | master; not on master (checked 5 December 2026) | 346p1 |
 | 346m | the measurement at both widths, the census's band column, the row marked | about 150, results apart | Sonnet-class | master; not on master (checked 5 December 2026) | 346b1a, 346b1b, 346b2, 346a, 346c, 346p1 (not 346p2) |
 

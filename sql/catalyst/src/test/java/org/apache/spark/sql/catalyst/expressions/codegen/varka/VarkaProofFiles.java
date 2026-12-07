@@ -109,6 +109,7 @@ final class VarkaProofFiles {
     files.put("fp_half_up.smt2", fpHalfUp());
     files.put("decimal128.smt2", decimal128());
     files.put("fp_round.smt2", fpRound());
+    files.put("fp_remainder.smt2", fpRemainder());
     files.put("int_round.smt2", intRound());
     files.put("refinement.smt2", VarkaRefinementFile.render());
     files.put("smt_print_check.smt2", smtPrintCheck());
@@ -3461,6 +3462,15 @@ final class VarkaProofFiles {
    * checked by being one. The claim is stated at binary64, the lowering's, and at binary32, the
    * same construction at {@code float}'s precision, which a test also exhausts; cvc5 admits no
    * other precision in its default mode.
+   *
+   * <p>The same file carries claims A and D of {@code VARKA-346.md} part 346p1, which rest on the
+   * same {@code 2^52} construction: the cast's conversion
+   * {@code bits(t + 2^52) - bits(2^52) = t} for every integral {@code t} in {@code [-0, 2^52)},
+   * wrong at {@code 2^52 + 1}; and the stepped floor both of 346's lowerings build,
+   * {@code rint(Q)} stepped down where it passed {@code Q} below {@code 2^52} and {@code Q}
+   * itself above, is {@code fp.roundToIntegral RTN} for every non-negative binary64 {@code Q},
+   * and wrong without the step. C is {@link VarkaScaleRoundingLowering#TWO_52_BITS}, the
+   * conversion form's own constant.
    */
   static String fpRound() {
     var out = new StringBuilder(LICENSE);
@@ -3485,6 +3495,24 @@ final class VarkaProofFiles {
         ; At binary64 C is the lowering's own constant, VarkaRoundingLowering.TWO_52, rendered
         ; from its bits; binary32's 2^23 is the format's, since no lowering runs at that width.
         ;
+        ; Two lowerings of VARKA-346 build on the same 2^52 construction (part 346p1):
+        ;
+        ; Claim A, the cast's conversion. VarkaScaleRoundingLowering.emitToLong converts an
+        ; integral 0 <= t <= 2^52 to a long by bits(t + 2^52) - bits(2^52), where the sum is
+        ; exact and the mantissa field of its double counts the units. The claim: for every
+        ; integral double t in [-0, 2^52] it is t; and it is wrong at 2^52 + 1, the first integer
+        ; past the bound, where the sum rounds and the field no longer counts t.
+        ;
+        ; Claim D, the stepped floor. The rounding lowering's floor(y) and the remainder's
+        ; floor(RN(ax / ay)) are both r = rint(Q) = (Q + 2^52) - 2^52, stepped down by one where
+        ; r > Q, and Q itself from 2^52 up. The claim: that is fp.roundToIntegral RTN Q, the
+        ; floor, for every positive or +0 Q, -0 excluded (the lowerings see magnitudes only);
+        ; and without the step it is not.
+        ;
+        ; Both claims are at binary64, the lowerings' width. Claim A's C is
+        ; VarkaScaleRoundingLowering.TWO_52_BITS, the conversion form's own constant; claim D's
+        ; is VarkaRoundingLowering.TWO_52, the rint construction's.
+        ;
         ; The logic is ALL and each check runs after a (reset), as round_to_odd.smt2 runs its
         ; own: nothing here uses java.smt2.
         """);
@@ -3496,7 +3524,88 @@ final class VarkaProofFiles {
       fpRoundCheck(out, format + ": without the sign restored it is not rint", "sat", f, 1,
           false);
     }
+    fpConv52(out);
+    fpFloor52(out);
     return out.toString();
+  }
+
+  /**
+   * Claim A of {@code VARKA-346.md} part 346p1, in {@link #fpRound}'s file: the cast's
+   * conversion {@code bits(t + 2^52) - bits(2^52)} is {@code t} for every integral double in
+   * {@code [-0, 2^52]}, and wrong at {@code 2^52 + 1}. C is
+   * {@link VarkaScaleRoundingLowering#TWO_52_BITS}, so the claim follows the constant the
+   * lowering emits.
+   */
+  private static void fpConv52(StringBuilder out) {
+    String c = bv64(VarkaScaleRoundingLowering.TWO_52_BITS);
+    out.append("\n(echo \"conv52: the form is the long of every integral t in [-0, 2^52]: ")
+        .append("expect unsat\")\n");
+    out.append("(reset)\n(set-logic ALL)\n");
+    out.append("(declare-const t (_ FloatingPoint 11 53))\n");
+    out.append("(declare-const b (_ BitVec 64))\n");
+    out.append("(define-fun C () (_ FloatingPoint 11 53) ((_ to_fp 11 53) ").append(c)
+        .append("))\n");
+    out.append("(assert (fp.isZero (fp.sub RNE t (fp.roundToIntegral RTZ t))))\n");
+    out.append("(assert (fp.leq (_ +zero 11 53) t))\n");
+    out.append("(assert (fp.leq t C))\n");
+    out.append("(assert (= ((_ to_fp 11 53) b) (fp.add RNE t C)))\n");
+    out.append("(assert (not (= (bvsub b ").append(c)
+        .append(") ((_ fp.to_ubv 64) RTZ t))))\n");
+    out.append("(check-sat)\n");
+    out.append("\n(echo \"conv52: it fails at 2^52 + 1, the first integer past the bound: ")
+        .append("expect sat\")\n");
+    out.append("(reset)\n(set-logic ALL)\n");
+    out.append("(declare-const t (_ FloatingPoint 11 53))\n");
+    out.append("(declare-const b (_ BitVec 64))\n");
+    out.append("(define-fun C () (_ FloatingPoint 11 53) ((_ to_fp 11 53) ").append(c)
+        .append("))\n");
+    out.append("(assert (= t ((_ to_fp 11 53) #x4330000000000001)))\n");
+    out.append("(assert (= ((_ to_fp 11 53) b) (fp.add RNE t C)))\n");
+    out.append("(assert (not (= (bvsub b ").append(c)
+        .append(") ((_ fp.to_ubv 64) RTZ t))))\n");
+    out.append("(check-sat)\n");
+  }
+
+  /**
+   * Claim D of {@code VARKA-346.md} part 346p1, in {@link #fpRound}'s file: the stepped floor
+   * both of 346's lowerings build is {@code fp.roundToIntegral RTN} for every positive or
+   * {@code +0} binary64 {@code Q}, {@code -0} excluded since the lowerings see magnitudes only,
+   * and wrong without the step. {@code r} is the {@code 2^52} construction's round to nearest,
+   * {@link VarkaRoundingLowering#TWO_52}'s form, which the lowerings call; the step takes it
+   * down where it passed {@code Q}, and {@code Q} itself answers from {@code 2^52} up.
+   */
+  private static void fpFloor52(StringBuilder out) {
+    String c = bv64(Double.doubleToRawLongBits(VarkaRoundingLowering.TWO_52));
+    String sort = "(_ FloatingPoint 11 53)";
+    out.append("\n(echo \"floor52: rint stepped down where it passed Q is floor, for ");
+    out.append("positive or +0 Q below 2^52, and Q itself above: expect unsat\")\n");
+    out.append("(reset)\n(set-logic ALL)\n");
+    fpFloor52Defs(out, c, sort);
+    out.append("(define-fun qf () ").append(sort)
+        .append(" (ite (fp.lt Q C) stepped Q))\n");
+    out.append("(assert (not (= qf (fp.roundToIntegral RTN Q))))\n(check-sat)\n");
+    out.append("\n(echo \"floor52: without the step it is not floor: expect sat\")\n");
+    out.append("(reset)\n(set-logic ALL)\n");
+    fpFloor52Defs(out, c, sort);
+    out.append("(define-fun qf () ").append(sort)
+        .append(" (ite (fp.lt Q C) r Q))\n");
+    out.append("(assert (not (= qf (fp.roundToIntegral RTN Q))))\n(check-sat)\n");
+  }
+
+  /**
+   * The declarations and definitions {@link #fpFloor52}'s two checks share, each check defining
+   * its own {@code qf} after them: {@code r = (Q + C) - C} is the lowerings' round to nearest,
+   * and {@code stepped} is {@code r} one down where it passed {@code Q}.
+   */
+  private static void fpFloor52Defs(StringBuilder out, String c, String sort) {
+    out.append("(declare-const Q ").append(sort).append(")\n");
+    out.append("(define-fun C () ").append(sort).append(" ((_ to_fp 11 53) ").append(c)
+        .append("))\n");
+    out.append("(define-fun r () ").append(sort)
+        .append(" (fp.sub RNE (fp.add RNE Q C) C))\n");
+    out.append("(define-fun stepped () ").append(sort)
+        .append(" (ite (fp.gt r Q) (fp.sub RNE r ((_ to_fp 11 53) RNE 1.0)) r))\n");
+    out.append("(assert (fp.isPositive Q))\n");
   }
 
   /**
@@ -3520,6 +3629,80 @@ final class VarkaProofFiles {
     out.append("(define-fun out () ").append(sort).append(" (ite (fp.lt a C) ")
         .append(sign ? "(ite (fp.isNegative x) (fp.neg r) r)" : "r").append(" x))\n");
     out.append("(assert (not (= out (fp.roundToIntegral RNE x))))\n(check-sat)\n");
+  }
+
+  // -----------------------------------------------------------------------------------------
+  // The floating remainder's float sum (VARKA-346 part 346p1).
+  // -----------------------------------------------------------------------------------------
+
+  /**
+   * {@code fp_remainder.smt2}: claim B of {@code VARKA-346.md} part 346p1, the float sum of
+   * {@code pmod} over {@code FLOAT} (2.5). The remainder lowering widens the two float operands
+   * exactly to binary64 and adds them there; the claim is that the one narrowing of that double
+   * sum is the binary32 sum, {@code RN32(RN64(a + b)) = RN32(a + b)} for every binary32
+   * {@code a} and {@code b}, which is Figueroa's condition {@code 53 >= 2 * 24 + 2}. The unsat
+   * check takes the operands in the order {@code |a| <= |b|} when neither is NaN, which loses
+   * nothing since addition and both roundings commute in their operands; a NaN operand keeps
+   * the assumption explicit. With that order cvc5 proves it in about 7 s, under the runner's
+   * 10 s per-check limit, while Z3 does not decide it. So the file is in {@code CVC5_IN_LINT}.
+   * Its second check refutes the narrowing toward zero. Claim C, the remainder's construction,
+   * is part 346p2's (January 2027).
+   */
+  static String fpRemainder() {
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; Claim B of VARKA-346 part 346p1: the float sum of pmod over FLOAT (2.5). The
+        ; remainder lowering widens the two float operands exactly to binary64, and pmod's
+        ; "r < 0 ? (r + n) % n : r" adds the float remainder and divisor there and narrows the
+        ; sum to binary32. The claim: RN32(RN64(a + b)) = RN32(a + b) for every binary32 a and
+        ; b, which is Figueroa's condition 53 >= 2 * 24 + 2: a binary32 addition rounds once
+        ; through binary64, and Spark's float sum is that one rounding.
+        ;
+        ; The unsat check takes the operands in the order |a| <= |b| when neither is NaN, which
+        ; loses nothing: addition and both roundings commute in their operands, so a pair with
+        ; |a| > |b| is the swapped pair's case. A NaN operand satisfies the assumption
+        ; explicitly, so that check covers the NaN pairs too.
+        ;
+        ; Decided by cvc5 alone. With that order cvc5 proves it in about 7 s, under the runner's
+        ; 10 s per-check limit, while Z3 does not decide it. So dev/varka_prove.sh's
+        ; CVC5_IN_LINT names this file, and --lint runs it under cvc5.
+        ;
+        ; The second check refutes the narrowing toward zero: the double sum narrowed to
+        ; binary32 with RTZ in place of RNE is not the binary32 sum.
+        ;
+        ; Claim C, the remainder's construction, is part 346p2 of VARKA-346, January 2027 (the
+        ; owner's E1 of 28 November 2026); until then 346a's tests hold it.
+        ;
+        ; The logic is ALL and each check runs after a (reset), as fp_round.smt2 runs its own:
+        ; nothing here uses java.smt2.
+        """);
+    out.append(rendered("ALL"));
+    String sum = "(fp.add RNE ((_ to_fp 11 53) RNE a) ((_ to_fp 11 53) RNE b))";
+    fpRemainderCheck(out, "sum32: the double sum narrowed is the float sum", "unsat", sum,
+        "RNE", true);
+    fpRemainderCheck(out, "sum32: narrowed toward zero it is not the float sum", "sat", sum,
+        "RTZ", false);
+    return out.toString();
+  }
+
+  /**
+   * One check of {@link #fpRemainder}: the double sum narrowed under {@code round}, with the
+   * operands ordered by {@code |a| <= |b|} where {@code order} is set (a NaN operand kept
+   * explicit), the WLOG case split the unsat check's decision rests on.
+   */
+  private static void fpRemainderCheck(StringBuilder out, String what, String expect,
+      String sum, String round, boolean order) {
+    out.append("\n(echo \"").append(what).append(": expect ").append(expect).append("\")\n");
+    out.append("(reset)\n(set-logic ALL)\n");
+    out.append("(declare-const a (_ FloatingPoint 8 24))\n");
+    out.append("(declare-const b (_ FloatingPoint 8 24))\n");
+    out.append("(define-fun s64 () (_ FloatingPoint 11 53) ").append(sum).append(")\n");
+    if (order) {
+      out.append("(assert (or (fp.isNaN a) (fp.isNaN b) ")
+          .append("(fp.leq (fp.abs a) (fp.abs b))))\n");
+    }
+    out.append("(assert (not (= ((_ to_fp 8 24) ").append(round)
+        .append(" s64) (fp.add RNE a b))))\n(check-sat)\n");
   }
 
   /**
