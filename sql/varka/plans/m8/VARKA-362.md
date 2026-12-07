@@ -544,9 +544,9 @@ full multiply" (four predicate rows) and "DECIMAL full multiply values" (one pro
 it; the census's `*` and `try_multiply` notes name the shortcut, `dec^` already in their types
 cells. The baseline's two shortcut sections move from `Fusion.NONE` to `fusedFilter`; the queries
 suite's VARKA-598 and VARKA-601 tests read the column-sum product instead, since the shortcut no
-longer declines. The shortcut's four predicate rows and its projection measure 14 chain levels
-(14 compiles, 13 declines) and the projection 11, all within the 128-bit cap of 16, so no matrix
-skip was declared. The commands, in order:
+longer declines. The shortcut's four predicate rows measure 14 chain levels (14 compiles, 13
+declines) and its projection 11, all within the 128-bit cap of 16, so no matrix skip was
+declared. The commands, in order:
 
 1. `catalyst/Test/compile`: `[success]`.
 2. `VarkaDecimalProductFormSuite` (2 tests), `VarkaDecimalProductSuite` (6),
