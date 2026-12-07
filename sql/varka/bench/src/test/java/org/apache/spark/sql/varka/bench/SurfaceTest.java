@@ -130,9 +130,10 @@ public class SurfaceTest {
       // reads it, so a shape left behind here fails them instead of this one. Restoring it
       // is not tidiness: without it, two unrelated tests fail with an unresolved interval
       // column and a cache that is not cached.
-      // The times and doubles tables are dropped for the same reason: the residency check
-      // counts every cached partition in the session, and the driver only ever caches one table.
-      for (String view : List.of("varka_times", "varka_doubles")) {
+      // The times, doubles and unit tables are dropped for the same reason: the residency
+      // check counts every cached partition in the session, and the driver only ever caches
+      // one table.
+      for (String view : List.of("varka_times", "varka_doubles", "varka_unit")) {
         spark.catalog().uncacheTable(view);
         spark.catalog().dropTempView(view);
       }
