@@ -19,7 +19,8 @@ package org.apache.spark.sql.execution
 
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.aggregate.{AggregateMode, Complete, Partial}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaKernelWarmup,
+  VarkaShapeCache, VarkaTestWatchdog}
 import org.apache.spark.sql.execution.aggregate.BaseAggregateExec
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.LongType
@@ -29,6 +30,8 @@ import org.apache.spark.sql.types.LongType
  * [[VarkaSharedSessions]] gives the two sessions - `spark` without Varka and `varkaSpark` with
  * it - over one Arrow-cached context.
  */
+// varka-session-lint: allow the fused count is held to Spark's answers through the real planner,
+// in both modes and every fallback path, which no expression harness plans or runs
 class VarkaFusedCountSuite extends QueryTest with VarkaSharedSessions with VarkaTestWatchdog {
 
   private val key = SQLConf.VARKA_FUSED_COUNT_ENABLED.key
@@ -112,6 +115,11 @@ class VarkaFusedCountSuite extends QueryTest with VarkaSharedSessions with Varka
   /** The mode of the count node in `plan`. */
   private def mode(plan: SparkPlan): AggregateMode =
     collectFirst(plan) { case c: VarkaFilterCountExec => c.mode }.get
+
+  /** The messages of `t` and its causes, joined, so an error class a query raises is found. */
+  private def causes(t: Throwable): String =
+    Iterator.iterate(t)(_.getCause).takeWhile(_ != null)
+      .flatMap(e => Option(e.getMessage)).mkString(" | ")
 
   test("with the switch off, a counted fused filter is a partial aggregate over an empty " +
       "projection over the row filter node") {
@@ -241,5 +249,155 @@ class VarkaFusedCountSuite extends QueryTest with VarkaSharedSessions with Varka
   test("in one partition, what does not match plans as today") {
     cacheOne(1024)
     UNMATCHED.foreach(query => counted(query, expectNode = false))
+  }
+
+  test("the fused count answers as Spark does, in both ANSI modes, with nulls and without") {
+    cacheBoth(1024, parts = 4)
+    // `d` has nulls and `i` has none, so both the no-nulls and the nulls path are counted.
+    val queries = Seq(Q, s"SELECT count(*) FROM varka_dates_big WHERE i < 600")
+    for (ansi <- Seq(true, false)) {
+      withAnsi(ansi) {
+        queries.foreach { query =>
+          val plan = counted(query, expectNode = true)
+          assert(metric(plan, "numVarkaBatches") > 0, plan.treeString)
+          assert(metric(plan, "numCountedRows") === spark.sql(query).head().getLong(0),
+            plan.treeString)
+        }
+      }
+    }
+  }
+
+  test("nothing selected and everything selected") {
+    cacheBoth(1024, parts = 4)
+    val none = "SELECT count(*) FROM varka_dates_big WHERE d < DATE'1900-01-01'"
+    val all = "SELECT count(*) FROM varka_dates_big WHERE d > DATE'1900-01-01'"
+    val nonePlan = counted(none, expectNode = true)
+    assert(spark.sql(none).head().getLong(0) === 0L)
+    assert(metric(nonePlan, "numCountedRows") === 0L, nonePlan.treeString)
+    val allPlan = counted(all, expectNode = true)
+    assert(metric(allPlan, "numCountedRows") === spark.sql(all).head().getLong(0),
+      allPlan.treeString)
+  }
+
+  test("an empty partition gives its row, as the partial aggregate does") {
+    // Five rows over eight partitions leaves at least three empty; each still emits its row.
+    cacheBoth(5, parts = 8)
+    val plan = counted(Q, expectNode = true)
+    assert(partitions === 8, plan.treeString)
+    assert(metric(plan, "numOutputRows") === partitions, plan.treeString)
+    assert(spark.sql(Q).head().getLong(0) === 4L, plan.treeString)
+  }
+
+  test("a HAVING, count(1) and arithmetic over the count keep the node, above a shuffle") {
+    cacheBoth(1024, parts = 4)
+    val queries = Seq(
+      Q + " HAVING c > 0",
+      s"SELECT count(1) FROM varka_dates_big WHERE $P",
+      s"SELECT 4 * count(*) / 1024 FROM varka_dates_big WHERE $P")
+    queries.foreach(query => counted(query, expectNode = true))
+  }
+
+  test("what does not match plans as today, above a shuffle") {
+    cacheBoth(1024, parts = 4)
+    UNMATCHED.foreach(query => counted(query, expectNode = false))
+    // No plan is asserted for this one: whichever conjunct the rule fuses, the answer is the
+    // row engine's, and the test holds that alone here.
+    val andPow = s"SELECT count(*) FROM varka_dates_big WHERE $P AND pow(i, 2.0D) > 5.0D"
+    withFusedCount {
+      checkAnswer(varkaSpark.sql(andPow), spark.sql(andPow).collect().toSeq)
+    }
+  }
+
+  test("adaptive execution on and off") {
+    cacheBoth(1024, parts = 4)
+    for (aqe <- Seq("true", "false")) {
+      withBothConf(SQLConf.ADAPTIVE_EXECUTION_ENABLED.key, aqe) {
+        counted(Q, expectNode = true)
+      }
+    }
+  }
+
+  test("EXPLAIN names the node, its condition and its fused conjuncts") {
+    cacheBoth(1024, parts = 4)
+    val text = withFusedCount {
+      varkaSpark.sql("EXPLAIN FORMATTED " + Q).head().getString(0)
+    }
+    assert(text.contains("VarkaFilterCount"), text)
+    assert(text.contains("Condition :"), text)
+    assert(text.contains("Varka"), text)
+  }
+
+  test("a declined batch and a failed kernel are counted by the row path, and counted") {
+    cacheBoth(1024, parts = 4)
+    VarkaColumnarToRowExec.setDeclineKernelForTesting(true)
+    try {
+      val declined = counted(Q, expectNode = true)
+      assert(metric(declined, "numFallbackBatchesDeclined") > 0, declined.treeString)
+      assert(metric(declined, "numVarkaBatches") === 0L, declined.treeString)
+    } finally {
+      VarkaColumnarToRowExec.setDeclineKernelForTesting(false)
+    }
+    VarkaColumnarToRowExec.setFailKernelForTesting(true)
+    try {
+      val failed = counted(Q, expectNode = true)
+      assert(metric(failed, "numFallbackBatchesKernel") > 0, failed.treeString)
+      assert(metric(failed, "numVarkaBatches") === 0L, failed.treeString)
+    } finally {
+      VarkaColumnarToRowExec.setFailKernelForTesting(false)
+    }
+  }
+
+  test("while the kernel warms, the row path counts") {
+    cacheBoth(1024, parts = 4)
+    // The shape key holds the literals' count, not their values, so a shape another suite
+    // warmed is not "new"; start from an empty cache so this query's kernel is really new.
+    VarkaShapeCache.invalidateAll()
+    val query = "SELECT count(*) FROM varka_dates_big WHERE d < DATE'2020-03-17'"
+    varkaSpark.conf.set(SQLConf.VARKA_WARMUP_ENABLED.key, "true")
+    try {
+      val plan = counted(query, expectNode = true)
+      // Every batch went to the kernel or waited on its warm-up; none took another fallback.
+      assert(metric(plan, "numInputBatches") > 0, plan.treeString)
+      assert(metric(plan, "numWarmupBatches") + metric(plan, "numVarkaBatches")
+        === metric(plan, "numInputBatches"), plan.treeString)
+    } finally {
+      try {
+        VarkaKernelWarmup.awaitIdle(150000)
+      } finally {
+        varkaSpark.conf.set(SQLConf.VARKA_WARMUP_ENABLED.key, "false")
+      }
+    }
+  }
+
+  test("a value outside the kernel's range is counted by the row path, and an overflow " +
+      "raises as Spark's") {
+    // Day 3000000 is outside the `year` lowering's domain and the third `i` overflows when
+    // incremented, so one predicate takes the per-row count and the other raises.
+    val view = "SELECT date_from_unix_date(v) AS d, i FROM VALUES " +
+      "(18700, 1), (3000000, 2), (18701, 2147483647) AS t(v, i)"
+    Seq(spark, varkaSpark).foreach { session =>
+      session.sql(view).createOrReplaceTempView("varka_count_edge")
+      session.catalog.cacheTable("varka_count_edge")
+    }
+    val yearQuery = "SELECT count(*) FROM varka_count_edge WHERE year(d) = 2021"
+    val overflowQuery = "SELECT count(*) FROM varka_count_edge WHERE i + 1 > 0"
+    for (ansi <- Seq(true, false)) {
+      withAnsi(ansi) {
+        counted(yearQuery, expectNode = true)
+        assert(spark.sql(yearQuery).head().getLong(0) === 2L)
+      }
+    }
+    withAnsi(true) {
+      withFusedCount {
+        Seq(spark, varkaSpark).foreach { session =>
+          val thrown = intercept[Exception](session.sql(overflowQuery).collect())
+          assert(causes(thrown).contains("ARITHMETIC_OVERFLOW"), causes(thrown))
+        }
+      }
+    }
+    withAnsi(false) {
+      counted(overflowQuery, expectNode = fusedToday(overflowQuery))
+      assert(spark.sql(overflowQuery).head().getLong(0) === 2L)
+    }
   }
 }

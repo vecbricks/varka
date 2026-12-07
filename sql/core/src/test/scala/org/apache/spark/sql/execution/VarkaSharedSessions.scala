@@ -402,12 +402,13 @@ trait VarkaSharedSessions extends SharedSparkSession with AdaptiveSparkPlanHelpe
     session.catalog.cacheTable("varka_dates_big")
   }
 
-  /** Whether a node is one of the four Varka exec nodes (projections, VARKA-6, and filters,
-   * VARKA-21). The assertions below go through this so a suite written against one node
-   * kind keeps working as the rule learns new rewrites. */
+  /** Whether a node is one of the five Varka exec nodes (projections, VARKA-6, filters,
+   * VARKA-21, and the fused count, VARKA-651). The assertions below go through this so a suite
+   * written against one node kind keeps working as the rule learns new rewrites. */
   protected def isVarkaNode(plan: SparkPlan): Boolean = plan match {
     case _: VarkaColumnarToRowExec | _: VarkaProjectExec
-        | _: VarkaFilterExec | _: VarkaFilterColumnarToRowExec => true
+        | _: VarkaFilterExec | _: VarkaFilterColumnarToRowExec
+        | _: VarkaFilterCountExec => true
     case _ => false
   }
 
