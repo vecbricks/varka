@@ -1828,7 +1828,9 @@ public sealed interface VarkaVectorIR
   /**
    * Word {@code word} of the product of two 128-bit values held as lane pairs, {@code x} as
    * {@code (xLo, xHi)} and {@code y} as {@code (yLo, yHi)}, each {@code v = hi * 2^64 + lo}
-   * with {@code hi} signed and {@code lo} read unsigned (`VARKA-362.md` 2.2). {@code words} is
+   * with {@code hi} signed and {@code lo} read unsigned under {@link Sign#TWOS}
+   * ({@code VARKA-362.md} 2.2), or both words unsigned under {@link Sign#UNSIGNED} (see
+   * {@code sign} below). {@code words} is
    * the product's width in words: 2 is form N, the product modulo {@code 2^128}, which is the
    * product itself where it fits 128 bits, as the compiler's shortcut guarantees; word 0 is its
    * low 64 bits and word 1 its high 64 bits, signed. 4 is form C, the exact 256-bit column sum

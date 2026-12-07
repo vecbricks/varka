@@ -50,8 +50,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
  * {@code 2^32 - 1} in each limb), the decimal bounds {@code +-(10^38 - 1)}, the pattern extremes
  * {@code -2^127} and {@code 2^127 - 1}, and the row's named draws {@code (2^64 - 1) * (2^34 - 1)}
  * and {@code 2^112 * 2^112}. One test emits the node's kernel over null columns, for the null
- * rule. The unsigned form, which part 363b2 builds over magnitudes, has one test of its own: its
- * four words against the {@code BigInteger} product of the operands read unsigned.
+ * rule. The unsigned form, which part 363b2 builds over magnitudes, has two tests of its own: its
+ * four words against the {@code BigInteger} product of the operands read unsigned, and its
+ * canonical text's {@code :u} round trip.
  */
 @VarkaSuite
 public final class VarkaPairMulSuite {
@@ -197,6 +198,12 @@ public final class VarkaPairMulSuite {
    * lowered network, read as magnitudes. A long right's {@code y} is one unsigned 64-bit word.
    */
   private static void checkUnsigned(boolean rightLong) {
+    // The sign survives withChildren, the rebuild the lowering does over changed children.
+    PairMul base = node(4, 0, rightLong, Sign.UNSIGNED);
+    VarkaVectorIR[] kids = VarkaVectorIR.childrenOf(base);
+    kids[0] = new ColumnRef(4, LaneType.LONG);
+    assertEquals(Sign.UNSIGNED, ((PairMul) VarkaVectorIR.withChildren(base, kids)).sign(),
+        "withChildren keeps the unsigned sign");
     for (BigInteger[] xy : unsignedOperands()) {
       BigInteger x = xy[0];
       BigInteger y = rightLong ? xy[1].mod(TWO64) : xy[1];
@@ -454,6 +461,27 @@ public final class VarkaPairMulSuite {
             false, null));
       }
     }
+    // The unsigned form, at the shallowest and the deepest word, null in each column.
+    for (int word : new int[] {0, 3}) {
+      for (int nullAt = 0; nullAt < 4; nullAt++) {
+        List<VarkaVectorIR> roots = List.of(node(4, word, false, Sign.UNSIGNED));
+        int length = 24;
+        boolean[][] nulls = new boolean[4][length];
+        long[][] data = new long[4][length];
+        var random = new Random(3000 + word * 4L + nullAt);
+        for (int i = 0; i < length; i++) {
+          for (int col = 0; col < 4; col++) {
+            data[col][i] = random.nextLong();
+          }
+          nulls[nullAt][i] = i % 3 != 2;
+        }
+        var batch = new VarkaKernelChecks.LongBatch(length, nulls, data, false);
+        var e = VarkaEmitterFixtures.emit(roots, 4, 0, VarkaDecimalPairSuite.DEEP);
+        assertTrue(VarkaKernelChecks.runAndCompareLong("unsigned form C word " + word
+            + ", null in column " + nullAt, e.className(), e.bytes(), roots, 4, new long[0],
+            batch, false, null));
+      }
+    }
     // A long right: word 1, the null rule over yHi = yLo >> 63 (valid where yLo is), with the
     // null in each of the three real columns in turn.
     for (int nullAt : new int[] {0, 1, 2}) {
@@ -473,6 +501,28 @@ public final class VarkaPairMulSuite {
       assertTrue(VarkaKernelChecks.runAndCompareLong("long right, null in column "
           + nullAt, e.className(), e.bytes(), roots, 4, new long[0], batch, false, null));
     }
+    // An unsigned long right: yHi is the magnitude's own high word, valid where yLo is, and
+    // word 3 is zero but must still be null where an operand is.
+    for (int word : new int[] {0, 3}) {
+      for (int nullAt : new int[] {0, 1, 2}) {
+        List<VarkaVectorIR> roots = List.of(node(4, word, true, Sign.UNSIGNED));
+        int length = 24;
+        boolean[][] nulls = new boolean[4][length];
+        long[][] data = new long[4][length];
+        var random = new Random(5000 + word * 4L + nullAt);
+        for (int i = 0; i < length; i++) {
+          for (int col = 0; col < 4; col++) {
+            data[col][i] = random.nextLong();
+          }
+          nulls[nullAt][i] = i % 3 != 2;
+        }
+        var batch = new VarkaKernelChecks.LongBatch(length, nulls, data, false);
+        var e = VarkaEmitterFixtures.emit(roots, 4, 0, VarkaDecimalPairSuite.DEEP);
+        assertTrue(VarkaKernelChecks.runAndCompareLong("unsigned long right word " + word
+            + ", null in column " + nullAt, e.className(), e.bytes(), roots, 4, new long[0],
+            batch, false, null));
+      }
+    }
     // And the reference: one null operand word nulls the word, whichever it is, form C too.
     for (int nullAt = 0; nullAt < 4; nullAt++) {
       boolean[] isNull = new boolean[4];
@@ -481,6 +531,16 @@ public final class VarkaPairMulSuite {
           new long[0]).isEmpty(), "reference, null in column " + nullAt);
       assertTrue(VarkaReference.longValue(node(4, 3, false), new long[] {5, 7, 11, 13}, isNull,
           new long[0]).isEmpty(), "reference form C, null in column " + nullAt);
+      assertTrue(VarkaReference.longValue(node(4, 3, false, Sign.UNSIGNED),
+          new long[] {5, 7, 11, 13}, isNull, new long[0]).isEmpty(),
+          "reference unsigned form C, null in column " + nullAt);
+    }
+    for (int nullAt : new int[] {0, 1, 2}) {
+      boolean[] isNull = new boolean[4];
+      isNull[nullAt] = true;
+      assertTrue(VarkaReference.longValue(node(4, 3, true, Sign.UNSIGNED),
+          new long[] {5, 7, 11, 13}, isNull, new long[0]).isEmpty(),
+          "reference unsigned long right, null in column " + nullAt);
     }
   }
 
