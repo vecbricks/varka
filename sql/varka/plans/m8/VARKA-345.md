@@ -1624,8 +1624,8 @@ C2's 512-bit code of the ports is compiled on this laptop alone. `dev/varka_matr
 included. This is 345e's command 2 on the one host that makes it.
 
 **The fused-multiply-add count (the lead, 7 December 2026).** The same suite with `hsdis` on the
-library path — `dev/varka_matrix.sh --defaults --suites VarkaMathPortSuite --no-sanitizer --out
-target/port-asm --jvm-arg -XX:+UnlockDiagnosticVMOptions --jvm-arg -XX:+PrintAssembly` — exits 0
+library path  -  `dev/varka_matrix.sh --defaults --suites VarkaMathPortSuite --no-sanitizer --out
+target/port-asm --jvm-arg -XX:+UnlockDiagnosticVMOptions --jvm-arg -XX:+PrintAssembly`  -  exits 0
 and dumps **2,089 C2 compiles**, 93 of them dense loops. Counted over the whole dump: **954
 `vmulpd`, 799 `vsubpd`, 606 `vaddpd`, 96 `vdivpd`, and 0 `vfmadd`, 0 `vfmsub`, 0 `vfnmadd`**. The
 port's polynomials really are in the dump and C2 contracted none of them into a fused
