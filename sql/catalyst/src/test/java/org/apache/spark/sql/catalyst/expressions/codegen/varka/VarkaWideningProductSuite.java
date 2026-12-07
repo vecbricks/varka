@@ -394,10 +394,14 @@ public final class VarkaWideningProductSuite {
     withPrecisionLoss(true, () -> assertEquals("a decimal product of 39 digits, capped at 38 "
         + "with its scale cut, is row 363's",
         decline("a * b = a * b", DataTypes.LongType, new DecimalType(18, 10), DEEP)));
-    // An operand that is a pair is row 362's, as it is before this part.
-    assertEquals("a decimal product over an operand wider than 18 digits is rows 362 and 363's",
-        decline("a * b = a * b", new DecimalType(20, 2), new DecimalType(17, 2), DEEP));
-    assertEquals("a decimal product of 41 digits, capped at 38, is rows 362 and 363's",
+    // A product over an operand past 18 digits whose operands' digits sum to 38 or fewer is the
+    // shortcut's (VARKA-362), so it is a value now: its two words under the pair's store.
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> checkStored("a * b", new DecimalType(20, 2), new DecimalType(17, 2),
+          DEEP));
+    }
+    assertEquals("a decimal product of 41 digits, capped at 38 with its scale kept, is row 362's "
+        + "column sum",
         decline("a * b = a * b", new DecimalType(20, 2), new DecimalType(20, 2), DEEP));
     // VarkaDecimalCompiler.TWO_LANE_WIDE_REASON, a constant of a class this package cannot see.
     String twoLane = "a decimal rescale, checked sum or product past 18 digits, on an x86 host "

@@ -141,10 +141,13 @@ import org.apache.spark.sql.internal.SQLConf;
  * (VARKA-362), each with no nulls and with one row in ten null: {@code x20 * y17s2}, a
  * {@code DECIMAL(38, 4)} that always fits 128 bits, {@code w20 * l}, a {@code DECIMAL(38, 2)} of
  * a lane pair times a {@code BIGINT}, and {@code x38s2 * w38s2}, a {@code DECIMAL(38, 4)} of two
- * full-width types, as projections, and {@code x20 * y17s2 < z20} as a filter. The last two
- * products' types allow more than 38 digits, so Spark checks them against {@code 10^38}; their
- * columns' integer parts keep every value inside the type, since an overflow would raise under
- * ANSI. Their columns ({@link #PRODUCT_COLUMNS}) come after {@code l16}.
+ * full-width types, as projections, and {@code x20 * y17s2 < z20} as a filter. The shortcut
+ * product, whose operands' digits sum to 38 or fewer, and its filter fuse whole where the session
+ * takes a 64-bit kernel's masks; the two checked products run on the row path until part 362b.
+ * The last two products' types allow more than 38 digits, so Spark checks them against
+ * {@code 10^38}; their columns' integer parts keep every value inside the type, since an
+ * overflow would raise under ANSI. Their columns ({@link #PRODUCT_COLUMNS}) come after
+ * {@code l16}.
  *
  * <p>Six more time the shapes whose scale Spark cuts past 38 digits (VARKA-363), as projections
  * at both null densities: {@code x19s8 * y19s8}, a {@code DECIMAL(39, 16)} capped to
@@ -774,7 +777,7 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
       addCasts(out, d, fusedFilter, fusesLongCasts);
     }
     for (Density d : Density.values()) {
-      addFullProducts(out, d);
+      addFullProducts(out, d, fusedFilter);
     }
     for (Density d : Density.values()) {
       addCutScales(out, d);
@@ -912,13 +915,13 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
   }
 
   /**
-   * Adds row 362's sections at density {@code d}: the three products past a long whose scale
-   * Spark keeps, then the shortcut's filter. The products over an operand that is itself a
-   * 128-bit pair are row 362's, so every section is {@code NONE}: of the filter only the null
-   * tests Spark infers would fuse, and such a
-   * filter stays whole on the row path (VARKA-598).
+   * Adds row 362's sections at density {@code d}: the four products past a long whose scale
+   * Spark keeps. The shortcut product, whose operands' digits sum to 38 or fewer, and its filter
+   * fuse whole, {@code fusedFilter} (VARKA-362); the two products over an operand that is itself
+   * a 128-bit pair are {@code NONE}, their column sum part 362b's: of their filter only the null
+   * tests Spark infers would fuse, and such a filter stays whole on the row path (VARKA-598).
    */
-  private static void addFullProducts(List<Section> out, Density d) {
+  private static void addFullProducts(List<Section> out, Density d, Fusion fusedFilter) {
     String x20 = d.column("x20");
     String z20 = d.column("z20");
     String y17s2 = d.column("y17s2");
@@ -929,14 +932,14 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     String tail = ", " + d.words();
     String value = " AS a FROM varka_decimal";
     out.add(new Section("DECIMAL(20, 2) x * y as a value, y a DECIMAL(17, 2)" + tail,
-        "SELECT " + x20 + " * " + y17s2 + value, Fusion.NONE));
+        "SELECT " + x20 + " * " + y17s2 + value, fusedFilter));
     out.add(new Section("DECIMAL(20, 2) w * l as a value, l a BIGINT" + tail,
         "SELECT " + w20 + " * " + l + value, Fusion.NONE));
     out.add(new Section("DECIMAL(38, 2) x * w as a value" + tail,
         "SELECT " + x38s2 + " * " + w38s2 + value, Fusion.NONE));
     out.add(new Section("DECIMAL(20, 2) x * y < z filter, y a DECIMAL(17, 2)" + tail,
         "SELECT " + x20 + " FROM varka_decimal WHERE " + x20 + " * " + y17s2 + " < " + z20,
-        Fusion.NONE));
+        fusedFilter));
   }
 
   /**
