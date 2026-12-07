@@ -1027,7 +1027,7 @@ form does not, which 11.3 decision 5 reads.
 
 | branch | tip, date | holds | verdict |
 |---|---|---|---|
-| `varka-347d-decimal-int-lane-r` | `dc86eb421c9`, 22 November | ten commits on master `6f6c9dbd171` (21 November): parts 347a, 347b, 347c and 347d of 10.4 to 10.7, rebased, and `dc86eb421c9`, which makes two `emitMaskOfWord` calls compile on master's signature (it takes the lane since #1568) and adds one test | **every code part starts from it**, by cherry-picks onto master; 347a, 347b and 347c merged (#1863, #1896, #1924), while 347d's `decimalIntLane` is not on master, so the branch is the build to revive |
+| `varka-347d-decimal-int-lane-r` | `dc86eb421c9`, 22 November | ten commits on master `6f6c9dbd171` (21 November): parts 347a, 347b, 347c and 347d of 10.4 to 10.7, rebased, and `dc86eb421c9`, which makes two `emitMaskOfWord` calls compile on master's signature (it takes the lane since #1568) and adds one test | **every code part starts from it**, by cherry-picks onto master; all four parts merged (#1863, #1896, #1924, #1959), so the branch's code is on master |
 | `varka-347-decimal-load` | `a2b02245d56`, 20 November | 347a before the rebase | superseded |
 | `varka-347b-decimal-int` | `22320a61cab`, 20 November | 347b before the rebase | superseded |
 | `varka-347c-decimal-bench` | `04408407f8f`, 20 November | 347c before the rebase | superseded |
@@ -1070,13 +1070,13 @@ settles it.
 | 347a | the load's other forms: `decimalLoad` (`COMPRESS`, `SELECT_FROM`) and `decimalCheckShuffleFree` | about 615 | Sonnet-class | master, five picks and one line, merged as #1863 (`dcce8454814`) | nothing |
 | 347b | the int arm at the IR level, precision up to 9 | about 400 | Sonnet-class | master after 347a, one pick and one line, merged as #1896 (`b9517f0dba7`) | 347a |
 | 347c | `VarkaDecimalLoadBenchmark` and `VarkaDecimalLoadEndToEndSuite` | about 625 | Sonnet-class | master after 347b, two picks, merged as #1924 (`55a9c2f6952`) | 347b |
-| 347d | the `decimalIntLane` flag: the kernel plan moves literal-free decimal conditions to the int lane | about 385 | Sonnet-class | master after 347c, one pick and one test; not on master (checked 5 December 2026) | 347c |
+| 347d | the `decimalIntLane` flag: the kernel plan moves literal-free decimal conditions to the int lane | about 385 | Sonnet-class | master after 347c, one pick and one test, merged as #1959 (`ad91f706820`) | 347c |
 | 347m | the measurement on the EPYC 7763, the verdict by 11.8's rule, the predictions scored, the row's record | about 200, results files apart | Sonnet-class; the lead dispatches | master after 347d; not on master (checked 5 December 2026) | 347d |
 | 347f | only if 347m's verdict names a default other than `REARRANGE`: the default flips | about 40, generated files apart | Sonnet-class | master after 347m; not on master (checked 5 December 2026) | 347m |
 
 **No part is full strength**, and none is deferred by the owner's decision E1 of 28 November
 2026: every part but 347f is built code on a branch, its hunks picked onto master as each lands:
-347a, 347b and 347c merged, 347d not yet, and the verdict of 347m is a rule a script computes
+347a, 347b, 347c and 347d merged, and the verdict of 347m is a rule a script computes
 (11.8). No part adds an IR node, a proof or a bounded lowering: the
 load forms are exact over every slot, and their check is the step 3 check, whose digit compare
 `proofs/decimal_slot.smt2` already proves (10.3, the second review's finding 2).
