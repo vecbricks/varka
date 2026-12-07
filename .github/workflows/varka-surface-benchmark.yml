@@ -261,15 +261,11 @@ jobs:
         set -euo pipefail
         cp conf/log4j2.properties.template conf/log4j2.properties
         sed -i 's/rootLogger.level = info/rootLogger.level = warn/g' conf/log4j2.properties
-        # The assembly, so this checkout's own bin/spark-submit runs it as a distribution.
-        ./build/sbt -Pscala-2.13 -Phive -Phive-thriftserver package
-        # The driver, compiled against the *released* Spark at provided scope, and the
-        # engine jar. The latter is not optional and its absence is silent: a distribution
-        # with Varka on and no engine jar falls back on every batch with a
-        # ClassNotFoundException in the log and measures the row engine under the kernel's
-        # name (ISSUES.md, "The engine jar is not in the distribution").
-        ./build/mvn -f sql/varka/bench/pom.xml -q -DskipTests package
-        ./build/mvn -f sql/varka/engine/pom.xml -q -DskipTests package
+        # sbt's dependency fetch that misses from the restored ~/.m2 fails the build, and a
+        # plain rerun reads the same repository; the script recognizes that signature, clears
+        # the caches it reads and runs the failing build once more
+        # (dev/varka_surface_build.sh).
+        dev/varka_surface_build.sh
 
   measure:
     # Named for the inputs, never for a CPU: the name is fixed before any job runs, so
