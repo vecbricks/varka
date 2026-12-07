@@ -1615,9 +1615,28 @@ log prints the split, not the per-suite count. It printed Zulu JDK 25.0.5+1.2 (z
 x64. Arm: width-audit run https://github.com/vecbricks/varka/actions/runs/47431487393 of
 4 December 2026, on `a14a944eed0`, green; its "Check the math library binding" step's tail reads
 `VarkaMathBindingSuite:` with the three test names and `Passed: Total 3, Failed 0, Errors 0,
-Passed 3`. It printed Zulu JDK 25.0.5+1.2 (zulu25.38.201) on arm64. The two lines 11.8 owes (the
-512-bit `VarkaMathPortSuite` run and the fused-multiply-add count) are still the lead's and are
-not part of 345f.
+Passed 3`. It printed Zulu JDK 25.0.5+1.2 (zulu25.38.201) on arm64. The two lines 11.8 owes are written below (the lead, 7 December 2026).
+
+**The 512-bit `VarkaMathPortSuite` run (the lead, 7 December 2026).** The runners are AVX2, so
+C2's 512-bit code of the ports is compiled on this laptop alone. `dev/varka_matrix.sh --defaults
+--suites VarkaMathPortSuite --jvm-arg -XX:MaxVectorSize=64` at master `065606408df` exits 0 in
+40 s: **13 tests, 0 failed**, which is every test in the suite, the ports' differential
+included. This is 345e's command 2 on the one host that makes it.
+
+**The fused-multiply-add count (the lead, 7 December 2026).** The same suite with `hsdis` on the
+library path — `dev/varka_matrix.sh --defaults --suites VarkaMathPortSuite --no-sanitizer --out
+target/port-asm --jvm-arg -XX:+UnlockDiagnosticVMOptions --jvm-arg -XX:+PrintAssembly` — exits 0
+and dumps **2,089 C2 compiles**, 93 of them dense loops. Counted over the whole dump: **954
+`vmulpd`, 799 `vsubpd`, 606 `vaddpd`, 96 `vdivpd`, and 0 `vfmadd`, 0 `vfmsub`, 0 `vfnmadd`**. The
+port's polynomials really are in the dump and C2 contracted none of them into a fused
+multiply-add.
+
+The plan also asks that the loop hold **no `call`**. This dump does not settle that half: the
+dense loops it shows carry `callq` for their scaffolds' runtime stubs (method entry barriers,
+exception paths), and the port's own emitted method is not named in it by any symbol this
+reading could point at. The `call` half is therefore **not written as a zero**; it stays
+unmeasured, and a later reading that names the port's method settles it. A nonzero FMA count,
+which would have reopened the row, did not occur.
 
 ### 11.9 What in this plan and in the row's note is stale against the tree
 
