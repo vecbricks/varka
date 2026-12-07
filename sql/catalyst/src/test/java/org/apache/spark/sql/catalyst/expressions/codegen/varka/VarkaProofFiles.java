@@ -3500,16 +3500,18 @@ final class VarkaProofFiles {
         ; Claim A, the cast's conversion. VarkaScaleRoundingLowering.emitToLong converts an
         ; integral 0 <= t <= 2^52 to a long by bits(t + 2^52) - bits(2^52), where the sum is
         ; exact and the mantissa field of its double counts the units. The claim: for every
-        ; integral double t in [-0, 2^52) it is t; and it is wrong at 2^52 + 1, the first integer
+        ; integral double t in [-0, 2^52] it is t; and it is wrong at 2^52 + 1, the first integer
         ; past the bound, where the sum rounds and the field no longer counts t.
         ;
         ; Claim D, the stepped floor. The rounding lowering's floor(y) and the remainder's
         ; floor(RN(ax / ay)) are both r = rint(Q) = (Q + 2^52) - 2^52, stepped down by one where
         ; r > Q, and Q itself from 2^52 up. The claim: that is fp.roundToIntegral RTN Q, the
-        ; floor, for every non-negative Q, NaN excluded; and without the step it is not.
+        ; floor, for every positive or +0 Q, -0 excluded (the lowerings see magnitudes only);
+        ; and without the step it is not.
         ;
-        ; Both claims are at binary64, the lowerings' width, with C = 2^52 rendered from
-        ; VarkaScaleRoundingLowering.TWO_52_BITS, the conversion form's own constant.
+        ; Both claims are at binary64, the lowerings' width. Claim A's C is
+        ; VarkaScaleRoundingLowering.TWO_52_BITS, the conversion form's own constant; claim D's
+        ; is VarkaRoundingLowering.TWO_52, the rint construction's.
         ;
         ; The logic is ALL and each check runs after a (reset), as round_to_odd.smt2 runs its
         ; own: nothing here uses java.smt2.
@@ -3530,13 +3532,13 @@ final class VarkaProofFiles {
   /**
    * Claim A of {@code VARKA-346.md} part 346p1, in {@link #fpRound}'s file: the cast's
    * conversion {@code bits(t + 2^52) - bits(2^52)} is {@code t} for every integral double in
-   * {@code [-0, 2^52)}, and wrong at {@code 2^52 + 1}. C is
+   * {@code [-0, 2^52]}, and wrong at {@code 2^52 + 1}. C is
    * {@link VarkaScaleRoundingLowering#TWO_52_BITS}, so the claim follows the constant the
    * lowering emits.
    */
   private static void fpConv52(StringBuilder out) {
     String c = bv64(VarkaScaleRoundingLowering.TWO_52_BITS);
-    out.append("\n(echo \"conv52: the form is the long of every integral t in [-0, 2^52): ")
+    out.append("\n(echo \"conv52: the form is the long of every integral t in [-0, 2^52]: ")
         .append("expect unsat\")\n");
     out.append("(reset)\n(set-logic ALL)\n");
     out.append("(declare-const t (_ FloatingPoint 11 53))\n");
@@ -3545,7 +3547,7 @@ final class VarkaProofFiles {
         .append("))\n");
     out.append("(assert (fp.isZero (fp.sub RNE t (fp.roundToIntegral RTZ t))))\n");
     out.append("(assert (fp.leq (_ +zero 11 53) t))\n");
-    out.append("(assert (fp.lt t C))\n");
+    out.append("(assert (fp.leq t C))\n");
     out.append("(assert (= ((_ to_fp 11 53) b) (fp.add RNE t C)))\n");
     out.append("(assert (not (= (bvsub b ").append(c)
         .append(") ((_ fp.to_ubv 64) RTZ t))))\n");
@@ -3566,16 +3568,17 @@ final class VarkaProofFiles {
 
   /**
    * Claim D of {@code VARKA-346.md} part 346p1, in {@link #fpRound}'s file: the stepped floor
-   * both of 346's lowerings build is {@code fp.roundToIntegral RTN} for every non-negative
-   * binary64 {@code Q}, and wrong without the step. {@code r} is the {@code 2^52} construction's
-   * round to nearest, which the lowerings call; the step takes it down where it passed
-   * {@code Q}, and {@code Q} itself answers from {@code 2^52} up.
+   * both of 346's lowerings build is {@code fp.roundToIntegral RTN} for every positive or
+   * {@code +0} binary64 {@code Q}, {@code -0} excluded since the lowerings see magnitudes only,
+   * and wrong without the step. {@code r} is the {@code 2^52} construction's round to nearest,
+   * {@link VarkaRoundingLowering#TWO_52}'s form, which the lowerings call; the step takes it
+   * down where it passed {@code Q}, and {@code Q} itself answers from {@code 2^52} up.
    */
   private static void fpFloor52(StringBuilder out) {
-    String c = bv64(VarkaScaleRoundingLowering.TWO_52_BITS);
+    String c = bv64(Double.doubleToRawLongBits(VarkaRoundingLowering.TWO_52));
     String sort = "(_ FloatingPoint 11 53)";
     out.append("\n(echo \"floor52: rint stepped down where it passed Q is floor, for ");
-    out.append("0 <= Q < 2^52, and Q itself above: expect unsat\")\n");
+    out.append("positive or +0 Q below 2^52, and Q itself above: expect unsat\")\n");
     out.append("(reset)\n(set-logic ALL)\n");
     fpFloor52Defs(out, c, sort);
     out.append("(define-fun qf () ").append(sort)
@@ -3603,8 +3606,34 @@ final class VarkaProofFiles {
     out.append("(define-fun stepped () ").append(sort)
         .append(" (ite (fp.gt r Q) (fp.sub RNE r ((_ to_fp 11 53) RNE 1.0)) r))\n");
     out.append("(assert (fp.isPositive Q))\n");
-    out.append("(assert (not (fp.isNaN Q)))\n");
   }
+
+  /**
+   * One check of {@link #fpRound}: the claim negated, at exponent and significand widths
+   * {@code f}, with C = 2^(p - lower) and the sign restored or not. At binary64 C is
+   * {@code VarkaRoundingLowering.TWO_52} (halved for a binade lower), read as its bits.
+   */
+  private static void fpRoundCheck(StringBuilder out, String what, String expect, int[] f,
+      int lower, boolean sign) {
+    String sort = "(_ FloatingPoint " + f[0] + " " + f[1] + ")";
+    out.append("\n(echo \"").append(what).append(": expect ").append(expect).append("\")\n");
+    out.append("(reset)\n(set-logic ALL)\n");
+    out.append("(declare-const x ").append(sort).append(")\n");
+    String c = f[1] == 53
+        ? bv64(Double.doubleToRawLongBits(VarkaRoundingLowering.TWO_52 / (1 << (lower - 1))))
+        : "RNE " + BigInteger.TWO.pow(f[1] - lower) + ".0";
+    out.append("(define-fun C () ").append(sort).append(" ((_ to_fp ").append(f[0]).append(' ')
+        .append(f[1]).append(") ").append(c).append("))\n");
+    out.append("(define-fun a () ").append(sort).append(" (fp.abs x))\n");
+    out.append("(define-fun r () ").append(sort).append(" (fp.sub RNE (fp.add RNE a C) C))\n");
+    out.append("(define-fun out () ").append(sort).append(" (ite (fp.lt a C) ")
+        .append(sign ? "(ite (fp.isNegative x) (fp.neg r) r)" : "r").append(" x))\n");
+    out.append("(assert (not (= out (fp.roundToIntegral RNE x))))\n(check-sat)\n");
+  }
+
+  // -----------------------------------------------------------------------------------------
+  // The floating remainder's float sum (VARKA-346 part 346p1).
+  // -----------------------------------------------------------------------------------------
 
   /**
    * {@code fp_remainder.smt2}: claim B of {@code VARKA-346.md} part 346p1, the float sum of
@@ -3674,29 +3703,6 @@ final class VarkaProofFiles {
     }
     out.append("(assert (not (= ((_ to_fp 8 24) ").append(round)
         .append(" s64) (fp.add RNE a b))))\n(check-sat)\n");
-  }
-
-  /**
-   * One check of {@link #fpRound}: the claim negated, at exponent and significand widths
-   * {@code f}, with C = 2^(p - lower) and the sign restored or not. At binary64 C is
-   * {@code VarkaRoundingLowering.TWO_52} (halved for a binade lower), read as its bits.
-   */
-  private static void fpRoundCheck(StringBuilder out, String what, String expect, int[] f,
-      int lower, boolean sign) {
-    String sort = "(_ FloatingPoint " + f[0] + " " + f[1] + ")";
-    out.append("\n(echo \"").append(what).append(": expect ").append(expect).append("\")\n");
-    out.append("(reset)\n(set-logic ALL)\n");
-    out.append("(declare-const x ").append(sort).append(")\n");
-    String c = f[1] == 53
-        ? bv64(Double.doubleToRawLongBits(VarkaRoundingLowering.TWO_52 / (1 << (lower - 1))))
-        : "RNE " + BigInteger.TWO.pow(f[1] - lower) + ".0";
-    out.append("(define-fun C () ").append(sort).append(" ((_ to_fp ").append(f[0]).append(' ')
-        .append(f[1]).append(") ").append(c).append("))\n");
-    out.append("(define-fun a () ").append(sort).append(" (fp.abs x))\n");
-    out.append("(define-fun r () ").append(sort).append(" (fp.sub RNE (fp.add RNE a C) C))\n");
-    out.append("(define-fun out () ").append(sort).append(" (ite (fp.lt a C) ")
-        .append(sign ? "(ite (fp.isNegative x) (fp.neg r) r)" : "r").append(" x))\n");
-    out.append("(assert (not (= out (fp.roundToIntegral RNE x))))\n(check-sat)\n");
   }
 
   /**

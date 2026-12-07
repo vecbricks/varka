@@ -17,10 +17,12 @@
 #
 # The SMT proofs under sql/varka/proofs/ (VARKA-240), run by a solver with every verdict checked.
 #
-#   dev/varka_prove.sh                          # every proof under Z3
+#   dev/varka_prove.sh                          # every proof Z3 decides under Z3; a CVC5_ONLY one
+#                                               # is skipped with a line (cvc5 proves it in --lint)
 #   dev/varka_prove.sh --lint                   # as the linters' job runs them: CVC5_IN_LINT's under
 #                                               # cvc5, NIGHTLY_ONLY's skipped, every other under Z3
-#   dev/varka_prove.sh --solver both            # under Z3 and cvc5, each held to every expectation
+#   dev/varka_prove.sh --solver both            # under Z3 and cvc5, each held to every expectation;
+#                                               # a CVC5_ONLY one under cvc5 only
 #   dev/varka_prove.sh --solver cvc5 int_mulhi_divide.smt2
 #   dev/varka_prove.sh --nightly-only           # NIGHTLY_ONLY's under both (or --solver's), as
 #                                               # the nightly does
@@ -95,6 +97,12 @@ in_ci() { [ -n "${GITHUB_ACTIONS:-}" ]; }
 # (VARKA-350.md 10.4); fp_remainder.smt2, the float sum of 346's pmod, Z3 does not decide while
 # cvc5 proves both checks in about 7 s, under the per-check limit (VARKA-346.md 11.4, 346p1).
 CVC5_IN_LINT=(long_divide.smt2 decimal_divide.smt2 fp_remainder.smt2)
+# The proofs Z3 does not decide: a non-lint run skips them under Z3 and runs them under cvc5
+# where cvc5 is asked for, so the default run and the nightly's --solver both still hold.
+# fp_remainder.smt2's float sum is unknown under Z3 at the per-check limit and unsat under cvc5
+# in about 7 s (VARKA-346.md 11.4, part 346p1); --lint runs it under cvc5 as CVC5_IN_LINT lists
+# it.
+CVC5_ONLY=(fp_remainder.smt2)
 # The proofs --lint skips, and refuses when named, for the nightly's run under both solvers
 # (varka-fuzz.yml's proofs job, --nightly-only):
 # fp_half_up.smt2 takes Z3 51 to 128 s and cvc5 88 to 208 s on the laptop, by its load
@@ -375,6 +383,13 @@ run_file() {
 is_nightly_only() {
   local c
   for c in "${NIGHTLY_ONLY[@]}"; do [ "$(basename "$1")" = "$c" ] && return 0; done
+  return 1
+}
+
+# Whether FILE is one CVC5_ONLY names: a proof Z3 does not decide.
+is_cvc5_only() {
+  local c
+  for c in "${CVC5_ONLY[@]}"; do [ "$(basename "$1")" = "$c" ] && return 0; done
   return 1
 }
 
@@ -700,6 +715,18 @@ else
   for name in "${names[@]}"; do
     for f in "${files[@]}"; do
       [ -f "$f" ] || f="$proofs/$f"
+      if [ "$name" = z3 ] && is_cvc5_only "$f"; then
+        # Skipped under Z3; the cvc5 pass of --solver both runs it. A file named by hand for Z3
+        # is refused rather than quietly left unproven.
+        if [ "$which" = z3 ] && [ "${#named[@]}" -gt 0 ] \
+            && printf '%s\n' "${named[@]}" | grep -qxF "$(basename "$f")"; then
+          echo "varka_prove: $(basename "$f") is decided by cvc5 only;" \
+            "run it with --solver cvc5" >&2
+          exit 2
+        fi
+        printf '%-5s %-28s cvc5 only: skipped under z3\n' - "$(basename "$f")"
+        continue
+      fi
       if is_nightly_only "$f"; then
         limit_ms="$nightly_limit_ms" run_limit="$nightly_run_limit" \
           run_file "$name" "${paths[$name]}" "$f" || failed=$((failed + 1))

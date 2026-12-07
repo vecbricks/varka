@@ -844,11 +844,12 @@ record does not meet row 643's done-when.
 ### 346p1 built: the proof files' claims A, B and D (7 December 2026)
 
 Built on `varka-346p1-proof` from master `4c2d0957671`. `fp_round.smt2` gains claim A, the
-cast's conversion `bits(t + 2^52) - bits(2^52) = t` for every integral `t` in `[-0, 2^52)`,
+cast's conversion `bits(t + 2^52) - bits(2^52) = t` for every integral `t` in `[-0, 2^52]`,
 wrong at `2^52 + 1`, and claim D, the stepped floor the rounding and the remainder lowerings
 build, `rint(Q)` stepped down where it passed `Q` below `2^52` and `Q` itself above, equal to
-`fp.roundToIntegral RTN` for every non-negative binary64 `Q` and wrong without the step; both
-are rendered by `fpRound()`, with `C` read from `VarkaScaleRoundingLowering.TWO_52_BITS`.
+`fp.roundToIntegral RTN` for every positive or `+0` binary64 `Q` (`-0` excluded, the lowerings
+see magnitudes) and wrong without the step; both are rendered by `fpRound()`, claim A's `C` from
+`VarkaScaleRoundingLowering.TWO_52_BITS` and claim D's from `VarkaRoundingLowering.TWO_52`.
 `fp_remainder.smt2` is new, rendered by `fpRemainder()`, and holds claim B, the float sum
 `RN32(RN64(a + b)) = RN32(a + b)` for every binary32 `a` and `b`, wrong narrowed toward zero.
 Its unsat check takes the operands in the order `|a| <= |b|` when neither is NaN, which loses
@@ -864,11 +865,20 @@ so the renderer reads the lowering's own constant.
 
 **Tested, 7 December 2026, on the laptop.** `VARKA_PROOFS_REGEN=true build/sbt
 'catalyst/testOnly *VarkaProofFilesSuite'` writes both files and the drift check then passes.
-`dev/varka_prove.sh --solver both fp_round.smt2`: 10 checks, Z3 6.4 s and cvc5 6.0 s, both
-hold. `dev/varka_prove.sh --solver cvc5 fp_remainder.smt2`: 2 checks, 6.5 s, holds; under Z3
-the unsat check is `unknown` at the runner's 10 s per-check limit. `dev/varka_prove.sh --lint`:
-34 files hold in about 111 s, `fp_remainder.smt2` under cvc5 in 5.8 s and `fp_half_up.smt2`
-skipped, so no file joins `NIGHTLY_ONLY`.
+`dev/varka_prove.sh --solver both fp_round.smt2`: 10 checks, Z3 5.3 s and cvc5 5.4 s, both
+hold. `dev/varka_prove.sh --solver both fp_remainder.smt2`: the Z3 pass skips the file and cvc5
+proves its 2 checks in 5.3 s; naming it for Z3 alone is refused. `dev/varka_prove.sh --lint`:
+34 files hold in about 104 s, `fp_remainder.smt2` under cvc5 in 5.4 s and `fp_half_up.smt2`
+skipped, so no file joins `NIGHTLY_ONLY`. The runner's `CVC5_ONLY` list is what skips the file
+under Z3 in the default and `--solver both` runs, so the nightly's prove step still holds.
+
+**Review round, 7 December 2026.** `/code-review high` found claim A's bound three lines short
+of the code's documented `0 <= t <= 2^52` (the endpoint is reachable and exact, so the check
+now takes `fp.leq`); claim D's `C` read from the cast's `TWO_52_BITS` rather than the rounding
+construction's `VarkaRoundingLowering.TWO_52` (now its own); and a `CVC5_IN_LINT` entry that
+left the default and `--solver both` runs failing under Z3 (a `CVC5_ONLY` list now skips it,
+and the README says so). It also asked that claim D's prose say `-0` is excluded and that the
+new renderer sit in its own section; both are done.
 
 ## 11. What is left, cut into parts (28 November 2026)
 
