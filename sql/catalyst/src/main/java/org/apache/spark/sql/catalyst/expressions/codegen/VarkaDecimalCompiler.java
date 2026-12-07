@@ -119,8 +119,9 @@ import org.apache.spark.sql.types.DecimalType;
  * {@link Pair}'s sum, each operand rescaled to its scale by a constant {@code WideMul} where a
  * long does not hold the rescale. One Spark caps at 38 digits with its scale kept (class K,
  * {@link #cappedKeepingScale}), its operands at that scale or rescaled to it behind a batch
- * guard ({@link #rescaleGuard}), is the one decimal check: its words against {@code 10^38 - 1},
- * null under LEGACY and TRY and a declined batch under ANSI ({@link #decimalOverflow}).
+ * guard where the rescale can leave 38 digits ({@link #rescaleGuard}), is the one decimal check:
+ * its words against {@code 10^38 - 1}, null under LEGACY and TRY and a declined batch under ANSI
+ * ({@link #decimalOverflow}).
  *
  * <p>A comparison or a null test of a type wider than 18 digits, up to 38, reads each value as a
  * {@link Pair} of words instead (VARKA-359): a column's two {@code DecimalWord} leaves, a
@@ -404,7 +405,8 @@ final class VarkaDecimalCompiler {
   /**
    * Whether class K reads {@code e} at scale {@code s}: at {@code s}, a constant, or rescaled to
    * it. Any value within 18 digits and a {@code BIGINT} under coercion's cast rescale by any
-   * {@code k}; a pair by at most 18 digits, which {@link #atCappedPairScale} guards.
+   * {@code k}; a pair by at most 18 digits, which {@link #atCappedPairScale} guards where the
+   * product can leave 38 digits.
    */
   private static boolean atCappedScale(Expression e, DecimalType t, int s) {
     return t.scale() == s || e.foldable() || !isWide(e) || s - t.scale() <= MAX_PRECISION
@@ -495,7 +497,9 @@ final class VarkaDecimalCompiler {
         return "a decimal " + what + " of " + p + " digits, capped at "
             + DecimalType.MAX_PRECISION() + " with its scale cut, is row 363's";
       }
-      return CAPPED_RESCALE_PAST_18;
+      return "a decimal " + what + " capped at " + DecimalType.MAX_PRECISION() + " digits over "
+          + "a wide operand rescaled by more than " + MAX_PRECISION + " digits is no row's in "
+          + "this milestone";
     }
     return arithmeticReason(what, p, "360", "360 and 363");
   }
@@ -1127,12 +1131,17 @@ final class VarkaDecimalCompiler {
   }
 
   /**
-   * {@code x}, a pair about to be multiplied by {@code 10^k}, behind a guard
-   * {@code |x| <= 10^(38 - k) - 1} that declines the batch in every mode: the exact sum may still
-   * fit, so the row engine answers. The guard is 0 where the batch survives, so the add changes
-   * no word (`VARKA-360.md` 11.4, "The rescale's defence").
+   * {@code x}, a pair about to be multiplied by {@code 10^k}, {@code 1 <= k <= 18}, behind a
+   * guard {@code |x| <= 10^(38 - k) - 1} that declines the batch in every mode: the exact sum may
+   * still fit, so the row engine answers. The guard is 0 where the batch survives, so the add
+   * changes no word (`VARKA-360.md` 11.4, "The rescale's defence"). The bound is a pair's, so a
+   * larger {@code k} would need a precision below 19 and is refused.
    */
   static Pair rescaleGuard(Pair x, int k, DeclineSink sink) {
+    if (k < 1 || k > MAX_PRECISION) {
+      throw VarkaErrors.illegalArgument("a pair's rescale guard takes 1 <= k <= " + MAX_PRECISION
+          + ", not " + k);
+    }
     DecimalWords top = DecimalWords.bound(DecimalType.MAX_PRECISION() - k);
     DecimalWords bottom = top.negate();
     Cond past = new Or(
@@ -1272,8 +1281,8 @@ final class VarkaDecimalCompiler {
    * bound exactly where the exact one is ({@code decimal128.smt2}'s check layer), so the check
    * stands for Spark's {@code changePrecision}, the lane nulled or the batch declined in the
    * eval mode's way ({@link #guardedPair}). A rescaled operand first meets its own guard
-   * {@code |x| <= 10^(38 - k) - 1}, which declines the batch in every mode. Every other capped
-   * result declines ({@link #sumReason}).
+   * {@code |x| <= 10^(38 - k) - 1} where the rescale can leave 38 digits, which declines the
+   * batch in every mode. Every other capped result declines ({@link #sumReason}).
    */
   private static Optional<Pair> widePair(Expression whole, IntOp op, Expression left,
       Expression right, DecimalType type, VarkaSlotTable inputs, VarkaSlotTable literals,

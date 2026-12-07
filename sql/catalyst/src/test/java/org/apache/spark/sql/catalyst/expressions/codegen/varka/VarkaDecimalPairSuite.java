@@ -89,9 +89,13 @@ public final class VarkaDecimalPairSuite {
   private static final BigInteger TWO_63 = BigInteger.ONE.shiftLeft(63);
   private static final BigInteger TWO_64 = BigInteger.ONE.shiftLeft(64);
 
-  /** The reason class K declines a pair rescaled by more than 18 digits (`VARKA-360.md` 360c2). */
-  private static final String CAPPED_RESCALE_PAST_18 = "a decimal sum capped at 38 digits over "
-      + "a wide operand rescaled by more than 18 digits is no row's in this milestone";
+  /** The reason class K declines a pair rescaled by more than 18 digits. */
+  private static String cappedRescalePast18(String what) {
+    return "a decimal " + what + " capped at 38 digits over a wide operand rescaled by more "
+        + "than 18 digits is no row's in this milestone";
+  }
+
+  private static final String CAPPED_RESCALE_PAST_18 = cappedRescalePast18("sum");
 
   /** The options of a kernel test of a wide decimal shape. A tree deeper than the long
    *  lane's cap of 16 (VARKA-360.md 11.3 decision 5); more than MAX_FUSED_NODES = 64
@@ -1008,7 +1012,7 @@ public final class VarkaDecimalPairSuite {
       assertTrue(reason.contains("with its scale cut, is row 363's"), () -> sql + ": " + reason);
     }
     withConf(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS().key(), "false", () -> {
-      assertEquals(CAPPED_RESCALE_PAST_18,
+      assertEquals(cappedRescalePast18("difference"),
           outputDecline("a - b", new DecimalType(38, 0), new DecimalType(38, 30)));
     });
   }
@@ -1405,6 +1409,23 @@ public final class VarkaDecimalPairSuite {
       Predicate<Row> pastGuard = r -> r.a() != null && r.a().abs().compareTo(guard) > 0;
       for (boolean ansi : new boolean[] {true, false}) {
         storedOrDeclined("a + b", narrow, finest, ansi, DEEP, given, pastGuard);
+      }
+      // A BIGINT under coercion's cast is read as a long of 19 digits, so at a sum scale of 21
+      // its guard is 10^17 - 1: this drives atScale's BIGINT arm, not a pair's or a narrow
+      // value's.
+      var bigint = new DecimalType(18, 0);
+      var bigintScale = new DecimalType(38, 21);
+      BigInteger bigGuard = BigInteger.TEN.pow(17).subtract(BigInteger.ONE);
+      var bigintRows = new ArrayList<>(rows(bigint, bigintScale));
+      for (BigInteger v : List.of(bigGuard, bigGuard.add(BigInteger.ONE), bigGuard.negate(),
+          bigGuard.add(BigInteger.ONE).negate())) {
+        bigintRows.add(new Row(v, BigInteger.ZERO));
+      }
+      Predicate<Row> pastBigintGuard =
+          r -> r.a() != null && r.a().abs().compareTo(bigGuard) > 0;
+      for (boolean ansi : new boolean[] {true, false}) {
+        storedOrDeclined("CAST(a AS BIGINT) + b", bigint, bigintScale, ansi, DEEP, bigintRows,
+            pastBigintGuard);
       }
     });
   }

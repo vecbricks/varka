@@ -5083,9 +5083,9 @@ final class VarkaProofFiles {
   /**
    * {@code decimal128.smt2}'s guard layer (VARKA-360's part 360c2): a rescale by {@code 10^k}
    * into 38 digits is behind the guard {@code |x| <= 10^(38 - k) - 1}, which holds exactly where
-   * {@code |x * 10^k| <= 10^38 - 1}; and the planted order, the rescale first and the check on
-   * the wrapped product, admits the witness at {@code k = 1} whose exact product leaves 38
-   * digits.
+   * {@code |x * 10^k| <= 10^38 - 1}, for every {@code k} from 1 to 38; and the planted order, the
+   * rescale first and the check on the wrapped product, admits the witness at {@code k = 1} whose
+   * exact product leaves 38 digits.
    */
   private static void decimal128Guard(StringBuilder out) {
     BigInteger c = BigInteger.TEN.pow(DecimalWords.MAX_PRECISION).subtract(BigInteger.ONE);
@@ -5095,7 +5095,7 @@ final class VarkaProofFiles {
         ; rescale by 10^k into 38 digits, and the planted order - the rescale first, the check on
         ; the wrapped product - passes a witness the guard rejects.
         """);
-    for (int k = 1; k <= 37; k++) {
+    for (int k = 1; k <= 38; k++) {
       BigInteger bound = BigInteger.TEN.pow(38 - k).subtract(BigInteger.ONE);
       check(out, "k = " + k + ": |x| <= 10^" + (38 - k) + " - 1 exactly where |x * 10^" + k
           + "| <= 10^38 - 1", "unsat", List.of("(declare-const x Int)",

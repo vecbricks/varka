@@ -938,10 +938,9 @@ Failed 0`, `decimal128.smt2` holds under Z3 (244 checks, 2.20 s) and cvc5 (244, 
   the suite reaches the flag by reflection, commented.
 - **Coverage and proofs.** "DECIMAL wide add" gains `d38 - d9s4 < 0` and "DECIMAL wide add
   values" `d38 + d9s4`, each domain `abs(d38) < 10^34 AND try_...` (`d38` times `10^2` is
-  guarded at `10^36 - 1`). The guard layer of `decimal128.smt2`
-  proves, for every `k` from 1 to 37, `|x| <= 10^(38-k) - 1` exactly where
-  `|x * 10^k| <= 10^38 - 1`, and the planted order's witness is `sat`; 282 checks hold under Z3
-  (1.59 s) and cvc5 (0.90 s).
+  guarded at `10^36 - 1`). The guard layer of `decimal128.smt2` proves, for every `k` from 1
+  to 38, `|x| <= 10^(38-k) - 1` exactly where `|x * 10^k| <= 10^38 - 1`, and the planted
+  order's witness is `sat`; 283 checks hold under Z3 (1.49 s) and cvc5 (0.81 s).
 - **The regeneration** moved `coverage.json` (two rows), `docs/sql-varka.md` (the dec cells and
   the two rows), `width_audit.json` (the two rows), `emitted_bytes.json` (the two rows; no
   existing shape's bytes moved, the `option_arms` digests only, and the 128-bit row is a width
@@ -954,10 +953,16 @@ Failed 0`, `decimal128.smt2` holds under Z3 (244 checks, 2.20 s) and cvc5 (244, 
 - **Heights measured.** The emitter's own cap, the smallest `maxChainDepth` a shape compiles at
   (`dev/varka_emit.sh --options maxChainDepth=N`), is 25 for `a + b` over `(38, 0)` and `(38, 1)`
   -- a guarded pair times `10^1`, stored -- and 18 for `(20, 0)` with `(38, 6)`, which needs no
-  guard. the table of section 11.3 says 19 and 13: the model counts a composite `WideMul` at one level where
-  the analysis sees its lowered network (~6 levels), the off-by-more-than-one that section 11.9 item 6
-  allows. Both fit `DEEP`'s 64 and decline at the 128-bit cap, as the oracle records; no cap
-  moved.
+  guard. The table of section 11.3 says 19 and 13: the model counts a composite `WideMul` at one
+  level where the analysis sees its lowered network (~6 levels), the off-by-more-than-one that
+  section 11.9 item 6 allows. Both fit `DEEP`'s 64 and decline at the 128-bit cap, as the oracle
+  records; no cap moved.
+- **The review round.** `/code-review high` found five nits, all fixed: a subtraction's reason
+  said "sum" (now built from `what`), the BIGINT guard arm was untested (test 4 drives
+  `CAST(a AS BIGINT) + b` at scale 21 behind a guard at `10^17 - 1`), the guard proof stopped at
+  k = 37 (now 38), `rescaleGuard`'s k bound was unstated (now `1 <= k <= 18`, refused otherwise),
+  and two comments claimed every rescale is guarded (now "where the rescale can leave 38
+  digits").
 - **What ran** (the laptop, 7 December 2026): `catalyst/testOnly`'s command `Passed: Total 455,
   Failed 0, Errors 0, Passed 455, Canceled 30` (the opt-ins; `VarkaDecimalPairSuite` 40), the
   registry and node-walking suites `Passed: Total 203, Failed 0, Errors 0, Passed 203, Canceled

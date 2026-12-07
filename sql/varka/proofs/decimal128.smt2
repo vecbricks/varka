@@ -3406,6 +3406,13 @@
 (check-sat)
 (pop 1)
 
+(echo "k = 38: |x| <= 10^0 - 1 exactly where |x * 10^38| <= 10^38 - 1: expect unsat")
+(push 1)
+(declare-const x Int)
+(assert (not (= (<= (abs x) 0) (<= (abs (* x 100000000000000000000000000000000000000)) 99999999999999999999999999999999999999))))
+(check-sat)
+(pop 1)
+
 (echo "the planted order passes the witness: its product wrapped by 10 is inside 10^38 - 1 though the guard rejects it: expect sat")
 (push 1)
 (assert (> (abs 94967449697919733291807668211216319782) 9999999999999999999999999999999999999))
