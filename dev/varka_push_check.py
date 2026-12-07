@@ -17,13 +17,24 @@
 #
 """Run before a push what the branch's changed files imply (VARKA-563).
 
-    dev/varka_push_check.py              # the branch against its merge base with origin/master
-    dev/varka_push_check.py --base REV   # against REV instead
-    dev/varka_push_check.py --dry-run    # print the findings and steps, start no JVM
-    dev/varka_push_check.py --no-jvm     # the rules that need no JVM
-    dev/varka_push_check.py --lint       # add Error Prone, scalastyle and lint-java
-    dev/varka_push_check.py --full       # add the width audit, which is one CPU's census
-    dev/varka_push_check.py --self-test  # each rule over fixture diffs and trees
+    dev/varka_push_check.py                    # the branch against the base chosen below
+    dev/varka_push_check.py --base REV         # against REV instead
+    dev/varka_push_check.py --dry-run          # print the findings and steps, start no JVM
+    dev/varka_push_check.py --no-jvm           # the rules that need no JVM
+    dev/varka_push_check.py --lint             # add Error Prone, scalastyle and lint-java
+    dev/varka_push_check.py --full             # add the width audit, which is one CPU's census
+    dev/varka_push_check.py --self-test        # each rule over fixture diffs and trees
+    dev/varka_push_check.py --print-base [REF]  # the line range's base, for a hook
+
+The rules read two bases. The tree rules (R1 to R3) and the size read Varka's own tree from
+its merge base with origin/master, as before: Apache Spark's commits cannot change a Varka
+file, and an Apache Spark commit as a tree base would list every Varka file as added, since
+its tree has none. A branch that carries Apache Spark reads its line and commit-message range
+from the merge that imported upstream instead (a remote's URL names apache/spark, discovered by
+URL so no remote name is assumed): upstream's commits, files and trailers are not Varka's work,
+the way the pre-push hook has always excluded them from its message check. A branch without
+upstream keeps the merge base for both, and --base overrides both. Each base chosen, and why,
+is printed in the run's header.
 
 The rules, each a lesson of a lost CI round (m8/VARKA-563.md 1):
 
@@ -172,6 +183,74 @@ def parse_diff(text):
         elif path and line[:1] in "-+" and line[:1]:
             files[path][0 if line[0] == "-" else 1].append(line[1:])
     return files
+
+
+# --- the base a branch is read from ---------------------------------------------------------
+
+# The URL of Apache Spark's repository; the remote that holds it is whatever `git config`
+# says, so a worktree may call it `upstream`, `apache` or anything else.
+APACHE_URL = re.compile(r"github\.com[:/]apache/spark(?:\.git)?/?$")
+
+
+def apache_ref(repo):
+    """Apache Spark's master: the CI fetch's refs/apache/master, else the remote whose URL
+    names apache/spark. None when this repository has neither."""
+    if repo.git("rev-parse", "-q", "--verify", "refs/apache/master").returncode == 0:
+        return "refs/apache/master"
+    out = repo.git("config", "--get-regexp", r"^remote\..*\.url$")
+    for line in out.stdout.splitlines():
+        key, _, url = line.partition(" ")
+        if APACHE_URL.search(url.strip()):
+            return key[len("remote.") : -len(".url")] + "/master"
+    return None
+
+
+def is_ancestor(repo, rev, of):
+    return repo.git("merge-base", "--is-ancestor", rev, of).returncode == 0
+
+
+def imported_merge(repo, head, origin, apache):
+    """The newest merge between origin and head that merged a commit of Apache Spark's master,
+    or None when the branch carries none. This is the merge that imported upstream: its tree is
+    Varka's with upstream's work in it, so a commit range from it holds only the work done after
+    the import. Apache Spark's own commit cannot serve as a tree base: its tree has none of
+    Varka's files, so a diff from it would show every one of them as added."""
+    if not apache or not origin:
+        return None
+    for merge in repo.git("rev-list", "--merges", f"{origin}..{head}").stdout.split():
+        parents = repo.git("rev-list", "--parents", "-n1", merge).stdout.split()[1:]
+        if any(is_ancestor(repo, p, apache) for p in parents[1:]):
+            return merge
+    return None
+
+
+def choose_base(repo, explicit=None, head="HEAD"):
+    """(diff base, line base, why, line why): the commit Varka's tree rules read from, the
+    commit the line and commit-message checks read a range from, and a reason for each.
+
+    The tree base is the merge base with origin/master: Varka's own tree, so a diff against it
+    holds no Apache Spark file the rules would misread. On a branch that imports upstream, the
+    line and message range starts at the merge that imported it instead, so upstream's commits,
+    files and trailers are not Varka's work to check. --base makes both REV. `head` names the
+    branch's commit, which the pre-push hook gives as the commit it pushes."""
+    if explicit:
+        return explicit, explicit, "given by --base", None
+    origin = repo.git("merge-base", head, "origin/master").stdout.strip()
+    apache = apache_ref(repo)
+    imported = imported_merge(repo, head, origin, apache) if apache else None
+    if imported:
+        return (
+            origin or imported,
+            imported,
+            "the merge base with origin/master",
+            f"the merge that imported {apache}",
+        )
+    return origin, origin, "the merge base with origin/master", None
+
+
+def short(repo, rev):
+    out = repo.git("rev-parse", "--short=11", rev)
+    return out.stdout.strip() if out.returncode == 0 else rev
 
 
 # --- R1: the IR registry -------------------------------------------------------------------
@@ -369,7 +448,7 @@ def regen_marker(repo):
     return {(f[1], f[0]) for f in (line.split() for line in lines) if len(f) == 2}
 
 
-def unregenerated(repo, generated):
+def unregenerated(repo, generated, base=None):
     """The generated files the branch changes against the base whose text at HEAD no --all
     wrote. git's text merge of a rebase, a cherry-pick or a merge records nothing owed, so a file
     the branch changes is paid only by a run that wrote that very blob: a regeneration commit,
@@ -378,6 +457,7 @@ def unregenerated(repo, generated):
     call that fails raises RuntimeError, so that R3 fails rather than passes unread."""
     if not generated:
         return []
+    base = base or repo.base
 
     def git(*args):
         done = repo.git(*args)
@@ -386,7 +466,7 @@ def unregenerated(repo, generated):
             raise RuntimeError(f"git {args[0]} failed: {tail[0]}")
         return done.stdout
 
-    changed = git("diff", "--name-only", "--no-renames", repo.base, "HEAD", "--", *generated)
+    changed = git("diff", "--name-only", "--no-renames", base, "HEAD", "--", *generated)
     changed = changed.split()
     tree = git("ls-tree", "-r", "HEAD", "--", *changed).splitlines() if changed else []
     blobs = dict((t.split("\t", 1)[1], t.split()[2]) for t in tree)
@@ -403,7 +483,8 @@ def touches_generated(changed, generated):
 # --- the plan and the run ------------------------------------------------------------------
 
 
-def plan(repo, args):
+def plan(repo, args, line_base=None):
+    line_base = line_base or repo.base
     diff = parse_diff(repo.diff())
     changed = sorted(diff)
     findings = []  # (rule, text)
@@ -443,7 +524,7 @@ def plan(repo, args):
         if listed.returncode != 0:
             tail = (listed.stdout + listed.stderr).strip().splitlines()[-1:] or ["failed"]
             raise RuntimeError(f"dev/varka_generated_merge.py --list: {tail[0]}")
-        owed = unregenerated(repo, generated)
+        owed = unregenerated(repo, generated, line_base)
     except RuntimeError as e:
         owed = []
         findings.append(("R3", f"the generated files could not be read, {e}; fix it and rerun"))
@@ -455,17 +536,18 @@ def plan(repo, args):
                 f"them, so a text merge may have left them stale; run it and commit its files",
             )
         )
-    if touches_generated(changed, generated):
+    line_changed = repo.git("diff", "--name-only", "--no-renames", line_base, "HEAD").stdout.split()
+    if touches_generated(line_changed, generated):
         names = GENERATED_SUITES + ((AUDIT_SUITE,) if args.full else ())
         tests = repo.tracked(TEST_TREES)
         want(
             suites_in(repo, [p for p in tests if os.path.basename(p).split(".")[0] in names]), "R3"
         )
-    rng = f"{repo.base}..HEAD"
+    line_rng = f"{line_base}..HEAD"
     steps = [
         ("R4", cmd)
         for cmd in (
-            [] if args.no_precommit else ["dev/varka_precommit.sh", "--range", rng],
+            [] if args.no_precommit else ["dev/varka_precommit.sh", "--range", line_rng],
             ["dev/varka_plan_lint.py", "--check", "--offline"],
             ["dev/varka_quote_check.py"],
             ["python3", "dev/varka_census.py", "--check"],
@@ -533,16 +615,19 @@ def run(args):
         ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True
     ).stdout.strip()
     os.chdir(root)
-    base = (
-        args.base
-        or subprocess.run(
-            ["git", "merge-base", "HEAD", "origin/master"], capture_output=True, text=True
-        ).stdout.strip()
-    )
+    repo = Repo(root, None)
+    base, line_base, why, line_why = choose_base(repo, args.base)
     if not base:
-        print("varka push check: no merge base with origin/master; pass --base", file=sys.stderr)
+        print(
+            "varka push check: no merge base with origin/master and no Apache Spark commit "
+            "this branch imported; pass --base",
+            file=sys.stderr,
+        )
         return 2
-    repo = Repo(root, base)
+    repo.base = base
+    print(f"varka push check: base {short(repo, base)} ({why})")
+    if line_why:
+        print(f"varka push check: line checks from {short(repo, line_base)} ({line_why})")
     if subprocess.run(
         ["git", "status", "--porcelain", "-uno"], capture_output=True, text=True
     ).stdout.strip():
@@ -550,7 +635,7 @@ def run(args):
             "varka push check: note: the tests run over the working tree, which has changes "
             "beyond HEAD"
         )
-    findings, steps, jvm, suites = plan(repo, args)
+    findings, steps, jvm, suites = plan(repo, args, line_base)
     # A rule's findings, suites and steps dropped for one push, for a finding read and judged
     # wrong (an R2 hit on a reason that moved, say): VARKA_PUSH_CHECK_SKIP=R2 (or "R2,R3").
     skip = set(RULES) & set(os.environ.get("VARKA_PUSH_CHECK_SKIP", "").replace(",", " ").split())
@@ -1057,10 +1142,195 @@ class SelfTest(unittest.TestCase):
                 os.environ["VARKA_HEAVY_LOCK"] = saved
 
 
+class BaseSelfTest(unittest.TestCase):
+    """The bases over a scratch repository: Apache Spark's history on its own line from a
+    common root, merged into a Varka branch, with its remote discovered by URL."""
+
+    STUBS = {
+        # --list names the generated file the merge moves, so the merge base reads it as a
+        # file the branch changed and owes a regeneration.
+        "dev/varka_generated_merge.py": "#!/usr/bin/env python3\nimport sys\n"
+        "if sys.argv[1:] == ['--list']:\n    print('sql/varka/coverage.json')\n",
+        "dev/varka_plan_lint.py": "#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n",
+        "dev/varka_quote_check.py": "#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n",
+        "dev/varka_census.py": "#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n",
+        "dev/varka_msg_check.py": "#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n",
+    }
+
+    def git(self, repo, *args, check=True):
+        done = subprocess.run(
+            ["git", *args], cwd=repo, capture_output=True, text=True, env=self.env
+        )
+        if check:
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout.strip()
+
+    def write(self, repo, path, text):
+        full = os.path.join(repo, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def commit(self, repo, message):
+        self.git(repo, "add", "-A")
+        self.git(repo, "commit", "-q", "-m", message)
+
+    def fixture(self, d):
+        """(repo, origin, the imported Apache Spark commit, the import merge): a common root,
+        Varka's `master` from it at origin/master, Apache Spark's next commit on its own line
+        (a foreign trailer, a file our rules dislike, and a generated file it moves), and
+        `varka-sync` which merges it."""
+        repo = os.path.join(d, "repo")
+        os.makedirs(repo)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env = {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        self.git(repo, "init", "-q", "-b", "spark")
+        for key, value in (
+            ("user.name", "t"),
+            ("user.email", "t@t"),
+            ("core.hooksPath", "/n"),
+            ("commit.gpgsign", "false"),
+        ):
+            self.git(repo, "config", key, value)
+        self.write(repo, "common/Spark.scala", "object Spark {}\n")
+        self.write(repo, "sql/varka/coverage.json", '{"root": true}\n')
+        self.commit(repo, "the common root")
+        root = self.git(repo, "rev-parse", "HEAD")
+        # Varka's line: its own tree, holding a file Apache Spark never has.
+        self.git(repo, "checkout", "-q", "-b", "master", root)
+        self.write(repo, "sql/varka/old/VarkaFile.java", "package old;\nclass VarkaFile {}\n")
+        for path, text in self.STUBS.items():
+            self.write(repo, path, text)
+            os.chmod(os.path.join(repo, path), 0o755)
+        shutil.copy(
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "varka_precommit.sh"),
+            os.path.join(repo, "dev", "varka_precommit.sh"),
+        )
+        self.commit(repo, "varka base")
+        origin = self.git(repo, "rev-parse", "HEAD")
+        self.git(repo, "update-ref", "refs/remotes/origin/master", origin)
+        self.git(repo, "remote", "add", "upstream", "https://github.com/apache/spark.git")
+        # Apache Spark's next commit: a file over the column limit, a generated file it moves,
+        # and a foreign trailer.
+        self.git(repo, "checkout", "-q", "spark")
+        self.write(
+            repo, "upstream/Owned.scala", 'object Owned {\n  val long = "' + "x" * 90 + '"\n}\n'
+        )
+        self.write(repo, "sql/varka/coverage.json", '{"spark": true}\n')
+        self.commit(repo, "Upstream work\n\nCo-Authored-By: Upstream <up@example.com>")
+        imported = self.git(repo, "rev-parse", "HEAD")
+        self.git(repo, "update-ref", "refs/remotes/upstream/master", imported)
+        self.git(repo, "checkout", "-q", "master")
+        self.git(repo, "checkout", "-q", "-b", "varka-sync")
+        self.git(
+            repo,
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "Merge apache/spark master",
+            "refs/remotes/upstream/master",
+        )
+        return repo, origin, imported, self.git(repo, "rev-parse", "HEAD")
+
+    def check(self, repo, *args):
+        env = dict(self.env, VARKA_HEAVY_LOCK="none")
+        env.pop("VARKA_PUSH_CHECK_SKIP", None)
+        return subprocess.run(
+            [sys.executable, "-I", os.path.abspath(__file__), "--no-jvm", *args],
+            cwd=repo,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_the_sync_branch_passes_from_the_merge_that_imported_upstream(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo, origin, imported, merge = self.fixture(d)
+            done = self.check(repo)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            # Varka's tree rules read the merge base; the line range starts at the import.
+            self.assertIn(f"base {origin[:11]} (the merge base with origin/master)", done.stdout)
+            self.assertIn(f"line checks from {merge[:11]}", done.stdout)
+            self.assertIn("the merge that imported upstream/master", done.stdout)
+            # Apache Spark's commit is not in the range the line and message checks read.
+            revs = self.git(repo, "rev-list", "--no-merges", f"{merge}..HEAD")
+            self.assertNotIn(imported, revs.split())
+            # Apache Spark's commit as a tree base would show Varka's own file as added; that
+            # is why the tree rules keep the merge base.
+            added = self.git(repo, "diff", "--name-only", imported, "HEAD")
+            self.assertIn("sql/varka/old/VarkaFile.java", added.split())
+            # Forced back to the merge base for both, Apache Spark's file and merged generated
+            # file are read as the branch's own, and fail.
+            old = self.check(repo, "--base", "origin/master")
+            self.assertEqual(old.returncode, 1, old.stdout + old.stderr)
+            self.assertIn(f"base {origin[:11]} (given by --base)", old.stdout)
+            self.assertIn("line over 100 columns", old.stdout)
+            self.assertIn("R3:", old.stdout)
+            self.assertIn("sql/varka/coverage.json", old.stdout)
+
+    def test_our_clean_commit_passes_and_our_planted_violation_fails_as_R4(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo, _, _, merge = self.fixture(d)
+            self.write(
+                repo, "sql/varka/engine/src/main/java/x/Ours.java", "package x;\nclass Ours {\n}\n"
+            )
+            self.commit(repo, "our clean change")
+            done = self.check(repo)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            with open(os.path.join(repo, "sql/varka/engine/src/main/java/x/Ours.java"), "a") as f:
+                f.write("// " + "y" * 110 + "\n")
+            self.commit(repo, "our planted violation")
+            done = self.check(repo)
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            self.assertIn("R4:", done.stdout)
+            self.assertIn("line over 100 columns", done.stdout)
+            self.assertIn(f"line checks from {merge[:11]}", done.stdout)
+
+    def test_a_branch_without_upstream_uses_the_merge_base_for_both(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo, origin, _, _ = self.fixture(d)
+            self.git(repo, "checkout", "-q", "master")
+            chosen = Repo(repo, None)
+            chosen.env = self.env
+            self.assertEqual(
+                choose_base(chosen), (origin, origin, "the merge base with origin/master", None)
+            )
+
+    def test_base_overrides_both_and_apache_is_found_by_its_url(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo, _, _, merge = self.fixture(d)
+            chosen = Repo(repo, None)
+            chosen.env = self.env
+            self.assertEqual(choose_base(chosen)[1], merge)
+            self.assertEqual(
+                choose_base(chosen, explicit="origin/master"),
+                ("origin/master", "origin/master", "given by --base", None),
+            )
+            # The remote is found by its URL, not by the name `upstream`.
+            self.git(repo, "remote", "rename", "upstream", "spark-source")
+            self.assertEqual(choose_base(chosen)[1], merge)
+
+
 def main(argv):
-    if argv[1:2] == ["--self-test"]:
+    if argv[1:2] == ["--self-test"] or argv[1:2] == ["--selftest"]:
         result = unittest.main(argv=argv[:1], exit=False, verbosity=1).result
         return 0 if result.wasSuccessful() else 1
+    if argv[1:2] == ["--print-base"]:
+        # The pre-push hook reads the same range base for its message and line checks, so that
+        # they cannot disagree about which commits are Varka's. It is the line base: the merge
+        # that imported Apache Spark on a sync branch, the merge base otherwise.
+        root = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True
+        )
+        if root.returncode != 0:
+            return 2
+        head = argv[2] if len(argv) > 2 else "HEAD"
+        _, line_base, _, _ = choose_base(Repo(root.stdout.strip(), None), head=head)
+        if not line_base:
+            return 2
+        print(line_base)
+        return 0
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--base")
     p.add_argument("--dry-run", action="store_true")
