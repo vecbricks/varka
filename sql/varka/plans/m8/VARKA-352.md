@@ -851,6 +851,27 @@ printed `compared 700, fused 663, both errored 63`, none disagreeing. A `/code-r
 on the sync found three doc findings - the safe pool's decimal cast raise, `readsDecimal`'s
 remaining reader, and this record's helper list - and all three were fixed.
 
+### 10.6 The close (7 December 2026)
+
+*The descriptor has no owed cell.* `grep -c 'owed:' sql/varka/fuzz/types.tsv` prints `0`: after
+352b's boolean and narrow columns and 352d's decimal ones, every cell of the table is `present`,
+or `n/a` for the one registry type neither fuzzer draws. That is all the close (`m8/PLAN.md` 1.1
+item 1) asks of row 352.
+
+*What moved, and where.* The work the plan names but the close does not moved to milestone 10's
+catalogue: `sql/varka/plans/m10/SCOPE.md` item 140 gains eight `352` lines, in task order after
+row 345's and before row 367's - the TLP oracle's raise rule and second value pool, the cross-mode
+properties, the IR fuzzer's cast productions, the generators' sweeps, the Spark-level fuzzer's
+nightly, refits A and B, the catalyst grammar's decimal operand types, and the composition
+fuzzer's kernel tests. That is option (a) of section 12 question 1, the default recorded there on
+28 November 2026.
+
+`CS/VarkaCoverageRows.scala`'s three `Filter`s stay as they are: `BOOLEAN`, `TINYINT or SMALLINT`
+and `DECIMAL` name `Some("VARKA-352")`, and the composition fuzzer's accounting test fails on a
+filter that names no row, so they keep pointing at this row though it is closed; the drawing they
+defer to the Spark-level fuzzer is built (10.5), and what is left of it is the catalogue item's
+now.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branches
