@@ -1779,6 +1779,36 @@ of 9. `dev/lint-scala` and `dev/lint-java` passed.
 
 No generated file moved: the change adds no kernel, no coverage row and no emit option.
 
+### Part 2, built on `varka-651p2-count-suite`
+
+Part 2 taught `VarkaSharedSessions.isVarkaNode` and `VarkaSqlBenchmarkBase.isVarkaNode` the count
+node, added `VarkaFusedCountSuite`'s ten SQL tests, and added `VarkaCountBenchmark`'s third arm
+with its plan guard. The arm sets `spark.sql.codegen.varka.fusedCount.enabled` and nothing else;
+over the class's `local[1]` tables the count runs in `Complete` mode. A `##` section in
+`sql/varka/skills/emitter-and-ir.md` records why the node is not a `ColumnarToRowTransition` and
+why it overrides `producedAttributes`; `SKILLS.md`'s contents block was regenerated for it.
+
+**The ten tests.** They hold the fused count to Spark's answers through the real planner: both
+ANSI modes with and without nulls; nothing and everything selected; an empty partition's row; a
+`HAVING`, `count(1)` and arithmetic over the count above a shuffle; every query of part 1b's
+`UNMATCHED` list, plus an answer-only query whose second conjunct is `pow`; adaptive execution on
+and off; `EXPLAIN FORMATTED`'s text; the declined and the failed kernel fallbacks; the warm-up's
+batch accounting; and a `year(d)` outside the kernel's domain beside an `INT` overflow that
+raises as Spark's. The sheet's `UNMATCHED` entries `count(i)` and `pow` are the ones part 1b
+corrected to `count(d)` and `md5`; part 2 reuses that constant, so the corrections stand.
+
+**Went differently from the sheet.** Nothing did: the step-2 table's fixtures, queries and
+assertions ran as written, and the benchmark's guard planned the count node in every section its
+`if (fused)` covers.
+
+Tests run (from the worktree): `VarkaFusedCountSuite` 18 succeeded under the default ANSI mode
+and 18 under `SPARK_ANSI_SQL_MODE=false`, about 17 s a run; `VarkaFilterCountExecSuite` 12 and
+`VarkaDifferentialSuite` 37, 49 together. The benchmark dry run (`-Dvarka.bench.dryRun=true`)
+built both sessions' tables, ran every guard with the fused count's among them, and timed
+nothing. No other suite enables the switch, so the added `isVarkaNode` case changes no plan
+outside `VarkaFusedCountSuite`. No generated file moved but `SKILLS.md`'s contents block, which
+the new skills section required.
+
 ## 12. Questions for the owner
 
 **Answered by the owner on 28 November 2026, now decisions.**

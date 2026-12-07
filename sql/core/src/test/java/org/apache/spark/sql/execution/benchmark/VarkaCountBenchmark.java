@@ -19,9 +19,15 @@ package org.apache.spark.sql.execution.benchmark;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+
+import scala.Option;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.execution.SparkPlan;
+import org.apache.spark.sql.execution.VarkaFilterCountExec;
+import org.apache.spark.sql.internal.SQLConf;
 
 /**
  * The count benchmark (VARKA-650): the Monte Carlo estimate of pi over a stored pair of uniform
@@ -50,6 +56,11 @@ import org.apache.spark.sql.VarkaBenchmark;
  * as it leaves every 64-bit-lane condition at two lanes, is named {@code varka (filter left to
  * Spark)} instead, so the file says which arm timed what.
  *
+ * <p>Where the section's filter fuses, a third arm sets {@code
+ * spark.sql.codegen.varka.fusedCount.enabled} and times the fused count beside the two row arms;
+ * it sets nothing else, and over the class's {@code local[1]} tables the count runs in the
+ * aggregate's {@code Complete} mode.
+ *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
  *   gh workflow run benchmark.yml -f pr=<n> -f class=VarkaCountBenchmark -f jdk=25 \
@@ -61,6 +72,9 @@ public class VarkaCountBenchmark extends VarkaSqlBenchmarkBase {
 
   private static final int UNIT_ROWS = 20_000_000;
   private static final int DATE_ROWS = 2_000_000;
+
+  private static final Map<String, String> FUSED_COUNT =
+      Map.of(SQLConf.VARKA_FUSED_COUNT_ENABLED().key(), "true");
 
   private static final String PI_QUERY = "SELECT 4 * count(*) / " + UNIT_ROWS
       + " AS pi FROM varka_unit WHERE x * x + y * y < 1";
@@ -110,7 +124,17 @@ public class VarkaCountBenchmark extends VarkaSqlBenchmarkBase {
     // then no kernel runs: the arm says so instead of carrying the kernel's name.
     boolean fused = holdsVarkaNode(varka.sql(query).queryExecution().executedPlan());
     if (fused) {
-      requireKernel(varka, name, query);
+      // The fused count is a plan shape of its own: a section that fuses the filter must also
+      // plan the count node, or its third arm would time the row path under the node's name.
+      withConf(varka, FUSED_COUNT, () -> {
+        SparkPlan plan = varka.sql(query).queryExecution().executedPlan();
+        Option<SparkPlan> node = plan.find(p -> p instanceof VarkaFilterCountExec);
+        if (node.isEmpty()) {
+          throw new IllegalStateException(
+              "section '" + name + "' did not plan the fused count:\n" + plan.treeString());
+        }
+        requireKernel(varka, name, query);
+      });
     }
     section(name, () -> {
       VarkaBenchmark benchmark = benchmark(
@@ -118,6 +142,10 @@ public class VarkaCountBenchmark extends VarkaSqlBenchmarkBase {
       benchmark.addCase("baseline (Janino)", i -> run(baseline, query));
       benchmark.addCase(fused ? "varka (SIMD)" : "varka (filter left to Spark)",
           i -> run(varka, query));
+      if (fused) {
+        benchmark.addCase("varka (SIMD), fused count",
+            i -> withConf(varka, FUSED_COUNT, () -> run(varka, query)));
+      }
       runCases(benchmark);
     });
   }

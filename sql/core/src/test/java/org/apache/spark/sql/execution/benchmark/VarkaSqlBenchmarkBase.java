@@ -62,6 +62,7 @@ import org.apache.spark.sql.execution.SparkPlan;
 import org.apache.spark.sql.execution.UnionExec;
 import org.apache.spark.sql.execution.VarkaColumnarToRowExec;
 import org.apache.spark.sql.execution.VarkaFilterColumnarToRowExec;
+import org.apache.spark.sql.execution.VarkaFilterCountExec;
 import org.apache.spark.sql.execution.VarkaFilterExec;
 import org.apache.spark.sql.execution.VarkaProjectExec;
 import org.apache.spark.sql.execution.WholeStageCodegenExec;
@@ -479,7 +480,8 @@ public abstract class VarkaSqlBenchmarkBase extends VarkaBenchmarkBase {
   /** Whether {@code p} is one of the nodes the Varka rule plans, which {@link #fusedPlan} finds. */
   private static boolean isVarkaNode(SparkPlan p) {
     return p instanceof VarkaColumnarToRowExec || p instanceof VarkaProjectExec
-        || p instanceof VarkaFilterExec || p instanceof VarkaFilterColumnarToRowExec;
+        || p instanceof VarkaFilterExec || p instanceof VarkaFilterColumnarToRowExec
+        || p instanceof VarkaFilterCountExec;
   }
 
   /**
