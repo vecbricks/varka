@@ -36,7 +36,10 @@
 #
 # Only the branch's own commits are checked: never one Varka's master (origin/master) or Apache
 # Spark's (upstream/master) already has, which a merge of either brings in and which follow their
-# own rules; and the lines are the branch's change since its merge base with Varka's master.
+# own rules; and the lines are the branch's change since its base. The base is
+# dev/varka_push_check.py's: a branch that carries Apache Spark is read from the commit it
+# imported, so a sync's merge brings in upstream's messages and lines without checking them
+# here either; any other branch is read from its merge base with Varka's master.
 set -uo pipefail
 case "${1:-}" in -h|--help) sed -n '18,/^[^#]/p' "$0" | sed '$d'; exit 0 ;; esac
 if [ "${1:-}" = "--selftest" ]; then
@@ -110,7 +113,11 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     continue
   fi
   [[ "$local_ref" == refs/tags/* ]] && continue
-  base="$(git merge-base "$local_sha" origin/master 2> /dev/null)" || base=""
+  # The push check's base, so that its diff, this hook's message range and the line checks
+  # below are all read from the same commit. A worktree whose branch predates --print-base
+  # gets the merge base it always used.
+  base="$(dev/varka_push_check.py --print-base "$local_sha" 2> /dev/null)" || base=""
+  [ -n "$base" ] || base="$(git merge-base "$local_sha" origin/master 2> /dev/null)" || base=""
   [ -n "$base" ] || continue
   range="$base..$local_sha"
   if [ "$(git rev-list --count "$range")" -eq 0 ]; then continue; fi
