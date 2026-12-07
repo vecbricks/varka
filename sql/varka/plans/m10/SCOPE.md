@@ -6360,6 +6360,7 @@ parts of a row that closed in milestone 8 (`m8/VARKA-352.md` 11.7).
 | 352 | Refits A and B of the committed IR sequences | `m8/VARKA-352.md` 2.3 | rows 431 and 432, which refit A was to take, moved to milestone 9 on 23 November 2026 (11.3 decision 2) |
 | 352 | The catalyst grammar's decimal operand types, from Spark's rules | `m8/VARKA-352.md` 2.5 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
 | 352 | The composition fuzzer's kernel tests over narrow, boolean and decimal inputs | `m8/VARKA-352.md` 10.4, step 2d | a third fuzzer, which item 1 of `m8/PLAN.md` 1.1 does not name (11.3 decision 3) |
+| 360 | A pair operand of a class K sum rescaled by more than 18 digits: the guard would need `10^(38 - k)` with `k >= 19`, and no form of a pair times such a constant is built; it declines, "a decimal sum capped at 38 digits over a wide operand rescaled by more than 18 digits is no row's in this milestone" | `m8/VARKA-360.md` 360c2 step 1, last row | a decline with its reason, which item 3 of `m8/PLAN.md` 1.1 accepts; the exact sum may still fit, so the row engine answers |
 | 367 | The opt-in math mode's measurement: the probe's second part, a run on each of three host libraries, the worst-case tables | `m8/VARKA-367.md` | item 5 holds without it while the opt-in mode contracts no entry, which was not checked: if the contract table holds one, the row is owed before milestone 8's close; `varka-367a1-r2` (8 commits, 23 November 2026) is kept |
 | 368 | 368c: Spark's hash suite run under Varka | `m8/VARKA-368.md` | item 3's clause is the cast half, merged (#1636, #1646, #1669); `varka-368c-hash-suites` (17 commits, 23 November 2026) is kept, over the size cap |
 | 369 | The Spark-level fuzzer's count arm, its reproducer and its planted faults | `m8/VARKA-369.md` | fuzzer reach that no item of 1.1 names; three stacked branches kept: `varka-369-fuzz-count-arm` (5 commits), `varka-369a2-reproducer` (7), `varka-369a3-plants-r` (10), all of 23 November 2026 |
@@ -6410,6 +6411,21 @@ Leftovers of rows marked done the same day come here too, since none is in its r
   refinement in `decimal_refinement.smt2` (`m8/VARKA-350.md` 10.4 and 12, the owner's answers 1
   and 3 of 28 November 2026). The floating targets past the two exact precisions are row 366 of
   `m9/PLAN.md`, not this item.
+
+### Item 141. The floating remainder past a quotient of 2^53
+
+*Added 7 December 2026, from `m8/PLAN.md` row 346, on the owner's answer of
+28 November 2026 to question 3 of `m8/VARKA-346.md` section 12.* Row 346's
+`FloatRemainder` (`%`, `mod`, `try_mod` and `pmod` over `DOUBLE` and `FLOAT`) takes one
+truncated quotient and one FMA, exact while `|x / y|` is below `2^53`
+(`m8/VARKA-346.md` 2.5); a batch with a live lane at or past it declines under
+`REMAINDER_BAND`, and the row engine answers. SLEEF's `xfmod` covers the rest by a loop
+of at most 21 such passes, each exact, that leaves when every lane's remainder is below
+`|y|` (`m8/READING_SLEEF.md` 2 and 4). **Done when** the remainder fuses at every
+quotient, behind an emit option whose losing arm is the declined band; its pass loop
+has a proof file of one pass and a bound on the pass count for binary64 and binary32;
+`VarkaFloatingBaselineBenchmark` times a section whose operands lie past the band; and
+the census reason of the four forms no longer names the band.
 
 ## 5. Ordering
 

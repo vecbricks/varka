@@ -1931,6 +1931,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("l + d9 < d19", "DECIMAL(23, 2): the BIGINT times 10^2 into the pair"),
       Row("CAST(d18 AS DECIMAL(38, 10)) > d3810", "the infallible rescaling cast, a 64-bit "
         + "value times 10^8"),
+      Row("d38 - d9s4 < 0", "capped at DECIMAL(38, 4): d38 times 10^2 behind the guard |d38| "
+        + "<= 10^36 - 1, the words then checked against 10^38 - 1 (VARKA-360c2); it fuses at "
+        + "four and eight long lanes only: 28 levels (maxChainDepth measured: compiles at 28, "
+        + "declines at 27) against the 128-bit long lane's cap of 16, so at two long lanes it "
+        + "declines and the row engine answers",
+        domain = Some("abs(d38) < 10000000000000000000000000000000000 AND "
+          + tryDomain("try_subtract(d38, d9s4)", "d38", "d9s4"))),
       Row("d38 - d38b < d38", "capped at DECIMAL(38, 2): the wrapped words checked against "
         + "10^38 - 1, null under LEGACY, a declined batch under ANSI (VARKA-360c1)",
         domain = Some(tryDomain("try_subtract(d38, d38b)", "d38", "d38b"))),
@@ -1954,6 +1961,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(d16s9 AS DECIMAL(36, 29))", "a 64-bit value times 10^20, the constant's two "
         + "words"),
       Row("CAST(l AS DECIMAL(38, 4))", "a BIGINT times 10^4, its 19 integral digits kept"),
+      Row("d38 + d9s4", "capped at DECIMAL(38, 4): d38 times 10^2 behind the guard |d38| <= "
+        + "10^36 - 1, both words then checked against 10^38 - 1 (VARKA-360c2); it fuses at "
+        + "four and eight long lanes only: 25 levels (maxChainDepth measured: compiles at 25, "
+        + "declines at 24) against the 128-bit long lane's cap of 16, so at two long lanes it "
+        + "declines and the row engine answers",
+        domain = Some("abs(d38) < 10000000000000000000000000000000000 AND "
+          + tryDomain("try_add(d38, d9s4)", "d38", "d9s4"))),
       Row("d38 + d38b", "capped at DECIMAL(38, 2): both words behind the 10^38 - 1 check",
         domain = Some(tryDomain("try_add(d38, d38b)", "d38", "d38b"))),
       Row("try_subtract(d38, d38b)", "the capped difference's TRY form, null past 10^38 - 1"))),
@@ -2810,9 +2824,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   /** Each family's verification, where its rows share one; the others are `Differential`. */
   private val familyVerified: Map[String, Verified] = Map(
     "Narrow arithmetic" -> Owed(490),
-    // The binary16 and binary32 twins and the binary64 sampling are 346's to build.
-    "Shortest decimal" -> Owed(346),
-    "Floating remainder" -> Owed(346),
+    // 346b's four rounding rows are swept by the scale rounding suite's cells, at every scale
+    // and on both sides of the band; 346c's two cast rows are overridden below.
+    "Shortest decimal" -> Exhausted("VarkaEmitterScaleRoundingSuite",
+      "round, bround and truncate of a double are Spark's at every scale"),
+    // 346a's remainder: the cells and the exponent pairs, in every mode.
+    "Floating remainder" -> Exhausted("VarkaEmitterFloatRemainderSuite",
+      "x % y and pmod(x, y) over doubles are Spark's on the cells"),
     "Boolean columns" -> Exhausted("VarkaEmitterBoolSuite",
       "boolean comparisons, null-safe equality, choice and constants over every leaf state"),
     // The value picks over a date or a long column are not swept: only the condition is.
@@ -2910,6 +2928,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // rint's 2^52 construction equals fp.roundToIntegral RNE for every double, both zeros, both
     // infinities and NaN included (VARKA-344); floor and ceil over l and i stay differential.
     "rint(x)" -> Proved("fp_round.smt2"),
+    // 346a's literal divisor drops the zero test, which that test alone covers; 346c's double
+    // cast row is swept by the cast suite over every target. The float cast row widens exactly
+    // first, and only the differential query suite in sql/core runs that composition: no
+    // catalyst test sweeps it, so it stays differential and is a finding for the lead.
+    "x % 2.5D" -> Exhausted("VarkaEmitterFloatRemainderSuite",
+      "a literal divisor needs no zero test"),
+    "CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)" -> Exhausted(
+      "VarkaEmitterFloatDecimalCastSuite",
+      "a double cast to a decimal of 18 digits or fewer is Spark's unscaled value"),
+    "CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)" -> Differential,
     // The casts with TIMESTAMP_NTZ (VARKA-338): the floor division proven over every long, and
     // the multiply's guard and factor, read from the compiled tree, held to multiplyExact over
     // every int day (the kernel itself runs at the guard's edges).

@@ -13,3 +13,7 @@ spliced:     2026-11-21, 10 sections new to this file: row 346's DOUBLE round, b
              https://github.com/vecbricks/varka/actions/runs/44827039786, commit 5b443904bfc
              (refs/pull/1586/head, merged), AMD EPYC 7763, extra-java-options=<none>, run at 2026-11-20T23:36:40Z, by
              dev/varka_bench_sections.py splice; every other section is the runs above
+spliced:     2026-12-07, 10 sections of row 346 replaced in this file: DOUBLE round, bround and truncate and the FLOAT round, at both null densities, from
+             https://github.com/vecbricks/varka/actions/runs/47801493740, commit 9343e119ba6
+             (master of vecbricks/varka), AMD EPYC 7763, extra-java-options=<none>, run at 2026-12-07T14:01:54Z, by
+             dev/varka_bench_sections.py splice; every other section is the runs above

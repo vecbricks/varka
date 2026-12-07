@@ -2,16 +2,12 @@ TIMESTAMP_NTZ year(ntz), no nulls: fuses whole on the varka on arm, so it times 
 TIMESTAMP_NTZ weekofyear(ntz), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
 TIMESTAMP_NTZ hour(ntz), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
 TIMESTAMP_NTZ CAST(ntz AS TIME), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
-TIMESTAMP_NTZ CAST(ntz AS TIME(3)), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
 TIMESTAMP_NTZ CAST(tm AS TIMESTAMP_NTZ), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
-TIMESTAMP_NTZ make_timestamp_ntz(d, tm), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
 TIMESTAMP_NTZ year(ntz), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
 TIMESTAMP_NTZ weekofyear(ntz), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
 TIMESTAMP_NTZ hour(ntz), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
 TIMESTAMP_NTZ CAST(ntz AS TIME), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
-TIMESTAMP_NTZ CAST(ntz AS TIME(3)), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
 TIMESTAMP_NTZ CAST(tm AS TIMESTAMP_NTZ), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
-TIMESTAMP_NTZ make_timestamp_ntz(d, tm), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
 ================================================================================================
 TIMESTAMP_NTZ year(ntz), no nulls
 ================================================================================================
@@ -20,8 +16,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
 TIMESTAMP_NTZ year(ntz), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                  163            170           5         12.3          81.5       1.0X
-varka on                                                                    120            135          19         16.7          60.0       1.4X
+spark row path (varka off)                                                  161            171           7         12.4          80.4       1.0X
+varka on                                                                    120            135          13         16.6          60.1       1.3X
 
 
 ================================================================================================
@@ -32,8 +28,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
 TIMESTAMP_NTZ weekofyear(ntz), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                        279            284           3          7.2         139.7       1.0X
-varka on                                                                          122            128           5         16.4          61.1       2.3X
+spark row path (varka off)                                                        279            286           5          7.2         139.5       1.0X
+varka on                                                                          119            134          12         16.8          59.6       2.3X
 
 
 ================================================================================================
@@ -44,8 +40,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
 TIMESTAMP_NTZ hour(ntz), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                  131            134           3         15.3          65.3       1.0X
-varka on                                                                    133            137           3         15.1          66.3       1.0X
+spark row path (varka off)                                                  129            135           5         15.5          64.7       1.0X
+varka on                                                                    132            136           2         15.1          66.2       1.0X
 
 
 ================================================================================================
@@ -56,8 +52,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
 TIMESTAMP_NTZ CAST(ntz AS TIME), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 --------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                           93             99           5         21.5          46.6       1.0X
-varka on                                                                             81             87           3         24.6          40.7       1.1X
+spark row path (varka off)                                                           92             99           5         21.8          45.9       1.0X
+varka on                                                                             80             86           8         25.1          39.9       1.2X
 
 
 ================================================================================================
@@ -68,8 +64,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
 TIMESTAMP_NTZ CAST(ntz AS TIME(3)), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -----------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                              91             98           5         21.9          45.6       1.0X
-varka on                                                                               133            136           3         15.1          66.4       0.7X
+spark row path (varka off)                                                              90             96           5         22.3          44.8       1.0X
+varka on                                                                                90             94           4         22.2          45.1       1.0X
 
 
 ================================================================================================
@@ -80,8 +76,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
 TIMESTAMP_NTZ CAST(tm AS TIMESTAMP_NTZ), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                  126            131           5         15.9          63.1       1.0X
-varka on                                                                                    108            112           3         18.6          53.8       1.2X
+spark row path (varka off)                                                                  130            136           5         15.4          65.0       1.0X
+varka on                                                                                    104            109           3         19.3          51.9       1.3X
 
 
 ================================================================================================
@@ -92,8 +88,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
 TIMESTAMP_NTZ make_timestamp_ntz(d, tm), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                  191            197           7         10.5          95.5       1.0X
-varka on                                                                                    174            177           3         11.5          86.8       1.1X
+spark row path (varka off)                                                                  193            202           9         10.3          96.7       1.0X
+varka on                                                                                    194            204           8         10.3          96.8       1.0X
 
 
 ================================================================================================
@@ -104,8 +100,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
 TIMESTAMP_NTZ year(ntz), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -----------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                             152            156           5         13.2          75.8       1.0X
-varka on                                                                               147            150           2         13.6          73.7       1.0X
+spark row path (varka off)                                                             149            155           5         13.4          74.6       1.0X
+varka on                                                                               150            154           3         13.3          74.9       1.0X
 
 
 ================================================================================================
@@ -116,8 +112,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
 TIMESTAMP_NTZ weekofyear(ntz), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                   263            267           5          7.6         131.6       1.0X
-varka on                                                                                     159            165           6         12.6          79.3       1.7X
+spark row path (varka off)                                                                   263            265           3          7.6         131.3       1.0X
+varka on                                                                                     158            163           4         12.7          79.0       1.7X
 
 
 ================================================================================================
@@ -128,8 +124,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
 TIMESTAMP_NTZ hour(ntz), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -----------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                             126            131           6         15.9          62.9       1.0X
-varka on                                                                               124            128           3         16.1          62.0       1.0X
+spark row path (varka off)                                                             125            131           5         16.0          62.5       1.0X
+varka on                                                                               126            130           5         15.9          62.8       1.0X
 
 
 ================================================================================================
@@ -140,8 +136,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
 TIMESTAMP_NTZ CAST(ntz AS TIME), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                      94             98           5         21.3          47.0       1.0X
-varka on                                                                                        75             78           3         26.7          37.5       1.3X
+spark row path (varka off)                                                                      94             98           6         21.3          46.9       1.0X
+varka on                                                                                        75             78           3         26.6          37.6       1.2X
 
 
 ================================================================================================
@@ -152,8 +148,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
 TIMESTAMP_NTZ CAST(ntz AS TIME(3)), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                         93             98           4         21.5          46.4       1.0X
-varka on                                                                                          129            133           4         15.5          64.5       0.7X
+spark row path (varka off)                                                                         93             97           5         21.6          46.3       1.0X
+varka on                                                                                           93             98           5         21.4          46.7       1.0X
 
 
 ================================================================================================
@@ -164,8 +160,8 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
 TIMESTAMP_NTZ CAST(tm AS TIMESTAMP_NTZ), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                             133            139           5         15.1          66.3       1.0X
-varka on                                                                                               143            149           4         14.0          71.3       0.9X
+spark row path (varka off)                                                                             141            146           4         14.2          70.4       1.0X
+varka on                                                                                               142            146           3         14.1          70.8       1.0X
 
 
 ================================================================================================
@@ -176,7 +172,7 @@ OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
 AMD EPYC 7763 64-Core Processor
 TIMESTAMP_NTZ make_timestamp_ntz(d, tm), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                             172            178           5         11.6          85.9       1.0X
-varka on                                                                                               254            256           4          7.9         126.8       0.7X
+spark row path (varka off)                                                                             171            176           6         11.7          85.6       1.0X
+varka on                                                                                               171            177           6         11.7          85.6       1.0X
 
 
