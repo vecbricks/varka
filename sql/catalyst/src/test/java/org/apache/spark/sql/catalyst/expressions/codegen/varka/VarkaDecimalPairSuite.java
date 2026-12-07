@@ -1432,8 +1432,8 @@ public final class VarkaDecimalPairSuite {
 
   /**
    * Sets 360c2's planted-order switch, which is package-private to {@code codegen} and so out of
-   * this package's reach: a test-only read of the compiler, cleared in the caller's {@code
-   * finally}.
+   * this package's reach. The reflection is the sheet's test 3 accommodation, not the test's
+   * subject; it rethrows as the neighbouring reflective tests reach the compiler's internals.
    */
   @SuppressWarnings("unchecked")
   private static void plantedRescaleThenCheck(boolean planted) {
@@ -1449,7 +1449,7 @@ public final class VarkaDecimalPairSuite {
         values.remove();
       }
     } catch (ReflectiveOperationException e) {
-      throw new AssertionError("360c2's planted-order switch is out of reach", e);
+      throw new IllegalStateException("360c2's planted-order switch is out of reach", e);
     }
   }
 
