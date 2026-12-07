@@ -210,8 +210,11 @@ final class VarkaScaleRoundingLowering {
   /** {@code 2^52}, from which every double is an integer and the conversion form stops. */
   private static final double TWO_52 = 0x1.0p52;
 
-  /** The bits of {@code 2^52}, the conversion form's magic number. */
-  private static final long TWO_52_BITS = Double.doubleToRawLongBits(TWO_52);
+  /**
+   * The bits of {@code 2^52}, the conversion form's magic number; package-private for
+   * {@code VarkaProofFiles}, which renders the conversion's proof (VARKA-346).
+   */
+  static final long TWO_52_BITS = Double.doubleToRawLongBits(TWO_52);
 
   /**
    * The lane calls the node emits, which the budget weighs it by: the magnitude; the tie test of

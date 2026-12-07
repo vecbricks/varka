@@ -92,8 +92,9 @@ in_ci() { [ -n "${GITHUB_ACTIONS:-}" ]; }
 # the step short (57 s on the laptop before decimal_divide.smt2, 87 s with it):
 # long_divide.smt2 takes Z3 59 s on the runner and cvc5 a third of that (VARKA-241.md 9.5);
 # decimal_divide.smt2, the decimal casts' other 21 divisors, Z3 83 s and cvc5 24 s on the laptop
-# (VARKA-350.md 10.4).
-CVC5_IN_LINT=(long_divide.smt2 decimal_divide.smt2)
+# (VARKA-350.md 10.4); fp_remainder.smt2, the float sum of 346's pmod, Z3 does not decide while
+# cvc5 proves both checks in about 7 s, under the per-check limit (VARKA-346.md 11.4, 346p1).
+CVC5_IN_LINT=(long_divide.smt2 decimal_divide.smt2 fp_remainder.smt2)
 # The proofs --lint skips, and refuses when named, for the nightly's run under both solvers
 # (varka-fuzz.yml's proofs job, --nightly-only):
 # fp_half_up.smt2 takes Z3 51 to 128 s and cvc5 88 to 208 s on the laptop, by its load
