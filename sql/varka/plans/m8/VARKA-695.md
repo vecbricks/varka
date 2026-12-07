@@ -417,10 +417,15 @@ Step 2 is built on `varka-695-step2` in the four commits of section 8, and its r
 - By section 6's rule the defaults are `forcedPhases = both` and `shards = 1`, so the census's
   widths are byte-identical to the committed file and only its description moves (identity check
   4): the sentence on each phase, appended at the end; the one-JVM sentence is what `shards = 1`
-  already said, so it is unchanged. The row's done-when is not met by step 2's defaults: the
-  slowest JVM stays at step 1's readings, 479 s on the EPYC 9V74, since neither switch is enabled.
-  The owner decides whether to enable either despite the finding, or to file the census's
-  shape-history dependence as its own row.
+
+**The owner's decision (8 December 2026).** The done-when is amended to the budget that
+exists: `childTimeoutSeconds` is **1,200 s** since #1774, not the 600 s the row's 300 s was half
+of, so it reads *no probe exceeds the child timeout and the audit's job stays inside its own
+limit* - and the defaults meet it on every host: 356 s on an EPYC 9V45, 479 s on a 9V74, 631 s
+on a 7763, 428 s on aarch64. The census's widths are byte-identical to the committed file. The
+two switches stay built and off, because the speed-up is blocked by a finding and not by a
+number: the 128-bit probe's lines depend on what ran before them in their JVM, filed as **row
+732** - when that dependence is removed, a reading can set the defaults.
 
 Three details of section 3.2's mechanism went differently from the plan, recorded here rather
 than rewritten there: the times line takes three compilation readings, `c1` to `c3`, which are
