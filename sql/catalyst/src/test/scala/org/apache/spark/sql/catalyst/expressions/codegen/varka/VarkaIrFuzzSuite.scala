@@ -2484,6 +2484,29 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
       assert(!committed.exists(t => t.contains("(wmul:") || t.contains("(pmul") ||
         t.contains("wconst:")),
         "the committed long draw reaches a wide product or a word constant")
+      // The two options a WideMul's lowering reads (VARKA-361.md 2.1, part 361b): readOnlyBy
+      // keeps them out of the random draws, so each non-default arm runs once by name over a
+      // drawn case. Catches an arm never emitted and an arm that answers a word unlike the
+      // reference's.
+      val sample = ks.iterator
+        .map(k => drawLong(k, wideProductSeed, base = VarkaDecimalPairSuite.DEEP,
+          wideProducts = true))
+        .find(c => c.roots.asScala.exists(r => VarkaVectorIR.canonical(r).contains("(wmul:")))
+        .getOrElse(fail("no wide product draw to run the options' arms over"))
+      val pinned = sample.withOptions(sample.options
+        .withMaxChainDepth(VarkaDecimalPairSuite.DEEP.maxChainDepth())
+        .withMethodByteBudget(VarkaDecimalPairSuite.DEEP.methodByteBudget())
+        .withCse(VarkaDecimalPairSuite.DEEP.cse()))
+      for (name <- Seq("decimalWideMulLow", "decimalSignWord")) {
+        val option = VarkaEmitOption.named(name)
+        for (arm <- option.arms.asScala) {
+          val options = arm.apply().apply(pinned.options)
+          if (!options.equals(pinned.options)) {
+            val c = pinned.withOptions(options)
+            assert(runChecked(c), s"${arm.name}: the drawn wide product did not run")
+          }
+        }
+      }
     }
     reportSkipped()
   }

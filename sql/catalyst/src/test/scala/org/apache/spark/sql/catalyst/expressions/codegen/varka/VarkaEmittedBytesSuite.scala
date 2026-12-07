@@ -415,7 +415,23 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
   private def pinnedArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] =
     Seq(VarkaEmitOptions.USE_AVX_UNKNOWN, 0, 1, 2, 3).map { level =>
       s"useAVX=$level" -> ((o: VarkaEmitOptions) => o.withUseAVX(level))
-    } ++ subjectArms ++ laneArms ++ storeArms ++ referenceArms ++ contractArms ++ maskArms
+    } ++ subjectArms ++ laneArms ++ storeArms ++ referenceArms ++ contractArms ++ maskArms ++
+      wideArms
+
+  /**
+   * The widening product's two machine options (VARKA-361.md 361b), pinned for the reason the
+   * combined store and the mask construction are: no session setting selects them, so a test is
+   * the only way to reach them and a refactor of the lowering must move a hash rather than slip
+   * through. The arms are the table's own, each over the defaults (LIMBS and ASHR), which the
+   * per-shape hashes above use.
+   */
+  private def wideArms: Seq[(String, VarkaEmitOptions => VarkaEmitOptions)] =
+    Seq("decimalWideMulLow=MULVL", "decimalSignWord=NEG_LSHR", "decimalSignWord=BLEND").map {
+      name =>
+        val arm = optionArms.find(_.name == name).getOrElse(
+          fail(s"the options table has no arm $name to pin"))
+        arm.name -> arm.arm
+    }
 
   /**
    * The narrow store's combined arm, pinned beside the lane arms (VARKA-603): a machine option
@@ -667,7 +683,11 @@ class VarkaEmittedBytesSuite extends SparkFunSuite with VarkaTestWatchdog {
         "opt-in mode " +
         "(mathUlpContract=true), which spark.sql.codegen.varka.math.ulpContract.enabled " +
         "reaches; and the mask construction (maskFromWord=true), which builds each mask " +
-        "without VectorMask.fromLong (VARKA-375). The rest of VarkaEmitOptions is test-only."),
+        "without VectorMask.fromLong (VARKA-375); and the widening product's two machine " +
+        "options (VARKA-361 361b), its low word as one long multiply " +
+        "(decimalWideMulLow=MULVL) and its sign word as a negated logical shift or a compare " +
+        "and choice (decimalSignWord=NEG_LSHR, BLEND). The rest of VarkaEmitOptions is " +
+        "test-only."),
       // Always empty: a row that does not resolve or fuse fails `coverageOf`. The key stays so
       // the file keeps its bytes, and the check's skip comparison below stays with it.
       "coverage_rows_skipped" -> java.util.List.of[String](),
