@@ -18,6 +18,7 @@
 """Join the shard files of one sharded date-surface run back into one file per distribution.
 
     dev/varka_bench_merge.py SHARD_DIR... --out sql/varka/bench/benchmarks
+    dev/varka_bench_merge.py --self-test   # the stems, the driver's arms and the workflow agree
 
 Files are grouped by the `benchmark` and `label` their own provenance records, not by
 their names, so shards of two benchmarks staged in one directory merge separately - and a
@@ -190,13 +191,70 @@ def merge_label(label, files):
     return header + "\n" + "".join(text for _, text in ordered)
 
 
+# Every choice of the workflow's `benchmark` input, with the stem
+# dev/varka_bench_surface.sh names for it; self_test holds the two together.
+STEMS = {
+    "surface": "DateSurface",
+    "chains": "DateChain",
+    "time": "TimeSurface",
+    "timechains": "TimeChain",
+    "ladder": "VarkaLadder",
+    "math": "MathSurface",
+    "count": "CountSurface",
+}
+
+
+def self_test():
+    """The stems name every benchmark the driver runs and the workflow offers, once each."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    driver = os.path.join(root, "dev", "varka_bench_surface.sh")
+    workflow = os.path.join(root, ".github", "workflows", "varka-surface-benchmark.yml")
+    with open(driver, encoding="utf-8") as f:
+        arms = dict(re.findall(r"^\s+(\w+)\)\s+main_class=\S+;\s+stem=(\w+)", f.read(), re.M))
+    with open(workflow, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    # The `benchmark` input's own options list: from its `options:` line to the first line that
+    # is not a list entry, so the inputs after it are not read as part of it.
+    offered = []
+    for k, line in enumerate(lines):
+        if line.strip() == "benchmark:":
+            options = next(j for j in range(k, len(lines)) if lines[j].strip() == "options:")
+            for entry in lines[options + 1 :]:
+                m = re.match(r"^\s+- '(\w+)'$", entry)
+                if not m:
+                    break
+                offered.append(m.group(1))
+            break
+    bad = []
+    if set(arms) != set(offered):
+        bad.append(f"the driver runs {sorted(arms)} but the workflow offers {sorted(offered)}")
+    if set(STEMS) != set(arms):
+        bad.append(f"the stems name {sorted(STEMS)} but the driver runs {sorted(arms)}")
+    for name, stem in sorted(arms.items()):
+        if STEMS.get(name) != stem:
+            bad.append(f"the driver's {name} writes {stem}; the stems say {STEMS.get(name)}")
+    if bad:
+        for b in bad:
+            print(f"varka_bench_merge selftest: {b}")
+        return 1
+    print(f"varka_bench_merge selftest: {len(STEMS)} benchmarks, stems and options agree")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("dirs", nargs="+", help="directories holding one run's shard files")
-    ap.add_argument("--out", required=True, help="where the merged files are written")
+    ap.add_argument("dirs", nargs="*", help="directories holding one run's shard files")
+    ap.add_argument("--out", help="where the merged files are written")
+    ap.add_argument(
+        "--self-test", action="store_true", help="check the stems against the driver and workflow"
+    )
     a = ap.parse_args()
+    if a.self_test:
+        return self_test()
+    if not a.dirs or not a.out:
+        ap.error("dirs and --out are required unless --self-test is given")
 
     # Grouped by (benchmark, label), both read from the provenance rather than parsed out of
     # the file name, and a file carrying neither is not ours.
@@ -235,13 +293,12 @@ def main():
             f"{', '.join(a.dirs)}"
         )
 
-    stems = {"surface": "DateSurface", "chains": "DateChain", "time": "TimeSurface"}
     os.makedirs(a.out, exist_ok=True)
     for (benchmark, label), files in groups.items():
-        if benchmark not in stems:
+        if benchmark not in STEMS:
             raise SystemExit(f"unknown benchmark {benchmark!r} in {files[0]}")
         text = merge_label(label, sorted(files))
-        dest = os.path.join(a.out, f"{stems[benchmark]}-{label}-results.txt")
+        dest = os.path.join(a.out, f"{STEMS[benchmark]}-{label}-results.txt")
         with open(dest, "w", encoding="utf-8") as fh:
             fh.write(text)
         print(f"{benchmark} {label}: {len(files)} shard(s) -> {dest}")
