@@ -409,13 +409,22 @@ class VarkaFusedCountSuite extends QueryTest with VarkaSharedSessions with Varka
         assert(spark.sql(yearQuery).head().getLong(0) === 2L)
       }
     }
-    withAnsi(true) {
-      withFusedCount {
-        Seq(spark, varkaSpark).foreach { session =>
-          val thrown = intercept[Exception](session.sql(overflowQuery).collect())
-          assert(causes(thrown).contains("ARITHMETIC_OVERFLOW"), causes(thrown))
+    // The raise is the emitter's check: the option matrix runs this suite with
+    // checkIntOverflow false, where the kernel wraps `i + 1` and nothing raises, so pin the
+    // check on for this half. The ANSI-off half below stays as it is: it tests the wrap.
+    val previous = VarkaColumnarToRowExec.currentEmitOptions
+    VarkaColumnarToRowExec.setEmitOptionsForTesting(previous.withCheckIntOverflow(true))
+    try {
+      withAnsi(true) {
+        withFusedCount {
+          Seq(spark, varkaSpark).foreach { session =>
+            val thrown = intercept[Exception](session.sql(overflowQuery).collect())
+            assert(causes(thrown).contains("ARITHMETIC_OVERFLOW"), causes(thrown))
+          }
         }
       }
+    } finally {
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(previous)
     }
     withAnsi(false) {
       counted(overflowQuery, expectNode = fusedToday(overflowQuery))
