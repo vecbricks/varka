@@ -173,23 +173,19 @@ class VarkaFusedCountSuite extends QueryTest with VarkaSharedSessions with Varka
   }
 
   test("with no setting, the count node is planned") {
-    // Read the session's own default rather than any value a helper might have left: unset the
-    // switch and check it has none.
+    // The suite's helpers restore the switch unset, so no earlier test leaves a value: read the
+    // session's own default, and fail loudly if one did leave it set.
     val saved = if (varkaSpark.conf.contains(key)) Some(varkaSpark.conf.get(key)) else None
-    varkaSpark.conf.unset(key)
-    try {
-      assert(!varkaSpark.conf.contains(key), "the switch has a value set")
-      def check(): Unit = {
-        val plan = varkaSpark.sql(Q).queryExecution.executedPlan
-        assert(collectFirst(plan) { case c: VarkaFilterCountExec => c }.isDefined,
-          plan.treeString)
-        checkAnswer(varkaSpark.sql(Q), spark.sql(Q).collect().toSeq)
-      }
-      cacheOne(1024)
-      check()
-      cacheBoth(1024, parts = 4)
-      check()
-    } finally saved.foreach(varkaSpark.conf.set(key, _))
+    assert(saved.isEmpty, "the switch has a value set")
+    def check(): Unit = {
+      val plan = varkaSpark.sql(Q).queryExecution.executedPlan
+      assert(collectFirst(plan) { case c: VarkaFilterCountExec => c }.isDefined, plan.treeString)
+      checkAnswer(varkaSpark.sql(Q), spark.sql(Q).collect().toSeq)
+    }
+    cacheOne(1024)
+    check()
+    cacheBoth(1024, parts = 4)
+    check()
   }
 
   test("with the switch on, the count node answers as Spark does") {

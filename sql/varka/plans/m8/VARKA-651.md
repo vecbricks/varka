@@ -1847,18 +1847,27 @@ read "with the switch set false".
 helper and `withFusedCount`), the missing count-node narrative in `docs/sql-varka.md` (added),
 `VarkaFilterBenchmark`'s Javadoc still saying the counted shape consumes the row-filter node
 (corrected), and the stale row 651 state (this entry and the row's `**Started**`). No correctness
-bug was found in the flip.
+bug was found in the flip. A second round, on the commit that files row 733, found the new
+test's assertion made vacuous by its own unset (it now asserts before any unset), the count
+narrative's "over one partition" too broad (it now names the combine-adjacent-aggregation rule),
+an ambiguous "Both nodes" (now "Both projection nodes"), and `VarkaDifferentialSuite`'s
+multi-batch filter test reading the count node under the default (the test is about the filter's
+mask kernel, so by the rule it now pins the count off). The round asked to drop the count node
+from `VarkaFilterBenchmark.requireFused`; it is kept, because part 3a's step 4 asks for it and
+that guard is any-Varka-node by design.
 
 Tests run (from the worktree): `sql/Test/compile` [success]; `VarkaFusedCountSuite` and
-`VarkaFilterCountExecSuite` 31 succeeded; `VarkaFusedCountSuite` 19 under the default ANSI mode
-and 19 under `SPARK_ANSI_SQL_MODE=false`; under the option matrix's `checkIntOverflow=false`,
-19 succeeded beside 19 at the defaults; `SQLConfSuite` 43 succeeded; the dry runs of
-`VarkaCountBenchmark` and the five counted classes of part 3b's table each ended `[success]`.
-The full `sql/testOnly *Varka*` run had 1388 tests, 1387 succeeded, 18 canceled and one failed:
-`VarkaCastWithAnsiOnSuite`'s "SPARK-35112: Cast string to day-time interval" (non-codegen mode,
-expected `long overflow`, none raised). It has no counted query and passed when run alone and
-beside `VarkaDayTimeIntervalBaselineQueriesSuite`, so it is an order-dependent failure unrelated
-to the flip; no assertion was changed for it. No generated file moved.
+`VarkaFilterCountExecSuite` 31 succeeded; `VarkaFusedCountSuite`, `VarkaFilterCountExecSuite` and
+`VarkaDifferentialSuite` 68 succeeded after the second review round; `VarkaFusedCountSuite` 19
+under the default ANSI mode and 19 under `SPARK_ANSI_SQL_MODE=false`; under the option matrix's
+`checkIntOverflow=false`, 19 succeeded beside 19 at the defaults; `SQLConfSuite` 43 succeeded;
+the dry runs of `VarkaCountBenchmark` and the five counted classes of part 3b's table each ended
+`[success]`. The full `sql/testOnly *Varka*` run had 1388 tests, 1387 succeeded, 18 canceled and
+one failed: `VarkaCastWithAnsiOnSuite`'s "SPARK-35112: Cast string to day-time interval"
+(non-codegen mode, expected `long overflow`, none raised). It has no counted query and passed
+when run alone and beside `VarkaDayTimeIntervalBaselineQueriesSuite`, so it is an
+order-dependent failure unrelated to the flip; no assertion was changed for it. It is filed as
+row 733 with its reproduction, and the test is unchanged. No generated file moved.
 
 ## 12. Questions for the owner
 
