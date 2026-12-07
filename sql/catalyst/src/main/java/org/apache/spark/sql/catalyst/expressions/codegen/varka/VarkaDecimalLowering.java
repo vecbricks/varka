@@ -96,7 +96,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
  * <p>{@link PairMul}'s four words, form C (`VARKA-362.md` 11.4.3), are the exact 256-bit product
  * of two pairs by the column sum {@link #columnSum}: each pattern split into 32-bit limbs, each
  * limb product's halves added into two columns, the signs folded into the upper columns as the
- * two's complement correction, one carry pass, and each word the low halves of two columns.
+ * two's complement correction, one carry pass, and each word the low halves of two columns. Its
+ * unsigned form multiplies two magnitudes and leaves the corrections out (`VARKA-363.md` 11.4.5).
  */
 final class VarkaDecimalLowering {
 
@@ -325,7 +326,8 @@ final class VarkaDecimalLowering {
   /**
    * {@code n}'s word as primitive long-lane nodes, every operation wrapping: for form N the
    * network of {@link #productWord} over the low words, and for word 1 the cross terms added into
-   * its high word (`VARKA-362.md` 11.4.2); for form C the column sum of 11.4.3. The word is null
+   * its high word (`VARKA-362.md` 11.4.2); for form C the column sum of 11.4.3. An unsigned node's
+   * word is the product of two magnitudes, the column sum's sign folds left out. The word is null
    * where any of the four operand words is (11.3 decision 11): a child the word's graph does not
    * reach is ANDed with zero and ORed in, which changes no bit and joins its validity. A child
    * counts as reached where it is in the graph at all, so the four words must be strict
@@ -378,7 +380,10 @@ final class VarkaDecimalLowering {
    * {@code 2^256} for two pairs, the negations {@code ~v + 1} masked by the other operand's sign
    * word, and {@code X * Y = Xu * Yu - 2^128 [X < 0] Yu - 2^64 [Y < 0] X} for a long right, its
    * {@code X} sign-extended to 192 bits; the carries propagated once, low to high; and each word
-   * the low halves of two columns. No column passes {@code 2^36}, so none wraps.
+   * the low halves of two columns. No column passes {@code 2^36}, so none wraps. Under
+   * {@link PairMul.Sign#UNSIGNED} the operands are magnitudes, {@code X} and {@code Y} both
+   * non-negative: the columns are {@code Xu * Yu}'s own and every correction is left out, a long
+   * right's {@code Y} being the two limbs of its one unsigned word.
    */
   private static VarkaVectorIR columnSum(PairMul n, Set<PlantedFault> faults) {
     VarkaVectorIR[] x = {lowLimb(n.xLo()), highLimb(n.xLo()), lowLimb(n.xHi()), highLimb(n.xHi())};
@@ -402,29 +407,42 @@ final class VarkaDecimalLowering {
       c[1] = plus(c[1], lowLimb(s));
       c[2] = plus(c[2], highLimb(s));
     }
-    VarkaVectorIR sx = bit(BitOpKind.SHR, n.xHi(), SIGN);
-    VarkaVectorIR yTop = n.rightLong() ? n.yLo() : n.yHi();
-    VarkaVectorIR sy = bit(BitOpKind.SHR, yTop, SIGN);
-    VarkaVectorIR nxl = bit(BitOpKind.AND, not(n.xLo()), sy);
-    VarkaVectorIR nxh = bit(BitOpKind.AND, not(n.xHi()), sy);
-    VarkaVectorIR nyl = bit(BitOpKind.AND, not(n.yLo()), sx);
-    if (n.rightLong()) {
-      // -2^64 [Y < 0] X from column 2, X over 192 bits; -2^128 [X < 0] Yu from column 4, Yu
-      // over 128 bits; the limbs past each one all ones under its sign word.
-      VarkaVectorIR top = add(bit(BitOpKind.AND, bit(BitOpKind.AND, not(sx), sy), MASK),
-          bit(BitOpKind.AND, sx, MASK));
-      c[2] = sub(plus(c[2], lowLimb(nxl)), sy);
-      c[3] = plus(c[3], highLimb(nxl));
-      c[4] = sub(add(plus(c[4], lowLimb(nxh)), lowLimb(nyl)), sx);
-      c[5] = add(plus(c[5], highLimb(nxh)), highLimb(nyl));
-      c[6] = plus(c[6], top);
-      c[7] = plus(c[7], top);
+    if (n.sign() == PairMul.Sign.UNSIGNED) {
+      // Both operands are magnitudes, so the columns are Xu * Yu's own. The sign folds - sx, sy,
+      // the four negated limbs and the long right's top - are left out: every one of them is
+      // zero on a magnitude pair.
+      if (n.rightLong()) {
+        // The 128 by 64 product is below 2^192: the top two columns, and the carries into
+        // them, are zero.
+        VarkaVectorIR zero = new WordConst(0);
+        c[6] = zero;
+        c[7] = zero;
+      }
     } else {
-      VarkaVectorIR nyh = bit(BitOpKind.AND, not(n.yHi()), sx);
-      c[4] = sub(sub(add(add(c[4], lowLimb(nyl)), lowLimb(nxl)), sx), sy);
-      c[5] = add(add(c[5], highLimb(nyl)), highLimb(nxl));
-      c[6] = add(add(c[6], lowLimb(nyh)), lowLimb(nxh));
-      c[7] = add(add(c[7], highLimb(nyh)), highLimb(nxh));
+      VarkaVectorIR sx = bit(BitOpKind.SHR, n.xHi(), SIGN);
+      VarkaVectorIR yTop = n.rightLong() ? n.yLo() : n.yHi();
+      VarkaVectorIR sy = bit(BitOpKind.SHR, yTop, SIGN);
+      VarkaVectorIR nxl = bit(BitOpKind.AND, not(n.xLo()), sy);
+      VarkaVectorIR nxh = bit(BitOpKind.AND, not(n.xHi()), sy);
+      VarkaVectorIR nyl = bit(BitOpKind.AND, not(n.yLo()), sx);
+      if (n.rightLong()) {
+        // -2^64 [Y < 0] X from column 2, X over 192 bits; -2^128 [X < 0] Yu from column 4, Yu
+        // over 128 bits; the limbs past each one all ones under its sign word.
+        VarkaVectorIR top = add(bit(BitOpKind.AND, bit(BitOpKind.AND, not(sx), sy), MASK),
+            bit(BitOpKind.AND, sx, MASK));
+        c[2] = sub(plus(c[2], lowLimb(nxl)), sy);
+        c[3] = plus(c[3], highLimb(nxl));
+        c[4] = sub(add(plus(c[4], lowLimb(nxh)), lowLimb(nyl)), sx);
+        c[5] = add(plus(c[5], highLimb(nxh)), highLimb(nyl));
+        c[6] = plus(c[6], top);
+        c[7] = plus(c[7], top);
+      } else {
+        VarkaVectorIR nyh = bit(BitOpKind.AND, not(n.yHi()), sx);
+        c[4] = sub(sub(add(add(c[4], lowLimb(nyl)), lowLimb(nxl)), sx), sy);
+        c[5] = add(add(c[5], highLimb(nyl)), highLimb(nxl));
+        c[6] = add(add(c[6], lowLimb(nyh)), lowLimb(nxh));
+        c[7] = add(add(c[7], highLimb(nyh)), highLimb(nxh));
+      }
     }
     for (int k = 1; k < 8; k++) {
       c[k] = add(c[k], highLimb(c[k - 1]));

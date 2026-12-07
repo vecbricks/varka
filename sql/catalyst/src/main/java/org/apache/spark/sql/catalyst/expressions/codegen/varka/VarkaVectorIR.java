@@ -593,10 +593,12 @@ public sealed interface VarkaVectorIR
   }
 
   /**
-   * A {@link PairMul}'s head: {@code pmul<words>:<word>}, then {@code :l} for a long right.
+   * A {@link PairMul}'s head: {@code pmul<words>:<word>}, then {@code :l} for a long right and
+   * {@code :u} for the unsigned reading, in that order.
    */
   private static String pairMulTag(PairMul n) {
-    return "pmul" + n.words() + ":" + n.word() + (n.rightLong() ? ":l" : "");
+    return "pmul" + n.words() + ":" + n.word() + (n.rightLong() ? ":l" : "")
+        + (n.sign() == PairMul.Sign.UNSIGNED ? ":u" : "");
   }
 
   /**
@@ -1826,7 +1828,9 @@ public sealed interface VarkaVectorIR
   /**
    * Word {@code word} of the product of two 128-bit values held as lane pairs, {@code x} as
    * {@code (xLo, xHi)} and {@code y} as {@code (yLo, yHi)}, each {@code v = hi * 2^64 + lo}
-   * with {@code hi} signed and {@code lo} read unsigned (`VARKA-362.md` 2.2). {@code words} is
+   * with {@code hi} signed and {@code lo} read unsigned under {@link Sign#TWOS}
+   * ({@code VARKA-362.md} 2.2), or both words unsigned under {@link Sign#UNSIGNED} (see
+   * {@code sign} below). {@code words} is
    * the product's width in words: 2 is form N, the product modulo {@code 2^128}, which is the
    * product itself where it fits 128 bits, as the compiler's shortcut guarantees; word 0 is its
    * low 64 bits and word 1 its high 64 bits, signed. 4 is form C, the exact 256-bit column sum
@@ -1837,7 +1841,19 @@ public sealed interface VarkaVectorIR
    * passes as {@code yHi} the sign extension of {@code yLo}, {@code new BitOp(BitOpKind.SHR,
    * yLo, new WordConst(63))}, never a constant and never another node, since its validity is then
    * {@code yLo}'s. Only the compiler sets the flag, over a value it knows within a long; it is
-   * in the shape. Java has no vector multiply-high, so the node is a composite, as
+   * in the shape.
+   *
+   * <p>{@code sign} says how the words are read: {@link Sign#TWOS} is the two's-complement
+   * pair above, and {@link Sign#UNSIGNED} reads each pair as a magnitude, {@code hi * 2^64 + lo}
+   * with both words unsigned. {@code UNSIGNED} is form C only, the exact product of two
+   * magnitudes, and its folds are dropped ({@code VARKA-362.md} 11.4.3's sign). Under
+   * {@code rightLong} and {@code UNSIGNED} the right operand is one unsigned word, and the
+   * caller passes as {@code yHi} the magnitude pair's own high word, zero on every valid lane,
+   * valid exactly where {@code yLo} is ({@code VARKA-363.md} 11.4.5); under {@code TWOS} the
+   * sign-extension rule above holds. The lowering reads no bit of {@code yHi} under either sign,
+   * so the null rule gives the same validity for both.
+   *
+   * <p>Java has no vector multiply-high, so the node is a composite, as
    * {@link WideMul} is: {@code VarkaDecimalLowering} lowers it before the analysis to
    * {@link WideMul}'s network over the low words and the cross terms' long products, and the
    * words of one product share that network as nodes equal by value. Form C lowers to the column
@@ -1846,7 +1862,11 @@ public sealed interface VarkaVectorIR
    * words is null, whether the word reads it or not; it never overflows.
    */
   record PairMul(VarkaVectorIR xLo, VarkaVectorIR xHi, VarkaVectorIR yLo, VarkaVectorIR yHi,
-      int words, int word, boolean rightLong, int hash) implements VarkaVectorIR {
+      int words, int word, boolean rightLong, Sign sign, int hash) implements VarkaVectorIR {
+
+    /** How a pair's two words read as a value: signed, the default, or as a magnitude. */
+    enum Sign { TWOS, UNSIGNED }
+
     public PairMul {
       for (VarkaVectorIR w : new VarkaVectorIR[] {xLo, xHi, yLo, yHi}) {
         if (w.laneType() != LaneType.LONG) {
@@ -1862,12 +1882,20 @@ public sealed interface VarkaVectorIR
         throw VarkaErrors.illegalArgument("a pair product of " + words + " words has no word "
             + word);
       }
-      hash = hashOf(xLo, xHi, yLo, yHi, words, word, rightLong);
+      if (sign == Sign.UNSIGNED && words != 4) {
+        throw VarkaErrors.illegalArgument("an unsigned PairMul is the 256-bit form, words = 4");
+      }
+      hash = hashOf(xLo, xHi, yLo, yHi, words, word, rightLong, sign);
     }
 
     public PairMul(VarkaVectorIR xLo, VarkaVectorIR xHi, VarkaVectorIR yLo, VarkaVectorIR yHi,
         int words, int word, boolean rightLong) {
-      this(xLo, xHi, yLo, yHi, words, word, rightLong, 0);
+      this(xLo, xHi, yLo, yHi, words, word, rightLong, Sign.TWOS, 0);
+    }
+
+    public PairMul(VarkaVectorIR xLo, VarkaVectorIR xHi, VarkaVectorIR yLo, VarkaVectorIR yHi,
+        int words, int word, boolean rightLong, Sign sign) {
+      this(xLo, xHi, yLo, yHi, words, word, rightLong, sign, 0);
     }
 
     @Override public int hashCode() { return hash; }
@@ -1877,7 +1905,8 @@ public sealed interface VarkaVectorIR
       // Null where any operand word is; the weight is its lowered network's lane calls, for a
       // caller weighing the composite, since the grouping runs on the lowered graph.
       return new VarkaNodeProps(NEVER, false, STRICT, VarkaDecimalLowering.laneCalls(this),
-          getClass().getSimpleName() + '/' + words + '/' + word + (rightLong ? "/l" : ""),
+          getClass().getSimpleName() + words + (rightLong ? "/l" : "")
+              + (sign == Sign.UNSIGNED ? "/u" : ""),
           FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }
@@ -4408,7 +4437,7 @@ public sealed interface VarkaVectorIR
       case WideMul n -> new WideMul(children[0], children[1], n.word(), n.rightOneLimb());
       case ScaleDown n -> new ScaleDown(List.of(children), n.k(), n.bound(), n.round(), n.word());
       case PairMul n -> new PairMul(children[0], children[1], children[2], children[3],
-          n.words(), n.word(), n.rightLong());
+          n.words(), n.word(), n.rightLong(), n.sign());
       case IntNeg n -> new IntNeg(n.mode(), children[0], n.abs());
       case ConstDivide n -> new ConstDivide(children[0], n.divisor(), n.dividendBound());
       case BoundedDivide n -> new BoundedDivide(
