@@ -1277,13 +1277,13 @@ binding check on the x86 and Arm runners". The row's done-when, clause by clause
 | clause of the row's done-when | state | the command that shows it |
 | :--- | :--- | :--- |
 | with the configuration off no kernel holds a library call | holds: no `LIBRARY` form exists; the emitter's lanewise operator switch names `SQRT` alone | `grep -c 'case SQRT -> "SQRT";'` on `VarkaVectorWalk.java` prints `1` |
-| every exact form admitted is bit-identical by the three tests | holds for what is built: `VarkaMathExactSuite` (calls), `VarkaMathPortSuite` (ports); `log1p`'s port is on a branch | part 345e |
+| every exact form admitted is bit-identical by the three tests | holds for what is built: `VarkaMathExactSuite` (calls), `VarkaMathPortSuite` (ports); `log1p`'s port merged as #1877 | part 345e |
 | with it on, the library operator appears only on a binding with a contract entry | holds: the contract table is empty and no code reads the option | `grep -c 'ENTRIES = List.of();'` on `VarkaMathContract.java` prints `1` |
 | a within-bound comparison catches a lane two steps further out and refuses opposite signs | merged, #1428 | `git ls-files \| grep -c VarkaMathBoundSuite` prints `1` |
-| the binding check passes on the x86 and Arm runners | the suite runs on both; no run is recorded in the tree | part 345f |
+| the binding check passes on the x86 and Arm runners | holds: both runs are recorded in 11.8 (345f) | part 345f |
 | the dated corrections record the exact default | merged, #1428 | 10.1 above |
 
-So two parts are left:
+So two parts were left, and both landed: 345e as #1877 (`9a7ecb78558`), and 345f in 11.8.
 
 | part | what | counted lines | builder | starts from |
 | :--- | :--- | ---: | :--- | :--- |
