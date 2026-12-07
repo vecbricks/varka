@@ -1083,7 +1083,7 @@ named in the parts.
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
 | 363a1 | `ScaleDown`, its lowering, the NULL rule fixed | about 780 | Sonnet-class | master, code from `varka-363-precision-loss`, merged as #1938 (`56ac5528f98`) | 360b1; 362b1 in the lowering file's queue |
-| 363a2 | the two-word carry network's proof | about 250 | Sonnet-class | master, code from `varka-363-precision-loss`; not on master (checked 5 December 2026) | 363a1 |
+| 363a2 | the two-word carry network's proof | about 250 | Sonnet-class | master, code from `varka-363-precision-loss`, merged as #1965 (`92e1ee56f4f`) | 363a1 |
 | 363a3 | the cut product and the cut sum over 128 bits | about 600 | Sonnet-class | master, code from `varka-363a2-callers`; not on master (checked 5 December 2026) | 363a1, 362a2, row 697 |
 | 363b1 | `PairMul`'s unsigned form | about 250 | Sonnet-class | master; not on master (checked 5 December 2026) | 362b1; 363a1 in the file queue |
 | 363b2 | the cut product over 256 bits, the live check, the products' class sweep | about 750 | Sonnet-class | master; not on master (checked 5 December 2026) | 363b1, 363a3, 362b2, 360c1, row 697 |

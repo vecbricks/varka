@@ -1161,7 +1161,7 @@ the planted fault's home, row 504's planted-fault harness, left the milestone.
 | 350a1n | the casts to `TINYINT`, `SMALLINT` and `INT`; first, the gate test of #1708's answer | about 435 (the picks count 422 and 13; the deleted decline and the new test about even) | Sonnet-class | `varka-350a1n-r2`, two cherry-picks, merged as #1884 (`576a19fa4f0`) | nothing |
 | 350a1b | the casts into a decimal from the integral types and `BOOLEAN` | about 620 | Sonnet-class | master, by hand from `2b2ee08070b`, merged as #1907 (`bbf4cb5ef29`) | 350a1n |
 | 350b1 | the casts to `DOUBLE` at precision 15 or less and to `FLOAT` at 7 or less, and both at scale 0 | about 450 | Sonnet-class | master, merged as #1898 (`2af9ae9d1e9`) | 350a1n, and the two checks of 11.9 |
-| 350m | the measurement, the predictions scored, the row marked | about 120, results files apart | Sonnet-class | master; not on master (checked 5 December 2026) | the three above, and row 597's part 597b if it merged |
+| 350m | the measurement, the predictions scored, the row marked | about 120, results files apart | Sonnet-class | master, merged as #1964 (`a62457ccc95`) | the three above, and row 597's part 597b if it merged |
 
 *350b1: built on `varka-350b1-floating-targets` (30 November 2026), merged as #1898 (`2af9ae9d1e9`); section 10.7 is its record.*
 
