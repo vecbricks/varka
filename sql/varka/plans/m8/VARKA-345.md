@@ -1606,6 +1606,19 @@ code files, `VarkaMathPort.java` and `VarkaMathPortSuite.java`, taken as they we
 files had not moved). The 512-bit run and the fused-multiply-add count are the lead's and are
 not written here yet.
 
+**345f (7 December 2026).** The binding check passed on both runners; nothing is red. x86: Build
+run https://github.com/vecbricks/varka/actions/runs/46372502489 of 30 November 2026, on
+`9a7ecb78558` (the merge of 345e), green. Its `Varka suites: catalyst 3 of 4` job names
+`VarkaMathBindingSuite` in the split it ran, and the job's uploaded JUnit
+`TEST-...VarkaMathBindingSuite.xml` records `tests="3"`, `failures="0"`, `errors="0"`; the Build
+log prints the split, not the per-suite count. It printed Zulu JDK 25.0.5+1.2 (zulu25.38.201) on
+x64. Arm: width-audit run https://github.com/vecbricks/varka/actions/runs/47431487393 of
+4 December 2026, on `a14a944eed0`, green; its "Check the math library binding" step's tail reads
+`VarkaMathBindingSuite:` with the three test names and `Passed: Total 3, Failed 0, Errors 0,
+Passed 3`. It printed Zulu JDK 25.0.5+1.2 (zulu25.38.201) on arm64. The two lines 11.8 owes (the
+512-bit `VarkaMathPortSuite` run and the fused-multiply-add count) are still the lead's and are
+not part of 345f.
+
 ### 11.9 What in this plan and in the row's note is stale against the tree
 
 - 2.2 and 2.6 describe a `MathForm` field on the call node and a set-valued `mathPort` option.
