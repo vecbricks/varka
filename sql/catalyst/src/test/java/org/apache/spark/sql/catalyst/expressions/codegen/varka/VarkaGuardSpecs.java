@@ -159,7 +159,13 @@ public final class VarkaGuardSpecs {
     /** The guards {@code roots} carry when emitted under {@code options}. */
     public Guards(List<VarkaVectorIR> roots, int numInputs, int numLiterals,
         VarkaEmitOptions options, boolean isLong) {
-      this(roots, isLong, read(roots, numInputs, numLiterals, options),
+      // Lowered once and kept: the guards are read from a lowered graph, where a guard above a
+      // lowered composite is a new node, so `reached` must walk the same lowering. The two
+      // lowerings are deterministic, and the nodes compare by value, so a guard the walk meets
+      // is the one the reader named; a guard's liveness would otherwise be lost and its verdict
+      // a `may` that never becomes the `must` an outside batch needs (VARKA-362b2).
+      this(VarkaDecimalLowering.lowerAll(roots, options, Set.of()), isLong,
+          read(roots, numInputs, numLiterals, options),
           shortcutSets(roots, numInputs, numLiterals, options));
     }
 

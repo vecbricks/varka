@@ -608,6 +608,58 @@ wording only and stay as the branch wrote them: the SMT messages' `P <= 39` name
 precision, whose `p1 + p2` is 38 (the Javadoc now spells the digit sum as `p1 + p2 = 39`), and
 the README's "past `2^127` at 39" is the brief's verbatim sentence.
 
+### 10.7 362b2: the checked product in the compiler
+
+Part 362b2 fused form C and its check (`VARKA-362.md` 11.4.3 and 11.4.4) into the compiler:
+`VarkaDecimalCompiler` gains `pairChecked` and `checkedProduct`, the operands' pairs with a 64-bit
+one on the right by the shortcut's own lines, the four `PairMul` words at `words = 4`, and the
+guard `upper | outside` through the existing `outside38` and `guardedPair` with
+`decimalOverflow(m.evalMode())` - LEGACY and TRY null the lane, ANSI declines the batch. The pair
+switch gains the form's arm; `wideReason`, `wideArithmeticBelow` and `valid` treat the checked
+product as the pair it is, so a null test, `coalesce` or pick over it declines to the row engine.
+The plant the part exists for - `upper` dropped from the guard, arrow-rs's defect - is caught by
+the wrapped-product witness, whose low 128 bits fall inside `10^38 - 1`: it answered `1` where
+Spark answers null until the guard was restored.
+
+The eight tests in `VarkaDecimalProductSuite` (`maxChainDepth(64)`, the method budget and `cse`
+pinned through `VarkaDecimalPairSuite.DEEP`) cover the bound `(10^19 - 1) * (10^19 + 1)` and one
+past it, the witness, `DECIMAL(20, 2) * BIGINT` at the long's extremes, Polars's grid in its
+six kept-scale cells, the mode's two shapes, 5,000 in-range seeded draws in the three modes, the
+16-level cap and the two-lane refusals. 362a2's test (6) line became the value check the fix
+round names, as did the two other suites' column-sum decline assertions.
+
+Measured chain depths: the 128 by 128 product and both 128 by 64 forms are 28 levels each
+(maxChainDepth measured: compiles at 28, declines at 27) - not the model's 29 and 30. The
+128-bit long lane's cap is 16, so
+the four coverage rows (`d38 * d38b`, `d20 * l`, `try_multiply(d38, d38b)` and `d18 * d38`, all
+values; `d20` is a column the table gains, since a 19-digit pair times any BIGINT cannot pass the
+bound) and the baseline's
+two checked sections decline at two long lanes; the former are declared on `isa=w128` and
+`isa=arm` in `sql/varka/matrix/skips.tsv`, the latter's test too. At 256 bits and wider they fuse.
+The cap's own words, `chain deeper than MAX_CHAIN_DEPTH=16`, are `Analysis.analyzeRoot`'s and
+surface when the emitter runs; the compiler's recorded decline is `exceeds the emitter's fused
+budget`, so test (7) pins the text at the emitter and the decline at the compiler.
+
+The sql harness needed three consequences, none an assertion weakened: `VarkaGuardSpecs` lowers
+the roots it reads a guard's liveness from (a guard above a lowered composite is a new node, and
+without this its verdict never rose past `may` on an outside batch); `VarkaAnsiForm`'s declined
+list names the checked product under a COALESCE and the right side of a false AND, and its
+raising-rows table names `d38 * d38b` for `NUMERIC_VALUE_OUT_OF_RANGE`; and `VarkaDomains`' edges
+fixture gains a row with both bigints zero, so a checked product has a row inside its bound.
+`VarkaCoverageHarnessSuite` passes all 3,162 of its tests.
+
+The option matrix's configurations found two test-side consequences, both pinned rather than
+weakened: `wideArithmeticReasons` compares the two operand orders' decline under `DEEP`, since
+with `cse=false` the two orders' methods differ by a few bytes, which the reason records; and
+`VarkaCoverageDifferentialSuite`'s raised-condition rows are `PinsDefaults`, since under
+`cse=false` or `methodByteBudget=0` the checked product's body is over the budget and the plan
+keeps no Varka node - the configuration decides, not the error and its schema.
+`VarkaSparkFuzzSuite`'s column count moves to 36 with `d20`. One Build failure is not this part's:
+`VarkaMaskOfWordSuite`'s matrix scan meets a second known cap - with `methodByteBudget=0` the
+analysis refuses more than `MAX_FUSED_NODES=64` ops with an `IllegalArgumentException`, and the
+scan's catch, which 360c2 added for `MAX_CHAIN_DEPTH=`, does not accept it; the scan is that
+part's file, and its fix is one clause beside the chain cap.
+
 ## Decisions taken while the owner was away (20 November 2026)
 
 1. **The checked sections read narrower columns than section 4 names.** Section 4 names

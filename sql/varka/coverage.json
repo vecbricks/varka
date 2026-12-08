@@ -34,6 +34,7 @@
     "d16s9" : "decimal(16,9)",
     "d8" : "decimal(8,2)",
     "d19" : "decimal(19,2)",
+    "d20" : "decimal(20,2)",
     "d38" : "decimal(38,2)",
     "d38b" : "decimal(38,2)",
     "d3810" : "decimal(38,10)"
@@ -10953,6 +10954,54 @@
     "switches" : [ ],
     "domain" : "",
     "note" : "DECIMAL(38, 4): both words of the pair product in Arrow's sixteen-byte slot",
+    "verified" : "differential"
+  }, {
+    "sql" : "d38 * d38b",
+    "executable" : "d38 * d38b",
+    "family" : "DECIMAL full multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "if(d38 IS NULL OR d38b IS NULL, NULL, try_multiply(d38, d38b) IS NOT NULL)",
+    "note" : "DECIMAL(77, 4) capped to (38, 4): form C's column sum, the low pair checked against 10^38 - 1 and the high words against the sign (VARKA-362b2); 28 levels (maxChainDepth measured: compiles at 28, declines at 27), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
+    "verified" : "differential"
+  }, {
+    "sql" : "d20 * l",
+    "executable" : "d20 * l",
+    "family" : "DECIMAL full multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "Multiply" ],
+    "casts" : [ "bigint>dec:ansi" ],
+    "operands" : [ "Cast:bigint", "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "if(d20 IS NULL OR l IS NULL, NULL, try_multiply(d20, l) IS NOT NULL)",
+    "note" : "DECIMAL(41, 2) capped to (38, 2), 128 by 64: form C's column sum with the BIGINT on the right (VARKA-362b2); 28 levels (maxChainDepth measured: compiles at 28, declines at 27), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_multiply(d38, d38b)",
+    "executable" : "try_multiply(d38, d38b)",
+    "family" : "DECIMAL full multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Multiply", "TryMultiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec", "TryMultiply:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "TRY's kernel is LEGACY's: a product past 10^38 - 1 is null, so no batch is declined across it",
+    "verified" : "differential"
+  }, {
+    "sql" : "d18 * d38",
+    "executable" : "d18 * d38",
+    "family" : "DECIMAL full multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "if(d18 IS NULL OR d38 IS NULL, NULL, try_multiply(d18, d38) IS NOT NULL)",
+    "note" : "DECIMAL(57, 4) capped to (38, 4): 128 by 64, the cast stripped, form C's checked column sum in Arrow's sixteen-byte slot (VARKA-362b2); 28 levels (maxChainDepth measured: compiles at 28, declines at 27), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
     "verified" : "differential"
   }, {
     "sql" : "d9 + d9b < d18",

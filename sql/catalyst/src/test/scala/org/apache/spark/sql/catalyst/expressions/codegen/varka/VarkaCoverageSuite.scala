@@ -139,6 +139,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   // high. d19 is the narrowest precision of the pair, d38 and d38b its widest at scale 2, and
   // d3810 the baseline benchmark's DECIMAL(38, 10).
   private val d19 = AttributeReference("d19", DecimalType(19, 2))()
+  // A 20-digit pair column, so a checked product with a BIGINT can overflow the 38-digit bound
+  // (a 19-digit one times any BIGINT cannot); 362b2's coverage row reads it.
+  private val d20 = AttributeReference("d20", DecimalType(20, 2))()
   private val d38 = AttributeReference("d38", DecimalType(38, 2))()
   private val d38b = AttributeReference("d38b", DecimalType(38, 2))()
   private val d3810 = AttributeReference("d3810", DecimalType(38, 10))()
@@ -150,7 +153,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   private val columns: Seq[Attribute] = Seq(d, d2, i, ymm, ymy, ym, l, l2, t, t2, dt, dt2, b, b2,
     y1, y2, s1, s2, ntz, ntz2, x, x2, f, f2, d9, d9b, d18, d18b,
-    d9s4, d16s9, d8, d19, d38, d38b, d3810)
+    d9s4, d16s9, d8, d19, d20, d38, d38b, d3810)
 
   // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
   // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
@@ -448,6 +451,29 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private def optimized(sql: String): Expression =
     VarkaSqlResolve.optimizeIn(VarkaSqlResolve.parse(sql, columns), columns)
+
+  /**
+   * Form C's value rows, the checked column sum (VARKA-362b2), in a method of their own: their
+   * strings push the constructor that holds the families past the 64 KB method limit.
+   */
+  private def checkedMultiplyRows: Seq[Row] = Seq(
+    Row("d38 * d38b", "DECIMAL(77, 4) capped to (38, 4): form C's column sum, the low pair "
+      + "checked against 10^38 - 1 and the high words against the sign (VARKA-362b2); 28 levels "
+      + "(maxChainDepth measured: compiles at 28, declines at 27), against the 128-bit long "
+      + "lane's cap of 16, so at two long lanes it declines and the row engine answers",
+      domain = Some(tryDomain("try_multiply(d38, d38b)", "d38", "d38b"))),
+    Row("d20 * l", "DECIMAL(41, 2) capped to (38, 2), 128 by 64: form C's column sum with "
+      + "the BIGINT on the right (VARKA-362b2); 28 levels (maxChainDepth measured: compiles "
+      + "at 28, declines at 27), against the 128-bit long lane's "
+      + "cap of 16, so at two long lanes it declines and the row engine answers",
+      domain = Some(tryDomain("try_multiply(d20, l)", "d20", "l"))),
+    Row("try_multiply(d38, d38b)", "TRY's kernel is LEGACY's: a product past 10^38 - 1 is "
+      + "null, so no batch is declined across it"),
+    Row("d18 * d38", "DECIMAL(57, 4) capped to (38, 4): 128 by 64, the cast stripped, form "
+      + "C's checked column sum in Arrow's sixteen-byte slot (VARKA-362b2); 28 levels "
+      + "(maxChainDepth measured: compiles at 28, declines at 27), against the 128-bit long "
+      + "lane's cap of 16, so at two long lanes it declines and the row engine answers",
+      domain = Some(tryDomain("try_multiply(d18, d38)", "d18", "d38"))))
 
   private val families: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
@@ -2012,11 +2038,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_multiply(d19, d18b) >= d19", "TRY's kernel is LEGACY's and ANSI's"))),
 
     // The same products as a projection's output (VARKA-362): the product's two words under the
-    // lane pair's store (VARKA-359), in every mode, since none can overflow. At two long lanes
-    // on x86 the product declines, as every form of the pair that multiplies does.
-    Family("DECIMAL full multiply values", predicates = false, Seq(
-      Row("d19 * d18b", "DECIMAL(38, 4): both words of the pair product in Arrow's sixteen-byte "
-        + "slot"))),
+    // lane pair's store (VARKA-359). The shortcut never overflows. Form C, the checked column
+    // sum (VARKA-362b2), joins it where the operands' digits sum past 38: the four-word
+    // product, its low pair against +-(10^38 - 1) and its high words against the sign, null
+    // under LEGACY and TRY and a declined batch under ANSI, so those rows name a TRY domain.
+    // These rows fuse at four and eight long lanes only, against the 128-bit long lane's cap
+    // of 16, so at two long lanes the store declines and the row engine answers.
+    Family("DECIMAL full multiply values", predicates = false,
+      Seq(Row("d19 * d18b", "DECIMAL(38, 4): both words of the pair product in Arrow's "
+        + "sixteen-byte slot")) ++ checkedMultiplyRows),
 
     // Decimal +, - and * whose result stays within 18 digits (VARKA-349), under a comparison:
     // a sum or difference is one long add or subtract of the operands rescaled to the result's

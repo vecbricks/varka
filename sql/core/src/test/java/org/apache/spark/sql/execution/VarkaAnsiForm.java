@@ -302,6 +302,7 @@ public final class VarkaAnsiForm {
         "round(y1, -1)", "bround(y1, -1)", "round(s1, -1)", "bround(s1, -2)", "l + 1",
         "l - l2", "dt - dt2", "dt + INTERVAL '1' DAY", "dt * 3", "-2 * dt", "dt * 1.5",
         "dt / 1.5", "bit_get(i, i)", "bit_get(s1, i)", "bit_get(l, i)", "CAST(d18 AS BIGINT)",
+        "d38 * d38b", "d20 * l", "d18 * d38",
         "CAST(d18 AS INT)", "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
         "try_cast(d18 AS INT)", "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)",
         "CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)", "CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)",
@@ -323,6 +324,14 @@ public final class VarkaAnsiForm {
         "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)")) {
       out.put(sql + "\t" + COALESCE_TAIL, narrowChoice);
     }
+    // A checked product in a COALESCE's last argument fuses, and its check declines the
+    // extremes batch under ANSI: the batch's overflow is the product's, not its operands'
+    // (VARKA-362b2).
+    String checkedValidity = "the checked product fuses, and its guard declines the extremes "
+        + "batch under ANSI (VARKA-362b2)";
+    for (String sql : List.of("d38 * d38b", "d20 * l", "d18 * d38")) {
+      out.put(sql + "\t" + COALESCE_TAIL, checkedValidity);
+    }
     return Map.copyOf(out);
   }
 
@@ -341,8 +350,7 @@ public final class VarkaAnsiForm {
       Map.entry("DIVIDE_BY_ZERO", "x / x2"),
       Map.entry("INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION", "ym - ymm"),
       Map.entry("INVALID_PARAMETER_VALUE.BIT_POSITION_RANGE", "bit_get(i, i)"),
-      Map.entry("NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION",
-          "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)"),
+      Map.entry("NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION", "d38 * d38b"),
       Map.entry("REMAINDER_BY_ZERO", "x % x2"),
       Map.entry("java.lang.ArithmeticException", "dt * 3"));
 
