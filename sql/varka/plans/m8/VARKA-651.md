@@ -1869,6 +1869,62 @@ when run alone and beside `VarkaDayTimeIntervalBaselineQueriesSuite`, so it is a
 order-dependent failure unrelated to the flip; no assertion was changed for it. It is filed as
 row 733 with its reproduction, and the test is unchanged. No generated file moved.
 
+### Part 3b, built on `varka-651e-count-results`
+
+Part 3b dispatched the five classes of the sheet's table on `master` (`d328da2c9b5`), each to the
+benchmark pool with `-f expected-cpu="AMD EPYC 7763"` and, where the class has a `-128bit` file, a
+run with `-f extra-java-options=-XX:MaxVectorSize=16`. It dispatches and commits results only: no
+code, no laptop run, no surface run, and no results file written or edited by hand. For a class
+whose committed file names the laptop, the run is added as the class's runner files beside the
+laptop file, which stays.
+
+A run is committed only when its provenance `cpu:` line names `AMD EPYC 7763` and its `inputs:`
+line names the width (`extra-java-options=<none>`, the 256-bit default of this AVX2 host, or
+`extra-java-options=-XX:MaxVectorSize=16`). The pool handed out 9V45, 9V74 and Xeon hosts to most
+tickets; those runs failed at the CPU probe and are not committed. Four tickets were dispatched
+per class; a class whose four landed elsewhere is named below as still waiting, with
+`varka-bench-cpu-retry.yml` watching its runs.
+
+Regenerated:
+- `VarkaInExpressionBenchmark`, run 48147237526, default (256-bit):
+  `sql/core/benchmarks/VarkaInExpressionBenchmark-jdk25-runner-epyc7763-results.txt` and its
+  provenance file. The counted anchor "filter IN anchor, 5 literals (fused since VARKA-21)" now
+  times the count node; its Varka arm is 2.6X the baseline, where the laptop file reads 2.0X.
+- `VarkaLongLaneThroughputBenchmark`, run 48147352005, default (256-bit):
+  `sql/core/benchmarks/VarkaLongLaneThroughputBenchmark-jdk25-runner-epyc7763-results.txt` and its
+  provenance file. The cases "compare int64, output none (count)" and "compare int32, output none
+  (count)" now time the count node; their Relative column reads 2.3X and 3.1X.
+
+Still waiting for an EPYC 7763 run: `VarkaFilterBenchmark`, `VarkaNarrowingBenchmark`,
+`VarkaFilterNarrowingBenchmark`, and the `-128bit` pair of `VarkaLongLaneThroughputBenchmark`.
+Their tickets (two a width for the last three) all landed on another CPU; their runner files are
+not committed, and the retry chain watches the runs.
+
+The requote of each committed runner file against its class's laptop file lists document lines
+only because the two files were measured on different machines; each line quotes the laptop file's
+own rate, and the laptop file stays committed and unchanged. No document line quotes a number of a
+file this part replaced, so none was changed.
+
+The laptop files stay, and their counted sections are stale since the default flipped: they time
+the row filter node under Spark's aggregate, not the count node. Stale in these sections; the
+runner files hold them where a class is regenerated above:
+- `sql/core/benchmarks/VarkaFilterBenchmark-jdk25-results.txt`: "COUNT(*) over the filter, 15%
+  selected" and "..., 85% selected".
+- `sql/core/benchmarks/VarkaNarrowingBenchmark-jdk25-results.txt` and
+  `...-jdk25-128bit-results.txt`: "COUNT(*) WHERE d < d2 (no read-back), 10% selected", "...,
+  70% selected" and "..., 100% selected".
+- `sql/core/benchmarks/VarkaFilterNarrowingBenchmark-jdk25-results.txt` and
+  `...-jdk25-128bit-results.txt`: case "E one column, no output (count)";
+  `...-jdk25-band.txt` bands that laptop run.
+- `sql/core/benchmarks/VarkaInExpressionBenchmark-jdk25-results.txt`: "filter IN anchor, 5
+  literals (fused since VARKA-21)".
+- `sql/core/benchmarks/VarkaLongLaneThroughputBenchmark-jdk25-results.txt`,
+  `...-jdk25-128bit-results.txt` and `...-jdk25-256bit-results.txt`: "compare int64, output none
+  (count)" and "compare int32, output none (count)".
+
+The surface driver's "filter, counted" shape of every filter entry is also stale until the
+milestone's close, when the surfaces are regenerated with their user-facing numbers.
+
 ## 12. Questions for the owner
 
 **Answered by the owner on 28 November 2026, now decisions.**
