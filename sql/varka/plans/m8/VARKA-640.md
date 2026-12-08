@@ -148,3 +148,12 @@ One reading moved between the two sets. The 8 December 9V74 runs agree with each
 days, and the row reads the ratios within a run, so the decision above does not rest on the
 absolute level. The 7763 runs agree with their 23 November twins to a few percent in L2 and L3,
 with the past-L3 windowed rung 5 to 10% lower on 8 December.
+
+Against `VARKA-600.md` 6.1's registered bounds: prediction 1 holds on every host, at 1.32 times
+the loop on the 7763 at 256 bits. Prediction 2, within 10% of the scalar loop at 128 bits, holds
+only on the two Xeons nearest it (0.96) and misses by 14 to 18% on the 7763, the 9V74 and the
+8370C. Prediction 3, `SCALAR` within 15% of the loop, misses at both widths, 0.66 to 0.83 at 128
+bits and 0.36 to 0.50 at 256. Prediction 4, `WINDOWED` past the window within 10% of round to
+odd, misses on every host by 22 to 25%. Prediction 5 holds for `WINDOWED` past L3 at 256 bits
+(1.02 to 1.17 of the loop) but not for `SCALAR` (0.37 to 0.60), and at 128 bits `WINDOWED` is 10
+to 24% below the loop.
