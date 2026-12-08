@@ -1878,6 +1878,13 @@ code, no laptop run, no surface run, and no results file written or edited by ha
 whose committed file names the laptop, the run is added as the class's runner files beside the
 laptop file, which stays.
 
+Most tickets went to the vecbricks/varka pool on `master`. When that pool was held through the
+evening by other dispatches' CPU-retry watchers, the missing classes were also dispatched on the
+fork, `MaxGekk/spark`, on branch `varka-362b2-column-sum` at `555fd0725b7`, whose tree is identical
+to `master` `d328da2c9b5` (a `git diff` between the two is empty). A fork run's provenance records
+the repository in its `run:` URL and the branch and commit in its `commit:` line (`555fd0725b7
+(varka-362b2-column-sum of MaxGekk/spark)`); both lines are in the committed provenance file.
+
 A run is committed only when its provenance `cpu:` line names `AMD EPYC 7763` and its `inputs:`
 line names the width (`extra-java-options=<none>`, the 256-bit default of this AVX2 host, or
 `extra-java-options=-XX:MaxVectorSize=16`). The pool handed out 9V45, 9V74 and Xeon hosts to most
@@ -1890,20 +1897,34 @@ Regenerated:
   `sql/core/benchmarks/VarkaInExpressionBenchmark-jdk25-runner-epyc7763-results.txt` and its
   provenance file. The counted anchor "filter IN anchor, 5 literals (fused since VARKA-21)" now
   times the count node; its Varka arm is 2.6X the baseline, where the laptop file reads 2.0X.
+- `VarkaFilterBenchmark`, run 48166369338, 128-bit, on the fork: the class's laptop results file has
+  no 128-bit companion, so this is an additional width reading; the counted sections "COUNT(*) over
+  the filter, 15% selected" and "..., 85% selected" now time the count node and read 3.9X and 4.5X
+  where the laptop default-width file reads 1.8X and 0.8X. Its default-width runner is still owed.
 - `VarkaLongLaneThroughputBenchmark`, run 48147352005, default (256-bit):
   `sql/core/benchmarks/VarkaLongLaneThroughputBenchmark-jdk25-runner-epyc7763-results.txt` and its
   provenance file. The cases "compare int64, output none (count)" and "compare int32, output none
   (count)" now time the count node; their Relative column reads 2.3X and 3.1X.
 
-Still waiting for an EPYC 7763 run: `VarkaFilterBenchmark`, `VarkaNarrowingBenchmark`,
-`VarkaFilterNarrowingBenchmark`, and the `-128bit` pair of `VarkaLongLaneThroughputBenchmark`.
-Their tickets (two a width for the last three) all landed on another CPU; their runner files are
-not committed, and the retry chain watches the runs. The tickets, by class and width: the four
-default tickets of `VarkaFilterBenchmark` are runs 48147127293, 48147169811, 48147183968 and
-48147198318; `VarkaNarrowingBenchmark`'s default pair are 48147262422 and 48147414941 and its
-`-128bit` pair 48147276853 and 48147287808; `VarkaFilterNarrowingBenchmark`'s default pair are
-48147300250 and 48147314746 and its `-128bit` pair 48147327257 and 48147340336; and
-`VarkaLongLaneThroughputBenchmark`'s `-128bit` pair are 48147378427 and 48147391247.
+Still owed: the default-width runner of `VarkaFilterBenchmark`, both runner files of
+`VarkaNarrowingBenchmark` and of `VarkaFilterNarrowingBenchmark`, and the `-128bit` runner of
+`VarkaLongLaneThroughputBenchmark`. The fork dispatches for them landed on another CPU and are
+left out: `VarkaFilterBenchmark` default run 48166359310 (Xeon 6975P-C);
+`VarkaNarrowingBenchmark` default 48166378180 (9V45) and `-128bit` 48166387763 (9V74);
+`VarkaFilterNarrowingBenchmark` default 48166396927 (9V45) and `-128bit` 48166406762 (Xeon
+6975P-C). The four vecbricks/varka tickets a class are also left out, watched by
+`varka-bench-cpu-retry.yml`: `VarkaFilterBenchmark` 48147127293, 48147169811, 48147183968 and
+48147198318; `VarkaNarrowingBenchmark` 48147262422, 48147414941, 48147276853 and 48147287808;
+`VarkaFilterNarrowingBenchmark` 48147300250, 48147314746, 48147327257 and 48147340336; and
+`VarkaLongLaneThroughputBenchmark` 48147378427 and 48147391247.
+
+`VarkaLongLaneThroughputBenchmark`'s `-128bit` fork run 48166415309 did land on an AMD EPYC 7763
+at `-XX:MaxVectorSize=16`, but `dev/varka_bench_gate.py` refuses its file: two int64-lane tables,
+"filter, two conjuncts and a null check" and "filter, column against column, 20000000 rows", read
+the Varka arm at the row path because the kernel declined on this two-long-lane host, so it cannot
+beat the baseline that the gate's derived pair requires; the class's own note says the arm times
+the row path there. The file is left uncommitted, and committing it needs the gate to model a
+declined arm, a code change outside this part.
 
 The requote of each committed runner file against its class's laptop file lists document lines
 only because the two files were measured on different machines; each line quotes the laptop file's
