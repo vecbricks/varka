@@ -400,9 +400,12 @@ public final class VarkaWideningProductSuite {
       inMode(ansi, () -> checkStored("a * b", new DecimalType(20, 2), new DecimalType(17, 2),
           DEEP));
     }
-    assertEquals("a decimal product of 41 digits, capped at 38 with its scale kept, is row 362's "
-        + "column sum",
-        decline("a * b = a * b", new DecimalType(20, 2), new DecimalType(20, 2), DEEP));
+    // A kept-scale product past 38 operand digits is form C, the checked column sum
+    // (VARKA-362b2), so it is a value too: its words under the pair's store. LEGACY only, since
+    // the suite's own rows overflow the check, which ANSI raises on (VarkaDecimalProductSuite
+    // holds the three modes).
+    inMode(false, () -> checkStored("a * b", new DecimalType(20, 2), new DecimalType(20, 2),
+        DEEP));
     // VarkaDecimalCompiler.TWO_LANE_WIDE_REASON, a constant of a class this package cannot see.
     String twoLane = "a decimal rescale, checked sum or product past 18 digits, on an x86 host "
         + "whose 64-bit species have two lanes or fewer: a pair is loaded and stored by "

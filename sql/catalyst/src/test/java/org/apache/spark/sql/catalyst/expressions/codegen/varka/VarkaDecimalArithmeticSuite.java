@@ -282,15 +282,17 @@ public final class VarkaDecimalArithmeticSuite {
   }
 
   @Test
-  @DisplayName("a sum past 38 digits at one scale fuses, its check the capped sum's, and a "
-      + "product declines naming 362's column sum, and a cast, a negation or a choice over wide "
-      + "values names every one's rows, in either operand order")
+  @DisplayName("a sum past 38 digits at one scale fuses, its check the capped sum's, a product "
+      + "fuses as the checked column sum, and a cast or a negation over wide values names every "
+      + "one's rows, in either operand order")
   void wideArithmeticReasons() {
     var widest = new DecimalType(38, 0);
     for (Op op : Op.values()) {
       if (op == Op.MUL) {
-        String reason = declineOf(op, widest, widest);
-        assertTrue(reason.contains("row 362's column sum"), () -> op.sql + ": " + reason);
+        // The column-sum product is form C, a pair with its own check (VARKA-362b2), so under
+        // DEEP it is a value: 28 levels against the long lane's auto cap of 16 at 128 bits.
+        assertEquals("fused", declineOf(op, widest, widest, VarkaDecimalPairSuite.DEEP),
+            op.sql);
       } else {
         // Class K at one scale (VARKA-360c1): a capped sum's kernel, so DEEP (VARKA-360.md 11.3
         // decision 5).
@@ -312,11 +314,14 @@ public final class VarkaDecimalArithmeticSuite {
         // lowering cast is rows 350's and 363's; its negation and choices fuse
         // (VarkaDecimalPairSuite.wideSumsAndDifferences).
         {"CAST(x + y AS DECIMAL(19, 1)) > 0.0", "rows 350, 359 and 363"},
-        {"CAST(d AS DECIMAL(19, 1)) > 0.0", "rows 350, 359 and 363"},
-        {"IF(a > b, x + y, g * g) > 0.00", "362"},
-        {"IF(a > b, g * g, x + y) > 0.00", "362"}}) {
+        {"CAST(d AS DECIMAL(19, 1)) > 0.0", "rows 350, 359 and 363"}}) {
       String reason = predicateDecline(pair[0], columns);
       assertTrue(reason.contains(pair[1]), () -> pair[0] + ": " + reason);
+    }
+    // A checked product (VARKA-362b2) is a pair too, so a choice over it and a wide sum fuses.
+    for (String sql : List.of("IF(a > b, x + y, g * g) > 0.00",
+        "IF(a > b, g * g, x + y) > 0.00")) {
+      assertEquals("fused", predicateDecline(sql, columns, VarkaDecimalPairSuite.DEEP), sql);
     }
     assertEquals(predicateDecline("IF(a > b, x + y, g * g) > 0.00", columns),
         predicateDecline("IF(a > b, g * g, x + y) > 0.00", columns));
@@ -331,9 +336,15 @@ public final class VarkaDecimalArithmeticSuite {
 
   /** The decline reason of the one conjunct {@code sql} parses to, or "fused". */
   private static String predicateDecline(String sql, List<Attribute> columns) {
+    return predicateDecline(sql, columns, VarkaMatrixRuns.BASE);
+  }
+
+  /** {@link #predicateDecline} under {@code options}. */
+  private static String predicateDecline(String sql, List<Attribute> columns,
+      VarkaEmitOptions options) {
     Expression e = VarkaSqlResolve.parse(sql, seq(columns));
     List<VarkaConjunctSpec> specs = VarkaExpressionCompiler.explainPredicate(e, seq(columns),
-        VarkaMatrixRuns.BASE, VarkaAdmission.NO_HOST_REFUSAL);
+        options, VarkaAdmission.NO_HOST_REFUSAL);
     return specs.get(0).decline().map(d -> d.reason()).orElse("fused");
   }
 

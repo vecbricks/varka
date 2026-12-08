@@ -292,10 +292,10 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `ByteType` (`byte`) | BYTE, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 63 |
 | `ShortType` (`short`) | SHORT, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 61 |
 | `IntegerType` (`int`) | INT | 94 | 69 | 3 | plumbing 4, semantics 18 | 0 | 142 |
-| `LongType` (`bigint`) | LONG | 89 | 64 | 3 | plumbing 5, semantics 17 | 0 | 112 |
+| `LongType` (`bigint`) | LONG | 89 | 64 | 3 | plumbing 5, semantics 17 | 0 | 113 |
 | `FloatType` (`float`) | FLOAT | 68 | 38 | 3 | plumbing 5, semantics 22 | 0 | 67 |
 | `DoubleType` (`double`) | DOUBLE | 104 | 73 | 3 | plumbing 4, semantics 23, ulp 1 | 0 | 116 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 157: 103 to precision 18, 54 at precision 19 to 38 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 161: 103 to precision 18, 58 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 52 | 0 | plumbing 1, semantics 1 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 49 | 36 | 3 | plumbing 1, semantics 9 | 0 | 49 |
@@ -1748,6 +1748,10 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
 | `d19 * d18b` | none |  | DECIMAL(38, 4): both words of the pair product in Arrow's sixteen-byte slot | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `d38 * d38b` | none | `if(d38 IS NULL OR d38b IS NULL, NULL, try_multiply(d38, d38b) IS NOT NULL)` | DECIMAL(77, 4) capped to (38, 4): form C's column sum, the low pair checked against 10^38 - 1 and the high words against the sign (VARKA-362b2); 28 levels (maxChainDepth measured: compiles at 28, declines at 27), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `d20 * l` | none | `if(d20 IS NULL OR l IS NULL, NULL, try_multiply(d20, l) IS NOT NULL)` | DECIMAL(41, 2) capped to (38, 2), 128 by 64: form C's column sum with the BIGINT on the right (VARKA-362b2); 28 levels (maxChainDepth measured: compiles at 28, declines at 27), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `try_multiply(d38, d38b)` | none |  | TRY's kernel is LEGACY's: a product past 10^38 - 1 is null, so no batch is declined across it | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `d18 * d38` | none | `if(d18 IS NULL OR d38 IS NULL, NULL, try_multiply(d18, d38) IS NOT NULL)` | DECIMAL(57, 4) capped to (38, 4): 128 by 64, the cast stripped, form C's checked column sum in Arrow's sixteen-byte slot (VARKA-362b2); 28 levels (maxChainDepth measured: compiles at 28, declines at 27), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 
 #### DECIMAL arithmetic
 
@@ -1853,11 +1857,11 @@ operands (a row counts once for each type it reads):
 <!-- BEGIN generated verification counts -->
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 124 | 0 | 0 | 11 | 0 | 2 | 111 |
+| `bigint` | 125 | 0 | 0 | 11 | 0 | 2 | 112 |
 | `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 168 | 1 | 50 | 72 | 1 | 0 | 44 |
+| `dec` | 172 | 1 | 50 | 72 | 1 | 0 | 48 |
 | `double` | 131 | 0 | 0 | 1 | 10 | 0 | 120 |
 | `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
 | `float` | 68 | 0 | 0 | 0 | 0 | 0 | 68 |

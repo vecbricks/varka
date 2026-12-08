@@ -377,6 +377,15 @@ public final class VarkaDecimalPairSuite {
    */
   private static void checkedOrDeclined(String sql, DecimalType ta, DecimalType tb,
       VarkaEmitOptions options) {
+    checkedOrDeclined(sql, ta, tb, rows(ta, tb), options);
+  }
+
+  /**
+   * {@link #checkedOrDeclined} over {@code rows} instead of the types' edges, for a checked
+   * product's witness and bound rows ({@link VarkaDecimalProductSuite}).
+   */
+  static void checkedOrDeclined(String sql, DataType ta, DecimalType tb, List<Row> rows,
+      VarkaEmitOptions options) {
     List<Attribute> columns =
         List.of(VarkaSqlResolve.column("a", ta), VarkaSqlResolve.column("b", tb));
     Expression e = VarkaSqlResolve.parse(sql, seq(columns));
@@ -387,7 +396,7 @@ public final class VarkaDecimalPairSuite {
     Expression bound = VarkaSqlResolve.bind(VarkaSqlResolve.replaced(e), seq(columns));
     var answered = new ArrayList<Row>();
     var raised = new ArrayList<Row>();
-    for (Row r : rows(ta, tb)) {
+    for (Row r : rows) {
       try {
         bound.eval(new GenericInternalRow(new Object[] {value(r.a(), ta), value(r.b(), tb)}));
         answered.add(r);

@@ -282,6 +282,9 @@ public final class VarkaDomains {
         row("y1", "-128", "y2", "-128", "s1", "-32768", "s2", "-32768"),
         row("y1", "127", "y2", "-128", "s1", "32767", "s2", "-32768"),
         row("y1", "NULL", "y2", "NULL", "s1", "NULL", "s2", "NULL"),
+        // Both bigints zero, so a checked product of two wide columns, or of a wide one and a
+        // BIGINT, has a row inside its 10^38 - 1 bound (VARKA-362b2).
+        row("l", "0", "l2", "0"),
         "(NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, "
             + "NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
         row("i", "NULL"), row("i", "NULL", "d", day(VarkaChrono.CONTRACT_MAX_DAYS + 1)),
