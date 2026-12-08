@@ -1,0 +1,47 @@
+VARKA-362b3: form C's proof layers, the cut and its solver times (9 December 2026, laptop)
+
+The night spike (9 December 2026) rebuilt form C's claims from VARKA-362.md 11.4.3 and 11.4.4
+and decided them on both pinned solvers, z3 5.1.0 and cvc5 1.4.1, 60 s per-check limit.
+
+Before the cut, the direct claim - the four words are X * Y modulo 2^256 over the sixteen limb
+products, the fold terms and the carries - does not decide:
+
+  file                  checks  z3            cvc5
+  362_fold.smt2         4       66.22 s FAILED (unknown on the main check)
+  362_direct_main.smt2  1       61.07 s unknown   60.32 s unknown
+
+The cut states the plan's own layers, each linear in the products' named low and high halves,
+with no product written through mod or div. After the cut, every check holds under both solvers
+and none passes 0.03 s:
+
+  group                checks  z3      cvc5
+  ring                 5       0.01 s  0.01 s
+  carry                2       0.01 s  0.02 s
+  fold embed           1       0.01 s  0.02 s
+  fold algebra         2       0.03 s  0.02 s
+  check + 8 grounds    9       0.02 s  0.03 s
+  plant + control      2       0.01 s  0.01 s
+  composition          2       0.01 s  0.02 s
+  product grounds      6       0.01 s  0.01 s
+
+  29 checks, all holding under z3 and cvc5.
+
+The plant, PlantedFault.COLUMN_ONE_ONE_WORD at the plan's witness (2^64 - 1)(2^34 - 1):
+
+  planted words' value  237684487524346268689742430209
+  product               316912650038610606283286380545
+  planted words != product   sat, 0.01 s under each solver
+  unplanted network at the same operands is the product (control)   unsat, 0.01 s
+
+The same plant stated with mod and div leaves cvc5 unknown at the 60 s limit; the linear halves
+form decides in 0.01 s, so the mod/div form is not used.
+
+In the worktree varka-362b3-proof, rendered from VarkaProofFiles and run with
+dev/varka_prove.sh --solver both sql/varka/proofs/decimal128.smt2:
+
+  before  336 checks  z3 1.47 s  cvc5 0.91 s
+  after   365 checks  z3 1.54 s  cvc5 1.09 s
+
+The eight group files, split from the rendered section, re-ran under both solvers: ring 5,
+carry 2, fold embed 1, fold algebra 2, check 9, plant 2, composition 2, product grounds 6, all
+holding; the slowest was fold algebra at 0.03 s under z3.

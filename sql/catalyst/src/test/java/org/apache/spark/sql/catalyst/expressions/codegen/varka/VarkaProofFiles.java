@@ -4683,6 +4683,16 @@ final class VarkaProofFiles {
   /** {@code 2^64}, the low word's range and the high word's weight. */
   private static final BigInteger WORD = BigInteger.ONE.shiftLeft(64);
 
+  /** Form C's 32-bit limb base, its mask, its sign bit and the largest limb product. */
+  private static final BigInteger LIMB_BASE = BigInteger.ONE.shiftLeft(32);
+  private static final BigInteger LIMB_MASK = LIMB_BASE.subtract(BigInteger.ONE);
+  private static final BigInteger LIMB_HALF = BigInteger.ONE.shiftLeft(31);
+  private static final BigInteger LIMB_PRODUCT = LIMB_MASK.multiply(LIMB_MASK);
+
+  /** {@code 2^64 - 1}, a 64-bit word complemented, and {@code Long.MAX_VALUE}. */
+  private static final BigInteger WORD_MASK = WORD.subtract(BigInteger.ONE);
+  private static final BigInteger LONG_MAX = BigInteger.ONE.shiftLeft(63).subtract(BigInteger.ONE);
+
   /** The low word of {@code w} as SMT-LIB's unsigned integer, {@code [0, 2^64)}. */
   private static String unsignedLo(DecimalWords w) {
     BigInteger lo = BigInteger.valueOf(w.lo());
@@ -4802,6 +4812,7 @@ final class VarkaProofFiles {
     decimal128Check(out, two64);
     decimal128Shortcut(out, two64);
     decimal128Guard(out);
+    decimal128FormC(out);
     return out.toString();
   }
 
@@ -5253,6 +5264,511 @@ final class VarkaProofFiles {
         List.of("(assert (> (abs " + lit(witness) + ") "
                 + lit(BigInteger.TEN.pow(37).subtract(BigInteger.ONE)) + "))",
             "(assert (<= (abs (k.wrap (* " + lit(witness) + " 10))) " + lit(c) + "))"));
+  }
+
+  /**
+   * {@code decimal128.smt2}'s form C layers (VARKA-362b3): the 256-bit product of two 128-bit
+   * values, {@code VarkaDecimalLowering.columnSum}'s {@code PairMul} with {@code words = 4} and
+   * sign {@code TWOS}, and the guard of 'VARKA-362.md' 11.4.4. The direct statement over the
+   * sixteen products, the folds and the carries does not decide under either pinned solver, so
+   * the layers are separate lemmas the human proof composes: the ring sums the products to
+   * {@code Xu * Yu}; the carry turns the columns and one pass into the words; the fold algebra
+   * turns {@code Xu * Yu} into {@code X * Y}; the congruence lemma turns the words into the
+   * product; and the check reads the words alone. Every product whose halves a carry reads is a
+   * named low and high half, so a layer never writes a product through {@code mod} or
+   * {@code div}.
+   */
+  private static void decimal128FormC(StringBuilder out) {
+    out.append("""
+
+        ; Form C's layers (VARKA-362b3): PairMul with words = 4, the 256-bit product of two
+        ; 128-bit values, and the guard of VARKA-362.md 11.4.4. x0..x3 and y0..y3 are the
+        ; operands' 32-bit limbs, least significant first; Xu and Yu their unsigned values, sx
+        ; and sy their sign words, X and Y their signed values. The direct claim does not decide
+        ; under either solver, so the layers are separate lemmas, each linear in the products'
+        ; named halves: no product is written through mod or div.
+        """);
+    decimal128FormCRing(out);
+    decimal128FormCCarry(out);
+    decimal128FormCFolds(out);
+    decimal128FormCComposition(out);
+    decimal128FormCCheck(out);
+    decimal128FormCPlant(out);
+    decimal128FormCGrounds(out);
+  }
+
+  /** Form C's unsigned 128-bit value from a prefix and its four 32-bit limbs: {@code Xu}, {@code
+   *  Yu}. */
+  private static String formCValue(String prefix, String limb) {
+    return "(+ " + prefix + "0 (* " + limb + " " + prefix + "1) (* " + lit(LIMB_BASE.pow(2)) + " "
+        + prefix + "2) (* " + lit(LIMB_BASE.pow(3)) + " " + prefix + "3))";
+  }
+
+  /** Form C's eight limbs, each in {@code [0, 2^32)}. */
+  private static List<String> formCLimbDecls() {
+    var body = new ArrayList<String>();
+    String limb = lit(LIMB_BASE);
+    for (String v : List.of("x0", "x1", "x2", "x3", "y0", "y1", "y2", "y3")) {
+      body.add("(declare-const " + v + " Int)");
+      body.add("(assert (and (<= 0 " + v + ") (< " + v + " " + limb + ")))");
+    }
+    return body;
+  }
+
+  /** An SMT-LIB sum of the terms; a single term stays bare. */
+  private static String formCSum(List<String> terms) {
+    if (terms.size() == 1) {
+      return terms.get(0);
+    }
+    return "(+ " + String.join(" ", terms) + ")";
+  }
+
+  /** The four 32-bit limbs of a 128-bit value, least significant first. */
+  private static BigInteger[] formCLimbsOf(BigInteger value) {
+    var limbs = new BigInteger[4];
+    BigInteger rest = value;
+    for (int i = 0; i < 4; i++) {
+      limbs[i] = rest.and(LIMB_MASK);
+      rest = rest.shiftRight(32);
+    }
+    return limbs;
+  }
+
+  /** The words of a form C column network at concrete limbs, and the carry out of the top
+   *  column; {@code planted} sums column 1's two products in one 64-bit word before its halves. */
+  private static FormCWords formCWords(BigInteger[] x, BigInteger[] y, boolean planted) {
+    var cols = new BigInteger[8];
+    for (int k = 0; k < 8; k++) {
+      cols[k] = BigInteger.ZERO;
+    }
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        if (planted && i + j == 1) {
+          continue;
+        }
+        BigInteger p = x[i].multiply(y[j]);
+        cols[i + j] = cols[i + j].add(p.and(LIMB_MASK));
+        cols[i + j + 1] = cols[i + j + 1].add(p.shiftRight(32));
+      }
+    }
+    if (planted) {
+      BigInteger wrapped = x[0].multiply(y[1]).add(x[1].multiply(y[0])).and(WORD_MASK);
+      cols[1] = cols[1].add(wrapped.and(LIMB_MASK));
+      cols[2] = cols[2].add(wrapped.shiftRight(32));
+    }
+    boolean xNegative = x[3].compareTo(LIMB_HALF) >= 0;
+    boolean yNegative = y[3].compareTo(LIMB_HALF) >= 0;
+    BigInteger xLo = x[0].add(LIMB_BASE.multiply(x[1]));
+    BigInteger xHi = x[2].add(LIMB_BASE.multiply(x[3]));
+    BigInteger yLo = y[0].add(LIMB_BASE.multiply(y[1]));
+    BigInteger yHi = y[2].add(LIMB_BASE.multiply(y[3]));
+    BigInteger nxl = yNegative ? WORD_MASK.subtract(xLo) : BigInteger.ZERO;
+    BigInteger nxh = yNegative ? WORD_MASK.subtract(xHi) : BigInteger.ZERO;
+    BigInteger nyl = xNegative ? WORD_MASK.subtract(yLo) : BigInteger.ZERO;
+    BigInteger nyh = xNegative ? WORD_MASK.subtract(yHi) : BigInteger.ZERO;
+    cols[4] = cols[4].add(nyl.and(LIMB_MASK)).add(nxl.and(LIMB_MASK))
+        .add(xNegative ? BigInteger.ONE : BigInteger.ZERO)
+        .add(yNegative ? BigInteger.ONE : BigInteger.ZERO);
+    cols[5] = cols[5].add(nyl.shiftRight(32)).add(nxl.shiftRight(32));
+    cols[6] = cols[6].add(nyh.and(LIMB_MASK)).add(nxh.and(LIMB_MASK));
+    cols[7] = cols[7].add(nyh.shiftRight(32)).add(nxh.shiftRight(32));
+    for (int k = 1; k < 8; k++) {
+      cols[k] = cols[k].add(cols[k - 1].shiftRight(32));
+    }
+    BigInteger value = BigInteger.ZERO;
+    for (int k = 0; k < 8; k++) {
+      value = value.add(cols[k].and(LIMB_MASK).multiply(LIMB_BASE.pow(k)));
+    }
+    return new FormCWords(value, cols[7].shiftRight(32));
+  }
+
+  /** A form C network's words' value and the carry out of its top column. */
+  private record FormCWords(BigInteger value, BigInteger carry) {
+  }
+
+  /** A boundary ground of the check layer: a word value and whether the check passes there. */
+  private record FormCGround(String label, BigInteger value, boolean passes) {
+  }
+
+  /** A concrete product the whole column network is checked at. */
+  private record FormCProduct(String label, BigInteger x, BigInteger y) {
+  }
+
+  /**
+   * Form C's ring layer: the sixteen limb products' weighted sum is {@code Xu * Yu}, stated whole
+   * and row by row. A polynomial identity, not a carry network: no product is split here.
+   */
+  private static void decimal128FormCRing(StringBuilder out) {
+    String limb = lit(LIMB_BASE);
+    String xu = formCValue("x", limb);
+    String yu = formCValue("y", limb);
+    var whole = formCLimbDecls();
+    var terms = new ArrayList<String>();
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        terms.add("(* " + lit(LIMB_BASE.pow(i + j)) + " x" + i + " y" + j + ")");
+      }
+    }
+    whole.add("(assert (not (= (* " + xu + " " + yu + ") " + formCSum(terms) + ")))");
+    check(out, "form C ring: the sixteen products' weighted sum is Xu * Yu", "unsat", whole);
+    for (int i = 0; i < 4; i++) {
+      var row = formCLimbDecls();
+      var rowTerms = new ArrayList<String>();
+      for (int j = 0; j < 4; j++) {
+        rowTerms.add("(* " + lit(LIMB_BASE.pow(j)) + " x" + i + " y" + j + ")");
+      }
+      row.add("(assert (not (= (* x" + i + " " + yu + ") " + formCSum(rowTerms) + ")))");
+      check(out, "form C ring row " + i + ": x" + i + " * Yu is its four products", "unsat", row);
+    }
+  }
+
+  /**
+   * Form C's carry layer: each product free in {@code [0, (2^32 - 1)^2]}, split into named low
+   * and high halves; the columns and one carry pass give the words, no column passing
+   * {@code Long.MAX_VALUE}, and the kept limbs plus the top carry are the products' weighted sum.
+   * The ground runs every cell at {@code (2^32 - 1)^2}.
+   */
+  private static void decimal128FormCCarry(StringBuilder out) {
+    String limb = lit(LIMB_BASE);
+    var body = new ArrayList<String>();
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        String p = "p" + i + j;
+        String l = "l" + i + j;
+        String h = "h" + i + j;
+        body.add("(declare-const " + p + " Int)");
+        body.add("(assert (and (<= 0 " + p + ") (< " + p + " "
+            + lit(LIMB_PRODUCT.add(BigInteger.ONE)) + ")))");
+        body.add("(declare-const " + l + " Int) (declare-const " + h + " Int)");
+        body.add("(assert (= " + p + " (+ " + l + " (* " + limb + " " + h + "))))");
+        body.add("(assert (and (<= 0 " + l + ") (< " + l + " " + limb + ")))");
+        body.add("(assert (<= 0 " + h + "))");
+      }
+    }
+    for (int k = 0; k < 8; k++) {
+      body.add("(declare-const r" + k + " Int) (declare-const q" + k + " Int)");
+    }
+    for (int k = 0; k < 8; k++) {
+      var terms = new ArrayList<String>();
+      for (int i = 0; i < 4; i++) {
+        for (int j = 0; j < 4; j++) {
+          if (i + j == k) {
+            terms.add("l" + i + j);
+          }
+          if (i + j + 1 == k) {
+            terms.add("h" + i + j);
+          }
+        }
+      }
+      String col = formCSum(terms);
+      String carried = k == 0 ? col : "(+ " + col + " q" + (k - 1) + ")";
+      body.add("(assert (<= " + carried + " " + lit(LONG_MAX) + "))");
+      body.add("(assert (= " + carried + " (+ r" + k + " (* " + limb + " q" + k + "))))");
+      body.add("(assert (and (<= 0 r" + k + ") (< r" + k + " " + limb + ")))");
+    }
+    var digits = new ArrayList<String>();
+    for (int k = 0; k < 8; k++) {
+      digits.add("(* " + lit(LIMB_BASE.pow(k)) + " r" + k + ")");
+    }
+    var product = new ArrayList<String>();
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        product.add("(* " + lit(LIMB_BASE.pow(i + j)) + " p" + i + j + ")");
+      }
+    }
+    body.add("(assert (not (= (+ " + formCSum(digits) + " (* " + lit(LIMB_BASE.pow(8)) + " q7)) "
+        + formCSum(product) + ")))");
+    check(out, "form C carry: free products, one carry pass, no column wraps, words are the sum",
+        "unsat", body);
+    BigInteger square = LIMB_PRODUCT;
+    var cols = new BigInteger[8];
+    for (int k = 0; k < 8; k++) {
+      cols[k] = BigInteger.ZERO;
+    }
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        cols[i + j] = cols[i + j].add(square.and(LIMB_MASK));
+        cols[i + j + 1] = cols[i + j + 1].add(square.shiftRight(32));
+      }
+    }
+    BigInteger carry = BigInteger.ZERO;
+    BigInteger digitsValue = BigInteger.ZERO;
+    for (int k = 0; k < 8; k++) {
+      BigInteger column = cols[k].add(carry);
+      digitsValue = digitsValue.add(column.and(LIMB_MASK).multiply(LIMB_BASE.pow(k)));
+      carry = column.shiftRight(32);
+    }
+    BigInteger total = BigInteger.ZERO;
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        total = total.add(square.multiply(LIMB_BASE.pow(i + j)));
+      }
+    }
+    check(out, "form C carry ground: every product (2^32 - 1)^2 still carries to the sum", "unsat",
+        List.of("(assert (not (= (+ " + lit(digitsValue) + " (* " + lit(LIMB_BASE.pow(8)) + " "
+            + lit(carry) + ")) " + lit(total) + ")))"));
+  }
+
+  /**
+   * Form C's TWOS folds: the complements' halves are named, so the words' value plus the last
+   * carry is the free products' weighted sum plus the fold value (the embed); the fold value is
+   * {@code -2^128 (sxf Yu + syf Xu)} modulo {@code 2^256} (the algebra); and that identity turns
+   * {@code Xu * Yu} into {@code X * Y} modulo {@code 2^256}.
+   */
+  private static void decimal128FormCFolds(StringBuilder out) {
+    String limb = lit(LIMB_BASE);
+    String w128 = lit(LIMB_BASE.pow(4));
+    String w160 = lit(LIMB_BASE.pow(5));
+    String w192 = lit(LIMB_BASE.pow(6));
+    String w224 = lit(LIMB_BASE.pow(7));
+    String w256 = lit(LIMB_BASE.pow(8));
+    String xLo = "(+ x0 (* " + limb + " x1))";
+    String xHi = "(+ x2 (* " + limb + " x3))";
+    String yLo = "(+ y0 (* " + limb + " y1))";
+    String yHi = "(+ y2 (* " + limb + " y3))";
+    String sx = "(ite (>= x3 " + lit(LIMB_HALF) + ") (- 1) 0)";
+    String sy = "(ite (>= y3 " + lit(LIMB_HALF) + ") (- 1) 0)";
+    String sxf = "(ite (>= x3 " + lit(LIMB_HALF) + ") 1 0)";
+    String syf = "(ite (>= y3 " + lit(LIMB_HALF) + ") 1 0)";
+    String xu = formCValue("x", limb);
+    String yu = formCValue("y", limb);
+    var body = formCLimbDecls();
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        String p = "p" + i + j;
+        String l = "l" + i + j;
+        String h = "h" + i + j;
+        body.add("(declare-const " + p + " Int)");
+        body.add("(assert (and (<= 0 " + p + ") (< " + p + " "
+            + lit(LIMB_PRODUCT.add(BigInteger.ONE)) + ")))");
+        body.add("(declare-const " + l + " Int) (declare-const " + h + " Int)");
+        body.add("(assert (= " + p + " (+ " + l + " (* " + limb + " " + h + "))))");
+        body.add("(assert (and (<= 0 " + l + ") (< " + l + " " + limb + ")))");
+        body.add("(assert (and (<= 0 " + h + ") (< " + h + " " + limb + ")))");
+      }
+    }
+    String[][] complements = {{"nxl", xLo, sy}, {"nxh", xHi, sy}, {"nyl", yLo, sx},
+        {"nyh", yHi, sx}};
+    for (String[] c : complements) {
+      body.add("(declare-const " + c[0] + " Int) (declare-const " + c[0] + "Lo Int) "
+          + "(declare-const " + c[0] + "Hi Int)");
+      body.add("(assert (= " + c[0] + " (+ " + c[0] + "Lo (* " + limb + " " + c[0] + "Hi))))");
+      body.add("(assert (and (<= 0 " + c[0] + "Lo) (< " + c[0] + "Lo " + limb + ") (<= 0 " + c[0]
+          + "Hi) (< " + c[0] + "Hi " + limb + ")))");
+      body.add("(assert (= " + c[0] + " (ite (= " + c[2] + " (- 1)) (- " + lit(WORD_MASK) + " "
+          + c[1] + ") 0)))");
+    }
+    var cols = new ArrayList<List<String>>();
+    for (int k = 0; k < 8; k++) {
+      cols.add(new ArrayList<String>());
+    }
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        cols.get(i + j).add("l" + i + j);
+        cols.get(i + j + 1).add("h" + i + j);
+      }
+    }
+    cols.get(4).addAll(List.of("nylLo", "nxlLo", sxf, syf));
+    cols.get(5).addAll(List.of("nylHi", "nxlHi"));
+    cols.get(6).addAll(List.of("nyhLo", "nxhLo"));
+    cols.get(7).addAll(List.of("nyhHi", "nxhHi"));
+    for (int k = 0; k < 8; k++) {
+      String col = formCSum(cols.get(k));
+      String carried = k == 0 ? col : "(+ " + col + " q" + (k - 1) + ")";
+      body.add("(declare-const r" + k + " Int) (declare-const q" + k + " Int)");
+      body.add("(assert (= " + carried + " (+ r" + k + " (* " + limb + " q" + k + "))))");
+      body.add("(assert (and (<= 0 r" + k + ") (< r" + k + " " + limb + ")))");
+      body.add("(assert (< " + carried + " " + lit(LONG_MAX) + "))");
+    }
+    var vTerms = new ArrayList<String>();
+    for (int k = 0; k < 8; k++) {
+      vTerms.add("(* " + lit(LIMB_BASE.pow(k)) + " r" + k + ")");
+    }
+    String v = formCSum(vTerms);
+    String foldValue = "(+ (* " + w128 + " (+ nylLo nxlLo " + sxf + " " + syf + ")) (* " + w160
+        + " (+ nylHi nxlHi)) (* " + w192 + " (+ nyhLo nxhLo)) (* " + w224
+        + " (+ nyhHi nxhHi)))";
+    var total = new ArrayList<String>();
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        total.add("(* " + lit(LIMB_BASE.pow(i + j)) + " p" + i + j + ")");
+      }
+    }
+    total.add(foldValue);
+    body.add("(assert (not (= " + formCSum(total) + " (+ " + v + " (* " + w256 + " q7)))))");
+    check(out, "form C fold embed: free products and the folds give the words modulo 2^256",
+        "unsat", body);
+    var algebra = formCLimbDecls();
+    algebra.add("(assert (not (= (mod (+ " + formCFoldValue(limb, w128, w160, w192, w224) + " (* "
+        + w128 + " (+ (* " + sxf + " " + yu + ") (* " + syf + " " + xu + ")))) " + w256
+        + ") 0)))");
+    check(out, "form C fold algebra: the folds subtract 2^128 (sxf Yu + syf Xu) modulo 2^256",
+        "unsat", algebra);
+    var identity = formCLimbDecls();
+    identity.add("(assert (not (= (mod (- (* (- " + xu + " (* " + w128 + " " + sxf + ")) (- " + yu
+        + " (* " + w128 + " " + syf + "))) (- (* " + xu + " " + yu + ") (* " + w128 + " (+ (* "
+        + sxf + " " + yu + ") (* " + syf + " " + xu + "))))) " + w256 + ") 0)))");
+    check(out, "form C fold identity: X * Y is Xu * Yu - 2^128 (sxf Yu + syf Xu) mod 2^256",
+        "unsat", identity);
+  }
+
+  /** The fold value as an exact integer: each complemented 64-bit limb split by {@code mod} and
+   *  {@code div} of the complement, which is linear in the limbs, never a product. */
+  private static String formCFoldValue(String limb, String w128, String w160, String w192,
+      String w224) {
+    String xLo = "(+ x0 (* " + limb + " x1))";
+    String xHi = "(+ x2 (* " + limb + " x3))";
+    String yLo = "(+ y0 (* " + limb + " y1))";
+    String yHi = "(+ y2 (* " + limb + " y3))";
+    String sx = "(ite (>= x3 " + lit(LIMB_HALF) + ") (- 1) 0)";
+    String sy = "(ite (>= y3 " + lit(LIMB_HALF) + ") (- 1) 0)";
+    String sxf = "(ite (>= x3 " + lit(LIMB_HALF) + ") 1 0)";
+    String syf = "(ite (>= y3 " + lit(LIMB_HALF) + ") 1 0)";
+    String nxl = "(ite (= " + sy + " (- 1)) (- " + lit(WORD_MASK) + " " + xLo + ") 0)";
+    String nxh = "(ite (= " + sy + " (- 1)) (- " + lit(WORD_MASK) + " " + xHi + ") 0)";
+    String nyl = "(ite (= " + sx + " (- 1)) (- " + lit(WORD_MASK) + " " + yLo + ") 0)";
+    String nyh = "(ite (= " + sx + " (- 1)) (- " + lit(WORD_MASK) + " " + yHi + ") 0)";
+    String lo = "(mod %s " + limb + ")";
+    String hi = "(div %s " + limb + ")";
+    return "(+ (* " + w128 + " (+ " + lo.formatted(nyl) + " " + lo.formatted(nxl) + " " + sxf
+        + " " + syf + ")) (* " + w160 + " (+ " + hi.formatted(nyl) + " " + hi.formatted(nxl)
+        + ")) (* " + w192 + " (+ " + lo.formatted(nyh) + " " + lo.formatted(nxh) + ")) (* "
+        + w224 + " (+ " + hi.formatted(nyh) + " " + hi.formatted(nxh) + ")))";
+  }
+
+  /**
+   * Form C's composition lemmas: a 256-bit word value in {@code [-2^255, 2^255)} congruent to a
+   * {@code P} with {@code |P| < 2^255} is {@code P}; and two operands within {@code 2^127} give a
+   * product within {@code 2^254}, hence below {@code 2^255}.
+   */
+  private static void decimal128FormCComposition(StringBuilder out) {
+    String two255 = lit(BigInteger.ONE.shiftLeft(255));
+    String two254 = lit(BigInteger.ONE.shiftLeft(254));
+    String two127 = lit(BigInteger.ONE.shiftLeft(127));
+    check(out, "form C compose: a 256-bit word value congruent to P with |P| < 2^255 is P",
+        "unsat", List.of("(declare-const V Int)",
+            "(assert (and (<= (- " + two255 + ") V) (< V " + two255 + ")))",
+            "(declare-const P Int)", "(declare-const m Int)",
+            "(assert (< (abs P) " + two255 + "))",
+            "(assert (= V (+ P (* " + lit(LIMB_BASE.pow(8)) + " m))))",
+            "(assert (not (= m 0)))"));
+    check(out, "form C compose: 128-bit operands' product is below 2^254, hence below 2^255",
+        "unsat", List.of("(declare-const X Int)", "(declare-const Y Int)",
+            "(assert (<= (abs X) " + two127 + "))",
+            "(assert (<= (abs Y) " + two127 + "))",
+            "(assert (not (<= (abs (* X Y)) " + two254 + ")))"));
+  }
+
+  /**
+   * The check layer of 'VARKA-362.md' 11.4.4: the words {@code w0, w1} read unsigned and
+   * {@code w2, w3} signed, the sign word {@code s}, the upper words a sign extension, the low
+   * 128-bit value {@code vlo} outside its bound, and the 256-bit value {@code V}; from the words
+   * alone, {@code upper and not outside} holds exactly where {@code |V| <= 10^38 - 1}. The eight
+   * grounds are the bound and one past it at each end, and the four 128-bit corner values.
+   */
+  private static void decimal128FormCCheck(StringBuilder out) {
+    BigInteger b = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    String two63 = lit(BigInteger.ONE.shiftLeft(63));
+    String two64 = lit(WORD);
+    String two128 = lit(LIMB_BASE.pow(4));
+    String two192 = lit(LIMB_BASE.pow(6));
+    String two256 = lit(LIMB_BASE.pow(8));
+    String s = "(ite (>= w1 " + two63 + ") (- 1) 0)";
+    String upper = "(or (and (= " + s + " 0) (= w2 0) (= w3 0)) (and (= " + s
+        + " (- 1)) (= w2 (- 1)) (= w3 (- 1))))";
+    String w1s = "(ite (>= w1 " + two63 + ") (- w1 " + two64 + ") w1)";
+    String vlo = "(+ w0 (* " + two64 + " " + w1s + "))";
+    String outside = "(or (> " + vlo + " " + lit(b) + ") (< " + vlo + " (- " + lit(b) + ")))";
+    String w2u = "(ite (< w2 0) (+ w2 " + two64 + ") w2)";
+    String w3u = "(ite (< w3 0) (+ w3 " + two64 + ") w3)";
+    String v = "(- (+ w0 (* " + two64 + " w1) (* " + two128 + " " + w2u + ") (* " + two192 + " "
+        + w3u + ")) (* " + two256 + " (ite (< w3 0) 1 0)))";
+    String pass = "(and " + upper + " (not " + outside + "))";
+    var header = List.of(
+        "(declare-const w0 Int)", "(assert (and (<= 0 w0) (< w0 " + two64 + ")))",
+        "(declare-const w1 Int)", "(assert (and (<= 0 w1) (< w1 " + two64 + ")))",
+        "(declare-const w2 Int)",
+        "(assert (and (<= (- " + two63 + ") w2) (< w2 " + two63 + ")))",
+        "(declare-const w3 Int)",
+        "(assert (and (<= (- " + two63 + ") w3) (< w3 " + two63 + ")))");
+    var main = new ArrayList<>(header);
+    main.add("(assert (not (= " + pass + " (<= (abs " + v + ") " + lit(b) + "))))");
+    check(out, "form C check: upper | outside is 0 exactly where |V| <= 10^38 - 1", "unsat", main);
+    BigInteger two127 = BigInteger.ONE.shiftLeft(127);
+    var grounds = List.of(
+        new FormCGround("B itself", b, true),
+        new FormCGround("B + 1", b.add(BigInteger.ONE), false),
+        new FormCGround("-B", b.negate(), true),
+        new FormCGround("-B - 1", b.negate().subtract(BigInteger.ONE), false),
+        new FormCGround("2^127", two127, false),
+        new FormCGround("-2^127", two127.negate(), false),
+        new FormCGround("2^127 - 1", two127.subtract(BigInteger.ONE), false),
+        new FormCGround("-2^127 - 1", two127.negate().subtract(BigInteger.ONE), false));
+    for (FormCGround g : grounds) {
+      var body = new ArrayList<>(header);
+      body.add("(assert (= " + v + " " + lit(g.value()) + "))");
+      body.add("(assert (not (= " + pass + " " + g.passes() + ")))");
+      check(out, "form C check ground at " + g.label() + ": the check "
+          + (g.passes() ? "passes" : "fires"), "unsat", body);
+    }
+  }
+
+  /**
+   * The plant, {@code PlantedFault.COLUMN_ONE_ONE_WORD}, at the plan's witness
+   * {@code (2^64 - 1)(2^34 - 1)}: the two column-1 products summed in one wrapping long lose the
+   * carry, so the planted words are not the product ({@code sat}); the unplanted network at the
+   * same operands is the product (the control, {@code unsat}). Both are concrete, so the claim is
+   * a constant comparison and needs no {@code mod} or {@code div}.
+   */
+  private static void decimal128FormCPlant(StringBuilder out) {
+    BigInteger[] x = {LIMB_MASK, LIMB_MASK, BigInteger.ZERO, BigInteger.ZERO};
+    BigInteger[] y = {LIMB_MASK, BigInteger.valueOf(3), BigInteger.ZERO, BigInteger.ZERO};
+    BigInteger xv = x[0].add(LIMB_BASE.multiply(x[1]));
+    BigInteger yv = y[0].add(LIMB_BASE.multiply(y[1]));
+    BigInteger product = xv.multiply(yv).mod(LIMB_BASE.pow(8));
+    BigInteger wrap = x[0].multiply(y[1]).add(x[1].multiply(y[0])).shiftRight(64);
+    FormCWords planted = formCWords(x, y, true);
+    FormCWords control = formCWords(x, y, false);
+    check(out, "form C plant COLUMN_ONE_ONE_WORD at (2^64 - 1)(2^34 - 1): the words are wrong",
+        "sat", List.of("(declare-const w Int)", "(assert (or (= w 0) (= w 1)))",
+            "(assert (= w " + lit(wrap) + "))",
+            "(assert (not (= " + lit(planted.value()) + " " + lit(product) + ")))"));
+    check(out, "form C control: the unplanted network at the same operands is the product",
+        "unsat", List.of("(assert (not (= " + lit(control.value()) + " " + lit(product) + ")))"));
+  }
+
+  /**
+   * The product grounds: the whole column network at the bound's edges, concretely, asserting the
+   * words' value is the product and the top carry is zero; and the ring at every limb
+   * {@code 2^32 - 1}.
+   */
+  private static void decimal128FormCGrounds(StringBuilder out) {
+    BigInteger b = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    BigInteger nineteen = BigInteger.TEN.pow(19).subtract(BigInteger.ONE);
+    var cases = List.of(
+        new FormCProduct("1 * B", BigInteger.ONE, b),
+        new FormCProduct("1 * (B + 1)", BigInteger.ONE, b.add(BigInteger.ONE)),
+        new FormCProduct("-1 * (B + 1)", BigInteger.ONE.negate(), b.add(BigInteger.ONE)),
+        new FormCProduct("1 * (-B - 1)", BigInteger.ONE, b.add(BigInteger.ONE).negate()),
+        new FormCProduct("(10^19 - 1)^2", nineteen, nineteen));
+    for (FormCProduct c : cases) {
+      FormCWords words = formCWords(formCLimbsOf(c.x().mod(LIMB_BASE.pow(4))),
+          formCLimbsOf(c.y().mod(LIMB_BASE.pow(4))), false);
+      BigInteger product = c.x().multiply(c.y()).mod(LIMB_BASE.pow(8));
+      check(out, "form C product ground at " + c.label() + ": the words are the product", "unsat",
+          List.of("(assert (not (and (= " + lit(words.value()) + " " + lit(product) + ") (= "
+              + lit(words.carry()) + " 0))))"));
+    }
+    BigInteger max = BigInteger.ZERO;
+    BigInteger total = BigInteger.ZERO;
+    for (int i = 0; i < 4; i++) {
+      max = max.add(LIMB_MASK.multiply(LIMB_BASE.pow(i)));
+      for (int j = 0; j < 4; j++) {
+        total = total.add(LIMB_PRODUCT.multiply(LIMB_BASE.pow(i + j)));
+      }
+    }
+    check(out, "form C ring ground: all limbs 2^32 - 1, the products sum to Xu * Yu", "unsat",
+        List.of("(assert (not (= " + lit(total) + " " + lit(max.multiply(max)) + ")))"));
   }
 
   /**

@@ -6,7 +6,10 @@ builder can take with nobody to ask, is section 11. Sections 0 to 10 are the pla
 2026 and the record of what was built; section 11.2 lists what in them is stale, and where they
 and section 11 differ, section 11 holds.* *[E1 rework, 28 November 2026: by the owner's decision
 E1 (a), part 362b3, form C's proof layers, is January 2027's, full strength, and no gate before
-then; nothing waits on it, and every other part is Sonnet-class (11.6, 11.9).]*
+then; nothing waits on it, and every other part is Sonnet-class (11.6, 11.9).]* *[9 December
+2026: the owner's word brought part 362b3 forward. A night spike rebuilt every claim and cut it
+into linear lemmas, each decided in hundredths of a second on both pinned solvers, so the part
+is built early on `varka-362b3-proof` (10.8). Nothing else of E1 changes.]*
 
 ## 0. What exists now (admission check)
 
@@ -660,6 +663,55 @@ analysis refuses more than `MAX_FUSED_NODES=64` ops with an `IllegalArgumentExce
 scan's catch, which 360c2 added for `MAX_CHAIN_DEPTH=`, does not accept it; the scan is that
 part's file, and its fix is one clause beside the chain cap.
 
+### 10.8 362b3: form C's proof layers (built early, 9 December 2026)
+
+Part 362b3 added form C's proof layers to `decimal128.smt2`, rendered from `VarkaProofFiles`:
+`decimal128FormC` and its seven group methods (`decimal128FormCRing`, `decimal128FormCCarry`,
+`decimal128FormCFolds`, `decimal128FormCComposition`, `decimal128FormCCheck`,
+`decimal128FormCPlant`, `decimal128FormCGrounds`), called after `decimal128Check` in
+`decimal128()`. The direct statement - the four words are `X * Y` modulo `2^256`, over the
+sixteen limb products, the fold terms and the carries - does not decide: Z3 answered `unknown`
+at the 60 s per-check limit (61.07 s) and cvc5 at 60.32 s, so a free cut does not rescue it
+(timings in `results/VARKA-362-362b3-proofs.txt`).
+The part states the plan's own layers, each linear in named low and high halves, and composes
+them by the human proof (11.4.3): ring, carry and fold algebra give the words; the congruence
+lemma turns the words into the product; the check reads the words alone. The 29 checks hold
+under both solvers, none over 0.03 s:
+
+| group | checks | Z3 | cvc5 |
+| :--- | ---: | ---: | ---: |
+| ring | 5 | 0.01 s | 0.01 s |
+| carry | 2 | 0.01 s | 0.02 s |
+| fold embed | 1 | 0.01 s | 0.02 s |
+| fold algebra | 2 | 0.03 s | 0.02 s |
+| check + 8 grounds | 9 | 0.02 s | 0.03 s |
+| plant + control | 2 | 0.01 s | 0.01 s |
+| composition | 2 | 0.01 s | 0.03 s |
+| product grounds | 6 | 0.01 s | 0.01 s |
+
+The plant, `PlantedFault.COLUMN_ONE_ONE_WORD` at the plan's witness `(2^64 - 1)(2^34 - 1)`, is
+the concrete claim the linear cut makes decidable: the planted words' value is
+`237684487524346268689742430209`, the product is `316912650038610606283286380545`, so the
+planted words differ from the product (`sat`, 0.01 s under each solver) while the unplanted
+network at the same operands is the product (the control, `unsat`, 0.01 s). The same plant
+stated with `mod` and `div` leaves cvc5 `unknown` at 60 s; the linear halves form decides in
+0.01 s, so the `mod`/`div` form is not used.
+
+The commands, in order:
+
+1. Before: `dev/varka_prove.sh --solver both sql/varka/proofs/decimal128.smt2`: 336 checks,
+   z3 1.47 s and cvc5 0.91 s, both `holds`.
+2. `VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'`: rewrote
+   `decimal128.smt2`.
+3. After: the same prove line: 365 checks, z3 1.54 s and cvc5 1.09 s, both `holds`.
+4. `build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'`: `[success]`, 1 test.
+
+A check-by-check comparison of the rendered form C section against the night spike's files
+caught one transcription error before the final numbers: the planted sum added the wrapped
+64-bit low half to column 1 whole instead of splitting it into its two 32-bit halves at columns
+1 and 2. The fix corrected the planted value above. The seven group files and their times were
+measured by splitting the rendered section, each file run under both solvers.
+
 ## Decisions taken while the owner was away (20 November 2026)
 
 1. **The checked sections read narrower columns than section 4 names.** Section 4 names
@@ -987,7 +1039,7 @@ named in the parts.
 | 362a3 | the shortcut's proof layer | about 200 | Sonnet-class | master, code from `varka-362a-shortcut`; not on master (checked 5 December 2026) | 362a2 |
 | 362b1 | form C in the lowering, the planted column | about 420 | Sonnet-class | master, code from `varka-362b-column-sum`, merged as #1962 (`60df2cf1991`) | 362a1 |
 | 362b2 | the checked product in the compiler, the guard | about 600 | Sonnet-class | master; not on master (checked 5 December 2026) | 362b1, 362a2, 360c1, row 697 (#1798) |
-| 362b3 | the ring, carry and check layers of the proof | 300 to 500 | **January 2027, full strength; not a gate before then** (E1, 11.9) | master; not on master (checked 5 December 2026) | 362b1; nothing waits on it |
+| 362b3 | the ring, carry and check layers of the proof | about 520 | **Built 9 December 2026 on the owner's word** (E1, 11.9; 10.8) | master; built on `varka-362b3-proof` | 362b1; nothing waits on it |
 | 362c | the runner's readings, predictions scored, the row closed | under 100 and results | Sonnet-class | master; not on master (checked 5 December 2026) | 362b2 |
 
 The order: the node before its caller, so that each pull request is green alone; the shortcut
