@@ -43,6 +43,9 @@ on:
       - 'sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaOperatorCensus*.java'
       - 'sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMathBinding*.java'
       - 'sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMathBinding.java'
+      - 'sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMathExactSuite.java'
+      - 'sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMathDomain.java'
+      - 'sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaMathHyperbolic.java'
   workflow_dispatch:
 
 jobs:
@@ -184,3 +187,19 @@ jobs:
       run: |
         set -o pipefail
         ./build/sbt "catalyst/testOnly *VarkaMathBindingSuite" 2>&1 | tail -40
+    - name: Check the math family's exact forms
+      # !cancelled(): a failed census summary above (a census that wrote no file) does not
+      # skip this check, which reads nothing the census writes.
+      if: ${{ !cancelled() && matrix.arch == 'aarch64' }}
+      # The math family's exact forms (VarkaMathExactSuite, VARKA-356.md 12.6): each kernel's
+      # per-lane call is held, bit for bit, to the code Spark's compiler writes for that
+      # function, evaluated by scalar Java on this host, and a failure is a finding. The pull
+      # request's build runs the suite on x86; here the lane count and the JDK's math library
+      # are other ones. Most kernel tests open with assumeTrue(Lane.emitLanes(...) != 0), so a
+      # runner whose width bakes no lane count would skip them all and look green: read the
+      # counts of the suite's own summary. The only skip expected here is
+      # tanhPortIsNotSparksOnX86 (its assumeTrue asks for x86), plus noAllocationPerBatch if
+      # it reports "thread allocation accounting unavailable"; any other skip is red.
+      run: |
+        set -o pipefail
+        ./build/sbt "catalyst/testOnly *VarkaMathExactSuite" 2>&1 | tail -60
