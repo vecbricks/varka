@@ -3790,19 +3790,20 @@ object SQLConf {
 
   val VARKA_FUSED_COUNT_ENABLED = buildConf("spark.sql.codegen.varka.fusedCount.enabled")
     .internal()
-    .doc("When true, an ungrouped count(*) directly over a filter Varka fuses whole takes" +
-      " each batch's count from the filter kernel's selection bitmap, in a" +
+    .doc("When true, the default, an ungrouped count(*) directly over a filter Varka fuses" +
+      " whole takes each batch's count from the filter kernel's selection bitmap, in a" +
       " VarkaFilterCount node in place of the partial aggregate, or of the one aggregate" +
       " Spark merges the two phases into over a single partition, and no selected row is" +
       " converted for an aggregate to count. A" +
       " count of a nullable column, a DISTINCT, a grouping, a second aggregate, a filter" +
-      " with a residual conjunct and a count over a bare scan plan as they do with it false.")
+      " with a residual conjunct and a count over a bare scan plan as they do with it false." +
+      " Set it false to plan such a count as Spark's aggregate over the filter's rows.")
     .version("5.0.0")
     // Chooses which of two equal-answer plans counts the rows; nothing a view body
     // resolves to.
     .withBindingPolicy(ConfigBindingPolicy.NOT_APPLICABLE)
     .booleanConf
-    .createWithDefault(false)
+    .createWithDefault(true)
 
   // The kill switch of one Varka expression family (VARKA-318), one entry per VarkaFamily: false
   // keeps every expression the family covers on Spark's row engine while the rest of a projection

@@ -186,7 +186,11 @@ trait VarkaSharedSessions extends SharedSparkSession with AdaptiveSparkPlanHelpe
    */
   protected def withBothConf[T](key: String, value: String)(body: => T): T = {
     val sessions = Seq(spark, varkaSpark)
-    val before = sessions.map(_.conf.getOption(key))
+    // A registered key's `getOption` answers its default when nothing set it, so presence is
+    // read with `contains`: an absent key is unset on restore rather than pinned to its default.
+    val before = sessions.map { session =>
+      if (session.conf.contains(key)) Some(session.conf.get(key)) else None
+    }
     sessions.foreach(_.conf.set(key, value))
     try body finally sessions.zip(before).foreach {
       case (session, Some(v)) => session.conf.set(key, v)

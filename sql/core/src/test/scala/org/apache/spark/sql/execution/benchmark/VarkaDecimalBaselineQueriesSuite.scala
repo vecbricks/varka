@@ -68,7 +68,10 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
         .createOrReplaceTempView("varka_decimal")
       session.catalog.cacheTable("varka_decimal")
     }
-    try body finally {
+    // The suite asks which conjuncts a filter fuses, so it plans with the fused count off: the
+    // count node would otherwise be what a counted query's classification reads, and a
+    // one-partition Complete plan would read as WHOLE over the node instead of no class.
+    try withBothConf(SQLConf.VARKA_FUSED_COUNT_ENABLED.key, "false")(body) finally {
       Seq(spark, varkaSpark).foreach(_.catalog.uncacheTable("varka_decimal"))
     }
   }
