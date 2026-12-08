@@ -31,6 +31,7 @@ import org.apache.spark.sql.VarkaBenchmark;
 import org.apache.spark.sql.execution.SparkPlan;
 import org.apache.spark.sql.execution.VarkaColumnarToRowExec;
 import org.apache.spark.sql.execution.VarkaFilterColumnarToRowExec;
+import org.apache.spark.sql.execution.VarkaFilterCountExec;
 import org.apache.spark.sql.execution.VarkaFilterExec;
 import org.apache.spark.sql.execution.VarkaProjectExec;
 
@@ -106,7 +107,8 @@ public class VarkaInExpressionBenchmark extends VarkaSqlBenchmarkBase {
 
   private static boolean isVarkaNode(SparkPlan p) {
     return p instanceof VarkaProjectExec || p instanceof VarkaColumnarToRowExec
-        || p instanceof VarkaFilterExec || p instanceof VarkaFilterColumnarToRowExec;
+        || p instanceof VarkaFilterExec || p instanceof VarkaFilterColumnarToRowExec
+        || p instanceof VarkaFilterCountExec;
   }
 
   private static void requireFused(SparkSession varka, String name, String query) {

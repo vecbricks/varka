@@ -862,9 +862,14 @@ class VarkaDifferentialSuite extends QueryTest with VarkaMaybeThrows with VarkaT
       varkaSpark.conf.set(key, "32")
       cacheDatesBig(spark, 1024, parts = 4)
       cacheDatesBig(varkaSpark, 1024, parts = 4)
-      val plan = checkDifferential(spark, varkaSpark,
-        "SELECT count(*) AS c FROM varka_dates_big WHERE d < DATE'2020-06-01'",
-        expectFused = true)
+      // The case is the row filter's mask kernel, so plan it with the fused count off; with the
+      // default on the count node would be the first Varka node, and the batches read below
+      // would be its counter, not the filter's.
+      val plan = withBothConf(SQLConf.VARKA_FUSED_COUNT_ENABLED.key, "false") {
+        checkDifferential(spark, varkaSpark,
+          "SELECT count(*) AS c FROM varka_dates_big WHERE d < DATE'2020-06-01'",
+          expectFused = true)
+      }
       val batches = plan.collectFirst { case v if isVarkaNode(v) => v }
         .flatMap(_.metrics.get("numVarkaBatches")).map(_.value).getOrElse(0L)
       assert(batches > 1L, s"expected more than one kernel batch, got $batches")
