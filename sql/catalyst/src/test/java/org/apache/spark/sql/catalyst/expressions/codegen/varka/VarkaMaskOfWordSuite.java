@@ -272,7 +272,14 @@ public final class VarkaMaskOfWordSuite {
         // VarkaEmitDeclined, and the configuration has no kernel to scan; the shape is still
         // scanned under every configuration whose cap admits it, and at the defaults by
         // noComputedFromLong. Any other rejection is a contract violation and fails the suite.
-        if (String.valueOf(e.getMessage()).contains("chain deeper than MAX_CHAIN_DEPTH=")) {
+        // A configuration whose budget the shape exceeds has no kernel to scan. The scan
+        // bypasses the compiler, whose fitsBudgets refuses such a shape before emission, so the
+        // emitter's own refusals are plan refusals here: the chain cap above, and the op cap
+        // that row 362's checked product (a four-word column sum) reaches under
+        // methodByteBudget=0.
+        String message = String.valueOf(e.getMessage());
+        if (message.contains("chain deeper than MAX_CHAIN_DEPTH=")
+            || message.contains("more than MAX_FUSED_NODES=")) {
           continue;
         }
         throw e;
