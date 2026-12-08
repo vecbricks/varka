@@ -54,12 +54,14 @@ object VarkaCoverageRows {
    */
   def readsNarrow(executable: String): Boolean = narrowColumn.findFirstIn(executable).isDefined
 
-  private val decimalColumn = "\\b(d9|d9b|d18|d18b|d9s4|d16s9|d8|d19|d20|d38|d38b|d3810)\\b".r
+  private val decimalColumn =
+    "\\b(d9|d9b|d18|d18b|d9s4|d16s9|d8|d19|d20|d38|d38b|d3810|d19s8|d19s8b|d3810b)\\b".r
 
   /**
    * Whether an executable row reads one of the table's DECIMAL columns, `d9`, `d9b`, `d18`,
    * `d18b`, `d9s4`, `d16s9` (VARKA-347, VARKA-348), `d8` (VARKA-349), the 128-bit pair's
-   * `d19`, `d38`, `d38b` and `d3810` (VARKA-359) or `d20` (VARKA-362b2). The composition
+   * `d19`, `d38`, `d38b` and `d3810` (VARKA-359), `d20` (VARKA-362b2) or `d19s8`, `d19s8b`
+   * and `d3810b` (VARKA-363a3). The composition
    * fuzzer leaves these rows out for {@link #readsNarrow}'s reason: a decimal column is Arrow's
    * sixteen-byte slot a row, which its batches and oracles do not build; the Spark-level fuzzer
    * draws them (VARKA-352).

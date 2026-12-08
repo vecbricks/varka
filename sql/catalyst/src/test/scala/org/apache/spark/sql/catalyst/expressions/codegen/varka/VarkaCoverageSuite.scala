@@ -145,6 +145,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   private val d38 = AttributeReference("d38", DecimalType(38, 2))()
   private val d38b = AttributeReference("d38b", DecimalType(38, 2))()
   private val d3810 = AttributeReference("d3810", DecimalType(38, 10))()
+  // Row 363's cut by one digit (part 363a3): two DECIMAL(19, 8)s whose product is
+  // DECIMAL(38, 15), and a partner for d3810 so a one-scale sum is DECIMAL(38, 9). They live
+  // in an object, whose initializer is its own method, since the suite's constructor is at the
+  // JVM's 64 KB method limit.
+  private object CutColumns {
+    val d19s8 = AttributeReference("d19s8", DecimalType(19, 8))()
+    val d19s8b = AttributeReference("d19s8b", DecimalType(19, 8))()
+    val d3810b = AttributeReference("d3810b", DecimalType(38, 10))()
+  }
 
   // The InSet row's eleven elements at d18's scale: three the differential fixtures hold, a
   // negative one among them, and eight more.
@@ -153,7 +162,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   private val columns: Seq[Attribute] = Seq(d, d2, i, ymm, ymy, ym, l, l2, t, t2, dt, dt2, b, b2,
     y1, y2, s1, s2, ntz, ntz2, x, x2, f, f2, d9, d9b, d18, d18b,
-    d9s4, d16s9, d8, d19, d20, d38, d38b, d3810)
+    d9s4, d16s9, d8, d19, d20, d38, d38b, d3810, CutColumns.d19s8, CutColumns.d19s8b,
+    CutColumns.d3810b)
 
   // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
   // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
@@ -474,6 +484,31 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       + "(maxChainDepth measured: compiles at 28, declines at 27), against the 128-bit long "
       + "lane's cap of 16, so at two long lanes it declines and the row engine answers",
       domain = Some(tryDomain("try_multiply(d18, d38)", "d18", "d38"))))
+
+  /**
+   * Row 363's cut by one digit over 128 bits (part 363a3): a product whose operands' digits sum
+   * to 38 (DECIMAL(39, 16) exact, DECIMAL(38, 15) after the cut) and a sum or difference of one
+   * scale (DECIMAL(39, 10) exact, DECIMAL(38, 9) after the cut), each rounded HALF_UP by one
+   * digit with Spark's check dead by the operands' bounds. One kernel serves LEGACY, ANSI and
+   * TRY; no row names a domain. The product's two words are its exact product's; the sum's are
+   * its wrapping words and the 129th bit in the high word's sign. In a method, so the suite's
+   * constructor stays within the JVM's 64 KB method limit; inserted where the families list
+   * places it, before the 18-digit arithmetic.
+   */
+  private def cutFamilies: Seq[Family] = Seq(
+    Family("DECIMAL rescale down", predicates = true, Seq(
+      Row("d19s8 * d19s8b < d19s8", "DECIMAL(38, 15): the cut product's two words, rounded by "
+        + "one digit"),
+      Row("d3810 + d3810b > d3810 - d3810b", "DECIMAL(38, 9): the cut sum and difference, "
+        + "their 129th bit in the high word's sign"),
+      Row("try_add(d3810, d3810b) >= d3810 - d3810b", "TRY's kernel is LEGACY's and "
+        + "ANSI's"))),
+    Family("DECIMAL rescale down values", predicates = false, Seq(
+      Row("d19s8 * d19s8b", "DECIMAL(38, 15): both words of the cut product in Arrow's "
+        + "sixteen-byte slot"),
+      Row("d3810 + d3810b", "DECIMAL(38, 9): both words of the cut sum"),
+      Row("d3810 - d3810b", "the difference's two words"),
+      Row("try_add(d3810, d3810b)", "TRY's store is the same"))))
 
   private val families: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
@@ -2046,7 +2081,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // of 16, so at two long lanes the store declines and the row engine answers.
     Family("DECIMAL full multiply values", predicates = false,
       Seq(Row("d19 * d18b", "DECIMAL(38, 4): both words of the pair product in Arrow's "
-        + "sixteen-byte slot")) ++ checkedMultiplyRows),
+        + "sixteen-byte slot")) ++ checkedMultiplyRows)
+    ) ++ cutFamilies ++ Seq(
 
     // Decimal +, - and * whose result stays within 18 digits (VARKA-349), under a comparison:
     // a sum or difference is one long add or subtract of the operands rescaled to the result's

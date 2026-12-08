@@ -20,7 +20,6 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.DEEP;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.check;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.checkStored;
-import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.decline;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.inMode;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalValueSuite.compile;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalValueSuite.seq;
@@ -274,9 +273,9 @@ public final class VarkaWideningProductSuite {
    * The type rule against Spark's own (`VARKA-361.md` 11.3 decision 4): over every ordered pair
    * of a {@code DECIMAL(p, s)} within 18 digits or a {@code BIGINT} (190 types, 36100 pairs),
    * under both settings of {@code allowPrecisionLoss}, the compiler fuses where Spark's result
-   * is within 18 digits (row 349's long multiply) or keeps the scale {@code s1 + s2}, and
-   * declines naming row 363 where it cuts it, which only a {@code BIGINT} beside
-   * {@code DECIMAL(18, s)} for {@code s > 6} under precision loss does.
+   * is within 18 digits (row 349's long multiply), keeps the scale {@code s1 + s2}, or cuts it
+   * by one digit (part 363a3), which only a {@code BIGINT} beside {@code DECIMAL(18, s)} for
+   * {@code s > 6} under precision loss does.
    */
   @Test
   @DisplayName("the compiler fuses a widening product exactly where Spark keeps the scale, "
@@ -314,7 +313,9 @@ public final class VarkaWideningProductSuite {
             int scales = scaleOf(ta) + scaleOf(tb);
             boolean cut = type.precision() > 18 && type.scale() != scales;
             counts[type.precision() <= 18 ? 0 : cut ? 2 : 1]++;
-            if (cut ? !got.contains("row 363") : !got.equals("fused")) {
+            // Part 363a3: every cut in this sweep is by one digit, its product within 128
+            // bits, so it fuses too; a wider cut still declines naming row 363.
+            if (!got.equals("fused")) {
               wrong.add(ta.simpleString() + " * " + tb.simpleString()
                   + " (allowPrecisionLoss " + allow + "): " + got);
             }
@@ -390,10 +391,17 @@ public final class VarkaWideningProductSuite {
     assertEquals("a cast, a negation, a choice or a pick over decimals wider than 18 digits is "
         + "rows 350, 359 and 363's", outputDecline("CAST(a * b AS DECIMAL(10, 2))", t15, t15,
         open));
-    // BIGINT * DECIMAL(18, 10) is DECIMAL(39, 10) exact, capped at 38 with the scale cut.
-    withPrecisionLoss(true, () -> assertEquals("a decimal product of 39 digits, capped at 38 "
-        + "with its scale cut, is row 363's",
-        decline("a * b = a * b", DataTypes.LongType, new DecimalType(18, 10), DEEP)));
+    // BIGINT * DECIMAL(18, 10) is DECIMAL(39, 10) exact, capped at 38 with the scale cut by
+    // one digit: part 363a3's product, a value now (363a3's test 6).
+    var cutT = new DecimalType(18, 10);
+    withPrecisionLoss(true, () -> {
+      for (boolean ansi : new boolean[] {true, false}) {
+        inMode(ansi, () -> VarkaDecimalPairSuite.checkStored("a * b", DataTypes.LongType, cutT,
+            VarkaDecimalPairSuite.DEEP));
+      }
+      inMode(false, () -> VarkaDecimalPairSuite.checkStored("try_multiply(a, b)",
+          DataTypes.LongType, cutT, VarkaDecimalPairSuite.DEEP));
+    });
     // A product over an operand past 18 digits whose operands' digits sum to 38 or fewer is the
     // shortcut's (VARKA-362), so it is a value now: its two words under the pair's store.
     for (boolean ansi : new boolean[] {true, false}) {

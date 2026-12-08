@@ -1084,7 +1084,7 @@ named in the parts.
 |---|---|---|---|---|---|
 | 363a1 | `ScaleDown`, its lowering, the NULL rule fixed | about 780 | Sonnet-class | master, code from `varka-363-precision-loss`, merged as #1938 (`56ac5528f98`) | 360b1; 362b1 in the lowering file's queue |
 | 363a2 | the two-word carry network's proof | about 250 | Sonnet-class | master, code from `varka-363-precision-loss`, merged as #1965 (`92e1ee56f4f`) | 363a1 |
-| 363a3 | the cut product and the cut sum over 128 bits | about 600 | Sonnet-class | master, code from `varka-363a2-callers`; not on master (checked 5 December 2026) | 363a1, 362a2, row 697 |
+| 363a3 | the cut product and the cut sum over 128 bits | about 600 | Sonnet-class | master, code from `varka-363a2-callers`; built on `varka-363a3-cut` (8 December 2026), not on master | 363a1, 362a2, row 697 |
 | 363b1 | `PairMul`'s unsigned form | about 250 | Sonnet-class | master; not on master (checked 5 December 2026) | 362b1; 363a1 in the file queue |
 | 363b2 | the cut product over 256 bits, the live check, the products' class sweep | about 750 | Sonnet-class | master; not on master (checked 5 December 2026) | 363b1, 363a3, 362b2, 360c1, row 697 |
 | 363b3 | the four-word carry network's proof | 200 to 400 | **January 2027, full strength; not a gate before then** (E1, 11.9) | master; not on master (checked 5 December 2026) | 363a2; nothing waits on it |
@@ -1092,6 +1092,24 @@ named in the parts.
 | 363c2 | class C at two scales with `k = j + 1`, the digit form | 600 to 750 | Sonnet-class, with a stop rule on the method byte budget | master; not on master (checked 5 December 2026) | 363c1, row 697 |
 | 363c3 | class C at two scales past 38 rescaled digits, the guarded split form; the sums' class sweep | 400 to 550 | Sonnet-class | master; not on master (checked 5 December 2026) | 363c2 (the file queue), 360c2, 363b2 (`AUTO_CAP`; fix round 3), row 697 |
 | 363d | the runner's readings, predictions scored, the row closed | under 100 and results | Sonnet-class | master; not on master (checked 5 December 2026) | 363b2, 363c3 |
+
+*[Part 363a3, 8 December 2026: what was built and measured.]* The arms of 11.4.4, the three
+tests of `VarkaDecimalCutSuite`, and five kernel tests in `VarkaDecimalPairSuite` (47 there, the
+42 master held plus five) are on `varka-363a3-cut`; `N0` was 42, not the chain's 43, because
+parts merged out of the chain's order, and the total is `N0 + 5` as the sheet says. The measured
+depths (`dev/varka_emit.sh --options maxChainDepth=N`, compiles at N and declines at N-1):
+`DECIMAL(19, 8) * DECIMAL(19, 8)` 38, `BIGINT * DECIMAL(18, 8)` 38, `DECIMAL(38, 10) +
+DECIMAL(38, 10)` 34, its difference 33, and the coverage comparisons 41 and 37. All are past the
+128-bit long lane's cap of 16, so `d19s8 * d19s8b`, `d3810 + d3810b` and `d3810 - d3810b`
+are declared on `isa=w128` and `isa=arm` in `sql/varka/matrix/skips.tsv`, as 362b2's rows are;
+at 256 bits and wider they fuse under row 697's cap of 64, already on master. Row 697's unmerged
+branch `varka-long-lane-chain-cap` is behind master: `VarkaEmitBudget` and `VarkaSessionEmit`
+are byte-identical on both, so nothing of it is needed here. The sheet's model of 36 to 40 for
+the product, 36 for the sum and 29-30 for 362b2's checked product is high by about two to four
+levels in every case (the measured 362b2 shapes are 28). The sheet's test (5) also names Trino's
+two capped-add vectors, which are a sum of two scales (`DECIMAL(38, 0)` and `DECIMAL(38, 1)`),
+not this part's one-scale cut; `trinoVectors` holds them, and this part adds the 38-nines
+one-scale vectors.
 
 The order: the node with its fix before any caller (`PLAN.md` 12.5: the wrong answer is fixed in
 363 before it lands); the 128-bit callers next, since they are the smallest step that fuses a
@@ -1292,8 +1310,8 @@ Branch `varka-363a3-128bit-cuts`.
    one of them to the text: each is `p1 + p2 = 38` cut by one digit, `cutPair`'s, and fuses
    here (test (6)). `typeRule`'s count of fused pairs grows by those 24.
 
-3. Coverage family "DECIMAL rescale down": `d19s8 * d19s8b`, `d38s10 + d38s10b`,
-   `d38s10 - d38s10b`, as a projection and under a comparison. `census_curated.txt`: no change
+3. Coverage family "DECIMAL rescale down": `d19s8 * d19s8b`, `d3810 + d3810b`,
+   `d3810 - d3810b`, as a projection and under a comparison. `census_curated.txt`: no change
    (`+`, `-` and their TRY forms hold `dec^` already; `*` holds it since part 362a2). The
    baseline's `DECIMAL(19, 8) x * y as a value, its scale cut` and
    `DECIMAL(38, 10) x + y as a value, its scale cut`, both densities, change from `Fusion.NONE`

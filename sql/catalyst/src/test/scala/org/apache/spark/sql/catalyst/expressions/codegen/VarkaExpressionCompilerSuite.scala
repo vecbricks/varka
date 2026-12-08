@@ -1073,8 +1073,16 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(stored.exists(_.outputs.asScala.forall(
         _.isInstanceOf[VarkaVectorIR.InterleaveDecimal])), stored)
     }
+    // Part 363a3: a one-scale sum cut by one digit is the lane pair's too, a value now; a cut
+    // of two scales is the form this row still lacks and declines naming row 363.
     val cut = AttributeReference("cut", DecimalType(38, 10))()
-    val reason = declineReason(Add(cut, cut), childOutput :+ cut)
+    val deep = VarkaEmitOptions.DEFAULTS.withMaxChainDepth(64)
+    val cutStored = VarkaExpressionCompiler.compile(Seq(out(Add(cut, cut))),
+      childOutput :+ cut, deep).toScala
+    assert(cutStored.exists(_.outputs.asScala.forall(
+      _.isInstanceOf[VarkaVectorIR.InterleaveDecimal])), cutStored)
+    val fine = AttributeReference("fine", DecimalType(38, 7))()
+    val reason = declineReason(Add(cut, fine), childOutput ++ Seq(cut, fine))
     assert(reason.contains("row 363"), reason)
   }
 

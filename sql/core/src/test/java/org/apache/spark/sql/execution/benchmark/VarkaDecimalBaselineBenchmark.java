@@ -155,8 +155,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * {@code x38 * y38} at {@code DECIMAL(38, 10)}, a {@code DECIMAL(77, 20)} capped to
  * {@code DECIMAL(38, 6)}, a 256-bit product rounded by fourteen digits with a live {@code 10^38}
  * check; and {@code x38 + y38}, a {@code DECIMAL(39, 10)} capped to {@code DECIMAL(38, 9)}, the
- * equal-scale capped sum rounded by one digit. Their columns ({@link #CUT_COLUMNS}) come after
- * those of {@link #PRODUCT_COLUMNS}.
+ * equal-scale capped sum rounded by one digit. Part 363a3 fuses the product within 128 bits and
+ * the one-scale sum, each cut by one digit, where the session takes a 64-bit kernel's masks; the
+ * 256-bit cut product is part 363b2's and runs on the row path until it lands. Their columns
+ * ({@link #CUT_COLUMNS}) come after those of {@link #PRODUCT_COLUMNS}.
  *
  * <p>Each section has two arms, named so the labels survive the lanes landing:
  * {@code spark row path (varka off)}, a session without the Varka rule, and {@code varka on}, a
@@ -780,7 +782,7 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
       addFullProducts(out, d, fusedFilter);
     }
     for (Density d : Density.values()) {
-      addCutScales(out, d);
+      addCutScales(out, d, fusedFilter);
     }
     return out;
   }
@@ -944,10 +946,11 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
 
   /**
    * Adds row 363's sections at density {@code d}: the cut product within 128 bits, the 256-bit
-   * one, and the equal-scale capped sum, as projections. Nothing fuses a cut scale yet, so each
-   * is {@code NONE}.
+   * one, and the equal-scale capped sum, as projections. Part 363a3 fuses the product within 128
+   * bits and the one-scale sum, each cut by one digit, so they are {@code fusedFilter}; the
+   * 256-bit cut product is a later part's and stays {@code NONE}.
    */
-  private static void addCutScales(List<Section> out, Density d) {
+  private static void addCutScales(List<Section> out, Density d, Fusion fusedFilter) {
     String x19s8 = d.column("x19s8");
     String y19s8 = d.column("y19s8");
     String x38 = d.column("x38");
@@ -955,11 +958,11 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     String tail = ", " + d.words();
     String value = " AS a FROM varka_decimal";
     out.add(new Section("DECIMAL(19, 8) x * y as a value, its scale cut" + tail,
-        "SELECT " + x19s8 + " * " + y19s8 + value, Fusion.NONE));
+        "SELECT " + x19s8 + " * " + y19s8 + value, fusedFilter));
     out.add(new Section("DECIMAL(38, 10) x * y as a value, its scale cut" + tail,
         "SELECT " + x38 + " * " + y38 + value, Fusion.NONE));
     out.add(new Section("DECIMAL(38, 10) x + y as a value, its scale cut" + tail,
-        "SELECT " + x38 + " + " + y38 + value, Fusion.NONE));
+        "SELECT " + x38 + " + " + y38 + value, fusedFilter));
   }
 
   /** The column at another scale {@code p}'s {@code x} is compared with, which it must have. */
