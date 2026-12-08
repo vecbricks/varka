@@ -821,7 +821,7 @@ than a scalar loop (`VARKA-28.md` 9.3). Two causes, each found from the JIT rath
 
 ## The class-file cap on a method is met before it can be measured: the JDK refuses the class, and the emitter reads the refusal
 
-The IR caps (`MAX_FUSED_NODES` 64, `MAX_CHAIN_DEPTH` 16) bound what one kernel can carry, and
+The IR caps (`MAX_FUSED_NODES` 64, `MAX_CHAIN_DEPTH` 16, and 64 for a long-lane tree at 256 bits or wider) bound what one kernel can carry, and
 the heaviest shapes they admit stop well short of the class-file format's caps of 65535 bytes of
 code in a method and 65535 constant pool entries. The heaviest ladder the op cap admits - sixty-two
 `add_months(d, k)` outputs - puts the legacy single epilogue at 49339 bytes, and a balanced
