@@ -394,6 +394,40 @@ step 3's minimums.
 (`VARKA-710.md` 8.2), its day-time dispatch at `-XX:MaxVectorSize=16`, with the three checked arms
 `NONE` as in the first.
 
+### 9.7 Step 3, met by the second 128-bit run (7 December 2026)
+
+The day-time class's second 128-bit run is `benchmark.yml` run 47919956812 of vecbricks/varka, on
+an AMD EPYC 7763 at `-XX:MaxVectorSize=16` (its provenance file), dispatched at master
+`eddb3b17824` and committed after row 710's part 710a. It replaces the committed 128-bit file; the
+first run it pairs with is run 46141665054 at `1ad2c5c5bd0` (9.6).
+
+The three checked arms read `NONE` again: the new file's header lists `dt * 1.5`, `dt / 2`,
+`extract(DAY FROM dt)` and the `CASE WHEN` control as fused, and not `dt + dt2 - dt`, `abs(dt)`
+or `dt * 3`, as in the first run.
+
+Prediction 1 of 6.1, the three arms at 1.0X within 20%, by the minimums of the two runs (each
+arm's lower best time of the two): **right**. They read 1.06x, 1.02x and 1.01x without nulls and
+1.00x, 1.00x and 1.00x with one row in ten null. The second run alone reads 1.06x, 1.05x and
+1.01x, and 1.00x, 1.00x and 1.00x.
+
+Step 3's done-when, by the same minimums, no day-time arm but the blend under 1.0X by more than
+20%: **met.** The lowest is `dt * 1.5` with nulls at 0.89x, 11% under 1.0X and inside the 20%;
+every other section is 0.96x or better. `dt / 24`, the one reading that failed in the first run at
+0.70x and 0.73x, reads 1.00x (92 / 92 ms) and 1.01x (93 / 92 ms) in the second after row 710's
+decline, which merged as #1882. The four-extract blend, the exception step 3 allowed, reads 0.99x
+without nulls and 1.02x with nulls.
+
+The row's done-when is met: the checked day-time arms no longer fuse at two 64-bit lanes (612a,
+#1663), the two remaining losses decline with row 710 (`VARKA-710.md` 9.2), and the 128-bit
+baseline shows no arm under 1.0X by more than the 20% bar; step 3, the checklist this row keeps
+for its done-when (8), reads "no row slower than the row path" at that bar, the spread an unfused
+section already shows, and the lowest arm is `dt * 1.5` with nulls at 0.89x. 612b, the alternative
+width-conditional lowering, was built on `varka-612b-reduce-checks` and its re-review branch but is
+not merged: it is held on review findings of its own (PLAN.md 12) and on its runner measurement,
+which never ran.
+The decline route closes the done-when without it. The unmeasured families of 9.4 keep their own
+measurement, and the two declines are row 710's, not this row's.
+
 ## Decisions taken while the owner was away (20 November 2026)
 
 1. **Question 10.1: the tree check.** Taken as recommended (3.1), because the brief has the plan's

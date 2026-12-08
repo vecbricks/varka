@@ -4800,6 +4800,7 @@ final class VarkaProofFiles {
     decimal128Column(out);
     decimal128Rescale(out, two64);
     decimal128Check(out, two64);
+    decimal128Shortcut(out, two64);
     decimal128Guard(out);
     return out.toString();
   }
@@ -4885,6 +4886,150 @@ final class VarkaProofFiles {
         + ") q0))))");
     check(out, "and with the middle column in one word, at " + c + " the sum wraps", "sat",
         planted);
+  }
+
+  /**
+   * {@code decimal128.smt2}'s shortcut layer (VARKA-362a): the product of two pairs as
+   * {@code VarkaDecimalCompiler.pairProduct} builds it, a {@code PairMul} of two words that
+   * {@code VarkaDecimalLowering} lowers to form N (VARKA-362 11.4.2), in four steps. A pair's
+   * value is {@code H * 2^64 + l}, {@code l} its low word read signed and
+   * {@code H = hi + [l < 0]}, which the kernel computes as {@code hi + (lo >>> 63)} modulo
+   * {@code 2^64}; the ring identity
+   * {@code x * y = lx * ly + 2^64 (Hx * ly + Hy * lx) + 2^128 Hx Hy}, the one polynomial step; the
+   * words, {@code WideMul}'s of the low words with the cross terms' low words added to its high
+   * word, are the product modulo {@code 2^128}, the products free integers and each long multiply
+   * Java's, its operands' product modulo {@code 2^64}, and with a cross term dropped they are
+   * not; and words congruent to a value in {@code [-2^127, 2^127)} are that value. The
+   * shortcut's bound closes it: {@code |x| <= 10^p1 - 1} and {@code |y| <= 10^p2 - 1} give
+   * {@code |x * y| <= (10^p1 - 1)(10^p2 - 1)}, stated by sign case, which is at most
+   * {@code 10^38 - 1} for every {@code p1 + p2 <= 38}, and past {@code 2^127} at
+   * {@code p1 + p2 = 39}. Velox's {@code P < 38} and the row's {@code P <= 38} are the bound at
+   * {@code p1 + p2} of 36 and 37, weaker lines the sharp one contains. The bound is checked
+   * ground over every pair the shortcut admits, not only the balanced sums, and
+   * {@code 10^38 - 1} is checked below {@code 2^127}. {@code WideMul}'s own words are the
+   * product layer's claim, taken here as given.
+   */
+  private static void decimal128Shortcut(StringBuilder out, String two64) {
+    String two128 = BigInteger.ONE.shiftLeft(128).toString();
+    String two127 = BigInteger.ONE.shiftLeft(127).toString();
+    out.append("""
+
+        ; The shortcut layer (VARKA-362a): PairMul's form N, x * y over two pairs whose
+        ; operands' digits sum to at most 38, lo = WideMul(lx, ly).lo and
+        ; hi = WideMul(lx, ly).hi + (Hx * ly) + (Hy * lx), every operation a wrapping Java
+        ; long one, H = hi + (lo >>> 63) per operand; a 64-bit operand's H is zero and its
+        ; term dropped.
+        """);
+    List<String> longs = List.of("(declare-const xh Int)", "(declare-const xl Int)",
+        "(assert (and (jlong.in xh) (jlong.in xl)))");
+    var split = new ArrayList<>(longs);
+    split.add("(assert (not (= (w.val xh (c.lo xl)) (+ (* (+ xh (ite (< xl 0) 1 0)) " + two64
+        + ") xl))))");
+    check(out, "a pair's value is (hi + [lo < 0]) * 2^64 + lo, its low word read signed", "unsat",
+        split);
+    var high = new ArrayList<>(longs);
+    high.add("(assert (not (= (mod (- (jlong.add xh (jlong.ushr xl 63)) (+ xh (ite (< xl 0) 1 "
+        + "0))) " + two64 + ") 0)))");
+    check(out, "and the kernel's hi + (lo >>> 63) is that high part modulo 2^64", "unsat", high);
+    String x = "(+ (* hx " + two64 + ") lx)";
+    String y = "(+ (* hy " + two64 + ") ly)";
+    check(out, "the ring identity: x * y = lx * ly + 2^64 (Hx * ly + Hy * lx) + 2^128 Hx Hy",
+        "unsat", List.of("(declare-const hx Int)", "(declare-const lx Int)",
+            "(declare-const hy Int)", "(declare-const ly Int)",
+            "(assert (not (= (* " + x + " " + y + ") (+ (* lx ly) (* " + two64 + " (+ (* hx ly) "
+                + "(* hy lx))) (* " + two128 + " (* hx hy))))))"));
+    // P, A, B and Q stand for lx * ly, Hx * ly, Hy * lx and Hx * Hy; H and L are WideMul's
+    // words of P; a and b the long multiplies' words of A and B, Java's product modulo 2^64,
+    // A - 2^64 ka and B - 2^64 kb; and hi the wrapping sum's long, its carry out k. Each wrap is
+    // its quotient named, so these checks are linear.
+    String unsignedL = "(+ L (ite (< L 0) " + two64 + " 0))";
+    List<String> words = List.of("(declare-const P Int)", "(declare-const A Int)",
+        "(declare-const B Int)", "(declare-const Q Int)", "(declare-const H Int)",
+        "(declare-const L Int)", "(declare-const a Int)", "(declare-const b Int)",
+        "(declare-const ka Int)", "(declare-const kb Int)", "(declare-const k Int)",
+        "(declare-const hi Int)",
+        "(assert (and (jlong.in H) (jlong.in L) (jlong.in a) (jlong.in b) (jlong.in hi)))",
+        "(assert (= (+ (* H " + two64 + ") " + unsignedL + ") P))",
+        "(assert (= a (- A (* " + two64 + " ka))))",
+        "(assert (= b (- B (* " + two64 + " kb))))");
+    String exact = "(+ P (* " + two64 + " (+ A B)) (* " + two128 + " Q))";
+    var modulo = new ArrayList<>(words);
+    modulo.add("(assert (= hi (- (+ H a b) (* " + two64 + " k))))");
+    modulo.add("(assert (not (= (w.val hi " + unsignedL + ") (- " + exact + " (* " + two128
+        + " (+ ka kb k Q))))))");
+    check(out, "the words, WideMul's with both cross terms added to its high word, are the "
+        + "product less a multiple of 2^128", "unsat", modulo);
+    // A witness: the cross term B = 1 dropped from the words of a zero P, A and Q.
+    var dropped = new ArrayList<>(words);
+    dropped.add("(assert (= hi (- (+ H a) (* " + two64 + " k))))");
+    dropped.add("(assert (and (= P 0) (= A 0) (= B 1) (= Q 0)))");
+    dropped.add("(assert (not (= (mod (- (w.val hi " + unsignedL + ") " + exact + ") " + two128
+        + ") 0)))");
+    check(out, "and with a cross term dropped they are not the product modulo 2^128", "sat",
+        dropped);
+    List<String> congruent = List.of("(declare-const v Int)", "(declare-const h Int)",
+        "(declare-const l Int)", "(declare-const m Int)",
+        "(assert (and (jlong.in h) (jlong.in l)))",
+        "(assert (= (w.val h (+ l (ite (< l 0) " + two64 + " 0))) (+ v (* " + two128 + " m))))",
+        "(assert (not (= m 0)))");
+    var below = new ArrayList<>(congruent);
+    below.add("(assert (and (<= (- " + two127 + ") v) (< v " + two127 + ")))");
+    check(out, "words congruent to a value in [-2^127, 2^127) are the value", "unsat",
+        below);
+    var at = new ArrayList<>(congruent);
+    at.add("(assert (= v " + two127 + "))");
+    check(out, "and at 2^127 they are not", "sat", at);
+    String[][] signs = {{"<=", ">= 0"}, {">", "< 0"}};
+    for (String[] sx : signs) {
+      for (String[] sy : signs) {
+        check(out, "|x| <= A and |y| <= B give |x * y| <= A * B, x " + sx[1] + " and y " + sy[1],
+            "unsat", List.of("(declare-const x Int)", "(declare-const y Int)",
+                "(declare-const A Int)", "(declare-const B Int)",
+                "(assert (and (<= 0 A) (<= 0 B) (<= (abs x) A) (<= (abs y) B) (" + sx[0]
+                    + " 0 x) (" + sy[0] + " 0 y)))",
+                "(assert (not (<= (abs (* x y)) (* A B))))"));
+      }
+    }
+    BigInteger max38 = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    // The widest bound at each sum of digits is the balanced pair's, 10^n - 10^p1 - 10^p2 + 1.
+    for (int n : new int[] {36, 37, 38, 39}) {
+      int p1 = n / 2;
+      BigInteger bound = BigInteger.TEN.pow(p1).subtract(BigInteger.ONE)
+          .multiply(BigInteger.TEN.pow(n - p1).subtract(BigInteger.ONE));
+      String line = switch (n) {
+        case 36 -> "Velox's P < 38";
+        case 37 -> "the row's P <= 38";
+        case 38 -> "the sharp P <= 39";
+        default -> "one digit past the sharp line";
+      };
+      if (n <= 38) {
+        check(out, line + ": (10^" + p1 + " - 1)(10^" + (n - p1) + " - 1), the widest bound at p1 "
+            + "+ p2 = " + n + ", is at most 10^38 - 1", "unsat",
+            List.of("(assert (not (<= " + bound + " " + max38 + ")))"));
+      } else {
+        check(out, line + ": (10^" + p1 + " - 1)(10^" + (n - p1) + " - 1) passes 2^127", "sat",
+            List.of("(assert (> " + bound + " " + two127 + "))"));
+      }
+    }
+    // The shortcut admits every pair whose digit counts sum to 38 or fewer, so the two facts
+    // the exactness chain needs are checked ground over all of them, not only the balanced
+    // sums: the constant below 2^127, and every partition's bound at most 10^38 - 1.
+    check(out, "10^38 - 1 is below 2^127", "unsat",
+        List.of("(assert (>= " + max38 + " " + two127 + "))"));
+    for (int n = 2; n <= 38; n++) {
+      StringBuilder bounds = new StringBuilder();
+      for (int p1 = 1; p1 < n; p1++) {
+        if (bounds.length() > 0) {
+          bounds.append(" ");
+        }
+        bounds.append("(> ")
+            .append(BigInteger.TEN.pow(p1).subtract(BigInteger.ONE)
+                .multiply(BigInteger.TEN.pow(n - p1).subtract(BigInteger.ONE)))
+            .append(" ").append(max38).append(")");
+      }
+      check(out, "p1 + p2 = " + n + ": every partition's (10^p1 - 1)(10^p2 - 1) is at most "
+          + "10^38 - 1", "unsat", List.of("(assert (or " + bounds + "))"));
+    }
   }
 
   /**

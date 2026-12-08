@@ -573,7 +573,42 @@ instead of sharing it (the default `cse=true` dedups equal nodes). The fix is a 
 `collectProducts`; `VarkaDecimalLowering` is part 362a1's file and not this part's, so the gap
 is recorded here for a follow-up row rather than changed.
 
-### 10.6 362b2: the checked product in the compiler
+### 10.6 362a3: the shortcut's proof layer
+
+Part 362a3 added `decimal128.smt2`'s shortcut layer, copied from the branch
+`varka-362a-shortcut` (`4ca896e0295`) with nothing else of its file: `VarkaProofFiles` gains
+`decimal128Shortcut`, its Javadoc and body (119 lines on the branch, 122 lines re-pointed, 143
+after the review's fix), and its call after `decimal128Check` in `decimal128()`. Two
+re-pointings: the Javadoc names `PairMul`'s form N and the lowering that builds it (11.4.2), and
+the SMT comment says the same. The `decimal128.smt2` entry in `sql/varka/proofs/README.md` gains
+the layer's sentence. The commands, in order:
+
+1. Before: `dev/varka_prove.sh --solver both sql/varka/proofs/decimal128.smt2`: 283 checks,
+   z3 1.87 s and cvc5 1.21 s, both `holds`.
+2. `VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'`: rewrote
+   `decimal128.smt2`.
+3. After: the same prove line: 336 checks, z3 2.64 s and cvc5 2.02 s, both `holds` (the laptop
+   was loaded by other agents, about 15 of 24 cores).
+4. `build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'`: `[success]`.
+
+The fifty-three checks added are the four steps' claims (the pair's split, its high part modulo
+`2^64`, the ring identity, and the words modulo `2^128` with each wrap a named quotient), the
+dropped cross term's `sat` witness, the congruence in `[-2^127, 2^127)` and its sharpness at
+`2^127`, the bound by sign case, the bounds at `p1 + p2` = 36, 37, 38 and 39 - Velox's `P < 38`,
+the row's `P <= 38`, the sharp `P <= 39`, and one digit past it - and the review round's ground
+checks: `10^38 - 1` below `2^127`, and every partition at each `p1 + p2 <= 38` with its bound at
+most `10^38 - 1`. No check answered `unknown` or took over 60 s, so none moves to part 362b3's
+January text.
+
+The review found the copied bound lines covered only the balanced partition at sums 36 to 38
+and never the constant `10^38 - 1 < 2^127`, which the exactness chain needs; the fix adds the
+ground checks above. It also found the SMT comment's "digits are at most 38" and the congruence
+message's "below 2^127 in magnitude" misstating their claims, both reworded. The other nits are
+wording only and stay as the branch wrote them: the SMT messages' `P <= 39` names the result
+precision, whose `p1 + p2` is 38 (the Javadoc now spells the digit sum as `p1 + p2 = 39`), and
+the README's "past `2^127` at 39" is the brief's verbatim sentence.
+
+### 10.7 362b2: the checked product in the compiler
 
 Part 362b2 fused form C and its check (`VARKA-362.md` 11.4.3 and 11.4.4) into the compiler:
 `VarkaDecimalCompiler` gains `pairChecked` and `checkedProduct`, the operands' pairs with a 64-bit

@@ -27,3 +27,5 @@ VarkaEmitterCanonicalFloatSuite	java	varka.sweep	class	-	varka-sweeps	every FLOA
 VarkaEmitterHashSuite	java	varka.sweep	class	-	varka-sweeps	every INT and every FLOAT pattern through hash and xxhash64 against Spark's functions
 VarkaDecimalFloatingCastSweepSuite	java	varka.sweep	class	-	varka-sweeps	every unscaled value of precision 7 or less to FLOAT as a double quotient narrowed; not yet timed
 VarkaEmitterWideConversionSuite	java	varka.sweep	class	-	varka-sweeps	the split and the rounding to odd at half width over every int; 7 s with the suite
+VarkaShortestRoundSweepSuite	java	varka.sweep	class	-	varka-sweeps	opt-in: the binary64 sampling of round, bround and truncate over a double, whole; 8 s on the laptop with its child JVM
+VarkaShortestRoundTwinSuite	java	varka.sweep	class	-	varka-sweeps	opt-in: the binary32 twin of the shortest decimal's rounding over every float below L_s, beside the binary16 twin in the default build; 140 s on the laptop, 137 s of it the binary32 sweep
