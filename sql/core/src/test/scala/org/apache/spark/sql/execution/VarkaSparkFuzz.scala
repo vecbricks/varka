@@ -103,10 +103,11 @@ object VarkaSparkFuzz {
    * each picked by the value of `l`, `l2`, `i` or `d2` modulo the lists' length. The narrow
    * columns `y1`, `y2` (TINYINT), `s1`, `s2` (SMALLINT) and the BOOLEAN `b`, `b2` are `VALUES`
    * columns of their own (VARKA-352), the last six, which [[drawData]] fills from a stream of its
-   * own, so the first twelve columns' cells do not depend on them. The twelve DECIMAL columns are
-   * derived from `l` and `l2` by the differential suite's `decimalColumns` (`d20`, the checked
-   * product's, from `l`'s remainder), and `d9s4` is null where `i` is, so a decimal cell moves
-   * with the columns it is built from and takes no draw of its own. Which coverage rows a seed's
+   * own, so the first twelve columns' cells do not depend on them. The fifteen DECIMAL columns
+   * are derived from `l` and `l2` by the differential suite's `decimalColumns` (`d20`, the checked
+   * product's, from `l`'s remainder; `d19s8`, `d19s8b` and `d3810b`, the one-digit cut's, in the
+   * same way), and `d9s4` is null where `i` is, so a decimal cell moves with the columns it is
+   * built from and takes no draw of its own. Which coverage rows a seed's
    * compositions take follows the table, and a stored reproducer replays its own text.
    */
   def fixtureSql(data: Seq[Seq[String]]): String =
