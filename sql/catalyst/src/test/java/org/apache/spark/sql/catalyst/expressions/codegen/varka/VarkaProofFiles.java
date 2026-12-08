@@ -5274,9 +5274,10 @@ final class VarkaProofFiles {
    * the layers are separate lemmas the human proof composes: the ring sums the products to
    * {@code Xu * Yu}; the carry turns the columns and one pass into the words; the fold algebra
    * turns {@code Xu * Yu} into {@code X * Y}; the congruence lemma turns the words into the
-   * product; and the check reads the words alone. Every product whose halves a carry reads is a
-   * named low and high half, so a layer never writes a product through {@code mod} or
-   * {@code div}.
+   * product; and the check reads the words alone. These layers prove the four-limb pair network
+   * ({@code rightLong = false}); the long-right arm the checked product also builds is not
+   * covered here. Every product whose halves a carry reads is a named low and high half, so a
+   * layer never writes a product through {@code mod} or {@code div}.
    */
   private static void decimal128FormC(StringBuilder out) {
     out.append("""
@@ -5285,8 +5286,9 @@ final class VarkaProofFiles {
         ; 128-bit values, and the guard of VARKA-362.md 11.4.4. x0..x3 and y0..y3 are the
         ; operands' 32-bit limbs, least significant first; Xu and Yu their unsigned values, sx
         ; and sy their sign words, X and Y their signed values. The direct claim does not decide
-        ; under either solver, so the layers are separate lemmas, each linear in the products'
-        ; named halves: no product is written through mod or div.
+        ; under either solver, so the layers are separate lemmas: the carry and folds are linear
+        ; in the products' named halves, the ring is one polynomial identity, and no product is
+        ; written through mod or div.
         """);
     decimal128FormCRing(out);
     decimal128FormCCarry(out);
@@ -5726,13 +5728,10 @@ final class VarkaProofFiles {
     BigInteger xv = x[0].add(LIMB_BASE.multiply(x[1]));
     BigInteger yv = y[0].add(LIMB_BASE.multiply(y[1]));
     BigInteger product = xv.multiply(yv).mod(LIMB_BASE.pow(8));
-    BigInteger wrap = x[0].multiply(y[1]).add(x[1].multiply(y[0])).shiftRight(64);
     FormCWords planted = formCWords(x, y, true);
     FormCWords control = formCWords(x, y, false);
     check(out, "form C plant COLUMN_ONE_ONE_WORD at (2^64 - 1)(2^34 - 1): the words are wrong",
-        "sat", List.of("(declare-const w Int)", "(assert (or (= w 0) (= w 1)))",
-            "(assert (= w " + lit(wrap) + "))",
-            "(assert (not (= " + lit(planted.value()) + " " + lit(product) + ")))"));
+        "sat", List.of("(assert (not (= " + lit(planted.value()) + " " + lit(product) + ")))"));
     check(out, "form C control: the unplanted network at the same operands is the product",
         "unsat", List.of("(assert (not (= " + lit(control.value()) + " " + lit(product) + ")))"));
   }
@@ -5740,7 +5739,10 @@ final class VarkaProofFiles {
   /**
    * The product grounds: the whole column network at the bound's edges, concretely, asserting the
    * words' value is the product and the top carry is zero; and the ring at every limb
-   * {@code 2^32 - 1}.
+   * {@code 2^32 - 1}. The constants are computed by the generator, so a ground catches the
+   * generator's model disagreeing with itself; the network's form is stated symbolically by the
+   * layers above. The two sign orders at the negative bound swap which operand is negative, and
+   * because the network is symmetric their word value and product are the same constant.
    */
   private static void decimal128FormCGrounds(StringBuilder out) {
     BigInteger b = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);

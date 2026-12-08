@@ -3827,8 +3827,9 @@
 ; 128-bit values, and the guard of VARKA-362.md 11.4.4. x0..x3 and y0..y3 are the
 ; operands' 32-bit limbs, least significant first; Xu and Yu their unsigned values, sx
 ; and sy their sign words, X and Y their signed values. The direct claim does not decide
-; under either solver, so the layers are separate lemmas, each linear in the products'
-; named halves: no product is written through mod or div.
+; under either solver, so the layers are separate lemmas: the carry and folds are linear
+; in the products' named halves, the ring is one polynomial identity, and no product is
+; written through mod or div.
 
 (echo "form C ring: the sixteen products' weighted sum is Xu * Yu: expect unsat")
 (push 1)
@@ -4448,9 +4449,6 @@
 
 (echo "form C plant COLUMN_ONE_ONE_WORD at (2^64 - 1)(2^34 - 1): the words are wrong: expect sat")
 (push 1)
-(declare-const w Int)
-(assert (or (= w 0) (= w 1)))
-(assert (= w 1))
 (assert (not (= 237684487524346268689742430209 316912650038610606283286380545)))
 (check-sat)
 (pop 1)

@@ -6,13 +6,15 @@ and decided them on both pinned solvers, z3 5.1.0 and cvc5 1.4.1, 60 s per-check
 Before the cut, the direct claim - the four words are X * Y modulo 2^256 over the sixteen limb
 products, the fold terms and the carries - does not decide:
 
-  file                  checks  z3            cvc5
-  362_fold.smt2         4       66.22 s FAILED (unknown on the main check)
-  362_direct_main.smt2  1       61.07 s unknown   60.32 s unknown
+  file                  checks  z3                              cvc5
+  362_fold.smt2         4       66.22 s FAILED (unknown on the   not run
+                                main check)
+  362_direct_main.smt2  1       61.07 s unknown                 60.32 s unknown
 
-The cut states the plan's own layers, each linear in the products' named low and high halves,
-with no product written through mod or div. After the cut, every check holds under both solvers
-and none passes 0.03 s:
+The cut states the plan's own layers: the carry and folds are linear in the products' named low
+and high halves, the ring is one polynomial identity, and no product is written through mod or
+div. The layers prove the four-limb pair network (not right-long). After the cut, every check
+holds under both solvers and none passes 0.03 s:
 
   group                checks  z3      cvc5
   ring                 5       0.01 s  0.01 s
