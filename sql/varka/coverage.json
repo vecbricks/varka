@@ -37,7 +37,10 @@
     "d20" : "decimal(20,2)",
     "d38" : "decimal(38,2)",
     "d38b" : "decimal(38,2)",
-    "d3810" : "decimal(38,10)"
+    "d3810" : "decimal(38,10)",
+    "d19s8" : "decimal(19,8)",
+    "d19s8b" : "decimal(19,8)",
+    "d3810b" : "decimal(38,10)"
   },
   "expressions" : [ {
     "sql" : "date_add(d, 3)",
@@ -11002,6 +11005,90 @@
     "switches" : [ ],
     "domain" : "if(d18 IS NULL OR d38 IS NULL, NULL, try_multiply(d18, d38) IS NOT NULL)",
     "note" : "DECIMAL(57, 4) capped to (38, 4): 128 by 64, the cast stripped, form C's checked column sum in Arrow's sixteen-byte slot (VARKA-362b2); 28 levels (maxChainDepth measured: compiles at 28, declines at 27), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
+    "verified" : "differential"
+  }, {
+    "sql" : "d19s8 * d19s8b < d19s8",
+    "executable" : "d19s8 * d19s8b < d19s8",
+    "family" : "DECIMAL rescale down",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThan", "Multiply" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "LessThan:dec", "Multiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 15): the cut product's two words, rounded by one digit",
+    "verified" : "differential"
+  }, {
+    "sql" : "d3810 + d3810b > d3810 - d3810b",
+    "executable" : "d3810 + d3810b > d3810 - d3810b",
+    "family" : "DECIMAL rescale down",
+    "form" : "predicate",
+    "catalyst" : [ "Add", "GreaterThan", "Subtract" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec", "GreaterThan:dec", "Subtract:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 9): the cut sum and difference, their 129th bit in the high word's sign",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_add(d3810, d3810b) >= d3810 - d3810b",
+    "executable" : "try_add(d3810, d3810b) >= d3810 - d3810b",
+    "family" : "DECIMAL rescale down",
+    "form" : "predicate",
+    "catalyst" : [ "Add", "GreaterThanOrEqual", "Subtract", "TryAdd" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec", "GreaterThanOrEqual:dec", "Subtract:dec", "TryAdd:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "TRY's kernel is LEGACY's and ANSI's",
+    "verified" : "differential"
+  }, {
+    "sql" : "d19s8 * d19s8b",
+    "executable" : "d19s8 * d19s8b",
+    "family" : "DECIMAL rescale down values",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 15): both words of the cut product in Arrow's sixteen-byte slot",
+    "verified" : "differential"
+  }, {
+    "sql" : "d3810 + d3810b",
+    "executable" : "d3810 + d3810b",
+    "family" : "DECIMAL rescale down values",
+    "form" : "projection",
+    "catalyst" : [ "Add" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 9): both words of the cut sum",
+    "verified" : "differential"
+  }, {
+    "sql" : "d3810 - d3810b",
+    "executable" : "d3810 - d3810b",
+    "family" : "DECIMAL rescale down values",
+    "form" : "projection",
+    "catalyst" : [ "Subtract" ],
+    "casts" : [ ],
+    "operands" : [ "Subtract:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "the difference's two words",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_add(d3810, d3810b)",
+    "executable" : "try_add(d3810, d3810b)",
+    "family" : "DECIMAL rescale down values",
+    "form" : "projection",
+    "catalyst" : [ "Add", "TryAdd" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec", "TryAdd:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "TRY's store is the same",
     "verified" : "differential"
   }, {
     "sql" : "d9 + d9b < d18",
