@@ -1180,3 +1180,16 @@ follows `pow`'s; `Fn` has a `base` component, so the cell names `MathFn.ATAN2` t
 plant's message names the pair as `atan2(-0.0 (0x8000000000000000), -1.0`, the form `mismatch`
 prints. The admission check's line 5 prints `varka-356b-math-calls`, the branch of the open
 356b part, and this part's own.
+
+**356c** (*8 December 2026*, built on `varka-356c-arm-suite`): the width audit's "Width audit on
+aarch64" job runs `VarkaMathExactSuite` in a step "Check the math family's exact forms", after the
+binding check, and a push touching the suite, `VarkaMathDomain.java` or `VarkaMathHyperbolic.java`
+runs the job. At this head `grep -c '^  @Test$'` prints **16** on the suite, so the oracle is **16
+tests in total, 15 passed and 1 skipped**: the verbose summary reads `Test run finished: 0 failed,
+1 ignored, 16 total` and sbt's own line reads `Passed: Total 15, Failed 0, Errors 0, Passed 15,
+Canceled 1`, sbt counting an aborted test as Canceled outside its Total. The one skip is
+`tanhPortIsNotSparksOnX86`, whose `assumeTrue` asks for x86 (the sheet's `otherClassIsCaught` no
+longer carries that assumption at this head); 12.6's other allowed skip, `noAllocationPerBatch`
+with "thread allocation accounting unavailable", would show a second Canceled, and any further
+one is red. The step is registered at under 30 minutes of the job's 90. The Arm run of this part's
+push is the oracle, and the numbers above are registered before it.
