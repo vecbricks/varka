@@ -60,14 +60,17 @@ row owns what that rule does not weigh:
 ## 4. Done when
 
 The default form at each width is chosen from at least two runs a width on the 7763 and one on
-the 9V74, past-window and mixed rungs included. The result is recorded in section 5 with the
-runs' ids. A default that loses on a rung says by how much and why that is accepted, and the
-losing forms stay as options. Row 600's 600b ships the first per-width default by its own rule;
-this row does not hold it back, and confirms or revises that default afterwards.
+the 9V74, past-window and mixed rungs included. The owner accepted non-7763 AVX2 hosts for
+these readings on 8 December 2026, so section 5 also names the CPU of every run it records. The
+result is recorded in section 5 with the runs' ids. A default that loses on a rung says by how
+much and why that is accepted, and the losing forms stay as options. Row 600's 600b ships the
+first per-width default by its own rule; this row does not hold it back, and confirms or
+revises that default afterwards.
 
 ## 5. Outcome
 
-Not decided. The re-runs of section 4 are recorded, the mixed rung is not.
+Not decided. The runs of 23 November 2026 and 8 December 2026 are recorded; the mixed rung is
+not, and at 128 bits the choice of form is still open.
 
 On 23 November 2026 `VarkaWideConversionBenchmark` ran six times at master `241125b2f37`
 (`benchmark.yml`, `create-commit=false`). Each run's provenance and results are copied into
@@ -84,3 +87,64 @@ provenance names:
 That is the run count section 4 asks for, with the past-window rung. The ladder on master has no
 mixed rung, so section 4 is not met and no default is chosen here; the mixed rung needs code
 first.
+
+### The runs of 8 December 2026, on every AVX2 host
+
+Sixteen more runs of `VarkaWideConversionBenchmark` were dispatched on 8 December 2026, eight at
+256 bits and eight at `-XX:MaxVectorSize=16`. They ran on the fork, `MaxGekk/spark`, on branch
+`varka-362b2-column-sum` at `555fd0725b7`, whose tree is identical to master `d328da2c9b5` (a git
+diff between the two is empty): the `vecbricks/varka` runner pool was held through the evening by
+the CPU-retry watchers of other dispatches. Every run passed `-XX:UseAVX=2`, a no-op on the
+AVX2-only hosts and the flag that makes the AVX2 forms run as written on the AVX-512 ones (the
+class note in `VarkaWideConversionBenchmark`); `expected-cpu` was blank, so each job took the host
+the pool gave it. Each run's provenance and results are in
+`results/VARKA-640-wide-conversion-runs.txt`, and each CPU is the one its provenance names:
+
+| CPU | width | runs |
+| :--- | :--- | :--- |
+| AMD EPYC 7763 64-Core Processor | 256 bits | 48160134602, 48160171047 |
+| AMD EPYC 9V74 80-Core Processor | 256 bits | 48159923892, 48160099280, 48160110360 |
+| AMD EPYC 9V74 80-Core Processor | 256 bits | 48160145313, 48160157464 |
+| Intel(R) Xeon(R) 6975P-C | 256 bits | 48160121720 |
+| AMD EPYC 7763 64-Core Processor | 128 bits (`-XX:MaxVectorSize=16`) | 48160195586, 48160218376 |
+| AMD EPYC 7763 64-Core Processor | 128 bits (`-XX:MaxVectorSize=16`) | 48160230912, 48160244316 |
+| AMD EPYC 9V74 80-Core Processor | 128 bits (`-XX:MaxVectorSize=16`) | 48160256888 |
+| Intel(R) Xeon(R) 6975P-C | 128 bits (`-XX:MaxVectorSize=16`) | 48160272114 |
+| Intel(R) Xeon(R) 6973P-C | 128 bits (`-XX:MaxVectorSize=16`) | 48160206440 |
+| Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz | 128 bits (`-XX:MaxVectorSize=16`) | 48160183854 |
+
+**256 bits.** `WINDOWED` is the fastest form in L2 and L3 on every host, and the only form at
+least as fast as the scalar loop: in L2, by the minimums of the runs, 3000.7 against 1611.3 for
+round to odd and 2268.3 for the loop on the 7763, 3603.3 against 1952.3 and 2568.0 on the 9V74,
+and 3117.8 against 1745.0 and 1943.5 on the Xeon 6975P-C. Its margin over the loop, 1.32 on the
+7763, sits inside the house rule's about-1.3 band, so it is read by minimums: the two 8 December
+7763 runs and the three earlier ones on the same CPU (45071805478, 45125914714, 45125932383) all
+put it between 1.31 and 1.33 in L2 and L3. Past the window it loses to round to odd by about a
+quarter on every host: 1214.1 against 1611.2 on the 7763, 1468.6 against 1876.1 on the 9V74 and
+1304.7 against 1746.7 on the Xeon 6975P-C. So the rule of `VARKA-600.md` 8 picks `WINDOWED` at
+this width, and the past-window loss is section 3 item 1's question, not a new one.
+
+**128 bits.** `WINDOWED` is the fastest form in L2 on every host, at 2.0 to 2.2 times round to
+odd, but no vector form reaches the scalar loop: `WINDOWED` reads 0.82 of it on the 7763 (1866.9
+against 2268.3), 0.86 on the 9V74, and 0.96 on the two Xeons that are closest (1864.1 against
+1943.3 on the 6975P-C and 2011.8 against 2092.5 on the 6973P-C). `SCALAR` is slower in L2, 0.66
+to 0.83 of the loop, but past the window it is the fastest form, 1.44 to 2.13 times round to odd
+on the same hosts. So the rule of `VARKA-600.md` 8 falls back to `SCALAR` here, and the data say
+that a `WINDOWED` kernel whose slow branch were the scalar lanes would beat it everywhere: it
+would take the in-window windowed rate and the past-window scalar rate. That form is not built.
+
+**What the readings decide.** At 256 bits the form is `WINDOWED`, on every host, with the
+past-window loss recorded. At 128 bits the winner depends on the data: `WINDOWED` in the window,
+`SCALAR` past it, and the form that would take both is unbuilt. The per-width winners differ,
+which the owner's rule allows (`VARKA-600.md` 3.1). The default is nevertheless not chosen:
+section 4 also asks for a mixed rung, the ladder on master has none, and at 128 bits the choice
+among `SCALAR`, the windowed form with a scalar slow branch and a decline is still open. Owed are
+the mixed rung, and at 128 the form or the decline baseline.
+
+One reading moved between the two sets. The 8 December 9V74 runs agree with each other (five at
+256 bits) but read all three `L2F` forms differently from the 23 November 9V74 run, `WINDOWED`
+3603.3 against 4131.1 and round to odd 1952.3 against 2357.4, while the scalar loop held near
+2585; `SCALAR` rose to 1561.0 from 1018.0. The ordering inside the window is the same on both
+days, and the row reads the ratios within a run, so the decision above does not rest on the
+absolute level. The 7763 runs agree with their 23 November twins to a few percent in L2 and L3,
+with the past-L3 windowed rung 5 to 10% lower on 8 December.
