@@ -1887,10 +1887,11 @@ the repository in its `run:` URL and the branch and commit in its `commit:` line
 
 A run is committed only when its provenance `cpu:` line names `AMD EPYC 7763` and its `inputs:`
 line names the width (`extra-java-options=<none>`, the 256-bit default of this AVX2 host, or
-`extra-java-options=-XX:MaxVectorSize=16`). The pool handed out 9V45, 9V74 and Xeon hosts to most
+`extra-java-options=-XX:MaxVectorSize=16`). The pools handed out 9V45, 9V74 and Xeon hosts to most
 tickets; those runs failed at the CPU probe and are not committed. Four tickets were dispatched
-per class; a class whose four landed elsewhere is named below as still waiting, with
-`varka-bench-cpu-retry.yml` watching its runs.
+per class on the vecbricks/varka pool, and the classes still missing a file got a fork ticket a
+width; a class whose tickets landed elsewhere is named below as still owed, with
+`varka-bench-cpu-retry.yml` watching the vecbricks/varka runs.
 
 Regenerated:
 - `VarkaInExpressionBenchmark`, run 48147237526, default (256-bit):
