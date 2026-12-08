@@ -1800,7 +1800,9 @@ public final class VarkaDecimalPairSuite {
           VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), true));
       assertEquals(1, declines.size(), s.sql());
       assertEquals(twoLane, declines.get(declines.firstKey()).reason(), s.sql());
-      assertTrue(VarkaExpressionCompiler.declines(entries, seq(columns), VarkaMatrixRuns.BASE,
+      // DEEP pins the cap, the byte budget and CSE, so the arm is the only thing admission
+      // decides: BASE would let the configuration or the 128-bit cap decline the shape first.
+      assertTrue(VarkaExpressionCompiler.declines(entries, seq(columns), DEEP,
           new VarkaAdmission(Set.of(), false)).isEmpty(), s.sql());
       assertTrue(VarkaExpressionCompiler.compile(entries, seq(columns), DEEP).isPresent(),
           s.sql());
