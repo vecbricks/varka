@@ -1898,7 +1898,12 @@ Regenerated:
 Still waiting for an EPYC 7763 run: `VarkaFilterBenchmark`, `VarkaNarrowingBenchmark`,
 `VarkaFilterNarrowingBenchmark`, and the `-128bit` pair of `VarkaLongLaneThroughputBenchmark`.
 Their tickets (two a width for the last three) all landed on another CPU; their runner files are
-not committed, and the retry chain watches the runs.
+not committed, and the retry chain watches the runs. The tickets, by class and width: the four
+default tickets of `VarkaFilterBenchmark` are runs 48147127293, 48147169811, 48147183968 and
+48147198318; `VarkaNarrowingBenchmark`'s default pair are 48147262422 and 48147414941 and its
+`-128bit` pair 48147276853 and 48147287808; `VarkaFilterNarrowingBenchmark`'s default pair are
+48147300250 and 48147314746 and its `-128bit` pair 48147327257 and 48147340336; and
+`VarkaLongLaneThroughputBenchmark`'s `-128bit` pair are 48147378427 and 48147391247.
 
 The requote of each committed runner file against its class's laptop file lists document lines
 only because the two files were measured on different machines; each line quotes the laptop file's
