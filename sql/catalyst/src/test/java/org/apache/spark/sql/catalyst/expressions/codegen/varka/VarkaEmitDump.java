@@ -585,7 +585,15 @@ public final class VarkaEmitDump {
       }
       var dst = new long[outputs];
       for (int k = 0; k < outputs; k++) {
-        long width = fused.outputTypes().get(k).defaultSize() >= 8 ? 8L : 4L;
+        DataType type = fused.outputTypes().get(k);
+        // A two-word decimal output takes a pair of longs a row, as WideMul's two roots do;
+        // a one-word decimal and an integral take one. Sizing every decimal at one long
+        // made the kernel's second store run past the buffer and corrupt the heap.
+        int words = 1;
+        if (VarkaTypes.read(type).orElse(null) instanceof VarkaTypes.Read.Lanes lanes) {
+          words = lanes.words();
+        }
+        long width = (type.defaultSize() >= 8 ? 8L : 4L) * words;
         dst[k] = arena.allocate(rows * width, 64).address();
       }
       var dstValidity = new long[outputs];

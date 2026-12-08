@@ -607,6 +607,140 @@ its 2 steering opt-ins canceled; `VarkaEmittedBytesSuite`, `VarkaEmitterBudgetSu
 
 **Owed after this part:** nothing of the options; 361c owns the defaults and the readings.
 
+### 10.7 361c: the measurement (9 December 2026)
+
+Built on `varka-361c-final`, from master after 361b. The two spike runs, the arm rule, the
+instruction mix, the predictions scored, and what stays owed.
+
+**The two artifacts, and their hosts.** Both are runs of `VarkaDecimalPairSpikeBenchmark` through
+`.github/workflows/benchmark.yml` on the fork `MaxGekk/spark` at `555fd0725b7` (row 640's tree,
+master's `d328da2c9b5`), every one with
+`-XX:CompileCommand=dontinline,org.apache.spark.sql.VarkaDecimalPairSpikeBenchmark::loop*`. Each
+results file's second line names its width, and its provenance names the CPU and the inputs:
+
+| width | run | cpu | inputs | committed as |
+|---|---|---|---|---|
+| 256 bits | 48169336724 | AMD EPYC 7763 | jdk=25 scala=2.13 num-splits=1, the `dontinline` command | `...-runner-epyc7763-results.txt` |
+| 128 bits | 48175069686 | AMD EPYC 9V74 | the same and `-XX:MaxVectorSize=16` | `...-runner-9v74-128bit-results.txt` |
+
+The 128-bit host is an EPYC 9V74, which the owner accepted on 8 December 2026. **The two widths
+are not comparable with each other**: they are different hosts, so no cell of this subsection
+reads a 256-bit figure against a 128-bit one. The 256-bit artifact replaces the class's 256-bit
+runner file. The 128-bit artifact is committed as a host-named companion, because the class's
+EPYC 7763 128-bit file is a different machine and rows 359 and 540 cite it for loops 1 to 7.
+
+**The inlining reading is owed.** Section 10.3 and the class's javadoc say that whether
+`storeWide` is inlined into loops 14 to 16 is read from `-XX:+PrintInlining` in this part. Neither
+artifact carries a printing log: each provenance's `inputs` names only the `dontinline` command,
+so the runs never asked for one. The inlining of `storeWide` into the six arms of loops 14 to 16
+is therefore not read here, and the loop figures below are reported uncertified; a
+`-XX:+PrintInlining` run is owed if those loops must be scored under 361s's rule.
+
+**The arm rule, and the defaults.** By 11.3 decision 6 the rule reads the 256-bit EPYC 7763 file
+only: an arm replaces the default if it leads by 1.3x or more in at least one cell and trails by
+1.3x in none. `sql/varka/plans/m8/results/VARKA-360-arm-rule.py`, given the brief's labels, prints
+one `REFUSED:` line and exits 2 with `has no line with the arms 'L ASHR' or 'L NEG_LSHR'`: its
+arm parser wants the whole trailing field (`P L ASHR`). Given those labels, it prints the twelve
+cells of loops 14, 15-K2, 15-K12 and 16 at the three rungs and refuses them with `has 12 cells,
+not the rule's nine`, its nine-cell guard being row 360's loops 8 to 10. The twelve cells, B over
+A, are:
+
+| loop | rung 4096 | rung 262144 | rung 4194304 |
+|---|---|---|---|
+| 14, NEG_LSHR / ASHR | 0.9722 | 0.9846 | 1.0220 |
+| 15-K2, NEG_LSHR / ASHR | 0.9688 | 0.9771 | 0.9691 |
+| 15-K12, NEG_LSHR / ASHR | 0.9945 | 0.9953 | 1.0039 |
+| 16, NEG_LSHR / ASHR | 0.9585 | 0.9581 | 0.9565 |
+| 14, L+M / ASHR | 0.9918 | 0.9928 | 1.0346 |
+| 15-K2, L+M / ASHR | 0.9348 | 0.9474 | 0.9535 |
+| 15-K12, L+M / ASHR | 1.0055 | 0.9913 | 1.0123 |
+| 16, L+M / ASHR | 0.9757 | 0.9801 | 0.9792 |
+
+`L NEG_LSHR` over `L ASHR` spans 0.9581 to 1.0220 and `L+M` over `L ASHR` 0.9348 to 1.0346: no
+arm reaches 1.3x in either direction in any cell. So by the rule both defaults stay,
+`decimalSignWord=ASHR` and `decimalWideMulLow=LIMBS`; no default moves, nothing is regenerated,
+and no shape's bytes change. A rule script that reads a wider file is row 360's to widen.
+
+**The instruction mix.** On the laptop (an AVX-512 host, so the default 512-bit species) the
+emitted kernel of `x * y` over two `DECIMAL(15, 2)` columns has four `vpmuludq` a lane group in
+the dense loop, and none of the loop's groups has a `vpmullq`. The script prints the top-25
+mnemonics of the standard C2 compilation of `loopDense0`, which cuts the three `vpmullq` below
+its top 25 and names the `vpmuludq`; the counts below are read from the saved disassembly. The
+three `vpmullq` are not limb products: they are the three `VectorShuffle` index vectors the
+kernel builds once before the loop (`LongVector...lanewise(LSHR, 1).and(1).mul(8)`), and C2 finds
+them at the lowest addresses of the method; under `UseAVX=2` the same three multiplies are
+`vpmuludq`. Every limb product of the dense loop is a `vpmuludq` in both species. The sum
+control, `x + y` over the same two columns, has neither: its result is one word, so the pair's
+rearrange shuffles are absent.
+
+| expression | products a group | `vpmuludq` in the loop body | `vpmullq` in the loop body | method count, default / `UseAVX=2` |
+|---|---|---|---|---|
+| `x * y` | 4 | 12 (3 unrolled groups) | 0 | 16 / 19 |
+| `x * 100` | 2 | 6 (3 groups) | 0 | 22 / 17 |
+| `x * 4294967296` | 4 | 32 (8 groups) | 0 | 44 / 31 |
+
+Under `JDK_JAVA_OPTIONS=-XX:UseAVX=2` the same three commands give the same four, two and four
+products a group, 12, 6 and 28 in the loop bodies, and no `vpmullq` anywhere in the method. The
+method counts also hold the peeled and epilogue groups and the three shuffle setups, and they
+differ between the species because C2 unrolls a different number of groups. So 11.3 decision 3
+holds: the constant limb is a literal slot, and every limb product of the dense loop is a
+`vpmuludq`.
+
+**The tool's hot run, and its fix.** Before these readings the `--asm` runs of a widening product
+aborted with `munmap_chunk(): invalid pointer` and `free(): invalid size`.
+`VarkaEmitDump.runHot` sized every decimal output at one long a row
+(`defaultSize() >= 8 ? 8 : 4`), while a widening product stores its two roots as two longs a row,
+so the kernel's second store ran past the buffer and corrupted the heap. The run now sizes an
+output by its band's words (`VarkaTypes.read`), a two-word decimal taking 16 bytes a row, and the
+readings above are after that fix; a one-word output (`x + 1` over `int`) ran 2000 rounds before
+it as well. The change is `VarkaEmitDump`'s alone and moves no emitted byte.
+
+**The sections of 11.6.** The row path's best times are the committed baseline runner files
+(`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-results.txt` and its `-128bit` companion,
+both EPYC 7763 runs of 27 November 2026, the second under `-XX:MaxVectorSize=16`). Varka's side is
+**owed**: the two baseline-class runs at 256 and 128 bits were not among this part's verified
+artifacts, so no section has a kernel time here and no ratio is computed.
+
+| section of 11.6 | 256: no nulls | 256: 1 in 10 null | 128: no nulls | 128: 1 in 10 null |
+|---|---|---|---|---|
+| `x15 * y15`, a value | 386 | 338 | 392 | 336 |
+| `x15 * (1 - y15)`, a value | 447 | 393 | 438 | 387 |
+| `l * x9`, a value | 381 | 336 | 365 | 332 |
+| `l * x18`, a value | 411 | 362 | 404 | 348 |
+| `x15 * y15 < z15` filter | 386 | 308 | 389 | 317 |
+| `(x9 + y9) * z9 - x9` chain | 371 | 308 | 388 | 314 |
+
+[Best time in ms over 2,000,000 Arrow-cached rows; varka's cell in every entry is owed.]
+
+**The predictions of section 4, scored.** The 256-bit cells are
+`...-runner-epyc7763-results.txt`'s and the 128-bit cells `...-runner-9v74-128bit-results.txt`'s,
+loop 14 at 4096 rows unless another is named; the laptop's committed spike files hold no loop 14,
+so each 512-bit half has no reading.
+
+| # | prediction | reading | verdict |
+|---|---|---|---|
+| 1 | L within 1.5x of S at 256 AVX2, S ahead; L up to 2x ahead at 512 on the laptop | 256: L `ASHR` 10.3 ns a row, S 1.1 (97.2 against 934.6 M/s) | refuted at 256: S is 9.6x ahead; the 512 half is not run |
+| 2 | L+M wins at 512 on the laptop, loses on the 7763 | 256: L+M/ASHR 0.9348 to 1.0346, no cell at 1.3 | no win on the 7763, a tie by the band; the 512 half is not run |
+| 3 | NEG_LSHR beats ASHR on AVX2, ties on AVX-512; BLEND ties NEG_LSHR at 256, loses at 128 | 256: 0.9581 to 1.0220, a tie; 128: 0.942 to 1.068, a tie; BLEND/NEG_LSHR 0.994 to 1.016 at 256 and 0.735 to 0.885 at 128 | the AVX2 win is refuted (a tie); the AVX-512 tie and BLEND's tie and 128-bit loss hold |
+| 4 | E is 1.5 to 3 times slower than L at 256 | E/ASHR 0.979 to 1.022 over loops 14 to 16 | refuted: E ties L |
+| 5 | the build 10 to 40 times faster than the row path at 256 | no baseline-class run | not scored: the 256-bit baseline run is owed |
+| 6 | at 128 bits on x86 the projections beat the row path by 3 to 10 times | the compiler declines at two long lanes (11.3 decision 5) | not built: declined at two lanes |
+| 7 | no existing shape's bytes move; `option_arms` moves with the two options | 10.4 and 10.6: `emitted_bytes.json`'s `option_arms` gains the three arms and no existing digest moves | confirmed |
+
+Prediction 3's AVX-512 half is read at 128 bits on an EPYC 9V74, which is an AVX-512 host under
+`-XX:MaxVectorSize=16`; the 256-bit runner is an EPYC 7763, an AVX2 host. Prediction 4's tie is
+the surprise: the E arm's masks come from a `static final long[]`, so C2 cannot fold them and the
+arm was meant to price the emulated multiply, yet it reads as fast as L. The compiler's own
+kernel, read in the instruction mix above, does pick `vpmuludq`; the spike's E arm does not
+separate the forms, and no claim rests on it.
+
+**Owed after this part.** The two baseline-class runs, `VarkaDecimalBaselineBenchmark` at 256 and
+128 bits on an EPYC 7763, which give varka's section times, score prediction 5 and decide the
+row's done-when ("every section of 11.6 faster than the row path by 1.3x or more at 256 bits").
+The `-XX:+PrintInlining` log of the spike's 256-bit run, if loops 14 to 16 must be certified
+inlined. A wider arm-rule script, row 360's, that reads loops 14 to 16 as its own cells. The row
+stays `Done in part` until the first of these lands.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New section, written on 28 November 2026 by a planner that built nothing. Sections 0 to 10 above
@@ -663,7 +797,7 @@ three pull requests of 360a. None can be rebased as it is: each sits on row 362'
 | 361p | the column product's proof layer and its planted carry | 200 to 300 | Sonnet-class | master, merged as #1960 (`e94f578f1f5`) | 361a, 360b1p |
 | 361b | the options `decimalWideMulLow` and `decimalSignWord` | 300 to 400 | Sonnet-class | master, hunks of `varka-361a2-mul-low-option`; built on `varka-361b-product-options` (7 December 2026), the lead opens the pull request | 361p |
 | 361s | the spike loops 14 to 16 | 450 to 550 | Sonnet-class | master, hunks of `varka-361-widening-multiply`, merged as #1913 (`64b3f17a962`) | #1799 merged |
-| 361c | the runner readings, the instruction mix, the options' defaults by rule, the row closed | 80 to 150, and results files | Sonnet-class, after the lead's dispatches | master; not on master (checked 5 December 2026) | 361b; the only part left after it (361a, 361p and 361s merged) |
+| 361c | the runner readings, the instruction mix, the options' defaults by rule, the row closed | 80 to 150, and results files | Sonnet-class, after the lead's dispatches | master; built on `varka-361c-final` (9 December 2026); 10.7 | 361b; the only part left after it (361a, 361p and 361s merged) |
 
 No part of this row is full strength: the node, its lowering and its registries are row 360's
 360b1, which is; what is left here is a compiler arm over that node, its tests, two options by
