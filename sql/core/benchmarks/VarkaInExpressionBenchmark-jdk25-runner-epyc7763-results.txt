@@ -1,0 +1,84 @@
+================================================================================================
+case-when IN, 5 literals, fused
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+case-when IN, 5 literals, fused over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                          98            108          10         20.4          49.0       1.0X
+varka (SIMD)                                                               27             37           7         73.7          13.6       3.6X
+
+
+================================================================================================
+case-when IN, 16 literals, fused
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+case-when IN, 16 literals, fused over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                           88             94           7         22.8          43.8       1.0X
+varka (SIMD)                                                                23             29           5         85.5          11.7       3.7X
+
+
+================================================================================================
+case-when IN, 50 literals, declined (over the cap)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+case-when IN, 50 literals, declined (over the cap) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                             88             92           5         22.8          43.8       1.0X
+varka (SIMD)                                                                                  85             92           5         23.4          42.7       1.0X
+
+
+================================================================================================
+filter IN anchor, 5 literals (fused since VARKA-21)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter IN anchor, 5 literals (fused since VARKA-21) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                              52             61           8         38.4          26.0       1.0X
+varka (SIMD)                                                                                   20             27           7         99.5          10.1       2.6X
+
+
+================================================================================================
+filter IN anchor, 50 literals (unfused on both)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter IN anchor, 50 literals (unfused on both) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                          50             54           4         40.4          24.8       1.0X
+varka (SIMD)                                                                               49             53           6         40.8          24.5       1.0X
+
+
+================================================================================================
+filter IN anchor, 200 literals (unfused on both)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter IN anchor, 200 literals (unfused on both) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                           51             55           8         39.4          25.3       1.0X
+varka (SIMD)                                                                                51             56           9         39.0          25.6       1.0X
+
+
+================================================================================================
+filter IN anchor, 500 literals (unfused on both)
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter IN anchor, 500 literals (unfused on both) over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                           75             82          12         26.7          37.5       1.0X
+varka (SIMD)                                                                                77             83          10         26.0          38.4       1.0X
+
+

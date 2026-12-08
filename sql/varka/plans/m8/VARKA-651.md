@@ -1869,6 +1869,89 @@ when run alone and beside `VarkaDayTimeIntervalBaselineQueriesSuite`, so it is a
 order-dependent failure unrelated to the flip; no assertion was changed for it. It is filed as
 row 733 with its reproduction, and the test is unchanged. No generated file moved.
 
+### Part 3b, built on `varka-651e-count-results`
+
+Part 3b dispatched the five classes of the sheet's table on `master` (`d328da2c9b5`), each to the
+benchmark pool with `-f expected-cpu="AMD EPYC 7763"` and, where the class has a `-128bit` file, a
+run with `-f extra-java-options=-XX:MaxVectorSize=16`. It dispatches and commits results only: no
+code, no laptop run, no surface run, and no results file written or edited by hand. For a class
+whose committed file names the laptop, the run is added as the class's runner files beside the
+laptop file, which stays.
+
+Most tickets went to the vecbricks/varka pool on `master`. When that pool was held through the
+evening by other dispatches' CPU-retry watchers, the missing classes were also dispatched on the
+fork, `MaxGekk/spark`, on branch `varka-362b2-column-sum` at `555fd0725b7`, whose tree is identical
+to `master` `d328da2c9b5` (a `git diff` between the two is empty). A fork run's provenance records
+the repository in its `run:` URL and the branch and commit in its `commit:` line (`555fd0725b7
+(varka-362b2-column-sum of MaxGekk/spark)`); both lines are in the committed provenance file.
+
+A run is committed only when its provenance `cpu:` line names `AMD EPYC 7763` and its `inputs:`
+line names the width (`extra-java-options=<none>`, the 256-bit default of this AVX2 host, or
+`extra-java-options=-XX:MaxVectorSize=16`). The pools handed out 9V45, 9V74 and Xeon hosts to most
+tickets; those runs failed at the CPU probe and are not committed. Four tickets were dispatched
+per class on the vecbricks/varka pool, and the classes still missing a file got a fork ticket a
+width; a class whose tickets landed elsewhere is named below as still owed, with
+`varka-bench-cpu-retry.yml` watching the vecbricks/varka runs.
+
+Regenerated:
+- `VarkaInExpressionBenchmark`, run 48147237526, default (256-bit):
+  `sql/core/benchmarks/VarkaInExpressionBenchmark-jdk25-runner-epyc7763-results.txt` and its
+  provenance file. The counted anchor "filter IN anchor, 5 literals (fused since VARKA-21)" now
+  times the count node; its Varka arm is 2.6X the baseline, where the laptop file reads 2.0X.
+- `VarkaFilterBenchmark`, run 48166369338, 128-bit, on the fork: the class's laptop results file has
+  no 128-bit companion, so this is an additional width reading; the counted sections "COUNT(*) over
+  the filter, 15% selected" and "..., 85% selected" now time the count node and read 3.9X and 4.5X
+  where the laptop default-width file reads 1.8X and 0.8X. Its default-width runner is still owed.
+- `VarkaLongLaneThroughputBenchmark`, run 48147352005, default (256-bit):
+  `sql/core/benchmarks/VarkaLongLaneThroughputBenchmark-jdk25-runner-epyc7763-results.txt` and its
+  provenance file. The cases "compare int64, output none (count)" and "compare int32, output none
+  (count)" now time the count node; their Relative column reads 2.3X and 3.1X.
+
+Still owed: the default-width runner of `VarkaFilterBenchmark`, both runner files of
+`VarkaNarrowingBenchmark` and of `VarkaFilterNarrowingBenchmark`, and the `-128bit` runner of
+`VarkaLongLaneThroughputBenchmark`. The fork dispatches for them landed on another CPU and are
+left out: `VarkaFilterBenchmark` default run 48166359310 (Xeon 6975P-C);
+`VarkaNarrowingBenchmark` default 48166378180 (9V45) and `-128bit` 48166387763 (9V74);
+`VarkaFilterNarrowingBenchmark` default 48166396927 (9V45) and `-128bit` 48166406762 (Xeon
+6975P-C). The four vecbricks/varka tickets a class are also left out, watched by
+`varka-bench-cpu-retry.yml`: `VarkaFilterBenchmark` 48147127293, 48147169811, 48147183968 and
+48147198318; `VarkaNarrowingBenchmark` 48147262422, 48147414941, 48147276853 and 48147287808;
+`VarkaFilterNarrowingBenchmark` 48147300250, 48147314746, 48147327257 and 48147340336; and
+`VarkaLongLaneThroughputBenchmark` 48147378427 and 48147391247.
+
+`VarkaLongLaneThroughputBenchmark`'s `-128bit` fork run 48166415309 did land on an AMD EPYC 7763
+at `-XX:MaxVectorSize=16`, but `dev/varka_bench_gate.py` refuses its file: two int64-lane tables,
+"filter, two conjuncts and a null check" and "filter, column against column, 20000000 rows", read
+the Varka arm at the row path because the kernel declined on this two-long-lane host, so it cannot
+beat the baseline that the gate's derived pair requires; the class's own note says the arm times
+the row path there. The file is left uncommitted, and committing it needs the gate to model a
+declined arm, a code change outside this part.
+
+The requote of each committed runner file against its class's laptop file lists document lines
+only because the two files were measured on different machines; each line quotes the laptop file's
+own rate, and the laptop file stays committed and unchanged. No document line quotes a number of a
+file this part replaced, so none was changed.
+
+The laptop files stay, and their counted sections are stale since the default flipped: they time
+the row filter node under Spark's aggregate, not the count node. Stale in these sections; the
+runner files hold them where a class is regenerated above:
+- `sql/core/benchmarks/VarkaFilterBenchmark-jdk25-results.txt`: "COUNT(*) over the filter, 15%
+  selected" and "..., 85% selected".
+- `sql/core/benchmarks/VarkaNarrowingBenchmark-jdk25-results.txt` and
+  `...-jdk25-128bit-results.txt`: "COUNT(*) WHERE d < d2 (no read-back), 10% selected", "...,
+  70% selected" and "..., 100% selected".
+- `sql/core/benchmarks/VarkaFilterNarrowingBenchmark-jdk25-results.txt` and
+  `...-jdk25-128bit-results.txt`: case "E one column, no output (count)";
+  `...-jdk25-band.txt` bands that laptop run.
+- `sql/core/benchmarks/VarkaInExpressionBenchmark-jdk25-results.txt`: "filter IN anchor, 5
+  literals (fused since VARKA-21)".
+- `sql/core/benchmarks/VarkaLongLaneThroughputBenchmark-jdk25-results.txt`,
+  `...-jdk25-128bit-results.txt` and `...-jdk25-256bit-results.txt`: "compare int64, output none
+  (count)" and "compare int32, output none (count)".
+
+The surface driver's "filter, counted" shape of every filter entry is also stale until the
+milestone's close, when the surfaces are regenerated with their user-facing numbers.
+
 ## 12. Questions for the owner
 
 **Answered by the owner on 28 November 2026, now decisions.**
