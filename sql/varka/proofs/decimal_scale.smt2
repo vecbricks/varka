@@ -7536,9 +7536,9 @@
 ; two-word rung and then a four-word rung: the limbs n_i of N, each product's halves, the
 ; columns and one carry pass. No column wraps a long, and the kept limbs are N * c + 2^L.
 ; The DOWN network of N * c follows at the two-word rungs, which rows 351 and 364 call.
-; Then the concrete grounds of both layers at Nmax, and the planted column-1 sum (2.7):
-; refuted where it cannot fire, a witness where it can, and the unplanted network at the
-; same operands as its control.
+; Then the concrete grounds of the four-word HALF_UP and two-word DOWN layers at Nmax,
+; the planted column-1 sum (2.7) refuted where it cannot fire and witnessed where it can
+; with the unplanted network as its control, and the 10^38 check of 11.4.5.
 
 (echo "k = 1, bound 64 bits (18446744073709551615): the limb columns of N * c + 2^66 wrap no long and are its digits: expect unsat")
 (push 1)
