@@ -645,6 +645,46 @@ transcription ran the 195 two-word checks
 in 4.56 s under Z3 and 6.66 s under cvc5; `results/VARKA-363-carry-proof-laptop.txt` records it
 and the rendered file's run.
 
+### 10.5 Part 363b3, the four-word and DOWN carry proofs (9 December 2026)
+
+Built early on `varka-363b3-carry-proof`. The owner's E1 (a) of 28 November 2026 put the part in
+January 2027; the spike of 9 December 2026 reproduced every claim and both pinned solvers decided
+each in well under the sheet's 60 s stop, so the stop does not fire and the part was built now.
+This corrects the E1 notes of 11.6 and 11.9 for this part only: nothing waits on it either way.
+
+`VarkaProofFiles.carryNetwork` renders three layers beyond 363a2's two-word `HALF_UP` one, the
+body `carryBody` unchanged in substance and selected by the lane's width and rounding:
+
+- the four-word `HALF_UP` network for rungs 5 to 9 (195 entries, `k = 1` to 39), the cap
+  `(256 - (k - 1) + 31) / 32`;
+- `DOWN`'s network of `N * c` at the two-word rungs 0 to 4 (195 entries), the pre-shift `k`, no
+  `2^L` and the cap `(128 - k + 31) / 32`;
+- 10 four-word grounds and 10 two-word `DOWN` grounds at `N = Nmax` (`k = 1` and `39`);
+- the `10^38` check of 11.4.5: one claim and four boundary grounds, 5 checks;
+- the plant, pinned: at `k = 1`, bound `2^160 - 1`, `N = 2^64 - 1` the planted column-1 sum is
+  `sat` in 0.10 s and 0.05 s, and the unplanted network at the same operands is the control
+  (`unsat`). The two-word witness at `2^128 - 1`, `N = 2^64 - 1` stays from 363a2.
+
+`decimal_scale.smt2` grew from 4132 to 4549 checks, the 417 being 195 + 195 + 20 + 5 + 2. Under
+`dev/varka_prove.sh --solver both` the whole file held: **Z3 22.42 s and cvc5 32.98 s** on the
+laptop at its 9 December load, against 4.92 s and 8.43 s before. Re-timed alone at the same load
+the groups were Z3 9.09 s and cvc5 15.68 s for the four-word layer, 0.84 s and 2.52 s for the
+two-word `DOWN` layer, and 0.10 s or less for every ground, the check and the plant; in the
+spike's own run at 00:39 the same files were 8.24/12.43 s and 0.84/1.36 s. No check answered
+`unknown` under either solver, and none passed the 60 s stop. The runs are recorded in
+`results/VARKA-363-carry-proof-laptop.txt`.
+
+**The scope finding: `DOWN` is two-word only.** Rows 351 and 364 call `ScaleDown(..., DOWN)` over
+two-word magnitudes: 364's `truncate` of a precision-38 decimal and 351's negative-scale
+rounding (its plan 2.2). No caller in section 2.5 reaches a four-word `DOWN`. The four-word
+`DOWN` layer was measured too, 195 checks at Z3 8.35 s and cvc5 4.78 s in the spike, and is
+**not** rendered; it is added only if the lead says so. Section 12's "`DOWN`'s carry network is
+theirs to prove" therefore narrows: the two-word network is proven here, and a four-word `DOWN`
+is unproven with no caller to reach it.
+
+`VarkaProofFilesSuite` held after the regeneration (`[success]`), and the rendered file is the
+one the code produces.
+
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;
@@ -1467,6 +1507,12 @@ full-strength builder in January 2027; the text above is kept for that day. It s
 master of that day, after 363b2 and the claims 363c1 and 363c2 add to `decimal_scale.smt2`, and
 adds its layer beside them. Nothing waits on it: 363d scores and marks the row without it.
 
+*[Built early, 9 December 2026.]* The night's spike returned (a): every claim decided under the
+60 s stop on both pinned solvers, so the part was built early on `varka-363b3-carry-proof`; its
+record and numbers are 10.5. `DOWN` is rendered at the two-word rungs alone: rows 351 and 364
+call `ScaleDown(..., DOWN)` over two-word magnitudes and no caller reaches a four-word `DOWN`,
+which was measured and left out.
+
 #### Part 363c1, `[VARKA-363] Round a decimal sum of two scales by its finer operand alone`
 
 Branch `varka-363c1-split-sum`.
@@ -1921,9 +1967,9 @@ as 2.5 has it (11.3 decision 5); no row owns that division, and it is not a ques
 
 - **`ScaleDown(magnitude, k, bound, HALF_UP or DOWN, word)`**, two or four words, null where any
   word is, its constants proven at every rung and `k`, its `HALF_UP` carry network proven at two
-  words (363a2) and at four (363b3, January 2027 by the owner's E1; until then the four-word
-  network is held by its differential tests). Row 364's rescale down and truncation and row
-  351's 128-bit rounding call it; `DOWN`'s carry network is theirs to prove.
+  words (363a2) and at four (363b3, built on 9 December 2026), and its two-word `DOWN` carry
+  network proven at 363b3 for rows 351 and 364. A four-word `DOWN` has no caller and is unproven.
+  Row 364's rescale down and truncation and row 351's 128-bit rounding call it.
 - **`negatedWhere` and `rounded`** in `VarkaDecimalCompiler`: the magnitude, the division, the
   sign back. The digit form (11.4.7) is a pattern for a rounding of a sum that one operand
   cannot hold alone; no row of `m9/PLAN.md` needs it today.

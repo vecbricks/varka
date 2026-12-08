@@ -5422,9 +5422,12 @@ final class VarkaProofFiles {
    * which compose with the claim into the whole division. As one check the nested divisions are
    * beyond cvc5 at 256 bits, where each step alone is instant, so the suite holds the composition
    * to {@code BigDecimal}; per digit count and {@code k}, the
-   * precision-loss lemma of 2.4; per quotient digit count and {@code k}, the bounds of 0.7; and
-   * per two-word table entry, the carry network of {@code N * c + 2^L} with its planted column-1
-   * checks (2.3 and 2.7).
+   * precision-loss lemma of 2.4; per quotient digit count and {@code k}, the bounds of 0.7; per
+   * two-word table entry, the {@code HALF_UP} carry network of {@code N * c + 2^L} (2.3); per
+   * four-word table entry, the same network at the four-word cap; per two-word table entry, the
+   * {@code DOWN} network of {@code N * c}, which rows 351 and 364 call (11.4.2, 12); the concrete
+   * grounds of both carry layers at {@code Nmax}; the {@code 10^38} check of 11.4.5 and its
+   * boundary grounds; and the planted column-1 sum (2.7) at the two- and four-word rungs.
    */
   static String decimalScale() {
     var out = new StringBuilder(LICENSE);
@@ -5447,9 +5450,12 @@ final class VarkaProofFiles {
         ; to BigDecimal. The precision-loss lemma (2.4) and the bounds of the 10^38 check (0.7)
         ; follow. A refuted neighbour of each identity shows the statement is not vacuous.
         ;
-        ; Per two-word table entry, the carry network of N * c + 2^L (2.3): no limb column's sum
-        ; reaches 2^63, the last carry is 0, and the kept limbs are the product's digits. Then the
-        ; planted column-1 sum (2.7), refuted where it cannot fire and witnessed where it can.
+        ; Per two-word table entry, the HALF_UP carry network of N * c + 2^L (2.3): no limb
+        ; column's sum reaches 2^63, the last carry is 0, and the kept limbs are the product's
+        ; digits. Per four-word table entry the same network at the lane's four-word cap, and per
+        ; two-word table entry the DOWN network of N * c that rows 351 and 364 call (11.4.2, 12).
+        ; Then the concrete grounds of both layers at Nmax, the 10^38 check of 11.4.5, and the
+        ; planted column-1 sum (2.7): refuted where it cannot fire and witnessed where it can.
         """);
     out.append(RENDERED);
     String n = "(declare-const n Int)";
@@ -5493,6 +5499,7 @@ final class VarkaProofFiles {
           "(assert (= n " + first + "))", "(assert " + claim + ")"));
     }
     carryNetwork(out);
+    cutCheck(out);
     precisionLossLemma(out, big);
     checkBounds(out, n);
     return out.toString();
@@ -5501,27 +5508,42 @@ final class VarkaProofFiles {
   /** The limb width, {@code 2^32}, as an SMT-LIB literal. */
   private static final String LIMB = "4294967296";
 
+  /** The lane's two-word and four-word dividend widths, in bits. */
+  private static final int TWO_WORD_BITS = 128;
+  private static final int FOUR_WORD_BITS = 256;
+
   /**
-   * VARKA-363 2.3 and 2.7: {@code VarkaDecimalLowering}'s network for {@code N * c + 2^L}, per
-   * table entry of a two-word rung (363a's callers; the four-word rungs are 363b3's),
-   * transcribed from the lowering: the pre-shifted dividend's 32-bit limbs within {@code Nmax},
-   * each nonzero constant limb's product split into a low and a high half by a named quotient,
-   * the halves and {@code 2^L} summed into their columns, and one carry
-   * pass, each column's sum split into its kept limb and its carry. The claim: no column's sum
-   * reaches {@code 2^63}, so no long wraps, the last carry is 0, and the kept limbs are the
-   * digits of {@code N * c + 2^L}, so the word the lowering reads from them is the quotient's.
-   * The planted column-1 sum of 2.7, two products in one wrapping word, then: it cannot change
-   * the limbs at the class C sum's entry, whose two low constant limbs sum below {@code 2^32},
-   * and it does at {@code k = 1} under {@code 2^128 - 1} at {@code N = 2^64 - 1}, the witness
-   * {@code VarkaScaleDownSuite} holds.
+   * VARKA-363 2.3, 2.7 and 11.4.5: {@code VarkaDecimalLowering}'s network for {@code N * c + 2^L}
+   * (the {@code HALF_UP} layer) and {@code N * c} (the {@code DOWN} layer), transcribed from the
+   * lowering: the pre-shifted dividend's 32-bit limbs within {@code Nmax}, each nonzero constant
+   * limb's product split into a low and a high half by a named quotient, the halves and
+   * {@code 2^L} summed into their columns, and one carry pass, each column's sum split into its
+   * kept limb and its carry. The claim: no column's sum reaches {@code 2^63}, so no long wraps,
+   * the last carry is 0, and the kept limbs are the digits of the product, so the word the
+   * lowering reads from them is the quotient's.
+   *
+   * <p>The {@code HALF_UP} layer is rendered per entry of a two-word rung (363a2's callers) and
+   * then per entry of a four-word rung (11.4.5's cut product), the four-word cap being the
+   * lane's. The {@code DOWN} layer is rendered at the two-word rungs alone: rows 351 and 364
+   * call {@code ScaleDown(..., DOWN)} over two-word magnitudes (12), and no caller reaches a
+   * four-word {@code DOWN}, so that layer was measured and left out (363b3's record).
+   *
+   * <p>The planted column-1 sum of 2.7, two products in one wrapping word, then: it cannot
+   * change the limbs at the class C sum's entry, whose two low constant limbs sum below
+   * {@code 2^32}; it does at {@code k = 1} under {@code 2^128 - 1} at {@code N = 2^64 - 1}, the
+   * witness {@code VarkaScaleDownSuite} holds, and at the four-word {@code 2^160 - 1}, with the
+   * unplanted network at the same operands as its control.
    */
   private static void carryNetwork(StringBuilder out) {
     out.append("""
 
-        ; The carry network of N * c + 2^L (VARKA-363 2.3), as VarkaDecimalLowering lowers it,
-        ; per entry of a two-word rung: the limbs n_i of N, each product's halves, the columns and
-        ; one carry pass. No column wraps a long, and the kept limbs are N * c + 2^L. Then the
-        ; planted column-1 sum (2.7): refuted where it cannot fire, a witness where it can.
+        ; The carry network of N * c + 2^L, as VarkaDecimalLowering lowers it, per entry of a
+        ; two-word rung and then a four-word rung: the limbs n_i of N, each product's halves, the
+        ; columns and one carry pass. No column wraps a long, and the kept limbs are N * c + 2^L.
+        ; The DOWN network of N * c follows at the two-word rungs, which rows 351 and 364 call.
+        ; Then the concrete grounds of both layers at Nmax, and the planted column-1 sum (2.7):
+        ; refuted where it cannot fire, a witness where it can, and the unplanted network at the
+        ; same operands as its control.
         """);
     for (VarkaDecimalScale.Entry entry : VarkaDecimalScale.TABLE) {
       if (entry.bound().bitLength() > 128) {
@@ -5529,29 +5551,80 @@ final class VarkaProofFiles {
       }
       check(out, "k = " + entry.k() + ", bound " + entry.bound().bitLength() + " bits ("
           + entry.bound() + "): the limb columns of N * c + 2^" + entry.shift() + " wrap no long "
-          + "and are its digits", "unsat", carryBody(entry, false, null));
+          + "and are its digits", "unsat",
+          carryBody(entry, TWO_WORD_BITS, false, false, null));
+    }
+    for (VarkaDecimalScale.Entry entry : VarkaDecimalScale.TABLE) {
+      if (entry.bound().bitLength() <= 128) {
+        continue;
+      }
+      check(out, "k = " + entry.k() + ", bound " + entry.bound().bitLength() + " bits ("
+          + entry.bound() + "): the limb columns of N * c + 2^" + entry.shift() + " at four "
+          + "words wrap no long and are its digits", "unsat",
+          carryBody(entry, FOUR_WORD_BITS, false, false, null));
+    }
+    for (VarkaDecimalScale.Entry entry : VarkaDecimalScale.TABLE) {
+      if (entry.bound().bitLength() > 128) {
+        continue;
+      }
+      check(out, "DOWN k = " + entry.k() + ", bound " + entry.bound().bitLength() + " bits ("
+          + entry.bound() + "): the limb columns of N * c wrap no long and are its digits",
+          "unsat", carryBody(entry, TWO_WORD_BITS, true, false, null));
+    }
+    for (int rung = 5; rung <= 9; rung++) {
+      carryGrounds(out, rung, FOUR_WORD_BITS, false);
+    }
+    for (int rung = 0; rung <= 4; rung++) {
+      carryGrounds(out, rung, TWO_WORD_BITS, true);
     }
     BigInteger sum = VarkaDecimalScale.BOUNDS.get(3);
     check(out, "k = 1, bound " + sum + ": the planted column-1 sum never changes the limbs",
-        "unsat", carryBody(VarkaDecimalScale.of(1, sum), true, null));
+        "unsat", carryBody(VarkaDecimalScale.of(1, sum), TWO_WORD_BITS, false, true, null));
     // Pinned to the suite's witness: left free, the search for one takes z3 minutes.
     BigInteger word = VarkaDecimalScale.BOUNDS.get(4);
     BigInteger witness = BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
     check(out, "k = 1, bound " + word + ": and there N = " + witness + " changes them", "sat",
-        carryBody(VarkaDecimalScale.of(1, word), true, witness));
+        carryBody(VarkaDecimalScale.of(1, word), TWO_WORD_BITS, false, true, witness));
+    BigInteger fourWord = VarkaDecimalScale.BOUNDS.get(5);
+    check(out, "k = 1, bound " + fourWord + ": at four words N = " + witness + " changes them",
+        "sat",
+        carryBody(VarkaDecimalScale.of(1, fourWord), FOUR_WORD_BITS, false, true, witness));
+    check(out, "k = 1, bound " + fourWord + ": and the unplanted network at N = " + witness
+        + " is the product", "unsat",
+        carryBody(VarkaDecimalScale.of(1, fourWord), FOUR_WORD_BITS, false, false, witness));
+  }
+
+  /**
+   * The two concrete grounds of a rung's carry layer, at {@code k = 1} and {@code 39}, with
+   * {@code N} at its pre-shifted bound: the columns and the carry a constant computation, so the
+   * check is unsat exactly when the network's kept limbs are the product.
+   */
+  private static void carryGrounds(StringBuilder out, int rung, int wordBits, boolean down) {
+    for (int k : new int[] {VarkaDecimalScale.MIN_K, VarkaDecimalScale.MAX_K}) {
+      carryGround(out, VarkaDecimalScale.of(k, VarkaDecimalScale.BOUNDS.get(rung)), wordBits,
+          down, rung);
+    }
   }
 
   /**
    * The body of one carry-network check: the claim negated, or, {@code planted}, the limbs'
    * failure to be the product with column 1's two products summed in one wrapping word, at
-   * {@code witness} where one is given.
+   * {@code witness} where one is given. {@code wordBits} is the lane's dividend width (128 for
+   * the two-word callers, 256 for the four-word ones) and {@code down} selects the pre-shift
+   * {@code k} with no {@code 2^L}, the product being {@code N * c}.
    */
-  private static List<String> carryBody(VarkaDecimalScale.Entry entry, boolean planted,
-      BigInteger witness) {
+  private static List<String> carryBody(VarkaDecimalScale.Entry entry, int wordBits,
+      boolean down, boolean planted, BigInteger witness) {
     var body = new ArrayList<String>();
     int k = entry.k();
     long[] c = entry.limbs();
-    int limbs = Math.min(entry.dividendLimbs(), (128 - (k - 1) + 31) / 32);
+    int preShift = down ? k : k - 1;
+    BigInteger pre = entry.maxPreShifted();
+    if (down) {
+      pre = pre.shiftRight(1);
+    }
+    int limbs = Math.min(VarkaDecimalScale.limbsOf(pre).length,
+        (wordBits - preShift + 31) / 32);
     int shift = entry.shift();
     int columns = Math.max(limbs + c.length, shift / 32 + 1) + 1;
     var n = new StringBuilder("(+ 0");
@@ -5561,7 +5634,7 @@ final class VarkaProofFiles {
       n.append(" (* ").append(BigInteger.ONE.shiftLeft(32 * i)).append(" n").append(i).append(')');
     }
     n.append(')');
-    body.add("(assert (<= " + n + " " + entry.maxPreShifted() + "))");
+    body.add("(assert (<= " + n + " " + pre + "))");
     if (witness != null) {
       body.add("(assert (= " + n + " " + witness + "))");
     }
@@ -5592,7 +5665,9 @@ final class VarkaProofFiles {
       terms.get(1).add("sl");
       terms.get(2).add("sh");
     }
-    terms.get(shift / 32).add(Long.toString(1L << (shift % 32)));
+    if (!down) {
+      terms.get(shift / 32).add(Long.toString(1L << (shift % 32)));
+    }
     var digits = new StringBuilder("(+ 0");
     var wraps = new StringBuilder("(or false");
     for (int t = 0; t < columns; t++) {
@@ -5610,11 +5685,100 @@ final class VarkaProofFiles {
       digits.append(" (* ").append(BigInteger.ONE.shiftLeft(32 * t)).append(" r").append(t)
           .append(')');
     }
-    String product = "(and (= " + digits + ") (+ (* " + n + " " + entry.multiplier() + ") "
-        + BigInteger.ONE.shiftLeft(shift) + ")) (= q" + (columns - 1) + " 0))";
+    String value = down ? "(* " + n + " " + entry.multiplier() + ")"
+        : "(+ (* " + n + " " + entry.multiplier() + ") " + BigInteger.ONE.shiftLeft(shift) + ")";
+    String product = "(and (= " + digits + ") " + value + ") (= q" + (columns - 1) + " 0))";
     body.add(planted ? "(assert (not " + product + "))"
         : "(assert (not (and " + product + " (not " + wraps + ")))))");
     return body;
+  }
+
+  /**
+   * One concrete ground of a carry layer: {@code N} at its pre-shifted bound, the columns and
+   * the carry a constant computation. The check is unsat exactly when the network's kept limbs
+   * are the product with its last carry zero, so it holds the concrete edge case the abstract
+   * check states symbolically.
+   */
+  private static void carryGround(StringBuilder out, VarkaDecimalScale.Entry entry, int wordBits,
+      boolean down, int rung) {
+    int k = entry.k();
+    long[] c = entry.limbs();
+    int preShift = down ? k : k - 1;
+    BigInteger pre = entry.maxPreShifted();
+    if (down) {
+      pre = pre.shiftRight(1);
+    }
+    int limbs = Math.min(VarkaDecimalScale.limbsOf(pre).length,
+        (wordBits - preShift + 31) / 32);
+    int shift = entry.shift();
+    int columns = Math.max(limbs + c.length, shift / 32 + 1) + 1;
+    long[] ns = new long[limbs];
+    long[] from = VarkaDecimalScale.limbsOf(pre);
+    System.arraycopy(from, 0, ns, 0, Math.min(from.length, limbs));
+    long[] terms = new long[columns];
+    for (int i = 0; i < limbs; i++) {
+      for (int j = 0; j < c.length; j++) {
+        long p = c[j] * ns[i];
+        terms[i + j] += p & 0xFFFFFFFFL;
+        terms[i + j + 1] += p >>> 32;
+      }
+    }
+    if (!down) {
+      terms[shift / 32] += 1L << (shift % 32);
+    }
+    long carry = 0;
+    BigInteger digits = BigInteger.ZERO;
+    for (int t = 0; t < columns; t++) {
+      long column = terms[t] + carry;
+      long r = column & 0xFFFFFFFFL;
+      carry = column >>> 32;
+      digits = digits.add(BigInteger.valueOf(r).shiftLeft(32 * t));
+    }
+    BigInteger product = pre.multiply(entry.multiplier());
+    if (!down) {
+      product = product.add(BigInteger.ONE.shiftLeft(shift));
+    }
+    check(out, (down ? "DOWN " : "") + "carry ground: rung " + rung + ", k = " + k
+        + ", N at Nmax", "unsat", List.of("(assert (not (and (= " + digits + " " + product
+            + ") (= " + carry + " 0))))"));
+  }
+
+  /**
+   * VARKA-363 11.4.5: the {@code 10^38} check on the quotient's magnitude, {@code q0 + 2^64 q1}
+   * with each word unsigned in {@code [0, 2^64)}, fires exactly where the value passes
+   * {@code 10^38 - 1}. The grounds reach the boundary from both sides and at the high word alone.
+   */
+  private static void cutCheck(StringBuilder out) {
+    BigInteger b = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    BigInteger two64 = BigInteger.ONE.shiftLeft(64);
+    BigInteger bhi = b.shiftRight(64);
+    BigInteger blo = b.and(two64.subtract(BigInteger.ONE));
+    String words = "(declare-const q0 Int) (declare-const q1 Int)";
+    String range = "(assert (and (<= 0 q0) (< q0 " + two64 + ") (<= 0 q1) (< q1 " + two64
+        + ")))";
+    String outside = "(or (> q1 " + bhi + ") (and (= q1 " + bhi + ") (> q0 " + blo + ")))";
+    String value = "(+ q0 (* " + two64 + " q1))";
+    out.append("""
+
+        ; The 10^38 check of VARKA-363 11.4.5 over the quotient's magnitude words q0 and q1,
+        ; each unsigned in [0, 2^64): outside, the pair above the words of 10^38 - 1, is exactly
+        ; the value q0 + 2^64 q1 passing 10^38 - 1. The grounds reach the boundary from both
+        ; sides and at the high word alone.
+        """);
+    check(out, "the 10^38 check fires exactly where q0 + 2^64 q1 > 10^38 - 1", "unsat",
+        List.of(words, range, "(assert (not (= " + outside + " (> " + value + " " + b + "))))"));
+    check(out, "ground at 10^38 - 1: the check passes", "unsat",
+        List.of(words, range, "(assert (= " + value + " " + b + "))",
+            "(assert (not (= " + outside + " false)))"));
+    check(out, "ground at 10^38: the check fires", "unsat",
+        List.of(words, range, "(assert (= " + value + " " + b.add(BigInteger.ONE) + "))",
+            "(assert (not (= " + outside + " true)))"));
+    check(out, "ground at 10^38 - 2: the check passes", "unsat",
+        List.of(words, range, "(assert (= " + value + " " + b.subtract(BigInteger.ONE) + "))",
+            "(assert (not (= " + outside + " false)))"));
+    check(out, "ground at 2^64 times the high word of 10^38 - 1 alone: the check passes", "unsat",
+        List.of(words, range, "(assert (= " + value + " "
+            + bhi.multiply(two64) + "))", "(assert (not (= " + outside + " false)))"));
   }
 
   /** {@code name}'s halves: {@code value = name_l + 2^32 name_h}, the low half a limb. */
