@@ -323,8 +323,14 @@ public final class VarkaDecimalArithmeticSuite {
         "IF(a > b, g * g, x + y) > 0.00")) {
       assertEquals("fused", predicateDecline(sql, columns, VarkaDecimalPairSuite.DEEP), sql);
     }
-    assertEquals(predicateDecline("IF(a > b, x + y, g * g) > 0.00", columns),
-        predicateDecline("IF(a > b, g * g, x + y) > 0.00", columns));
+    // The two operand orders match under the defaults' options, where CSE folds the two graphs
+    // to one method: with cse=false their bodies differ by a few bytes, which the reason
+    // records, so the equality is pinned to the defaults' cse and budget as the fusions above
+    // are (VARKA-362b2).
+    assertEquals(predicateDecline("IF(a > b, x + y, g * g) > 0.00", columns,
+            VarkaDecimalPairSuite.DEEP),
+        predicateDecline("IF(a > b, g * g, x + y) > 0.00", columns,
+            VarkaDecimalPairSuite.DEEP));
     // A widening product (VARKA-361) is a pair, so under a cast that keeps its scale it fuses, as
     // under a choice, whose branches are all pairs.
     for (String sql : List.of("CAST(a * b AS DECIMAL(20, 4)) > 0.0000",

@@ -648,6 +648,18 @@ raising-rows table names `d38 * d38b` for `NUMERIC_VALUE_OUT_OF_RANGE`; and `Var
 fixture gains a row with both bigints zero, so a checked product has a row inside its bound.
 `VarkaCoverageHarnessSuite` passes all 3,162 of its tests.
 
+The option matrix's configurations found two test-side consequences, both pinned rather than
+weakened: `wideArithmeticReasons` compares the two operand orders' decline under `DEEP`, since
+with `cse=false` the two orders' methods differ by a few bytes, which the reason records; and
+`VarkaCoverageDifferentialSuite`'s raised-condition rows are `PinsDefaults`, since under
+`cse=false` or `methodByteBudget=0` the checked product's body is over the budget and the plan
+keeps no Varka node - the configuration decides, not the error and its schema.
+`VarkaSparkFuzzSuite`'s column count moves to 36 with `d20`. One Build failure is not this part's:
+`VarkaMaskOfWordSuite`'s matrix scan meets a second known cap - with `methodByteBudget=0` the
+analysis refuses more than `MAX_FUSED_NODES=64` ops with an `IllegalArgumentException`, and the
+scan's catch, which 360c2 added for `MAX_CHAIN_DEPTH=`, does not accept it; the scan is that
+part's file, and its fix is one clause beside the chain cap.
+
 ## Decisions taken while the owner was away (20 November 2026)
 
 1. **The checked sections read narrower columns than section 4 names.** Section 4 names

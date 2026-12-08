@@ -26,6 +26,7 @@ import org.apache.spark.SparkArithmeticException
 import org.apache.spark.sql.{QueryTest, SparkSession}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaCoverageRows,
   VarkaTestWatchdog}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.util.DateTimeConstants
 import org.apache.spark.sql.execution.VarkaMaybeThrows.{difference => outcomeDifference, Answered, Raised}
 import org.apache.spark.sql.execution.columnar.InMemoryTableScanExec
@@ -359,8 +360,13 @@ class VarkaCoverageDifferentialSuite extends QueryTest with VarkaMaybeThrows
    * the plan, or the row engine alone would pass it.
    */
   // varka-session-lint: allow one row an error condition, the error as a user meets it
+  // Pinned to the defaults: the check is that Spark's own error reaches the user, and the plan
+  // assertion that a Varka node stands in it is the defaults' - under cse=false or
+  // methodByteBudget=0 the checked product's body is over the budget and the planner leaves the
+  // query on the row path, which is the configuration's decision and not the schema's
+  // (VARKA-362b2).
   VarkaAnsiForm.RAISES.asScala.toSeq.sortBy(_._1).foreach { case (condition, sql) =>
-    test(s"$condition reaches the user as the row engine raises it, from $sql") {
+    test(s"$condition reaches the user as the row engine raises it, from $sql", PinsDefaults) {
       val row = rows.find(_.sql == sql).getOrElse(fail(s"no coverage row $sql"))
       val q = s"SELECT ${row.executable} AS v FROM $extremesTable"
       withAnsi(enabled = true) {
