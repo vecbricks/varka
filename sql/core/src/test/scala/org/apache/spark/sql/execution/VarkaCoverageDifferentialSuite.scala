@@ -650,7 +650,7 @@ private object VarkaCoverageDifferentialSuite {
   }
 
   /**
-   * The table's twelve DECIMAL columns, each `<expression> AS <name>`, over `l`, `l2` and the
+   * The table's fifteen DECIMAL columns, each `<expression> AS <name>`, over `l`, `l2` and the
    * unscaled value `d9s4` is built from, which each fixture gives: the differential suite's
    * reads its row id, the Spark-level fuzzer's cannot (VARKA-352 part 352d). `wideDecimals`
    * gives `d38` and `d38b` the edges fixture's wide form (VARKA-719) in place of the pair.
@@ -670,7 +670,12 @@ private object VarkaCoverageDifferentialSuite {
     "CAST(l % 1000000000000000000 AS DECIMAL(20, 2)) AS d20",
     s"${if (wideDecimals) wideColumn("l") else pairColumn("l", "l2", 16, 35, 38, 2)} AS d38",
     s"${if (wideDecimals) wideColumn("l2") else pairColumn("l2", "l", 16, 35, 38, 2)} AS d38b",
-    s"${pairColumn("l", "l2", 8, 27, 38, 10)} AS d3810")
+    s"${pairColumn("l", "l2", 8, 27, 38, 10)} AS d3810",
+    // Row 363's cut by one digit (part 363a3): two DECIMAL(19, 8)s whose product is
+    // DECIMAL(38, 15), and a second DECIMAL(38, 10) for a one-scale sum.
+    s"${decimalColumn("l", 19, 8)} AS d19s8",
+    s"${decimalColumn("l2", 19, 8)} AS d19s8b",
+    s"${pairColumn("l2", "l", 8, 27, 38, 10)} AS d3810b")
 
   /**
    * A fixture's view over `values`, rows of the sixteen source columns in parentheses, each

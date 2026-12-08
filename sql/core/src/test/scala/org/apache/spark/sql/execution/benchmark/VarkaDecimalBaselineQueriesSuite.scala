@@ -396,7 +396,8 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
               case f: VarkaFilterColumnarToRowExec => f
             }.size
             val from = "FROM varka_decimal WHERE "
-            val product = s"SELECT x19s8$n $from x19s8$n * y19s8$n < z20$n"
+            // The 256-bit cut product (363b2's) declines; the 128-bit one fuses since 363a3.
+            val product = s"SELECT x38$n $from x38$n * y38$n < z20$n"
             val tested = s"SELECT x19s8$n $from x19s8$n IS NOT NULL"
             val isNull = s"SELECT x38s2$n $from w38s2$n IS NULL AND " +
               s"(x38s2$n * w38s2$n) IS NULL"
@@ -442,9 +443,9 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
       // An aggregate or a sort above it evaluates over rows, so the plan fits no class.
       assert(fusion(s"SELECT count(*) AS c $fused") === Optional.empty())
       assert(fusion(s"SELECT x9 $fused ORDER BY x9") === Optional.empty())
-      // The 128-bit sum is declined, so the Varka projection evaluates it per row beside
-      // the 64-bit comparison its kernel computes.
-      assert(fusion("SELECT x9 < y9 AS a, x38 + y38 < y38 AS b FROM varka_decimal") ===
+      // The 256-bit cut product is declined, so the Varka projection evaluates it per row
+      // beside the 64-bit comparison its kernel computes.
+      assert(fusion("SELECT x9 < y9 AS a, x38 * y38 < y38 AS b FROM varka_decimal") ===
         Optional.of(VarkaSqlBenchmarkBase.Fusion.PARTIAL))
     }
   }
@@ -459,7 +460,7 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
     withTable(100) {
       def fusion(query: String): Optional[VarkaSqlBenchmarkBase.Fusion] =
         VarkaSqlBenchmarkBase.fusion(varkaSpark.sql(query).queryExecution.executedPlan)
-      val split = "FROM varka_decimal WHERE x9 < y9 AND x19s8 * y19s8 < z20"
+      val split = "FROM varka_decimal WHERE x9 < y9 AND x38 * y38 < z20"
       val plan = varkaSpark.sql(s"SELECT x9 $split").queryExecution.executedPlan
       assert(plan.exists {
         case f: VarkaFilterColumnarToRowExec => f.wholeCondition.isDefined
@@ -501,9 +502,9 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
       PinsDefaults) {
     withTable(100) {
       def plan(query: String): SparkPlan = varkaSpark.sql(query).queryExecution.executedPlan
-      val partial = "SELECT x9 < y9 AS a, x38 + y38 < y38 AS b FROM varka_decimal"
+      val partial = "SELECT x9 < y9 AS a, x38 * y38 < y38 AS b FROM varka_decimal"
       // With no row operator, a Varka filter of null tests only beside the projection that leaves
-      // its 128-bit sum comparison to rows reads as the projection does.
+      // its 256-bit cut product comparison to rows reads as the projection does.
       val nullTested = plan(s"$partial WHERE x9n IS NOT NULL")
       assert(nullTested.exists(_.isInstanceOf[VarkaFilterExec]), nullTested.treeString)
       assert(VarkaSqlBenchmarkBase.fusion(nullTested) ===
@@ -536,10 +537,10 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
       PinsDefaults) {
     withTable(100) {
       // The rule plans a Varka projection only when one of its entries compiles, so this node is
-      // built: the PARTIAL plan's projection keeping only the 128-bit sum comparison its kernel
-      // declines. The check cannot tell what such a node fuses, so the plan fits no class, not
-      // PARTIAL, which a section could list.
-      val partial = varkaSpark.sql("SELECT x9 < y9 AS a, x38 + y38 < y38 AS b FROM varka_decimal")
+      // built: the PARTIAL plan's projection keeping only the 256-bit cut product comparison its
+      // kernel declines. The check cannot tell what such a node fuses, so the plan fits no
+      // class, not PARTIAL, which a section could list.
+      val partial = varkaSpark.sql("SELECT x9 < y9 AS a, x38 * y38 < y38 AS b FROM varka_decimal")
         .queryExecution.executedPlan
       val declined = partial.transform {
         case p: VarkaColumnarToRowExec => p.copy(projectList = p.projectList.filter(_.name == "b"))

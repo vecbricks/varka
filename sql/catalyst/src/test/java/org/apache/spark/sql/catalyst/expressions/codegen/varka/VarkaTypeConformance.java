@@ -271,8 +271,8 @@ public abstract class VarkaTypeConformance {
    * as its value's exact literal at the scale, which type coercion widens to the column's type at
    * the same scale, so a comparison reads it as a constant of the column's representation. The
    * pair form is {@code x < y}: null-intolerant, and fused over two columns of either
-   * representation, where {@code x + y} declines once Spark caps it at 38 digits with the scale
-   * cut (row 363's).
+   * representation, where {@code x + y} of one scale cut by one digit is a value since part
+   * 363a3, and a cut of two scales or with a live check still declines (row 363's).
    */
   protected static ConformanceType decimal(DecimalType type, BigInteger[] slots, long[] picks) {
     return new ConformanceType("dec", type, type.sql(),

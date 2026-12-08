@@ -1,0 +1,231 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.apache.spark.sql.catalyst.expressions.codegen;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Random;
+
+import scala.jdk.javaapi.CollectionConverters;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import org.apache.spark.sql.catalyst.expressions.Add;
+import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.BoundReference;
+import org.apache.spark.sql.catalyst.expressions.EvalMode$;
+import org.apache.spark.sql.catalyst.expressions.Multiply;
+import org.apache.spark.sql.catalyst.expressions.NumericEvalContext;
+import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecimalCompiler.Cut;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecimalCompiler.Pair;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.DecimalWords;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaReference;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.types.DecimalType;
+
+/**
+ * Row 363's cut, read from Spark's resolved types (`VARKA-363.md` 3 item 4, the compiler's
+ * step), and the 128-bit callers' rounding at the IR level (3 items 1 and 2). {@link Cut} over
+ * every ordered pair of the 779 decimal types, typed by Spark's own {@code Multiply} and
+ * {@code Add}, reproduces `results/VARKA-363-shapes.txt`'s cut counts and its live and dead
+ * checks under both settings, and the shapes the 128-bit arms take are exactly the cut products
+ * of at most 38 operand digits and the cut sums of one scale, each cut by one digit with its
+ * check dead. Then {@code cutSumWords} and {@code rounded}, over long columns, answer Spark's
+ * {@code HALF_UP} at the bounds, the ties and seeded values through the reference evaluator,
+ * which reads the rescale-down node by {@code BigInteger} division; its lowering is
+ * {@code VarkaScaleDownSuite}'s.
+ */
+@VarkaSuite
+public final class VarkaDecimalCutSuite {
+
+  private record Census(int cut, int live, int taken, int takenPastOneDigit) { }
+
+  private static NumericEvalContext context(boolean allowPrecisionLoss) {
+    return NumericEvalContext$.MODULE$.apply(EvalMode$.MODULE$.LEGACY(), allowPrecisionLoss);
+  }
+
+  /** Every type pair's product, or its sum, under one setting. */
+  private static Census sweep(boolean product, boolean allowPrecisionLoss) {
+    int cut = 0;
+    int live = 0;
+    int taken = 0;
+    int pastOne = 0;
+    NumericEvalContext context = context(allowPrecisionLoss);
+    for (int p1 = 1; p1 <= 38; p1++) {
+      for (int s1 = 0; s1 <= p1; s1++) {
+        var t1 = new DecimalType(p1, s1);
+        for (int p2 = 1; p2 <= 38; p2++) {
+          for (int s2 = 0; s2 <= p2; s2++) {
+            var t2 = new DecimalType(p2, s2);
+            var l = new BoundReference(0, t1, true);
+            var r = new BoundReference(1, t2, true);
+            var result = (DecimalType) (product ? new Multiply(l, r, context).dataType()
+                : new Add(l, r, context).dataType());
+            Optional<Cut> c = product ? Cut.ofProduct(t1, t2, result)
+                : Cut.ofSum(t1, t2, result);
+            if (c.isEmpty()) {
+              continue;
+            }
+            cut++;
+            live += c.get().checked() ? 1 : 0;
+            boolean takes = product ? p1 + p2 <= 38 : s1 == s2;
+            if (takes && !c.get().checked()) {
+              taken++;
+              pastOne += c.get().k() == 1 ? 0 : 1;
+            }
+          }
+        }
+      }
+    }
+    return new Census(cut, live, taken, pastOne);
+  }
+
+  @Test
+  @DisplayName("the cut of every product and sum matches the shapes file, and the 128-bit arms "
+      + "take one-digit cuts with a dead check alone")
+  void typeSweep() {
+    // results/VARKA-363-shapes.txt: products cut at 485478 pairs, 152913 live, under the
+    // default and at 101270, 100529 live, under the setting false; class C sums at 234832 under
+    // the default and none under false, 29568 of them live, a count the shapes file lacks, taken
+    // from the same rule when this suite was written. The 128-bit arms: the 9616 cut products of
+    // at most 128 bits and the 1024 class C sums of one scale, every one cut by one digit.
+    assertEquals(new Census(485478, 152913, 9616, 0), sweep(true, true));
+    assertEquals(new Census(101270, 100529, 0, 0), sweep(true, false));
+    assertEquals(new Census(234832, 29568, 1024, 0), sweep(false, true));
+    assertEquals(new Census(0, 0, 0, 0), sweep(false, false));
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The rounding over long columns: a, b as (lo, hi) at columns 0 to 3.
+  // -------------------------------------------------------------------------------------------
+
+  private static final BigInteger MAX38 = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+
+  private static DeclineSink sink() {
+    return new DeclineSink(CollectionConverters.asScala(List.<Attribute>of()).toSeq(),
+        VarkaMatrixRuns.BASE);
+  }
+
+  private static Pair columns(int first, DecimalType type) {
+    return new Pair(new ColumnRef(first, LaneType.LONG), new ColumnRef(first + 1, LaneType.LONG),
+        type);
+  }
+
+  /** The pair's value over {@code row}, the words read through the reference evaluator. */
+  private static BigInteger value(Pair p, long[] row, DeclineSink sink) {
+    long[] lits = sink.longLiteralValues().stream().mapToLong(Long::longValue).toArray();
+    boolean[] isNull = new boolean[row.length];
+    long lo = VarkaReference.longValue(p.lo(), row, isNull, lits).orElseThrow();
+    long hi = VarkaReference.longValue(p.hi(), row, isNull, lits).orElseThrow();
+    return new DecimalWords(lo, hi).value();
+  }
+
+  private static BigInteger halfUp(BigInteger v, int k) {
+    return new BigDecimal(v).movePointLeft(k).setScale(0, RoundingMode.HALF_UP)
+        .toBigIntegerExact();
+  }
+
+  /** Values within {@code bound}, both signs: the bound, ties at one digit and seeded draws. */
+  private static List<BigInteger> values(BigInteger bound, Random r) {
+    var out = new ArrayList<BigInteger>();
+    for (long v : new long[] {0, 1, 5, 14, 15, 16, 25, 95, 94, 96}) {
+      out.add(BigInteger.valueOf(v));
+    }
+    out.add(bound);
+    out.add(bound.subtract(BigInteger.ONE));
+    out.add(bound.divide(BigInteger.TEN).multiply(BigInteger.TEN).add(BigInteger.valueOf(5)));
+    out.add(BigInteger.ONE.shiftLeft(64));
+    out.add(BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE));
+    for (int i = 0; i < 200; i++) {
+      out.add(new BigInteger(1 + r.nextInt(bound.bitLength()), r).min(bound));
+    }
+    var signed = new ArrayList<BigInteger>();
+    for (BigInteger v : out) {
+      signed.add(v);
+      signed.add(v.negate());
+    }
+    return signed;
+  }
+
+  private static long[] words(BigInteger... vs) {
+    long[] row = new long[2 * vs.length];
+    for (int i = 0; i < vs.length; i++) {
+      DecimalWords w = DecimalWords.of(vs[i]);
+      row[2 * i] = w.lo();
+      row[2 * i + 1] = w.hi();
+    }
+    return row;
+  }
+
+  @Test
+  @DisplayName("a product of at most 38 digits rounds half up by one digit at the bound, the "
+      + "ties and seeded values")
+  void roundedProduct() {
+    var type = new DecimalType(38, 15);
+    Cut cut = Cut.ofProduct(new DecimalType(19, 8), new DecimalType(19, 8), type).orElseThrow();
+    assertEquals(1, cut.k());
+    DeclineSink sink = sink();
+    Pair v = columns(0, type);
+    VarkaVectorIR sign = new BitOp(BitOpKind.SHR, v.hi(), sink.longSlot(63));
+    Pair q = VarkaDecimalCompiler.rounded(v.lo(), v.hi(), sign, cut, type, sink);
+    for (BigInteger x : values(cut.bound(), new Random(3631))) {
+      assertEquals(halfUp(x, 1), value(q, words(x), sink), () -> "at " + x);
+    }
+  }
+
+  @Test
+  @DisplayName("a sum or difference of one scale past 38 digits rounds half up by one digit, "
+      + "its 129th bit read from the words")
+  void roundedSum() {
+    var t = new DecimalType(38, 10);
+    var type = new DecimalType(38, 9);
+    Cut cut = Cut.ofSum(t, t, type).orElseThrow();
+    assertEquals(1, cut.k());
+    var r = new Random(3632);
+    List<BigInteger> xs = values(MAX38, r);
+    for (IntOp op : new IntOp[] {IntOp.ADD, IntOp.SUB}) {
+      DeclineSink sink = sink();
+      Pair q = VarkaDecimalCompiler.cutSumWords(op, columns(0, t), columns(2, t), cut, type,
+          sink);
+      for (int i = 0; i < xs.size(); i++) {
+        BigInteger x = xs.get(i);
+        for (BigInteger y : List.of(xs.get((i * 7 + 3) % xs.size()), x, x.negate(), MAX38,
+            MAX38.negate())) {
+          BigInteger exact = op == IntOp.ADD ? x.add(y) : x.subtract(y);
+          assertEquals(halfUp(exact, 1), value(q, words(x, y), sink),
+              () -> op + " at " + x + ", " + y);
+        }
+      }
+    }
+  }
+}

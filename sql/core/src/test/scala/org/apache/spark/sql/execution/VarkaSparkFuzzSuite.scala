@@ -502,7 +502,7 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
         s"fixture.${a.name}")
     }
     // The count guards the loop: one that read no columns would pass it.
-    assert(wanted.size === 36, s"${wanted.map(_.name).mkString(" ")}: the columns the table " +
+    assert(wanted.size === 39, s"${wanted.map(_.name).mkString(" ")}: the columns the table " +
       "names changed; update the count with them")
   }
 

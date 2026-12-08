@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.DEEP;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.check;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.checkedOrDeclined;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.checkStored;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.decline;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.inMode;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalValueSuite.seq;
@@ -261,12 +262,13 @@ public final class VarkaDecimalProductSuite {
 
   /**
    * The products the shortcut does not take: a kept-scale product past {@code p1 + p2 = 38} is
-   * form C, the checked column sum, a value now (VARKA-362b2); a cut scale is row 363's,
-   * rapids' opposite-sign overflow among them (`READING_RAPIDS.md` 3 item 1).
+   * form C, the checked column sum, a value now (VARKA-362b2); a scale cut by one digit is part
+   * 363a3's product, a value too; a scale cut wider than that is row 363's still, rapids'
+   * opposite-sign overflow among them (`READING_RAPIDS.md` 3 item 1).
    */
   @Test
-  @DisplayName("a kept-scale product past 38 operand digits is a value, and a cut scale declines "
-      + "naming row 363")
+  @DisplayName("a kept-scale product past 38 operand digits and a one-digit cut are values, and "
+      + "a wider cut declines naming row 363")
   void otherProducts() {
     // 362a2's test (6): the line that named the column sum as a decline is a value check now.
     var ta = new DecimalType(20, 2);
@@ -293,9 +295,9 @@ public final class VarkaDecimalProductSuite {
       }
     }
     // The setting moves the type rule too: DECIMAL(19, 2) by DECIMAL(19, 8) is DECIMAL(39, 10)
-    // cut to DECIMAL(38, 9) under the default, row 363's, and bounded to DECIMAL(38, 10) with
-    // the scale kept without precision loss, where the operands' digits sum to 38 and the
-    // shortcut fuses (VARKA-362.md 11.4.1).
+    // cut to DECIMAL(38, 9) under the default, part 363a3's product (a value), and bounded to
+    // DECIMAL(38, 10) with the scale kept without precision loss, where the operands' digits
+    // sum to 38 and the shortcut fuses (VARKA-362.md 11.4.1).
     var narrow = new DecimalType(19, 2);
     var fine = new DecimalType(19, 8);
     withPrecisionLoss(false, () -> {
@@ -304,9 +306,7 @@ public final class VarkaDecimalProductSuite {
       }
     });
     for (boolean ansi : new boolean[] {true, false}) {
-      inMode(ansi, () -> assertTrue(
-          decline("a * b = a * b", narrow, fine, DEEP).contains("row 363"),
-          "DECIMAL(19, 2) * DECIMAL(19, 8) cuts its scale by default"));
+      inMode(ansi, () -> checkStored("a * b", narrow, fine, DEEP));
     }
   }
 
