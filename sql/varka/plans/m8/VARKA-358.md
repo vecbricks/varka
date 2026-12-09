@@ -1636,7 +1636,7 @@ first, so that the runs have a number `<n>`, registers 12.6's predictions in 12.
    fails at the CPU probe with `CPU mismatch!`; do not dispatch again (5.2 step 2's rule).
    Beside them, the stack sweep of `VARKA-715.md`, with 715c's `pow` arms, twice at 256 bits:
 
-        gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*"
+        gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend* -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
 
    committed in step 2 as `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-358f5-results.txt` and
    `-runner-epyc7763-358f5-2-results.txt`, each with its provenance file.
