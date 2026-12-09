@@ -62,7 +62,15 @@ import org.apache.spark.sql.types.DecimalType;
  * seeded draw of values of every digit count, and every null pattern. In a JVM of its own, for
  * the several species (VARKA-246).
  */
-@VarkaSuite(ownJvm = true)
+/*
+ * {@code watchdogMinutes = 20} gives the child JVM 19 minutes for the whole suite (1,140 s),
+ * 1.9 times the 592.5 s the runners measured and the 602.2 s weight of the 21-test form part
+ * 363b2 adds (PR #2032); the 14-test form on this tree takes 12.9 s here. The 10-minute
+ * default's 9-minute child (540 s) would kill the 21-test form. Each test's own cap rises from
+ * 10 to 20 minutes; in the child the 19-minute budget binds first, and the cap binds the direct
+ * {@code -Dvarka.ownJvm=true} run.
+ */
+@VarkaSuite(ownJvm = true, watchdogMinutes = 20)
 public final class VarkaDecimalProductSuite {
 
   /** The comparisons each type pair's product is read through. */
