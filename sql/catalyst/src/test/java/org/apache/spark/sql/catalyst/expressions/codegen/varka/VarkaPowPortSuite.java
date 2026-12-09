@@ -18,6 +18,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -522,6 +523,124 @@ public final class VarkaPowPortSuite {
     assertTrue(VarkaLoopEmitter.fitsBudgets(List.of(root), 2, portBase()));
     assertFalse(VarkaLoopEmitter.fitsBudgets(List.of(root), 2,
         portBase().withMaxChainDepth(64)));
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Depth, cap and budgets
+  // -------------------------------------------------------------------------------------------
+
+  private static int depth(VarkaVectorIR node, Map<VarkaVectorIR, Integer> memo) {
+    Integer known = memo.get(node);
+    if (known != null) {
+      return known;
+    }
+    int max = -1;
+    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+      max = Math.max(max, depth(child, memo));
+    }
+    int d = max + 1;
+    memo.put(node, d);
+    return d;
+  }
+
+  @Test
+  @DisplayName("the pow port is deeper than the port cap and fits its own, 128, with its "
+      + "bytes under the budget")
+  void depthIsWithinThePowCap() {
+    Built built = build();
+    VarkaVectorIR root = built.root();
+    int d = depth(root, new HashMap<>());
+    assertTrue(d > VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH
+        && d <= VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH, "the pow port's depth is " + d);
+    var emitted = VarkaEmitterFixtures.emit(List.of(root), 2, built.lits().length, portBase());
+    int largest = VarkaEmittedClass.measure(emitted.bytes()).codeLength().values().stream()
+        .mapToInt(Integer::intValue).max().orElseThrow();
+    assertTrue(largest < portBase().methodByteBudget(),
+        "height " + d + ", largest method " + largest + " bytes");
+  }
+
+  @Test
+  @DisplayName("the pow port stops at its cap, 128 levels, which the emitter names")
+  void powStopsAtItsCap() {
+    var table = new VarkaMathPort.Table();
+    var port = new VarkaMathPort(table);
+    VarkaVectorIR root = port.pow(X, Y);
+    int d = depth(root, new HashMap<>());
+    int added = 0;
+    var options = portBase();
+    // Add one level at a time until the compiler's mirror declines: the stop is the cap.
+    boolean declined = false;
+    for (int i = 0; i <= 2 * VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH && !declined; i++) {
+      VarkaVectorIR next = VarkaMathPort.add(root, port.lit(1.0));
+      declined = !VarkaLoopEmitter.fitsBudgets(List.of(next), 2, options);
+      if (!declined) {
+        root = next;
+        added++;
+      }
+    }
+    assertTrue(declined, "the compiler's mirror never declined");
+    assertEquals(VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH, d + added);
+    var admitted = VarkaEmitterFixtures.emit(List.of(root), 2, table.values().length, options);
+    int largest = VarkaEmittedClass.measure(admitted.bytes()).codeLength().values().stream()
+        .mapToInt(Integer::intValue).max().orElseThrow();
+    assertTrue(largest < options.methodByteBudget(),
+        "128 levels, largest method " + largest + " bytes");
+    VarkaVectorIR over = VarkaMathPort.add(root, port.lit(1.0));
+    var e = assertThrows(IllegalArgumentException.class,
+        () -> VarkaEmitterFixtures.emit(List.of(over), 2, table.values().length, options));
+    assertTrue(e.getMessage().contains("MAX_CHAIN_DEPTH="
+        + VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH), e.getMessage());
+  }
+
+  @Test
+  @DisplayName("the pow port is declined, with the op cap's name, in the form without a byte "
+      + "budget")
+  void declinedWithoutAByteBudget() {
+    var options = portBase().withMethodByteBudget(0);
+    var built = build();
+    assertFalse(VarkaLoopEmitter.fitsBudgets(List.of(built.root()), 2, options));
+    var e = assertThrows(IllegalArgumentException.class, () -> VarkaEmitterFixtures.emit(
+        List.of(built.root()), 2, built.lits().length, options));
+    assertTrue(e.getMessage().contains("MAX_FUSED_NODES="
+        + VarkaEmitBudget.MAX_FUSED_NODES), e.getMessage());
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The reference evaluator
+  // -------------------------------------------------------------------------------------------
+
+  @Test
+  @DisplayName("the reference evaluator answers StrictMath.pow's bits on the pow port's tree, "
+      + "rare lanes included")
+  void referenceEvaluatesThePort() {
+    Built built = build();
+    var rnd = new SplittableRandom(0x358fL);
+    var failures = new ArrayList<String>();
+    Pairs fixed = fixedPairs();
+    // The four draws, then every 17th fixed pair: 17 is coprime with the cross's 32-value y
+    // block and with the 33-value threshold runs, so every y value is sampled, rare ones too.
+    for (int i = 0; i < 4096 + fixed.size() / 17 && failures.size() < 10; i++) {
+      double[] pair = i < 4096 ? draw(i % 4, rnd)
+          : new double[] {Double.longBitsToDouble(fixed.xs()[(i - 4096) * 17]),
+              Double.longBitsToDouble(fixed.ys()[(i - 4096) * 17])};
+      long x = Double.doubleToRawLongBits(pair[0]);
+      long y = Double.doubleToRawLongBits(pair[1]);
+      var got = VarkaReference.mixedValue(built.root(), new long[] {x, y},
+          new boolean[] {false, false}, new int[0], built.lits());
+      long want = Double.doubleToRawLongBits(StrictMath.pow(pair[0], pair[1]));
+      if (got.isEmpty() || !same(x, y, want, got.getAsLong())) {
+        failures.add("pow(" + hex(pair[0]) + ", " + hex(pair[1]) + "): want "
+            + hex(Double.longBitsToDouble(want)) + ", reference "
+            + (got.isEmpty() ? "empty" : hex(Double.longBitsToDouble(got.getAsLong()))));
+      }
+    }
+    assertEquals(List.of(), failures);
+    for (boolean[] nulls : new boolean[][] {{true, false}, {false, true}, {true, true}}) {
+      var none = VarkaReference.mixedValue(built.root(),
+          new long[] {Double.doubleToRawLongBits(2.0), Double.doubleToRawLongBits(3.0)}, nulls,
+          new int[0], built.lits());
+      assertTrue(none.isEmpty(), "pow of a null is null, not " + none);
+    }
   }
 
   // -------------------------------------------------------------------------------------------

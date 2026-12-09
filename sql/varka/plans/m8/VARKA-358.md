@@ -1189,7 +1189,7 @@ exact nodes for `y == 2`, `0.5` and `+-1` belong to the opt-in ULP mode, not to 
 | 358f0 | `vfdlibm`, `varka-pow-long-words`, `main` | `PROOFS.md` L25 and its hinge tests in `ProofsTest`, no library code. *Merged as vecbricks/vfdlibm#199 (`9e9d0d01b9b`).* | about 220 | vecbricks/vfdlibm#197 (L24) merged, for the number | Sonnet-class |
 | 358f1 | Varka, `varka-358f1-finish`, master after #1833 | the node `MathFinish`: record, registries, lowering, reference, its tests. *Merged as #1883 (`7850cd18d52`).* | about 460 | #1833 | Sonnet-class |
 | 358f2 | Varka, `varka-358f2-port`, master after 358f1 | `VarkaMathPort.pow`, its cap, `VarkaPowPortSuite`, the oracle to 0.3.1. *Merged as #1901 (`6848b67402c`).* | about 760 | 358f1, 358f0 merged | Sonnet-class |
-| 358f2b | Varka, `varka-358f2b-cap-tests`, master after 358f2 | the four cap and depth tests of `VarkaPowPortSuite`: height, the stop at 128, the op cap without a byte budget, the reference evaluator. *Not on master (checked 5 December 2026).* | about 130 | 358f2 | Sonnet-class |
+| 358f2b | Varka, `varka-358f2b-cap-tests`, master after 358f2 | the four cap and depth tests of `VarkaPowPortSuite`: height, the stop at 128, the op cap without a byte budget, the reference evaluator. *Built on `varka-358f2b-cap-tests` (9 December 2026), not yet a pull request.* | about 150 | 358f2 | Sonnet-class |
 | 358f3 | Varka, `varka-358f3-flag`, master after 358f2 and 357b2 | `mathPortPow`, the gate, `portOrCall2`, the literal rule, the suites, the allocation windows. *Not on master (checked 5 December 2026).* | about 430 | 358f2, 357b2 | Sonnet-class |
 | 358f4 | Varka, `varka-358f4-probe`, master after 358f2 | `VarkaPowPortBenchmark`, the probe, with a dry run. *Merged as #1935 (`aed099ec921`).* | about 620 | 358f2 (beside 358f3) | Sonnet-class |
 | 358f5 | Varka, `varka-358f5-default`, from master without 358f3, 715c | the probe's three EPYC 7763 runs, committed (12.9); the two stack sweeps, the rule's verdict from their medians and the default are owed, since `mathPortPow` (358f3) and the sweep's `pow` arms (715c) are not on master. *Built on `varka-358f5-default` (9 December 2026).* | about 90 | 358f3, 358f4, 715c (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
@@ -1814,6 +1814,31 @@ otherwise than its sheet.
   (`depthIsWithinThePowCap`, `powStopsAtItsCap`, `declinedWithoutAByteBudget`,
   `referenceEvaluatesThePort`) are part 358f2b, on `varka-358f2b-cap-tests` from this part's
   commit.
+- **358f2b** (9 December 2026, built on `varka-358f2b-cap-tests` from master `8b323869c4c`, the
+  two commits of 30 November 2026 replayed over it): the four tests split out of 358f2, and
+  `VarkaPowPortSuite` now runs 11 tests green in 18.3 s (`Passed: Total 11, Failed 0, Errors
+  0`). `depthIsWithinThePowCap` asserts the port's height is over `PORT_MAX_CHAIN_DEPTH` 64 and
+  at most `POW_PORT_MAX_CHAIN_DEPTH` 128 (built: 109) and that its largest emitted method's
+  code length is under `methodByteBudget` 8000 (built: 4647 bytes, `epilogueMasked0`); the
+  cap's own values are 358f2's `powTakesItsOwnCap`. `powStopsAtItsCap` adds one
+  `add(root, lit(1.0))` level at a time until `VarkaLoopEmitter.fitsBudgets` declines, asserts
+  the stop at exactly `POW_PORT_MAX_CHAIN_DEPTH` 128 (the 109-level port plus 19 adds), emits
+  that deepest admitted tree with its largest method under the byte budget, and reads one more
+  level's emission as a failure naming `MAX_CHAIN_DEPTH=128`. `declinedWithoutAByteBudget`
+  emits with `methodByteBudget` 0 and reads the op cap's name, `MAX_FUSED_NODES=64`.
+  `referenceEvaluatesThePort` holds `VarkaReference.mixedValue` to `StrictMath.pow` on 4,096
+  seeded draws plus every 17th fixed pair (about 2,490 more; 17 is coprime with the cross's
+  32-value y block and the 33-value threshold runs, so every y value runs), and on nulls in
+  either and both columns. The tests compile against today's `VarkaMathPort` and
+  `VarkaEmitBudget` unchanged; the review fixes replayed with them (the cap loop bounded, the
+  failure messages built from the constants, the reference reaching the rare lanes) stand.
+
+  Review (`/code-review high`, 9 December 2026) found four, all fixed. The sampling stride of
+  16 was not coprime with the 32-value y block, so only two y values ran: it is 17 now. The
+  deepest tree the cap admits was emitted by no test: `powStopsAtItsCap` now emits the
+  128-level tree and holds its largest method under the budget. A mismatch printed the
+  reference's raw bits in decimal: it prints them in hex. And the replay date read 29 November
+  for commits authored on the 30th.
 - **358f3** (9 December 2026, built on `varka-358f3-flag`): `mathPortPow`, off by default, and
   the compiler's gate `portOrCall2` with 12.3.5's five cases: the flag; `VarkaMathPort`'s JDK-25
   gate, `case POW -> jdk == PORTS_EXACT_ON_JDK`; the two-lane box and `bakesLongLanes`, for the

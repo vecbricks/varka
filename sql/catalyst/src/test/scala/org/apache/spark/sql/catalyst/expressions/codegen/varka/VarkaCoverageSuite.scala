@@ -153,6 +153,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val d19s8 = AttributeReference("d19s8", DecimalType(19, 8))()
     val d19s8b = AttributeReference("d19s8b", DecimalType(19, 8))()
     val d3810b = AttributeReference("d3810b", DecimalType(38, 10))()
+    // Part 363b2's 256-bit cut product: pairs of DECIMAL(38, 10) (a live check), DECIMAL(20, 10)
+    // (a dead one) and DECIMAL(38, 38) (the 39-digit cut), each with a second column of its type.
+    val d38s10 = AttributeReference("d38s10", DecimalType(38, 10))()
+    val d38s10b = AttributeReference("d38s10b", DecimalType(38, 10))()
+    val d20s10 = AttributeReference("d20s10", DecimalType(20, 10))()
+    val d20s10b = AttributeReference("d20s10b", DecimalType(20, 10))()
+    val d38s38 = AttributeReference("d38s38", DecimalType(38, 38))()
+    val d38s38b = AttributeReference("d38s38b", DecimalType(38, 38))()
   }
 
   // The InSet row's eleven elements at d18's scale: three the differential fixtures hold, a
@@ -163,7 +171,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   private val columns: Seq[Attribute] = Seq(d, d2, i, ymm, ymy, ym, l, l2, t, t2, dt, dt2, b, b2,
     y1, y2, s1, s2, ntz, ntz2, x, x2, f, f2, d9, d9b, d18, d18b,
     d9s4, d16s9, d8, d19, d20, d38, d38b, d3810, CutColumns.d19s8, CutColumns.d19s8b,
-    CutColumns.d3810b)
+    CutColumns.d3810b, CutColumns.d38s10, CutColumns.d38s10b, CutColumns.d20s10,
+    CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b)
 
   // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
   // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
@@ -509,6 +518,33 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("d3810 + d3810b", "DECIMAL(38, 9): both words of the cut sum"),
       Row("d3810 - d3810b", "the difference's two words"),
       Row("try_add(d3810, d3810b)", "TRY's store is the same"))))
+
+  /**
+   * Part 363b2's cut product over 256 bits (`VARKA-363.md` 11.4.5): the operands' magnitudes are
+   * multiplied by the unsigned four-word PairMul, the product is rounded by one ScaleDown, and the
+   * quotient's magnitude is checked against 10^38 - 1 before the sign returns. DECIMAL(38, 10)
+   * squared is DECIMAL(38, 6) with a live check, null under LEGACY and TRY and a declined batch
+   * under ANSI, so that row names a TRY domain; DECIMAL(20, 10) squared is DECIMAL(38, 17) with
+   * a dead check; DECIMAL(38, 38) squared is DECIMAL(38, 37), 39 digits cut, dead too. In a method,
+   * so the suite's constructor stays within the JVM's 64 KB method limit; inserted before the
+   * 18-digit arithmetic, after the one-digit cut's families.
+   */
+  private def wideCutFamilies: Seq[Family] = Seq(
+    Family("DECIMAL cut product over 256 bits", predicates = false, Seq(
+      Row("try_multiply(d38s10, d38s10b)", "TRY's kernel is LEGACY's: a product past "
+        + "10^38 - 1 is null, so no batch is declined across it; the family's first row, which "
+        + "the differential runs over the dense fixtures"),
+      Row("d38s10 * d38s10b", "DECIMAL(38, 6): the 256-bit product's four words, rounded by 14 "
+        + "digits, the quotient checked at full width with a live check; 62 levels "
+        + "(maxChainDepth measured: compiles at 62, declines at 61), against the 128-bit long "
+        + "lane's cap of 16, so at two long lanes it declines and the row engine answers",
+        domain = Some(tryDomain("try_multiply(d38s10, d38s10b)", "d38s10", "d38s10b"))),
+      Row("d20s10 * d20s10b", "DECIMAL(38, 17): the same 256-bit product cut by 3 digits with "
+        + "the check dead by the operands' bounds; 49 levels (maxChainDepth measured: compiles "
+        + "at 49, declines at 48), so at two long lanes it declines and the row engine answers"),
+      Row("d38s38 * d38s38b", "DECIMAL(38, 37): the deepest cut, 39 digits, its check dead; "
+        + "57 levels (maxChainDepth measured: compiles at 57, declines at 56), so at two long "
+        + "lanes it declines and the row engine answers"))))
 
   private val families: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
@@ -2084,7 +2120,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("DECIMAL full multiply values", predicates = false,
       Seq(Row("d19 * d18b", "DECIMAL(38, 4): both words of the pair product in Arrow's "
         + "sixteen-byte slot")) ++ checkedMultiplyRows)
-    ) ++ cutFamilies ++ Seq(
+    ) ++ cutFamilies ++ wideCutFamilies ++ Seq(
 
     // Decimal +, - and * whose result stays within 18 digits (VARKA-349), under a comparison:
     // a sum or difference is one long add or subtract of the operands rescaled to the result's
