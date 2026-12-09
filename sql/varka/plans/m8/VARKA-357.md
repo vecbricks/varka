@@ -1831,3 +1831,10 @@ otherwise than its sheet.
   sweep's medians as from the probe's best times. Otherwise than its sheet: the branch name
   (`varka-357b6-runs`) and the two 256-bit runs dispatched together rather than one after the
   other. No default moved, so no generated file changes; `tanh`'s default is 357b7's.
+- 357b7 (10 December 2026, built on `varka-357b7-work`): 12.6's prediction 3 stays as
+  registered and is scored with the verdict; the part's runs are dispatched at the branch's head
+  on the Arm runner (Neoverse N2, 128 bits), twice, as 12.5.7 says. The rule's verdict for
+  `tanh` is recorded in 12.6 with its ratios once the runs return, and its default follows. An
+  Arm provenance's `cpu:` line is blank, so each run's host is checked by the probe's `Runner
+  CPU: Neoverse-N2` annotation and recorded as a `cpu check:` line. Otherwise than its sheet:
+  the branch name is `varka-357b7-work`, not the sheet's `varka-357b7-tanh-default`.
