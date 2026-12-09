@@ -28,12 +28,14 @@ VarkaDayTimeIntervalConformanceSuite	7.6
 VarkaDecimalArithmeticSuite	13.0
 VarkaDecimalBaselineQueriesSuite	17.9
 VarkaDecimalConformanceSuite	7.7
+VarkaDecimalCutSuite	2.4
 VarkaDecimalInSuite	1.3
 VarkaDecimalLoadOneLaneSuite	5.3
 VarkaDecimalLoadSuite	8.4
 VarkaDecimalLongConformanceSuite	8.5
 VarkaDecimalPairSpikeSuite	0.3
 VarkaDecimalPairSuite	10.9
+VarkaDecimalProductSuite	592.5
 VarkaDecimalReadPathSuite	15.3
 VarkaDecimalRemainderSpikeSuite	0.9
 VarkaDecimalScaleSuite	5.6
