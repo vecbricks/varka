@@ -1206,7 +1206,10 @@ at the cap and 4 comparisons decline over a size bound, and 0 and 26 under the s
 the census keeps `dec^` with a count. A review round added the validity decline: `IS NULL`,
 coalesce, greatest/least and the other consumers of a value's validity over a live-check product
 fall to the row engine, as the capped sum's and checked product's do, because the guard nulls
-(LEGACY, TRY) or fails (ANSI) rows the operands do not.
+(LEGACY, TRY) or fails (ANSI) rows the operands do not. CI then held the fuzz fixture's count
+to the six columns it now reads (45) and the ANSI form to the live product's CASE, COALESCE and
+false-AND positions and the TRY twin's CASE, the choice over the two-word pair declining at the
+defaults (the compiler's fused-budget reason; the untaken arm is not the cause).
 Arrow-rs's `(38, 18) * (38, 18)` at
 scale 28 is not a type Spark's product rule reaches (the default gives DECIMAL(38, 6) and the
 setting false DECIMAL(38, 36)), so the test reads Spark's own type and `Decimal`. The comparison
