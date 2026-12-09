@@ -4272,9 +4272,9 @@ public sealed interface VarkaVectorIR
   }
 
   /**
-   * The deepest node level {@link #boundedToString} prints before an elision marker: a shape
-   * admitted at the int lane's cap of 64 prints whole, and a deeper one - which no kernel admits -
-   * ends its text at this depth rather than at its stack.
+   * The deepest node level {@link #boundedToString} prints before an elision marker. It bounds
+   * the rendering, not admission: a chain admitted under a raised cap of 128 is printed to this
+   * level and then elided, where the record default would print all of it.
    */
   int PRINT_DEPTH_LIMIT = 64;
 
@@ -4314,9 +4314,20 @@ public sealed interface VarkaVectorIR
       out.append("<shared ").append(node.getClass().getSimpleName()).append('>');
       return;
     }
-    out.append(node.getClass().getSimpleName()).append('[');
+    out.append(node.getClass().getSimpleName());
     RecordComponent[] components = node.getClass().getRecordComponents();
+    if (components == null) {
+      // The sealed interface permits records and sealed sub-interfaces over them; a future
+      // subtype that is not a record still prints a safe message rather than throwing here.
+      out.append("[<not a record>]");
+      return;
+    }
+    out.append('[');
     for (int i = 0; i < components.length; i++) {
+      if (out.length() >= PRINT_LENGTH_LIMIT) {
+        out.append("...");
+        break;
+      }
       if (i > 0) {
         out.append(", ");
       }
@@ -4340,6 +4351,10 @@ public sealed interface VarkaVectorIR
     } else if (value instanceof List<?> list) {
       out.append('[');
       for (int i = 0; i < list.size(); i++) {
+        if (out.length() >= PRINT_LENGTH_LIMIT) {
+          out.append("...");
+          break;
+        }
         if (i > 0) {
           out.append(", ");
         }
