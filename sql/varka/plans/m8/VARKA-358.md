@@ -1890,9 +1890,9 @@ otherwise than its sheet.
   on `ordinary`: 84 against 445 and 84 against 443); 2 holds, narrowly (the port is 1.286x and
   1.287x the call on `every pair special`, inside 1.3x by 0.014 and 0.013); 3 holds (the call
   arm allocates about 96 bytes a row on `ordinary`, the port 0); 4 holds (on `negative x, y = 3`
-  the port is 1.54x the call, against 5.30x and 5.27x on `ordinary`); 5 and 6 stay as 358f1 to
-  358f4 scored them (no committed shape's bytes moved; the largest emitted method is 4647 bytes
-  at height 109).
+  the port is 1.54x the call, against 5.30x and 5.27x on `ordinary`); 6 holds (height 109 and a
+  largest emitted method of 4647 bytes, inside 3500 to 6000); 5 is owed in part, since it reads
+  358f3's regeneration and 358f3 is not on master.
 
   **The host, and what it cannot support.** The readings are from an AMD EPYC 7763 at 256 bits:
   four 64-bit lanes on an AVX2-only host, one that row 716 never lists among the affected (its
