@@ -521,6 +521,10 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
       val plan = VarkaColumnarToRowExec.emitOptions(planned)
       assert(plan.chainCapLongBits === 128)
       assert(!fuses(plan), "a 24-level BIGINT chain fused under the explicit 128-bit cap")
+      // An explicit cap outranks a pinned lane count too, not only the host's width.
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(
+        base.withLanesOverride(2).withChainCapLongBits(256))
+      assert(VarkaSessionEmit.of(conf).longBits === 256)
     } finally {
       VarkaColumnarToRowExec.setEmitOptionsForTesting(hook)
       VarkaSessionEmit.setHostForTesting(null)
