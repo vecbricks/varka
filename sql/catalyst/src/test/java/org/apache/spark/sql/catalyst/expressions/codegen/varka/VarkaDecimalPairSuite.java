@@ -113,6 +113,19 @@ public final class VarkaDecimalPairSuite {
       .withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget())
       .withCse(VarkaEmitOptions.DEFAULTS.cse());
 
+  /**
+   * The session's auto cap with every other size bound pinned, #1798's auto options: four long
+   * lanes at any host, so 256 bits whatever its species, the long lane's own cap of 64
+   * ({@link VarkaEmitBudget#AUTO_CHAIN_DEPTH}), and the defaults' byte budget and sharing, so
+   * that under the matrix's {@code methodByteBudget=0} or {@code cse=false} a size decline is
+   * the cap's alone. The products' class sweep compiles under it (`VARKA-363.md` 363b2 test 8).
+   */
+  static final VarkaEmitOptions AUTO_CAP = VarkaMatrixRuns.BASE
+      .withMaxChainDepth(VarkaEmitBudget.AUTO_CHAIN_DEPTH)
+      .withValidityByWidth(true).withChainCapLongBits(0).withLanesOverride(4)
+      .withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget())
+      .withCse(VarkaEmitOptions.DEFAULTS.cse());
+
   /** A row of the two columns: each one's unscaled value, or null. */
   record Row(BigInteger a, BigInteger b) { }
 
@@ -704,7 +717,7 @@ public final class VarkaDecimalPairSuite {
   }
 
   /** {@link #storedOrDeclined} over {@code given} rows, or the suite's own where it is null. */
-  private static void storedOrDeclined(String sql, DecimalType ta, DecimalType tb,
+  static void storedOrDeclined(String sql, DecimalType ta, DecimalType tb,
       boolean ansi, VarkaEmitOptions options, List<Row> given) {
     storedOrDeclined(sql, ta, tb, ansi, options, given, r -> false);
   }

@@ -36,6 +36,7 @@ VarkaDecimalBaselineQueriesSuite	43.7
 VarkaDecimalCastQuerySuite	21.9
 VarkaDecimalCastTableSuite	0.1
 VarkaDecimalConformanceSuite	10.3
+VarkaDecimalCutSuite	2.6
 VarkaDecimalInSuite	0.6
 VarkaDecimalLoadOneLaneSuite	4.0
 VarkaDecimalLoadSuite	8.8
@@ -43,6 +44,7 @@ VarkaDecimalLongConformanceSuite	7.6
 VarkaDecimalOutputSuite	7.1
 VarkaDecimalPairSpikeSuite	0.3
 VarkaDecimalPairSuite	24.8
+VarkaDecimalProductSuite	602.2
 VarkaDecimalReadPathSuite	10.0
 VarkaDecimalRemainderAllocationSuite	36.5
 VarkaDecimalRemainderOpsSuite	0.5
