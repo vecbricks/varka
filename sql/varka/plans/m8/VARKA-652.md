@@ -179,5 +179,65 @@ figure itself is row 355's work.
 
 ## 6. Outcome
 
-To be written when the row closes: the runs, the files, the controls' moves, row 651's
-predictions scored.
+**Measured on 9 December 2026, after the fused count's default flipped** (part 3a, #2004), from
+`benchmark.yml` on GitHub-hosted runners whose `cpu:` line is `AMD EPYC 7763 64-Core Processor`:
+
+- 256 bits, run
+  [48199343699](https://github.com/vecbricks/varka/actions/runs/48199343699), commit
+  `8520b6c8bc3` (master of vecbricks/varka), extra-java-options `<none>`.
+- 128 bits, run
+  [48204050452](https://github.com/MaxGekk/spark/actions/runs/48204050452), commit
+  `555fd0725b7` (branch `varka-362b2-column-sum` of `MaxGekk/spark`), extra-java-options
+  `-XX:MaxVectorSize=16`. The run was made on the fork because the vecbricks pool served other
+  CPUs to every 128-bit ticket. The branch's tree is identical to `master` `d328da2c9b5` (a
+  `git diff` between the two is empty) and holds the fused count's default flip (#2004,
+  `0b4ffce23cd`), and no count or compiler node changed between it and `8520b6c8bc3`. A second
+  fork 128-bit run, 48204433520, is also an EPYC 7763 at the same tree and width; this one is
+  committed because its six controls sit nearer row 650's (mean absolute move 1.8% against
+  2.4%). Four vecbricks tickets (48199354696, 48202433467, 48203558306, 48203569533) failed the
+  host check on EPYC 9V45 and 9V74 hosts and are left out, never committed.
+
+The two runs are committed beside row 650's baseline, which stays: the 256-bit pair
+`VarkaCountBenchmark-jdk25-runner-epyc7763-fused-count-results.txt` and
+`...-fused-count-provenance.txt`, and the 128-bit pair `...-fused-count-128bit-results.txt` and
+`...-fused-count-128bit-provenance.txt`.
+
+**The before and after, one machine a width, the same arm names.** `Relative` against
+`baseline (Janino)`; at 128 bits the pi section has no fused arm, because the compiler leaves
+its filter to Spark at two lanes and its second arm is named `varka (filter left to Spark)`:
+
+| section | width | `varka (SIMD)` before | `varka (SIMD), fused count` after |
+| :--- | ---: | ---: | ---: |
+| pi: 4 * count(*) / n where x * x + y * y < 1 | 256 | 0.8X | 10.2X |
+| COUNT(*) over the filter, 15% selected | 256 | 1.8X | 3.6X |
+| COUNT(*) over the filter, 85% selected | 256 | 0.8X | 4.5X |
+| pi: 4 * count(*) / n where x * x + y * y < 1 | 128 | 1.0X | n/a |
+| COUNT(*) over the filter, 15% selected | 128 | 1.7X | 3.3X |
+| COUNT(*) over the filter, 85% selected | 128 | 0.8X | 3.4X |
+
+By rate (M rows/s), 256 bits: pi 27.2 / 336.0, 15% 69.2 / 138.3, 85% 31.9 / 174.0; 128 bits:
+15% 59.5 / 114.5, 85% 30.3 / 129.4.
+
+**Controls against row 650's runs.** `baseline (Janino)` and `varka (SIMD)` run code that did not
+change. At 256 bits their rates moved +13.7% and +19.3% on the 15% section and +8.1% and +13.5%
+on the 85% section, with the pi section flat (+0.6% and -0.4%); step 5 asks for a re-dispatch
+when a control moves by more than 10%, and the re-dispatch (48202385192) drew an Intel Xeon
+6975P-C and failed the host check, so those figures are the one valid 256-bit run, read against
+that between-run noise. At 128 bits every control sits within 5.8% of row 650's, and the 85%
+section's baseline is the only move above 3%.
+
+**Row 651's four predictions, scored from the 256-bit file** (`VARKA-651.md` 7):
+
+1. 85% section: the fused count's `Relative` is 4.5X, above 1.0X. **Yes.**
+2. Every section: the fused count's rate is at least `varka (SIMD)`'s - 336.0 against 27.2,
+   138.3 against 69.2, 174.0 against 31.9. **Yes.**
+3. 15% against 85%: 138.3 and 174.0 differ by 35.7, 20.5% of the larger, under a quarter.
+   **Yes.**
+4. pi section: the fused count's 336.0 is above twice the baseline's 33.0. **Yes.**
+
+**The figure for row 355** reads from the three sections of
+`VarkaCountBenchmark-jdk25-runner-epyc7763-fused-count-results.txt`, three arms each: before
+`varka (SIMD)`, after `varka (SIMD), fused count`, with `baseline (Janino)` the control. The
+128-bit companion `...-fused-count-128bit-results.txt` carries the same two arms in each count
+section, and its pi section has two arms, since the compiler leaves that filter to Spark at two
+lanes.

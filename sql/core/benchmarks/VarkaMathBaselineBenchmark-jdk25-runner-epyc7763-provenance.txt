@@ -1,15 +1,11 @@
 benchmark:   *.VarkaMathBaselineBenchmark
 where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
-run:         https://github.com/MaxGekk/spark/actions/runs/42527097690
-commit:      a461e673eb3 (varka-345-baseline of MaxGekk/spark)
-date:        2026-11-08T22:26:09Z
+run:         https://github.com/vecbricks/varka/actions/runs/48235136303
+commit:      5cfdc90c80f (master of vecbricks/varka)
+date:        2026-12-09T05:44:56Z
 inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=<none>
-jdk:         OpenJDK Runtime Environment Zulu25.38+109-CA (build 25.0.5.0.3+1-LTS)
-kernel:      7.0.0-1017-azure
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1020-azure
 cpu:         AMD EPYC 7763 64-Core Processor
-datapath:    45.0 / 90.0 / 90.1 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 1.00 (dev/varka_datapath.sh)
+datapath:    45.1 / 90.4 / 90.4 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 1.00 (dev/varka_datapath.sh)
 pinned to:   none (the runner is not pinned)
-spliced:     2026-11-21, 38 sections new to this file: the math functions' DOUBLE baselines (the trigonometric, inverse and hyperbolic functions, at both null densities), from
-             https://github.com/vecbricks/varka/actions/runs/44806818476, commit e9d2e0aaf53
-             (refs/pull/1576/head, merged), AMD EPYC 7763, extra-java-options=<none>, run at 2026-11-20T21:22:59Z, by
-             dev/varka_bench_sections.py splice; every other section is the runs above
