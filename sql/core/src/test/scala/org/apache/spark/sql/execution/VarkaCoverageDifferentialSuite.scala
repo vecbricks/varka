@@ -650,7 +650,7 @@ private object VarkaCoverageDifferentialSuite {
   }
 
   /**
-   * The table's fifteen DECIMAL columns, each `<expression> AS <name>`, over `l`, `l2` and the
+   * The table's twenty-one DECIMAL columns, each `<expression> AS <name>`, over `l`, `l2` and the
    * unscaled value `d9s4` is built from, which each fixture gives: the differential suite's
    * reads its row id, the Spark-level fuzzer's cannot (VARKA-352 part 352d). `wideDecimals`
    * gives `d38` and `d38b` the edges fixture's wide form (VARKA-719) in place of the pair.
@@ -675,7 +675,19 @@ private object VarkaCoverageDifferentialSuite {
     // DECIMAL(38, 15), and a second DECIMAL(38, 10) for a one-scale sum.
     s"${decimalColumn("l", 19, 8)} AS d19s8",
     s"${decimalColumn("l2", 19, 8)} AS d19s8b",
-    s"${pairColumn("l2", "l", 8, 27, 38, 10)} AS d3810b")
+    s"${pairColumn("l2", "l", 8, 27, 38, 10)} AS d3810b",
+    // Part 363b2's 256-bit cut product: two DECIMAL(38, 10)s (a live check), two DECIMAL(20, 10)s
+    // (a dead one) and two DECIMAL(38, 38)s (the 39-digit cut). The 38, 38 pair is the bigint's
+    // digits and nineteen zeros scaled by 10^-38 through a string, so its unscaled value has
+    // thirty-eight digits and its value is below one; a direct integral cast would need 39 digits
+    // at +-1 and overflow ANSI.
+    s"${pairColumn("l", "l2", 8, 27, 38, 10)} AS d38s10",
+    s"${pairColumn("l2", "l", 8, 27, 38, 10)} AS d38s10b",
+    s"${pairColumn("l", "l2", 1, 20, 20, 10)} AS d20s10",
+    s"${pairColumn("l2", "l", 1, 20, 20, 10)} AS d20s10b",
+    "CAST(CONCAT(CAST(l AS STRING), '0000000000000000000', 'e-38') AS DECIMAL(38, 38)) AS d38s38",
+    "CAST(CONCAT(CAST(l2 AS STRING), '0000000000000000000', 'e-38') AS DECIMAL(38, 38)) "
+      + "AS d38s38b")
 
   /**
    * A fixture's view over `values`, rows of the sixteen source columns in parentheses, each

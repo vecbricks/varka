@@ -1865,7 +1865,7 @@ public sealed interface VarkaVectorIR
       int words, int word, boolean rightLong, Sign sign, int hash) implements VarkaVectorIR {
 
     /** How a pair's two words read as a value: signed, the default, or as a magnitude. */
-    enum Sign { TWOS, UNSIGNED }
+    public enum Sign { TWOS, UNSIGNED }
 
     public PairMul {
       for (VarkaVectorIR w : new VarkaVectorIR[] {xLo, xHi, yLo, yHi}) {
