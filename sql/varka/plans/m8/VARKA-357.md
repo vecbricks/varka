@@ -1085,7 +1085,7 @@ which fuses.
 | 357b4 | `vfdlibm`, `port-tanh`, `main` | **Merged** as vecbricks/vfdlibm#195 (28 November 2026): `Tanh` from `s_tanh.c`, its tests, four faults, benchmark, L23, the reference file | about 950 | nothing | Sonnet-class |
 | release | `vfdlibm` | 0.3.2 with `tanh`, to Maven Central | none | 357b4, merged | the owner |
 | 357b5 | Varka, `varka-357b5-tanh`, master after 357b2 and 357b3 | the oracle to 0.3.2, `VarkaMathPort.tanh`, `mathPortTanh`, the probe's `tanh`. *Merged as #1914 (`dd2f368cef7`).* | about 270 | 357b2, 357b3, the release (its one direct wait on `vfdlibm`) | Sonnet-class |
-| 357b6 | Varka, `varka-357b6-defaults`, master after 357b2, 357b3 and 715b | the EPYC runs for `sinh` and `cosh`, scored by 12.6 from the stack sweep's medians, and their defaults. *Not on master (checked 5 December 2026).* | about 80 | 357b2, 357b3, 715b (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
+| 357b6 | Varka, `varka-357b6-runs`, master after 357b2, 357b3 and 715b | the EPYC runs for `sinh` and `cosh`, scored by 12.6 from the stack sweep's medians, and their defaults. *Built on `varka-357b6-runs` (9 December 2026), PR #2053.* | about 80 | 357b2, 357b3, 715b (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
 | 357b7 | Varka, `varka-357b7-tanh-default`, master after 357b5 and 357b6 | the same for `tanh`, on the Arm runner. *Not on master (checked 5 December 2026).* | about 50 | 357b5, 357b6 | the lead dispatches; Sonnet-class |
 
 The counts are what `dev/varka_msg_check.py size` counts (hand-written source, text and data;
@@ -1571,10 +1571,10 @@ predictions in 12.9 as "registered", then:
    and `-runner-epyc7763-2-results.txt` (the re-run), `-runner-epyc7763-128bit-results.txt`, and
    for 357b7 `-runner-arm-128bit-results.txt` and `-runner-arm-128bit-2-results.txt`, each with
    its provenance file. Read every provenance's `cpu:` line before committing.
-3. Apply 12.6's rule to each function, computing from the files (for `sinh` and `cosh`, from the
-   medians of 715b's two 256-bit sweep files, as 12.6's amendment of 29 November 2026 reads it,
-   with the probe's own verdict beside), and write the verdict and its
-   numbers in 12.9. Score 12.6's predictions.
+3. Apply the rule of section 12.6 to each function, computing from the files (for `sinh` and
+   `cosh`, from the medians of 715b's two 256-bit sweep files, as section 12.6's amendment of
+   29 November 2026 reads it, with the probe's own verdict beside), and write the verdict and
+   its numbers in 12.9. Score section 12.6's predictions.
 4. **A flag the rule turns on** (`ADDING_AN_OPTION.md`, "The default changes kernels"): its
    `DEFAULTS` argument and `TABLE` default to `true`; its tag to `new FlagTag("callSinh", false)`
    (and `callCosh`, `callTanh`), so the default renders empty; `VarkaEmitOptionSuite`'s lines to
@@ -1632,6 +1632,40 @@ disagree, the sweep's decides (the owner's answer to
 3. `tanh` on the Neoverse N2: the port within 1.3x of the call, so it stays off (two lanes a
    vector).
 4. No committed shape's bytes move in 357b1 to 357b5 (each part's regeneration scores it).
+
+**Verdict of 357b6** (9 December 2026). Read from the medians of the two 256-bit
+`VarkaStackSweepBenchmark` files (part 715b, runs 46606921114 and 46606933292), in ns/row:
+
+- `sinh`, run 1: call/port 35.333/14.262 = 2.477 on `ordinary`, 41.304/14.563 = 2.836 on
+  `one row in 64 special`, port/call 20.197/8.622 = 2.342 on `every row special`.
+- `sinh`, run 2: 35.210/14.275 = 2.467, 40.344/14.553 = 2.772, 20.194/8.590 = 2.351.
+- `cosh`, run 1: 26.204/14.146 = 1.852, 26.571/14.481 = 1.835, 21.041/8.788 = 2.394.
+- `cosh`, run 2: 26.123/14.151 = 1.846, 26.609/14.425 = 1.845, 21.005/9.586 = 2.191.
+
+Both functions clear the first two conditions in both runs and fail the third: with every row
+special the port costs 2.19 to 2.39 times the call, over the rule's 1.3, so the rule keeps the
+call for both. `mathPortSinh` and `mathPortCosh` stay off; no default moves. The sweep exposed
+the per-lane calls at some depths but no port: `cosh`'s call has 8 slow depths of 1,024 on
+`ordinary` at 1.40-1.41 in both runs, and both calls have 8 to 11 on `every row special`, up to
+1.85; the medians are unmoved, so the rule reads them as clear.
+
+**The probe's verdict beside it.** `VarkaHyperbolicPortBenchmark` measured best times per row at
+256 bits in runs 48396117160 and 48396130094 (in ms over 4,194,304 rows, the per-lane call
+against the port):
+
+- `sinh`: run 1 call/port 160/147 = 1.088 on `ordinary`, 175/149 = 1.174 on `one row in 64
+  special`, port/call 204/36 = 5.667 on `every row special`; run 2 161/147 = 1.095, 174/149 =
+  1.168 and 204/36 = 5.667.
+- `cosh`: run 1 116/168 = 0.690, 116/167 = 0.695 and 218/38 = 5.737; run 2 112/170 = 0.659,
+  112/169 = 0.663 and 220/37 = 5.946.
+
+The probe keeps both off as well, but it reads the ordinary and sparse classes as a tie or a
+call win where the sweep reads a port win of 2.48 and 1.85, and its port allocates 1835008 B
+a pass where its call allocates 640 B or 0; the sweep's medians decide, and both rules reach
+the same verdict. At 128 bits in run 48396146293 the port allocates 55967744 B a pass for
+`sinh` and 71172096 B for `cosh` against the call's 640 B and 0, and its best time is 21.6 to
+48.2 times the call's for `sinh` and 42.7 to 121.5 times for `cosh`; that width decides
+nothing.
 
 ### 12.7 Tests and proofs
 
@@ -1777,3 +1811,23 @@ otherwise than its sheet.
   x86 keeps the call, and under those options the call declines for want of a baked lane count
   (`NO_BAKED_LANES_FOR_A_CALL`), which `assertCall` allows; the test now checks the call case
   through `assertCall`. The compiler is unchanged.
+- 357b6 (9 December 2026, built on `varka-357b6-runs`, PR #2053): the three EPYC 7763 probe
+  runs committed (`48396117160` and `48396130094` at 256 bits, `48396146293` at 128); the first
+  attempts of the two 256-bit runs and one of their retries drew an AMD EPYC 9V45 and failed at
+  the CPU probe, so the failed jobs were rerun until every committed file measured on the 7763.
+  The verdict in 12.6: from the 715b sweep's two 256-bit medians both flags stay off, since on
+  `every row special` the port costs 2.342/2.351 times the call for `sinh` and 2.394/2.191 for
+  `cosh`, over 1.3, while the ordinary and one-in-64 conditions hold in both runs. The probe's
+  own best times keep both off too, though on `ordinary` they read a tie for `sinh` and a call
+  win for `cosh` where the sweep reads a port win; the sweep decides, and both reach the same
+  verdict. Prediction 1 names the probe's best times; on that reading it is wrong, since the
+  ordinary port leads by only 1.088 for `sinh` and is behind at 0.690 for `cosh`. On the
+  amended rule's sweep medians its ordinary claim holds (the port ahead by 2.48 and 1.85), but
+  its conclusion that the rule turns both on is still wrong: the every-row-special condition
+  fails. Prediction 2 is right (at 128 bits the port allocates 55967744 B for `sinh` and
+  71172096 B for `cosh` a pass against the call's 640 B and 0, and is 21.6 to 121.5 times
+  slower); prediction 4 was each earlier part's to score. 715b's prediction 5, which
+  `VARKA-715.md` 3.3 assigns to this part, holds: both functions give the same verdict from the
+  sweep's medians as from the probe's best times. Otherwise than its sheet: the branch name
+  (`varka-357b6-runs`) and the two 256-bit runs dispatched together rather than one after the
+  other. No default moved, so no generated file changes; `tanh`'s default is 357b7's.
