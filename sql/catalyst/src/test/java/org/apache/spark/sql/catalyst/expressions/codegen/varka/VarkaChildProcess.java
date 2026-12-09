@@ -21,6 +21,7 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -98,6 +99,43 @@ public final class VarkaChildProcess {
    */
   public static long budgetSeconds(long capMinutes, int childrenPerTest) {
     return Math.max(1L, (capMinutes * 60 - MARGIN_SECONDS) / childrenPerTest);
+  }
+
+  /**
+   * The Vector API width flags to start a probe JVM with for a kernel emitted at {@code lanes}
+   * int lanes: this JVM's {@code -XX:MaxVectorSize}, {@code -XX:UseAVX} and {@code -XX:UseSVE}
+   * flags, with {@code -XX:MaxVectorSize} replaced by {@code 4 * lanes} - the int species' bytes -
+   * when {@code lanes} is not 0. A lane count of 0 asks for the JVM's own species, so the flags
+   * are this JVM's unchanged.
+   *
+   * <p>A host that cannot make {@code 4 * lanes} bytes falls back to its widest, so a probe's
+   * preferred species can still be narrower than the lane count asked for; the probe's support
+   * line reports the preferred lanes it actually has.
+   */
+  public static List<String> vectorFlags(int lanes) {
+    return vectorFlags(ManagementFactory.getRuntimeMXBean().getInputArguments(), lanes);
+  }
+
+  /**
+   * {@link #vectorFlags(int)}'s rewrite of {@code arguments}: the width and instruction-set flags
+   * among them, with any {@code -XX:MaxVectorSize} replaced in place when {@code lanes} is not 0,
+   * so two width flags never reach one JVM where the later would silently win.
+   */
+  public static List<String> vectorFlags(List<String> arguments, int lanes) {
+    var flags = new ArrayList<String>();
+    boolean widthGiven = false;
+    for (var argument : arguments) {
+      if (argument.startsWith("-XX:MaxVectorSize=")) {
+        widthGiven = true;
+        flags.add(lanes == 0 ? argument : "-XX:MaxVectorSize=" + 4 * lanes);
+      } else if (argument.startsWith("-XX:UseAVX=") || argument.startsWith("-XX:UseSVE=")) {
+        flags.add(argument);
+      }
+    }
+    if (lanes != 0 && !widthGiven) {
+      flags.add("-XX:MaxVectorSize=" + 4 * lanes);
+    }
+    return flags;
   }
 
   /**

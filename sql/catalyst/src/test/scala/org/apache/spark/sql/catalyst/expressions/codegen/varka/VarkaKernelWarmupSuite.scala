@@ -24,8 +24,6 @@ import javax.management.ObjectName
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
 
-import jdk.incubator.vector.IntVector
-
 import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmth.State
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelWarmupProbe._
@@ -44,9 +42,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.C2Cod
  * operation and never earns it. The rest of the suite runs in the shared JVM, since nothing it
  * asserts depends on what the JIT made of a kernel.
  *
- * A probe's JVM gets this JVM's matrix configuration, so the option matrix warms each
- * configuration's kernel, and this JVM's `-XX:MaxVectorSize`, `-XX:UseAVX` and `-XX:UseSVE`, so
- * a run at a narrower vector reaches it and the species this JVM checks is the probe's. It does
+ * A probe's JVM gets this JVM's matrix configuration and its width flags rewritten for the
+ * configuration's int lane count ([[VarkaChildProcess.vectorFlags]]), so the probe's preferred
+ * species is the kernel's; its support line reports the lanes this host could make, and a test
+ * cancels only where the host could not make the configuration's lane count. It does
  * not get the memory sanitizer: the probe measures what C2 made of a kernel, and a sanitized call
  * deoptimises warm code compiled outside the sanitizer's window (`VARKA-400.md` 2). Nor does it
  * get `-XX:ActiveProcessorCount`, so its compiler threads follow the machine's processors.
@@ -90,25 +89,49 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private def childBudgetSeconds: Long = VarkaChildProcess.budgetSeconds(watchdogMinutes, 1)
 
+  /** Thrown from the probe's reader to stop a probe whose host cannot make the lanes. */
+  private final class HostCannotMakeLanes extends RuntimeException
+
+  /** The preferred int lanes a probe support line reports, or None for another line. */
+  private def preferredLanes(line: String): Option[Int] =
+    if (!line.startsWith(SUPPORT_PREFIX)) None
+    else fields(line).get("preferredLanes").map(_.toInt)
+
   private def warmUpInFork(claimed: Nulls, wide: Boolean = false,
       others: Boolean = false): Forked = {
-    val vectorFlags = ManagementFactory.getRuntimeMXBean.getInputArguments.asScala.toSeq
-      .filter(a => Seq("-XX:MaxVectorSize=", "-XX:UseAVX=", "-XX:UseSVE=").exists(a.startsWith))
+    val lanes = VarkaMatrix.base.lanesOverride()
+    val vectorFlags = VarkaChildProcess.vectorFlags(lanes)
     val config = VarkaMatrix.config
     val matrixConfig = if (config.isEmpty) Nil else Seq(s"-D${VarkaMatrix.PROPERTY}=$config")
     val command = VarkaChildProcess.javaCommand(
-      (Seq("-Xmx1g", "-Dvarka.warmup.deadlineSeconds=120") ++ vectorFlags ++ matrixConfig).asJava,
+      (Seq("-Xmx1g", "-Dvarka.warmup.deadlineSeconds=120") ++ vectorFlags.asScala ++
+        matrixConfig).asJava,
       classOf[VarkaKernelWarmupProbe].getName,
       (Seq(claimed.word) ++ (if (wide) Seq("wide") else Nil) ++
         (if (others) Seq("others") else Nil)).asJava)
     val what = s"$suiteName's warm-up probe of a batch with $claimed" +
       (if (wide) ", wide" else "") + (if (others) ", after other kernels" else "")
+    val stop = new HostCannotMakeLanes
     val lines = mutable.ArrayBuffer.empty[String]
-    val child =
-      VarkaChildProcess.run(what, new ProcessBuilder(command), childBudgetSeconds, lines += _)
-    child.requireSuccess(true)
-    val tail = child.lastLines()
-    assert(marked(lines.toSeq, DONE_PREFIX) == Seq("status=0"), tail)
+    // A probe that cannot make the lanes never earns its verdict: stop it at its support line
+    // instead of waiting out a warm-up whose outcome the test cancels on.
+    val child = try {
+      Some(VarkaChildProcess.run(what, new ProcessBuilder(command), childBudgetSeconds, line => {
+        lines += line
+        preferredLanes(line).foreach { preferred =>
+          if (lanes != 0 && preferred != lanes) {
+            throw stop
+          }
+        }
+      }))
+    } catch {
+      case e if e eq stop => None
+    }
+    val tail = child.map(_.lastLines()).getOrElse(lines.mkString("\n"))
+    child.foreach(_.requireSuccess(true))
+    if (child.nonEmpty) {
+      assert(marked(lines.toSeq, DONE_PREFIX) == Seq("status=0"), tail)
+    }
     val support = marked(lines.toSeq, SUPPORT_PREFIX)
     assert(support.size == 1, tail)
     Forked(fields(support.head), marked(lines.toSeq, OUTCOME_PREFIX).headOption.map(fields)
@@ -123,17 +146,21 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
   }
 
   /**
-   * Cancels a forked compile test under a lane count that is not this JVM's preferred int
-   * species, which the probe's JVM shares: the template warm-up compiles the Vector API's shared
-   * templates for the preferred species, so a kernel of a second one boxes its every operation and
-   * never earns the verdict (`vector-api-and-width.md`, "two species in one JVM is a box per
-   * iteration").
+   * Cancels a forked compile test when the probe could not make the configuration's int lane
+   * count. [[VarkaChildProcess.vectorFlags]] starts the probe at `4 * lanes` bytes, but a host
+   * narrower than that falls back to its widest, and the kernel is then a second species beside
+   * the probe's preferred one: the template warm-up compiles the Vector API's shared templates
+   * for the preferred species, so the kernel boxes its every operation and never earns the
+   * verdict (`vector-api-and-width.md`, "two species in one JVM is a box per iteration").
    */
-  private def assumeOneSpecies(): Unit = {
+  private def assumeOneSpecies(support: Map[String, String]): Unit = {
     val lanes = VarkaMatrix.base.lanesOverride()
-    val preferred = IntVector.SPECIES_PREFERRED.length()
-    assume(lanes == 0 || lanes == preferred,
-      s"a kernel at $lanes int lanes is a second species beside this JVM's preferred $preferred")
+    if (lanes != 0) {
+      val preferred = support("preferredLanes").toInt
+      assume(preferred == lanes,
+        s"this host cannot make $lanes int lanes (preferred $preferred at " +
+          s"MaxVectorSize=${4 * lanes})")
+    }
   }
 
   test("the copy repeats a short batch's rows and validity bits, bit offsets included") {
@@ -158,10 +185,23 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
     }
   }
 
+  test("a probe's width flag replaces this JVM's and keeps its instruction set") {
+    // Two width flags reaching one JVM would let the later one win silently, so a lane count
+    // rewrites the flag a runner passes rather than adding a second one.
+    val replaced = VarkaChildProcess.vectorFlags(
+      Seq("-XX:MaxVectorSize=32", "-XX:UseAVX=2", "-Xmx1g").asJava, 4)
+    assert(replaced.asScala.toSeq === Seq("-XX:MaxVectorSize=16", "-XX:UseAVX=2"))
+    val added = VarkaChildProcess.vectorFlags(Seq("-XX:UseAVX=2").asJava, 16)
+    assert(added.asScala.toSeq === Seq("-XX:UseAVX=2", "-XX:MaxVectorSize=64"))
+    val own = VarkaChildProcess.vectorFlags(
+      Seq("-XX:MaxVectorSize=32", "-XX:UseAVX=2").asJava, 0)
+    assert(own.asScala.toSeq === Seq("-XX:MaxVectorSize=32", "-XX:UseAVX=2"))
+  }
+
   test("a warm-up runs a new kernel until it no longer allocates, and says it is compiled",
       C2Code) {
-    assumeOneSpecies()
     val run = warmUpInFork(Nulls.SOME_NULLS)
+    assumeOneSpecies(run.support)
     assume(run.support("sampler") == "true", "thread allocation accounting unavailable")
     val o = run.outcome
     assert(o("queued") == "true", "the warm-up was not queued")
@@ -183,8 +223,8 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
     // C2's cutoff and was released at the deadline on every machine (`VARKA-389.md` 8.4a). The
     // probe's wide shape is the benchmark's at sixteen entries, four groups of four outputs; the
     // JVM is the probe's own, so no earlier suite can have warmed the templates first.
-    assumeOneSpecies()
     val run = warmUpInFork(Nulls.SOME_NULLS, wide = true)
+    assumeOneSpecies(run.support)
     assume(run.support("sampler") == "true", "thread allocation accounting unavailable")
     assume(run.support("canWarm") == "true", "this JVM cannot warm kernels")
     val o = run.outcome
@@ -203,8 +243,8 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
     // row 405).
     test(s"after a warm-up claimed by a batch with $claimed, both drivers run without boxing " +
         "through the entry the evaluator calls", C2Code) {
-      assumeOneSpecies()
       val run = warmUpInFork(claimed)
+      assumeOneSpecies(run.support)
       assume(run.support("sampler") == "true", "thread allocation accounting unavailable")
       assume(run.support("canWarm") == "true", "this JVM cannot warm kernels")
       val o = run.outcome
@@ -237,8 +277,8 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
     // first kernel can fall back on its own `run` chain. That chain has C2 code by then
     // (VARKA-405.md 2), and this holds it there: the limits are the ones of the test above, read
     // after three more shapes have warmed.
-    assumeOneSpecies()
     val run = warmUpInFork(Nulls.SOME_NULLS, others = true)
+    assumeOneSpecies(run.support)
     assume(run.support("sampler") == "true", "thread allocation accounting unavailable")
     assume(run.support("canWarm") == "true", "this JVM cannot warm kernels")
     val o = run.outcome
