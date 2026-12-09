@@ -1482,8 +1482,9 @@ public final class VarkaMathPort {
    * Whether {@code options} bake the 64-bit lane count that {@link MathFinish} unrolls its calls
    * over ({@link Lane#emitLanes}): false where {@code validityByWidth} is off, or where the
    * pinned count names no species or validity pair at the long lane, such as a
-   * {@code lanesOverride} of 1 or 16. The pow gate declines the whole shape where this is false,
-   * since the call it would keep cannot be emitted either ({@code VARKA-358.md} 12.3.5).
+   * {@code lanesOverride} of 1 or 16. The pow gate asks the double lane's count
+   * ({@link #bakesCallLanes}) and declines the whole shape where it is 0, since the call it
+   * would keep cannot be emitted either ({@code VARKA-358.md} 12.3.5).
    */
   public static boolean bakesLongLanes(VarkaEmitOptions options) {
     return Lane.emitLanes(options, Lane.LONG) != 0;
