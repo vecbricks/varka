@@ -179,9 +179,10 @@ public record VarkaSessionEmit(
 
   /**
    * The session's settings, read from {@code conf}: the one place they are bound. The long
-   * vector's width is the one the driver's kernels are emitted for: the lane count the test
-   * hook's options pin where a suite or the option matrix pins one, so that a suite pinned at
-   * two lanes plans as a 128-bit host does, and the host's otherwise.
+   * vector's width is the one the driver's kernels are emitted for: an explicit
+   * {@code chainCapLongBits} in the test hook's options, else the lane count they pin where a
+   * suite or the option matrix pins one, so that a suite pinned at two lanes plans as a 128-bit
+   * host does, and the host's otherwise.
    */
   public static VarkaSessionEmit of(SQLConf conf) {
     VarkaHostIsa.Reading planted = hostForTesting;
@@ -294,13 +295,15 @@ public record VarkaSessionEmit(
   }
 
   /**
-   * {@code base} with the session's settings laid over it, or {@code base} when none is set. An
+   * {@code base} with the session's settings laid over it, or {@code base} when none is set or
+   * the carried width is overridden by an explicit {@code chainCapLongBits} in {@code base}. An
    * explicit {@code chainCapLongBits} in {@code base} wins over the session's {@link #longBits}:
    * the carried width fills only that option's auto (0) case.
    */
   public VarkaEmitOptions apply(VarkaEmitOptions base) {
     if (useAVX == VarkaEmitOptions.USE_AVX_UNKNOWN && exactRefusalStatus == null
-        && mathUlpContract == null && longBits == 0) {
+        && mathUlpContract == null
+        && (longBits == 0 || base.chainCapLongBits() != 0)) {
       return base;
     }
     var options = base.toBuilder();

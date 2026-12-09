@@ -580,7 +580,8 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        {@code maxChainDepth} of a long-lane tree is resolved for
  *        ({@link VarkaEmitBudget#longVectorBits}), or 0, the default, for the width this compile
  *        emits at. A session names the driver's width here (sql/core's {@code VarkaSessionEmit},
- *        VARKA-697), so that the plan's compile and an executor's admit the same trees. It
+ *        VARKA-697), so that the plan's compile and an executor's admit the same trees; the
+ *        session fills only the auto (0) case, so an explicit value on either side decides. It
  *        changes which trees are admitted and no byte of one that is.
  * @param decimalLoad how a {@code DecimalColumn} takes its rows' low words out of a lane group's
  *        two vectors of sixteen-byte slots (VARKA-347 2.2): see {@link DecimalLoad}. A 128-bit
@@ -1652,9 +1653,9 @@ public record VarkaEmitOptions(
    * ({@code VarkaSessionEmit.longBits}): an explicit {@link #chainCapLongBits} where this option
    * sets one - any nonzero value, since 0, the option's default, is its auto value, "the width
    * this compile emits at" - otherwise the width a lane count pinned by {@link #lanesOverride}
-   * bakes ({@link Lane#emitLanes}), or 0 where neither names one. An explicit setting wins over
-   * the width a session carries: {@code VarkaSessionEmit.apply} lays its width over the base
-   * options only where the base leaves this option at 0.
+   * bakes ({@link Lane#emitLanes}), or 0 where neither names one or the pinned one is not baked.
+   * An explicit setting wins over the width a session carries: {@code VarkaSessionEmit.apply}
+   * lays its width over the base options only where the base leaves this option at 0.
    */
   public int pinnedLongBits() {
     if (chainCapLongBits != 0) {

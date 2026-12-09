@@ -276,8 +276,8 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     // the two-lane refusal is the host's answer (VARKA-503); everything else is unset.
     conf.setConf(SQLConf.VARKA_EMIT_USE_AVX, VarkaEmitOptions.USE_AVX_UNKNOWN)
     val host = VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host())
-    // The long vector's width is the driver's own fact, not a setting (VARKA-697): the lane
-    // count the suite's options pin where they pin one, the host's otherwise.
+    // The long vector's width is the driver's own fact, not a setting (VARKA-697): the suite's
+    // explicit chainCapLongBits, else the lane count its options pin, the host's otherwise.
     val pinned = VarkaColumnarToRowExec.currentEmitOptions.pinnedLongBits()
     val bits = if (pinned != 0) pinned else VarkaHostIsa.host().longBits()
     assert(VarkaSessionEmit.of(conf) === new VarkaSessionEmit(
@@ -502,10 +502,24 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     VarkaSessionEmit.setHostForTesting(
       new VarkaHostIsa.Reading("amd64", "avx, avx2, fma", null, 256))
     try {
-      VarkaColumnarToRowExec.setEmitOptionsForTesting(base.withChainCapLongBits(128))
-      val plan = VarkaColumnarToRowExec.emitOptions(VarkaSessionEmit.of(conf))
-      assert(plan.chainCapLongBits === 128,
+      val explicit = base.withChainCapLongBits(128)
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(explicit)
+      // A session bound to a 256-bit host carries 256 whatever the base names; with a level set
+      // too, nothing else is unset, so only apply's guard keeps the explicit 128.
+      conf.setConf(SQLConf.VARKA_EMIT_USE_AVX, 2)
+      val bound = VarkaSessionEmit.of(conf,
+        new VarkaHostIsa.Reading("amd64", "avx, avx2, fma", null, 256))
+      assert(bound.longBits === 256)
+      val boundOptions = VarkaColumnarToRowExec.emitOptions(bound)
+      assert(boundOptions.useAVX === 2)
+      assert(boundOptions.chainCapLongBits === 128,
         "the session's 256-bit carried width overwrote the explicit 128-bit cap")
+      // The planner's binding carries the explicit cap in place of the host's width.
+      conf.setConf(SQLConf.VARKA_EMIT_USE_AVX, VarkaEmitOptions.USE_AVX_UNKNOWN)
+      val planned = VarkaSessionEmit.of(conf)
+      assert(planned.longBits === 128)
+      val plan = VarkaColumnarToRowExec.emitOptions(planned)
+      assert(plan.chainCapLongBits === 128)
       assert(!fuses(plan), "a 24-level BIGINT chain fused under the explicit 128-bit cap")
     } finally {
       VarkaColumnarToRowExec.setEmitOptionsForTesting(hook)
