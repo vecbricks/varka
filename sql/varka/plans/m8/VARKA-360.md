@@ -459,7 +459,8 @@ then at one row in ten null:
 No lowering of this row is built, so both arms run the row path and tie: 0.96x to 1.05x by best
 time at 256 bits and 0.98x to 1.08x at 128 bits. None of section 4's predictions is scored, since
 each is about the spike or the build. The baseline is in place before the kernel; everything of the
-build is left.
+build is left. The numbers above are the pre-build reading, kept as the record of what the kernels
+replaced; 10.12 is the measurement of the built shapes.
 
 ### 10.1 Step 2: the spike's laptop reading (10 November 2026)
 
@@ -969,6 +970,66 @@ Failed 0`, `decimal128.smt2` holds under Z3 (244 checks, 2.20 s) and cvc5 (244, 
   2`, `sql/testOnly`'s `675` tests with 0 failures, the AVX2 `VarkaDecimalPairSuite` `Total 40,
   Failed 0`, `decimal128.smt2` holds under both solvers, and `dev/varka_census.py --check` exits
   0.
+
+### 10.12 The measurement (9 December 2026)
+
+Part 360d, the row's last, adds no code. The class was measured on an AMD EPYC 7763 at 256
+bits (run 48294667462, master `3c4123e3f87`) and at 128 bits (run 48303817810 on
+`MaxGekk/spark` at branch `varka-362b2-column-sum`, commit `555fd0725b7`, tree `d328da2c9b`),
+each by its provenance and by the job's probe, with `jdk=25 scala=2.13 num-splits=1
+extra-java-options=<none>` and `extra-java-options=-XX:MaxVectorSize=16`. The 128-bit run on
+the fork is the fallback of the build sheet's dispatch rule: every vecbricks 128-bit dispatch
+drew another CPU and failed the job's probe (runs 48294682512, 48303806641, 48305184084 and
+48306306044), and each is left out. The two runner files carry the fourteen sections 11.6
+lists spliced from those runs, every other section left as committed (VARKA-256), so a row 361, 362
+or 363 section keeps the number its own part measured. The laptop reading is
+`results/VARKA-360-baseline-laptop.txt`: one run of the whole class at its default width,
+C2's 512-bit vectors on a 256-bit datapath, on a busy machine (load 8.25 at the start, canary
+OFF), so a ratio under 1.3x there is a tie that reading cannot score.
+
+Best time (ms), Spark's row path / varka on, at both densities; from
+`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-results.txt` and its `-128bit-`
+companion:
+
+| section | 256 bits, no nulls | 256 bits, one in ten null | 128 bits, no nulls | 128 bits, one in ten null |
+|---|---|---|---|---|
+| `x20 + y20` as a value | 1057 / 24 (44.0x) | 954 / 30 (31.8x) | 1050 / 1059 (1.0x) | 943 / 948 (1.0x) |
+| `x20 - y20s4` as a value | 1114 / 27 (41.3x) | 990 / 31 (31.9x) | 1112 / 1117 (1.0x) | 990 / 972 (1.0x) |
+| `x38s2 + y38s2` as a value (class K) | 1062 / 26 (40.8x) | 943 / 36 (26.2x) | 1042 / 1052 (1.0x) | 936 / 936 (1.0x) |
+| `l + x9` as a value | 332 / 23 (14.4x) | 293 / 29 (10.1x) | 305 / 302 (1.0x) | 274 / 278 (1.0x) |
+| `l + x18` as a value | 335 / 23 (14.6x) | 304 / 28 (10.9x) | 317 / 315 (1.0x) | 288 / 288 (1.0x) |
+| `x20 + y20 < z20` as a filter | 1504 / 96 (15.7x) | 1282 / 82 (15.6x) | 1488 / 1521 (1.0x) | 1265 / 1277 (1.0x) |
+| `CAST(x18s4 AS DECIMAL(38, 10))` | 322 / 26 (12.4x) | 304 / 27 (11.3x) | 330 / 326 (1.0x) | 310 / 312 (1.0x) |
+
+At 256 bits every section of 11.6 reads faster than the row path by 10.1x to 44.0x by best
+time (no nulls 12.4x to 44.0x, one row in ten null 10.1x to 31.9x), so the build sheet's
+1.3x check holds and the row closes. At 128 bits every cell ties, 0.98x to 1.02x, which is
+the design and not a measurement: at two long lanes on x86 these shapes decline to the row
+path (11.3 decision 4), and both arms time the same engine.
+
+On the laptop the same fourteen sections read 9.5x to 34.0x by best time (the sums, the
+filter and class K 11.2x to 34.0x, the cast 9.5x to 11.7x), every one above 1.3x; kept as
+measured and not compared across hosts.
+
+**Predictions**, section 4, scored by number:
+
+3. **The build against the baseline at 256 bits: the sums and differences 10 to 40 times
+   faster than the row path, the cast 5 to 20, class K 5 to 20.** Right in direction and
+   under-predicted at the top: every sum and difference reads 10.1x or more, with
+   `x20 + y20` at 44.0x and `x20 - y20s4` at 41.3x, both above the band's 40x, and `l + x9`
+   at one row in ten null on its floor at 10.1x; the cast reads 11.3x and 12.4x, inside its
+   band; class K reads 26.2x and 40.9x, above its band's 20x. Class K's `10^38` check is
+   inside that section; the guard has no section here (11.6's 360c2 row).
+4. **At 128 bits on x86 a class U projection with `BITS` beats the row path by 3 to 10
+   times.** Not built: every such shape declines at two lanes (rows 597 and 698), and the
+   128-bit file reads 0.98x to 1.02x at both densities, so there is no such projection to
+   measure.
+5. **No existing shape's bytes move; the `option_arms` digests move with `decimalCarry`.**
+   The first half holds: 360d changes no code, and sections 10.10 and 10.11 record no existing
+   shape's bytes moving, the `option_arms` digests only. The second half is not built: `decimalCarry`
+   does not exist, since 360s printed `VERDICT: P COMPARE` (10.8) and 360e is not built.
+
+Predictions 1 and 2 were scored by 360s at 10.1 and are not re-scored here.
 
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 

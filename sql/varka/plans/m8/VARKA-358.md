@@ -1192,7 +1192,7 @@ exact nodes for `y == 2`, `0.5` and `+-1` belong to the opt-in ULP mode, not to 
 | 358f2b | Varka, `varka-358f2b-cap-tests`, master after 358f2 | the four cap and depth tests of `VarkaPowPortSuite`: height, the stop at 128, the op cap without a byte budget, the reference evaluator. *Not on master (checked 5 December 2026).* | about 130 | 358f2 | Sonnet-class |
 | 358f3 | Varka, `varka-358f3-flag`, master after 358f2 and 357b2 | `mathPortPow`, the gate, `portOrCall2`, the literal rule, the suites, the allocation windows. *Not on master (checked 5 December 2026).* | about 430 | 358f2, 357b2 | Sonnet-class |
 | 358f4 | Varka, `varka-358f4-probe`, master after 358f2 | `VarkaPowPortBenchmark`, the probe, with a dry run. *Merged as #1935 (`aed099ec921`).* | about 620 | 358f2 (beside 358f3) | Sonnet-class |
-| 358f5 | Varka, `varka-358f5-default`, master after 358f3, 358f4 and 715c | the EPYC runs and two stack sweeps, the rule's verdict from the sweeps' medians, the default; a pair run if it flips. *Not on master (checked 5 December 2026).* | about 90 | 358f3, 358f4, 715c (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
+| 358f5 | Varka, `varka-358f5-default`, from master without 358f3, 715c | the probe's three EPYC 7763 runs, committed (12.9); the two stack sweeps, the rule's verdict from their medians and the default are owed, since `mathPortPow` (358f3) and the sweep's `pow` arms (715c) are not on master. *Built on `varka-358f5-default` (9 December 2026).* | about 90 | 358f3, 358f4, 715c (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
 
 The counts are what `dev/varka_msg_check.py size` counts, each the sum of its sheet's steps;
 358f0 is a `vfdlibm` change counted the same way. Every part is under 900. 358f3 and 358f4 touch
@@ -1644,12 +1644,12 @@ first, so that the runs have a number `<n>`, registers 12.6's predictions in 12.
    `sql/catalyst/benchmarks/` as `VarkaPowPortBenchmark-jdk25-runner-epyc7763-results.txt`,
    `-runner-epyc7763-2-results.txt` (the re-run) and `-runner-epyc7763-128bit-results.txt`, each
    with its provenance file; read every provenance's `cpu:` line before committing.
-3. Apply 12.6's rule, computing from the files (from the two sweep files' medians, as 12.6's
-   amendment reads it, with the probe's own verdict beside), and write the verdict and its
-   numbers in 12.9;
-   score 12.6's predictions, the allocation readings beside them: the call arms' bytes a row are
-   the "before" of `results/VARKA-358-pow-allocation.txt` measured on the runner, and the port's
-   the "after".
+3. Apply section 12.6's rule, computing from the files (from the two sweep files' medians, as
+   section 12.6's amendment reads it, with the probe's own verdict beside), and write the verdict
+   and its numbers in section 12.9;
+   score section 12.6's predictions, the allocation readings beside them: the call arms' bytes a
+   row are the "before" of `results/VARKA-358-pow-allocation.txt` measured on the runner, and the
+   port's the "after".
 4. **If the rule turns the flag on**: as `VARKA-357.md` 12.5.7 item 4 (`DEFAULTS` and `TABLE` to
    `true`, the tag `new FlagTag("callPow", false)`, `VarkaEmitOptionSuite`'s lines and the
    configuration `mathPortPow=false`, the coverage rows' form to `exactForms(1)` with the note
@@ -1851,3 +1851,59 @@ otherwise than its sheet.
   pair had two NaN operands, so the two-NaN rule was never exercised; kind 3 now pairs a NaN
   `x` with a NaN `y` of the other sign sometimes. (5) `lanes`' messages now name the call or
   the port kernel.
+- **358f5** (9 December 2026, built on `varka-358f5-default`): the probe's three
+  `VarkaPowPortBenchmark` runs on AMD EPYC 7763s (Zulu25.38+201), committed under
+  `sql/catalyst/benchmarks/`. The first 256-bit run is 48262418606 on master `226b3a14522`; the
+  re-run is 48265578808's second attempt on master `a7d9025131c` (row 734's #2030, whose only
+  Varka change is the chain-cap resolution and whose `pinnedLongBits` is unchanged at the
+  defaults the probe emits under, so the kernel is the same); the 128-bit run is 48262444615's
+  second attempt on `226b3a14522`. Every `cpu:` line reads `AMD EPYC 7763 64-Core Processor`,
+  and the `inputs:` lines are the probe's own flags (the 128-bit one adds
+  `-XX:MaxVectorSize=16`). The first attempts of two of these runs, and every ticket dispatched
+  here that never drew a 7763, failed at "Probe the machine's CPU and vector datapath" and are
+  not committed: 48266079304 (Xeon 6975P-C), 48266103634 (Xeon Platinum 8370C), 48266116558 and
+  48262831930 (EPYC 9V74) and 48263595265 (EPYC 9V45). The fork tickets 48263496413, 48265122026,
+  48265135417 and 48265594727 also reached 7763s on a later attempt or the first, and are left
+  out because the master tickets' retries gave the files.
+
+  The tables, by `Best Time(ms)` with `Per Row(ns)` beside: on `ordinary` the per-lane call
+  reads 445 and 443 ms against the port's 84 and 84 (5.30x and 5.27x; 106.1 and 105.7 ns a row
+  against 19.9 and 19.9); on `one pair in 64 special` 442 and 442 against 85 and 84 (5.20x and
+  5.26x); on `every pair special` the port reads 288 and 287 against the call's 224 and 223, so
+  1.29x in both (1.286 and 1.287), inside the 1.3x limit; on `negative x, y = 3` 462 and 461
+  against 299 and 299 (1.54x), faster than the call by less than on `ordinary`. The allocation
+  note on `ordinary` reads 1573824 bytes a pass, 96 bytes a row, for the call arm and 0 for the
+  port (StrictMath 1572864, also 96 a row). At 128 bits the port boxes: 1566 ms against the
+  call's 431 on `ordinary` and 1852 bytes a row, so that file decides nothing, as 12.6 says.
+
+  **The default is not set and the amended rule cannot be applied.** 12.6's amendment (and
+  `VARKA-715.md` 3.3) reads its three conditions from the medians of two 256-bit
+  `VarkaStackSweepBenchmark` runs carrying 715c's `pow` arms; 715c is not on master, and neither
+  is the flag those conditions would set, 358f3's `mathPortPow`. So production keeps #1833's
+  per-lane `StrictMath.pow` call and no default exists to move. Read by 12.6's original
+  best-time rule instead, the probe turns the flag on in both 256-bit runs (the call at least
+  5.20x the port on `ordinary` and the sparse class, the port at most 1.29x the call on `every
+  pair special`); that is the probe's verdict, recorded beside, not the rule's decision, since
+  the amendment gives the sweeps the decision.
+
+  12.6's predictions, scored from the probe: 1 holds (the port's best is below half the call's
+  on `ordinary`: 84 against 445 and 84 against 443); 2 holds, narrowly (the port is 1.286x and
+  1.287x the call on `every pair special`, inside 1.3x by 0.014 and 0.013); 3 holds (the call
+  arm allocates about 96 bytes a row on `ordinary`, the port 0); 4 holds (on `negative x, y = 3`
+  the port is 1.54x the call, against 5.30x and 5.27x on `ordinary`); 6 holds (height 109 and a
+  largest emitted method of 4647 bytes, inside 3500 to 6000); 5 is owed in part, since it reads
+  358f3's regeneration and 358f3 is not on master.
+
+  **The host, and what it cannot support.** The readings are from an AMD EPYC 7763 at 256 bits:
+  four 64-bit lanes on an AVX2-only host, one that row 716 never lists among the affected (its
+  failures are the EPYC 9V74 and 9V45 at eight lanes). The tree measured is post-#1981, where
+  `VarkaMathPort.reduce` emits `k` as one `D2L` at every width, so the pre-#1981 `D2I`-into-an-
+  int-species shape is not emitted at all and this host never exercised it. The 9V74 eight-lane
+  verification row 716 names as its next step is still owed, and the verdict must claim no more
+  than this host: a default set from these runs would not rest on a host known to exercise the
+  faulty shape.
+
+  Otherwise than the sheet: 358f5 was dispatched with 358f3 and 715c missing, so 12.5.6's
+  premise ("from master after 358f3, 358f4 and 715c") did not hold; the probe runs it could make
+  were made, and the sweeps, the rule's verdict and the default are owed to the parts that bring
+  the flag and the arms.

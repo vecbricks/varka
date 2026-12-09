@@ -84,15 +84,6 @@ class VarkaCodegenGiveUpSuite extends QueryTest with VarkaSharedSessions with Va
   private def noAqe[T](body: => T): T =
     withSQLConf(SQLConf.ADAPTIVE_EXECUTION_ENABLED.key -> "false")(body)
 
-  /** `body` with `pairs` set on `session`'s own conf, restored after; for the Varka sessions. */
-  private def withSessionConf[T](session: SparkSession, pairs: (String, String)*)(body: => T): T = {
-    val before = pairs.map { case (k, _) => k -> session.conf.getOption(k) }
-    pairs.foreach { case (k, v) => session.conf.set(k, v) }
-    try body finally before.foreach { case (k, v) =>
-      v.fold(session.conf.unset(k))(session.conf.set(k, _))
-    }
-  }
-
   /**
    * The Varka projections in `df`'s executed plan: a columnar-out `VarkaProjectExec`, or the
    * `VarkaColumnarToRowExec` that carries the projection when rows are what the parent reads.

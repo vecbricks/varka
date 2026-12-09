@@ -654,7 +654,8 @@ object VarkaSparkFuzz {
   /**
    * A reproducer: what a file holds, enough to replay without the draw. `options` are the emit
    * options it was found under that differ from the run's own, as `name=value[,name=value]`
-   * (`VarkaMatrixRuns.parseOver`), which the replay applies over the options it runs with.
+   * (`VarkaMatrixRuns.parseOver`), which the replay applies over the options it runs with. `label`
+   * is the disagreement's class under the rerun (VARKA-545), absent in files written before it.
    */
   final case class Reproducer(
       status: String,
@@ -666,14 +667,15 @@ object VarkaSparkFuzz {
       fixture: String,
       pivot: Option[String] = None,
       force: Option[Int] = None,
-      options: Option[String] = None)
+      options: Option[String] = None,
+      label: Option[String] = None)
 
   def render(r: Reproducer): String =
     s"""-- VARKA-262 reproducer
        |-- status: ${r.status}
        |-- note: ${r.note}
        |-- ansi: ${r.ansi}
-       |-- kind: ${r.kind}
+       |-- kind: ${r.kind}${r.label.map(l => s"\n-- label: $l").getOrElse("")}
        |-- select: ${r.select}
        |-- where: ${r.where.getOrElse("")}${r.pivot.map(p => s"\n-- pivot: $p").getOrElse("")}${
       r.force.map(k => s"\n-- force: $k").getOrElse("")}${
@@ -701,8 +703,11 @@ object VarkaSparkFuzz {
     val options = lines.collectFirst {
       case l if l.startsWith("-- options: ") => l.substring(12).trim
     }
+    val label = lines.collectFirst {
+      case l if l.startsWith("-- label: ") => l.substring(10).trim
+    }
     Reproducer(header("status"), header("note"), header("ansi").toBoolean, header("kind"),
       header("select"), if (where.isEmpty) None else Some(where),
-      lines.slice(f + 1, q).mkString("\n"), pivot, force, options)
+      lines.slice(f + 1, q).mkString("\n"), pivot, force, options, label)
   }
 }
