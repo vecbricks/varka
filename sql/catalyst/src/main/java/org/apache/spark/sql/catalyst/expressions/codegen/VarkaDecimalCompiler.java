@@ -350,11 +350,12 @@ final class VarkaDecimalCompiler {
       Expression at = child instanceof RuntimeReplaceable r ? r.replacement() : child;
       if (at.dataType() instanceof DecimalType t && t.precision() > MAX_PRECISION) {
         // An uncapped sum, one capped with its scale kept, a widening product, a shortcut
-        // product, a checked product and a one-digit cut are a Pair's (widePair,
-        // cappedKeepingScale, wideningProduct, pairProduct, checkedProduct, cutPair), so over
-        // any only the wide form above is owed.
+        // product, a checked product, a one-digit cut and a product cut from 256 bits are a
+        // Pair's (widePair, cappedKeepingScale, wideningProduct, pairProduct, checkedProduct,
+        // cutPair, wideCutPair), so over any only the wide form above is owed.
         Optional<String> below = uncappedSum(at) || cappedKeepingScale(at) || pairWidening(at)
-            || pairShortcut(at) || pairChecked(at) || cutPair(at) ? Optional.empty()
+            || pairShortcut(at) || pairChecked(at) || cutPair(at) || wideCutPair(at)
+            ? Optional.empty()
             : at instanceof Add || at instanceof Subtract || at instanceof Multiply
             ? Optional.of(wideReason(at, t)) : wideArithmeticBelow(at);
         named |= below.isPresent();
@@ -2107,8 +2108,9 @@ final class VarkaDecimalCompiler {
    * builds only where it cannot overflow; {@code -x} and {@code abs(x)}, which Spark computes
    * exactly, reach {@link #pair} by the default arm. A capped sum with its scale kept
    * ({@link #cappedKeepingScale}) builds too, its check the pair's; its validity is not its
-   * leaves', so {@link #valid} declines the consumers that read it. Everything else declines
-   * naming its row: a product whose scale the cap cuts, or a lowering cast, can overflow.
+   * leaves', so {@link #valid} declines the consumers that read it, and so does a product cut
+   * from 256 bits with a live check ({@link #wideCutPair}). Everything else declines naming its
+   * row: a lowering cast can overflow.
    */
   private static Optional<DecimalType> wideProbe(Expression e, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
@@ -2257,7 +2259,8 @@ final class VarkaDecimalCompiler {
       // A sum, difference or product within 18 digits never overflows its type, so in every mode
       // it is null exactly where an operand is (VARKA-349), and nor does a sum or difference
       // within 38 digits (widePair); one capped at 38 can, and declines below, and so can a
-      // product checked against 38 digits (checkedProduct).
+      // product checked against 38 digits (checkedProduct) and a product cut from 256 bits with
+      // a live check (wideCutProduct).
       case RuntimeReplaceable r -> valid(r.replacement(), inputs, literals, sink);
       case Expression a when cappedKeepingScale(a) -> sink.decline("the validity of a decimal "
           + "sum Spark caps at 38 digits: its overflow nulls or fails rows its operands do "
@@ -2265,6 +2268,12 @@ final class VarkaDecimalCompiler {
       case Expression a when pairChecked(a) -> sink.decline("the validity of a decimal product "
           + "checked against 38 digits: its overflow nulls or fails rows its operands do not, "
           + "so its null test, coalesce or pick is left to the row engine (VARKA-362)", a);
+      case Multiply m when wideCutPair(m) && Cut.ofProduct(
+          (DecimalType) m.left().dataType(), (DecimalType) m.right().dataType(),
+          (DecimalType) m.dataType()).map(Cut::checked).orElse(false) ->
+          sink.decline("the validity of a decimal product cut from 256 bits with a live check: "
+              + "its overflow nulls or fails rows its operands do not, so its null test, "
+              + "coalesce or pick is left to the row engine (VARKA-363)", m);
       case Add a -> allValid(List.of(a.left(), a.right()), inputs, literals, sink);
       case Subtract a -> allValid(List.of(a.left(), a.right()), inputs, literals, sink);
       case Multiply m -> allValid(List.of(m.left(), m.right()), inputs, literals, sink);

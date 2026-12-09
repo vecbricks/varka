@@ -1165,7 +1165,10 @@ the 128-bit cap of 16, so the four rows are declared on `isa=w128` and `isa=arm`
 classes under the default setting (2 N, 2 C, 2 one-digit cut and 180 of the 256-bit cut) and 178
 with `allowPrecisionLoss=false` (174 of the 256-bit cut); under the default setting 0 classes are
 at the cap and 4 comparisons decline over a size bound, and 0 and 26 under the setting false, so
-the census keeps `dec^` with a count.
+the census keeps `dec^` with a count. A review round added the validity decline: `IS NULL`,
+coalesce, greatest/least and the other consumers of a value's validity over a live-check product
+fall to the row engine, as the capped sum's and checked product's do, because the guard nulls
+(LEGACY, TRY) or fails (ANSI) rows the operands do not.
 Arrow-rs's `(38, 18) * (38, 18)` at
 scale 28 is not a type Spark's product rule reaches (the default gives DECIMAL(38, 6) and the
 setting false DECIMAL(38, 36)), so the test reads Spark's own type and `Decimal`. The comparison
