@@ -1,0 +1,11 @@
+benchmark:   *.VarkaDecimalPairSpikeBenchmark
+where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
+run:         https://github.com/MaxGekk/spark/actions/runs/48175069686
+commit:      555fd0725b7 (varka-362b2-column-sum of MaxGekk/spark)
+date:        2026-12-08T23:15:08Z
+inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=-XX:CompileCommand=dontinline,org.apache.spark.sql.VarkaDecimalPairSpikeBenchmark::loop* -XX:MaxVectorSize=16
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1020-azure
+cpu:         AMD EPYC 9V74 80-Core Processor
+datapath:    56.3 / 112.7 / 102.6 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 0.91 (dev/varka_datapath.sh)
+pinned to:   none (the runner is not pinned)
