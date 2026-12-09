@@ -31,7 +31,7 @@ hyperbolic functions (357), and `pow`, `power` and `hypot` (358)". So this row o
 | part | what | why it is owed |
 | :--- | :--- | :--- |
 | 358a2 | a two-operand call node, `MathBinary`, and `pow`, `power`, `hypot` on it. *Merged as #1833 (`930a0bfc3ca`).* | item 5: three of the 27 entries decline today |
-| 358r | the math baseline's runner results once the family fuses, predictions scored. *Not on master (checked 5 December 2026).* | `VARKA-356.md` 9; the house rule that a claim traces to a committed results file |
+| 358r | the math baseline's runner results once the family fuses, predictions scored. *Measured 9 December 2026 at both widths on an AMD EPYC 7763, runs `48235136303` and `48235146356` at master `5cfdc90c80f`, committed in this branch; section 11 scores section 7.* | `VARKA-356.md` 9; the house rule that a claim traces to a committed results file |
 
 `power` is a second SQL name of the class `Pow` (`FunctionRegistry`), so it needs no code of its
 own, only its census line and its coverage row.
@@ -729,13 +729,50 @@ to score on the EPYC 7763 at 256 and at 128 bits:
 
 ## 11. Outcome
 
-To be written by each part. 358a2 opens row 358's text in `PLAN.md` with: "**Started**
-(*<date>*: 358a2 merged as #<n>: `pow`, `power` and `hypot` fuse through `MathBinary`, a
-two-operand per-lane call, bit for bit Spark's code, a lane of two different NaNs open;
-`VARKA-358.md`; left for the close: 358r, the baseline's runner results)". 358a2 also records
-here that no test holds a two-operand kernel to "allocates nothing a batch" (section 9, item
-5). 358r turns it to
-**Done**, naming what moved to `m10/SCOPE.md` item 140 as section 1's second table lists it.
+To be written by each part.
+
+- **358a2** (29 November 2026, merged as #1833 (`930a0bfc3ca`)): `pow` and `power` fuse through
+  `MathBinary`, a two-operand per-lane call, bit for bit `StrictMath.pow`, a lane of two different
+  NaNs open. It left `hypot` out: section 1 and `VARKA-356.md` 12.8 record it as row 358's later
+  part, the benchmark keeps `hypot(x, y)` at `Fusion.NONE`, and prediction 2 below reads it that
+  way. No test holds a two-operand kernel to "allocates nothing a batch" (section 9, item 5).
+
+- **358r** (9 December 2026, built on `varka-358r-results`; the lead opens the pull request):
+  `VarkaMathBaselineBenchmark` was measured at both widths on an AMD EPYC 7763 through
+  `.github/workflows/benchmark.yml`: run `48235136303` at 256 bits (`extra-java-options=<none>`)
+  and run `48235146356` at 128 bits (`-XX:MaxVectorSize=16`), both at master `5cfdc90c80f`, the
+  tree this part branches from. The four files are
+  `sql/core/benchmarks/VarkaMathBaselineBenchmark-jdk25-runner-epyc7763-results.txt` and its
+  `-provenance` and `-128bit-` companions; each `cpu:` line names the EPYC 7763 and each
+  `inputs:` line its width. Every section was measured again on one machine, so the whole file is
+  replaced and the old `spliced:` note is gone. The file is the per-lane call's baseline: if 358f5
+  later turns `mathPortPow` on, its pair run is the record of what moved and a refresh is this
+  part's to repeat (section 12.8.1 item 5).
+
+  Section 7's predictions, scored on these files:
+  1. **Right.** #1833's regeneration of `sql/varka/emitted_bytes.json` moved no existing coverage
+     shape. It added `pow(x, x2)` and `IF(x2 IS NULL, 0.0D, pow(x, x2))` at 4 and 16 lanes, and
+     moved the 46 `option_arms` digests, which fold in the whole coverage list.
+  2. **Right in part.** Ten of the twelve sections are within 0.8 to 1.3 times the row path's
+     best time at both widths. `pow(p, y)` with one row in ten null beats the band's fast edge:
+     0.781 at 256 bits (185 against 237 ms) and 0.751 at 128 bits (178 against 237 ms), 22% to
+     25% faster. No row is slower than 1.3; the two `hypot` sections tie at 1.000 because
+     `hypot` still runs the row path. `pow(p, 3.0)` reads 0.886 and 0.873 at 256 bits, 0.851 and
+     0.840 at 128, and `pow(p, y)` with no nulls 0.836 and 0.811.
+  3. **Right in part.** The suite gained one cell, `pow`'s: 22 cells against 21 before the part,
+     not the registered 20 against 18, since `hypot`'s cell did not land. The cell ratio 22/21 is
+     under 1.2, but the suite's time itself was not re-measured after the part:
+     `sql/varka/ci/suite-times.tsv` still holds the pre-part weight.
+
+  The refresh's cross-run moves are read with the caution of `sql/varka/skills/benchmarking.md`
+  point 5: the old file's first 24 sections were measured on 8 November, before rows 356, 357 and
+  358a1 fused them, so many `varka on` rows rise by tens of per cent as much for that reason as
+  for this run. One finding the refresh makes visible is the other direction: at 128 bits the
+  fused `asinh`, `acosh` and `log(c, p)` arms are slower than the row path in the same run
+  (2.42x, 1.97x and 1.60x by `Best Time(ms)` with no nulls), which is rows 357a2's and 358a1's
+  two-lane call shape and not this part's to repair.
+
+  The row stays **Done in part** until 358f2b, 358f3 and 358f5 land (section 12.9).
 
 ## 12. Part 358f: `pow` as its fdlibm port, behind `mathPortPow` (new, 29 November 2026)
 
