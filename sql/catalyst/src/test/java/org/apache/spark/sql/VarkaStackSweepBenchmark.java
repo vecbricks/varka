@@ -168,6 +168,12 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
   /** Passes over the buffer a settle drives at a time: the probe's rows an iteration over it. */
   private static final int SETTLE_PASSES = 256;
 
+  /**
+   * The classes of {@link VarkaPowPortBenchmark#inputs()} that {@code VARKA-358.md} 12.6 reads a
+   * rule on, in their order; its fourth class, {@code negative x, y = 3}, decides nothing.
+   */
+  private static final int POW_RULE_CLASSES = 3;
+
   private static final int MIN_WARM_DRIVES = 8;
   private static final double STEADY_FRACTION = 0.3;
   private static final long WARM_WAIT_MILLIS = 30_000;
@@ -682,6 +688,9 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
       require(VarkaPowPortBenchmark.BUFFER_ROWS == BUFFER_ROWS, "the pow probe's "
           + VarkaPowPortBenchmark.BUFFER_ROWS + " rows and the sweep's " + BUFFER_ROWS + " differ");
       List<PairInputs> powClasses = VarkaPowPortBenchmark.inputs();
+      require(powClasses.size() == POW_RULE_CLASSES + 1, "VarkaPowPortBenchmark returns "
+          + powClasses.size() + " classes; VARKA-358.md 12.6 reads the first "
+          + POW_RULE_CLASSES + " of its four");
       MemorySegment inX = arena.allocate(BUFFER_ROWS * 8L, 64);
       MemorySegment inY = arena.allocate(BUFFER_ROWS * 8L, 64);
       inX.copyFrom(MemorySegment.ofArray(powClasses.get(0).xs()));
@@ -747,7 +756,8 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
         });
       }
       section("pow, VarkaPowPortBenchmark's four classes", () -> {
-        for (PairInputs cls : powClasses) {
+        for (int c = 0; c < powClasses.size(); c++) {
+          PairInputs cls = powClasses.get(c);
           note("class " + cls.label());
           inX.copyFrom(MemorySegment.ofArray(cls.xs()));
           inY.copyFrom(MemorySegment.ofArray(cls.ys()));
@@ -768,9 +778,9 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
             }
           }
           report(rows, depths);
-          // The rule reads the three classes of VARKA-358.md 12.6; negative x, y = 3 decides
-          // nothing, so it gets a table but no ratio.
-          if (ports && !cls.label().startsWith("negative x")) {
+          // VARKA-358.md 12.6 reads the rule on the first three classes; the fourth, negative
+          // x, y = 3, decides nothing and gets a table but no ratio.
+          if (ports && c < POW_RULE_CLASSES) {
             rule.add("pow, " + cls.label() + ": "
                 + ratio(readings.get(PairArm.POW_CALL), readings.get(PairArm.POW_PORT)));
           }
