@@ -40,7 +40,13 @@
     "d3810" : "decimal(38,10)",
     "d19s8" : "decimal(19,8)",
     "d19s8b" : "decimal(19,8)",
-    "d3810b" : "decimal(38,10)"
+    "d3810b" : "decimal(38,10)",
+    "d38s10" : "decimal(38,10)",
+    "d38s10b" : "decimal(38,10)",
+    "d20s10" : "decimal(20,10)",
+    "d20s10b" : "decimal(20,10)",
+    "d38s38" : "decimal(38,38)",
+    "d38s38b" : "decimal(38,38)"
   },
   "expressions" : [ {
     "sql" : "date_add(d, 3)",
@@ -11233,6 +11239,54 @@
     "switches" : [ ],
     "domain" : "",
     "note" : "TRY's store is the same",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_multiply(d38s10, d38s10b)",
+    "executable" : "try_multiply(d38s10, d38s10b)",
+    "family" : "DECIMAL cut product over 256 bits",
+    "form" : "projection",
+    "catalyst" : [ "Multiply", "TryMultiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec", "TryMultiply:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "TRY's kernel is LEGACY's: a product past 10^38 - 1 is null, so no batch is declined across it; the family's first row, which the differential runs over the dense fixtures",
+    "verified" : "differential"
+  }, {
+    "sql" : "d38s10 * d38s10b",
+    "executable" : "d38s10 * d38s10b",
+    "family" : "DECIMAL cut product over 256 bits",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "if(d38s10 IS NULL OR d38s10b IS NULL, NULL, try_multiply(d38s10, d38s10b) IS NOT NULL)",
+    "note" : "DECIMAL(38, 6): the 256-bit product's four words, rounded by 14 digits, the quotient checked at full width with a live check; 62 levels (maxChainDepth measured: compiles at 62, declines at 61), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
+    "verified" : "differential"
+  }, {
+    "sql" : "d20s10 * d20s10b",
+    "executable" : "d20s10 * d20s10b",
+    "family" : "DECIMAL cut product over 256 bits",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 17): the same 256-bit product cut by 3 digits with the check dead by the operands' bounds; 49 levels (maxChainDepth measured: compiles at 49, declines at 48), so at two long lanes it declines and the row engine answers",
+    "verified" : "differential"
+  }, {
+    "sql" : "d38s38 * d38s38b",
+    "executable" : "d38s38 * d38s38b",
+    "family" : "DECIMAL cut product over 256 bits",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 37): the deepest cut, 39 digits, its check dead; 57 levels (maxChainDepth measured: compiles at 57, declines at 56), so at two long lanes it declines and the row engine answers",
     "verified" : "differential"
   }, {
     "sql" : "d9 + d9b < d18",

@@ -293,9 +293,9 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `ShortType` (`short`) | SHORT, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 61 |
 | `IntegerType` (`int`) | INT | 94 | 69 | 3 | plumbing 4, semantics 18 | 0 | 142 |
 | `LongType` (`bigint`) | LONG | 89 | 64 | 3 | plumbing 5, semantics 17 | 0 | 113 |
-| `FloatType` (`float`) | FLOAT | 68 | 42 | 3 | plumbing 5, semantics 18 | 0 | 73 |
-| `DoubleType` (`double`) | DOUBLE | 104 | 77 | 3 | plumbing 4, semantics 19, ulp 1 | 0 | 122 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 168: 103 to precision 18, 65 at precision 19 to 38 |
+| `FloatType` (`float`) | FLOAT | 68 | 38 | 3 | plumbing 5, semantics 22 | 0 | 67 |
+| `DoubleType` (`double`) | DOUBLE | 104 | 73 | 3 | plumbing 4, semantics 23, ulp 1 | 0 | 116 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 172: 103 to precision 18, 69 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 52 | 0 | plumbing 1, semantics 1 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 49 | 36 | 3 | plumbing 1, semantics 9 | 0 | 49 |
@@ -1786,6 +1786,15 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `d3810 + d3810b` | none |  | DECIMAL(38, 9): both words of the cut sum | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 | `d3810 - d3810b` | none |  | the difference's two words | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 | `try_add(d3810, d3810b)` | none |  | TRY's store is the same | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+
+#### DECIMAL cut product over 256 bits
+
+| Expression | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `try_multiply(d38s10, d38s10b)` | none |  | TRY's kernel is LEGACY's: a product past 10^38 - 1 is null, so no batch is declined across it; the family's first row, which the differential runs over the dense fixtures | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `d38s10 * d38s10b` | none | `if(d38s10 IS NULL OR d38s10b IS NULL, NULL, try_multiply(d38s10, d38s10b) IS NOT NULL)` | DECIMAL(38, 6): the 256-bit product's four words, rounded by 14 digits, the quotient checked at full width with a live check; 62 levels (maxChainDepth measured: compiles at 62, declines at 61), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `d20s10 * d20s10b` | none |  | DECIMAL(38, 17): the same 256-bit product cut by 3 digits with the check dead by the operands' bounds; 49 levels (maxChainDepth measured: compiles at 49, declines at 48), so at two long lanes it declines and the row engine answers | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `d38s38 * d38s38b` | none |  | DECIMAL(38, 37): the deepest cut, 39 digits, its check dead; 57 levels (maxChainDepth measured: compiles at 57, declines at 56), so at two long lanes it declines and the row engine answers | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 
 #### DECIMAL arithmetic
 

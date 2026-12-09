@@ -156,8 +156,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * {@code DECIMAL(38, 6)}, a 256-bit product rounded by fourteen digits with a live {@code 10^38}
  * check; and {@code x38 + y38}, a {@code DECIMAL(39, 10)} capped to {@code DECIMAL(38, 9)}, the
  * equal-scale capped sum rounded by one digit. Part 363a3 fuses the product within 128 bits and
- * the one-scale sum, each cut by one digit, where the session takes a 64-bit kernel's masks; the
- * 256-bit cut product is part 363b2's and runs on the row path until it lands. Their columns
+ * the one-scale sum, each cut by one digit, where the session takes a 64-bit kernel's masks, and
+ * part 363b2 fuses the 256-bit cut product. Their columns
  * ({@link #CUT_COLUMNS}) come after those of {@link #PRODUCT_COLUMNS}.
  *
  * <p>Each section has two arms, named so the labels survive the lanes landing:
@@ -947,8 +947,8 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
   /**
    * Adds row 363's sections at density {@code d}: the cut product within 128 bits, the 256-bit
    * one, and the equal-scale capped sum, as projections. Part 363a3 fuses the product within 128
-   * bits and the one-scale sum, each cut by one digit, so they are {@code fusedFilter}; the
-   * 256-bit cut product is a later part's and stays {@code NONE}.
+   * bits and the one-scale sum, each cut by one digit, and part 363b2 fuses the 256-bit cut
+   * product, so all three are {@code fusedFilter}.
    */
   private static void addCutScales(List<Section> out, Density d, Fusion fusedFilter) {
     String x19s8 = d.column("x19s8");
@@ -960,7 +960,7 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
     out.add(new Section("DECIMAL(19, 8) x * y as a value, its scale cut" + tail,
         "SELECT " + x19s8 + " * " + y19s8 + value, fusedFilter));
     out.add(new Section("DECIMAL(38, 10) x * y as a value, its scale cut" + tail,
-        "SELECT " + x38 + " * " + y38 + value, Fusion.NONE));
+        "SELECT " + x38 + " * " + y38 + value, fusedFilter));
     out.add(new Section("DECIMAL(38, 10) x + y as a value, its scale cut" + tail,
         "SELECT " + x38 + " + " + y38 + value, fusedFilter));
   }

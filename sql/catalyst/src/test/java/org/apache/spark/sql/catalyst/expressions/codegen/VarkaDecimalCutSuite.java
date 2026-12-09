@@ -18,6 +18,8 @@
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -51,6 +53,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Bit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleDown;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleRound;
 import org.apache.spark.sql.types.DecimalType;
 
 /**
@@ -227,5 +231,48 @@ public final class VarkaDecimalCutSuite {
         }
       }
     }
+  }
+
+  /**
+   * The wide cut's guard over {@link ScaleDown} at {@code k = 14} (`VARKA-363.md` 11.4.5): the
+   * magnitude {@code 10^52 - 5 * 10^13} rounds to {@code 10^38} and sets it, one less rounds to
+   * {@code 10^38 - 1} and does not, and {@code 2^128 * 10^14} rounds to {@code 2^128}, whose low
+   * pair is zero, so only the quotient's upper words catch it. A check that read the low pair
+   * alone would pass the last value, arrow-rs's defect.
+   */
+  @Test
+  @DisplayName("the wide cut's guard at k = 14 sets at 10^52 - 5 * 10^13 and not at one less, "
+      + "and reads the quotient's upper words")
+  void wideCutGuard() {
+    int k = 14;
+    BigInteger bound = MAX38.multiply(MAX38);
+    DeclineSink sink = sink();
+    List<VarkaVectorIR> magnitude = List.of(
+        new ColumnRef(0, LaneType.LONG), new ColumnRef(1, LaneType.LONG),
+        new ColumnRef(2, LaneType.LONG), new ColumnRef(3, LaneType.LONG));
+    var q = new VarkaVectorIR[4];
+    for (int word = 0; word < 4; word++) {
+      q[word] = new ScaleDown(magnitude, k, bound, ScaleRound.HALF_UP, word);
+    }
+    VarkaVectorIR over = VarkaDecimalCompiler.wideCutOver(q[0], q[1], q[2], q[3], sink);
+    long[] lits = sink.longLiteralValues().stream().mapToLong(Long::longValue).toArray();
+    BigInteger half = BigInteger.TEN.pow(13).multiply(BigInteger.valueOf(5));
+    BigInteger n = BigInteger.TEN.pow(52).subtract(half);
+    assertTrue(guard(over, n, lits), "10^52 - 5 * 10^13 must round to 10^38 and set the guard");
+    assertFalse(guard(over, n.subtract(BigInteger.ONE), lits), "one less must round to 10^38 - 1");
+    BigInteger wrapped = BigInteger.ONE.shiftLeft(128).multiply(BigInteger.TEN.pow(14));
+    assertTrue(guard(over, wrapped, lits),
+        "2^128 * 10^14 must set the guard through the quotient's word 2");
+    assertFalse(guard(over, MAX38, lits), "10^38 - 1 rounds below the bound and is not set");
+  }
+
+  /** Whether the guard word {@code over} is nonzero over the 256-bit magnitude {@code m}. */
+  private static boolean guard(VarkaVectorIR over, BigInteger m, long[] lits) {
+    BigInteger mask = BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
+    long[] row = new long[4];
+    for (int word = 0; word < 4; word++) {
+      row[word] = m.shiftRight(64 * word).and(mask).longValue();
+    }
+    return VarkaReference.longValue(over, row, new boolean[4], lits).orElseThrow() != 0;
   }
 }

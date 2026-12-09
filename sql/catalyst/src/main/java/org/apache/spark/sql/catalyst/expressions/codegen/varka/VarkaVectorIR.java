@@ -1887,7 +1887,7 @@ public sealed interface VarkaVectorIR
     @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
 
     /** How a pair's two words read as a value: signed, the default, or as a magnitude. */
-    enum Sign { TWOS, UNSIGNED }
+    public enum Sign { TWOS, UNSIGNED }
 
     public PairMul {
       for (VarkaVectorIR w : new VarkaVectorIR[] {xLo, xHi, yLo, yHi}) {
