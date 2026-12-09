@@ -2015,13 +2015,18 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
       throw new IllegalStateException("Compiler.codelist cannot be read (" + e + "), so no loop"
           + " can be shown compiled; run on a HotSpot JVM with the DiagnosticCommand MBean", e);
     }
-    require(FlightRecorder.isAvailable(), "FlightRecorder is unavailable (a JVM run with"
-        + " -XX:-FlightRecorder), so the tier witness cannot say what C2 compiled; run on a"
-        + " HotSpot JVM with JFR enabled");
+    requireJfr();
     boolean dontInline = ManagementFactory.getRuntimeMXBean().getInputArguments().stream()
         .anyMatch(VarkaDecimalPairSpikeBenchmark::keepsTheLoopsOutOfLine);
     require(dontInline, "no " + DONTINLINE_LOOPS + " is set, so a loop may be inlined into the"
         + " drive and show no code of its own in the code list");
+  }
+
+  /** Refuses a JVM where JFR is off, before the tier witness would throw its own error. */
+  private static void requireJfr() {
+    require(FlightRecorder.isAvailable(), "FlightRecorder is unavailable (a JVM run with"
+        + " -XX:-FlightRecorder), so the tier witness cannot say what C2 compiled; run on a"
+        + " HotSpot JVM with JFR enabled");
   }
 
   /**
@@ -2091,6 +2096,9 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
   @Override
   public void main(String[] args) {
     boolean writesResults = "1".equals(System.getenv("SPARK_GENERATE_BENCHMARK_FILES"));
+    if (writesResults) {
+      requireJfr();
+    }
     for (String property : List.of(FORMS_PROPERTY, RUNGS_PROPERTY)) {
       String value = System.getProperty(property);
       if (writesResults && value != null) {

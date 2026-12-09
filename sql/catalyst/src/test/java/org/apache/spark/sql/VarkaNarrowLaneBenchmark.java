@@ -86,7 +86,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTierWitness;
  *
  * <p>Run it with {@code -XX:CompileCommand=dontinline,<this class>::loop*} so that each loop is
  * a compile unit of its own, at {@code -XX:MaxVectorSize=64}, {@code 32} and {@code 16} for the
- * three widths. {@code -Dvarka.narrow.arms=widened,native,int,scalar} (a subset)
+ * three widths. The run refuses to start without that command, and it accepts only that
+ * spelling: {@code -XX:CompileCommand=dontinline,} and this class's loops, the class dotted or
+ * slashed and the method after {@code ::} or a dot; a {@code dontinline} of another pattern is
+ * refused. {@code -Dvarka.narrow.arms=widened,native,int,scalar} (a subset)
  * keeps the second byte species of one arm out of the JVM of the other, and
  * {@code -Dvarka.narrow.pastL3=true} adds the 33554432-row rung, the only one past the
  * last-level cache for bytes (about 600 MB of columns, so a default run leaves it out).
@@ -663,14 +666,19 @@ public class VarkaNarrowLaneBenchmark extends VarkaBenchmarkBase {
       throw new IllegalStateException("Compiler.codelist cannot be read (" + e + "), so no loop"
           + " can be shown compiled; run on a HotSpot JVM with the DiagnosticCommand MBean", e);
     }
-    require(FlightRecorder.isAvailable(), "FlightRecorder is unavailable (a JVM run with"
-        + " -XX:-FlightRecorder), so the tier witness cannot say what C2 compiled; run on a"
-        + " HotSpot JVM with JFR enabled");
+    requireJfr();
     boolean dontInline = ManagementFactory.getRuntimeMXBean().getInputArguments().stream()
         .anyMatch(VarkaNarrowLaneBenchmark::keepsTheLoopsOutOfLine);
     require(dontInline, "no -XX:CompileCommand=dontinline,"
         + VarkaNarrowLaneBenchmark.class.getName().replace('.', '/') + "::loop* is set, so a"
         + " loop may be inlined into the drive and show no code of its own in the code list");
+  }
+
+  /** Refuses a JVM where JFR is off, before the tier witness would throw its own error. */
+  private static void requireJfr() {
+    require(FlightRecorder.isAvailable(), "FlightRecorder is unavailable (a JVM run with"
+        + " -XX:-FlightRecorder), so the tier witness cannot say what C2 compiled; run on a"
+        + " HotSpot JVM with JFR enabled");
   }
 
   /**
@@ -717,6 +725,18 @@ public class VarkaNarrowLaneBenchmark extends VarkaBenchmarkBase {
   // ---------------------------------------------------------------------------------------
   // The benchmark
   // ---------------------------------------------------------------------------------------
+
+  /**
+   * Refuses a results-file run on a JVM without JFR before Spark's main opens the results file,
+   * which it empties: {@link #requireHarness}'s check would run too late.
+   */
+  @Override
+  public void main(String[] args) {
+    if ("1".equals(System.getenv("SPARK_GENERATE_BENCHMARK_FILES"))) {
+      requireJfr();
+    }
+    super.main(args);
+  }
 
   @Override
   public void runBenchmarkSuite(String[] mainArgs) {

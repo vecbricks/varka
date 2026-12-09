@@ -1313,9 +1313,7 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
       throw new IllegalStateException("Compiler.codelist cannot be read (" + e + "), so no loop"
           + " can be shown compiled; run on a HotSpot JVM with the DiagnosticCommand MBean", e);
     }
-    require(FlightRecorder.isAvailable(), "FlightRecorder is unavailable (a JVM run with"
-        + " -XX:-FlightRecorder), so the tier witness cannot say what C2 compiled; run on a"
-        + " HotSpot JVM with JFR enabled");
+    requireJfr();
     List<String> args = ManagementFactory.getRuntimeMXBean().getInputArguments();
     require(args.stream().anyMatch(VarkaDecimalRemainderSpikeBenchmark::keepsTheLoopsOutOfLine),
         "no " + DONTINLINE_LOOPS + " is set, so a loop may be inlined into the drive and show no"
@@ -1323,6 +1321,13 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
     require(args.stream().anyMatch(VarkaDecimalRemainderSpikeBenchmark::inlinesTheBodies),
         "no " + INLINE_BODIES + " is set, so a form's body may be compiled once for both"
         + " operations, its pmod a variable");
+  }
+
+  /** Refuses a JVM where JFR is off, before the tier witness would throw its own error. */
+  private static void requireJfr() {
+    require(FlightRecorder.isAvailable(), "FlightRecorder is unavailable (a JVM run with"
+        + " -XX:-FlightRecorder), so the tier witness cannot say what C2 compiled; run on a"
+        + " HotSpot JVM with JFR enabled");
   }
 
   /** Whether {@code arg} is {@link #DONTINLINE_LOOPS}, the class dotted or slashed. */
@@ -1594,8 +1599,11 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
   @Override
   public void main(String[] args) {
     // Before the base's main, which opens the results file and so empties it.
-    require(ladder().size() == LADDER.size()
-        || !"1".equals(System.getenv("SPARK_GENERATE_BENCHMARK_FILES")),
+    boolean writesResults = "1".equals(System.getenv("SPARK_GENERATE_BENCHMARK_FILES"));
+    if (writesResults) {
+      requireJfr();
+    }
+    require(ladder().size() == LADDER.size() || !writesResults,
         "-D" + RUNGS_PROPERTY + " times part of the ladder, which must not be written to the"
         + " results file");
     super.main(args);

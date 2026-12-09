@@ -83,8 +83,11 @@ In each of the three classes:
   Set.of(arm.method()), Map.of(), () -> drive(...), BOUNDS, true))`, `BOUNDS` a
   `Settle.Bounds(MIN_WARM_DRIVES, STEADY_FRACTION, WARM_WAIT_MILLIS)` constant.
 - The console line keeps its form. Settled: "settled after N drives, the loop confirmed at C2".
-  Not settled: "did not settle" followed by `TierState.why()`, which carries the bound, the last
-  two drives, C2's state and the reason.
+  Not settled: "did not settle in N ms (...)", the parenthetical carrying the last two drives,
+  C2's state and the reason, then the drive count and the loop and kernel verdicts.
+  *Corrected 10 December 2026 (the review's finding 4):* the note formats these fields itself
+  instead of calling `TierState.why()`, whose opening clause would print "after" twice beside
+  the drive count.
 - `levelInUse` and `codeList()` go, and so do the constants only they used (`IDLE_WAIT_MILLIS`).
 
 ### 3.2 Alternatives considered
@@ -127,8 +130,10 @@ No new test: the helper's policy is held by `VarkaEmitterTestSupportSuite` and
    -Dvarka.bench.only="INT i1 < i2, scalar"` (one arm; `scalar` alone is the group's seven);
    `VarkaDecimalPairSpikeBenchmark` with `-Dvarka.pair.forms=p -Dvarka.pair.rungs=l2`;
    `VarkaDecimalRemainderSpikeBenchmark` with `-Dvarka.remainder.rungs=1
-   -Dvarka.bench.only="x % y, split F"` (labels are `<op>, <form>`, so `split F` alone also
-   picks `pmod(x, y), split F`). Each run's output is kept in the pull request's description,
+   -Dvarka.bench.only="x % y, out-of-line F"` (the out-of-line F arm, whose `loop64` lives in
+   `VarkaDecimalRemainderOps`; corrected 10 December 2026 from `split F`, which selects the FS
+   arm and so never exercises the second watched class). Each run's output is kept in the pull
+   request's description,
    not committed: these are smoke checks, and a laptop shared with other agents times nothing.
 4. A JVM without the code list cannot be had on the laptop; the policy for it is the helper's,
    already tested through its reader seam.
@@ -198,9 +203,10 @@ out-of-line F arm's unit. Each then settles through `VarkaEmitterTestSupport.Set
 `new Settle.Bounds(8, 0.3, 30_000)`, its own `levelInUse`, code-list parser and in-use fold, and
 its private `codeList()` gone; `requireHarness` reads the list through
 `VarkaTierWitness.readCodeList()`. A settled arm prints "settled after N drives, the loop
-confirmed at C2"; an unsettled one "did not settle" followed by `TierState.why()` (the bound,
-the last two drives, C2's state and the reason), its drive count, `loopsC2` and `kernelLevels`,
-so an OSR-only loop is told from a stale compile. The remainder spike keeps its 20,000 priming
+confirmed at C2"; an unsettled one "did not settle in N ms (<last drives>, C2 <state>,
+<reason>)", its drive count, `loopsC2` and `kernelLevels`, so an OSR-only loop is told from a
+stale compile. (Corrected 10 December 2026: the note formats those fields itself rather than
+calling `TierState.why()`.) The remainder spike keeps its 20,000 priming
 calls before the settle, and every arm's agreement check and timed loop is unchanged.
 
 Checks, all local on the laptop:
@@ -218,7 +224,8 @@ Checks, all local on the laptop:
    reverted; the tree committed is the one that settles.
 4. Prediction 1 holds on the smoke runs: `INT i1 < i2, scalar` settled at all four rungs; the
    pair's 34 P arms at L2 settled (121 s for the run, JVM start included); the remainder's
-   out-of-line "x % y, F" arm settled at 4096 rows after 8 drives, so the engine's `loop64`,
+   out-of-line "x % y, out-of-line F" arm settled at 4096 rows after 8 drives, so the engine's
+   `loop64`,
    watched in another class, confirms.
 5. Prediction 2 was not timed: these one-rung smoke selections do not separate the witness's
    confirmation from the JVM's start. Prediction 3 was not measured.
@@ -243,7 +250,18 @@ Checks, all local on the laptop:
    starts. The narrow-lane arm filter requires a non-empty selection after the dry-run return.
    All three not-settled lines print the bound, the last two drives, C2's state and the reason
    once, in the parenthetical `VarkaNarrowEmitBenchmark` uses, then the loop and kernel
-   verdicts. Finding 3's strict pastl3 re-run is item 6.
+   verdicts. Finding 3's strict pastl3 re-run is item 6. On this head: `catalyst/Test/compile`
+   compiled, the three dry runs printed `[success]`, one strictly narrowed pastl3 run settled
+   after 8 drives, and a `dontinline` naming another class, an unmatched `-Dvarka.bench.only`,
+   and `-XX:-FlightRecorder` were each refused with the harness's own message. `dev/lint-java`
+   passed, and `VarkaEmitterTestSupportSuite`, `VarkaVectorTemplateWarmupSuite` and
+   `VarkaDecimalPairSpikeSuite` were green (24 tests). The 10 December re-review's in-scope nits
+   are also fixed: a results-file run refuses a JVM without JFR before Spark's main empties the
+   file (each class's `main`), and 3.1, 5.3 and item 4 above no longer cite `TierState.why()` or
+   the `split F` arm where the out-of-line F arm was meant, and the narrow-lane javadoc states
+   the accepted spelling. Its two out-of-file nits are
+   declined: the command comparison stays the pair's, which finding 1 named, and no benchmark
+   suite is added here.
 
 Question 1 is answered by the owner's brief for this build: no runner dispatch. The timed loops
 do not change, and the dry runs, the plant and the smoke runs are 5.3's checks.
