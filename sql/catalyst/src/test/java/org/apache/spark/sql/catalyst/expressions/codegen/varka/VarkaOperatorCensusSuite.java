@@ -69,23 +69,22 @@ import org.junit.jupiter.api.Test;
  * runs). The widths are the preferred species' bits, 512 on the laptop's AVX-512, 256 on AVX2 and
  * 128 where forced or native on Arm; the host's datapath may be narrower than its species.
  *
- * <p>The suite defines no vector species in its own JVM, so the JVM {@code ownJvm} starts is
- * there for a budget, not for a species: every species lives in a fork. Regenerate this host's
- * file with
+ * <p>The suite defines no vector species in its own JVM: every species lives in a fork.
+ * Regenerate this host's file with
  * {@code VARKA_CENSUS_REGEN=true build/sbt 'catalyst/testOnly *VarkaOperatorCensusSuite'}.
- */
-/*
- * {@code watchdogMinutes = 15} gives each test a 15-minute watchdog and, with {@code ownJvm},
- * the child JVM that runs the whole suite 14 minutes (840 s): {@code
- * VarkaChildJvm.budgetMinutes(15)} is 15 - 1. Each test's probe children then share {@code
- * VarkaChildProcess.budgetSeconds(15, 1) = 15 * 60 - 60 = 840 s}, against the 540 s of the
- * ten-minute default's {@code budgetSeconds(10, 1)}, which killed "every cell has a verdict" at
- * 539.676 s in #2046's Build on a contended four-core runner; the same shard had passed 22
- * minutes earlier on another four-core host (census 206 s, fuzz 326 s). Healthy runs take 99.7 s
- * on the laptop and 206 to 339 s on runners, so 840 s is 2.5 to 4 times the healthy ceiling,
- * while a hang still meets the 840 s child or the 15-minute test cap. #2032's matrix lost bin
- * b020 the same way: 69 minutes against a 12-minute plan on an AMD EPYC 9V74, stopped as a
- * straggler.
+ *
+ * <p>{@code watchdogMinutes = 15} gives each test a 15-minute cap; with {@code ownJvm}, the child
+ * JVM a shared JVM starts for the whole suite is capped at 14 minutes (840 s), since
+ * {@code VarkaChildJvm.budgetMinutes(15)} is 15 - 1. Each test's probe children then share
+ * {@code VarkaChildProcess.budgetSeconds(15, 1) = 15 * 60 - 60 = 840 s}, against the 540 s of the
+ * ten-minute default's {@code budgetSeconds(10, 1)}, which a contended four-core runner
+ * exhausted: "every cell has a verdict" stopped a fraction of a second under 540 s in #2046's
+ * Build, while the same shard had passed 22 minutes earlier on another four-core host (census
+ * 206 s, fuzz 326 s). Healthy runs take 99.7 s on the laptop and 206 to 339 s on runners, so
+ * 840 s is 2.5 to 4 times the healthy ceiling, and a hang still meets the 840 s child cap or the
+ * 15-minute test cap. {@code ownJvm} also gives the gate and CI's scoped jobs a runner JVM of
+ * their own. #2032's matrix lost bin b020 the same way: 69 minutes against a
+ * 12-minute plan on an AMD EPYC 9V74, stopped as a straggler.
  */
 @VarkaSuite(ownJvm = true, watchdogMinutes = 15)
 public final class VarkaOperatorCensusSuite {
