@@ -302,7 +302,7 @@ public final class VarkaAnsiForm {
         "round(y1, -1)", "bround(y1, -1)", "round(s1, -1)", "bround(s1, -2)", "l + 1",
         "l - l2", "dt - dt2", "dt + INTERVAL '1' DAY", "dt * 3", "-2 * dt", "dt * 1.5",
         "dt / 1.5", "bit_get(i, i)", "bit_get(s1, i)", "bit_get(l, i)", "CAST(d18 AS BIGINT)",
-        "d38 * d38b", "d20 * l", "d18 * d38",
+        "d38 * d38b", "d20 * l", "d18 * d38", "d38s10 * d38s10b",
         "CAST(d18 AS INT)", "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
         "try_cast(d18 AS INT)", "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)",
         "CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)", "CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)",
@@ -332,6 +332,25 @@ public final class VarkaAnsiForm {
     for (String sql : List.of("d38 * d38b", "d20 * l", "d18 * d38")) {
       out.put(sql + "\t" + COALESCE_TAIL, checkedValidity);
     }
+    // A 256-bit cut product fuses alone (62 levels), but a CASE or IF over its two-word pair
+    // declines at the defaults: the choice's computed cut-product branch is not emitted, the
+    // compiler's reason "exceeds the emitter's fused budget". The untaken arm is not the cause:
+    // a CASE with the same product in both arms, a missing ELSE and a decimal condition decline
+    // too, while a CASE over a wide column fuses; maxChainDepth=80 with methodByteBudget=64000
+    // does not lift it. The d20s10 and d38s38 products' choices are served, so they are not
+    // listed (VARKA-363b2).
+    String wideCutChoice = "the 256-bit cut product fuses alone (62 levels), but a CASE or IF "
+        + "over its two-word pair declines at the defaults: the choice's computed cut-product "
+        + "branch is not emitted (\"exceeds the emitter's fused budget\"); the untaken arm is "
+        + "not the cause, and maxChainDepth=80 with methodByteBudget=64000 does not lift it "
+        + "(VARKA-363b2)";
+    for (String sql : List.of("d38s10 * d38s10b", "try_multiply(d38s10, d38s10b)")) {
+      out.put(sql + "\t" + CASE_ARM, wideCutChoice);
+    }
+    // Its live guard, in a COALESCE's last argument, declines the extremes batch under ANSI as
+    // the checked product's does.
+    out.put("d38s10 * d38s10b\t" + COALESCE_TAIL, "the wide cut product fuses, and its live "
+        + "10^38 guard declines the extremes batch under ANSI (VARKA-363b2)");
     return Map.copyOf(out);
   }
 

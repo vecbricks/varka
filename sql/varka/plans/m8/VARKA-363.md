@@ -1166,7 +1166,7 @@ named in the parts.
 | 363a2 | the two-word carry network's proof | about 250 | Sonnet-class | master, code from `varka-363-precision-loss`, merged as #1965 (`92e1ee56f4f`) | 363a1 |
 | 363a3 | the cut product and the cut sum over 128 bits | about 600 | Sonnet-class | master, code from `varka-363a2-callers`; built on `varka-363a3-cut` (8 December 2026), not on master | 363a1, 362a2, row 697 |
 | 363b1 | `PairMul`'s unsigned form | about 250 | Sonnet-class | master; not on master (checked 5 December 2026) | 362b1; 363a1 in the file queue |
-| 363b2 | the cut product over 256 bits, the live check, the products' class sweep | about 750 | Sonnet-class | master; not on master (checked 5 December 2026) | 363b1, 363a3, 362b2, 360c1, row 697 |
+| 363b2 | the cut product over 256 bits, the live check, the products' class sweep | about 750 | Sonnet-class | master; built on `varka-363b2-wide-cut-product` (9 December 2026), not on master | 363b1, 363a3, 362b2, 360c1, row 697 |
 | 363b3 | the four-word carry network's proof | 200 to 400 | **January 2027, full strength; not a gate before then** (E1, 11.9); built early on 9 December 2026 on the lead's authorisation (10.5) | master; not on master (checked 5 December 2026) | 363a2; nothing waits on it |
 | 363c1 | class C at two scales, the split form | about 750 | Sonnet-class | master; not on master (checked 5 December 2026) | 363a3, 360b2, 360c1, row 697 |
 | 363c2 | class C at two scales with `k = j + 1`, the digit form | 600 to 750 | Sonnet-class, with a stop rule on the method byte budget | master; not on master (checked 5 December 2026) | 363c1, row 697 |
@@ -1190,6 +1190,32 @@ levels in every case (the measured 362b2 shapes are 28). The sheet's test (5) al
 two capped-add vectors, which are a sum of two scales (`DECIMAL(38, 0)` and `DECIMAL(38, 1)`),
 not this part's one-scale cut; `trinoVectors` holds them, and this part adds the 38-nines
 one-scale vectors.
+
+*[Part 363b2, 9 December 2026: what was built and measured.]* `wideCutProduct`, its `pair` arm
+behind `wideCutPair`, and `wideCutOver` (the whole `q3 | (q2 | outside)` guard) are on
+`varka-363b2-wide-cut-product`; `VarkaVectorIR.PairMul.Sign` is public so the compiler, another
+package, builds the unsigned form. Test 2 is `VarkaDecimalCutSuite`'s fourth; tests 1 and 3 to 8
+are the product suite's seven, 21 there. Measured depths (`dev/varka_emit.sh --options
+maxChainDepth=N`, compiles at N and declines at N-1): `d38s10 * d38s10b` 62,
+`try_multiply(d38s10, d38s10b)` 62, `d20s10 * d20s10b` 49 and `d38s38 * d38s38b` 57, all past
+the 128-bit cap of 16, so the four rows are declared on `isa=w128` and `isa=arm`; the
+`DECIMAL(38, 10)` baseline section is 62 and moves to `fusedFilter`. The class sweep finds 186
+classes under the default setting (2 N, 2 C, 2 one-digit cut and 180 of the 256-bit cut) and 178
+with `allowPrecisionLoss=false` (174 of the 256-bit cut); under the default setting 0 classes are
+at the cap and 4 comparisons decline over a size bound, and 0 and 26 under the setting false, so
+the census keeps `dec^` with a count. A review round added the validity decline: `IS NULL`,
+coalesce, greatest/least and the other consumers of a value's validity over a live-check product
+fall to the row engine, as the capped sum's and checked product's do, because the guard nulls
+(LEGACY, TRY) or fails (ANSI) rows the operands do not. CI then held the fuzz fixture's count
+to the six columns it now reads (45) and the ANSI form to the live product's CASE, COALESCE and
+false-AND positions and the TRY twin's CASE, the choice over the two-word pair declining at the
+defaults (the compiler's fused-budget reason; the untaken arm is not the cause).
+Arrow-rs's `(38, 18) * (38, 18)` at
+scale 28 is not a type Spark's product rule reaches (the default gives DECIMAL(38, 6) and the
+setting false DECIMAL(38, 36)), so the test reads Spark's own type and `Decimal`. The comparison
+consumer of some deep classes declines with a size reason (the method byte or the emitter's
+fused budget), not the chain cap's; the sweep accepts those two size reasons and fails on every
+other, and its line counts the cap's and, when nonzero, the size bound's.
 
 The order: the node with its fix before any caller (`PLAN.md` 12.5: the wrong answer is fixed in
 363 before it lands); the 128-bit callers next, since they are the smallest step that fuses a
