@@ -163,9 +163,10 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
    * The failure text of composition `it`, which showed `found` under `options`: the case shrunk,
    * each smaller candidate under its own options ([[optionsOf]]), since one may fuse checked
    * arithmetic `c` did not, its reproducer written under `target/varka-sparkfuzz/` with the
-   * shrunk case's options, and the kind with the reproducer in one message. The checks it runs
-   * are not counted in the census, and its note names the error rerun's arm when it is not the
-   * default, which the replay then takes (`VarkaErrorRerun.ofNote`).
+   * shrunk case's options and the label of the rerun (VARKA-545), and the label, the kind and the
+   * reproducer in one message. The checks it runs are not counted in the census, and its note
+   * names the error rerun's arm when it is not the default, which the replay then takes
+   * (`VarkaErrorRerun.ofNote`).
    */
   private def failureText(c: Case, it: Int, partitions: Boolean, found: String,
       options: Option[String] = None): String = {
@@ -176,7 +177,8 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
         // A forced disagreement is shrunk with the one output that shows it forced, so the
         // reproducer can name it; a forced kind that needs every force names none.
         val forced = if (!isForced(found)) c
-          else c.copy(force = forcesOf(c, it).find(k => kindOf(c, partitions, Seq(k)).isDefined))
+          else c.copy(force = c.force.orElse(
+            forcesOf(c, it).find(k => kindOf(c, partitions, Seq(k)).isDefined)))
         val kind = kindOf(forced, partitions, forced.force.toSeq).getOrElse(found)
         // A kind that no longer needs the force (the first run's was not repeatable) keeps none,
         // so the reproducer does not name a force its kind does not depend on.
@@ -186,15 +188,17 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
         x => withEmitOptions(optionsOf(x))(kindOf(x, partitions, x.force.toSeq))))
     }
     val smallOptions = withoutCounting(optionsOf(small))
+    val label = labelOf(
+      () => withEmitOptions(smallOptions)(kindOf(small, partitions, small.force.toSeq)), kind)
     val text = render(Reproducer("regression", s"seed $seed iteration $it${errorRerun.noteSuffix}",
       small.ansi, kind, small.select, small.where, small.fixture, small.pivot.map(rowText),
-      small.force, smallOptions))
+      small.force, smallOptions, Some(label.name)))
     val dir = getWorkspaceFilePath("sql", "core", "target", "varka-sparkfuzz")
     Files.createDirectories(dir)
     val file = dir.resolve(s"$seed-$it.sql")
     Files.write(file, text.getBytes(StandardCharsets.UTF_8))
     val under = smallOptions.map(o => s", with $o").getOrElse("")
-    s"$kind (seed $seed, iteration $it$under), reproducer written to $file:\n$text"
+    s"[$label] $kind (seed $seed, iteration $it$under), reproducer written to $file:\n$text"
   }
 
   test(s"random compositions agree with the row engine (seed $seed, $iterations of them)") {
@@ -333,20 +337,29 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
           // A failure over the other data is stored with that data, and without the pivot,
           // which is a row of the first data and was not checked there.
           val overLater = kind.startsWith("over other data")
+          // The warmed check as the label rerun repeats it (VARKA-545): cold, as the loop's call
+          // started, since its kinds appear only after the handover to the kernel.
+          val label = labelOf(() => {
+            awaitWarmups()
+            VarkaShapeCache.invalidateAll()
+            withEmitOptions(options)(withWarmupDeadline(warmupDeadline)(
+              warmedDisagreement(c, later, new WarmedCounts)))
+          }, kind)
           // Status `warmed`: the replay suite replays with the warm-up off, where this case's
           // path is not taken, and fails on any status but its two, so a warmed reproducer
           // cannot be kept there and pass for the wrong reason.
           val text = render(Reproducer("warmed", s"seed $seed iteration $it, the warm-up on: " +
             s"-Dvarka.sparkfuzz.seed=$seed -Dvarka.sparkfuzz.warmupOnly=$it", c.ansi, kind,
             c.select, c.where, if (overLater) fixtureSql(later) else c.fixture,
-            if (overLater) None else c.pivot.map(rowText), options = options))
+            if (overLater) None else c.pivot.map(rowText), options = options,
+            label = Some(label.name)))
           val dir = getWorkspaceFilePath("sql", "core", "target", "varka-sparkfuzz")
           Files.createDirectories(dir)
           val file = dir.resolve(s"$seed-warmed-$it.sql")
           Files.write(file, text.getBytes(StandardCharsets.UTF_8))
           val under = options.map(o => s", with $o").getOrElse("")
-          failures += s"$kind (seed $seed, iteration $it$under), reproducer written to " +
-            s"$file:\n$text"
+          failures += s"[$label] $kind (seed $seed, iteration $it$under), reproducer written " +
+            s"to $file:\n$text"
         }
       }
     } finally {
@@ -823,6 +836,51 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
       "pivot row not selected by Varka", "d AS c0", Some("(d) IS NULL"),
       fixtureSql(Seq(Seq("1", "2"))), Some("(1, 2)"))
     assert(parse(render(r)) == r)
+  }
+
+  test("a reproducer with a label parses back to what was rendered") {
+    val r = Reproducer("known VARKA-999", "seed 1 iteration 2", ansi = true, "values differ",
+      "d AS c0", None, fixtureSql(Seq(Seq("1", "2"))), label = Some("spark-codegen"))
+    assert(render(r).contains("\n-- label: spark-codegen\n"))
+    assert(parse(render(r)) == r)
+    // A file written before the label parses with none.
+    val old = render(r.copy(label = None))
+    assert(!old.contains("-- label:"))
+    assert(parse(old).label.isEmpty)
+  }
+
+  test("a planted Varka-only fault is labelled Varka's") {
+    // The planted rollback changes the kernel's answers and nothing in Spark, so the row engine's
+    // answer is the oracle and Varka's own answer is the one that moved: the label says so.
+    val (it, k, _, options) = plantedFirst
+      .getOrElse(fail(s"seed $plantedSeed: the planted rollback changed no answer in 300"))
+    val c = rectify(drawRows(rows, plantedSeed, it)).copy(force = Some(k))
+    val codegen = Seq(SQLConf.WHOLESTAGE_CODEGEN_ENABLED.key, SQLConf.CODEGEN_FACTORY_MODE.key)
+    val before = codegen.map(spark.conf.getOption)
+    val text = withPlantedRollback() {
+      val found = withEmitOptions(options)(kindOf(c, partitions = false, Seq(k)))
+      assert(found.isDefined, s"composition $it, output $k: the plant no longer disagrees")
+      failureText(c, it, partitions = false, found.get, options)
+    }
+    assert(text.startsWith("[varka] "), text)
+    assert(text.contains("\n-- label: varka\n"), text)
+    // A leaked NO_CODEGEN on `spark` would make every later comparison of the suite interpreted.
+    assert(codegen.map(spark.conf.getOption) == before, "the rerun's codegen settings leaked")
+  }
+
+  test("a case of row 386's shape is labelled Spark's codegen against its interpreter") {
+    // The legacy short-circuit flag on `spark` alone restores codegen's old stop at a NULL
+    // conjunct (VARKA-386); the interpreted evaluator and Varka go on past it, so Varka matches
+    // the interpreter and the label names Spark's codegen.
+    val file = getWorkspaceFilePath("sql", "varka", "fuzz", "spark",
+      "varka-386-20261017-22897.sql")
+    val r = parse(new String(Files.readAllBytes(file), StandardCharsets.UTF_8))
+    val label = withSessionConf(spark,
+        SQLConf.LEGACY_FILTER_SHORT_CIRCUIT_ON_NULL_CONJUNCT.key -> "true") {
+      labelOf(() => disagreement(r.fixture, r.select, r.where, r.ansi, partitions = true,
+        r.pivot, r.force.toSeq, rerun = VarkaErrorRerun.ofNote(r.note)))
+    }
+    assert(label == Label.SparkCodegen, label)
   }
 
   // ---- nested trees of neighbouring types (VARKA-298) -----------------------------------------

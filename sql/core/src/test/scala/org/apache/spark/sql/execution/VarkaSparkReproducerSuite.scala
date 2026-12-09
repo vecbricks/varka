@@ -46,13 +46,14 @@ class VarkaSparkReproducerSuite extends VarkaSparkDifferential {
     // The options it was found under, and over them the pin a run of it would take, decided
     // under those options, unless they set `checkIntOverflow` themselves.
     val setsCheck = r.options.exists(_.split(',').exists(_.trim.startsWith("checkIntOverflow=")))
-    val now = withEmitOptions(r.options) {
+    def check(): Option[String] =
+      disagreement(r.fixture, r.select, r.where, r.ansi, partitions = true, r.pivot,
+        r.force.toSeq, rerun = VarkaErrorRerun.ofNote(r.note))
+    def underOptions[T](body: => T): T = withEmitOptions(r.options) {
       val pin = if (setsCheck) None else pinnedOptions(r.fixture, r.select, r.where, r.ansi)
-      withEmitOptions(pin) {
-        disagreement(r.fixture, r.select, r.where, r.ansi, partitions = true, r.pivot,
-          r.force.toSeq, rerun = VarkaErrorRerun.ofNote(r.note))
-      }
+      withEmitOptions(pin)(body)
     }
+    val now = underOptions(check())
     if (r.status == "regression") {
       now.map(kind => s"a regression disagrees again: $kind")
     } else if (!r.status.startsWith("known ")) {
@@ -61,7 +62,13 @@ class VarkaSparkReproducerSuite extends VarkaSparkDifferential {
       Some(s"a known disagreement is now ${now.getOrElse("agreement")}, not ${r.kind}: " +
         "delete the file or mark it a regression")
     } else {
-      None
+      // A stored label must not outlive the class it names, as the status must not outlive its
+      // bug (VARKA-545): a file written before labels has none and is not checked.
+      r.label.flatMap { stored =>
+        val label = underOptions(labelOf(check _, r.kind))
+        if (label.name == stored) None
+        else Some(s"a known disagreement's label moved from $stored to ${label.name}")
+      }
     }
   }
 
@@ -81,5 +88,21 @@ class VarkaSparkReproducerSuite extends VarkaSparkDifferential {
     val stale = verdict(agreeing.copy(status = "known VARKA-0"))
     assert(stale.exists(_.contains("is now agreement")), stale)
     assert(verdict(agreeing.copy(status = "wishful")).exists(_.contains("status is")))
+  }
+
+  test("a known reproducer whose label moved fails") {
+    // A row-side raise the expected-errors list does not allow: both engines raise it, so the
+    // case still disagrees, and its label reads Spark's two engines, which agree, as unrepeated.
+    val data = Seq.fill(2)("DATE'2024-01-31'") ++ Seq("5") ++ Seq.fill(15)("NULL")
+    val fixture = fixtureSql(Seq(data))
+    val select = "element_at(array(1, 2), i) AS c0"
+    def check(): Option[String] =
+      disagreement(fixture, select, None, ansi = true, partitions = false)
+    val found = check().getOrElse(fail("the constructed case does not disagree"))
+    val r = Reproducer("known VARKA-0", "a constructed case", ansi = true, found, select, None,
+      fixture, label = Some("spark-codegen"))
+    val moved = verdict(r)
+    assert(moved.exists(_.contains("label moved from spark-codegen to unrepeated")), moved)
+    assert(verdict(r.copy(label = Some("unrepeated"))).isEmpty)
   }
 }
