@@ -252,12 +252,16 @@ public final class VarkaMathCompilerSuite {
   // -------------------------------------------------------------------------------------------
 
   /**
-   * The functions whose port is Spark's bits on every host a JDK 25 runs on, which the tests of
-   * the port's form assume; {@code tanh}'s is Spark's on aarch64 alone.
+   * The one-operand functions whose port is Spark's bits on every host a JDK 25 runs on, which
+   * the tests of the port's form assume; {@code tanh}'s is Spark's on aarch64 alone. {@code pow}'s
+   * is too, over two operands, and its cells are written out separately.
    */
   private static final List<MathFn> PORTED = List.of(MathFn.SINH, MathFn.COSH);
 
-  /** The functions that have a port flag. */
+  /**
+   * The one-operand functions that have a port flag; {@code pow}'s is checked separately, its
+   * shape two-operand.
+   */
   private static final List<MathFn> FLAGGED = List.of(MathFn.SINH, MathFn.COSH, MathFn.TANH);
 
   private static String name(MathFn fn) {
@@ -336,8 +340,10 @@ public final class VarkaMathCompilerSuite {
 
   /**
    * That {@code sql} compiled to {@code fn}'s per-lane call under {@code options}, or declined
-   * only for want of a baked lane count, which the call needs and the port does not: either way
-   * the compiler built the call.
+   * only for want of a baked lane count, which the call needs: either way the compiler built the
+   * call. {@code pow}'s port needs a baked count too, its finish unrolling its calls over it, and
+   * {@link VarkaMathCompiler#portOrCall2} keeps the call where none is baked, so its decline is
+   * accepted on the same terms.
    */
   private static void assertCall(MathFn fn, String sql, VarkaEmitOptions options,
       VarkaAdmission admission) {
@@ -502,6 +508,22 @@ public final class VarkaMathCompilerSuite {
           for (String sql : shapes(fn)) {
             assertCall(fn, sql, flagOn(portBase(), flag, true), VarkaAdmission.NO_HOST_REFUSAL);
           }
+        }
+      }
+    }
+    // The same cross-check with pow: no one-operand flag builds its port, and its flag builds
+    // none of theirs. An arm that bakes no long lane count keeps the call, so the cells run only
+    // where it is baked.
+    if (VarkaMathPort.answersSparksCall(MathFn.POW)
+        && VarkaMathPort.bakesLongLanes(portBase())) {
+      for (MathFn flag : FLAGGED) {
+        assertCall(MathFn.POW, "pow(x, y)", flagOn(portBase(), flag, true),
+            VarkaAdmission.NO_HOST_REFUSAL);
+      }
+      VarkaEmitOptions powOn = flagOn(portBase(), MathFn.POW, true);
+      for (MathFn fn : FLAGGED) {
+        for (String sql : shapes(fn)) {
+          assertCall(fn, sql, powOn, VarkaAdmission.NO_HOST_REFUSAL);
         }
       }
     }

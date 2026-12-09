@@ -1852,6 +1852,15 @@ otherwise than its sheet.
   `VarkaMathCompilerSuite`, `VarkaMathExactSuite`, `VarkaCoverageHarnessSuite` and
   `VarkaCoverageDifferentialSuite` passed: 3306 and 3295 tests, 0 failed, the 11 cancels the
   `PinsDefaults` error tests under any configuration.
+
+  Review (`/code-review high`, 9 December 2026) found six, all nits in the test and doc set, the
+  production gate clean. Five are fixed: the one-operand `FLAGGED`/`PORTED` docs and a pow
+  cross-check in `eachFlagBuildsOnlyItsOwnPort`; `assertCall`'s comment, which now says the pow
+  port needs a baked count too; the pow cells' guard, which reads the lane count `compiledPort`
+  compiles at (`withLanesOverride(0)`) rather than the arm's; `VarkaMathPortSuite`'s display
+  name, which now says pow's gate is in `VarkaPowPortSuite`; and the window's precondition
+  `z > 0.0`. The sixth, naming `mathPortPow` in the `IF` row's note, is declined: 12.5.4 step 8
+  says the `IF` row's note stays.
 - **358f4** (3 December 2026, built on `varka-358f4-probe`, merged as #1935 (`aed099ec921`)): `VarkaPowPortBenchmark`, the probe
   of 12.5.5, `sql/catalyst/src/test/java/org/apache/spark/sql/`: four arms over each of four
   input classes. The arms are `StrictMath.pow` per row (the base of `Relative`), `vfdlibm`

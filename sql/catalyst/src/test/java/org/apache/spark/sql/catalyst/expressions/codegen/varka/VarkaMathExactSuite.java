@@ -424,9 +424,10 @@ public final class VarkaMathExactSuite {
       cells.add(compiledPort("tanh(x)", MathFn.TANH, (c, b) -> Math.tanh(c)));
     }
     if (VarkaMathPort.answersSparksCall(MathFn.POW)
-        && VarkaMathPort.bakesLongLanes(portOptions())) {
+        && VarkaMathPort.bakesLongLanes(portOptions().withLanesOverride(0))) {
       // The finish unrolls its calls over a baked lane count: under an arm that bakes none (the
       // matrix's validityByWidth=false) the compiler keeps the call, and no pow cell is built.
+      // The guard reads the count compiledPort compiles at, the host's, not the arm's.
       cells.add(compiledPort("pow(x, y)", MathFn.POW, (c, y) -> StrictMath.pow(c, y), 2,
           Domain.POW));
       cells.add(compiledPort("pow(x, 3.0D)", MathFn.POW, (c, b) -> StrictMath.pow(c, 3.0), 1,
@@ -1435,7 +1436,7 @@ public final class VarkaMathExactSuite {
       assertTrue(Double.isFinite(x) && x > 0.0 && x != 1.0, "x " + x);
       assertTrue(Double.isFinite(y) && y != 0.0 && y != 1.0 && y != -1.0 && y != 2.0
           && y != 0.5 && Math.abs(y) < 0x1p31, "y " + y);
-      assertTrue(z > -1074.0 && z < 6.0, "z " + z);
+      assertTrue(z > 0.0 && z < 6.0, "z " + z);
     }
     assertNoAllocation(compiledPort("pow(x, y)", MathFn.POW, (c, y) -> StrictMath.pow(c, y), 2,
         Domain.POW), portOptions(), starts);
