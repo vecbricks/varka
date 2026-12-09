@@ -119,3 +119,22 @@ One pull request of about 120 counted lines.
 
 A lane-count configuration runs all 14 tests of `VarkaKernelWarmupSuite` on each runner class the
 matrix uses without depending on the draw, and the report shows them.
+
+## 10. Built and measured
+
+*9 December 2026, laptop only, nothing pushed.* `VarkaChildProcess.vectorFlags(lanes)` rewrites
+`-XX:MaxVectorSize` to `4 * lanes` and keeps `-XX:UseAVX` and `-XX:UseSVE`; both probes report
+`preferredLanes=` on a support line printed before their warm-ups; both suites' `assumeOneSpecies`
+reads that line and cancels only when the host could not make the lanes, and both stop a probe at
+its support line instead of waiting out a warm-up that cannot earn a verdict. A new test of the
+rewrite is the suite's fifteenth, so the counts below are of 15 after the change and 14 before.
+
+The counts (skipped of total), before and after: at the defaults, 0 of 14 and 0 of 15; under
+`lanesOverride=4` on this 16-lane host, 6 of 14 and 0 of 15; under `=16` on a 16-lane host, 0 of
+14 and 0 of 15; under `=4` with `-XX:UseAVX=2` (an 8-lane host, where the old test-JVM assumption
+also saw a second species), 0 of 15; and under `=16` with `-XX:UseAVX=2`, 6 of 14 and 6 of 15, the
+six forked tests cancelling in 12 s with "this host cannot make 16 int lanes (preferred 8 at
+MaxVectorSize=64)", a skip by the 256-bit host and not by the draw. `VarkaSanitizedWarmupSuite`
+ran 2 of 2 under `=4` and, under `=16` with `-XX:UseAVX=2`, 1 of 2 with the same host message.
+
+Left: step 3, the matrix dispatch on the owner's word.

@@ -1470,6 +1470,11 @@ object SqlApi {
 object SQL {
   import BuildCommons.protoVersion
   lazy val settings = Seq(
+    // A hot Math.*Exact overflow throws the JVM's preallocated ArithmeticException, which has
+    // no message, under OmitStackTraceInFastThrow. Spark's cast suite asserts that message
+    // ("long overflow") and Varka's arm evaluates every check many more times, so whether the
+    // assertion holds must not depend on what ran before in the test JVM (VARKA-733).
+    (Test / javaOptions) += "-XX:-OmitStackTraceInFastThrow",
     // Setting version for the protobuf compiler. This has to be propagated to every sub-project
     // even if the project is not using it.
     PB.protocVersion := BuildCommons.protoVersion,

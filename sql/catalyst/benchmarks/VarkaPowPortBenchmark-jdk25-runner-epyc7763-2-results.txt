@@ -1,0 +1,54 @@
+================================================================================================
+pow(x, y): StrictMath per row, vfdlibm 0.3.2, Varka's per-lane call and its port
+================================================================================================
+
+4 doubles a vector (256-bit) for both Varka kernels and vfdlibm alike; vfdlibm from vfdlibm-0.3.2.jar, its bodies inlined by -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+pow, ordinary, x = 10^u, u in [-6, 6), y in [-10, 10), 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
+StrictMath.pow, one call per row                                                             420            428          17         10.0         100.0       1.0X
+vfdlibm 0.3.2 VFdlibm.pow, one call per vector                                                84             84           0         49.8          20.1       5.0X
+Varka kernel, the per-lane call                                                              443            446           2          9.5         105.7       0.9X
+Varka kernel, the port inline                                                                 84             84           0         50.2          19.9       5.0X
+
+allocated in one pass, pow, ordinary, x = 10^u, u in [-6, 6), y in [-10, 10): StrictMath 1572864 B, vfdlibm 0 B, Varka call 1573824 B, Varka port 0 B
+tier of the call kernel, ordinary, x = 10^u, u in [-6, 6), y in [-10, 10): settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=3}
+tier of the port kernel, ordinary, x = 10^u, u in [-6, 6), y in [-10, 10): settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=4}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+pow, one pair in 64 special, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------
+StrictMath.pow, one call per row                                   416            417           1         10.1          99.2       1.0X
+vfdlibm 0.3.2 VFdlibm.pow, one call per vector                      88             88           1         47.8          20.9       4.7X
+Varka kernel, the per-lane call                                    442            442           0          9.5         105.3       0.9X
+Varka kernel, the port inline                                       84             85           1         49.7          20.1       4.9X
+
+allocated in one pass, pow, one pair in 64 special: StrictMath 1556832 B, vfdlibm 11232 B, Varka call 1557792 B, Varka port 11232 B
+tier of the call kernel, one pair in 64 special: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=3}
+tier of the port kernel, one pair in 64 special: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=4}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+pow, every pair special, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------
+StrictMath.pow, one call per row                               225            226           1         18.6          53.8       1.0X
+vfdlibm 0.3.2 VFdlibm.pow, one call per vector                 296            298           2         14.2          70.7       0.8X
+Varka kernel, the per-lane call                                223            224           1         18.8          53.2       1.0X
+Varka kernel, the port inline                                  287            288           1         14.6          68.4       0.8X
+
+allocated in one pass, pow, every pair special: StrictMath 611904 B, vfdlibm 611904 B, Varka call 612864 B, Varka port 611904 B
+tier of the call kernel, every pair special: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=3}
+tier of the port kernel, every pair special: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=4}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+pow, negative x, y = 3, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------
+StrictMath.pow, one call per row                              423            424           1          9.9         100.9       1.0X
+vfdlibm 0.3.2 VFdlibm.pow, one call per vector                297            299           1         14.1          70.8       1.4X
+Varka kernel, the per-lane call                               461            462           1          9.1         110.0       0.9X
+Varka kernel, the port inline                                 299            300           1         14.0          71.3       1.4X
+
+allocated in one pass, pow, negative x, y = 3: StrictMath 1572864 B, vfdlibm 787488 B, Varka call 1573824 B, Varka port 787488 B
+tier of the call kernel, negative x, y = 3: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=3}
+tier of the port kernel, negative x, y = 3: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=4}
+
