@@ -166,10 +166,12 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
    * shrunk case's options and the label of the rerun (VARKA-545), and the label, the kind and the
    * reproducer in one message. The checks it runs are not counted in the census, and its note
    * names the error rerun's arm when it is not the default, which the replay then takes
-   * (`VarkaErrorRerun.ofNote`).
+   * (`VarkaErrorRerun.ofNote`). `seedOf` is the stream the case was drawn from, which a caller
+   * replaying a composition of a seed other than the run's names; `tag` marks the reproducer's
+   * note and file name, so a synthetic case does not overwrite a real one.
    */
   private def failureText(c: Case, it: Int, partitions: Boolean, found: String,
-      options: Option[String] = None): String = {
+      options: Option[String] = None, seedOf: Long = seed, tag: String = ""): String = {
     // A kind may carry a prefix ("at two partitions only, "), so a forced one is found anywhere.
     def isForced(kind: String): Boolean = kind.contains("with an output forced")
     val (kind, small) = withoutCounting {
@@ -190,15 +192,16 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     val smallOptions = withoutCounting(optionsOf(small))
     val label = labelOf(
       () => withEmitOptions(smallOptions)(kindOf(small, partitions, small.force.toSeq)), kind)
-    val text = render(Reproducer("regression", s"seed $seed iteration $it${errorRerun.noteSuffix}",
+    val text = render(Reproducer("regression",
+      s"seed $seedOf iteration $it${errorRerun.noteSuffix}${if (tag.isEmpty) "" else s", $tag"}",
       small.ansi, kind, small.select, small.where, small.fixture, small.pivot.map(rowText),
       small.force, smallOptions, Some(label.name)))
     val dir = getWorkspaceFilePath("sql", "core", "target", "varka-sparkfuzz")
     Files.createDirectories(dir)
-    val file = dir.resolve(s"$seed-$it.sql")
+    val file = dir.resolve(s"$seedOf-$it${if (tag.isEmpty) "" else s"-$tag"}.sql")
     Files.write(file, text.getBytes(StandardCharsets.UTF_8))
     val under = smallOptions.map(o => s", with $o").getOrElse("")
-    s"[$label] $kind (seed $seed, iteration $it$under), reproducer written to $file:\n$text"
+    s"[$label] $kind (seed $seedOf, iteration $it$under), reproducer written to $file:\n$text"
   }
 
   test(s"random compositions agree with the row engine (seed $seed, $iterations of them)") {
@@ -860,7 +863,8 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     val text = withPlantedRollback() {
       val found = withEmitOptions(options)(kindOf(c, partitions = false, Seq(k)))
       assert(found.isDefined, s"composition $it, output $k: the plant no longer disagrees")
-      failureText(c, it, partitions = false, found.get, options)
+      failureText(c, it, partitions = false, found.get, options, seedOf = plantedSeed,
+        tag = "planted")
     }
     assert(text.startsWith("[varka] "), text)
     assert(text.contains("\n-- label: varka\n"), text)

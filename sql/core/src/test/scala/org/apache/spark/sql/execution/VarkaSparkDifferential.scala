@@ -71,33 +71,41 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
   protected def labelReadsVarka(kind: String): Boolean =
     !(kind.contains("unexpected error condition") && kind.contains("from the row engine"))
 
-  /** A query the failing check sent to Spark, with the view it ran over, for rerun B. */
+  /**
+   * A query the failing check sent to Spark, with the view it ran over, for rerun B. `whole` is
+   * true for the view as the fixture is cached - two partitions - and false for a one-partition
+   * or one-row view.
+   */
   private case class RecordedQuery(
-      fixture: Option[String], view: DataFrame => DataFrame, query: String, ansi: Boolean)
+      fixture: Option[String], view: DataFrame => DataFrame, whole: Boolean, query: String,
+      ansi: Boolean)
 
   /** Where [[labelOf]] collects what the check sends to Spark, or None. */
   private var labelRecords: Option[scala.collection.mutable.ArrayBuffer[RecordedQuery]] = None
 
-  private def recordSparkQuery(
-      fixture: Option[String], view: DataFrame => DataFrame, query: String, ansi: Boolean): Unit =
-    labelRecords.foreach(_ += RecordedQuery(fixture, view, query, ansi))
+  private def recordSparkQuery(fixture: Option[String], view: DataFrame => DataFrame,
+      whole: Boolean, query: String, ansi: Boolean): Unit =
+    labelRecords.foreach(_ += RecordedQuery(fixture, view, whole, query, ansi))
 
   /**
    * The label of a disagreement (VARKA-545): rerun A asks whether `recheck` - the very check that
    * found the case, with everything it ran under - still disagrees with `spark`'s whole-stage
    * codegen and codegen factory off, `varkaSpark` unchanged; rerun B asks whether Spark's two
    * engines disagree over any query the check sent to `spark`, each over the view it ran over. A
-   * case with no rerun difference is `unrepeated`. Both reruns run [[withoutCounting]], so the
-   * census does not move, and both codegen confs are restored. A passing run never calls this.
+   * case with no rerun difference is `unrepeated`. A kind the rerun attributes to the row engine
+   * alone says nothing about Varka, so A does not read it ([[labelReadsVarka]]). Both reruns run
+   * [[withoutCounting]], so the census does not move, and both codegen confs are restored. A
+   * passing run never calls this.
    */
   protected def labelOf(recheck: () => Option[String]): Label = {
     val records = scala.collection.mutable.ArrayBuffer.empty[RecordedQuery]
-    val aDiffers = withoutCounting {
+    val aKind = withoutCounting {
       val previous = labelRecords
       labelRecords = Some(records)
-      try withSessionConf(spark, codegenOff: _*)(recheck().isDefined)
+      try withSessionConf(spark, codegenOff: _*)(recheck())
       finally labelRecords = previous
     }
+    val aDiffers = aKind.exists(labelReadsVarka)
     val bDiffers = withoutCounting(sparkPathsDiffer(records.toSeq))
     (aDiffers, bDiffers) match {
       case (true, false) => Label.Varka
@@ -122,21 +130,32 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
   /**
    * Whether Spark's two engines disagree over any query the failing check sent to `spark`
    * (rerun B): each query runs over its view cached again, once under the session's settings and
-   * once with codegen off, as `disagreement` caches and uncaches it.
+   * once with codegen off, as `disagreement` caches it, uncaches it and turns the cache's batch
+   * pruning off for a floating query. A check that raised compared again over one partition
+   * (VARKA-381), because the whole view's two partitions can raise different conditions whichever
+   * task fails first; where such a one-partition record of the same query exists, it is the one
+   * compared, since comparing the two partitions' answers would read a race as a Spark path
+   * difference.
    */
-  private def sparkPathsDiffer(records: Seq[RecordedQuery]): Boolean = records.exists { r =>
-    def run(): Boolean = {
-      val on = withAnsi(r.ansi)(outcome(spark, r.query))
-      val off = withSessionConf(spark, codegenOff: _*) {
-        withAnsi(r.ansi)(outcome(spark, r.query))
+  private def sparkPathsDiffer(records: Seq[RecordedQuery]): Boolean = {
+    val compared = records.filter(r => !r.whole || !records.exists(o =>
+      !o.whole && o.query == r.query && o.fixture == r.fixture && o.ansi == r.ansi))
+    compared.exists { r =>
+      def run(): Boolean = {
+        val on = withAnsi(r.ansi)(outcome(spark, r.query))
+        val off = withSessionConf(spark, codegenOff: _*) {
+          withAnsi(r.ansi)(outcome(spark, r.query))
+        }
+        difference(on, off).isDefined
       }
-      difference(on, off).isDefined
-    }
-    r.fixture match {
-      case Some(fixture) =>
-        cacheFixture(fixture, r.view)
-        try run() finally uncacheFixture()
-      case None => run()
+      withFloatingPruningOff(Seq(r.query)) {
+        r.fixture match {
+          case Some(fixture) =>
+            cacheFixture(fixture, r.view)
+            try run() finally uncacheFixture()
+          case None => run()
+        }
+      }
     }
   }
 
@@ -341,15 +360,16 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
       pivot: Option[String] = None,
       forces: Seq[Int] = Nil,
       rerun: VarkaErrorRerun = errorRerun): Option[String] = {
-    def check(view: DataFrame => DataFrame, pivotHere: Option[String]): Option[String] =
+    def check(view: DataFrame => DataFrame, pivotHere: Option[String],
+        whole: Boolean): Option[String] =
       withFloatingPruningOff(select +: where.toSeq) {
         cacheFixture(fixture, view)
-        try checkOnce(fixture, view, select, where, ansi, partitions, pivotHere, forces)
+        try checkOnce(fixture, view, whole, select, where, ansi, partitions, pivotHere, forces)
         finally uncacheFixture()
       }
     val before = counters
     raisedInCheck = false
-    val first = check(identity, pivot)
+    val first = check(identity, pivot, whole = true)
     if (!raisedInCheck) {
       first
     } else {
@@ -359,7 +379,7 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
       val raised = scala.collection.mutable.Set.empty[(String, String, String)]
       raised ++= raisedSince(before.errorsSeen)
       restore(before.copy(comparedAgain = before.comparedAgain + 1))
-      val again = check(_.coalesce(1), pivot).orElse {
+      val again = check(_.coalesce(1), pivot, whole = false).orElse {
         if (rerun == VarkaErrorRerun.ONE_PARTITION) None
         else {
           // Each row alone, its own one-row view, up to the first that disagrees; the pivot was
@@ -369,7 +389,7 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
           val rows = spark.sql(fixture).count().toInt
           val found = (0 until rows).iterator.map { k =>
             val seenBefore = errorsSeen.toMap
-            val kind = check(_.offset(k).limit(1), None)
+            val kind = check(_.offset(k).limit(1), None, whole = false)
             raised ++= raisedSince(seenBefore)
             kind
           }.collectFirst { case Some(kind) => kind }
@@ -395,6 +415,7 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
   private def checkOnce(
       fixture: String,
       view: DataFrame => DataFrame,
+      whole: Boolean,
       select: String,
       where: Option[String],
       ansi: Boolean,
@@ -403,7 +424,7 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
       forces: Seq[Int]): Option[String] = {
     withAnsi(ansi) {
       val query = querySql(select, where)
-      recordSparkQuery(Some(fixture), view, query, ansi)
+      recordSparkQuery(Some(fixture), view, whole, query, ansi)
       val off = observed(outcome(spark, query))
       val (on, residualOn) = outcomeAndResidual(varkaSpark, query)
       compared += 1
@@ -427,7 +448,7 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
         pivot.filter(_ => where.isDefined).flatMap { row =>
           // The outputs over the pivot row alone, by the row engine.
           val aloneQuery = s"SELECT $select FROM (${fixtureRows(Seq(row))}) AS fz"
-          recordSparkQuery(None, identity, aloneQuery, ansi)
+          recordSparkQuery(None, identity, false, aloneQuery, ansi)
           val alone = outcome(spark, aloneQuery)
           pivotMissing(off, on, alone)
         }
@@ -436,7 +457,7 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
           Seq(spark -> VarkaExpectedErrors.Side.ROW, varkaSpark -> VarkaExpectedErrors.Side.VARKA)
             .iterator.flatMap { case (s, side) =>
               partitionBroken(select, where.get, q => {
-                if (s eq spark) recordSparkQuery(Some(fixture), view, q, ansi)
+                if (s eq spark) recordSparkQuery(Some(fixture), view, whole, q, ansi)
                 observed(outcome(s, q))
               }, unexpectedRaise(_, side, ansi))
             }.toSeq.headOption
@@ -576,7 +597,7 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
     // The outputs over the pivot row alone, by the row engine, asked once for every run.
     lazy val pivotAlone = c.pivot.filter(_ => c.where.isDefined).map { row =>
       val sql = s"SELECT ${c.select} FROM (${fixtureRows(Seq(rowText(row)))}) AS fz"
-      recordSparkQuery(None, identity, sql, c.ansi)
+      recordSparkQuery(None, identity, false, sql, c.ansi)
       outcome(spark, sql)
     }
     def compare(off: Outcome, run: WarmedRun, side: String, pivot: Boolean): Option[String] =
@@ -591,13 +612,13 @@ trait VarkaSparkDifferential extends QueryTest with VarkaSharedSessions with Var
     // whichever condition it names.
     def cacheAndAsk(fixture: String): Outcome = {
       cacheFixture(fixture)
-      recordSparkQuery(Some(fixture), identity, query, c.ansi)
+      recordSparkQuery(Some(fixture), identity, true, query, c.ansi)
       val first = outcome(spark, query)
       if (first.isRight) first
       else {
         uncacheFixture()
         cacheFixture(fixture, _.coalesce(1))
-        recordSparkQuery(Some(fixture), _.coalesce(1), query, c.ansi)
+        recordSparkQuery(Some(fixture), _.coalesce(1), false, query, c.ansi)
         outcome(spark, query)
       }
     }

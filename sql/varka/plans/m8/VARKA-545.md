@@ -240,3 +240,17 @@ its label reruns are about 33 s of that.
 Section 3.3 holds: a `spark-codegen` disagreement still fails the run (question 1, not mine), and
 the fixed differential suites and the IR fuzzer are not labelled (question 2).
 
+### The review, and what it changed
+
+`/code-review high` on the worktree found six issues; all were verified and fixed. Rerun A read a
+kind the rerun attributed to the row engine alone as a Varka difference, which would have
+mislabelled a Spark-codegen case `varka, spark paths differ too`: the rerun's own kind now decides
+A, as the original kind decides the two-argument form. Rerun B compared the two-partition view of a
+check that had raised, whose two partitions can raise different conditions whichever task fails
+first (VARKA-381): where the check recorded a one-partition run of the same query, B now compares
+that one. Rerun B cached and ran a floating query with the cache's batch pruning on, where the check
+ran with it off: it now takes the same `withFloatingPruningOff` wrapper. The planted test's
+reproducer named the run's seed for a case drawn from `plantedSeed`, which the nightly's own seed
+would misname and could overwrite: `failureText` now names the stream and tags the file `planted`.
+The hoisted `withSessionConf` restored a registered key's default where the key had been unset; it
+now reads presence as `withBothConf` does. The plan file ended with a blank line, removed.
