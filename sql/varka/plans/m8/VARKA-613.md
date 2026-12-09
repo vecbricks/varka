@@ -898,3 +898,54 @@ projection up to three times at plan time (the arm's guard, the new arm, the nod
 classification); G34's Varka windows run with whole-stage codegen off; the class document's
 reasoning cites the 256-bit wins of c and d, whose 128-bit readings (11.1) are row 612's;
 the probe's `describe` has two like branches.
+
+## 13. The close verification (9 December 2026)
+
+Built on `varka-613-close` from master `5cfdc90c80f`. 613b merged as #1880; this part
+re-verifies the decline on that master and states what the row's done-when now rests on.
+
+**The verification.** The commands of 12.2, in order, on master `5cfdc90c80f`:
+
+1. `build/sbt sql/Test/compile`: `[success]`, 363 s.
+2. `dev/varka_regen_generated.sh --all`: "skipping the JVM steps: nothing the regeneration
+   reads changed since 5cfdc90c80f", then "no JVM regeneration owed"; no generated file moved,
+   and `git status --short` stayed empty.
+3. The four suites of 12.2's command 3: `All tests passed.`, 45 tests, 0 failed;
+   `VarkaPartialDeclineSuite` runs its eight tests.
+4. The eleven suites of 12.2's command 4 at the defaults: 342 ok, 0 failed, 0 canceled, 0
+   aborted, in 395 s. Then `VARKA_GOLDEN_REGEN=true` over `VarkaGoldenCorpusSuite`: ten tests,
+   all passed, and `git status --short` stayed empty.
+5. The planted fault, `.isDefined` to `.isEmpty` in the pre stage's projection arm: 42 of the
+   45 tests passed. The failures were the columnar-consumer test "a columnar consumer declines
+   the same shapes and keeps the others' kernel", the nested-decline test "a declined
+   projection over a declined projection leaves both to Spark", and the decimal suite's "a row
+   operator decides a plan's fusion class before a Varka projection's entries". The file was
+   restored from a copy kept aside, and command 3 passed again.
+6. `BUILD_SHEETS.md` 6's checks, then `pre-pr-slot.sh` on the worktree.
+
+**The blend's plan.** The evidence is `VarkaPartialDeclineSuite`'s columnar-consumer test,
+which runs the probe's four shapes through a `noop` write over this baseline's table: the blend
+is shape a, and for it the test asserts that no Varka node plans the write and that the plan's
+operators equal the session without Varka's. The committed files cannot show this themselves:
+their "fuses whole" header comes from each section's declared class, which the class check
+reads from the row-consumer plan, and the blend was declared `NONE` there before 613b too
+(9.6's correction). The decline's effect in the files is the timing move: the blend's varka on
+arm fell from 134 to 93 ms at 256 bits, from the pre-613b file's 0.69X to the committed file's
+1.0X, and the section now times the row path, as question 10.3's answer (b) asked (12.1 quotes
+it).
+
+**The committed readings, and prediction 5.** The day-time files were replaced after 613b by
+row 710's runs: at 256 bits run 47886483784 on `9f66bad1024`, and at 128 bits run 47919956812
+on `eddb3b17824`, both after #1880's merge `f0fb75678f2`. The blend reads 91 / 93 ms without
+nulls and 91 / 93 ms with one row in ten null at 256 bits (0.98X at both densities), and 94 /
+95 and 106 / 100 ms at 128 (0.99X and 1.06X). Prediction 5 of 6.1, "within 5%" with no "or
+above" clause, is **missed as written**: the 128-bit nulls reading is 1.06X, 6% above 1.0X,
+and the 0.98X and 0.99X readings are 2% and 1% under it. The acceptance 613m registers,
+"within 5% of 1.0X or above", holds at all four. These are one run at each width: 613m's
+done-when and `.agents/measurements.md` ask for the minimums of two runs before a ratio under
+1.3X is written down, and these ratios are what one run read, not a claim. The row's measured
+close therefore still owes a second run at each width, compared by minimums, by the lead's
+dispatch; the row stands **Started** until then.
+
+Sections 9.6, 9.7 and 11.1 quote the day-time files as they stood before row 710 replaced them
+on 7 December 2026; their numbers are the ones those runs moved away from.

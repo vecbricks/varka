@@ -687,6 +687,44 @@ is unproven with no caller to reach it.
 `VarkaProofFilesSuite` held after the regeneration (`[success]`), and the rendered file is the
 one the code produces.
 
+### 10.6 The option matrix's interim skips for the unpaired words (9 December 2026)
+
+Part 363a3's cut products (`PairMul`) and cut sums (`ScaleDown`) lower their two words
+independently, the gap `VARKA-361.md` 10.4 records and closed for `WideMul`: with common
+subexpression elimination off, each word - and each repeated use of it, the columns' loads and
+checks included - re-emits the limb network, and a lower cap admits each word's chain at its own
+depth. The option matrix of #2024 (run 48190930495) failed the same tests this host reproduces
+from clean master `8520b6c8bc3`, where the defaults pass 3185 tests in
+`VarkaCoverageHarnessSuite` with none failed:
+
+- `cse=false`: `VarkaCoverageHarnessSuite` 23 and `VarkaFamilySwitchSuite` 1; `d38 * d38b`'s
+  loopDense0 is 21,389 bytes against the 8,000-byte method budget, and
+  `d19s8 * d19s8b < d19s8`'s is 290,239 bytes against the 65,535-byte class-file cap.
+- `methodByteBudget=0`: harness 23, family 1 and mask 1; the cut kernels lower past
+  MAX_FUSED_NODES=64 distinct ops (the predicate measured 173 IR nodes, the product 151).
+- `chainCapLongBits=128`: harness 30, family 1 and mask 1; chains 25 to 41 levels against the
+  128-bit long lane's cap of 16.
+- `maxChainDepth=32`: harness 16, family 1 and mask 1; the cut chains 38 to 41 levels
+  against 32.
+- `isa=w128` and `isa=arm`: harness 43 each, family 1 each; the same chains at two long lanes
+  against the cap of 16.
+
+The rows are `d38 + d9s4` and `d38 - d9s4 < 0` (360's uncapped add, cut at two long lanes), and
+363a3's cut rows `d38 * d38b`, `d20 * l`, `d18 * d38`, `try_multiply(d38, d38b)`,
+`d19s8 * d19s8b`, `d3810 + d3810b`, `d3810 - d3810b`, `try_add(d3810, d3810b)` and their three
+predicates. Each line in `sql/varka/matrix/skips.tsv` names its budget, the measured value and
+the limit, and ends with `row 363's word pairing (as 361a did for WideMul)`.
+
+With the lines in place, each configuration rerun on this host ended green, 0 failed in every
+suite: `cse=false` 3185 harness tests with 23 cancelled, `chainCapLongBits=128` 30,
+`maxChainDepth=32` 16 and `methodByteBudget=0` 23, and `isa=w128` 43; `isa=arm` has no runner
+on this x86 host, and its two long lanes are `isa=w128`'s, whose 43 harness tests are the same
+set.
+
+**These lines are interim, not a permanent skip.** Row 735 of `m8/PLAN.md` owns pairing the
+words as 361a did; it must delete every line this section's configurations added, and a `fails`
+line fails the matrix once its test passes, so the deletion cannot be forgotten silently.
+
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;
