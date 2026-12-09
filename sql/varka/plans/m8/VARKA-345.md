@@ -237,7 +237,7 @@ no function in production: each function is its row's (section 7).
 | function | first exact form | measured arm | why it is exact |
 |---|---|---|---|
 | `exp`, `expm1`, `log`, `ln`, `log10`, `log1p`, `pow` | `LANE_CALL` of `StrictMath.exp`, `expm1`, `log`, `log10`, `log1p`, `pow` | `PORT` of fdlibm 5.3's `e_exp.c`, `s_expm1.c`, `e_log.c`, `e_log10.c`, `s_log1p.c`, `e_pow.c` | Spark calls `StrictMath`, which is that sequence (item 0.4) |
-| `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `hypot` | `LANE_CALL` of `StrictMath.asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `hypot` | `PORT` of `e_asin.c`, `e_acos.c`, `s_atan.c`, `e_atan2.c`, `e_sinh.c`, `e_cosh.c`, `e_hypot.c` | Spark calls `Math`, which delegates to `StrictMath`, fdlibm on every host (item 0.3) |
+| `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `hypot` | `LANE_CALL` of `StrictMath.asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `hypot` (`asin`, `acos`, `atan` now name `Math`: 356b) | `PORT` of `e_asin.c`, `e_acos.c`, `s_atan.c`, `e_atan2.c`, `e_sinh.c`, `e_cosh.c`, `e_hypot.c` | Spark calls `Math`, which delegates to `StrictMath`, fdlibm on every host (item 0.3) |
 | `sin`, `cos`, `tan`, `tanh`, `cbrt` | `LANE_CALL` of `Math.sin`, `cos`, `tan`, `tanh`, `cbrt` | none (open point 11) | the row engine's own routine on that host at every tier (item 0.3) |
 | `sec`, `csc`, `cot` | `1.0 / LANE_CALL(Math.cos, sin, tan)`, the divide a lane `DIV` (342) | none | Spark's expression, its divide IEEE's |
 | `log2`, `log(b, x)` | `LOG(x) / c` with `c = StrictMath.log(2.0)` folded at compile time; `LOG(x) / LOG(b)` | by `log`'s form | Spark's expression; a folded constant is the same double |
@@ -1277,13 +1277,13 @@ binding check on the x86 and Arm runners". The row's done-when, clause by clause
 | clause of the row's done-when | state | the command that shows it |
 | :--- | :--- | :--- |
 | with the configuration off no kernel holds a library call | holds: no `LIBRARY` form exists; the emitter's lanewise operator switch names `SQRT` alone | `grep -c 'case SQRT -> "SQRT";'` on `VarkaVectorWalk.java` prints `1` |
-| every exact form admitted is bit-identical by the three tests | holds for what is built: `VarkaMathExactSuite` (calls), `VarkaMathPortSuite` (ports); `log1p`'s port is on a branch | part 345e |
+| every exact form admitted is bit-identical by the three tests | holds for what is built: `VarkaMathExactSuite` (calls), `VarkaMathPortSuite` (ports); `log1p`'s port merged as #1877 | part 345e |
 | with it on, the library operator appears only on a binding with a contract entry | holds: the contract table is empty and no code reads the option | `grep -c 'ENTRIES = List.of();'` on `VarkaMathContract.java` prints `1` |
 | a within-bound comparison catches a lane two steps further out and refuses opposite signs | merged, #1428 | `git ls-files \| grep -c VarkaMathBoundSuite` prints `1` |
-| the binding check passes on the x86 and Arm runners | the suite runs on both; no run is recorded in the tree | part 345f |
+| the binding check passes on the x86 and Arm runners | holds: both runs are recorded in 11.8 (345f) | part 345f |
 | the dated corrections record the exact default | merged, #1428 | 10.1 above |
 
-So two parts are left:
+So two parts were left, and both landed: 345e as #1877 (`9a7ecb78558`), and 345f in 11.8.
 
 | part | what | counted lines | builder | starts from |
 | :--- | :--- | ---: | :--- | :--- |
@@ -1543,7 +1543,7 @@ public class holds `exp`, `expm1`, `log`, `log10`, `log1p`, `sinh`, `cosh`, `asi
 | C2 must not contract a multiply and an add into one fused instruction | every port: its polynomial is `z * p + c` at each step | C2 makes a vector fused multiply-add only from `Math.fma` (`VARKA-342.md` item 0.6); `VarkaEmitterFloatingArithSuite`'s test "no multiply and add is contracted" and the coverage row `x * x2`; and `VarkaMathPortSuite` itself, whose kernels are C2's and whose 2^24 inputs a function would differ on a large share if a step were fused | the assembly of a port's kernel has never been read for `vfmadd` (`VARKA-356.md` 11, item 7 asks it once a port); 11.6, command 2 |
 | the vector width C2 compiles | 512-bit code runs on the laptop only; the runners are 256-bit, and their 128-bit runs box the vectors (row 636) | the suite's fixed vectors at 2, 4 and 8 lanes | 345e's command 2, on the laptop |
 | the interpreter, C1 and C2 answer one `Math` method from one routine | every per-lane call of `Math` (`sin`, `cos`, `tan`, `cbrt`, and the new members) | `VARKA-345.md` item 0.3, read in the JDK 25 source; the exact suite compares C2's kernel with scalar Java on 2^24 inputs a function; the planted other class shows the compare can fail | none |
-| a later JDK turns a delegating `Math` method into a host routine | `asin`, `acos`, `atan` on master call `StrictMath` where Spark calls `Math` | none: on such a JDK the kernel would differ from Spark without notice | part 356b of `VARKA-356.md` 12.6, built by default |
+| a later JDK turns a delegating `Math` method into a host routine | `asin`, `acos`, `atan` on master call `StrictMath` where Spark calls `Math` | none: on such a JDK the kernel would differ from Spark without notice | closed by part 356b of `VARKA-356.md` 12.6 (built on `varka-356b-math-calls`, PR #<n> open): the three name `Math` |
 | a later JDK changes `StrictMath` itself (JDK-8326547 changes two constants of `pow`) | every port | none in code: `m8/PLAN.md` 2.7.1 says a port "declines on a JDK feature version above 25", and no code does that, since no port is wired to SQL | the part that wires a port (358b or later) adds the decline; not this row's |
 | the payload of a NaN made from two different NaNs | `pow`, `hypot`, `atan2` | `VarkaSameAnswer`'s open-NaN rule (`VARKA-358.md` 4.4) | part 358a2 |
 
@@ -1594,7 +1594,7 @@ asks it of every port, so it is done, by the lead (11.6). One question is left.
 ### 11.8 Outcome of the parts of this section
 
 To be written by each part. 345e opens row 345's text in `PLAN.md` with: "**Started** (*<date>*:
-345e built on `varka-345e-log1p-r2`, PR #1877 open: `log1p`'s port, `VarkaMathPort.log1p`, bit for
+345e built on `varka-345e-log1p-r2`, merged as #1877 (`9a7ecb78558`): `log1p`'s port, `VarkaMathPort.log1p`, bit for
 bit `StrictMath.log1p` and `vfdlibm` 0.2.0 at 2, 4 and 8 lanes; five ports exist; left: the binding
 check's runs recorded, 345f)"; the lead writes "merged as #<n>" in place of "PR #<n> open" at the
 merge. The lead adds two lines: the summary of the 512-bit run of `VarkaMathPortSuite` on 345e's
@@ -1605,6 +1605,38 @@ head (11.3, command 2), and the count of fused multiply-add instructions in the 
 code files, `VarkaMathPort.java` and `VarkaMathPortSuite.java`, taken as they were (B0 held: the
 files had not moved). The 512-bit run and the fused-multiply-add count are the lead's and are
 not written here yet.
+
+**345f (7 December 2026).** The binding check passed on both runners; nothing is red. x86: Build
+run https://github.com/vecbricks/varka/actions/runs/46372502489 of 30 November 2026, on
+`9a7ecb78558` (the merge of 345e), green. Its `Varka suites: catalyst 3 of 4` job names
+`VarkaMathBindingSuite` in the split it ran, and the job's uploaded JUnit
+`TEST-...VarkaMathBindingSuite.xml` records `tests="3"`, `failures="0"`, `errors="0"`; the Build
+log prints the split, not the per-suite count. It printed Zulu JDK 25.0.5+1.2 (zulu25.38.201) on
+x64. Arm: width-audit run https://github.com/vecbricks/varka/actions/runs/47431487393 of
+4 December 2026, on `a14a944eed0`, green; its "Check the math library binding" step's tail reads
+`VarkaMathBindingSuite:` with the three test names and `Passed: Total 3, Failed 0, Errors 0,
+Passed 3`. It printed Zulu JDK 25.0.5+1.2 (zulu25.38.201) on arm64. The two lines 11.8 owes are written below (the lead, 7 December 2026).
+
+**The 512-bit `VarkaMathPortSuite` run (the lead, 7 December 2026).** The runners are AVX2, so
+C2's 512-bit code of the ports is compiled on this laptop alone. `dev/varka_matrix.sh --defaults
+--suites VarkaMathPortSuite --jvm-arg -XX:MaxVectorSize=64` at master `065606408df` exits 0 in
+40 s: **13 tests, 0 failed**, which is every test in the suite, the ports' differential
+included. This is 345e's command 2 on the one host that makes it.
+
+**The fused-multiply-add count (the lead, 7 December 2026).** The same suite with `hsdis` on the
+library path  -  `dev/varka_matrix.sh --defaults --suites VarkaMathPortSuite --no-sanitizer --out
+target/port-asm --jvm-arg -XX:+UnlockDiagnosticVMOptions --jvm-arg -XX:+PrintAssembly`  -  exits 0
+and dumps **2,089 C2 compiles**, 93 of them dense loops. Counted over the whole dump: **954
+`vmulpd`, 799 `vsubpd`, 606 `vaddpd`, 96 `vdivpd`, and 0 `vfmadd`, 0 `vfmsub`, 0 `vfnmadd`**. The
+port's polynomials really are in the dump and C2 contracted none of them into a fused
+multiply-add.
+
+The plan also asks that the loop hold **no `call`**. This dump does not settle that half: the
+dense loops it shows carry `callq` for their scaffolds' runtime stubs (method entry barriers,
+exception paths), and the port's own emitted method is not named in it by any symbol this
+reading could point at. The `call` half is therefore **not written as a zero**; it stays
+unmeasured, and a later reading that names the port's method settles it. A nonzero FMA count,
+which would have reopened the row, did not occur.
 
 ### 11.9 What in this plan and in the row's note is stale against the tree
 
@@ -1618,5 +1650,5 @@ not written here yet.
   exist; the fixed vectors are in the suites.
 - `m8/PLAN.md` 2.7.1 says every `PORT` arm "declines on a JDK feature version above 25". No
   code reads the JDK's version; no port is wired, so nothing can decline yet.
-- The row's note says `log1p` is "built on `varka-345e-log1p-r` (3 commits)". True; its paired
+- The row's note says `log1p` is "built on `varka-345e-log1p-r` (3 commits)". True; the branch was superseded by `varka-345e-log1p-r2`, merged as #1877 (`9a7ecb78558`); its paired
   `vfdlibm` lemma L18 is already in the library's releases from 0.3.0.

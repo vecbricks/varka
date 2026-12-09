@@ -96,8 +96,10 @@ class VarkaCoverageCompositionFuzzSuite
   // `CAST(i AS TINYINT)`, reads no narrow column and so passes the filter above, but its store
   // needs a narrow species named at a baked lane count, which `validityByWidth=false` leaves
   // none of (`VarkaMatrixRuns.isUnbakedWidthDecline`). The row engine answers such a row, so it
-  // fuses alone nowhere in this JVM and is no entry of the property's. Under the defaults, and
-  // under any configuration that bakes the lane, the set is empty and every row is drawn.
+  // fuses alone nowhere in this JVM and is no entry of the property's. So is a row the unknown
+  // emit level refuses alone, a BIGINT conversion to a floating lane (VARKA-343, part 343L),
+  // wherever the configuration names no level. Under a configuration that bakes the lane
+  // and names a level, the set is empty and every row is drawn.
   private lazy val unbakedAlone: Set[String] =
     unbakedAloneOver((table.projections ++ table.predicates).map(_.executable)
       .filterNot(readsOtherColumns), columns)
@@ -110,7 +112,8 @@ class VarkaCoverageCompositionFuzzSuite
     rows.filter { sql =>
       VarkaExpressionCompiler.declines(Seq(Alias(VarkaCoverageRows.resolve(sql, over), "c")()),
         over, VarkaMatrix.base).asScala.values
-        .exists(d => VarkaMatrixRuns.isUnbakedWidthDecline(VarkaMatrix.base, d.reason))
+        .exists(d => VarkaMatrixRuns.isUnbakedWidthDecline(VarkaMatrix.base, d.reason) ||
+          VarkaMatrixRuns.isUnknownLevelDecline(d.reason))
     }.toSet
 
   // The rows whose output is the lane pair's store (`InterleaveDecimal`, VARKA-359). The DECIMAL
@@ -348,15 +351,29 @@ class VarkaCoverageCompositionFuzzSuite
    * feeds such a divisor, `divisor` (see `failDivisorInputs`), draws `1.5` in place of either
    * zero, and a row whose divisor is still computed to zero is drawn again
    * (`redrawZeroDivisors`); the earlier attempts, and every other input at each attempt, keep
-   * both zeros.
+   * both zeros. A floating remainder's band (VARKA-346), a finite dividend whose quotient reaches
+   * 2^53, is the other guard: on the last attempt a kernel with one (`banded`) draws only NaN,
+   * the zeros, the infinities, 1.5 and -2.5. A range guard over a value computed from the input
+   * (`rangeGuarded`, the floating cast into a decimal, VARKA-346) declines on a finite draw past
+   * the target's digits, so on the last attempt it draws only the zeros, 1.5 and -2.5, as the
+   * int and long draws step towards zero; a NaN and the infinities answer null and are inside
+   * the row's domain.
    */
   private def floatingInput(dataType: DataType, rnd: Random, scale: Int,
-      divisor: Boolean): Option[Long] = dataType match {
+      divisor: Boolean, banded: Boolean = false, rangeGuarded: Boolean = false): Option[Long] =
+    dataType match {
     case DoubleType =>
-      val specials = Seq(java.lang.Double.NaN, -0.0, 0.0, Double.PositiveInfinity,
+      val all = Seq(java.lang.Double.NaN, -0.0, 0.0, Double.PositiveInfinity,
         Double.NegativeInfinity, java.lang.Double.MIN_VALUE, Double.MaxValue, Double.MinValue,
         1.5, -2.5).map(java.lang.Double.doubleToRawLongBits) ++
         Seq(0x7ff8000000000001L, 0xfff8000000000000L, 0x7ff0000000000001L, rnd.nextLong())
+      val specials = if (scale == 2 && rangeGuarded) {
+        all.slice(1, 3) ++ all.slice(8, 10)
+      } else if (scale == 2 && banded) {
+        all.take(5) ++ all.slice(8, 10)
+      } else {
+        all
+      }
       val bits = specials(rnd.nextInt(specials.size))
       Some(if (scale == 2 && divisor && (bits == 0L || bits == Long.MinValue)) {
         java.lang.Double.doubleToRawLongBits(1.5)
@@ -364,10 +381,17 @@ class VarkaCoverageCompositionFuzzSuite
         bits
       })
     case FloatType =>
-      val specials = Seq(Float.NaN, -0.0f, 0.0f, Float.PositiveInfinity,
+      val all = Seq(Float.NaN, -0.0f, 0.0f, Float.PositiveInfinity,
         Float.NegativeInfinity, java.lang.Float.MIN_VALUE, Float.MaxValue, Float.MinValue,
         1.5f, -2.5f).map(java.lang.Float.floatToRawIntBits) ++
         Seq(0x7fc00001, 0xffc00000, 0x7f800001, rnd.nextInt())
+      val specials = if (scale == 2 && rangeGuarded) {
+        all.slice(1, 3) ++ all.slice(8, 10)
+      } else if (scale == 2 && banded) {
+        all.take(5) ++ all.slice(8, 10)
+      } else {
+        all
+      }
       val bits = specials(rnd.nextInt(specials.size))
       Some((if (scale == 2 && divisor && (bits == 0 || bits == Int.MinValue)) {
         java.lang.Float.floatToRawIntBits(1.5f)
@@ -413,6 +437,44 @@ class VarkaCoverageCompositionFuzzSuite
     inputs.toSet
   }
 
+  /** The floating remainders of `roots`, each listed once, whose band declines a batch. */
+  private def remainders(roots: Seq[VarkaVectorIR]): Seq[VarkaVectorIR.FloatRemainder] = {
+    val walked = scala.collection.mutable.Set.empty[VarkaVectorIR]
+    val found = Seq.newBuilder[VarkaVectorIR.FloatRemainder]
+    def walk(node: VarkaVectorIR): Unit = if (walked.add(node)) {
+      node match {
+        case r: VarkaVectorIR.FloatRemainder => found += r
+        case _ =>
+      }
+      VarkaVectorIR.childrenOf(node).foreach(walk)
+    }
+    roots.foreach(walk)
+    found.result()
+  }
+
+  /**
+   * Whether a range guard of `roots` guards a value computed from a floating input: the floating
+   * cast into a decimal (VARKA-346) guards the unscaled answer of a `RoundToScale` over the
+   * input's double, so its `GuardedRange`'s own lane is the long one and only its subtree names
+   * the floating lane. A draw's NaN, infinities and extremes lie outside every domain such a row
+   * documents, and a floating draw has no nearer-zero attempt yet, so on the last attempt
+   * (`floatingInput`'s `rangeGuarded`) those inputs draw a small finite set instead.
+   */
+  private def floatingRangeGuards(roots: Seq[VarkaVectorIR]): Boolean = {
+    val walked = scala.collection.mutable.Set.empty[VarkaVectorIR]
+    var found = false
+    def walk(node: VarkaVectorIR): Unit = if (!found && walked.add(node)) {
+      node match {
+        case g: VarkaVectorIR.GuardedRange
+            if VarkaVectorIR.lanesIn(g.child).asScala.exists(_.isFloating()) => found = true
+        case _ =>
+      }
+      if (!found) VarkaVectorIR.childrenOf(node).foreach(walk)
+    }
+    roots.foreach(walk)
+    found
+  }
+
   /** The tries `redrawZeroDivisors` gives a row before it leaves the row's divisor zero. */
   private val DivisorRedraws = 16
 
@@ -426,11 +488,12 @@ class VarkaCoverageCompositionFuzzSuite
    * computed from them, `c1 - c2` or a product that underflows, is zero on rows whose inputs are
    * not. So on each row where the reference evaluator gives some divisor the value `+0.0` or
    * `-0.0` under one of `masks` (input and row to whether the input is null there: the null flags
-   * the kernel's bodies run), the row's `divisors` inputs are drawn again by `draw`, up to
+   * the kernel's bodies run), or a floating remainder in its band (`inBand`), the row's `divisors`
+   * inputs (all of them, with a remainder) are drawn again by `draw`, up to
    * `DivisorRedraws` times. A divisor that stays zero, `c1 - c1` of finite inputs, is zero
    * whatever its inputs, so the batch declines legitimately: returns the rows left so, which a
-   * caller counts apart from a kernel compared (`uncomparableByLane`). Every other row and input
-   * keeps its draw, the zeros of the inputs no divisor reads among them.
+   * caller counts apart from a kernel compared (`uncomparableByLane`). Every other row keeps
+   * its draw.
    * `long` says which harness the kernel runs in: its rows are those of the long lane, a mixed
    * kernel's int lane in their low bits, with `lits` and `intLits` the two literal tables.
    */
@@ -438,13 +501,15 @@ class VarkaCoverageCompositionFuzzSuite
       masks: Seq[(Int, Int) => Boolean], long: Boolean, lits: Array[Long], intLits: Array[Int],
       divisors: Set[Int], draw: Int => Long): Int = {
     val divisions = failDivisions(roots)
+    val bands = remainders(roots)
     var stuck = 0
-    if (divisions.nonEmpty && data.nonEmpty) {
+    if ((divisions.nonEmpty || bands.nonEmpty) && data.nonEmpty) {
       val length = data(0).length
       def zeroAt(row: Int): Boolean = masks.exists { nullAt =>
         val values = data.map(_(row))
         val isNull = Array.tabulate(data.length)(nullAt(_, row))
-        divisions.exists(d => zeroDivisor(d.right, values, isNull, long, lits, intLits))
+        divisions.exists(d => zeroDivisor(d.right, values, isNull, long, lits, intLits)) ||
+          bands.exists(r => inBand(r, values, isNull, long, lits, intLits))
       }
       for (row <- 0 until length) {
         var tries = 0
@@ -460,6 +525,18 @@ class VarkaCoverageCompositionFuzzSuite
     }
     stuck
   }
+
+  /** Whether the reference puts a remainder's lane in its band (long harness only). */
+  private def inBand(r: VarkaVectorIR.FloatRemainder, values: Array[Long],
+      isNull: Array[Boolean], long: Boolean, lits: Array[Long], intLits: Array[Int]): Boolean =
+    long && {
+      try {
+        val v = Seq(r.dividend, r.divisor).map(n => VarkaReference.mixedValue(n, values, isNull,
+          intLits, lits)).map(o => o.isPresent -> java.lang.Double.longBitsToDouble(o.orElse(0L)))
+        v.forall(_._1) && math.abs(v.head._2) < Double.PositiveInfinity && v(1)._2 != 0.0 &&
+          math.abs(v.head._2) / math.abs(v(1)._2) >= 9007199254740992.0
+      } catch { case _: Exception => false }
+    }
 
   /**
    * Whether the reference evaluator gives `divisor` the value `+0.0` or `-0.0` on a row; a null,
@@ -491,8 +568,18 @@ class VarkaCoverageCompositionFuzzSuite
    */
   private val comparedByLane = scala.collection.mutable.Map.empty[LaneType, Int]
   private val uncomparableByLane = scala.collection.mutable.Map.empty[LaneType, Int]
+  private val declinedByLane = scala.collection.mutable.Map.empty[LaneType, Int]
+  private val declinedByStatus = scala.collection.mutable.Map.empty[Int, Int]
   private val kernelsByLane = scala.collection.mutable.Map.empty[LaneType, Int]
   private var redrawn = 0
+  // The declines the drawn values force, and so the ones a kernel may take instead of a
+  // comparison: VarkaFusedKernel's STATUS_VALUE_RANGE (32) and STATUS_ROUNDING_BAND (256), a
+  // value the kernel does not answer; VarkaKernelRunner's STATUS_INPUT_BOUND (512), a batch
+  // outside what it reads; and STATUS_DERIVED_INPUT (1024), an operand the runner computes
+  // declining - a division inside the composition whose divisor is zero, which
+  // redrawZeroDivisors cannot reach, as it reads the roots' inputs alone. Any other status is a
+  // guard refusing every draw, which is a finding.
+  private val DrawForcedStatuses = 32 | 256 | 512 | 1024
 
   /**
    * Runs one compiled kernel, at its lane, against the reference evaluator over `inputs`, the
@@ -501,10 +588,11 @@ class VarkaCoverageCompositionFuzzSuite
    * thousand either side of zero, a long-lane one by its type (`drawLong`), and a floating input
    * at either lane from its special values (`floatingInput`). A batch a guard declines is drawn
    * again twice, nearer zero each time and a bounded input clamped into its bound, the last
-   * within one to three and with no ANSI divisor zero (`redrawZeroDivisors`), which no guard
-   * declines; each attempt keeps the length and null patterns. A last attempt that declines on a
-   * divisor zero whatever its inputs counts the kernel in `uncomparableByLane`. The test then
-   * asserts that every other kernel was compared. Returns whether the kernel was.
+   * within one to three, with no ANSI divisor zero and no floating remainder in its band
+   * (`redrawZeroDivisors`), which no guard declines; each attempt keeps the length and null
+   * patterns. A last attempt that declines on a divisor zero whatever its inputs counts the
+   * kernel in `uncomparableByLane`. The test then asserts that every other kernel was compared.
+   * Returns whether the kernel was.
    *
    * With `poisoned`, the batch's shape is not drawn but fixed (VARKA-138), `poisonedPatterns`,
    * and it runs through the masked body alone, at both fills: its other body would be the same
@@ -522,6 +610,17 @@ class VarkaCoverageCompositionFuzzSuite
     val className = s"org.apache.spark.sql.varka.execution.VarkaCompositionWide$kernelCounter"
     val bytes = kernelBytes.getOrElse(VarkaLoopEmitter.emit(className, plan.outputs, numInputs,
       plan.numLiterals, null, null, opts))
+    // One mask reports every reason the kernel's body holds, not only the guards that fired
+    // (VarkaBodyEmitter.emitStatusReturn), so a forced decline sharing a kernel with a checked
+    // int node names INT_OVERFLOW too. A status with a reason outside the forced set is re-read
+    // here, where each reason's own mask reports alone, to tell a fired guard from a mere one.
+    // A planted kernel keeps its own bytes: re-emitting the plan's would hide the fault.
+    lazy val exactBytes = if (kernelBytes.isDefined) {
+      bytes
+    } else {
+      VarkaLoopEmitter.emit(className + "Exact", plan.outputs, numInputs, plan.numLiterals,
+        null, null, opts.withExactRefusalStatus(true))
+    }
     val length = if (poisoned) PoisonedLength else Seq(1, 7, 64, 100, 257, 1000)(rnd.nextInt(6))
     val patterns: Seq[Int => Boolean] = if (poisoned) {
       patternsOf(numInputs)
@@ -539,40 +638,56 @@ class VarkaCoverageCompositionFuzzSuite
     val forceMasked = !poisoned && length > 1 && rnd.nextBoolean()
     val roots = plan.outputs.asScala.toSeq
     val divisors = failDivisorInputs(roots)
+    val banded = remainders(roots).nonEmpty
+    val rangeGuarded = floatingRangeGuards(roots)
+    val redraws = if (banded) (0 until numInputs).toSet else divisors
     def intValue(i: Int, scale: Int): Int =
-      floatingInput(inputs(plan.inputOrdinals.get(i)).dataType, rnd, scale, divisors(i))
+      floatingInput(inputs(plan.inputOrdinals.get(i)).dataType, rnd, scale, divisors(i),
+        banded, rangeGuarded)
         .map(_.toInt).getOrElse(intInput(plan, i, scale, rnd))
     // The long harness at every 64-bit lane: a DOUBLE's rows and literals are its bits.
     // The null flags the kernel's two bodies read: none, and the batch's own.
     val masks = Seq[(Int, Int) => Boolean]((_, _) => false, (i, row) => patterns(i)(row))
     var stuck = 0
+    var lastStatus = 0
+    var lastFired = 0
     def attempt(scale: Int): Boolean = if (plan.lane(opts).bits() == java.lang.Long.SIZE) {
       def longValue(i: Int, scale: Int): Long = {
         val dataType = inputs(plan.inputOrdinals.get(i)).dataType
-        floatingInput(dataType, rnd, scale, divisors(i)).getOrElse(drawLong(rnd, dataType, scale))
+        floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded)
+          .getOrElse(drawLong(rnd, dataType, scale))
       }
       val data = Array.tabulate(numInputs)(i => Array.fill(length)(longValue(i, scale)))
       val lits = plan.longLiterals.asScala.map(_.longValue).toArray
       // A kernel of both lanes (VARKA-28) reads the int table beside the long one.
       val intLits = plan.literals.asScala.map(_.intValue).toArray
       if (scale == 2) {
-        stuck = redrawZeroDivisors(roots, data, masks, long = true, lits, intLits, divisors,
-          longValue(_, scale))
+        stuck = redrawZeroDivisors(roots, data, masks, long = true, lits, intLits,
+          redraws, longValue(_, scale))
       }
       val batch = VarkaKernelCheck.LongBatch(length, patterns, data, forceMasked)
       if (poisoned) {
         VarkaKernelCheck.runOwnBodyLong(context, className, bytes, roots, numInputs, lits, batch,
           declineAllowed = true, spark = spark, intLits = intLits)
       } else {
-        VarkaKernelCheck.runAndCompareLong(context, className, bytes, roots, numInputs, lits,
-          batch, declineAllowed = true, spark = spark, intLits = intLits)
+        val packed = VarkaKernelCheck.runAndCompareLongStatus(context, className, bytes, roots,
+          numInputs, lits, intLits, batch, declineAllowed = true)
+        lastStatus = packed
+        lastFired = if ((packed & ~DrawForcedStatuses) == 0) {
+          packed
+        } else {
+          VarkaKernelCheck.runAndCompareLongStatus(context + " (each reason's own mask)",
+            className + "Exact", exactBytes, roots, numInputs, lits, intLits, batch,
+            declineAllowed = true)
+        }
+        packed == 0
       }
     } else {
       val drawn = Array.tabulate(numInputs)(i => Array.fill(length)(intValue(i, scale).toLong))
       val lits = plan.literals.asScala.map(_.intValue).toArray
       if (scale == 2) {
         stuck = redrawZeroDivisors(roots, drawn, masks, long = false, lits.map(_.toLong),
-          Array.empty, divisors, intValue(_, scale).toLong)
+          Array.empty, redraws, intValue(_, scale).toLong)
       }
       val data = drawn.map(_.map(_.toInt))
       val batch = VarkaKernelCheck.Batch(length, patterns, data, forceMasked)
@@ -580,18 +695,37 @@ class VarkaCoverageCompositionFuzzSuite
         VarkaKernelCheck.runOwnBody(context, className, bytes, roots, numInputs, lits, batch,
           declineAllowed = true, spark = spark)
       } else {
-        VarkaKernelCheck.runAndCompare(context, className, bytes, roots, numInputs, lits, batch,
-          declineAllowed = true, spark = spark)
+        val packed = VarkaKernelCheck.runAndCompareStatus(context, className, bytes, roots,
+          numInputs, lits, batch, declineAllowed = true)
+        lastStatus = packed
+        lastFired = if ((packed & ~DrawForcedStatuses) == 0) {
+          packed
+        } else {
+          VarkaKernelCheck.runAndCompareStatus(context + " (each reason's own mask)",
+            className + "Exact", exactBytes, roots, numInputs, lits, batch, declineAllowed = true)
+        }
+        packed == 0
       }
     }
     val compared = (0 until 3).exists { scale =>
       if (scale > 0) redrawn += 1
       attempt(scale)
     }
+    if (poisoned && !compared) poisonedUncompared += context
     if (compared) {
       comparedByLane(plan.lane(opts)) = comparedByLane.getOrElse(plan.lane(opts), 0) + 1
     } else if (stuck > 0) {
       uncomparableByLane(plan.lane(opts)) = uncomparableByLane.getOrElse(plan.lane(opts), 0) + 1
+    } else {
+      // Neither compared nor a divisor zero: three draws declined for another reason. An input
+      // bound is the draw's values leaving the kernel's reading, and is recorded; any other
+      // status is a guard refusing every draw and fails here, naming it (VARKA-346).
+      declinedByLane(plan.lane(opts)) = declinedByLane.getOrElse(plan.lane(opts), 0) + 1
+      declinedByStatus(lastFired) = declinedByStatus.getOrElse(lastFired, 0) + 1
+      assert((lastFired & ~DrawForcedStatuses) == 0,
+        s"$context: after three draws the kernel declined with status $lastStatus" +
+          (if (lastFired != lastStatus) s" (each reason's own mask: $lastFired)" else "") +
+          s", which neither the draw's values nor a derived operand forces")
     }
     compared
   }
@@ -622,6 +756,12 @@ class VarkaCoverageCompositionFuzzSuite
           case None => unbounded
         }
     }
+
+  /**
+   * The kernels whose poisoned batch no attempt of `checkKernel` compared, so the test's failure
+   * names them and not only their count.
+   */
+  private val poisonedUncompared = scala.collection.mutable.ArrayBuffer.empty[String]
 
   /** The fixed poisoned batch's rows (VARKA-138): see `poisonedPatterns`. */
   private val PoisonedLength = 257
@@ -870,9 +1010,12 @@ class VarkaCoverageCompositionFuzzSuite
     val lits = if (isLong) plan.longLiterals.asScala.map(_.longValue).toArray
       else plan.literals.asScala.map(_.longValue).toArray
     val divisors = failDivisorInputs(plan.outputs.asScala.toSeq)
+    val banded = remainders(plan.outputs.asScala.toSeq).nonEmpty
+    val rangeGuarded = floatingRangeGuards(plan.outputs.asScala.toSeq)
+    val redraws = if (banded) (0 until n).toSet else divisors
     def value(i: Int, scale: Int): Long = {
       val dataType = columns(plan.inputOrdinals.get(i)).dataType
-      floatingInput(dataType, rnd, scale, divisors(i)).getOrElse(
+      floatingInput(dataType, rnd, scale, divisors(i), banded, rangeGuarded).getOrElse(
         if (isLong) drawLong(rnd, dataType, scale) else intInput(plan, i, scale, rnd))
     }
     // The null flags the histories run: none (the other body's run, which reads every value),
@@ -886,8 +1029,8 @@ class VarkaCoverageCompositionFuzzSuite
         val d = Array.tabulate(n)(i => Array.fill(length)(value(i, scale)))
         if (scale == 2) {
           redrawZeroDivisors(plan.outputs.asScala.toSeq, d,
-            masks.map(z => (i: Int, row: Int) => z(i)(row)), isLong, lits, intLits, divisors,
-            value(_, scale))
+            masks.map(z => (i: Int, row: Int) => z(i)(row)), isLong, lits, intLits,
+            redraws, value(_, scale))
         }
         d
       }
@@ -1144,6 +1287,8 @@ class VarkaCoverageCompositionFuzzSuite
     var widest = 0
     comparedByLane.clear()
     uncomparableByLane.clear()
+    declinedByLane.clear()
+    declinedByStatus.clear()
     kernelsByLane.clear()
     redrawn = 0
     for (iteration <- 0 until wideIterations) {
@@ -1157,6 +1302,9 @@ class VarkaCoverageCompositionFuzzSuite
     info(s"$severalKernels of $wideIterations projections served by several kernels, " +
       s"kernels compared row by row: ${perLane(comparedByLane)} of ${perLane(kernelsByLane)}, " +
       s"${perLane(uncomparableByLane)} declined on a divisor zero whatever its inputs, " +
+      s"${perLane(declinedByLane)} declined on the draw's values" +
+      declinedByStatus.toSeq.sortBy(_._1).map { case (st, n) => s", $n of status $st" }
+        .mkString + ", " +
       s"$redrawn batches drawn again after a decline, the widest first kernel reading $widest " +
       s"columns, ${VarkaKernelCheck.sparkComparisons.get() - heldBefore} answers held to Spark")
     // Every lane that has kernels has comparisons, since a declined batch is drawn again until
@@ -1166,9 +1314,12 @@ class VarkaCoverageCompositionFuzzSuite
       s"kernel read $widest columns")
     kernelsByLane.keys.foreach { lane =>
       val uncomparable = uncomparableByLane.getOrElse(lane, 0)
-      assert(comparedByLane.getOrElse(lane, 0) + uncomparable == kernelsByLane(lane),
+      val declined = declinedByLane.getOrElse(lane, 0)
+      assert(comparedByLane.getOrElse(lane, 0) + uncomparable + declined ==
+        kernelsByLane(lane),
         s"${comparedByLane.getOrElse(lane, 0)} of ${kernelsByLane(lane)} $lane kernels were " +
-          s"compared row by row, $uncomparable declined on a divisor zero whatever its inputs")
+          s"compared row by row, $uncomparable declined on a divisor zero whatever its inputs, " +
+          s"$declined on the draw's values")
     }
   }
 
@@ -1182,6 +1333,7 @@ class VarkaCoverageCompositionFuzzSuite
     // the seeds that replay them, are what they were before it.
     val rnd = new Random(seed ^ 276L)
     val poisonedRnd = new Random(seed ^ 138L)
+    poisonedUncompared.clear()
     val before = VarkaKernelCheck.sparkComparisons.get()
     var checked = 0
     var poisoned = 0
@@ -1224,7 +1376,8 @@ class VarkaCoverageCompositionFuzzSuite
     assert(checked == 2 * (projections.size + predicates.size))
     // One poisoned batch per row and width, and each compared row by row: a batch every attempt
     // of which a guard declined would have put no poisoned lane in front of the kernel.
-    assert(poisoned == checked, s"$poisoned of $checked kernels compared on a poisoned batch")
+    assert(poisoned == checked, s"$poisoned of $checked kernels compared on a poisoned batch; " +
+      s"uncompared: ${poisonedUncompared.mkString("; ")}")
     // Every kernel of two or more inputs met a null beside a valid input on rows of its own.
     (2 to 4).foreach(n => assert(mixedRows(n) > 100, s"${mixedRows(n)} mixed rows at $n inputs"))
     val compared = VarkaKernelCheck.sparkComparisons.get() - before

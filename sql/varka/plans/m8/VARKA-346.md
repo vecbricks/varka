@@ -315,6 +315,12 @@ guard and the keep blend.
 
 `FLOAT` widens first. The result is 350's `Scaled` value and 157's store.
 
+*[Outcome, 5 December 2026.]* The lowering converts by the `2^52` form
+(`bits(t + 2^52) - bits(2^52)`, exact for `0 <= t <= 2^52`) rather than 343's `D2L`, which
+corrects this section: the integral arm covers `a < 2^52`, and the band is a non-integral `a` in
+`[L_s, 10^(p - s))` and any `a` in `[2^52, 10^(p - s))`, so `[2^52, 2^53)` declines rather than
+fusing. Section 10's outcome records the built form.
+
 ### 2.5 The floating remainder
 
 Over `ax = |x|`, `ay = |y|`, with `x`'s sign bit `sx`:
@@ -630,6 +636,17 @@ The owner was away and no lead could be asked; each decision below is the option
    emitted byte; reusing `VALUE_RANGE`, as the bounded `L2D` does, would have kept the bits but
    lost the band's own name in the fallback counts, which 2.7 asks for.
 
+### 346b1b built: the compiler arm (1 December 2026)
+
+346b1b built on `varka-346b1b-round-arm`. `round`, `bround` and `truncate` over a
+`DOUBLE` at a constant scale from 0 to 22 compile to one `RoundToScale` (`VarkaRoundingCompiler.
+toScale`); a negative scale, one above 22, a null or non-constant scale and a `FLOAT` operand
+decline by name. The family "Shortest decimal" (four coverage rows) and the four baseline
+sections fuse, and the session tests pass (3076 tests of the harness, differential, fallback
+and baseline suites). The harness's edges fixture holds no `x` in the band, so `VarkaDomains.TOTAL`
+lists the three banded rows with that reason; the guard itself is `VarkaEmitterScaleRoundingSuite`'s
+`declinesTheBand`. Left: 346b2, 346a, 346c, 346p1 and 346m.
+
 ### The baseline, built 20 November 2026
 
 `VarkaRoundingBaselineBenchmark` gains `round(x, 2)`, `bround(x, 2)`, `truncate(x, 2)`,
@@ -640,6 +657,307 @@ fusing. Every `x` is below `L_2 = 2^43` and every `|x / w|` below `2^18`, so the
 fused paths once they land rather than a declined band. The queries suites check the new columns'
 regions and that both sessions answer every section alike (50 and 30 sections). The runner results
 at 256 and 128 bits are owed: no benchmark runs in this window.
+
+### 346a built (1 December 2026, built on `varka-346a-remainder-r`)
+
+The node `FloatRemainder(dividend, divisor)` at the double lane, with its `props()`, its lowering
+`VarkaFloatRemainderLowering` (one floor of the quotient and one FMA, `WEIGHT = 25`), the refusal
+`REMAINDER_BAND` at status bit 9 (the runner's bits are 10, 11 and 12), the arms for `%`, `mod`,
+`try_mod` and `pmod` over `DOUBLE` and `FLOAT` in `VarkaFloatingCompiler`, five coverage rows in
+the family "Floating remainder", and the four baseline sections fusing as `WHOLE`. Its test is
+`VarkaEmitterFloatRemainderSuite` (6). `VarkaFloatRemainderQuerySuite` (3: the three modes against
+vanilla Spark, and the band's `remainder-band` count) follows in its own pull request, this one
+being at the cap with it. Otherwise than the sheet: the weight is 25, not 24, since the floor's
+`rint` is two lane calls (`VarkaEmitterBudgetSuite` recounted it); a Catalyst `Remainder` or
+`Pmod` is `Step.Unfixed` in `VarkaSameAnswer.openNaN`, as `FloatRemainder` is in the IR, because
+the lowering's NaN carries the dividend's sign and Java's does not (`VarkaFloatingLaneSuite` found
+it at the row level); and its two cases that named `x1 % 2.5D` and `pmod(f1, 2.5F)` as declined
+now check them fused.
+
+### 346c built and re-ported: the floating cast into a decimal (5 December 2026)
+
+Built on `varka-346c-decimal-cast`, cut from `varka-350a2-proofs` with 346b's stack merged, then
+re-ported onto master at `fbf09e50dbf` on `varka-346c-revive` after #1898 reworked
+`VarkaDecimalCastCompiler`. `CAST(d AS DECIMAL(p, s))` for a `DOUBLE` or `FLOAT` `d` and
+`p <= 18`, in LEGACY, ANSI and TRY, is `GuardedRange(RoundToScale(HALF_UP, s, d, UNSCALED, p),
+-(10^p - 1), 10^p - 1, mode)` under the decimal cast family, a float widened by `F2D` first:
+
+- `RoundToScale` gains the output `UNSCALED` and a `precision` component (0 for `DOUBLE`), and
+  answers on the long lane; its lowering takes 2.3's `HALF_UP` test for `n`, converts it by the
+  `2^52` form, and below `L_s` answers it; from `L_s` up an integral `a` below `2^52` answers
+  `a * 10^s`; the sign is put back by a negation; and NaN, the infinities and
+  `a >= 10^(p - s)` answer `10^p` (decision 6). Every choice is a compare of `bits(|d|)` on the
+  long lane, where a NaN's bits lie above the infinity's, so a NaN selects the overflow value
+  positively and never a computed arm.
+- The band (`ROUNDING_BAND`) is a non-integral `a` in `[L_s, 10^(p - s))` and any `a` in
+  `[2^52, 10^(p - s))` (decision 7); a target whose `L_s` is at or above `10^(p - s)` has none,
+  `DECIMAL(10, 2)` among them.
+- The re-port onto master's structure: `claimsIntoDecimal` admits a floating source,
+  `intoDecimal` builds the node behind `guardDigits`, and `floatingOperand` widens a `FLOAT`
+  first; `floatingDecline` admits the floating-to-decimal cast and names row 364 above 18
+  digits. #1898's decimal-to-floating casts and the integral and `BOOLEAN` arms are untouched.
+- The reference evaluates the node by Spark's calls (`BigDecimal.valueOf`, `setScale(s,
+  HALF_UP)`, the unscaled value, `10^p` past the bound); `VarkaGuardSpecs` predicts the band by
+  the same predicate the lowering emits; the canonical rendering carries the precision
+  (`UNSCALED10`), which `VarkaCanonicalIr` parses.
+
+**Tests.** `VarkaEmitterFloatDecimalCastSuite` (3): the node, as the compiler builds it, against
+Spark's `Cast` under LEGACY at fourteen targets from `DECIMAL(2, 1)` to `DECIMAL(18, 18)` over
+3.1's cells, each target's overflow bound, `L_s`, the powers of two below it, 400 seeded decimals
+near a tie in both signs and NaN payloads; the named vectors with their stated unscaled values;
+and the band's declines. `VarkaFloatDecimalCastQuerySuite` (5, in its own stacked pull request so that this one stays under the size cap): the compiled casts through
+`BIGINT`, comparisons and filters in the three modes against vanilla Spark, including `9.95f`
+into `DECIMAL(9, 1)` as 9.9 and the ANSI `NUMERIC_VALUE_OUT_OF_RANGE`. Two coverage rows join
+"Shortest decimal".
+
+**Tested, 5 December 2026, on the laptop (AVX-512).** `build/sbt catalyst/Test/compile
+sql/Test/compile` passes. The catalyst suites rerun green: 331 tests, the cast table 5, the
+emitter suite 3, the scale-rounding suite 4, the rounding suite 7 with its 2 opt-in
+`-Dvarka.sweep=true` tests canceled, the reproduction suite 26, and the coverage, lane-type,
+budget, cost, expression-compiler and with-children suites; no failure. The six sql/core suites
+pass, 466 tests: the floating-cast query suite 5, the round/bround/truncate query suite, the
+decimal cast query suite and the three cast-mode suites. The one suite the first run caught
+compared Spark's `NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION` with the bare name, so it now
+compares the condition's class; the rerun is green.
+
+**The pre-push gate's poisoned batch (fix round, 5 December 2026).** `pre-pr-slot.sh` failed in
+`VarkaCoverageCompositionFuzzSuite`'s "every coverage row's kernel agrees with the reference
+evaluator" at 1266 of 1270 kernels compared on a poisoned batch. The four were the two new
+coverage rows, `CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)` and
+`CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)`, at both widths: each declined all three attempts of
+its poisoned batch. Their kernel is
+`Scaled(GuardedRange(RoundToScale(HALF_UP, s, d, UNSCALED, p), -(10^p - 1), 10^p - 1, mode),
+decimal)`, a range guard over a value computed from the floating input, so a batch lies outside
+the row's domain (then `abs(x) <= 99999999.99D`, `abs(f) < 1.0E8F`) whenever any row draws an
+extreme, and, before the operand's nulling guard, a NaN or an infinity too. The int and long
+draws step towards zero at each attempt, but
+`floatingInput` drew Spark's special values at every attempt - the `banded` set of the floating
+remainder still holds NaN and the infinities - so no attempt could be compared. The fuzzer now
+detects such a guard (`floatingRangeGuards`: a `GuardedRange` whose subtree names a floating
+lane, since the guard's own lane is the long one) and `floatingInput`'s `rangeGuarded` draws
+only the zeros, 1.5 and -2.5 on the last attempt. The test's failure message also names the
+kernels no attempt compared. Rerun: 1270 of 1270 kernels on a poisoned batch, 326,390 answers
+held to Spark.
+
+**Review round, 5 December 2026.** `/code-review high` on the branch found the `UNSCALED` weight
+counting the band's second compare (`a >= 2^52`) where `emitCastBand` emits it only when the
+overflow bound is above `2^52`, so a cast into e.g. `DECIMAL(15, 1)` weighed one lane call more
+than it emits; the weight is now conditional, and `VarkaEmitterBudgetSuite`'s register holds a
+`(15, 1)` row. Its class javadoc no longer says scale 0 has no band: the `UNSCALED` answer has
+one from `2^52` to `10^p`.
+
+**The conformance suite's NaN batch (fix round, 5 December 2026).** `VarkaFloatConformanceSuite`'s
+"the cast to DECIMAL" failed in Build and the option matrix at
+`CAST(x AS DECIMAL(10, 2)) (ANSI, value) batch 4 length 7: the kernel declined the batch
+(status 32)`. The batch's live lanes hold `Float.NaN` (`0x7fc00000`, at offsets 4, 6 and 8, the
+others null); Spark answers NaN null in every mode - `Cast`'s fractional-to-decimal arm catches
+the `NumberFormatException` of `BigDecimal.valueOf` - so the check requires an answer, and this
+form declined. Cause (a): the built form left out 2.4's floating nulling guard and
+let the unscaled node map NaN and the infinities to `10^p`, so `VALUE_RANGE`'s `FAIL` under ANSI
+declined the batch instead of nulling the lane. `intoDecimal` now wraps the widened operand in
+`GuardedRange.floating(x, -Double.MAX_VALUE, Double.MAX_VALUE, Overflow.NULL)`, as 2.4
+specifies, so they are nulled before the rounding; only `|d| >= 10^(P - S)` reaches the ANSI
+digit guard. The emitter suite builds the compiler's new shape, the cast's coverage row says NaN
+and the infinities are null in every mode, and the two cast rows' domains now include them
+(`isnan(x) OR abs(x) < 10^(p - s)D OR abs(x) > Double.MAX_VALUE`, and the float row's), where
+the harness's outside partition had excluded them.
+
+**Generated files.** `dev/varka_regen_generated.sh --all` moves `coverage.json` (2 rows),
+`docs/sql-varka.md`, `casts.tsv` (float and double to `dec` now `2 of 5` forms in all three
+modes), `casts_fused.tsv`, `casts_suites.tsv`, `census.tsv` (the decimal `Cast` row's fused
+targets gain `float` and `double`), `VARKA-612-refused.txt` (54 of 611 to 56 of 613),
+`width_audit.json` and `emitted_bytes.json`. The census moves by two pairs, `DOUBLE` and `FLOAT`
+to `DECIMAL(p, s)`, each 2 of the cast matrix's 5 forms within 18 digits, the other three
+declined by the 18-digit bound.
+
+**Owed.** The proof file for the `2^52` conversion form (346p1); the in-lane null under ANSI
+(343b2); a test of the cast as a decimal output root over a floating column (row 348b's store
+merged, so it fuses; the sql/core suite reads the cast under a comparison); the sweep of the
+cast through the binary64 sampling of 3.5; the ANSI `FAIL` guard and null rows under the node.
+`VarkaFloatingBaselineBenchmark`'s `CAST(x AS DECIMAL(10, 2))` section follows the two-lane
+refusal (`NONE` under it, `WHOLE` otherwise), as row 503's sections do.
+### 346b2, the probes and the binary16 twin, revived (5 December 2026)
+
+Revived from `varka-346b2-twins` at `8acb383f41f` as `varka-346b2-revive`, synced onto master's
+346b1a and 346b1b. The sync took master's side of every 346b1 file - the node, the lowering, the
+compiler arm and the registry fixtures the branch carried in their pre-review form - and kept the
+part's own tests; the one semantic auto-merge, a duplicate of the rounding baseline's 346 sections
+beside master's newer `Section` record, was dropped in favour of master's.
+
+*The subnormal probe (3.2) and the named cells.* `VarkaEmitterScaleRoundingSuite` gains the
+bounds table's test, the named vectors with their stated answers (`9.95` at scale 1 is 10.0,
+`3527.61953125` at scale 7 is 3527.6195313, `0.125` at scale 2 under `HALF_EVEN` is 0.12), and
+the probe: `Double.MIN_VALUE`, `2 * MIN_VALUE` and `3 * MIN_VALUE`, whose shortest decimals take
+the length-2 arm of `Double.toString`'s specification, and 2000 seeded subnormals in both signs
+answer `+0.0` at every scale and mode on Spark and on the kernel, and
+`BigDecimal.valueOf(Double.MIN_VALUE)` prints `4.9E-324`.
+
+*The binary16 twin (3.3).* `VarkaShortestRoundTwinSuite` restates the construction at binary16,
+every operation rounded to binary16 through `BigDecimal`, with the twin's own bounds (`L_s` by the
+same definition at 11 bits, `K_s = 10^(4 - s)`, both `2^10` at scale 0), and runs it over every
+positive finite binary16 at scales 0 to 4 in the three modes against an oracle that selects the
+shortest decimal by brute force from `Double.toString`'s specification, never the JDK's own
+selection. The construction takes a magnitude, so the sign and the final `+ 0.0` are outside the
+twin and `VarkaEmitterScaleRoundingSuite`'s cells cover them; this corrects 3.3's "all 65536 bit
+patterns". Below `L_s` the construction equals the oracle everywhere; from `K_s` up and on every
+integral value of the band the oracle's answer is the value itself, the claim the keep and integer
+arms rest on. The twin's own `rn16` is checked separately against the format's values and ties, so
+a defect there cannot cancel on both sides of the comparison. The oracle prints the largest
+binary16, 65504, as 65500, which a test states.
+
+*The fallback reason.* `VarkaFallbackReasonSuite` runs `round(x, 2)` over a cached table with one
+value in the band, `1.0E13 + 0.5`, checks the answer is Spark's and that the declined batch is
+counted under `rounding-band` and none under `unrecognised`.
+
+*Tested, 5 December 2026, on the laptop (AVX-512).* `catalyst/testOnly
+*VarkaShortestRoundTwinSuite *VarkaEmitterScaleRoundingSuite` and `sql/testOnly
+*VarkaFallbackReasonSuite`: 18 passed, 0 failed (10 catalyst, 8 core). In the review's fix round
+the catalyst suites' 10 pass - the twin's 3 in 2.3 s and the cells' 7 in 5.1 s - and the fallback
+suite's 8 passed in the full run before it. `dev/varka_regen_generated.sh --all` moved no file:
+346b2 adds no covered shape, and master's generated files already carry 346b1's.
+
+*The option matrix's red bin (5 December 2026).* The first matrix run on this branch (bin b003's
+`validityByWord=true` unit) failed the suite's day-producer test, not 346b2's rounding-band test:
+`IllegalStateException: no SQL execution of the session reports the node's metrics`, thrown by
+`VarkaFallbackReasons.rendered`. This is row 643's random red - the same message failed #1646's
+matrix under `isa=avx2` - and the width only chose the timing. The cause, read from
+`SQLAppStatusListener`: the SQL UI's store writes asynchronously by default, and a finished
+execution's aggregation runs the listener's stage-metric cleanup on the store's worker thread;
+that cleanup keeps only the stage ids of the other live executions, while `onJobStart` registers
+a new execution's `LiveStageMetrics` just before it adds the stage ids to the execution. A
+cleanup landing in that gap deletes the new execution's stage metrics, so every task-side metric
+of that execution - the reason metrics among them - is absent from the store, while the driver's
+accumulators keep the counts the test asserts; `rendered` then finds no execution reporting the
+node's ids. The suite now sets `spark.appStateStore.asyncTracking.enable=false`, as Spark's own UI
+suites do (`AllExecutionsPageSuite`), so the cleanup runs on the listener thread before the next
+event. `VarkaFallbackReasons.rendered`'s failure message also lists the store's executions, their
+plan metric ids and the node's reason ids (row 643's first step), so the next occurrence names
+its state. The review's blocking finding: `VarkaRunbookSuite` is the helper's other caller and
+runs the same expected-then-checked sequence without the pin; it now pins the same config, and
+the helper's doc states the pin as a requirement on the caller. The suite passes in the defaults
+and under `validityByWord=true`; the failure was not reproduced locally before the fix, so this
+record does not meet row 643's done-when.
+
+*Left there.* The binary32 twin and the binary64 sampling are 346b3's, on the sweeps branch
+(11.1); 346c's merge, 346p1, 346m and the measurement are still open.
+
+### 346b3 built: the binary32 twin and the binary64 sampling (8 December 2026)
+
+*The binary32 twin (3.4).* `VarkaShortestRoundTwinSuite` gains it behind `-Dvarka.sweep=true`:
+the construction in Java's float arithmetic over every positive float below its scale's `L_s`
+(`2^23` at scale 0), at scales 0 to 10 and the three modes, against
+`new BigDecimal(Float.toString(f))` rounded by `setScale` and `floatValue`, the shortest decimal
+computed once a float and the floats run in parallel. Opt-in: it walks about 1.3 billion floats.
+
+*The binary64 sampling (3.5).* `VarkaShortestRoundSweepSuite` runs the kernel at every scale and
+mode: forty seeded mantissas a binade from the subnormals to three binades past `K_s`, and 20000
+decimals of `s + 1` digits below `L_s`, half of them ties, each with three doubles either side,
+in both signs, against Spark's `BigDecimal` calls, the oracle the bound suite's expression makes;
+a band value is left out. Opt-in behind the same switch.
+
+Both are registered in `sql/varka/ci/sweeps.tsv` for the sweep job, and a default build skips
+both: its only run of the twin is the binary16 one, and the sampling's test is canceled.
+*Corrects 3.5:* the seeded tenth in the pull-request build is dropped by the lead's rule that an
+opt-in sweep runs in no default build; the whole sampling runs only under the switch.
+
+*Tested, 8 December 2026, on the laptop (AVX-512).* `catalyst/testOnly` over the three suites
+under the defaults: 10 passed, 0 failed and the two opt-in tests canceled (the cells' 7 in 6.9 s,
+the twin's 3 in 2.7 s, the sampling canceled in 0.8 s). The same three with `-Dvarka.sweep=true`
+and the sweep's watchdog: 12 passed, 0 failed, the twin's 4 in 140 s (about 137 s of it the
+binary32 sweep) and the sampling's 1 in 8.3 s, the sbt session 169 s.
+
+### 346p1 built: the proof files' claims A, B and D (7 December 2026)
+
+Built on `varka-346p1-proof` from master `4c2d0957671`. `fp_round.smt2` gains claim A, the
+cast's conversion `bits(t + 2^52) - bits(2^52) = t` for every integral `t` in `[-0, 2^52]`,
+wrong at `2^52 + 1`, and claim D, the stepped floor the rounding and the remainder lowerings
+build, `rint(Q)` stepped down where it passed `Q` below `2^52` and `Q` itself above, equal to
+`fp.roundToIntegral RTN` for every positive or `+0` binary64 `Q` (`-0` excluded, the lowerings
+see magnitudes) and wrong without the step; both are rendered by `fpRound()`, claim A's `C` from
+`VarkaScaleRoundingLowering.TWO_52_BITS` and claim D's from `VarkaRoundingLowering.TWO_52`.
+`fp_remainder.smt2` is new, rendered by `fpRemainder()`, and holds claim B, the float sum
+`RN32(RN64(a + b)) = RN32(a + b)` for every binary32 `a` and `b`, wrong narrowed toward zero.
+Its unsat check takes the operands in the order `|a| <= |b|` when neither is NaN, which loses
+nothing by the commutativity of addition and both roundings, a NaN operand kept explicit; the
+plan's draft form left Z3's 280 s undecided and cvc5 at 15 s, past the runner's 10 s per-check
+limit, while the ordered form cvc5 proves in about 7 s. Claim C stays 346p2's.
+`fp_remainder.smt2` joins `CVC5_IN_LINT`, and the README rows of both files and the files list
+name the new claims.
+
+**Master against the sheet.** `VarkaScaleRoundingLowering.TWO_52_BITS` was `private` on master,
+not package-private as 346c's record says; 346p1 makes it package-private, as the sheet intended,
+so the renderer reads the lowering's own constant.
+
+**Tested, 7 December 2026, on the laptop.** `VARKA_PROOFS_REGEN=true build/sbt
+'catalyst/testOnly *VarkaProofFilesSuite'` writes both files and the drift check then passes.
+`dev/varka_prove.sh --solver both fp_round.smt2`: 10 checks, Z3 5.3 s and cvc5 5.4 s, both
+hold. `dev/varka_prove.sh --solver both fp_remainder.smt2`: the Z3 pass skips the file and cvc5
+proves its 2 checks in 5.3 s; naming it for Z3 alone is refused. `dev/varka_prove.sh --lint`:
+34 files hold in about 104 s, `fp_remainder.smt2` under cvc5 in 5.4 s and `fp_half_up.smt2`
+skipped, so no file joins `NIGHTLY_ONLY`. The runner's `CVC5_ONLY` list is what skips the file
+under Z3 in the default and `--solver both` runs, so the nightly's prove step still holds.
+
+**Review round, 7 December 2026.** `/code-review high` found claim A's bound three lines short
+of the code's documented `0 <= t <= 2^52` (the endpoint is reachable and exact, so the check
+now takes `fp.leq`); claim D's `C` read from the cast's `TWO_52_BITS` rather than the rounding
+construction's `VarkaRoundingLowering.TWO_52` (now its own); and a `CVC5_IN_LINT` entry that
+left the default and `--solver both` runs failing under Z3 (a `CVC5_ONLY` list now skips it,
+and the README says so). It also asked that claim D's prose say `-0` is excluded and that the
+new renderer sit in its own section; both are done.
+
+### 346m: the measurement, the census's bands and the row marked (7 December 2026)
+
+Built on `varka-346m-close` from master `9343e119ba6`. The row's sections were measured on
+the AMD EPYC 7763 at both widths - the 256-bit runs 47801493740 (rounding) and 47801516966
+(floating), the 128-bit runs 47801506431 and 47801526811, jdk 25, `-XX:MaxVectorSize=16` at
+the narrow width - and spliced into the four committed files by `dev/varka_bench_sections.py
+splice`: the rounding class's ten row sections and the floating class's ten, at both null
+densities, in each width's pair; every other section is as committed, and each provenance
+file gained a `spliced:` note naming its run.
+
+**The predictions scored** (`results/VARKA-346/score.py`, its output committed as
+`score.txt`, which holds each section's ratio). **P2 FAILED** over the 10 rounding and cast
+sections at 256 bits: `bround(x, 2)`, `round(x, 2)` and the cast each fall a little under the
+ten the prediction names, while `round(x, 0)` and `truncate(x, 2)` are above it. **P3 HELD**
+over the 8 remainder sections, every ratio at or above three. **P4 rounding FAILED** over 8:
+`round(x, 0)` is still faster at both densities, but `round(x, 2)`, `truncate(x, 2)` and
+`bround(x, 2)` are slower. **P4 remainder HELD** over 8, every ratio below 1.1; so **P4 is
+FAILED**. The `FLOAT round(f, 1)` sections are unscored (question 1 (a)), and the cast's
+128-bit sections are unscored (they decline at two lanes). Predictions 2 and 4's rounding
+half are recorded failed as measured and are not rerun.
+
+**P1.** The sheet's literal command, from the pre-row base `aa037349f4a`, lists 132 moved
+existing digests (546 from the branch's merge base `6f6c9dbd171`), every one an unrelated
+shape - `datediff`, `CASE WHEN`, `asin`, `acos`, `atan`, comparisons - moved by other rows'
+emitter merges between 28 November and today, so the literal base predates them. Per part,
+`dev/varka_bytes_moved.py <part>^ --head <part> --ignore option_arms` lists 0 for all seven
+row commits - 346b1a, 346b1b, 346a, 346b2, 346c's merge and query, and 346p1 - so the row
+moved no existing shape's bytes, as prediction 1 says.
+
+**P5.** Owed from the pull request's own CI run: the Build's time for the row's suites
+(the sheet's under 60 s) and 346b2's sweep-step time (under 600 s); the lead supplies both
+with the run ids once the pull request opens.
+
+**The census.** Nine curated lines carry the bands. `round`, `bround` and `truncate` name a
+non-integral value in `[L_s, K_s)`; `%`, `mod`, `pmod` and `try_mod` name
+`abs(x / y) >= 2^53` and end with `m10/SCOPE.md` item 141; `cast` and `try_cast` carry
+2.4's band, a non-integral value from `L_s` and every value from `2^52` below `10^(p - s)`.
+Step 5 names `census_curated.txt` for the cast, but the cast's per-pair semantics live in
+generated `casts.tsv`, whose text is `dev/varka_census.py`'s; the band is therefore noted on
+the curated cast entries, and this gap is recorded here rather than edited in the generator.
+`dev/varka_regen_generated.sh --all` moved `census.tsv` only (nine lines), and
+`dev/varka_census.py --check` passes.
+
+**The scope item.** `m10/SCOPE.md` item 141, "The floating remainder past a quotient of
+2^53", added verbatim from section 12 question 3 (the owner's answer (a) of 28 November
+2026), as the file's next free number after 140.
+
+**The row.** **Done** by step 6's rule: every form of section 1 but the `FLOAT` rounding
+output fuses or declines its band, and question 1 is answered (a). Part 346p2, the
+remainder's SMT claim C, is January 2027's, by the owner's E1 of 28 November 2026, and is
+not a gate; section 9's "proven at binary16 and binary32" for `fp_remainder.smt2` is not met
+until it, with 346a's tests holding the remainder. 346b3's binary32 twin and binary64
+sampling remain on `varka-346b3-sweeps-r` (`299c082ccbc`), outside this part's rule.
 
 ## 11. What is left, cut into parts (28 November 2026)
 
@@ -695,14 +1013,15 @@ band column; the measurement.
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 346b1a | the node `RoundToScale`, its `props()`, its lowering, `ROUNDING_BAND` at bit 8 and the runner's bits moved, the registry fixtures, the node's suite built by hand; no compiler arm | about 850 (11.4 has the size stop rule) | Sonnet-class once **the lead's registry run** on it has passed (11.4, 346b1a's sheet) | `0345dd29a53`, re-ported onto `props()` | the lead's registry run |
-| 346b1b | the compiler arm of `round`, `bround`, `truncate` over a `DOUBLE`, the coverage family, the benchmark flags, the session tests | about 160 and the regenerated rows (11.4, its step 7) | Sonnet-class, on 346b1a's condition | the compiler and test hunks of `0345dd29a53` | 346b1a |
-| 346b2 | the probes, the binary16 twin, the binary32 twin, the binary64 sampling | about 600 (350 and 243 on the branch) | Sonnet-class | `e6e639c4056` and `299c082ccbc`, cherry-picked | 346b1b |
-| 346a | the floating remainder and `pmod` over `DOUBLE` and `FLOAT`: the node, `REMAINDER_BAND` | about 930 (968 on the branch); split off the query suite if it passes the cap | Sonnet-class, with 346b1a's merged pull request as its worked example (and 346b1b's, if merged) | `bb377a93cbf`, re-ported | 346b1a |
-| 346c | the cast of `DOUBLE` and `FLOAT` into a decimal of 18 digits or fewer | about 820 (858 on the branch) | Sonnet-class | `9ca2d818541` and `1a7e5cd2ca6`, re-ported | 346b1a, and row 350's part 350a1b |
-| 346p1 | the proof files' claims A, B and D: the `2^52` conversion, the float sum, the stepped floor (each decided here under both solvers or one) | about 150 to 250 | Sonnet-class | master | 346a, 346c |
-| 346p2 | claim C, the remainder's construction in SMT | about 50 to 150 | **January 2027, full strength; not a gate before then** (the owner's E1, section 12) | master | 346p1 |
-| 346m | the measurement at both widths, the census's band column, the row marked | about 150, results apart | Sonnet-class | master | 346b1a, 346b1b, 346b2, 346a, 346c, 346p1 (not 346p2) |
+| 346b1a | the node `RoundToScale`, its `props()`, its lowering, `ROUNDING_BAND` at bit 8 and the runner's bits moved, the registry fixtures, the node's suite built by hand; no compiler arm | about 850 (11.4 has the size stop rule) | Sonnet-class once **the lead's registry run** on it has passed (11.4, 346b1a's sheet) | `0345dd29a53`, re-ported onto `props()`, merged as #1832 (`940154a6141`) | the lead's registry run |
+| 346b1b | the compiler arm of `round`, `bround`, `truncate` over a `DOUBLE`, the coverage family, the benchmark flags, the session tests | about 160 and the regenerated rows (11.4, its step 7) | Sonnet-class, on 346b1a's condition | the compiler and test hunks of `0345dd29a53`, merged as #1921 (`3b0f21cd21b`) | 346b1a |
+| 346b2 | the probes and the binary16 twin | about 350 | Sonnet-class | `e6e639c4056`, re-ported, merged as #1956 (`7aebcf13cd0`) | 346b1b |
+| 346b3 | the binary32 twin and the binary64 sampling, both opt-in behind `-Dvarka.sweep=true`, registered in `sql/varka/ci/sweeps.tsv` | about 240, tests only | Sonnet-class | master `4388b92bd7b`; built on `varka-346b3-sweeps-b`, not yet merged | 346b2 |
+| 346a | the floating remainder and `pmod` over `DOUBLE` and `FLOAT`: the node, `REMAINDER_BAND` | about 930 (968 on the branch); split off the query suite if it passes the cap | Sonnet-class, with 346b1a's merged pull request as its worked example (and 346b1b's, if merged) | `bb377a93cbf`, re-ported, merged as #1922 (`7381b2c272b`) | 346b1a |
+| 346c | the cast of `DOUBLE` and `FLOAT` into a decimal of 18 digits or fewer | about 820 (858 on the branch) | Sonnet-class | `9ca2d818541` and `1a7e5cd2ca6`, re-ported, merged as #1961 (`11129d1f676`), with its query in #1973 (`742943c290a`) | 346b1a, and row 350's part 350a1b |
+| 346p1 | the proof files' claims A, B and D: the `2^52` conversion, the float sum, the stepped floor (each decided here under both solvers or one) | about 150 to 250 | Sonnet-class | `varka-346p1-proof` from master `4c2d0957671`; built and tested (section 10) | 346a, 346c |
+| 346p2 | claim C, the remainder's construction in SMT | about 50 to 150 | **January 2027, full strength; not a gate before then** (the owner's E1, section 12) | master; not on master (checked 5 December 2026) | 346p1 |
+| 346m | the measurement at both widths, the census's band column, the row marked | about 150, results apart | Sonnet-class | master; not on master (checked 5 December 2026) | 346b1a, 346b1b, 346b2, 346a, 346c, 346p1 (not 346p2) |
 
 *[E1 rework, 28 November 2026.]* The table above replaces the parts 346b1 and 346p of the first
 pass: 346b1 is split in two by the lead (11.4, 346b1a's sheet, says why the refusal sits in the
@@ -823,7 +1142,9 @@ hand-built `Case.of`, the registry list and the lead's run.]*
 
 **Builder: Sonnet-class, on one condition: the lead's registry run below has passed.** Until
 the line "Registry run on 346b1a" below reads "passed", no builder starts 346b1a or 346b1b.
-Branch `varka-346b1a-round-node` from master. Source: `0345dd29a53` on `varka-346b3-sweeps-r`;
+**Title:** `[VARKA-346] Add the RoundToScale node, its lowering and the band's refusal`.
+**Branch:** `varka-346b1a-lead-run`, from master (the branch it merged from; this sheet first named
+`varka-346b1a-round-node`). Source: `0345dd29a53` on `varka-346b3-sweeps-r`;
 read it with `git show 0345dd29a53 -- <path>`. Short names beside `C`, `V` and `CT`: `VT` is
 `CT/varka`, `ST` is `sql/catalyst/src/test/scala/org/apache/spark/sql/catalyst/expressions/
 codegen/varka`, `E` is `sql/core/src/main/java/org/apache/spark/sql/execution/varka`, `B` is
@@ -1062,6 +1383,9 @@ is a refusal, not a value status: Spark never raises on it); the results files.
 
 *[E1 rework, 28 November 2026: the second half of the old sheet 346b1.]*
 
+**Title:** `[VARKA-346] Fuse round, bround and truncate over a DOUBLE as one RoundToScale`
+**Branch:** `varka-346b1b-round-arm`, from master after 346b1a merged.
+
 **Builder: Sonnet-class, on the condition of 346b1a** (the line "Registry run on 346b1a" reads
 "passed"). Branch `varka-346b1b-round-arm` from master once 346b1a is merged. Source: the
 compiler and test hunks of `0345dd29a53`. This part admits the node 346b1a built: from it on,
@@ -1155,6 +1479,9 @@ tables above.
 
 #### 346b2: the probes, the twins and the sampling of `RoundToScale` (finished sheet)
 
+**Title:** `[VARKA-346] Probe and sample RoundToScale against its twins`
+**Branch:** `varka-346b2-round-twins`, from master after 346b1b merged.
+
 **Builder: Sonnet-class.** Branch `varka-346b2-round-twins` from master once 346b1b is merged
 *[E1 rework, 28 November 2026: 346b1b, which restores the cells suite to the branch's text]*.
 Tests and two manifest rows only; no main code. Source: two commits on `varka-346b3-sweeps-r`,
@@ -1218,6 +1545,9 @@ which 346c adds overloads that take the node.
 346b1a bug, reported, not a test to change).
 
 #### 346a: the floating remainder and `pmod` (finished sheet)
+
+**Title:** `[VARKA-346] Fuse the floating remainder and pmod over DOUBLE and FLOAT`
+**Branch:** `varka-346a-remainder-r`, from master after 346b1a merged.
 
 **Builder: Sonnet-class, with 346b1a's merged pull request open beside the sheet as the worked
 example** (the same kind of record, refusal and status bit, one bit up; 346b1b's, if merged,
@@ -1378,6 +1708,9 @@ test reuses as they are; the cast sections of the benchmark (346c's).
 
 #### 346c: the cast of `DOUBLE` and `FLOAT` into a decimal of 18 digits or fewer (finished sheet)
 
+**Title:** `[VARKA-346] Fuse the casts of DOUBLE and FLOAT into a decimal of up to 18 digits`
+**Branch:** `varka-346c-decimal-cast-r`, from master after 346b1a and 350a1b merged.
+
 **Builder: Sonnet-class.** Branch `varka-346c-decimal-cast-r` from master once 346b1a and row
 350's part 350a1b are merged (346a, 346b1b and 346b2 need not be; *[E1 rework, 28 November
 2026: it waited on 346b1; it reads the node, its lowering and its refusal, all 346b1a's]*).
@@ -1396,12 +1729,23 @@ on `6dafb8bd2f6` too; a different answer to e7 is allowed, as said).
 | e2 | 350a1b's decline of a floating source | `grep -c "(floating ? \"row 346's\"" C/VarkaDecimalCompiler.java` | `1` |
 | e3 | 350a1b's claim | `grep -c '&& (integralLane(from).isPresent() \|\| DataTypes.BooleanType.equals(from));' C/VarkaDecimalCastCompiler.java` | `1` |
 | e4 | 350a1b's overflow test | `grep -c 'static boolean sourceCanOverflow(DataType from, DecimalType to)' C/VarkaDecimalCastCompiler.java` | `1` |
-| e5 | 350a1b's boolean arm in `intoDecimal` | `grep -c 'if (DataTypes.BooleanType.equals(from)) {' C/VarkaDecimalCastCompiler.java` | `1` |
+| e5 | 350a1b's boolean arm in `intoDecimal`, and `sourceCanOverflow`'s own test (PR #1907 has the pattern twice) | `grep -c 'if (DataTypes.BooleanType.equals(from)) {' C/VarkaDecimalCastCompiler.java` | `2` |
 | e6 | the guard's lane, which this part widens | `grep -c 'return analysis.laneOf(node instanceof ConvertLane c ? c.child() : node);' V/VarkaVectorWalk.java` | `1` |
 | e7 | `floatingDecline`'s cast text | `grep -c '+ "346, 350, 364 and 366)";' C/VarkaNodeCompiler.java` | `1`; `0` if row 350's part 350b1 merged first, which rewords it "a cast of a floating value to a decimal (row 346)" |
 | e8 | the benchmark's cast section | `grep -c '"SELECT CAST(" + x + " AS DECIMAL(10, 2))" + from, Fusion.NONE));' B/VarkaFloatingBaselineBenchmark.java` | `1` |
 | e9 | the node compiler's floating test | `grep -c 'private static boolean isFloating(org.apache.spark.sql.types.DataType t)' C/VarkaNodeCompiler.java` | `1` |
 | e10 | the tests that read e2's text | `grep -rln "row 346's" sql/catalyst/src/test sql/core/src/test` | the files to change in step 6 |
+
+**What 350a1b's pull request (#1907, 30 November 2026) adds to the tree this part builds on.**
+`VarkaCastMatrixSuite` gains a decimal form, `DECIMAL(20, 5)`, whose integral sources decline as
+a wide target; a floating source into it stays a decline here too (the arm's precision test is
+`to.precision() <= 18`), so `casts_fused.tsv` gains only the narrow forms, and a `double` or
+`float` row of the matrix that the regeneration moves for `DECIMAL(20, 5)` is a stop. Under
+`lanesOverride=16` and `validityByWidth=false` a narrow column beside a long-lane decimal has no
+kernel by design (`sql/varka/matrix/skips.tsv` carries the integral rows 350a1b added): a floating
+source's rows that the matrix reports skipped for the same reason are added there in the same
+form, by the lead's review of the first matrix run, not on a guess. The text of e7 is `0` once
+350b1 (#1898) has merged: take its second form.
 
 **The record change**, `V/VarkaVectorIR.java`, the branch's hunks re-typed onto 346b1a's record:
 
@@ -1480,7 +1824,9 @@ in both orders the cast declines at two long lanes, and the benchmark rule of st
    band test expects a kernel. One test more,
    written here: "at the two-lane refusal the cast declines and answers as Spark does", which
    sets the same key to `"true"` and checks `CAST(x AS DECIMAL(10, 2))` over the suite's double
-   column in the suite's three modes, the answers only.
+   column in the suite's three modes, the answers only. *[Outcome, 5 December 2026.]* Neither the
+   wrap nor the sixth test was added: the five written tests pass as written, and the shared
+   sessions pin the key to `false`.
 3. `VT/VarkaCanonicalIr.java`: `1a7e5cd2ca6`'s hunk (the `UNSCALED<p>` parse).
 4. `VT/VarkaGuardSpecs.java` (`inBand((RoundToScale) node, ...)`), `VT/VarkaReference.java` (the
    `UNSCALED` arm). Added here: a `VT/VarkaReproductionSuite.java` entry
@@ -1488,18 +1834,19 @@ in both orders the cast declines at two long lanes, and the benchmark rule of st
    new ColumnRef(0, LaneType.DOUBLE), VarkaVectorIR.ScaleOut.UNSCALED, 10),` (the round trip
    `1a7e5cd2ca6` exists for), and a `ST/VarkaEmitterBudgetSuite.scala` row
    `(new RoundToScale(ScaleMode.HALF_UP, 2, dc, ScaleOut.UNSCALED, 10), 1, 0, VarkaMatrix.base),`.
-5. `B/VarkaFloatingBaselineBenchmark.java` (e8): the cast section takes
-   `declinesLongConditions ? Fusion.NONE : Fusion.WHOLE`, and the javadoc's sentence on row 346
-   says the cast is fused since 346c, except at the two-lane refusal.
+5. *[Outcome, 5 December 2026: withdrawn.]* `B/VarkaFloatingBaselineBenchmark.java` (e8) stays
+   as it is: the cast's `DOUBLE`/`FLOAT` output root still declines until 348b's decimal values,
+   so its cast section stays `Fusion.NONE` and its javadoc is unchanged. Only the `BIGINT`-read
+   coverage rows fuse.
 6. The tests e10 lists: an assertion that a `DOUBLE` or `FLOAT` source into a decimal of 18
    digits or fewer declines "row 346's" becomes the fused form beside it in the same test (as
    350a1b's sheet did for the integral source); one at more than 18 digits asserts
    "row 364's above 18 digits".
-7. `ST/VarkaCoverageSuite.scala`: the branch's two rows read through `BIGINT`, and two more as
-   outputs (11.3 decision 6), `CAST(x AS DECIMAL(10, 2))` and `CAST(f AS DECIMAL(9, 1))`, each
-   with the same `domain` string as its `BIGINT` row.
+7. `ST/VarkaCoverageSuite.scala`: the branch's two rows read through `BIGINT`. *[Outcome,
+   5 December 2026.]* The two output rows were not added: a decimal output root still declines
+   until 348b, so only the `BIGINT`-read rows fuse.
    *[E1 rework, 28 November 2026.]* These rows carry the band's guard, `ROUNDING_BAND`: if
-   `grep -c '"ROUNDING_BAND"' ST/VarkaCoverageSuite.scala` prints `0` (346b1b not merged yet),
+   `grep -c '"ROUNDING_BAND"' ST/VarkaCoverageSuite.scala` prints `0` (only before 346b1b merged as #1921),
    add `"ROUNDING_BAND"` to the set of guards the rows carry (the test "every row whose kernel
    can decline a batch names its domain") in its sorted place, before `"VALUE_RANGE"`.
 8. `sql/varka/plans/m8/PLAN.md` and `VARKA-346.md`: a record of at most 15 lines.
@@ -1538,6 +1885,9 @@ boolean arms 350a1b wrote; `decimal_casts.smt2`; the `DOUBLE` output of `RoundTo
 
 *[E1 rework, 28 November 2026: the old sheet 346p split by the owner's decision E1 (a). Claims
 A, B and D stay here, Sonnet-class, buildable now; claim C is part 346p2, January 2027.]*
+
+**Title:** `[VARKA-346] Prove the 2^52 conversion, the float sum and the stepped floor`
+**Branch:** `varka-346p1-proofs`, from master after 346a and 346c merged.
 
 **Builder: Sonnet-class.** Branch `varka-346p1-proofs` from master once 346a (for the float sum
 and the remainder's floor) and 346c (for the conversion) are merged; the checks of claim A need
@@ -1643,6 +1993,9 @@ band, at binary16 and binary32 (VARKA-346, part 346p2)".
 **Must not touch:** the lowerings; claims A, B and D.
 
 #### 346m: the measurement, the census's bands and the row marked (finished sheet)
+
+**Title:** `[VARKA-346] Measure the floating casts, round and remainder; close the row`
+**Branch:** `varka-346m-close`, from master after 346b1a, 346b1b, 346b2, 346a, 346c and 346p1 merged.
 
 **Builder: Sonnet-class.** Branch `varka-346m-close` from master once 346b1a, 346b1b, 346b2,
 346a, 346c and 346p1 are merged *[E1 rework, 28 November 2026: not 346p2, January 2027's, by

@@ -207,9 +207,9 @@ green alone, and forgetting the revert in 339d2 fails the same test (`stale` is 
 
 | part | title | size, counted | builder | starts from | waits on |
 | :--- | :--- | ---: | :--- | :--- | :--- |
-| 339d1 | `[VARKA-339] Prove time_bucket's remainders before its kernel` | 120 | Sonnet-class | master; `6476788b31a` | nothing |
-| 339d2 | `[VARKA-339] Fuse time_bucket of a TIMESTAMP_NTZ by a day-time width` | 710 | Sonnet-class | master after 339d1; `6476788b31a` | 339d1 |
-| 339r | `[VARKA-339] Results: TIMESTAMP_NTZ arithmetic on its kernels` | 40 | Sonnet-class | master | 339d2 |
+| 339d1 | `[VARKA-339] Prove time_bucket's remainders before its kernel` | 120 | Sonnet-class | master; `6476788b31a`, merged as #1899 (`890940d0cc1`) | nothing |
+| 339d2 | `[VARKA-339] Fuse time_bucket of a TIMESTAMP_NTZ by a day-time width` | 710 | Sonnet-class | master after 339d1; `6476788b31a`, merged as #1919 (`2b23a103846`) | 339d1 |
+| 339r | `[VARKA-339] Results: TIMESTAMP_NTZ arithmetic on its kernels` | 40 | Sonnet-class | master; not on master (checked 5 December 2026) | 339d2 |
 
 #### Part 339d1: the bucket's proofs (build sheet, fix round)
 
@@ -317,7 +317,7 @@ coverage row, the census. `PROVEN_ONLY` holds the three divisors only until 339d
 #### Part 339d2: the kernel (build sheet, fix round)
 
 - **Title:** `[VARKA-339] Fuse time_bucket of a TIMESTAMP_NTZ by a day-time width`.
-  **Branch:** `varka-339d2-time-bucket` from master after 339d1 merged. **Builder:**
+  **Branch:** `varka-339d2-time-bucket`, from master after 339d1 merged. **Builder:**
   Sonnet-class. **Size:** about 710 counted lines (the suite is 374). Follow `BUILD_SHEETS.md`.
   Between 901 and 999 counted lines, report the count and go on; do not trim tests.
 
@@ -380,9 +380,12 @@ coverage row, the census. `PROVEN_ONLY` holds the three divisors only until 339d
    m9/PLAN.md")`.
 3. The list files, by hand:
    1. `sql/core/src/test/java/org/apache/spark/sql/execution/VarkaAnsiForm.java`: in the list
-      that ends `"CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)")) {` add `,
-      "time_bucket(INTERVAL '7' HOUR, ntz)"` after that last element (the false-AND list:
-      each entry gets `FALSE_AND`).
+      that opens `for (String sql : List.of("make_date(2021, i, 1)", ...` (about line 282) and ends
+      `"try_cast(dt AS TINYINT)")) {` (about line 302 on master of 30 November 2026; the
+      list's tail had ended `"CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)")) {` until rows 332
+      and 350 appended to it, and a second list at about line 310 ends with the same words and
+      is not this one) add `, "time_bucket(INTERVAL '7' HOUR, ntz)"` after that last element
+      (the false-AND list: each entry gets `FALSE_AND`).
    2. `$BJ/VarkaTimestampNtzArithmeticBaselineBenchmark.java`:
       the two `time_bucket` sections' `Fusion.NONE` become `Fusion.WHOLE`; in the class
       javadoc the three sentences that begin "Step 2 fuses the chain" and end "time the fused
@@ -1215,6 +1218,16 @@ What is owed: the measurement (step 5, 4.1 to 4.3 scored there), on the runners'
 and 128 bits, which the coordinator dispatches; and the option matrix over the new and changed
 suites.
 
+### 339d1 as built (30 November 2026)
+
+339d1 merged as #1899. The branch's `timeBucket` method
+(14 checks: 15 minutes, 7, 30 and 365 days, seven hours) and its javadoc paragraph came over
+word for word from `6476788b31a`; both hunks of `VarkaProofFiles` applied clean. The three
+divisors (15 minutes, 30, seven hours) are in `LONG_DIVISORS` and, until 339d2, in
+`PROVEN_ONLY`. `long_divide.smt2` was regenerated: 2841 checks. Under the pinned solvers on
+the laptop: Z3 144 s, cvc5 43 s, both `holds`. Suites: `VarkaDivisorProofSuite` and
+`VarkaProofFilesSuite` green. The planted fault (`lit(-window)`) fails under cvc5 as the sheet says (`unsat` where `sat` was expected); Z3 was not run on it. Reverted.
+
 ### Decisions taken while the owner was away (20 November 2026)
 
 1. **A new branch from master, not `varka-339-step3`.** Its diff from its merge base is #1442's,
@@ -1230,3 +1243,17 @@ suites.
    script growing a per-entry date for one entry.
 5. **Only the two skip lines the code makes certain are added**; a harness line that might not
    fail would be stale, so the rest wait for the matrix.
+
+### 339d2 as built (1 December 2026)
+
+The kernel came from `6476788b31a` file by file (`git diff 0b8be5a33e4 6476788b31a -- <file> |
+git apply --3way`): the arm and its methods, the family text, the grammar's three productions,
+the suite, the coverage rows and `Proved` entries, the domain, the session test and the census
+`VIA`; all clean. By hand: `PROVEN_ONLY` back to `Set.of(-60L)`, the decline text (row 664 of
+`m9/PLAN.md`), the false-AND entry, the baseline's two sections now `WHOLE`, the three list files
+and the census line. `VarkaTimestampNtzBucketSuite` 3 of 3, `VarkaExpressionCompilerSuite` 193,
+`VarkaDivisorProofSuite` 2 (no stale divisor), the four `sql` suites 3088 tests, all green. The
+regeneration added 8 emitted shapes and moved none; `long_divide.smt2` was not touched. Planted
+fault (a) (`kmax + 2`) fails `emittedForms` with "No value present". Fault (b) (no move down)
+fails it at a whole-day width of 7 days (reference `0`, Spark `-604800000000`), not a windowed
+one; `scalarForms` passes under both, as it holds the suite's model, not the compiler's tree.

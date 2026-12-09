@@ -61,9 +61,11 @@ class VarkaFarDaySuite extends QueryTest with VarkaMaybeThrows {
   /**
    * One row of the table, and whether its domain holds the column bound: the rows whose answer
    * rests on it, which must decline a batch past it, where every other row's lowering is exact
-   * for any int day and must decline nothing on the column bound's guard.
+   * for any int day and must decline nothing on the column bound's guard. `armed` is whether the
+   * row's guard sits under an arm the fixture's far rows, whose `i` is never null, do not take.
    */
-  private case class CoverageRow(sql: String, executable: String, form: String, bounded: Boolean)
+  private case class CoverageRow(sql: String, executable: String, form: String, bounded: Boolean,
+      armed: Boolean)
 
   private lazy val coverageRows: Seq[CoverageRow] = {
     val file = getWorkspaceFilePath("sql", "varka", "coverage.json").toFile
@@ -72,7 +74,7 @@ class VarkaFarDaySuite extends QueryTest with VarkaMaybeThrows {
     doc.get("expressions").elements().asScala.toSeq.map { e =>
       val domain = Option(e.get("domain")).map(_.asText()).getOrElse("")
       CoverageRow(e.get("sql").asText(), e.get("executable").asText(), e.get("form").asText(),
-        domain.contains("unix_date(d) BETWEEN"))
+        domain.contains("unix_date(d) BETWEEN"), domain.startsWith("i IS NOT NULL OR "))
     }.filter { r =>
       val used = "[a-z0-9_]+".r.findAllIn(r.executable).toSet.intersect(columns)
       used.contains("d") && used.subsetOf(fixtureColumns)
@@ -177,7 +179,9 @@ class VarkaFarDaySuite extends QueryTest with VarkaMaybeThrows {
         for (r <- coverageRows) {
           withClue(s"${r.sql}, nulls=$nulls: ") {
             val declined = check(query(r))
-            if (r.bounded) {
+            if (r.armed && VarkaMatrix.base.guardUnderArm()) {
+              assert(declined.forall(_ == 0L), "a guard under an arm no far row takes declined")
+            } else if (r.bounded) {
               assert(declined.forall(_ > 0L), "an answer resting on the bound must decline")
             } else {
               assert(declined.forall(_ == 0L), "a lowering exact for every day needs no bound")

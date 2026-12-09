@@ -31,7 +31,9 @@ import java.util.stream.Collectors;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Builder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalLoad;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalSignWord;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalStore;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalWideMulLow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Division;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.FloorMod7;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.NarrowConversionForm;
@@ -40,6 +42,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.WideConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
 /**
@@ -709,7 +713,46 @@ public sealed interface VarkaEmitOption
       new Flag("decimalCheckShuffleFree", Reason.MACHINE, false,
           VarkaEmitOptions::decimalCheckShuffleFree, Builder::decimalCheckShuffleFree,
           new FlagTag("decimalCheckShuffleFree", true), Subject.DEFAULTS,
-          Optional.of(DecimalColumn.class)));
+          Optional.of(DecimalColumn.class)),
+      // The decimal int arm (`VARKA-347.md` 2.3): the kernel plan's choice of the int lane for a
+      // literal-free condition over decimals of up to 9 digits, a machine choice of density
+      // against a wider load. Its tag keeps the default's rendering empty.
+      new Flag("decimalIntLane", Reason.MACHINE, false,
+          VarkaEmitOptions::decimalIntLane, Builder::decimalIntLane,
+          new FlagTag("decimalIntLane", true), Subject.DEFAULTS,
+          Optional.of(DecimalColumn.class)),
+      // Machine choices (VARKA-357.md 12.1): sinh's, cosh's and tanh's fdlibm ports as IR or
+      // their per-lane calls, Math's bits on JDK 25 (tanh's on aarch64 only), whichever
+      // measures faster on the host; tanh's flag builds nothing elsewhere. One flag per port.
+      // The compiler reads each where it builds the function's MathUnary, so each is read by
+      // that node kind alone, and the option matrix runs it as a node the compiler builds
+      // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Their tags keep the default's rendering empty.
+      new Flag("mathPortSinh", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortSinh, Builder::mathPortSinh,
+          new FlagTag("portSinh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortCosh", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortCosh, Builder::mathPortCosh,
+          new FlagTag("portCosh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortTanh", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortTanh, Builder::mathPortTanh,
+          new FlagTag("portTanh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      // A machine choice (`VARKA-361.md` 2.1, 361b): a WideMul's low word from its limb
+      // products, one vpmuludq each on x86, or one long multiply, one evpmullq with AVX-512DQ
+      // and C2's emulation without it; the runner's reading of the spike picks. Its tag keeps
+      // the default's rendering empty. Only a WideMul's lowering reads it; a PairMul's words are
+      // its own under either arm.
+      new Choice<>("decimalWideMulLow", Reason.MACHINE, DecimalWideMulLow.class,
+          DecimalWideMulLow.LIMBS, VarkaEmitOptions::decimalWideMulLow,
+          Builder::decimalWideMulLow, new ChoiceTag("decimalWideMulLow="),
+          Optional.of(WideMul.class)),
+      // A machine choice (361b): the sign word x >> 63 of a 64 by 64 product's correction, by the
+      // arithmetic shift, by a logical shift and a negation, or by a compare and a choice. Read
+      // by VarkaDecimalLowering.productWord, so by a WideMul's and a PairMul form N's words;
+      // form C builds its own, row 362's decimalWideSign. BLEND is a mask and falls back at two
+      // lanes, so it can never be the default. Its tag keeps the default's rendering empty.
+      new Choice<>("decimalSignWord", Reason.MACHINE, DecimalSignWord.class,
+          DecimalSignWord.ASHR, VarkaEmitOptions::decimalSignWord, Builder::decimalSignWord,
+          new ChoiceTag("decimalSignWord="), Optional.of(WideMul.class)));
 
   /** The option with this name. */
   static VarkaEmitOption named(String name) {

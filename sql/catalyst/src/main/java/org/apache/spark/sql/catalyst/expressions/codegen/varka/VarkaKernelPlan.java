@@ -103,6 +103,8 @@ public final class VarkaKernelPlan {
     if (roots.isEmpty()) {
       throw VarkaErrors.illegalArgument("no output chains to plan");
     }
+    // The decimal int arm is the plan's choice (VARKA-347 2.3); the emitter applies it too.
+    roots = VarkaDecimalIntArm.apply(roots, options);
     Optional<Refusal> conversion = conversionRefusal(roots, options);
     if (conversion.isPresent()) {
       return refused(conversion.get());
@@ -276,6 +278,15 @@ public final class VarkaKernelPlan {
       + "row path there (VARKA-710)";
 
   /**
+   * The refusal of a TIMESTAMP_NTZ cast to a TIME of precision below the microsecond, which
+   * truncates by a long constant division, at two long lanes (VARKA-709).
+   */
+  public static final String TWO_LANE_NTZ_TIME_TRUNCATE_REASON = "a TIMESTAMP_NTZ cast to a "
+      + "TIME below microsecond precision, on an x86 host whose 64-bit species have two lanes or "
+      + "fewer: the fused form divides by a long constant to truncate, and that form ran slower "
+      + "than the row path there (VARKA-709)";
+
+  /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector
    * API's Java fallback: {@link #twoLaneMasksFallBack(VarkaHostIsa.Reading, int)} of the reading
    * and this JVM's preferred long species. The lane count is the running JVM's own,
@@ -390,8 +401,9 @@ public final class VarkaKernelPlan {
    * checked forms were measured slower than the row path at two lanes, a checked {@code BIGINT}
    * operation and the day-time interval arithmetic ({@code VarkaIntervalCompiler.twoLaneMeasured},
    * VARKA-612), the day-time quotient by a literal whose reciprocal's denominator is not a power
-   * of two and {@code make_timestamp_ntz} over a date that is not a literal (VARKA-710), so that
-   * a family not measured there keeps fusing.
+   * of two and {@code make_timestamp_ntz} over a date that is not a literal (VARKA-710), and a
+   * {@code TIMESTAMP_NTZ} cast to a {@code TIME} below microsecond precision (VARKA-709), so
+   * that a family not measured there keeps fusing.
    */
   private static Optional<Refusal> hostRefusal(List<VarkaVectorIR> roots, VarkaKernelPlan plan) {
     if (plan.drive.bits() != 64) {
@@ -656,18 +668,21 @@ public final class VarkaKernelPlan {
   }
 
   /**
-   * Whether {@code n} tests a column, bare or through a chain of widenings. A narrow widening in
-   * the chain is not checked here: the caller's walk visits it as a node of its own.
+   * Whether the null test {@code n} tests a column, bare or through a chain of widenings. A
+   * narrow widening in the chain is not checked here: the caller's walk visits it as a node of
+   * its own. Both null tests take this form over a column and read its word alone.
    */
-  private static boolean readsColumnWord(VarkaVectorIR.IsNotNull n) {
-    return VarkaVectorIR.unwidened(n.child()) instanceof VarkaVectorIR.ColumnRef;
+  private static boolean readsColumnWord(VarkaVectorIR n) {
+    VarkaVectorIR child = n instanceof VarkaVectorIR.IsNotNull known ? known.child()
+        : ((VarkaVectorIR.IsNull) n).child();
+    return VarkaVectorIR.unwidened(child) instanceof VarkaVectorIR.ColumnRef;
   }
 
   /**
    * Whether every narrow node of {@code root} is a column, read as a value or for its validity
    * word alone, and the root itself is not narrow: the narrow nodes a double kernel lowers, a
    * value through the long kernel's narrow load and a null test through the word, a bit per row
-   * at every lane. The test is {@code IS NOT NULL} of a narrow column, as the optimizer infers
+   * at every lane. The test is a null test of a narrow column, as the optimizer infers
    * it on a cast's source: the column bare or under widenings, and nothing narrow below the test
    * but that column.
    */
@@ -690,6 +705,11 @@ public final class VarkaKernelPlan {
           && !readsColumnWord(n)) {
         return false;
       }
+      if (node instanceof VarkaVectorIR.IsNull n
+          && VarkaVectorIR.lanesIn(n).stream().anyMatch(LaneType::isNarrow)
+          && !readsColumnWord(n)) {
+        return false;
+      }
       todo.addAll(List.of(VarkaVectorIR.childrenOf(node)));
     }
     return true;
@@ -704,8 +724,8 @@ public final class VarkaKernelPlan {
    * AVX512DQ; at the unknown level ({@link VarkaEmitOptions#levelUnknown()}), the defaults' and an
    * unset session's, which may be such a host, {@code convertShape} would run as the Vector API's
    * Java loop and the entry declines. A floating source converted to an
-   * integral lane waits for part 343b2, at every level, but {@code D2I}, which an fdlibm port
-   * takes for its int {@code k}. A boolean whose condition compares longs
+   * integral lane waits for part 343b2, at every level, but {@code D2I} and {@code D2L}, which an
+   * fdlibm port takes for its {@code k}. A boolean whose condition compares longs
    * is not a conversion from a long: the compiler narrows its one or zero to the int lane first.
    *
    * <p>The test reads the options' {@code UseAVX} level and not the CPU: the level is part of
@@ -729,11 +749,13 @@ public final class VarkaKernelPlan {
         continue;
       }
       if (node instanceof ConvertLane c) {
-        // D2I alone of the conversions to an integral lane: Java's (int) of a double, which the
-        // JDK's convertShape answers on every host and an fdlibm port takes for its int k
-        // (`VARKA-345.md` 10.2); no compiler arm builds it for a SQL cast yet.
+        // D2I and D2L alone of the conversions to an integral lane: Java's (int) and (long) of a
+        // double, which the JDK's convertShape answers on every host, D2L as its Java loop below
+        // AVX512DQ; an fdlibm port takes D2L for its k. No compiler arm builds either conversion
+        // for a SQL cast yet.
         boolean d2i = c.child().laneType() == LaneType.DOUBLE && c.target() == LaneType.INT;
-        if (!c.target().isFloating() && !d2i) {
+        boolean d2l = c.child().laneType() == LaneType.DOUBLE && c.target() == LaneType.LONG;
+        if (!c.target().isFloating() && !d2i && !d2l) {
           return Optional.of(new Refusal(Kind.CONVERSION, "a conversion from "
               + c.child().laneType() + " to " + c.target() + " is not built yet (row 343)"));
         }
@@ -870,7 +892,8 @@ public final class VarkaKernelPlan {
       case VarkaVectorIR.CrossLane c -> LongNarrowRole.COND;
       case VarkaVectorIR.BoolOutput b -> LongNarrowRole.OUTPUT;
       // Every other node, each named so that a new one is a compile error until it is placed.
-      case VarkaVectorIR.IsNotNull _, VarkaVectorIR.InRanges _, VarkaVectorIR.BoolColumn _,
+      case VarkaVectorIR.IsNotNull _, VarkaVectorIR.IsNull _, VarkaVectorIR.InRanges _,
+          VarkaVectorIR.BoolColumn _,
           VarkaVectorIR.CondConst _, VarkaVectorIR.BoolCompare _, VarkaVectorIR.CondIf _,
           VarkaVectorIR.BoolNullSafeEq _, VarkaVectorIR.Chrono _, VarkaVectorIR.DecimalColumn _,
           VarkaVectorIR.DecimalWord _,
@@ -879,10 +902,12 @@ public final class VarkaKernelPlan {
           VarkaVectorIR.DateDiff _, IntArith _, VarkaVectorIR.IntNeg _,
           VarkaVectorIR.ConstDivide _, VarkaVectorIR.BoundedDivide _, VarkaVectorIR.BitOp _,
           VarkaVectorIR.BitCount _, VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _,
-          VarkaVectorIR.MathBinary _, VarkaVectorIR.MathFinish _,
+          VarkaVectorIR.FloatRemainder _, VarkaVectorIR.MathBinary _, VarkaVectorIR.MathFinish _,
           VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
           VarkaVectorIR.CanonicalFloat _, VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _,
-          VarkaVectorIR.WideMul _, VarkaVectorIR.WordConst _, VarkaVectorIR.IfElse _,
+          VarkaVectorIR.WideMul _, VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,
+          VarkaVectorIR.WordConst _,
+          VarkaVectorIR.IfElse _,
           VarkaVectorIR.CondValue _, VarkaVectorIR.Greatest _, VarkaVectorIR.Least _,
           VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _, VarkaVectorIR.DayOfWeekIso _,
           VarkaVectorIR.NextDay _, VarkaVectorIR.ThursdayOf _, VarkaVectorIR.AddMonths _,

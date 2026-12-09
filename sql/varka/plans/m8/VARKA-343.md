@@ -303,15 +303,15 @@ its `conversionRefusal` hunk differ (review 1, F3), and there was no variant for
 
 | part | title | size, counted | builder | starts from | waits on |
 | :--- | :--- | ---: | :--- | :--- | :--- |
-| 343L | `[VARKA-343] Credit the cast matrix and the coverage table at an x86 session's emit level` | 190 | Sonnet-class | master | nothing (Q1 answered (c), 28 November 2026) |
-| 343b2a1 | `[VARKA-343] Guard a floating value's range, NaN outside` | 380 | Sonnet-class | master; code written out below and on `varka-343b2a-r2` | nothing |
-| 343b2a2 | `[VARKA-343] Cast FLOAT and DOUBLE to the integral types in three modes` | 780 | Sonnet-class | master after 343b2a1 and 343L; `varka-343b2a-r2` | 343b2a1, 343L |
-| 343b2b | `[VARKA-343] Convert DOUBLE and FLOAT to BIGINT on AVX2 by the integer assembled from the bits` | 560 | Sonnet-class | `varka-343b2b-r2` | 343b2a2 (so 343L) |
-| 343b3 | `[VARKA-343] Fuse time_from_seconds over a floating value` | 330 | Sonnet-class | master | 343b2b |
-| 343t | `[VARKA-343] Exhaust the split and the rounding to odd at half width` | 120 | Sonnet-class | master | nothing |
-| 343r | `[VARKA-343] Results: the floating casts on their kernels` | 100 | Sonnet-class | master | 343b3 |
-| 343b2p | `[VARKA-343] Prove the truncated magic D2L inside its window` | 150 | January 2027, full strength; not a gate before then | master | nothing |
-| 343b2m | `[VARKA-343] Take D2L and F2L by the truncated magic under wideConversionForm=MAGIC` | 150 | January 2027, full strength; not a gate before then | `varka-343b2b-r2` | 343b2b, 343b2p |
+| 343L | `[VARKA-343] Credit the cast matrix and the coverage table at an x86 session's emit level` | 190 | Sonnet-class | master, merged as #1923 (`ee49ade795d`) | nothing (Q1 answered (c), 28 November 2026) |
+| 343b2a1 | `[VARKA-343] Guard a floating value's range, NaN outside` | 380 | Sonnet-class | master; the part merged as #1902 (`66fb475e2fa`), from code written out below and on `varka-343b2a-r2` (the branch itself is not merged) | nothing |
+| 343b2a2 | `[VARKA-343] Cast FLOAT and DOUBLE to the integral types in three modes` | 780 | Sonnet-class | master after 343b2a1 and 343L; `varka-343b2a-r2`; not on master (checked 5 December 2026) | 343b2a1, 343L |
+| 343b2b | `[VARKA-343] Convert DOUBLE and FLOAT to BIGINT on AVX2 by the integer assembled from the bits` | 560 | Sonnet-class | `varka-343b2b-r2`; not on master (checked 5 December 2026) | 343b2a2 (so 343L) |
+| 343b3 | `[VARKA-343] Fuse time_from_seconds over a floating value` | 330 | Sonnet-class | master; not on master (checked 5 December 2026) | 343b2b |
+| 343t | `[VARKA-343] Exhaust the split and the rounding to odd at half width` | 120 | Sonnet-class | master, merged as #1900 (`03edf84db66`) | nothing |
+| 343r | `[VARKA-343] Results: the floating casts on their kernels` | 100 | Sonnet-class | master; not on master (checked 5 December 2026) | 343b3 |
+| 343b2p | `[VARKA-343] Prove the truncated magic D2L inside its window` | 150 | January 2027, full strength; not a gate before then | master; not on master (checked 5 December 2026) | nothing |
+| 343b2m | `[VARKA-343] Take D2L and F2L by the truncated magic under wideConversionForm=MAGIC` | 150 | January 2027, full strength; not a gate before then | `varka-343b2b-r2`; not on master (checked 5 December 2026) | 343b2b, 343b2p |
 
 The sizes of 343b2a1 and 343b2a2 are the branch's per-file counts (`git diff --numstat
 8e631d8ed41 varka-343b2a-r2`) split by hunk, plus the new guard suite and a short outcome
@@ -2568,15 +2568,15 @@ they are upper bounds.
 
 | part | what | depends on | lines, about |
 |---|---|---|---|
-| 343a1 | `CAST(x AS BOOLEAN)` over a `FLOAT` or `DOUBLE` (2.5): the lane's `EQ` against zero, negated, in the condition compiler; its coverage rows | master | 200 |
-| 343a2 | `ConvertLane` (2.1) with its refusals, the reference's casts and the range analysis, the `convertShape` lowering, and the compiler arm for the one-count pair, `INT` to `FLOAT`; the reference cells and the refusal tests | master | 750 |
-| 343a3 | the kernel of two lane counts (2.2): the width rules in the kernel plan, `Analysis`, `Slots` and the walk, the warm-up blocks, and the pairs it carries, `INT` to `DOUBLE`, `FLOAT` with `DOUBLE`, the narrow sources, a condition as a value and the mixed trees (`x + i`, `f * i`, `f + x`); the three failures #1303's last matrix found are fixed here, the `INTERNAL_ERROR` under `validityByWidth=false` as a defect, not a skip | 343a2 | 950 |
-| 343a3b | the root-level crossing (2.2): roots of two kinds share one kernel (`lanesShare` joins roots of one width), so a filter's floating conjunct beside an integral one - the null test the optimizer infers on a cast's source among them - no longer declines (`floatingConjunctRefusal`), and an integral and a floating output take one kernel; the forms `VarkaAnsiForm.DECLINED` lists for it fuse, and the coverage row `CAST(CAST(l AS INT) AS FLOAT)` is added, whose domain check's filter form needs this join. Added by the owner's word of 3 November 2026, when 343a3 stayed under the cap without it. *Owed by 343a3 (10):* `CompiledVarkaProjection`'s long-literal check plans under `VarkaEmitOptions.DEFAULTS`, so a 128-bit host with `lanesOverride=4` fails `CAST(y1 AS DOUBLE) / 2.0D` with `INTERNAL_ERROR`; check under the session's options, as row 332's load needs too. *Sized 4 November 2026 (2.2.1):* a `CrossLane` node, the meeting rule and `lanesShare`'s width join, about 600 hand-written lines with the tests; one part. *Added 4 November 2026 by the owner's choice:* the value choice whose condition is of the other kind, its condition crossed to the values' lane | 343a3 | 600 |
-| 343a4 | `BIGINT` to `FLOAT` and `DOUBLE` where the host has AVX512DQ: level 3 resolved from the host, the unknown level declining them, the option matrix's level-3 runs and their Spark check | 343a3b | 450 |
-| 343a5 | *(built, 10)* the fuzz grammar's conversions, the 2^32 sweeps of 3.1 and the harness check of each fused cast on both lanes. *Owed by 343a3b (10):* the false-AND forms of `CAST(y1 AS DOUBLE)` and `CAST(s1 AS DOUBLE)`, which still decline: the narrow null test the optimizer infers on the source has no lowering under a double kernel, as their reason in `VarkaAnsiForm.DECLINED` names; a narrow column's null test at the long width, or the test kept on its own kernel, frees them | 343a4 | 400 |
-| 343b1 | the paper and the AVX2 forms (2.3, step 4): `L2D` by the exact split, `L2F` by round-to-odd, behind `wideConversionForm`, the SMT claims and the failing case. *4 November 2026:* the groundwork - the paper's reading notes (5 step 4) and `round_to_odd.smt2` (3.3) - is built on branch `varka-343b1-proofs`, touching no kernel, emitter or compiler code; the forms, the option and the failing case are owed (section 10) | 343a5 | 900 |
-| 343b2 | floating to integral in the three modes (2.4, step 5), with `GuardedRange`'s floating bounds and `NULL` disposal; `D2L`'s assembly on AVX2 | 343b1 | 900 |
-| 343b3 | `time_from_seconds` (2.6, step 7), after 342's first pull request, and the measurement against the baseline (step 8) | 343b2 | 500 |
+| 343a1 | `CAST(x AS BOOLEAN)` over a `FLOAT` or `DOUBLE` (2.5): the lane's `EQ` against zero, negated, in the condition compiler; its coverage rows. *Merged as #1311 (`3767cf50799`).* | master | 200 |
+| 343a2 | `ConvertLane` (2.1) with its refusals, the reference's casts and the range analysis, the `convertShape` lowering, and the compiler arm for the one-count pair, `INT` to `FLOAT`; the reference cells and the refusal tests. *Merged as #1317 (`69f717a3591`).* | master | 750 |
+| 343a3 | the kernel of two lane counts (2.2): the width rules in the kernel plan, `Analysis`, `Slots` and the walk, the warm-up blocks, and the pairs it carries, `INT` to `DOUBLE`, `FLOAT` with `DOUBLE`, the narrow sources, a condition as a value and the mixed trees (`x + i`, `f * i`, `f + x`); the three failures #1303's last matrix found are fixed here, the `INTERNAL_ERROR` under `validityByWidth=false` as a defect, not a skip. *Merged as #1328 (`a3ab11a5a5e`).* | 343a2 | 950 |
+| 343a3b | the root-level crossing (2.2): roots of two kinds share one kernel (`lanesShare` joins roots of one width), so a filter's floating conjunct beside an integral one - the null test the optimizer infers on a cast's source among them - no longer declines (`floatingConjunctRefusal`), and an integral and a floating output take one kernel; the forms `VarkaAnsiForm.DECLINED` lists for it fuse, and the coverage row `CAST(CAST(l AS INT) AS FLOAT)` is added, whose domain check's filter form needs this join. Added by the owner's word of 3 November 2026, when 343a3 stayed under the cap without it. *Owed by 343a3 (10):* `CompiledVarkaProjection`'s long-literal check plans under `VarkaEmitOptions.DEFAULTS`, so a 128-bit host with `lanesOverride=4` fails `CAST(y1 AS DOUBLE) / 2.0D` with `INTERNAL_ERROR`; check under the session's options, as row 332's load needs too. *Sized 4 November 2026 (2.2.1):* a `CrossLane` node, the meeting rule and `lanesShare`'s width join, about 600 hand-written lines with the tests; one part. *Added 4 November 2026 by the owner's choice:* the value choice whose condition is of the other kind, its condition crossed to the values' lane. *Merged as #1338 (`887caffa08b`).* | 343a3 | 600 |
+| 343a4 | `BIGINT` to `FLOAT` and `DOUBLE` where the host has AVX512DQ: level 3 resolved from the host, the unknown level declining them, the option matrix's level-3 runs and their Spark check. *Merged as #1385 (`033b842f4e2`).* | 343a3b | 450 |
+| 343a5 | *(built, 10)* the fuzz grammar's conversions, the 2^32 sweeps of 3.1 and the harness check of each fused cast on both lanes. *Owed by 343a3b (10):* the false-AND forms of `CAST(y1 AS DOUBLE)` and `CAST(s1 AS DOUBLE)`, which still decline: the narrow null test the optimizer infers on the source has no lowering under a double kernel, as their reason in `VarkaAnsiForm.DECLINED` names; a narrow column's null test at the long width, or the test kept on its own kernel, frees them. *Merged as #1393 (`931c00751b2`).* | 343a4 | 400 |
+| 343b1 | the paper and the AVX2 forms (2.3, step 4): `L2D` by the exact split, `L2F` by round-to-odd, behind `wideConversionForm`, the SMT claims and the failing case. *4 November 2026:* the groundwork - the paper's reading notes (5 step 4) and `round_to_odd.smt2` (3.3) - is built on branch `varka-343b1-proofs`, touching no kernel, emitter or compiler code; the forms, the option and the failing case are owed (section 10). *Merged as #1424 (`ed97379c096`).* | 343a5 | 900 |
+| 343b2 | floating to integral in the three modes (2.4, step 5), with `GuardedRange`'s floating bounds and `NULL` disposal; `D2L`'s assembly on AVX2. *Split into 343b2a and 343b2b; only 343b2a1 merged as #1902, the rest not on master (checked 5 December 2026).* | 343b1 | 900 |
+| 343b3 | `time_from_seconds` (2.6, step 7), after 342's first pull request, and the measurement against the baseline (step 8). *Not on master (checked 5 December 2026).* | 343b2 | 500 |
 
 343a3 is the one nearest the cap: if it passes 1000 lines, the mixed trees and the condition as a
 value move to a part of their own after it. *As built (3 November 2026, section 10):* it stayed
@@ -2706,6 +2706,39 @@ the fuzzer, on both hosts' forms; 2.4's and 2.6's cells pass; no existing shape'
 PR build and the option matrix pass; the measurement is committed with its predictions scored.
 
 ## 10. Outcome
+
+### 343L as built (1 December 2026)
+
+343L built on `varka-343L-credit-level`, by its sheet (A.5) on `9ca6b57ca20`:
+`VarkaMatrixRuns.CREDIT` (level 2) and its helpers, read by the readers of steps 2 to 10.
+Command 4 printed what it says, but the two-lane census reads `44 of 586` (master's `44 of 584`
+and the two rows); bytes: 0 moved, 4 added. Commands 6 and 7 pass: catalyst 241, sql 3660 JUnit
+and 681 ScalaTest. Otherwise than the sheet: `VarkaWarmupReachSuite` also compiles the table
+under each matrix configuration, and at `useAVX=2` the `L2F` forms call four methods the
+warm-up never did (a gap since 343b1); a second commit adds them to `VarkaVectorTemplateWarmup`,
+the one production change. The coverage suite's `CREDIT` count is 20 (master's sinh and cosh
+test); the bytes oracle reads a drive at `credited(base)`. After the review, the captions say
+"a BIGINT conversion to FLOAT or DOUBLE", not "to or from" (a floating source to BIGINT declines
+at every level until 343b2b, which widens them), the width audit relies on its recorded
+declines, and the two-lane census names its level (the rule's refusals at level 2).
+
+### 343t as built (30 November 2026)
+
+343t merged as #1900. `VarkaEmitterWideConversionSuite` gains the two
+twins 343b1 owes, at half width, and the corrected second one (3.2's `binary16` form tests
+nothing above `2^23`, see the part's sheet): `splitTwin`, an int to float by 16-bit halves, and
+`roundToOddTwin`, an unsigned int to 11 bits through `binary32` against `round11Exact`, the same
+rounding in integers. `twinSlices` runs both over every 97th int on every build; `twinsWhole`
+runs every int under `-Dvarka.sweep=true`, and the suite has its line in `ci/sweeps.tsv`.
+
+- **Results.** Both tests pass, and the whole suite takes 7 s with the sweep on: 11 tests with
+  none failed or canceled, against 10 and one canceled without it. The sheet's Python check
+  gave the same, 0 differ on 787212 ints.
+- **Planted fault.** With the sticky term dropped (`t9 = u >>> 9`), `twinSlices` fails at
+  `0x80101b`: 8388608 against 8396800.
+- **Otherwise than the sheet.** The inputs are `range(0, ceil(2^32 / every)) * every`, not a
+  filter over all `2^32`, so the slice run costs 1/97 of the whole one. Not here: any emitted
+  code.
 
 ### 343a3 as built (3 November 2026)
 
@@ -3063,3 +3096,20 @@ conversion on the runners. The unknown level still declines them, as it declines
   which this window could not run; the C2 reading under `-XX:UseAVX=2` (`dev/varka_emit.sh
   --asm`) to confirm both forms are `ymm` code with no call; and 2.3's measurement on the EPYC
   runners, the assembly against the truncated magic by 4.4's rule.
+
+### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
+
+- **Built:** the floating `GuardedRange` of A.4.1 at the IR (`floating`, `loValue`, `hiValue`, the
+  constructor's ordered-bounds test), the emitter (`emitFloatingRangeMask`, the complement of
+  `v >= lo & v <= hi`, so a NaN lane is outside), the range analysis (`UNKNOWN` at a floating
+  lane), the bounds-fit check (skipped at a floating lane) and the reference evaluator
+  (`VarkaReference.outside`). No compiler arm: no SQL fuses because of it. The code is the
+  branch `varka-343b2a-r2`'s hunks, in master's names; the `props()` conflict of A.3 resolved
+  by keeping master's first.
+- **Suite:** `VarkaEmitterFloatingGuardSuite`, seven tests (the sheet's six and one on zero and
+  infinite bounds, added after the review), `Passed: Total 7, Failed 0`, under 2 s of test time
+  (13 s of sbt) on the laptop. The neighbours (`VarkaRangeAnalysisSuite`, `VarkaIrFuzzSuite`,
+  `VarkaEmitterLongLaneSuite`, `VarkaEmitterFloatingCastSuite`, `VarkaEmittedBytesSuite`): 131
+  passed, 0 failed, 5 canceled (opt-in tests). The three planted faults each fail the suite.
+- **A.7's predictions:** `emitted_bytes.json` and `coverage.json` do not move: right. The suite
+  under 15 s: right (1.6 s).

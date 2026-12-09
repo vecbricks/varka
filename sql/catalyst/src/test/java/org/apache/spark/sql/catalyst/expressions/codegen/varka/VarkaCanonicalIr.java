@@ -216,6 +216,7 @@ public final class VarkaCanonicalIr {
       case "not" -> new Not(cond());
       case "cross" -> new CrossLane(cond(), lane(parts));
       case "isNotNull" -> new IsNotNull(node());
+      case "isNull" -> new IsNull(node());
       case "inRanges" -> new InRanges(node(), ranges(next()));
       case "if" -> new IfElse(cond(), node(), node());
       case "condValue" -> {
@@ -272,9 +273,44 @@ public final class VarkaCanonicalIr {
         yield new VarkaVectorIR.WideMul(node(), node(),
             parts[1].equals("lo") ? VarkaVectorIR.Word.LOW : VarkaVectorIR.Word.HIGH, oneLimb);
       }
+      case "sdown2", "sdown4" -> {
+        if (parts.length != 5 || !parts[4].startsWith("r")) {
+          throw new IllegalArgumentException("a scale-down is sdown<words>:<k>:<round>:<word>"
+              + ":r<rung>, not '" + head + "'");
+        }
+        int words = parts[0].equals("sdown2") ? 2 : 4;
+        var magnitude = new ArrayList<VarkaVectorIR>(words);
+        for (int i = 0; i < words; i++) {
+          magnitude.add(node());
+        }
+        yield new ScaleDown(magnitude, Integer.parseInt(parts[1]),
+            VarkaDecimalScale.BOUNDS.get(Integer.parseInt(parts[4].substring(1))),
+            ScaleRound.valueOf(parts[2]), Integer.parseInt(parts[3]));
+      }
+      case "pmul2", "pmul4" -> {
+        int at = 2;
+        boolean rightLong = at < parts.length && parts[at].equals("l");
+        if (rightLong) {
+          at++;
+        }
+        boolean unsigned = at < parts.length && parts[at].equals("u");
+        if (unsigned) {
+          at++;
+        }
+        if (at != parts.length) {
+          throw new IllegalArgumentException("a pair product is pmul<words>:<word>, then :l "
+              + "for a long right and :u for the unsigned reading, in that order, not '"
+              + head + "'");
+        }
+        int words = parts[0].equals("pmul2") ? 2 : 4;
+        yield new VarkaVectorIR.PairMul(node(), node(), node(), node(), words,
+            Integer.parseInt(parts[1]), rightLong, unsigned
+                ? VarkaVectorIR.PairMul.Sign.UNSIGNED : VarkaVectorIR.PairMul.Sign.TWOS);
+      }
       case "bitCount" -> new BitCount(node());
       case "math" -> new MathUnary(MathFn.valueOf(parts[1]), node());
       case "fma" -> new Fma(node(), node(), node());
+      case "frem" -> new FloatRemainder(node(), node());
       case "math2" -> new MathBinary(MathFn.valueOf(parts[1]), node(), node());
       case "finish" -> {
         VarkaVectorIR vector = node();
@@ -283,8 +319,13 @@ public final class VarkaCanonicalIr {
         yield new MathFinish(MathFn.valueOf(parts[1]), rare, vector, left, node());
       }
       case "round" -> new RoundToIntegral(RoundMode.valueOf(parts[1]), node());
-      case "roundScale" -> new RoundToScale(ScaleMode.valueOf(parts[1]),
-          Integer.parseInt(parts[2]), node(), ScaleOut.valueOf(parts[3]));
+      // An unscaled answer renders its precision after the name: UNSCALED10.
+      case "roundScale" -> parts[3].startsWith(ScaleOut.UNSCALED.name())
+          ? new RoundToScale(ScaleMode.valueOf(parts[1]), Integer.parseInt(parts[2]), node(),
+              ScaleOut.UNSCALED,
+              Integer.parseInt(parts[3].substring(ScaleOut.UNSCALED.name().length())))
+          : new RoundToScale(ScaleMode.valueOf(parts[1]), Integer.parseInt(parts[2]), node(),
+              ScaleOut.valueOf(parts[3]));
       case "canon" -> CanonicalFloat.of(node());
       case "canonBits" -> new CanonicalBits(node());
       case "hash" -> new HashStep(HashMix.valueOf(parts[1]), node(), node());
@@ -318,7 +359,8 @@ public final class VarkaCanonicalIr {
 
   /**
    * {@code col:N}, {@code lit:N} or {@code bool:N}, each with {@code :long} on the long lane, or
-   * {@code dec:N:long:pP}, a decimal column, which always names its lane and its precision, or
+   * {@code dec:N:long:pP} or {@code dec:N:int:pP}, a decimal column, which always names its lane
+   * and its precision, or
    * {@code decw:N:lo:pP} and {@code decw:N:hi:pP}, the two words of a 128-bit one, or
    * {@code wconst:V:long}, a lowering's word constant.
    */
@@ -346,7 +388,8 @@ public final class VarkaCanonicalIr {
       if (parts.length != 4 || !parts[3].startsWith("p")) {
         throw new IllegalArgumentException("not a decimal leaf: '" + token + "'");
       }
-      // The record refuses a lane other than the long one and a precision outside 1 to 18.
+      // The record refuses a lane other than the long or the int one, and a precision outside 1 to
+      // 18 (9 on the int lane).
       return new DecimalColumn(Integer.parseInt(parts[1]),
           LaneType.valueOf(parts[2].toUpperCase(Locale.ROOT)),
           Integer.parseInt(parts[3].substring(1)));

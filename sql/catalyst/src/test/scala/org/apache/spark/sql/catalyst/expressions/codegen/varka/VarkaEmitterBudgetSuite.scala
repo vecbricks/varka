@@ -384,6 +384,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       // A per-lane call weighs its larger form, an extract and an insert of each of eight lanes.
       (new MathUnary(MathFn.SIN, dc), 1, 0, VarkaMatrix.base.withLanesOverride(8)),
       (new Fma(dc, dc, dc), 1, 0, VarkaMatrix.base),
+      (new FloatRemainder(dc, dc), 1, 0, VarkaMatrix.base),
       // A two-operand call extracts both operands' lanes and inserts the result's: 24 at eight.
       (new MathBinary(MathFn.POW, dc, dc1), 2, 0, VarkaMatrix.base.withLanesOverride(8)),
       // A finish weighs a call's lanes (the tests of each lane's bit are scalar ops): 24 at eight.
@@ -409,6 +410,15 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new RoundToScale(ScaleMode.HALF_EVEN, 2, dc, ScaleOut.DOUBLE), 1, 0, VarkaMatrix.base),
       (new RoundToScale(ScaleMode.DOWN, 2, dc, ScaleOut.DOUBLE), 1, 0, VarkaMatrix.base),
       (new RoundToScale(ScaleMode.HALF_UP, 0, dc, ScaleOut.DOUBLE), 1, 0, VarkaMatrix.base),
+      // The cast's unscaled output, without a band at (10, 2) and with one at (18, 2), whose
+      // overflow bound (10^16) is above 2^52, and at (15, 1), whose (10^14) is below it: the
+      // band's second compare is emitted only in the first.
+      (new RoundToScale(ScaleMode.HALF_UP, 2, dc, ScaleOut.UNSCALED, 10), 1, 0,
+        VarkaMatrix.base),
+      (new RoundToScale(ScaleMode.HALF_UP, 2, dc, ScaleOut.UNSCALED, 18), 1, 0,
+        VarkaMatrix.base),
+      (new RoundToScale(ScaleMode.HALF_UP, 1, dc, ScaleOut.UNSCALED, 15), 1, 0,
+        VarkaMatrix.base),
       (new IntArith(IntOp.DIV, Overflow.WRAP, dc, dc1), 2, 0, VarkaMatrix.base),
       (new IntArith(IntOp.DIV, Overflow.NULL, dc, dc1), 2, 0, VarkaMatrix.base),
       (new IntArith(IntOp.DIV, Overflow.FAIL, dc, dc1), 2, 0, VarkaMatrix.base),
@@ -428,6 +438,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new Or(lt, new Compare(CompareOp.GT, c, l)), 2, 1, VarkaMatrix.base),
       (new Not(lt), 2, 0, VarkaMatrix.base),
       (new IsNotNull(c), 1, 0, VarkaMatrix.base),
+      (new IsNull(c), 1, 0, VarkaMatrix.base),
       (new InRanges(c, java.util.List.of[Integer](1, 5, 9, 12)), 1, 0, VarkaMatrix.base),
       (new IfElse(lt, c, c1), 2, 0, VarkaMatrix.base),
       (new Greatest(c, c1), 2, 0, VarkaMatrix.base),
@@ -461,6 +472,8 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
         VarkaMatrix.base),
       (new CrossLane(new Compare(CompareOp.LT, c, c1), LaneType.LONG), 2, 0, VarkaMatrix.base),
       (new DecimalColumn(0, LaneType.LONG, 9), 1, 0, VarkaMatrix.base),
+      // The int arm, in a kernel driven at the int lane (VARKA-347 2.3).
+      (new DecimalColumn(0, LaneType.INT, 9), 1, 0, VarkaMatrix.base),
       // A 128-bit column's two words, which share one load and check a body (VARKA-359).
       (new IntArith(IntOp.ADD, Overflow.WRAP, new DecimalWord(0, Word.LOW, 38),
         new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base),
@@ -476,6 +489,17 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
         VarkaMatrix.base),
       (new WideMul(lc, new LiteralSlot(0, LaneType.LONG), Word.LOW, true), 1, 1,
         VarkaMatrix.base),
+      // A scale-down's word emits its lowered network (VARKA-363); k = 6 over the first rung
+      // keeps it inside the 16-deep budget every host has.
+      (new ScaleDown(java.util.List.of(lc, lc1), 6,
+        java.math.BigInteger.ONE.shiftLeft(64).subtract(java.math.BigInteger.ONE),
+        ScaleRound.HALF_UP, 0), 2, 0, VarkaMatrix.base),
+      // A pair product's two words (VARKA-362a): the lowered network, the cross terms and, for
+      // word 0, the null rule's AND and OR for the two high words it does not read.
+      (new PairMul(lc, new BitOp(BitOpKind.SHR, lc, new WordConst(63)), lc,
+        new LiteralSlot(0, LaneType.LONG), 2, 1, false), 1, 1, VarkaMatrix.base),
+      (new PairMul(lc, lc1, lc, new LiteralSlot(0, LaneType.LONG), 2, 0, false), 2, 1,
+        VarkaMatrix.base),
       // A 128-bit output stored from its two words (VARKA-359).
       (new VarkaVectorIR.InterleaveDecimal(new DecimalWord(0, Word.LOW, 38),
         new DecimalWord(0, Word.HIGH, 38)), 1, 0, VarkaMatrix.base))
@@ -483,7 +507,7 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     def elidesMonthStep(n: VarkaVectorIR): Boolean =
       VarkaEmitBudget.isChrono(n) && !VarkaChronoLowering.tailReadsMarchMonth(n)
     def isConnective(n: VarkaVectorIR): Boolean = n match {
-      case _: And | _: Or | _: Not | _: IsNotNull | _: BoolCompare | _: CondIf |
+      case _: And | _: Or | _: Not | _: IsNotNull | _: IsNull | _: BoolCompare | _: CondIf |
           _: BoolNullSafeEq | _: CrossLane => true
       case _ => false
     }
@@ -502,11 +526,18 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
     for ((root, inputs, lits, options) <- rows) {
       val all = nodes(root)
       all.foreach(n => covered += n.getClass)
-      // A condition's store is a mask call, and IS NOT NULL reads its column's validity, never
-      // its values, so neither pays a lane call there.
+      // A condition's store is a mask call, and a null test over a column reads its column's
+      // validity, never its values, so neither pays a lane call there.
       val store = if (root.isInstanceOf[Cond] || root.isInstanceOf[BoolOutput]) 0 else 1
-      // A boolean column reads its data word as bits, not as a vector load.
-      val loads = if (root.isInstanceOf[IsNotNull]) 0
+      // A null test over a column reads the validity word rather than the values; over a
+      // condition it lowers the condition and pays its loads. A boolean column reads its data
+      // word as bits, not as a vector load.
+      val onColumnWord = root match {
+        case n: IsNotNull => !n.overCondition()
+        case n: IsNull => !n.overCondition()
+        case _ => false
+      }
+      val loads = if (onColumnWord) 0
         else inputs - all.collect { case b: BoolColumn => b.ordinal }.size
       // The decimal store's two interleaves are built once a body, in its prologue, and are paid
       // as a leaf's load is, by no weight: per part an iota (zero, addIndex), the second part's

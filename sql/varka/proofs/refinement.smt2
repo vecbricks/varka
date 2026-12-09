@@ -2441,7 +2441,7 @@
 (check-sat)
 (pop 1)
 
-(echo "datediff(a, b), outside the column contract: EXTENSIONS.md 1's n_a - n_b leaves int32, where Spark's DateDiff, an Int subtraction, wraps as the kernel does: expect sat")
+(echo "datediff(a, b), outside the column contract: EXTENSIONS.md 1's n_a - n_b leaves int32, where Spark's DateDiff raises DATETIME_OVERFLOW (SPARK-60910) and the kernel's guard on the column bound declines: expect sat")
 (push 1)
 (declare-const a Int) (declare-const va Bool) (declare-const b Int) (declare-const vb Bool)
 (assert (and (jint.in a) (jint.in b)))

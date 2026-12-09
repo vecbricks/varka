@@ -17,6 +17,7 @@
 
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import java.math.BigInteger;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.temporal.IsoFields;
@@ -104,6 +105,10 @@ public final class VarkaReference {
           throw new IllegalArgumentException("a word constant is on the long lane: " + w);
       case VarkaVectorIR.WideMul m ->
           throw new IllegalArgumentException("a wide product is on the long lane: " + m);
+      case ScaleDown d ->
+          throw new IllegalArgumentException("a scale-down is on the long lane: " + d);
+      case VarkaVectorIR.PairMul m ->
+          throw new IllegalArgumentException("a pair product is on the long lane: " + m);
       case AddDays(var days, var offset, _) ->
           both(days, offset, row, isNull, lits, (d, o) -> d + o);
       case SubDays(var days, var offset, _) ->
@@ -187,6 +192,8 @@ public final class VarkaReference {
           "a finish of " + n.fn() + " takes DOUBLE operands only, which are no int-lane value");
       case RoundToIntegral n -> throw VarkaErrors.illegalArgument(
           "a rounding takes a double child, which is no int-lane value: " + n);
+      case FloatRemainder n -> throw VarkaErrors.illegalArgument(
+          "a floating remainder answers a double, which is no int-lane value: " + n);
       case RoundToScale n -> throw VarkaErrors.illegalArgument(
           "a rounding to a scale answers a double, which is no int-lane value: " + n);
       // Spark's own normaliser, NormalizeNaNAndZero's, so the reference is not the lowering.
@@ -372,9 +379,28 @@ public final class VarkaReference {
         : OptionalInt.of((int) exact);
   }
 
-  /** Whether {@code g} nulls a lane holding {@code v}: a {@code NULL} guard, and outside. */
+  /**
+   * Whether {@code g} nulls a lane holding {@code v}: a {@code NULL} guard, and outside. At a
+   * floating lane {@code v} is the lane's bits and the bounds its values, compared by IEEE, so a
+   * NaN is outside.
+   */
   private static boolean nulls(GuardedRange g, long v) {
-    return g.mode() == Overflow.NULL && (v < g.lo() || v > g.hi());
+    return g.mode() == Overflow.NULL && outside(g, v);
+  }
+
+  /** Whether {@code v}, a row of {@code g}'s child's lane, is outside {@code g}'s bounds. */
+  static boolean outside(GuardedRange g, long v) {
+    return switch (g.laneType()) {
+      case FLOAT -> {
+        float f = Float.intBitsToFloat((int) v);
+        yield !(f >= g.loValue() && f <= g.hiValue());
+      }
+      case DOUBLE -> {
+        double d = Double.longBitsToDouble(v);
+        yield !(d >= g.loValue() && d <= g.hiValue());
+      }
+      case BYTE, SHORT, INT, LONG -> v < g.lo() || v > g.hi();
+    };
   }
 
   private static long laneMin(LaneType lane) {
@@ -487,6 +513,11 @@ public final class VarkaReference {
       case IsNotNull n -> n.child() instanceof Cond c
           ? Truth.of(cond(c, row, isNull, lits) != Truth.UNKNOWN)
           : Truth.of(value(n.child(), row, isNull, lits).isPresent());
+      // Its complement over a condition: true exactly where the condition is unknown. A value
+      // child's null test is the same statement over its validity.
+      case IsNull n -> n.child() instanceof Cond c
+          ? Truth.of(cond(c, row, isNull, lits) == Truth.UNKNOWN)
+          : Truth.of(value(n.child(), row, isNull, lits).isEmpty());
     };
   }
 
@@ -521,6 +552,47 @@ public final class VarkaReference {
               : row[c.ordinal()] >> 63);
       case LiteralSlot l -> OptionalLong.of(lits[l.index()]);
       case VarkaVectorIR.WordConst w -> OptionalLong.of(w.value());
+      // The quotient's word from BigInteger division, not the table: the magnitude words read
+      // unsigned, n / 10^k rounded half up as floor((n + 10^k / 2) / 10^k), or down. Null where
+      // any word is.
+      case ScaleDown d -> {
+        BigInteger n = BigInteger.ZERO;
+        for (int i = 0; i < d.magnitude().size(); i++) {
+          var v = longValue(d.magnitude().get(i), row, isNull, lits);
+          if (v.isEmpty()) {
+            yield v;
+          }
+          n = n.or(new BigInteger(Long.toUnsignedString(v.getAsLong())).shiftLeft(64 * i));
+        }
+        BigInteger ten = BigInteger.TEN.pow(d.k());
+        BigInteger q = (d.round() == ScaleRound.HALF_UP ? n.add(ten.shiftRight(1)) : n)
+            .divide(ten);
+        yield OptionalLong.of(q.shiftRight(64 * d.word()).longValue());
+      }
+      // The words of the two pairs' BigInteger product: form N's modulo 2^128, form C's the
+      // exact 256-bit product, the low word unsigned. An unsigned pair is read as a magnitude,
+      // both words unsigned. Null where any of the four operand words is (11.3 decision 11).
+      case VarkaVectorIR.PairMul m -> {
+        long[] w = new long[4];
+        VarkaVectorIR[] in = {m.xLo(), m.xHi(), m.yLo(), m.yHi()};
+        for (int i = 0; i < 4; i++) {
+          var v = longValue(in[i], row, isNull, lits);
+          if (v.isEmpty()) {
+            yield v;
+          }
+          w[i] = v.getAsLong();
+        }
+        boolean unsigned = m.sign() == VarkaVectorIR.PairMul.Sign.UNSIGNED;
+        BigInteger x = unsigned ? unsignedValue(w[0], w[1])
+            : new DecimalWords(w[0], w[1]).value();
+        BigInteger y;
+        if (m.rightLong()) {
+          y = unsigned ? new BigInteger(Long.toUnsignedString(w[2])) : BigInteger.valueOf(w[2]);
+        } else {
+          y = unsigned ? unsignedValue(w[2], w[3]) : new DecimalWords(w[2], w[3]).value();
+        }
+        yield OptionalLong.of(x.multiply(y).shiftRight(64 * m.word()).longValue());
+      }
       // The exact product's word, as Math.multiplyHigh and the wrapping multiply give them.
       case VarkaVectorIR.WideMul m -> {
         var l = longValue(m.left(), row, isNull, lits);
@@ -559,6 +631,7 @@ public final class VarkaReference {
             mathDouble(n.fn(), Double.longBitsToDouble(c.getAsLong()))));
       }
       case Fma n -> doubleFma(n, row, isNull, lits);
+      case FloatRemainder n -> doubleRemainder(n, row, isNull, lits);
       case MathBinary n -> {
         var l = longValue(n.left(), row, isNull, lits);
         if (l.isEmpty()) {
@@ -598,6 +671,18 @@ public final class VarkaReference {
           yield c;
         }
         double v = Double.longBitsToDouble(c.getAsLong());
+        if (n.out() == VarkaVectorIR.ScaleOut.UNSCALED) {
+          // Spark's cast: changePrecision of decimal(v), HALF_UP at the scale; a lane past the
+          // target's integral digits, NaN and the infinities take the node's 10^p, which the
+          // guard over it nulls or raises on.
+          long over = VarkaScaleRoundingLowering.longPower(n.precision());
+          if (!(Math.abs(v) < VarkaScaleRoundingLowering.overflowBound(n.scale(),
+              n.precision()))) {
+            yield OptionalLong.of(over);
+          }
+          yield OptionalLong.of(java.math.BigDecimal.valueOf(v)
+              .setScale(n.scale(), java.math.RoundingMode.HALF_UP).unscaledValue().longValue());
+        }
         if (Double.isNaN(v) || Double.isInfinite(v)) {
           yield c;
         }
@@ -681,6 +766,14 @@ public final class VarkaReference {
           "a decimal pair output has no one long value: " + VarkaVectorIR.canonical(n));
       case WidenLane n -> throw new IllegalArgumentException(
           "a widening reads int rows, and is evaluated through mixedValue: " + n);
+      // A conversion between the two 64-bit lanes keeps the row at its width, as `value` reads
+      // the int lane's 32-bit pair: a long's value as a double's bits, or the reverse.
+      case ConvertLane n when n.target().bits() == Long.SIZE
+          && n.child().laneType().bits() == Long.SIZE -> {
+        var c = longValue(n.child(), row, isNull, lits);
+        yield c.isEmpty() ? c
+            : OptionalLong.of(convert(n.child().laneType(), n.target(), c.getAsLong()));
+      }
       case ConvertLane n -> throw new IllegalArgumentException(
           "a conversion is evaluated through mixedValue: " + n);
       // A double's bits are its long row, so the view at the other 64-bit lane is the row itself.
@@ -848,6 +941,22 @@ public final class VarkaReference {
         Float.intBitsToFloat(b.getAsInt()), Float.intBitsToFloat(c.getAsInt()))));
   }
 
+  /**
+   * A {@code FloatRemainder}: Java's {@code %} over doubles, as Spark's {@code Remainder}
+   * computes it. A lane in the node's band is one whose batch the kernel declines, answered here
+   * as the row engine answers it. Null where either operand is.
+   */
+  private static OptionalLong doubleRemainder(FloatRemainder n, long[] row, boolean[] isNull,
+      long[] lits) {
+    var a = longValue(n.dividend(), row, isNull, lits);
+    var b = longValue(n.divisor(), row, isNull, lits);
+    if (a.isEmpty() || b.isEmpty()) {
+      return OptionalLong.empty();
+    }
+    return OptionalLong.of(Double.doubleToRawLongBits(Double.longBitsToDouble(a.getAsLong())
+        % Double.longBitsToDouble(b.getAsLong())));
+  }
+
   /** An {@code Fma} at the {@code DOUBLE} lane: {@code Math.fma}. Null where any operand is. */
   private static OptionalLong doubleFma(Fma n, long[] row, boolean[] isNull, long[] lits) {
     var a = longValue(n.a(), row, isNull, lits);
@@ -899,7 +1008,7 @@ public final class VarkaReference {
 
   /**
    * {@code fn} as Spark's generated code computes it: {@code java.lang.Math}'s method, which for
-   * {@code asin}, {@code acos} and {@code atan} is {@code StrictMath}'s on every host, and
+   * {@code asin}, {@code acos} and {@code atan} is {@code StrictMath}'s on JDK 25, and
    * {@code StrictMath}'s for the exponentials and logarithms, which Spark's code calls. Called by
    * name here, never by the class a lowering names, so a lowering calling the wrong class is
    * caught.
@@ -922,17 +1031,19 @@ public final class VarkaReference {
       case SINH -> Math.sinh(v);
       case COSH -> Math.cosh(v);
       case TANH -> Math.tanh(v);
-      case POW -> throw VarkaErrors.illegalArgument(fn + " takes two operands");
+      case POW, ATAN2 -> throw VarkaErrors.illegalArgument(fn + " takes two operands");
     };
   }
 
   /**
-   * A two-operand {@code fn} as Spark's generated code computes it: {@code StrictMath.pow}.
+   * A two-operand {@code fn} as Spark's generated code computes it: {@code StrictMath.pow},
+   * {@code Math.atan2}.
    * Called by name, as {@link #mathDouble} is.
    */
   private static double mathDouble2(MathFn fn, double x, double y) {
     return switch (fn) {
       case POW -> StrictMath.pow(x, y);
+      case ATAN2 -> Math.atan2(x, y);
       case SQRT, SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT, SINH, COSH,
            TANH -> throw VarkaErrors.illegalArgument(fn + " takes one operand");
     };
@@ -943,7 +1054,7 @@ public final class VarkaReference {
     return switch (fn) {
       case SQRT -> (float) Math.sqrt(v);
       case SIN, COS, TAN, ASIN, ACOS, ATAN, EXP, EXPM1, LOG, LOG10, LOG1P, CBRT, SINH, COSH,
-           TANH, POW ->
+           TANH, POW, ATAN2 ->
           throw VarkaErrors.illegalArgument(fn + " takes a DOUBLE operand only");
     };
   }
@@ -993,6 +1104,9 @@ public final class VarkaReference {
       case IsNotNull n -> n.child() instanceof Cond c
           ? Truth.of(longCond(c, row, isNull, lits) != Truth.UNKNOWN)
           : Truth.of(longValue(n.child(), row, isNull, lits).isPresent());
+      case IsNull n -> n.child() instanceof Cond c
+          ? Truth.of(longCond(c, row, isNull, lits) == Truth.UNKNOWN)
+          : Truth.of(longValue(n.child(), row, isNull, lits).isEmpty());
       case InRanges n -> throw new IllegalArgumentException(
           "a range set is on the int lane only: " + n);
     };
@@ -1018,7 +1132,17 @@ public final class VarkaReference {
    */
   public static OptionalLong mixedValue(VarkaVectorIR node, long[] row, boolean[] isNull,
       int[] intLits, long[] longLits) {
-    var rows = new MixedRow(row, isNull);
+    return mixedValue(node, row, isNull, intLits, longLits, null);
+  }
+
+  /**
+   * {@link #mixedValue} for a row one of whose columns is a 128-bit decimal: {@code row[o]}
+   * holds column {@code o}'s low word and {@code highs[o]} its high word, which no long holds
+   * (VARKA-719). {@code highs} is null where the row holds no such column.
+   */
+  public static OptionalLong mixedValue(VarkaVectorIR node, long[] row, boolean[] isNull,
+      int[] intLits, long[] longLits, long[] highs) {
+    var rows = new MixedRow(row, isNull, highs);
     VarkaVectorIR flat = rows.flatten(node, intLits, longLits);
     // A FLOAT node is on the int row too, its bits there; `longValue` has no FLOAT arithmetic.
     if (flat.laneType() == LaneType.INT || flat.laneType().isNarrow()
@@ -1032,7 +1156,16 @@ public final class VarkaReference {
   /** {@link #mixedValue}'s counterpart for a condition. */
   public static Truth mixedCond(Cond cond, long[] row, boolean[] isNull, int[] intLits,
       long[] longLits) {
-    var rows = new MixedRow(row, isNull);
+    return mixedCond(cond, row, isNull, intLits, longLits, null);
+  }
+
+  /**
+   * {@link #mixedCond} for a row one of whose columns is a 128-bit decimal, whose high word
+   * {@code highs[o]} holds beside the low word in {@code row[o]} (VARKA-719).
+   */
+  public static Truth mixedCond(Cond cond, long[] row, boolean[] isNull, int[] intLits,
+      long[] longLits, long[] highs) {
+    var rows = new MixedRow(row, isNull, highs);
     Cond flat = (Cond) rows.flatten(cond, intLits, longLits);
     return flat.laneType().bits() == Integer.SIZE || flat.laneType().isNarrow()
         ? cond(flat, rows.ints(), rows.nulls(), intLits)
@@ -1052,11 +1185,30 @@ public final class VarkaReference {
      * port's nested bit views is exponential in their depth.
      */
     private final Map<VarkaVectorIR, VarkaVectorIR> flattened = new IdentityHashMap<>();
+    /**
+     * The row's column count: the low words come first, so a 128-bit decimal's high word
+     * stands at {@code columns + ordinal} in the appended table.
+     */
+    private final int columns;
+    /** The high words of the row's 128-bit decimals, or null where it holds none. */
+    private final long[] highs;
 
-    MixedRow(long[] row, boolean[] isNull) {
+    MixedRow(long[] row, boolean[] isNull, long[] highs) {
+      this.columns = row.length;
+      this.highs = highs;
+      if (highs != null && highs.length != row.length) {
+        throw new IllegalArgumentException(highs.length + " high words for " + row.length
+            + " columns");
+      }
       for (int c = 0; c < row.length; c++) {
         values.add(row[c]);
         nulls.add(isNull[c]);
+      }
+      if (highs != null) {
+        for (int c = 0; c < highs.length; c++) {
+          values.add(highs[c]);
+          nulls.add(isNull[c]);
+        }
       }
     }
 
@@ -1071,6 +1223,11 @@ public final class VarkaReference {
     }
 
     private VarkaVectorIR flattenOnce(VarkaVectorIR node, int[] intLits, long[] longLits) {
+      // A 128-bit decimal's low word is the column's long; its high word, which no long holds,
+      // stands here as a column of its own in the appended high-word table (VARKA-719).
+      if (node instanceof DecimalWord w && w.word() == Word.HIGH && highs != null) {
+        return new ColumnRef(columns + w.ordinal(), LaneType.LONG);
+      }
       if (node instanceof WidenLane w) {
         // Exact: the child's value, which `mixedValue` already sign-extends, at the target's lane
         // (the int lane for a narrow column under a null test, the long lane for an int).
@@ -1290,6 +1447,12 @@ public final class VarkaReference {
       return OptionalLong.of(op.applyAsLong(a.getAsLong(), b.getAsLong()));
     }
     return a.isPresent() ? a : b;
+  }
+
+  /** The 128-bit value two words hold read unsigned: {@code hi * 2^64 + lo}, both unsigned. */
+  private static BigInteger unsignedValue(long lo, long hi) {
+    return new BigInteger(Long.toUnsignedString(hi)).shiftLeft(64)
+        .add(new BigInteger(Long.toUnsignedString(lo)));
   }
 
   /**

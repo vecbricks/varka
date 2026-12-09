@@ -19,6 +19,7 @@ package org.apache.spark.sql.execution
 
 import java.time.LocalDate
 
+import org.apache.spark.SparkArithmeticException
 import org.apache.spark.sql.{QueryTest, Row, SparkSession}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
 import org.apache.spark.sql.catalyst.util.DateTimeConstants
@@ -31,7 +32,10 @@ import org.apache.spark.sql.types.{DateType, IntegerType, StructField, StructTyp
  * switch, so it raises where either call overflows; the kernel widens both dates, guards the day
  * count to the largest one whose product is a long, and declines the batch outside it, which
  * leaves the row engine to raise its own error on the row. The overflow tests run both engines
- * and compare what each did, rather than naming an exception class.
+ * and compare outcomes, rows or error; the `datediff` test also names Spark's
+ * `DATETIME_OVERFLOW` condition. `datediff` raises
+ * `DATETIME_OVERFLOW` where its day count leaves INT, in every mode; its kernel rests on the
+ * column bound, or checks the subtraction where no bound covers an operand.
  */
 class VarkaDateMinusDateSuite extends QueryTest with VarkaMaybeThrows with VarkaTestWatchdog {
 
@@ -122,10 +126,35 @@ class VarkaDateMinusDateSuite extends QueryTest with VarkaMaybeThrows with Varka
     }
   }
 
-  test("datediff is not date - date: an int day count, still fused and unchanged") {
-    checkFused("SELECT datediff(d1, d2) AS v FROM varka_dmd_pairs")
-    assert(varkaSpark.sql("SELECT datediff(d1, d2) AS v FROM varka_dmd_pairs").schema.head
-      .dataType === IntegerType)
+  test("datediff is not date - date: an int day count, fused over the column bound") {
+    val query = "SELECT datediff(d1, d2) AS v FROM varka_dmd_pairs"
+    val actual = varkaSpark.sql(query)
+    val plan = actual.queryExecution.executedPlan
+    assertFused(plan)
+    checkAnswer(actual, expectedSql(query, actual))
+    assert(actual.schema.head.dataType === IntegerType)
+    // The pairs reach back to day -1000000, before 0001-01-01: the column bound the
+    // day count rests on, so a batch holding them declines and the row engine answers.
+    val node = collectFirst(plan) { case v if isVarkaNode(v) => v }.get
+    assert(node.metrics("numFallbackBatchesDeclined").value > 0L)
+  }
+
+  test("datediff and d1 - d2 raise Spark's DATETIME_OVERFLOW where the day count " +
+      "leaves INT, with ANSI on and off") {
+    val tables = Seq("varka_dmd_int_wrap", "varka_dmd_int_wrap_negative")
+    val exprs = Seq("datediff(d1, d2)", "datediff(date_add(d1, i), d2)", "d1 - d2")
+    for (ansi <- Seq(true, false)) {
+      withAnsi(enabled = ansi) {
+        for (table <- tables; expr <- exprs) {
+          val query = s"SELECT $expr AS v FROM $table"
+          // Fused first, so the error is the decline handing the batch to the row
+          // engine and not a query that never reached the kernel.
+          assertFused(varkaSpark.sql(query).queryExecution.executedPlan)
+          val raised = checkSparkRaisesTheSame[SparkArithmeticException](query)
+          assert(raised.condition === "DATETIME_OVERFLOW", s"$query, ANSI $ansi")
+        }
+      }
+    }
   }
 
   test("date - date under the legacy interval setting is a CalendarInterval and stays unfused") {

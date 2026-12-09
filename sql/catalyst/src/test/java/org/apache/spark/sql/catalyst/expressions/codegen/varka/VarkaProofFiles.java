@@ -109,6 +109,7 @@ final class VarkaProofFiles {
     files.put("fp_half_up.smt2", fpHalfUp());
     files.put("decimal128.smt2", decimal128());
     files.put("fp_round.smt2", fpRound());
+    files.put("fp_remainder.smt2", fpRemainder());
     files.put("int_round.smt2", intRound());
     files.put("refinement.smt2", VarkaRefinementFile.render());
     files.put("smt_print_check.smt2", smtPrintCheck());
@@ -271,7 +272,12 @@ final class VarkaProofFiles {
       // 5^k (VARKA-350): the coverage rows' k = 2, 7 and 9.
       25L,
       78_125L,
-      1_953_125L);
+      1_953_125L,
+      // time_bucket's divisions (VARKA-339): a 15-minute width's remainder of the time of day,
+      // 30 days' division of the day, and a seven-hour width's under its window.
+      15 * DateTimeConstants.MICROS_PER_MINUTE,
+      30L,
+      7 * DateTimeConstants.MICROS_PER_HOUR);
 
   /**
    * The divisors of {@link #LONG_DIVISORS} that only the day split divides by: their dividend is
@@ -376,6 +382,7 @@ final class VarkaProofFiles {
     }
     floorDivDay(out);
     truncDivDay(out);
+    timeBucket(out);
     return out.toString();
   }
 
@@ -479,6 +486,87 @@ final class VarkaProofFiles {
         magnitude);
     magnitude.add("(assert (not (= x " + lit(Long.MIN_VALUE) + ")))");
     check(out, "and Long.MIN_VALUE is the only long where it differs", "unsat", magnitude);
+  }
+
+  /**
+   * {@code time_bucket}'s remainder {@code r = floorMod(x, b)} of the difference {@code x} of an
+   * NTZ count and the origin, in the three forms {@code VarkaTimeCompiler.bucketStart} builds
+   * (VARKA-339, {@code VARKA-339.md} 2.5), each at sample widths (15 minutes, seven hours, and
+   * 7, 30 and 365 days) and the integer identity only; the divisions are exact by the sections'
+   * above where the width's divisor is in {@code LONG_DIVISORS}, and by {@code ConstDivide}'s
+   * bound otherwise. A width that divides a day: the time of day
+   * {@code r1 = floorMod(x, D)} (proven above) less its truncating quotient by {@code b} times
+   * {@code b}. Whole days {@code n}: the day {@code q1 = floorDiv(x, D)} moved down by
+   * {@code n - 1} when negative, so the truncating division by {@code n} is
+   * {@code floorDiv(x, n * D)}, its dividend under the bound the compiler states, and the
+   * remainder {@code x - k * n * D} in wrapping arithmetic. Any other width: the difference inside
+   * the window {@code +-(2^52 - b)}, moved down by {@code b - 1} when negative and so still under
+   * {@code 2^52}, which one past the window is not. The start's checked {@code x - r} is then
+   * {@code floorDiv(x, b) * b} as an integer, so it overflows where Spark's {@code multiplyExact}
+   * does.
+   */
+  private static void timeBucket(StringBuilder out) {
+    long day = DateTimeConstants.MICROS_PER_DAY;
+    out.append("\n; time_bucket: r = floorMod(x, b), x = t - o, in the three forms of "
+        + "VarkaTimeCompiler.bucketStart\n");
+    long quarter = 15 * DateTimeConstants.MICROS_PER_MINUTE;
+    // Two lemmas, each linear: the steps over the time of day, a value in [0, D) as proven
+    // above, wrap nowhere; and floorMod(floorMod(x, D), b) = floorMod(x, b) where b divides D.
+    check(out, "a width of " + quarter + " dividing a day: over a time of day r1 in [0, " + day
+        + "), r1 - (r1 / " + quarter + ") * " + quarter + " in the long's arithmetic is "
+        + "floorMod(r1, " + quarter + ")", "unsat",
+        List.of("(declare-const r1 Int)", "(assert (and (<= 0 r1) (< r1 " + day + ")))",
+            "(define-fun r () Int (jlong.sub r1 (jlong.mul (jlong.div r1 " + quarter + ") "
+                + quarter + ")))",
+            "(assert (not (= r (jlong.floorMod r1 " + quarter + "))))"));
+    check(out, "and floorMod(floorMod(x, " + day + "), " + quarter + ") is floorMod(x, "
+        + quarter + ") for every long x", "unsat",
+        List.of("(declare-const x Int)", "(assert (jlong.in x))",
+            "(assert (not (= (jlong.floorMod (jlong.floorMod x " + day + ") " + quarter + ") "
+                + "(jlong.floorMod x " + quarter + "))))"));
+    long magnitude = -Math.floorDiv(Long.MIN_VALUE, day) + 1;
+    for (long n : List.of(7L, 30L, 365L)) {
+      var steps = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+          "(define-fun q1 () Int (jlong.floorDiv x " + day + "))",
+          "(define-fun y () Int (jlong.add q1 (* (- (jlong.shr q1 63)) " + lit(1 - n) + ")))",
+          "(define-fun k () Int (jlong.div y " + n + "))");
+      var quotient = new ArrayList<>(steps);
+      quotient.add("(assert (not (= k (floor.div x " + n * day + "))))");
+      check(out, n + " whole days: the day's truncating quotient by " + n + ", moved down when "
+          + "negative, is floorDiv(x, " + n * day + ") for every long x", "unsat", quotient);
+      var bounded = new ArrayList<>(steps);
+      bounded.add("(assert (not (< (abs y) " + (magnitude + n - 1) + ")))");
+      check(out, "its dividend is under " + (magnitude + n - 1) + ", the bound the compiler "
+          + "states", "unsat", bounded);
+      // Over the floor quotient the first check proves k is, which keeps the claim linear.
+      var remainder = new ArrayList<>(List.of("(declare-const x Int)", "(assert (jlong.in x))",
+          "(define-fun k () Int (jlong.floorDiv x " + n * day + "))"));
+      remainder.add("(assert (not (= (jlong.sub x (jlong.mul k " + n * day + ")) "
+          + "(jlong.floorMod x " + n * day + "))))");
+      check(out, "and x - k * " + n * day + ", in the long's wrapping arithmetic, is floorMod(x, "
+          + n * day + ")", "unsat", remainder);
+    }
+    long b = 7 * DateTimeConstants.MICROS_PER_HOUR;
+    long window = VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND - b;
+    var steps = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(define-fun y () Int (jlong.add x (* (- (jlong.shr x 63)) " + lit(1 - b) + ")))",
+        "(define-fun k () Int (jlong.div y " + b + "))",
+        "(define-fun r () Int (jlong.sub x (jlong.mul k " + b + ")))");
+    var inWindow = new ArrayList<>(steps);
+    inWindow.add("(assert (<= (abs x) " + window + "))");
+    var under = new ArrayList<>(inWindow);
+    under.add("(assert (not (< (abs y) " + P52 + ")))");
+    check(out, "a width of " + b + ": inside the window +-" + window + " the moved difference "
+        + "is under 2^52", "unsat", under);
+    var floorMod = new ArrayList<>(inWindow);
+    floorMod.add("(assert (not (and (= k (floor.div x " + b + ")) (= r (jlong.floorMod x " + b
+        + ")))))");
+    check(out, "and its quotient and remainder are floorDiv and floorMod by " + b, "unsat",
+        floorMod);
+    var past = new ArrayList<>(steps);
+    past.add("(assert (= x " + lit(-window - 1) + "))");
+    past.add("(assert (not (< (abs y) " + P52 + ")))");
+    check(out, "one past the window the moved difference reaches 2^52", "sat", past);
   }
 
   /** The conversion form, for every {@code 0 < |v| < 2^53}: one check per quotient binade. */
@@ -2949,6 +3037,18 @@ final class VarkaProofFiles {
   private static final List<VarkaVectorIR.LaneType> CAST_TARGETS = List.of(
       VarkaVectorIR.LaneType.BYTE, VarkaVectorIR.LaneType.SHORT, VarkaVectorIR.LaneType.INT);
 
+  /** The day-time units a bigint casts to, whose guards {@code casts.smt2} states. */
+  private static final List<Map.Entry<String, Long>> DAY_TIME_UNITS = List.of(
+      Map.entry("day", DateTimeConstants.MICROS_PER_DAY),
+      Map.entry("hour", DateTimeConstants.MICROS_PER_HOUR),
+      Map.entry("minute", DateTimeConstants.MICROS_PER_MINUTE),
+      Map.entry("second", DateTimeConstants.MICROS_PER_SECOND));
+
+  /** {@code x} outside {@code [-b, b]}: an interval cast's guard on its bigint operand. */
+  private static String outside(long b) {
+    return "(or (< x " + lit(-b) + ") (> x " + lit(b) + "))";
+  }
+
   /** {@code v} reduced to the low {@code w} bits and sign-extended, over the integers. */
   private static String wrapTo(String v, int w) {
     long half = 1L << (w - 1);
@@ -2982,6 +3082,15 @@ final class VarkaProofFiles {
         ; reduction of x mod 2^w, and the guard holds exactly where x differs from it. The sat
         ; checks place both ends of the range inside it and one past each, and the long's ends,
         ; outside; the neighbours move a compare's end by one, which is wrong there.
+        ;
+        ; The interval casts of a bigint (VARKA-332.md 10.4, VarkaIntervalCastCompiler): Spark
+        ; raises CAST_OVERFLOW where toIntExact or multiplyExact overflows
+        ; (IntervalUtils.longToYearMonthInterval, longToDayTimeInterval), in every mode. The
+        ; kernel guards the operand to [-b, b] and multiplies with wrapping: b is MAX_YEARS
+        ; (VarkaIntervalCompiler) for a YEAR end, and Long.MAX_VALUE / unit for a day-time end.
+        ; The claims: the guard holds exactly where Spark raises, the wrapped product is exact
+        ; inside it, and either bound moved by one is wrong. A MONTH end's guard is the int range,
+        ; which the int guard above proves.
         """);
     out.append(RENDERED);
     for (VarkaVectorIR.LaneType target : CAST_TARGETS) {
@@ -3017,6 +3126,34 @@ final class VarkaProofFiles {
       check(out, "casts: with the top compare one lower the " + kind + " guard is wrong",
           "sat", List.of(decl, in, "(assert (not (= (or (< x " + lit(range.min())
               + ") (> x " + lit(range.max() - 1) + ")) (not (= x " + wrapTo("x", w) + ")))))"));
+    }
+    String decl = "(declare-const x Int)";
+    String in = "(assert (jlong.in x))";
+    long years = VarkaIntervalCompiler.MAX_YEARS;
+    String yearRaise = "(or (not (jint.in x)) (not (jint.in (* 12 x))))";
+    check(out, "casts: a bigint's INTERVAL YEAR guard holds exactly where Spark raises", "unsat",
+        List.of(decl, in, "(assert (not (= " + outside(years) + " " + yearRaise + ")))"));
+    check(out, "casts: inside the guard the wrapped int product by 12 is the exact month count",
+        "unsat", List.of(decl, in, "(assert (not " + outside(years) + "))",
+            "(assert (not (= (jint.wrap (* 12 (l2i x))) (* 12 x))))"));
+    check(out, "casts: with the year bound one higher the guard is wrong", "sat",
+        List.of(decl, in, "(assert (not (= " + outside(years + 1) + " " + yearRaise + ")))"));
+    check(out, "casts: with the year bound one lower the guard is wrong", "sat",
+        List.of(decl, in, "(assert (not (= " + outside(years - 1) + " " + yearRaise + ")))"));
+    for (Map.Entry<String, Long> e : DAY_TIME_UNITS) {
+      long unit = e.getValue();
+      long b = Long.MAX_VALUE / unit;
+      String raise = "(not (jlong.in (* x " + unit + ")))";
+      check(out, "casts: a bigint's day-time " + e.getKey() + " guard holds exactly where Spark "
+          + "raises", "unsat",
+          List.of(decl, in, "(assert (not (= " + outside(b) + " " + raise + ")))"));
+      check(out, "casts: inside the " + e.getKey() + " guard the wrapped long product is the "
+          + "exact one", "unsat", List.of(decl, in, "(assert (not " + outside(b) + "))",
+              "(assert (not (= (jlong.wrap (* x " + unit + ")) (* x " + unit + "))))"));
+      check(out, "casts: with the " + e.getKey() + " bound one higher the guard is wrong", "sat",
+          List.of(decl, in, "(assert (not (= " + outside(b + 1) + " " + raise + ")))"));
+      check(out, "casts: with the " + e.getKey() + " bound one lower the guard is wrong", "sat",
+          List.of(decl, in, "(assert (not (= " + outside(b - 1) + " " + raise + ")))"));
     }
     return out.toString();
   }
@@ -3325,6 +3462,15 @@ final class VarkaProofFiles {
    * checked by being one. The claim is stated at binary64, the lowering's, and at binary32, the
    * same construction at {@code float}'s precision, which a test also exhausts; cvc5 admits no
    * other precision in its default mode.
+   *
+   * <p>The same file carries claims A and D of {@code VARKA-346.md} part 346p1, which rest on the
+   * same {@code 2^52} construction: the cast's conversion
+   * {@code bits(t + 2^52) - bits(2^52) = t} for every integral {@code t} in {@code [-0, 2^52)},
+   * wrong at {@code 2^52 + 1}; and the stepped floor both of 346's lowerings build,
+   * {@code rint(Q)} stepped down where it passed {@code Q} below {@code 2^52} and {@code Q}
+   * itself above, is {@code fp.roundToIntegral RTN} for every non-negative binary64 {@code Q},
+   * and wrong without the step. C is {@link VarkaScaleRoundingLowering#TWO_52_BITS}, the
+   * conversion form's own constant.
    */
   static String fpRound() {
     var out = new StringBuilder(LICENSE);
@@ -3349,6 +3495,24 @@ final class VarkaProofFiles {
         ; At binary64 C is the lowering's own constant, VarkaRoundingLowering.TWO_52, rendered
         ; from its bits; binary32's 2^23 is the format's, since no lowering runs at that width.
         ;
+        ; Two lowerings of VARKA-346 build on the same 2^52 construction (part 346p1):
+        ;
+        ; Claim A, the cast's conversion. VarkaScaleRoundingLowering.emitToLong converts an
+        ; integral 0 <= t <= 2^52 to a long by bits(t + 2^52) - bits(2^52), where the sum is
+        ; exact and the mantissa field of its double counts the units. The claim: for every
+        ; integral double t in [-0, 2^52] it is t; and it is wrong at 2^52 + 1, the first integer
+        ; past the bound, where the sum rounds and the field no longer counts t.
+        ;
+        ; Claim D, the stepped floor. The rounding lowering's floor(y) and the remainder's
+        ; floor(RN(ax / ay)) are both r = rint(Q) = (Q + 2^52) - 2^52, stepped down by one where
+        ; r > Q, and Q itself from 2^52 up. The claim: that is fp.roundToIntegral RTN Q, the
+        ; floor, for every positive or +0 Q, -0 excluded (the lowerings see magnitudes only);
+        ; and without the step it is not.
+        ;
+        ; Both claims are at binary64, the lowerings' width. Claim A's C is
+        ; VarkaScaleRoundingLowering.TWO_52_BITS, the conversion form's own constant; claim D's
+        ; is VarkaRoundingLowering.TWO_52, the rint construction's.
+        ;
         ; The logic is ALL and each check runs after a (reset), as round_to_odd.smt2 runs its
         ; own: nothing here uses java.smt2.
         """);
@@ -3360,7 +3524,88 @@ final class VarkaProofFiles {
       fpRoundCheck(out, format + ": without the sign restored it is not rint", "sat", f, 1,
           false);
     }
+    fpConv52(out);
+    fpFloor52(out);
     return out.toString();
+  }
+
+  /**
+   * Claim A of {@code VARKA-346.md} part 346p1, in {@link #fpRound}'s file: the cast's
+   * conversion {@code bits(t + 2^52) - bits(2^52)} is {@code t} for every integral double in
+   * {@code [-0, 2^52]}, and wrong at {@code 2^52 + 1}. C is
+   * {@link VarkaScaleRoundingLowering#TWO_52_BITS}, so the claim follows the constant the
+   * lowering emits.
+   */
+  private static void fpConv52(StringBuilder out) {
+    String c = bv64(VarkaScaleRoundingLowering.TWO_52_BITS);
+    out.append("\n(echo \"conv52: the form is the long of every integral t in [-0, 2^52]: ")
+        .append("expect unsat\")\n");
+    out.append("(reset)\n(set-logic ALL)\n");
+    out.append("(declare-const t (_ FloatingPoint 11 53))\n");
+    out.append("(declare-const b (_ BitVec 64))\n");
+    out.append("(define-fun C () (_ FloatingPoint 11 53) ((_ to_fp 11 53) ").append(c)
+        .append("))\n");
+    out.append("(assert (fp.isZero (fp.sub RNE t (fp.roundToIntegral RTZ t))))\n");
+    out.append("(assert (fp.leq (_ +zero 11 53) t))\n");
+    out.append("(assert (fp.leq t C))\n");
+    out.append("(assert (= ((_ to_fp 11 53) b) (fp.add RNE t C)))\n");
+    out.append("(assert (not (= (bvsub b ").append(c)
+        .append(") ((_ fp.to_ubv 64) RTZ t))))\n");
+    out.append("(check-sat)\n");
+    out.append("\n(echo \"conv52: it fails at 2^52 + 1, the first integer past the bound: ")
+        .append("expect sat\")\n");
+    out.append("(reset)\n(set-logic ALL)\n");
+    out.append("(declare-const t (_ FloatingPoint 11 53))\n");
+    out.append("(declare-const b (_ BitVec 64))\n");
+    out.append("(define-fun C () (_ FloatingPoint 11 53) ((_ to_fp 11 53) ").append(c)
+        .append("))\n");
+    out.append("(assert (= t ((_ to_fp 11 53) #x4330000000000001)))\n");
+    out.append("(assert (= ((_ to_fp 11 53) b) (fp.add RNE t C)))\n");
+    out.append("(assert (not (= (bvsub b ").append(c)
+        .append(") ((_ fp.to_ubv 64) RTZ t))))\n");
+    out.append("(check-sat)\n");
+  }
+
+  /**
+   * Claim D of {@code VARKA-346.md} part 346p1, in {@link #fpRound}'s file: the stepped floor
+   * both of 346's lowerings build is {@code fp.roundToIntegral RTN} for every positive or
+   * {@code +0} binary64 {@code Q}, {@code -0} excluded since the lowerings see magnitudes only,
+   * and wrong without the step. {@code r} is the {@code 2^52} construction's round to nearest,
+   * {@link VarkaRoundingLowering#TWO_52}'s form, which the lowerings call; the step takes it
+   * down where it passed {@code Q}, and {@code Q} itself answers from {@code 2^52} up.
+   */
+  private static void fpFloor52(StringBuilder out) {
+    String c = bv64(Double.doubleToRawLongBits(VarkaRoundingLowering.TWO_52));
+    String sort = "(_ FloatingPoint 11 53)";
+    out.append("\n(echo \"floor52: rint stepped down where it passed Q is floor, for ");
+    out.append("positive or +0 Q below 2^52, and Q itself above: expect unsat\")\n");
+    out.append("(reset)\n(set-logic ALL)\n");
+    fpFloor52Defs(out, c, sort);
+    out.append("(define-fun qf () ").append(sort)
+        .append(" (ite (fp.lt Q C) stepped Q))\n");
+    out.append("(assert (not (= qf (fp.roundToIntegral RTN Q))))\n(check-sat)\n");
+    out.append("\n(echo \"floor52: without the step it is not floor: expect sat\")\n");
+    out.append("(reset)\n(set-logic ALL)\n");
+    fpFloor52Defs(out, c, sort);
+    out.append("(define-fun qf () ").append(sort)
+        .append(" (ite (fp.lt Q C) r Q))\n");
+    out.append("(assert (not (= qf (fp.roundToIntegral RTN Q))))\n(check-sat)\n");
+  }
+
+  /**
+   * The declarations and definitions {@link #fpFloor52}'s two checks share, each check defining
+   * its own {@code qf} after them: {@code r = (Q + C) - C} is the lowerings' round to nearest,
+   * and {@code stepped} is {@code r} one down where it passed {@code Q}.
+   */
+  private static void fpFloor52Defs(StringBuilder out, String c, String sort) {
+    out.append("(declare-const Q ").append(sort).append(")\n");
+    out.append("(define-fun C () ").append(sort).append(" ((_ to_fp 11 53) ").append(c)
+        .append("))\n");
+    out.append("(define-fun r () ").append(sort)
+        .append(" (fp.sub RNE (fp.add RNE Q C) C))\n");
+    out.append("(define-fun stepped () ").append(sort)
+        .append(" (ite (fp.gt r Q) (fp.sub RNE r ((_ to_fp 11 53) RNE 1.0)) r))\n");
+    out.append("(assert (fp.isPositive Q))\n");
   }
 
   /**
@@ -3384,6 +3629,80 @@ final class VarkaProofFiles {
     out.append("(define-fun out () ").append(sort).append(" (ite (fp.lt a C) ")
         .append(sign ? "(ite (fp.isNegative x) (fp.neg r) r)" : "r").append(" x))\n");
     out.append("(assert (not (= out (fp.roundToIntegral RNE x))))\n(check-sat)\n");
+  }
+
+  // -----------------------------------------------------------------------------------------
+  // The floating remainder's float sum (VARKA-346 part 346p1).
+  // -----------------------------------------------------------------------------------------
+
+  /**
+   * {@code fp_remainder.smt2}: claim B of {@code VARKA-346.md} part 346p1, the float sum of
+   * {@code pmod} over {@code FLOAT} (2.5). The remainder lowering widens the two float operands
+   * exactly to binary64 and adds them there; the claim is that the one narrowing of that double
+   * sum is the binary32 sum, {@code RN32(RN64(a + b)) = RN32(a + b)} for every binary32
+   * {@code a} and {@code b}, which is Figueroa's condition {@code 53 >= 2 * 24 + 2}. The unsat
+   * check takes the operands in the order {@code |a| <= |b|} when neither is NaN, which loses
+   * nothing since addition and both roundings commute in their operands; a NaN operand keeps
+   * the assumption explicit. With that order cvc5 proves it in about 7 s, under the runner's
+   * 10 s per-check limit, while Z3 does not decide it. So the file is in {@code CVC5_IN_LINT}.
+   * Its second check refutes the narrowing toward zero. Claim C, the remainder's construction,
+   * is part 346p2's (January 2027).
+   */
+  static String fpRemainder() {
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; Claim B of VARKA-346 part 346p1: the float sum of pmod over FLOAT (2.5). The
+        ; remainder lowering widens the two float operands exactly to binary64, and pmod's
+        ; "r < 0 ? (r + n) % n : r" adds the float remainder and divisor there and narrows the
+        ; sum to binary32. The claim: RN32(RN64(a + b)) = RN32(a + b) for every binary32 a and
+        ; b, which is Figueroa's condition 53 >= 2 * 24 + 2: a binary32 addition rounds once
+        ; through binary64, and Spark's float sum is that one rounding.
+        ;
+        ; The unsat check takes the operands in the order |a| <= |b| when neither is NaN, which
+        ; loses nothing: addition and both roundings commute in their operands, so a pair with
+        ; |a| > |b| is the swapped pair's case. A NaN operand satisfies the assumption
+        ; explicitly, so that check covers the NaN pairs too.
+        ;
+        ; Decided by cvc5 alone. With that order cvc5 proves it in about 7 s, under the runner's
+        ; 10 s per-check limit, while Z3 does not decide it. So dev/varka_prove.sh's
+        ; CVC5_IN_LINT names this file, and --lint runs it under cvc5.
+        ;
+        ; The second check refutes the narrowing toward zero: the double sum narrowed to
+        ; binary32 with RTZ in place of RNE is not the binary32 sum.
+        ;
+        ; Claim C, the remainder's construction, is part 346p2 of VARKA-346, January 2027 (the
+        ; owner's E1 of 28 November 2026); until then 346a's tests hold it.
+        ;
+        ; The logic is ALL and each check runs after a (reset), as fp_round.smt2 runs its own:
+        ; nothing here uses java.smt2.
+        """);
+    out.append(rendered("ALL"));
+    String sum = "(fp.add RNE ((_ to_fp 11 53) RNE a) ((_ to_fp 11 53) RNE b))";
+    fpRemainderCheck(out, "sum32: the double sum narrowed is the float sum", "unsat", sum,
+        "RNE", true);
+    fpRemainderCheck(out, "sum32: narrowed toward zero it is not the float sum", "sat", sum,
+        "RTZ", false);
+    return out.toString();
+  }
+
+  /**
+   * One check of {@link #fpRemainder}: the double sum narrowed under {@code round}, with the
+   * operands ordered by {@code |a| <= |b|} where {@code order} is set (a NaN operand kept
+   * explicit), the WLOG case split the unsat check's decision rests on.
+   */
+  private static void fpRemainderCheck(StringBuilder out, String what, String expect,
+      String sum, String round, boolean order) {
+    out.append("\n(echo \"").append(what).append(": expect ").append(expect).append("\")\n");
+    out.append("(reset)\n(set-logic ALL)\n");
+    out.append("(declare-const a (_ FloatingPoint 8 24))\n");
+    out.append("(declare-const b (_ FloatingPoint 8 24))\n");
+    out.append("(define-fun s64 () (_ FloatingPoint 11 53) ").append(sum).append(")\n");
+    if (order) {
+      out.append("(assert (or (fp.isNaN a) (fp.isNaN b) ")
+          .append("(fp.leq (fp.abs a) (fp.abs b))))\n");
+    }
+    out.append("(assert (not (= ((_ to_fp 8 24) ").append(round)
+        .append(" s64) (fp.add RNE a b))))\n(check-sat)\n");
   }
 
   /**
@@ -4364,6 +4683,16 @@ final class VarkaProofFiles {
   /** {@code 2^64}, the low word's range and the high word's weight. */
   private static final BigInteger WORD = BigInteger.ONE.shiftLeft(64);
 
+  /** Form C's 32-bit limb base, its mask, its sign bit and the largest limb product. */
+  private static final BigInteger LIMB_BASE = BigInteger.ONE.shiftLeft(32);
+  private static final BigInteger LIMB_MASK = LIMB_BASE.subtract(BigInteger.ONE);
+  private static final BigInteger LIMB_HALF = BigInteger.ONE.shiftLeft(31);
+  private static final BigInteger LIMB_PRODUCT = LIMB_MASK.multiply(LIMB_MASK);
+
+  /** {@code 2^64 - 1}, a 64-bit word complemented, and {@code Long.MAX_VALUE}. */
+  private static final BigInteger WORD_MASK = WORD.subtract(BigInteger.ONE);
+  private static final BigInteger LONG_MAX = BigInteger.ONE.shiftLeft(63).subtract(BigInteger.ONE);
+
   /** The low word of {@code w} as SMT-LIB's unsigned integer, {@code [0, 2^64)}. */
   private static String unsignedLo(DecimalWords w) {
     BigInteger lo = BigInteger.valueOf(w.lo());
@@ -4477,8 +4806,337 @@ final class VarkaProofFiles {
     }
     decimal128Carry(out, two64);
     decimal128Sum(out, two64);
+    decimal128Product(out, two64);
+    decimal128Column(out);
     decimal128Rescale(out, two64);
+    decimal128Check(out, two64);
+    decimal128Shortcut(out, two64);
+    decimal128Guard(out);
+    decimal128FormC(out);
     return out.toString();
+  }
+
+  /** The multipliers the product layer proves {@code WideMul} at: {@code 10^0} to {@code 10^18},
+   *  a limb of exactly {@code 2^32 - 1}, and {@code Long.MAX_VALUE}, two large limbs. */
+  private static List<Long> wideMulConstants() {
+    var out = new ArrayList<Long>();
+    for (int k = 0; k <= 18; k++) {
+      out.add(BigInteger.TEN.pow(k).longValueExact());
+    }
+    out.add(0xFFFFFFFFL);
+    out.add(Long.MAX_VALUE);
+    return out;
+  }
+
+  /**
+   * {@code decimal128.smt2}'s product layer (VARKA-360b): {@code WideMul} by a non-negative
+   * constant {@code c} as {@code VarkaDecimalLowering} lowers it, in the word form: the limbs and
+   * the shifts by 32 as named quotients and remainders, every product of a limb and a constant
+   * limb linear, and each operation's no-wrap claim an obligation beside the identity. Per
+   * constant, the two-limb network, and where {@code c < 2^32} the one-limb one, give the exact
+   * product {@code x * c} as the signed high word and the unsigned low word for every long
+   * {@code x}; the planted middle column has a wrapping sum at {@code Long.MAX_VALUE}.
+   */
+  private static void decimal128Product(StringBuilder out, String two64) {
+    String two32 = BigInteger.ONE.shiftLeft(32).toString();
+    out.append("""
+
+        ; The product layer (VARKA-360b): WideMul(x, c) for a constant c >= 0, with M = 2^32 - 1,
+        ; xl = x & M and xh = x >>> 32 (the long read mod 2^64 as xh * 2^32 + xl), cl and ch the
+        ; constant's limbs, p0 = xl * cl = q0 * 2^32 + r0, t = xh * cl + q0 = qt * 2^32 + rt,
+        ; u = xl * ch + rt = qu * 2^32 + ru; then hi = xh * ch + qt + qu - (x < 0 ? c : 0) and
+        ; lo = ru * 2^32 + r0. One limb (ch = 0): hi = qt - (x < 0 ? c : 0), lo = rt * 2^32 + r0.
+        ; Each sum below 2^64 is an obligation: the kernel's wrapping longs hold the integers.
+        (define-fun limb ((v Int)) Bool (and (<= 0 v) (< v %1$s)))
+        (define-fun nowrap ((v Int)) Bool (and (<= 0 v) (< v %2$s)))
+        """.formatted(two32, two64));
+    List<String> limbs = List.of("(declare-const x Int)", "(assert (jlong.in x))",
+        "(declare-const xl Int)", "(declare-const xh Int)",
+        "(assert (and (limb xl) (limb xh) (= (+ (* xh " + two32 + ") xl) (c.lo x))))",
+        "(declare-const q0 Int)", "(declare-const r0 Int)",
+        "(declare-const qt Int)", "(declare-const rt Int)",
+        "(declare-const qu Int)", "(declare-const ru Int)");
+    for (long c : wideMulConstants()) {
+      long cl = c & 0xFFFFFFFFL;
+      long ch = c >>> 32;
+      for (boolean oneLimb : c < 1L << 32 ? new boolean[] {false, true} : new boolean[] {false}) {
+        var body = new ArrayList<>(limbs);
+        String p0 = "(* xl " + cl + ")";
+        String t = "(+ (* xh " + cl + ") q0)";
+        body.add("(assert (and (limb r0) (= " + p0 + " (+ (* q0 " + two32 + ") r0))))");
+        body.add("(assert (and (limb rt) (= " + t + " (+ (* qt " + two32 + ") rt))))");
+        String claim;
+        String sign = "(ite (< x 0) " + c + " 0)";
+        if (oneLimb) {
+          String hi = "(- qt " + sign + ")";
+          String lo = "(+ (* rt " + two32 + ") r0)";
+          claim = "(and (nowrap " + p0 + ") (nowrap " + t + ") (jlong.in " + hi + ") (= (+ (* "
+              + hi + " " + two64 + ") " + lo + ") (* x " + c + ")))";
+        } else {
+          String u = "(+ (* xl " + ch + ") rt)";
+          body.add("(assert (and (limb ru) (= " + u + " (+ (* qu " + two32 + ") ru))))");
+          String hiu = "(+ (* xh " + ch + ") qt qu)";
+          String hi = "(- " + hiu + " " + sign + ")";
+          String lo = "(+ (* ru " + two32 + ") r0)";
+          claim = "(and (nowrap " + p0 + ") (nowrap " + t + ") (nowrap " + u + ") (nowrap " + hiu
+              + ") (jlong.in " + hi + ") (= (+ (* " + hi + " " + two64 + ") " + lo + ") (* x "
+              + c + ")))";
+        }
+        body.add("(assert (not " + claim + "))");
+        check(out, "WideMul by " + c + (oneLimb ? ", one limb," : ", two limbs,") + " is the "
+            + "exact product of every long, no sum wrapping", "unsat", body);
+      }
+    }
+    // The planted middle column (VarkaDecimalLowering.PlantedFault): xh * cl + xl * ch + q0 in one
+    // word passes 2^64 at two large limbs, so its carry is lost.
+    long c = Long.MAX_VALUE;
+    var planted = new ArrayList<>(limbs);
+    planted.add("(assert (and (limb r0) (= (* xl " + (c & 0xFFFFFFFFL) + ") (+ (* q0 " + two32
+        + ") r0))))");
+    planted.add("(assert (not (nowrap (+ (* xh " + (c & 0xFFFFFFFFL) + ") (* xl " + (c >>> 32)
+        + ") q0))))");
+    check(out, "and with the middle column in one word, at " + c + " the sum wraps", "sat",
+        planted);
+  }
+
+  /**
+   * {@code decimal128.smt2}'s shortcut layer (VARKA-362a): the product of two pairs as
+   * {@code VarkaDecimalCompiler.pairProduct} builds it, a {@code PairMul} of two words that
+   * {@code VarkaDecimalLowering} lowers to form N (VARKA-362 11.4.2), in four steps. A pair's
+   * value is {@code H * 2^64 + l}, {@code l} its low word read signed and
+   * {@code H = hi + [l < 0]}, which the kernel computes as {@code hi + (lo >>> 63)} modulo
+   * {@code 2^64}; the ring identity
+   * {@code x * y = lx * ly + 2^64 (Hx * ly + Hy * lx) + 2^128 Hx Hy}, the one polynomial step; the
+   * words, {@code WideMul}'s of the low words with the cross terms' low words added to its high
+   * word, are the product modulo {@code 2^128}, the products free integers and each long multiply
+   * Java's, its operands' product modulo {@code 2^64}, and with a cross term dropped they are
+   * not; and words congruent to a value in {@code [-2^127, 2^127)} are that value. The
+   * shortcut's bound closes it: {@code |x| <= 10^p1 - 1} and {@code |y| <= 10^p2 - 1} give
+   * {@code |x * y| <= (10^p1 - 1)(10^p2 - 1)}, stated by sign case, which is at most
+   * {@code 10^38 - 1} for every {@code p1 + p2 <= 38}, and past {@code 2^127} at
+   * {@code p1 + p2 = 39}. Velox's {@code P < 38} and the row's {@code P <= 38} are the bound at
+   * {@code p1 + p2} of 36 and 37, weaker lines the sharp one contains. The bound is checked
+   * ground over every pair the shortcut admits, not only the balanced sums, and
+   * {@code 10^38 - 1} is checked below {@code 2^127}. {@code WideMul}'s own words are the
+   * product layer's claim, taken here as given.
+   */
+  private static void decimal128Shortcut(StringBuilder out, String two64) {
+    String two128 = BigInteger.ONE.shiftLeft(128).toString();
+    String two127 = BigInteger.ONE.shiftLeft(127).toString();
+    out.append("""
+
+        ; The shortcut layer (VARKA-362a): PairMul's form N, x * y over two pairs whose
+        ; operands' digits sum to at most 38, lo = WideMul(lx, ly).lo and
+        ; hi = WideMul(lx, ly).hi + (Hx * ly) + (Hy * lx), every operation a wrapping Java
+        ; long one, H = hi + (lo >>> 63) per operand; a 64-bit operand's H is zero and its
+        ; term dropped.
+        """);
+    List<String> longs = List.of("(declare-const xh Int)", "(declare-const xl Int)",
+        "(assert (and (jlong.in xh) (jlong.in xl)))");
+    var split = new ArrayList<>(longs);
+    split.add("(assert (not (= (w.val xh (c.lo xl)) (+ (* (+ xh (ite (< xl 0) 1 0)) " + two64
+        + ") xl))))");
+    check(out, "a pair's value is (hi + [lo < 0]) * 2^64 + lo, its low word read signed", "unsat",
+        split);
+    var high = new ArrayList<>(longs);
+    high.add("(assert (not (= (mod (- (jlong.add xh (jlong.ushr xl 63)) (+ xh (ite (< xl 0) 1 "
+        + "0))) " + two64 + ") 0)))");
+    check(out, "and the kernel's hi + (lo >>> 63) is that high part modulo 2^64", "unsat", high);
+    String x = "(+ (* hx " + two64 + ") lx)";
+    String y = "(+ (* hy " + two64 + ") ly)";
+    check(out, "the ring identity: x * y = lx * ly + 2^64 (Hx * ly + Hy * lx) + 2^128 Hx Hy",
+        "unsat", List.of("(declare-const hx Int)", "(declare-const lx Int)",
+            "(declare-const hy Int)", "(declare-const ly Int)",
+            "(assert (not (= (* " + x + " " + y + ") (+ (* lx ly) (* " + two64 + " (+ (* hx ly) "
+                + "(* hy lx))) (* " + two128 + " (* hx hy))))))"));
+    // P, A, B and Q stand for lx * ly, Hx * ly, Hy * lx and Hx * Hy; H and L are WideMul's
+    // words of P; a and b the long multiplies' words of A and B, Java's product modulo 2^64,
+    // A - 2^64 ka and B - 2^64 kb; and hi the wrapping sum's long, its carry out k. Each wrap is
+    // its quotient named, so these checks are linear.
+    String unsignedL = "(+ L (ite (< L 0) " + two64 + " 0))";
+    List<String> words = List.of("(declare-const P Int)", "(declare-const A Int)",
+        "(declare-const B Int)", "(declare-const Q Int)", "(declare-const H Int)",
+        "(declare-const L Int)", "(declare-const a Int)", "(declare-const b Int)",
+        "(declare-const ka Int)", "(declare-const kb Int)", "(declare-const k Int)",
+        "(declare-const hi Int)",
+        "(assert (and (jlong.in H) (jlong.in L) (jlong.in a) (jlong.in b) (jlong.in hi)))",
+        "(assert (= (+ (* H " + two64 + ") " + unsignedL + ") P))",
+        "(assert (= a (- A (* " + two64 + " ka))))",
+        "(assert (= b (- B (* " + two64 + " kb))))");
+    String exact = "(+ P (* " + two64 + " (+ A B)) (* " + two128 + " Q))";
+    var modulo = new ArrayList<>(words);
+    modulo.add("(assert (= hi (- (+ H a b) (* " + two64 + " k))))");
+    modulo.add("(assert (not (= (w.val hi " + unsignedL + ") (- " + exact + " (* " + two128
+        + " (+ ka kb k Q))))))");
+    check(out, "the words, WideMul's with both cross terms added to its high word, are the "
+        + "product less a multiple of 2^128", "unsat", modulo);
+    // A witness: the cross term B = 1 dropped from the words of a zero P, A and Q.
+    var dropped = new ArrayList<>(words);
+    dropped.add("(assert (= hi (- (+ H a) (* " + two64 + " k))))");
+    dropped.add("(assert (and (= P 0) (= A 0) (= B 1) (= Q 0)))");
+    dropped.add("(assert (not (= (mod (- (w.val hi " + unsignedL + ") " + exact + ") " + two128
+        + ") 0)))");
+    check(out, "and with a cross term dropped they are not the product modulo 2^128", "sat",
+        dropped);
+    List<String> congruent = List.of("(declare-const v Int)", "(declare-const h Int)",
+        "(declare-const l Int)", "(declare-const m Int)",
+        "(assert (and (jlong.in h) (jlong.in l)))",
+        "(assert (= (w.val h (+ l (ite (< l 0) " + two64 + " 0))) (+ v (* " + two128 + " m))))",
+        "(assert (not (= m 0)))");
+    var below = new ArrayList<>(congruent);
+    below.add("(assert (and (<= (- " + two127 + ") v) (< v " + two127 + ")))");
+    check(out, "words congruent to a value in [-2^127, 2^127) are the value", "unsat",
+        below);
+    var at = new ArrayList<>(congruent);
+    at.add("(assert (= v " + two127 + "))");
+    check(out, "and at 2^127 they are not", "sat", at);
+    String[][] signs = {{"<=", ">= 0"}, {">", "< 0"}};
+    for (String[] sx : signs) {
+      for (String[] sy : signs) {
+        check(out, "|x| <= A and |y| <= B give |x * y| <= A * B, x " + sx[1] + " and y " + sy[1],
+            "unsat", List.of("(declare-const x Int)", "(declare-const y Int)",
+                "(declare-const A Int)", "(declare-const B Int)",
+                "(assert (and (<= 0 A) (<= 0 B) (<= (abs x) A) (<= (abs y) B) (" + sx[0]
+                    + " 0 x) (" + sy[0] + " 0 y)))",
+                "(assert (not (<= (abs (* x y)) (* A B))))"));
+      }
+    }
+    BigInteger max38 = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    // The widest bound at each sum of digits is the balanced pair's, 10^n - 10^p1 - 10^p2 + 1.
+    for (int n : new int[] {36, 37, 38, 39}) {
+      int p1 = n / 2;
+      BigInteger bound = BigInteger.TEN.pow(p1).subtract(BigInteger.ONE)
+          .multiply(BigInteger.TEN.pow(n - p1).subtract(BigInteger.ONE));
+      String line = switch (n) {
+        case 36 -> "Velox's P < 38";
+        case 37 -> "the row's P <= 38";
+        case 38 -> "the sharp P <= 39";
+        default -> "one digit past the sharp line";
+      };
+      if (n <= 38) {
+        check(out, line + ": (10^" + p1 + " - 1)(10^" + (n - p1) + " - 1), the widest bound at p1 "
+            + "+ p2 = " + n + ", is at most 10^38 - 1", "unsat",
+            List.of("(assert (not (<= " + bound + " " + max38 + ")))"));
+      } else {
+        check(out, line + ": (10^" + p1 + " - 1)(10^" + (n - p1) + " - 1) passes 2^127", "sat",
+            List.of("(assert (> " + bound + " " + two127 + "))"));
+      }
+    }
+    // The shortcut admits every pair whose digit counts sum to 38 or fewer, so the two facts
+    // the exactness chain needs are checked ground over all of them, not only the balanced
+    // sums: the constant below 2^127, and every partition's bound at most 10^38 - 1.
+    check(out, "10^38 - 1 is below 2^127", "unsat",
+        List.of("(assert (>= " + max38 + " " + two127 + "))"));
+    for (int n = 2; n <= 38; n++) {
+      StringBuilder bounds = new StringBuilder();
+      for (int p1 = 1; p1 < n; p1++) {
+        if (bounds.length() > 0) {
+          bounds.append(" ");
+        }
+        bounds.append("(> ")
+            .append(BigInteger.TEN.pow(p1).subtract(BigInteger.ONE)
+                .multiply(BigInteger.TEN.pow(n - p1).subtract(BigInteger.ONE)))
+            .append(" ").append(max38).append(")");
+      }
+      check(out, "p1 + p2 = " + n + ": every partition's (10^p1 - 1)(10^p2 - 1) is at most "
+          + "10^38 - 1", "unsat", List.of("(assert (or " + bounds + "))"));
+    }
+  }
+
+  /**
+   * {@code decimal128.smt2}'s column layer (VARKA-361a, the proof part 361p): {@code WideMul} of
+   * two longs as {@code VarkaDecimalLowering} lowers it, `VARKA-361.md` 3 item 6, in four claims
+   * over the integers, rendered as six checks per width (the ring; the carry; the planted sum's
+   * wrap; the bound; the corrections; the wrapped words), each at 32-bit limbs and again at
+   * 16-bit limbs, the reduced width a cross-check only. The ring identity: the four limb products'
+   * weighted sum is the unsigned
+   * product, a polynomial identity. The carry network, linear: with the four products free in
+   * {@code [0, (2^32 - 1)^2]} and every shift a named quotient and remainder, no sum wraps and
+   * the words are that weighted sum. The sign: the signed product is the unsigned one less
+   * {@code 2^64} times each operand's correction, {@code ite(x < 0, y_u, 0)}, plus {@code 2^128}
+   * where both are negative, and with {@code |x * y| <= 2^126} the high word wrapped as the kernel
+   * wraps it gives the signed product exactly; the bound is a claim of its own. The planted middle
+   * column's one-word sum wraps ({@code sat}).
+   */
+  private static void decimal128Column(StringBuilder out) {
+    out.append("""
+
+        ; The column layer (VARKA-361a): WideMul(x, y) of two longs, both corrections live. With
+        ; B the limb base and W = B^2 the word: p0 = xl * yl = q0 * B + r0, t = p1 + q0 =
+        ; qt * B + rt, u = p2 + rt = qu * B + ru, hiu = p3 + qt + qu, lo = ru * B + r0, and
+        ; hi = hiu - ite(x < 0, y_u, 0) - ite(y < 0, x_u, 0) wrapped to a word. At B = 2^32 the
+        ; network as emitted; at B = 2^16 the same claims as a reduced-width cross-check.
+        """);
+    for (int bits : new int[] {32, 16}) {
+      String b = BigInteger.ONE.shiftLeft(bits).toString();
+      String w = BigInteger.ONE.shiftLeft(2 * bits).toString();
+      String half = BigInteger.ONE.shiftLeft(2 * bits - 1).toString();
+      String quarter = BigInteger.ONE.shiftLeft(4 * bits - 2).toString();
+      String maxProduct = BigInteger.ONE.shiftLeft(bits).subtract(BigInteger.ONE).pow(2)
+          .toString();
+      String in = bits + "-bit limbs: ";
+      String limb = "(and (<= 0 %1$s) (< %1$s " + b + "))";
+      String word = "(and (<= 0 %1$s) (< %1$s " + w + "))";
+      String signed = "(and (<= (- " + half + ") %1$s) (< %1$s " + half + "))";
+      var ring = new ArrayList<String>();
+      for (String v : List.of("xl", "xh", "yl", "yh")) {
+        ring.add("(declare-const " + v + " Int)");
+        ring.add("(assert " + limb.formatted(v) + ")");
+      }
+      ring.add("(assert (not (= (+ (* xh yh " + w + ") (* (+ (* xh yl) (* xl yh)) " + b
+          + ") (* xl yl)) (* (+ (* xh " + b + ") xl) (+ (* yh " + b + ") yl)))))");
+      check(out, in + "the four limb products, weighted, are the unsigned product", "unsat", ring);
+
+      var carry = new ArrayList<String>();
+      for (String v : List.of("p0", "p1", "p2", "p3")) {
+        carry.add("(declare-const " + v + " Int)");
+        carry.add("(assert (and (<= 0 " + v + ") (<= " + v + " " + maxProduct + ")))");
+      }
+      for (String v : List.of("q0", "r0", "qt", "rt", "qu", "ru")) {
+        carry.add("(declare-const " + v + " Int)");
+      }
+      carry.add("(assert (and " + limb.formatted("r0") + " (= p0 (+ (* q0 " + b + ") r0))))");
+      carry.add("(assert (and " + limb.formatted("rt") + " (= (+ p1 q0) (+ (* qt " + b
+          + ") rt))))");
+      var planted = new ArrayList<>(carry);
+      carry.add("(assert (and " + limb.formatted("ru") + " (= (+ p2 rt) (+ (* qu " + b
+          + ") ru))))");
+      carry.add("(assert (not (and " + word.formatted("(+ p1 q0)") + " "
+          + word.formatted("(+ p2 rt)") + " " + word.formatted("(+ p3 qt qu)") + " (= (+ (* (+ p3"
+          + " qt qu) " + w + ") (* ru " + b + ") r0) (+ (* p3 " + w + ") (* (+ p1 p2) " + b
+          + ") p0)))))");
+      check(out, in + "the carry network wraps no sum and its words are the weighted sum",
+          "unsat", carry);
+      planted.add("(assert (not " + word.formatted("(+ p1 p2 q0)") + "))");
+      check(out, in + "and with the middle column in one word the sum wraps", "sat", planted);
+
+      var sign = new ArrayList<>(List.of("(declare-const x Int)", "(declare-const y Int)",
+          "(assert " + signed.formatted("x") + ")", "(assert " + signed.formatted("y") + ")",
+          "(define-fun xu () Int (+ x (ite (< x 0) " + w + " 0)))",
+          "(define-fun yu () Int (+ y (ite (< y 0) " + w + " 0)))"));
+      var bound = new ArrayList<>(sign);
+      bound.add("(assert (not (<= (abs (* x y)) " + quarter + ")))");
+      check(out, in + "the signed product of two words is within 2^" + (4 * bits - 2), "unsat",
+          bound);
+      var correction = new ArrayList<>(sign);
+      correction.add("(assert (not (= (* x y) (+ (* xu yu) (- (* " + w + " (+ (ite (< x 0) yu 0)"
+          + " (ite (< y 0) xu 0)))) (* " + w + " " + w + " (ite (and (< x 0) (< y 0)) 1 0))))))");
+      check(out, in + "the signed product is the unsigned one less each operand's correction",
+          "unsat", correction);
+      var words = new ArrayList<>(sign);
+      for (String v : List.of("hiu", "lo", "xy", "hi", "k")) {
+        words.add("(declare-const " + v + " Int)");
+      }
+      words.add("(assert (and " + word.formatted("hiu") + " " + word.formatted("lo") + "))");
+      words.add("(assert (= xy (+ (* hiu " + w + ") lo (- (* " + w + " (+ (ite (< x 0) yu 0)"
+          + " (ite (< y 0) xu 0)))) (* " + w + " " + w + " (ite (and (< x 0) (< y 0)) 1 0)))))");
+      words.add("(assert (<= (abs xy) " + quarter + "))");
+      words.add("(assert (and " + signed.formatted("hi") + " (= hi (+ hiu (- (ite (< x 0) yu 0))"
+          + " (- (ite (< y 0) xu 0)) (* k " + w + ")))))");
+      words.add("(assert (not (= (+ (* hi " + w + ") lo) xy)))");
+      check(out, in + "the corrected high word, wrapped, and the low word are the signed "
+          + "product", "unsat", words);
+    }
   }
 
   /**
@@ -4528,6 +5186,591 @@ final class VarkaProofFiles {
       check(out, "k = " + k + ": a long within 10^" + (38 - k) + " - 1 times 10^" + k + " is its "
           + "rescale by the constant's two words, exact", "unsat", body);
     }
+  }
+
+  /**
+   * {@code decimal128.smt2}'s check layer (VARKA-360c1): a sum Spark caps at 38 digits with its
+   * scale kept, over operands within {@code 10^38 - 1}, is checked on its words wrapped into
+   * {@code [-2^127, 2^127)}: the wrapped value is within {@code 10^38 - 1} exactly where the exact
+   * one is, for the sum and the difference (`VARKA-360.md` 0 item 5), and the check over the
+   * words as Java longs, {@code compare(GT)} against the bound's pair or {@code compare(LT)}
+   * against its negation, holds exactly where the value is outside {@code [-(10^38 - 1),
+   * 10^38 - 1]}; with {@code GE} for {@code GT} it fires on the bound itself.
+   */
+  private static void decimal128Check(StringBuilder out, String two64) {
+    BigInteger c = BigInteger.TEN.pow(DecimalWords.MAX_PRECISION).subtract(BigInteger.ONE);
+    String two127 = BigInteger.ONE.shiftLeft(127).toString();
+    String two128 = BigInteger.ONE.shiftLeft(128).toString();
+    out.append("""
+
+        ; The check layer (VARKA-360c1): w is a + b or a - b reduced into [-2^127, 2^127), the
+        ; value the wrapped words hold, and C = 10^38 - 1.
+        (define-fun k.wrap ((v Int)) Int (- (mod (+ v %1$s) %2$s) %1$s))
+        """.formatted(two127, two128));
+    for (String[] f : new String[][] {{"a + b", "(+ a b)"}, {"a - b", "(- a b)"}}) {
+      check(out, f[0] + " over operands within 10^38 - 1: the wrapped value is within 10^38 - 1 "
+          + "exactly where the exact one is", "unsat", List.of("(declare-const a Int)",
+              "(declare-const b Int)", "(assert (and (<= (abs a) " + lit(c) + ") (<= (abs b) "
+                  + lit(c) + ")))",
+              "(assert (not (= (<= (abs (k.wrap " + f[1] + ")) " + lit(c) + ") (<= (abs " + f[1]
+                  + ") " + lit(c) + "))))"));
+    }
+    DecimalWords top = DecimalWords.of(c);
+    DecimalWords bottom = top.negate();
+    String flip = "(< (c.flip %s) (c.flip %s))";
+    String gt = "(or (> xh " + lit(top.hi()) + ") (and (= xh " + lit(top.hi()) + ") "
+        + flip.formatted(lit(top.lo()), "xl") + "))";
+    String ge = "(or (> xh " + lit(top.hi()) + ") (and (= xh " + lit(top.hi()) + ") "
+        + "(<= (c.flip " + lit(top.lo()) + ") (c.flip xl))))";
+    String lt = "(or (< xh " + lit(bottom.hi()) + ") (and (= xh " + lit(bottom.hi()) + ") "
+        + flip.formatted("xl", lit(bottom.lo())) + "))";
+    List<String> words = List.of("(declare-const xh Int)", "(declare-const xl Int)",
+        "(assert (and (jlong.in xh) (jlong.in xl)))");
+    String outside = "(> (abs (w.val xh (c.lo xl))) " + lit(c) + ")";
+    var exact = new ArrayList<>(words);
+    exact.add("(assert (not (= (or " + gt + " " + lt + ") " + outside + ")))");
+    check(out, "the check over the words as Java longs fires exactly outside +-(10^38 - 1)",
+        "unsat", exact);
+    var planted = new ArrayList<>(words);
+    planted.add("(assert (not (= (or " + ge + " " + lt + ") " + outside + ")))");
+    check(out, "and with GE for GT it fires on 10^38 - 1 itself", "sat", planted);
+  }
+
+  /**
+   * {@code decimal128.smt2}'s guard layer (VARKA-360's part 360c2): a rescale by {@code 10^k}
+   * into 38 digits is behind the guard {@code |x| <= 10^(38 - k) - 1}, which holds exactly where
+   * {@code |x * 10^k| <= 10^38 - 1}, for every {@code k} from 1 to 38; and the planted order, the
+   * rescale first and the check on the wrapped product, admits the witness at {@code k = 1} whose
+   * exact product leaves 38 digits.
+   */
+  private static void decimal128Guard(StringBuilder out) {
+    BigInteger c = BigInteger.TEN.pow(DecimalWords.MAX_PRECISION).subtract(BigInteger.ONE);
+    out.append("""
+
+        ; The guard layer (VARKA-360c2): the operand's bound 10^(38 - k) - 1 is exact for a
+        ; rescale by 10^k into 38 digits, and the planted order - the rescale first, the check on
+        ; the wrapped product - passes a witness the guard rejects.
+        """);
+    for (int k = 1; k <= 38; k++) {
+      BigInteger bound = BigInteger.TEN.pow(38 - k).subtract(BigInteger.ONE);
+      check(out, "k = " + k + ": |x| <= 10^" + (38 - k) + " - 1 exactly where |x * 10^" + k
+          + "| <= 10^38 - 1", "unsat", List.of("(declare-const x Int)",
+              "(assert (not (= (<= (abs x) " + lit(bound) + ") (<= (abs (* x "
+                  + lit(BigInteger.TEN.pow(k)) + ")) " + lit(c) + "))))"));
+    }
+    BigInteger witness = new BigInteger("94967449697919733291807668211216319782");
+    check(out, "the planted order passes the witness: its product wrapped by 10 is inside 10^38 "
+        + "- 1 though the guard rejects it", "sat",
+        List.of("(assert (> (abs " + lit(witness) + ") "
+                + lit(BigInteger.TEN.pow(37).subtract(BigInteger.ONE)) + "))",
+            "(assert (<= (abs (k.wrap (* " + lit(witness) + " 10))) " + lit(c) + "))"));
+  }
+
+  /**
+   * {@code decimal128.smt2}'s form C layers (VARKA-362b3): the 256-bit product of two 128-bit
+   * values, {@code VarkaDecimalLowering.columnSum}'s {@code PairMul} with {@code words = 4} and
+   * sign {@code TWOS}, and the guard of 'VARKA-362.md' 11.4.4. The direct statement over the
+   * sixteen products, the folds and the carries does not decide under either pinned solver, so
+   * the layers are separate lemmas the human proof composes: the ring sums the products to
+   * {@code Xu * Yu}; the carry turns the columns and one pass into the words; the fold algebra
+   * turns {@code Xu * Yu} into {@code X * Y}; the congruence lemma turns the words into the
+   * product; and the check reads the words alone. These layers prove the four-limb pair network
+   * ({@code rightLong = false}); the long-right arm the checked product also builds is not
+   * covered here. Every product whose halves a carry reads is a named low and high half, so a
+   * layer never writes a product through {@code mod} or {@code div}.
+   */
+  private static void decimal128FormC(StringBuilder out) {
+    out.append("""
+
+        ; Form C's layers (VARKA-362b3): PairMul with words = 4, the 256-bit product of two
+        ; 128-bit values, and the guard of VARKA-362.md 11.4.4. x0..x3 and y0..y3 are the
+        ; operands' 32-bit limbs, least significant first; Xu and Yu their unsigned values, sx
+        ; and sy their sign words, X and Y their signed values. The direct claim does not decide
+        ; under either solver, so the layers are separate lemmas: the carry and folds are linear
+        ; in the products' named halves, the ring is one polynomial identity, and no product is
+        ; written through mod or div.
+        """);
+    decimal128FormCRing(out);
+    decimal128FormCCarry(out);
+    decimal128FormCFolds(out);
+    decimal128FormCComposition(out);
+    decimal128FormCCheck(out);
+    decimal128FormCPlant(out);
+    decimal128FormCGrounds(out);
+  }
+
+  /** Form C's unsigned 128-bit value from a prefix and its four 32-bit limbs: {@code Xu}, {@code
+   *  Yu}. */
+  private static String formCValue(String prefix, String limb) {
+    return "(+ " + prefix + "0 (* " + limb + " " + prefix + "1) (* " + lit(LIMB_BASE.pow(2)) + " "
+        + prefix + "2) (* " + lit(LIMB_BASE.pow(3)) + " " + prefix + "3))";
+  }
+
+  /** Form C's eight limbs, each in {@code [0, 2^32)}. */
+  private static List<String> formCLimbDecls() {
+    var body = new ArrayList<String>();
+    String limb = lit(LIMB_BASE);
+    for (String v : List.of("x0", "x1", "x2", "x3", "y0", "y1", "y2", "y3")) {
+      body.add("(declare-const " + v + " Int)");
+      body.add("(assert (and (<= 0 " + v + ") (< " + v + " " + limb + ")))");
+    }
+    return body;
+  }
+
+  /** An SMT-LIB sum of the terms; a single term stays bare. */
+  private static String formCSum(List<String> terms) {
+    if (terms.size() == 1) {
+      return terms.get(0);
+    }
+    return "(+ " + String.join(" ", terms) + ")";
+  }
+
+  /** The four 32-bit limbs of a 128-bit value, least significant first. */
+  private static BigInteger[] formCLimbsOf(BigInteger value) {
+    var limbs = new BigInteger[4];
+    BigInteger rest = value;
+    for (int i = 0; i < 4; i++) {
+      limbs[i] = rest.and(LIMB_MASK);
+      rest = rest.shiftRight(32);
+    }
+    return limbs;
+  }
+
+  /** The words of a form C column network at concrete limbs, and the carry out of the top
+   *  column; {@code planted} sums column 1's two products in one 64-bit word before its halves. */
+  private static FormCWords formCWords(BigInteger[] x, BigInteger[] y, boolean planted) {
+    var cols = new BigInteger[8];
+    for (int k = 0; k < 8; k++) {
+      cols[k] = BigInteger.ZERO;
+    }
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        if (planted && i + j == 1) {
+          continue;
+        }
+        BigInteger p = x[i].multiply(y[j]);
+        cols[i + j] = cols[i + j].add(p.and(LIMB_MASK));
+        cols[i + j + 1] = cols[i + j + 1].add(p.shiftRight(32));
+      }
+    }
+    if (planted) {
+      BigInteger wrapped = x[0].multiply(y[1]).add(x[1].multiply(y[0])).and(WORD_MASK);
+      cols[1] = cols[1].add(wrapped.and(LIMB_MASK));
+      cols[2] = cols[2].add(wrapped.shiftRight(32));
+    }
+    boolean xNegative = x[3].compareTo(LIMB_HALF) >= 0;
+    boolean yNegative = y[3].compareTo(LIMB_HALF) >= 0;
+    BigInteger xLo = x[0].add(LIMB_BASE.multiply(x[1]));
+    BigInteger xHi = x[2].add(LIMB_BASE.multiply(x[3]));
+    BigInteger yLo = y[0].add(LIMB_BASE.multiply(y[1]));
+    BigInteger yHi = y[2].add(LIMB_BASE.multiply(y[3]));
+    BigInteger nxl = yNegative ? WORD_MASK.subtract(xLo) : BigInteger.ZERO;
+    BigInteger nxh = yNegative ? WORD_MASK.subtract(xHi) : BigInteger.ZERO;
+    BigInteger nyl = xNegative ? WORD_MASK.subtract(yLo) : BigInteger.ZERO;
+    BigInteger nyh = xNegative ? WORD_MASK.subtract(yHi) : BigInteger.ZERO;
+    cols[4] = cols[4].add(nyl.and(LIMB_MASK)).add(nxl.and(LIMB_MASK))
+        .add(xNegative ? BigInteger.ONE : BigInteger.ZERO)
+        .add(yNegative ? BigInteger.ONE : BigInteger.ZERO);
+    cols[5] = cols[5].add(nyl.shiftRight(32)).add(nxl.shiftRight(32));
+    cols[6] = cols[6].add(nyh.and(LIMB_MASK)).add(nxh.and(LIMB_MASK));
+    cols[7] = cols[7].add(nyh.shiftRight(32)).add(nxh.shiftRight(32));
+    for (int k = 1; k < 8; k++) {
+      cols[k] = cols[k].add(cols[k - 1].shiftRight(32));
+    }
+    BigInteger value = BigInteger.ZERO;
+    for (int k = 0; k < 8; k++) {
+      value = value.add(cols[k].and(LIMB_MASK).multiply(LIMB_BASE.pow(k)));
+    }
+    return new FormCWords(value, cols[7].shiftRight(32));
+  }
+
+  /** A form C network's words' value and the carry out of its top column. */
+  private record FormCWords(BigInteger value, BigInteger carry) {
+  }
+
+  /** A boundary ground of the check layer: a word value and whether the check passes there. */
+  private record FormCGround(String label, BigInteger value, boolean passes) {
+  }
+
+  /** A concrete product the whole column network is checked at. */
+  private record FormCProduct(String label, BigInteger x, BigInteger y) {
+  }
+
+  /**
+   * Form C's ring layer: the sixteen limb products' weighted sum is {@code Xu * Yu}, stated whole
+   * and row by row. A polynomial identity, not a carry network: no product is split here.
+   */
+  private static void decimal128FormCRing(StringBuilder out) {
+    String limb = lit(LIMB_BASE);
+    String xu = formCValue("x", limb);
+    String yu = formCValue("y", limb);
+    var whole = formCLimbDecls();
+    var terms = new ArrayList<String>();
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        terms.add("(* " + lit(LIMB_BASE.pow(i + j)) + " x" + i + " y" + j + ")");
+      }
+    }
+    whole.add("(assert (not (= (* " + xu + " " + yu + ") " + formCSum(terms) + ")))");
+    check(out, "form C ring: the sixteen products' weighted sum is Xu * Yu", "unsat", whole);
+    for (int i = 0; i < 4; i++) {
+      var row = formCLimbDecls();
+      var rowTerms = new ArrayList<String>();
+      for (int j = 0; j < 4; j++) {
+        rowTerms.add("(* " + lit(LIMB_BASE.pow(j)) + " x" + i + " y" + j + ")");
+      }
+      row.add("(assert (not (= (* x" + i + " " + yu + ") " + formCSum(rowTerms) + ")))");
+      check(out, "form C ring row " + i + ": x" + i + " * Yu is its four products", "unsat", row);
+    }
+  }
+
+  /**
+   * Form C's carry layer: each product free in {@code [0, (2^32 - 1)^2]}, split into named low
+   * and high halves; the columns and one carry pass give the words, no column passing
+   * {@code Long.MAX_VALUE}, and the kept limbs plus the top carry are the products' weighted sum.
+   * The ground runs every cell at {@code (2^32 - 1)^2}.
+   */
+  private static void decimal128FormCCarry(StringBuilder out) {
+    String limb = lit(LIMB_BASE);
+    var body = new ArrayList<String>();
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        String p = "p" + i + j;
+        String l = "l" + i + j;
+        String h = "h" + i + j;
+        body.add("(declare-const " + p + " Int)");
+        body.add("(assert (and (<= 0 " + p + ") (< " + p + " "
+            + lit(LIMB_PRODUCT.add(BigInteger.ONE)) + ")))");
+        body.add("(declare-const " + l + " Int) (declare-const " + h + " Int)");
+        body.add("(assert (= " + p + " (+ " + l + " (* " + limb + " " + h + "))))");
+        body.add("(assert (and (<= 0 " + l + ") (< " + l + " " + limb + ")))");
+        body.add("(assert (<= 0 " + h + "))");
+      }
+    }
+    for (int k = 0; k < 8; k++) {
+      body.add("(declare-const r" + k + " Int) (declare-const q" + k + " Int)");
+    }
+    for (int k = 0; k < 8; k++) {
+      var terms = new ArrayList<String>();
+      for (int i = 0; i < 4; i++) {
+        for (int j = 0; j < 4; j++) {
+          if (i + j == k) {
+            terms.add("l" + i + j);
+          }
+          if (i + j + 1 == k) {
+            terms.add("h" + i + j);
+          }
+        }
+      }
+      String col = formCSum(terms);
+      String carried = k == 0 ? col : "(+ " + col + " q" + (k - 1) + ")";
+      body.add("(assert (<= " + carried + " " + lit(LONG_MAX) + "))");
+      body.add("(assert (= " + carried + " (+ r" + k + " (* " + limb + " q" + k + "))))");
+      body.add("(assert (and (<= 0 r" + k + ") (< r" + k + " " + limb + ")))");
+    }
+    var digits = new ArrayList<String>();
+    for (int k = 0; k < 8; k++) {
+      digits.add("(* " + lit(LIMB_BASE.pow(k)) + " r" + k + ")");
+    }
+    var product = new ArrayList<String>();
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        product.add("(* " + lit(LIMB_BASE.pow(i + j)) + " p" + i + j + ")");
+      }
+    }
+    body.add("(assert (not (= (+ " + formCSum(digits) + " (* " + lit(LIMB_BASE.pow(8)) + " q7)) "
+        + formCSum(product) + ")))");
+    check(out, "form C carry: free products, one carry pass, no column wraps, words are the sum",
+        "unsat", body);
+    BigInteger square = LIMB_PRODUCT;
+    var cols = new BigInteger[8];
+    for (int k = 0; k < 8; k++) {
+      cols[k] = BigInteger.ZERO;
+    }
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        cols[i + j] = cols[i + j].add(square.and(LIMB_MASK));
+        cols[i + j + 1] = cols[i + j + 1].add(square.shiftRight(32));
+      }
+    }
+    BigInteger carry = BigInteger.ZERO;
+    BigInteger digitsValue = BigInteger.ZERO;
+    for (int k = 0; k < 8; k++) {
+      BigInteger column = cols[k].add(carry);
+      digitsValue = digitsValue.add(column.and(LIMB_MASK).multiply(LIMB_BASE.pow(k)));
+      carry = column.shiftRight(32);
+    }
+    BigInteger total = BigInteger.ZERO;
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        total = total.add(square.multiply(LIMB_BASE.pow(i + j)));
+      }
+    }
+    check(out, "form C carry ground: every product (2^32 - 1)^2 still carries to the sum", "unsat",
+        List.of("(assert (not (= (+ " + lit(digitsValue) + " (* " + lit(LIMB_BASE.pow(8)) + " "
+            + lit(carry) + ")) " + lit(total) + ")))"));
+  }
+
+  /**
+   * Form C's TWOS folds: the complements' halves are named, so the words' value plus the last
+   * carry is the free products' weighted sum plus the fold value (the embed); the fold value is
+   * {@code -2^128 (sxf Yu + syf Xu)} modulo {@code 2^256} (the algebra); and that identity turns
+   * {@code Xu * Yu} into {@code X * Y} modulo {@code 2^256}.
+   */
+  private static void decimal128FormCFolds(StringBuilder out) {
+    String limb = lit(LIMB_BASE);
+    String w128 = lit(LIMB_BASE.pow(4));
+    String w160 = lit(LIMB_BASE.pow(5));
+    String w192 = lit(LIMB_BASE.pow(6));
+    String w224 = lit(LIMB_BASE.pow(7));
+    String w256 = lit(LIMB_BASE.pow(8));
+    String xLo = "(+ x0 (* " + limb + " x1))";
+    String xHi = "(+ x2 (* " + limb + " x3))";
+    String yLo = "(+ y0 (* " + limb + " y1))";
+    String yHi = "(+ y2 (* " + limb + " y3))";
+    String sx = "(ite (>= x3 " + lit(LIMB_HALF) + ") (- 1) 0)";
+    String sy = "(ite (>= y3 " + lit(LIMB_HALF) + ") (- 1) 0)";
+    String sxf = "(ite (>= x3 " + lit(LIMB_HALF) + ") 1 0)";
+    String syf = "(ite (>= y3 " + lit(LIMB_HALF) + ") 1 0)";
+    String xu = formCValue("x", limb);
+    String yu = formCValue("y", limb);
+    var body = formCLimbDecls();
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        String p = "p" + i + j;
+        String l = "l" + i + j;
+        String h = "h" + i + j;
+        body.add("(declare-const " + p + " Int)");
+        body.add("(assert (and (<= 0 " + p + ") (< " + p + " "
+            + lit(LIMB_PRODUCT.add(BigInteger.ONE)) + ")))");
+        body.add("(declare-const " + l + " Int) (declare-const " + h + " Int)");
+        body.add("(assert (= " + p + " (+ " + l + " (* " + limb + " " + h + "))))");
+        body.add("(assert (and (<= 0 " + l + ") (< " + l + " " + limb + ")))");
+        body.add("(assert (and (<= 0 " + h + ") (< " + h + " " + limb + ")))");
+      }
+    }
+    String[][] complements = {{"nxl", xLo, sy}, {"nxh", xHi, sy}, {"nyl", yLo, sx},
+        {"nyh", yHi, sx}};
+    for (String[] c : complements) {
+      body.add("(declare-const " + c[0] + " Int) (declare-const " + c[0] + "Lo Int) "
+          + "(declare-const " + c[0] + "Hi Int)");
+      body.add("(assert (= " + c[0] + " (+ " + c[0] + "Lo (* " + limb + " " + c[0] + "Hi))))");
+      body.add("(assert (and (<= 0 " + c[0] + "Lo) (< " + c[0] + "Lo " + limb + ") (<= 0 " + c[0]
+          + "Hi) (< " + c[0] + "Hi " + limb + ")))");
+      body.add("(assert (= " + c[0] + " (ite (= " + c[2] + " (- 1)) (- " + lit(WORD_MASK) + " "
+          + c[1] + ") 0)))");
+    }
+    var cols = new ArrayList<List<String>>();
+    for (int k = 0; k < 8; k++) {
+      cols.add(new ArrayList<String>());
+    }
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        cols.get(i + j).add("l" + i + j);
+        cols.get(i + j + 1).add("h" + i + j);
+      }
+    }
+    cols.get(4).addAll(List.of("nylLo", "nxlLo", sxf, syf));
+    cols.get(5).addAll(List.of("nylHi", "nxlHi"));
+    cols.get(6).addAll(List.of("nyhLo", "nxhLo"));
+    cols.get(7).addAll(List.of("nyhHi", "nxhHi"));
+    for (int k = 0; k < 8; k++) {
+      String col = formCSum(cols.get(k));
+      String carried = k == 0 ? col : "(+ " + col + " q" + (k - 1) + ")";
+      body.add("(declare-const r" + k + " Int) (declare-const q" + k + " Int)");
+      body.add("(assert (= " + carried + " (+ r" + k + " (* " + limb + " q" + k + "))))");
+      body.add("(assert (and (<= 0 r" + k + ") (< r" + k + " " + limb + ")))");
+      body.add("(assert (< " + carried + " " + lit(LONG_MAX) + "))");
+    }
+    var vTerms = new ArrayList<String>();
+    for (int k = 0; k < 8; k++) {
+      vTerms.add("(* " + lit(LIMB_BASE.pow(k)) + " r" + k + ")");
+    }
+    String v = formCSum(vTerms);
+    String foldValue = "(+ (* " + w128 + " (+ nylLo nxlLo " + sxf + " " + syf + ")) (* " + w160
+        + " (+ nylHi nxlHi)) (* " + w192 + " (+ nyhLo nxhLo)) (* " + w224
+        + " (+ nyhHi nxhHi)))";
+    var total = new ArrayList<String>();
+    for (int i = 0; i < 4; i++) {
+      for (int j = 0; j < 4; j++) {
+        total.add("(* " + lit(LIMB_BASE.pow(i + j)) + " p" + i + j + ")");
+      }
+    }
+    total.add(foldValue);
+    body.add("(assert (not (= " + formCSum(total) + " (+ " + v + " (* " + w256 + " q7)))))");
+    check(out, "form C fold embed: free products and the folds give the words modulo 2^256",
+        "unsat", body);
+    var algebra = formCLimbDecls();
+    algebra.add("(assert (not (= (mod (+ " + formCFoldValue(limb, w128, w160, w192, w224) + " (* "
+        + w128 + " (+ (* " + sxf + " " + yu + ") (* " + syf + " " + xu + ")))) " + w256
+        + ") 0)))");
+    check(out, "form C fold algebra: the folds subtract 2^128 (sxf Yu + syf Xu) modulo 2^256",
+        "unsat", algebra);
+    var identity = formCLimbDecls();
+    identity.add("(assert (not (= (mod (- (* (- " + xu + " (* " + w128 + " " + sxf + ")) (- " + yu
+        + " (* " + w128 + " " + syf + "))) (- (* " + xu + " " + yu + ") (* " + w128 + " (+ (* "
+        + sxf + " " + yu + ") (* " + syf + " " + xu + "))))) " + w256 + ") 0)))");
+    check(out, "form C fold identity: X * Y is Xu * Yu - 2^128 (sxf Yu + syf Xu) mod 2^256",
+        "unsat", identity);
+  }
+
+  /** The fold value as an exact integer: each complemented 64-bit limb split by {@code mod} and
+   *  {@code div} of the complement, which is linear in the limbs, never a product. */
+  private static String formCFoldValue(String limb, String w128, String w160, String w192,
+      String w224) {
+    String xLo = "(+ x0 (* " + limb + " x1))";
+    String xHi = "(+ x2 (* " + limb + " x3))";
+    String yLo = "(+ y0 (* " + limb + " y1))";
+    String yHi = "(+ y2 (* " + limb + " y3))";
+    String sx = "(ite (>= x3 " + lit(LIMB_HALF) + ") (- 1) 0)";
+    String sy = "(ite (>= y3 " + lit(LIMB_HALF) + ") (- 1) 0)";
+    String sxf = "(ite (>= x3 " + lit(LIMB_HALF) + ") 1 0)";
+    String syf = "(ite (>= y3 " + lit(LIMB_HALF) + ") 1 0)";
+    String nxl = "(ite (= " + sy + " (- 1)) (- " + lit(WORD_MASK) + " " + xLo + ") 0)";
+    String nxh = "(ite (= " + sy + " (- 1)) (- " + lit(WORD_MASK) + " " + xHi + ") 0)";
+    String nyl = "(ite (= " + sx + " (- 1)) (- " + lit(WORD_MASK) + " " + yLo + ") 0)";
+    String nyh = "(ite (= " + sx + " (- 1)) (- " + lit(WORD_MASK) + " " + yHi + ") 0)";
+    String lo = "(mod %s " + limb + ")";
+    String hi = "(div %s " + limb + ")";
+    return "(+ (* " + w128 + " (+ " + lo.formatted(nyl) + " " + lo.formatted(nxl) + " " + sxf
+        + " " + syf + ")) (* " + w160 + " (+ " + hi.formatted(nyl) + " " + hi.formatted(nxl)
+        + ")) (* " + w192 + " (+ " + lo.formatted(nyh) + " " + lo.formatted(nxh) + ")) (* "
+        + w224 + " (+ " + hi.formatted(nyh) + " " + hi.formatted(nxh) + ")))";
+  }
+
+  /**
+   * Form C's composition lemmas: a 256-bit word value in {@code [-2^255, 2^255)} congruent to a
+   * {@code P} with {@code |P| < 2^255} is {@code P}; and two operands within {@code 2^127} give a
+   * product within {@code 2^254}, hence below {@code 2^255}.
+   */
+  private static void decimal128FormCComposition(StringBuilder out) {
+    String two255 = lit(BigInteger.ONE.shiftLeft(255));
+    String two254 = lit(BigInteger.ONE.shiftLeft(254));
+    String two127 = lit(BigInteger.ONE.shiftLeft(127));
+    check(out, "form C compose: a 256-bit word value congruent to P with |P| < 2^255 is P",
+        "unsat", List.of("(declare-const V Int)",
+            "(assert (and (<= (- " + two255 + ") V) (< V " + two255 + ")))",
+            "(declare-const P Int)", "(declare-const m Int)",
+            "(assert (< (abs P) " + two255 + "))",
+            "(assert (= V (+ P (* " + lit(LIMB_BASE.pow(8)) + " m))))",
+            "(assert (not (= m 0)))"));
+    check(out, "form C compose: 128-bit operands' product is below 2^254, hence below 2^255",
+        "unsat", List.of("(declare-const X Int)", "(declare-const Y Int)",
+            "(assert (<= (abs X) " + two127 + "))",
+            "(assert (<= (abs Y) " + two127 + "))",
+            "(assert (not (<= (abs (* X Y)) " + two254 + ")))"));
+  }
+
+  /**
+   * The check layer of 'VARKA-362.md' 11.4.4: the words {@code w0, w1} read unsigned and
+   * {@code w2, w3} signed, the sign word {@code s}, the upper words a sign extension, the low
+   * 128-bit value {@code vlo} outside its bound, and the 256-bit value {@code V}; from the words
+   * alone, {@code upper and not outside} holds exactly where {@code |V| <= 10^38 - 1}. The eight
+   * grounds are the bound and one past it at each end, and the four 128-bit corner values.
+   */
+  private static void decimal128FormCCheck(StringBuilder out) {
+    BigInteger b = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    String two63 = lit(BigInteger.ONE.shiftLeft(63));
+    String two64 = lit(WORD);
+    String two128 = lit(LIMB_BASE.pow(4));
+    String two192 = lit(LIMB_BASE.pow(6));
+    String two256 = lit(LIMB_BASE.pow(8));
+    String s = "(ite (>= w1 " + two63 + ") (- 1) 0)";
+    String upper = "(or (and (= " + s + " 0) (= w2 0) (= w3 0)) (and (= " + s
+        + " (- 1)) (= w2 (- 1)) (= w3 (- 1))))";
+    String w1s = "(ite (>= w1 " + two63 + ") (- w1 " + two64 + ") w1)";
+    String vlo = "(+ w0 (* " + two64 + " " + w1s + "))";
+    String outside = "(or (> " + vlo + " " + lit(b) + ") (< " + vlo + " (- " + lit(b) + ")))";
+    String w2u = "(ite (< w2 0) (+ w2 " + two64 + ") w2)";
+    String w3u = "(ite (< w3 0) (+ w3 " + two64 + ") w3)";
+    String v = "(- (+ w0 (* " + two64 + " w1) (* " + two128 + " " + w2u + ") (* " + two192 + " "
+        + w3u + ")) (* " + two256 + " (ite (< w3 0) 1 0)))";
+    String pass = "(and " + upper + " (not " + outside + "))";
+    var header = List.of(
+        "(declare-const w0 Int)", "(assert (and (<= 0 w0) (< w0 " + two64 + ")))",
+        "(declare-const w1 Int)", "(assert (and (<= 0 w1) (< w1 " + two64 + ")))",
+        "(declare-const w2 Int)",
+        "(assert (and (<= (- " + two63 + ") w2) (< w2 " + two63 + ")))",
+        "(declare-const w3 Int)",
+        "(assert (and (<= (- " + two63 + ") w3) (< w3 " + two63 + ")))");
+    var main = new ArrayList<>(header);
+    main.add("(assert (not (= " + pass + " (<= (abs " + v + ") " + lit(b) + "))))");
+    check(out, "form C check: upper | outside is 0 exactly where |V| <= 10^38 - 1", "unsat", main);
+    BigInteger two127 = BigInteger.ONE.shiftLeft(127);
+    var grounds = List.of(
+        new FormCGround("B itself", b, true),
+        new FormCGround("B + 1", b.add(BigInteger.ONE), false),
+        new FormCGround("-B", b.negate(), true),
+        new FormCGround("-B - 1", b.negate().subtract(BigInteger.ONE), false),
+        new FormCGround("2^127", two127, false),
+        new FormCGround("-2^127", two127.negate(), false),
+        new FormCGround("2^127 - 1", two127.subtract(BigInteger.ONE), false),
+        new FormCGround("-2^127 - 1", two127.negate().subtract(BigInteger.ONE), false));
+    for (FormCGround g : grounds) {
+      var body = new ArrayList<>(header);
+      body.add("(assert (= " + v + " " + lit(g.value()) + "))");
+      body.add("(assert (not (= " + pass + " " + g.passes() + ")))");
+      check(out, "form C check ground at " + g.label() + ": the check "
+          + (g.passes() ? "passes" : "fires"), "unsat", body);
+    }
+  }
+
+  /**
+   * The plant, {@code PlantedFault.COLUMN_ONE_ONE_WORD}, at the plan's witness
+   * {@code (2^64 - 1)(2^34 - 1)}: the two column-1 products summed in one wrapping long lose the
+   * carry, so the planted words are not the product ({@code sat}); the unplanted network at the
+   * same operands is the product (the control, {@code unsat}). Both are concrete, so the claim is
+   * a constant comparison and needs no {@code mod} or {@code div}.
+   */
+  private static void decimal128FormCPlant(StringBuilder out) {
+    BigInteger[] x = {LIMB_MASK, LIMB_MASK, BigInteger.ZERO, BigInteger.ZERO};
+    BigInteger[] y = {LIMB_MASK, BigInteger.valueOf(3), BigInteger.ZERO, BigInteger.ZERO};
+    BigInteger xv = x[0].add(LIMB_BASE.multiply(x[1]));
+    BigInteger yv = y[0].add(LIMB_BASE.multiply(y[1]));
+    BigInteger product = xv.multiply(yv).mod(LIMB_BASE.pow(8));
+    FormCWords planted = formCWords(x, y, true);
+    FormCWords control = formCWords(x, y, false);
+    check(out, "form C plant COLUMN_ONE_ONE_WORD at (2^64 - 1)(2^34 - 1): the words are wrong",
+        "sat", List.of("(assert (not (= " + lit(planted.value()) + " " + lit(product) + ")))"));
+    check(out, "form C control: the unplanted network at the same operands is the product",
+        "unsat", List.of("(assert (not (= " + lit(control.value()) + " " + lit(product) + ")))"));
+  }
+
+  /**
+   * The product grounds: the whole column network at the bound's edges, concretely, asserting the
+   * words' value is the product and the top carry is zero; and the ring at every limb
+   * {@code 2^32 - 1}. The constants are computed by the generator, so a ground catches the
+   * generator's model disagreeing with itself; the network's form is stated symbolically by the
+   * layers above. The two sign orders at the negative bound swap which operand is negative, and
+   * because the network is symmetric their word value and product are the same constant.
+   */
+  private static void decimal128FormCGrounds(StringBuilder out) {
+    BigInteger b = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    BigInteger nineteen = BigInteger.TEN.pow(19).subtract(BigInteger.ONE);
+    var cases = List.of(
+        new FormCProduct("1 * B", BigInteger.ONE, b),
+        new FormCProduct("1 * (B + 1)", BigInteger.ONE, b.add(BigInteger.ONE)),
+        new FormCProduct("-1 * (B + 1)", BigInteger.ONE.negate(), b.add(BigInteger.ONE)),
+        new FormCProduct("1 * (-B - 1)", BigInteger.ONE, b.add(BigInteger.ONE).negate()),
+        new FormCProduct("(10^19 - 1)^2", nineteen, nineteen));
+    for (FormCProduct c : cases) {
+      FormCWords words = formCWords(formCLimbsOf(c.x().mod(LIMB_BASE.pow(4))),
+          formCLimbsOf(c.y().mod(LIMB_BASE.pow(4))), false);
+      BigInteger product = c.x().multiply(c.y()).mod(LIMB_BASE.pow(8));
+      check(out, "form C product ground at " + c.label() + ": the words are the product", "unsat",
+          List.of("(assert (not (and (= " + lit(words.value()) + " " + lit(product) + ") (= "
+              + lit(words.carry()) + " 0))))"));
+    }
+    BigInteger max = BigInteger.ZERO;
+    BigInteger total = BigInteger.ZERO;
+    for (int i = 0; i < 4; i++) {
+      max = max.add(LIMB_MASK.multiply(LIMB_BASE.pow(i)));
+      for (int j = 0; j < 4; j++) {
+        total = total.add(LIMB_PRODUCT.multiply(LIMB_BASE.pow(i + j)));
+      }
+    }
+    check(out, "form C ring ground: all limbs 2^32 - 1, the products sum to Xu * Yu", "unsat",
+        List.of("(assert (not (= " + lit(total) + " " + lit(max.multiply(max)) + ")))"));
   }
 
   /**
@@ -4697,7 +5940,13 @@ final class VarkaProofFiles {
    * which compose with the claim into the whole division. As one check the nested divisions are
    * beyond cvc5 at 256 bits, where each step alone is instant, so the suite holds the composition
    * to {@code BigDecimal}; per digit count and {@code k}, the
-   * precision-loss lemma of 2.4; and per quotient digit count and {@code k}, the bounds of 0.7.
+   * precision-loss lemma of 2.4; per quotient digit count and {@code k}, the bounds of 0.7; per
+   * two-word table entry, the {@code HALF_UP} carry network of {@code N * c + 2^L} (2.3); per
+   * four-word table entry, the same network at the four-word cap; per two-word table entry, the
+   * {@code DOWN} network of {@code N * c}, which rows 351 and 364 call (11.4.2, 12); the concrete
+   * grounds of the four-word {@code HALF_UP} and two-word {@code DOWN} layers at {@code Nmax}; the
+   * planted column-1 sum (2.7) at the two- and four-word rungs; and the {@code 10^38} check of
+   * 11.4.5 and its boundary grounds.
    */
   static String decimalScale() {
     var out = new StringBuilder(LICENSE);
@@ -4719,6 +5968,13 @@ final class VarkaProofFiles {
         ; are out of cvc5's reach at 256 bits, and VarkaDecimalScaleSuite holds the composition
         ; to BigDecimal. The precision-loss lemma (2.4) and the bounds of the 10^38 check (0.7)
         ; follow. A refuted neighbour of each identity shows the statement is not vacuous.
+        ;
+        ; Per two-word table entry, the HALF_UP carry network of N * c + 2^L (2.3): no limb
+        ; column's sum reaches 2^63, the last carry is 0, and the kept limbs are the product's
+        ; digits. Per four-word table entry the same network at the lane's four-word cap, and per
+        ; two-word table entry the DOWN network of N * c that rows 351 and 364 call (11.4.2, 12).
+        ; Then the concrete grounds of both layers at Nmax, the 10^38 check of 11.4.5, and the
+        ; planted column-1 sum (2.7): refuted where it cannot fire and witnessed where it can.
         """);
     out.append(RENDERED);
     String n = "(declare-const n Int)";
@@ -4761,9 +6017,295 @@ final class VarkaProofFiles {
       check(out, "and N = " + first + ", the first failure, is not", "sat", List.of(n,
           "(assert (= n " + first + "))", "(assert " + claim + ")"));
     }
+    carryNetwork(out);
+    cutCheck(out);
     precisionLossLemma(out, big);
     checkBounds(out, n);
     return out.toString();
+  }
+
+  /** The limb width, {@code 2^32}, as an SMT-LIB literal. */
+  private static final String LIMB = "4294967296";
+
+  /** The lane's two-word and four-word dividend widths, in bits. */
+  private static final int TWO_WORD_BITS = 128;
+  private static final int FOUR_WORD_BITS = 256;
+
+  /**
+   * VARKA-363 2.3, 2.7 and 11.4.5: {@code VarkaDecimalLowering}'s network for {@code N * c + 2^L}
+   * (the {@code HALF_UP} layer) and {@code N * c} (the {@code DOWN} layer), transcribed from the
+   * lowering: the pre-shifted dividend's 32-bit limbs within {@code Nmax}, each nonzero constant
+   * limb's product split into a low and a high half by a named quotient, the halves and
+   * {@code 2^L} summed into their columns, and one carry pass, each column's sum split into its
+   * kept limb and its carry. The claim: no column's sum reaches {@code 2^63}, so no long wraps,
+   * the last carry is 0, and the kept limbs are the digits of the product, so the word the
+   * lowering reads from them is the quotient's.
+   *
+   * <p>The {@code HALF_UP} layer is rendered per entry of a two-word rung (363a2's callers) and
+   * then per entry of a four-word rung (11.4.5's cut product), the four-word cap being the
+   * lane's. The {@code DOWN} layer is rendered at the two-word rungs alone: rows 351 and 364
+   * call {@code ScaleDown(..., DOWN)} over two-word magnitudes (12), and no caller reaches a
+   * four-word {@code DOWN}, so that layer was measured and left out (363b3's record).
+   *
+   * <p>The planted column-1 sum of 2.7, two products in one wrapping word, then: it cannot
+   * change the limbs at the class C sum's entry, whose two low constant limbs sum below
+   * {@code 2^32}; it does at {@code k = 1} under {@code 2^128 - 1} at {@code N = 2^64 - 1}, the
+   * witness {@code VarkaScaleDownSuite} holds, and at the four-word {@code 2^160 - 1}, with the
+   * unplanted network at the same operands as its control.
+   */
+  private static void carryNetwork(StringBuilder out) {
+    out.append("""
+
+        ; The carry network of N * c + 2^L, as VarkaDecimalLowering lowers it, per entry of a
+        ; two-word rung and then a four-word rung: the limbs n_i of N, each product's halves, the
+        ; columns and one carry pass. No column wraps a long, and the kept limbs are N * c + 2^L.
+        ; The DOWN network of N * c follows at the two-word rungs, which rows 351 and 364 call.
+        ; Then the concrete grounds of the four-word HALF_UP and two-word DOWN layers at Nmax,
+        ; the planted column-1 sum (2.7) refuted where it cannot fire and witnessed where it can
+        ; with the unplanted network as its control, and the 10^38 check of 11.4.5.
+        """);
+    for (VarkaDecimalScale.Entry entry : VarkaDecimalScale.TABLE) {
+      if (entry.bound().bitLength() > 128) {
+        continue;
+      }
+      check(out, "k = " + entry.k() + ", bound " + entry.bound().bitLength() + " bits ("
+          + entry.bound() + "): the limb columns of N * c + 2^" + entry.shift() + " wrap no long "
+          + "and are its digits", "unsat",
+          carryBody(entry, TWO_WORD_BITS, false, false, null));
+    }
+    for (VarkaDecimalScale.Entry entry : VarkaDecimalScale.TABLE) {
+      if (entry.bound().bitLength() <= 128) {
+        continue;
+      }
+      check(out, "k = " + entry.k() + ", bound " + entry.bound().bitLength() + " bits ("
+          + entry.bound() + "): the limb columns of N * c + 2^" + entry.shift() + " at four "
+          + "words wrap no long and are its digits", "unsat",
+          carryBody(entry, FOUR_WORD_BITS, false, false, null));
+    }
+    for (VarkaDecimalScale.Entry entry : VarkaDecimalScale.TABLE) {
+      if (entry.bound().bitLength() > 128) {
+        continue;
+      }
+      check(out, "DOWN k = " + entry.k() + ", bound " + entry.bound().bitLength() + " bits ("
+          + entry.bound() + "): the limb columns of N * c wrap no long and are its digits",
+          "unsat", carryBody(entry, TWO_WORD_BITS, true, false, null));
+    }
+    for (int rung = 5; rung <= 9; rung++) {
+      carryGrounds(out, rung, FOUR_WORD_BITS, false);
+    }
+    for (int rung = 0; rung <= 4; rung++) {
+      carryGrounds(out, rung, TWO_WORD_BITS, true);
+    }
+    BigInteger sum = VarkaDecimalScale.BOUNDS.get(3);
+    check(out, "k = 1, bound " + sum + ": the planted column-1 sum never changes the limbs",
+        "unsat", carryBody(VarkaDecimalScale.of(1, sum), TWO_WORD_BITS, false, true, null));
+    // Pinned to the suite's witness: left free, the search for one takes z3 minutes.
+    BigInteger word = VarkaDecimalScale.BOUNDS.get(4);
+    BigInteger witness = BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
+    check(out, "k = 1, bound " + word + ": and there N = " + witness + " changes them", "sat",
+        carryBody(VarkaDecimalScale.of(1, word), TWO_WORD_BITS, false, true, witness));
+    BigInteger fourWord = VarkaDecimalScale.BOUNDS.get(5);
+    check(out, "k = 1, bound " + fourWord + ": at four words N = " + witness + " changes them",
+        "sat",
+        carryBody(VarkaDecimalScale.of(1, fourWord), FOUR_WORD_BITS, false, true, witness));
+    check(out, "k = 1, bound " + fourWord + ": and the unplanted network at N = " + witness
+        + " is the product", "unsat",
+        carryBody(VarkaDecimalScale.of(1, fourWord), FOUR_WORD_BITS, false, false, witness));
+  }
+
+  /**
+   * The two concrete grounds of a rung's carry layer, at {@code k = 1} and {@code 39}, with
+   * {@code N} at its pre-shifted bound: the columns and the carry a constant computation, so the
+   * check is unsat exactly when the network's kept limbs are the product.
+   */
+  private static void carryGrounds(StringBuilder out, int rung, int wordBits, boolean down) {
+    for (int k : new int[] {VarkaDecimalScale.MIN_K, VarkaDecimalScale.MAX_K}) {
+      carryGround(out, VarkaDecimalScale.of(k, VarkaDecimalScale.BOUNDS.get(rung)), wordBits,
+          down, rung);
+    }
+  }
+
+  /**
+   * The body of one carry-network check: the claim negated, or, {@code planted}, the limbs'
+   * failure to be the product with column 1's two products summed in one wrapping word, at
+   * {@code witness} where one is given. {@code wordBits} is the lane's dividend width (128 for
+   * the two-word callers, 256 for the four-word ones) and {@code down} selects the pre-shift
+   * {@code k} with no {@code 2^L}, the product being {@code N * c}.
+   */
+  private static List<String> carryBody(VarkaDecimalScale.Entry entry, int wordBits,
+      boolean down, boolean planted, BigInteger witness) {
+    var body = new ArrayList<String>();
+    int k = entry.k();
+    long[] c = entry.limbs();
+    int preShift = down ? k : k - 1;
+    BigInteger pre = entry.maxPreShifted();
+    if (down) {
+      pre = pre.shiftRight(1);
+    }
+    int limbs = Math.min(VarkaDecimalScale.limbsOf(pre).length,
+        (wordBits - preShift + 31) / 32);
+    int shift = entry.shift();
+    int columns = Math.max(limbs + c.length, shift / 32 + 1) + 1;
+    var n = new StringBuilder("(+ 0");
+    for (int i = 0; i < limbs; i++) {
+      body.add("(declare-const n" + i + " Int)");
+      body.add("(assert (and (<= 0 n" + i + ") (< n" + i + " " + LIMB + ")))");
+      n.append(" (* ").append(BigInteger.ONE.shiftLeft(32 * i)).append(" n").append(i).append(')');
+    }
+    n.append(')');
+    body.add("(assert (<= " + n + " " + pre + "))");
+    if (witness != null) {
+      body.add("(assert (= " + n + " " + witness + "))");
+    }
+    var terms = new ArrayList<List<String>>();
+    for (int t = 0; t < columns; t++) {
+      terms.add(new ArrayList<>());
+    }
+    for (int i = 0; i < limbs; i++) {
+      for (int j = 0; j < c.length; j++) {
+        if (c[j] == 0 || planted && i + j == 1) {
+          continue;
+        }
+        String p = "p" + i + "_" + j;
+        halves(body, p, "(* " + c[j] + " n" + i + ")");
+        terms.get(i + j).add(p + "l");
+        terms.get(i + j + 1).add(p + "h");
+      }
+    }
+    if (planted) {
+      // Two products in one long: their sum less 2^64 where it wraps, a named quotient.
+      String two = "(+ (* " + c[1] + " n0) (* " + c[0] + " n1))";
+      body.add("(declare-const w Int)");
+      body.add("(assert (or (= w 0) (= w 1)))");
+      String wrapped = "(- " + two + " (* " + BigInteger.ONE.shiftLeft(64) + " w))";
+      body.add("(assert (and (<= 0 " + wrapped + ") (< " + wrapped + " "
+          + BigInteger.ONE.shiftLeft(64) + ")))");
+      halves(body, "s", wrapped);
+      terms.get(1).add("sl");
+      terms.get(2).add("sh");
+    }
+    if (!down) {
+      terms.get(shift / 32).add(Long.toString(1L << (shift % 32)));
+    }
+    var digits = new StringBuilder("(+ 0");
+    var wraps = new StringBuilder("(or false");
+    for (int t = 0; t < columns; t++) {
+      List<String> in = terms.get(t);
+      if (t > 0) {
+        in.add("q" + (t - 1));
+      }
+      String column = in.isEmpty() ? "0" : in.size() == 1 ? in.get(0)
+          : "(+ " + String.join(" ", in) + ")";
+      body.add("(declare-const r" + t + " Int) (declare-const q" + t + " Int)");
+      body.add("(assert (= " + column + " (+ r" + t + " (* " + LIMB + " q" + t + "))))");
+      body.add("(assert (and (<= 0 r" + t + ") (< r" + t + " " + LIMB + ")))");
+      wraps.append(" (>= ").append(column).append(' ').append(BigInteger.ONE.shiftLeft(63))
+          .append(')');
+      digits.append(" (* ").append(BigInteger.ONE.shiftLeft(32 * t)).append(" r").append(t)
+          .append(')');
+    }
+    String value = down ? "(* " + n + " " + entry.multiplier() + ")"
+        : "(+ (* " + n + " " + entry.multiplier() + ") " + BigInteger.ONE.shiftLeft(shift) + ")";
+    String product = "(and (= " + digits + ") " + value + ") (= q" + (columns - 1) + " 0))";
+    body.add(planted ? "(assert (not " + product + "))"
+        : "(assert (not (and " + product + " (not " + wraps + ")))))");
+    return body;
+  }
+
+  /**
+   * One concrete ground of a carry layer: {@code N} at its pre-shifted bound, the columns and
+   * the carry a constant computation. The check is unsat exactly when the network's kept limbs
+   * are the product with its last carry zero, so it holds the concrete edge case the abstract
+   * check states symbolically.
+   */
+  private static void carryGround(StringBuilder out, VarkaDecimalScale.Entry entry, int wordBits,
+      boolean down, int rung) {
+    int k = entry.k();
+    long[] c = entry.limbs();
+    int preShift = down ? k : k - 1;
+    BigInteger pre = entry.maxPreShifted();
+    if (down) {
+      pre = pre.shiftRight(1);
+    }
+    int limbs = Math.min(VarkaDecimalScale.limbsOf(pre).length,
+        (wordBits - preShift + 31) / 32);
+    int shift = entry.shift();
+    int columns = Math.max(limbs + c.length, shift / 32 + 1) + 1;
+    long[] ns = new long[limbs];
+    long[] from = VarkaDecimalScale.limbsOf(pre);
+    System.arraycopy(from, 0, ns, 0, Math.min(from.length, limbs));
+    long[] terms = new long[columns];
+    for (int i = 0; i < limbs; i++) {
+      for (int j = 0; j < c.length; j++) {
+        long p = c[j] * ns[i];
+        terms[i + j] += p & 0xFFFFFFFFL;
+        terms[i + j + 1] += p >>> 32;
+      }
+    }
+    if (!down) {
+      terms[shift / 32] += 1L << (shift % 32);
+    }
+    long carry = 0;
+    BigInteger digits = BigInteger.ZERO;
+    for (int t = 0; t < columns; t++) {
+      long column = terms[t] + carry;
+      long r = column & 0xFFFFFFFFL;
+      carry = column >>> 32;
+      digits = digits.add(BigInteger.valueOf(r).shiftLeft(32 * t));
+    }
+    BigInteger product = pre.multiply(entry.multiplier());
+    if (!down) {
+      product = product.add(BigInteger.ONE.shiftLeft(shift));
+    }
+    check(out, (down ? "DOWN " : "") + "carry ground: rung " + rung + ", k = " + k
+        + ", N at Nmax", "unsat", List.of("(assert (not (and (= " + digits + " " + product
+            + ") (= " + carry + " 0))))"));
+  }
+
+  /**
+   * VARKA-363 11.4.5: the {@code 10^38} check on the quotient's magnitude, {@code q0 + 2^64 q1}
+   * with each word unsigned in {@code [0, 2^64)}, fires exactly where the value passes
+   * {@code 10^38 - 1}. The grounds reach the boundary from both sides and at the high word alone.
+   */
+  private static void cutCheck(StringBuilder out) {
+    BigInteger b = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    BigInteger two64 = BigInteger.ONE.shiftLeft(64);
+    BigInteger bhi = b.shiftRight(64);
+    BigInteger blo = b.and(two64.subtract(BigInteger.ONE));
+    String words = "(declare-const q0 Int) (declare-const q1 Int)";
+    String range = "(assert (and (<= 0 q0) (< q0 " + two64 + ") (<= 0 q1) (< q1 " + two64
+        + ")))";
+    String outside = "(or (> q1 " + bhi + ") (and (= q1 " + bhi + ") (> q0 " + blo + ")))";
+    String value = "(+ q0 (* " + two64 + " q1))";
+    out.append("""
+
+        ; The 10^38 check of VARKA-363 11.4.5 over the quotient's magnitude words q0 and q1,
+        ; each unsigned in [0, 2^64): outside, the pair above the words of 10^38 - 1, is exactly
+        ; the value q0 + 2^64 q1 passing 10^38 - 1. The grounds reach the boundary from both
+        ; sides and at the high word alone.
+        """);
+    check(out, "the 10^38 check fires exactly where q0 + 2^64 q1 > 10^38 - 1", "unsat",
+        List.of(words, range, "(assert (not (= " + outside + " (> " + value + " " + b + "))))"));
+    check(out, "ground at 10^38 - 1: the check passes", "unsat",
+        List.of(words, range, "(assert (= " + value + " " + b + "))",
+            "(assert (not (= " + outside + " false)))"));
+    check(out, "ground at 10^38: the check fires", "unsat",
+        List.of(words, range, "(assert (= " + value + " " + b.add(BigInteger.ONE) + "))",
+            "(assert (not (= " + outside + " true)))"));
+    check(out, "ground at 10^38 - 2: the check passes", "unsat",
+        List.of(words, range, "(assert (= " + value + " " + b.subtract(BigInteger.ONE) + "))",
+            "(assert (not (= " + outside + " false)))"));
+    check(out, "ground at 2^64 times the high word of 10^38 - 1 alone: the check passes", "unsat",
+        List.of(words, range, "(assert (= " + value + " "
+            + bhi.multiply(two64) + "))", "(assert (not (= " + outside + " false)))"));
+  }
+
+  /** {@code name}'s halves: {@code value = name_l + 2^32 name_h}, the low half a limb. */
+  private static void halves(List<String> body, String name, String value) {
+    body.add("(declare-const " + name + "l Int) (declare-const " + name + "h Int)");
+    body.add("(assert (= " + value + " (+ " + name + "l (* " + LIMB + " " + name + "h))))");
+    body.add("(assert (and (<= 0 " + name + "l) (< " + name + "l " + LIMB + ") (<= 0 " + name
+        + "h)))");
   }
 
   /** {@code floor((2x + t) / 2t)} for {@code t = 10^k}: x / t rounded half up, for x >= 0. */

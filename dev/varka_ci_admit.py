@@ -582,11 +582,23 @@ class AdmitTest(unittest.TestCase):
         path = os.path.join(here, "..", ".github", "workflows", "build_and_test.yml")
         if not os.path.exists(path):
             self.skipTest("no build_and_test.yml beside this script")
-        jobs = job_blocks(open(path).read())
+        with open(path, encoding="utf-8") as f:
+            jobs = job_blocks(f.read())
         self.assertIn('name: "%s"' % ADMIT_JOB_NAME, jobs["admit"])
         self.assertIn("needs.admit.result == 'success'", jobs["precompile"])
         self.assertIn("admit", jobs["precompile"].split("needs:")[1].split("\n")[0])
-        for key in ("build", "pyspark", "sparkr", "docker-integration-tests", "tpcds-1g"):
+        # Every flag of admit's condition, so a sync that drops one (as SparkR's removal did)
+        # changes this line rather than leaving the check green over a smaller subset.
+        for key in (
+            "build",
+            "pyspark",
+            "pyspark-pandas",
+            "pyspark-periodic",
+            "docker-integration-tests",
+            "k8s-integration-tests",
+            "oidc-e2e",
+            "tpcds-1g",
+        ):
             self.assertIn(".%s == 'true'" % key, jobs["admit"])
             self.assertNotIn(".%s == 'true'" % key, jobs["precompile"])
         # The Varka jobs a full run starts wait on this job too, so a held run holds them.

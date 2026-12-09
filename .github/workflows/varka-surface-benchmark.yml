@@ -77,7 +77,7 @@ on:
         default: ''
       benchmark:
         type: choice
-        description: 'Which expressions. "surface" is one entry per expression, the coverage document, whose lightest rows are memory-bandwidth-bound and so cannot show a datapath difference. "chains" composes them three and four deep until the kernel is compute-bound, which is what a 512-bit run has to measure. See VARKA-62.md 11.13. "time" and "timechains" are the same pair over the TIME table (VARKA-164.md). "math" is one entry per fused DOUBLE math function (VARKA-633).'
+        description: 'Which expressions. "surface" is one entry per expression, the coverage document, whose lightest rows are memory-bandwidth-bound and so cannot show a datapath difference. "chains" composes them three and four deep until the kernel is compute-bound, which is what a 512-bit run has to measure. See VARKA-62.md 11.13. "time" and "timechains" are the same pair over the TIME table (VARKA-164.md). "math" is one entry per fused DOUBLE math function (VARKA-633). "count" is the pi query, a counted filter over the unit table (VARKA-650).'
         required: true
         default: 'surface'
         options:
@@ -87,6 +87,7 @@ on:
           - 'timechains'
           - 'ladder'
           - 'math'
+          - 'count'
       input:
         type: choice
         description: 'Where the table rows come from. "cache" is each distribution default cache (Arrow on the Varka arm). "parquet" writes the table to a Parquet file once and reads it back uncached, the path a query over a file takes; VARKA-194 asks the ladder both ways. The file name gains "-parquet".'
@@ -260,15 +261,11 @@ jobs:
         set -euo pipefail
         cp conf/log4j2.properties.template conf/log4j2.properties
         sed -i 's/rootLogger.level = info/rootLogger.level = warn/g' conf/log4j2.properties
-        # The assembly, so this checkout's own bin/spark-submit runs it as a distribution.
-        ./build/sbt -Pscala-2.13 -Phive -Phive-thriftserver package
-        # The driver, compiled against the *released* Spark at provided scope, and the
-        # engine jar. The latter is not optional and its absence is silent: a distribution
-        # with Varka on and no engine jar falls back on every batch with a
-        # ClassNotFoundException in the log and measures the row engine under the kernel's
-        # name (ISSUES.md, "The engine jar is not in the distribution").
-        ./build/mvn -f sql/varka/bench/pom.xml -q -DskipTests package
-        ./build/mvn -f sql/varka/engine/pom.xml -q -DskipTests package
+        # sbt's dependency fetch that misses from the restored ~/.m2 fails the build, and a
+        # plain rerun reads the same repository; the script recognizes that signature, clears
+        # the caches it reads and runs the failing build once more
+        # (dev/varka_surface_build.sh).
+        dev/varka_surface_build.sh
 
   measure:
     # Named for the inputs, never for a CPU: the name is fixed before any job runs, so

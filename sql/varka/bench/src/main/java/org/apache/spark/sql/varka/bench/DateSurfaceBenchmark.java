@@ -62,9 +62,9 @@ import scala.jdk.javaapi.CollectionConverters;
  * </pre>
  *
  * <p>The same driver runs the date chains ({@link DateChainBenchmark}), the {@code TIME}
- * surface ({@link TimeSurfaceBenchmark}) and the math surface ({@link MathSurfaceBenchmark});
- * each hands {@link #run} its entry list and the
- * {@link TableShape} its entries read.
+ * surface ({@link TimeSurfaceBenchmark}), the math surface ({@link MathSurfaceBenchmark}) and
+ * the count surface ({@link CountSurfaceBenchmark}); each hands {@link #run} its entry list and
+ * the {@link TableShape} its entries read.
  *
  * {@code --expect-fused} (the fork with Varka on) fails the run, after writing the file, when an
  * entry the surface marks as fused planned without a Varka node; {@code --max-fixed-share}
@@ -423,8 +423,9 @@ public final class DateSurfaceBenchmark {
   /**
    * Which columns the benchmark table carries.
    *
-   * <p>{@link #ALL} is the table every committed file was measured over. {@link #DATES} is the
-   * three columns it carried before the year-month interval columns were added, and exists for
+   * <p>{@link #ALL} is the table the surface's and chains' files are measured over. {@link #DATES}
+   * is the three columns it carried before the year-month interval columns were added, and exists
+   * for
    * one question: whether a memory-bandwidth-bound entry - one reading four bytes and writing
    * four, where the arithmetic is irrelevant and the memory system is everything - is measured
    * differently when the rest of the row is twice as wide. The kernel reads the same column
@@ -434,7 +435,7 @@ public final class DateSurfaceBenchmark {
    * because a silently shorter run produces a file that looks comparable and is not.
    */
   enum TableShape {
-    ALL, DATES, TIMES, DOUBLES;
+    ALL, DATES, TIMES, DOUBLES, UNIT;
 
     static TableShape of(String s) {
       return switch (s) {
@@ -442,8 +443,9 @@ public final class DateSurfaceBenchmark {
         case "dates" -> DATES;
         case "times" -> TIMES;
         case "doubles" -> DOUBLES;
+        case "unit" -> UNIT;
         default -> throw new IllegalArgumentException(
-            "--table-columns takes all, dates, times or doubles, not '" + s + "'");
+            "--table-columns takes all, dates, times, doubles or unit, not '" + s + "'");
       };
     }
 
@@ -454,6 +456,7 @@ public final class DateSurfaceBenchmark {
         case DATES -> java.util.List.of("d", "d2", "i");
         case TIMES -> java.util.List.of("t", "t2", "dt", "dt2", "l", "l2");
         case DOUBLES -> java.util.List.of("x", "u");
+        case UNIT -> java.util.List.of("x", "y");
       };
     }
 
@@ -471,6 +474,7 @@ public final class DateSurfaceBenchmark {
       return switch (this) {
         case TIMES -> "varka_times";
         case DOUBLES -> "varka_doubles";
+        case UNIT -> "varka_unit";
         case ALL, DATES -> "varka_dates";
       };
     }
@@ -483,7 +487,7 @@ public final class DateSurfaceBenchmark {
     String filterColumn() {
       return switch (this) {
         case TIMES -> "t";
-        case DOUBLES -> "x";
+        case DOUBLES, UNIT -> "x";
         case ALL, DATES -> "d";
       };
     }
@@ -494,6 +498,7 @@ public final class DateSurfaceBenchmark {
         case DATES -> "dates only (3)";
         case TIMES -> "times (6)";
         case DOUBLES -> "doubles (2)";
+        case UNIT -> "unit (2)";
       };
     }
   }
@@ -506,6 +511,10 @@ public final class DateSurfaceBenchmark {
     }
     if (shape == TableShape.DOUBLES) {
       buildDoublesTable(spark, rows, partitions, level);
+      return;
+    }
+    if (shape == TableShape.UNIT) {
+      buildUnitTable(spark, rows, partitions, level);
       return;
     }
     spark.sql(datesQuery(rows, partitions, shape)).createOrReplaceTempView("varka_dates");
@@ -525,12 +534,12 @@ public final class DateSurfaceBenchmark {
    * The same table written once to a Parquet file under {@code dir} and read back from it,
    * uncached, so an arm times the path a query over a file takes - the vectorized Parquet
    * reader into the engine - rather than a cache (VARKA-194). Only the date tables: the
-   * {@code TIME} table's type is not one Parquet writes on every distribution, and the math
-   * surface is measured over the cache alone.
+   * {@code TIME} table's type is not one Parquet writes on every distribution, and the math and
+   * count surfaces are measured over the cache alone.
    */
   static void buildParquetTable(SparkSession spark, long rows, int partitions, TableShape shape,
       Path dir) {
-    if (shape == TableShape.TIMES || shape == TableShape.DOUBLES) {
+    if (shape == TableShape.TIMES || shape == TableShape.DOUBLES || shape == TableShape.UNIT) {
       throw new IllegalArgumentException("--input parquet is for the date tables");
     }
     String file = dir.resolve("varka_dates").toString();
@@ -621,6 +630,26 @@ public final class DateSurfaceBenchmark {
     // MEMORY_ONLY for the reason the date table gives above.
     spark.catalog().cacheTable("varka_doubles", level);
     spark.sql("SELECT count(*) FROM varka_doubles").collect();
+  }
+
+  /**
+   * The count surface's table, {@code varka_unit} (VARKA-650): {@code x} and {@code y}, two
+   * {@code DOUBLE} columns of uniform draws in {@code [0, 1)}, so a point is inside the unit
+   * square and the pi query's predicate selects it with the quarter circle's probability. Each
+   * is a hash of the row id shifted by {@code 2^31} and divided by {@code 2^32}: an {@code INT}
+   * hash leaves the numerator at most {@code 2^32 - 1}, so no value reaches 1 and neither column
+   * is ever null.
+   */
+  static void buildUnitTable(SparkSession spark, long rows, int partitions,
+      StorageLevel level) {
+    String select = "(hash(id, 1) + 2147483648.0D) / 4294967296.0D AS x,"
+        + " (hash(id, 2) + 2147483648.0D) / 4294967296.0D AS y";
+    spark.sql(String.format(Locale.ROOT,
+        "SELECT " + select + " FROM range(0, %d, 1, %d)", rows, partitions))
+        .createOrReplaceTempView("varka_unit");
+    // MEMORY_ONLY for the reason the date table gives above.
+    spark.catalog().cacheTable("varka_unit", level);
+    spark.sql("SELECT count(*) FROM varka_unit").collect();
   }
 
   /**
@@ -789,6 +818,10 @@ public final class DateSurfaceBenchmark {
   private static final Pattern RESIDUAL_ABOVE = Pattern.compile(
       "^[\\s+:|-]*(?:\\*\\(\\d+\\) )?(?:Filter |Project \\[[^\\]]+\\])");
 
+  /** Spark's result projection straight above a fused count: see {@link #classifyPlan}. */
+  private static final Pattern RESULT_PROJECT = Pattern.compile(
+      "^[\\s+:|-]*(?:\\*\\(\\d+\\) )?Project \\[");
+
   /**
    * {@code PLAIN} when no Varka node planned; {@code PARTIAL} when one did but a row-engine
    * {@code Filter} or a non-empty {@code Project} sits above it, which is what the laptop's
@@ -798,6 +831,10 @@ public final class DateSurfaceBenchmark {
    * Janino {@code Project}); {@code FUSED} otherwise. An empty {@code Project} above a counted
    * filter is the aggregate's and is not residual. The plan text alone said "Varka" in all
    * three cases, which is why a boolean was not enough.
+   *
+   * <p>A fused count in {@code Complete} mode carries Spark's result projection of the one row
+   * it emits, {@code Project [count(1)#12L AS count(1)#5L]}, straight above it; no row of the
+   * filter crosses to that projection, so it is not residual either.
    */
   static Fusion classifyPlan(String explain) {
     return classifyPlan(explain, VARKA_NODE);
@@ -816,8 +853,12 @@ public final class DateSurfaceBenchmark {
     if (varkaAt < 0) {
       return Fusion.PLAIN;
     }
+    // The projection straight above a count node is the count's own result projection, over the
+    // one row the node emits; no row of the filter crosses to it.
+    boolean count = lines[varkaAt].contains("VarkaFilterCount");
     for (int i = 0; i < varkaAt; i++) {
-      if (RESIDUAL_ABOVE.matcher(lines[i]).find()) {
+      boolean result = count && i == varkaAt - 1 && RESULT_PROJECT.matcher(lines[i]).find();
+      if (!result && RESIDUAL_ABOVE.matcher(lines[i]).find()) {
         return Fusion.PARTIAL;
       }
     }

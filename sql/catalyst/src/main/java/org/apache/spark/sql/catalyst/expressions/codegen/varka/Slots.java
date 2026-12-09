@@ -78,11 +78,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InR
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LastDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
@@ -374,7 +376,9 @@ final class Slots {
    * holding half the group's rows as low and high words, parked because both shuffles read both.
    * The low words the shuffle takes are parked in {@link #guardTmp}. Per 128-bit column, keyed
    * by its {@link DecimalWord#low()} word: the same two vectors, then the low and the high words
-   * the two shuffles take, which the check and every visit of either word read.
+   * the two shuffles take, which the check and every visit of either word read. On the int lane
+   * the entry is instead the four long vectors of slots a group of int rows loads, then the low
+   * words of its two halves, which are parked here and not in {@code guardTmp}.
    */
   final Map<VarkaVectorIR, int[]> decimalTmp = new HashMap<>();
 
@@ -681,12 +685,13 @@ final class Slots {
     }
     s.liveWordOwners = live;
     // How often this body visits each node; see bodyUses. Only a loop or epilogue body walks
-    // vectors, and the count decides two things there: its shared slots under CSE (VARKA-223), and
-    // under elideUnreadLocals which columns it reads for their values (VARKA-239). No other plan
-    // pays for it.
+    // vectors, and the count decides two things there: its shared slots under CSE (VARKA-223) or
+    // for a product's words by construction (Analysis.sharedWords), and under elideUnreadLocals
+    // which columns it reads for their values (VARKA-239). No other plan pays for it.
     boolean elide = analysis.options.elideUnreadLocals();
     final Map<VarkaVectorIR, Integer> bodyUses =
-        (mode == BodyMode.LOOP || mode == BodyMode.EPILOGUE) && (analysis.options.cse() || elide)
+        (mode == BodyMode.LOOP || mode == BodyMode.EPILOGUE)
+            && (analysis.options.cse() || elide || !analysis.sharedWords.isEmpty())
             ? analysis.bodyUses.computeIfAbsent(List.of(List.copyOf(outputIdx), group, dense),
                 k -> bodyUses(body, outputs, outputIdx, analysis, group, dense, s))
             : Map.of();
@@ -929,7 +934,7 @@ final class Slots {
         // under the default form numbers every later local as it did (VARKA-347 2.2).
         boolean leaf = false;
         for (VarkaVectorIR node : body) {
-          leaf |= node instanceof DecimalColumn;
+          leaf |= node instanceof DecimalColumn d && d.lane() == VarkaVectorIR.LaneType.LONG;
         }
         VarkaEmitOptions.DecimalLoad form = analysis.options.decimalLoad();
         if (leaf && (form == VarkaEmitOptions.DecimalLoad.COMPRESS
@@ -1047,8 +1052,10 @@ final class Slots {
           // constant, and the null of a lane, a broadcast zero and an all-clear word a local
           // would only hold across the body. Nor is a decimal word, whose every later visit
           // reads the local its pair's load parks it in (decimalTmp), so a shared slot would
-          // hold the same vector twice.
-          if (cse && bodyUses.getOrDefault(node, 0) > 1 && !(node instanceof LiteralSlot)
+          // hold the same vector twice. A shared word of a widening product is shared whatever
+          // `cse`: the two words are one network by construction (Analysis.sharedWords).
+          if ((cse || analysis.sharedWords.contains(node))
+              && bodyUses.getOrDefault(node, 0) > 1 && !(node instanceof LiteralSlot)
               && !(node instanceof VarkaVectorIR.WordConst)
               && !(node instanceof VarkaVectorIR.NullValue) && !(node instanceof DecimalWord)) {
             s.sharedSlot.put(node, slot++);
@@ -1082,6 +1089,13 @@ final class Slots {
           }
           if (node instanceof RoundToIntegral) {
             s.roundTmp.put(node, new int[] {slot++});
+          }
+          if (node instanceof FloatRemainder) {
+            int[] tmp = new int[VarkaFloatRemainderLowering.SCRATCH];
+            for (int k = 0; k < tmp.length; k++) {
+              tmp[k] = slot++;
+            }
+            s.roundTmp.put(node, tmp);
           }
           if (node instanceof RoundToScale) {
             int[] tmp = new int[VarkaScaleRoundingLowering.SCRATCH];
@@ -1135,7 +1149,10 @@ final class Slots {
           if (node instanceof GuardedRange g && g.mode() == Overflow.NULL) {
             s.guardTmp.put(node, slot++);
           }
-          if (node instanceof DecimalColumn) {
+          if (node instanceof DecimalColumn d && d.lane() == VarkaVectorIR.LaneType.INT) {
+            // The int arm's four long vectors of slots and its two halves' low words.
+            s.decimalTmp.put(node, new int[] {slot++, slot++, slot++, slot++, slot++, slot++});
+          } else if (node instanceof DecimalColumn) {
             s.decimalTmp.put(node, new int[] {slot++, slot++});
           }
           if (node instanceof DecimalWord w && !s.decimalTmp.containsKey(w.low())) {
@@ -1369,10 +1386,11 @@ final class Slots {
    * word, always - it stores it unconditionally and its guard reads it - and so, by propagation,
    * its three inputs';</li> <li>{@code Greatest}/{@code Least}, emitted at all: both operands'
    * words, for the value;</li> <li>{@code HashStep}, emitted at all: its word's, for the null
-   * skip's blend;</li> <li>every {@code Compare} and {@code NullSafeEqual}, and every
-   * {@code IsNotNull} over a column, reached, whether under an {@code IfElse} or a {@code Cond}
+   * skip's blend;</li> <li>every {@code Compare} and {@code NullSafeEqual}, and every null test
+   * ({@code IsNotNull} or {@code IsNull}) over a column, reached, whether under an
+   * {@code IfElse} or a {@code Cond}
    * root: its operands' words,
-   * for the known-true/false pair (an {@code IsNotNull} over a condition reads the condition's
+   * for the known-true/false pair (a null test over a condition reads the condition's
    * pair, whose own arm demands its words).</li> </ul> Propagation: a demanded own word demands
    * what its arm loads - both operands for the AND family and the picks, the two branches for
    * {@code IfElse} (its condition's leaves are demanded by the walk already), the three inputs
@@ -1455,9 +1473,11 @@ final class Slots {
    * is computed in place, where a slot would cost a {@code dup} and a store nothing reads. Once per
    * output root the body serves, and once per edge from a node it emits: a node is emitted once,
    * into its slot when it has one, so each of its edges is followed once. Three kinds of edge
-   * are not followed. An {@link IsNotNull} reads its column's validity word and never its vector
+   * are not followed. A null test ({@link IsNotNull} or {@link IsNull}) reads its column's
+   * validity word and never its vector
    * ({@code VarkaVectorWalk}'s condition lowering), and over a condition in a dense body it is
-   * constant true and does not lower the condition at all. And by the rule
+   * constant (true for IS NOT NULL, false for IS NULL) and does not lower the condition at all.
+   * And by the rule
    * {@code VarkaChronoLowering.emitChronoPrefixOnce} emits by, only the first calendar node of a
    * prefix fragment visits the date, since the others find the prefix in the fragment's locals,
    * and none visits a date whose materialized prefix the body loads, unless
@@ -1476,14 +1496,13 @@ final class Slots {
     for (VarkaVectorIR node : body) {
       // The one edge of this node the emission does not follow, or null.
       VarkaVectorIR skipped = null;
-      if (node instanceof IsNotNull isNotNull
-          && (!isNotNull.overCondition() || dense)
-          && !(isNotNull.child() instanceof DecimalColumn)
-          && !(isNotNull.child() instanceof DecimalWord)) {
-        // Over a column, widened or not, it reads the word, and over a condition in a dense body
-        // it is constant true; only a masked body lowers a condition child, to read its masks.
-        // A decimal column is visited all the same, in both bodies, for its slot check.
-        skipped = isNotNull.child();
+      VarkaVectorIR nullTested = nullTestedChild(node, dense);
+      if (nullTested != null) {
+        // Over a column, widened or not, the test reads the word, and over a condition in a
+        // dense body it is constant (true for IS NOT NULL, false for IS NULL); only a masked
+        // body lowers a condition child, to read its masks. A decimal column is visited all the
+        // same, in both bodies, for its slot check.
+        skipped = nullTested;
       } else if (isChrono(node)) {
         VarkaVectorIR date = chronoChild(node);
         boolean first = !share || fragments.add(fragmentKey(node, dense, s, analysis));
@@ -1504,6 +1523,26 @@ final class Slots {
       uses.merge(outputs.get(o), 1, Integer::sum);
     }
     return uses;
+  }
+
+  /**
+   * The child edge a null test does not follow, or null when it follows its one child. Over a
+   * column, widened or not, the test reads the word and the value is not emitted; in a dense
+   * body, over a condition, the test is constant and the condition is not lowered. A decimal
+   * leaf is followed in both bodies for its slot check.
+   */
+  private static VarkaVectorIR nullTestedChild(VarkaVectorIR node, boolean dense) {
+    if (node instanceof IsNotNull n) {
+      return (!n.overCondition() || dense)
+          && !(n.child() instanceof DecimalColumn) && !(n.child() instanceof DecimalWord)
+          ? n.child() : null;
+    }
+    if (node instanceof IsNull n) {
+      return (!n.overCondition() || dense)
+          && !(n.child() instanceof DecimalColumn) && !(n.child() instanceof DecimalWord)
+          ? n.child() : null;
+    }
+    return null;
   }
 
   /**
@@ -1574,8 +1613,8 @@ final class Slots {
   /**
    * The nodes a body of {@code group} emits: its outputs' subtrees, except that the date of a
    * calendar node whose materialized prefix the group loads is entered only when {@code visits}
-   * says the lowering visits it, and that a dense body does not enter the condition under an
-   * {@link IsNotNull}, which it answers constant true. Only the skipped position is skipped, and
+   * says the lowering visits it, and that a dense body does not enter the condition under a
+   * null test, which it answers constant. Only the skipped position is skipped, and
    * another path into the same node still reaches it, as the emission does.
    *
    * <p>This owns which nodes the body emits; how often it visits each is {@link #bodyUses}'
@@ -1595,7 +1634,8 @@ final class Slots {
       if (!nodes.add(n)) {
         continue;
       }
-      if (dense && n instanceof IsNotNull isNotNull && isNotNull.overCondition()) {
+      if (dense && ((n instanceof IsNotNull isNotNull && isNotNull.overCondition())
+          || (n instanceof IsNull isNull && isNull.overCondition()))) {
         continue;
       }
       VarkaVectorIR loaded = loadedPrefixDate(analysis, group, n);
@@ -1697,6 +1737,11 @@ final class Slots {
             demand(analysis.wordOwner.get(c.child()));
           }
         }
+        case IsNull c -> {
+          if (!c.overCondition()) {
+            demand(analysis.wordOwner.get(c.child()));
+          }
+        }
         case InRanges c -> demand(analysis.wordOwner.get(c.child()));
         case Greatest g -> {
           demand(analysis.wordOwner.get(g.left()));
@@ -1775,6 +1820,7 @@ final class Slots {
         case BitCount x -> { }
         case MathUnary x -> { }
         case Fma x -> { }
+        case FloatRemainder x -> { }
         case MathBinary x -> { }
         // The finish ANDs the vector's word with the known-true word of its condition to pick
         // the lanes it calls, so the vector's word has to survive.
@@ -1787,6 +1833,10 @@ final class Slots {
         case HashStep x -> demand(analysis.wordOwner.get(x.word()));
         case VarkaVectorIR.WideMul x ->
             throw VarkaErrors.illegalState("WideMul is lowered before the analysis");
+        case VarkaVectorIR.ScaleDown x ->
+            throw VarkaErrors.illegalState("ScaleDown is lowered before the analysis");
+        case VarkaVectorIR.PairMul x ->
+            throw VarkaErrors.illegalState("PairMul is lowered before the analysis");
         case IfElse x -> { }
         // Its word is the condition's two known words ORed, and the condition demands its
         // operands' words in its own arms; its own word is demanded like any value node's.
@@ -1889,10 +1939,11 @@ final class Slots {
         s.fragmentReads.merge(fragmentKey(node, dense, s, analysis), reads, (a, b) -> a | b);
       }
       // The walk follows the emission, as emittedNodes does: a dense body does not enter the
-      // condition under an IsNotNull. And under elideUnreadLocals a date whose materialized
+      // condition under a null test. And under elideUnreadLocals a date whose materialized
       // prefix the group loads and does not visit is never emitted, so a tail under it reads no
       // month and no vector of any prefix here.
-      if (dense && node instanceof IsNotNull isNotNull && isNotNull.overCondition()) {
+      if (dense && ((node instanceof IsNotNull isNotNull && isNotNull.overCondition())
+          || (node instanceof IsNull isNull && isNull.overCondition()))) {
         continue;
       }
       VarkaVectorIR skipped = elide ? loadedPrefixDate(analysis, s.group, node) : null;

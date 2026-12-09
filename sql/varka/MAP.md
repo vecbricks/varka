@@ -140,8 +140,9 @@ At planning, on the driver:
    or refuses it, `VarkaSizeAdmission` asks the emitter whether it fits in bytes.
 6. `CG/PartialVarkaProjection`, `CompiledVarkaProjection`, `CompiledVarkaPredicate`: the compiled
    plan the node keeps: IR roots, input ordinals, literal values, and the declines.
-7. `EX/VarkaProjectExec.scala`, `VarkaFilterExec.scala`, `VarkaColumnarToRowExec.scala`: the
-   nodes; `VarkaSessionEmit` fixes the emit options from the session's configuration.
+7. `EX/VarkaProjectExec.scala`, `VarkaFilterExec.scala`, `VarkaFilterCountExec.scala`,
+   `VarkaColumnarToRowExec.scala`: the nodes; `VarkaSessionEmit` fixes the emit options from the
+   session's configuration.
 
 In a task, once per partition:
 
@@ -239,6 +240,7 @@ out; the row's `switches` names the family. "Is this expression fused" is the lo
 
 - `EX/VarkaEvaluatorBase` 1,066: what evaluators share: cached kernel, `serveBatch`, fallback.
 - `EX/VarkaFilterExec.scala` 672: the two filter nodes and their shared output contract.
+- `EX/VarkaFilterCountExec.scala` 222: the fused count node and its per-partition evaluator.
 - `EX/varka/VarkaKernelRunner` 633: one task's kernel instance and its `run` argument arrays.
 - `EX/VarkaKernelEvaluator` 525: the projection's evaluator for one partition.
 - `EN/vector/VarkaVectorSupport` 749: static helpers a kernel calls: addresses, validity words.

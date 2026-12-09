@@ -17,8 +17,8 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 /*
- * The exp, expm1, log, log10 and log1p expansions below follow fdlibm 5.3's e_exp.c, s_expm1.c,
- * e_log.c, e_log10.c and s_log1p.c, which carry this notice:
+ * The exp, expm1, log, log10, log1p and pow expansions below follow fdlibm 5.3's e_exp.c,
+ * s_expm1.c, e_log.c, e_log10.c, s_log1p.c and e_pow.c, which carry this notice:
  *
  * ====================================================
  * Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
@@ -28,7 +28,8 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
  * is preserved.
  * ====================================================
  *
- * The sinh and cosh expansions follow e_sinh.c and e_cosh.c, which carry this one:
+ * The sinh, cosh and tanh expansions follow e_sinh.c, e_cosh.c and s_tanh.c, which carry this
+ * one:
  *
  * ====================================================
  * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
@@ -57,13 +58,14 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CrossLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 
 /**
  * The {@code PORT} form's expansion frame (`VARKA-345.md` 2.2): an fdlibm 5.3 function written
@@ -89,7 +91,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wid
  * {@link #log} and {@link #log10} from {@code Log.logBlended} and {@code Log10.log10Blended}, on
  * e_log.c's common path ({@link #logCore}), and {@link #log1p} from {@code Log1p.log1pBlended}.
  * {@link #sinh} and {@link #cosh} follow e_sinh.c and e_cosh.c over {@link #expm1} and
- * {@link #exp}.
+ * {@link #exp}, and {@link #tanh} follows s_tanh.c over {@link #expm1Core}. {@link #pow} follows
+ * {@code vfdlibm}'s {@code Pow.pow}: e_pow.c's common path in the vector, and every other lane
+ * finished per lane by the call ({@link MathFinish}); its guard is {@code PROOFS.md}'s L19 and
+ * its words in long lanes are L25's.
  */
 public final class VarkaMathPort {
 
@@ -134,7 +139,12 @@ public final class VarkaMathPort {
    * {@code splitMoved}, {@code halfOneUlpOff} and {@code thresholdMoved}, here
    * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #THRESHOLD_MOVED};
    * {@code Cosh}'s are {@code splitMoved}, {@code halfOneUlpOff} and {@code dropHalfOverT}, here
-   * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #DROP_CORRECTION}.
+   * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #DROP_CORRECTION};
+   * {@code Tanh}'s are {@code splitMoved}, {@code twoOneUlpOff} and {@code thresholdMoved}, here
+   * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #THRESHOLD_MOVED}.
+   * {@code Pow}'s are {@code dropT2}, here {@link #DROP_CORRECTION}, {@code guardAdmitsNegativeX}
+   * and {@code guardMissesSubnormal}, here {@link #GUARD_ADMITS_NEGATIVE_X} and
+   * {@link #GUARD_MISSES_SUBNORMAL}.
    */
   enum Fault {
     NONE, DROP_CORRECTION, CONSTANT_OFF_BY_ONE_ULP, THRESHOLD_MOVED,
@@ -149,7 +159,11 @@ public final class VarkaMathPort {
      * {@code Log1p.FOLD_SHORT_PATH}: the lanes with {@code hu == 0} and {@code f != 0} take the
      * general path, which differs there on about one input in 2^29 ({@code vfdlibm}'s L12).
      */
-    FOLD_SHORT_PATH
+    FOLD_SHORT_PATH,
+    /** {@code Pow.guardAdmitsNegativeX}: the guard's part 1 reads {@code |x|}'s bits. */
+    GUARD_ADMITS_NEGATIVE_X,
+    /** {@code Pow.guardMissesSubnormal}: the guard has no part 7, line 306's subnormal result. */
+    GUARD_MISSES_SUBNORMAL
   }
 
   /** fdlibm's {@code __LO} word of a long lane, its low 32 bits. */
@@ -350,19 +364,21 @@ public final class VarkaMathPort {
    * not above {@code 0.5 ln2} gets {@code k = 0} from the blend before the cast, so
    * {@code t = +0}, {@code hi = x} and {@code lo = +0} ({@code vfdlibm}'s L1); the near band takes
    * the far form's values exactly (L2, L10); and {@code (xsb==0 ? 0.5 : -0.5)} is 0.5 with
-   * {@code x}'s sign bit (L5). {@code D2I} truncates toward zero as the C's {@code (int)} does; a
-   * NaN or a huge {@code |x|} is a lane the filter answers, whose {@code k} is never kept.
-   * {@code k} passes through the int lane as the C's {@code int k} does, {@code D2I} then
-   * {@code I2D} and {@code I2L}: x86 lowers {@code D2L} only with AVX512DQ.
+   * {@code x}'s sign bit (L5). The cast is one {@code D2L}, Java's {@code (long)} of the double,
+   * which truncates toward zero as the C's {@code (int)} does: every lane whose result is kept
+   * has {@code |kArg|} below {@code 2^31}, and a lane the filter answers has a {@code k} no
+   * caller reads, so {@code D2L}'s longer range changes no kept answer. Below AVX512DQ the vector
+   * API answers {@code D2L} as its Java loop, so the int species of twice the long lane count,
+   * half of it padding, is not built at any width. {@code t = (double)k} is the magic sum
+   * {@code dk} reads without {@code L2D} (L7).
    */
   Reduction reduce(VarkaVectorIR x, VarkaVectorIR bits, VarkaVectorIR absBits, double ln2hi) {
     Cond reduced = hiAbove(absBits, HX_HALF_LN2);
     VarkaVectorIR halF = fromBits(new BitOp(BitOpKind.OR,
         new BitOp(BitOpKind.AND, bits, lit(Long.MIN_VALUE)), lit(HALF_BITS)));
     VarkaVectorIR kArg = blend(reduced, add(mul(x, lit(INVLN2)), halF), lit(0.0));
-    VarkaVectorIR kInt = new ConvertLane(kArg, LaneType.INT);
-    VarkaVectorIR t = new ConvertLane(kInt, LaneType.DOUBLE);
-    VarkaVectorIR k = new WidenLane(kInt, LaneType.LONG);
+    VarkaVectorIR k = new ConvertLane(kArg, LaneType.LONG);
+    VarkaVectorIR t = dk(add(k, lit(DK_MAGIC_BITS)));
     VarkaVectorIR hi = sub(x, mul(t, lit(ln2hi)));
     VarkaVectorIR lo = mul(t, lit(LN2LO_0));
     return new Reduction(k, t, hi, lo, sub(hi, lo));
@@ -415,10 +431,9 @@ public final class VarkaMathPort {
    *
    * <p>Two compares are the IEEE forms the IR has, with the same masks as the library's: the
    * library's {@code x > O_THRESHOLD} is {@code O_THRESHOLD < x}, and its {@code IS_NAN} test is
-   * {@code !(x == x)}, both false or true at exactly the same lanes, NaN included. And {@code k}
-   * passes through the int lane as the C's {@code int k} does, {@code D2I} then {@code I2D} and
-   * {@code I2L}, which the library writes the same way for the same reason: x86 lowers
-   * {@code D2L} only with AVX512DQ.
+   * {@code !(x == x)}, both false or true at exactly the same lanes, NaN included. The cast's
+   * {@code k} is {@link #reduce}'s: one {@code D2L} at every width, and {@code (double)k} by
+   * {@link #dk} without {@code L2D}.
    *
    * <p>A null {@code x} answers null because the arm each blend chooses for it reads {@code x}:
    * a condition over {@code x} is unknown there, so the lane takes the {@code otherwise} arm,
@@ -872,6 +887,262 @@ public final class VarkaMathPort {
   }
 
   // -------------------------------------------------------------------------------------------
+  // pow, from e_pow.c
+  // -------------------------------------------------------------------------------------------
+
+  // The constants of e_pow.c, each in its shortest decimal form with the C's words beside it;
+  // its P1 to P5 are e_exp.c's, and its ln2 terms are POW_LG2, POW_LG2_H and POW_LG2_L (LG2 is
+  // e_log.c's). VarkaPowPortSuite checks the bits.
+  static final double BP1 = 1.5;
+  static final double DP_H1 = 0.5849624872207642; // 0x3FE2B803, 0x40000000
+  static final double DP_L1 = 1.350039202129749e-08; // 0x3E4CFDEB, 0x43CFD006
+  static final double POW_L1 = 0.5999999999999946; // 0x3FE33333, 0x33333303
+  static final double POW_L2 = 0.4285714285785502; // 0x3FDB6DB6, 0xDB6FABFF
+  static final double POW_L3 = 0.33333332981837743; // 0x3FD55555, 0x518F264D
+  static final double POW_L4 = 0.272728123808534; // 0x3FD17460, 0xA91D4101
+  static final double POW_L5 = 0.23066074577556175; // 0x3FCD864A, 0x93C9DB65
+  static final double POW_L6 = 0.20697501780033842; // 0x3FCA7E28, 0x4A454EEF
+  static final double POW_LG2 = 0.6931471805599453; // 0x3FE62E42, 0xFEFA39EF
+  static final double POW_LG2_H = 0.6931471824645996; // 0x3FE62E43, 0x00000000
+  static final double POW_LG2_L = -1.904654299957768e-09; // 0xBE205C61, 0x0CA86C39
+  static final double CP = 0.9617966939259756; // 0x3FEEC709, 0xDC3A03FD
+  static final double CP_H = 0.9617967009544373; // 0x3FEEC709, 0xE0000000
+  static final double CP_L = -7.028461650952758e-09; // 0xBE3E2FE0, 0x145B01F5
+
+  /** Line 220's {@code j <= 0x3988E}: the highest {@code j} of {@code k = 0}. */
+  static final long SPLIT_LOW = 0x3988E;
+  /** Line 221's {@code j < 0xBB67A}: the first {@code j} above {@code k = 1} is {@code 0xBB67A}. */
+  static final long SPLIT_HIGH = 0xBB67A;
+  /** Line 266's {@code 0x40900000}: {@code z >= 1024}. */
+  static final long OVERFLOW_WORD = 0x40900000L;
+  /** Line 272's {@code 0x4090cc00}: {@code |z|} at or above 1075's word. */
+  static final long UNDERFLOW_WORD = 0x4090cc00L;
+  /** Line 282's {@code 0x3fe00000}: {@code |z|} above one half. */
+  static final long HALF_WORD = 0x3fe00000L;
+  /** Line 191's {@code 0x41e00000}: {@code |y|} above 2**31. */
+  static final int HY_HUGE = 0x41e00000;
+  /** The bits of 1.0, the lane {@code x == 1} (line 169's early returns). */
+  static final long X_ONE_BITS = 0x3ff00000_00000000L;
+  /** The bits of 1, -1, 2 and 0.5: the {@code y} the C answers before its general path. */
+  static final long[] Y_SPECIAL_BITS = {
+    0x3ff00000_00000000L, 0xbff00000_00000000L, 0x40000000_00000000L, 0x3fe00000_00000000L};
+  /** The mask of {@code __LO(v) = 0}: the high word's 32 bits. */
+  static final long HIGH_WORD = 0xffffffff_00000000L;
+
+  /** {@code a & b}, the long lane's. */
+  private static VarkaVectorIR bitAnd(VarkaVectorIR a, VarkaVectorIR b) {
+    return new BitOp(BitOpKind.AND, a, b);
+  }
+
+  private static VarkaVectorIR bitOr(VarkaVectorIR a, VarkaVectorIR b) {
+    return new BitOp(BitOpKind.OR, a, b);
+  }
+
+  private static VarkaVectorIR bitXor(VarkaVectorIR a, VarkaVectorIR b) {
+    return new BitOp(BitOpKind.XOR, a, b);
+  }
+
+  /** {@code a << b}, by a node. */
+  private static VarkaVectorIR shl(VarkaVectorIR a, VarkaVectorIR b) {
+    return new BitOp(BitOpKind.SHL, a, b);
+  }
+
+  /** {@code a >> b}, arithmetic: the C's signed {@code int} shift on a sign-extended word. */
+  private static VarkaVectorIR sar(VarkaVectorIR a, VarkaVectorIR b) {
+    return new BitOp(BitOpKind.SHR, a, b);
+  }
+
+  /** {@code a >>> b}, logical. */
+  private static VarkaVectorIR ushr(VarkaVectorIR a, VarkaVectorIR b) {
+    return new BitOp(BitOpKind.USHR, a, b);
+  }
+
+  /** {@code a == bits}, on the long lane. */
+  private Cond eq(VarkaVectorIR a, long bits) {
+    return new Compare(CompareOp.EQ, a, lit(bits));
+  }
+
+  /** {@code __LO(v) = 0}. */
+  private VarkaVectorIR lowCleared(VarkaVectorIR v) {
+    return fromBits(bitAnd(bits(v), lit(HIGH_WORD)));
+  }
+
+  /**
+   * {@code c_0 + t*(c_1 + t*(... + t*c_n))} in the C's order, from the coefficients given
+   * highest first, {@code c_n, ..., c_0}.
+   */
+  private VarkaVectorIR horner(VarkaVectorIR t, double... highestFirst) {
+    VarkaVectorIR acc = lit(highestFirst[0]);
+    for (int i = 1; i < highestFirst.length; i++) {
+      acc = add(lit(highestFirst[i]), mul(t, acc));
+    }
+    return acc;
+  }
+
+  /** {@code StrictMath.pow(x, y)} in every lane of the double nodes {@code x} and {@code y}. */
+  public VarkaVectorIR pow(VarkaVectorIR x, VarkaVectorIR y) {
+    return pow(x, y, Fault.NONE);
+  }
+
+  /**
+   * The expansion, node for node {@code vfdlibm}'s {@code Pow.pow}, with its line references to
+   * e_pow.c and its lemmas in {@code vfdlibm}'s {@code PROOFS.md}: the guard is L19's seven
+   * parts as one condition and the lanes it names are finished by {@code StrictMath.pow}
+   * ({@link MathFinish}, the call {@code MathBinary} makes); every other lane takes lines 210 to
+   * 307 with the C's choices as blends (L13). {@code vfdlibm}'s {@code int} words are held in
+   * long lanes, sign-extended where the C's word is signed (L25, with L8, L15, L17 and L18), the
+   * shift counts stay in range on a lane the guard keeps (L25 b), {@code (double)n} is L7's, the
+   * common lanes are one biased compare (L9), the compares of {@code |y|}'s word are L3's, and
+   * line 307's {@code __HI(z) += (n<<20)} is L20's.
+   *
+   * <p>A null operand answers null: every condition is unknown on it, so the finish makes no
+   * call there, and the finish's word is its vector's. The vector is a chain of strict
+   * operations from {@code x} and {@code y}: each blend's arms end in an add or a multiply with
+   * a value made from an operand (its literal arms, {@code bp}, {@code dp_h}, {@code dp_l},
+   * {@code k<<18} and the zero of {@code nExp}, all flow into one).
+   */
+  VarkaVectorIR pow(VarkaVectorIR x, VarkaVectorIR y, Fault fault) {
+    if (x.laneType() != LaneType.DOUBLE || y.laneType() != LaneType.DOUBLE) {
+      throw VarkaErrors.illegalArgument("pow takes DOUBLE operands, not " + x.laneType()
+          + " and " + y.laneType());
+    }
+    VarkaVectorIR xb = bits(x);
+    VarkaVectorIR yb = bits(y);
+    VarkaVectorIR ay = absBits(yb);
+    // L19 parts 1 to 5, on the arguments (L25 a). Part 1: 0x00100000 <= hx < 0x7ff00000 for the
+    // C's signed hx, one biased compare of x's bits (L9); the fault reads |x|'s bits.
+    Cond common = inRange(fault == Fault.GUARD_ADMITS_NEGATIVE_X ? absBits(xb) : xb,
+        COMMON_LO, COMMON_HI);
+    Cond rare = new VarkaVectorIR.Or(new Not(common), eq(xb, X_ONE_BITS));  // part 2, x == 1
+    rare = new VarkaVectorIR.Or(rare, eq(ay, 0L));                            // part 3, y zero
+    rare = new VarkaVectorIR.Or(rare, hiAbove(ay, HY_HUGE));                  // part 4, line 191
+    for (long special : Y_SPECIAL_BITS) {
+      rare = new VarkaVectorIR.Or(rare, eq(yb, special));                     // part 5
+    }
+    // Lines 214-215 (line 212 is not taken on a common lane, where ix = hx > 0):
+    // n = (ix>>20)-0x3ff; j = ix&0x000fffff.
+    VarkaVectorIR ix = ushr(xb, lit(32L));
+    VarkaVectorIR n = sub(ushr(ix, lit(20L)), lit(0x3ffL));
+    VarkaVectorIR j = bitAnd(ix, lit(HI_SIGNIFICAND));
+    // Lines 217-221: ix = j|0x3ff00000; k = 0, 1, or 0 with n += 1 and ix -= 0x00100000.
+    VarkaVectorIR ixn = bitOr(j, lit(ONE_HI));
+    Cond pastLow = new Compare(CompareOp.GT, j, lit(SPLIT_LOW));
+    Cond belowHigh = new Compare(CompareOp.LT, j, lit(SPLIT_HIGH));
+    Cond k1 = new VarkaVectorIR.And(pastLow, belowHigh);
+    Cond k2 = new VarkaVectorIR.And(pastLow, new Not(belowHigh));
+    n = blend(k2, add(n, lit(1L)), n);
+    ixn = blend(k2, sub(ixn, lit(0x00100000L)), ixn);
+    VarkaVectorIR ax = fromBits(bitOr(shl(ixn, lit(32L)), bitAnd(xb, lit(LOW_WORD))));
+    // Lines 224-233: u = ax-bp[k]; v = one/(ax+bp[k]); ss = u*v; s_h = ss, __LO(s_h) = 0;
+    // __HI(t_h) = ((ix>>1)|0x20000000)+0x00080000+(k<<18); t_l; s_l.
+    VarkaVectorIR bp = blend(k1, lit(BP1), lit(ONE));
+    VarkaVectorIR u = sub(ax, bp);
+    VarkaVectorIR v = div(lit(ONE), add(ax, bp));
+    VarkaVectorIR ss = mul(u, v);
+    VarkaVectorIR sH = lowCleared(ss);
+    VarkaVectorIR thWord = add(add(bitOr(sar(ixn, lit(1L)), lit(0x20000000L)),
+        lit(0x00080000L)), blend(k1, lit(1L << 18), lit(0L)));
+    VarkaVectorIR tH = fromBits(shl(thWord, lit(32L)));
+    VarkaVectorIR tL = sub(ax, sub(tH, bp));
+    VarkaVectorIR sL = mul(v, sub(sub(u, mul(sH, tH)), mul(sH, tL)));
+    // Lines 235-241: r = s2*s2*(L1+s2*(...L6)); r += s_l*(s_h+ss); t_h = 3+s2+r, low cleared.
+    VarkaVectorIR s2 = mul(ss, ss);
+    VarkaVectorIR r = mul(mul(s2, s2),
+        horner(s2, POW_L6, POW_L5, POW_L4, POW_L3, POW_L2, POW_L1));
+    r = add(r, mul(sL, add(sH, ss)));
+    VarkaVectorIR s2h = mul(sH, sH);
+    VarkaVectorIR tH2 = lowCleared(add(add(lit(3.0), s2h), r));
+    VarkaVectorIR tL2 = sub(r, sub(sub(tH2, lit(3.0)), s2h));
+    // Lines 243-250.
+    VarkaVectorIR u2 = mul(sH, tH2);
+    VarkaVectorIR v2 = add(mul(sL, tH2), mul(tL2, ss));
+    VarkaVectorIR pH = lowCleared(add(u2, v2));
+    VarkaVectorIR pL = sub(v2, sub(pH, u2));
+    VarkaVectorIR zH = mul(pH, lit(CP_H));
+    VarkaVectorIR zL = add(add(mul(pH, lit(CP_L)), mul(pL, lit(CP))),
+        blend(k1, lit(DP_L1), lit(0.0)));
+    // Lines 252-255: t = (double)n by L7; t1 = (((z_h+z_l)+dp_h[k])+t), low cleared; t2.
+    VarkaVectorIR t = dk(add(n, lit(DK_MAGIC_BITS)));
+    VarkaVectorIR dpH = blend(k1, lit(DP_H1), lit(0.0));
+    VarkaVectorIR t1 = lowCleared(add(add(add(zH, zL), dpH), t));
+    VarkaVectorIR t2 = sub(zL, sub(sub(sub(t1, t), dpH), zH));
+    // Lines 259-264: y1 = y, low cleared; p_l = (y-y1)*t1+y*t2; p_h = y1*t1; z = p_l+p_h;
+    // j = __HI(z), the C's signed int, by an arithmetic shift (L25 a).
+    VarkaVectorIR y1 = fromBits(bitAnd(yb, lit(HIGH_WORD)));
+    VarkaVectorIR pL2 = mul(sub(y, y1), t1);
+    if (fault != Fault.DROP_CORRECTION) {
+      pL2 = add(pL2, mul(y, t2));
+    }
+    VarkaVectorIR pH2 = mul(y1, t1);
+    VarkaVectorIR jz = sar(bits(add(pL2, pH2)), lit(32L));
+    // L19 part 6: lines 266 and 272, each whole.
+    VarkaVectorIR iz = bitAnd(jz, lit(0x7fffffffL));
+    Cond bounds = new VarkaVectorIR.Or(new Compare(CompareOp.GE, jz, lit(OVERFLOW_WORD)),
+        new Compare(CompareOp.GE, iz, lit(UNDERFLOW_WORD)));
+    // Lines 282-293 under i > 0x3fe00000: n = j+(0x00100000>>(k+1)); k = new k for n;
+    // __HI(t) = n&~(0x000fffff>>k); n = ((n&0x000fffff)|0x00100000)>>(20-k); j<0: n = -n;
+    // p_h -= t. The counts are in range on the kept lanes (L25 b).
+    VarkaVectorIR kz = sub(sar(iz, lit(20L)), lit(0x3ffL));
+    Cond aboveHalf = new Compare(CompareOp.GT, iz, lit(HALF_WORD));
+    VarkaVectorIR nz = add(jz, sar(lit(0x00100000L), add(kz, lit(1L))));
+    VarkaVectorIR kn = sub(sar(bitAnd(nz, lit(0x7fffffffL)), lit(20L)), lit(0x3ffL));
+    VarkaVectorIR tz = fromBits(shl(bitAnd(nz, bitXor(sar(lit(HI_SIGNIFICAND), kn),
+        lit(-1L))), lit(32L)));
+    VarkaVectorIR nAbs = sar(bitOr(bitAnd(nz, lit(HI_SIGNIFICAND)), lit(0x00100000L)),
+        sub(lit(20L), kn));
+    VarkaVectorIR nExp = blend(aboveHalf, blend(new Compare(CompareOp.LT, jz, lit(0L)),
+        new VarkaVectorIR.IntNeg(Overflow.WRAP, nAbs), nAbs), lit(0L));
+    pH2 = blend(aboveHalf, sub(pH2, tz), pH2);
+    // Lines 294-303.
+    VarkaVectorIR te = lowCleared(add(pL2, pH2));
+    VarkaVectorIR ue = mul(te, lit(POW_LG2_H));
+    VarkaVectorIR ve = add(mul(sub(pL2, sub(te, pH2)), lit(POW_LG2)), mul(te, lit(POW_LG2_L)));
+    VarkaVectorIR ze = add(ue, ve);
+    VarkaVectorIR we = sub(ve, sub(ze, ue));
+    VarkaVectorIR tt = mul(ze, ze);
+    VarkaVectorIR t1e = sub(ze, mul(tt, horner(tt, P5, P4, P3, P2, P1)));
+    VarkaVectorIR re = sub(div(mul(ze, t1e), sub(t1e, lit(2.0))), add(we, mul(ze, we)));
+    VarkaVectorIR zr = sub(lit(ONE), sub(re, ze));
+    // Lines 304-307: j = __HI(z) + (n<<20); L19 part 7, (j>>20) <= 0; __HI(z) = j (L20).
+    VarkaVectorIR zrb = bits(zr);
+    VarkaVectorIR jr = add(sar(zrb, lit(32L)), shl(nExp, lit(20L)));
+    Cond late = fault == Fault.GUARD_MISSES_SUBNORMAL ? bounds
+        : new VarkaVectorIR.Or(bounds, new Compare(CompareOp.LE, sar(jr, lit(20L)), lit(0L)));
+    VarkaVectorIR result = fromBits(bitOr(shl(jr, lit(32L)), bitAnd(zrb, lit(LOW_WORD))));
+    return new VarkaVectorIR.MathFinish(MathFn.POW,
+        at(new VarkaVectorIR.Or(rare, late), LaneType.DOUBLE), result, x, y);
+  }
+
+  /**
+   * Whether the guard finishes every lane whatever the other operand is, for operands the
+   * compiler knows as literals ({@code null} for one that is not): an {@code x} that is not
+   * positive, normal and finite, or is 1; a {@code y} that is a zero, 1, -1, 2, 0.5, or above
+   * 2**31 in size, the infinities and NaNs among them. The port then costs the call and its
+   * vector body too, so the compiler keeps the call.
+   */
+  static boolean powFinishesEveryLane(@Nullable Double x, @Nullable Double y) {
+    if (x != null) {
+      long xb = Double.doubleToRawLongBits(x);
+      if (xb < COMMON_LO || xb >= COMMON_HI || xb == X_ONE_BITS) {
+        return true;
+      }
+    }
+    if (y != null) {
+      long yb = Double.doubleToRawLongBits(y);
+      long ay = yb & Long.MAX_VALUE;
+      if (ay == 0L || ay >= fromHiBits(HY_HUGE + 1)) {
+        return true;
+      }
+      for (long special : Y_SPECIAL_BITS) {
+        if (yb == special) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // -------------------------------------------------------------------------------------------
   // log1p, from s_log1p.c
   // -------------------------------------------------------------------------------------------
 
@@ -1114,5 +1385,99 @@ public final class VarkaMathPort {
     r = blend(small, blend(hiBelow(absBits, HX_TINY_55), w1, add(lit(ONE), q)), r);
     // Line 59: x*x for a non-finite x.
     return blend(hiAtLeast(absBits, HX_NON_FINITE), mul(x, x), r);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // tanh, from s_tanh.c
+  // -------------------------------------------------------------------------------------------
+
+  /** {@code StrictMath.tanh(x)} in every lane of the double node {@code x}, bit for bit. */
+  public VarkaVectorIR tanh(VarkaVectorIR x) {
+    return tanh(x, Fault.NONE);
+  }
+
+  /**
+   * The expansion of s_tanh.c, in the idiom of {@link #sinh}. Lines 71 and 74 are one
+   * {@link #expm1Core} over an operand blend, {@code two*fabs(x)} from {@code |x| = 1} and
+   * {@code -two*fabs(x)} below it, and lines 72 and 75 are one division, {@code two} or
+   * {@code -t} over {@code t+two} (L23 of {@code vfdlibm}'s {@code PROOFS.md}, parts a and b).
+   * The core's early returns hold for no lane the C keeps {@code t} on, {@code 2^-55 <= |x| < 22}
+   * ({@code VARKA-357.md} 12.3.2). The non-finite lanes' {@code one/x +- one} is computed in the
+   * vector (L24 c, observed).
+   *
+   * <p>A null {@code x} answers null as {@link #sinh}'s does: every chain of {@code otherwise}
+   * arms ends in {@code one/x +- one} or in a value computed from {@code x}, and the saturation's
+   * literal sits in a {@code then} arm.
+   */
+  VarkaVectorIR tanh(VarkaVectorIR x, Fault fault) {
+    if (x.laneType() != LaneType.DOUBLE) {
+      throw VarkaErrors.illegalArgument("tanh takes a DOUBLE operand, not " + x.laneType());
+    }
+    int limit = fault == Fault.THRESHOLD_MOVED ? 0x40300000 : HX_22;        // 22 moved to 16
+    int oneWord = fault == Fault.SPLIT_MOVED ? 0x40000000 : HX_ONE;          // 1 moved to 2
+    double twoNum = fault == Fault.CONSTANT_OFF_BY_ONE_ULP ? Math.nextUp(2.0) : 2.0;
+    VarkaVectorIR bits = bits(x);
+    VarkaVectorIR absBits = absBits(bits);
+    VarkaVectorIR ax = fromBits(absBits);
+    Cond negative = new Compare(CompareOp.LT, bits, lit(0L));
+    Cond atLeastOne = hiAtLeast(absBits, oneWord);
+    // Lines 71 and 74: expm1(two*fabs(x)) from 1, expm1(-two*fabs(x)) below it, as one expm1
+    // over the operand blend; -two*fabs(x) is (-2.0)*|x| (L23 a).
+    VarkaVectorIR t = expm1Core(blend(atLeastOne, mul(lit(2.0), ax), mul(lit(-2.0), ax)),
+        Fault.NONE);
+    // Lines 72 and 75: z = one - two/(t+two), or z = -t/(t+two): one division (L23 b).
+    VarkaVectorIR q = div(blend(atLeastOne, lit(twoNum), new IntNeg(Overflow.WRAP, t, false)),
+        add(t, lit(2.0)));
+    VarkaVectorIR z = blend(atLeastOne, sub(lit(ONE), q), q);
+    // Line 79: from 22 up z = one - tiny, which is 1.0.
+    z = blend(hiAtLeast(absBits, limit), lit(ONE - TINY), z);
+    // Line 81: return (jx>=0)? z: -z.
+    VarkaVectorIR result = blend(negative, new IntNeg(Overflow.WRAP, z, false), z);
+    // Lines 68-69: |x| < 2^-55 returns x*(one+x).
+    result = blend(hiBelow(absBits, HX_TINY_55), mul(x, add(lit(ONE), x)), result);
+    // Lines 61-63: one/x+one, or one/x-one where jx < 0, for a non-finite x (L24 c).
+    VarkaVectorIR recip = div(lit(ONE), x);
+    return blend(hiAtLeast(absBits, HX_NON_FINITE),
+        blend(negative, sub(recip, lit(ONE)), add(recip, lit(ONE))), result);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Which port answers a function, and where it is Spark's bits
+  // -------------------------------------------------------------------------------------------
+
+  /**
+   * The port of {@code fn} over {@code x}: {@link #sinh} for {@code SINH}, {@link #cosh} for
+   * {@code COSH}, {@link #tanh} for {@code TANH}. Any other function has no port here.
+   */
+  public VarkaVectorIR of(MathFn fn, VarkaVectorIR x) {
+    return switch (fn) {
+      case SINH -> sinh(x);
+      case COSH -> cosh(x);
+      case TANH -> tanh(x);
+      default -> throw VarkaErrors.illegalArgument("no port of " + fn);
+    };
+  }
+
+  /** The JDK feature version these ports were compared with Spark's methods on. */
+  static final int PORTS_EXACT_ON_JDK = 25;
+
+  /**
+   * Whether the port of fn answers the bits of the method Spark's code calls on a JVM of
+   * feature version jdk on os.arch arch: sinh and cosh on JDK 25, where Math delegates to
+   * StrictMath (on JDK 26 Math.sinh has its own x86 routine); tanh on aarch64 only, where
+   * Math.tanh is fdlibm; on x86 it is Intel's stub, and the port is no answer of Spark's
+   * there. m8/PLAN.md 2.7.1 keeps every port off any other version. VARKA-357.md 12.3.4.
+   */
+  static boolean answersSparksCall(MathFn fn, int jdk, String arch) {
+    return switch (fn) {
+      case SINH, COSH -> jdk == PORTS_EXACT_ON_JDK;
+      case TANH -> jdk == PORTS_EXACT_ON_JDK && VarkaHostIsa.AARCH64.equals(arch);
+      default -> false;
+    };
+  }
+
+  /** {@link #answersSparksCall(MathFn, int, String)} for the running JVM. */
+  public static boolean answersSparksCall(MathFn fn) {
+    return answersSparksCall(fn, Runtime.version().feature(), VarkaHostIsa.host().arch());
   }
 }

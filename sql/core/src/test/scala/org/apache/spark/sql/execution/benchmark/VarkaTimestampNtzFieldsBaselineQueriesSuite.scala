@@ -165,7 +165,8 @@ class VarkaTimestampNtzFieldsBaselineQueriesSuite extends QueryTest with VarkaSh
       PinsDefaults) {
     // The listing holds with the two-lane condition refusal (VARKA-503) off, as the shared
     // sessions leave it, and on, as the benchmark's 128-bit companion runs, so both are checked;
-    // the list differs by make_timestamp_ntz(d, tm) (VARKA-710).
+    // the list differs by make_timestamp_ntz(d, tm) (VARKA-710) and the truncating
+    // CAST(ntz AS TIME(3)) (VARKA-709).
     assume(VarkaSqlBenchmarkBase.fuseCheck(),
       s"-D${VarkaSqlBenchmarkBase.FUSE_CHECK_PROPERTY}=false times the sections fused")
     withView(tableSql(100)) {

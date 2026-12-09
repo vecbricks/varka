@@ -39,7 +39,10 @@ read, a type claimed as fused for a class that takes no operand of that type in 
 i > 0` supports a date claim for Year and no int one; VARKA-328), and a cast pair the compiler
 fuses that no row casts, or one a row casts that it does not fuse. Which casts fuse is not
 curated: VarkaCastMatrixSuite asks the compiler and writes m8/casts_fused.tsv, from which
-casts.tsv's fused_today is derived (VARKA-486). A type marked `~` is fused only
+casts.tsv's fused_today is derived (VARKA-486). Both the cast matrix and the coverage table
+compile at emit level 2, an x86 session's (VarkaMatrixRuns.CREDIT, VARKA-343 part 343L), so a
+fused cell or row means fused on an x86 host at that level; the unknown level still declines a
+BIGINT conversion to a floating type. A type marked `~` is fused only
 over a derived operand, and its note must quote the coverage row that shows it. A type marked
 `^` is fused in part: one band or one form of it fuses (DECIMAL at one scale, say, while two
 scales wait for a rescale), which a coverage row must show, but it is not counted as fused. It
@@ -423,6 +426,7 @@ VIA = {
     "time_from_millis": "TimeFromMillis",
     "time_from_micros": "TimeFromMicros",
     "make_timestamp_ntz": "MakeTimestampNTZ",
+    "time_bucket": "TimeBucket",
 }
 
 
@@ -826,15 +830,16 @@ def cast_kind(src, dst):
     if src == "dec" and dst == "double":
         return (
             "rounding",
-            "BigDecimal.doubleValue: one division under the JDK's guard (scale 0, or (long)(double)"
-            " u == u with 0 < s <= 22, Long.MAX_VALUE excluded); the exact arm (366) for the rest",
+            "BigDecimal.doubleValue: at scale 0 one conversion of the unscaled long, and at scale"
+            " 1 or more one division of two exact doubles up to precision 15; the exact arm (366)"
+            " past 15",
         )
     if src == "dec" and dst == "float":
         return (
             "rounding",
-            "BigDecimal.floatValue, rounded once: (long)(float) u == u and s <= 10 divided in"
-            " float, never the double quotient narrowed; round-to-odd or the exact arm (366)"
-            " past it",
+            "BigDecimal.floatValue: at scale 0 one conversion of the unscaled long, and at scale"
+            " 1 or more the exact double quotient narrowed once up to precision 7; round-to-odd"
+            " or the exact arm (366) past 7",
         )
     if src in MANTISSA and dst == "dec":
         return (
@@ -1595,6 +1600,12 @@ def support_block(out, cov, probe, forms):
         f" compiler's cast probe (`{CASTS_FUSED}`) and `{COVERAGE}`; regenerate it with"
         f" `{REGEN}`, and `{REGEN} --check` fails while it is stale.\n",
         "#### By type\n",
+        "A form is *fused* where the compiler fuses it at emit level 2, the level an x86 session"
+        " without AVX512DQ resolves to; level 3 converts in one instruction what level 2"
+        " converts by exact forms. A session whose level is unknown (another architecture, an"
+        " unread CPU feature list, or a 64-bit species under 256 bits without AVX512DQ) declines"
+        " a BIGINT conversion to FLOAT or DOUBLE unless it names a level with"
+        " `spark.sql.codegen.varka.emit.useAVX`. "
         "An entry is a function or operator of the census; a type counts *fused* for it only"
         " when every form of the entry over that type fuses, and *in part* when some form does."
         " *Left, by need* is the rest by what fusing it takes (`plumbing`, a compiler arm and IR on"
@@ -1638,7 +1649,7 @@ def support_block(out, cov, probe, forms):
         " coverage row (compiled under ANSI) shows, and"
         " otherwise how many of the probe's forms (interval unit pairs, decimal precisions and"
         " scales) fuse. LEGACY is the mode with `spark.sql.ansi.enabled` false, ANSI with it true,"
-        " and TRY is `try_cast`.\n",
+        " and TRY is `try_cast`. A fused cell is fused on an x86 host at emit level 2, as above.\n",
         cast_tables(probe, coverage_index()["#casts"], forms),
     ]
     return "\n".join(parts)

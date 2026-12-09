@@ -6,7 +6,7 @@ bool	int	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustio
 bool	bigint	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustion	LEGACY,ANSI,TRY	332	all
 bool	float	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustion	LEGACY,ANSI,TRY	343	all
 bool	double	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustion	LEGACY,ANSI,TRY	343	all
-bool	dec	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustion		350,364	
+bool	dec	yes	yes	yes	select	1 or 0; DECIMAL(p, s) with p = s overflows	exhaustion	LEGACY,ANSI,TRY	350,364	2 of 5
 byte	bool	yes	yes	yes	test	x != 0 (a NaN is true)	exhaustion	LEGACY,ANSI,TRY	332	all
 byte	byte	yes	yes	yes	identity		exhaustion		332	
 byte	short	yes	yes	yes	widening	sign extension, exact	exhaustion	LEGACY,ANSI,TRY	332	all
@@ -14,7 +14,7 @@ byte	int	yes	yes	yes	widening	sign extension, exact	exhaustion	LEGACY,ANSI,TRY	3
 byte	bigint	yes	yes	yes	widening	sign extension, exact	exhaustion	LEGACY,ANSI,TRY	332,28	all
 byte	float	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
 byte	double	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
-byte	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion		350,364	
+byte	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion	LEGACY,ANSI,TRY	350,364	2 of 5
 byte	ym	yes	yes	yes	scale up	times the unit, exact: no value of the source overflows	exhaustion	LEGACY,ANSI,TRY	103,332	all
 byte	dt	yes	yes	yes	scale up	times the unit, exact: no value of the source overflows	exhaustion	LEGACY,ANSI,TRY	103,332	all
 short	bool	yes	yes	yes	test	x != 0 (a NaN is true)	exhaustion	LEGACY,ANSI,TRY	332	all
@@ -24,7 +24,7 @@ short	int	yes	yes	yes	widening	sign extension, exact	exhaustion	LEGACY,ANSI,TRY	
 short	bigint	yes	yes	yes	widening	sign extension, exact	exhaustion	LEGACY,ANSI,TRY	332,28	all
 short	float	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
 short	double	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
-short	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion		350,364	
+short	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion	LEGACY,ANSI,TRY	350,364	2 of 5
 short	ym	yes	yes	yes	scale up	times the unit, exact: no value of the source overflows	exhaustion	LEGACY,ANSI,TRY	103,332	all
 short	dt	yes	yes	yes	scale up	times the unit, exact: no value of the source overflows	exhaustion	LEGACY,ANSI,TRY	103,332	all
 int	bool	yes	yes	yes	test	x != 0 (a NaN is true)	exhaustion	LEGACY,ANSI,TRY	332	all
@@ -34,7 +34,7 @@ int	int	yes	yes	yes	identity		exhaustion		332
 int	bigint	yes	yes	yes	widening	sign extension, exact	exhaustion	LEGACY,ANSI,TRY	332,28	all
 int	float	yes	yes	yes	rounding	round to nearest even, as the JVM converts; no error	exhaustion	LEGACY,ANSI,TRY	343	all
 int	double	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
-int	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion		350,364	
+int	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	exhaustion	LEGACY,ANSI,TRY	350,364	2 of 5
 int	ym	yes	yes	yes	scale up	times the unit; a YEAR end overflows past 178,956,970 (multiplyExact in int): raises under LEGACY and ANSI, TRY nulls; a MONTH end never	exhaustion	LEGACY,ANSI,TRY	103,332	all
 int	dt	yes	yes	yes	scale up	times the unit; a DAY end overflows past 106,751,991: raises under LEGACY and ANSI, TRY nulls; the other ends never	exhaustion	LEGACY,ANSI,TRY	103,332	all
 bigint	bool	yes	yes	yes	test	x != 0 (a NaN is true)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	332	all
@@ -42,9 +42,9 @@ bigint	byte	yes	yes	yes	narrowing	LEGACY wraps; ANSI raises CAST_OVERFLOW; TRY n
 bigint	short	yes	yes	yes	narrowing	LEGACY wraps; ANSI raises CAST_OVERFLOW; TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	332,28	all
 bigint	int	yes	yes	yes	narrowing	LEGACY wraps; ANSI raises CAST_OVERFLOW; TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	332,28	all
 bigint	bigint	yes	yes	yes	identity		SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		332	
-bigint	float	yes	yes	yes	rounding	round to nearest even, as the JVM converts; no error	sampled regions and the fuzzer		343	
-bigint	double	yes	yes	yes	rounding	round to nearest even, as the JVM converts; no error	sampled regions and the fuzzer		343	
-bigint	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	2 of 3
+bigint	float	yes	yes	yes	rounding	round to nearest even, as the JVM converts; no error	sampled regions and the fuzzer	LEGACY,ANSI,TRY	343	all
+bigint	double	yes	yes	yes	rounding	round to nearest even, as the JVM converts; no error	sampled regions and the fuzzer	LEGACY,ANSI,TRY	343	all
+bigint	dec	yes	yes	yes	scale up	exact; overflow past p - s digits: LEGACY null, ANSI NUMERIC_VALUE_OUT_OF_RANGE	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	4 of 5
 bigint	ym	yes	yes	yes	scale up	times the unit and narrowed to int (toIntExact); overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	103,332	all
 bigint	dt	yes	yes	yes	scale up	times the unit in a long; overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	103,332	all
 float	bool	yes	yes	yes	test	x != 0 (a NaN is true)	exhaustion	LEGACY,ANSI,TRY	343	all
@@ -54,7 +54,7 @@ float	int	yes	yes	yes	truncation	LEGACY saturates, NaN to 0; ANSI and TRY range-
 float	bigint	yes	yes	yes	truncation	LEGACY saturates, NaN to 0; ANSI and TRY range-check on the double against Long.MaxValue.toDouble, which is 2^63, so 2^63 passes and saturates; NaN raises or nulls	exhaustion		343	
 float	float	yes	yes	yes	identity		exhaustion		343	
 float	double	yes	yes	yes	widening	exact	exhaustion	LEGACY,ANSI,TRY	343	all
-float	dec	yes	yes	yes	shortest digits	Decimal(double) is the double's shortest decimal: a lanewise guard from the rounding interval and an integer arm in lanes, the exact shortest-digits path for the rest (346)	exhaustion		346,350,364	
+float	dec	yes	yes	yes	shortest digits	Decimal(double) is the double's shortest decimal: a lanewise guard from the rounding interval and an integer arm in lanes, the exact shortest-digits path for the rest (346)	exhaustion	LEGACY,ANSI,TRY	346,350,364	2 of 5
 double	bool	yes	yes	yes	test	x != 0 (a NaN is true)	sampled regions and the fuzzer	LEGACY,ANSI,TRY	343	all
 double	byte	yes	yes	yes	truncation	LEGACY saturates to int then wraps; ANSI and TRY range-check, NaN raises or nulls	sampled regions and the fuzzer		343	
 double	short	yes	yes	yes	truncation	LEGACY saturates to int then wraps; ANSI and TRY range-check, NaN raises or nulls	sampled regions and the fuzzer		343	
@@ -62,15 +62,15 @@ double	int	yes	yes	yes	truncation	LEGACY saturates, NaN to 0; ANSI and TRY range
 double	bigint	yes	yes	yes	truncation	LEGACY saturates, NaN to 0; ANSI and TRY range-check on the double against Long.MaxValue.toDouble, which is 2^63, so 2^63 passes and saturates; NaN raises or nulls	sampled regions and the fuzzer		343	
 double	float	yes	yes	yes	rounding	round to nearest even; overflow to infinity, no error	sampled regions and the fuzzer	LEGACY,ANSI,TRY	343	all
 double	double	yes	yes	yes	identity		sampled regions and the fuzzer		343	
-double	dec	yes	yes	yes	shortest digits	Decimal(double) is the double's shortest decimal: a lanewise guard from the rounding interval and an integer arm in lanes, the exact shortest-digits path for the rest (346)	sampled regions and the fuzzer		346,350,364	
-dec	bool	yes	yes	yes	test	x != 0 (a NaN is true)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	1 of 3
-dec	byte	yes	yes	yes	truncation	toward zero; LEGACY exact, keeping the low bits; ANSI and TRY range-check the truncated value exactly at every precision (Decimal.roundToNumeric, over a long-backed and a BigDecimal-backed value alike)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		350,364	
-dec	short	yes	yes	yes	truncation	toward zero; LEGACY exact, keeping the low bits; ANSI and TRY range-check the truncated value exactly at every precision (Decimal.roundToNumeric, over a long-backed and a BigDecimal-backed value alike)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		350,364	
-dec	int	yes	yes	yes	truncation	toward zero; LEGACY exact, keeping the low bits; ANSI and TRY range-check the truncated value exactly at every precision (Decimal.roundToNumeric, over a long-backed and a BigDecimal-backed value alike)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		350,364	
-dec	bigint	yes	yes	yes	truncation	toward zero, exact; LEGACY keeps the low bits, ANSI raises CAST_OVERFLOW	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	1 of 3
-dec	float	yes	yes	yes	rounding	BigDecimal.floatValue, rounded once: (long)(float) u == u and s <= 10 divided in float, never the double quotient narrowed; round-to-odd or the exact arm (366) past it	sampled regions and the fuzzer		350,364,366	
-dec	double	yes	yes	yes	rounding	BigDecimal.doubleValue: one division under the JDK's guard (scale 0, or (long)(double) u == u with 0 < s <= 22, Long.MAX_VALUE excluded); the exact arm (366) for the rest	sampled regions and the fuzzer		350,364,366	
-dec	dec	yes	yes	yes	rescale	scale up multiplies by 10^k; scale down rounds HALF_UP; overflow	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	2 of 6
+double	dec	yes	yes	yes	shortest digits	Decimal(double) is the double's shortest decimal: a lanewise guard from the rounding interval and an integer arm in lanes, the exact shortest-digits path for the rest (346)	sampled regions and the fuzzer	LEGACY,ANSI,TRY	346,350,364	2 of 5
+dec	bool	yes	yes	yes	test	x != 0 (a NaN is true)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	2 of 5
+dec	byte	yes	yes	yes	truncation	toward zero; LEGACY exact, keeping the low bits; ANSI and TRY range-check the truncated value exactly at every precision (Decimal.roundToNumeric, over a long-backed and a BigDecimal-backed value alike)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	2 of 5
+dec	short	yes	yes	yes	truncation	toward zero; LEGACY exact, keeping the low bits; ANSI and TRY range-check the truncated value exactly at every precision (Decimal.roundToNumeric, over a long-backed and a BigDecimal-backed value alike)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	2 of 5
+dec	int	yes	yes	yes	truncation	toward zero; LEGACY exact, keeping the low bits; ANSI and TRY range-check the truncated value exactly at every precision (Decimal.roundToNumeric, over a long-backed and a BigDecimal-backed value alike)	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	2 of 5
+dec	bigint	yes	yes	yes	truncation	toward zero, exact; LEGACY keeps the low bits, ANSI raises CAST_OVERFLOW	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	2 of 5
+dec	float	yes	yes	yes	rounding	BigDecimal.floatValue: at scale 0 one conversion of the unscaled long, and at scale 1 or more the exact double quotient narrowed once up to precision 7; round-to-odd or the exact arm (366) past 7	sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364,366	1 of 5
+dec	double	yes	yes	yes	rounding	BigDecimal.doubleValue: at scale 0 one conversion of the unscaled long, and at scale 1 or more one division of two exact doubles up to precision 15; the exact arm (366) past 15	sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364,366	2 of 5
+dec	dec	yes	yes	yes	rescale	scale up multiplies by 10^k; scale down rounds HALF_UP; overflow	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer	LEGACY,ANSI,TRY	350,364	7 of 20
 dec	ym	yes	yes	yes	rescale	to the unit, HALF_UP; overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		103	
 dec	dt	yes	yes	yes	rescale	to the unit, HALF_UP; overflow raises under LEGACY and ANSI, TRY nulls	SMT (dev/varka_prove.sh) for the integer rule, sampled regions and the fuzzer		103	
 date	bool	yes	no	no	always null	LEGACY returns null for every date	exhaustion		unclaimed	

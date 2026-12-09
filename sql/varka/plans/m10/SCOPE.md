@@ -6338,15 +6338,29 @@ has one, still edits it. The branches named are local, unmerged and kept. None o
 ordered against this catalogue's spine; each re-enters with its own argument.
 
 Five rows of the same reading went to milestone 9's task plan instead, not here: 577, 604, 579, 609
-and 646 (`m9/PLAN.md` 3.2). Row 544 was withdrawn, overtaken by #1708.
+and 646 (`m9/PLAN.md` 3.2). Row 544 was withdrawn, overtaken by #1708. Row 332's three lines
+are parts of a row that closed in milestone 8 (`m8/VARKA-332.md` 11.7). Row 352's eight lines are
+parts of a row that closed in milestone 8 (`m8/VARKA-352.md` 11.7).
 
 | task | what it is | where its design is | why it left milestone 8 |
 | ---: | :--- | :--- | :--- |
 | 27 | A boolean output's bits packed after the loop behind an option, measured (steps 5 and 6), and the alias `!` over `BOOLEAN` | `m8/VARKA-27.md` | item 1's boolean output holds without it (#1226, #1235); `!` is one census entry and pair, named under item 2's gap; `varka-27-boolean-output-r` (4 commits, 22 November 2026) is kept |
 | 157 | 157c: the decimal store's two arms in the benchmark, the verdict per width and the runner census columns | `m8/VARKA-157.md` | the store and the producers merged; what is left is a measurement that moves no census cell; no branch |
+| 332 | 332's first gap of the review of 2 November 2026: a `BIGINT` narrowed to `TINYINT` or `SMALLINT` at the root of a long kernel, stored under a masked store at two long lanes or with no lane count baked, takes the Vector API's Java loop on AVX2 or declines with its reason | `m8/VARKA-332.md` 11.3 decision 4 | a decline or slow path with its reason, which item 3 of `m8/PLAN.md` 1.1 accepts |
+| 332 | 332's second gap of the review of 2 November 2026: `CAST(y AS BOOLEAN)` or `CAST(b AS TINYINT)` beside a `BIGINT` column declines the kernel, with its reason | `m8/VARKA-332.md` 11.3 decision 4 | a decline with its reason, which item 3 of `m8/PLAN.md` 1.1 accepts |
+| 332 | The speed of the integral-interval casts 332c fused, which no section of `VarkaIntegralCastBaselineBenchmark` times: a baseline of them on code before 332c, then the fused run | `m8/VARKA-332.md` 11.3 decision 6 | item 3 asks that the pairs fuse and are proven, not a speed |
 | 337 | 337b only: `hash` and `xxhash64` over a decimal above 18 digits; with it the grammar productions, `hash.smt2`, two planted faults, the baseline and the spike | `m8/VARKA-337.md` | the owner's decision 1: two census pairs, each function's `dec`, named under item 2's gap; the rest of the row is done (#1566, #1573, #1711); unbuilt, no branch |
-| 344 | 344a3, 344b and 344c only: `BIGINT` rounding at a negative scale; `floor`, `ceil` and `ceiling` over the narrow and floating types; `factorial` and `width_bucket`; the `rint(-NaN)` probe and the measurement | `m8/VARKA-344.md` | the owner's decision 1: 13 pairs of `floor`, `ceil` and `ceiling`, `factorial`'s one and `width_bucket`'s four, named under item 2's gap (rows 622 and 623 give the integral `ceil` pairs and `factorial` their reason); the rest of the row is done (#1257, #1350, #1404, #1418); unbuilt, no branch |
+| 344 | 344a3, 344b and 344c only: `BIGINT` rounding at a negative scale; `floor`, `ceil` and `ceiling` over the narrow and floating types; `factorial` and `width_bucket`; the `rint(-NaN)` probe and the measurement | `m8/VARKA-344.md` | the owner's decision 1: 13 pairs of `floor`, `ceil` and `ceiling` (12 since row 622 credited `ceiling` over `INT`), `factorial`'s one and `width_bucket`'s four, named under item 2's gap (rows 622 and 623 give the integral `ceil` pairs and `factorial` their reason); the rest of the row is done (#1257, #1350, #1404, #1418); unbuilt, no branch |
 | 345 | The eight `PORT` arms with no Varka expansion: `pow`, `hypot`, `asin`, `acos`, `atan`, `atan2`, `sinh` and `cosh` (*28 November 2026*: `sinh` and `cosh` leave this item, back in milestone 8 as row 357's part 357b with a `tanh` port, by the owner's word of that day, `m8/VARKA-357.md` 12; six arms stay here; *29 November 2026*: `pow` leaves as well, back in milestone 8 as row 358's part 358f, by the owner's answer 2(b) of that day, `m8/VARKA-358.md` 12; five arms stay here, `hypot`, `asin`, `acos`, `atan` and `atan2`) | `m8/VARKA-345.md` 2.1; `m8/PLAN.md` 13.2 item 4 | the owner's decision 3: a port is an option arm and moves no census pair, and item 5 is read as met without them; `vfdlibm` 0.3.1 holds the library half of all eight; row 345 stays in milestone 8 for `log1p`'s port |
+| 352 | The TLP oracle's raise rule under ANSI and its second pool of values | `m8/VARKA-352.md` 2.4 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
+| 352 | The fuzzers' cross-mode properties: one tree under LEGACY, ANSI and TRY, its answers held to each other | `m8/VARKA-352.md` 2.6 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
+| 352 | The IR fuzzer's cast productions between every pair of types | `m8/VARKA-352.md` 2.5 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
+| 352 | The generators' sweeps: specials beyond the value sources, the decimal shapes sweep, the tie windows | `m8/VARKA-352.md` 2.5 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
+| 352 | The Spark-level fuzzer's run in CI's nightly | `m8/VARKA-352.md` 2.7 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
+| 352 | Refits A and B of the committed IR sequences | `m8/VARKA-352.md` 2.3 | rows 431 and 432, which refit A was to take, moved to milestone 9 on 23 November 2026 (11.3 decision 2) |
+| 352 | The catalyst grammar's decimal operand types, from Spark's rules | `m8/VARKA-352.md` 2.5 | no item of `m8/PLAN.md` 1.1 names it (11.3 decision 2) |
+| 352 | The composition fuzzer's kernel tests over narrow, boolean and decimal inputs | `m8/VARKA-352.md` 10.4, step 2d | a third fuzzer, which item 1 of `m8/PLAN.md` 1.1 does not name (11.3 decision 3) |
+| 360 | A pair operand of a class K sum rescaled by more than 18 digits: the guard would need `10^(38 - k)` with `k >= 19`, and no form of a pair times such a constant is built; it declines, "a decimal sum capped at 38 digits over a wide operand rescaled by more than 18 digits is no row's in this milestone" | `m8/VARKA-360.md` 360c2 step 1, last row | a decline with its reason, which item 3 of `m8/PLAN.md` 1.1 accepts; the exact sum may still fit, so the row engine answers |
 | 367 | The opt-in math mode's measurement: the probe's second part, a run on each of three host libraries, the worst-case tables | `m8/VARKA-367.md` | item 5 holds without it while the opt-in mode contracts no entry, which was not checked: if the contract table holds one, the row is owed before milestone 8's close; `varka-367a1-r2` (8 commits, 23 November 2026) is kept |
 | 368 | 368c: Spark's hash suite run under Varka | `m8/VARKA-368.md` | item 3's clause is the cast half, merged (#1636, #1646, #1669); `varka-368c-hash-suites` (17 commits, 23 November 2026) is kept, over the size cap |
 | 369 | The Spark-level fuzzer's count arm, its reproducer and its planted faults | `m8/VARKA-369.md` | fuzzer reach that no item of 1.1 names; three stacked branches kept: `varka-369-fuzz-count-arm` (5 commits), `varka-369a2-reproducer` (7), `varka-369a3-plants-r` (10), all of 23 November 2026 |
@@ -6379,6 +6393,7 @@ and 646 (`m9/PLAN.md` 3.2). Row 544 was withdrawn, overtaken by #1708.
 | 641 | The bounded magic `BIGINT` to `DOUBLE` form at two long lanes | `m8/VARKA-641.md` | an opt-in form's speed, which milestone 9's row 680 reads; nothing built, no branch |
 | 643 | `VarkaFallbackReasonSuite`'s random red bin: a failure message that shows the cause, then the cause and its fix | the row | **the cause is unknown and the bin can still fail at random in any option matrix**; it moves no census cell; nothing built, no branch |
 | 645 | Share one value for Spark-equivalent floating subexpressions instead of declining | the row | item 4 holds by row 341's decline (#1681); an option arm; nothing built, no branch |
+| 646 | An emitter that keeps fewer live 256-bit vectors on AVX2, and puts rare lanes in blends a port can compute (as vfdlibm did for `tanh`) | `m8/VARKA-715.md` 9, 3.4 and 8.2 step 6 | an emitter change is milestone 10's (row 715's owner answer of 30 November, question 2); the sweep exposed `sinh`'s per-lane call at 8 windows of 1,024 depths (1.35 to 1.37 times the median), `cosh`'s at 8 on the ordinary class (1.40 to 1.41) and 6 on every-row-special (1.51 to 1.71), and vfdlibm's public `atan2` at 16 (1.26 to 1.47), while no port shows a window; its cheap exposure check is a count of spill copies in the loop, from the disassembly `VarkaAssemblySuite` already reads |
 
 Leftovers of rows marked done the same day come here too, since none is in its row's done-when:
 
@@ -6391,6 +6406,26 @@ Leftovers of rows marked done the same day come here too, since none is in its r
 * **Row 629's other lanes.** The narrow and `FLOAT` lanes keep a chain cap of 16 until a depth
   benchmark measures them, and no arm prices the calendar chains or the bounded divisions that the
   int lane now admits to 64.
+* **Row 350's leftovers.** 350d, the `LIMB_MAGIC` arm measured against `GUARD` at the twelve
+  `(p, k)` pairs; the planted multiply-then-check fault of row 504's kind; and the cast rows'
+  refinement in `decimal_refinement.smt2` (`m8/VARKA-350.md` 10.4 and 12, the owner's answers 1
+  and 3 of 28 November 2026). The floating targets past the two exact precisions are row 366 of
+  `m9/PLAN.md`, not this item.
+
+### Item 141. The floating remainder past a quotient of 2^53
+
+*Added 7 December 2026, from `m8/PLAN.md` row 346, on the owner's answer of
+28 November 2026 to question 3 of `m8/VARKA-346.md` section 12.* Row 346's
+`FloatRemainder` (`%`, `mod`, `try_mod` and `pmod` over `DOUBLE` and `FLOAT`) takes one
+truncated quotient and one FMA, exact while `|x / y|` is below `2^53`
+(`m8/VARKA-346.md` 2.5); a batch with a live lane at or past it declines under
+`REMAINDER_BAND`, and the row engine answers. SLEEF's `xfmod` covers the rest by a loop
+of at most 21 such passes, each exact, that leaves when every lane's remainder is below
+`|y|` (`m8/READING_SLEEF.md` 2 and 4). **Done when** the remainder fuses at every
+quotient, behind an emit option whose losing arm is the declined band; its pass loop
+has a proof file of one pass and a bound on the pass count for binary64 and binary32;
+`VarkaFloatingBaselineBenchmark` times a section whose operands lie past the band; and
+the census reason of the four forms no longer names the band.
 
 ## 5. Ordering
 

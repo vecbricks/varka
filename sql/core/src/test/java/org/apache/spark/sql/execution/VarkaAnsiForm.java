@@ -274,6 +274,13 @@ public final class VarkaAnsiForm {
     for (String position : List.of(CASE_ARM, COALESCE_TAIL, FALSE_AND)) {
       out.put("d + CAST(i AS INTERVAL DAY)\t" + position, columnBound);
     }
+    // A bigint into DECIMAL(18, 2) guards the column itself, so the guard is the column's input
+    // bound too (VARKA-350), and Long.MaxValue is past it.
+    String bigintBound = "the bigint column's bound of 10^16 is checked per batch whichever arm "
+        + "reads it, and Long.MaxValue is past it, so the batch declines (m10/SCOPE.md item 96)";
+    for (String position : List.of(CASE_ARM, COALESCE_TAIL)) {
+      out.put("CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)\t" + position, bigintBound);
+    }
     // A check that condemns the batch is qualified by a CASE arm's condition (guardUnderArm) but
     // not by the left side of an AND: the kernel computes the right side on every lane, and the
     // extremes row's lane condemns the batch although rid < 0 already rejected it.
@@ -282,7 +289,8 @@ public final class VarkaAnsiForm {
     for (String sql : List.of("make_date(2021, i, 1)", "add_months(d, i)", "d + ym", "d - ym",
         "ym - ymm", "ym + ym", "i + 1", "year(d) + i", "if(i < 0, i, i + 1)", "y1 + y2",
         "y1 - y2", "y1 * y2", "-y1", "abs(y1)", "s1 + s2", "s1 - s2", "s1 * s2", "-s1",
-        "abs(s1)", "x / x2", "f / f2", "ntz + dt", "CAST(s1 AS TINYINT)", "CAST(i AS TINYINT)",
+        "abs(s1)", "x / x2", "x % x2", "mod(x, x2)", "pmod(x, x2)", "f / f2", "ntz + dt",
+        "CAST(s1 AS TINYINT)", "CAST(i AS TINYINT)",
         "CAST(i AS SMALLINT)", "CAST(l AS TINYINT)", "CAST(l AS SMALLINT)",
         "CAST(i + 1 AS TINYINT)", "CAST(CAST(l AS INT) AS FLOAT)", "CAST(i AS INTERVAL YEAR)",
         "CAST(dt AS BIGINT)", "timestampadd(MICROSECOND, l, ntz)", "timestampadd(HOUR, l, ntz)",
@@ -294,22 +302,35 @@ public final class VarkaAnsiForm {
         "round(y1, -1)", "bround(y1, -1)", "round(s1, -1)", "bround(s1, -2)", "l + 1",
         "l - l2", "dt - dt2", "dt + INTERVAL '1' DAY", "dt * 3", "-2 * dt", "dt * 1.5",
         "dt / 1.5", "bit_get(i, i)", "bit_get(s1, i)", "bit_get(l, i)", "CAST(d18 AS BIGINT)",
-        "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)",
-        "CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)",
+        "d38 * d38b", "d20 * l", "d18 * d38",
+        "CAST(d18 AS INT)", "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
+        "try_cast(d18 AS INT)", "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)",
+        "CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)", "CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)",
         "CAST(i AS INTERVAL DAY)", "CAST(l AS INTERVAL MONTH)", "CAST(l AS INTERVAL YEAR)",
         "CAST(l AS INTERVAL SECOND)", "CAST(ymy AS SMALLINT)", "CAST(ym AS TINYINT)",
-        "CAST(dt AS INT)", "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)")) {
+        "CAST(dt AS INT)", "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)",
+        "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
+        "time_bucket(INTERVAL '7' HOUR, ntz)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
     }
-    // A bigint, or a day-time interval's whole units, narrowed to a narrow type, or the TINYINT
-    // bit of a bigint, as a COALESCE argument beside a narrow column: a narrow choice in a long
-    // kernel, which has no lowering there (VARKA-332.md 10.1).
+    // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
+    // the TINYINT bit of a bigint, as a COALESCE argument beside a narrow column: a narrow
+    // choice in a long kernel, which has no lowering there (VARKA-332.md 10.1).
     String narrowChoice = "a narrow choice beside a bigint value has no lowering in a long "
         + "kernel (VARKA-332.md 10.1)";
     for (String sql : List.of("CAST(l AS TINYINT)", "CAST(l AS SMALLINT)",
         "try_cast(l AS TINYINT)", "try_cast(l AS SMALLINT)", "bit_get(l, i)",
-        "getbit(l, 63)", "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)")) {
+        "getbit(l, 63)", "CAST(d9 AS SMALLINT)", "CAST(d9s4 AS TINYINT)",
+        "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)")) {
       out.put(sql + "\t" + COALESCE_TAIL, narrowChoice);
+    }
+    // A checked product in a COALESCE's last argument fuses, and its check declines the
+    // extremes batch under ANSI: the batch's overflow is the product's, not its operands'
+    // (VARKA-362b2).
+    String checkedValidity = "the checked product fuses, and its guard declines the extremes "
+        + "batch under ANSI (VARKA-362b2)";
+    for (String sql : List.of("d38 * d38b", "d20 * l", "d18 * d38")) {
+      out.put(sql + "\t" + COALESCE_TAIL, checkedValidity);
     }
     return Map.copyOf(out);
   }
@@ -329,8 +350,8 @@ public final class VarkaAnsiForm {
       Map.entry("DIVIDE_BY_ZERO", "x / x2"),
       Map.entry("INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION", "ym - ymm"),
       Map.entry("INVALID_PARAMETER_VALUE.BIT_POSITION_RANGE", "bit_get(i, i)"),
-      Map.entry("NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION",
-          "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)"),
+      Map.entry("NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION", "d38 * d38b"),
+      Map.entry("REMAINDER_BY_ZERO", "x % x2"),
       Map.entry("java.lang.ArithmeticException", "dt * 3"));
 
   /**

@@ -111,7 +111,7 @@ line it rests on.
     (a comparison, an arithmetic chain, a cast and a choice) are rows 348 to 350's; none of them
     fuses by a load alone.
 
-What depends on #1049 (the lane split, open): only the line numbers in `Lane.java` and
+What depends on #1049 (the lane split, merged as `d551538849e`): only the line numbers in `Lane.java` and
 `VarkaVectorIR.java`, and `LaneType.bits()`, whose comment says a value "is this wide in a vector
 and in its column". A decimal on the long lane is not; that sentence gains "except a decimal
 column" here. The design needs no new `LaneType`.
@@ -414,6 +414,8 @@ words; `bitWidth == 128` and the scale are checked on the Arrow field; the measu
 committed per width with its verdict and the JDK's limits; the losing arms stay behind their
 options; the bytes oracle is unchanged for every existing shape; and the PR build and the option
 matrix pass.
+
+*30 November 2026: 347b built on `varka-347b-int-arm`, merged as #1896 (`b9517f0dba7`; the int arm, 10.5).*
 
 ## 10. Outcome
 
@@ -815,6 +817,163 @@ a valid `10^9` under each form, so the table would catch a form that loses its d
 
 *Landed on 28 November 2026 or later by cherry-pick onto master, with `dc86eb421c9`'s `Lane.LONG` argument (11.4 step 3).*
 
+### 10.5 Step 4, part 347b: the int arm
+
+*20 November 2026, on `varka-347b-decimal-int`, stacked on part 347a; nothing measured.*
+
+**What was built.** `DecimalColumn` admits the int lane up to precision 9
+(`MAX_INT_PRECISION`), and renders its lane on either lane (`dec:0:int:p9`; `laneTag` would elide
+`int`, which the parser could not read back). In a kernel driven at the int lane a group of `n`
+int rows is four long vectors of `n / 2` lanes at the int species' width, loaded from the
+sixteen-byte slots at `i * 16`, masked in the epilogue to the remaining rows' longs. Each pair is
+de-interleaved and checked as the long leaf is, by the prologue's shuffles built at that long
+species (`VarkaVectorWalk.emitIntArmSpecies`); the two halves' masks become one mask of the
+group's rows, `mA.toLong() | mB.toLong() << n / 2` through `emitMaskOfWord`, which
+`emitGuardCollect` qualifies as any guard's; and the value is `L2I` of each half's low words,
+parts 0 and -1, ORed. The check bounds every valid value within 9 digits, so the narrowing is
+exact. The leaf's budget weight on the int lane is 18, its lane calls counted as the long leaf's
+are.
+
+**Tests written.** `VarkaDecimalLoadTables.intArmSlotTable`: the leaf, `d + d` and
+`IfElse(d < 5, 1, 0)` over int literals, at precisions 1 and 9, at the int species of each table
+width (and the unbaked species), both bodies, every length; the bounds pass, every declining slot
+declines where it is valid and not under a null. `VarkaDecimalLoadSuite.refusals` holds the int
+lane past precision 9, a third lane, and the int arm in a kernel driven at the long lane;
+`VarkaReproductionSuite` the parser's refusals; `VarkaEmitterBudgetSuite` the weight.
+
+**Departures from 2.3.**
+
+1. **No option and no compiler hook yet.** 2.3 has the arm behind a `decimalIntLane` flag the
+   kernel plan reads. A flag read by nothing would be a matrix configuration that emits what the
+   defaults emit, which `VarkaMatrixSuite` refuses; and what reads it is the compiler, which
+   builds every `DecimalColumn` on the long lane today (`VarkaDecimalCompiler`, row 348's file,
+   being edited in parallel). So this part is the leaf and its load at the IR level, which is what
+   step 6's benchmark emits from (section 4 emits its kernels from the IR); the flag and the
+   compiler's choice of the int lane for a tree whose every value fits an int are left, and are a
+   dependency on row 348's compiler.
+2. **Only where the kernel drives at the int lane.** A tree holding a long value drives at the
+   long lane, where 2.3 has the arm load into the low half of the int species; that load is not
+   built, and `Analysis` refuses an int-lane decimal column in such a kernel by name.
+3. **The default de-interleave only.** The int arm takes the `rearrange` whatever `decimalLoad`
+   and `decimalCheckShuffleFree` say; the forms of part 347a are planned only for a long-lane
+   leaf (`Slots.decimalLaneMasks`).
+4. **The registry still lists the long lane alone** (10.2 departure 7): no compiled kernel loads
+   a decimal on the int lane, so the warm-up's int block has no decimal call to reach.
+
+*Landed by cherry-pick, with `dc86eb421c9`'s `Lane.INT` argument (11.5 step 2).*
+
+### 10.6 Step 6, part 347c: the measurement's class and the end-to-end test, written
+
+*20 November 2026, on `varka-347c-decimal-bench`, stacked on part 347b. Neither is run: the
+benchmark's results come from `benchmark.yml` on the runners, and the suite is owed to the test
+phase.*
+
+**`VarkaDecimalLoadBenchmark`** (catalyst tests) is section 4.1 as planned, over one
+`DECIMAL(9, 2)` column so the int arm reads the same slots: per form of the load (the six of
+`decimalLoad` by `decimalCheckShuffleFree`), the load-only kernel and chains of 1, 4 and 16 long
+adds; the same four kernels over a `BIGINT` column of the same values (the cache layout's kernel
+side, question 1's threshold) and on the int arm with int adds; and the scalar pre-pass that
+de-interleaves and checks the slots into a long column. Every arm is checked against the values on
+every row before and after it is driven to C2 code, and its tier state is noted beside the table,
+as `VarkaDecimalStoreBenchmark` does. Rungs at 8,192, 262,144 and 8,388,608 rows. Departure from
+4.1: the column is at precision 9, not 18, so that one column serves every arm; the leaf's bound
+is a constant whatever the precision, so the long forms' cost does not depend on it.
+
+**The predictions of 4.2 to 4.4 stand unscored** until the runners' files are committed.
+
+**`VarkaDecimalLoadEndToEndSuite`** (sql/core) is section 3 item 2: a columnar leaf that is not
+the Arrow cache hands a batch of one `DECIMAL(9, 2)` column, written slot by slot, to a
+projection of `d < 5.00`, Varka off (whole-stage code over `ColumnarToRowExec`, reading through
+the accessor) and on (`VarkaColumnarToRowExec`). A well-formed column is served by the kernel and
+answers as vanilla does, with nulls and without; `+-10^9` and three wrong high words, planted in
+the first, a middle and the last row, raise `NUMERIC_VALUE_OUT_OF_RANGE` in vanilla and Varka on
+answers the same, and under a null neither raises and the kernel serves the batch; a field
+declared 64 bits wide or at scale 1 is served by no kernel and answered as vanilla does. Departure
+from 3 item 2: no `Decimal256Vector` case, since `ArrowColumnVector` refuses one when it is built
+(`_LEGACY_ERROR_TEMP_3160`, `VarkaRowView`'s class comment), so no columnar batch can carry one;
+and the suite asserts Varka's answer equal to vanilla's rather than naming the reading, so it
+holds whichever reader the row path takes.
+
+*Landed on 1 December 2026 by cherry-pick onto master after 347b: 347c built on
+`varka-347c-bench`. Adapted to master in the suite: a plan node takes its session when it is
+built, so each session builds its own child (the column's attribute is shared in the companion),
+and Spark's condition now carries a sub-class (`NUMERIC_VALUE_OUT_OF_RANGE.WITHOUT_SUGGESTION`),
+so the suite asserts the prefix and still asserts Varka's condition equal to vanilla's.*
+
+### 10.7 Step 4, part 347d: the int arm's option, the plan's choice
+
+*20 November 2026, on `varka-347d-decimal-int-lane`, stacked on part 347c. Merged onto master
+`889bbfaf170` and run there before this part's pull request (below).*
+
+**Correction to 10.5 departure 1.** It puts the int arm's choice in the compiler, row 348's file.
+The plan puts it in the kernel plan (2.3's last sentence, section 5's table naming
+`VarkaKernelPlan` for "the int arm's lane", question 3's "an emission choice"), in this row's
+files, and that is where this part builds it. What still needs the compiler is a tree with a
+decimal literal, whose slot would move from the long table to the int one.
+
+**What was built.** A `Flag` `decimalIntLane` (`Reason.MACHINE`, read only by a `DecimalColumn`,
+off by default) and `VarkaDecimalIntArm.apply`: under the flag, a kernel whose every root is a
+condition, or a boolean output of one, built only of comparisons, null-safe equalities and null
+tests of 64-bit decimal columns with `p <= 9`, joined by `AND`, `OR` and `NOT`, has every such
+leaf moved to the int lane. `VarkaKernelPlan.of` and `VarkaLoopEmitter.emit` both apply it to the
+roots they are handed, so the plan's drive (and with it the `run` overload `VarkaKernelRunner`
+calls) and the emitted kernel agree; it is idempotent, and the identity with the flag off, so no
+default shape moves. Such a kernel has no literal table and no value column, only selection
+bitmaps, so nothing the evaluator allocates depends on the lane. Every other tree keeps the long
+lane. The matrix runs `decimalIntLane=true`, which the precision-9 condition rows reach
+(`d9 < d9b`, `d9 <=> d9b`, the null tests).
+
+**Tests written.** `VarkaDecimalLoadTables.intLanePlanChoice` (the plan's drive under the flag
+and without it, and the trees it leaves alone: a literal, precision 10, a value root),
+`intLaneConditionTable` (`d IS NOT NULL`, `d = d` and `NOT (d <=> d)` as condition roots on the
+int lane at every width: the selection matches the truth of each row, and every declining slot
+declines where it is valid and not under a null) and `longDecimalBesideIntColumnStaysOnTheLongLane`
+(a precision-12 column widened against an int column at every width and load form, with the flag
+on and off, stays on the long lane and selects the rows the long lane does). Run below.
+
+**Not built:** the int arm at two long lanes is the long masks' Java fallback on x86, like every
+long kernel there; whether the plan should refuse it there, as `hostRefusal` refuses a 64-bit
+filter, is step 6's 128-bit reading. A literal operand waits on the compiler (above).
+
+**Correction to 10.4: steered sequences move.** 10.4 says no committed draw moves. The case
+draws do not, but `VarkaSteering.mutable` lists every option a case's node kinds read, so a
+decimal value case now has one more option to steer, and its steered mutation sequence moves.
+`VarkaIrFuzzSuite`'s pinned steering and reachability checks (#1341) were owed a run; they pass
+with no pin to regenerate.
+
+**Run.** After the merge, on master `889bbfaf170` with JDK 25 and the heavy lock held:
+
+    build/sbt catalyst/Test/compile                                                    -> [success]
+    grep -c '@Test' T                                                                  -> 20
+    build/sbt 'catalyst/testOnly *VarkaDecimalLoadSuite *VarkaDecimalLoadOneLaneSuite' -> 44 (23, 21)
+    build/sbt 'catalyst/testOnly *VarkaEmitOptionSuite *VarkaShapeCacheSuite *VarkaMatrixSuite
+        *VarkaCoverageSuite'                                                           -> 65, all passed
+    build/sbt 'catalyst/testOnly *VarkaIrFuzzSuite'                                    -> 50 passed,
+        2 canceled (the opt-in steering tests), 0 failed
+    dev/varka_regen_generated.sh --all                                                 -> exits 0, no file moves
+    python3 dev/varka_bytes_moved.py origin/master                                     -> prints nothing
+
+So the flag-off path is inert as the plan requires: the regeneration writes nothing and no
+coverage row's emitted bytes move, while the flag-on tests exercise the int lane at every width.
+The decimal suites' 44 and the fuzz suite's 50 are the ones step 3 names.
+
+**Review (5 December 2026, `/code-review high`, one round).** Five findings; three fixed, one
+fixed as a guard, one declined as the sheet decides it:
+- the option's `sql/varka/matrix/option-classes.tsv` row was missing, which
+  `VarkaEmitOptionClassSuite` fails; added as `global`, read by `VarkaDecimalIntArm.java`;
+- `decimalIntLane` belongs in `C2_OPTIONS`, with its `changesC2` line in `VarkaMatrixSuite`:
+  it drives a qualifying kernel at the int species in place of the long one, a second species,
+  unlike the load forms that choose between calls on the same species (11.4 step 2's decision
+  read the load forms only);
+- two tests that assert the defaults' long lane or two-lane refusal ran under the
+  `decimalIntLane=true` matrix configuration and failed: `intLanePlanChoice`'s "without it" arm
+  and `VarkaTwoLaneConditionSuite.admit` now build the flag off explicitly;
+- `qualifies` now memoizes its shared-subtree answers, as `narrow` does;
+- no `withDecimalIntLane` method: 11.4 step 2 says the flag has none.
+
+The `decimalIntLane=true` configuration over the decimal, option, matrix, coverage and two-lane
+suites then passes (`0` failed; the defaults beside it too).
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branches
@@ -868,7 +1027,7 @@ form does not, which 11.3 decision 5 reads.
 
 | branch | tip, date | holds | verdict |
 |---|---|---|---|
-| `varka-347d-decimal-int-lane-r` | `dc86eb421c9`, 22 November | ten commits on master `6f6c9dbd171` (21 November): parts 347a, 347b, 347c and 347d of 10.4 to 10.7, rebased, and `dc86eb421c9`, which makes two `emitMaskOfWord` calls compile on master's signature (it takes the lane since #1568) and adds one test | **every code part starts from it**, by cherry-picks onto master |
+| `varka-347d-decimal-int-lane-r` | `dc86eb421c9`, 22 November | ten commits on master `6f6c9dbd171` (21 November): parts 347a, 347b, 347c and 347d of 10.4 to 10.7, rebased, and `dc86eb421c9`, which makes two `emitMaskOfWord` calls compile on master's signature (it takes the lane since #1568) and adds one test | **every code part starts from it**, by cherry-picks onto master; all four parts merged (#1863, #1896, #1924, #1959), so the branch's code is on master |
 | `varka-347-decimal-load` | `a2b02245d56`, 20 November | 347a before the rebase | superseded |
 | `varka-347b-decimal-int` | `22320a61cab`, 20 November | 347b before the rebase | superseded |
 | `varka-347c-decimal-bench` | `04408407f8f`, 20 November | 347c before the rebase | superseded |
@@ -908,16 +1067,17 @@ settles it.
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 347a | the load's other forms: `decimalLoad` (`COMPRESS`, `SELECT_FROM`) and `decimalCheckShuffleFree` | about 615 | Sonnet-class | master, five picks and one line | nothing |
-| 347b | the int arm at the IR level, precision up to 9 | about 400 | Sonnet-class | master after 347a, one pick and one line | 347a |
-| 347c | `VarkaDecimalLoadBenchmark` and `VarkaDecimalLoadEndToEndSuite` | about 625 | Sonnet-class | master after 347b, two picks | 347b |
-| 347d | the `decimalIntLane` flag: the kernel plan moves literal-free decimal conditions to the int lane | about 385 | Sonnet-class | master after 347c, one pick and one test | 347c |
-| 347m | the measurement on the EPYC 7763, the verdict by 11.8's rule, the predictions scored, the row's record | about 200, results files apart | Sonnet-class; the lead dispatches | master after 347d | 347d |
-| 347f | only if 347m's verdict names a default other than `REARRANGE`: the default flips | about 40, generated files apart | Sonnet-class | master after 347m | 347m |
+| 347a | the load's other forms: `decimalLoad` (`COMPRESS`, `SELECT_FROM`) and `decimalCheckShuffleFree` | about 615 | Sonnet-class | master, five picks and one line, merged as #1863 (`dcce8454814`) | nothing |
+| 347b | the int arm at the IR level, precision up to 9 | about 400 | Sonnet-class | master after 347a, one pick and one line, merged as #1896 (`b9517f0dba7`) | 347a |
+| 347c | `VarkaDecimalLoadBenchmark` and `VarkaDecimalLoadEndToEndSuite` | about 625 | Sonnet-class | master after 347b, two picks, merged as #1924 (`55a9c2f6952`) | 347b |
+| 347d | the `decimalIntLane` flag: the kernel plan moves literal-free decimal conditions to the int lane | about 385 | Sonnet-class | master after 347c, one pick and one test, merged as #1959 (`ad91f706820`) | 347c |
+| 347m | the measurement on the EPYC 7763, the verdict by 11.8's rule, the predictions scored, the row's record | about 200, results files apart | Sonnet-class; the lead dispatches | master after 347d; not on master (checked 5 December 2026) | 347d |
+| 347f | only if 347m's verdict names a default other than `REARRANGE`: the default flips | about 40, generated files apart | Sonnet-class | master after 347m; not on master (checked 5 December 2026) | 347m |
 
 **No part is full strength**, and none is deferred by the owner's decision E1 of 28 November
-2026: every part but 347f is built code on a branch, picked onto master, and the verdict of 347m
-is a rule a script computes (11.8). No part adds an IR node, a proof or a bounded lowering: the
+2026: every part but 347f is built code on a branch, its hunks picked onto master as each lands:
+347a, 347b, 347c and 347d merged, and the verdict of 347m is a rule a script computes
+(11.8). No part adds an IR node, a proof or a bounded lowering: the
 load forms are exact over every slot, and their check is the step 3 check, whose digit compare
 `proofs/decimal_slot.smt2` already proves (10.3, the second review's finding 2).
 
@@ -1300,6 +1460,26 @@ step 2. `VarkaKernelPlan.of` and `VarkaLoopEmitter.emit` each gain one call of
 the call goes at the head of the method that builds the plan from the roots, in both, so that the
 plan's drive and the emitted kernel agree.
 
+**Master has moved under this pick (30 November 2026; read against master with 347b's PR #1896
+merged, by a trial merge of the pick).** Three places conflict, and the rest of the pick applies.
+(1) `VarkaLoopEmitter.emit` now holds, just before `analyze(`, the line `outputs =
+VarkaDecimalLowering.lowerAll(outputs, options, faults);` (row 361's lowering of the composite
+nodes): keep it, and put the pick's `outputs = VarkaDecimalIntArm.apply(outputs, options);` with
+its comment on the line after it. The two do not interact: `lowerAll` rewrites only a `WideMul`
+tree, and the arm's `qualifies` declines a root with any node but comparisons, null tests and
+decimal leaves, so a lowered tree stays as it is. The plan's call stays at the head of
+`VarkaKernelPlan.of`, which applied cleanly. (2) `VarkaEmitOptions` and `VarkaEmitOption`:
+`LAST` is now `mathPortCosh`, not `decimalCheckShuffleFree` (`mathPortTanh` and `mathPortPow` may
+be after it by the time this part starts: the `sed` line prints it); the arm's field goes after
+whatever it prints. (3) `VarkaEmitOptionSuite`: its lists of options now carry `mathPortSinh` and
+`mathPortCosh` beside `decimalCheckShuffleFree` (lines about 115 to 175); the pick's
+`"decimalIntLane"` entries go into each list after `decimalCheckShuffleFree`'s, beside the
+others, and a sentence that counts the options ("Seven options change only a shape ...") is
+re-counted from the list it sits over. Master's `VarkaLoopEmitter` also has other entry points
+that call its `lowered(outputs, options)` before `analyze`; the pick does not touch them. If a
+flag-on test of step 3 fails with a plan and a kernel that disagree on the lane, stop and report
+which entry point the test went through; do not add the call there on your own.
+
 **Step 2, the test of `dc86eb421c9`.** Add to `T` the test that commit adds, as it is there:
 
     git show dc86eb421c9 -- sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaDecimalLoadTables.java
@@ -1474,7 +1654,7 @@ green. **Not here:** any change to a default (347f), any code.
 ### 11.9 Part 347f: the default flips, only if the verdict says so
 
 **Title:** `[VARKA-347] Make the measured decimal load form the default`.
-**Branch:** `varka-347f-default`. **Builder:** Sonnet-class. **Only if** the last line of
+**Branch:** `varka-347f-default`, from master after 347m merged. **Builder:** Sonnet-class. **Only if** the last line of
 `R/VARKA-347/verdict.txt` names a form other than `REARRANGE`.
 
 1. In `C/varka/VarkaEmitOption.java`, the `decimalLoad` entry's default becomes the verdict's

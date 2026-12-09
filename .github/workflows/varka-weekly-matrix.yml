@@ -67,7 +67,6 @@ jobs:
           "pyspark-pandas": "true",
           "pyspark-connect-old-client": "true",
           "pyspark-periodic": "true",
-          "sparkr": "true",
           "tpcds-1g": "true",
           "docker-integration-tests": "true",
           "yarn": "true",

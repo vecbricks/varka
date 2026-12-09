@@ -864,9 +864,9 @@ and master lacks stay owed here: `atan2` (356)". Nine of the row's ten functions
 
 | part | what | counted lines | builder | waits on |
 | :--- | :--- | ---: | :--- | :--- |
-| 356a2 | `atan2` as `Math.atan2(y + 0.0, x + 0.0)` over the two-operand call node | about 200 (the sum of 12.5's steps; 300 before the sheet sweep of 28 November 2026) | Sonnet-class | 358a2 of `VARKA-358.md`, which adds `MathBinary` |
-| 356c | the exact suite on the Arm runner | about 25 | Sonnet-class | 356a2 |
-| 356b | `asin`, `acos` and `atan` call `Math`, as Spark's code does | about 40 | Sonnet-class | nothing: it starts from master, built by the default of 12.7, question 1 |
+| 356a2 | `atan2` as `Math.atan2(y + 0.0, x + 0.0)` over the two-operand call node. *Merged as #1920 (`33ffd0828c5`).* | about 200 (the sum of 12.5's steps; 300 before the sheet sweep of 28 November 2026) | Sonnet-class | 358a2 of `VARKA-358.md`, which adds `MathBinary` |
+| 356c | the exact suite on the Arm runner. *Not on master (checked 5 December 2026).* | about 25 | Sonnet-class | 356a2 |
+| 356b | `asin`, `acos` and `atan` call `Math`, as Spark's code does. *Merged as #1903 (`7691453ec63`).* | about 40 | Sonnet-class | nothing: it starts from master, built by the default of 12.7, question 1 |
 
 The runner measurement of `atan2`'s section is part 358r of `VARKA-358.md`.
 
@@ -1158,9 +1158,38 @@ question 1, applies the default that it is built).
 ### 12.8 Outcome of the parts of this section
 
 To be written by each part. 356a2 opens row 356's text in `PLAN.md` with: "**Done in part**
-(*<date>*: 356a2 built on `varka-356a2-atan2`, PR #<n> open: `atan2` fuses as `Math.atan2(y + 0.0, x
+(*<date>*: 356a2 built on `varka-356a2-atan2`: `atan2` fuses as `Math.atan2(y + 0.0, x
 + 0.0)` over the two-operand call node, bit for bit, a lane of two different NaNs open; all ten
 functions of the row fuse; left: 356c, the Arm runner's cell, 356b unless it merged first, and the
 runner measurement, part 358r of `VARKA-358.md`; moved to `m10/SCOPE.md` item 140: the four ports)";
 the lead writes "merged as #<n>" in place of "PR #<n> open" at the merge. 356c writes here the test
 counts its oracle asks for. 356b writes here which shapes' bytes moved.
+
+**356b** (*30 November 2026*), built on `varka-356b-math-calls`, merged as #1903 (`7691453ec63`), by the default of
+12.7, question 1. `ASIN`, `ACOS` and `ATAN` name `java/lang/Math`; the three coverage rows and the
+three census notes read "exact: a per-lane Math.<fn> call, as Spark's code makes" with
+`exactForms(2)`. The bytes that moved in `emitted_bytes.json`: the coverage shapes `asin(x)`,
+`acos(x)` and `atan(x)` at 4 and 16 lanes, and the option arms' digests, which fold in the whole
+coverage list; no other coverage shape moved.
+
+**356a2** (*1 December 2026*, built on `varka-356a2-atan2`): `ATAN2` is a `MathFn` member naming
+`java/lang/Math`; `VarkaMathDomain.atan2` builds `MathBinary(ATAN2, y + 0.0, x + 0.0)`, the sum an
+`IntArith` over a literal slot holding `0.0`, and `FloatingFault.MATH_ATAN2_BARE` leaves it out.
+Adapted to master: `hypot` is not on `MathBinary` yet (it is row 358's later part), so the cell
+follows `pow`'s; `Fn` has a `base` component, so the cell names `MathFn.ATAN2` there; the
+plant's message names the pair as `atan2(-0.0 (0x8000000000000000), -1.0`, the form `mismatch`
+prints. The admission check's line 5 prints `varka-356b-math-calls`, the branch of the open
+356b part, and this part's own.
+
+**356c** (*8 December 2026*, built on `varka-356c-arm-suite`): the width audit's "Width audit on
+aarch64" job runs `VarkaMathExactSuite` in a step "Check the math family's exact forms", after the
+binding check, and a push touching the suite, `VarkaMathDomain.java` or `VarkaMathHyperbolic.java`
+runs the job. At this head `grep -c '^  @Test$'` prints **16** on the suite, so the oracle is **16
+tests in total, 15 passed and 1 skipped**: the verbose summary reads `Test run finished: 0 failed,
+1 ignored, 16 total` and sbt's own line reads `Passed: Total 15, Failed 0, Errors 0, Passed 15,
+Canceled 1`, sbt counting an aborted test as Canceled outside its Total. The one skip is
+`tanhPortIsNotSparksOnX86`, whose `assumeTrue` asks for x86 (the sheet's `otherClassIsCaught` no
+longer carries that assumption at this head); 12.6's other allowed skip, `noAllocationPerBatch`
+with "thread allocation accounting unavailable", would show a second Canceled, and any further
+one is red. The step is registered at under 30 minutes of the job's 90. The Arm run of this part's
+push is the oracle, and the numbers above are registered before it.

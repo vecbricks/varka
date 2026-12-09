@@ -27,6 +27,7 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeP
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity.SKIPS_NULL;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity.STRICT;
 
+import java.math.BigInteger;
 import java.util.EnumSet;
 import java.util.Collections;
 import java.util.HashSet;
@@ -35,6 +36,7 @@ import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.ToIntFunction;
 
 import javax.annotation.Nullable;
@@ -95,10 +97,11 @@ public sealed interface VarkaVectorIR
             VarkaVectorIR.NextDay, VarkaVectorIR.ThursdayOf, VarkaVectorIR.Chrono,
             VarkaVectorIR.AddMonths, VarkaVectorIR.MakeDate,
             VarkaVectorIR.IntArith, VarkaVectorIR.IntNeg, VarkaVectorIR.WideMul,
+            VarkaVectorIR.ScaleDown, VarkaVectorIR.PairMul,
             VarkaVectorIR.ConstDivide,
             VarkaVectorIR.BoundedDivide, VarkaVectorIR.BitOp, VarkaVectorIR.BitCount,
-            VarkaVectorIR.MathUnary, VarkaVectorIR.Fma, VarkaVectorIR.MathBinary,
-            VarkaVectorIR.MathFinish, VarkaVectorIR.RoundToIntegral,
+            VarkaVectorIR.MathUnary, VarkaVectorIR.Fma, VarkaVectorIR.FloatRemainder,
+            VarkaVectorIR.MathBinary, VarkaVectorIR.MathFinish, VarkaVectorIR.RoundToIntegral,
             VarkaVectorIR.RoundToScale, VarkaVectorIR.Cond,
             VarkaVectorIR.CanonicalFloat, VarkaVectorIR.CanonicalBits, VarkaVectorIR.HashStep,
             VarkaVectorIR.GuardedDay, VarkaVectorIR.GuardedRange, VarkaVectorIR.WidenLane,
@@ -193,6 +196,8 @@ public sealed interface VarkaVectorIR
       case WordConst n -> n.lane();
       case IntArith n -> n.left().laneType();
       case WideMul n -> LaneType.LONG;
+      case ScaleDown n -> LaneType.LONG;
+      case PairMul n -> LaneType.LONG;
       case IntNeg n -> n.child().laneType();
       case ConstDivide n -> n.child().laneType();
       case BoundedDivide n -> LaneType.INT;
@@ -200,10 +205,11 @@ public sealed interface VarkaVectorIR
       case BitCount n -> n.child().laneType();
       case MathUnary n -> n.child().laneType();
       case Fma n -> n.a().laneType();
+      case FloatRemainder n -> n.dividend().laneType();
       case MathBinary n -> LaneType.DOUBLE;
       case MathFinish n -> LaneType.DOUBLE;
       case RoundToIntegral n -> n.child().laneType();
-      case RoundToScale n -> LaneType.DOUBLE;
+      case RoundToScale n -> n.out() == ScaleOut.UNSCALED ? LaneType.LONG : LaneType.DOUBLE;
       case CanonicalFloat n -> n.child().laneType();
       case CanonicalBits n -> n.lane();
       case HashStep n -> n.mix().lane();
@@ -225,6 +231,7 @@ public sealed interface VarkaVectorIR
       case Not n -> n.child().laneType();
       case CrossLane n -> n.lane();
       case IsNotNull n -> n.child().laneType();
+      case IsNull n -> n.child().laneType();
       case InRanges n -> n.child().laneType();
       case AddDays n -> LaneType.INT;
       case SubDays n -> LaneType.INT;
@@ -313,6 +320,26 @@ public sealed interface VarkaVectorIR
     return holdsReinterpret(root, new HashSet<>());
   }
 
+  /** Whether {@code root}'s tree holds a {@link MathFinish}, built by {@code pow}'s port only. */
+  static boolean holdsFinish(VarkaVectorIR root) {
+    return holdsFinish(root, new HashSet<>());
+  }
+
+  private static boolean holdsFinish(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
+    if (!seen.add(node)) {
+      return false;
+    }
+    if (node instanceof MathFinish) {
+      return true;
+    }
+    for (VarkaVectorIR child : childrenOf(node)) {
+      if (holdsFinish(child, seen)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private static boolean holdsReinterpret(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
     if (!seen.add(node)) {
       return false;
@@ -370,6 +397,11 @@ public sealed interface VarkaVectorIR
           narrowValuesIn(c, lanes, seen);
         }
       }
+      case IsNull n -> {
+        if (n.child() instanceof Cond c && !(c instanceof BoolColumn)) {
+          narrowValuesIn(c, lanes, seen);
+        }
+      }
       case ColumnRef c -> {
         if (c.laneType().isNarrow()) {
           lanes.add(c.laneType());
@@ -380,14 +412,14 @@ public sealed interface VarkaVectorIR
       case WidenLane _, NarrowLane _, ConvertLane _, WidenDecimal _, InterleaveDecimal _,
           AddDays _, SubDays _,
           ReinterpretLane _, AddMonths _,
-          MakeDate _, IntArith _, IntNeg _, WideMul _, GuardedDay _, GuardedRange _, NextDay _,
-          TruncDateDynamic _,
+          MakeDate _, IntArith _, IntNeg _, WideMul _, ScaleDown _, PairMul _, GuardedDay _,
+          GuardedRange _, NextDay _, TruncDateDynamic _,
           DateDiff _, Greatest _, Least _, IfElse _, CondValue _, BoolOutput _, DayOfWeek _,
           WeekDay _, DayOfWeekIso _, ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _,
           DayOfYear _, LastDay _, TruncDate _, WeekOfYear _, ConstDivide _, BoundedDivide _,
-          BitOp _, BitCount _, MathUnary _, Fma _, MathBinary _, MathFinish _,
-          RoundToIntegral _, RoundToScale _, Compare _, NullSafeEqual _, BoolCompare _, CondIf _,
-          BoolNullSafeEq _,
+          BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _, MathBinary _,
+          MathFinish _, RoundToIntegral _, RoundToScale _, Compare _, NullSafeEqual _,
+          BoolCompare _, CondIf _, BoolNullSafeEq _,
           And _, Or _, Not _, CrossLane _, InRanges _, CanonicalFloat _, CanonicalBits _,
           HashStep _ -> {
         for (VarkaVectorIR child : childrenOf(node)) {
@@ -423,6 +455,8 @@ public sealed interface VarkaVectorIR
       // values; over a value it is the input validity words alone.
       case IsNotNull n -> n.child() instanceof Cond c && !(c instanceof BoolColumn)
           && needsNarrowSpecies(c, seen);
+      case IsNull n -> n.child() instanceof Cond c && !(c instanceof BoolColumn)
+          && needsNarrowSpecies(c, seen);
       case ColumnRef c -> c.laneType().isNarrow();
       case LiteralSlot l -> l.laneType().isNarrow();
       case BoolColumn _, CondConst _, DecimalColumn _, DecimalWord _, NullValue _,
@@ -431,13 +465,13 @@ public sealed interface VarkaVectorIR
       case WidenLane _, ConvertLane _, WidenDecimal _, InterleaveDecimal _, AddDays _, SubDays _,
           AddMonths _,
           ReinterpretLane _, MakeDate _,
-          IntArith _, IntNeg _, WideMul _,
+          IntArith _, IntNeg _, WideMul _, ScaleDown _, PairMul _,
           GuardedDay _, GuardedRange _, NextDay _, TruncDateDynamic _, DateDiff _, Greatest _,
           Least _, IfElse _, CondValue _, BoolOutput _, DayOfWeek _, WeekDay _, DayOfWeekIso _,
           ThursdayOf _, Year _,
           Month _, DayOfMonth _, Quarter _, DayOfYear _, LastDay _, TruncDate _, WeekOfYear _,
-          ConstDivide _, BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, MathBinary _,
-          MathFinish _, RoundToIntegral _, RoundToScale _,
+          ConstDivide _, BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _,
+          MathBinary _, MathFinish _, RoundToIntegral _, RoundToScale _,
           Compare _, NullSafeEqual _, BoolCompare _, CondIf _, BoolNullSafeEq _, And _, Or _, Not _,
           CrossLane _, InRanges _, CanonicalFloat _, CanonicalBits _, HashStep _ -> {
         boolean any = false;
@@ -516,6 +550,14 @@ public sealed interface VarkaVectorIR
     return lane == LaneType.INT ? "" : ":" + lane.name().toLowerCase(Locale.ROOT);
   }
 
+  /**
+   * A {@link DecimalColumn}'s lane in its rendering, named on either lane: {@code :long}, or
+   * {@code :int} for the int arm (VARKA-347 2.3), which {@link #laneTag} would elide.
+   */
+  private static String decimalLaneTag(LaneType lane) {
+    return ":" + lane.name().toLowerCase(Locale.ROOT);
+  }
+
   /** A {@link DecimalWord}'s rendering: {@code decw:<ordinal>:lo:p<precision>}, or {@code :hi:}. */
   private static String wordTag(DecimalWord n) {
     return "decw:" + n.ordinal() + (n.word() == Word.LOW ? ":lo" : ":hi") + ":p" + n.precision();
@@ -529,6 +571,34 @@ public sealed interface VarkaVectorIR
   /** A {@link WideMul}'s head: {@code wmul:lo} or {@code wmul:hi}, then {@code :1} for one limb. */
   private static String mulTag(WideMul n) {
     return "wmul:" + (n.word() == Word.LOW ? "lo" : "hi") + (n.rightOneLimb() ? ":1" : "");
+  }
+
+  /**
+   * A {@link ScaleDown}'s head, {@code sdown<words>:<k>:<round>:<word>:r<rung>}, the rung the
+   * index of its bound in {@code VarkaDecimalScale.BOUNDS}: the bound's width class, which picks
+   * the constant and so the code.
+   */
+  private static String scaleDownTag(ScaleDown n) {
+    return "sdown" + n.magnitude().size() + ":" + n.k() + ":" + n.round() + ":" + n.word() + ":r"
+        + VarkaDecimalScale.BOUNDS.indexOf(n.bound());
+  }
+
+  /** A {@link ScaleDown}'s magnitude words, each rendered by {@code render} after a space. */
+  private static String words(ScaleDown n, Function<VarkaVectorIR, String> render) {
+    var out = new StringBuilder();
+    for (VarkaVectorIR w : n.magnitude()) {
+      out.append(' ').append(render.apply(w));
+    }
+    return out.toString();
+  }
+
+  /**
+   * A {@link PairMul}'s head: {@code pmul<words>:<word>}, then {@code :l} for a long right and
+   * {@code :u} for the unsigned reading, in that order.
+   */
+  private static String pairMulTag(PairMul n) {
+    return "pmul" + n.words() + ":" + n.word() + (n.rightLong() ? ":l" : "")
+        + (n.sign() == PairMul.Sign.UNSIGNED ? ":u" : "");
   }
 
   /**
@@ -614,9 +684,10 @@ public sealed interface VarkaVectorIR
    * named by {@link #owner} and {@link #method}, and written back, so its bits are that method's
    * on every input. The owner is the class Spark's generated code reaches: {@code java.lang.Math}
    * for {@code sin}, {@code cos} and {@code tan}, whose answer is the host's intrinsic and differs
-   * from {@code StrictMath}'s on x86, and {@code java.lang.StrictMath} for {@code asin},
-   * {@code acos} and {@code atan}, which {@code Math} delegates to on every host
-   * ({@code VARKA-356.md} item 0.3). The exponential, logarithmic and root members are the ones
+   * from {@code StrictMath}'s on x86, and for {@code asin}, {@code acos} and {@code atan}, which
+   * {@code Math} delegates to {@code StrictMath} on JDK 25 and so is fdlibm's there
+   * ({@code VARKA-356.md} 12.7); the call names Spark's class, so it stays exact on a JDK where
+   * that changes. The exponential, logarithmic and root members are the ones
    * Spark's generated code names: {@code StrictMath}'s {@code exp}, {@code expm1}, {@code log},
    * {@code log10} and {@code log1p}, and {@code Math.cbrt}, the host's answer, which on x86
    * differs from {@code StrictMath}'s. {@code sinh}, {@code cosh} and {@code tanh} are the methods
@@ -626,16 +697,18 @@ public sealed interface VarkaVectorIR
    * JDK 26 on x86 {@code sinh} is the host's answer too. Which methods differ from
    * {@code StrictMath}'s is not fixed here: {@code VarkaMathExactSuite} derives it at runtime.
    * {@code POW} takes two operands, a {@link MathBinary}'s: {@code StrictMath.pow}, the method
-   * Spark's generated code names. These take {@code DOUBLE} operands only, as Spark does.
+   * Spark's generated code names. {@code ATAN2} takes two operands too, and names
+   * {@code java.lang.Math}, the class Spark's code names, which on JDK 25 is
+   * fdlibm's. These take {@code DOUBLE} operands only, as Spark does.
    */
   enum MathFn {
     SQRT(null, null),
     SIN("java/lang/Math", "sin"),
     COS("java/lang/Math", "cos"),
     TAN("java/lang/Math", "tan"),
-    ASIN("java/lang/StrictMath", "asin"),
-    ACOS("java/lang/StrictMath", "acos"),
-    ATAN("java/lang/StrictMath", "atan"),
+    ASIN("java/lang/Math", "asin"),
+    ACOS("java/lang/Math", "acos"),
+    ATAN("java/lang/Math", "atan"),
     EXP("java/lang/StrictMath", "exp"),
     EXPM1("java/lang/StrictMath", "expm1"),
     LOG("java/lang/StrictMath", "log"),
@@ -645,7 +718,8 @@ public sealed interface VarkaVectorIR
     SINH("java/lang/Math", "sinh"),
     COSH("java/lang/Math", "cosh"),
     TANH("java/lang/Math", "tanh"),
-    POW("java/lang/StrictMath", "pow", true);
+    POW("java/lang/StrictMath", "pow", true),
+    ATAN2("java/lang/Math", "atan2", true);
 
     private final @Nullable String owner;
     private final @Nullable String method;
@@ -709,10 +783,12 @@ public sealed interface VarkaVectorIR
 
   /**
    * What a {@link RoundToScale} answers: {@code DOUBLE}, the rounded decimal as a double, which
-   * is {@code BigDecimal.doubleValue}. The {@code FLOAT} result, narrowed by rounding to odd, and
-   * the cast's unscaled long join it with the lowerings that build them (VARKA-346 2.6).
+   * is {@code BigDecimal.doubleValue}; or {@code UNSCALED}, the {@code HALF_UP} rounding's
+   * integer with the operand's sign on the long lane, the unscaled value of
+   * {@code CAST(d AS DECIMAL(p, s))} (VARKA-346 2.4). The {@code FLOAT} result, narrowed by
+   * rounding to odd, joins them with the lowering that builds it (VARKA-346 2.6).
    */
-  enum ScaleOut { DOUBLE }
+  enum ScaleOut { DOUBLE, UNSCALED }
 
   /**
    * The lane-wise bitwise operation a {@link BitOp} performs: the three logical ones and Java's
@@ -772,17 +848,18 @@ public sealed interface VarkaVectorIR
    * a NULL predicate drops the row - and the emitter gets it for free for every condition but the
    * <i>total</i> ones: the known-true mask is a subset of the operands' validity by construction,
    * except for a condition such as {@link NullSafeEqual} (true where both operands are null) or
-   * {@link IsNotNull} (never unknown) and a {@link Not} of either, which is not confined to valid
-   * lanes. Whoever reads a condition's mask against a validity word (a selection bitmap, a
-   * validity AND) must not assume the subset for those. Interior semantics are unchanged:
+   * {@link IsNotNull} and {@link IsNull} (never unknown) and a {@link Not} of any of them, which
+   * is not confined to valid lanes. Whoever reads a condition's mask against a validity word (a
+   * selection bitmap, a validity AND) must not assume the subset for those. Interior semantics
+   * are unchanged:
    * {@code IfElse} still distinguishes unknown from known false (both take ELSE today, but
    * validity follows the branch), and the known-false mask keeps {@link Not} a zero-cost slot
    * swap. In the emitter's dense body every input is valid, so no lane is unknown and the
    * degenerate single-mask form gives the same answer.
    */
   sealed interface Cond extends VarkaVectorIR
-      permits Compare, NullSafeEqual, And, Or, Not, CrossLane, IsNotNull, InRanges, BoolColumn,
-          CondConst, BoolCompare, CondIf, BoolNullSafeEq {}
+      permits Compare, NullSafeEqual, And, Or, Not, CrossLane, IsNotNull, IsNull, InRanges,
+          BoolColumn, CondConst, BoolCompare, CondIf, BoolNullSafeEq {}
 
   /**
    * The input column at {@code ordinal}, loaded once per lane group however often it is used,
@@ -815,6 +892,10 @@ public sealed interface VarkaVectorIR
    * lane (VARKA-347). Arrow holds every decimal in a sixteen-byte slot, the low word first and its
    * sign extension next, so the leaf loads two vectors of slots per lane group and keeps the low
    * words. The scale is not here: the values are unscaled, and the nodes above carry the scale.
+   * With {@code p <= 9} it can also be read on the int lane, twice the rows a register for every
+   * node above it: the int arm (VARKA-347 2.3), which loads the slots as long vectors, checks
+   * them there and narrows the low words into one int vector. The check bounds every value
+   * within 9 digits, so the narrowing is exact.
    *
    * <p>The leaf also checks every valid slot for one that does not hold a value of the type: a
    * high word that is not the low word's sign (the value is then at least 2^63 in magnitude), or
@@ -840,15 +921,23 @@ public sealed interface VarkaVectorIR
      */
     public static final int MAX_LONG_PRECISION = Decimal.MAX_LONG_DIGITS();
 
+    /**
+     * The widest precision whose unscaled values fit an int, {@code 10^9 - 1 < 2^31}: the
+     * precision up to which the int arm reads the column on the int lane (VARKA-347 2.3).
+     */
+    public static final int MAX_INT_PRECISION = 9;
+
     public DecimalColumn {
       Objects.requireNonNull(lane, "lane");
-      if (lane != LaneType.LONG) {
-        throw VarkaErrors.illegalArgument("a decimal column is read on the long lane, not "
-            + lane);
+      if (lane != LaneType.LONG && lane != LaneType.INT) {
+        throw VarkaErrors.illegalArgument("a decimal column is read on the long or the int lane, "
+            + "not " + lane);
       }
-      if (precision < 1 || precision > MAX_LONG_PRECISION) {
-        throw VarkaErrors.illegalArgument("a decimal column on the long lane has a precision "
-            + "from 1 to " + MAX_LONG_PRECISION + ", not " + precision);
+      int widest = lane == LaneType.INT ? MAX_INT_PRECISION : MAX_LONG_PRECISION;
+      if (precision < 1 || precision > widest) {
+        throw VarkaErrors.illegalArgument("a decimal column on the " + lane.name()
+            .toLowerCase(Locale.ROOT) + " lane has a precision from 1 to " + widest
+            + ", not " + precision);
       }
     }
 
@@ -866,10 +955,12 @@ public sealed interface VarkaVectorIR
       // the two shuffles that take the low and the high words, the sign shift and its
       // compare, and the add and unsigned compare of the digit check. The OR that gathers
       // the compares is a mask call, not a lane call. An unscaled decimal is no day count,
-      // month count, weekday or level.
-      return new VarkaNodeProps(NEVER, false, new Validity.Input(ordinal), 7,
-          getClass().getSimpleName() + '/' + lane, FILLS_NOTHING, RESTRICTS_NOTHING,
-          LongNarrowReader.NONE);
+      // month count, weekday or level. On the int lane (VARKA-347 2.3): the three loads past
+      // the first, the four shuffles, the sign shift, its compare, the add and the unsigned
+      // compare of each half, the two L2I and the OR that splices them.
+      return new VarkaNodeProps(NEVER, false, new Validity.Input(ordinal),
+          lane == LaneType.INT ? 18 : 7, getClass().getSimpleName() + '/' + lane,
+          FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }
 
@@ -1091,11 +1182,23 @@ public sealed interface VarkaVectorIR
    * There is no {@code WRAP} guard: a guard that let every value through would guard nothing.
    * The mode is part of the node's identity, rendered by {@link #canonical}, so a failing and
    * a nulling guard never share a kernel. The three-argument form is {@code FAIL}.
+   *
+   * <p>At a floating lane the bounds are the lane's own bits, a float's sign-extended, built by
+   * {@link #floating} and read back by {@link #loValue} and {@link #hiValue}: an IEEE value, never
+   * a NaN, compared by IEEE, so that a NaN lane is outside every bound and both zeros are inside
+   * any bound that holds one ({@code VARKA-343.md} 2.4).
    */
   record GuardedRange(VarkaVectorIR child, long lo, long hi, Overflow mode, int hash)
       implements VarkaVectorIR {
     public GuardedRange {
-      if (lo > hi) {
+      if (child.laneType().isFloating()) {
+        double low = valueOf(child.laneType(), lo);
+        double high = valueOf(child.laneType(), hi);
+        if (Double.isNaN(low) || Double.isNaN(high) || !(low <= high)) {
+          throw VarkaErrors.illegalArgument("a floating range guard takes two ordered values, "
+              + "not [" + low + ", " + high + "]");
+        }
+      } else if (lo > hi) {
         throw VarkaErrors.illegalArgument("an empty range guards nothing: [" + lo + ", " + hi
             + "]");
       }
@@ -1126,6 +1229,57 @@ public sealed interface VarkaVectorIR
           VarkaEmitBudget.GUARD_WEIGHT,
           getClass().getSimpleName() + (mode == Overflow.NULL ? "/NULL/" : "/") + laneType(),
           FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+
+    /**
+     * {@code child}, on a floating lane, guarded by the values {@code [lo, hi]}, each exactly a
+     * value of the child's lane: a {@code FLOAT} bound that a float does not hold is refused
+     * rather than rounded, since a rounded bound would move the guard.
+     */
+    public static GuardedRange floating(VarkaVectorIR child, double lo, double hi,
+        Overflow mode) {
+      LaneType lane = child.laneType();
+      return new GuardedRange(child, bitsOf(lane, lo), bitsOf(lane, hi), mode);
+    }
+
+    /** The lower bound's value at a floating lane. */
+    public double loValue() {
+      return valueOf(child.laneType(), lo);
+    }
+
+    /** The upper bound's value at a floating lane. */
+    public double hiValue() {
+      return valueOf(child.laneType(), hi);
+    }
+
+    private static long bitsOf(LaneType lane, double v) {
+      return switch (lane) {
+        case FLOAT -> {
+          if ((double) (float) v != v && !Double.isNaN(v)) {
+            throw VarkaErrors.illegalArgument("a FLOAT range guard's bound " + v
+                + " is not a float");
+          }
+          yield Float.floatToRawIntBits((float) v);
+        }
+        case DOUBLE -> Double.doubleToRawLongBits(v);
+        case BYTE, SHORT, INT, LONG ->
+            throw VarkaErrors.illegalArgument("value bounds at the integral " + lane + " lane");
+      };
+    }
+
+    private static double valueOf(LaneType lane, long bits) {
+      return switch (lane) {
+        case FLOAT -> {
+          if (bits != (int) bits) {
+            throw VarkaErrors.illegalArgument("a FLOAT range guard's bound is not a float's "
+                + "bits: " + bits);
+          }
+          yield Float.intBitsToFloat((int) bits);
+        }
+        case DOUBLE -> Double.longBitsToDouble(bits);
+        case BYTE, SHORT, INT, LONG ->
+            throw VarkaErrors.illegalArgument("value bounds at the integral " + lane + " lane");
+      };
     }
   }
 
@@ -1258,8 +1412,8 @@ public sealed interface VarkaVectorIR
    * half of the 32-bit target, as {@code L2I} does. {@code L2F} and {@code L2D}, which a host
    * without AVX512DQ runs as the Vector API's Java loop, take their AVX2 forms below emit level 3
    * ({@code VarkaConversionLowering}), and the kernel plan refuses them at the unknown level and
-   * the conversions from a floating lane to an integral one but {@code D2I} until row 343's
-   * later parts.
+   * the conversions from a floating lane to an integral one but {@code D2I} and {@code D2L}
+   * until row 343's later parts.
    */
   record ConvertLane(VarkaVectorIR child, LaneType target, int hash) implements VarkaVectorIR {
     public ConvertLane {
@@ -1603,6 +1757,157 @@ public sealed interface VarkaVectorIR
       return new VarkaNodeProps(NEVER, false, STRICT, VarkaDecimalLowering.laneCalls(this),
           getClass().getSimpleName() + '/' + word + (rightOneLimb ? "/1" : ""), FILLS_NOTHING,
           RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+  }
+
+  /** How a {@link ScaleDown} rounds its quotient: half away from zero, or toward zero. */
+  enum ScaleRound { HALF_UP, DOWN }
+
+  /**
+   * Word {@code word} of {@code n / 10^k} rounded by {@code round}, {@code n} the unsigned value
+   * of the {@code magnitude} words, least significant first, two or four of them, and every
+   * {@code n} at most {@code bound} (`VARKA-363.md` 2.2). Word {@code i} holds bits {@code 64 i}
+   * to {@code 64 i + 63} of the quotient, read unsigned: the sign is outside the node, the
+   * compiler taking the magnitude first and negating the quotient after. {@code HALF_UP} is
+   * Spark's rescale, {@code DOWN} a truncation's.
+   *
+   * <p>The bound is held as the least rung of {@code VarkaDecimalScale.BOUNDS} at or above the one
+   * given, since the rung picks the constant and so the code: two nodes whose bounds share a rung
+   * are one shape. A magnitude past the bound answers a wrong quotient, so only the compiler
+   * builds the node, over values whose bound it knows. Java has no wide multiply, so the node is
+   * a composite: {@code VarkaDecimalLowering} lowers it before the analysis to a pre-shift and a
+   * column sum of 32-bit limb products by the table's constant, and the words of one quotient
+   * share that network as nodes equal by value. The reference answers with {@code BigInteger}.
+   * Null where any magnitude word is; it never overflows.
+   */
+  record ScaleDown(List<VarkaVectorIR> magnitude, int k, BigInteger bound, ScaleRound round,
+      int word, int hash) implements VarkaVectorIR {
+    public ScaleDown {
+      magnitude = List.copyOf(magnitude);
+      Objects.requireNonNull(round, "round");
+      if (magnitude.size() != 2 && magnitude.size() != 4) {
+        throw VarkaErrors.illegalArgument("a scale-down divides two words or four, not "
+            + magnitude.size());
+      }
+      for (VarkaVectorIR w : magnitude) {
+        if (w.laneType() != LaneType.LONG) {
+          throw VarkaErrors.illegalArgument("a scale-down's words are on the long lane, not "
+              + w.laneType());
+        }
+      }
+      if (word < 0 || word >= magnitude.size()) {
+        throw VarkaErrors.illegalArgument("a scale-down of " + magnitude.size()
+            + " words has no word " + word);
+      }
+      bound = VarkaDecimalScale.of(k, bound).bound();
+      if (bound.bitLength() > 64 * magnitude.size()) {
+        throw VarkaErrors.illegalArgument("a bound of " + bound.bitLength() + " bits does not "
+            + "fit " + magnitude.size() + " words");
+      }
+      hash = hashOf(magnitude, k, bound, round, word);
+    }
+
+    public ScaleDown(List<VarkaVectorIR> magnitude, int k, BigInteger bound, ScaleRound round,
+        int word) {
+      this(magnitude, k, bound, round, word, 0);
+    }
+
+    @Override public int hashCode() { return hash; }
+
+    @Override
+    public VarkaNodeProps props() {
+      // Null where any magnitude word is; the weight is its lowered network's lane calls, for a
+      // caller weighing the composite, since the emitter's grouping runs on the lowered graph.
+      return new VarkaNodeProps(NEVER, false, STRICT, VarkaDecimalLowering.laneCalls(this),
+          getClass().getSimpleName() + "/" + magnitude.size() + "/r"
+              + VarkaDecimalScale.BOUNDS.indexOf(bound) + "/k" + k + "/" + round + "/" + word,
+          FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
+    }
+  }
+
+  /**
+   * Word {@code word} of the product of two 128-bit values held as lane pairs, {@code x} as
+   * {@code (xLo, xHi)} and {@code y} as {@code (yLo, yHi)}, each {@code v = hi * 2^64 + lo}
+   * with {@code hi} signed and {@code lo} read unsigned under {@link Sign#TWOS}
+   * ({@code VARKA-362.md} 2.2), or both words unsigned under {@link Sign#UNSIGNED} (see
+   * {@code sign} below). {@code words} is
+   * the product's width in words: 2 is form N, the product modulo {@code 2^128}, which is the
+   * product itself where it fits 128 bits, as the compiler's shortcut guarantees; word 0 is its
+   * low 64 bits and word 1 its high 64 bits, signed. 4 is form C, the exact 256-bit column sum
+   * (`VARKA-362.md` 11.4.3), whose word 0 is the product's low 64 bits, signed upward by word.
+   *
+   * <p>{@code rightLong} says {@code y} is a 64-bit value and {@code yHi} its sign extension, so
+   * the product is 128 by 64: the term of {@code y}'s high part is zero and dropped. The caller
+   * passes as {@code yHi} the sign extension of {@code yLo}, {@code new BitOp(BitOpKind.SHR,
+   * yLo, new WordConst(63))}, never a constant and never another node, since its validity is then
+   * {@code yLo}'s. Only the compiler sets the flag, over a value it knows within a long; it is
+   * in the shape.
+   *
+   * <p>{@code sign} says how the words are read: {@link Sign#TWOS} is the two's-complement
+   * pair above, and {@link Sign#UNSIGNED} reads each pair as a magnitude, {@code hi * 2^64 + lo}
+   * with both words unsigned. {@code UNSIGNED} is form C only, the exact product of two
+   * magnitudes, and its folds are dropped ({@code VARKA-362.md} 11.4.3's sign). Under
+   * {@code rightLong} and {@code UNSIGNED} the right operand is one unsigned word, and the
+   * caller passes as {@code yHi} the magnitude pair's own high word, zero on every valid lane,
+   * valid exactly where {@code yLo} is ({@code VARKA-363.md} 11.4.5); under {@code TWOS} the
+   * sign-extension rule above holds. The lowering reads no bit of {@code yHi} under either sign,
+   * so the null rule gives the same validity for both.
+   *
+   * <p>Java has no vector multiply-high, so the node is a composite, as
+   * {@link WideMul} is: {@code VarkaDecimalLowering} lowers it before the analysis to
+   * {@link WideMul}'s network over the low words and the cross terms' long products, and the
+   * words of one product share that network as nodes equal by value. Form C lowers to the column
+   * sum instead. The reference answers the {@code BigInteger} product's words modulo
+   * {@code 2^128} for form N and {@code 2^256} for form C. Null where any of its four operand
+   * words is null, whether the word reads it or not; it never overflows.
+   */
+  record PairMul(VarkaVectorIR xLo, VarkaVectorIR xHi, VarkaVectorIR yLo, VarkaVectorIR yHi,
+      int words, int word, boolean rightLong, Sign sign, int hash) implements VarkaVectorIR {
+
+    /** How a pair's two words read as a value: signed, the default, or as a magnitude. */
+    enum Sign { TWOS, UNSIGNED }
+
+    public PairMul {
+      for (VarkaVectorIR w : new VarkaVectorIR[] {xLo, xHi, yLo, yHi}) {
+        if (w.laneType() != LaneType.LONG) {
+          throw VarkaErrors.illegalArgument("a pair product's words are on the long lane, not "
+              + w.laneType());
+        }
+      }
+      if (words != 2 && words != 4) {
+        throw VarkaErrors.illegalArgument("a pair product has two words, form N, or four, form "
+            + "C, not " + words);
+      }
+      if (word < 0 || word >= words) {
+        throw VarkaErrors.illegalArgument("a pair product of " + words + " words has no word "
+            + word);
+      }
+      if (sign == Sign.UNSIGNED && words != 4) {
+        throw VarkaErrors.illegalArgument("an unsigned PairMul is the 256-bit form, words = 4");
+      }
+      hash = hashOf(xLo, xHi, yLo, yHi, words, word, rightLong, sign);
+    }
+
+    public PairMul(VarkaVectorIR xLo, VarkaVectorIR xHi, VarkaVectorIR yLo, VarkaVectorIR yHi,
+        int words, int word, boolean rightLong) {
+      this(xLo, xHi, yLo, yHi, words, word, rightLong, Sign.TWOS, 0);
+    }
+
+    public PairMul(VarkaVectorIR xLo, VarkaVectorIR xHi, VarkaVectorIR yLo, VarkaVectorIR yHi,
+        int words, int word, boolean rightLong, Sign sign) {
+      this(xLo, xHi, yLo, yHi, words, word, rightLong, sign, 0);
+    }
+
+    @Override public int hashCode() { return hash; }
+
+    @Override
+    public VarkaNodeProps props() {
+      // Null where any operand word is; the weight is its lowered network's lane calls, for a
+      // caller weighing the composite, since the grouping runs on the lowered graph.
+      return new VarkaNodeProps(NEVER, false, STRICT, VarkaDecimalLowering.laneCalls(this),
+          getClass().getSimpleName() + words + (rightLong ? "/l" : "")
+              + (sign == Sign.UNSIGNED ? "/u" : ""),
+          FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }
 
@@ -2080,10 +2385,51 @@ public sealed interface VarkaVectorIR
   }
 
   /**
+   * Java's floating remainder {@code dividend % divisor} over the double lane, Spark's
+   * {@code %}, {@code mod} and {@code try_mod} and each step of its {@code pmod}: the truncating
+   * remainder, exact, with the dividend's sign, a zero result included; NaN for a NaN operand or
+   * an infinite dividend; a finite dividend over an infinite divisor is the dividend (JLS
+   * 15.17.3). The lowering ({@code VarkaFloatRemainderLowering}) is one floor of the quotient's
+   * magnitude and one FMA, exact while {@code |dividend / divisor| < 2^53}; a batch holding a
+   * live lane past that, a finite dividend over a non-zero divisor, declines
+   * ({@code Analysis.Refusal.REMAINDER_BAND}). A zero divisor's lane answers NaN here: Spark's
+   * zero test, which nulls it or raises, is the compiler's, around the node. Its NaN answers are
+   * computed ones, compared by NaN-ness. Null-intolerant: the validity is the operands' AND.
+   */
+  record FloatRemainder(VarkaVectorIR dividend, VarkaVectorIR divisor, int hash)
+      implements VarkaVectorIR {
+    public FloatRemainder {
+      requireSameLane("a floating remainder", dividend, divisor);
+      if (dividend.laneType() != LaneType.DOUBLE) {
+        throw VarkaErrors.illegalArgument("a floating remainder takes double operands, not "
+            + dividend.laneType() + ", from a " + dividend.getClass().getSimpleName());
+      }
+      hash = hashOf(dividend, divisor);
+    }
+
+    public FloatRemainder(VarkaVectorIR dividend, VarkaVectorIR divisor) {
+      this(dividend, divisor, 0);
+    }
+    @Override public int hashCode() { return hash; }
+
+    @Override
+    public VarkaNodeProps props() {
+      // VarkaFloatRemainderLowering.WEIGHT's lane calls: two magnitudes, the division, the
+      // floor's rint (two calls), step and blend, the FMA's negation and FMA, the correction's
+      // compare, add and blend, the sign's reinterpretations, AND and OR, the small dividend's
+      // compare and blend, and the band's three compares. Null where either operand is.
+      return new VarkaNodeProps(NEVER, false, STRICT, VarkaFloatRemainderLowering.WEIGHT,
+          getClass().getSimpleName() + '/' + laneType(), FILLS_NOTHING, RESTRICTS_NOTHING,
+          LongNarrowReader.NONE);
+    }
+  }
+
+  /**
    * {@code fn(left, right)} over two {@code DOUBLE} operands, a per-lane call of the scalar
    * {@code (DD)D} method Spark's generated code names ({@link MathFn#binary}): Spark's
-   * {@code pow(x, y)}, operands in Spark's order. Null-intolerant: the validity is the AND of the
-   * operands', and no input nulls a lane ({@code pow(-1.0, 0.5)} is a NaN, not a null).
+   * {@code pow(x, y)} ({@code StrictMath}) and {@code atan2(y, x)} ({@code Math}), operands in
+   * Spark's order. Null-intolerant: the validity is the AND of the operands', and no input nulls
+   * a lane ({@code pow(-1.0, 0.5)} is a NaN, not a null).
    */
   record MathBinary(MathFn fn, VarkaVectorIR left, VarkaVectorIR right, int hash)
       implements VarkaVectorIR {
@@ -2208,9 +2554,20 @@ public sealed interface VarkaVectorIR
    * scale, answers the operand from a second bound up, and declines a batch holding a
    * non-integral value between them, the band whose shortest decimal no lane selects
    * ({@code Analysis.Refusal.ROUNDING_BAND}). Null-intolerant: the validity is the child's.
+   *
+   * <p>With {@link ScaleOut#UNSCALED} it is the unscaled value of Spark's
+   * {@code CAST(d AS DECIMAL(precision, scale))}, {@code HALF_UP} of the same decimal times
+   * {@code 10^scale} with {@code d}'s sign, on the long lane. A lane whose answer would not fit,
+   * {@code |d| >= 10^(precision - scale)}, and NaN and the infinities, which Spark answers null
+   * in every mode, take the value {@code 10^precision}, outside every guard of the target's
+   * digits; a rounding that carries into {@code 10^precision} reaches the same guard by its own
+   * value. The node nulls and raises nothing itself: the compiler puts the target's guard over
+   * it. Its band is the non-integral values from the scale's lower bound to
+   * {@code 10^(precision - scale)}, and every value from {@code 2^52} to there.
+   * {@code precision} is 0 for a {@link ScaleOut#DOUBLE} answer.
    */
-  record RoundToScale(ScaleMode mode, int scale, VarkaVectorIR child, ScaleOut out, int hash)
-      implements VarkaVectorIR {
+  record RoundToScale(ScaleMode mode, int scale, VarkaVectorIR child, ScaleOut out,
+      int precision, int hash) implements VarkaVectorIR {
     public RoundToScale {
       Objects.requireNonNull(mode, "mode");
       Objects.requireNonNull(out, "out");
@@ -2222,14 +2579,32 @@ public sealed interface VarkaVectorIR
         throw VarkaErrors.illegalArgument("a rounding scale outside [0, " + MAX_SCALE + "]: "
             + scale);
       }
-      hash = hashOf(mode, scale, child, out);
+      if (out == ScaleOut.DOUBLE && precision != 0) {
+        throw VarkaErrors.illegalArgument("a double answer has no precision: " + precision);
+      }
+      if (out == ScaleOut.UNSCALED && (mode != ScaleMode.HALF_UP || precision < 1
+          || precision > MAX_PRECISION || scale > precision)) {
+        throw VarkaErrors.illegalArgument("an unscaled answer is HALF_UP into a DECIMAL(p, s) "
+            + "with s <= p <= " + MAX_PRECISION + ", not " + mode + " into (" + precision + ", "
+            + scale + ")");
+      }
+      hash = hashOf(mode, scale, child, out, precision);
     }
 
     /** The largest scale: {@code 10^22} is the largest power of ten exact as a double. */
     public static final int MAX_SCALE = 22;
 
+    /** The widest decimal an unscaled answer serves, the long lane's 18 digits. */
+    public static final int MAX_PRECISION = 18;
+
+    /** A {@link ScaleOut#DOUBLE} answer, which has no precision. */
     public RoundToScale(ScaleMode mode, int scale, VarkaVectorIR child, ScaleOut out) {
-      this(mode, scale, child, out, 0);
+      this(mode, scale, child, out, 0, 0);
+    }
+
+    public RoundToScale(ScaleMode mode, int scale, VarkaVectorIR child, ScaleOut out,
+        int precision) {
+      this(mode, scale, child, out, precision, 0);
     }
     @Override public int hashCode() { return hash; }
 
@@ -2240,8 +2615,9 @@ public sealed interface VarkaVectorIR
       // band's compares and rint. A feature per mode and output, and per band: the guard is
       // its own lowering. Null where the child is.
       return new VarkaNodeProps(NEVER, false, STRICT, VarkaScaleRoundingLowering.weight(this),
-          getClass().getSimpleName() + '/' + mode + '/' + out
-              + (VarkaScaleRoundingLowering.hasBand(scale) ? "/band" : ""),
+          getClass().getSimpleName() + '/' + mode + '/'
+              + (out == ScaleOut.UNSCALED ? out + Integer.toString(precision) : out)
+              + (VarkaScaleRoundingLowering.hasBand(this) ? "/band" : ""),
           FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }
@@ -2699,7 +3075,7 @@ public sealed interface VarkaVectorIR
    * {@code kF = ~valid(child)}). {@link And}/{@link Or}'s pair rules combine only their
    * children's pairs, so totality composes without change; what it retires is the reading that
    * an unknown lane always means "some operand was null" - here no lane is ever unknown.
-   * {@code IS NULL} is {@link Not} over this node (a slot swap, no emitted code). The child is
+   * {@code IS NULL} of a predicate is {@link IsNull} over it, its own node. The child is
    * a {@link ColumnRef} or a {@link Cond}, never another computed node: a column's validity word
    * is live at every lane group unconditionally, while a computed node's word materializes only
    * during its value walk, which runs after condition emission. Over a condition the node is the
@@ -2719,6 +3095,46 @@ public sealed interface VarkaVectorIR
      * Whether the test is over a condition's known-ness rather than over an input's validity word.
      * A {@link BoolColumn} is a condition, but its validity word is the column's, so a test over
      * it is the column form, with none of the special cases a test over a larger predicate has.
+     */
+    public boolean overCondition() {
+      return child instanceof Cond && !(child instanceof BoolColumn);
+    }
+
+    @Override
+    public VarkaNodeProps props() {
+      // The connectives emit only mask calls, which no weight counts; 1 is a floor, so that
+      // a connective is never free to join a group.
+      return new VarkaNodeProps(NEVER, false, NO_WORD, 1,
+          getClass().getSimpleName() + (overCondition() ? "/cond/" : "/") + laneType(),
+          FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.VALUE_OR_COND);
+    }
+  }
+
+  /**
+   * The unknownness predicate: true exactly where {@code child} is unknown, and total like
+   * {@link IsNotNull}, of which it is the condition form's complement. Over a condition
+   * {@code kT = ~(kT(child) | kF(child))} and {@code kF = kT(child) | kF(child)}, so SQL's
+   * {@code (a < b) IS NULL} is this node over the comparison (VARKA-334); over a column or a
+   * decimal leaf it is the input's validity word, negated. A dense body has no unknown lane, so
+   * there it is false.
+   *
+   * <p>It is one node rather than {@link Not} over {@link IsNotNull} because the two masks are
+   * one computation, and because a derived null test then costs one level of an operation path
+   * instead of two: a null test over a deep condition fits a chain cap that the same test
+   * written as a pair cannot.
+   */
+  record IsNull(VarkaVectorIR child, int hash) implements Cond {
+    public IsNull {
+      hash = hashOf(child);
+    }
+
+    public IsNull(VarkaVectorIR child) { this(child, 0); }
+    @Override public int hashCode() { return hash; }
+
+    /**
+     * Whether the test is over a condition's unknown-ness rather than over an input's validity
+     * word, answered as {@link IsNotNull#overCondition} answers it: a {@link BoolColumn} is a
+     * condition, but its validity word is the column's.
      */
     public boolean overCondition() {
       return child instanceof Cond && !(child instanceof BoolColumn);
@@ -3358,6 +3774,17 @@ public sealed interface VarkaVectorIR
   }
 
   /**
+   * A {@link RoundToScale}'s answer as its renderings write it: {@code DOUBLE}, or
+   * {@code UNSCALED} with the target's precision, which changes the overflow bound.
+   */
+  private static String scaleOutName(RoundToScale n) {
+    return switch (n.out()) {
+      case DOUBLE -> n.out().name();
+      case UNSCALED -> n.out().name() + n.precision();
+    };
+  }
+
+  /**
    * A canonical rendering of a node, pinned by hand because the shape hash is
    * derived from it and must be stable across JVMs, restarts and JDK releases - one shape,
    * one {@code VarkaFusedProjection_<hash>} name, everywhere. {@link Record#toString} makes
@@ -3385,7 +3812,8 @@ public sealed interface VarkaVectorIR
       java.util.function.Function<VarkaVectorIR, String> kid) {
     return switch (node) {
       case ColumnRef n -> "col:" + n.ordinal() + laneTag(n.lane());
-      case DecimalColumn n -> "dec:" + n.ordinal() + laneTag(n.lane()) + ":p" + n.precision();
+      case DecimalColumn n ->
+          "dec:" + n.ordinal() + decimalLaneTag(n.lane()) + ":p" + n.precision();
       case DecimalWord n -> wordTag(n);
       case LiteralSlot n -> "lit:" + n.index() + laneTag(n.lane());
       case WordConst n -> constTag(n);
@@ -3422,6 +3850,7 @@ public sealed interface VarkaVectorIR
       case Not n -> "(not " + kid.apply(n.child()) + ")";
       case CrossLane n -> "(cross:" + n.lane().name() + " " + kid.apply(n.child()) + ")";
       case IsNotNull n -> "(isNotNull " + kid.apply(n.child()) + ")";
+      case IsNull n -> "(isNull " + kid.apply(n.child()) + ")";
       case InRanges n -> "(inRanges " + kid.apply(n.child()) + " " + n.renderBounds() + ")";
       case IfElse n -> "(if " + kid.apply(n.cond()) + " " + kid.apply(n.thenNode()) + " "
           + kid.apply(n.elseNode()) + ")";
@@ -3452,6 +3881,9 @@ public sealed interface VarkaVectorIR
           + kid.apply(n.left()) + " " + kid.apply(n.right()) + ")";
       case WideMul n -> "(" + mulTag(n) + " " + kid.apply(n.left()) + " "
           + kid.apply(n.right()) + ")";
+      case ScaleDown n -> "(" + scaleDownTag(n) + words(n, kid) + ")";
+      case PairMul n -> "(" + pairMulTag(n) + " " + kid.apply(n.xLo()) + " " + kid.apply(n.xHi())
+          + " " + kid.apply(n.yLo()) + " " + kid.apply(n.yHi()) + ")";
       case IntNeg n -> "(" + (n.abs() ? "abs:" : "neg:") + n.mode().name() + " "
           + kid.apply(n.child()) + ")";
       case ConstDivide n -> "(divc:" + n.divisor() + " " + kid.apply(n.child()) + ")";
@@ -3463,13 +3895,15 @@ public sealed interface VarkaVectorIR
       case MathUnary n -> "(math:" + n.fn().name() + " " + kid.apply(n.child()) + ")";
       case Fma n -> "(fma " + kid.apply(n.a()) + " " + kid.apply(n.b()) + " "
           + kid.apply(n.c()) + ")";
+      case FloatRemainder n -> "(frem " + kid.apply(n.dividend()) + " "
+          + kid.apply(n.divisor()) + ")";
       case MathBinary n -> "(math2:" + n.fn().name() + " " + kid.apply(n.left()) + " "
           + kid.apply(n.right()) + ")";
       case MathFinish n -> "(finish:" + n.fn().name() + " " + kid.apply(n.vector()) + " "
           + kid.apply(n.rare()) + " " + kid.apply(n.left()) + " " + kid.apply(n.right()) + ")";
       case RoundToIntegral n -> "(round:" + n.mode().name() + " " + kid.apply(n.child()) + ")";
       case RoundToScale n -> "(roundScale:" + n.mode().name() + ":" + n.scale() + ":"
-          + n.out().name() + " " + kid.apply(n.child()) + ")";
+          + scaleOutName(n) + " " + kid.apply(n.child()) + ")";
       case CanonicalFloat n -> "(canon " + kid.apply(n.child()) + ")";
       case CanonicalBits n -> "(canonBits " + kid.apply(n.child()) + ")";
       case HashStep n -> "(hash:" + n.mix().name() + " " + kid.apply(n.seed()) + " "
@@ -3502,7 +3936,8 @@ public sealed interface VarkaVectorIR
   static String canonicalShallow(VarkaVectorIR node, ToIntFunction<VarkaVectorIR> lineOf) {
     return switch (node) {
       case ColumnRef n -> "col:" + n.ordinal() + laneTag(n.lane());
-      case DecimalColumn n -> "dec:" + n.ordinal() + laneTag(n.lane()) + ":p" + n.precision();
+      case DecimalColumn n ->
+          "dec:" + n.ordinal() + decimalLaneTag(n.lane()) + ":p" + n.precision();
       case DecimalWord n -> wordTag(n);
       case LiteralSlot n -> "lit:" + n.index() + laneTag(n.lane());
       case WordConst n -> constTag(n);
@@ -3547,6 +3982,7 @@ public sealed interface VarkaVectorIR
       case CrossLane n -> "(cross:" + n.lane().name() + " "
           + lineOf.applyAsInt(n.child()) + ")";
       case IsNotNull n -> "(isNotNull " + lineOf.applyAsInt(n.child()) + ")";
+      case IsNull n -> "(isNull " + lineOf.applyAsInt(n.child()) + ")";
       case InRanges n -> "(inRanges " + lineOf.applyAsInt(n.child()) + " " + n.ranges()
           + " ranges)";
       case IfElse n -> "(if " + lineOf.applyAsInt(n.cond()) + " "
@@ -3583,6 +4019,11 @@ public sealed interface VarkaVectorIR
           + lineOf.applyAsInt(n.left()) + " " + lineOf.applyAsInt(n.right()) + ")";
       case WideMul n -> "(" + mulTag(n) + " " + lineOf.applyAsInt(n.left()) + " "
           + lineOf.applyAsInt(n.right()) + ")";
+      case ScaleDown n -> "(" + scaleDownTag(n)
+          + words(n, w -> String.valueOf(lineOf.applyAsInt(w))) + ")";
+      case PairMul n -> "(" + pairMulTag(n) + " " + lineOf.applyAsInt(n.xLo()) + " "
+          + lineOf.applyAsInt(n.xHi()) + " " + lineOf.applyAsInt(n.yLo()) + " "
+          + lineOf.applyAsInt(n.yHi()) + ")";
       case IntNeg n -> "(" + (n.abs() ? "abs:" : "neg:") + n.mode().name() + " "
           + lineOf.applyAsInt(n.child()) + ")";
       case ConstDivide n -> "(divc:" + n.divisor() + " " + lineOf.applyAsInt(n.child()) + ")";
@@ -3594,6 +4035,8 @@ public sealed interface VarkaVectorIR
       case MathUnary n -> "(math:" + n.fn().name() + " " + lineOf.applyAsInt(n.child()) + ")";
       case Fma n -> "(fma " + lineOf.applyAsInt(n.a()) + " " + lineOf.applyAsInt(n.b()) + " "
           + lineOf.applyAsInt(n.c()) + ")";
+      case FloatRemainder n -> "(frem " + lineOf.applyAsInt(n.dividend()) + " "
+          + lineOf.applyAsInt(n.divisor()) + ")";
       case MathBinary n -> "(math2:" + n.fn().name() + " " + lineOf.applyAsInt(n.left()) + " "
           + lineOf.applyAsInt(n.right()) + ")";
       case MathFinish n -> "(finish:" + n.fn().name() + " " + lineOf.applyAsInt(n.vector()) + " "
@@ -3602,7 +4045,7 @@ public sealed interface VarkaVectorIR
       case RoundToIntegral n ->
           "(round:" + n.mode().name() + " " + lineOf.applyAsInt(n.child()) + ")";
       case RoundToScale n -> "(roundScale:" + n.mode().name() + ":" + n.scale() + ":"
-          + n.out().name() + " " + lineOf.applyAsInt(n.child()) + ")";
+          + scaleOutName(n) + " " + lineOf.applyAsInt(n.child()) + ")";
       case CanonicalFloat n -> "(canon " + lineOf.applyAsInt(n.child()) + ")";
       case CanonicalBits n -> "(canonBits " + lineOf.applyAsInt(n.child()) + ")";
       case HashStep n -> "(hash:" + n.mix().name() + " " + lineOf.applyAsInt(n.seed()) + " "
@@ -3893,9 +4336,12 @@ public sealed interface VarkaVectorIR
       case Not n -> new VarkaVectorIR[] {n.child()};
       case CrossLane n -> new VarkaVectorIR[] {n.child()};
       case IsNotNull n -> new VarkaVectorIR[] {n.child()};
+      case IsNull n -> new VarkaVectorIR[] {n.child()};
       case InRanges n -> new VarkaVectorIR[] {n.child()};
       case IntArith n -> new VarkaVectorIR[] {n.left(), n.right()};
       case WideMul n -> new VarkaVectorIR[] {n.left(), n.right()};
+      case ScaleDown n -> n.magnitude().toArray(new VarkaVectorIR[0]);
+      case PairMul n -> new VarkaVectorIR[] {n.xLo(), n.xHi(), n.yLo(), n.yHi()};
       case IntNeg n -> new VarkaVectorIR[] {n.child()};
       case ConstDivide n -> new VarkaVectorIR[] {n.child()};
       case BoundedDivide n -> new VarkaVectorIR[] {n.child()};
@@ -3903,6 +4349,7 @@ public sealed interface VarkaVectorIR
       case BitCount n -> new VarkaVectorIR[] {n.child()};
       case MathUnary n -> new VarkaVectorIR[] {n.child()};
       case Fma n -> new VarkaVectorIR[] {n.a(), n.b(), n.c()};
+      case FloatRemainder n -> new VarkaVectorIR[] {n.dividend(), n.divisor()};
       case MathBinary n -> new VarkaVectorIR[] {n.left(), n.right()};
       case MathFinish n ->
           new VarkaVectorIR[] {n.vector(), n.rare(), n.left(), n.right()};
@@ -3984,9 +4431,13 @@ public sealed interface VarkaVectorIR
       case Not n -> new Not(asCond(children[0]));
       case CrossLane n -> new CrossLane(asCond(children[0]), n.lane());
       case IsNotNull n -> new IsNotNull(children[0]);
+      case IsNull n -> new IsNull(children[0]);
       case InRanges n -> new InRanges(children[0], n.bounds());
       case IntArith n -> new IntArith(n.op(), n.mode(), children[0], children[1]);
       case WideMul n -> new WideMul(children[0], children[1], n.word(), n.rightOneLimb());
+      case ScaleDown n -> new ScaleDown(List.of(children), n.k(), n.bound(), n.round(), n.word());
+      case PairMul n -> new PairMul(children[0], children[1], children[2], children[3],
+          n.words(), n.word(), n.rightLong(), n.sign());
       case IntNeg n -> new IntNeg(n.mode(), children[0], n.abs());
       case ConstDivide n -> new ConstDivide(children[0], n.divisor(), n.dividendBound());
       case BoundedDivide n -> new BoundedDivide(
@@ -3995,11 +4446,13 @@ public sealed interface VarkaVectorIR
       case BitCount n -> new BitCount(children[0]);
       case MathUnary n -> new MathUnary(n.fn(), children[0]);
       case Fma n -> new Fma(children[0], children[1], children[2]);
+      case FloatRemainder n -> new FloatRemainder(children[0], children[1]);
       case MathBinary n -> new MathBinary(n.fn(), children[0], children[1]);
       case MathFinish n ->
           new MathFinish(n.fn(), asCond(children[1]), children[0], children[2], children[3]);
       case RoundToIntegral n -> new RoundToIntegral(n.mode(), children[0]);
-      case RoundToScale n -> new RoundToScale(n.mode(), n.scale(), children[0], n.out());
+      case RoundToScale n ->
+          new RoundToScale(n.mode(), n.scale(), children[0], n.out(), n.precision());
       case CanonicalFloat n -> CanonicalFloat.of(children[0]);
       case CanonicalBits n -> new CanonicalBits(children[0]);
       case HashStep n -> new HashStep(n.mix(), children[0], children[1]);

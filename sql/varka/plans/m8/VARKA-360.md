@@ -14,7 +14,8 @@ taking a part (`sql/varka/AGENTS.md`, "A row that already has a plan"):
   branches `varka-360b2-stack` and `varka-360c1-check` exist with no pull request: ask whose
   they are before taking 360b2 or 360c1. The older branches are 11.1's second table; the
   `git branch --list` above decides.
-- Not on master: 360s, 360b1p, 360b2, 360c1, 360c2, 360d and 360e.
+- Not on master: 360c1, 360c2 and 360d. 360b1p and 360b2 have merged, 360s lands with this
+  mark (10.8), and 360e is not built: the carry's verdict is `COMPARE`.
 
 ## 0. What exists now (admission check)
 
@@ -776,6 +777,199 @@ and the three pieces of 360a (11.1), then applied to master once those merged (#
   that a rescaling cast under `CAST(... AS BIGINT)` declines with the reason the uncapped sum
   gives there (row 364's integral cast), and that under a negation both fuse.
 
+### 10.7 360b1p: the product's proof and the planted middle column
+
+Built on `varka-360b1p-product-proofs` as the sheet of 16 writes it. No prediction of this row is
+scored by this part.
+
+- **The product layer** of `decimal128.smt2` (`VarkaProofFiles.decimal128Product`): `WideMul` by
+  `10^0` to `10^18`, a limb of `2^32 - 1` and `Long.MAX_VALUE`, equal to the exact signed product
+  with no sum wrapping, and the planted middle column's sum shown to wrap. The file went from 195
+  to 228 `check-sat` (33 new checks), insertions only; Z3 and cvc5 each print `228 checks` and
+  `holds`, each in a few seconds.
+- **Three tests** in `VarkaWideMulSuite`, now 5: the flags test moved from 360b1, the planted
+  middle column's test (its reference and its emitted kernel both fail where a negative operand
+  meets two large limbs, the default kernel passes) and the sharing test (the two words build one
+  set of four limb products, a tree without a product is kept, and the composite's plan is the
+  lowered graph's). `catalyst/testOnly *VarkaProofFilesSuite *VarkaWideMulSuite`: Passed: Total 6.
+- **The script** `results/VARKA-360-verify.py`: `OK: 5231755 checks, 0 failures`.
+- **The planted checks.** With `planted` fixed to `false` in `productWord`, the planted test fails
+  first at the `assertNotEquals` "planted at -1" and no other test fails; restored, the suite
+  passes. With the product proof's sign term `String sign = "0"`, the Z3 run prints FAILED lines
+  for `WideMul by <c>` that read `sat where unsat was expected`.
+
+### 10.8 360s: the spike on the EPYC 7763 (1 December 2026)
+
+360s built on `varka-360s-spike-runner`. `benchmark.yml` runs 46084701494 and 46084708544 of
+vecbricks/varka (28 November 2026) are committed as the class's runner files: 46084701494's
+second line reads `decimal lane pair hand loops at 256 bits, forms [a, p, s]`, so it is
+`...-runner-epyc7763-results.txt`; 46084708544's reads `at 128 bits` and its provenance names
+`-XX:MaxVectorSize=16`, so it is the `-128bit` companion. Both name `AMD EPYC 7763 64-Core
+Processor`. `results/VARKA-360-arm-rule.py` on the 256-bit file, arms `"P COMPARE"` and
+`"P BITS"`, printed (exit status 0):
+
+```
+block 0     4096 rows  10. DECIMAL(38, 2) x + y and its 10^38 check         P BITS / P COMPARE = 1.0008
+block 0     4096 rows  8. DECIMAL(20, 2) x + y stored                       P BITS / P COMPARE = 1.0246
+block 0     4096 rows  9. DECIMAL(20, 2) x - y stored                       P BITS / P COMPARE = 1.0355
+block 0   262144 rows  10. DECIMAL(38, 2) x + y and its 10^38 check         P BITS / P COMPARE = 1.0026
+block 0   262144 rows  8. DECIMAL(20, 2) x + y stored                       P BITS / P COMPARE = 1.0403
+block 0   262144 rows  9. DECIMAL(20, 2) x - y stored                       P BITS / P COMPARE = 1.0397
+block 0  4194304 rows  10. DECIMAL(38, 2) x + y and its 10^38 check         P BITS / P COMPARE = 1.0351
+block 0  4194304 rows  8. DECIMAL(20, 2) x + y stored                       P BITS / P COMPARE = 1.0858
+block 0  4194304 rows  9. DECIMAL(20, 2) x - y stored                       P BITS / P COMPARE = 1.0318
+block 0: cells 9, P BITS ahead by 1.3x in 0, P COMPARE ahead by 1.3x in 0. VERDICT: P COMPARE
+```
+
+On the `-128bit` file it printed one `REFUSED:` line and exit status 2. The verdict is `COMPARE`:
+no cell reaches 1.3 either way (the largest, 1.0858, is `BITS` at loop 8 and 4194304 rows), so by
+11.3 decision 1 360a's `carry` and `borrow` stay, no `decimalCarry` option is made, and part 360e
+is not built.
+
+The runner changed between the files: the old ones are runs 41239460136 and 41264904788 of
+31 October 2026 on `3acae72d6df` (Zulu25.38+109, kernel `7.0.0-1017-azure`), the new ones
+were built from #1799's head `c6b81a85ced` on 28 November (Zulu25.38+201, kernel
+`7.0.0-1020-azure`); the datapath probe reads the same (256:128 = 2.00, 512:256 = 1.00). The
+controls moved where the code of loops 1 to 7 did not: at 256 bits in L2, A's load and check
+went from 664.6 to 535.9 M/s and A's `x < y` from 1039.5 to 707.9, while P and S on those two
+loops held within 1%; at 128 bits P's load and check in L2 went from 135.3 to 156.5 ns a row. So A against P on
+`x < y` in L2 has turned, and the readings of rows 359, 362, 363, 540 and 597 that quote loops
+1 to 7 now say they are read from the files as committed at `9c9f6ef5895`. The verdict reads
+only `P BITS` against `P COMPARE` on loops 8 to 10 of one run, so a shift across runs does not
+touch it.
+
+### 10.9 360c1: class K at one scale (28 November 2026)
+
+Built on 360b2's commit, as 11.2 allows the lead, so its counted size is read against it.
+
+- **What fuses.** A sum or difference Spark caps at 38 digits with its scale kept, each operand at
+  that scale or a constant (`cappedKeepingScale`): its wrapped words, as class U builds them,
+  checked against `10^38 - 1` (`outside38`) and put behind `guardedPair` in the mode
+  `decimalOverflow(evalModeOf(whole))` gives: `NULL` under LEGACY and TRY, `FAIL` under ANSI. The
+  four helpers are 11.4's, word for word; `VarkaDecimalCastCompiler.intoDecimal` calls
+  `decimalOverflow` in place of its inline idiom. Its validity is not its operands', so `valid`
+  declines it, and with it the null tests, `coalesce` and the picks over it.
+- **The reasons** of step 3's table: a capped sum with its scale cut names row 363, one over an
+  operand of another scale row 360's guarded rescale (360c2), and "rows 360 and 363" is gone from
+  every decline an analysed sum gives (a hand-built sum typed other than Spark's rule keeps it).
+- **One expectation outside the sheet's suites moved**: `VarkaExpressionCompilerSuite`'s "a
+  decimal output above precision 18 is the lane pair's" held `DECIMAL(38, 2) + DECIMAL(38, 2)` to
+  decline; it fuses now, and the test holds `DECIMAL(38, 10) + DECIMAL(38, 10)` to row 363.
+- **Tests.** `VarkaDecimalPairSuite` 28 to 36, not 37: test 8, `decimalOverflow` by mode, is in
+  `VarkaDecimalCastTableSuite` (2 to 3), since `VarkaDecimalCompiler` is package-private to
+  `codegen` and the pair suite is in `codegen.varka`. `VarkaTwoLaneConditionSuite` 10 to 11.
+  `cappedAndRescaledSumsDecline` and its output twin, which held the capped sums at one scale to
+  "rows 360 and 363", hold the scale cut and the rescaled operand instead;
+  `VarkaDecimalArithmeticSuite.wideArithmeticReasons` holds `DECIMAL(38, 0)` sums to fuse.
+- **The proof** (`decimal128.smt2`'s check layer): for operands within `10^38 - 1` the wrapped
+  sum and difference are within the bound exactly where the exact ones are, the check over the
+  words as Java longs fires exactly outside `+-(10^38 - 1)`, and with `GE` for `GT` it fires on
+  the bound itself (`sat`).
+
+### Section 10.10: 360c1, the sync onto master and the two class-K rows (5 December 2026)
+
+Synced by merging `origin/master` at `93c38845408` into `varka-360c1-capped-sum-m` (merge
+`b5d56057326`), which brings #1957, #1960, #1962, #1963, #1964 and #1941 since the branch was
+cut. Master's newer shape wins each conflict; this part's capped-sum form is re-expressed on it:
+
+- `VarkaDecimalCompiler.java`: master's widening product (`pairWidening`, `wideningProduct`,
+  #1960) is kept beside this part's `cappedKeepingScale` in `wideReason`,
+  `wideArithmeticBelow` (now `uncappedSum || cappedKeepingScale || pairWidening`) and `pair`'s
+  javadoc; the product sentence of the class javadoc is master's refined one and the sum
+  sentence is this part's. The auto-merge had kept master's `DataType` first-column shape in
+  the pair suite while this part's helpers still took `DecimalType`; `answers`, `runCondition`
+  and `run` follow master, and the class-K overflow fixtures use master's `value(...)` in
+  place of the branch's dropped `decimal(...)`.
+- `VarkaDecimalBaselineBenchmark.java`: master's product text and this part's capped-sum text
+  are both kept, and `x38s2 + y38s2` as a value takes `fused` (class K fuses).
+- `PLAN.md`: master's row 719 (**Started**, built on `varka-719-harness-pair`) and row 721 are
+  taken over this branch's filed row 719. `VARKA-719.md` is master's built plan, not this
+  branch's proposal. `census_curated.txt`: master's product rows and this part's 360c1 clause
+  on `+`, `-`, `try_add` and `try_subtract`.
+
+`dev/varka_regen_generated.sh --all` moved, besides the merge's own files:
+`docs/sql-varka.md` (dec rows 148 to 159, proof 59 to 70, rendered 38 to 40),
+`emitted_bytes.json` (`option_arms` digests only; no shape's bytes moved) and
+`results/VARKA-612-refused.txt` (54 of 611 to 56 of 613 value rows, the two class-K rows added).
+`VARKA_PROOFS_REGEN=true` left `decimal128.smt2` unchanged.
+
+**The two class-K rows now pass**, which is what the sync buys: #1941's harness reads a wide
+decimal's input as its two words, so `VarkaCoverageHarnessSuite`'s `d38 - d38b < d38` and
+`d38 + d38b` `domains()` cases answer. The suite ran 3,098 tests with 0 failures under the
+defaults, under `cse=false` and under `lanesOverride=4`. The part's own suites pass too:
+`catalyst/testOnly`'s command `Passed: Total 451, Failed 0` (VarkaDecimalPairSuite 36),
+`sql/testOnly`'s `597` tests with 0 failures, the AVX2 `VarkaDecimalPairSuite` `Total 36,
+Failed 0`, `decimal128.smt2` holds under Z3 (244 checks, 2.20 s) and cvc5 (244, 1.45 s), and
+`dev/varka_census.py --check` exits 0.
+
+### Section 10.11: 360c2, class K over a rescaled operand (7 December 2026)
+
+- **What fuses.** A sum or difference Spark caps at 38 digits with its scale kept now reads an
+  operand of another scale: `atCappedScale` returns true for every operand but a pair rescaled by
+  more than 18 digits, and `widePair`'s capped branch sends each operand through the new
+  `atCappedPairScale` (`atScale(..., capped)`): a pair times `10^k`, `k <= 18`, by
+  `pairTimesWord`; a value within 18 digits or a `BIGINT` under coercion's cast by `wideRescale`
+  or `longTimesTwoWords`; a constant folded at the sum's scale. Where the rescale can leave 38
+  digits (`p + k > 38`) the operand first meets its guard `|x| <= 10^(38 - k) - 1`:
+  `rescaleGuard` on a pair (the helper of section 11.7 that part 363c3 calls), a
+  `GuardedRange(x, -G, G)` on a long. The guard is `FAIL` in every mode, so the batch goes to the
+  row engine, which answers where the exact sum still fits (Trino's vectors). The words' own
+  `10^38 - 1` check is 360c1's, unchanged.
+- **The planted order.** `PLANTED_RESCALE_THEN_CHECK`, a per-thread flag in `DC` read once where
+  the guard is built, builds the check after the rescale: over the wrapped pair against
+  `+-(10^38 - 1)`. Test 3's witness (`k = 1`, `x = 94967449697919733291807668211216319782`, whose
+  wrapped product by 10 is `-71172603783618057472047140183141436548`) declines its batch with the
+  flag off and answers the wrapped product with it on, while Spark answers null under LEGACY.
+- **The reasons.** The scale-kept-over-a-rescaled-operand text ("over an operand rescaled to its
+  scale is row 360's guarded rescale") is gone: that shape fuses. A pair rescaled by more than 18
+  digits declines with "a decimal sum capped at 38 digits over a wide operand rescaled by more
+  than 18 digits is no row's in this milestone", and emits nothing. The four census entries
+  (`+`, `-`, `try_add`, `try_subtract`) drop "at one scale" and name the declined pair rescale;
+  `m10/SCOPE.md` item 140 gains the line.
+- **Tests.** `VarkaDecimalPairSuite` 36 to 40, not the sheet's 37 to 41: 360c1 moved its test 8
+  (`decimalOverflow` by mode) to `VarkaDecimalCastTableSuite`, so the suite stood at 36. The
+  four: `cappedRescaledSums` (four type pairs, ANSI and LEGACY, the boundary `10^(38-k) - 1` and
+  one past it in both signs added to the rows), `trinoVectors`, `plantedRescaleThenCheckFails`,
+  `cappedRescalePastEighteenDeclines`. `storedOrDeclined` gains `pastGuard`, a row past the guard
+  going to the declined batches whatever Spark answers; 360c1's callers pass `r -> false`.
+  `cappedAndRescaledSumsDecline` and its output twin hold the past-18 decline under
+  `allowPrecisionLoss=false`. The sheet's test 3 sets the switch from the pair suite, but
+  `VarkaDecimalCompiler` is package-private to `codegen` and the suite is in `codegen.varka`, so
+  the suite reaches the flag by reflection, commented.
+- **Coverage and proofs.** "DECIMAL wide add" gains `d38 - d9s4 < 0` and "DECIMAL wide add
+  values" `d38 + d9s4`, each domain `abs(d38) < 10^34 AND try_...` (`d38` times `10^2` is
+  guarded at `10^36 - 1`). The guard layer of `decimal128.smt2` proves, for every `k` from 1
+  to 38, `|x| <= 10^(38-k) - 1` exactly where `|x * 10^k| <= 10^38 - 1`, and the planted
+  order's witness is `sat`; 283 checks hold under Z3 (1.49 s) and cvc5 (0.81 s).
+- **The regeneration** moved `coverage.json` (two rows), `docs/sql-varka.md` (the dec cells and
+  the two rows), `width_audit.json` (the two rows), `emitted_bytes.json` (the two rows; no
+  existing shape's bytes moved, the `option_arms` digests only, and the 128-bit row is a width
+  decline), `results/VARKA-612-refused.txt` (58 of 615 to 59 of 616 value rows), `census.tsv` and
+  `decimal128.smt2` (+270 lines).
+- **The bytes oracle at 128 bits.** The new rows are past the 128-bit auto cap of 16 and
+  `VarkaEmittedBytesSuite` emits every coverage row at its second width, where an emission over
+  the cap throws rather than declining. The suite now records that width's answer as
+  `<declined>`, as it records an arm's `VarkaEmitDeclined`.
+- **Heights measured.** The emitter's own cap, the smallest `maxChainDepth` a shape compiles at
+  (`dev/varka_emit.sh --options maxChainDepth=N`), is 25 for `a + b` over `(38, 0)` and `(38, 1)`
+  -- a guarded pair times `10^1`, stored -- and 18 for `(20, 0)` with `(38, 6)`, which needs no
+  guard. The table of section 11.3 says 19 and 13: the model counts a composite `WideMul` at one
+  level where the analysis sees its lowered network (~6 levels), the off-by-more-than-one that
+  section 11.9 item 6 allows. Both fit `DEEP`'s 64 and decline at the 128-bit cap, as the oracle
+  records; no cap moved.
+- **The review round.** `/code-review high` found five nits, all fixed: a subtraction's reason
+  said "sum" (now built from `what`), the BIGINT guard arm was untested (test 4 drives
+  `CAST(a AS BIGINT) + b` at scale 21 behind a guard at `10^17 - 1`), the guard proof stopped at
+  k = 37 (now 38), `rescaleGuard`'s k bound was unstated (now `1 <= k <= 18`, refused otherwise),
+  and two comments claimed every rescale is guarded (now "where the rescale can leave 38
+  digits").
+- **What ran** (the laptop, 7 December 2026): `catalyst/testOnly`'s command `Passed: Total 455,
+  Failed 0, Errors 0, Passed 455, Canceled 30` (the opt-ins; `VarkaDecimalPairSuite` 40), the
+  registry and node-walking suites `Passed: Total 203, Failed 0, Errors 0, Passed 203, Canceled
+  2`, `sql/testOnly`'s `675` tests with 0 failures, the AVX2 `VarkaDecimalPairSuite` `Total 40,
+  Failed 0`, `decimal128.smt2` holds under both solvers, and `dev/varka_census.py --check` exits
+  0.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New section, written on 28 November 2026 by a planner that built nothing. Sections 0 to 10 above
@@ -846,14 +1040,14 @@ Estimates are the old branch's counted lines adjusted for what 11.5 adds or drop
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 360s | the spike's EPYC 7763 reading committed, the carry rule applied | 60 to 110, and results files | Sonnet-class, after the lead downloads two artifacts | master | #1799 merged |
-| 360b1 | `WordConst`, `WideMul`, `VarkaDecimalLowering` and its hook in the emitter; no SQL shape | 850 to 950 (fix round 3: review 2's count of the old diff, one test moved to 360b1p) | **full strength, before 1 December** | master, files of `varka-360b-widemul` | nothing |
-| 360b1p | the product's proof layer, the planted middle column and 360b1's moved test | 300 to 400 | Sonnet-class | master | 360b1, and the three waiting branches merged (fix round 3) |
-| 360b2 | the rescales up of class U and the infallible rescaling casts | 650 to 800 | Sonnet-class | master, hunks of `varka-360b2-rescale` | 360b1, and the three waiting branches merged |
-| 360c1 | class K at one scale: the `10^38` check, its null or decline, and the chain's overflow helpers | 500 to 650 | **full strength, before 1 December** | master | 360b2 |
-| 360c2 | class K over a rescaled operand: the guard, the planted order, Trino's vectors | 400 to 550 | Sonnet-class | master | 360c1, row 697 |
-| 360d | the measurement against the baseline, the predictions scored, the row closed | 60 to 120, and results files | Sonnet-class, after the lead's dispatch | master | 360c2 |
-| 360e | `decimalCarry`, only if 360s's rule says `BITS` | 500 to 700 | the lead; not a builder's part (11.5) | master | 360s, 360b1 |
+| 360s | the spike's EPYC 7763 reading committed, the carry rule applied | 60 to 110, and results files | Sonnet-class, after the lead downloads two artifacts | master, merged as #1926 (`84f4e27f460`) | #1799 merged |
+| 360b1 | `WordConst`, `WideMul`, `VarkaDecimalLowering` and its hook in the emitter; no SQL shape | 850 to 950 (fix round 3: review 2's count of the old diff, one test moved to 360b1p) | **full strength, before 1 December** | master, files of `varka-360b-widemul`, merged as #1829 (`25ea5983017`) | nothing |
+| 360b1p | the product's proof layer, the planted middle column and 360b1's moved test | 300 to 400 | Sonnet-class | master, merged as #1911 (`a55c90cf524`) | 360b1, and the three waiting branches merged (fix round 3) |
+| 360b2 | the rescales up of class U and the infallible rescaling casts | 650 to 800 | Sonnet-class | master, hunks of `varka-360b2-rescale`, merged as #1870 (`9e60f13c7a8`) | 360b1, and the three waiting branches merged |
+| 360c1 | class K at one scale: the `10^38` check, its null or decline, and the chain's overflow helpers | 500 to 650 | **full strength, before 1 December** | master, merged as #1939 (`2bed7a13367`) | 360b2 |
+| 360c2 | class K over a rescaled operand: the guard, the planted order, Trino's vectors | 400 to 550 | Sonnet-class | master; not on master (checked 5 December 2026) | 360c1, row 697 |
+| 360d | the measurement against the baseline, the predictions scored, the row closed | 60 to 120, and results files | Sonnet-class, after the lead's dispatch | master; not on master (checked 5 December 2026) | 360c2 |
+| 360e | `decimalCarry`, only if 360s's rule says `BITS`; **not built**, the verdict is `COMPARE` (10.8) | 500 to 700 | the lead; not a builder's part (11.5) | master | 360s, 360b1 |
 
 **The order and why.** 360b1 first: it is the largest risk, it touches no file the 360a pull
 requests touch, and rows 361, 362 and 363 stand on its node. 360b2 before 360c1: 360b2 adds
@@ -872,7 +1066,7 @@ do not wait on it go ahead. Nothing is built against an unmerged branch.
 
 0. **The lead's merges.** #1799 (`varka-360a-spike`), then the pull requests of
    `varka-360a-sums` and `varka-360a-bigint-cast`, in that order. And row 697's #1798 (the
-   long-lane chain cap, branch `varka-long-lane-chain-cap`, built, not merged), any time before
+   long-lane chain cap, branch `varka-long-lane-chain-cap`, merged), any time before
    step 8.
 1. **360b1** (the lead). Waits on nothing; it can start before step 0 ends.
 2. **360b1p**. Waits on 360b1 and on the three merges of step 0: both edit
@@ -911,7 +1105,8 @@ Beside the queue, since they touch no file a code part of the list touches:
 - the measurements: **360s** (after #1799 and the lead's download), **361s** (after #1799),
   **361c** (after 361b, 361s and the lead's dispatches), **360d** (after 360c2), **362c**
   (after 362b2), **363d** (after 363b2 and 363c3);
-- **360e**, the lead's, only if 360s prints `VERDICT: P BITS`.
+- **360e**, the lead's, only if 360s prints `VERDICT: P BITS`. It printed `VERDICT: P COMPARE`
+  (10.8): 360e is not built.
 
 **The parts over 16 levels**, which wait on row 697 because the long lane's cap is 16 on master
 and their shapes are taller: 360c2 (19 to 27 by the model), 362b2 (29 and 30), 363a3 (36 to
@@ -931,6 +1126,7 @@ request for a file at a time. `VarkaDecimalCompiler.java`: 360b2, 360c1, 361a, 3
    all 18 cells at 512 and 256 bits are under 1.3x (10.1). Two runner readings ended in success
    on 28 November 2026, `benchmark.yml` runs 46084701494 and 46084708544 of vecbricks/varka;
    their files are on no branch yet. Part 360s commits them and applies the rule.
+   *[1 December 2026: 360s committed them; the verdict is `COMPARE`, 10.8, so 360e is not built.]*
    **The rule reads one file and no other: the 256-bit EPYC 7763 file**, the results file whose
    second line is `decimal lane pair hand loops at 256 bits, forms [...]` and whose CPU line is
    `AMD EPYC 7763 64-Core Processor`. The script 360s commits refuses every other file with a
@@ -1291,7 +1487,9 @@ option matrix, and `dev/varka_ops/pre-pr.sh` the local check before the push:
 #### 360s: the runner's reading of the spike, and the carry rule
 
 Title: `[VARKA-360] Record the wide sum spike's EPYC 7763 reading and fix the carry form`.
-Branch `varka-360s-spike-runner`.
+Branch `varka-360s-spike-runner`, from master once the lead has downloaded the two runs (no
+branch line for the task script, as for 360e). *[1 December 2026: the two runs are downloaded and
+the part is built; 10.8 holds its reading.]*
 
 - **B0.** `git log --oneline origin/master | grep -c '#1799'` prints 1.
   `ls sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-results.txt`
@@ -1327,8 +1525,8 @@ Branch `varka-360s-spike-runner`.
 
 #### 360b1: `WordConst`, `WideMul`, `VarkaDecimalLowering` (full strength)
 
-Title: `[VARKA-360] Multiply a long by a long into 128 bits as a lowered limb network`.
-Branch `varka-360b1-widemul`. Source of every file below:
+**Title:** `[VARKA-360] Multiply two 64-bit lanes into 128 bits for wide decimals`.
+**Branch:** `varka-360b1-widemul`, from master. Source of every file below:
 `git -C /home/max/proj/vecbricks-varka show varka-360b-widemul:<path>`, and its change against
 its base, `git diff 73a64c3333e varka-360b-widemul -- <path>`.
 
@@ -1593,8 +1791,8 @@ of step 0 of 11.2's chain (#1799, `varka-360a-sums`, `varka-360a-bigint-cast`): 
 
 #### 360b2: the rescales up of class U, and the infallible rescaling casts
 
-Title: `[VARKA-360] Fuse decimal sums of two scales and the widening casts that rescale`.
-Branch `varka-360b2-rescales`. Hunks to read first:
+**Title:** `[VARKA-360] Fuse decimal sums of two scales and the widening casts that rescale`.
+**Branch:** `varka-360b2-rescale-m`, from master after 360b1 merged. Hunks to read first:
 `git diff varka-360b-widemul varka-360b2-rescale -- <DC>` (the old part), then apply by hand:
 the compiler changed under it in 360a.
 
@@ -1786,8 +1984,9 @@ the compiler changed under it in 360a.
 
 #### 360c1: class K at one scale (full strength)
 
-Title: `[VARKA-360] Fuse a decimal sum capped at 38 digits, its overflow a null or a decline`.
-Branch `varka-360c1-capped-sum`.
+**Title:** `[VARKA-360] Fuse a capped decimal sum, its overflow a null or a declined batch`.
+**Branch:** `varka-360c1-capped-sum-m`, from master after 360b2 merged. Built by the lead on
+29 November 2026.
 
 What makes it full strength: it is the first decimal value that can be null where its operands
 are not, so every reader of validity must be found and held; and it is the first use of a
@@ -1972,8 +2171,9 @@ handles in both bodies and with `validityByBitmap` off.
 
 #### 360c2: class K over a rescaled operand
 
-Title: `[VARKA-360] Guard the rescale of a capped decimal sum's operand`.
-Branch `varka-360c2-capped-rescale`.
+**Title:** `[VARKA-360] Guard the rescale of a capped decimal sum's operand`.
+**Branch:** `varka-360c2-capped-rescale`, from master after 360c1 merged. Row 697's chain
+cap (`varka-long-lane-chain-cap`, #1798) has merged.
 
 - **B0**, on master after 360b2, 360c1 and row 697: `grep -c 'cappedKeepingScale(' DC` prints
   at least 3; `grep -c 'longTimesTwoWords(' DC` prints at least 3; `grep -c 'chainCapLongBits'
@@ -2056,8 +2256,8 @@ Branch `varka-360c2-capped-rescale`.
 
 #### 360d: the measurement
 
-Title: `[VARKA-360] Measure the wide decimal sums against the baseline on the EPYC 7763`.
-Branch `varka-360d-measure`.
+**Title:** `[VARKA-360] Measure the wide decimal sums against the baseline on the EPYC 7763`.
+**Branch:** `varka-360d-measure`, from master after 360c2 merged.
 
 - **The lead's step:** dispatch `benchmark.yml` on vecbricks/varka for
   `*.VarkaDecimalBaselineBenchmark`, `jdk=25`, `expected-cpu="AMD EPYC 7763"`, once alone and
@@ -2076,6 +2276,9 @@ Branch `varka-360d-measure`.
 - **Not here:** code.
 
 #### 360e: `decimalCarry`, only on the verdict `BITS` (the lead's, not a builder's)
+
+*[1 December 2026: 360s printed `VERDICT: P COMPARE` (10.8), so this part is not built. The text
+below is kept as the plan of record.]*
 
 It exists only if 360s's script prints `VERDICT: P BITS`, which the laptop's reading says is
 not to be expected (no cell at 1.3 at 512 or 256 bits). It is the lead's part and no builder
@@ -2328,3 +2531,295 @@ things its build found that a later part's sheet does not say:
    asks it about a tree holding a `WideMul`, or a later composite with a check inside its
    lowering, gets the answer for the unlowered tree. Lower the tree first in the test, or
    change that site in the part's own pull request and name it there.
+
+## 16. Part 360b1p, the build sheet of the later form (30 November 2026)
+
+*Written on 30 November 2026 by a planner that built nothing, on master `1d7591928bc`, so that a
+Sonnet-class builder can start 360b1p now. It replaces 11.5's older text for 360b1p, "360b1p: the
+product's proof and the planted middle column", which stays as the record (`plans/README.md`,
+"A part's build sheet"); where the two differ this sheet holds. 11.2's wait for the three pieces
+of 360a is met: #1829 (360b1), #1834 (the sums), #1856 (the `BIGINT` cast) and #1870 (360b2)
+are on master. No JVM was started; 16.4 lists what only one settles.*
+
+### 16.1 Part 360b1p
+
+- **Title:** `[VARKA-360] Prove the wide product's limb network and fail its planted carry`
+- **Branch:** `varka-360b1p-product-proofs`, from master. **Builder:** Sonnet-class.
+- **Waits:** nothing. 360b1 is on master (#1829) and 360b2 too (#1870), whose rescale layer of
+  `decimal128.smt2` says "which the product layer proves": this part writes that layer.
+- **Open pull requests on these files** on 30 November 2026: #1899 and #1904 edit
+  `VarkaProofFiles.java`, each its own layer of another proof file (`casts.smt2` and the bucket
+  proofs), far from `decimal128()`; none edits `VarkaWideMulSuite.java`, `decimal128.smt2` or
+  `proofs/README.md`. If a merge of master into the branch conflicts there, keep both sides.
+- **Size:** about 670 counted lines (`dev/varka_msg_check.py size`): step 1 about 84, step 3
+  about 140 (the flags test 62, the planted test 34, the sharing test 30, imports and the class
+  comment 14), step 4 about 411 (the script is 394 lines and the licence header 17), step 5
+  about 2, step 6 about 30. The old estimate of 300 to 400 left the script out. The generated
+  proof file counts nothing (`.smt2`).
+
+Every sbt line below runs from the worktree's root as
+
+    export SPARK_LOCAL_IP=127.0.0.1 JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64
+    dev/varka_bg.sh start <name> -- flock "$VARKA_HEAVY_LOCK" build/sbt '<task>'
+    dev/varka_bg.sh wait <name> 100      # again, in a new call, until "<name>: exited N"
+
+with `VARKA_HEAVY_LOCK` the slot the lead gave you (`/home/max/varka-ops/locks/heavy.lock` if
+none), done when the log (`target/bg/<name>.log`) prints `[success]`. Read `m8/BUILD_SHEETS.md`
+sections 1 to 6 and 8 first; this sheet stops at the local commit (16.3, last paragraph).
+
+Paths: `C` is `sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka`
+and `TJ` is
+`sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka`.
+
+**B0, the premises, before any edit.** Each prints what it says, or stop and report:
+
+1. `grep -c 'static VarkaVectorIR productWord' C/VarkaDecimalLowering.java` prints `1`, and
+   `grep -c 'MIDDLE_COLUMN_ONE_WORD' C/VarkaDecimalLowering.java` prints `2`.
+2. `grep -c 'static byte\[\] emitPlantedForTest' C/VarkaLoopEmitter.java` prints `1`.
+3. `grep -c '@Test' TJ/VarkaWideMulSuite.java` prints `2` (360b1 shipped the exact-product test
+   and the kernel test; the sharing test, the flags test and the planted test are this part's).
+4. `grep -c 'decimal128Product' TJ/VarkaProofFiles.java` prints `0`, and
+   `grep -c 'decimal128Rescale(out, two64);' TJ/VarkaProofFiles.java` prints `1`.
+5. `grep -c 'check-sat' sql/varka/proofs/decimal128.smt2` prints `195`.
+6. `git cat-file -t cdec146cfbe` and `git cat-file -t d8e18844c14` print `commit` each (the two
+   commits of `varka-360b1-widemul`, local and on `fork`, that hold the flags test; if either
+   fails, `git fetch fork varka-360b1-widemul` first), and
+   `git cat-file -t varka-360b-widemul` prints `commit` (the old branch, local only).
+7. `ls sql/varka/plans/m8/results/VARKA-360-verify.py` prints `No such file`, and
+   `ls /home/max/varka-ops/m8-row-plans/scratch-360/verify_360.py` lists the script this part
+   copies in (step 4).
+8. `ls ~/.cache/varka-solvers` lists `cvc5-1.4.1` and `z3-5.1.0`; if not,
+   `dev/varka_prove.sh --install-shared both` first.
+
+**Steps.**
+
+1. `TJ/VarkaProofFiles.java`, the product layer, two hunks of the old branch.
+   - In `decimal128()`, directly after the line `decimal128Sum(out, two64);` and before
+     `decimal128Rescale(out, two64);`, add the line `decimal128Product(out, two64);`
+     (the rescale layer proves its rescales over a `WideMul`'s words and so comes after).
+   - Directly after the closing brace of `decimal128()` and before the javadoc of
+     `decimal128Rescale` ("{@code decimal128.smt2}'s rescale layer (VARKA-360b2)"), add the
+     81 lines this command prints and a closing `  }` (82 lines), with one blank line on each
+     side of them:
+
+         P=sql/catalyst/src/test/java/org/apache/spark/sql/catalyst/expressions/codegen/varka
+         git show varka-360b-widemul:$P/VarkaProofFiles.java \
+           | sed -n '/^  \/\*\* The multipliers the product layer proves/,/^        planted);$/p'
+         # then one more line, "  }": the sed ends at the last statement of decimal128Product
+
+     The first line it prints is the javadoc of `wideMulConstants()`, the last `planted);`;
+     `wc -l` of it is 81, plus the line `  }`. It is the old branch's text word for
+     word. The old hunk's context does not apply to master (`git apply` fails): master's only
+     change at that place is the rescale layer, which 360b2 added right after the sum layer, so
+     the insertion is by hand. The imports `ArrayList`, `BigInteger` and `List`, the helper
+     `check(out, what, expect, body)` and the SMT names `c.lo` and `jlong.in` the text uses are
+     on master. `grep -c 'wideMulConstants' <that file>` prints `0` before. Nothing else of the
+     old file's diff is taken.
+2. Regenerate the proof file and prove it. `dev/varka_regen_generated.sh` does not write the
+   proof files:
+
+       VARKA_PROOFS_REGEN=true dev/varka_bg.sh start proofs -- flock "$VARKA_HEAVY_LOCK" \
+         build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'
+       dev/varka_prove.sh --solver both decimal128.smt2     # bare: it takes no lock
+
+   `git diff --stat -- sql/varka/proofs/decimal128.smt2` shows insertions only, and
+   `grep -c 'check-sat' sql/varka/proofs/decimal128.smt2` prints `228` (195 and 33: ten
+   constants `10^0` to `10^9` and `2^32 - 1` in both forms, `10^10` to `10^18` and
+   `Long.MAX_VALUE` in the two-limb form, and the planted middle column's one `sat`). The prove
+   script prints one line a solver, each ending `holds`; `FAILED` is a stop.
+3. `TJ/VarkaWideMulSuite.java`, three tests and their imports.
+   - **The flags test**, which 360b1 moved here: `git diff d8e18844c14 cdec146cfbe -- <that
+     file> | git apply`. It applies to master's file as it is (checked on `1d7591928bc`): it adds
+     `TWO_128`, the helper `read`, the test "a product word reads each operand signed or
+     unsigned" and the two sentences of the class comment about the helper. `grep -c '@Test'`
+     then prints `3`.
+   - **The imports**: add `import static org.junit.jupiter.api.Assertions.assertNotEquals;`,
+     `assertSame` and `assertThrows` to the static block in that order after `assertEquals`;
+     `import java.util.HashSet;` after `java.util.ArrayList`;
+     `import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalLowering`
+     `.PlantedFault;` (one line, as the others are) before the `VarkaVectorIR.ColumnRef`
+     import; and `VarkaVectorIR.IntArith`, `IntOp` and `Overflow` in alphabetical place among
+     the `VarkaVectorIR` imports.
+   - **The planted test**, directly after `loweredNetworkIsTheExactProduct` (the old branch's
+     `plantedMiddleColumnIsWrong`, with the options argument master's `lower` takes and the
+     pinned draws of 11.5):
+
+         @Test
+         @DisplayName("the planted middle column misses the carry of a negative operand")
+         void plantedMiddleColumnIsWrong() {
+           // Long.MAX_VALUE has two large limbs: the fault throws on a one-limb node by design.
+           long c = Long.MAX_VALUE;
+           var faults = Set.of(PlantedFault.MIDDLE_COLUMN_ONE_WORD);
+           WideMul hi = mul(c, Word.HIGH);
+           VarkaVectorIR real = VarkaDecimalLowering.lower(hi, VarkaMatrixRuns.BASE, Set.of());
+           VarkaVectorIR planted = VarkaDecimalLowering.lower(hi, VarkaMatrixRuns.BASE, faults);
+           // Pinned draws: the planted order loses the carry at each, the real one does not
+           // (results/VARKA-361-planted-carry.txt, VARKA-360-verify.py).
+           for (long x : new long[] {-1L, -774389111720876485L}) {
+             assertEquals(exact(x, c, Word.HIGH), eval(real, x, c), "real order at " + x);
+             assertNotEquals(exact(x, c, Word.HIGH), eval(planted, x, c), "planted at " + x);
+           }
+           // A non-negative operand never meets the fault: its middle sum stays below 2^64.
+           for (long x : new long[] {0, 1, 12345, 0xFFFFFFFFL, Long.MAX_VALUE}) {
+             assertEquals(exact(x, c, Word.HIGH), eval(planted, x, c), "non-negative " + x);
+           }
+           // The low word is right either way.
+           VarkaVectorIR lo = VarkaDecimalLowering.lower(mul(c, Word.LOW), VarkaMatrixRuns.BASE,
+               faults);
+           assertEquals(exact(-1, c, Word.LOW), eval(lo, -1, c));
+           // The kernel emitted with the fault fails the cross-check the default one passes.
+           List<VarkaVectorIR> roots = List.of(mul(c, Word.LOW), hi);
+           long[] xs = {-1, 3, -12345, Long.MIN_VALUE};
+           var batch = new VarkaKernelChecks.LongBatch(xs.length, new boolean[1][xs.length],
+               new long[][] {xs}, false);
+           String name = "org.apache.spark.sql.varka.execution.VarkaPlantedWideMul";
+           byte[] bytes = VarkaLoopEmitter.emitPlantedForTest(name, roots, 1, 1, at(4), faults);
+           assertThrows(IllegalStateException.class, () -> VarkaKernelChecks.runAndCompareLong(
+               "planted", name, bytes, roots, 1, new long[] {c}, batch, false, null));
+           var e = VarkaEmitterFixtures.emit(roots, 1, 1, at(4));
+           assertTrue(VarkaKernelChecks.runAndCompareLong("default", e.className(), e.bytes(),
+               roots, 1, new long[] {c}, batch, false, null));
+         }
+
+   - **The sharing test** and its helper, directly before `at(int lanes)` (the old branch's
+     `wordsShareTheirNetwork`, `lower` and `lowerAll` with master's options argument):
+
+         @Test
+         @DisplayName("the two words share one limb network, and a tree without a product is kept")
+         void wordsShareTheirNetwork() {
+           var base = VarkaMatrixRuns.BASE;
+           var lo = VarkaDecimalLowering.lower(mul(Long.MAX_VALUE, Word.LOW), base, Set.of());
+           var hi = VarkaDecimalLowering.lower(mul(Long.MAX_VALUE, Word.HIGH), base, Set.of());
+           assertEquals(3, multiplies(lo, new HashSet<>()), "the low word reads p0, p1 and p2");
+           var seen = new HashSet<VarkaVectorIR>();
+           int both = multiplies(lo, seen) + multiplies(hi, seen);
+           assertEquals(4, both, "the two words build one set of four limb products");
+           assertEquals(2, multiplies(
+               VarkaDecimalLowering.lower(mul(100, Word.HIGH), base, Set.of()), new HashSet<>()),
+               "one limb drops two products");
+           List<VarkaVectorIR> plain = List.of(new IntArith(IntOp.ADD, Overflow.WRAP,
+               new ColumnRef(0, LaneType.LONG), new LiteralSlot(0, LaneType.LONG)));
+           assertSame(plain, VarkaDecimalLowering.lowerAll(plain, base, Set.of()));
+           assertEquals(VarkaDecimalLowering.laneCalls(mul(100, Word.LOW)),
+               VarkaEmitBudget.weightOf(mul(100, Word.LOW)));
+           // The plan read off the composite, as admission reads it, is the lowered graph's.
+           List<VarkaVectorIR> roots = List.of(mul(Long.MAX_VALUE, Word.LOW), mul(100, Word.HIGH));
+           var composite = VarkaKernelPlan.of(roots, at(4));
+           var lowered = VarkaKernelPlan.of(VarkaDecimalLowering.lowerAll(roots, base, Set.of()),
+               at(4));
+           assertEquals(composite.drive(), lowered.drive());
+           assertEquals(composite.refusal(), lowered.refusal());
+         }
+
+         /** The distinct multiplies under {@code node}, {@code seen} shared across calls. */
+         private static int multiplies(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
+           if (!seen.add(node)) {
+             return 0;
+           }
+           int n = node instanceof IntArith a && a.op() == IntOp.MUL ? 1 : 0;
+           for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+             n += multiplies(child, seen);
+           }
+           return n;
+         }
+
+     The class comment gains a sentence at its end, before "In a JVM of its own": "The planted
+     middle column of `VarkaDecimalLowering.PlantedFault` is held to fail where a negative
+     operand's all-ones high limb meets two large limbs." `@VarkaSuite(ownJvm = true)` is on the
+     class already (rule 9 of `plans/README.md` is met: the suite emits at one, two, four and eight
+     lanes).
+4. `sql/varka/plans/m8/results/VARKA-360-verify.py`: a copy of
+   `/home/max/varka-ops/m8-row-plans/scratch-360/verify_360.py` (394 lines, ASCII, none over 100
+   columns, run by `python3 -I` in about 6 seconds) with the Apache licence header after the
+   `#!` line, as `sql/varka/plans/m8/results/VARKA-347/load_verdict.py` carries it. Change
+   nothing else but the last words of its docstring's first sentence: "Run: python3
+   VARKA-360-verify.py". It must print `OK: 5231755 checks, 0 failures` as its last line. A
+   different count or any other last line is a stop.
+5. `sql/varka/proofs/README.md`, the table row of `decimal128.smt2`: after "with a witness one
+   digit wider (VARKA-360)" and before the closing ` | `VarkaProofFiles` |`, add: "; the product
+   layer: `WideMul` by `10^0` to `10^18`, a limb of `2^32 - 1` and `Long.MAX_VALUE`, in the
+   one-limb and two-limb forms, equal to the exact signed product with no sum wrapping, and the
+   planted middle column's sum shown to wrap (VARKA-360b); the rescale layer: a pair or a long
+   times `10^k` over a `WideMul`'s words, exact within `10^(38 - k) - 1` (VARKA-360b2)". (The
+   rescale layer's own README text is missing on master; this step adds both, in that order.)
+6. The plan. `sql/varka/plans/m8/VARKA-360.md`: directly above the line "## 11. What is left,
+   cut into parts a Sonnet-class agent can build (28 November 2026)" add "### 10.7 360b1p: the
+   product's proof and the planted middle column", saying what was built (the product layer, 33
+   new checks under Z3 and cvc5, the three tests, the script), the result of each command of 16.2
+   with its numbers, and that no prediction of this row is scored by this part. A number with two
+   integer digits and a decimal point (a solver time) goes in as an integer or not at all
+   (`dev/varka_quote_check.py`). `sql/varka/plans/m8/PLAN.md`, row 360: inside its opening
+   parenthesis, before the first italic date, add "*30 November 2026*: part 360b1p, the
+   product's proof layer in `decimal128.smt2`, the planted middle column's test and the
+   verification script, built on `varka-360b1p-product-proofs`, `VARKA-360.md` 10.7;". The lead
+   adds the pull request's number; do not write "merged".
+
+**Hand-kept lists (rules 4 and 8 of `plans/README.md`).** No node, option or expression is
+added: the tables of `ADDING_AN_EXPRESSION.md` and `ADDING_AN_OPTION.md` stay, and no suite that
+walks every node type is touched. `docs/sql-varka.md`'s math paragraph and `VarkaFamily` stay
+(nothing new fuses). `sql/varka/proofs/README.md` is step 5. `coverage.json`, `emitted_bytes.json`,
+`width_audit.json` and the census stay unchanged: after the last run `git diff --exit-code --
+sql/varka/coverage.json sql/varka/emitted_bytes.json sql/varka/width_audit.json
+sql/varka/plans/m8/census.tsv` exits 0.
+
+### 16.2 The commands, in order
+
+1. `catalyst/Test/compile`: `[success]`.
+2. Step 2's two commands: the regeneration, then `dev/varka_prove.sh --solver both
+   decimal128.smt2` ending `holds` for each solver.
+3. `catalyst/testOnly *VarkaProofFilesSuite *VarkaWideMulSuite`: `Passed: Total 6` (the proof
+   file test and the five of the suite), no failure.
+4. `python3 -I sql/varka/plans/m8/results/VARKA-360-verify.py | tail -1`:
+   `OK: 5231755 checks, 0 failures`.
+5. **The first planted check**, on a copy (rule 12), run once: `cp C/VarkaDecimalLowering.java
+   <scratch>/`; in `productWord` replace the line
+   `boolean planted = faults.contains(PlantedFault.MIDDLE_COLUMN_ONE_WORD);` with
+   `boolean planted = false;`; `catalyst/testOnly *VarkaWideMulSuite` must fail in the test "the
+   planted middle column misses the carry of a negative operand" and in it alone, its first
+   failure the `assertNotEquals` "planted at -1"; copy the file back and run the same command:
+   it passes.
+6. The checks of `m8/BUILD_SHEETS.md` section 6, steps 1 to 5 on the final tree (the Java
+   lints, `dev/lint-java`, `dev/varka_errorprone.sh`; no Scala), then the commit (16.3).
+7. **The second planted check**, on the commit, once: in `decimal128Product` replace
+   `String sign = "(ite (< x 0) " + c + " 0)";` with `String sign = "0";`, regenerate as in step
+   2 and run `dev/varka_prove.sh --solver z3 decimal128.smt2`. It prints FAILED lines, each
+   holding `"WideMul by <c>,` and reading `sat where unsat was expected: "WideMul by ...`; the
+   first is `WideMul by 1, two limbs,`. Then `git checkout -- $P/VarkaProofFiles.java
+   sql/varka/proofs/decimal128.smt2` (`P` as in step 1; committed, so nothing of the part's own
+   is lost) and `git status --short` prints nothing.
+8. `python3 dev/varka_push_check.py` (bare) and `dev/varka_ops/pre-pr-slot.sh <worktree>`
+   through `dev/varka_bg.sh`.
+
+### 16.3 Stop rules, done when, not here
+
+**Stop rules,** beside `m8/BUILD_SHEETS.md` section 8's: a B0 line that does not print what it
+says; the prove script printing `FAILED` for a check whose text does not begin `WideMul by` or
+for any run but step 7's; the check count not 228;
+the verification script's last line not the one above; a size count over 900; a planted check
+that does not fail as written; the `@Test` count of `VarkaWideMulSuite` after step 3 not `5`.
+If the sharing test's last two assertions (the composite's plan against the lowered one's) fail,
+stop and report: do not drop them, they hold the budget path that 360b1's `fitsBudgets` change
+made.
+
+**Done when** the commands pass and the option matrix passes on the pull request: Z3 and cvc5
+both hold `decimal128.smt2`, `VarkaWideMulSuite` is Total 5, and the planted middle column fails
+its test and its proof.
+
+**Not here:** the column product's proof layer and its planted carry (361p); any compiler arm;
+any option; `PairMul`.
+
+The commit: title above, a body, exactly one `Generated-by: <tool> (<model>)` line with your
+own tool and model (`python3 dev/varka_msg_check.py commit <file>` checks it). Stop at the local
+commit, and report the branch, the commit, each command's result and the size count. The lead
+opens the pull request, whose description says in one sentence that the proof file is
+regenerated and the part adds no node.
+
+### 16.4 What only a JVM settles
+
+- That the flags patch still compiles against master's `productWord`: `catalyst/Test/compile`
+  after step 3. A compile error there is a stop.
+- That the planted test's draws fail the planted order in the emitted kernel and not only in the
+  reference (Python holds both: `-1` and `-774389111720876485` at `Long.MAX_VALUE`
+  fail, 200000 non-negative draws pass): `catalyst/testOnly *VarkaWideMulSuite`
+  (the planted test's last two assertions).
+- The solver's time on the 33 new checks, which the prove script prints: say it as an integer.

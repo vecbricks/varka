@@ -853,6 +853,157 @@ Built in the owner's absence, in one branch of two commits.
 
 *Landed on 28 November 2026 or later by cherry-pick onto master (`VARKA-332.md` 11.4).*
 
+### 10.5 The 64-bit sources' proof (30 November 2026, branch `varka-332p-interval-proof`)
+
+332p built on `varka-332p-interval-proof`, merged as #1904 (`b97f7fe537d`).
+
+`casts.smt2` holds twenty new checks, 38 in all (16 `unsat`, 22 `sat`): for `INTERVAL YEAR` and
+for each day-time unit (day, hour, minute, second), the guard of a bigint holds exactly where
+Spark raises `CAST_OVERFLOW`, the wrapped product inside it is the exact one, and the bound one
+higher and one lower are each wrong (four checks for the year end, sixteen for the four units).
+The year bound is read from the compiler, `VarkaIntervalCompiler.MAX_YEARS` (now `public`);
+the day-time bounds are `Long.MAX_VALUE / unit` over `DateTimeConstants`, the kernel's own
+formula written again in the renderer, so a change to the kernel's formula is not seen by the
+proof until the renderer follows it. Z3 and cvc5 both hold all 38
+checks (`dev/varka_prove.sh --solver both casts.smt2`, 0.03 s and 0.05 s). A bound planted one
+too high in a scratch copy of the year check made z3 report `sat where unsat was expected`.
+The month end is covered by the existing int-guard check, and the day-time narrowings to `INT`,
+`SMALLINT` and `TINYINT` by the existing narrowing checks over `long_divide.smt2`'s quotient
+(11.3 decision 2).
+
+### 10.6 The 32-bit sources, exhausted (30 November 2026, branch `varka-332s-sweeps`)
+
+Part 332s of section 11.6. `VarkaEmitterIntegralCastSuite` gained 24 sweeps, one a cast tree over
+a 32-bit source (`INT` and the year-month intervals as month counts) at the native arm: each is
+a template sample of every 4096th batch on every build, and one opt-in test of all 2^32
+(`-Dvarka.sweep=true`), registered in four rows of `sql/varka/ci/sweeps.tsv`. A guarded sweep (ANSI narrowings and the
+interval targets) also runs `[lo, hi]` alone in an in-range pass, because under ANSI the in-range
+values share each aligned batch with values Spark raises on, and no answer would be compared.
+
+- The slices print the counts the sheet predicted (257 batches answered for an unguarded sweep;
+  258, 0, 1 for the ANSI narrowings; 259, 21, 23 for `INT` to `INTERVAL YEAR`; 259, 13, 14 for
+  `INT` to `INTERVAL DAY`; 260, 2, 2 for `INTERVAL YEAR` to `SMALLINT`).
+- Cost: the suite ran 103.5 s (111.9 s after the review round) against 23.4 s in `suite-times.tsv`, the 24 slices about 55 s of it
+  (prediction: under 120 s).
+- Timed full sweeps on the laptop (alone on the heavy lock, other builders' JVMs beside it):
+  `INT` to `TINYINT` in TRY, 65536 batches all answered, 338 s; `INT` to `INTERVAL YEAR` in ANSI,
+  5460 answered and 5462 in-range batches, 124 s; `INT` to `TINYINT` in ANSI, none answered, 161 s;
+  `INTERVAL YEAR` to `BIGINT` in LEGACY (the long lane), 1046 s, 16842752 rows held to Spark. The
+  TRY sweep is therefore not the costliest kind: the long-lane ones are about three times it. The
+  other 20 sweeps were not run whole here.
+- Shards: `T = 1046`, so `600 < T <= 1200`: eight rows of at most four sweeps (the sheet's second
+  case), noted at `k x 1046` s. A runner at 3.7 times the laptop puts the longest shard at about
+  4 x 1046 x 3.7 s, under the 300-minute cap per test and 350 per job.
+- The review found the null masks aliasing with the slice stride (masked only on odd batch
+  indexes, sampled only on multiples of 256, so the slice ran dense batches only); masked batches
+  now alternate by runs of 256.
+- A planted widening of one guard (`INT` to `INTERVAL YEAR`, `hi` one too high) fails its slice
+  at the in-range pass: "the kernel declined the batch".
+- The default run's sample was thinned from every 256th batch to every 4096th (`SAMPLE_EVERY`,
+  2^20 rows), the test renamed `sample` (key `a sample of every 4096th batch: `), because the
+  option matrix runs the suite in every configuration and about 200 s a unit ran out the first
+  stage's bins (fork run 46500036203). The masks alternate on bit 12 of the batch index for a
+  sample, on bit 8 for a full sweep, which is unchanged; the in-range pass of a sample masks
+  every batch but the first. A sample runs 17 main-pass batches (the end batches and the last
+  add up to three), not the 257 above.
+
+### 10.7 The measurement on the EPYC 7763 and the scored predictions (5 December 2026, branch `varka-332m-baseline`)
+
+Part 332m of section 11.7. The baseline class, unchanged, was dispatched on master's head
+`7aebcf13cd0` after 332p (#1904) and 332s (#1906) merged, through `benchmark.yml` with
+`expected-cpu="AMD EPYC 7763"`: once at the default width (run 47529101047, attempt 2) and once
+with `-XX:MaxVectorSize=16` (run 47530388900, attempt 3). Both landed on an AMD EPYC 7763; nine
+earlier attempts across three runs were stopped by the CPU check (9V74, Xeon 8573C, 6973P-C,
+9V45 and 6975P-C) before the build, and only the successful attempts are committed. All 22
+sections fuse whole on the varka on arm, as each new file's header notes. The two runs are
+committed beside the baseline, each with its provenance file:
+
+    sql/core/benchmarks/VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-2-results.txt
+    sql/core/benchmarks/VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-128bit-2-results.txt
+
+The table quotes each section's `varka on` line as Best Time(ms) / Relative, the new file beside
+the baseline file. The baseline timed every section on the row path but the control, which fused
+in both files: the control reads 5.80X and 6.70X against 6.80X and 7.70X at 256 bits and 5.20X
+and 6.50X against 6.70X and 7.30X at 128 bits, so the two runs are comparable.
+
+| section | baseline 256 | fused 256 | baseline 128 | fused 128 |
+| :--- | ---: | ---: | ---: | ---: |
+| INT CAST(i AS TINYINT), LEGACY, no nulls | 79 / 1.10X | 22 / 3.60X | 85 / 1.10X | 35 / 2.40X |
+| INT CAST(i AS TINYINT), LEGACY, one row in ten null | 76 / 1.00X | 10 / 7.90X | 83 / 1.00X | 24 / 3.50X |
+| INT CAST(j AS TINYINT), ANSI, no nulls | 79 / 1.00X | 18 / 4.90X | 81 / 1.00X | 37 / 2.30X |
+| INT CAST(j AS TINYINT), ANSI, one row in ten null | 78 / 1.00X | 11 / 7.50X | 85 / 1.00X | 24 / 3.50X |
+| INT try_cast(k AS TINYINT), no nulls | 208 / 1.00X | 17 / 12.90X | 220 / 1.00X | 30 / 7.50X |
+| INT try_cast(k AS TINYINT), one row in ten null | 214 / 1.00X | 11 / 20.20X | 224 / 1.00X | 25 / 9.20X |
+| INT CAST(k AS TINYINT), LEGACY, no nulls | 73 / 1.00X | 15 / 5.20X | 78 / 1.00X | 29 / 2.70X |
+| INT CAST(k AS TINYINT), LEGACY, one row in ten null | 77 / 1.00X | 11 / 7.70X | 83 / 1.00X | 23 / 3.50X |
+| BIGINT CAST(l AS SMALLINT), LEGACY, no nulls | 78 / 1.00X | 14 / 5.60X | 82 / 1.00X | 15 / 5.80X |
+| BIGINT CAST(l AS SMALLINT), LEGACY, one row in ten null | 76 / 1.00X | 13 / 6.50X | 83 / 1.00X | 11 / 7.20X |
+| TINYINT CAST(y AS BIGINT), no nulls | 75 / 1.00X | 14 / 5.90X | 86 / 1.00X | 14 / 5.70X |
+| TINYINT CAST(y AS BIGINT), one row in ten null | 74 / 1.00X | 12 / 6.80X | 80 / 1.00X | 11 / 7.00X |
+| BOOLEAN CAST(b AS INT), no nulls | 76 / 1.00X | 12 / 6.50X | 84 / 1.00X | 13 / 6.50X |
+| BOOLEAN CAST(b AS INT), one row in ten null | 77 / 1.00X | 11 / 7.00X | 78 / 1.00X | 11 / 7.20X |
+| INT filter CAST(i AS BOOLEAN), no nulls | 76 / 1.00X | 18 / 4.20X | 80 / 1.00X | 20 / 3.80X |
+| INT filter CAST(i AS BOOLEAN), one row in ten null | 70 / 1.00X | 22 / 3.40X | 75 / 1.00X | 29 / 2.60X |
+| INT CAST(m AS INTERVAL YEAR), no nulls | 77 / 1.00X | 12 / 6.80X | 83 / 1.00X | 12 / 6.80X |
+| INT CAST(m AS INTERVAL YEAR), one row in ten null | 75 / 1.00X | 12 / 6.90X | 82 / 1.00X | 11 / 7.40X |
+| INTERVAL DAY TO SECOND CAST(dt AS BIGINT), no nulls | 79 / 1.00X | 15 / 5.30X | 79 / 1.00X | 130 / 0.60X |
+| INTERVAL DAY TO SECOND CAST(dt AS BIGINT), one row in ten null | 74 / 1.00X | 13 / 6.10X | 78 / 1.00X | 183 / 0.50X |
+| INT CAST(i AS BIGINT), control, fuses today, no nulls | 13 / 5.80X | 12 / 6.80X | 15 / 5.20X | 12 / 6.70X |
+| INT CAST(i AS BIGINT), control, fuses today, one row in ten null | 11 / 6.70X | 10 / 7.70X | 12 / 6.50X | 11 / 7.30X |
+
+**Prediction 1 holds.** At 256 bits the six sections read 3.60X and 7.90X (`INT CAST(i AS
+TINYINT), LEGACY`), 4.90X and 7.50X (`INT CAST(j AS TINYINT), ANSI`), 12.90X and 20.20X (`INT
+try_cast(k AS TINYINT)`), 5.20X and 7.70X (`INT CAST(k AS TINYINT), LEGACY`), 5.60X and 6.50X
+(`BIGINT CAST(l AS SMALLINT), LEGACY`) and 6.50X and 7.00X (`BOOLEAN CAST(b AS INT)`), each at or
+above 3.0X at both densities. The TRY clause reads these `varka on` lines, Best Time(ms) first:
+
+    INT try_cast(k AS TINYINT), no nulls                 17 ms, 12.9X   (baseline 208 ms, 1.0X)
+    INT CAST(k AS TINYINT), LEGACY, no nulls             15 ms,  5.2X   (baseline  73 ms, 1.0X)
+    INT try_cast(k AS TINYINT), one row in ten null      11 ms, 20.2X   (baseline 214 ms, 1.0X)
+    INT CAST(k AS TINYINT), LEGACY, one row in ten null   11 ms,  7.7X   (baseline  77 ms, 1.0X)
+
+so the TRY best time is 17/15 = 1.13 times its LEGACY twin with no nulls and 11/11 = 1.00 with one
+row in ten null, inside 1.3. The TRY form beat the predicted 3-to-10 range (12.90X and 20.20X)
+because Spark's TRY path raises and catches an exception for each out-of-range row; 11.7 step 3
+reads only the 3.0X floor.
+
+**Prediction 2 holds.** At 256 bits the two `varka on` lines are 15 ms, 5.3X for `INTERVAL DAY TO
+SECOND CAST(dt AS BIGINT), no nulls` and 12 ms, 6.8X for `INT CAST(m AS INTERVAL YEAR), no
+nulls`, and 13 ms, 6.1X against 12 ms, 6.9X with one row in ten null: the day-time cast is 15/12 =
+1.25 times the year cast with no nulls and 13/12 = 1.08 with one row in ten null, inside 1.5.
+Both this ratio and prediction 1's TRY twin are under 1.3, which `.agents/measurements.md` says to
+re-run before it is quoted as a gain; they are bounds the predictions set rather than gains, and
+11.7 step 3 scores them from this run. The TRY twin compares one guard kernel with itself (the
+modes differ in what an out-of-range lane does, not in the pass over in-range values) and its
+one-null pair ties exactly at 11 ms, so a second dispatch would not change the verdict.
+
+**Prediction 3 holds.** At 128 bits the four `INT ... TINYINT` sections read 2.40X and 3.50X (i,
+LEGACY), 2.30X and 3.50X (j, ANSI), 7.50X and 9.20X (`try_cast` of k) and 2.70X and 3.50X
+(`CAST(k AS TINYINT)`, LEGACY), each at or above 2.0X at both densities; `BOOLEAN CAST(b AS INT)`
+reads 6.50X and 7.20X; and the long-driven `TINYINT CAST(y AS BIGINT)` reads 5.70X and 7.00X,
+past the tie the prediction asked for.
+
+**Prediction 4 is missed as written, in the safe direction.** 332c's line (11.4 step 4) is
+`python3 dev/varka_bytes_moved.py origin/master -> prints nothing, or only keys under
+option_arms`, and 10.4 records "The bytes oracle moves no existing shape: `emitted_bytes.json`
+gains the new rows and only the option-arm digests that hash every shape change." The isolated
+fusing commits say the same for the whole row: `dev/varka_bytes_moved.py 7bf0e278276^ --head
+7bf0e278276 --ignore option_arms` and `dev/varka_bytes_moved.py d0ef2d43699^ --head d0ef2d43699
+--ignore option_arms` both print nothing. So no existing shape's bytes move. The prediction's
+exception, `try_cast` of a bigint to int, is not borne out: 332b added that pair as a new
+coverage row (PR #1384, "No existing shape's emitted bytes move"), and it moved no existing pin.
+The main clause holds and the exception is wrong; the row's changes are byte-neutral for every
+existing shape.
+
+**A finding the predictions do not cover.** `INTERVAL DAY TO SECOND CAST(dt AS BIGINT)` at 128
+bits is 130 ms (stdev 3, 0.60X) with no nulls and 183 ms (stdev 2, 0.50X) with one row in ten
+null, against the row path's 82 ms (stdev 6) and 83 ms (stdev 2); at 256 bits the same section is
+5.30X and 6.10X. The 2.4 day-time division's guarded exact form, fast at four long lanes, runs
+1.6 to 2.2 times the row
+engine's time at two long lanes. Prediction 2 reads 256 bits only and prediction 3 does not name
+this section, so no prediction claims it; it is a slow path stated for the row's record and for a
+later row.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branch
@@ -904,10 +1055,10 @@ What master changed under the branch's files since `767dcddce50` (`git log --one
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 332c | the remaining integral-interval casts and the in-range conformance twins | about 650 | Sonnet-class | master, one cherry-pick | nothing |
-| 332p | `casts.smt2`'s twenty checks of the 64-bit sources' interval guards | about 110 | Sonnet-class | master after 332c | 332c |
-| 332s | the 24 sweeps of 2^32 of the 32-bit sources, opt-in, on the weekly sweep job, with a 2^24 slice of each on every build | about 420 (11.6's code is 406 lines) | Sonnet-class | master after 332c | 332c |
-| 332m | the baseline's sections measured fused on the EPYC 7763 at 256 and 128 bits, the predictions scored, the row's record | about 120, results files apart | Sonnet-class; the lead dispatches | master after 332p and 332s | 332p, 332s |
+| 332c | the remaining integral-interval casts and the in-range conformance twins | about 650 | Sonnet-class | master, one cherry-pick, merged as #1858 (`d0ef2d43699`) | nothing |
+| 332p | `casts.smt2`'s twenty checks of the 64-bit sources' interval guards | about 110 | Sonnet-class | master after 332c, merged as #1904 (`b97f7fe537d`) | 332c |
+| 332s | the 24 sweeps of 2^32 of the 32-bit sources, opt-in, on the weekly sweep job, with a 2^24 slice of each on every build | **Built** on `varka-332s-sweeps`, merged as #1906 (`5f7da9fc0c5`); about 420 (11.6's code is 406 lines) | Sonnet-class | master after 332c | 332c |
+| 332m | the baseline's sections measured fused on the EPYC 7763 at 256 and 128 bits, the predictions scored, the row's record | about 120, results files apart | Sonnet-class; the lead dispatches | master after 332p and 332s, merged as #1963 (`a9cfc1e27f3`) | 332p, 332s |
 
 **No part is full strength**, and none is deferred by the owner's decision E1 of 28 November
 2026. The one proof part, 332p, has every check written out below as SMT-LIB and as the Java that
@@ -1124,6 +1275,7 @@ green. **Not here:** a proof file, a sweep, `PLAN.md`, and the Spark-level fuzze
 
 **Title:** `[VARKA-332] Prove the bigint casts to intervals in casts.smt2`.
 **Branch:** `varka-332p-interval-proof`, from master after 332c merged. **Builder:** Sonnet-class.
+**Built:** see 10.5. The B0 count of 18 below is the value before this part; the file now holds 38.
 
 **B0.**
 
@@ -1866,8 +2018,15 @@ here:** a sweep of a 64-bit source (332p proves those), the other arm (the owner
 ### 11.7 Part 332m: the measurement and the row's record
 
 **Title:** `[VARKA-332] Measure the fused integral casts on the EPYC 7763 and score the plan`.
-**Branch:** `varka-332m-measure`. **Builder:** Sonnet-class. The lead dispatches; the builder
+**Branch:** `varka-332m-baseline`, from master after 332p and 332s merged. **Builder:** Sonnet-class. The lead dispatches; the builder
 splices, scores and writes.
+
+**B0** (added 30 November 2026; the sheet had none, and its base line named no part). Run it on
+master after 332p (#1904) and 332s (#1906) merged:
+
+    grep -c '(check-sat)' sql/varka/proofs/casts.smt2                          -> 38 (332p merged)
+    grep -c 'VarkaEmitterIntegralCastSuite' sql/varka/ci/sweeps.tsv            -> 8 (332s merged)
+    git ls-files | grep -c 'VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-results.txt' -> 1
 
 *Steps 2 and 3 rewritten in the fix round of 28 November 2026 (review 1, M7, L4).*
 
@@ -1990,7 +2149,7 @@ Each is written in the file named; read it there.
 ## 14. Stale against the tree, found while planning (28 November 2026)
 
 1. **The row's note in `PLAN.md`** lists as left "332b's in-range value sets" and "the other
-   interval casts": both are built on `varka-332-integral-casts` (11.1), not merged.
+   interval casts": both were built on `varka-332-integral-casts` (11.1) and have since merged as part 332c (#1858).
 2. **Section 10 has two subsections numbered 10.2** ("The measurement on Arm" and "332b, the TRY
    narrowings"). History, kept as written; the new subsections are 10.4 (the branch's) to 10.7.
 3. **Section 0 item 14 and question 1's context**: the sweep budget "is not in `PLAN.md` yet"; row

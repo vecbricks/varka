@@ -1,0 +1,192 @@
+================================================================================================
+filter to batches (compacting), 0% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter to batches (compacting), 0% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                      64             77           9         31.4          31.9       1.0X
+varka (SIMD)                                                                           23             34           8         87.1          11.5       2.8X
+
+
+================================================================================================
+filter to rows (mask skip), 0% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter to rows (mask skip), 0% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                  45             50           6         44.1          22.7       1.0X
+varka (SIMD)                                                                       18             24           5        109.8           9.1       2.5X
+
+
+================================================================================================
+filter to batches (compacting), 1% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter to batches (compacting), 1% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                      46             52           7         43.3          23.1       1.0X
+varka (SIMD)                                                                           17             21           5        115.7           8.6       2.7X
+
+
+================================================================================================
+filter to rows (mask skip), 1% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter to rows (mask skip), 1% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                  42             45           6         48.1          20.8       1.0X
+varka (SIMD)                                                                       14             17           4        141.7           7.1       2.9X
+
+
+================================================================================================
+filter to batches (compacting), 15% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter to batches (compacting), 15% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                       50             52           3         40.0          25.0       1.0X
+varka (SIMD)                                                                            17             21           5        119.6           8.4       3.0X
+
+
+================================================================================================
+filter to rows (mask skip), 15% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter to rows (mask skip), 15% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                   46             49           2         43.4          23.0       1.0X
+varka (SIMD)                                                                        20             23           3         98.4          10.2       2.3X
+
+
+================================================================================================
+filter to batches (compacting), 50% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter to batches (compacting), 50% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                       59             63           2         33.8          29.6       1.0X
+varka (SIMD)                                                                            21             24           4         96.3          10.4       2.8X
+
+
+================================================================================================
+filter to rows (mask skip), 50% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter to rows (mask skip), 50% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                   54             55           2         37.1          27.0       1.0X
+varka (SIMD)                                                                        40             41           1         50.0          20.0       1.3X
+
+
+================================================================================================
+filter to batches (compacting), 85% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter to batches (compacting), 85% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                       68             72           7         29.5          33.9       1.0X
+varka (SIMD)                                                                            25             27           4         79.1          12.6       2.7X
+
+
+================================================================================================
+filter to rows (mask skip), 85% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter to rows (mask skip), 85% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                   62             63           2         32.4          30.8       1.0X
+varka (SIMD)                                                                        55             57           3         36.2          27.7       1.1X
+
+
+================================================================================================
+filter to batches (compacting), 100% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter to batches (compacting), 100% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                        73             75           3         27.4          36.5       1.0X
+varka (SIMD)                                                                             27             31           5         74.5          13.4       2.7X
+
+
+================================================================================================
+filter to rows (mask skip), 100% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter to rows (mask skip), 100% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                    67             69           2         29.9          33.5       1.0X
+varka (SIMD)                                                                         63             67           5         31.6          31.7       1.1X
+
+
+================================================================================================
+filter then fused projection, 15% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter then fused projection, 15% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                     47             50           3         42.3          23.6       1.0X
+varka (SIMD)                                                                          17             21           5        119.2           8.4       2.8X
+
+
+================================================================================================
+COUNT(*) over the filter, 15% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+COUNT(*) over the filter, 15% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                 40             43           3         50.0          20.0       1.0X
+varka (SIMD)                                                                      10             13           3        193.5           5.2       3.9X
+
+
+================================================================================================
+filter then fused projection, 85% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+filter then fused projection, 85% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                     72             74           2         27.8          36.0       1.0X
+varka (SIMD)                                                                          27             30           4         75.1          13.3       2.7X
+
+
+================================================================================================
+COUNT(*) over the filter, 85% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+COUNT(*) over the filter, 85% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                 43             44           2         46.9          21.3       1.0X
+varka (SIMD)                                                                      10             12           3        209.6           4.8       4.5X
+
+

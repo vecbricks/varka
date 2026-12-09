@@ -575,7 +575,7 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
   }
 
   // -----------------------------------------------------------------------------------------
-  // What still declines, by name: the casts, the remainder, and a floating value beside an
+  // What still declines, by name: the casts, and a floating value beside an
   // integral one in a kernel.
   // -----------------------------------------------------------------------------------------
 
@@ -585,7 +585,8 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
   private val d = AttributeReference("d", DateType)()
   private val output: Seq[Attribute] = Seq(d, x1, x2, f1)
 
-  test("EXPLAIN names why a floating cast or remainder declines, and fuses the picks and sum") {
+  test("EXPLAIN names why a floating cast declines, and fuses the picks, the remainder and " +
+    "the sum") {
     val lines = VarkaFusionReport.lines(Seq(
       Alias(Coalesce(Seq(x1, x2)), "a")(),
       Alias(Greatest(Seq(x1, x2)), "b")(),
@@ -596,7 +597,7 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     assert(lines.head.endsWith(": fused"), lines)
     assert(lines(1).endsWith(": fused"), lines)
     assert(lines(2).contains("a cast from a floating type (row 343's second part)"), lines)
-    assert(lines(3).contains("a floating remainder (row 346)"), lines)
+    assert(lines(3).endsWith(": fused"), lines)
     assert(lines(4).endsWith(": fused"), lines)
   }
 
@@ -771,10 +772,17 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     assert(castDecline(IsNotNull(y), FloatType, base).isEmpty)
   }
 
-  // The divisors are literals: the fixtures' zero divisors raise under ANSI on both sides. The
-  // casts from a floating type are TRY's, since the fixtures' NaNs raise under ANSI.
-  private val declined = Seq("try_cast(f1 AS INT)", "x1 % 2.5D", "pmod(f1, 2.5F)",
-    "try_cast(x1 AS BIGINT)")
+  // The casts from a floating type are TRY's, since the fixtures' NaNs raise under ANSI.
+  private val declined = Seq("try_cast(f1 AS INT)", "try_cast(x1 AS BIGINT)")
+
+  // The divisors are literals: the fixtures' zero divisors raise under ANSI on both sides.
+  Seq("x1 % 2.5D", "pmod(f1, 2.5F)").foreach { expr =>
+    test(s"SELECT $expr fuses and answers as the row engine does (VARKA-346)") {
+      // A non-zero literal divisor has no zero test, so no mode changes the answer; the two
+      // modes of the zero test are VarkaFloatRemainderQuerySuite's.
+      checkFusedArith(s"SELECT $expr AS v FROM $$t", ansi = false)
+    }
+  }
 
   declined.foreach { expr =>
     test(s"SELECT $expr declines and answers as the row engine does") {

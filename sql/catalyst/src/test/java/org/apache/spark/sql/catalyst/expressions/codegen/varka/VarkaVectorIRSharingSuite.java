@@ -23,7 +23,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
+import java.math.BigInteger;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -247,8 +249,7 @@ public final class VarkaVectorIRSharingSuite {
     int inner = 0;
     for (Class<?> type : types) {
       RecordComponent[] components = type.getRecordComponents();
-      if (Arrays.stream(components)
-          .noneMatch(rc -> VarkaVectorIR.class.isAssignableFrom(rc.getType()))) {
+      if (Arrays.stream(components).noneMatch(VarkaVectorIRSharingSuite::carriesChild)) {
         continue;
       }
       inner++;
@@ -273,6 +274,23 @@ public final class VarkaVectorIRSharingSuite {
     }
   }
 
+  /** Whether {@code rc} holds IR nodes: one child, or a magnitude list of them. */
+  private static boolean carriesChild(RecordComponent rc) {
+    if (VarkaVectorIR.class.isAssignableFrom(rc.getType())) {
+      return true;
+    }
+    return rc.getType() == List.class
+        && rc.getGenericType() instanceof ParameterizedType p
+        && p.getActualTypeArguments()[0] == VarkaVectorIR.class;
+  }
+
+  /** A child list of IR nodes, or a value list's placeholder. */
+  private static List<?> childList(RecordComponent rc, VarkaVectorIR column) {
+    return rc.getGenericType() instanceof ParameterizedType p
+        && p.getActualTypeArguments()[0] == VarkaVectorIR.class
+        ? List.of(column, column) : List.of(1, 2);
+  }
+
   /**
    * A node of {@code type} over leaves, by reflection as {@code VarkaIrFuzzSuite.admitsLongLanes}
    * builds one: each lane and enum constant in turn until the constructor accepts, so a new node
@@ -283,6 +301,11 @@ public final class VarkaVectorIRSharingSuite {
     if (type == BoundedDivide.class) {
       return BoundedDivide.of(new ColumnRef(0, LaneType.INT), 3, 10);
     }
+    // A pair product takes the two-word form: the reflective build below gives each int 1.
+    if (type == VarkaVectorIR.PairMul.class) {
+      VarkaVectorIR column = new ColumnRef(0, LaneType.LONG);
+      return new VarkaVectorIR.PairMul(column, column, column, column, 2, 0, false);
+    }
     // The bits of a floating value take its canonicalisation, never a leaf.
     if (type == VarkaVectorIR.CanonicalBits.class) {
       return new VarkaVectorIR.CanonicalBits(
@@ -292,7 +315,7 @@ public final class VarkaVectorIRSharingSuite {
     Class<?>[] signature =
         Arrays.stream(components).map(RecordComponent::getType).toArray(n -> new Class<?>[n]);
     Map<Class<?>, Object> fixed = Map.of(long.class, 1L, int.class, 1, boolean.class, false,
-        List.class, List.of(1, 2));
+        BigInteger.class, BigInteger.ONE);
     for (LaneType lane : LaneType.values()) {
       VarkaVectorIR column = new ColumnRef(0, lane);
       // Every constant of the IR's largest enum, MathFn, whose two-operand members come last and
@@ -303,6 +326,7 @@ public final class VarkaVectorIRSharingSuite {
           Class<?> t = signature[i];
           args[i] = t == Cond.class ? new Compare(CompareOp.LT, column, column)
               : VarkaVectorIR.class.isAssignableFrom(t) ? column
+              : t == List.class ? childList(components[i], column)
               : t.isEnum() ? t.getEnumConstants()[k % t.getEnumConstants().length]
               : Objects.requireNonNull(fixed.get(t), type.getSimpleName() + "."
                   + components[i].getName() + ": a component type this test cannot build");

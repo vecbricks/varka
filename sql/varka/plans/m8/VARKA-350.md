@@ -905,6 +905,202 @@ precision 15 and the magnitude's half at 18; the divisor suite names `decimal_di
 lint's time is restated where the minute was claimed. Kept: the 24 s cvc5 figure, measured with
 nothing else running (only the 24-divisor re-measure overlapped an sbt run).
 
+### 10.5 Step 3, part 350a1n: the narrow targets
+
+*29 November 2026, on branch `varka-350a1n-r3`, from master after #1700, #1707 and #1708; the
+code is the commits of `varka-350a1n-r2`.* The casts from a decimal of precision 18 or less to `TINYINT`,
+`SMALLINT` and `INT` fuse again in LEGACY, ANSI and TRY, as decision 1 and the first item of "What
+was built" in 10.3 describe: `NarrowLane(t)` under LEGACY, `NarrowLane(GuardedRange(t, MIN, MAX))`
+under ANSI and TRY, the guard left out where `p - s` digits fit the target. The code, its five
+coverage rows, the `VarkaAnsiForm` entries, the query suite's `INT` cases of section 3 item 2 and
+`CAST_OVERFLOW`, the two-lane test case and the benchmark's fusion classes come back as they were
+before the split (the reverse of `d50691dd624`, `362654c26ca` and `c63e2eebf2d`), and
+`NARROW_REASON` and its test are gone.
+
+**What the split was for: the decimal slot check.** `VarkaKernelChecks.runLoadedDecimal` refused
+a `NarrowLane` root and any kernel holding both lanes. It now lays out a narrowing root's output
+at its target's width, one byte a row for `TINYINT`, two for `SMALLINT`, four for `INT`, with the
+mixed lane's own helpers (`MixedLane.laidOut`, `putAt`, `getAt`, the sentinel), and its reference
+keeps the low bits of that width, as the store and Spark's LEGACY cast do; under ANSI and TRY the
+guard below leaves only values that fit. The decimal slot lane was extended rather than the kernel
+routed through `MixedLane`, since its columns are indices into the slot values and the mixed lane
+has no such columns. It still refuses a kernel holding an int value anywhere but at a narrowing
+root. The conformance suite's cast row now runs every narrow form against Spark: its cancel list
+at the defaults names only the floating targets (rows 350, 364 and 366) and the interval targets
+(row 103). With the reference's truncation removed on purpose, the row fails at
+`CAST(x AS TINYINT)` (LEGACY), reference -99999999 against Spark's 1, so the forms are compared,
+not skipped.
+
+**The order tests.** With `CAST(x AS INT)` fused at precision 18, the residual cast of
+`VarkaDifferentialSuite`'s order test and of `VarkaConjunctOrderSuite.castInBeforeDateAdd` fused
+too. Run first at precision 18 with only the fusion premises relaxed, every condition answered or
+raised on both engines alike, so the order rule held and only the premise was stale. The residual
+columns move past 18 digits with their integer digits kept: `DECIMAL(19, 19)` for no integer digit
+and `DECIMAL(19, 9)` for ten, whose casts decline as row 364's and stay residual.
+
+**The proofs.** `decimal_casts.smt2` gains the narrowing's dead guard, `|u / 10^s| <= 10^(p - s) - 1`
+for each `(p, s)` with `1 <= s <= p <= 18`, 171 checks, now 1280 in all: Z3 5.7 s and cvc5 6.7 s on
+the laptop (`dev/varka_prove.sh --solver z3|cvc5`). The wrap and the range guard of the narrowing
+of the truncated long are `casts.smt2`'s bigint narrowings. `VarkaDecimalCastTableSuite` gains the
+narrow-target table test: the guard is kept exactly where the source's widest integral part
+leaves the target's range, over every `(p, s)` to each of the three targets. No new divisor.
+
+The decline of a computed decimal of 17 or 18 digits was dropped, since #1708 Spark truncates
+both backings exactly; step 1's test holds 127.999999999999999 to 127 with Varka on and off.
+
+`VarkaDecimalReadPathSuite` (VARKA-365) built its Varka-on paths on these casts being residual; with
+the casts fused they were not, so each path that is the cast left to Spark now switches the
+decimal cast family off, and two new paths, "the cast fused, the kernel reading the cache" and its
+malformed-slot twin, test the fused cast over the cache's slots.
+
+### 10.6 Step 3, part 350a1b: into a decimal from the integral types and `BOOLEAN`
+
+*30 November 2026, on branch `varka-350a1b-r2`, from master after #1884; 350a1b built on
+`varka-350a1b-r2`, merged as #1907 (`bbf4cb5ef29`).* The casts into a `DECIMAL(P, S)` with `P <= 18` from `TINYINT`,
+`SMALLINT`, `INT`, `BIGINT` and `BOOLEAN` fuse in LEGACY, ANSI and TRY, the code of `2b2ee08070b`
+ported by hand: the value on the long lane (a narrow one under `WidenLane`) behind
+`|v| <= 10^(P - S) - 1`, times `10^S`, the guard left out where the type's digits (3, 5, 10, 20)
+fit `P - S`; a boolean is `VarkaIntegralCastCompiler.select` at the long lane times `10^S`, behind
+a guard of 0 into `DECIMAL(P, P)`. A null test over an unguarded cast reads the column's own
+validity (`operandValid`, a bare column only); over a guarded one, or a computed or boolean
+operand, it declines as before. `DC.cast` names row 346 for a floating source and "not fused" for
+any other. Type coercion's `i < d9` and `CAST(y1 AS DECIMAL(5, 2)) < 1.25` now fuse whole.
+
+**What the tests hold.** `VarkaDecimalCastQuerySuite` gains the five columns `l`, `i`, `s`, `y`
+and `bo`, the guard view (`2^(52 + k) - 1` and `2^(52 + k)` at `(16, 1)`, `(17, 3)` and `(18, 7)`,
+and `2^54 - 51` and `2^54` at `(18, 2)`) and four tests, each batch inside a guard checked to run
+in the kernel; `VarkaDecimalCastTableSuite.sourceGuards` holds the guard to the type's widest
+value at every `(p, s)`; five coverage rows join "Decimal casts" and "Decimal cast predicates",
+both now `Proved("decimal_casts.smt2")`, which does not move.
+
+**Otherwise than the sheet.** `VarkaCastMatrixSuite` gains a decimal form, `DECIMAL(20, 5)`: with
+the integral sources fused, `BIGINT` into every form of the matrix (`DECIMAL(10, 2)`,
+`(30, 4)`, `(20, 0)`) fused, so `casts.tsv` claimed "all", and the census check found the suites'
+`BIGINT` into `DECIMAL(20, 5)` declined (fewer than 19 integral digits, a wide target); the new form
+is that decline. Under `lanesOverride=16` and `validityByWidth=false` a narrow column beside the
+long-lane decimal has no kernel by design, as in 350a1n: the `TINYINT` and `SMALLINT` rows and the
+narrow-column test are in `skips.tsv`. The three cast predicate rows compare with a literal, so
+they sit beside no decimal column: they pass under `lanesOverride=16`, and only the `y1` and `s1`
+rows' null-test condition test keeps a `validityByWidth=false` skip (a narrow column widened to the
+long lane has no widening load there).
+
+### 10.7 Step 4, part 350b1: the casts to `DOUBLE` and to `FLOAT`
+
+*30 November 2026, on branch `varka-350b1-floating-targets`, from master `18db1cf5c6f`, after
+350a1n (#1884); built on that branch, merged as #1898 (`2af9ae9d1e9`).* A decimal of precision 18 or less now casts to
+`DOUBLE` and to `FLOAT` in `VarkaDecimalCastCompiler.toFloating`: at scale 0 one `ConvertLane` of the
+unscaled long to the target; at a scale of 1 or more, for `DOUBLE` at precision 15 or less and for
+`FLOAT` at precision 7 or less, `ConvertLane(u, DOUBLE) / 10^s` as an `IntArith(DIV, WRAP)` over
+a `doubleSlot`, narrowed once for `FLOAT`; past those precisions at a scale of 1 or more it declines
+by `FLOATING_EXACT_REASON`, naming row 366 of `m9/PLAN.md`. `VarkaNodeCompiler.floatingDecline`
+passes a decimal's cast to a floating type, and its decline text for the other decimal casts with
+a floating side now names only a floating value cast to a decimal (row 346).
+
+**The two checks of 11.9, as the lead ran them on master `18db1cf5c6f`.** Both
+`CAST(l AS DOUBLE) / 100.0D` and `CAST(CAST(l AS DOUBLE) / 100.0D AS FLOAT)` over `l:bigint` end in
+`FusedOutput(0)`, at emit levels 3 and 2. The commands as 11.9 writes them decline with "a BIGINT
+conversion to DOUBLE at an unknown emit level", since `dev/varka_emit.sh` leaves the level unknown;
+they pass with `--options useAVX=3` (or `useAVX=2`). So the `FLOAT` tree is admitted, and both
+targets are built. The builder's own emit lines: `CAST(x AS DOUBLE)` over `dec9s2` and
+`CAST(x AS FLOAT)` over `dec7s4` end in `FusedOutput(0)` at `useAVX=3`; `CAST(x AS FLOAT)` over
+`dec9s2` is `ResidualOutput` with `FLOATING_EXACT_REASON`.
+
+**Otherwise than the sheet.**
+
+- The conversion declines at the unknown emit level, which is what a session has unless
+  `spark.sql.codegen.varka.emit.useAVX` names the host's (`-2`) or a level. So the three coverage
+  rows the sheet adds cannot compile there, as its note on the `BIGINT` casts of the floating
+  family says; when this part was built `VarkaCoverageSuite` compiled at the defaults and the rows
+  were not added. 343L's credited level has since let `CAST(d9 AS DOUBLE)` join the decimal casts
+  family: the census refuses the fused pair without a row, and the width audit records the three
+  declines. `VarkaDecimalCastQuerySuite`'s two tests pin `useAVX=2` with `withBothConf`, so they
+  run on every host.
+- For the same reason `VarkaDecimalBaselineBenchmark.sections` takes a second argument, whether
+  the session's level admits a `BIGINT` conversion, as `VarkaFloatingCastBaselineBenchmark` does
+  (and reuses its `fusesLongCasts`); `DECIMAL(9, 2) CAST(x AS DOUBLE)` is `fused` where it holds
+  and `NONE` where it does not. `VarkaDecimalBaselineQueriesSuite`'s fusion-class test runs at
+  levels -1, 2 and 3.
+- `casts_suites.tsv` reads the decline of a `FLOAT` cast at the unknown level as "a BIGINT
+  conversion to DOUBLE", the plan's refusal for the unscaled long's conversion, which the `FLOAT`
+  tree also holds; the wording is the kernel plan's, not this part's.
+- The sweep suite registers in `sql/varka/ci/sweeps.tsv`; its `FLOAT` half takes every 97th
+  unscaled value without `-Dvarka.sweep=true`.
+
+**Tests.** `VarkaDecimalCastQuerySuite` gains the columns `n7`, `n15` and `n16` and two tests:
+`DOUBLE` of `c`, `d`, `n7`, `n15` fuses and equals vanilla in LEGACY, ANSI and TRY, `n16` declines;
+`FLOAT` of `d` and `n7` fuses, `c`, `n15` and `n16` decline, `n16`'s value `64.00001907348633`
+being the one on which a quotient narrowed past seven digits is wrong. `VarkaDecimalCastTableSuite`
+holds the two precisions to exactness (`exactFloatingPrecisions`);
+`VarkaDecimalFloatingCastSweepSuite` holds the double quotient to `BigDecimal.doubleValue` over
+every `(p, s)` to 15 and the float quotient to `floatValue` over every value to precision 7.
+
+### 10.8 Step 5, part 350m: the measurement and the close of the row
+
+*5 December 2026, on branch `varka-350m-measure`, from master `7aebcf13cd0`; two runs of
+`benchmark.yml` on vecbricks/varka's AMD EPYC 7763 runners.* The three parts are merged: 350a1n
+as #1884 (`576a19fa4f0`), 350a1b as #1907 (`bbf4cb5ef29`) and 350b1 as #1898 (`2af9ae9d1e9`). B0
+reads `FLOATING_EXACT_REASON` 3 times and `sourceCanOverflow` 4 in `sql/catalyst/src/main`, and
+`VarkaDecimalFloatingCastSweepSuite` is one file.
+
+**The runs.** `VarkaDecimalBaselineBenchmark`, the whole class, by `benchmark.yml
+-f class=VarkaDecimalBaselineBenchmark -f jdk=25 -f generate-tpcds=false
+-f expected-cpu="AMD EPYC 7763"`: run 47529461498 at 256 bits, and run 47529467932 at 128 bits
+with `-f extra-java-options=-XX:MaxVectorSize=16`. Both run at master `7aebcf13cd0` on the AMD
+EPYC 7763 under JDK 25 (Zulu 25.0.5.1) with the 2.01 control; each provenance file's
+`spliced:` note names its run, inputs and datapath (45.0 / 90.4 / 90.4 lane-ops/ns at 128, 256
+and 512 bits from the 256-bit run, and 45.0 / 90.5 / 90.5 from the 128-bit run). The probe
+refused other CPUs first (an AMD EPYC 9V45 and Intel Xeon 8573C and 6975P-C among them), as
+`expected-cpu` is meant to; the failed jobs were rerun until it passed, the 256-bit run on
+attempt 6 and the 128-bit run on attempt 2.
+
+**The splice.** The 40 cast sections of the class - the integer targets, the rescales, the
+integral source, the floating targets and the `BOOLEAN` filter, at both null densities - are
+spliced into both runner files with `dev/varka_bench_sections.py splice`, and the 256-bit file's
+fuse-status header with them (88 to 106 lines; the 128-bit header is unchanged at 16). Every
+other section stays the run #1793 measured (`6d1f14ae33a`, 27 November), which #1797 committed
+(`9e7b1612402`); both provenance files gain the `spliced:` note naming the new runs.
+
+**The predictions, scored on best times by 11.7's rules.**
+
+1. **Missed.** Of the 22 fused integer cast sections, 13 read below the rule's 5.0X: the casts
+   to `BIGINT` 3.4X to 4.2X, the LEGACY casts to `INT` 3.3X to 4.0X, the ANSI casts at
+   `(9, 2)` 4.8X and `(18, 14)` 4.2X to 4.9X, `try_cast(x AS INT)` at `(18, 14)` 4.2X, and the
+   `(9, 2)` rescale down's nullable form 4.4X. The prediction's fifteen-times bound is missed
+   as well: `try_cast(x AS SMALLINT)` reads 482X and 541X, its row path nearly all null and
+   error handling. Only the `(9, 2)` rescale down's null-free form (5.6X), the `(9, 2)` ANSI
+   cast's nullable form (5.0X), `try_cast(x AS INT)` at `(18, 14)`'s null-free form (5.0X) and
+   the integral source's four sections (5.7X to 6.8X) land inside 5 to 15.
+2. **Holds.** `DECIMAL(9, 2) CAST(x AS DOUBLE)` fuses at 256 bits (the session resolved the
+   named fallback level, 2, so the note above on an unnamed level does not apply) and reads
+   20 ms on the Varka arm against 21 ms for `CAST(x AS BIGINT)`, 0.95 times, inside the
+   1.5-times bound. Its `FLOAT` half (round-to-odd at `(15, 4)`) is not built in this
+   milestone, as 11.7 says.
+3. **Not built in this milestone.** 350d's division arms moved to `m10/SCOPE.md` item 140; the
+   `(18, 4)` to `(18, 2)` rescale's guard still declines every batch, so both its sections read
+   0.9X and the file times the fallback there, not either arm.
+4. **Not built in this milestone.** 10.3's decision 1 replaced the double rule at every
+   precision, so the arm the prediction names does not exist.
+5. **Holds by the rule.** At 128 bits none of the 40 row-350 cast sections fuses, and all 40
+   read 0.9X to 1.1X (each 1.0X). The prediction's last clause, "the projections still win by 2
+   to 4 times", no longer describes the file: 10.3's decision 7 makes the family decline at two
+   long lanes, and the fused decimal projections the file does time - `DECIMAL(9, 2) cast to
+   DECIMAL(18, 4)` and the choices, 0.2X to 0.4X - lose too, while the two `TIME` projections
+   alone read 1.2X to 3.2X.
+6. **Holds.** Per part, `git diff --stat` on `sql/varka/emitted_bytes.json`: 350a1n adds 84
+   shapes, 350a1b 90 and 350b1 4; none is removed, no stored value outside `option_arms`
+   moves, and each part moves 46 `option_arms` digests. The prediction's "with
+   `decimalDivisionForm`" names an option 350d did not build (it moved to `m10/SCOPE.md` item
+   140); the digests moved with the added shapes, not with that option.
+
+**What remains, and the close.** 350b's round-to-odd `FLOAT` at precision 8 to 15 and 350c's
+precisions 16 to 18 went to row 366 of `m9/PLAN.md` (section 12, question 1, answer (a)), whose
+plan and row now record them as its own; 350d, the planted multiply-then-check fault and the cast
+rows' refinement in `decimal_refinement.smt2` went to `m10/SCOPE.md` item 140 (questions 1 and 3).
+Row 350 opens **Done** in `m8/PLAN.md`, naming both moves; none of those parts is built here.
+Decision 1's exact rule also voids the row's done-when clause "the three double-rule range checks
+by the sampled arm" (prediction 4): the arm does not exist, so the clause is recorded void, not
+met.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `6dafb8bd2f6` and on the local branches
@@ -962,10 +1158,12 @@ the planted fault's home, row 504's planted-fault harness, left the milestone.
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 350a1n | the casts to `TINYINT`, `SMALLINT` and `INT`; first, the gate test of #1708's answer | about 435 (the picks count 422 and 13; the deleted decline and the new test about even) | Sonnet-class | `varka-350a1n-r2`, two cherry-picks | nothing |
-| 350a1b | the casts into a decimal from the integral types and `BOOLEAN` | about 620 | Sonnet-class | master, by hand from `2b2ee08070b` | 350a1n |
-| 350b1 | the casts to `DOUBLE` at precision 15 or less and to `FLOAT` at 7 or less, and both at scale 0 | about 450 | Sonnet-class | master | 350a1n, and the two checks of 11.9 |
-| 350m | the measurement, the predictions scored, the row marked | about 120, results files apart | Sonnet-class | master | the three above, and row 597's part 597b if it merged |
+| 350a1n | the casts to `TINYINT`, `SMALLINT` and `INT`; first, the gate test of #1708's answer | about 435 (the picks count 422 and 13; the deleted decline and the new test about even) | Sonnet-class | `varka-350a1n-r2`, two cherry-picks, merged as #1884 (`576a19fa4f0`) | nothing |
+| 350a1b | the casts into a decimal from the integral types and `BOOLEAN` | about 620 | Sonnet-class | master, by hand from `2b2ee08070b`, merged as #1907 (`bbf4cb5ef29`) | 350a1n |
+| 350b1 | the casts to `DOUBLE` at precision 15 or less and to `FLOAT` at 7 or less, and both at scale 0 | about 450 | Sonnet-class | master, merged as #1898 (`2af9ae9d1e9`) | 350a1n, and the two checks of 11.9 |
+| 350m | the measurement, the predictions scored, the row marked | about 120, results files apart | Sonnet-class | master, merged as #1964 (`a62457ccc95`) | the three above, and row 597's part 597b if it merged |
+
+*350b1: built on `varka-350b1-floating-targets` (30 November 2026), merged as #1898 (`2af9ae9d1e9`); section 10.7 is its record.*
 
 **The order and its reason.** 350a1n first: it is built, and it rewrites the class javadoc and
 `toIntegral`, which the other two extend. 350a1b second: row 346's part 346c edits the same arm
@@ -1510,8 +1708,8 @@ it by hand on master; every hunk still has its anchor but the three named below.
 
    - `CS/varka/VarkaCoverageSuite.scala`: `CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)` with the
      domain `l > -10000000000000000 AND l < 10000000000000000` joins "Decimal casts"; `i < d9`,
-     `CAST(y1 AS DECIMAL(5, 2)) < d9`, `CAST(s1 AS DECIMAL(7, 2)) > d9` and
-     `CAST(b AS DECIMAL(3, 2)) < d9` join "Decimal cast predicates". In `familyVerified` add
+     `CAST(y1 AS DECIMAL(5, 2)) < 1.25`, `CAST(s1 AS DECIMAL(7, 2)) > -3.50` and
+     `CAST(b AS DECIMAL(3, 2)) < 0.50` join "Decimal cast predicates". In `familyVerified` add
      `"Decimal casts" -> Proved("decimal_casts.smt2")` and the same for "Decimal cast
      predicates"; if `VarkaCoverageSuite` then fails on the two `BOOLEAN` rows, give those two
      rows `Differential` in `rowVerified`.
@@ -1732,8 +1930,28 @@ is row 366 of `m9/PLAN.md`.
 ### 11.7 Part 350m: the measurement and the close of the row
 
 **Title:** `[VARKA-350] Measure the 64-bit decimal casts on the EPYC 7763 and score the plan`.
-**Branch:** `varka-350m-measure`. **Builder:** Sonnet-class. The lead dispatches; the builder
-splices, scores and writes.
+**Branch:** `varka-350m-measure`, from master after 350a1b and 350b1 merged. **Builder:**
+Sonnet-class. The lead dispatches; the builder splices, scores and writes.
+
+**B0** (added 30 November 2026; run it on master with #1898 and #1907 merged):
+
+    git grep -c 'FLOATING_EXACT_REASON' -- sql/catalyst/src/main                     -> 1 or more (350b1 merged)
+    git grep -c 'sourceCanOverflow' -- sql/catalyst/src/main                         -> 1 or more (350a1b merged)
+    git ls-files | grep -c 'VarkaDecimalFloatingCastSweepSuite'                      -> 1
+
+**What 350b1's pull request changed for this part** (read from #1898, 30 November 2026). The
+`DECIMAL(9, 2) CAST(x AS DOUBLE)` section of `VarkaDecimalBaselineBenchmark` is `fused` where the
+session's emit level admits a `BIGINT` conversion and `NONE` (both arms on the row path) where it
+does not: the unscaled long's conversion to `DOUBLE` declines at an unnamed emit level
+(`VarkaDecimalBaselineBenchmark.sections` takes the level as its second argument, as
+`VarkaFloatingCastBaselineBenchmark.fusesLongCasts` answers it). The 256-bit runners resolve a
+named level and fuse it; the 128-bit runners resolve the unnamed one and do not. So the 256-bit
+file's section is a fused one, which prediction 2 reads, and the 128-bit file's is `NONE`, which
+is prediction 5's 0.9X to 1.1X. If the 256-bit file's section reads about 1.0X, the runner's
+session ran at an unnamed level: report it to the lead and do not score prediction 2 from that
+file. 350a1b's pull request (#1907) adds the integral-into-decimal sections (`BIGINT CAST(l AS
+DECIMAL(18, 2))` and the like) as fused too: prediction 1's "every fused integer cast section"
+includes them.
 
 1. The lead dispatches `benchmark.yml` for `VarkaDecimalBaselineBenchmark` at 256 bits and at
    128 bits (the second with `-f extra-java-options=-XX:MaxVectorSize=16`), as

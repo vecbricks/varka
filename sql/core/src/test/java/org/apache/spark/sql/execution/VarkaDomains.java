@@ -43,6 +43,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.PartialVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaConjunctSpec;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaInputBound;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.DecimalWords;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaAdmission;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
@@ -217,6 +218,13 @@ public final class VarkaDomains {
     rows.add(row("l2", "NULL"));
     rows.add(row("l", "1", "l2", Long.toString(Long.MAX_VALUE)));
     rows.add(row("l", "1", "l2", Long.toString(Long.MIN_VALUE)));
+    // The capped 128-bit sum's check (VARKA-719): the edges view scales `d38` and `d38b` by
+    // 10^19, so at both ends of the long their sum passes 10^38 - 1, and at opposite ends their
+    // difference does.
+    rows.add(row("l", Long.toString(Long.MAX_VALUE), "l2", Long.toString(Long.MAX_VALUE)));
+    rows.add(row("l", Long.toString(Long.MIN_VALUE), "l2", Long.toString(Long.MIN_VALUE)));
+    rows.add(row("l", Long.toString(Long.MAX_VALUE), "l2", Long.toString(Long.MIN_VALUE)));
+    rows.add(row("l", Long.toString(Long.MIN_VALUE), "l2", Long.toString(Long.MAX_VALUE)));
     for (long i : List.of(Integer.MAX_VALUE - 9999L, Integer.MAX_VALUE - 9998L)) {
       rows.add(row("d", "DATE'9999-12-31'", "i", Long.toString(i)));
     }
@@ -274,17 +282,26 @@ public final class VarkaDomains {
         row("y1", "-128", "y2", "-128", "s1", "-32768", "s2", "-32768"),
         row("y1", "127", "y2", "-128", "s1", "32767", "s2", "-32768"),
         row("y1", "NULL", "y2", "NULL", "s1", "NULL", "s2", "NULL"),
+        // Both bigints zero, so a checked product of two wide columns, or of a wide one and a
+        // BIGINT, has a row inside its 10^38 - 1 bound (VARKA-362b2).
+        row("l", "0", "l2", "0"),
         "(NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, "
             + "NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
-        row("i", "NULL"), row("d", "NULL"), row("m", "NULL", "y", "NULL", "mm", "NULL"),
+        row("i", "NULL"), row("i", "NULL", "d", day(VarkaChrono.CONTRACT_MAX_DAYS + 1)),
+        row("d", "NULL"), row("m", "NULL", "y", "NULL", "mm", "NULL"),
         row("t", "NULL", "t2", "NULL")));
-    return VarkaCoverageDifferentialSuite$.MODULE$.fixtureView(
-        CollectionConverters.asScala(rows).toList(), "");
+    return VarkaCoverageDifferentialSuite$.MODULE$.wideDecimalView(
+        CollectionConverters.asScala(rows).toList());
   }
 
   // ---------------------------------------------------------------------------------------------
   // The total domains
   // ---------------------------------------------------------------------------------------------
+
+  /** Why a rounding row's outside is empty: the fixture, not the row's own domain. */
+  private static final String BAND_ABSENT = "the fixture's x holds only Spark's special values "
+      + "and the extremes, none in the rounding band; VarkaEmitterScaleRoundingSuite's "
+      + "declinesTheBand holds the guard (VARKA-346)";
 
   /**
    * Rows whose outside partition is empty by construction - the guard's bound is the column
@@ -294,6 +311,8 @@ public final class VarkaDomains {
    * stale.
    */
   static final Map<String, String> TOTAL = Map.ofEntries(
+      Map.entry("try_mod(x, x2)", "a zero divisor is answered, and no pair of the fixture's x and "
+          + "x2 puts a finite dividend over a divisor 2^53 times smaller"),
       Map.entry("extract(YEAR FROM ym) - 1",
           "the quotient is within +/-178956970, so the checked subtract cannot overflow"),
       Map.entry("time_from_millis(time_to_millis(t2))",
@@ -307,11 +326,17 @@ public final class VarkaDomains {
       Map.entry("CAST(time_to_millis(t) AS INT) > i",
           "a day's milliseconds, under 86400000, always fit an int"),
       Map.entry("hour(t) + 1", "an hour is at most 23, so the checked add cannot overflow"),
+      Map.entry("round(x, 2)", BAND_ABSENT),
+      Map.entry("bround(x, 2)", BAND_ABSENT),
+      Map.entry("truncate(x, 2)", BAND_ABSENT),
       Map.entry("make_timestamp_ntz(DATE'2021-06-01', t)",
           "only the last day whose midnight is a long can pass the long with a time of day"),
       Map.entry("CAST(t AS TIMESTAMP_NTZ)",
           "the current date is not the last day whose midnight is a long, the one the add can "
-              + "overflow on"));
+              + "overflow on"),
+      Map.entry("time_bucket(INTERVAL '15' MINUTE, ntz)",
+          "every NTZ value of the fixtures is a day inside the long, and a 15-minute bucket "
+              + "from the epoch starts within 15 minutes below its value"));
 
   // ---------------------------------------------------------------------------------------------
   // The check
@@ -441,7 +466,9 @@ public final class VarkaDomains {
     } else {
       Seq<NamedExpression> list = VarkaHarnessPlans.projection(e, columns);
       DataType t = ((Expression) list.head()).dataType();
-      String c = VarkaAnsiForm.standIn(t, false).orElseThrow(
+      // A decimal's stand-in is a typed zero, not the typed null a comparison with which the
+      // optimizer folds to an empty relation, where no kernel would see the filter (VARKA-719).
+      String c = VarkaAnsiForm.comparand(t).orElseThrow(
           () -> new IllegalStateException("no column of type " + t + " beside " + e));
       forms.add(new Form("a projection", list, null));
       forms.add(new Form("a filter", null,
@@ -615,12 +642,13 @@ public final class VarkaDomains {
   /**
    * The verdict on each of {@code batches}, the batches the harness handed the evaluator, for
    * {@code kernel}: the rows read as the kernel reads them - epoch days, month counts,
-   * nanoseconds, a floating value's raw bits - and the evaluator's per-batch input bound applied
-   * first, as the runner applies it: a live lane outside it declines the batch with
+   * nanoseconds, a floating value's raw bits, a wide decimal's two words - and the evaluator's
+   * per-batch input bound applied first, as the runner applies it: a live lane outside it
+   * declines the batch with
    * {@code STATUS_INPUT_BOUND} and the kernel's guards never run. Then the verdict itself, which
    * is the batch's: one the kernel's all-null shortcut answers is {@link Verdict#SHORTCUT}.
    */
-  private static List<Verdict> verdicts(CompiledVarkaProjection kernel,
+  static List<Verdict> verdicts(CompiledVarkaProjection kernel,
       VarkaEmitOptions options, VarkaHarnessPlans.Fixture fixture,
       List<VarkaExpressionHarness.Batch> batches) {
     // The long harness at every 64-bit lane, DOUBLE's bits included.
@@ -635,9 +663,19 @@ public final class VarkaDomains {
         ? kernel.literals().stream().mapToInt(Integer::intValue).toArray() : new int[0];
     List<Integer> ordinals = kernel.inputOrdinals();
     List<Attribute> columns = CollectionConverters.asJava(fixture.columns());
+    // A 128-bit decimal input's high word travels beside its low one; a kernel reading none
+    // keeps the long-only path below, its own arrays doubled for nothing (VARKA-719).
+    boolean wideDecimal = false;
+    for (int o : ordinals) {
+      if (columns.get(o).dataType() instanceof DecimalType d
+          && d.precision() > Decimal.MAX_LONG_DIGITS()) {
+        wideDecimal = true;
+      }
+    }
     var out = new ArrayList<Verdict>();
     for (VarkaExpressionHarness.Batch batch : batches) {
       var values = new long[batch.rows()][ordinals.size()];
+      var highs = wideDecimal ? new long[batch.rows()][ordinals.size()] : null;
       var isNull = new boolean[batch.rows()][ordinals.size()];
       for (int r = 0; r < batch.rows(); r++) {
         InternalRow row = fixture.rows().get(batch.start() + r);
@@ -645,45 +683,72 @@ public final class VarkaDomains {
           int o = ordinals.get(k);
           isNull[r][k] = row.isNullAt(o);
           if (!isNull[r][k]) {
-            values[r][k] = laneValue(row, o, columns.get(o).dataType());
+            Lane v = laneValue(row, o, columns.get(o).dataType());
+            values[r][k] = v.lo();
+            if (wideDecimal) {
+              highs[r][k] = v.hi();
+            }
           }
         }
       }
       boolean outside = false;
       for (VarkaInputBound b : kernel.inputBounds()) {
+        DataType boundType = columns.get(ordinals.get(b.inputIndex())).dataType();
+        if (boundType instanceof DecimalType d && d.precision() > Decimal.MAX_LONG_DIGITS()) {
+          // A bound is one long lane's range, which a 128-bit decimal's value is not, and no
+          // compiler arm records one for such a column. Refuse rather than read the low word
+          // alone, which would admit a value the runner declines (VARKA-719).
+          throw new IllegalArgumentException("no long-lane bound on a " + boundType + " input");
+        }
         for (int r = 0; r < batch.rows(); r++) {
           long v = values[r][b.inputIndex()];
           outside |= !isNull[r][b.inputIndex()] && (v < b.lo() || v > b.hi());
         }
       }
       out.add(outside ? new Verdict(VarkaKernelRunner.STATUS_INPUT_BOUND, 0)
-          : VarkaGuardSpecs.verdict(guards, lits, intLits, values, isNull, List.of()));
+          : VarkaGuardSpecs.verdict(guards, lits, intLits, values, highs, isNull, List.of()));
     }
     return out;
   }
 
   /**
+   * A column's value as its lane holds it: the one long, and, for a 128-bit decimal, the second
+   * word beside it. {@code hi} is 0 for every other type.
+   */
+  record Lane(long lo, long hi) {
+    static Lane of(long lo) {
+      return new Lane(lo, 0L);
+    }
+  }
+
+  /**
    * Column {@code o}'s value as its lane holds it. A narrow type is an int in a narrower lane
    * (VARKA-329): the kernel's check reads the sign-extended value, so the verdict does too.
+   * A decimal of 18 digits or fewer is its unscaled long on the long lane (VARKA-347); a wider
+   * one is a 128-bit pair whose high word no long holds (VARKA-719).
    */
-  private static long laneValue(InternalRow row, int o, DataType t) {
+  static Lane laneValue(InternalRow row, int o, DataType t) {
     if (t instanceof DateType || t instanceof IntegerType || t instanceof YearMonthIntervalType) {
-      return row.getInt(o);
+      return Lane.of(row.getInt(o));
     } else if (t instanceof ByteType) {
-      return row.getByte(o);
+      return Lane.of(row.getByte(o));
     } else if (t instanceof ShortType) {
-      return row.getShort(o);
+      return Lane.of(row.getShort(o));
     } else if (t instanceof LongType || t instanceof TimestampNTZType || t instanceof TimeType
         || t instanceof DayTimeIntervalType) {
-      return row.getLong(o);
+      return Lane.of(row.getLong(o));
     } else if (t instanceof DoubleType) {
       // A floating value is its raw bits on its lane (VARKA-341).
-      return Double.doubleToRawLongBits(row.getDouble(o));
+      return Lane.of(Double.doubleToRawLongBits(row.getDouble(o)));
     } else if (t instanceof FloatType) {
-      return Float.floatToRawIntBits(row.getFloat(o));
-    } else if (t instanceof DecimalType d && d.precision() <= Decimal.MAX_LONG_DIGITS()) {
-      // A decimal of 18 digits or fewer is its unscaled long on the long lane (VARKA-347).
-      return row.getDecimal(o, d.precision(), d.scale()).toUnscaledLong();
+      return Lane.of(Float.floatToRawIntBits(row.getFloat(o)));
+    } else if (t instanceof DecimalType d) {
+      Decimal unscaled = row.getDecimal(o, d.precision(), d.scale());
+      if (d.precision() <= Decimal.MAX_LONG_DIGITS()) {
+        return Lane.of(unscaled.toUnscaledLong());
+      }
+      DecimalWords words = DecimalWords.of(unscaled.toJavaBigDecimal().unscaledValue());
+      return new Lane(words.lo(), words.hi());
     }
     throw new IllegalArgumentException("no lane reads a " + t + " input");
   }

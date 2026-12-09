@@ -798,8 +798,9 @@ final class VarkaRefinementFile {
         List.of(ab), "(and " + contract("a", "va") + " " + contract("b", "vb") + ")", "true",
         "(and va vb)", "false", "(and va vb)", "false", "(and va vb)",
         "(not (= (jint.sub a b) (- a b)))", List.of()));
-    check(out, "datediff(a, b), outside the column contract: EXTENSIONS.md 1's n_a - n_b leaves "
-        + "int32, where Spark's DateDiff, an Int subtraction, wraps as the kernel does", "sat", ab,
+    check(out, "datediff(a, b), outside the column contract: EXTENSIONS.md 1's n_a - n_b "
+        + "leaves int32, where Spark's DateDiff raises DATETIME_OVERFLOW (SPARK-60910) and "
+        + "the kernel's guard on the column bound declines", "sat", ab,
         "(assert (and (= a jint.MAX) (= b jint.MIN)))",
         "(assert (not (= (jint.sub a b) (- a b))))");
   }

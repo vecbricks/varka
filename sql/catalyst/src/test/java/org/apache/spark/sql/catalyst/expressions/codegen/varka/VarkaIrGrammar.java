@@ -61,6 +61,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LastDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
@@ -70,10 +71,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToScale;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MakeDate;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleDown;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ScaleRound;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Month;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NextDay;
@@ -81,6 +85,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NullSafeEqual;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Or;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.PairMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Quarter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.SubDays;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ThursdayOf;
@@ -206,6 +211,14 @@ public final class VarkaIrGrammar {
    * {@code VarkaIrFuzzSuite} runs it against the reference evaluator; nothing pins its bytes.
    */
   public static final long WIDE_PRODUCT_FUZZ_SEED = 20261113L;
+
+  /**
+   * The seed of {@link #drawScaleDownShape}, the scale-down's sequence (VARKA-363): a sequence
+   * of its own for the reason {@link #NARROW_FUZZ_SEED} gives, so the committed corpora draw no
+   * {@code ScaleDown}. {@code VarkaIrFuzzSuite} runs it at the long lane's cap of 64
+   * ({@code VARKA-697}) against the reference evaluator; nothing pins its bytes.
+   */
+  public static final long SCALE_DOWN_FUZZ_SEED = 20261203L;
 
   /**
    * The seeds of the narrow sequences, {@code fuzz_byte} and {@code fuzz_short}
@@ -384,6 +397,7 @@ public final class VarkaIrGrammar {
       case Not n -> new Bounds(0L, guard(n.child()));
       case CrossLane n -> new Bounds(0L, guard(n.child()));
       case IsNotNull n -> new Bounds(0L, guard(n.child()));
+      case IsNull n -> new Bounds(0L, guard(n.child()));
       case InRanges n -> new Bounds(0L, guard(n.child()));
       // The mod-7 family: exact for every int32 day, so the value is small whatever it is
       // over - which is precisely why the producers underneath stay visible in the guard bound.
@@ -427,9 +441,13 @@ public final class VarkaIrGrammar {
       case BitCount n -> new Bounds(Long.SIZE, guard(n.child()));
       // Either word of a product reaches any long.
       case WideMul n -> new Bounds(Long.MAX_VALUE, guard(n.left(), n.right()));
+      case ScaleDown n -> new Bounds(Long.MAX_VALUE,
+          guard(n.magnitude().toArray(new VarkaVectorIR[0])));
+      case PairMul n -> new Bounds(Long.MAX_VALUE, guard(n.xLo(), n.xHi(), n.yLo(), n.yHi()));
       // The grammar draws no floating tree, whose values have no integer bound.
       case MathUnary n -> throw new IllegalArgumentException("a floating node: " + n);
       case Fma n -> throw new IllegalArgumentException("a floating node: " + n);
+      case FloatRemainder n -> throw new IllegalArgumentException("a floating node: " + n);
       case MathBinary n -> throw new IllegalArgumentException("a floating node: " + n);
       case MathFinish n -> throw new IllegalArgumentException("a floating node: " + n);
       case RoundToIntegral n -> throw new IllegalArgumentException("a floating node: " + n);
@@ -1542,12 +1560,23 @@ public final class VarkaIrGrammar {
 
   /**
    * Shape {@code k} of {@link #WIDE_PRODUCT_FUZZ_SEED}'s sequence: {@link #drawLongShape}'s draw
-   * with a value one time in three a {@code WideMul} word, over any two leaves or, one limb, a
-   * right operand masked to its low 32 bits, or a {@code BitOp} or multiply by a
+   * with a value one time in three a {@code PairMul} word over any four leaves - form N's two
+   * words or form C's four -, a {@code WideMul} word over any two leaves or, one limb, a right
+   * operand masked to its low 32 bits, or a {@code BitOp} or multiply by a
    * {@code WordConst}: a shift count of 0, 1, 31, 32 or 63, a mask of {@code 2^32 - 1}, 0 or -1.
    */
   public static DrawnLong drawWideProductShape(Random rnd) {
     return drawLaneShape(rnd, LaneType.LONG, false, false, true);
+  }
+
+  /**
+   * Shape {@code k} of {@link #SCALE_DOWN_FUZZ_SEED}'s sequence: {@link #drawLongShape}'s draw
+   * with a value one time in three a {@link ScaleDown} of two leaves masked to 32 bits each, so
+   * the magnitude is below {@code 2^96}, the second rung's bound, at any {@code k} and either
+   * rounding.
+   */
+  public static DrawnLong drawScaleDownShape(Random rnd) {
+    return drawLaneShape(rnd, LaneType.LONG, false, false, false, true);
   }
 
   private static DrawnLong drawLongShape(Random rnd, boolean nullingGuards) {
@@ -1578,11 +1607,17 @@ public final class VarkaIrGrammar {
 
   private static DrawnLong drawLaneShape(Random rnd, LaneType lane, boolean nullingGuards,
       boolean unsignedCompares, boolean wideProducts) {
+    return drawLaneShape(rnd, lane, nullingGuards, unsignedCompares, wideProducts, false);
+  }
+
+  private static DrawnLong drawLaneShape(Random rnd, LaneType lane, boolean nullingGuards,
+      boolean unsignedCompares, boolean wideProducts, boolean scaleDowns) {
     int numInputs = 1 + rnd.nextInt(3);
     int numLiterals = rnd.nextInt(3);
     var shapes = new LongShapes(rnd, numInputs, numLiterals, nullingGuards, unsignedCompares,
         lane);
     shapes.wideProducts = wideProducts;
+    shapes.scaleDowns = scaleDowns;
     int depth = 1 + rnd.nextInt(4);
     List<VarkaVectorIR> roots;
     if (rnd.nextInt(5) == 0) {
@@ -1840,25 +1875,54 @@ public final class VarkaIrGrammar {
     private int budget = 20;
     /** Whether a value may be a wide product or a {@code WordConst} operation (VARKA-360). */
     private boolean wideProducts;
+    /** Whether a value may be a scale-down of two masked leaves (VARKA-363). */
+    private boolean scaleDowns;
 
     private static final long[] WORD_COUNTS = {0, 1, 31, 32, 63};
     private static final long[] WORD_MASKS = {0xFFFFFFFFL, 0, -1};
 
     /**
+     * A scale-down whose magnitude is one of these leaves masked to 32 bits per word: below
+     * {@code 2^96}, the second rung's bound, whose rung covers every value two such words can
+     * hold, so the lowering's premise holds for every draw. {@code k} is any the table has,
+     * either rounding and either word.
+     */
+    private Gen scaleDown() {
+      VarkaVectorIR lo = new BitOp(BitOpKind.AND, leaf().node(), new WordConst(0xFFFFFFFFL));
+      VarkaVectorIR hi = new BitOp(BitOpKind.AND, leaf().node(), new WordConst(0xFFFFFFFFL));
+      return new Gen(new ScaleDown(List.of(lo, hi), 1 + rnd.nextInt(VarkaDecimalScale.MAX_K),
+          VarkaDecimalScale.BOUNDS.get(1),
+          rnd.nextBoolean() ? ScaleRound.HALF_UP : ScaleRound.DOWN, rnd.nextInt(2)),
+          Long.MAX_VALUE);
+    }
+
+    /**
      * A value of the wide product's draw: every result reaches any long, and none checks. A
-     * product's operands are leaves, since its lowered network is eight nodes deep and a product
-     * over a product, 16 deep, would leave nothing of the kernel's height budget of 16
-     * (MAX_CHAIN_DEPTH) for the nodes above it.
+     * product's operands are leaves, so a draw is one product over leaves and not a product of
+     * products: the sequence runs at the long lane's cap of 64 (VARKA-697), under which form C's
+     * 22-deep top word emits (VARKA-362.md 11.4.5).
      */
     private Gen wideProduct(int depth) {
       Word word = rnd.nextBoolean() ? Word.LOW : Word.HIGH;
-      switch (rnd.nextInt(4)) {
+      switch (rnd.nextInt(5)) {
         case 0:
           return new Gen(new WideMul(leaf().node(), leaf().node(), word, false), Long.MAX_VALUE);
         case 1: {
           // One limb: the right operand masked into [0, 2^32), the range the flag promises.
           VarkaVectorIR b = new BitOp(BitOpKind.AND, leaf().node(), new WordConst(0xFFFFFFFFL));
           return new Gen(new WideMul(leaf().node(), b, word, true), Long.MAX_VALUE);
+        }
+        case 2: {
+          // A pair product over any four words, so every 128-bit pattern of either operand;
+          // with a long right, its high word the low word's sign, as the flag promises. Half are
+          // form C's four words, the exact 256-bit column sum (VARKA-362.md 11.4.3).
+          boolean rightLong = rnd.nextBoolean();
+          VarkaVectorIR yLo = leaf().node();
+          VarkaVectorIR yHi = rightLong
+              ? new BitOp(BitOpKind.SHR, yLo, new WordConst(63)) : leaf().node();
+          int words = rnd.nextBoolean() ? 2 : 4;
+          return new Gen(new PairMul(leaf().node(), leaf().node(), yLo, yHi, words,
+              rnd.nextInt(words), rightLong), Long.MAX_VALUE);
         }
         default:
           break;
@@ -1944,6 +2008,9 @@ public final class VarkaIrGrammar {
         return leaf();
       }
       budget -= 1;
+      if (scaleDowns && rnd.nextInt(3) == 0) {
+        return scaleDown();
+      }
       if (wideProducts && rnd.nextInt(3) == 0) {
         return wideProduct(depth);
       }

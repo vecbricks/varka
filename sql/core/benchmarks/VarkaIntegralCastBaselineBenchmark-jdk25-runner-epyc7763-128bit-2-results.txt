@@ -1,0 +1,286 @@
+INT CAST(i AS TINYINT), LEGACY, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(j AS TINYINT), ANSI, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT try_cast(k AS TINYINT), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(k AS TINYINT), LEGACY, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+BIGINT CAST(l AS SMALLINT), LEGACY, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TINYINT CAST(y AS BIGINT), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+BOOLEAN CAST(b AS INT), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT filter CAST(i AS BOOLEAN), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(m AS INTERVAL YEAR), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INTERVAL DAY TO SECOND CAST(dt AS BIGINT), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(i AS BIGINT), control, fuses today, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(i AS TINYINT), LEGACY, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(j AS TINYINT), ANSI, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT try_cast(k AS TINYINT), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(k AS TINYINT), LEGACY, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+BIGINT CAST(l AS SMALLINT), LEGACY, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+TINYINT CAST(y AS BIGINT), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+BOOLEAN CAST(b AS INT), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT filter CAST(i AS BOOLEAN), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(m AS INTERVAL YEAR), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INTERVAL DAY TO SECOND CAST(dt AS BIGINT), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+INT CAST(i AS BIGINT), control, fuses today, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+================================================================================================
+INT CAST(i AS TINYINT), LEGACY, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INT CAST(i AS TINYINT), LEGACY, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                          82             91          11         24.3          41.1       1.0X
+varka on                                                                            35             48          13         57.6          17.4       2.4X
+
+
+================================================================================================
+INT CAST(j AS TINYINT), ANSI, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INT CAST(j AS TINYINT), ANSI, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                        83             87           4         24.0          41.7       1.0X
+varka on                                                                          37             63          13         54.6          18.3       2.3X
+
+
+================================================================================================
+INT try_cast(k AS TINYINT), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INT try_cast(k AS TINYINT), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                     227            269          21          8.8         113.5       1.0X
+varka on                                                                        30             40          14         66.1          15.1       7.5X
+
+
+================================================================================================
+INT CAST(k AS TINYINT), LEGACY, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INT CAST(k AS TINYINT), LEGACY, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                          78             81           2         25.6          39.0       1.0X
+varka on                                                                            29             33           5         69.6          14.4       2.7X
+
+
+================================================================================================
+BIGINT CAST(l AS SMALLINT), LEGACY, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+BIGINT CAST(l AS SMALLINT), LEGACY, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                              89             91           3         22.6          44.3       1.0X
+varka on                                                                                15             22           6        130.0           7.7       5.8X
+
+
+================================================================================================
+TINYINT CAST(y AS BIGINT), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+TINYINT CAST(y AS BIGINT), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                     82             84           2         24.5          40.8       1.0X
+varka on                                                                       14             19           5        139.8           7.2       5.7X
+
+
+================================================================================================
+BOOLEAN CAST(b AS INT), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+BOOLEAN CAST(b AS INT), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                  82             86           5         24.4          41.0       1.0X
+varka on                                                                    13             16           5        159.5           6.3       6.5X
+
+
+================================================================================================
+INT filter CAST(i AS BOOLEAN), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INT filter CAST(i AS BOOLEAN), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                         77             81           5         26.0          38.5       1.0X
+varka on                                                                           20             25           5         98.4          10.2       3.8X
+
+
+================================================================================================
+INT CAST(m AS INTERVAL YEAR), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INT CAST(m AS INTERVAL YEAR), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                        83             86           4         24.2          41.3       1.0X
+varka on                                                                          12             17           5        163.9           6.1       6.8X
+
+
+================================================================================================
+INTERVAL DAY TO SECOND CAST(dt AS BIGINT), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INTERVAL DAY TO SECOND CAST(dt AS BIGINT), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                     82             87           6         24.4          40.9       1.0X
+varka on                                                                                      130            134           3         15.4          65.1       0.6X
+
+
+================================================================================================
+INT CAST(i AS BIGINT), control, fuses today, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INT CAST(i AS BIGINT), control, fuses today, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                       80             82           3         25.1          39.9       1.0X
+varka on                                                                                         12             15           4        167.6           6.0       6.7X
+
+
+================================================================================================
+INT CAST(i AS TINYINT), LEGACY, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INT CAST(i AS TINYINT), LEGACY, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                     82             87           6         24.3          41.1       1.0X
+varka on                                                                                       24             27           5         84.0          11.9       3.5X
+
+
+================================================================================================
+INT CAST(j AS TINYINT), ANSI, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INT CAST(j AS TINYINT), ANSI, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                   83             87           4         24.0          41.6       1.0X
+varka on                                                                                     24             27           5         83.9          11.9       3.5X
+
+
+================================================================================================
+INT try_cast(k AS TINYINT), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INT try_cast(k AS TINYINT), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                229            233           4          8.7         114.4       1.0X
+varka on                                                                                   25             28           4         80.1          12.5       9.2X
+
+
+================================================================================================
+INT CAST(k AS TINYINT), LEGACY, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INT CAST(k AS TINYINT), LEGACY, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                     82             86           5         24.4          41.0       1.0X
+varka on                                                                                       23             27           4         85.8          11.7       3.5X
+
+
+================================================================================================
+BIGINT CAST(l AS SMALLINT), LEGACY, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+BIGINT CAST(l AS SMALLINT), LEGACY, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                         81             87           5         24.6          40.7       1.0X
+varka on                                                                                           11             14           4        176.4           5.7       7.2X
+
+
+================================================================================================
+TINYINT CAST(y AS BIGINT), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+TINYINT CAST(y AS BIGINT), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                78             84           4         25.5          39.2       1.0X
+varka on                                                                                  11             14           4        178.3           5.6       7.0X
+
+
+================================================================================================
+BOOLEAN CAST(b AS INT), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+BOOLEAN CAST(b AS INT), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                             78             84           5         25.6          39.0       1.0X
+varka on                                                                               11             14           4        184.8           5.4       7.2X
+
+
+================================================================================================
+INT filter CAST(i AS BOOLEAN), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INT filter CAST(i AS BOOLEAN), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                    74             77           4         27.0          37.0       1.0X
+varka on                                                                                      29             31           4         70.0          14.3       2.6X
+
+
+================================================================================================
+INT CAST(m AS INTERVAL YEAR), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INT CAST(m AS INTERVAL YEAR), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                   79             84           5         25.2          39.7       1.0X
+varka on                                                                                     11             14           4        185.0           5.4       7.4X
+
+
+================================================================================================
+INTERVAL DAY TO SECOND CAST(dt AS BIGINT), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INTERVAL DAY TO SECOND CAST(dt AS BIGINT), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                83             86           2         24.1          41.5       1.0X
+varka on                                                                                                 183            185           2         10.9          91.5       0.5X
+
+
+================================================================================================
+INT CAST(i AS BIGINT), control, fuses today, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+INT CAST(i AS BIGINT), control, fuses today, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                  80             85           9         25.1          39.9       1.0X
+varka on                                                                                                    11             14           4        181.8           5.5       7.3X
+
+

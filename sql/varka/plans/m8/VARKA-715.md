@@ -180,7 +180,7 @@ None: no IR node, lowering or emitted kernel changes.
 | `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaStackSweepBenchmark.java` | new (715a): the sweep, its dry run and its self-check; `pow`'s arms (715c) |
 | `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaHyperbolicPortBenchmark.java` | 715a: `CHUNK`, `BUFFER_ROWS`, `Inputs` and `inputs()` package-visible |
 | `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaPowPortBenchmark.java` | 715c: its classes package-visible |
-| `sql/catalyst/benchmarks/VarkaStackSweepBenchmark-jdk25-runner-epyc7763-results.txt`, `-2-results.txt`, `-128bit-results.txt`, each with its provenance | 715b |
+| `sql/catalyst/benchmarks/VarkaStackSweepBenchmark-jdk25-runner-epyc7763-results.txt`, `-2-results.txt`, `-128bit-results.txt`, `-128bit-2-results.txt`, each with its provenance | 715b |
 | `sql/varka/skills/the-jit.md`, `SKILLS.md` | 715b: the lesson |
 | `sql/varka/.agents/measurements.md` | 715b: one paragraph |
 | `sql/varka/plans/m8/VARKA-357.md`, `VARKA-358.md` | this plan's pull request: 357b6 and 358f5 wait on the sweep and read it |
@@ -242,9 +242,9 @@ lead's mechanism.
 
 | part | repository, branch, base | what | size | waits on | builder |
 |---|---|---|---|---|---|
-| 715a | Varka, `varka-715a-sweep`, master after 357b3 | `VarkaStackSweepBenchmark`, its dry run and self-check, vfdlibm's two `atan2` arms; 357b3's classes package-visible | about 470 | 357b3 (#1889) | Sonnet-class |
-| 715b | Varka, `varka-715b-runs`, master after 715a | the EPYC 7763 runs, the verdict, the lesson, the measurement paragraph | about 90 | 715a | the lead dispatches; Sonnet-class |
-| 715c | Varka, `varka-715c-pow`, master after 715a and 358f4 | `pow`'s two arms in the sweep, on 358f4's classes | about 150 | 715a, 358f4 | Sonnet-class |
+| 715a | Varka, `varka-715a-sweep`, master after 357b3 | `VarkaStackSweepBenchmark`, its dry run and self-check, vfdlibm's two `atan2` arms; 357b3's classes package-visible. *Merged as #1895 (`1d7591928bc`).* | about 470 | 357b3 (#1889) | Sonnet-class |
+| 715b | Varka, `varka-715b-runs`, master after 715a | the EPYC 7763 runs, the verdict, the lesson, the measurement paragraph. *Merged as #1905 (`dcd478cdbc8`).* | about 90 | 715a | the lead dispatches; Sonnet-class |
+| 715c | Varka, `varka-715c-pow`, master after 715a and 358f4 | `pow`'s two arms in the sweep, on 358f4's classes. *Not on master (checked 5 December 2026).* | about 150 | 715a, 358f4 | Sonnet-class |
 
 357b6 waits on 715b, and 358f5 on 715c. This plan's own pull request says so in `VARKA-357.md`
 12.4, 12.5.7 and 12.6 and in `VARKA-358.md` 12.4, 12.5.6 and 12.6. Every sheet follows
@@ -437,8 +437,10 @@ predictions in 9 as "registered". Then:
         gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend* -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
         gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:MaxVectorSize=16 -XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*"
 
-   Each is dispatched again after it has finished. A run that drew another CPU fails at the
-   CPU probe; do not dispatch again (`VARKA-358.md` 5.2 step 2's rule).
+   Each is dispatched again after it has finished; the two copies 715b sent of one width went
+   at once instead, since they run in separate JVMs on separate runners and share nothing (9
+   records this). A run that drew another CPU fails at the CPU probe; do not dispatch again
+   (`VARKA-358.md` 5.2 step 2's rule).
 2. Each run's artifact goes into a new empty directory, as `VARKA-358.md` 5.2 step 3, then under
    `sql/catalyst/benchmarks/` as `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-results.txt`,
    `-runner-epyc7763-2-results.txt`, `-runner-epyc7763-128bit-results.txt` and
@@ -500,7 +502,76 @@ sql/catalyst/src/main` prints the port's entry, whose signature step 2 uses.
 
 ## 9. Outcome
 
-Planned (29 November 2026). Nothing is built yet.
+Planned (29 November 2026).
+
+**Started** (30 November 2026): 715a merged as #1895. It holds
+`VarkaStackSweepBenchmark`, with its dry run and its self-check, and vfdlibm's two `atan2` arms;
+357b3's `CHUNK`, `BUFFER_ROWS`, `Inputs` and `inputs()` are package-visible. 715c is not built.
+
+**715b, the runs** (30 November 2026): 6.1's predictions 1 to 4 and 6 are registered as written
+there, before any run. The runs are dispatched on this plan's pull request at `3b825388183`
+(`refs/pull/1905/head`): twice at 256 bits with the exclude and inline flags, twice at 128 bits
+with the exclude flag (8.2 step 1). Each width's two copies were dispatched at once rather than
+one after the other, and each pair is that width's two dispatches of 8.2 step 1.
+
+*1 December 2026:* the four runs drew the EPYC 7763 and are committed, each with its provenance
+(`cpu: AMD EPYC 7763 64-Core Processor`, Zulu25.38+201; the 128-bit pair's `inputs:` line also
+names `-XX:MaxVectorSize=16`):
+
+| run | width | file |
+|---|---|---|
+| 46606921114 | 256 bits | `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-results.txt` |
+| 46606933292 | 256 bits | `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-2-results.txt` |
+| 46599313747 | 128 bits | `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-128bit-results.txt` |
+| 46599326319 | 128 bits | `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-128bit-2-results.txt` |
+
+Every provenance's `commit:` line reads `3b825388183`, so both widths were built from one tree.
+The first 256-bit pair, 46495134006 and 46494810073, is superseded: it was built at
+`b173f40272a`, before master's merge at `b9517f0dba7` brought #1896's emitter changes, so its
+readings would not have been comparable with the 128-bit pair's. Runs that drew another CPU
+failed at the probe and are not committed: 46606368289, 46606380539 and 46606909222 at 256 bits,
+and 46494899492, 46494928508 and 46599340771 at 128 bits.
+
+**The verdict, 1 December 2026.** A window is a slow depth listed in both runs of a width for the
+same kernel and class (8.2 step 3); the runs are Zulu25.38+201 on the EPYC 7763. At 256 bits:
+
+| kernel | class | verdict | windows | ratios to the median |
+|---|---|---|---|---|
+| `sinh, the port inline` | all three | clear | none | |
+| `sinh, the per-lane call` | `every row special` | exposed | 8: A:81, 209, 337, 465; B:27, 120, 283, 376 | 1.35 to 1.37 |
+| `cosh, the port inline` | all three | clear | none | |
+| `cosh, the per-lane call` | `ordinary` | exposed | 8: A:82, 210, 338, 466; B:28, 121, 284, 377 | 1.40 to 1.41 |
+| `cosh, the per-lane call` | `every row special` | exposed | 6: A:56, 184, 312, 440; B:237, 493 | 1.51 to 1.71 |
+| `exp, the port inline` | all three | clear | none | |
+| `control, x * x + x` | all three | clear | none | |
+| `vfdlibm VFdlibm.atan2` | `atan2 common` | exposed | 16: A:31, 56, 82, 159, 210, 287, 338, 415, 440, 466; B:121, 191, 237, 377, 447, 493 | 1.26 to 1.47 |
+| `vfdlibm Atan2.atan2Guarded` | `atan2 common` | clear | none | |
+
+At 128 bits the ports are not swept (3.1). `sinh, the per-lane call`, `cosh, the per-lane call`
+and the control are clear in all three classes: all 19 slow depths there are one-run-only and so
+are noise, counted: `sinh` 0 and 1, `cosh` 3 and 7 on `ordinary`; `sinh` 0 and 1, `cosh` 0 and 7
+on `every row special`. The 256-bit pair leaves 12 such noise depths beside its windows:
+3 and 0 for `sinh`, 5 and 2 for `cosh` at `every row special`, and 0 and 2 for the public
+`atan2`.
+
+**The frame step.** At 256 bits helper A's windows recur every 128 levels and helper B's every
+256. `4096 / 128 = 32` and `4096 / 256 = 16` are the greatest common divisors the two steps have
+with the page, not the steps themselves; with `descendB`'s frame 16 bytes the larger (3.1), the
+smallest pair that fits is 32 and 48 bytes. B's two alignments fall 93 and 163 levels apart where
+both repeat, and only one of them (237, then 493) recurs in `cosh`'s `every row special` class.
+The `atan2` arms' helper-A windows fall at 31, 56 and 82 levels modulo 128, so that kernel's own
+frames add two alignments to the helper's.
+
+**6.1's predictions, scored.** 1 holds: the control is clear at both widths. 2 holds: at 128 bits
+the control and both per-lane calls are clear. 3 holds for `cosh` and not for `sinh`: on
+`ordinary` its call shows 8 windows, 0.78% of the 1,024 depths, at 1.40 to 1.41 times the median,
+while `sinh`'s call shows none there and is exposed on `every row special` instead (8 windows,
+1.35 to 1.37), so for `sinh` the prediction named the wrong class. 4 holds for `cosh` (the port
+0 windows to the call's 8 on `ordinary`) and not for `sinh` (0 against 0); no port shows a window
+anywhere.
+6 is half right: the public arm shows 16 windows to the guarded arm's 0, but its median is 9.797
+ns a row against 16.157, so it is the faster arm by 1.65 times, where vfdlibm's laptop read the
+public path about twice the guarded one at one depth.
 
 ## 10. Questions for the owner
 

@@ -29,6 +29,7 @@ import scala.Tuple2;
 import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.InternalRow;
+import org.apache.spark.sql.catalyst.expressions.Atan2;
 import org.apache.spark.sql.catalyst.expressions.BinaryArithmetic;
 import org.apache.spark.sql.catalyst.expressions.CaseWhen;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
@@ -38,8 +39,11 @@ import org.apache.spark.sql.catalyst.expressions.Greatest;
 import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.Least;
 import org.apache.spark.sql.catalyst.expressions.NaNvl;
+import org.apache.spark.sql.catalyst.expressions.Pmod;
 import org.apache.spark.sql.catalyst.expressions.Pow;
+import org.apache.spark.sql.catalyst.expressions.Remainder;
 import org.apache.spark.sql.catalyst.expressions.Rint;
+import org.apache.spark.sql.catalyst.expressions.RoundBase;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.optimizer.NormalizeNaNAndZero;
 import org.apache.spark.sql.types.DataType;
@@ -177,8 +181,8 @@ public final class VarkaSameAnswer {
 
   /**
    * Whether {@code node}'s value on the row is a NaN whose payload Java leaves open: one made by an
-   * add, a multiply, a remainder or a {@code pow} from two NaN operands of different bits, or
-   * passed on from one.
+   * add, a multiply or a {@code pow} from two NaN operands of different bits, by a remainder
+   * from any NaN operand, or passed on from one.
    * A node whose own value is not a NaN is never open, whatever its children. An arithmetic over
    * one NaN returns that NaN, quieted, on every tier, and a subtraction or a division over two
    * returns one payload on every tier (on x86 the left one's), so it is fixed; a node of one child
@@ -278,6 +282,8 @@ public final class VarkaSameAnswer {
           case VarkaVectorIR.RoundToIntegral _ -> new Step.Canonical<>();
           case VarkaVectorIR.CanonicalFloat _ -> new Step.Canonical<>();
           case VarkaVectorIR.Fma _ -> new Step.Unfixed<>();
+          // Java's % answers a computed NaN, whose bits the instruction fixes, as an FMA's.
+          case VarkaVectorIR.FloatRemainder _ -> new Step.Unfixed<>();
           case VarkaVectorIR.IfElse i ->
               new Step.Pick<>(row.holds(i.cond()) ? i.thenNode() : i.elseNode());
           case VarkaVectorIR.Greatest g -> new Step.FirstNaN<>(List.of(g.left(), g.right()));
@@ -295,6 +301,7 @@ public final class VarkaSameAnswer {
           case VarkaVectorIR.ColumnRef _, VarkaVectorIR.DecimalColumn _,
               VarkaVectorIR.DecimalWord _,
               VarkaVectorIR.LiteralSlot _, VarkaVectorIR.WordConst _, VarkaVectorIR.WideMul _,
+              VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,
               VarkaVectorIR.NullValue _, VarkaVectorIR.AddDays _,
               VarkaVectorIR.SubDays _, VarkaVectorIR.DateDiff _, VarkaVectorIR.CondValue _,
               VarkaVectorIR.BoolOutput _, VarkaVectorIR.DayOfWeek _, VarkaVectorIR.WeekDay _,
@@ -356,6 +363,11 @@ public final class VarkaSameAnswer {
 
       @Override public Step<Expression> step(Expression n) {
         List<Expression> children = CollectionConverters.asJava(n.children());
+        // The IR front's FloatRemainder rule: Java's % computes its NaN, whose bits (the sign
+        // especially) no tier fixes, over one NaN operand as over two (VARKA-346).
+        if (n instanceof Remainder || n instanceof Pmod) {
+          return new Step.Unfixed<>();
+        }
         if (n instanceof BinaryArithmetic a) {
           return new Step.Arith<>(a.left(), a.right(),
               !(a instanceof Subtract || a instanceof Divide));
@@ -366,6 +378,13 @@ public final class VarkaSameAnswer {
         // The IR front's MathBinary rule: fdlibm answers the sum of two NaN operands.
         if (n instanceof Pow p) {
           return new Step.Arith<>(p.left(), p.right(), true);
+        }
+        // round, bround and truncate return a NaN operand as it is; the scale is an int.
+        if (n instanceof RoundBase r) {
+          return new Step.Pass<>(r.left());
+        }
+        if (n instanceof Atan2 a) {
+          return new Step.Arith<>(a.left(), a.right(), true);
         }
         if (children.size() == 1) {
           return new Step.Pass<>(children.get(0));

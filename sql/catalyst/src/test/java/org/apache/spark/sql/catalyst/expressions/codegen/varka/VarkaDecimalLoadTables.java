@@ -204,6 +204,17 @@ abstract class VarkaDecimalLoadTables {
    */
   private static KernelAnswer run(VarkaFusedKernel kernel, DecimalVector v, int[] ints,
       int outputs, long[] literals) {
+    return run(kernel, v, ints, outputs, literals, false, new int[0]);
+  }
+
+  /**
+   * {@link #run(VarkaFusedKernel, DecimalVector, int[], int, long[])} with the outputs int columns
+   * when {@code intOutputs}, as a kernel driven at the int lane writes them, and the int literal
+   * table {@code intLiterals}.
+   */
+  private static KernelAnswer run(VarkaFusedKernel kernel, DecimalVector v, int[] ints,
+      int outputs, long[] literals, boolean intOutputs, int[] intLiterals) {
+    long outBytes = intOutputs ? 4L : 8L;
     int length = v.getValueCount();
     int nulls = v.getNullCount();
     int inputs = ints == null ? 1 : 2;
@@ -234,21 +245,26 @@ abstract class VarkaDecimalLoadTables {
       MemorySegment[] out = new MemorySegment[outputs];
       MemorySegment[] outValid = new MemorySegment[outputs];
       for (int o = 0; o < outputs; o++) {
-        out[o] = arena.allocate(length * 8L, 64);
+        out[o] = arena.allocate(length * outBytes, 64);
         outValid[o] = arena.allocate(wordBytes, 64);
         outData[o] = out[o].address();
         outValidity[o] = outValid[o].address();
-        outStride[o] = 8L;
+        outStride[o] = outBytes;
       }
       int status = VarkaKernelChecks.sanitized(kernel, length, inStride, outStride, srcData,
           srcValidity, outData, outValidity,
-          scratch -> kernel.run(srcData, srcValidity, nullCounts, outData, outValidity,
-              new int[0], literals, length, scratch));
+          // A kernel driven at the int lane takes the int table alone (VarkaFusedKernel.run).
+          scratch -> intOutputs
+              ? kernel.run(srcData, srcValidity, nullCounts, outData, outValidity, intLiterals,
+                  length, scratch)
+              : kernel.run(srcData, srcValidity, nullCounts, outData, outValidity, intLiterals,
+                  literals, length, scratch));
       long[][] values = new long[outputs][length];
       boolean[][] validRows = new boolean[outputs][length];
       for (int o = 0; o < outputs; o++) {
         for (int i = 0; i < length; i++) {
-          values[o][i] = out[o].get(ValueLayout.JAVA_LONG, i * 8L);
+          values[o][i] = intOutputs ? out[o].get(ValueLayout.JAVA_INT, i * 4L)
+              : out[o].get(ValueLayout.JAVA_LONG, i * 8L);
           validRows[o][i] =
               (outValid[o].get(ValueLayout.JAVA_LONG, (i >>> 6) * 8L) >>> (i & 63) & 1L) != 0;
         }
@@ -460,6 +476,272 @@ abstract class VarkaDecimalLoadTables {
               at + ": the faulted kernel must answer, so the table would catch it");
         }
       }
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // The int arm (VARKA-347 2.3): the leaf on the int lane, in a kernel driven there
+  // ------------------------------------------------------------------------------------------
+
+  /** The precisions the int arm reads: the narrowest, and the widest that fits an int. */
+  private static final int[] INT_PRECISIONS = {1, 9};
+
+  /**
+   * The int lanes a table's long width stands for: the int species of the same width, twice the
+   * long lanes, and the unbaked preferred species where the width is 1.
+   */
+  private static int intLanes(int longLanes) {
+    return longLanes == 1 ? 1 : 2 * longLanes;
+  }
+
+  /**
+   * The slot table over an int-lane tree {@code roots} of one decimal column on the int lane,
+   * whose one int output is {@code f} of the unscaled value on every valid row: in-precision
+   * batches, the bounds, garbage under nulls, and every declining slot planted at each position,
+   * valid (declines) and null (does not).
+   */
+  private void intArmTable(String name, IntFunction<List<VarkaVectorIR>> roots,
+      int[] intLiterals, LongUnaryOperator f) {
+    int declined = 0;
+    for (int lanes : widths()) {
+      for (int precision : INT_PRECISIONS) {
+        VarkaFusedKernel k = kernel(roots.apply(precision), 1, intLiterals.length,
+            VarkaMatrixRuns.BASE.withLanesOverride(intLanes(lanes))).kernel();
+        for (int length : LENGTHS) {
+          for (boolean masked : new boolean[] {false, true}) {
+            String at = name + " at " + label(lanes) + " (int arm), precision " + precision
+                + ", length " + length + (masked ? ", with nulls" : ", no null");
+            long seed = 13L * lanes + 3L * precision + length + (masked ? 1 : 0);
+            var planted = new ArrayList<Slot>();
+            planted.add(null);
+            planted.addAll(passing(precision));
+            planted.addAll(declining(precision));
+            for (Slot slot : planted) {
+              for (int row : slot == null ? new int[] {0} : positions(length)) {
+                for (boolean underNull : slot == null ? new boolean[] {false}
+                    : new boolean[] {false, true}) {
+                  Batch b = batch(length, precision, masked, seed);
+                  if (slot != null) {
+                    b.slots()[row] = slot;
+                    b.nulls()[row] = underNull;
+                  }
+                  String context = at + (slot == null ? "" : ", " + slot + " at row " + row
+                      + (underNull ? " under a null" : ""));
+                  boolean raised = checkIntArm(context, k, b, precision, intLiterals, f);
+                  boolean mustRaise = slot != null && !underNull
+                      && declining(precision).contains(slot);
+                  assertEquals(mustRaise, raised, context + ": declines where Spark raises");
+                  declined += raised ? 1 : 0;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    assertTrue(declined > 0, "the table planted no declining slot");
+  }
+
+  /** Runs an int-arm kernel over {@code b} and holds it to Spark's reading; whether it declined. */
+  private static boolean checkIntArm(String context, VarkaFusedKernel kernel, Batch b,
+      int precision, int[] intLiterals, LongUnaryOperator f) {
+    try (BufferAllocator allocator =
+        ArrowUtils.rootAllocator().newChildAllocator("varka-decimal-int", 0, Long.MAX_VALUE);
+        DecimalVector v = vector(b, precision, allocator)) {
+      SparkReading expected = spark(v, precision);
+      KernelAnswer got = run(kernel, v, null, 1, new long[0], true, intLiterals);
+      if (expected.raised()) {
+        assertEquals(VarkaFusedKernel.STATUS_DECIMAL_SLOT, got.status(),
+            () -> context + ": Spark's reader raises, so the kernel must decline");
+        return true;
+      }
+      assertEquals(0, got.status(), () -> context + ": Spark's reader reads every row");
+      for (int i = 0; i < b.length(); i++) {
+        int row = i;
+        if (!b.nulls()[i]) {
+          assertEquals((int) f.applyAsLong(expected.unscaled()[i]), (int) got.values()[0][i],
+              () -> context + ": row " + row);
+        }
+      }
+      return false;
+    }
+  }
+
+  @Test
+  @DisplayName("on the int lane a decimal column of up to 9 digits loads as its unscaled ints, "
+      + "and declines exactly where Spark's reader raises")
+  void intArmSlotTable() {
+    intArmTable("d", precision -> List.of(new DecimalColumn(0, LaneType.INT, precision)),
+        new int[0], x -> x);
+    intArmTable("d + d", precision -> {
+      var d = new DecimalColumn(0, LaneType.INT, precision);
+      return List.of(new IntArith(IntOp.ADD, Overflow.WRAP, d, d));
+    }, new int[0], x -> x + x);
+    // d < 5 as IfElse(d < 5, 1, 0), every literal an int, so the tree stays on the int lane.
+    intArmTable("d < 5", precision -> List.of(new VarkaVectorIR.IfElse(
+            new Compare(CompareOp.LT, new DecimalColumn(0, LaneType.INT, precision),
+                new LiteralSlot(0, LaneType.INT)),
+            new LiteralSlot(1, LaneType.INT), new LiteralSlot(2, LaneType.INT))),
+        new int[] {5, 1, 0}, x -> x < 5 ? 1 : 0);
+  }
+
+  /** The options of the plan's int arm (VARKA-347 2.3): {@code decimalIntLane}. */
+  private static final VarkaEmitOptions INT_LANE =
+      VarkaMatrixRuns.BASE.toBuilder().decimalIntLane(true).build();
+
+  /** The matrix's options with the int arm off, whatever configuration the matrix runs. */
+  private static final VarkaEmitOptions NO_INT_LANE =
+      VarkaMatrixRuns.BASE.toBuilder().decimalIntLane(false).build();
+
+  @Test
+  @DisplayName("under decimalIntLane the plan drives a literal-free condition over decimals of up "
+      + "to 9 digits at the int lane, and every other tree at the long lane")
+  void intLanePlanChoice() {
+    var d9 = new DecimalColumn(0, LaneType.LONG, 9);
+    var d9b = new DecimalColumn(1, LaneType.LONG, 9);
+    var d10 = new DecimalColumn(1, LaneType.LONG, 10);
+    VarkaVectorIR both = new VarkaVectorIR.And(new Compare(CompareOp.LT, d9, d9b),
+        new VarkaVectorIR.Not(new VarkaVectorIR.IsNotNull(d9b)));
+    assertEquals(LaneType.INT, VarkaKernelPlan.of(List.of(both), INT_LANE).drive());
+    assertEquals(LaneType.INT, VarkaKernelPlan.of(
+        List.of(new VarkaVectorIR.BoolOutput(new VarkaVectorIR.NullSafeEqual(d9, d9b))), INT_LANE)
+        .drive());
+    assertEquals(LaneType.LONG, VarkaKernelPlan.of(List.of(both), NO_INT_LANE).drive());
+    // A literal, a wider precision, or a value root keeps the long lane.
+    for (VarkaVectorIR other : List.<VarkaVectorIR>of(
+        new Compare(CompareOp.LT, d9, new LiteralSlot(0, LaneType.LONG)),
+        new Compare(CompareOp.LT, d9, d10), d9)) {
+      assertEquals(LaneType.LONG, VarkaKernelPlan.of(List.of(other), INT_LANE).drive(),
+          VarkaVectorIR.canonical(other));
+    }
+    // The emitter narrows what the plan narrows, and leaves the rest as it was.
+    assertEquals(List.of(new VarkaVectorIR.IsNotNull(new DecimalColumn(0, LaneType.INT, 9))),
+        VarkaDecimalIntArm.apply(List.of(new VarkaVectorIR.IsNotNull(d9)), INT_LANE));
+    assertEquals(List.of(d9), VarkaDecimalIntArm.apply(List.of(d9), INT_LANE));
+  }
+
+  @Test
+  @DisplayName("a condition the plan puts on the int lane selects the rows the long lane does, "
+      + "and declines exactly where Spark's reader raises")
+  void intLaneConditionTable() {
+    record Case(String name, IntFunction<VarkaVectorIR.Cond> cond, RowTruth truth) { }
+    for (Case c : List.of(
+        new Case("d IS NOT NULL", p -> new VarkaVectorIR.IsNotNull(
+            new DecimalColumn(0, LaneType.LONG, p)), (u, isNull) -> isNull ? Truth.FALSE
+            : Truth.TRUE),
+        new Case("d = d", p -> {
+          var d = new DecimalColumn(0, LaneType.LONG, p);
+          return new Compare(CompareOp.EQ, d, d);
+        }, (u, isNull) -> isNull ? Truth.UNKNOWN : Truth.TRUE),
+        new Case("NOT (d <=> d)", p -> {
+          var d = new DecimalColumn(0, LaneType.LONG, p);
+          return new VarkaVectorIR.Not(new VarkaVectorIR.NullSafeEqual(d, d));
+        }, (u, isNull) -> Truth.FALSE))) {
+      int declined = 0;
+      for (int lanes : widths()) {
+        for (int precision : INT_PRECISIONS) {
+          List<VarkaVectorIR> roots = List.of(c.cond().apply(precision));
+          VarkaEmitOptions o = INT_LANE.withLanesOverride(intLanes(lanes));
+          assertEquals(LaneType.INT, VarkaKernelPlan.of(roots, o).drive(), c.name());
+          VarkaFusedKernel k = kernel(roots, 1, 0, o).kernel();
+          for (int length : LENGTHS) {
+            for (boolean masked : new boolean[] {false, true}) {
+              long seed = 19L * lanes + precision + length + (masked ? 1 : 0);
+              for (int row : positions(length)) {
+                for (Slot slot : declining(precision)) {
+                  for (boolean underNull : new boolean[] {false, true}) {
+                    Batch b = batch(length, precision, masked, seed);
+                    b.slots()[row] = slot;
+                    b.nulls()[row] = underNull;
+                    String at = c.name() + " at " + label(lanes) + " (int lane), precision "
+                        + precision + ", length " + length + ", " + slot + " at row " + row
+                        + (underNull ? " under a null" : "");
+                    boolean raised = selects(at, k, b, precision, c.truth());
+                    assertEquals(!underNull, raised, at + ": declines where Spark raises");
+                    declined += raised ? 1 : 0;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      assertTrue(declined > 0, c.name() + ": the table planted no declining slot");
+    }
+  }
+
+  @Test
+  @DisplayName("a 64-bit decimal column beside an int column under a widening is never driven at "
+      + "the int lane, so the int arm's shuffles never meet its long leaf, under every load form")
+  void longDecimalBesideIntColumnStaysOnTheLongLane() {
+    int precision = 12;
+    var d = new DecimalColumn(0, LaneType.LONG, precision);
+    VarkaVectorIR cond = new Compare(CompareOp.LT, d,
+        new WidenLane(new ColumnRef(1, LaneType.INT)));
+    // The tree holds a long node, so no option moves it to the int lane (VarkaKernelPlan
+    // emissionLane), and the int arm declines a tree that is not wholly decimal leaves.
+    var forms = new ArrayList<VarkaEmitOptions>(List.of(VarkaMatrixRuns.BASE, INT_LANE));
+    for (VarkaEmitOptions o : loadForms()) {
+      forms.add(o);
+      forms.add(o.toBuilder().decimalIntLane(true).build());
+    }
+    for (VarkaEmitOptions form : forms) {
+      assertEquals(LaneType.LONG, VarkaKernelPlan.of(List.of(cond), form).drive(),
+          formName(form));
+      assertEquals(List.of(cond), VarkaDecimalIntArm.apply(List.of(cond), form), formName(form));
+      for (int lanes : widths()) {
+        VarkaFusedKernel k = kernel(List.of(cond), 2, 0, form.withLanesOverride(lanes)).kernel();
+        for (int length : LENGTHS) {
+          for (boolean masked : new boolean[] {false, true}) {
+            Batch b = batch(length, precision, masked, 61L * lanes + length);
+            int[] ints = new int[length];
+            var random = new Random(length + 7L);
+            for (int i = 0; i < length; i++) {
+              ints[i] = random.nextInt();
+              ints[i] = i % 4 == 0 ? (int) Math.max(Integer.MIN_VALUE,
+                  Math.min(Integer.MAX_VALUE, b.slots()[i].lo())) : ints[i];
+            }
+            String at = formName(form) + " at " + label(lanes) + ", length " + length
+                + (masked ? ", masked" : "");
+            try (BufferAllocator allocator = ArrowUtils.rootAllocator()
+                .newChildAllocator("varka-decimal-mixed", 0, Long.MAX_VALUE);
+                DecimalVector v = vector(b, precision, allocator)) {
+              KernelAnswer got = run(k, v, ints, 1, new long[0]);
+              assertEquals(0, got.status(), () -> at);
+              for (int i = 0; i < length; i++) {
+                boolean want = !b.nulls()[i] && b.slots()[i].lo() < ints[i];
+                assertEquals(want, got.valid()[0][i], () -> at + ": selection of a row");
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Runs a condition root's int-lane kernel over {@code b}: declines where Spark raises, and
+   * otherwise selects exactly the rows {@code truth} answers true for. Returns whether it declined.
+   */
+  private static boolean selects(String context, VarkaFusedKernel kernel, Batch b,
+      int precision, RowTruth truth) {
+    try (BufferAllocator allocator =
+        ArrowUtils.rootAllocator().newChildAllocator("varka-decimal-sel", 0, Long.MAX_VALUE);
+        DecimalVector v = vector(b, precision, allocator)) {
+      SparkReading expected = spark(v, precision);
+      KernelAnswer got = run(kernel, v, null, 1, new long[0], true, new int[0]);
+      if (expected.raised()) {
+        assertEquals(VarkaFusedKernel.STATUS_DECIMAL_SLOT, got.status(),
+            () -> context + ": Spark's reader raises, so the kernel must decline");
+        return true;
+      }
+      assertEquals(0, got.status(), () -> context + ": Spark's reader reads every row");
+      for (int i = 0; i < b.length(); i++) {
+        int row = i;
+        boolean want = truth.of(expected.unscaled()[i], b.nulls()[i]) == Truth.TRUE;
+        assertEquals(want, got.valid()[0][i], () -> context + ": selection of row " + row);
+      }
+      return false;
     }
   }
 

@@ -37,7 +37,6 @@ import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
 import org.apache.spark.sql.catalyst.expressions.Contains;
 import org.apache.spark.sql.catalyst.expressions.DateAdd;
-import org.apache.spark.sql.catalyst.expressions.DateDiff;
 import org.apache.spark.sql.catalyst.expressions.DateSub;
 import org.apache.spark.sql.catalyst.expressions.EndsWith;
 import org.apache.spark.sql.catalyst.expressions.EvalMode$;
@@ -692,7 +691,7 @@ public final class VarkaConjunctOrder {
       case BinaryComparison _, In _, InSet _ -> true;
       case If _, CaseWhen _, Coalesce _ -> true;
       case StartsWith _, EndsWith _, Contains _, Upper _, Lower _, Length _, Substring _ -> true;
-      case IsNaN _, DateAdd _, DateSub _, DateDiff _ -> true;
+      case IsNaN _, DateAdd _, DateSub _ -> true;
       // year(d), month(d) and the other fields of a date read a day count every date has.
       case GetDateField _ -> true;
       // A pattern that does not parse raises, so only a constant one, which Spark checks when it

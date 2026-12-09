@@ -22,6 +22,7 @@ import java.util.Random
 import java.util.function.{IntConsumer, IntUnaryOperator}
 
 import scala.collection.mutable
+import scala.jdk.CollectionConverters._
 
 import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaIrGrammar._
@@ -421,6 +422,8 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
         case _: WordConst =>
         // A product word of the long lane, which no range rule reads.
         case x: WideMul => value(x.left(), Kind.INT); value(x.right(), Kind.INT)
+        case x: ScaleDown => x.magnitude().asScala.foreach(value(_, Kind.INT))
+        case x: PairMul => Seq(x.xLo(), x.xHi(), x.yLo(), x.yHi()).foreach(value(_, Kind.INT))
         // A typed null reads no column, so it gives no column a role; its range at the int lane
         // is the zero its vector holds.
         case _: NullValue =>
@@ -464,6 +467,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
         case x: BitCount => value(x.child(), Kind.INT)
         case x: MathUnary => value(x.child(), Kind.INT)
         case x: Fma => value(x.a(), Kind.INT); value(x.b(), Kind.INT); value(x.c(), Kind.INT)
+        case x: FloatRemainder => value(x.dividend(), Kind.INT); value(x.divisor(), Kind.INT)
         case x: MathBinary => value(x.left(), Kind.INT); value(x.right(), Kind.INT)
         case x: MathFinish =>
           cond(x.rare()); value(x.vector(), Kind.INT); value(x.left(), Kind.INT)
@@ -486,6 +490,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
       case x: Not => cond(x.child())
       case x: CrossLane => cond(x.child())
       case x: IsNotNull => value(x.child(), Kind.DAY)
+      case x: IsNull => value(x.child(), Kind.DAY)
       case x: InRanges => value(x.child(), Kind.DAY)
       case _: BoolColumn | _: CondConst =>
       case x: BoolCompare => cond(x.left()); cond(x.right())
@@ -578,9 +583,13 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
       case x: BitOp => go(x.left(), armed) && go(x.right(), armed)
       case x: BitCount => go(x.child(), armed)
       case x: WideMul => go(x.left(), armed) && go(x.right(), armed)
+      case x: ScaleDown => x.magnitude().asScala.forall(go(_, armed))
+      case x: PairMul => go(x.xLo(), armed) && go(x.xHi(), armed) &&
+        go(x.yLo(), armed) && go(x.yHi(), armed)
       case _: WordConst => true
       case x: MathUnary => go(x.child(), armed)
       case x: Fma => go(x.a(), armed) && go(x.b(), armed) && go(x.c(), armed)
+      case x: FloatRemainder => go(x.dividend(), armed) && go(x.divisor(), armed)
       case x: MathBinary => go(x.left(), armed) && go(x.right(), armed)
       case x: MathFinish =>
         goCond(x.rare(), armed) && go(x.vector(), armed) && go(x.left(), armed) &&
@@ -604,6 +613,7 @@ class VarkaRangeAnalysisSuite extends SparkFunSuite with VarkaTestWatchdog {
       case x: Not => goCond(x.child(), armed)
       case x: CrossLane => goCond(x.child(), armed)
       case x: IsNotNull => go(x.child(), armed)
+      case x: IsNull => go(x.child(), armed)
       case x: InRanges => go(x.child(), armed)
       case _: BoolColumn | _: CondConst => true
       case x: BoolCompare => goCond(x.left(), armed) && goCond(x.right(), armed)

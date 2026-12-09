@@ -26,6 +26,7 @@ import org.apache.spark.SparkArithmeticException
 import org.apache.spark.sql.{QueryTest, SparkSession}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaCoverageRows,
   VarkaTestWatchdog}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.util.DateTimeConstants
 import org.apache.spark.sql.execution.VarkaMaybeThrows.{difference => outcomeDifference, Answered, Raised}
 import org.apache.spark.sql.execution.columnar.InMemoryTableScanExec
@@ -359,8 +360,13 @@ class VarkaCoverageDifferentialSuite extends QueryTest with VarkaMaybeThrows
    * the plan, or the row engine alone would pass it.
    */
   // varka-session-lint: allow one row an error condition, the error as a user meets it
+  // Pinned to the defaults: the check is that Spark's own error reaches the user, and the plan
+  // assertion that a Varka node stands in it is the defaults' - under cse=false or
+  // methodByteBudget=0 the checked product's body is over the budget and the planner leaves the
+  // query on the row path, which is the configuration's decision and not the schema's
+  // (VARKA-362b2).
   VarkaAnsiForm.RAISES.asScala.toSeq.sortBy(_._1).foreach { case (condition, sql) =>
-    test(s"$condition reaches the user as the row engine raises it, from $sql") {
+    test(s"$condition reaches the user as the row engine raises it, from $sql", PinsDefaults) {
       val row = rows.find(_.sql == sql).getOrElse(fail(s"no coverage row $sql"))
       val q = s"SELECT ${row.executable} AS v FROM $extremesTable"
       withAnsi(enabled = true) {
@@ -612,6 +618,66 @@ private object VarkaCoverageDifferentialSuite {
   }
 
   /**
+   * A DECIMAL(p, s) column (VARKA-347, VARKA-348) from a bigint: its last p digits over 10^s,
+   * an exact product that always fits the type, null where the bigint is, and of both signs.
+   */
+  def decimalColumn(long: String, precision: Int, scale: Int = 2): String =
+    s"CAST(CAST($long % ${BigInt(10).pow(precision)} AS DECIMAL(${precision + 1}, 0)) * " +
+      s"${BigDecimal(1).bigDecimal.movePointLeft(scale).toPlainString} " +
+      s"AS DECIMAL($precision, $scale))"
+
+  /**
+   * The edges fixture's DECIMAL(38, 2) (VARKA-719): the bigint's digits followed by seventeen
+   * zeros and a two-digit fraction, so the unscaled value is `10^19` times the bigint and reaches
+   * the thirty-eight digits a capped sum can carry past the check. Null where it is.
+   */
+  def wideColumn(long: String): String =
+    s"CAST(CONCAT(CAST($long AS STRING), '${"0" * 17}', '.00') AS DECIMAL(38, 2))"
+
+  /**
+   * A DECIMAL(p, s) of the 128-bit pair (VARKA-359): the unscaled value is `hi * 10^k` plus the
+   * last k digits of `lo`, over 10^s, so both words carry bits and the sign of `hi` leads; `k`
+   * keeps it within `digits`, and `digits + s + 1 <= 38` keeps the product with 10^-s exact at
+   * its own type. Null where `hi` is.
+   */
+  def pairColumn(hi: String, lo: String, k: Int, digits: Int, precision: Int,
+      scale: Int): String = {
+    val p = BigInt(10).pow(k)
+    s"CAST(CAST(CAST($hi AS DECIMAL(19, 0)) * $p + coalesce($lo, 7) % $p " +
+      s"AS DECIMAL($digits, 0)) * " +
+      s"${BigDecimal(1).bigDecimal.movePointLeft(scale).toPlainString} " +
+      s"AS DECIMAL($precision, $scale))"
+  }
+
+  /**
+   * The table's fifteen DECIMAL columns, each `<expression> AS <name>`, over `l`, `l2` and the
+   * unscaled value `d9s4` is built from, which each fixture gives: the differential suite's
+   * reads its row id, the Spark-level fuzzer's cannot (VARKA-352 part 352d). `wideDecimals`
+   * gives `d38` and `d38b` the edges fixture's wide form (VARKA-719) in place of the pair.
+   */
+  def decimalColumns(d9s4Unscaled: String, wideDecimals: Boolean = false): Seq[String] = Seq(
+    s"${decimalColumn("l", 9)} AS d9",
+    s"${decimalColumn("l2", 9)} AS d9b",
+    s"${decimalColumn("l", 18)} AS d18",
+    s"${decimalColumn("l2", 18)} AS d18b",
+    s"${decimalColumn(d9s4Unscaled, 9, 4)} AS d9s4",
+    s"${decimalColumn("l2", 16, 9)} AS d16s9",
+    s"${decimalColumn("l2", 8)} AS d8",
+    "CAST(CAST(CAST(l AS DECIMAL(20, 0)) + l DIV 13 AS DECIMAL(19, 0)) * 0.01 " +
+      "AS DECIMAL(19, 2)) AS d19",
+    // A 20-digit pair column: a BIGINT's low eighteen digits at scale 2, so its unscaled value
+    // has twenty digits and a product with `l` can pass 10^38 - 1 (VARKA-362b2).
+    "CAST(l % 1000000000000000000 AS DECIMAL(20, 2)) AS d20",
+    s"${if (wideDecimals) wideColumn("l") else pairColumn("l", "l2", 16, 35, 38, 2)} AS d38",
+    s"${if (wideDecimals) wideColumn("l2") else pairColumn("l2", "l", 16, 35, 38, 2)} AS d38b",
+    s"${pairColumn("l", "l2", 8, 27, 38, 10)} AS d3810",
+    // Row 363's cut by one digit (part 363a3): two DECIMAL(19, 8)s whose product is
+    // DECIMAL(38, 15), and a second DECIMAL(38, 10) for a one-scale sum.
+    s"${decimalColumn("l", 19, 8)} AS d19s8",
+    s"${decimalColumn("l2", 19, 8)} AS d19s8b",
+    s"${pairColumn("l2", "l", 8, 27, 38, 10)} AS d3810b")
+
+  /**
    * A fixture's view over `values`, rows of the sixteen source columns in parentheses, each
    * given its position as an int `rid` that no coverage row names; `where` filters the rows.
    * The TIMESTAMP_NTZ columns are derived: `ntz` is `d` at the time of day `t`, `ntz2` is `d2`
@@ -634,30 +700,25 @@ private object VarkaCoverageDifferentialSuite {
    * their first bigint is; `d19` is `l` plus a thirteenth of it, so that near the bigint's
    * extremes its low word has the sign bit set under a high word of 0.
    */
-  def fixtureView(values: Seq[String], where: String = ""): String = {
+  def fixtureView(values: Seq[String], where: String = ""): String =
+    fixtureView(values, where, wideDecimals = false)
+
+  /**
+   * {@link fixtureView} as the edges fixture builds it (VARKA-719): `d38` and `d38b` are the
+   * bigint scaled by `10^19`, so their unscaled values reach thirty-eight digits and the capped
+   * sum's `10^38 - 1` check has rows on both sides of it. Only the domains read this view; the
+   * answer fixtures keep the thirty-five-digit pair VARKA-359's comparisons were written on.
+   */
+  def wideDecimalView(values: Seq[String]): String =
+    fixtureView(values, "", wideDecimals = true)
+
+  private def fixtureView(values: Seq[String], where: String, wideDecimals: Boolean): String = {
     val withIds = values.zipWithIndex.map { case (v, rid) => s"($rid, ${v.stripPrefix("(")}" }
     def ntz(day: String, time: String): String =
       s"CASE WHEN abs(unix_date($day)) < $lastNtzDay " +
         s"THEN CAST($day AS TIMESTAMP_NTZ) + ($time - TIME'00:00:00') END"
     val floating = floatingColumns(Seq("d", "d2", "i", "l2").map(c =>
       s"CASE WHEN $c IS NOT NULL THEN rid % $floatingPicks END"))
-    // A DECIMAL(p, s) column (VARKA-347, VARKA-348) is the bigint's last p digits over 10^s: an
-    // exact product that always fits the type, null where the bigint is, and of both signs.
-    def decimal(long: String, precision: Int, scale: Int = 2): String =
-      s"CAST(CAST($long % ${BigInt(10).pow(precision)} AS DECIMAL(${precision + 1}, 0)) * " +
-        s"${BigDecimal(1).bigDecimal.movePointLeft(scale).toPlainString} " +
-        s"AS DECIMAL($precision, $scale))"
-    // A DECIMAL(p, s) of the 128-bit pair (VARKA-359): the unscaled value is `hi * 10^k` plus
-    // the last k digits of `lo`, over 10^s, so both words carry bits and the sign of `hi`
-    // leads; `k` keeps it within `digits`, and `digits + s + 1 <= 38` keeps the product with
-    // 10^-s exact at its own type. Null where `hi` is.
-    def pair(hi: String, lo: String, k: Int, digits: Int, precision: Int, scale: Int): String = {
-      val p = BigInt(10).pow(k)
-      s"CAST(CAST(CAST($hi AS DECIMAL(19, 0)) * $p + coalesce($lo, 7) % $p " +
-        s"AS DECIMAL($digits, 0)) * " +
-        s"${BigDecimal(1).bigDecimal.movePointLeft(scale).toPlainString} " +
-        s"AS DECIMAL($precision, $scale))"
-    }
     // Within nine digits: seven digits times 100 at most.
     val d9s4Unscaled =
       "CASE WHEN i IS NOT NULL THEN coalesce(l, l2) % 10000000 * (100 - rid % 2 * 50) END"
@@ -672,18 +733,7 @@ private object VarkaCoverageDifferentialSuite {
        |       ${ntz("d", "t")} AS ntz,
        |       ${ntz("d2", "t2")} AS ntz2,
        |       $floating,
-       |       ${decimal("l", 9)} AS d9,
-       |       ${decimal("l2", 9)} AS d9b,
-       |       ${decimal("l", 18)} AS d18,
-       |       ${decimal("l2", 18)} AS d18b,
-       |       ${decimal(d9s4Unscaled, 9, 4)} AS d9s4,
-       |       ${decimal("l2", 16, 9)} AS d16s9,
-       |       ${decimal("l2", 8)} AS d8,
-       |       CAST(CAST(CAST(l AS DECIMAL(20, 0)) + l DIV 13 AS DECIMAL(19, 0)) * 0.01
-       |         AS DECIMAL(19, 2)) AS d19,
-       |       ${pair("l", "l2", 16, 35, 38, 2)} AS d38,
-       |       ${pair("l2", "l", 16, 35, 38, 2)} AS d38b,
-       |       ${pair("l", "l2", 8, 27, 38, 10)} AS d3810
+       |       ${decimalColumns(d9s4Unscaled, wideDecimals).mkString(",\n       ")}
        |FROM VALUES ${withIds.mkString(",\n  ")}
        |AS v(rid, d, d2, i, m, y, mm, l, l2, t, t2, dt, dt2, y1, y2, s1, s2)$where""".stripMargin
   }

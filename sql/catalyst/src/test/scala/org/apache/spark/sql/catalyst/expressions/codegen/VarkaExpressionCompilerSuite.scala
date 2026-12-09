@@ -33,7 +33,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.isStage
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{AddDays, AddMonths => IRAddMonths, And => IRAnd, BoolCompare, BoolOutput, CanonicalFloat, ColumnRef, Compare, CompareOp, ConstDivide, DateDiff => IRDateDiff, DayOfMonth => IRDayOfMonth, DayOfWeek => IRDayOfWeek, DayOfWeekIso, DayOfYear => IRDayOfYear, Greatest => IRGreatest, GuardedRange, IfElse, IntArith, IntNeg, IntOp, IsNotNull => IRIsNotNull, LaneType, LastDay => IRLastDay, Least => IRLeast, LiteralSlot, MakeDate => IRMakeDate, Month => IRMonth, NarrowLane, NextDay => IRNextDay, Not => IRNot, NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow, Quarter => IRQuarter, RoundMode, RoundToIntegral, SubDays, ThursdayOf, TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, TruncLevel, WeekDay => IRWeekDay, WeekOfYear => IRWeekOfYear, WidenLane, Year => IRYear}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.{AddDays, AddMonths => IRAddMonths, And => IRAnd, BoolCompare, BoolOutput, CanonicalFloat, ColumnRef, Compare, CompareOp, ConstDivide, DateDiff => IRDateDiff, DayOfMonth => IRDayOfMonth, DayOfWeek => IRDayOfWeek, DayOfWeekIso, DayOfYear => IRDayOfYear, Greatest => IRGreatest, GuardedRange, IfElse, IntArith, IntNeg, IntOp, IsNotNull => IRIsNotNull, LaneType, LastDay => IRLastDay, Least => IRLeast, LiteralSlot, MakeDate => IRMakeDate, Month => IRMonth, NarrowLane, NextDay => IRNextDay, Not => IRNot, NullSafeEqual => IRNullSafeEqual, Or => IROr, Overflow, Quarter => IRQuarter, RoundMode, RoundToIntegral, RoundToScale, ScaleMode, ScaleOut, SubDays, ThursdayOf, TruncDate => IRTruncDate, TruncDateDynamic => IRTruncDateDynamic, TruncLevel, WeekDay => IRWeekDay, WeekOfYear => IRWeekOfYear, WidenLane, Year => IRYear}
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke
 import org.apache.spark.sql.catalyst.optimizer.{ConstantFolding, NormalizeNaNAndZero, ReplaceExpressions, UnwrapCastInBinaryComparison}
 import org.apache.spark.sql.catalyst.plans.logical.{LocalRelation, OneRowRelation, Project}
@@ -110,16 +110,16 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("literal slots are assigned per distinct value, so equal subtrees compile equal") {
     val a = DateAdd(d, Literal(1))
-    val b = DateDiff(DateAdd(d, Literal(1)), d2)
+    val b = DateSub(DateAdd(d, Literal(1)), Literal(2))
     val compiled = VarkaExpressionCompiler.compile(Seq(out(a), out(b)), childOutput).get
     val sharedNode = new AddDays(new ColumnRef(0), new LiteralSlot(0))
     assert(compiled.outputs.asScala.toSeq === Seq(
-      sharedNode, new IRDateDiff(sharedNode, new ColumnRef(1))))
+      sharedNode, new SubDays(sharedNode, new LiteralSlot(1))))
     assert(compiled.outputs.asScala.head ===
-        compiled.outputs.get(1).asInstanceOf[IRDateDiff].end(),
+        compiled.outputs.get(1).asInstanceOf[SubDays].days(),
       "the two occurrences of date_add(d, 1) must compile to equal records or CSE cannot fire")
-    assert(compiled.outputTypes.asScala.toSeq === Seq(DateType, IntegerType))
-    assert(compiled.literals.asScala.toSeq === Seq(1))
+    assert(compiled.outputTypes.asScala.toSeq === Seq(DateType, DateType))
+    assert(compiled.literals.asScala.toSeq === Seq(1, 2))
   }
 
   test("input ordinals map densely in first-occurrence order") {
@@ -128,7 +128,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val compiled = VarkaExpressionCompiler.compile(Seq(out(expr)), childOutput).get
     assert(compiled.inputOrdinals.asScala.toSeq === Seq(1, 0))
     assert(compiled.outputs.asScala.toSeq === Seq(new IRDateDiff(
-      new ColumnRef(0), new AddDays(new ColumnRef(1), new LiteralSlot(0)))))
+      inBound(0), new AddDays(inBound(1), new LiteralSlot(0)))))
   }
 
   test("CASE WHEN right-folds into nested IfElse; no ELSE is the null leaf") {
@@ -1000,10 +1000,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(minus.longLiterals.asScala.toSeq === Seq(86400000000L))
     assert(minus.outputTypes.asScala.toSeq === Seq(DayTimeIntervalType(DayTimeIntervalType.DAY)))
     assert(minus.lane(VarkaEmitOptions.DEFAULTS) === LaneType.LONG)
-    // datediff is a different expression with an int result, and compiles as it always did.
+    // datediff is a different expression with an int result, which rests on the column bound.
     val diff = VarkaExpressionCompiler.compile(Seq(out(DateDiff(d, d2))), childOutput).get
-    assert(diff.outputs.asScala.toSeq === Seq(new IRDateDiff(new ColumnRef(0),
-      new ColumnRef(1))))
+    assert(diff.outputs.asScala.toSeq === Seq(new IRDateDiff(inBound(0), inBound(1))))
     assert(diff.outputTypes.asScala.toSeq === Seq(IntegerType))
     assert(diff.lane(VarkaEmitOptions.DEFAULTS) === LaneType.INT)
   }
@@ -1064,16 +1063,27 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   test("a decimal output above precision 18 is the lane pair's, and a form it lacks declines " +
       "naming its row at plan time") {
     // A wide output is the value's two words (VarkaDecimalCompiler.output, VARKA-359), a sum
-    // within 38 digits among them (VARKA-360); a sum Spark caps at 38 digits is rows 360 and
-    // 363's, so the projection never reaches the allocator's assertion.
+    // within 38 digits among them (VARKA-360), and one Spark caps at 38 digits with its scale
+    // kept behind its check (360c1); one whose scale the cap cuts is row 363's, so the
+    // projection never reaches the allocator's assertion.
     val wide = AttributeReference("wide", DecimalType(19, 2))()
-    val stored = VarkaExpressionCompiler.compile(
-      Seq(out(Add(wide, wide))), childOutput :+ wide).toScala
-    assert(stored.exists(_.outputs.asScala.forall(
-      _.isInstanceOf[VarkaVectorIR.InterleaveDecimal])), stored)
     val capped = AttributeReference("capped", DecimalType(38, 2))()
-    val reason = declineReason(Add(capped, capped), childOutput :+ capped)
-    assert(reason.contains("360"), reason)
+    for ((sum, column) <- Seq((Add(wide, wide), wide), (Add(capped, capped), capped))) {
+      val stored = VarkaExpressionCompiler.compile(Seq(out(sum)), childOutput :+ column).toScala
+      assert(stored.exists(_.outputs.asScala.forall(
+        _.isInstanceOf[VarkaVectorIR.InterleaveDecimal])), stored)
+    }
+    // Part 363a3: a one-scale sum cut by one digit is the lane pair's too, a value now; a cut
+    // of two scales is the form this row still lacks and declines naming row 363.
+    val cut = AttributeReference("cut", DecimalType(38, 10))()
+    val deep = VarkaEmitOptions.DEFAULTS.withMaxChainDepth(64)
+    val cutStored = VarkaExpressionCompiler.compile(Seq(out(Add(cut, cut))),
+      childOutput :+ cut, deep).toScala
+    assert(cutStored.exists(_.outputs.asScala.forall(
+      _.isInstanceOf[VarkaVectorIR.InterleaveDecimal])), cutStored)
+    val fine = AttributeReference("fine", DecimalType(38, 7))()
+    val reason = declineReason(Add(cut, fine), childOutput ++ Seq(cut, fine))
+    assert(reason.contains("row 363"), reason)
   }
 
   test("a decimal output fuses beside a long-lane output, and beside an int one apart") {
@@ -1277,12 +1287,29 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(reason.contains("bigint at a negative scale"), reason)
       assert(reason.contains("344a3"), reason)
     }
-    for (e <- Seq(Round(dbl, Literal(-1), false), BRound(dbl, Literal(0), true))) {
-      assert(declineReason(e, output).contains("over a floating value (row 346)"))
-    }
+    // A double at a scale outside [0, 22] and a float at any scale decline by name (VARKA-346).
+    assert(declineReason(Round(dbl, Literal(-1), false), output).contains("a negative scale"))
+    assert(declineReason(BRound(dbl, Literal(23), true), output).contains("above 22"))
+    assert(declineReason(Truncate(dbl, Literal(null, IntegerType), false), output)
+      .contains("a null scale"))
+    val flt = AttributeReference("flt", FloatType)()
+    assert(declineReason(Round(flt, Literal(1), false), output :+ flt)
+      .contains("over a float"))
     assert(declineReason(Round(i, Literal(-101), false), output).contains("below -100"))
     assert(declineReason(Round(i, Literal(null, IntegerType), false), output)
       .contains("a null scale"))
+  }
+
+  test("round, bround and truncate over a double are one rounding-to-scale node") {
+    val dbl = AttributeReference("dbl", DoubleType)()
+    val col = new ColumnRef(0, LaneType.DOUBLE)
+    for ((e, mode, scale) <- Seq((Round(dbl, Literal(2), true), ScaleMode.HALF_UP, 2),
+        (BRound(dbl, Literal(0), false), ScaleMode.HALF_EVEN, 0),
+        (Truncate(dbl, Literal(22), true), ScaleMode.DOWN, 22))) {
+      val compiled = VarkaExpressionCompiler.compile(Seq(out(e)), Seq(dbl)).get
+      assert(compiled.outputs.asScala.toSeq ===
+        Seq(new RoundToScale(mode, scale, col, ScaleOut.DOUBLE)), e)
+    }
   }
 
   test("rint over a double column is one rounding node, in a kernel of its own") {
@@ -2669,13 +2696,18 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(partialOf(65, VarkaEmitOptions.DEFAULTS).specs.asScala.head ===
       VarkaOutputSpec.RESIDUAL)
     // The input-column budget is mirrored too: 33 shallow datediff entries over 66 distinct
-    // columns are only 33 ops at height 1, but 66 kernel inputs - the 33rd entry (the one
-    // that pushes past 64 columns) demotes instead of blowing up at emission.
+    // columns. A bounded datediff carries its two column-bound guards (VARKA-379), so each
+    // entry is three fused nodes where it was one; with the byte budget off, the 64-op cap
+    // would bind first and demote 12 entries. This block states the input-column cap, so it
+    // pins the default byte budget, under which 32 entries use 64 columns and the 33rd (the
+    // one that pushes past 64) demotes instead of blowing up at emission.
+    val inputBudget =
+      oneKernel.withMethodByteBudget(VarkaEmitOptions.DEFAULTS.methodByteBudget())
     val wide = (0 until 66).map(k => AttributeReference(s"w$k", DateType)())
     val wideEntries = (0 until 33).map { k =>
       out(DateDiff(wide(2 * k), wide(2 * k + 1)))
     }
-    val widePartial = VarkaExpressionCompiler.compilePartial(wideEntries, wide, oneKernel).get
+    val widePartial = VarkaExpressionCompiler.compilePartial(wideEntries, wide, inputBudget).get
     assert(widePartial.specs.asScala.count(_ == VarkaOutputSpec.RESIDUAL) === 1)
     assert(widePartial.specs.asScala.last === VarkaOutputSpec.RESIDUAL)
     assert(widePartial.declines.asScala(32).reason === "exceeds the emitter's fused budget")
@@ -2953,9 +2985,11 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("a declining conjunct rolls the shared tables back") {
     // The first conjunct registers d2 and the literal 9 before its int operand declines it;
-    // the second fuses. The kernel must read only what the fused conjunct references.
+    // the second fuses. The kernel must read only what the fused conjunct references. The
+    // int operand is a date_add's start date, which a value position declines; a comparison
+    // against the int column itself would fuse, since dates and ints share the int lane.
     val condition = org.apache.spark.sql.catalyst.expressions.And(
-      LessThan(DateDiff(DateAdd(d2, Literal(9)), i), Literal(3)),
+      LessThan(DateAdd(d2, Literal(9)), DateAdd(i, Literal(0))),
       GreaterThan(d, Literal(11, DateType)))
     val predicate = VarkaExpressionCompiler.compilePredicate(condition, childOutput,
       VarkaEmitOptions.DEFAULTS, VarkaAdmission.NO_HOST_REFUSAL).get
@@ -3126,6 +3160,11 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       Seq(out(Add(wrapped, Literal(1), EvalMode.ANSI))), childOutput).get.outputs.asScala.head
       .asInstanceOf[IntArith].mode() === Overflow.FAIL,
       "a datediff over a wrapping shift is unbounded, so the check has to stay")
+    val inner = VarkaExpressionCompiler.compile(
+      Seq(out(Add(wrapped, Literal(1), EvalMode.ANSI))), childOutput).get.outputs.asScala
+      .head.asInstanceOf[IntArith].left().asInstanceOf[IntArith]
+    assert(inner.op() === IntOp.SUB && inner.mode() === Overflow.FAIL,
+      "a datediff no bound covers is a checked subtraction")
     // The ordinary shapes still lose their check: two date columns, and a bounded shift.
     for (shape <- Seq(DateDiff(d, d2), DateDiff(DateAdd(d, Literal(30)), d2))) {
       assert(VarkaExpressionCompiler.compile(
@@ -3749,6 +3788,24 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(old.head != VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON)
   }
 
+  test("a truncated NTZ-to-TIME cast declines on a two-lane host, the untruncated forms fuse") {
+    // Below the microsecond the cast adds a second long constant division, which at two long
+    // lanes lowers to the conversion form and ran slower than the row path (VARKA-709). At and
+    // above the microsecond the truncation adds no division, so those forms fuse at every width.
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), withLong, VarkaEmitOptions.DEFAULTS,
+        admission).asScala.values.map(_.reason).toSeq
+    for (e <- Seq(Cast(ntz, TimeType(3)), Cast(ntz, TimeType(0)))) {
+      assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON), e)
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+    for (e <- Seq(Cast(ntz, TimeType()), Cast(ntz, TimeType(6)))) {
+      assert(reasons(e, twoLane).isEmpty, e)
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+  }
+
   test("a two-lane admission refuses a checked bigint and a decimal boolean in one projection") {
     // The two refusals share the session's one setting but reach the projection compile by two
     // roads: the checked operation through the entry pass's decline sink (VARKA-104), the
@@ -3776,7 +3833,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     // which run as the Java fallback at two 64-bit lanes (VARKA-350.md 10.3).
     val x = AttributeReference("x", DecimalType(16, 9))()
     val columns = withLong :+ x
-    val casts = Seq(Cast(x, LongType), Cast(x, LongType, evalMode = EvalMode.ANSI),
+    val casts = Seq(Cast(x, LongType), Cast(x, IntegerType, evalMode = EvalMode.ANSI),
       Cast(Cast(x, DecimalType(10, 2)), LongType))
     for (e <- casts) {
       def reasons(admission: VarkaAdmission): Seq[String] =

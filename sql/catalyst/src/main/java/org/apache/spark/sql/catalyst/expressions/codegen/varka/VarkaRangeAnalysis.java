@@ -52,11 +52,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LastDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
@@ -343,6 +345,8 @@ public final class VarkaRangeAnalysis {
       // one alike; the popcount's bound below is the int lane's alone.
       // Under a NULL guard the bounds hold on live lanes only: a lane outside them is null and
       // keeps its value, which a consumer's validity hides and a guard's word AND excludes.
+      // At a floating lane the bounds are IEEE bits, which bound no integer.
+      case GuardedRange n when n.laneType().isFloating() -> VarkaValueRange.UNKNOWN;
       case GuardedRange n -> VarkaValueRange.of(n.lo(), n.hi());
       // A conversion with a floating side: the lattice tracks no floating value (VARKA-343).
       case ConvertLane _, ReinterpretLane _ -> VarkaValueRange.UNKNOWN;
@@ -404,6 +408,7 @@ public final class VarkaRangeAnalysis {
       // A floating value has no integer range.
       case MathUnary n -> VarkaValueRange.UNKNOWN;
       case Fma n -> VarkaValueRange.UNKNOWN;
+      case FloatRemainder n -> VarkaValueRange.UNKNOWN;
       case MathBinary n -> VarkaValueRange.UNKNOWN;
       case MathFinish n -> VarkaValueRange.UNKNOWN;
       case RoundToIntegral n -> VarkaValueRange.UNKNOWN;
@@ -415,6 +420,8 @@ public final class VarkaRangeAnalysis {
       // Not tracked: a product word spans its whole long lane, and a word constant is a
       // lowering's mask or count, which no compiled range reads.
       case VarkaVectorIR.WideMul n -> VarkaValueRange.UNKNOWN;
+      case VarkaVectorIR.ScaleDown n -> VarkaValueRange.UNKNOWN;
+      case VarkaVectorIR.PairMul n -> VarkaValueRange.UNKNOWN;
       case VarkaVectorIR.WordConst n -> VarkaValueRange.UNKNOWN;
       // A condition as a value is 0 or 1 where it is known; an unknown row is null, whose value
       // no consumer reads.
@@ -460,7 +467,8 @@ public final class VarkaRangeAnalysis {
    * once after it - and its status declines the batch, so the bound costs no pass of its own over
    * the column and no read of its validity.
    *
-   * <p>Two uses are left bare. An {@link IsNotNull}'s column, whose validity is all it reads and
+   * <p>Two uses are left bare. A null test's ({@link IsNotNull} or {@link IsNull}) column, whose
+   * validity is all it reads and
    * which must stay a column ({@code Analysis}); over a condition it is guarded as any condition
    * is, since whether a conjunction or a disjunction is known depends on its operands' values.
    * And a column in a restricted operand position ({@link VarkaOperandPosition}), none of which
@@ -498,6 +506,10 @@ public final class VarkaRangeAnalysis {
         rebuilt = c;
       }
     } else if (node instanceof IsNotNull n && !(n.child() instanceof Cond)) {
+      rebuilt = node;
+    } else if (node instanceof IsNull n && !(n.child() instanceof Cond)) {
+      // Its column's validity word is all it reads too; over a condition it is guarded as any
+      // condition is.
       rebuilt = node;
     } else {
       VarkaVectorIR[] children = VarkaVectorIR.childrenOf(node);

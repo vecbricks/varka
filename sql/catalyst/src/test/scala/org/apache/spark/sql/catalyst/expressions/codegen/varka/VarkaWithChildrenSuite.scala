@@ -47,9 +47,10 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
       val nullingLong = drawNullingLongShape(shapeRandom(NULLING_FUZZ_SEED, k))
       val decimal = drawDecimalShape(shapeRandom(DECIMAL_FUZZ_SEED, k))
       val wide = drawWideProductShape(shapeRandom(WIDE_PRODUCT_FUZZ_SEED, k))
+      val scaleDown = drawScaleDownShape(shapeRandom(SCALE_DOWN_FUZZ_SEED, k))
       val drawn = int.roots.asScala ++ long.roots.asScala ++ mixed.roots.asScala ++
         narrow.roots.asScala ++ nulling.roots.asScala ++ nullingLong.roots.asScala ++
-        decimal.roots.asScala ++ wide.roots.asScala
+        decimal.roots.asScala ++ wide.roots.asScala ++ scaleDown.roots.asScala
       for (root <- drawn; node <- nodes(root)) {
         val rebuilt = VarkaVectorIR.withChildren(node, VarkaVectorIR.childrenOf(node): _*)
         assert(rebuilt == node, s"${VarkaVectorIR.canonical(node)} rebuilt as " +
@@ -76,13 +77,17 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
     // The hash step and a canonical value's bits (VARKA-337) have no production yet
     // (`VARKA-337.md` 10), and are rebuilt directly below. Nor the reinterpretation (VARKA-345),
     // which the fdlibm ports build.
+    // The unknownness node (VARKA-726) is in no grammar for the same reason as the null-safe
+    // equality: a production moves every seeded shape after it, the cost corpus and
+    // `emitted_bytes.json`. It is rebuilt directly below.
     val undrawn = permitted -- seen - "NullSafeEqual" - "BoolColumn" - "CondConst" -
       "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" - "BoolOutput" - "DecimalColumn" -
-      "DecimalWord" - "MathUnary" - "MathBinary" - "MathFinish" - "Fma" - "RoundToIntegral" -
-      "RoundToScale" -
+      "DecimalWord" - "MathUnary" - "MathBinary" - "MathFinish" - "Fma" -
+      "FloatRemainder" - "RoundToIntegral" - "RoundToScale" -
       "CanonicalFloat" - "ConvertLane" -
       "HashStep" - "CanonicalBits" - "ReinterpretLane" - "InterleaveDecimal" -
-      "CrossLane" // the crossing is drawn from 343a5
+      "CrossLane" - // the crossing is drawn from 343a5
+      "IsNull"
     assert(undrawn.isEmpty, s"the grammars never drew: ${undrawn.toSeq.sorted.mkString(", ")}")
   }
 
@@ -126,7 +131,8 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
     val c = new BoolColumn(2)
     val nodes = Seq[VarkaVectorIR](a, new CondConst(Truth.NULL),
       new BoolCompare(CompareOp.LE, a, b), new CondIf(a, b, c), new BoolNullSafeEq(a, b),
-      new CondValue(new CondIf(a, b, c), LaneType.INT), new BoolOutput(new CondIf(a, b, c)))
+      new CondValue(new CondIf(a, b, c), LaneType.INT), new BoolOutput(new CondIf(a, b, c)),
+      new IsNull(new CondIf(a, b, c)))
     for (node <- nodes) {
       assert(VarkaVectorIR.withChildren(node, VarkaVectorIR.childrenOf(node): _*) == node)
     }

@@ -111,6 +111,7 @@ the pre-commit hook also checks. Groups below are in file order.
 * [The one comparison that is not null-intolerant is total, and needs three things a comparison does not](sql/varka/skills/emitter-and-ir.md#the-one-comparison-that-is-not-null-intolerant-is-total-and-needs-three-things-a-comparison-does-not)
 * [A BOOLEAN column is a condition leaf that reads two bitmaps, and "is it a column?" has four answers](sql/varka/skills/emitter-and-ir.md#a-boolean-column-is-a-condition-leaf-that-reads-two-bitmaps-and-is-it-a-column-has-four-answers)
 * [A filter split whose kernel holds only the inferred IS NOT NULL tests loses to Spark](sql/varka/skills/emitter-and-ir.md#a-filter-split-whose-kernel-holds-only-the-inferred-is-not-null-tests-loses-to-spark)
+* [A row node over a columnar child that is not a transition](sql/varka/skills/emitter-and-ir.md#a-row-node-over-a-columnar-child-that-is-not-a-transition)
 
 #### [Testing and debugging](sql/varka/skills/testing-and-debugging.md)
 * [Buffer-Reuse Aliasing (UnsafeProjection)](sql/varka/skills/testing-and-debugging.md#buffer-reuse-aliasing-unsafeprojection)
@@ -180,6 +181,7 @@ the pre-commit hook also checks. Groups below are in file order.
 * [A forked JVM keeps printing after its last marker line](sql/varka/skills/the-jit.md#a-forked-jvm-keeps-printing-after-its-last-marker-line)
 * [Watching what C2 compiled, at runtime, with no flags](sql/varka/skills/the-jit.md#watching-what-c2-compiled-at-runtime-with-no-flags)
 * [A bimodal kernel is usually the register allocator, and here is how to prove it](sql/varka/skills/the-jit.md#a-bimodal-kernel-is-usually-the-register-allocator-and-here-is-how-to-prove-it)
+* [A kernel can run twice as slowly at some stack depths on AVX2, with the same code](sql/varka/skills/the-jit.md#a-kernel-can-run-twice-as-slowly-at-some-stack-depths-on-avx2-with-the-same-code)
 * [Two things share the name `uncommon_trap`, and only one of them happened](sql/varka/skills/the-jit.md#two-things-share-the-name-uncommon_trap-and-only-one-of-them-happened)
 * [Calling into an uncompilable method costs something even when it does nothing](sql/varka/skills/the-jit.md#calling-into-an-uncompilable-method-costs-something-even-when-it-does-nothing)
 * [A hand-written comparison kernel needs every fast path the real one has](sql/varka/skills/the-jit.md#a-hand-written-comparison-kernel-needs-every-fast-path-the-real-one-has)

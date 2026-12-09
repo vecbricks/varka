@@ -30,6 +30,7 @@ import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.RecordComponent;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -76,8 +77,10 @@ public final class VarkaReproductionSuite {
     var c = new ColumnRef(0);
     var l = new LiteralSlot(0);
     Cond cond = new And(
-        new Or(new Compare(CompareOp.LT, c, l), new Not(new Compare(CompareOp.EQ, c, l))),
-        new And(new Compare(CompareOp.GE, c, l), new IsNotNull(c)));
+        new And(
+            new Or(new Compare(CompareOp.LT, c, l), new Not(new Compare(CompareOp.EQ, c, l))),
+            new And(new Compare(CompareOp.GE, c, l), new IsNotNull(c))),
+        new IsNull(new Compare(CompareOp.LE, c, l)));
     VarkaVectorIR chrono = new Greatest(
         new Least(new Greatest(new Year(c), new Month(c)),
             new Greatest(new DayOfMonth(c), new Least(new Quarter(c),
@@ -128,6 +131,14 @@ public final class VarkaReproductionSuite {
         // A wide product's high word by a right operand masked to one limb (VARKA-360).
         new VarkaVectorIR.WideMul(x, new BitOp(BitOpKind.AND, new LiteralSlot(0, LaneType.LONG),
             new VarkaVectorIR.WordConst(0xFFFFFFFFL)), VarkaVectorIR.Word.HIGH, true),
+        // A scale-down's word over two long columns, its k and rung carried in the rendering
+        // (VARKA-363).
+        new ScaleDown(List.of(x, new ColumnRef(2, LaneType.LONG)), 6,
+            BigInteger.TEN.pow(19), ScaleRound.HALF_UP, 0),
+        // A pair product's high word over a pair and a long (VARKA-362a).
+        new VarkaVectorIR.PairMul(new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.LOW, 38),
+            new VarkaVectorIR.DecimalWord(2, VarkaVectorIR.Word.HIGH, 38), x,
+            new BitOp(BitOpKind.SHR, x, new VarkaVectorIR.WordConst(63)), 2, 1, true),
         // An int column converted to the float lane, at the int lane's count.
         new ConvertLane(new ColumnRef(0), LaneType.FLOAT),
         // A double column's bits at the long lane, an fdlibm port's word access (VARKA-345).
@@ -138,6 +149,9 @@ public final class VarkaReproductionSuite {
         // The single-rounding multiply-add over double columns and a literal (VARKA-342).
         new VarkaVectorIR.Fma(new ColumnRef(0, LaneType.DOUBLE), new ColumnRef(1, LaneType.DOUBLE),
             new LiteralSlot(0, LaneType.DOUBLE)),
+        // Java's floating remainder over two double columns (VARKA-346).
+        new VarkaVectorIR.FloatRemainder(new ColumnRef(0, LaneType.DOUBLE),
+            new ColumnRef(1, LaneType.DOUBLE)),
         // A two-operand per-lane math call over two double columns (VARKA-358).
         new VarkaVectorIR.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
             new ColumnRef(2, LaneType.DOUBLE)),
@@ -153,6 +167,9 @@ public final class VarkaReproductionSuite {
         // A double's rounding to a scale, the shortest decimal's (VARKA-346).
         new VarkaVectorIR.RoundToScale(VarkaVectorIR.ScaleMode.HALF_EVEN, 2,
             new ColumnRef(0, LaneType.DOUBLE), VarkaVectorIR.ScaleOut.DOUBLE),
+        // The cast's unscaled value, whose rendering carries the target's precision (VARKA-346).
+        new VarkaVectorIR.RoundToScale(VarkaVectorIR.ScaleMode.HALF_UP, 2,
+            new ColumnRef(0, LaneType.DOUBLE), VarkaVectorIR.ScaleOut.UNSCALED, 10),
         // The canonicalisation over a float sum (VARKA-337).
         VarkaVectorIR.CanonicalFloat.of(new IntArith(IntOp.ADD, Overflow.WRAP,
             new ColumnRef(0, LaneType.FLOAT), new LiteralSlot(0, LaneType.FLOAT))),
@@ -495,9 +512,15 @@ public final class VarkaReproductionSuite {
     // Two spaces read as one token boundary, and the re-rendering catches the difference.
     assertThrows(IllegalArgumentException.class,
         () -> VarkaCanonicalIr.parse("(addDays  col:0 lit:0)"));
-    // A decimal leaf names its lane and precision, on the long lane and from 1 to 18.
+    // The int arm's leaf renders its lane, which the default lane's tag would elide.
+    var intArm = new VarkaVectorIR.DecimalColumn(0, VarkaVectorIR.LaneType.INT, 9);
+    assertEquals("dec:0:int:p9", VarkaVectorIR.canonicalOneLine(intArm));
+    assertEquals(intArm, VarkaCanonicalIr.parse("dec:0:int:p9"));
+    // A decimal leaf names its lane and precision: from 1 to 18 on the long lane, to 9 on the
+    // int lane (VARKA-347 2.3), and on no other lane.
     assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:long"));
-    assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:int:p9"));
+    assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:int:p10"));
+    assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:short:p4"));
     assertThrows(IllegalArgumentException.class,
         () -> VarkaCanonicalIr.parse("dec:0:long:p19"));
     assertThrows(IllegalArgumentException.class, () -> VarkaCanonicalIr.parse("dec:0:long:9"));

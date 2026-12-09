@@ -19,20 +19,21 @@ package org.apache.spark.sql.execution
 
 import org.apache.spark.sql.Row
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
-import org.apache.spark.sql.types.{DataType, DecimalType, StructField, StructType}
+import org.apache.spark.sql.execution.VarkaMaybeThrows.{Answered, Raised}
+import org.apache.spark.sql.internal.SQLConf
+import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DecimalType, IntegerType,
+  LongType, ShortType, StructField, StructType}
 
 /**
- * The 64-bit decimal casts (VARKA-350) to BIGINT, BOOLEAN and between decimals over an
- * Arrow-cached table, Varka against vanilla Spark in LEGACY, ANSI and TRY: the rows both answer,
- * or the error both raise; the narrow integral targets decline, and are only checked to run on
- * the row engine here. The columns hold the named cases of `VARKA-350.md` 3 item 2 for every
- * target: the values a range check through a double gets wrong for INT
- * (`0.999999999999999999` as `DECIMAL(18, 18)`, `2147483647.99999999` as `DECIMAL(18, 8)` and the
- * three first differences of item 0.14, in `f`, `k` and `m`), each target's bounds and one past
- * them, `-0.5`, `-1.5` and `1.5`, Trino's `184467440737095517` at `(18, 0)` into `(18, 2)`, and
- * `9.99` and `9.95` into `(2, 1)` (the rounding carry that overflows) - with a null beside them.
- * Here they feed the BIGINT, BOOLEAN and decimal casts; holding the narrow targets to them is
- * 350a1n's. The division guard's boundaries are the coverage rows' domains.
+ * The 64-bit decimal casts (VARKA-350) over an Arrow-cached table, Varka against vanilla
+ * Spark in LEGACY, ANSI and TRY: the rows both answer, or the error both raise. Each column
+ * holds the named cases of `VARKA-350.md` 3 item 2 for its type - the values a range
+ * check through a double gets wrong for INT (`0.999999999999999999` as `DECIMAL(18, 18)`,
+ * `2147483647.99999999` as `DECIMAL(18, 8)` and the three first differences of item
+ * 0.14, in `f`, `k` and `m`), each target's bounds and one past them, `-0.5`, `-1.5` and
+ * `1.5`, Trino's `184467440737095517` at `(18, 0)` into `(18, 2)`, and `9.99` and `9.95`
+ * into `(2, 1)` (the rounding carry that overflows), and the magnitudes either side of
+ * `2^(52 + k)`, where the division's guard first fires - with a null beside them.
  *
  * A cast into a decimal is read back through a cast to `BIGINT` at scale 0 and through
  * comparisons at its scale, and as a projection's own output through the decimal store (348b).
@@ -63,7 +64,8 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
     Column("c", DecimalType(9, 2), decimals(2, "9999999.99", "-9999999.99", "1.50", "-1.50",
       "0.50", "-0.50", "0", "32767.99", "-32768.99", "32768", "127.99", "-129", "9.99", "9.95",
       "9.94", "-9.95")),
-    // 2^52 and 2^53 and their neighbours, read at scale 0, where no division runs.
+    // 2^52 and 2^53 and their neighbours, read at scale 0, where no division runs; the
+    // division guard's boundaries are the guard view's.
     Column("d", DecimalType(18, 0), decimals(0, "999999999999999999",
       "-999999999999999999", "184467440737095517", "2147483647", "-2147483648", "2147483648",
       "-2147483649", "4503599627370496", "4503599627370495", "9007199254740991",
@@ -76,10 +78,32 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
       "-32768.999999999999", "-32769")),
     Column("m", DecimalType(17, 14), decimals(14, "-128.99999999999999",
       "127.99999999999999", "-129", "128")),
+    // A mixed-scale sum of these, DECIMAL(18, 15), is BigDecimal-backed in vanilla Spark, which
+    // truncates it exactly since SPARK-60843 (#1708).
+    Column("x", DecimalType(17, 15), decimals(15, "99.999999999999999", "-99.999999999999999",
+      "0.5")),
+    Column("z", DecimalType(2, 0), decimals(0, "28", "-29", "0")),
     Column("g", DecimalType(10, 0), decimals(0, "2147483647", "-2147483648", "2147483648",
       "-2147483649", "32767", "-32768", "32768", "127", "-128", "128", "-129")),
     Column("h", DecimalType(3, 2), decimals(2, "9.99", "-9.99", "9.95", "9.94", "0.05",
-      "-0.05", "1")))
+      "-0.05", "1")),
+    // The floating targets' precisions: 7 and 15 are the widest each divides at, 16 is past both,
+    // and 64.00001907348633 is where the double quotient narrowed to FLOAT is wrong.
+    Column("n7", DecimalType(7, 4), decimals(4, "999.9999", "-999.9999", "0.0001", "-0.0001",
+      "0", "838.8608", "167.7215")),
+    Column("n15", DecimalType(15, 14), decimals(14, "9.99999999999999", "-9.99999999999999",
+      "0.00000000000001", "1.00000000000001", "4.50359962737049")),
+    Column("n16", DecimalType(16, 14), decimals(14, "64.00001907348633")),
+    Column("l", LongType, Seq(9999999999999999L, -9999999999999999L, 10000000000000000L,
+      -10000000000000000L, Long.MaxValue, Long.MinValue, 0L, 99L, -100L, 999L, 1000L, -999L,
+      -1000L, 999999999999999999L, 1000000000000000000L, 1L, null)),
+    Column("i", IntegerType, Seq(Int.MaxValue, Int.MinValue, 9999999, 10000000, -10000000, 0,
+      null)),
+    Column("s", ShortType, Seq(Short.MaxValue, Short.MinValue, 99.toShort, 100.toShort,
+      (-100).toShort, null)),
+    Column("y", ByteType, Seq(Byte.MaxValue, Byte.MinValue, 9.toByte, 10.toByte, (-10).toByte,
+      99.toByte, 100.toByte, (-99).toByte, (-100).toByte, null)),
+    Column("bo", BooleanType, Seq(true, false, null)))
 
   private val decimalColumns = columns.filter(_.dataType.isInstanceOf[DecimalType]).map(_.name)
 
@@ -94,20 +118,63 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
     }
   }
 
+  private val guardView = "varka_decimal_cast_guards"
+
+  /**
+   * The division's guard of `2^(52 + k)` over the magnitude, at four of its twelve `(p, k)`:
+   * `n`, a `DECIMAL(18, 2)` inside it, `2^54 - 51` in magnitude the largest the rounding's
+   * `|u| + 50` admits, and `n2` past it, `2^54`, which declines the batch to the row engine; and
+   * at `(16, 1)`, `(17, 3)` and `(18, 7)` a column at `2^(52 + k) - 1`, the last magnitude the
+   * truncation's guard admits (`g161`, `g173`, `g187`), and one at `2^(52 + k)`, the first it
+   * declines (`x161`, `x173`, `x187`).
+   */
+  private val guardScales = Seq((16, 1), (17, 3), (18, 7))
+
+  private def cacheGuardView(): Unit = {
+    def unscaled(u: BigInt, scale: Int): java.math.BigDecimal =
+      new java.math.BigDecimal(u.bigInteger, scale)
+    val edges = guardScales.flatMap { case (p, k) =>
+      val inside = BigInt(2).pow(52 + k) - 1
+      Seq(StructField(s"g$p$k", DecimalType(p, k)) -> Seq(unscaled(inside, k),
+        unscaled(-inside, k), unscaled(12345, k)),
+        StructField(s"x$p$k", DecimalType(p, k)) -> Seq(unscaled(inside + 1, k),
+          unscaled(-inside - 1, k)))
+    }
+    val schema = StructType(Seq(StructField("n", DecimalType(18, 2)),
+      StructField("n2", DecimalType(18, 2))) ++ edges.map(_._1))
+    val n = Seq("180143985094819.33", "-180143985094819.33", "12345.45", "-12345.50", "0.49",
+      "-0.50").map(v => dec(v)) :+ null
+    val n2 = Seq("180143985094819.84", "-180143985094819.84").map(v => dec(v))
+    val data = n.indices.map(r =>
+      Row.fromSeq(Seq(n(r), n2.lift(r).orNull) ++ edges.map(_._2.lift(r).orNull)))
+    Seq(spark, varkaSpark).foreach { session =>
+      session.createDataFrame(session.sparkContext.parallelize(data, 1), schema)
+        .createOrReplaceTempView(guardView)
+      session.catalog.cacheTable(guardView)
+    }
+  }
+
   override protected def beforeAll(): Unit = {
     super.beforeAll()
     cacheView()
+    cacheGuardView()
   }
 
   override protected def afterAll(): Unit = {
     try {
       Seq(spark, varkaSpark).foreach { session =>
         session.catalog.uncacheTable(view)
+        session.catalog.uncacheTable(guardView)
       }
     } finally {
       super.afterAll()
     }
   }
+
+  // A named emit level, 2: the shared sessions have the unknown one, where a conversion from a
+  // BIGINT, which a decimal's unscaled long is, declines (the kernel plan, row 343). Level 2 is
+  // the AVX2 form every host lowers, so the cast fuses here as on any runner.
+  private val AVX2_LEVEL = "2"
 
   private val modes = Seq("LEGACY" -> "false", "ANSI" -> "true")
 
@@ -131,6 +198,24 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
     }
   }
 
+  /**
+   * Checks `cast AS a` over the view in every mode: both engines alike, and the entry not fused,
+   * the cast declining to the row engine.
+   */
+  private def checkDeclined(cast: String): Unit = {
+    for ((mode, ansi) <- modes) {
+      withAnsi(ansi.toBoolean) {
+        val query = s"SELECT $cast AS a FROM $view"
+        withClue(s"$mode: $query") {
+          checkSparkAnswerMaybeThrows(query)
+          val explained = varkaSpark.sql(query).queryExecution
+            .explainString(org.apache.spark.sql.execution.ExplainMode.fromString("formatted"))
+          assert(!explained.contains("a: fused"), explained)
+        }
+      }
+    }
+  }
+
   /** Checks the filter `WHERE condition` in every mode: both engines alike, and a Varka node. */
   private def checkFilter(condition: String): Unit = {
     for ((mode, ansi) <- modes) {
@@ -144,28 +229,105 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
     }
   }
 
-  test("a decimal cast to BIGINT truncates toward zero in every mode") {
-    for (c <- decimalColumns) {
-      checkProjection(s"CAST($c AS BIGINT)")
+  test("a decimal cast to each integral type truncates toward zero in every mode, the narrow " +
+      "targets checked under ANSI and TRY by the exact rule at every precision") {
+    for (c <- decimalColumns; target <- Seq("BIGINT", "INT", "SMALLINT", "TINYINT")) {
+      checkProjection(s"CAST($c AS $target)")
     }
   }
 
-  test("a decimal cast to TINYINT, SMALLINT or INT runs on the row engine, as row 350's next " +
-      "part's") {
-    // VarkaDecimalCastCompiler.NARROW_REASON, which is package-private to the compiler.
-    val reason = "a cast of a decimal to TINYINT, SMALLINT or INT narrows the decimal slots' " +
-      "long lane, and is row 350's next part (350a1n)"
-    for (target <- Seq("TINYINT", "SMALLINT", "INT"); (mode, ansi) <- modes) {
-      withAnsi(ansi.toBoolean) {
-        // The BIGINT cast beside it fuses, so the plan has a Varka node whose report names why.
-        val query = s"SELECT CAST(c AS $target) AS a, CAST(c AS BIGINT) AS b FROM $view"
-        withClue(s"$mode: $query") {
-          checkSparkAnswerMaybeThrows(query)
-          val explained = varkaSpark.sql(query).queryExecution
-            .explainString(org.apache.spark.sql.execution.ExplainMode.fromString("formatted"))
-          assert(explained.contains(s"a: residual ($reason"), explained)
-          assert(explained.contains("b: fused"), explained)
+  test("a decimal cast to DOUBLE divides two exact doubles to precision 15, and at scale 0 " +
+      "converts the unscaled long, in every mode") {
+    // VARKA-350.md 11.6. d holds 2^53 - 1, 2^53 and 10^18 - 1 at scale 0: the conversion's
+    // rounding cells. n16 is past precision 15 at a scale of 1 or more and declines.
+    withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, AVX2_LEVEL) {
+      for (c <- Seq("c", "d", "n7", "n15")) {
+        checkProjection(s"CAST($c AS DOUBLE)")
+      }
+      checkDeclined("CAST(n16 AS DOUBLE)")
+    }
+  }
+
+  test("a decimal cast to FLOAT divides at precision 7 and converts at scale 0, and declines " +
+      "between, in every mode") {
+    // VARKA-350.md 11.6. 64.00001907348633 at FLOAT is the value on which the double quotient
+    // narrowed is wrong: this test fails if EXACT_FLOAT_PRECISION is raised to 16, and n15's
+    // declining holds it below 15; the table suite's exactFloatingPrecisions holds the constant
+    // itself, whatever the columns.
+    withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, AVX2_LEVEL) {
+      for (c <- Seq("d", "n7")) {
+        checkProjection(s"CAST($c AS FLOAT)")
+      }
+      for (c <- Seq("c", "n15", "n16")) {
+        checkDeclined(s"CAST($c AS FLOAT)")
+      }
+    }
+  }
+
+  test("a computed DECIMAL(18, 15) of 127.999999999999999 narrows to 127 under ANSI and TRY, " +
+      "Varka on and off, as vanilla Spark truncates it exactly since SPARK-60843") {
+    // VARKA-350.md 11.4 step 1. x + z is a sum of two scales, which vanilla Spark builds
+    // BigDecimal-backed; before #1708 that value narrowed through the double, 128.0, and the
+    // cast overflowed. Catches a kernel, or a residual cast over a fused sum, that rounds the
+    // fraction up, and a Varka answer that differs from vanilla's.
+    val sums = "varka_decimal_sums"
+    val schema = StructType(Seq(StructField("x", DecimalType(17, 15)),
+      StructField("z", DecimalType(2, 0))))
+    val data = Seq(Row(dec("99.999999999999999"), dec("28")),
+      Row(dec("-99.999999999999999"), dec("-29")), Row(null, dec("0")))
+    Seq(spark, varkaSpark).foreach { session =>
+      session.createDataFrame(session.sparkContext.parallelize(data, 1), schema)
+        .createOrReplaceTempView(sums)
+      session.catalog.cacheTable(sums)
+    }
+    try {
+      val forms = Seq(
+        ("ANSI", true, s"SELECT CAST(x + z AS TINYINT) AS a FROM $sums"),
+        ("TRY", true, s"SELECT try_cast(x + z AS TINYINT) AS a FROM $sums"),
+        ("TRY", false, s"SELECT try_cast(x + z AS TINYINT) AS a FROM $sums"),
+        ("TRY over a fused sum", true,
+          s"SELECT try_cast(s AS TINYINT) AS a, s FROM (SELECT x + z AS s FROM $sums)"))
+      for ((mode, ansi, query) <- forms) {
+        withAnsi(ansi) {
+          withClue(s"$mode, ANSI $ansi: $query") {
+            checkSparkAnswerMaybeThrows(query) match {
+              case Answered(rows) =>
+                assert(rows.map(_.get(0)).toSet === Set[Any](127.toByte, -128.toByte, null))
+              case r => fail(s"expected 127, -128 and null, both raised $r")
+            }
+            val explained = varkaSpark.sql(query).queryExecution
+              .explainString(org.apache.spark.sql.execution.ExplainMode.fromString("formatted"))
+            if (!mode.startsWith("TRY over")) assert(explained.contains("a: fused"), explained)
+          }
         }
+      }
+    } finally {
+      Seq(spark, varkaSpark).foreach(_.catalog.uncacheTable(sums))
+    }
+  }
+
+  test("0.999999999999999999 as DECIMAL(18, 18) casts to INT as 0, the exact rule, and " +
+      "2147483647.99999999 as DECIMAL(18, 8) to Int.MaxValue, as vanilla Spark reads the cache") {
+    withAnsi(true) {
+      val outcome = checkSparkAnswerMaybeThrows(s"SELECT CAST(a AS INT) AS a FROM $view")
+      assert(outcome.asInstanceOf[Answered].rows.take(2) === Seq(Row(0), Row(0)))
+      val wide = checkSparkAnswerMaybeThrows(
+        s"SELECT try_cast(b AS INT) AS a FROM $view").asInstanceOf[Answered]
+      assert(wide.rows.take(4) === Seq(Row(Int.MaxValue), Row(Int.MinValue), Row(null), Row(null)))
+    }
+  }
+
+  test("an ANSI narrowing past the target's range raises CAST_OVERFLOW from the row engine") {
+    withAnsi(true) {
+      checkSparkAnswerMaybeThrows(s"SELECT CAST(g AS INT) AS a FROM $view") match {
+        case r: Raised => assert(r.condition === "CAST_OVERFLOW", r)
+        case a => fail(s"expected CAST_OVERFLOW, both answered $a")
+      }
+      // The guard is the target's range: Int.MinValue as DECIMAL(10, 0) casts, one past raises.
+      checkSparkAnswerMaybeThrows(s"SELECT CAST(g AS INT) AS a FROM $view WHERE g >= -2147483648" +
+        " AND g <= 2147483647") match {
+        case Answered(rows) => assert(rows.map(_.get(0)).contains(Int.MinValue))
+        case r => fail(s"expected an answer, both raised $r")
       }
     }
   }
@@ -222,6 +384,71 @@ class VarkaDecimalCastQuerySuite extends VarkaMaybeThrows with VarkaTestWatchdog
     checkProjection("CAST(CAST(g AS DECIMAL(5, 0)) AS BIGINT)")
     checkProjection("CAST(CAST(d AS DECIMAL(10, 0)) AS BIGINT)")
     checkFilter("CAST(b AS DECIMAL(12, 8)) > 0")
+  }
+
+  test("an integral value into a decimal is guarded by the target's integral digits and " +
+      "multiplied by 10^s; type coercion's int into DECIMAL(10, 0) needs no guard") {
+    val casts = Seq("l" -> "DECIMAL(18, 2)", "l" -> "DECIMAL(18, 0)", "l" -> "DECIMAL(5, 2)",
+      "l" -> "DECIMAL(3, 0)", "l" -> "DECIMAL(18, 18)", "i" -> "DECIMAL(9, 2)",
+      "i" -> "DECIMAL(10, 0)", "i" -> "DECIMAL(18, 18)")
+    for ((c, to) <- casts) {
+      checkProjection(s"CAST(CAST($c AS $to) AS BIGINT)")
+      checkProjection(s"CAST($c AS $to)")
+    }
+    checkFilter("i < c")
+    checkFilter("CAST(l AS DECIMAL(18, 2)) > 0.5")
+    // Coercion's CAST(i AS DECIMAL(12, 2)) keeps ten integral digits, so it cannot null and a
+    // null test over it reads the column.
+    checkFilter("coalesce(i, c) > 0")
+  }
+
+  test("a SMALLINT or TINYINT value into a decimal is the same cast on a narrow column, " +
+      "widened to the long lane") {
+    val casts = Seq("s" -> "DECIMAL(4, 2)", "s" -> "DECIMAL(5, 0)", "s" -> "DECIMAL(5, 5)",
+      "y" -> "DECIMAL(3, 1)", "y" -> "DECIMAL(3, 0)", "y" -> "DECIMAL(3, 3)")
+    for ((c, to) <- casts) {
+      checkProjection(s"CAST(CAST($c AS $to) AS BIGINT)")
+      checkProjection(s"CAST($c AS $to)")
+    }
+    checkFilter("y = h")
+    // A narrow column's null test is lifted to the long lane.
+    checkFilter("coalesce(y, h) > 0")
+  }
+
+  test("a boolean into a decimal is 1 or 0 at its scale, true overflowing only into " +
+      "DECIMAL(p, p)") {
+    checkProjection("CAST(CAST(bo AS DECIMAL(3, 2)) AS BIGINT)")
+    checkProjection("CAST(bo AS DECIMAL(3, 2))")
+    checkProjection("CAST(bo AS DECIMAL(2, 2))")
+    checkFilter("CAST(bo AS DECIMAL(3, 2)) = 1.00")
+    // Against a column: against a literal, Spark's UnwrapCastInBinaryComparison raises a
+    // NullPointerException while optimizing, on either engine, as true has no DECIMAL(2, 2).
+    checkFilter("CAST(bo AS DECIMAL(2, 2)) < c")
+  }
+
+  test("at (18, 2), (16, 1), (17, 3) and (18, 7) the division's magnitude is guarded below " +
+      "2^(52 + k): a batch inside it runs in the kernel, and one past it answers as Spark does") {
+    for ((mode, ansi) <- modes) {
+      withAnsi(ansi.toBoolean) {
+        val inside = guardScales.map { case (p, k) => s"CAST(g$p$k AS BIGINT)" }
+        for (cast <- Seq("CAST(n AS BIGINT)", "try_cast(n AS INT)",
+            "CAST(CAST(n AS DECIMAL(18, 0)) AS BIGINT)") ++ inside) {
+          val query = s"SELECT $cast AS a FROM $guardView"
+          withClue(s"$mode: $query") {
+            checkSparkAnswerMaybeThrows(query)
+            val df = varkaSpark.sql(query)
+            df.collect()
+            assertKernelsRan(df.queryExecution.executedPlan)
+          }
+        }
+        val past = guardScales.map { case (p, k) => s"CAST(x$p$k AS BIGINT)" }
+        for (cast <- Seq("CAST(n2 AS BIGINT)", "CAST(CAST(n2 AS DECIMAL(17, 0)) AS BIGINT)") ++
+            past) {
+          val query = s"SELECT $cast AS a FROM $guardView"
+          withClue(s"$mode: $query")(checkSparkAnswerMaybeThrows(query))
+        }
+      }
+    }
   }
 
   test("with the decimal cast family off, a cast that rounds runs on the row engine while " +

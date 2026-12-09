@@ -3,8 +3,8 @@
 *Planned on 29 November 2026, by the owner's word of that day, for a builder that has only this
 file and the repository's `AGENTS.md` files. Its code facts were checked on master `9c2f369b553`.
 No JVM was started for this plan; section 7 lists what only a JVM settles, with the command that
-settles it. The build waits on the upstream sync that brings apache/spark `64f053a035c` (section
-8, step 0).*
+settles it. Built on `varka-711-datediff` and merged in the upstream sync #1971
+(`4eaa681e368`) on 6 December 2026; section 8's step 0 wait had been satisfied.*
 
 ## 1. Where this came from
 
@@ -24,8 +24,8 @@ holds it.
 
 Checked on `origin/master` `9c2f369b553`, with no JVM:
 
-1. `git merge-base --is-ancestor 64f053a035c origin/master` exits 1: the fork does not hold the
-   change yet. The last sync is #1773 (`varka-sync-apache-1126`, merged on 27 November 2026);
+1. `git merge-base --is-ancestor 64f053a035c origin/master` exited 1 at the check: the fork did
+   not hold the change then. The last sync was #1773 (`varka-sync-apache-1126`, merged on 27 November 2026);
    `upstream/master` is 14 commits ahead of `origin/master`.
 2. `VarkaChronoCompiler.java:151-158` compiles `DateDiff` to `VarkaVectorIR.DateDiff`, a wrapping
    int subtraction, with no guard and no range question.
@@ -226,7 +226,7 @@ with `VARKA_HEAVY_LOCK` the slot the lead gave you (`/home/max/varka-ops/locks/h
 none), and is done when the log (`target/bg/<name>.log`) prints `[success]`. Call
 `dev/varka_regen_generated.sh` bare, never under `flock`: it takes the lock itself.
 
-**Step 0, the wait.** The build starts only once the sync that brings SPARK-60910 is on master:
+**Step 0, the wait.** The build started once the sync that brings SPARK-60910 was on master:
 
     git fetch -q origin master
     git merge-base --is-ancestor 64f053a035c origin/master; echo $?
@@ -498,4 +498,38 @@ off, `VarkaConjunctOrder.canRaise` is true for `datediff`, and `dev/varka_regen_
 
 ## 9. Outcome
 
-Not built yet.
+Built on `varka-711-datediff`, stacked on the `varka-sync-apache-1205` sync branch that brings
+`64f053a035c`. The `DateDiff` arm now asks `boundedByIntMax`: bounded, the plain node over the
+columns the kernel guards to the column bound; not bounded, a `FAIL` `IntArith` subtraction that
+declines the overflowing batch, so the row engine raises Spark's `DATETIME_OVERFLOW` in every
+mode. `DateDiff` came off `VarkaConjunctOrder`'s error-free list. The three coverage rows name
+their domains, the docs, `EXTENSIONS.md` 1 and the refinement check were reworded, and the proof
+file, `coverage.json`, `emitted_bytes.json` (the three rows and the `option_arms` digest) and the
+golden corpus were regenerated. `golden_corpus.json`'s `date.sql` block moved from 102 to 109
+statements (selects 101 to 108, rewritten 50 to 57, projection_fused 17, projection_plain 51 to
+53, errors 20 to 25): the sync's seven datediff/date_diff overflow statements.
+
+Scores of section 6.1: prediction 2 (the new `VarkaDateMinusDateSuite` test under 5 s) holds at
+about 1.1 s; prediction 3 (the census's fused count unchanged) holds - `dev/varka_census.py
+--summary` reads 155 entries fused for at least one type, 95 for every admitted type and 70 fused
+today, and no census file moved in the regeneration; prediction 1 is left to the lead's pair run.
+
+Two fixture decisions were the lead's, taken to keep the tests' subjects:
+
+- `VarkaExpressionCompilerSuite`'s "a declining conjunct rolls the shared tables back" uses a
+  non-raising decliner instead of reordering its conjuncts: reordering would rewrite a test that
+  pins conjunct ordering to accommodate this change, and the test is about rollback, not
+  `DateDiff`. The decliner is the int start date of `date_add(i, 0)`. A plain `date_add(d2, 9) < i`
+  fuses, because dates and ints share the int lane, so the int operand has to sit in a value
+  position that declines.
+- `VarkaCoverageHarnessSuite`'s `coalesce(i, datediff(d, d2))` row gained an EDGES row, `i` NULL
+  beside a day past the column contract, rather than a `TOTAL` entry: a `TOTAL` entry claims the
+  domain covers every row, and an actual outside row makes the harness's outside partition real.
+
+CI's option matrix (`methodByteBudget=0`, bin `b008`) then found `VarkaExpressionCompilerSuite`'s
+input-column budget case. A bounded `datediff` now carries its two column-bound guards, so each
+entry is three fused nodes where it was one, and with the byte budget off the 64-op cap binds
+before the 64-column cap: 21 entries fit (63 ops) and the remaining 12 demote. The mirroring is
+right - the emitter counts those guards too, so excluding them would admit a shape it refuses -
+and the block now pins the default byte budget so that it tests the input-column cap it names;
+its comment records the 12-versus-1 consequence of a byte-budget-off configuration.

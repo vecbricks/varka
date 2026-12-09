@@ -37,6 +37,7 @@ import org.apache.spark.sql.catalyst.expressions.AttributeReference;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
 import org.apache.spark.sql.catalyst.expressions.DateAdd;
+import org.apache.spark.sql.catalyst.expressions.DateDiff;
 import org.apache.spark.sql.catalyst.expressions.Divide;
 import org.apache.spark.sql.catalyst.expressions.EqualNullSafe;
 import org.apache.spark.sql.catalyst.expressions.EqualTo;
@@ -99,10 +100,13 @@ public final class VarkaConjunctOrderSuite {
   private final AttributeReference s = column("s", StringType$.MODULE$);
   private final AttributeReference x = column("x", DoubleType$.MODULE$);
   private final AttributeReference ym = column("ym", YearMonthIntervalType.apply());
-  /** No integer digits: its cast to INT is always 0. */
-  private final AttributeReference fraction = column("fraction", DecimalType.apply(18, 18));
+  /**
+   * No integer digits: its cast to INT is always 0. Nineteen digits, past the 18 to which the cast
+   * fuses, so that it stays residual; so does {@link #wide}'s.
+   */
+  private final AttributeReference fraction = column("fraction", DecimalType.apply(19, 19));
   /** Ten integer digits: its cast to INT overflows past 2147483647 under ANSI. */
-  private final AttributeReference wide = column("wide", DecimalType.apply(18, 8));
+  private final AttributeReference wide = column("wide", DecimalType.apply(19, 9));
   /**
    * Nineteen integer digits: its cast to BIGINT overflows past 9223372036854775807 under ANSI,
    * though {@code Cast.canUpCast} counts it a widening.
@@ -220,6 +224,14 @@ public final class VarkaConjunctOrderSuite {
         DoubleType$.MODULE$))));
     var ymSum = new Add(ym, ym, ctx(LEGACY));
     assertTrue(VarkaConjunctOrder.canRaise(new IsNotNull(ymSum)));
+  }
+
+  @Test
+  @DisplayName("datediff can raise in every mode, since its day count can leave "
+      + "INT")
+  void dateDiffCanRaise() {
+    assertTrue(VarkaConjunctOrder.canRaise(new GreaterThan(new DateDiff(d, d),
+        lit(0, IntegerType$.MODULE$))));
   }
 
   @Test

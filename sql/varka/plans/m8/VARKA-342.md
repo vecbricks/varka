@@ -193,10 +193,10 @@ fork's or the local `varka-342de-r`, `688414d4e10`).
 
 | part | title | size, counted | builder | starts from | waits on |
 | :--- | :--- | ---: | :--- | :--- | :--- |
-| 342d | `[VARKA-342] Fuse a year-month interval times a floating factor` | 620 | Sonnet-class | master; `44dcedceb07`, `d250fd3eb78`, `688414d4e10` | 343b2a2 |
-| 342e | `[VARKA-342] Fuse a day-time interval times a floating factor` | 150 | Sonnet-class | master; `7c79e9ab581` | 342d, 343b2b |
-| 342q | `[VARKA-342] Fuse an interval divided by a floating factor` | 290 | Sonnet-class | master | 342e |
-| 342r | `[VARKA-342] Results: floating arithmetic and the interval forms on kernels` | 40 | Sonnet-class | master | 342q |
+| 342d | `[VARKA-342] Fuse a year-month interval times a floating factor` | 620 | Sonnet-class | master; `44dcedceb07`, `d250fd3eb78`, `688414d4e10`; not on master (checked 5 December 2026) | 343b2a2 |
+| 342e | `[VARKA-342] Fuse a day-time interval times a floating factor` | 150 | Sonnet-class | master; `7c79e9ab581`; not on master (checked 5 December 2026) | 342d, 343b2b |
+| 342q | `[VARKA-342] Fuse an interval divided by a floating factor` | 290 | Sonnet-class | master; not on master (checked 5 December 2026) | 342e |
+| 342r | `[VARKA-342] Results: floating arithmetic and the interval forms on kernels` | 40 | Sonnet-class | master; not on master (checked 5 December 2026) | 342q |
 
 #### Part 342d: the year-month product (build sheet, fix round)
 
@@ -918,7 +918,7 @@ builds. The row's text is the milestone plan's 2.7, bullets 2 and 3, and item 35
    (`VarkaFloatingBaselineBenchmark-jdk25-runner-epyc7763-results.txt` in
    `sql/core/benchmarks/`). Nothing times `/`, the unary forms or the interval forms, and the class
    throws when a section fuses (`VarkaFloatingBaselineBenchmark.java:131-137`), which its
-   comparison and choice sections do once #1065 merges.
+   comparison and choice sections do now that #1065 merged (`2142615f2e7`).
 9. **The conformance suites cancel the arithmetic naming this row.** #1065's
    `VarkaDoubleConformanceSuite` and `VarkaFloatConformanceSuite` cancel the null-handling
    `x + y` and the overflow check (`VarkaTypeConformance.java:172-187`, `:236-261` on its branch)

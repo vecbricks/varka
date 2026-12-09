@@ -18,6 +18,8 @@
 package org.apache.spark.sql.catalyst.expressions.codegen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -25,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
@@ -35,10 +38,12 @@ import scala.jdk.javaapi.CollectionConverters;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Cast;
+import org.apache.spark.sql.catalyst.expressions.EvalMode$;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalCastProofFile;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalCastProofFile.Division;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
@@ -51,6 +56,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
 
@@ -60,11 +66,13 @@ import org.apache.spark.sql.types.DecimalType;
  * source type can overflow the target, which Spark's {@code Decimal.changePrecision} decides over
  * the source's widest values, and wherever Spark's {@code Cast.canNullSafeCastToDecimal} says
  * the cast cannot fail. A pure function over every {@code (p, s)} into every {@code (P, S)} up to
- * 18 digits; the integral sources and the narrow targets join it with the parts that build them.
- * It also holds the divisions the compiler builds to the table {@code decimal_casts.smt2} is
- * rendered from ({@link VarkaDecimalCastProofFile#divisions()}), so the proof cannot go on stating
- * a division, a bound or a guard the compiler no longer builds. Both tests read types and IR
- * built before any emit option chooses a lowering, so they run at the defaults only.
+ * 18 digits, and from every {@code (p, s)} to {@code TINYINT}, {@code SMALLINT} and {@code INT};
+ * the integral sources join it with the part that builds them. It also holds the divisions the
+ * compiler builds to the table {@code decimal_casts.smt2} is rendered from
+ * ({@link VarkaDecimalCastProofFile#divisions()}), so the proof cannot go on stating a division,
+ * a bound or a guard the compiler no longer builds, and the overflow mode a decimal guard takes in
+ * each eval mode ({@code VarkaDecimalCompiler.decimalOverflow}). The tests read types and IR built
+ * before any emit option chooses a lowering, so they run at the defaults only.
  */
 @VarkaSuite
 public final class VarkaDecimalCastTableSuite {
@@ -126,6 +134,26 @@ public final class VarkaDecimalCastTableSuite {
     }
     assertEquals(List.of(), failures);
     assertEquals(189 * 189, pairs);
+  }
+
+  @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
+  @DisplayName("a narrowing of a decimal's truncation is range-checked exactly where the "
+      + "source's widest integral part leaves the target's range")
+  void narrowTargets() {
+    var failures = new ArrayList<String>();
+    for (DecimalType from : types()) {
+      for (LaneType target : List.of(LaneType.BYTE, LaneType.SHORT, LaneType.INT)) {
+        boolean checked = !VarkaDecimalCastCompiler.fits(from, target);
+        long integral = widest(from).toBigInteger().longValueExact();
+        VarkaTypes.IntegralRange range = VarkaTypes.integralRange(target);
+        boolean leaves = integral > range.max() || -integral < range.min();
+        if (checked != leaves) {
+          failures.add(from + " to " + target + ": checked " + checked + ", leaves " + leaves);
+        }
+      }
+    }
+    assertEquals(List.of(), failures);
   }
 
   /** The nodes under {@code root}, each once. */
@@ -205,5 +233,60 @@ public final class VarkaDecimalCastTableSuite {
     }
     assertEquals(List.of(), failures);
     assertEquals(2 * 171, VarkaDecimalCastProofFile.divisions().size());
+  }
+
+  @Test
+  @DisplayName("a decimal past its precision nulls under LEGACY and TRY and fails under ANSI, a "
+      + "mode a range guard takes in each, where the integral rule alone gives LEGACY WRAP")
+  void decimalOverflowByMode() {
+    var modes = EvalMode$.MODULE$;
+    var x = new ColumnRef(0, LaneType.LONG);
+    for (Object[] m : new Object[][] {{modes.LEGACY(), Overflow.NULL},
+        {modes.ANSI(), Overflow.FAIL}, {modes.TRY(), Overflow.NULL}}) {
+      Overflow mode = VarkaDecimalCompiler.decimalOverflow(m[0]);
+      assertEquals(m[1], mode, m[0].toString());
+      assertEquals(mode, new GuardedRange(x, 0, 0, mode).mode(), m[0].toString());
+    }
+    assertEquals(Overflow.WRAP, VarkaNodeCompiler.overflowOf(modes.LEGACY()));
+  }
+
+  @Test
+  @DisplayName("every unscaled value is exact in the target up to the two precisions the "
+      + "floating casts divide at, and not one digit past them")
+  void exactFloatingPrecisions() {
+    long d = Decimal.POW_10()[VarkaDecimalCastCompiler.EXACT_DOUBLE_PRECISION] - 1L;
+    assertEquals(d, (long) (double) d);
+    long d1 = Decimal.POW_10()[VarkaDecimalCastCompiler.EXACT_DOUBLE_PRECISION + 1] - 1L;
+    assertNotEquals(d1, (long) (double) d1);
+    long f = Decimal.POW_10()[VarkaDecimalCastCompiler.EXACT_FLOAT_PRECISION] - 1L;
+    assertEquals(f, (long) (float) f);
+    long f1 = Decimal.POW_10()[VarkaDecimalCastCompiler.EXACT_FLOAT_PRECISION + 1] - 1L;
+    assertNotEquals(f1, (long) (float) f1);
+    for (int s = 1; s <= VarkaDecimalCastCompiler.EXACT_DOUBLE_PRECISION; s++) {
+      assertEquals(new BigDecimal(Decimal.POW_10()[s]),
+          new BigDecimal((double) Decimal.POW_10()[s]));
+    }
+  }
+
+  @Test
+  @DisplayName("an integral or boolean source's guard is kept exactly where its "
+      + "widest value overflows the target")
+  void sourceGuards() {
+    var types = Map.of(DataTypes.ByteType, 1L << 7, DataTypes.ShortType, 1L << 15,
+        DataTypes.IntegerType, 1L << 31);
+    for (int p = 1; p <= 18; p++) {
+      for (int s = 0; s <= p; s++) {
+        var to = new DecimalType(p, s);
+        long bound = Decimal.POW_10()[p - s] - 1L;
+        for (var e : types.entrySet()) {
+          assertEquals(e.getValue() > bound,
+              VarkaDecimalCastCompiler.sourceCanOverflow(e.getKey(), to), to.toString());
+        }
+        // |Long.MIN_VALUE| is past every 10^(p - s) - 1 with p <= 18.
+        assertTrue(VarkaDecimalCastCompiler.sourceCanOverflow(DataTypes.LongType, to));
+        assertEquals(p == s,
+            VarkaDecimalCastCompiler.sourceCanOverflow(DataTypes.BooleanType, to));
+      }
+    }
   }
 }

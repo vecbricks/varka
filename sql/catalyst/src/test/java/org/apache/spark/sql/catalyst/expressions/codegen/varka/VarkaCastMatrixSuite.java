@@ -66,20 +66,36 @@ public final class VarkaCastMatrixSuite {
 
   /**
    * Each census type as a Spark type, in every form it has: a decimal's precision and scale (the
-   * registry's two and {@link #WIDE_SCALE_0}), a time's precision (three), an interval's start and
-   * end fields (all of them). A pair within one type casts between two of its forms, since
-   * Spark's cast there is a real one, and the file's same-type row stands for it. The fusion test
+   * registry's two, {@link #WIDE_SCALE_0}, {@link #WIDE_PAST_BIGINT} and {@link #FLOAT_SERVED}), a
+   * time's precision (three), an interval's start and end fields (all of them). A pair within one
+   * type casts between two of its forms, since Spark's cast there is a real one, and the file's
+   * same-type row stands for it. The fusion test
    * reads every form, since the compiler's answer depends on the form: it fuses a day-time cast
    * whose target ends in {@code SECOND} and no other.
    */
   static final Map<String, DataType[]> TYPES = new LinkedHashMap<>();
 
   /**
-   * A decimal past 18 digits of scale 0, the probe's own form beside the registry's two, whose
-   * scales are nonzero: the one target a {@code BIGINT} cast fuses into, as its long and its sign
-   * (VARKA-360), so that the file records that cast as fused and not as fusing nowhere.
+   * A decimal past 18 digits of scale 0, one of the probe's own forms beside the registry's two,
+   * whose scales are nonzero: the one target a {@code BIGINT} cast fuses into, as its long and its
+   * sign (VARKA-360), so that the file records that cast as fused and not as fusing nowhere.
    */
   static final DataType WIDE_SCALE_0 = DataTypes.createDecimalType(20, 0);
+
+  /**
+   * A decimal past 18 digits with fifteen integral digits, fewer than a {@code BIGINT}'s nineteen:
+   * the one target no integral or {@code BOOLEAN} cast fuses into, so that a pair from such a
+   * type into a decimal is not recorded as fusing in every form, as Spark's own suites'
+   * {@code DECIMAL(20,5)} shows (VARKA-350).
+   */
+  static final DataType WIDE_PAST_BIGINT = DataTypes.createDecimalType(20, 5);
+
+  /**
+   * A decimal of precision 7 and scale 4, the widest precision a {@code FLOAT} cast divides at
+   * (VARKA-350): the form such a cast fuses from, so that the file records decimal-to-floating
+   * casts as fused and not as fusing nowhere.
+   */
+  static final DataType FLOAT_SERVED = DataTypes.createDecimalType(7, 4);
 
   // The type registry's census types and forms, in its order (VARKA-494).
   static {
@@ -88,6 +104,8 @@ public final class VarkaCastMatrixSuite {
         var forms = new ArrayList<DataType>(i.forms());
         if (forms.stream().anyMatch(f -> f instanceof DecimalType)) {
           forms.add(WIDE_SCALE_0);
+          forms.add(WIDE_PAST_BIGINT);
+          forms.add(FLOAT_SERVED);
         }
         TYPES.put(i.census(), forms.toArray(new DataType[0]));
       }
@@ -198,8 +216,11 @@ public final class VarkaCastMatrixSuite {
    * Whether the compiler fuses {@code CAST(x AS to)} over a column {@code x} of type {@code from}
    * in {@code mode}: as a projection, and for a {@code BOOLEAN} target as a predicate too. Fused
    * means the compiler returns a plan, so a cast lowered to the column's widening load (a narrow
-   * source to {@code INT}), with no cast node in the kernel, counts. The defaults' options, not
-   * the matrix's: the file records what production fuses.
+   * source to {@code INT}), with no cast node in the kernel, counts. The options are
+   * {@link VarkaMatrixRuns#CREDIT}, the defaults at the emit level of an x86 session without
+   * AVX512DQ, and not the matrix's: a cell of the file means fused on an x86 host at that level
+   * (part 343L of `VARKA-343.md`). At the defaults' unknown level a {@code BIGINT} conversion to
+   * a floating lane declines, which {@code VarkaEmitterFloatingCastSuite} holds.
    *
    * <p>A {@code BOOLEAN} target is one answer for both forms, since {@code VarkaTypeConformance}
    * holds a cast's condition form and its value twin, the {@code BOOLEAN} output column, to the
@@ -211,10 +232,10 @@ public final class VarkaCastMatrixSuite {
     var cols = castColumns(from);
     Expression e = castExpression(cols, to, mode);
     var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toSeq();
-    boolean value = VarkaExpressionCompiler.compile(entry, cols, VarkaEmitOptions.DEFAULTS)
+    boolean value = VarkaExpressionCompiler.compile(entry, cols, VarkaMatrixRuns.CREDIT)
         .isPresent();
     if (to.equals(DataTypes.BooleanType)) {
-      var p = VarkaExpressionCompiler.compilePredicate(e, cols, VarkaEmitOptions.DEFAULTS,
+      var p = VarkaExpressionCompiler.compilePredicate(e, cols, VarkaMatrixRuns.CREDIT,
           VarkaAdmission.NO_HOST_REFUSAL);
       boolean predicate = p.isPresent() && p.get().residualConjuncts().isEmpty();
       assertTrue(predicate == value, "CAST(" + from.sql() + " AS BOOLEAN) in " + mode + " fuses "

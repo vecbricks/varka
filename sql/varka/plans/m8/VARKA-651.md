@@ -1087,7 +1087,7 @@ there.
 
 ### Part 1b: `[VARKA-651] Count a fused filter's rows where Spark merged the two aggregates`
 
-Branch `varka-651b-count-complete`, from `origin/master` after part 1 has merged. Builder:
+Branch `varka-651b-count-complete` (built as `varka-651b-complete-arm`, PR #1952 open and not merged), from `origin/master` after part 1 has merged. Builder:
 Sonnet-class.
 
 **B0, the premises.**
@@ -1241,7 +1241,7 @@ or the `Partial` arm. No conf that turns Spark's merge rule off outside test 3. 
 
 ### Part 2: `[VARKA-651] Hold the fused count to Spark's answers, and time its arm`
 
-Branch `varka-651c-count-sessions`, from `origin/master` after parts 1 and 1b and row 650's
+Branch `varka-651c-count-sessions` (no branch or pull request exists; part 2 is unbuilt), from `origin/master` after parts 1 and 1b and row 650's
 part 650a have merged.
 
 **B0, the premises.**
@@ -1706,7 +1706,251 @@ transition; match on the final aggregate; look through a projection that has ent
 
 ## 11. Outcome
 
-To be written when the row closes.
+### Part 1, built on `varka-651a-filter-count` and merged as #1933 (`3a8e9b8cb34`)
+
+Part 1 landed the switch `spark.sql.codegen.varka.fusedCount.enabled` (internal, default false,
+`ConfigBindingPolicy.NOT_APPLICABLE`), the node `VarkaFilterCountExec` with its `Partial` and
+`Complete` modes, its per-partition evaluator, the `VarkaColumnarRule.postColumnarTransitions`
+arm that replaces a partial ungrouped `count(*)` over a row filter node, its docs row, and the two
+new suites. The row filter node's `fallbackCondition` and `fusionLines` were widened to
+`private[sql]` so the node can ask them through a row filter node it builds on the fly.
+
+The two admission tests of part 1's step 7 pass on master `66fb475e2fa`, so facts F8 (the partial
+aggregate over an empty projection over the row filter node) and F10/F11 (the merged `Complete`
+aggregate over one partition) hold on this master in both modes.
+
+Tests run (all from the worktree): `VarkaFilterCountExecSuite` 11 succeeded; `VarkaFusedCountSuite`
+3 succeeded (the two admission tests plus the switched-on answer test); `VarkaFilterExecSuite` and
+`VarkaColumnarToRowExecSuite` 51 succeeded; `SQLConfSuite` 42 succeeded (the catalyst module has no
+suite of that name, so its run reported no tests); the registry suites named in the row's brief
+(`VarkaNodePropsSuite`, `VarkaReproductionSuite`, `VarkaSmtNodesSuite`, `VarkaVectorIRSharingSuite`,
+`VarkaEmitCostSuite`, `VarkaEmitterBudgetSuite`, `VarkaLaneTypeSuite`, `VarkaWithChildrenSuite`)
+74 succeeded. The row adds no IR node, so no IR registry entry changed.
+
+**Went differently from the sheet.** The two admission tests' `assert(varkaSpark.conf.getOption(key)
+.isEmpty)` cannot hold for a switch defined with `.createWithDefault(false)`: `RuntimeConfig
+.getOption` reports the default, so it answers `Some("false")`. The assertion now reads
+`assert(varkaSpark.conf.get(key) === "false")`, which is the sheet's intent - the session plans
+with the switch off - and the two tests still assert the same shapes. Part 3a's step 2, which
+replaces that line with `withBothConf(key, "false")`, applies to the line as it now reads.
+
+The first review round returned no correctness finding. Of its nits, the fix round pinned
+`spark.sql.execution.combineAdjacentAggregation` on in the one-partition admission test, added a
+case to the rule test that the count node carries the row filter node's `wholeCondition` and
+`sessionEmit`, added `fusedCount.enabled` to the configuration list of `docs/sql-varka.md`, and
+added `VarkaFilterCountExec.scala` to the two lists of `sql/varka/MAP.md`. Two nits are left to
+the parts the sheet names: teaching `VarkaSharedSessions.isVarkaNode` the count node is part 2's
+step 1, and the `fusedToday` helper is part 2's test input. The configuration row's sentence
+stays as the conf's own doc, describing the partial aggregate it replaces; part 1b extends both.
+
+No generated file moved: the change adds no kernel, no coverage row and no emit option.
+
+### Part 1b, built on `varka-651b-complete-arm`
+
+Part 1b landed the `Complete` arm of `VarkaColumnarRule.postColumnarTransitions`: the match
+`isCompleteCountStar` on the aggregate Spark's `CombineAdjacentAggregation` makes of the two
+phases over one partition (no grouping, a `Some(Nil)` distribution, one `Complete` `count(*)`
+whose result expressions read its one `BIGINT` attribute), and the `ProjectExec` over the node
+that runs the aggregate's result expressions, so the count node stands under Spark's own result
+projection. The object's Scaladoc and the switch's doc say both modes, the docs row takes the
+same sentence, and the surface driver's plan check reads a `VarkaFilterCount` under its result
+projection as `FUSED` and a `HAVING` above that projection as `PARTIAL`.
+
+**Went differently from the sheet.** The `UNMATCHED` list's `count(i)` is not refused on this
+fixture: `i` is non-nullable, so Spark's `NullPropagation` rewrites `count(i)` to `count(1)`, a
+count of rows the node serves, and the test found the node planned. The list uses `count(d)`,
+whose column is nullable. The sheet's no-fuse filter, `pow(i, 2.0D) > 5.0D`, fuses as a predicate
+on this master (the milestone's math ports), so the list uses `md5(cast(i as string)) = 'x'`,
+which no family compiles. Both changes keep the C4 and C6 refusals the list exists to hold.
+
+**The review round.** It found a claim that Scala's `assert` is skipped without `-ea` (not so:
+Scala's `assert` is unconditional, and the node is part 1's code), a request to pin Spark's
+merge-rule default in tests 1, 2 and 4 (not applied: the sheet leaves the rule at its default
+there, and test 3 holds both values), and three nits taken: the switch's doc now says "a count of
+a nullable column", the Complete rule test carries the row filter's `wholeCondition`,
+`sessionEmit` and a narrowing, and the HAVING plan fixture uses one stage id.
+
+Tests run (from the worktree): `VarkaFilterCountExecSuite` 12 succeeded; `VarkaFusedCountSuite`
+8 succeeded, and both suites 20 succeeded with `SPARK_ANSI_SQL_MODE=false`;
+`VarkaFilterCountExecSuite`, `VarkaFilterExecSuite` and `VarkaColumnarToRowExecSuite` together 63
+succeeded; `SQLConfSuite` 42 succeeded (the catalyst module has no suite of that name); the
+surface driver's `./build/mvn -q -f sql/varka/bench/pom.xml test` passed, its `PlanCheckTest` 9
+of 9. `dev/lint-scala` and `dev/lint-java` passed.
+
+No generated file moved: the change adds no kernel, no coverage row and no emit option.
+
+### Part 2, built on `varka-651p2-count-suite`
+
+Part 2 taught `VarkaSharedSessions.isVarkaNode` and `VarkaSqlBenchmarkBase.isVarkaNode` the count
+node, added `VarkaFusedCountSuite`'s ten SQL tests, and added `VarkaCountBenchmark`'s third arm
+with its plan guard. The arm sets `spark.sql.codegen.varka.fusedCount.enabled` and nothing else;
+over the class's `local[1]` tables the count runs in `Complete` mode. A `##` section in
+`sql/varka/skills/emitter-and-ir.md` records why the node is not a `ColumnarToRowTransition` and
+why it overrides `producedAttributes`; `SKILLS.md`'s contents block was regenerated for it.
+
+**The ten tests.** They hold the fused count to Spark's answers through the real planner: both
+ANSI modes with and without nulls; nothing and everything selected; an empty partition's row; a
+`HAVING`, `count(1)` and arithmetic over the count above a shuffle; every query of part 1b's
+`UNMATCHED` list, plus an answer-only query whose second conjunct is `pow`; adaptive execution on
+and off; `EXPLAIN FORMATTED`'s text; the declined and the failed kernel fallbacks; the warm-up's
+batch accounting; and a `year(d)` outside the kernel's domain beside an `INT` overflow that
+raises as Spark's. The sheet's `UNMATCHED` entries `count(i)` and `pow` are the ones part 1b
+corrected to `count(d)` and `md5`; part 2 reuses that constant, so the corrections stand.
+
+**Went differently from the sheet.** Nothing did: the step-2 table's fixtures, queries and
+assertions ran as written, and the benchmark's guard planned the count node in every section its
+`if (fused)` covers.
+
+**The review round.** It found five nits, all taken: the benchmark keeps the count-off plan's
+kernel check beside the fused count's; the warm-up test clears the shape cache so its kernel is
+new and asserts it read batches; the warm-up's conf reset runs in an inner `finally`, so a
+waiting failure cannot leave it on; the record's "no other suite enables the switch" now names
+`VarkaFilterCountExecSuite` and why it is unaffected; and the skills lesson says the rule never
+plans the node as a root, not that it never is one.
+
+Tests run (from the worktree): `VarkaFusedCountSuite` 18 succeeded under the default ANSI mode
+and 18 under `SPARK_ANSI_SQL_MODE=false`, about 17 s a run; `VarkaFilterCountExecSuite` 12 and
+`VarkaDifferentialSuite` 37, 49 together; and `VarkaWarmupEndToEndSuite`, which reads the shared
+`isVarkaNode`, 5 succeeded with its two sanitizer tests canceled as before. The benchmark dry run
+(`-Dvarka.bench.dryRun=true`) built both sessions' tables, ran every guard with the fused count's
+among them, and timed nothing. The only suite that enables the switch over a session and reads
+the shared `isVarkaNode` is `VarkaFusedCountSuite`; `VarkaFilterCountExecSuite` plants the node
+over hand-built plans and does not use it, so the added case changes no plan elsewhere. No
+generated file moved but `SKILLS.md`'s contents block, which the new skills section required.
+
+### Part 3a, built on `varka-651d-count-default`
+
+Part 3a flipped `spark.sql.codegen.varka.fusedCount.enabled` to true, in the conf's doc and in
+the docs row, whose text adds the sentence that false plans Spark's aggregate. The docs'
+execution-plan narrative now names the count node too. `VarkaFusedCountSuite` pins the switch
+false in the two admission tests and in `fusedToday`, keeps `withFusedCount` on true, and adds
+"with no setting, the count node is planned" over `cacheOne(1024)` and `cacheBoth(1024, parts =
+4)`. `VarkaCountBenchmark`'s second arm pins the setting off through `ROW_COUNT`, keeping the row
+filter node under Spark's aggregate; its third arm runs with no setting; `fused` is read under
+`ROW_COUNT`, and the class Javadoc says why. `VarkaInExpressionBenchmark.isVarkaNode` and
+`VarkaFilterBenchmark.requireFused` name the count node, the latter for consistency only (it is
+called for the filter and stacked queries, not a counted one).
+`VarkaDecimalBaselineQueriesSuite.withTable` pins the count off, because its tests ask which
+conjuncts fuse. `VarkaSharedSessions.withBothConf` and `withFusedCount` read presence with
+`contains`, so an unset key is restored unset instead of pinned to the registered default.
+
+**Went differently from the sheet.** The option-matrix configuration
+`checkIntOverflow=false` failed the edge-value test: its ANSI-true half expects
+`ARITHMETIC_OVERFLOW` from `i + 1`, and with the emitter's check off the kernel wraps instead.
+That half now pins `checkIntOverflow` on around the query; the ANSI-false half is unchanged and
+still tests the wrap. The sheet's step-2 assertion `assert(varkaSpark.conf.getOption(key)
+.isEmpty)` was already `assert(varkaSpark.conf.get(key) === "false")` on master (part 1's
+outcome), so the admission tests were wrapped in `withBothConf(key, "false")` and their titles
+read "with the switch set false".
+
+**The review round.** It found the `withBothConf` default-restore bug above (fixed for the
+helper and `withFusedCount`), the missing count-node narrative in `docs/sql-varka.md` (added),
+`VarkaFilterBenchmark`'s Javadoc still saying the counted shape consumes the row-filter node
+(corrected), and the stale row 651 state (this entry and the row's `**Started**`). No correctness
+bug was found in the flip. A second round, on the commit that files row 733, found the new
+test's assertion made vacuous by its own unset (it now asserts before any unset), the count
+narrative's "over one partition" too broad (it now names the combine-adjacent-aggregation rule),
+an ambiguous "Both nodes" (now "Both projection nodes"), and `VarkaDifferentialSuite`'s
+multi-batch filter test reading the count node under the default (the test is about the filter's
+mask kernel, so by the rule it now pins the count off). The round asked to drop the count node
+from `VarkaFilterBenchmark.requireFused`; it is kept, because part 3a's step 4 asks for it and
+that guard is any-Varka-node by design.
+
+Tests run (from the worktree): `sql/Test/compile` [success]; `VarkaFusedCountSuite` and
+`VarkaFilterCountExecSuite` 31 succeeded; `VarkaFusedCountSuite`, `VarkaFilterCountExecSuite` and
+`VarkaDifferentialSuite` 68 succeeded after the second review round; `VarkaFusedCountSuite` 19
+under the default ANSI mode and 19 under `SPARK_ANSI_SQL_MODE=false`; under the option matrix's
+`checkIntOverflow=false`, 19 succeeded beside 19 at the defaults; `SQLConfSuite` 43 succeeded;
+the dry runs of `VarkaCountBenchmark` and the five counted classes of part 3b's table each ended
+`[success]`. The full `sql/testOnly *Varka*` run had 1388 tests, 1387 succeeded, 18 canceled and
+one failed: `VarkaCastWithAnsiOnSuite`'s "SPARK-35112: Cast string to day-time interval"
+(non-codegen mode, expected `long overflow`, none raised). It has no counted query and passed
+when run alone and beside `VarkaDayTimeIntervalBaselineQueriesSuite`, so it is an
+order-dependent failure unrelated to the flip; no assertion was changed for it. It is filed as
+row 733 with its reproduction, and the test is unchanged. No generated file moved.
+
+### Part 3b, built on `varka-651e-count-results`
+
+Part 3b dispatched the five classes of the sheet's table on `master` (`d328da2c9b5`), each to the
+benchmark pool with `-f expected-cpu="AMD EPYC 7763"` and, where the class has a `-128bit` file, a
+run with `-f extra-java-options=-XX:MaxVectorSize=16`. It dispatches and commits results only: no
+code, no laptop run, no surface run, and no results file written or edited by hand. For a class
+whose committed file names the laptop, the run is added as the class's runner files beside the
+laptop file, which stays.
+
+Most tickets went to the vecbricks/varka pool on `master`. When that pool was held through the
+evening by other dispatches' CPU-retry watchers, the missing classes were also dispatched on the
+fork, `MaxGekk/spark`, on branch `varka-362b2-column-sum` at `555fd0725b7`, whose tree is identical
+to `master` `d328da2c9b5` (a `git diff` between the two is empty). A fork run's provenance records
+the repository in its `run:` URL and the branch and commit in its `commit:` line (`555fd0725b7
+(varka-362b2-column-sum of MaxGekk/spark)`); both lines are in the committed provenance file.
+
+A run is committed only when its provenance `cpu:` line names `AMD EPYC 7763` and its `inputs:`
+line names the width (`extra-java-options=<none>`, the 256-bit default of this AVX2 host, or
+`extra-java-options=-XX:MaxVectorSize=16`). The pools handed out 9V45, 9V74 and Xeon hosts to most
+tickets; those runs failed at the CPU probe and are not committed. Four tickets were dispatched
+per class on the vecbricks/varka pool, and the classes still missing a file got a fork ticket a
+width; a class whose tickets landed elsewhere is named below as still owed, with
+`varka-bench-cpu-retry.yml` watching the vecbricks/varka runs.
+
+Regenerated:
+- `VarkaInExpressionBenchmark`, run 48147237526, default (256-bit):
+  `sql/core/benchmarks/VarkaInExpressionBenchmark-jdk25-runner-epyc7763-results.txt` and its
+  provenance file. The counted anchor "filter IN anchor, 5 literals (fused since VARKA-21)" now
+  times the count node; its Varka arm is 2.6X the baseline, where the laptop file reads 2.0X.
+- `VarkaFilterBenchmark`, run 48166369338, 128-bit, on the fork: the class's laptop results file has
+  no 128-bit companion, so this is an additional width reading; the counted sections "COUNT(*) over
+  the filter, 15% selected" and "..., 85% selected" now time the count node and read 3.9X and 4.5X
+  where the laptop default-width file reads 1.8X and 0.8X. Its default-width runner is still owed.
+- `VarkaLongLaneThroughputBenchmark`, run 48147352005, default (256-bit):
+  `sql/core/benchmarks/VarkaLongLaneThroughputBenchmark-jdk25-runner-epyc7763-results.txt` and its
+  provenance file. The cases "compare int64, output none (count)" and "compare int32, output none
+  (count)" now time the count node; their Relative column reads 2.3X and 3.1X.
+
+Still owed: the default-width runner of `VarkaFilterBenchmark`, both runner files of
+`VarkaNarrowingBenchmark` and of `VarkaFilterNarrowingBenchmark`, and the `-128bit` runner of
+`VarkaLongLaneThroughputBenchmark`. The fork dispatches for them landed on another CPU and are
+left out: `VarkaFilterBenchmark` default run 48166359310 (Xeon 6975P-C);
+`VarkaNarrowingBenchmark` default 48166378180 (9V45) and `-128bit` 48166387763 (9V74);
+`VarkaFilterNarrowingBenchmark` default 48166396927 (9V45) and `-128bit` 48166406762 (Xeon
+6975P-C). The four vecbricks/varka tickets a class are also left out, watched by
+`varka-bench-cpu-retry.yml`: `VarkaFilterBenchmark` 48147127293, 48147169811, 48147183968 and
+48147198318; `VarkaNarrowingBenchmark` 48147262422, 48147414941, 48147276853 and 48147287808;
+`VarkaFilterNarrowingBenchmark` 48147300250, 48147314746, 48147327257 and 48147340336; and
+`VarkaLongLaneThroughputBenchmark` 48147378427 and 48147391247.
+
+`VarkaLongLaneThroughputBenchmark`'s `-128bit` fork run 48166415309 did land on an AMD EPYC 7763
+at `-XX:MaxVectorSize=16`, but `dev/varka_bench_gate.py` refuses its file: two int64-lane tables,
+"filter, two conjuncts and a null check" and "filter, column against column, 20000000 rows", read
+the Varka arm at the row path because the kernel declined on this two-long-lane host, so it cannot
+beat the baseline that the gate's derived pair requires; the class's own note says the arm times
+the row path there. The file is left uncommitted, and committing it needs the gate to model a
+declined arm, a code change outside this part.
+
+The requote of each committed runner file against its class's laptop file lists document lines
+only because the two files were measured on different machines; each line quotes the laptop file's
+own rate, and the laptop file stays committed and unchanged. No document line quotes a number of a
+file this part replaced, so none was changed.
+
+The laptop files stay, and their counted sections are stale since the default flipped: they time
+the row filter node under Spark's aggregate, not the count node. Stale in these sections; the
+runner files hold them where a class is regenerated above:
+- `sql/core/benchmarks/VarkaFilterBenchmark-jdk25-results.txt`: "COUNT(*) over the filter, 15%
+  selected" and "..., 85% selected".
+- `sql/core/benchmarks/VarkaNarrowingBenchmark-jdk25-results.txt` and
+  `...-jdk25-128bit-results.txt`: "COUNT(*) WHERE d < d2 (no read-back), 10% selected", "...,
+  70% selected" and "..., 100% selected".
+- `sql/core/benchmarks/VarkaFilterNarrowingBenchmark-jdk25-results.txt` and
+  `...-jdk25-128bit-results.txt`: case "E one column, no output (count)";
+  `...-jdk25-band.txt` bands that laptop run.
+- `sql/core/benchmarks/VarkaInExpressionBenchmark-jdk25-results.txt`: "filter IN anchor, 5
+  literals (fused since VARKA-21)".
+- `sql/core/benchmarks/VarkaLongLaneThroughputBenchmark-jdk25-results.txt`,
+  `...-jdk25-128bit-results.txt` and `...-jdk25-256bit-results.txt`: "compare int64, output none
+  (count)" and "compare int32, output none (count)".
+
+The surface driver's "filter, counted" shape of every filter entry is also stale until the
+milestone's close, when the surfaces are regenerated with their user-facing numbers.
 
 ## 12. Questions for the owner
 

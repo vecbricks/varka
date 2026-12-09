@@ -25,6 +25,7 @@ import java.lang.foreign.ValueLayout;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.SplittableRandom;
 
 import org.junit.jupiter.api.DisplayName;
@@ -35,17 +36,21 @@ import scala.jdk.javaapi.CollectionConverters;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
+import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.types.DataTypes;
 
 /**
  * {@code RoundToScale} with a {@code DOUBLE} output (VARKA-346, part 346b): {@code round},
- * {@code bround} and {@code truncate} over a double at every scale from 0 to 22, built as part
- * 346b1b's compiler arm builds it, from Spark's own expression, and held bit for bit to its
+ * {@code bround} and {@code truncate} over a double at every scale from 0 to 22, compiled
+ * from Spark's own expression by part 346b1b's compiler arm, and held bit for bit to its
  * {@code eval}, which rounds the double's shortest decimal. The cells of {@code VARKA-346.md}
  * 3.1, and below each scale's {@code L_s} its powers of two, the doubles at and near its ties
  * and its multiples of {@code 10^-s} and a seeded draw, answer as Spark does; a batch with a
  * non-integral band value declines with the band's bit; a band value on a null row declines
- * nothing, and a null row stays null.
+ * nothing, and a null row stays null. The bounds equal 2.2's table, the named vectors give their
+ * stated answers, and the subnormal probe (3.2): {@code Double.MIN_VALUE}, its next two multiples
+ * and a seeded sweep of subnormals answer {@code +0.0} at every scale and mode on both engines.
  */
 @VarkaSuite(ownJvm = true)
 public final class VarkaEmitterScaleRoundingSuite {
@@ -55,30 +60,26 @@ public final class VarkaEmitterScaleRoundingSuite {
   private static final long[] NANS = {0x7ff8000000000000L, 0xfff8000000000000L,
       0x7ff8000000000001L, 0xfff0000000000001L, 0x7ff4000000000000L, 0xffffffffffffffffL};
 
-  /** A compiled {@code fn(x, scale)}, its kernel and Spark's bound expression. */
-  private record Case(String sql, VarkaEmitterFixtures.Loaded loaded, Expression spark) {
+  /**
+   * A compiled {@code fn(x, scale)}, its kernel and Spark's bound expression; the binary64
+   * sampling suite runs its kernels through it too.
+   */
+  record Case(String sql, VarkaEmitterFixtures.Loaded loaded, Expression spark) {
 
     static Case of(String fn, int scale) {
       var x = VarkaSqlResolve.column("x", DataTypes.DoubleType);
       var cols = CollectionConverters.asScala(List.<Attribute>of(x)).toSeq();
       String sql = fn + "(x, " + scale + ")";
       Expression e = VarkaSqlResolve.parse(sql, cols);
-      // Built by hand: no compiler arm admits the node before part 346b1b.
-      var node = new VarkaVectorIR.RoundToScale(modeOf(fn), scale,
-          new VarkaVectorIR.ColumnRef(0, VarkaVectorIR.LaneType.DOUBLE),
-          VarkaVectorIR.ScaleOut.DOUBLE);
-      var emitted = VarkaEmitterFixtures.emit(List.of(node), 1, 0, VarkaMatrixRuns.BASE);
+      var entry = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(e, "c"))).toSeq();
+      Optional<CompiledVarkaProjection> plan =
+          VarkaExpressionCompiler.compile(entry, cols, VarkaMatrixRuns.BASE);
+      assertTrue(plan.isPresent(), sql + " does not compile");
+      assertTrue(plan.get().outputs().get(0) instanceof VarkaVectorIR.RoundToScale,
+          sql + " does not lower through the node: " + plan.get().outputs());
+      var emitted = VarkaEmitterFixtures.emit(plan.get().outputs(), 1,
+          plan.get().numLiterals(), VarkaMatrixRuns.BASE);
       return new Case(sql, VarkaEmitterFixtures.load(emitted), VarkaSqlResolve.bind(e, cols));
-    }
-
-    /** Spark's function to the node's mode: VarkaRoundingCompiler.toScale's map (346b1b). */
-    private static VarkaVectorIR.ScaleMode modeOf(String fn) {
-      return switch (fn) {
-        case "round" -> VarkaVectorIR.ScaleMode.HALF_UP;
-        case "bround" -> VarkaVectorIR.ScaleMode.HALF_EVEN;
-        case "truncate" -> VarkaVectorIR.ScaleMode.DOWN;
-        default -> throw new IllegalArgumentException("no rounding function " + fn);
-      };
     }
 
     /** Spark's answer over {@code d}, as its bits. */
@@ -288,6 +289,86 @@ public final class VarkaEmitterScaleRoundingSuite {
                 c.sql() + " over " + batch[i]);
           }
         }
+      } finally {
+        c.release();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("subnormals answer +0.0 at every scale and mode on both engines, and "
+      + "Double.MIN_VALUE's shortest decimal has two digits")
+  void subnormalsAnswerPositiveZero() {
+    // The shortest decimal of MIN_VALUE takes the specification's length-2 arm: two digits, and
+    // they round back to MIN_VALUE. Derived here rather than pinned to a JDK's spelling of it.
+    BigDecimal min = BigDecimal.valueOf(Double.MIN_VALUE);
+    assertEquals(2, min.precision(), min + " has two digits");
+    assertEquals(Double.MIN_VALUE, min.doubleValue(), min + " round-trips to MIN_VALUE");
+    var rnd = new SplittableRandom(3462);
+    double[] values = new double[2000];
+    for (int i = 0; i < values.length; i++) {
+      long bits = i < 3 ? i + 1 : 1 + rnd.nextLong(0xfffffffffffffL);
+      values[i] = Double.longBitsToDouble(bits) * (i % 2 == 0 ? 1 : -1);
+    }
+    long zero = Double.doubleToRawLongBits(0.0);
+    for (int scale = 0; scale <= VarkaScaleRoundingLowering.MAX_SCALE; scale++) {
+      for (String fn : FUNCTIONS) {
+        Case c = Case.of(fn, scale);
+        try {
+          long[] got = new long[values.length];
+          assertEquals(0, c.run(values, got), c.sql() + " declined a subnormal");
+          for (int i = 0; i < values.length; i++) {
+            assertEquals(zero, c.spark(values[i]), c.sql() + ": Spark over " + values[i]);
+            assertEquals(zero, got[i], c.sql() + ": the kernel over " + values[i]);
+          }
+        } finally {
+          c.release();
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("the bounds of every scale are the plan's table, and scale 0 has no band")
+  void boundsAreThePlansTable() {
+    int[] exponents = {52, 46, 43, 39, 36, 33, 29, 26, 23, 19, 16, 13, 9, 6, 3, -1, -4, -7,
+        -11, -14, -17, -21, -24};
+    for (int s = 0; s <= VarkaScaleRoundingLowering.MAX_SCALE; s++) {
+      assertEquals(Math.scalb(1.0, exponents[s]), VarkaScaleRoundingLowering.lowerBound(s),
+          "L_" + s);
+      double keep = VarkaScaleRoundingLowering.keepBound(s);
+      if (s == 0) {
+        assertEquals(0x1.0p52, keep, "K_0");
+      } else {
+        BigDecimal exact = BigDecimal.ONE.movePointRight(16 - s);
+        assertTrue(new BigDecimal(keep).compareTo(exact) >= 0
+            && new BigDecimal(Math.nextDown(keep)).compareTo(exact) < 0, "K_" + s);
+      }
+      assertEquals(s != 0, VarkaScaleRoundingLowering.hasBand(s), "the band of scale " + s);
+    }
+  }
+
+  @Test
+  @DisplayName("the oracle is BigDecimal's rounding of the shortest decimal, as the plan states")
+  void sparkRoundsTheShortestDecimal() {
+    // 2.675 is below 2.675 as a double, yet rounds up: the operand is the shortest decimal.
+    assertTrue(new BigDecimal(2.675).compareTo(new BigDecimal("2.675")) < 0);
+    // The spark-rapids vectors (READING_RAPIDS.md 3.1): 9.95 at scale 1 is 10.0 although the
+    // double is below 9.95, and 3527.61953125 at scale 7 is 3527.6195313.
+    assertTrue(new BigDecimal(9.95).compareTo(new BigDecimal("9.95")) < 0);
+    String[][] vectors = {{"round", "2", "2.675", "2.68"}, {"round", "1", "9.95", "10.0"},
+        {"round", "7", "3527.61953125", "3527.6195313"}, {"truncate", "1", "0.7", "0.7"},
+        {"round", "2", "-0.004", "0.0"}, {"bround", "0", "2.5", "2.0"},
+        {"round", "0", "-2.5", "-3.0"}, {"bround", "2", "0.125", "0.12"}};
+    for (String[] v : vectors) {
+      Case c = Case.of(v[0], Integer.parseInt(v[1]));
+      try {
+        double d = Double.parseDouble(v[2]);
+        long want = Double.doubleToRawLongBits(Double.parseDouble(v[3]));
+        assertEquals(want, c.spark(d), c.sql() + " over " + v[2] + " on Spark");
+        long[] got = new long[1];
+        assertEquals(0, c.run(new double[] {d}, got), c.sql() + " declined " + v[2]);
+        assertEquals(want, got[0], c.sql() + " over " + v[2] + " on the kernel");
       } finally {
         c.release();
       }

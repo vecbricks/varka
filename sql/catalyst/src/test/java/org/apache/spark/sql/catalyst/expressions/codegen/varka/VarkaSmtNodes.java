@@ -94,6 +94,7 @@ final class VarkaSmtNodes {
       entry(BitCount.class, "a popcount has no linear integer meaning"),
       entry(MathUnary.class, "a floating function: the prelude has no double as a value"),
       entry(Fma.class, "a fused multiply-add: the prelude has no double as a value"),
+      entry(FloatRemainder.class, "a floating remainder: the prelude has no double as a value"),
       entry(MathBinary.class, "a floating function of two operands: the prelude has no double as a "
           + "value"),
       entry(MathFinish.class, "a floating function finished per lane by a call of two operands: "
@@ -113,6 +114,10 @@ final class VarkaSmtNodes {
       entry(BoolNullSafeEq.class, "a boolean <=>; no decimal shape builds one"),
       entry(WideMul.class, "a composite, whose lowering (VarkaDecimalLowering) the printer "
           + "renders in row 506c (m10/SCOPE.md item 140)"),
+      entry(ScaleDown.class,
+          "a composite; its constants are decimal_scale.smt2's, its carry network row 363a's"),
+      entry(PairMul.class, "a composite, whose lowering (VarkaDecimalLowering) the printer "
+          + "renders in row 506c, as WideMul's"),
       entry(WordConst.class, "a lowering's constant, rendered with 506c's"));
 
   private final int[] intLits;
@@ -238,6 +243,11 @@ final class VarkaSmtNodes {
         Outcome c = child.apply(n.child());
         yield new Outcome(c.decline(), new Flag(true), c.valid());
       }
+      // The complement: true exactly where the child is unknown (or a value child is null).
+      case IsNull n -> {
+        Outcome c = child.apply(n.child());
+        yield new Outcome(c.decline(), new Flag(true), not(c.valid()));
+      }
       case Not n -> {
         Outcome c = child.apply(n.child());
         yield new Outcome(c.decline(), c.valid(), not(c.data()));
@@ -279,11 +289,12 @@ final class VarkaSmtNodes {
       case AddDays _, SubDays _, DateDiff _, DayOfWeek _, WeekDay _, DayOfWeekIso _, NextDay _,
           ThursdayOf _, Year _, Month _, DayOfMonth _, Quarter _, DayOfYear _, LastDay _,
           TruncDate _, TruncDateDynamic _, WeekOfYear _, AddMonths _, MakeDate _, GuardedDay _,
-          ConstDivide _, BoundedDivide _, BitCount _, MathUnary _, Fma _, MathBinary _,
+          ConstDivide _, BoundedDivide _, BitCount _, MathUnary _, Fma _,
+          FloatRemainder _, MathBinary _,
           MathFinish _, RoundToIntegral _, RoundToScale _, ConvertLane _, ReinterpretLane _,
           InterleaveDecimal _,
           CrossLane _, InRanges _, BoolCompare _, BoolNullSafeEq _, CanonicalFloat _,
-          CanonicalBits _, HashStep _, WideMul _, WordConst _ ->
+          CanonicalBits _, HashStep _, WideMul _, ScaleDown _, PairMul _, WordConst _ ->
           throw refused(node);
     };
   }

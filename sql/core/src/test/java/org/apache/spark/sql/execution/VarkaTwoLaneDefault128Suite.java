@@ -69,9 +69,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * the plan carried to it, fused every conjunct too ({@code VarkaFilterEvaluator.predicate}).
  *
  * <p>The projections the refusal covers are checked the same way: a boolean output over a
- * decimal column (VARKA-596), a checked day-time interval entry (VARKA-612), and a day-time
- * quotient that divides twice and {@code make_timestamp_ntz} over a date column (VARKA-710), each
- * beside an entry that stays fused, so that the node and its {@code EXPLAIN} remain.
+ * decimal column (VARKA-596), a checked day-time interval entry (VARKA-612), a day-time
+ * quotient that divides twice and {@code make_timestamp_ntz} over a date column (VARKA-710), and
+ * a truncating {@code CAST(ntz AS TIME(3))} (VARKA-709), each beside an entry that stays fused,
+ * so that the node and its {@code EXPLAIN} remain.
  *
  * <p>On a JVM that is not x86 the flags are ignored and nothing is refused; the session's default
  * is checked false there and the queries are not run.
@@ -364,6 +365,43 @@ public final class VarkaTwoLaneDefault128Suite {
       String castExplained = casted.queryExecution().explainString(FormattedMode$.MODULE$);
       assertTrue(!castExplained.contains(VarkaKernelPlan.TWO_LANE_DAY_TIME_DIVIDE_REASON)
           && !castExplained.contains(VarkaKernelPlan.TWO_LANE_NTZ_MAKE_REASON), castExplained);
+    }
+  }
+
+  @Test
+  @DisplayName("a truncating NTZ-to-TIME cast declines at the default, its untruncated forms "
+      + "fuse")
+  void truncatingNtzTimeCastDeclines() {
+    // The 128-bit run measured CAST(ntz AS TIME(3)) slower than the row path: the truncation
+    // adds a second long constant division (VARKA-709). It declines, and CAST(ntz AS TIME) and
+    // CAST(ntz AS TIME(6)) - one floor division, which measured a win there - fuse beside it.
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    for (String n : List.of("", "n")) {
+      String query = "SELECT CAST(ntz" + n + " AS TIME(3)) AS a, CAST(ntz" + n
+          + " AS TIME) AS b, CAST(ntz" + n + " AS TIME(6)) AS c FROM two_lane_checks";
+      Dataset<Row> actual = varka.sql(query);
+      List<String> got = sorted(actual.collectAsList());
+      assertEquals(sorted(off.sql(query).collectAsList()), got, query);
+      SparkPlan plan = actual.queryExecution().executedPlan();
+      String clue = query + "\n" + plan.treeString();
+      List<SparkPlan> projections = new ArrayList<>();
+      collectProjections(plan, projections);
+      assertEquals(1, projections.size(), clue);
+      SparkPlan node = projections.get(0);
+      PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
+          ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
+          .orElseThrow(() -> new AssertionError("no classification: " + clue));
+      assertEquals(Set.of(0), partial.declines().keySet(), clue);
+      assertEquals(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON,
+          partial.declines().get(0).reason(), clue);
+      for (int fused = 1; fused <= 2; fused++) {
+        assertTrue(partial.specs().get(fused) instanceof VarkaOutputSpec.FusedOutput, clue);
+      }
+      String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
+      assertTrue(explained.contains(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON),
+          explained);
+      SQLMetric batches = node.metrics().get("numVarkaBatches").get();
+      assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
     }
   }
 

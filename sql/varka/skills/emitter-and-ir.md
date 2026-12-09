@@ -821,7 +821,7 @@ than a scalar loop (`VARKA-28.md` 9.3). Two causes, each found from the JIT rath
 
 ## The class-file cap on a method is met before it can be measured: the JDK refuses the class, and the emitter reads the refusal
 
-The IR caps (`MAX_FUSED_NODES` 64, `MAX_CHAIN_DEPTH` 16) bound what one kernel can carry, and
+The IR caps (`MAX_FUSED_NODES` 64, `MAX_CHAIN_DEPTH` 16, and 64 for a long-lane tree at 256 bits or wider) bound what one kernel can carry, and
 the heaviest shapes they admit stop well short of the class-file format's caps of 65535 bytes of
 code in a method and 65535 constant pool entries. The heaviest ladder the op cap admits - sixty-two
 `add_months(d, k)` outputs - puts the legacy single epilogue at 49339 bytes, and a balanced
@@ -1140,3 +1140,13 @@ compiler now declines such a filter whole. Two shapes measured the other way and
 `IS NOT NULL` with nothing left over (2.2x to 3.1x, the kernel is the whole filter) and a selective
 `IS NULL` beside a residual (a tie with no row passing, 1.4x to 1.7x at one in ten). Unmeasured:
 a split whose fused part reads a value pays the same copy, but only for the rows it keeps.
+
+## A row node over a columnar child that is not a transition
+
+VARKA-651. `VarkaFilterCountExec` reads its child's `executeColumnar()` batches and emits one row
+a partition, but it is not a `ColumnarToRowTransition`: a consumer that strips a transition to
+reach a columnar plan (`CachedBatchSerializer.convertToColumnarPlanIfPossible`) would drop the
+count. It is an ordinary row node over a columnar child; the rule never plans it as the root,
+always with an aggregate or Spark's result projection above it. It overrides `producedAttributes`
+to `AttributeSet(output)` because the result attribute is made by the node, not read from the
+child; without that `QueryPlan.missingInput` counts it as a missing input and a plan prints a `!`.

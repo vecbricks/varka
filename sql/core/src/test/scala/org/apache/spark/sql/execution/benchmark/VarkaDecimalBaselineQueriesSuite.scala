@@ -68,7 +68,10 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
         .createOrReplaceTempView("varka_decimal")
       session.catalog.cacheTable("varka_decimal")
     }
-    try body finally {
+    // The suite asks which conjuncts a filter fuses, so it plans with the fused count off: the
+    // count node would otherwise be what a counted query's classification reads, and a
+    // one-partition Complete plan would read as WHOLE over the node instead of no class.
+    try withBothConf(SQLConf.VARKA_FUSED_COUNT_ENABLED.key, "false")(body) finally {
       Seq(spark, varkaSpark).foreach(_.catalog.uncacheTable("varka_decimal"))
     }
   }
@@ -111,7 +114,7 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
       val schema = spark.table("varka_decimal").schema
       assert(schema.map(f => f.name -> f.dataType) === expected)
 
-      val sections = VarkaDecimalBaselineBenchmark.sections(false).asScala
+      val sections = VarkaDecimalBaselineBenchmark.sections(false, true).asScala
       assert(sections.size === 180)
       // The result type of each shape, as Spark's decimal rules give it: the chain widens at each
       // node and is capped at 38, and the cast is the one the precision names. The time sections
@@ -164,15 +167,19 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
       // The one section null on most rows by design; named once, so a reworded title fails here.
       val mostlyNullTitle = "try_cast(x AS SMALLINT), past the range on most rows"
       assert(sections.count(_.title.contains(mostlyNullTitle)) === 2)
-      // The cast sections of row 350: the casts to BIGINT, the casts between decimals
+      // The cast sections of row 350: the casts to an integral type, the casts between decimals
       // (a decimal output, written by the decimal store, 348b) and the BOOLEAN filter fuse whole
       // where the session takes a 64-bit kernel's masks, the rest stay on the row path.
-      for (declines <- Seq(false, true)) {
-        val casts = VarkaDecimalBaselineBenchmark.sections(declines).asScala.slice(126, 166)
-        // The BIGINT column's CAST(l AS DECIMAL(18, 2)) runs on the row path (no BIGINT into a
-        // decimal fuses yet), so the titles name the decimal column x.
-        val fused = Seq(" AS BIGINT)", "filter CAST(x AS BOOLEAN)",
-          "CAST(x AS DECIMAL(9, 0))", "CAST(x AS DECIMAL(18, 2))")
+      // The DECIMAL(9, 2) cast to DOUBLE joins them where the emit level admits a BIGINT
+      // conversion (VARKA-350.md 11.6).
+      for (declines <- Seq(false, true); fusesLong <- Seq(false, true)) {
+        val casts = VarkaDecimalBaselineBenchmark.sections(declines, fusesLong).asScala
+          .slice(126, 166)
+        // The BIGINT column's CAST(l AS DECIMAL(18, 2)) fuses with the casts from a decimal.
+        val fused = Seq(" AS BIGINT)", " AS INT)", " AS SMALLINT)", "filter CAST(x AS BOOLEAN)",
+          "CAST(x AS DECIMAL(9, 0))", "CAST(x AS DECIMAL(18, 2))",
+          "CAST(l AS DECIMAL(18, 2))") ++
+          (if (fusesLong) Seq("DECIMAL(9, 2) CAST(x AS DOUBLE)") else Nil)
         for (s <- casts) {
           val expected =
             if (!declines && fused.exists(t => s.title.contains(t))) {
@@ -186,7 +193,7 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
       // The one fused section whose guard declines every batch of its values, at each density,
       // and none where the session refuses a 64-bit kernel's masks, which leaves it NONE.
       for (declines <- Seq(false, true)) {
-        val fallbacks = VarkaDecimalBaselineBenchmark.sections(declines).asScala
+        val fallbacks = VarkaDecimalBaselineBenchmark.sections(declines, true).asScala
           .filter(_.timesFallback).map(_.title).toSeq
         val expected = if (declines) Seq.empty else Seq("no nulls", "one row in ten null")
           .map(d => s"DECIMAL(18, 4) CAST(x AS DECIMAL(18, 2)), $d")
@@ -308,11 +315,18 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
       try {
         for (declines <- Seq(false, true)) {
           varkaSpark.conf.set(key, declines.toString)
-          for (s <- VarkaDecimalBaselineBenchmark.sections(declines).asScala) {
-            withClue(s"${s.title}, refusal $declines") {
-              withSettings(s) {
-                VarkaSqlBenchmarkBase.requireSection(
-                  varkaSpark, s.title, s.query, s.fusion, s.batchCheck)
+          // The cast to DOUBLE at DECIMAL(9, 2) fuses at a named emit level, not at the unknown
+          // one the shared sessions have (VARKA-350.md 11.6).
+          for (level <- Seq(-1, 2, 3)) {
+            withBothConf(SQLConf.VARKA_EMIT_USE_AVX.key, level.toString) {
+              val sections = VarkaDecimalBaselineBenchmark.sections(declines, level != -1)
+              for (s <- sections.asScala) {
+                withClue(s"${s.title}, refusal $declines, level $level") {
+                  withSettings(s) {
+                    VarkaSqlBenchmarkBase.requireSection(
+                      varkaSpark, s.title, s.query, s.fusion, s.batchCheck)
+                  }
+                }
               }
             }
           }
@@ -332,10 +346,11 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
     // batch on the row path, and the check fails each, counting the batches handed back; without
     // the hook the same sections pass. The filter is the case the check exists for: its Varka
     // node is no projection, which the size ladders' run-time check reads alone. The sections
-    // are listed at the two-lane refusal the shared sessions leave off.
+    // are listed at the two-lane refusal the shared sessions leave off and at their unknown emit
+    // level, where no BIGINT conversion fuses.
     assume(VarkaSqlBenchmarkBase.fuseCheck(), "the fuse check is lifted")
     withTable(100) {
-      val whole = VarkaDecimalBaselineBenchmark.sections(false).asScala
+      val whole = VarkaDecimalBaselineBenchmark.sections(false, false).asScala
         .filter(s => s.fusion == VarkaSqlBenchmarkBase.Fusion.WHOLE && !s.timesFallback)
       val planted = Seq(
         whole.find(_.query.contains(" WHERE ")).getOrElse(fail("no WHOLE filter section")),
@@ -363,11 +378,13 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
 
   test("a filter of which only the inferred IS NOT NULL tests would fuse stays whole on the " +
       "row path at every emit level", PinsDefaults) {
-    // VARKA-598. No lowering computes the DECIMAL(15, 2) product, so of `x * y < z` only the
-    // IS NOT NULL tests Spark infers would fuse, under a row filter holding the comparison; the
-    // filter declines whole, at the unnamed emit level and the named ones the runners and the
-    // laptop resolve. A null test with nothing left over still fuses, and so does an IS NULL
-    // beside a conjunct that does not, and both sessions answer every query alike.
+    // VARKA-598. The shortcut product and the checked column sum both fuse now (VARKA-362,
+    // 362b2), so this reads a product whose scale Spark cuts, row 363's: of `x * y < z` only
+    // the IS NOT NULL tests Spark infers would fuse, under a row filter holding the
+    // comparison; the filter declines whole, at the unnamed emit level and the named ones the
+    // runners and the laptop resolve. A null test with nothing left over still fuses, and so
+    // does an IS NULL beside a conjunct that does not, and both sessions answer every query
+    // alike.
     withTable(200) {
       for (level <- Seq(-1, 2, 3); n <- Seq("", "n")) {
         withClue(s"useAVX $level, columns '$n'") {
@@ -379,9 +396,11 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
               case f: VarkaFilterColumnarToRowExec => f
             }.size
             val from = "FROM varka_decimal WHERE "
-            val product = s"SELECT x15$n $from x15$n * y15$n < z15$n"
-            val tested = s"SELECT x15$n $from x15$n IS NOT NULL"
-            val isNull = s"SELECT x15$n $from y15$n IS NULL AND (x15$n * y15$n) IS NULL"
+            // The 256-bit cut product (363b2's) declines; the 128-bit one fuses since 363a3.
+            val product = s"SELECT x38$n $from x38$n * y38$n < z20$n"
+            val tested = s"SELECT x19s8$n $from x19s8$n IS NOT NULL"
+            val isNull = s"SELECT x38s2$n $from w38s2$n IS NULL AND " +
+              s"(x38s2$n * w38s2$n) IS NULL"
             assert(varkaFilters(plan(product)) === 0, plan(product).treeString)
             assert(VarkaSqlBenchmarkBase.fusion(plan(product)) ===
               Optional.of(VarkaSqlBenchmarkBase.Fusion.NONE))
@@ -424,23 +443,24 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
       // An aggregate or a sort above it evaluates over rows, so the plan fits no class.
       assert(fusion(s"SELECT count(*) AS c $fused") === Optional.empty())
       assert(fusion(s"SELECT x9 $fused ORDER BY x9") === Optional.empty())
-      // The 128-bit sum is declined, so the Varka projection evaluates it per row beside
-      // the 64-bit comparison its kernel computes.
-      assert(fusion("SELECT x9 < y9 AS a, x38 + y38 < y38 AS b FROM varka_decimal") ===
+      // The 256-bit cut product is declined, so the Varka projection evaluates it per row
+      // beside the 64-bit comparison its kernel computes.
+      assert(fusion("SELECT x9 < y9 AS a, x38 * y38 < y38 AS b FROM varka_decimal") ===
         Optional.of(VarkaSqlBenchmarkBase.Fusion.PARTIAL))
     }
   }
 
   test("a split filter whose fused part reads a value is SPLIT, and only on its own",
       PinsDefaults) {
-    // VARKA-601. The DECIMAL(15, 2) product has no lowering, so beside the 64-bit comparison it
-    // is the residual of a split: a row FilterExec above the to-row Varka filter. Under a sort
-    // the plan has a second row operator and fits no class, and a filter of null tests beside
-    // the same residual is still NULL_TESTS, not SPLIT.
+    // VARKA-601. The DECIMAL(38, 4) column sum of a pair fuses now (VARKA-362b2), so the
+    // residual of the split is a cut-scale product, row 363's: beside the 64-bit comparison it
+    // is the residual, a row FilterExec above the to-row Varka filter. Under a sort the plan has
+    // a second row operator and fits no class, and a filter of null tests is still NULL_TESTS,
+    // not SPLIT.
     withTable(100) {
       def fusion(query: String): Optional[VarkaSqlBenchmarkBase.Fusion] =
         VarkaSqlBenchmarkBase.fusion(varkaSpark.sql(query).queryExecution.executedPlan)
-      val split = "FROM varka_decimal WHERE x9 < y9 AND x15 * y15 < z15"
+      val split = "FROM varka_decimal WHERE x9 < y9 AND x38 * y38 < z20"
       val plan = varkaSpark.sql(s"SELECT x9 $split").queryExecution.executedPlan
       assert(plan.exists {
         case f: VarkaFilterColumnarToRowExec => f.wholeCondition.isDefined
@@ -450,8 +470,9 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
         Optional.of(VarkaSqlBenchmarkBase.Fusion.SPLIT))
       assert(fusion(s"SELECT x9 $split ORDER BY x9") === Optional.empty())
       assert(fusion(s"SELECT count(*) AS c $split") === Optional.empty())
-      assert(fusion("SELECT x15n FROM varka_decimal WHERE y15n IS NULL AND " +
-        "(x15n * y15n) IS NULL") === Optional.of(VarkaSqlBenchmarkBase.Fusion.NULL_TESTS))
+      assert(fusion("SELECT x20n FROM varka_decimal WHERE x20n IS NULL AND " +
+        "(x38s2n * w38s2n) IS NULL") ===
+        Optional.of(VarkaSqlBenchmarkBase.Fusion.NULL_TESTS))
       checkAnswer(varkaSpark.sql(s"SELECT x9 $split"), spark.sql(s"SELECT x9 $split"))
     }
   }
@@ -481,9 +502,9 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
       PinsDefaults) {
     withTable(100) {
       def plan(query: String): SparkPlan = varkaSpark.sql(query).queryExecution.executedPlan
-      val partial = "SELECT x9 < y9 AS a, x38 + y38 < y38 AS b FROM varka_decimal"
+      val partial = "SELECT x9 < y9 AS a, x38 * y38 < y38 AS b FROM varka_decimal"
       // With no row operator, a Varka filter of null tests only beside the projection that leaves
-      // its 128-bit sum comparison to rows reads as the projection does.
+      // its 256-bit cut product comparison to rows reads as the projection does.
       val nullTested = plan(s"$partial WHERE x9n IS NOT NULL")
       assert(nullTested.exists(_.isInstanceOf[VarkaFilterExec]), nullTested.treeString)
       assert(VarkaSqlBenchmarkBase.fusion(nullTested) ===
@@ -516,10 +537,10 @@ class VarkaDecimalBaselineQueriesSuite extends QueryTest with VarkaSharedSession
       PinsDefaults) {
     withTable(100) {
       // The rule plans a Varka projection only when one of its entries compiles, so this node is
-      // built: the PARTIAL plan's projection keeping only the 128-bit sum comparison its kernel
-      // declines. The check cannot tell what such a node fuses, so the plan fits no class, not
-      // PARTIAL, which a section could list.
-      val partial = varkaSpark.sql("SELECT x9 < y9 AS a, x38 + y38 < y38 AS b FROM varka_decimal")
+      // built: the PARTIAL plan's projection keeping only the 256-bit cut product comparison its
+      // kernel declines. The check cannot tell what such a node fuses, so the plan fits no
+      // class, not PARTIAL, which a section could list.
+      val partial = varkaSpark.sql("SELECT x9 < y9 AS a, x38 * y38 < y38 AS b FROM varka_decimal")
         .queryExecution.executedPlan
       val declined = partial.transform {
         case p: VarkaColumnarToRowExec => p.copy(projectList = p.projectList.filter(_.name == "b"))

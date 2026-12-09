@@ -1,0 +1,55 @@
+VARKA-363a: the carry network of N * c + 2^L, solver times on the laptop (20 November 2026)
+
+The checks of the carry network, transcribed into a Python generator before the Java was written
+and run by hand, one file per rung group, each entry's check under push/pop. The Java renderer
+keeps the two-word rungs only (`entry.bound().bitLength() <= 128`), so the four-word group and
+the free-N 2^64-1 and 2^128-1 searches below were hand-only explorations and are not in
+decimal_scale.smt2; the rendered file's run is at the end. QF_LIA, the pinned solvers in
+~/.cache/varka-solvers (z3 5.1.0, cvc5 1.4.1 --incremental),
+the laptop shared with other agents' JVMs, so the times are an upper bound on an idle machine.
+
+rungs                                  checks  answer      z3 (s)   cvc5 (s)
+two-word: 2^64-1, 2^96-1, 10^38-1,
+  2*10^38-2, 2^128-1                   195     195 unsat   4.56     6.66
+four-word: 2^160-1, 2^192-1, 2^224-1,
+  (10^38-1)^2, 2^256-1                 195     195 unsat   47.31    22.82
+
+The four-word rungs are part 363b3's (January 2027, by the owner's E1), not rendered here.
+
+The planted column-1 sum, k = 1:
+  bound 2*10^38-2              unsat  (the one-word sum never wraps; z3 0.09 s, cvc5 0.08 s)
+  bound 2^64-1, N free         sat    (z3 0.12 s, cvc5 0.08 s)
+  bound 2^128-1, N free        sat?   z3 had not answered after 120 s; stopped
+  bound 2^128-1, N = 2^64-1    sat    (z3 0.03 s, cvc5 0.06 s), the form rendered
+
+The rendered file, 5 December 2026
+
+VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite' rewrote
+decimal_scale.smt2 (4132 checks: the 3935 there before and 197 here, the 195 two-word entries and
+the two planted checks), and dev/varka_prove.sh --solver both then gave
+
+  run 1:  z3 2.21 s, cvc5 5.51 s, 4132 checks, both hold
+  run 2:  z3 2.45 s, cvc5 7.83 s, 4132 checks, both hold
+
+so the rendered layer decides the whole file in a fraction of the ten seconds the hand
+transcription took for the two-word checks alone, and under the sheet's 60 s stop.
+
+The four-word and DOWN layers, 9 December 2026
+
+Part 363b3 added them to the rendered file: the four-word HALF_UP network for rungs 5 to 9 (195
+checks), the two-word DOWN network of N * c for rungs 0 to 4 (195), 10 four-word grounds, 10
+two-word DOWN grounds, the 10^38 check of 11.4.5 with its four grounds (5), and the four-word
+plant with its unplanted control (2), 417 checks, so decimal_scale.smt2 grew from 4132 to 4549.
+The spike's files, re-timed alone at the same load: the four-word layer 9.09 s under z3 and
+15.68 s under cvc5; the two-word DOWN layer 0.84 s and 2.52 s; the grounds 0.01 s; the check
+0.01 s and 0.02 s; the plant 0.10 s and 0.05 s. The whole rendered file:
+
+  before (4132 checks): z3 4.92 s, cvc5 8.43 s, both hold
+  after  (4549 checks): z3 22.42 s, cvc5 32.98 s, both hold
+
+No check answered unknown, and no check passed the sheet's 60 s stop. A four-word DOWN layer was
+measured too (195 checks, z3 8.35 s and cvc5 4.78 s at the spike), and is not rendered: no
+caller reaches a four-word DOWN.
+
+At the spike's own run at 00:39 the same groups were 8.24 s z3 and 12.43 s cvc5 for the
+four-word layer, and 0.84 s and 1.36 s for the two-word DOWN layer.

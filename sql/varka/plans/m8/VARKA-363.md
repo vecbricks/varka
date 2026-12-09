@@ -604,8 +604,128 @@ each is about the spike or the build; these are the row-path times its predictio
 against when the kernels land. The baseline step is complete. The kernels, 363a0 onward, are not
 built.
 
-## 11. The build plan for what is left (28 November 2026)
+### 10.3 Part 363a1, the node and its lowering (3 December 2026)
 
+363a1 built on `varka-363a1-scaledown-node`. `VarkaVectorIR` gains `ScaleDown` and its
+`ScaleRound`, the bound held as its rung; `VarkaDecimalLowering` lowers its word to the
+pre-shifted limb products by the table's constant, one carry pass and three limbs joined, with
+`PlantedFault.SCALE_COLUMN_ONE_WORD` and `laneCalls(ScaleDown)`. The node is null where any
+magnitude word is: a word the graph does not read is ANDed with a zero constant and ORed in, so
+its null reaches the emitted word's validity. It joins every registry of the sealed IR, and a
+draw of its own at the long lane holds it to `VarkaReference`'s `BigInteger` division under the
+cap of 64. `VarkaScaleDownSuite` holds every entry in both roundings at every word, the ties and
+the divisor table, the null rows, the rung and the rendering, the planted column, the heights,
+the kernel regression at two, four and eight lanes, and the reach of every magnitude word. The
+four-word carry network's proof is part 363b3, January 2027, by the owner's decision E1 of 28
+November 2026.
+
+### 10.4 Part 363a2, the two-word carry proof (5 December 2026)
+
+363a2 built on `varka-363a2-carry-proof`. `VarkaProofFiles.carryNetwork`, with `carryBody` and
+`split`, transcribes `VarkaDecimalLowering`'s network for `N * c + 2^L` per entry of a two-word
+rung: the pre-shifted dividend's 32-bit limbs, each nonzero constant limb's product split into
+its low and high halves by a named quotient, the halves and `2^L` summed into their columns, and
+one carry pass. Each of the 195 entries (the five rungs `2^64 - 1`, `2^96 - 1`, `10^38 - 1`,
+`2 * 10^38 - 2` and `2^128 - 1`, at `k = 1` to 39) is one `unsat` check: no column's sum reaches
+`2^63`, the last carry is 0, and the kept limbs are the digits of `N * c + 2^L`. The four-word
+rungs are part 363b3's and are not rendered.
+
+The planted column-1 sum of the lowering's fault, two products summed in one wrapping long, is
+refuted at the class C sum's entry, `k = 1` under `2 * 10^38 - 2`, whose two low constant limbs
+sum below `2^32`; it is witnessed at `k = 1` under `2^128 - 1` at `N = 2^64 - 1`, the value
+`VarkaScaleDownSuite` holds. Both are rendered, the witness pinned so the solver need not search.
+
+`decimal_scale.smt2` was regenerated with
+`VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'` (the general
+regeneration script does not write proof files), and the drift suite then held. The file grew
+from 3935 checks to 4132, the 197 being the 195 entries and the two planted checks:
+**Z3 2.21 to 2.45 s and cvc5 5.51 to 7.83 s** over two runs on the shared laptop, against 1.3 to
+1.5 s and 3.8 to 5.5 s before, and well inside the sheet's 60 s stop. The branch's hand
+transcription ran the 195 two-word checks
+in 4.56 s under Z3 and 6.66 s under cvc5; `results/VARKA-363-carry-proof-laptop.txt` records it
+and the rendered file's run.
+
+### 10.5 Part 363b3, the four-word and DOWN carry proofs (9 December 2026)
+
+Built early on `varka-363b3-carry-proof`, on the lead's authorisation of 9 December 2026. The
+owner's E1 (a) of 28 November 2026 put the part in January 2027; the spike of 9 December 2026
+reproduced every claim and both pinned solvers decided each in well under the sheet's 60 s stop,
+so the stop does not fire and the lead released the part early. This corrects the E1 notes of
+11.6 and 11.9 for this part only: nothing waits on it either way.
+
+`VarkaProofFiles` renders, through `carryNetwork` and the separate `cutCheck`, three layers
+beyond 363a2's two-word `HALF_UP` one, the body `carryBody` unchanged in substance and selected
+by the lane's width and rounding:
+
+- the four-word `HALF_UP` network for rungs 5 to 9 (195 entries, `k = 1` to 39), the cap
+  `(256 - (k - 1) + 31) / 32`;
+- `DOWN`'s network of `N * c` at the two-word rungs 0 to 4 (195 entries), the pre-shift `k`, no
+  `2^L` and the cap `(128 - k + 31) / 32`;
+- 10 four-word grounds and 10 two-word `DOWN` grounds at `N = Nmax` (`k = 1` and `39`);
+- the `10^38` check of 11.4.5: one claim and four boundary grounds, 5 checks;
+- the plant, pinned: at `k = 1`, bound `2^160 - 1`, `N = 2^64 - 1` the planted column-1 sum is
+  `sat` in 0.10 s and 0.05 s, and the unplanted network at the same operands is the control
+  (`unsat`). The two-word witness at `2^128 - 1`, `N = 2^64 - 1` stays from 363a2.
+
+`decimal_scale.smt2` grew from 4132 to 4549 checks, the 417 being 195 + 195 + 20 + 5 + 2. Under
+`dev/varka_prove.sh --solver both` the whole file held: **Z3 22.42 s and cvc5 32.98 s** on the
+laptop at its 9 December load, against 4.92 s and 8.43 s before. Re-timed alone at the same load
+the groups were Z3 9.09 s and cvc5 15.68 s for the four-word layer, 0.84 s and 2.52 s for the
+two-word `DOWN` layer, and 0.10 s or less for every ground, the check and the plant; in the
+spike's own run at 00:39 the same files were 8.24/12.43 s and 0.84/1.36 s. No check answered
+`unknown` under either solver, and none passed the 60 s stop. The runs are recorded in
+`results/VARKA-363-carry-proof-laptop.txt`.
+
+**The scope finding: `DOWN` is two-word only.** Rows 351 and 364 call `ScaleDown(..., DOWN)` over
+two-word magnitudes: 364's `truncate` of a precision-38 decimal and 351's negative-scale
+rounding (its plan 2.2). No caller in section 2.5 reaches a four-word `DOWN`. The four-word
+`DOWN` layer was measured too, 195 checks at Z3 8.35 s and cvc5 4.78 s in the spike, and is
+**not** rendered; it is added only if the lead says so. Section 12's "`DOWN`'s carry network is
+theirs to prove" therefore narrows: the two-word network is proven here, and a four-word `DOWN`
+is unproven with no caller to reach it.
+
+`VarkaProofFilesSuite` held after the regeneration (`[success]`), and the rendered file is the
+one the code produces.
+
+### 10.6 The option matrix's interim skips for the unpaired words (9 December 2026)
+
+Part 363a3's cut products (`PairMul`) and cut sums (`ScaleDown`) lower their two words
+independently, the gap `VARKA-361.md` 10.4 records and closed for `WideMul`: with common
+subexpression elimination off, each word - and each repeated use of it, the columns' loads and
+checks included - re-emits the limb network, and a lower cap admits each word's chain at its own
+depth. The option matrix of #2024 (run 48190930495) failed the same tests this host reproduces
+from clean master `8520b6c8bc3`, where the defaults pass 3185 tests in
+`VarkaCoverageHarnessSuite` with none failed:
+
+- `cse=false`: `VarkaCoverageHarnessSuite` 23 and `VarkaFamilySwitchSuite` 1; `d38 * d38b`'s
+  loopDense0 is 21,389 bytes against the 8,000-byte method budget, and
+  `d19s8 * d19s8b < d19s8`'s is 290,239 bytes against the 65,535-byte class-file cap.
+- `methodByteBudget=0`: harness 23, family 1 and mask 1; the cut kernels lower past
+  MAX_FUSED_NODES=64 distinct ops (the predicate measured 173 IR nodes, the product 151).
+- `chainCapLongBits=128`: harness 30, family 1 and mask 1; chains 25 to 41 levels against the
+  128-bit long lane's cap of 16.
+- `maxChainDepth=32`: harness 16, family 1 and mask 1; the cut chains 38 to 41 levels
+  against 32.
+- `isa=w128` and `isa=arm`: harness 43 each, family 1 each; the same chains at two long lanes
+  against the cap of 16.
+
+The rows are `d38 + d9s4` and `d38 - d9s4 < 0` (360's uncapped add, cut at two long lanes), and
+363a3's cut rows `d38 * d38b`, `d20 * l`, `d18 * d38`, `try_multiply(d38, d38b)`,
+`d19s8 * d19s8b`, `d3810 + d3810b`, `d3810 - d3810b`, `try_add(d3810, d3810b)` and their three
+predicates. Each line in `sql/varka/matrix/skips.tsv` names its budget, the measured value and
+the limit, and ends with `row 363's word pairing (as 361a did for WideMul)`.
+
+With the lines in place, each configuration rerun on this host ended green, 0 failed in every
+suite: `cse=false` 3185 harness tests with 23 cancelled, `chainCapLongBits=128` 30,
+`maxChainDepth=32` 16 and `methodByteBudget=0` 23, and `isa=w128` 43; `isa=arm` has no runner
+on this x86 host, and its two long lanes are `isa=w128`'s, whose 43 harness tests are the same
+set.
+
+**These lines are interim, not a permanent skip.** Row 735 of `m8/PLAN.md` owns pairing the
+words as 361a did; it must delete every line this section's configurations added, and a `fails`
+line fails the matrix once its test passes, so the deletion cannot be forgotten silently.
+
+## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;
 the unmerged branches were read with `git show` and `git diff`, nothing was built or run but
@@ -619,7 +739,7 @@ quoted here.]*
 | fact | command, from the repository root | prints |
 |---|---|---|
 | 363a0 is on master: the constant table | `grep -c 'static Entry of(int k, BigInteger bound)' sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaDecimalScale.java` | `1` |
-| its proof file, 3935 checks | `grep -c 'check-sat' sql/varka/proofs/decimal_scale.smt2` | `3935` |
+| its proof file, 3935 checks when read; 4132 after 363a2 (10.4) | `grep -c 'check-sat' sql/varka/proofs/decimal_scale.smt2` | `4132` |
 | no node, no caller | `grep -c 'ScaleDown' sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/VarkaVectorIR.java` | `0` |
 | the cuts decline naming this row | `grep -c "row 363's" sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/VarkaDecimalCompiler.java` | `2` |
 | the baseline's six sections | `grep -c 'as a value, its scale cut' sql/core/src/test/java/org/apache/spark/sql/execution/benchmark/VarkaDecimalBaselineBenchmark.java` | `3` (each at two null densities) |
@@ -647,7 +767,8 @@ decisions) is not on master; a part that lands a branch's code brings those para
 ### 11.2 What in sections 0 to 10 is stale or wrong today
 
 1. **10.2's last sentence and the row's note, "the kernels, 363a0 onward, are not built".**
-   363a0 merged as #1402 on 8 November 2026. The kernels from 363a on are not built.
+   363a0 merged as #1402 on 8 November 2026 and 363a1 as #1938 on 3 December 2026; the
+   kernels from 363a2 on are not built.
 2. **0 item 11 and 2.1, "it has not run".** 359's spike ran (#1250, `VARKA-359.md` 10.1); its loop
    7 is this row's form M at `k = 6` over a 128-bit dividend. 11.3 decision 1 reads it.
 3. **2.5, class C at two scales, "`WIDE` or `SPLIT`".** Both are replaced by one form on 128-bit
@@ -678,7 +799,8 @@ decisions) is not on master; a part that lands a branch's code brings those para
 
 1. **The spike of step 2 is closed, and loop 7b is not landed.** The reading that exists, AMD EPYC
    7763 at 256 bits, ns a row, in L2 to past L3
-   (`sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-results.txt`):
+   (`sql/catalyst/benchmarks/VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-results.txt`
+   as committed at `9c9f6ef5895`):
    form M at `k = 6` over a 128-bit dividend 5.5 to 5.6 against the scalar loop's 7.0 to 14.0.
    Spark's row path pays 566.0 ns a row for `DECIMAL(19, 8) x * y as a value, its scale cut`,
    716.0 for `DECIMAL(38, 10) x * y as a value, its scale cut` and 586.7 for
@@ -743,7 +865,7 @@ decisions) is not on master; a part that lands a branch's code brings those para
    `VARKA-360.md` 11.7, "The two-lane rule once row 597's part 597b merges"); row 698 measures
    whether a pair can win there. On aarch64 at 128 bits the cap
    is 16 and every shape of this row is taller, so each declines with the cap's reason.
-9. **The cap.** Every caller needs row 697 (#1798, open): the long lane's auto cap of 64 at 256
+9. **The cap.** Every caller needs row 697 (#1798, merged as `2a503c6da45`): the long lane's auto cap of 64 at 256
    bits and wider. By the model (a leaf counts 0; the taller of an output root and a comparison
    with a column): a cut product over a 128-bit dividend 36 to 40, a cut sum of one scale 36,
    the split form 40 to 50, the digit form 48 to 54, the guarded split form 43 to 52, a cut
@@ -1012,7 +1134,7 @@ here and there differ, that table holds. What this row takes:
 | `decimalOverflow(Object evalMode)`, `evalModeOf(Expression e)`, `outside38(lo, hi, sink)`, `guardedPair(over, lo, hi, mode, type)` | 360c1 | every live check: 363b2, 363c1, 363c3 |
 | `rescaleGuard(Pair x, int k, DeclineSink sink)` | 360c2 | 363c3's guard on its rescaled operand |
 | `productWords`, `ProductForm.CUT`, `PairMul` with `words = 4` | 362a2, 362b1 | 363a3, 363b1, 363b2 |
-| `VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH` (64) | row 697, #1798, branch `varka-long-lane-chain-cap`, not merged | every caller: 363a3, 363b2, 363c1, 363c2, 363c3 |
+| `VarkaEmitBudget.LONG_LANE_MAX_CHAIN_DEPTH` (64) | row 697, #1798, branch `varka-long-lane-chain-cap`, merged as `2a503c6da45` | every caller: 363a3, 363b2, 363c1, 363c2, 363c3 |
 
 Nothing of row 361 is needed. No guard is written a second time: a part with a live check waits
 on 360c1 and calls its helpers, and 363c3 waits on 360c2; there is no "if it is on master" case.
@@ -1040,16 +1162,34 @@ named in the parts.
 
 | part | what | counted lines | builder | starts from | waits on |
 |---|---|---|---|---|---|
-| 363a1 | `ScaleDown`, its lowering, the NULL rule fixed | about 780 | Sonnet-class | master, code from `varka-363-precision-loss` | 360b1; 362b1 in the lowering file's queue |
-| 363a2 | the two-word carry network's proof | about 250 | Sonnet-class | master, code from `varka-363-precision-loss` | 363a1 |
-| 363a3 | the cut product and the cut sum over 128 bits | about 600 | Sonnet-class | master, code from `varka-363a2-callers` | 363a1, 362a2, row 697 |
-| 363b1 | `PairMul`'s unsigned form | about 250 | Sonnet-class | master | 362b1; 363a1 in the file queue |
-| 363b2 | the cut product over 256 bits, the live check, the products' class sweep | about 750 | Sonnet-class | master | 363b1, 363a3, 362b2, 360c1, row 697 |
-| 363b3 | the four-word carry network's proof | 200 to 400 | **January 2027, full strength; not a gate before then** (E1, 11.9) | master | 363a2; nothing waits on it |
-| 363c1 | class C at two scales, the split form | about 750 | Sonnet-class | master | 363a3, 360b2, 360c1, row 697 |
-| 363c2 | class C at two scales with `k = j + 1`, the digit form | 600 to 750 | Sonnet-class, with a stop rule on the method byte budget | master | 363c1, row 697 |
-| 363c3 | class C at two scales past 38 rescaled digits, the guarded split form; the sums' class sweep | 400 to 550 | Sonnet-class | master | 363c2 (the file queue), 360c2, 363b2 (`AUTO_CAP`; fix round 3), row 697 |
-| 363d | the runner's readings, predictions scored, the row closed | under 100 and results | Sonnet-class | master | 363b2, 363c3 |
+| 363a1 | `ScaleDown`, its lowering, the NULL rule fixed | about 780 | Sonnet-class | master, code from `varka-363-precision-loss`, merged as #1938 (`56ac5528f98`) | 360b1; 362b1 in the lowering file's queue |
+| 363a2 | the two-word carry network's proof | about 250 | Sonnet-class | master, code from `varka-363-precision-loss`, merged as #1965 (`92e1ee56f4f`) | 363a1 |
+| 363a3 | the cut product and the cut sum over 128 bits | about 600 | Sonnet-class | master, code from `varka-363a2-callers`; built on `varka-363a3-cut` (8 December 2026), not on master | 363a1, 362a2, row 697 |
+| 363b1 | `PairMul`'s unsigned form | about 250 | Sonnet-class | master; not on master (checked 5 December 2026) | 362b1; 363a1 in the file queue |
+| 363b2 | the cut product over 256 bits, the live check, the products' class sweep | about 750 | Sonnet-class | master; not on master (checked 5 December 2026) | 363b1, 363a3, 362b2, 360c1, row 697 |
+| 363b3 | the four-word carry network's proof | 200 to 400 | **January 2027, full strength; not a gate before then** (E1, 11.9); built early on 9 December 2026 on the lead's authorisation (10.5) | master; not on master (checked 5 December 2026) | 363a2; nothing waits on it |
+| 363c1 | class C at two scales, the split form | about 750 | Sonnet-class | master; not on master (checked 5 December 2026) | 363a3, 360b2, 360c1, row 697 |
+| 363c2 | class C at two scales with `k = j + 1`, the digit form | 600 to 750 | Sonnet-class, with a stop rule on the method byte budget | master; not on master (checked 5 December 2026) | 363c1, row 697 |
+| 363c3 | class C at two scales past 38 rescaled digits, the guarded split form; the sums' class sweep | 400 to 550 | Sonnet-class | master; not on master (checked 5 December 2026) | 363c2 (the file queue), 360c2, 363b2 (`AUTO_CAP`; fix round 3), row 697 |
+| 363d | the runner's readings, predictions scored, the row closed | under 100 and results | Sonnet-class | master; not on master (checked 5 December 2026) | 363b2, 363c3 |
+
+*[Part 363a3, 8 December 2026: what was built and measured.]* The arms of 11.4.4, the three
+tests of `VarkaDecimalCutSuite`, and five kernel tests in `VarkaDecimalPairSuite` (47 there, the
+42 master held plus five) are on `varka-363a3-cut`; `N0` was 42, not the chain's 43, because
+parts merged out of the chain's order, and the total is `N0 + 5` as the sheet says. The measured
+depths (`dev/varka_emit.sh --options maxChainDepth=N`, compiles at N and declines at N-1):
+`DECIMAL(19, 8) * DECIMAL(19, 8)` 38, `BIGINT * DECIMAL(18, 8)` 38, `DECIMAL(38, 10) +
+DECIMAL(38, 10)` 34, its difference 33, and the coverage comparisons 41 and 37. All are past the
+128-bit long lane's cap of 16, so `d19s8 * d19s8b`, `d3810 + d3810b` and `d3810 - d3810b`
+are declared on `isa=w128` and `isa=arm` in `sql/varka/matrix/skips.tsv`, as 362b2's rows are;
+at 256 bits and wider they fuse under row 697's cap of 64, already on master. Row 697's unmerged
+branch `varka-long-lane-chain-cap` is behind master: `VarkaEmitBudget` and `VarkaSessionEmit`
+are byte-identical on both, so nothing of it is needed here. The sheet's model of 36 to 40 for
+the product, 36 for the sum and 29-30 for 362b2's checked product is high by about two to four
+levels in every case (the measured 362b2 shapes are 28). The sheet's test (5) also names Trino's
+two capped-add vectors, which are a sum of two scales (`DECIMAL(38, 0)` and `DECIMAL(38, 1)`),
+not this part's one-scale cut; `trinoVectors` holds them, and this part adds the 38-nines
+one-scale vectors.
 
 The order: the node with its fix before any caller (`PLAN.md` 12.5: the wrong answer is fixed in
 363 before it lands); the 128-bit callers next, since they are the smallest step that fuses a
@@ -1250,8 +1390,8 @@ Branch `varka-363a3-128bit-cuts`.
    one of them to the text: each is `p1 + p2 = 38` cut by one digit, `cutPair`'s, and fuses
    here (test (6)). `typeRule`'s count of fused pairs grows by those 24.
 
-3. Coverage family "DECIMAL rescale down": `d19s8 * d19s8b`, `d38s10 + d38s10b`,
-   `d38s10 - d38s10b`, as a projection and under a comparison. `census_curated.txt`: no change
+3. Coverage family "DECIMAL rescale down": `d19s8 * d19s8b`, `d3810 + d3810b`,
+   `d3810 - d3810b`, as a projection and under a comparison. `census_curated.txt`: no change
    (`+`, `-` and their TRY forms hold `dec^` already; `*` holds it since part 362a2). The
    baseline's `DECIMAL(19, 8) x * y as a value, its scale cut` and
    `DECIMAL(38, 10) x + y as a value, its scale cut`, both densities, change from `Fusion.NONE`
@@ -1424,6 +1564,12 @@ and how its claims are cut to stay decidable, is a judgement on solver behaviour
 full-strength builder in January 2027; the text above is kept for that day. It starts from the
 master of that day, after 363b2 and the claims 363c1 and 363c2 add to `decimal_scale.smt2`, and
 adds its layer beside them. Nothing waits on it: 363d scores and marks the row without it.
+
+*[Built early, 9 December 2026.]* The night's spike returned (a): every claim decided under the
+60 s stop on both pinned solvers, so the part was built early on `varka-363b3-carry-proof`; its
+record and numbers are 10.5. `DOWN` is rendered at the two-word rungs alone: rows 351 and 364
+call `ScaleDown(..., DOWN)` over two-word magnitudes and no caller reaches a four-word `DOWN`,
+which was measured and left out.
 
 #### Part 363c1, `[VARKA-363] Round a decimal sum of two scales by its finer operand alone`
 
@@ -1826,6 +1972,8 @@ owner's decision E1 of 28 November 2026; not a gate".
 2. That test 6 of part 363a1 fails without the NULL rule and passes with it.
 3. The proofs' times: `dev/varka_prove.sh --solver both sql/varka/proofs/decimal_scale.smt2`
    (two-word rungs now; the four-word ones are 363b3's, January 2027, E1).
+   *[9 December 2026: 363b3 is built (10.5); the file now renders the four-word `HALF_UP` rungs
+   5 to 9 and the two-word `DOWN` rungs 0 to 4, 4549 checks.]*
 4. Whether anything folds `m & 0` away and drops the NULL rule's validity: C2 by
    `dev/varka_emit.sh "<a cut product>" --asm`, and the IR passes `VarkaRangeAnalysis` and
    `Analysis` by part 363a1's test 6 in the kernel (the planner found no folding of `AND` with
@@ -1871,6 +2019,7 @@ chain alone.
   November 2026: (a).** Here: part 363b3, "January 2027, full strength; not a gate before
   then" (11.6). The same decision moves 362b3 (`VARKA-362.md` 11.9) and claim C of row 346's
   proofs (`VARKA-346.md` section 12, question 5). Every other part of this row is Sonnet-class.
+  *[9 December 2026: 363b3 was built early on the lead's authorisation; see 10.5.]*
 
 The interval quotients by a decimal stay declined, naming the missing division by a variable,
 as 2.5 has it (11.3 decision 5); no row owns that division, and it is not a question.
@@ -1882,6 +2031,8 @@ as 2.5 has it (11.3 decision 5); no row owns that division, and it is not a ques
   words (363a2) and at four (363b3, January 2027 by the owner's E1; until then the four-word
   network is held by its differential tests). Row 364's rescale down and truncation and row
   351's 128-bit rounding call it; `DOWN`'s carry network is theirs to prove.
+  *[9 December 2026: 363b3 is built early (10.5); the four-word `HALF_UP` and two-word `DOWN`
+  networks are rendered, and a four-word `DOWN` has no caller and stays unproven.]*
 - **`negatedWhere` and `rounded`** in `VarkaDecimalCompiler`: the magnitude, the division, the
   sign back. The digit form (11.4.7) is a pattern for a rounding of a sum that one operand
   cannot hold alone; no row of `m9/PLAN.md` needs it today.

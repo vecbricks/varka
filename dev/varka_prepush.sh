@@ -36,7 +36,10 @@
 #
 # Only the branch's own commits are checked: never one Varka's master (origin/master) or Apache
 # Spark's (upstream/master) already has, which a merge of either brings in and which follow their
-# own rules; and the lines are the branch's change since its merge base with Varka's master.
+# own rules; and the lines are the branch's change since its base. The base is
+# dev/varka_push_check.py's: a branch that carries Apache Spark is read from the merge that
+# imported upstream, so a sync's merge brings in upstream's messages and lines without checking
+# them here either; any other branch is read from its merge base with Varka's master.
 set -uo pipefail
 case "${1:-}" in -h|--help) sed -n '18,/^[^#]/p' "$0" | sed '$d'; exit 0 ;; esac
 if [ "${1:-}" = "--selftest" ]; then
@@ -110,12 +113,21 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     continue
   fi
   [[ "$local_ref" == refs/tags/* ]] && continue
-  base="$(git merge-base "$local_sha" origin/master 2> /dev/null)" || base=""
+  # The push check's line and message range starts at its chosen base: the merge that imported
+  # Apache Spark on a sync branch, so upstream's commits, files and trailers are not read as
+  # Varka's; the merge base with Varka's master on any other. A worktree whose branch predates
+  # --print-base gets the merge base it always used.
+  base="$(dev/varka_push_check.py --print-base "$local_sha" 2> /dev/null)" || base=""
+  [ -n "$base" ] || base="$(git merge-base "$local_sha" origin/master 2> /dev/null)" || base=""
   [ -n "$base" ] || continue
   range="$base..$local_sha"
   if [ "$(git rev-list --count "$range")" -eq 0 ]; then continue; fi
-  # Commits the remote already has were checked when they were pushed.
+  # Commits the remote already has were checked when they were pushed. Apache Spark's master is
+  # found by its URL, not assumed to be called `upstream`.
   known=(origin/master upstream/master)
+  apache="$(git config --get-regexp '^remote\..*\.url$' 2> /dev/null \
+    | awk 'tolower($2) ~ /apache\/spark(\.git)?\/?$/ {sub(/^remote\./, "", $1); sub(/\.url$/, "", $1); print $1 "/master"; exit}')"
+  [ -n "$apache" ] && known+=("$apache")
   if [ "$remote_sha" != "$zero" ] && git cat-file -e "$remote_sha" 2> /dev/null; then
     known+=("$remote_sha")
   fi
@@ -153,8 +165,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       if [ "$local_sha" = "$(git rev-parse HEAD)" ]; then
         mode=(--no-precommit)
         [ "${VARKA_PUSH_CHECK:-fast}" = fast ] && mode+=(--no-jvm)
-        # Its stdin is not the hook's: the refs still to read are there.
-        dev/varka_push_check.py --base "$base" "${mode[@]}" < /dev/null || {
+        # Its stdin is not the hook's: the refs still to read are there. It chooses and prints
+        # its own bases, the same ones --print-base gave above.
+        dev/varka_push_check.py "${mode[@]}" < /dev/null || {
           status=1
           checked=1
         }

@@ -1,6 +1,6 @@
 {
   "generated_by" : "VarkaCoverageSuite; regenerate with VARKA_COVERAGE_REGEN=true build/sbt 'catalyst/testOnly *VarkaCoverageSuite'",
-  "description" : "Every expression the Varka compiler fuses, with the Catalyst expression classes each one resolves to. Anything absent runs on Spark's row engine. A row whose kernel can decline a batch names its domain, the predicate inside which the kernel answers (under ANSI where the modes differ); outside it the batch goes to the row engine. An empty domain means every input of the column types is answered. The switches are the family settings that keep the row off Varka, the families whose nodes its kernel holds; empty for a row that compiles to a bare column read.",
+  "description" : "Every expression the Varka compiler fuses, with the Catalyst expression classes each one resolves to. Anything absent runs on Spark's row engine. The rows compile at emit level 2, the level an x86 session without AVX512DQ resolves to at a 64-bit species of 256 bits or more; at an unknown level (a host the session cannot read, or a narrower species without AVX512DQ) a BIGINT conversion to FLOAT or DOUBLE declines. A row whose kernel can decline a batch names its domain, the predicate inside which the kernel answers (under ANSI where the modes differ); outside it the batch goes to the row engine. An empty domain means every input of the column types is answered. The switches are the family settings that keep the row off Varka, the families whose nodes its kernel holds; empty for a row that compiles to a bare column read.",
   "columns" : {
     "d" : "date",
     "d2" : "date",
@@ -34,9 +34,13 @@
     "d16s9" : "decimal(16,9)",
     "d8" : "decimal(8,2)",
     "d19" : "decimal(19,2)",
+    "d20" : "decimal(20,2)",
     "d38" : "decimal(38,2)",
     "d38b" : "decimal(38,2)",
-    "d3810" : "decimal(38,10)"
+    "d3810" : "decimal(38,10)",
+    "d19s8" : "decimal(19,8)",
+    "d19s8b" : "decimal(19,8)",
+    "d3810b" : "decimal(38,10)"
   },
   "expressions" : [ {
     "sql" : "date_add(d, 3)",
@@ -95,8 +99,8 @@
     "casts" : [ ],
     "operands" : [ "DateDiff:date" ],
     "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled" ],
-    "domain" : "",
-    "note" : "",
+    "domain" : "unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896",
+    "note" : "an int day count; Spark raises DATETIME_OVERFLOW where it leaves INT, in every mode (SPARK-60910), so the answer rests on the column bound and a batch past it declines",
     "verified" : "refinement: datediff(a, b)"
   }, {
     "sql" : "d2 - d",
@@ -4667,7 +4671,7 @@
     "casts" : [ ],
     "operands" : [ "CaseWhen:int", "DateDiff:date", "LessThan:date" ],
     "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled", "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.condition.enabled" ],
-    "domain" : "",
+    "domain" : "unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896",
     "note" : "",
     "verified" : "differential"
   }, {
@@ -4679,8 +4683,8 @@
     "casts" : [ ],
     "operands" : [ "Coalesce:int", "DateDiff:date" ],
     "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled", "spark.sql.codegen.varka.family.condition.enabled" ],
-    "domain" : "",
-    "note" : "",
+    "domain" : "i IS NOT NULL OR (unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896)",
+    "note" : "the columns are read under the arm where i is null, which the guard is qualified by",
     "verified" : "differential"
   }, {
     "sql" : "coalesce(i, 0)",
@@ -5750,6 +5754,54 @@
     "domain" : "unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND l BETWEEN -2048 AND 2047",
     "note" : "",
     "verified" : "differential"
+  }, {
+    "sql" : "time_bucket(INTERVAL '15' MINUTE, ntz)",
+    "executable" : "time_bucket(INTERVAL '15' MINUTE, ntz)",
+    "family" : "TIMESTAMP_NTZ arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeBucket" ],
+    "casts" : [ ],
+    "operands" : [ "TimeBucket:dt", "TimeBucket:ntz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "ntz >= TIMESTAMP_NTZ '1970-01-01 00:00:00' - INTERVAL '106751991 04:00:00.000000' DAY TO SECOND",
+    "note" : "a width that divides a day takes the remainder through the time of day, exact over every long",
+    "verified" : "proof: long_divide.smt2"
+  }, {
+    "sql" : "time_bucket(INTERVAL '1' DAY, ntz, TIMESTAMP_NTZ '1970-01-01 06:00:00')",
+    "executable" : "time_bucket(INTERVAL '1' DAY, ntz, TIMESTAMP_NTZ '1970-01-01 06:00:00')",
+    "family" : "TIMESTAMP_NTZ arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeBucket" ],
+    "casts" : [ ],
+    "operands" : [ "TimeBucket:dt", "TimeBucket:ntz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "ntz >= CAST(date_from_unix_date(-106751991) AS TIMESTAMP_NTZ) + INTERVAL '6' HOUR AND ntz < CAST(date_from_unix_date(106751990) AS TIMESTAMP_NTZ) + INTERVAL '6' HOUR",
+    "note" : "a width of whole days through the day, an origin's start checked, the next bucket's guarded",
+    "verified" : "proof: long_divide.smt2"
+  }, {
+    "sql" : "time_bucket(INTERVAL '30' DAY, ntz)",
+    "executable" : "time_bucket(INTERVAL '30' DAY, ntz)",
+    "family" : "TIMESTAMP_NTZ arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeBucket" ],
+    "casts" : [ ],
+    "operands" : [ "TimeBucket:dt", "TimeBucket:ntz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "ntz >= CAST(date_from_unix_date(-106751970) AS TIMESTAMP_NTZ) AND ntz < CAST(date_from_unix_date(106751970) AS TIMESTAMP_NTZ)",
+    "note" : "the day's floor division by the days",
+    "verified" : "proof: long_divide.smt2"
+  }, {
+    "sql" : "time_bucket(INTERVAL '7' HOUR, ntz)",
+    "executable" : "time_bucket(INTERVAL '7' HOUR, ntz)",
+    "family" : "TIMESTAMP_NTZ arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeBucket" ],
+    "casts" : [ ],
+    "operands" : [ "TimeBucket:dt", "TimeBucket:ntz" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "ntz - TIMESTAMP_NTZ '1970-01-01 00:00:00' BETWEEN INTERVAL '-52124 16:53:47.370496' DAY TO SECOND AND INTERVAL '52124 16:53:47.370496' DAY TO SECOND",
+    "note" : "any other width by one division, the difference from the origin held to the window that division is exact over",
+    "verified" : "proof: long_divide.smt2"
   }, {
     "sql" : "year(ntz)",
     "executable" : "year(ntz)",
@@ -7887,6 +7939,66 @@
     "note" : "the microseconds' sign on the long lane, narrowed to the int lane, then I2D: no conversion from a long",
     "verified" : "differential"
   }, {
+    "sql" : "x % 2.5D",
+    "executable" : "x % 2.5D",
+    "family" : "Floating remainder",
+    "form" : "projection",
+    "catalyst" : [ "Remainder" ],
+    "casts" : [ ],
+    "operands" : [ "Remainder:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "CASE WHEN x IS NOT NULL THEN 2.5D <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(2.5D) >= 9007199254740992.0D) END",
+    "note" : "a non-zero literal divisor has no zero test",
+    "verified" : "exhaustive: VarkaEmitterFloatRemainderSuite, a literal divisor needs no zero test"
+  }, {
+    "sql" : "x % x2",
+    "executable" : "x % x2",
+    "family" : "Floating remainder",
+    "form" : "projection",
+    "catalyst" : [ "Remainder" ],
+    "casts" : [ ],
+    "operands" : [ "Remainder:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
+    "note" : "Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI",
+    "verified" : "exhaustive: VarkaEmitterFloatRemainderSuite, x % y and pmod(x, y) over doubles are Spark's on the cells"
+  }, {
+    "sql" : "mod(x, x2)",
+    "executable" : "mod(x, x2)",
+    "family" : "Floating remainder",
+    "form" : "projection",
+    "catalyst" : [ "Remainder" ],
+    "casts" : [ ],
+    "operands" : [ "Remainder:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
+    "note" : "the same remainder",
+    "verified" : "exhaustive: VarkaEmitterFloatRemainderSuite, x % y and pmod(x, y) over doubles are Spark's on the cells"
+  }, {
+    "sql" : "try_mod(x, x2)",
+    "executable" : "try_mod(x, x2)",
+    "family" : "Floating remainder",
+    "form" : "projection",
+    "catalyst" : [ "Remainder", "TryMod" ],
+    "casts" : [ ],
+    "operands" : [ "Remainder:double", "TryMod:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "CASE WHEN x IS NOT NULL THEN x2 = 0.0D OR NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
+    "note" : "null on a zero divisor in every mode",
+    "verified" : "exhaustive: VarkaEmitterFloatRemainderSuite, x % y and pmod(x, y) over doubles are Spark's on the cells"
+  }, {
+    "sql" : "pmod(x, x2)",
+    "executable" : "pmod(x, x2)",
+    "family" : "Floating remainder",
+    "form" : "projection",
+    "catalyst" : [ "Pmod" ],
+    "casts" : [ ],
+    "operands" : [ "Pmod:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END",
+    "note" : "MathUtils.pmod: a negative remainder plus the divisor, then its remainder again",
+    "verified" : "exhaustive: VarkaEmitterFloatRemainderSuite, x % y and pmod(x, y) over doubles are Spark's on the cells"
+  }, {
     "sql" : "rint(x)",
     "executable" : "rint(x)",
     "family" : "Rounding",
@@ -8199,9 +8311,9 @@
     "operands" : [ "Asin:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.asin call, which Math.asin delegates to",
+    "note" : "exact: a per-lane Math.asin call, as Spark's code makes",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane Math call"
   }, {
     "sql" : "acos(x)",
     "executable" : "acos(x)",
@@ -8212,9 +8324,9 @@
     "operands" : [ "Acos:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.acos call",
+    "note" : "exact: a per-lane Math.acos call, as Spark's code makes",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane Math call"
   }, {
     "sql" : "atan(x)",
     "executable" : "atan(x)",
@@ -8225,9 +8337,22 @@
     "operands" : [ "Atan:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.atan call",
+    "note" : "exact: a per-lane Math.atan call, as Spark's code makes",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane Math call"
+  }, {
+    "sql" : "atan2(x, x2)",
+    "executable" : "atan2(x, x2)",
+    "family" : "Math functions",
+    "form" : "projection",
+    "catalyst" : [ "Atan2" ],
+    "casts" : [ ],
+    "operands" : [ "Atan2:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
+    "domain" : "",
+    "note" : "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make a -0.0 operand +0.0 before the call",
+    "verified" : "differential",
+    "math_form" : "exact: per-lane Math call"
   }, {
     "sql" : "sec(x)",
     "executable" : "sec(x)",
@@ -8342,9 +8467,9 @@
     "operands" : [ "Sinh:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.sinh call, as Spark's code makes",
+    "note" : "exact: a per-lane Math.sinh call, as Spark's code makes; under mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: per-lane Math call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "cosh(x)",
     "executable" : "cosh(x)",
@@ -8355,9 +8480,9 @@
     "operands" : [ "Cosh:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.cosh call, as Spark's code makes",
+    "note" : "exact: a per-lane Math.cosh call, as Spark's code makes; under mathPortCosh, e_cosh.c's sequence as IR nodes, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: per-lane Math call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "tanh(x)",
     "executable" : "tanh(x)",
@@ -8368,9 +8493,48 @@
     "operands" : [ "Tanh:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.tanh call, the host's answer as Spark's",
+    "note" : "exact: a per-lane Math.tanh call, the host's answer as Spark's; under mathPortTanh on aarch64, s_tanh.c's sequence as IR nodes, the same bits",
     "verified" : "differential",
     "math_form" : "exact: per-lane Math call"
+  }, {
+    "sql" : "asinh(x)",
+    "executable" : "asinh(x)",
+    "family" : "Math functions",
+    "form" : "projection",
+    "catalyst" : [ "Asinh" ],
+    "casts" : [ ],
+    "operands" : [ "Asinh:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
+    "domain" : "",
+    "note" : "Spark's five branches as blends over StrictMath.log, log1p and sqrt, the sign the operand's",
+    "verified" : "differential",
+    "math_form" : "exact: per-lane StrictMath call"
+  }, {
+    "sql" : "acosh(x)",
+    "executable" : "acosh(x)",
+    "family" : "Math functions",
+    "form" : "projection",
+    "catalyst" : [ "Acosh" ],
+    "casts" : [ ],
+    "operands" : [ "Acosh:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
+    "domain" : "",
+    "note" : "Spark's five branches as blends; NaN below 1.0, as Spark answers",
+    "verified" : "differential",
+    "math_form" : "exact: per-lane StrictMath call"
+  }, {
+    "sql" : "atanh(x)",
+    "executable" : "atanh(x)",
+    "family" : "Math functions",
+    "form" : "projection",
+    "catalyst" : [ "Atanh" ],
+    "casts" : [ ],
+    "operands" : [ "Atanh:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
+    "domain" : "",
+    "note" : "0.5 * (StrictMath.log1p(x) - StrictMath.log1p(-x)) as Spark writes it, with no domain null",
+    "verified" : "differential",
+    "math_form" : "exact: per-lane StrictMath call"
   }, {
     "sql" : "ln(x)",
     "executable" : "ln(x)",
@@ -8947,6 +9111,78 @@
     "note" : "a child is any expression the chain compiles",
     "verified" : "differential"
   }, {
+    "sql" : "round(x, 0)",
+    "executable" : "round(x, 0)",
+    "family" : "Shortest decimal",
+    "form" : "projection",
+    "catalyst" : [ "Round" ],
+    "casts" : [ ],
+    "operands" : [ "Round:double", "Round:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "",
+    "note" : "HALF_UP of the shortest decimal; at scale 0 nothing declines, and a zero is +0.0",
+    "verified" : "exhaustive: VarkaEmitterScaleRoundingSuite, round, bround and truncate of a double are Spark's at every scale"
+  }, {
+    "sql" : "round(x, 2)",
+    "executable" : "round(x, 2)",
+    "family" : "Shortest decimal",
+    "form" : "projection",
+    "catalyst" : [ "Round" ],
+    "casts" : [ ],
+    "operands" : [ "Round:double", "Round:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))",
+    "note" : "HALF_UP: 2.675 gives 2.68, as the shortest decimal does",
+    "verified" : "exhaustive: VarkaEmitterScaleRoundingSuite, round, bround and truncate of a double are Spark's at every scale"
+  }, {
+    "sql" : "bround(x, 2)",
+    "executable" : "bround(x, 2)",
+    "family" : "Shortest decimal",
+    "form" : "projection",
+    "catalyst" : [ "BRound" ],
+    "casts" : [ ],
+    "operands" : [ "BRound:double", "BRound:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))",
+    "note" : "HALF_EVEN of the shortest decimal",
+    "verified" : "exhaustive: VarkaEmitterScaleRoundingSuite, round, bround and truncate of a double are Spark's at every scale"
+  }, {
+    "sql" : "truncate(x, 2)",
+    "executable" : "truncate(x, 2)",
+    "family" : "Shortest decimal",
+    "form" : "projection",
+    "catalyst" : [ "Truncate" ],
+    "casts" : [ ],
+    "operands" : [ "Truncate:double", "Truncate:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))",
+    "note" : "DOWN of the shortest decimal",
+    "verified" : "exhaustive: VarkaEmitterScaleRoundingSuite, round, bround and truncate of a double are Spark's at every scale"
+  }, {
+    "sql" : "CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)",
+    "executable" : "CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)",
+    "family" : "Shortest decimal",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>bigint:ansi", "double>dec:ansi" ],
+    "operands" : [ "Cast:dec", "Cast:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "isnan(x) OR abs(x) < 1.0E8D OR abs(x) > 1.7976931348623157E308D",
+    "note" : "the shortest decimal's HALF_UP integer at scale 2 as the unscaled value, behind the operand's nulling guard, which answers NaN and the infinities null in every mode, and the precision check, which nulls an overflow under the legacy mode and TRY and declines it under ANSI",
+    "verified" : "exhaustive: VarkaEmitterFloatDecimalCastSuite, a double cast to a decimal of 18 digits or fewer is Spark's unscaled value"
+  }, {
+    "sql" : "CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)",
+    "executable" : "CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)",
+    "family" : "Shortest decimal",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>bigint:ansi", "float>dec:ansi" ],
+    "operands" : [ "Cast:dec", "Cast:float" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "isnan(f) OR abs(f) < 1.0E8D OR abs(f) > 1.7976931348623157E308D",
+    "note" : "the float widened first, as Spark's (double) f is",
+    "verified" : "differential"
+  }, {
     "sql" : "CAST(x AS BOOLEAN)",
     "executable" : "CAST(x AS BOOLEAN)",
     "family" : "Floating casts to BOOLEAN",
@@ -9233,6 +9469,30 @@
     "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled", "spark.sql.codegen.varka.family.floatingCast.enabled" ],
     "domain" : "l BETWEEN -2147483648 AND 2147483647",
     "note" : "the bigint narrowed to INT, checked under ANSI, then I2F, a float value in a long kernel",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(l AS DOUBLE)",
+    "executable" : "CAST(l AS DOUBLE)",
+    "family" : "Floating casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "bigint>double:ansi" ],
+    "operands" : [ "Cast:bigint" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "",
+    "note" : "the long split into exact halves at emit level 2, one convertShape at level 3; declined at an unknown level",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(l AS FLOAT)",
+    "executable" : "CAST(l AS FLOAT)",
+    "family" : "Floating casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "bigint>float:ansi" ],
+    "operands" : [ "Cast:bigint" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "",
+    "note" : "rounded to odd without a mask at emit level 2, one convertShape at level 3; declined at an unknown level",
     "verified" : "differential"
   }, {
     "sql" : "CASE WHEN f > 1.5F THEN i END",
@@ -10315,6 +10575,42 @@
     "note" : "the infallible rescaling cast, a 64-bit value times 10^8",
     "verified" : "proof: decimal128.smt2"
   }, {
+    "sql" : "d38 - d9s4 < 0",
+    "executable" : "d38 - d9s4 < 0",
+    "family" : "DECIMAL wide add",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThan", "Subtract" ],
+    "casts" : [ "dec>dec:ansi", "int>dec:ansi" ],
+    "operands" : [ "Cast:dec", "Cast:int", "LessThan:dec", "Subtract:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "abs(d38) < 10000000000000000000000000000000000 AND if(d38 IS NULL OR d9s4 IS NULL, NULL, try_subtract(d38, d9s4) IS NOT NULL)",
+    "note" : "capped at DECIMAL(38, 4): d38 times 10^2 behind the guard |d38| <= 10^36 - 1, the words then checked against 10^38 - 1 (VARKA-360c2); it fuses at four and eight long lanes only: 28 levels (maxChainDepth measured: compiles at 28, declines at 27) against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "d38 - d38b < d38",
+    "executable" : "d38 - d38b < d38",
+    "family" : "DECIMAL wide add",
+    "form" : "predicate",
+    "catalyst" : [ "LessThan", "Subtract" ],
+    "casts" : [ ],
+    "operands" : [ "LessThan:dec", "Subtract:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "if(d38 IS NULL OR d38b IS NULL, NULL, try_subtract(d38, d38b) IS NOT NULL)",
+    "note" : "capped at DECIMAL(38, 2): the wrapped words checked against 10^38 - 1, null under LEGACY, a declined batch under ANSI (VARKA-360c1)",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "try_add(d38, d38b) <= d38",
+    "executable" : "try_add(d38, d38b) <= d38",
+    "family" : "DECIMAL wide add",
+    "form" : "predicate",
+    "catalyst" : [ "Add", "LessThanOrEqual", "TryAdd" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec", "LessThanOrEqual:dec", "TryAdd:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "the capped sum's TRY form, null past 10^38 - 1",
+    "verified" : "proof: decimal128.smt2"
+  }, {
     "sql" : "d19 + d19",
     "executable" : "d19 + d19",
     "family" : "DECIMAL wide add values",
@@ -10434,6 +10730,366 @@
     "domain" : "",
     "note" : "a BIGINT times 10^4, its 19 integral digits kept",
     "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "d38 + d9s4",
+    "executable" : "d38 + d9s4",
+    "family" : "DECIMAL wide add values",
+    "form" : "projection",
+    "catalyst" : [ "Add" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec" ],
+    "switches" : [ ],
+    "domain" : "abs(d38) < 10000000000000000000000000000000000 AND if(d38 IS NULL OR d9s4 IS NULL, NULL, try_add(d38, d9s4) IS NOT NULL)",
+    "note" : "capped at DECIMAL(38, 4): d38 times 10^2 behind the guard |d38| <= 10^36 - 1, both words then checked against 10^38 - 1 (VARKA-360c2); it fuses at four and eight long lanes only: 25 levels (maxChainDepth measured: compiles at 25, declines at 24) against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "d38 + d38b",
+    "executable" : "d38 + d38b",
+    "family" : "DECIMAL wide add values",
+    "form" : "projection",
+    "catalyst" : [ "Add" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec" ],
+    "switches" : [ ],
+    "domain" : "if(d38 IS NULL OR d38b IS NULL, NULL, try_add(d38, d38b) IS NOT NULL)",
+    "note" : "capped at DECIMAL(38, 2): both words behind the 10^38 - 1 check",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "try_subtract(d38, d38b)",
+    "executable" : "try_subtract(d38, d38b)",
+    "family" : "DECIMAL wide add values",
+    "form" : "projection",
+    "catalyst" : [ "Subtract", "TrySubtract" ],
+    "casts" : [ ],
+    "operands" : [ "Subtract:dec", "TrySubtract:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "the capped difference's TRY form, null past 10^38 - 1",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "d9 * d9b > 0.0000",
+    "executable" : "d9 * d9b > 0.0000",
+    "family" : "DECIMAL widening multiply",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "GreaterThan", "Multiply" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "GreaterThan:dec", "Multiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(19, 4), the narrowest widening product",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "d18 * d18b >= d18 * d9",
+    "executable" : "d18 * d18b >= d18 * d9",
+    "family" : "DECIMAL widening multiply",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "GreaterThanOrEqual", "Multiply" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "GreaterThanOrEqual:dec", "Multiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(37, 4) against DECIMAL(28, 4): two products in one kernel, each one WideMul",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "l * d9 < 0.00",
+    "executable" : "l * d9 < 0.00",
+    "family" : "DECIMAL widening multiply",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThan", "Multiply" ],
+    "casts" : [ "bigint>dec:ansi", "dec>dec:ansi" ],
+    "operands" : [ "Cast:bigint", "Cast:dec", "LessThan:dec", "Multiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(30, 2): the BIGINT under its cast, a 64-bit value",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "CAST(l AS DECIMAL(20, 0)) * CAST(l2 AS DECIMAL(20, 0)) <= 0.0",
+    "executable" : "CAST(l AS DECIMAL(20, 0)) * CAST(l2 AS DECIMAL(20, 0)) <= 0.0",
+    "family" : "DECIMAL widening multiply",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThanOrEqual", "Multiply" ],
+    "casts" : [ "bigint>dec:ansi", "dec>dec:ansi" ],
+    "operands" : [ "Cast:bigint", "Cast:dec", "LessThanOrEqual:dec", "Multiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 0) capped from 41 digits, two BIGINTs, the product within 2^126",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "d18 * 3.0 > d18",
+    "executable" : "d18 * 3.0 > d18",
+    "family" : "DECIMAL widening multiply",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "GreaterThan", "Multiply" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "GreaterThan:dec", "Multiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(21, 3): a constant below 2^32, one limb",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "try_multiply(d16s9, d9) <= 0.00",
+    "executable" : "try_multiply(d16s9, d9) <= 0.00",
+    "family" : "DECIMAL widening multiply",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThanOrEqual", "Multiply", "TryMultiply" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "LessThanOrEqual:dec", "Multiply:dec", "TryMultiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "TRY's kernel is LEGACY's and ANSI's",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "d9 * d9b",
+    "executable" : "d9 * d9b",
+    "family" : "DECIMAL widening multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(19, 4): both words of one WideMul in Arrow's sixteen-byte slot",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "d18 * d18b",
+    "executable" : "d18 * d18b",
+    "family" : "DECIMAL widening multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(37, 4), the widest product of two decimals",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "l * d18",
+    "executable" : "l * d18",
+    "family" : "DECIMAL widening multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "Multiply" ],
+    "casts" : [ "bigint>dec:ansi" ],
+    "operands" : [ "Cast:bigint", "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(39, 2) capped to DECIMAL(38, 2), the scale kept",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "try_multiply(d18, d18b)",
+    "executable" : "try_multiply(d18, d18b)",
+    "family" : "DECIMAL widening multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Multiply", "TryMultiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec", "TryMultiply:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "TRY's kernel is LEGACY's and ANSI's",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "d18 * 3.0",
+    "executable" : "d18 * 3.0",
+    "family" : "DECIMAL widening multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(21, 3): a constant below 2^32, one limb",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "d19 * d18b < d19",
+    "executable" : "d19 * d18b < d19",
+    "family" : "DECIMAL full multiply",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThan", "Multiply" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "LessThan:dec", "Multiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 4): the shortcut, a WideMul and two cross terms",
+    "verified" : "differential"
+  }, {
+    "sql" : "d19 * d19 > d19",
+    "executable" : "d19 * d19 > d19",
+    "family" : "DECIMAL full multiply",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "GreaterThan", "Multiply" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "GreaterThan:dec", "Multiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(39, 4) capped to DECIMAL(38, 4), its scale kept: the sharp shortcut, the product still below 10^38",
+    "verified" : "differential"
+  }, {
+    "sql" : "d19 * d9 <= d9b",
+    "executable" : "d19 * d9 <= d9b",
+    "family" : "DECIMAL full multiply",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThanOrEqual", "Multiply" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "LessThanOrEqual:dec", "Multiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(29, 4), 128 by 64: the 64-bit operand's term dropped",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_multiply(d19, d18b) >= d19",
+    "executable" : "try_multiply(d19, d18b) >= d19",
+    "family" : "DECIMAL full multiply",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "GreaterThanOrEqual", "Multiply", "TryMultiply" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "GreaterThanOrEqual:dec", "Multiply:dec", "TryMultiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "TRY's kernel is LEGACY's and ANSI's",
+    "verified" : "differential"
+  }, {
+    "sql" : "d19 * d18b",
+    "executable" : "d19 * d18b",
+    "family" : "DECIMAL full multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 4): both words of the pair product in Arrow's sixteen-byte slot",
+    "verified" : "differential"
+  }, {
+    "sql" : "d38 * d38b",
+    "executable" : "d38 * d38b",
+    "family" : "DECIMAL full multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "if(d38 IS NULL OR d38b IS NULL, NULL, try_multiply(d38, d38b) IS NOT NULL)",
+    "note" : "DECIMAL(77, 4) capped to (38, 4): form C's column sum, the low pair checked against 10^38 - 1 and the high words against the sign (VARKA-362b2); 28 levels (maxChainDepth measured: compiles at 28, declines at 27), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
+    "verified" : "differential"
+  }, {
+    "sql" : "d20 * l",
+    "executable" : "d20 * l",
+    "family" : "DECIMAL full multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "Multiply" ],
+    "casts" : [ "bigint>dec:ansi" ],
+    "operands" : [ "Cast:bigint", "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "if(d20 IS NULL OR l IS NULL, NULL, try_multiply(d20, l) IS NOT NULL)",
+    "note" : "DECIMAL(41, 2) capped to (38, 2), 128 by 64: form C's column sum with the BIGINT on the right (VARKA-362b2); 28 levels (maxChainDepth measured: compiles at 28, declines at 27), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_multiply(d38, d38b)",
+    "executable" : "try_multiply(d38, d38b)",
+    "family" : "DECIMAL full multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Multiply", "TryMultiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec", "TryMultiply:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "TRY's kernel is LEGACY's: a product past 10^38 - 1 is null, so no batch is declined across it",
+    "verified" : "differential"
+  }, {
+    "sql" : "d18 * d38",
+    "executable" : "d18 * d38",
+    "family" : "DECIMAL full multiply values",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "if(d18 IS NULL OR d38 IS NULL, NULL, try_multiply(d18, d38) IS NOT NULL)",
+    "note" : "DECIMAL(57, 4) capped to (38, 4): 128 by 64, the cast stripped, form C's checked column sum in Arrow's sixteen-byte slot (VARKA-362b2); 28 levels (maxChainDepth measured: compiles at 28, declines at 27), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
+    "verified" : "differential"
+  }, {
+    "sql" : "d19s8 * d19s8b < d19s8",
+    "executable" : "d19s8 * d19s8b < d19s8",
+    "family" : "DECIMAL rescale down",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThan", "Multiply" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "LessThan:dec", "Multiply:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 15): the cut product's two words, rounded by one digit",
+    "verified" : "differential"
+  }, {
+    "sql" : "d3810 + d3810b > d3810 - d3810b",
+    "executable" : "d3810 + d3810b > d3810 - d3810b",
+    "family" : "DECIMAL rescale down",
+    "form" : "predicate",
+    "catalyst" : [ "Add", "GreaterThan", "Subtract" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec", "GreaterThan:dec", "Subtract:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 9): the cut sum and difference, their 129th bit in the high word's sign",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_add(d3810, d3810b) >= d3810 - d3810b",
+    "executable" : "try_add(d3810, d3810b) >= d3810 - d3810b",
+    "family" : "DECIMAL rescale down",
+    "form" : "predicate",
+    "catalyst" : [ "Add", "GreaterThanOrEqual", "Subtract", "TryAdd" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec", "GreaterThanOrEqual:dec", "Subtract:dec", "TryAdd:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "TRY's kernel is LEGACY's and ANSI's",
+    "verified" : "differential"
+  }, {
+    "sql" : "d19s8 * d19s8b",
+    "executable" : "d19s8 * d19s8b",
+    "family" : "DECIMAL rescale down values",
+    "form" : "projection",
+    "catalyst" : [ "Multiply" ],
+    "casts" : [ ],
+    "operands" : [ "Multiply:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 15): both words of the cut product in Arrow's sixteen-byte slot",
+    "verified" : "differential"
+  }, {
+    "sql" : "d3810 + d3810b",
+    "executable" : "d3810 + d3810b",
+    "family" : "DECIMAL rescale down values",
+    "form" : "projection",
+    "catalyst" : [ "Add" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 9): both words of the cut sum",
+    "verified" : "differential"
+  }, {
+    "sql" : "d3810 - d3810b",
+    "executable" : "d3810 - d3810b",
+    "family" : "DECIMAL rescale down values",
+    "form" : "projection",
+    "catalyst" : [ "Subtract" ],
+    "casts" : [ ],
+    "operands" : [ "Subtract:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "the difference's two words",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_add(d3810, d3810b)",
+    "executable" : "try_add(d3810, d3810b)",
+    "family" : "DECIMAL rescale down values",
+    "form" : "projection",
+    "catalyst" : [ "Add", "TryAdd" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec", "TryAdd:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "TRY's store is the same",
+    "verified" : "differential"
   }, {
     "sql" : "d9 + d9b < d18",
     "executable" : "d9 + d9b < d18",
@@ -10661,7 +11317,19 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "",
     "note" : "the unscaled long divided by 10^2, truncating toward zero as Decimal.toLong does, one constant division",
-    "verified" : "differential"
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
+    "sql" : "CAST(d9 AS DOUBLE)",
+    "executable" : "CAST(d9 AS DOUBLE)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>double:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "",
+    "note" : "the unscaled long as a double and one division by 10^2, both exact for nine digits, which fit the target's significand (VARKA-350)",
+    "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "CAST(d16s9 AS BIGINT)",
     "executable" : "CAST(d16s9 AS BIGINT)",
@@ -10673,7 +11341,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "",
     "note" : "at sixteen digits the magnitude is shifted right by 9 and divided by 5^9, and the sign put back",
-    "verified" : "differential"
+    "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "CAST(d18 AS BIGINT)",
     "executable" : "CAST(d18 AS BIGINT)",
@@ -10685,7 +11353,19 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "abs(d18) * 100 < 18014398509481984",
     "note" : "at (18, 2) the magnitude is guarded below 2^54 before its shift, past which the row engine divides",
-    "verified" : "differential"
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
+    "sql" : "CAST(d9 AS INT)",
+    "executable" : "CAST(d9 AS INT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>int:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "",
+    "note" : "truncated, then narrowed: seven integral digits always fit an int, so no mode checks it",
+    "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "CAST(-d9 AS BIGINT)",
     "executable" : "CAST(-d9 AS BIGINT)",
@@ -10697,7 +11377,55 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "",
     "note" : "the cast of a computed value, the negation's unscaled long divided as a column's is",
-    "verified" : "differential"
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
+    "sql" : "CAST(d18 AS INT)",
+    "executable" : "CAST(d18 AS INT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>int:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "d18 > -2147483649 AND d18 < 2147483648",
+    "note" : "the low bits under the legacy mode; under ANSI and TRY the exact rule, the truncated long checked against the int range, as Spark answers a decimal of eighteen digits read from the cache",
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
+    "sql" : "CAST(d9 AS SMALLINT)",
+    "executable" : "CAST(d9 AS SMALLINT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>short:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "d9 > -32769 AND d9 < 32768",
+    "note" : "the short twin",
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
+    "sql" : "CAST(d9s4 AS TINYINT)",
+    "executable" : "CAST(d9s4 AS TINYINT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>byte:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "d9s4 > -129 AND d9s4 < 128",
+    "note" : "the byte twin, at scale 4",
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
+    "sql" : "try_cast(d18 AS INT)",
+    "executable" : "try_cast(d18 AS INT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>int:try" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "abs(d18) * 100 < 18014398509481984",
+    "note" : "the range guard's nulling mode; only the division's guard declines a batch",
+    "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)",
     "executable" : "CAST(CAST(d18 AS DECIMAL(12, 2)) AS BIGINT)",
@@ -10709,7 +11437,19 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "abs(d18) < 10000000000",
     "note" : "the precision check alone, which declines under ANSI the batch Spark raises on and nulls the lane under the legacy mode and TRY, then the truncation",
-    "verified" : "differential"
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
+    "sql" : "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
+    "executable" : "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "dec>dec:ansi", "dec>float:ansi" ],
+    "operands" : [ "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "abs(d9) < 100000",
+    "note" : "the precision cut to seven digits, then the unscaled long as a double and one division by 10^2, both exact (VARKA-350)",
+    "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)",
     "executable" : "CAST(CAST(d9 AS DECIMAL(9, 4)) AS BIGINT)",
@@ -10721,7 +11461,19 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "abs(d9) < 100000",
     "note" : "a rescale up guarded before its multiply: the target's precision check moved onto the operand, so the multiply never wraps",
-    "verified" : "differential"
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
+    "sql" : "CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)",
+    "executable" : "CAST(CAST(l AS DECIMAL(18, 2)) AS BIGINT)",
+    "family" : "Decimal casts",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "bigint>dec:ansi", "dec>bigint:ansi" ],
+    "operands" : [ "Cast:bigint", "Cast:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "l > -10000000000000000 AND l < 10000000000000000",
+    "note" : "the bigint guarded below 10^16, then times 100",
+    "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "CAST(d9 AS BOOLEAN)",
     "executable" : "CAST(d9 AS BOOLEAN)",
@@ -10733,7 +11485,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "",
     "note" : "the unscaled value against zero, which cannot fail",
-    "verified" : "differential"
+    "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "CAST(d18 AS BOOLEAN)",
     "executable" : "CAST(d18 AS BOOLEAN)",
@@ -10745,7 +11497,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "",
     "note" : "the eighteen-digit twin: the unscaled long against zero, no division",
-    "verified" : "differential"
+    "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "CAST(d9s4 AS DECIMAL(9, 2)) < d9",
     "executable" : "CAST(d9s4 AS DECIMAL(9, 2)) < d9",
@@ -10757,7 +11509,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "",
     "note" : "a rescale down by two digits, rounding half up: the half added with the value's sign, then one constant division; seven integral digits always fit, so no check",
-    "verified" : "differential"
+    "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "CAST(d16s9 AS DECIMAL(10, 2)) > d9",
     "executable" : "CAST(d16s9 AS DECIMAL(10, 2)) > d9",
@@ -10769,7 +11521,55 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
     "domain" : "",
     "note" : "a rescale down by seven digits at sixteen: the half added to the magnitude, shifted by 7 and divided by 5^7, the sign put back",
-    "verified" : "differential"
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
+    "sql" : "i < d9",
+    "executable" : "i < d9",
+    "family" : "Decimal cast predicates",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThan" ],
+    "casts" : [ "dec>dec:ansi", "int>dec:ansi" ],
+    "operands" : [ "Cast:dec", "Cast:int", "LessThan:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "",
+    "note" : "type coercion's int into DECIMAL(10, 0) needs no guard, ten digits holding every int, then the widening rescale to DECIMAL(12, 2)",
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
+    "sql" : "CAST(y1 AS DECIMAL(5, 2)) < 1.25",
+    "executable" : "CAST(y1 AS DECIMAL(5, 2)) < 1.25",
+    "family" : "Decimal cast predicates",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThan" ],
+    "casts" : [ "byte>dec:ansi", "dec>dec:ansi" ],
+    "operands" : [ "Cast:byte", "Cast:dec", "LessThan:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "",
+    "note" : "a tinyint's three digits fit three integral digits, so no guard: the byte widened to the long lane, times 100, compared with a literal",
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
+    "sql" : "CAST(s1 AS DECIMAL(7, 2)) > -3.50",
+    "executable" : "CAST(s1 AS DECIMAL(7, 2)) > -3.50",
+    "family" : "Decimal cast predicates",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "GreaterThan" ],
+    "casts" : [ "dec>dec:ansi", "short>dec:ansi" ],
+    "operands" : [ "Cast:dec", "Cast:short", "GreaterThan:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "",
+    "note" : "the smallint twin, five digits into five, compared with a negative literal",
+    "verified" : "proof: decimal_casts.smt2"
+  }, {
+    "sql" : "CAST(b AS DECIMAL(3, 2)) < 0.50",
+    "executable" : "CAST(b AS DECIMAL(3, 2)) < 0.50",
+    "family" : "Decimal cast predicates",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "LessThan" ],
+    "casts" : [ "bool>dec:ansi", "dec>dec:ansi" ],
+    "operands" : [ "Cast:bool", "Cast:dec", "LessThan:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.decimalCast.enabled" ],
+    "domain" : "",
+    "note" : "the condition as 1 or 0 on the long lane, times 100, compared with a literal",
+    "verified" : "proof: decimal_casts.smt2"
   }, {
     "sql" : "t - t2",
     "executable" : "t - t2",
@@ -10963,5 +11763,5 @@
     "note" : "a DECIMAL(8, 6), s * 10^6 + (n % 10^9) / 1000; Spark rounds a Double back to six digits, which lands on the same value for every (s, g)",
     "verified" : "exhaustive: VarkaTimeFractionSuite, the fraction agrees with Spark's double round trip on every (s, g) of TIME(0) "
   } ],
-  "catalyst_classes_admitted" : [ "Abs", "Acos", "Add", "AddMonths", "And", "Asin", "Atan", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "Cos", "Cosh", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalMonths", "ExtractANSIIntervalYears", "Floor", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "If", "In", "InSet", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDate", "MakeYMInterval", "Minute", "Month", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NextDay", "Not", "Or", "Pow", "Quarter", "Rint", "Sec", "Second", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sinh", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "Tanh", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "ToDegrees", "ToRadians", "TruncDate", "UnaryMinus", "UnixDate", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
+  "catalyst_classes_admitted" : [ "Abs", "Acos", "Acosh", "Add", "AddMonths", "And", "Asin", "Asinh", "Atan", "Atan2", "Atanh", "BRound", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "Cos", "Cosh", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalMonths", "ExtractANSIIntervalYears", "Floor", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "If", "In", "InSet", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDate", "MakeYMInterval", "Minute", "Month", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NextDay", "Not", "Or", "Pmod", "Pow", "Quarter", "Remainder", "Rint", "Round", "Sec", "Second", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sinh", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "Tanh", "TimeBucket", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "ToDegrees", "ToRadians", "TruncDate", "Truncate", "UnaryMinus", "UnixDate", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
 }

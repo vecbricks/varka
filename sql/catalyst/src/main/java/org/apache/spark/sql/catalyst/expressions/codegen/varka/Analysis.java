@@ -73,11 +73,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntNeg;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LastDay;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
@@ -295,6 +297,13 @@ final class Analysis {
    */
   final Map<List<Object>, Map<VarkaVectorIR, Integer>> bodyUses = new HashMap<>();
   /**
+   * The nodes the lowering builds as one network shared between the two words of a widening
+   * product ({@link VarkaDecimalLowering#lowerAllAndShared}): the bodies share them whatever
+   * {@link VarkaEmitOptions#cse}, since they are one computation of the product rather than
+   * independent subtrees.
+   */
+  Set<VarkaVectorIR> sharedWords = Set.of();
+  /**
    * Each referenced input's lane as its leaves read it, so that two leaves reading one column at
    * two lanes are refused; the lane it is mapped at is the plan's ({@link #inputLane}).
    */
@@ -316,7 +325,7 @@ final class Analysis {
   /**
    * Whether the subtree holds a node with a known output from a null input: the null-skipping
    * values (IfElse, Greatest, Least) and the conditions that can be known over a null (And, Or,
-   * IsNotNull, CondIf, BoolNullSafeEq, NullSafeEqual). The all-null shortcut reads it.
+   * IsNotNull, IsNull, CondIf, BoolNullSafeEq, NullSafeEqual). The all-null shortcut reads it.
    */
   final Map<VarkaVectorIR, Boolean> skipping = new HashMap<>();
   /**
@@ -397,7 +406,14 @@ final class Analysis {
      * the operand (VARKA-346). The node's own correctness, so never behind an option. It reads
      * the magnitude out of its own scratch locals, so it parks nothing.
      */
-    ROUNDING_BAND(Family.SELF, false, VarkaFusedKernel.STATUS_ROUNDING_BAND);
+    ROUNDING_BAND(Family.SELF, false, VarkaFusedKernel.STATUS_ROUNDING_BAND),
+    /**
+     * {@link FloatRemainder}: a live lane whose quotient's magnitude reaches {@code 2^53}, with a
+     * finite dividend and a non-zero divisor, past which the lowering's one FMA is not exact
+     * (VARKA-346). The node's own correctness, so never behind an option. It reads its operands
+     * out of its own scratch locals, so it parks nothing.
+     */
+    REMAINDER_BAND(Family.SELF, false, VarkaFusedKernel.STATUS_REMAINDER_BAND);
 
     final Family family;
     final boolean parksValue;
@@ -437,21 +453,22 @@ final class Analysis {
   final Map<VarkaVectorIR, Refusal> refusals = new HashMap<>();
 
   /**
-   * Whether a guard sits under an {@link IsNotNull} over a condition. A dense body answers such
-   * a test constant true without lowering the condition, so it would serve a batch whose values
-   * the masked body's guard declines; a guard's verdict on a batch must not depend on which body
-   * runs, so the kernel is dispatched to the masked methods for every batch, as for
-   * {@link #nullsFromValidInputs}. Set by {@link #collectRefusals()}.
+   * Whether a guard sits under a null test over a condition ({@link IsNotNull} or {@link IsNull}).
+   * A dense body answers such a test without lowering the condition - true for IS NOT NULL, false
+   * for IS NULL - so it would serve a batch whose values the masked body's guard declines; a
+   * guard's verdict on a batch must not depend on which body runs, so the kernel is dispatched to
+   * the masked methods for every batch, as for {@link #nullsFromValidInputs}. Set by
+   * {@link #collectRefusals()}.
    */
   boolean guardUnderNullTest;
 
-  /** The {@link IsNotNull} nodes over a condition, in topological order. */
-  final List<IsNotNull> nullTestsOverCond = new ArrayList<>();
+  /** The conditions a null test over a condition is over, in topological order. */
+  final List<VarkaVectorIR> nullTestedConditions = new ArrayList<>();
 
   /**
    * Whether the kernel has no dense body: {@link #nullsFromValidInputs}, {@link
    * #guardUnderNullTest}, or a calendar prefix {@link #materialized} for a date some calendar node
-   * under an {@link IsNotNull} over a condition reads. A dense body does not lower that condition,
+   * under a null test over a condition reads. A dense body does not lower that condition,
    * so a group that reaches the date only there would never store the prefix a later group loads.
    * Read at emission, since the materialized prefixes are planned per grouping.
    */
@@ -460,12 +477,12 @@ final class Analysis {
   }
 
   private boolean prefixUnderNullTest() {
-    if (materialized.isEmpty() || nullTestsOverCond.isEmpty()) {
+    if (materialized.isEmpty() || nullTestedConditions.isEmpty()) {
       return false;
     }
     Set<VarkaVectorIR> under = new HashSet<>();
-    for (IsNotNull n : nullTestsOverCond) {
-      collectReached(n.child(), under);
+    for (VarkaVectorIR condition : nullTestedConditions) {
+      collectReached(condition, under);
     }
     for (VarkaVectorIR node : under) {
       if (isChrono(node) && materialized.containsKey(chronoChild(node))) {
@@ -1029,11 +1046,12 @@ final class Analysis {
         case BitCount n -> { }
         case MathUnary n -> { }
         case Fma n -> { }
+        case FloatRemainder n -> refuse(node, Refusal.REMAINDER_BAND);
         case MathBinary n -> { }
         case MathFinish n -> { }
         case RoundToIntegral n -> { }
         case RoundToScale n -> {
-          if (VarkaScaleRoundingLowering.hasBand(n.scale())) {
+          if (VarkaScaleRoundingLowering.hasBand(n)) {
             refuse(node, Refusal.ROUNDING_BAND);
           }
         }
@@ -1043,6 +1061,8 @@ final class Analysis {
         // A product never reaches here, lowered first (analyzeRoot throws); a constant checks
         // nothing.
         case VarkaVectorIR.WideMul n -> { }
+        case VarkaVectorIR.ScaleDown n -> { }
+        case VarkaVectorIR.PairMul n -> { }
         case VarkaVectorIR.WordConst n -> { }
         case Compare n -> { }
         case NullSafeEqual n -> { }
@@ -1056,13 +1076,14 @@ final class Analysis {
         case Not n -> { }
         case CrossLane n -> { }
         case IsNotNull n -> { }
+        case IsNull n -> { }
         case InRanges n -> { }
       }
     }
-    if (!refusals.isEmpty() && !nullTestsOverCond.isEmpty()) {
+    if (!refusals.isEmpty() && !nullTestedConditions.isEmpty()) {
       Set<VarkaVectorIR> under = new HashSet<>();
-      for (IsNotNull n : nullTestsOverCond) {
-        collectReached(n.child(), under);
+      for (VarkaVectorIR condition : nullTestedConditions) {
+        collectReached(condition, under);
       }
       for (VarkaVectorIR node : under) {
         if (refusals.containsKey(node)) {
@@ -1637,6 +1658,14 @@ final class Analysis {
         valueInputs |= 1L << c.ordinal();
       }
       case DecimalColumn c -> {
+        // The int arm loads the slots as long vectors of the int species' width and narrows them
+        // into one int vector (VARKA-347 2.3): a kernel driven at the int lane. In a kernel
+        // driven at the long lane its rows would sit in the low half of the int species, a load
+        // not built.
+        if (c.lane() == VarkaVectorIR.LaneType.INT && lane != Lane.INT) {
+          throw VarkaErrors.illegalArgument("a decimal column on the int lane in a kernel "
+              + "driven at the " + lane + " lane: " + VarkaVectorIR.canonical(c));
+        }
         registerInput(node, c.ordinal(), c.lane());
         decimalInputs |= 1L << c.ordinal();
         longDecimalInputs |= 1L << c.ordinal();
@@ -1710,8 +1739,9 @@ final class Analysis {
       case GuardedRange n -> {
         // At a narrow or the int lane the bounds have to be what the lane can compare against;
         // the long lane holds any bound. Refused here, where the tree is, rather than at the
-        // push, which would narrow a bound silently.
-        if (n.laneType() != VarkaVectorIR.LaneType.LONG) {
+        // push, which would narrow a bound silently. A floating lane's bounds are its own
+        // values, which the node's constructor checks.
+        if (n.laneType() != VarkaVectorIR.LaneType.LONG && !n.laneType().isFloating()) {
           Lane of = Lane.of(n.laneType());
           if (n.lo() < of.mostNegative() || n.hi() > of.mostPositive()) {
             String name = switch (n.laneType()) {
@@ -1788,6 +1818,7 @@ final class Analysis {
       case MathUnary n -> analyzeOp(node, false, n.child());
       // So does the fused multiply-add, over its three operands.
       case Fma n -> analyzeOp(node, false, n.a(), n.b(), n.c());
+      case FloatRemainder n -> analyzeOp(node, false, n.dividend(), n.divisor());
       // And the two-operand call, over both.
       case MathBinary n -> analyzeOp(node, false, n.left(), n.right());
       // The finish, over its vector, its condition and its two call operands.
@@ -1799,6 +1830,10 @@ final class Analysis {
       // Known over a null word, the seed passing through: a null-skipping node.
       case HashStep n -> analyzeOp(node, true, n.seed(), n.word());
       case VarkaVectorIR.WideMul n -> throw VarkaErrors.illegalArgument("a wide product reaches "
+          + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
+      case VarkaVectorIR.ScaleDown n -> throw VarkaErrors.illegalArgument("a scale-down reaches "
+          + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
+      case VarkaVectorIR.PairMul n -> throw VarkaErrors.illegalArgument("a pair product reaches "
           + "the analysis unlowered (VarkaDecimalLowering.lowerAll): " + node);
       case ConstDivide n -> {
         // A division by a non-zero constant cannot overflow or null a lane, so it carries no
@@ -1889,45 +1924,56 @@ final class Analysis {
         rangeTables.computeIfAbsent(n, k -> "RANGES" + rangeTables.size());
         analyzeOp(node, false, n.child());
       }
-      case IsNotNull n -> {
-        // The compiler enforces this too; re-checked here because emitCond reads a column
-        // child's per-input validity word, which only a column has before any value walk, and
-        // a condition child's masks, which the condition lowering computes first. A column read
-        // through a widening is the same word: an int column's IS NOT NULL in a long-lane
-        // condition (VARKA-28).
-        // A decimal column's word is a column's too; its leaf is emitted under the test all the
-        // same, for the slot check Spark's IS NULL makes by reading the value (VARKA-347).
-        // The compiler lifts a narrow test to the int lane and then to the long lane, so the
-        // column may sit under a chain of widenings, every one of which reads its word
-        // (VARKA-619).
-        VarkaVectorIR column = VarkaVectorIR.unwidened(n.child());
-        if (!(column instanceof ColumnRef) && !(n.child() instanceof DecimalColumn)
-            && !(n.child() instanceof DecimalWord) && !(n.child() instanceof Cond)) {
-          throw VarkaErrors.illegalArgument("IsNotNull child must be a ColumnRef, a widened one, "
-              + "a DecimalColumn, a DecimalWord or a Cond, got " + n.child());
-        }
-        if (lane == Lane.LONG) {
-          // Every narrow node of the chain is read for the word alone: the column, and a
-          // narrow widening above it, a byte widened to the short lane first.
-          for (VarkaVectorIR v = n.child(); v instanceof WidenLane w; v = w.child()) {
-            if (w.child() instanceof WidenLane narrow && narrow.laneType().isNarrow()) {
-              validityOnlyWidenings.add(narrow);
-            } else if (w.child().laneType().isNarrow()) {
-              validityOnlyNarrow.add(w.child());
-            }
-          }
-        }
-        // skips = true states the semantics - known output from a null input - for the value
-        // over a condition that reaches a root: IfElse, which marks skipping itself, and
-        // CondValue, which inherits it.
-        analyzeOp(node, true, n.child());
-        if (n.overCondition()) {
-          nullTestsOverCond.add(n);
-        }
-      }
+      case IsNotNull n -> analyzeNullTest(node, n.child(), n.overCondition());
+      case IsNull n -> analyzeNullTest(node, n.child(), n.overCondition());
     }
     topoOrder.add(node);
     lineNumbers.put(node, topoOrder.size());
+  }
+
+  /**
+   * The checks and the bookkeeping shared by the two null tests, {@link IsNotNull} and
+   * {@link IsNull}. Both read a column child's per-input validity word or a condition child's
+   * masks, and both are total; only the masks they build differ.
+   */
+  private void analyzeNullTest(VarkaVectorIR node, VarkaVectorIR child, boolean overCondition) {
+    // The compiler enforces this too; re-checked here because emitCond reads a column
+    // child's per-input validity word, which only a column has before any value walk, and
+    // a condition child's masks, which the condition lowering computes first. A column read
+    // through a widening is the same word: an int column's IS NOT NULL in a long-lane
+    // condition (VARKA-28).
+    // A decimal column's word is a column's too; its leaf is emitted under the test all the
+    // same, for the slot check Spark's IS NULL makes by reading the value (VARKA-347).
+    // The compiler lifts a narrow test to the int lane and then to the long lane, so the
+    // column may sit under a chain of widenings, every one of which reads its word
+    // (VARKA-619).
+    VarkaVectorIR column = VarkaVectorIR.unwidened(child);
+    if (!(column instanceof ColumnRef) && !(child instanceof DecimalColumn)
+        && !(child instanceof DecimalWord) && !(child instanceof Cond)) {
+      String message = node instanceof IsNull
+          ? "IsNull child must be a "
+          : "IsNotNull child must be a ";
+      throw VarkaErrors.illegalArgument(message
+          + "ColumnRef, a widened one, a DecimalColumn, a DecimalWord or a Cond, got " + child);
+    }
+    if (lane == Lane.LONG) {
+      // Every narrow node of the chain is read for the word alone: the column, and a
+      // narrow widening above it, a byte widened to the short lane first.
+      for (VarkaVectorIR v = child; v instanceof WidenLane w; v = w.child()) {
+        if (w.child() instanceof WidenLane narrow && narrow.laneType().isNarrow()) {
+          validityOnlyWidenings.add(narrow);
+        } else if (w.child().laneType().isNarrow()) {
+          validityOnlyNarrow.add(w.child());
+        }
+      }
+    }
+    // skips = true states the semantics - known output from a null input for IS NOT NULL,
+    // known output from a known input for IS NULL - for the value over a condition that
+    // reaches a root: IfElse, which marks skipping itself, and CondValue, which inherits it.
+    analyzeOp(node, true, child);
+    if (overCondition) {
+      nullTestedConditions.add(child);
+    }
   }
 
   /**
@@ -1959,9 +2005,11 @@ final class Analysis {
     for (VarkaVectorIR child : children) {
       // Value children of value ops and of Compare must not be conditions; the ops whose
       // condition children are legal carry them in Cond-typed record fields already, except
-      // IsNotNull, whose one child is a column or a condition (its arm in analyze checks which).
+      // IsNotNull and IsNull, whose one child is a column or a condition (their arm in analyze
+      // checks which).
       if (child instanceof Cond && !(node instanceof IfElse) && !(node instanceof And)
           && !(node instanceof Or) && !(node instanceof Not) && !(node instanceof IsNotNull)
+          && !(node instanceof IsNull)
           && !(node instanceof CrossLane)
           && !(node instanceof BoolCompare) && !(node instanceof CondIf)
           && !(node instanceof BoolNullSafeEq) && !(node instanceof CondValue)

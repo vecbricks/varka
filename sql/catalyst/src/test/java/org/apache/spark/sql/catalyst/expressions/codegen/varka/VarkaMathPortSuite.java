@@ -21,11 +21,17 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
+import java.lang.management.ManagementFactory;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -43,6 +49,9 @@ import io.github.vecbricks.vfdlibm.VFdlibm;
 import jdk.incubator.vector.DoubleVector;
 import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorSpecies;
+import jdk.jfr.consumer.RecordedEvent;
+import jdk.jfr.consumer.RecordedMethod;
+import jdk.jfr.consumer.RecordingStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -51,13 +60,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterFixtu
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 
 /**
  * The {@code PORT} form's frame and its ports (`VARKA-345.md` 2.2, 2.3, 3.2): the word helpers
  * of {@link VarkaMathPort} against their definitions on the raw bits, and each port's expansion,
- * {@code exp}'s, {@code expm1}'s, {@code log}'s, {@code log10}'s, {@code log1p}'s, {@code sinh}'s
- * and {@code cosh}'s, emitted as a kernel, against its {@code StrictMath} method and against the
- * vector fdlibm library's {@code VFdlibm} method and blended arm on the same inputs, bit for bit.
+ * {@code exp}'s, {@code expm1}'s, {@code log}'s, {@code log10}'s, {@code log1p}'s, {@code sinh}'s,
+ * {@code cosh}'s and {@code tanh}'s, emitted as a kernel, against its {@code StrictMath} method
+ * and against the vector fdlibm library's {@code VFdlibm} method and blended arm on the same
+ * inputs, bit for bit.
  *
  * <p>The library is {@code io.github.vecbricks:vfdlibm}, a test-scope dependency: the
  * reference and the oracle, never a kernel's run-time call. The sampled draws are 2.3's four over
@@ -164,7 +175,14 @@ public final class VarkaMathPortSuite {
       List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
           VarkaMathPort.Fault.DROP_CORRECTION));
 
-  private static final List<Fn> FUNCTIONS = List.of(EXP, EXPM1, LOG, LOG10, LOG1P, SINH, COSH);
+  /** The oracle is {@code StrictMath} on every host: the port is fdlibm's bits everywhere. */
+  private static final Fn TANH = new Fn("tanh", (p, f) -> p.tanh(X, f), StrictMath::tanh,
+      VFdlibm::tanh, blendedArm("Tanh", "tanh"), tanhFixedVectors(), -23, 23,
+      List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
+          VarkaMathPort.Fault.THRESHOLD_MOVED));
+
+  private static final List<Fn> FUNCTIONS =
+      List.of(EXP, EXPM1, LOG, LOG10, LOG1P, SINH, COSH, TANH);
 
   private static String hex(double v) {
     return String.format(Locale.ROOT, "%s (0x%016x)", v, Double.doubleToRawLongBits(v));
@@ -177,6 +195,7 @@ public final class VarkaMathPortSuite {
   /** A kernel over the columns {@code X} and {@code Y}, loaded once and run batch by batch. */
   private static final class Kernel implements AutoCloseable {
     private final VarkaEmitterFixtures.Loaded loaded;
+    private final VarkaEmitterFixtures.Emitted emitted;
     private final long[] lits;
 
     Kernel(Built built, int lanes) {
@@ -184,8 +203,17 @@ public final class VarkaMathPortSuite {
     }
 
     Kernel(Built built, VarkaEmitOptions options) {
-      this.loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(
-          List.of(built.root()), 2, built.lits().length, options));
+      this(built, options, null);
+    }
+
+    /** Names the emitted class to {@code evidence}, if any, before the class is loaded. */
+    Kernel(Built built, VarkaEmitOptions options, Evidence evidence) {
+      this.emitted = VarkaEmitterFixtures.emit(
+          List.of(built.root()), 2, built.lits().length, options);
+      if (evidence != null) {
+        evidence.emitted = emitted;
+      }
+      this.loaded = VarkaEmitterFixtures.load(emitted);
       this.lits = built.lits();
     }
 
@@ -454,6 +482,140 @@ public final class VarkaMathPortSuite {
   }
 
   // -------------------------------------------------------------------------------------------
+  // A failure's evidence (VARKA-716 3.1b)
+  // -------------------------------------------------------------------------------------------
+
+  /** A wrong lane, with each oracle's bits and whether each of two re-runs matched all three. */
+  private record WrongLane(int draw, int batch, int lane, long input, long kernel, long[] refs,
+      boolean rerun1, boolean rerun2) {}
+
+  /** A compilation or deoptimization of the kernel's class, with the batch it fell in. */
+  private record JitEvent(Instant time, int batchAtReceipt, String text) {}
+
+  /**
+   * What one function's differential records for a failure: the wrong lanes with their re-runs,
+   * the compile history of the kernel's class from a JFR stream, and the emitted class. A passing
+   * function costs the stream only.
+   */
+  private static final class Evidence implements AutoCloseable {
+    static final int MAX_LANES = 64;
+
+    final List<WrongLane> lanes = new ArrayList<>();
+    final List<JitEvent> events = new ArrayList<>();
+    final List<Instant> batchStarts = new ArrayList<>();
+    volatile VarkaEmitterFixtures.Emitted emitted;
+    volatile int batch = -1;
+    volatile boolean rerunning;
+    int perDraw = 1;
+    private RecordingStream stream;
+    private String streamNote = "";
+
+    /** Starts the stream before the kernel is built; a stream that cannot start is only noted. */
+    void start() {
+      try {
+        stream = new RecordingStream();
+        stream.enable("jdk.Compilation").withoutThreshold();
+        stream.enable("jdk.Deoptimization");
+        stream.onEvent("jdk.Compilation", this::onEvent);
+        stream.onEvent("jdk.Deoptimization", this::onEvent);
+        stream.startAsync();
+      } catch (Exception | LinkageError e) {
+        streamNote = "no JFR stream: " + e;
+        close();
+      }
+    }
+
+    private void onEvent(RecordedEvent event) {
+      var kernel = emitted;
+      if (kernel == null || !(event.getValue("method") instanceof RecordedMethod m)
+          || !m.getType().getName().replace('/', '.').equals(kernel.className())) {
+        return;
+      }
+      var text = new StringBuilder(rerunning ? "[re-run] " : "")
+          .append(event.getEventType().getName());
+      for (String field : List.of("compileId", "compileLevel", "succeeded", "isOsr", "codeSize",
+          "reason", "action", "lineNumber", "bci")) {
+        if (event.hasField(field)) {
+          text.append(' ').append(field).append('=').append((Object) event.getValue(field));
+        }
+      }
+      text.append(' ').append(m.getName()).append(m.getDescriptor());
+      synchronized (events) {
+        events.add(new JitEvent(event.getStartTime(), batch, text.toString()));
+      }
+    }
+
+    void batchStarts(int index) {
+      batch = index;
+      batchStarts.add(Instant.now());
+    }
+
+    /** The index of the batch that was running at {@code t}, the last one started before it. */
+    private int batchAt(Instant t) {
+      int found = -1;
+      for (int i = 0; i < batchStarts.size() && !batchStarts.get(i).isAfter(t); i++) {
+        found = i;
+      }
+      return found;
+    }
+
+    private String label(int global) {
+      return global < 0 ? "before the first batch"
+          : "draw " + global / perDraw + " batch " + global % perDraw;
+    }
+
+    /** One block for the run's log: the context, the wrong lanes, the events, the class. */
+    String report(String fn, int laneCount) {
+      if (stream != null) {
+        stream.stop();
+        try {
+          stream.awaitTermination(Duration.ofSeconds(5));
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+      }
+      var sb = new StringBuilder("VARKA-716 EVIDENCE ").append(fn).append('\n');
+      sb.append("cpu: ").append(VarkaRow716Host.cpuModel()).append('\n');
+      sb.append("java.vm.version: ").append(System.getProperty("java.vm.version")).append('\n');
+      sb.append("jvm arguments: ")
+          .append(ManagementFactory.getRuntimeMXBean().getInputArguments()).append('\n');
+      sb.append("lanes: ").append(laneCount).append('\n');
+      sb.append("wrong lanes recorded (at most ").append(MAX_LANES).append("), each re-run")
+          .append(" twice on the same inputs; rerun=true: matched all three oracles\n");
+      for (WrongLane w : lanes) {
+        sb.append(String.format(Locale.ROOT,
+            "draw %d batch %d lane %d x=0x%016x kernel=0x%016x strict=0x%016x "
+                + "vfdlibm=0x%016x blended=0x%016x rerun1=%b rerun2=%b%n", w.draw(), w.batch(),
+            w.lane(), w.input(), w.kernel(), w.refs()[0], w.refs()[1], w.refs()[2], w.rerun1(),
+            w.rerun2()));
+      }
+      sb.append("jit events of the kernel's class, in order (the batch each fell in by time, ")
+          .append("and the one running at receipt)")
+          .append(streamNote.isEmpty() ? "" : ", " + streamNote).append('\n');
+      synchronized (events) {
+        for (JitEvent e : events) {
+          sb.append(String.format(Locale.ROOT, "%s %s, at receipt %s: %s%n", e.time(),
+              label(batchAt(e.time())), label(e.batchAtReceipt()), e.text()));
+        }
+      }
+      var kernel = emitted;
+      sb.append("class ").append(kernel == null ? "none" : kernel.className())
+          .append(" bytes (base64):\n")
+          .append(kernel == null ? "" : Base64.getEncoder().encodeToString(kernel.bytes()))
+          .append('\n');
+      return sb.append("VARKA-716 END ").append(fn).toString();
+    }
+
+    @Override
+    public void close() {
+      if (stream != null) {
+        stream.close();
+        stream = null;
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------
   // The sampled differential (2.3 test 1)
   // -------------------------------------------------------------------------------------------
 
@@ -474,22 +636,35 @@ public final class VarkaMathPortSuite {
 
   /** The kernel's mismatches against every oracle over the four draws, the first few listed. */
   private static long sampledMismatches(Fn fn, Built built, List<String> firstFew) {
+    return sampledMismatches(fn, built, firstFew, null);
+  }
+
+  /** As above; with {@code evidence}, also records each wrong lane and its re-runs. */
+  private static long sampledMismatches(Fn fn, Built built, List<String> firstFew,
+      Evidence evidence) {
     long mismatches = 0;
     var rnd = new SplittableRandom(0x345bL);
-    try (Kernel k = new Kernel(built, 0); Arena arena = Arena.ofConfined()) {
+    try (Kernel k = new Kernel(built, portBase(), evidence); Arena arena = Arena.ofConfined()) {
       long[] xs = new long[BATCH];
       Col x = VarkaEmitterFixtures.makeLongInput(arena, BATCH, i -> false, i -> 0L, false);
       Col y = VarkaEmitterFixtures.makeLongInput(arena, BATCH, i -> false, i -> 0L, false);
       Output out = VarkaEmitterFixtures.makeLongOutput(arena, BATCH);
       int perDraw = Math.max(1, SAMPLES / 4 / BATCH);
+      if (evidence != null) {
+        evidence.perDraw = perDraw;
+      }
       for (int d = 0; d < 4; d++) {
         for (int b = 0; b < perDraw; b++) {
           for (int i = 0; i < BATCH; i++) {
             xs[i] = draw(fn, d, rnd);
             x.data().set(ValueLayout.JAVA_LONG, i * 8L, xs[i]);
           }
+          if (evidence != null) {
+            evidence.batchStarts(d * perDraw + b);
+          }
           k.run(x, y, out, BATCH);
           long[][] refs = references(fn, xs, BATCH);
+          var wrong = new ArrayList<Integer>();
           for (int i = 0; i < BATCH; i++) {
             long got = out.data().get(ValueLayout.JAVA_LONG, i * 8L);
             int before = firstFew.size();
@@ -497,10 +672,14 @@ public final class VarkaMathPortSuite {
             compare(fn, "draw " + d, xs[i], got, refs, i, lines);
             if (!lines.isEmpty()) {
               mismatches++;
+              wrong.add(i);
               if (before < 5) {
                 firstFew.add(lines.get(0));
               }
             }
+          }
+          if (evidence != null && !wrong.isEmpty()) {
+            record(evidence, k, x, y, out, d, b, wrong, xs, refs);
           }
         }
       }
@@ -508,12 +687,59 @@ public final class VarkaMathPortSuite {
     return mismatches;
   }
 
+  /**
+   * Notes a batch's wrong lanes (the first {@code Evidence.MAX_LANES} of the function in all),
+   * reading each lane's bits as the batch answered them, then runs the batch twice more on the
+   * same inputs to see whether the wrong answer stays.
+   */
+  private static void record(Evidence evidence, Kernel k, Col x, Col y, Output out, int d, int b,
+      List<Integer> wrong, long[] xs, long[][] refs) {
+    int room = Evidence.MAX_LANES - evidence.lanes.size();
+    if (room <= 0) {
+      return;
+    }
+    int[] lanes = wrong.stream().limit(room).mapToInt(Integer::intValue).toArray();
+    long[] first = new long[lanes.length];
+    for (int j = 0; j < lanes.length; j++) {
+      first[j] = out.data().get(ValueLayout.JAVA_LONG, lanes[j] * 8L);
+    }
+    var again = new boolean[2][lanes.length];
+    evidence.rerunning = true;
+    for (int r = 0; r < 2; r++) {
+      k.run(x, y, out, BATCH);
+      for (int j = 0; j < lanes.length; j++) {
+        long bits = out.data().get(ValueLayout.JAVA_LONG, lanes[j] * 8L);
+        again[r][j] = bits == refs[0][lanes[j]] && bits == refs[1][lanes[j]]
+            && bits == refs[2][lanes[j]];
+      }
+    }
+    evidence.rerunning = false;
+    for (int j = 0; j < lanes.length; j++) {
+      evidence.lanes.add(new WrongLane(d, b, lanes[j], xs[lanes[j]], first[j],
+          new long[] {refs[0][lanes[j]], refs[1][lanes[j]], refs[2][lanes[j]]}, again[0][j],
+          again[1][j]));
+    }
+  }
+
   @Test
   @DisplayName("each port's kernel answers StrictMath's and vfdlibm's bits on every sampled input")
   void sampledDifferential() {
+    assumeTrue(!VarkaRow716Host.skip(portBase()), VarkaRow716Host.MESSAGE);
     for (Fn fn : FUNCTIONS) {
       var firstFew = new ArrayList<String>();
-      long n = sampledMismatches(fn, fn.build(), firstFew);
+      long n;
+      try (Evidence evidence = new Evidence()) {
+        evidence.start();
+        try {
+          n = sampledMismatches(fn, fn.build(), firstFew, evidence);
+        } catch (RuntimeException | Error e) {
+          System.out.println(evidence.report(fn.name(), SPECIES.length()));
+          throw e;
+        }
+        if (n != 0) {
+          System.out.println(evidence.report(fn.name(), SPECIES.length()));
+        }
+      }
       assertEquals(0L, n, fn.name() + ": " + n + " mismatches, " + firstFew);
     }
   }
@@ -582,6 +808,19 @@ public final class VarkaMathPortSuite {
         fromHi(VarkaMathPort.HX_COSH_SMALL), fromHi(VarkaMathPort.HX_HALF_LN2),
         fromHi(VarkaMathPort.HX_22), fromHi(VarkaMathPort.HX_FILTER),
         Double.longBitsToDouble(VarkaMathPort.OVERFLOW_WINDOW_BITS), 1.5 * ln2);
+  }
+
+  /**
+   * Every threshold of s_tanh.c in both signs with its 64 neighbours each way: {@code 2^-55}
+   * (line 68), {@code 2.0} and {@code 16.0} (the faults' words), {@code 22} (line 67), and the
+   * {@code x} whose {@code 2x} is at expm1's edges of {@code k}, {@code ln2/4}, {@code 3 ln2/4},
+   * {@code 39 ln2/4}, {@code 111 ln2/4} and {@code 113 ln2/4}; {@code 1.0} and the special
+   * values are in {@code fixedVectors} already.
+   */
+  static long[] tanhFixedVectors() {
+    double ln2 = Math.log(2.0);
+    return fixedVectors(fromHi(VarkaMathPort.HX_TINY_55), 2.0, 16.0, fromHi(VarkaMathPort.HX_22),
+        ln2 / 4, 3 * ln2 / 4, 39 * ln2 / 4, 111 * ln2 / 4, 113 * ln2 / 4);
   }
 
   /**
@@ -737,6 +976,24 @@ public final class VarkaMathPortSuite {
   }
 
   @Test
+  @DisplayName("each port is Spark's bits on JDK 25 and on no other version, tanh's on aarch64")
+  void answersSparksCallIsTheGate() {
+    // Planted JDKs and architectures only: no other test names a JDK number or an architecture.
+    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH)) {
+      assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "amd64"), fn + " on 25, amd64");
+      assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "aarch64"), fn + " on 25, aarch64");
+      assertFalse(VarkaMathPort.answersSparksCall(fn, 26, "amd64"), fn + " on 26, amd64");
+      assertFalse(VarkaMathPort.answersSparksCall(fn, 21, "aarch64"), fn + " on 21, aarch64");
+    }
+    // Math.tanh is fdlibm on aarch64 and Intel's stub on x86: the port is Spark's bits on the
+    // first only.
+    assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 25, "amd64"));
+    assertTrue(VarkaMathPort.answersSparksCall(MathFn.TANH, 25, "aarch64"));
+    assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 26, "amd64"));
+    assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 21, "aarch64"));
+  }
+
+  @Test
   @DisplayName("a port stops at the port cap, 64 levels, and its bytes are far under the budget")
   void portStopsAtTheCap() {
     var table = new VarkaMathPort.Table();
@@ -846,6 +1103,26 @@ public final class VarkaMathPortSuite {
     assertEquals(List.of(), failures);
   }
 
+  @Test
+  @DisplayName("the reduction's k is one D2L at every width, with no int species")
+  void reductionCastShape() {
+    Built built = SINH.build();
+    var baked = portBase().withValidityByWidth(true);
+    for (int lanes : new int[] {2, 4, 8}) {
+      String bytes = new String(VarkaEmitterFixtures.emit(
+          List.of(built.root()), 2, built.lits().length, baked.withLanesOverride(lanes)).bytes(),
+          StandardCharsets.ISO_8859_1);
+      assertTrue(bytes.contains("D2L"), lanes + " long lanes: the k cast is one D2L");
+      assertFalse(bytes.contains("D2I"), lanes + " long lanes: no int species");
+      assertFalse(bytes.contains("I2L"), lanes + " long lanes: no widening through the int lane");
+    }
+    // The claim is about a baked lane count, which validityByWidth off withholds: pin it on.
+    String unbaked = new String(VarkaEmitterFixtures.emit(
+        List.of(built.root()), 2, built.lits().length,
+        portBase().withValidityByWidth(false)).bytes(), StandardCharsets.ISO_8859_1);
+    assertTrue(unbaked.contains("D2L"), "an unbaked count heeds the runtime species and is D2L");
+  }
+
   // -------------------------------------------------------------------------------------------
   // The planted faults
   // -------------------------------------------------------------------------------------------
@@ -859,8 +1136,12 @@ public final class VarkaMathPortSuite {
       listed.addAll(fn.faults());
       plantedFaultsAreCaught(fn);
     }
-    // Each fault is built into some port: one a port's list left out would go unseen.
-    assertEquals(EnumSet.complementOf(EnumSet.of(VarkaMathPort.Fault.NONE)), listed);
+    // Each fault is built into some port: one a port's list left out would go unseen. The two
+    // guard faults are pow's, listed by VarkaPowPortSuite, whose binary port this suite's unary
+    // Fn does not take.
+    assertEquals(EnumSet.complementOf(EnumSet.of(VarkaMathPort.Fault.NONE,
+        VarkaMathPort.Fault.GUARD_ADMITS_NEGATIVE_X,
+        VarkaMathPort.Fault.GUARD_MISSES_SUBNORMAL)), listed);
   }
 
   private static void plantedFaultsAreCaught(Fn fn) {
