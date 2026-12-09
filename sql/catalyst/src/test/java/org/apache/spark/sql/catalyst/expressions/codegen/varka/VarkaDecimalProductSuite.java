@@ -16,20 +16,26 @@
  */
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.AUTO_CAP;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.DEEP;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.check;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.checkedOrDeclined;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.checkStored;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.decline;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.inMode;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.shapeHash;
+import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.storedOrDeclined;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalValueSuite.seq;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -43,8 +49,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.BoundReference;
+import org.apache.spark.sql.catalyst.expressions.EvalMode$;
+import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.Multiply;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
+import org.apache.spark.sql.catalyst.expressions.NumericEvalContext;
+import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaPredicate;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaConjunctSpec;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalPairSuite.Row;
 import org.apache.spark.sql.internal.SQLConf;
@@ -263,12 +276,13 @@ public final class VarkaDecimalProductSuite {
   /**
    * The products the shortcut does not take: a kept-scale product past {@code p1 + p2 = 38} is
    * form C, the checked column sum, a value now (VARKA-362b2); a scale cut by one digit is part
-   * 363a3's product, a value too; a scale cut wider than that is row 363's still, rapids'
-   * opposite-sign overflow among them (`READING_RAPIDS.md` 3 item 1).
+   * 363a3's product, a value too; a scale cut wider than that is part 363b2's 256-bit cut product
+   * ({@link VarkaDecimalPairSuite} and its callers' test below), the rapids' opposite-sign
+   * overflow among them (`READING_RAPIDS.md` 3 item 1).
    */
   @Test
-  @DisplayName("a kept-scale product past 38 operand digits and a one-digit cut are values, and "
-      + "a wider cut declines naming row 363")
+  @DisplayName("a kept-scale product past 38 operand digits, a one-digit cut and a wider cut "
+      + "are values")
   void otherProducts() {
     // 362a2's test (6): the line that named the column sum as a decline is a value check now.
     var ta = new DecimalType(20, 2);
@@ -283,15 +297,18 @@ public final class VarkaDecimalProductSuite {
         }
       });
     }
+    // 362a2's test (6) held these two to a decline naming row 363; part 363b2 builds them. Small
+    // values stay inside the cut's 38-digit bound, so every mode answers.
     record Case(DecimalType ta, DecimalType tb) { }
     for (Case c : List.of(new Case(new DecimalType(38, 10), new DecimalType(38, 10)),
         // Rapids' 577694938495380589068894346.7625198736 times
         // -1258508260891400005608241690.15647: DECIMAL(37, 10) by DECIMAL(33, 5), its scale cut.
         new Case(new DecimalType(37, 10), new DecimalType(33, 5)))) {
+      BigInteger small = BigInteger.TEN.pow(9);
+      var rows = List.of(new Row(small, small), new Row(small.negate(), small),
+          new Row(null, small));
       for (boolean ansi : new boolean[] {true, false}) {
-        inMode(ansi, () -> assertTrue(
-            decline("a * b = a * b", c.ta, c.tb, DEEP).contains("row 363"),
-            () -> c + " cuts its scale"));
+        inMode(ansi, () -> checkStored("a * b", c.ta, c.tb, rows, DEEP));
       }
     }
     // The setting moves the type rule too: DECIMAL(19, 2) by DECIMAL(19, 8) is DECIMAL(39, 10)
@@ -576,5 +593,398 @@ public final class VarkaDecimalProductSuite {
     assertEquals(1, declines.size());
     assertEquals(twoLane, declines.get(declines.firstKey()).reason());
     assertTrue(VarkaExpressionCompiler.compile(entries, seq(columns), DEEP).isPresent());
+  }
+
+  /**
+   * The cut product over 256 bits (`VARKA-363.md` 11.4.5): DECIMAL(38, 10) times
+   * DECIMAL(38, 10) is DECIMAL(38, 6), its scale cut by 14 digits. {@code 10^19 * 10^19}
+   * unscaled is {@code 10^24}; {@code (10^38 - 1)^2} needs 253 bits, so Spark nulls it under
+   * LEGACY and TRY and raises on it under ANSI, where the batch declines.
+   */
+  @Test
+  @DisplayName("a cut product of two DECIMAL(38, 10)s answers at DECIMAL(38, 6), and past the "
+      + "38-digit bound nulls under LEGACY and TRY and declines the batch under ANSI")
+  void wideCutProductAtScale() {
+    var t = new DecimalType(38, 10);
+    BigInteger edge = BigInteger.TEN.pow(19);
+    BigInteger top = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    var rows = List.of(new Row(edge, edge), new Row(edge, edge.negate()),
+        new Row(edge.negate(), edge), new Row(edge.negate(), edge.negate()),
+        new Row(BigInteger.ZERO, BigInteger.ZERO), new Row(BigInteger.ONE, BigInteger.ONE),
+        new Row(top, top), new Row(top, top.negate()), new Row(null, top), new Row(top, null));
+    inMode(false, () -> checkStored("a * b", t, t, rows, DEEP));
+    labelled("the DECIMAL(38, 6) cut", () -> storedOrDeclined("a * b", t, t, true, DEEP, rows));
+  }
+
+  /** Runs {@code body}, naming {@code label} in any assertion it fails. */
+  private static void labelled(String label, Runnable body) {
+    try {
+      body.run();
+    } catch (AssertionError e) {
+      fail(label + ": " + e.getMessage());
+    }
+  }
+
+  /**
+   * The callers' triples (`VARKA-363.md` 3 item 2): arrow-rs's values, Comet's
+   * {@code overflow_scale} and {@code overflow_precision} shapes, rapids' opposite-sign overflow,
+   * {@code 5e37 * 2} and the 38-nines edge, every expected value Spark's {@code Decimal}. The
+   * values are read at the type Spark's own rule gives, which for {@code (38, 18) * (38, 18)}
+   * under the default is DECIMAL(38, 6): arrow-rs's 28-digit target is its kernel's scale
+   * argument, not a type Spark's product rule reaches.
+   */
+  @Test
+  @DisplayName("arrow-rs's, Comet's and rapids' product triples and the 10^38 edge answer as "
+      + "Spark's Decimal")
+  void callerTriples() {
+    // arrow-rs's 123456789.555555555555555555 * 11.222222222222222222, and
+    // 0.000000000000000001 * 1.555555555555555555, as DECIMAL(38, 18) unscaled values.
+    var t18 = new DecimalType(38, 18);
+    var a1 = new BigInteger("123456789555555555555555555");
+    var b1 = new BigInteger("11222222222222222222");
+    var arrowRows = List.of(new Row(a1, b1), new Row(a1.negate(), b1),
+        new Row(BigInteger.ONE, new BigInteger("1555555555555555555")),
+        new Row(BigInteger.ONE, new BigInteger("-1555555555555555555")),
+        new Row(BigInteger.ZERO, b1), new Row(null, b1), new Row(a1, null));
+    for (boolean ansi : new boolean[] {true, false}) {
+      boolean mode = ansi;
+      labelled("arrow-rs ANSI=" + mode,
+          () -> inMode(mode, () -> checkStored("a * b", t18, t18, arrowRows, DEEP)));
+    }
+    // Comet's overflow_scale: 64053151420411946063694043751862251568 as DECIMAL(38, 0) times
+    // 12345 as DECIMAL(10, 0), the scale kept and the check live.
+    var t380 = new DecimalType(38, 0);
+    var t100 = new DecimalType(10, 0);
+    var comet = new BigInteger("64053151420411946063694043751862251568");
+    var cometRows = List.of(new Row(comet, BigInteger.valueOf(12345)),
+        new Row(comet.negate(), BigInteger.valueOf(12345)), new Row(BigInteger.ONE, BigInteger.ONE),
+        new Row(BigInteger.ZERO, BigInteger.ZERO), new Row(null, BigInteger.valueOf(12345)),
+        new Row(comet, null));
+    inMode(false, () -> checkStored("a * b", t380, t100, cometRows, DEEP));
+    labelled("Comet overflow_scale",
+        () -> storedOrDeclined("a * b", t380, t100, true, DEEP, cometRows));
+    // Comet's overflow_precision: DECIMAL(38, 37) times DECIMAL(10, 9), its scale cut by 11
+    // digits with the check dead by the operands' bounds.
+    var t3837 = new DecimalType(38, 37);
+    var t109 = new DecimalType(10, 9);
+    BigInteger top = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    BigInteger nine = BigInteger.TEN.pow(9).subtract(BigInteger.ONE);
+    var precRows = List.of(new Row(top, nine), new Row(top.negate(), nine),
+        new Row(BigInteger.ONE, BigInteger.ONE), new Row(BigInteger.ZERO, nine),
+        new Row(null, nine), new Row(top, null));
+    for (boolean ansi : new boolean[] {true, false}) {
+      boolean mode = ansi;
+      labelled("Comet overflow_precision ANSI=" + mode,
+          () -> inMode(mode, () -> checkStored("a * b", t3837, t109, precRows, DEEP)));
+    }
+    // Rapids' 577694938495380589068894346.7625198736 as DECIMAL(37, 10) times
+    // -1258508260891400005608241690.15647 as DECIMAL(33, 5): the opposite-sign overflow.
+    var t3710 = new DecimalType(37, 10);
+    var t335 = new DecimalType(33, 5);
+    var ra = new BigInteger("5776949384953805890688943467625198736");
+    var rb = new BigInteger("-125850826089140000560824169015647");
+    var rapidsRows = List.of(new Row(ra, rb), new Row(ra, rb.negate()), new Row(BigInteger.ONE,
+        BigInteger.ONE), new Row(BigInteger.ZERO, BigInteger.ZERO), new Row(null, rb),
+        new Row(ra, null));
+    inMode(false, () -> checkStored("a * b", t3710, t335, rapidsRows, DEEP));
+    labelled("rapids", () -> storedOrDeclined("a * b", t3710, t335, true, DEEP, rapidsRows));
+    // The 38-nines edge: 5e37 times 2 is 10^38, one past the bound, and (10^38 - 1) * 1 fits.
+    var t38 = new DecimalType(38, 0);
+    var t1 = new DecimalType(1, 0);
+    BigInteger five = BigInteger.valueOf(5).multiply(BigInteger.TEN.pow(37));
+    var edgeRows = List.of(new Row(five, BigInteger.valueOf(2)), new Row(top, BigInteger.ONE),
+        new Row(top, BigInteger.ZERO), new Row(BigInteger.ONE, BigInteger.ONE),
+        new Row(BigInteger.ZERO, BigInteger.ZERO), new Row(null, BigInteger.TWO),
+        new Row(five, null));
+    inMode(false, () -> checkStored("a * b", t38, t1, edgeRows, DEEP));
+    labelled("the 10^38 edge", () -> storedOrDeclined("a * b", t38, t1, true, DEEP, edgeRows));
+  }
+
+  /**
+   * The deepest cut: {@code DECIMAL(38, 38) * DECIMAL(38, 38)} is DECIMAL(38, 37), 39 digits
+   * dropped. The product is below 1, so the check is dead by the operands' bounds and every mode
+   * answers.
+   */
+  @Test
+  @DisplayName("DECIMAL(38, 38) times DECIMAL(38, 38) cuts 39 digits and answers as Spark's")
+  void cutByThirtyNineDigits() {
+    var t = new DecimalType(38, 38);
+    BigInteger top = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    var rows = List.of(new Row(top, top), new Row(top, top.negate()),
+        new Row(top.negate(), top), new Row(top, BigInteger.ONE),
+        new Row(BigInteger.ZERO, top), new Row(BigInteger.ONE, BigInteger.ONE),
+        new Row(null, top), new Row(top, null));
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> check("a * b > 0", t, t, rows, DEEP));
+    }
+  }
+
+  /**
+   * Polars's grid (`m7/READING_POLARS.md` 7) in the cells whose scale Spark cuts, the kept-scale
+   * cells being {@link #polarsGrid}'s: every pair of the scales {@code {0, 1, 6, 18, 37, 38}}
+   * whose sum passes 6, 200 seeded draws each against Spark's {@code Decimal}.
+   */
+  @Test
+  @DisplayName("Polars's decimal grid in the cut cells answers as Spark's")
+  void polarsCutCells() {
+    int[] scales = {0, 1, 6, 18, 37, 38};
+    for (int s1 : scales) {
+      for (int s2 : scales) {
+        if (s1 + s2 <= 6) {
+          continue;
+        }
+        var ta = new DecimalType(38, s1);
+        var tb = new DecimalType(38, s2);
+        inMode(false, () -> checkStored("a * b", ta, tb, polarsRows(ta, tb), DEEP));
+      }
+    }
+  }
+
+  /**
+   * The wide cut's guard is its mode's: a live check shares the NULL guard between LEGACY and
+   * TRY and has another under ANSI, whose guard is FAIL; a dead check is one kernel in all three
+   * modes.
+   */
+  @Test
+  @DisplayName("a live cut check compiles to two shapes by mode, a dead one to a single shape")
+  void wideCutShapesByMode() {
+    var live = new DecimalType(38, 10);
+    var hashes = new ArrayList<String>();
+    inMode(false, () -> hashes.add(shapeHash("a * b", live, live)));
+    inMode(true, () -> hashes.add(shapeHash("a * b", live, live)));
+    inMode(false, () -> hashes.add(shapeHash("try_multiply(a, b)", live, live)));
+    assertEquals(hashes.get(0), hashes.get(2), "LEGACY and TRY share the NULL guard");
+    assertEquals(2, new LinkedHashSet<>(hashes).size(), hashes::toString);
+    var dead = new DecimalType(20, 10);
+    var deadHashes = new ArrayList<String>();
+    for (boolean ansi : new boolean[] {false, true}) {
+      boolean mode = ansi;
+      inMode(mode, () -> deadHashes.add(shapeHash("a * b", dead, dead)));
+    }
+    inMode(false, () -> deadHashes.add(shapeHash("try_multiply(a, b)", dead, dead)));
+    assertEquals(1, new LinkedHashSet<>(deadHashes).size(), deadHashes::toString);
+  }
+
+  /**
+   * A product class's key: its form (N, C, a one-digit cut over 128 bits or the 256-bit cut), and
+   * for a cut its dividend's rung ({@link VarkaDecimalScale#BOUNDS}), {@code k}, whether the
+   * check is live, and whether a 64-bit operand makes the product 128 by 64.
+   */
+  private record ProductClass(String form, int rung, int k, boolean live, boolean byLong) { }
+
+  /** The result type Spark's own rule gives {@code t1 * t2} under {@code allow}. */
+  private static DecimalType productType(DecimalType t1, DecimalType t2, boolean allow) {
+    NumericEvalContext context = NumericEvalContext$.MODULE$.apply(EvalMode$.MODULE$.LEGACY(),
+        allow);
+    return (DecimalType) new Multiply(new BoundReference(0, t1, true),
+        new BoundReference(1, t2, true), context).dataType();
+  }
+
+  /**
+   * The class of {@code t1 * t2} under one setting whose result is {@code result}, or null where
+   * a long multiply (row 349) or the widening product (row 361) builds it.
+   */
+  private static ProductClass productClass(DecimalType t1, DecimalType t2, DecimalType result) {
+    int p1 = t1.precision();
+    int s1 = t1.scale();
+    int p2 = t2.precision();
+    int s2 = t2.scale();
+    if (result.precision() <= 18) {
+      return null;
+    }
+    boolean byLong = p1 <= 18 || p2 <= 18;
+    if (result.scale() == s1 + s2) {
+      if (p1 <= 18 && p2 <= 18) {
+        return null;
+      }
+      return new ProductClass(p1 + p2 <= 38 ? "N" : "C", 0, 0, false, byLong);
+    }
+    int k = s1 + s2 - result.scale();
+    BigInteger bound = BigInteger.TEN.pow(p1).subtract(BigInteger.ONE)
+        .multiply(BigInteger.TEN.pow(p2).subtract(BigInteger.ONE));
+    BigInteger ten = BigInteger.TEN.pow(k);
+    boolean live = bound.add(ten.shiftRight(1)).divide(ten)
+        .compareTo(BigInteger.TEN.pow(38).subtract(BigInteger.ONE)) > 0;
+    int rung = 0;
+    while (VarkaDecimalScale.BOUNDS.get(rung).compareTo(bound) < 0) {
+      rung++;
+    }
+    return new ProductClass(p1 + p2 <= 38 ? "cut128" : "widecut", rung, k, live, byLong);
+  }
+
+  /** Why a product of {@code t1} and {@code t2} does not compile as an output, or empty. */
+  private static Optional<String> outputDecline(DecimalType t1, DecimalType t2) {
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", t1), VarkaSqlResolve.column("b", t2));
+    NamedExpression entry =
+        VarkaSqlResolve.named(VarkaSqlResolve.parse("a * b", seq(columns)), "c");
+    var entries = CollectionConverters.asScala(List.of(entry)).toSeq();
+    var declines = VarkaExpressionCompiler.declines(entries, seq(columns), AUTO_CAP,
+        VarkaAdmission.NO_HOST_REFUSAL);
+    return declines.isEmpty() ? Optional.empty()
+        : Optional.of(declines.get(declines.firstKey()).reason());
+  }
+
+  /**
+   * Why the product's comparison does not compile, or empty. The comparison is with a column of
+   * the operands' type where the coercion leaves the product's type unchanged and only rescales
+   * that column up by at most 18 digits (a pair's rescale; a long's is exact to 38)
+   * ({@code a * b < a}); otherwise it is with a column of the product's own type
+   * ({@code a * b < c}), so that no product is cast to another scale.
+   */
+  private static Optional<String> conditionDecline(DecimalType t1, DecimalType t2,
+      DecimalType result) {
+    boolean byFirst = t1.scale() <= result.scale()
+        && (t1.precision() <= 18 || result.scale() - t1.scale() <= 18)
+        && comparisonType(result, t1).equals(result);
+    List<Attribute> columns = byFirst
+        ? List.of(VarkaSqlResolve.column("a", t1), VarkaSqlResolve.column("b", t2))
+        : List.of(VarkaSqlResolve.column("a", t1), VarkaSqlResolve.column("b", t2),
+            VarkaSqlResolve.column("c", result));
+    Expression e = VarkaSqlResolve.parse(byFirst ? "a * b < a" : "a * b < c", seq(columns));
+    List<VarkaConjunctSpec> specs = VarkaExpressionCompiler.explainPredicate(e, seq(columns),
+        AUTO_CAP, VarkaAdmission.NO_HOST_REFUSAL);
+    for (VarkaConjunctSpec spec : specs) {
+      if (spec.decline().isPresent()) {
+        return Optional.of(spec.decline().get().reason());
+      }
+    }
+    return Optional.empty();
+  }
+
+  /** The comparison's common type for a value of {@code result} and a column of {@code t}. */
+  private static DecimalType comparisonType(DecimalType result, DecimalType t) {
+    int scale = Math.max(result.scale(), t.scale());
+    int range = Math.max(result.precision() - result.scale(), t.precision() - t.scale());
+    int precision = scale + range;
+    if (precision <= 38) {
+      return new DecimalType(precision, scale);
+    }
+    return new DecimalType(38, Math.max(0, scale - (precision - 38)));
+  }
+
+  /**
+   * The products' class sweep (`VARKA-363.md` 363b2 test 8): every class one type pair reaches,
+   * the first in the order {@code p1, s1, p2, s2}, compiled as an output and under a comparison
+   * with a column at the session's auto cap ({@link VarkaDecimalPairSuite#AUTO_CAP}), once under
+   * the default setting and once with {@code allowPrecisionLoss=false}, each settings' SQL
+   * analysed under its own rule. A decline is the cap's or a size bound's and any other fails
+   * the test; 180 classes are the 256-bit cut's under the default setting.
+   */
+  @Test
+  @DisplayName("every product class compiles, or declines only by the auto cap or a size bound, "
+      + "in both settings")
+  void productClassSweep() {
+    for (boolean allow : new boolean[] {true, false}) {
+      var first = new LinkedHashMap<ProductClass, DecimalType[]>();
+      for (int p1 = 1; p1 <= 38; p1++) {
+        for (int s1 = 0; s1 <= p1; s1++) {
+          var t1 = new DecimalType(p1, s1);
+          for (int p2 = 1; p2 <= 38; p2++) {
+            for (int s2 = 0; s2 <= p2; s2++) {
+              var t2 = new DecimalType(p2, s2);
+              ProductClass c = productClass(t1, t2, productType(t1, t2, allow));
+              if (c != null) {
+                first.putIfAbsent(c, new DecimalType[] {t1, t2});
+              }
+            }
+          }
+        }
+      }
+      long wide = first.keySet().stream().filter(c -> c.form().equals("widecut")).count();
+      assertEquals(allow ? 180 : 174, wide, () -> "the 256-bit cut's classes under allow="
+          + allow);
+      // The classes are keyed under the setting's own rule, and the SQL must be analysed under
+      // the same one, or a false-setting class would compile as the default setting's type.
+      boolean setting = allow;
+      withPrecisionLoss(setting, () -> {
+        int atCap = 0;
+        int size = 0;
+        for (var e : first.entrySet()) {
+          DecimalType t1 = e.getValue()[0];
+          DecimalType t2 = e.getValue()[1];
+          for (Optional<String> reason : List.of(outputDecline(t1, t2),
+              conditionDecline(t1, t2, productType(t1, t2, setting)))) {
+            if (reason.isPresent()) {
+              // The cap is the declaration the census needs. A size bound is the other reason a
+              // shape here may decline, as the sheet says the matrix's methodByteBudget=0 would
+              // make it: the default budget's or the emitter's fused budget, never a form's gap.
+              String why = reason.get();
+              if (why.contains("chain deeper than MAX_CHAIN_DEPTH=")) {
+                atCap++;
+              } else {
+                size++;
+                assertTrue(why.contains("over the method budget")
+                        || why.contains("exceeds the emitter's fused budget"),
+                    () -> e.getKey() + " over " + t1.simpleString() + ", " + t2.simpleString()
+                        + " declined by " + why);
+              }
+            }
+          }
+        }
+        System.out.println("product class sweep: " + first.size() + " classes, " + atCap
+            + " at the cap" + (size == 0 ? "" : ", " + size + " over a size bound"));
+      });
+    }
+  }
+
+  /**
+   * SPARK-45786's random test ported (`ArithmeticExpressionSuite`, "SPARK-45786: Decimal
+   * multiply, divide, remainder, quot"): its generator's decimal strings, Multiply only, a
+   * thousand draws through the kernel under both settings, the answer Spark's own {@code
+   * Decimal}. The generator draws a type a row, so the rows are grouped by their type pair and
+   * each group compiles once; a long product (row 349) is not a pair and is not drawn.
+   */
+  @Test
+  @DisplayName("SPARK-45786's generator, a thousand Multiply draws, answers as Spark's under both "
+      + "settings")
+  void spark45786Generator() {
+    record Types(DecimalType ta, DecimalType tb, boolean allow) { }
+    var groups = new LinkedHashMap<Types, List<Row>>();
+    var rand = new Random(45786);
+    int drawn = 0;
+    int wide = 0;
+    while (drawn < 1000) {
+      drawn++;
+      int p1 = rand.nextInt(38) + 1; // 1 <= p1 <= 38
+      int s1 = rand.nextInt(p1 + 1); // 0 <= s1 <= p1
+      int p2 = rand.nextInt(38) + 1;
+      int s2 = rand.nextInt(p2 + 1);
+      BigInteger a = makeNum(p1, s1, rand);
+      BigInteger b = makeNum(p2, s2, rand);
+      var ta = new DecimalType(p1, s1);
+      var tb = new DecimalType(p2, s2);
+      for (boolean allow : new boolean[] {true, false}) {
+        if (productType(ta, tb, allow).precision() <= 18) {
+          continue;
+        }
+        groups.computeIfAbsent(new Types(ta, tb, allow), k -> new ArrayList<>())
+            .add(new Row(a, b));
+        wide++;
+      }
+    }
+    for (var e : groups.entrySet()) {
+      Types t = e.getKey();
+      List<Row> rows = e.getValue();
+      inMode(false, () -> withPrecisionLoss(t.allow(),
+          () -> checkStored("a * b", t.ta(), t.tb(), rows, DEEP)));
+    }
+    assertEquals(1000, drawn);
+    int through = wide;
+    assertTrue(through >= 1000, () -> through + " wide draws through the kernel");
+  }
+
+  /** {@code ArithmeticExpressionSuite}'s SPARK-45786 generator: a value of {@code (p, s)}. */
+  private static BigInteger makeNum(int p, int s, Random rand) {
+    long int1 = rand.nextLong();
+    long int2 = Math.abs(rand.nextLong());
+    long frac1 = Math.abs(rand.nextLong());
+    long frac2 = Math.abs(rand.nextLong());
+    String ints = Long.toString(int1) + Long.toString(int2);
+    int take = p - s + (int1 < 0 ? 1 : 0);
+    String fracs = Long.toString(frac1) + Long.toString(frac2);
+    String text = ints.substring(0, Math.min(take, ints.length())) + "."
+        + fracs.substring(0, Math.min(s, fracs.length()));
+    return new BigDecimal(text).movePointRight(s).toBigIntegerExact();
   }
 }

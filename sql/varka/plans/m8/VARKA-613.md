@@ -902,7 +902,8 @@ the probe's `describe` has two like branches.
 ## 13. The close verification (9 December 2026)
 
 Built on `varka-613-close` from master `5cfdc90c80f`. 613b merged as #1880; this part
-re-verifies the decline on that master and states what the row's done-when now rests on.
+re-verifies the decline on that master and states what the row's done-when now rests on. The
+second runs and their record were built on `varka-613fin-work` from master `19d96422503`.
 
 **The verification.** The commands of 12.2, in order, on master `5cfdc90c80f`:
 
@@ -943,9 +944,37 @@ above" clause, is **missed as written**: the 128-bit nulls reading is 1.06X, 6% 
 and the 0.98X and 0.99X readings are 2% and 1% under it. The acceptance 613m registers,
 "within 5% of 1.0X or above", holds at all four. These are one run at each width: 613m's
 done-when and `.agents/measurements.md` ask for the minimums of two runs before a ratio under
-1.3X is written down, and these ratios are what one run read, not a claim. The row's measured
-close therefore still owes a second run at each width, compared by minimums, by the lead's
-dispatch; the row stands **Started** until then.
+1.3X is written down, and these ratios are what one run read, not a claim. The second run at
+each width is below, and the minima decide the row.
+
+**The second run at each width.** 613m owes two runs at each width, and the close above read
+one: row 710's runs 47886483784 at 256 bits and 47919956812 at 128, on `9f66bad1024` and
+`eddb3b17824`. The second runs were dispatched on master `19d96422503` of vecbricks/varka with
+`sections` blank and `expected-cpu="AMD EPYC 7763"`: run 48354130200 at 256 bits and run
+48354144649 at `-XX:MaxVectorSize=16`. Each `cpu:` line reads `AMD EPYC 7763 64-Core Processor`,
+each `inputs:` line the width its dispatch asked for, and each `run:` line names its dispatch.
+They are committed as the class's `-2-` twins beside the first runs, which stay as the record
+(`skills/benchmarking.md`, "a number or a tag before `-results.txt`"):
+`VarkaDayTimeIntervalBaselineBenchmark-jdk25-runner-epyc7763-2-results.txt` with its
+provenance, and `-runner-epyc7763-128bit-2-results.txt` with its own.
+
+**By minimums.** The blend's section is `NONE`, so both arms time Spark's row path (the
+paragraph above). Best times in ms, the row path then varka on; the ratio is the row path's
+time over varka on's (11.1), and the minimum is each arm's over the two runs:
+
+| width | density | first run | second run | minimum | ratio |
+|---|---|---|---|---|---|
+| 256 | no nulls | 91 / 93 | 92 / 93 | 91 / 93 | 0.98X |
+| 256 | one row in ten null | 91 / 93 | 98 / 98 | 91 / 93 | 0.98X |
+| 128 | no nulls | 94 / 95 | 94 / 95 | 94 / 95 | 0.99X |
+| 128 | one row in ten null | 106 / 100 | 100 / 100 | 100 / 100 | 1.00X |
+
+No other section's arm moved past 1.3x between the runs; the largest moves were `CAST(dt AS
+INTERVAL HOUR)`'s varka arm at 128 bits, 130 to 107 ms (17.7%), and the `CASE WHEN` control's
+row-path arm at 256 bits, 93 to 108 ms (16.1%). Scored on the minima the blend reads 0.98X,
+0.98X, 0.99X and 1.00X. 613m's acceptance, "within 5% of 1.0X or above", holds at all four, so
+row 613 is **Done**; prediction 5 of 6.1, missed as written on the first run alone (1.06X at
+128 bits with nulls), also holds on the minima.
 
 Sections 9.6, 9.7 and 11.1 quote the day-time files as they stood before row 710 replaced them
 on 7 December 2026; their numbers are the ones those runs moved away from.

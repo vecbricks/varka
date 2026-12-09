@@ -1,0 +1,179 @@
+VARKA-360's baseline class, VarkaDecimalBaselineBenchmark, on the laptop at its default width:
+row 360's seven sections at both null densities, read out of one run of the whole class (the
+other 173 sections are not copied here; the run wrote them to scratch).
+commit:  3c4123e3f87 (master of vecbricks/varka)
+host:    AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M, pinned to taskset -c 0,12,13,14,15,1,2,3
+width:   C2's MaxVectorSize=64 (512-bit vectors) on a 256-bit datapath: 52.3 / 105.2 / 110.7
+         lane-ops/ns at 128 / 256 / 512 bits, 512:256 = 1.05 (dev/varka_datapath.sh)
+run:     SPARK_GENERATE_BENCHMARK_FILES=1 build/sbt sql/Test/runMain
+         org.apache.spark.sql.execution.benchmark.VarkaDecimalBaselineBenchmark
+load:    8.25 at the start; canary OFF (cache -40.4%, memory -16.4%), other agents' JVMs ran
+         beside it, so a ratio under 1.3x here is a tie this reading cannot score
+================================================================================================
+DECIMAL(20, 2) x + y as a value, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+DECIMAL(20, 2) x + y as a value, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                          753            773          25          2.7         376.7       1.0X
+varka on                                                                             24             35          10         82.1          12.2      30.9X
+
+
+================================================================================================
+DECIMAL(20, 2) x + y as a value, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+DECIMAL(20, 2) x + y as a value, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                     651            678          22          3.1         325.3       1.0X
+varka on                                                                                        21             28           5         93.8          10.7      30.5X
+
+
+================================================================================================
+DECIMAL(20, 2) x - w as a value, w a DECIMAL(20, 4), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+DECIMAL(20, 2) x - w as a value, w a DECIMAL(20, 4), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                              785            960         147          2.5         392.5       1.0X
+varka on                                                                                                 60             97          30         33.2          30.1      13.0X
+
+
+================================================================================================
+DECIMAL(20, 2) x - w as a value, w a DECIMAL(20, 4), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+DECIMAL(20, 2) x - w as a value, w a DECIMAL(20, 4), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                         713            805          70          2.8         356.4       1.0X
+varka on                                                                                                            24             32           7         81.8          12.2      29.2X
+
+
+================================================================================================
+DECIMAL(38, 2) x + y as a value, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+DECIMAL(38, 2) x + y as a value, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                          849            881          27          2.4         424.3       1.0X
+varka on                                                                             25             30           5         79.8          12.5      33.8X
+
+
+================================================================================================
+DECIMAL(38, 2) x + y as a value, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+DECIMAL(38, 2) x + y as a value, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                     768            920         163          2.6         384.2       1.0X
+varka on                                                                                        27             45          18         74.8          13.4      28.7X
+
+
+================================================================================================
+BIGINT l + x as a value, x a DECIMAL(9, 2), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+BIGINT l + x as a value, x a DECIMAL(9, 2), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                     262            289          23          7.6         131.0       1.0X
+varka on                                                                                        20             24           5        100.4          10.0      13.2X
+
+
+================================================================================================
+BIGINT l + x as a value, x a DECIMAL(9, 2), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+BIGINT l + x as a value, x a DECIMAL(9, 2), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                287            303          20          7.0         143.4       1.0X
+varka on                                                                                                   19             34          15        107.9           9.3      15.5X
+
+
+================================================================================================
+BIGINT l + x as a value, x a DECIMAL(18, 4), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+BIGINT l + x as a value, x a DECIMAL(18, 4), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                      247            351         201          8.1         123.4       1.0X
+varka on                                                                                         22             28           7         91.2          11.0      11.3X
+
+
+================================================================================================
+BIGINT l + x as a value, x a DECIMAL(18, 4), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+BIGINT l + x as a value, x a DECIMAL(18, 4), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                 224            265          27          8.9         111.9       1.0X
+varka on                                                                                                    17             22           7        120.7           8.3      13.5X
+
+
+================================================================================================
+DECIMAL(20, 2) x + y < z filter, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+DECIMAL(20, 2) x + y < z filter, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                         1160           1189          23          1.7         580.2       1.0X
+varka on                                                                             69             76           6         29.0          34.5      16.8X
+
+
+================================================================================================
+DECIMAL(20, 2) x + y < z filter, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+DECIMAL(20, 2) x + y < z filter, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                    1070           1146          98          1.9         535.0       1.0X
+varka on                                                                                        51             55           3         39.1          25.6      20.9X
+
+
+================================================================================================
+DECIMAL(18, 4) cast to DECIMAL(38, 10), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+DECIMAL(18, 4) cast to DECIMAL(38, 10), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                 258            310          25          7.7         129.2       1.0X
+varka on                                                                                    22             29           8         91.8          10.9      11.9X
+
+
+================================================================================================
+DECIMAL(18, 4) cast to DECIMAL(38, 10), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-1-26.04.1-Ubuntu on Linux 7.0.0-48-generic
+AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+DECIMAL(18, 4) cast to DECIMAL(38, 10), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                            171            221          30         11.7          85.6       1.0X
+varka on                                                                                               18             25           8        110.2           9.1       9.4X
+
+
