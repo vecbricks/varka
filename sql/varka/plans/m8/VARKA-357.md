@@ -1777,3 +1777,9 @@ otherwise than its sheet.
   x86 keeps the call, and under those options the call declines for want of a baked lane count
   (`NO_BAKED_LANES_FOR_A_CALL`), which `assertCall` allows; the test now checks the call case
   through `assertCall`. The compiler is unchanged.
+- 357b6 (9 December 2026, built on `varka-357b6-runs`): 12.6's predictions registered; the part
+  dispatches the probe at the branch's head on the EPYC 7763, twice at 256 bits and once at
+  128. The sweep's medians and the rule's verdict are recorded in 12.6 once the dispatch is
+  under way; the probe's results files and the verdict written beside the sweep's follow here
+  when the runs return. Otherwise than its sheet: the branch name is `varka-357b6-runs`, not
+  the sheet's `varka-357b6-defaults`.
