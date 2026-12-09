@@ -686,8 +686,9 @@ final class Slots {
     s.liveWordOwners = live;
     // How often this body visits each node; see bodyUses. Only a loop or epilogue body walks
     // vectors, and the count decides two things there: its shared slots under CSE (VARKA-223) or
-    // for a product's words by construction (Analysis.sharedWords), and under elideUnreadLocals
-    // which columns it reads for their values (VARKA-239). No other plan pays for it.
+    // for a composite's words by construction (Analysis.sharedWords), and under
+    // elideUnreadLocals which columns it reads for their values (VARKA-239). No other plan pays
+    // for it.
     boolean elide = analysis.options.elideUnreadLocals();
     final Map<VarkaVectorIR, Integer> bodyUses =
         (mode == BodyMode.LOOP || mode == BodyMode.EPILOGUE)

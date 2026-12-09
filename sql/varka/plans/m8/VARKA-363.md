@@ -743,14 +743,18 @@ figure the named method's bytes (before is clean master `a4c2a4c41d5`, after is 
 | `d20 * l` | loopDense0 22,501 | loopDense0 1,809 |
 | `d18 * d38` | loopDense0 67,843 | loopDense0 1,917 |
 | `d3810 + d3810b` | epilogueDense0 67,189 | epilogueDense0 1,813 |
+| `d3810 - d3810b` | loopDense0 73,159 | loopDense0 1,729 |
+| `try_add(d3810, d3810b)` | epilogueDense0 67,189 | epilogueDense0 1,813 |
 | `d3810 + d3810b > d3810 - d3810b` | loopDense0 172,794 | loopDense0 2,871 |
 | `try_add(d3810, d3810b) >= d3810 - d3810b` | loopDense0 172,794 | loopDense0 2,871 |
 | `try_multiply(d38, d38b)` | loopMasked0 29,108 | loopMasked0 3,428 |
 
 `d38 * d38b`'s defaults body is loopDense0 2,042 bytes, so the CSE-off body now sits within the
-same band, the difference being the shared slots' `dup`/`astore`/`load` that CSE elides. The
-defaults' own bodies do not move: `lowerAllAndShared` returns an empty set when `cse` is on,
-where the walk's use count already shares every node it names.
+same band. The difference is the nodes CSE shares beyond the composite's network - the guard's
+condition nodes and the roots' shared tails - which the CSE-off body still re-emits; the shared
+slots themselves are the same mechanism under either setting. The defaults' own bodies do not
+move: `lowerAllAndShared` returns an empty set when `cse` is on, where the walk's use count
+already shares every node it names.
 
 **The matrix after the pairing** (this host, `dev/varka_matrix.sh`, both modules over
 `VarkaCoverageHarnessSuite`, `VarkaCoverageDifferentialSuite`, `VarkaFamilySwitchSuite` and
@@ -767,9 +771,10 @@ where the walk's use count already shares every node it names.
 All 24 `cse=false` lines were stale once the shapes fused, and were deleted: the 23 in
 `VarkaCoverageHarnessSuite` and the 1 in `VarkaFamilySwitchSuite`. Two more lines of the
 declarations PR named `VarkaCoverageDifferentialSuite` with the same two bodies (290,239 and
-272,114); they were stale too and are deleted. So 26 lines of that PR are gone: its 187 declared
-lines are now 163. Each deleted line named a body the pairing moved under the budget, and the
-matrix run that saw the test pass is what removed it.
+272,114); they were stale too and are deleted. So 26 lines of that PR are gone: its 24
+`cse=false` lines from the 187-line breakdown are deleted and 163 remain, and its two
+differential lines are deleted beside them. Each deleted line named a body the pairing moved
+under the budget, and the matrix run that saw the test pass is what removed it.
 
 **What remains, and why it is not the pairing's.** The 163 lines that stay are the ones no byte
 budget moved: `methodByteBudget=0` 25, `chainCapLongBits=128` 32, `maxChainDepth=32` 18,
