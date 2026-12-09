@@ -687,7 +687,7 @@ is unproven with no caller to reach it.
 `VarkaProofFilesSuite` held after the regeneration (`[success]`), and the rendered file is the
 one the code produces.
 
-### 10.6 The option matrix's interim skips for the unpaired words (9 December 2026)
+### 10.6 The option matrix's skips for the cut words, and the pairing (9 December 2026)
 
 Part 363a3's cut products (`PairMul`) and cut sums (`ScaleDown`) lower their two words
 independently, the gap `VARKA-361.md` 10.4 records and closed for `WideMul`: with common
@@ -729,8 +729,9 @@ so a node of the network used more than once - by two words, by a repeated use o
 both - becomes a shared local whatever `cse`. The union, not 361a's intersection, is what makes
 the words one network: form C's words each read a growing prefix of the carry chain, and a
 `ScaleDown`'s word likewise reads only the columns up to its quotient, so their intersection is
-the low prefix alone and the rest would still re-emit. For `WideMul` the union adds only the high
-word's tail; `VarkaWideMulSuite`'s `oneNetworkWithoutCse` and `wordsShareTheirNetwork` still hold.
+the low prefix alone and the rest would still re-emit. For `WideMul` the union adds both words' differing tails: the low word's
+final combination and the high word's carries and corrections; `VarkaWideMulSuite`'s
+`oneNetworkWithoutCse` and `wordsShareTheirNetwork` still hold.
 
 Measured on this host with `dev/varka_emit.sh "<shape>" --columns ... --options cse=false`, each
 figure the named method's bytes (before is clean master `a4c2a4c41d5`, after is this branch):
@@ -768,13 +769,14 @@ already shares every node it names.
 | `methodByteBudget=0` | 3238 / 36 | 5 / 4 |
 | `isa=w128` (platform) | 3228 / 46 | 8 / 1 |
 
-All 24 `cse=false` lines were stale once the shapes fused, and were deleted: the 23 in
-`VarkaCoverageHarnessSuite` and the 1 in `VarkaFamilySwitchSuite`. Two more lines of the
-declarations PR named `VarkaCoverageDifferentialSuite` with the same two bodies (290,239 and
-272,114); they were stale too and are deleted. So 26 lines of that PR are gone: its 24
-`cse=false` lines from the 187-line breakdown are deleted and 163 remain, and its two
-differential lines are deleted beside them. Each deleted line named a body the pairing moved
-under the budget, and the matrix run that saw the test pass is what removed it.
+At the merge with the declarations PR the file carried 32 `cse=false` lines. Two
+`--config cse=false` runs over `VarkaCoverageHarnessSuite`, `VarkaCoverageDifferentialSuite` and
+`VarkaFamilySwitchSuite` named 27 of them stale (`735-cse-sql.log`, `735-cse-sql3.log`), and they
+were deleted. The five that stay were shown necessary by the same measurement: deleting them
+failed four tests, among them `DECIMAL cut product over 256 bits: d38s10 * d38s10b`, whose
+kernel answers no fixture under `cse=false` (six declines). The final run reads defaults 3,284 ok
+and `cse=false` 3,269 ok, 15 canceled, no stale entry and no failure (`735-cse-sql4.log`).
+The 163 cap-driven lines stay.
 
 **What remains, and why it is not the pairing's.** The 163 lines that stay are the ones no byte
 budget moved: `methodByteBudget=0` 25, `chainCapLongBits=128` 32, `maxChainDepth=32` 18,
