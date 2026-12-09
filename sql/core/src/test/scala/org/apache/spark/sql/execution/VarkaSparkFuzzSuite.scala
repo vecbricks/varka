@@ -875,14 +875,19 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
   test("a case of row 386's shape is labelled Spark's codegen against its interpreter") {
     // The legacy short-circuit flag on `spark` alone restores codegen's old stop at a NULL
     // conjunct (VARKA-386); the interpreted evaluator and Varka go on past it, so Varka matches
-    // the interpreter and the label names Spark's codegen.
+    // the interpreter and the label names Spark's codegen. The reproducer's answer is a raise,
+    // so the check's int overflow option is pinned on: it is a Varka emit option, and with it
+    // off Varka wraps where the interpreter raises by design, which would make this a
+    // disagreement of the configuration rather than the one the test names.
     val file = getWorkspaceFilePath("sql", "varka", "fuzz", "spark",
       "varka-386-20261017-22897.sql")
     val r = parse(new String(Files.readAllBytes(file), StandardCharsets.UTF_8))
-    val label = withSessionConf(spark,
-        SQLConf.LEGACY_FILTER_SHORT_CIRCUIT_ON_NULL_CONJUNCT.key -> "true") {
-      labelOf(() => disagreement(r.fixture, r.select, r.where, r.ansi, partitions = true,
-        r.pivot, r.force.toSeq, rerun = VarkaErrorRerun.ofNote(r.note)))
+    val label = withEmitOptions(Some("checkIntOverflow=true")) {
+      withSessionConf(spark,
+          SQLConf.LEGACY_FILTER_SHORT_CIRCUIT_ON_NULL_CONJUNCT.key -> "true") {
+        labelOf(() => disagreement(r.fixture, r.select, r.where, r.ansi, partitions = true,
+          r.pivot, r.force.toSeq, rerun = VarkaErrorRerun.ofNote(r.note)))
+      }
     }
     assert(label == Label.SparkCodegen, label)
   }

@@ -254,3 +254,15 @@ reproducer named the run's seed for a case drawn from `plantedSeed`, which the n
 would misname and could overwrite: `failureText` now names the stream and tags the file `planted`.
 The hoisted `withSessionConf` restored a registered key's default where the key had been unset; it
 now reads presence as `withBothConf` does. The plan file ended with a blank line, removed.
+
+### The option matrix, and the test's pin
+
+The option matrix's `checkIntOverflow=false` run of the 386 label test first reported `varka, spark
+paths differ too` rather than `spark-codegen`. The option is a Varka emit option, not a SQL conf:
+with it off Varka wraps the reproducer's year-month subtraction where the interpreted filter raises
+by design, a third answer the test's premise excludes. The test now pins `checkIntOverflow=true`
+through `withEmitOptions` for its duration, as the main fuzz loop pins it per composition, so it
+tests the label's mechanism and not the configuration; the assertion is unchanged. On the pin,
+`dev/varka_matrix.sh --config checkIntOverflow=false --suites
+VarkaSparkFuzzSuite,VarkaSparkReproducerSuite --module sql` passed both the defaults and the
+configuration, 39 tests each.
