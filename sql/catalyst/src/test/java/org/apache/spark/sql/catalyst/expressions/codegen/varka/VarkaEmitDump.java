@@ -523,9 +523,11 @@ public final class VarkaEmitDump {
    * is the projection's, not inferred from the loop methods: one loop method can hold several
    * outputs (VARKA-32 step B2), and a destination array sized by method count would make the
    * kernel index past it. A long-lane kernel takes 64-bit inputs holding nanoseconds of day, which
-   * is inside every {@code TIME} guard and every division bound, and each output buffer has the
-   * width of its Spark type - four bytes for a narrowed int, eight otherwise - so the narrowing
-   * store of VARKA-102 is driven as the evaluator drives it.
+   * is inside every {@code TIME} guard and every division bound. A decimal column is read and
+   * written as the sixteen-byte slot of value and sign extension the kernel expects, and every
+   * input's and output's buffer takes {@link VarkaTypes#outputWidth}, the same answer the
+   * evaluator's destinations take, so the narrowing store of VARKA-102 is driven as the evaluator
+   * drives it.
    *
    * <p>{@code nulls} is how many rows of each input are null. Zero - the default - reports a
    * null-free batch, which the emitted {@code run} dispatches to the dense driver, so only the
@@ -548,7 +550,6 @@ public final class VarkaEmitDump {
     long[] longArgs = fused.longLiterals().stream().mapToLong(Long::longValue).toArray();
     // The long entry and table at every 64-bit lane, DOUBLE's bits included.
     boolean isLong = fused.lane(options).bits() == Long.SIZE;
-    long inputBytes = isLong ? 8L : 4L;
     VarkaFusedKernel kernel;
     try {
       var loader = new VarkaGeneratedClassLoader(VarkaEmitDump.class.getClassLoader());
@@ -560,10 +561,18 @@ public final class VarkaEmitDump {
     try (var arena = Arena.ofConfined()) {
       var src = new long[numInputs];
       for (int s = 0; s < numInputs; s++) {
-        MemorySegment segment = arena.allocate(rows * inputBytes, 64);
+        // A decimal input is read from a sixteen-byte slot of value and sign extension, which
+        // VarkaTypes.outputWidth gives every decimal; an integral takes its lane's width.
+        int width = VarkaTypes.outputWidth(inputs.get(s).dataType());
+        long stride = width == VarkaReproduction.KernelCall.BIT_OUTPUT ? (isLong ? 8L : 4L) : width;
+        MemorySegment segment = arena.allocate(rows * stride, 64);
         for (int r = 0; r < rows; r++) {
           if (isLong) {
-            segment.set(ValueLayout.JAVA_LONG, r * 8L, (r * 1000003L * 977L) % 86400000000000L);
+            long v = (r * 1000003L * 977L) % 86400000000000L;
+            segment.set(ValueLayout.JAVA_LONG, r * stride, v);
+            if (width == 16) {
+              segment.set(ValueLayout.JAVA_LONG, r * stride + 8, v >> 63);
+            }
           } else {
             segment.set(ValueLayout.JAVA_INT, r * 4L, 18000 + r);
           }
@@ -585,8 +594,10 @@ public final class VarkaEmitDump {
       }
       var dst = new long[outputs];
       for (int k = 0; k < outputs; k++) {
-        long width = fused.outputTypes().get(k).defaultSize() >= 8 ? 8L : 4L;
-        dst[k] = arena.allocate(rows * width, 64).address();
+        // A decimal output is a sixteen-byte slot at every precision; VarkaTypes.outputWidth is
+        // the one answer the evaluator's destinations and the kernel warm-up share.
+        dst[k] = arena.allocate(VarkaReproduction.KernelCall.outputDataBytes(
+            VarkaTypes.outputWidth(fused.outputTypes().get(k)), rows), 64).address();
       }
       var dstValidity = new long[outputs];
       for (int k = 0; k < outputs; k++) {

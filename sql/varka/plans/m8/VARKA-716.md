@@ -286,3 +286,16 @@ Row 716 closes when a matrix bin on that CPU, with the skip removed, runs the di
 then the exclusion goes and the row can be Done. If that bin is red, the class bytes, the JFR
 compile batches and the lane fingerprint above are the upstream report's reproducer, and
 `-XX:UseAVX=2` is the fallback; the ports' flags stay off until then.
+
+*9 December 2026: a full Build's red is not this row's.* Build run 48234418463 (MaxGekk/spark),
+job 148075539500, ran the full `Build modules: api, catalyst, hive-thriftserver` sweep over
+`varka-weekly-diff-base`, a tree that is master `5cfdc90c80f` plus one workflow line, and failed
+all 16 tests of `VarkaMathExactSuite`. The message is the harness's, not a mismatch:
+`VarkaMathExactSuite did not finish in 9 minutes in its own JVM, one test's cap for the whole
+suite`, and the run prints no `VARKA-716 EVIDENCE` block. The host is an AMD EPYC 7763 at four
+double lanes (`MaxVectorSize=32`, `UseAVX=2`), which the exclusion in 9 does not name (the 9V74 at
+eight lanes), and the child completed 15 of 16 tests before the 9-minute budget killed it while
+`portSampledDifferential` ran. The same 16 tests passed in about 636 s when the suite was run
+directly on the same runner class (run 48250003975, `Varka suites: catalyst 4 of 4`), so the cap,
+not an answer, is the red. It is a whole-suite time budget, recorded as row 737; this row's cause
+and evidence stand.
