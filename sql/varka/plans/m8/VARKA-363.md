@@ -725,6 +725,47 @@ set.
 words as 361a did; it must delete every line this section's configurations added, and a `fails`
 line fails the matrix once its test passes, so the deletion cannot be forgotten silently.
 
+### 10.7 Part 363c1, the split sum (10 December 2026)
+
+Built on `varka-363c1-work` from master `43d51638e07` (363b2's merge). B0: `Pair
+pairTimesWord(` 1, `Pair rounded(` 1 and `static Pair guardedPair` 1 in
+`VarkaDecimalCompiler.java`; `LONG_LANE_MAX_CHAIN_DEPTH` 4 in `VarkaEmitBudget.java`; `^  @Test`
+in `VarkaDecimalPairSuite` **47**, not the sheet's 48, so the suite ends at **53**, and in
+`VarkaDecimalCutSuite` 4, so it ends at **5**. Nothing in the chain's order added or removed a
+pair-suite test between 363a3 and this part: 363b2's commit to the suite only adds `AUTO_CAP` and
+widens `storedOrDeclined`'s visibility.
+
+The compiler gains `Cut.ofSplit`, `Split`, `splitOf`, the two `pair` arms (after 363a3's
+`cutPair` arms and ahead of `widePair`'s), `splitSum`, `pairSum` and `negated`, as 11.4.6 writes
+them. Each `r` is the two words of its `ScaleDown`, not one: at `k = 1` with a 38-digit finer
+operand the quotient passes `2^64`, which the first test run caught as a wrapped answer. The two
+declines of 11.3 decision 5 are the texts parts 363c2 and 363c3 replace, each on one line. The
+sweep matches 11.4.6: `SPLIT` 200720 (193328 unchecked, 7392 checked), `DIGIT` 10912, `GUARDED`
+22176, and no form with precision loss off; the cut suite's 5 tests run in about 3 s and the pair
+suite's 53 in 64 to 185 s at the run's load. The review's finding: `valid()` did not decline a null
+test (or a `coalesce` or a pick) over a split sum whose check is live, so an overflowing sum
+answered non-null; the case is added beside the 256-bit cut product's and test (4) asserts it.
+The harness's ANSI form then failed each row's untaken CASE arm: `wideArithmeticBelow` did not
+list the split form among the pair forms it leaves to `pair`, so a choice over one declined with
+`widePair`'s sum reason; the list gains it and test (2) stores the sum under a negation, a
+choice and a coalesce.
+
+`VarkaProofFiles` renders the split claim as 33 checks (one per `k` from 1 to 32 and the plant
+"always `T1`" at `k = 1`), and `decimal_scale.smt2` grew from 4549 to 4582 checks. Under
+`dev/varka_prove.sh --solver both` the whole file holds: **Z3 27.20 s and cvc5 54.65 s** at the
+laptop's 10 December load (`results/VARKA-363c1-proof-laptop.txt`). The regeneration moved
+`coverage.json`, `docs/sql-varka.md` (the three rows and the census's 172 to 175 coverage rows,
+69 to 72 at precision 19 to 38), `emitted_bytes.json` and `width_audit.json`, and
+`results/VARKA-612-refused.txt` (75 of 632 value rows refused at two lanes).
+
+The three coverage rows are 39 levels at the 256-bit and the 128-bit long vector (maxChainDepth
+measured through `dev/varka_emit.sh`: compiles at 39, declines at 38), past the 128-bit long
+lane's cap of 16. With the byte budget off they decline over `MAX_FUSED_NODES=64`; with CSE off
+their `loopDense0` methods are 113546, 113718 and 101532 bytes, over the 65,535-byte cap. So the
+three rows and the family's differential sample are declared in `matrix/skips.tsv` for
+`isa=w128` and `isa=arm` (the null test's consumers included) and for `maxChainDepth=32`,
+`chainCapLongBits=128`, `methodByteBudget=0` and `cse=false`, with the measured numbers.
+
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;
@@ -1035,7 +1076,11 @@ exhaustively, on 151397 typed draws, and through the lowered networks on 240000 
 `(k, precision)` pairs, none wrong; and as an SMT claim over integers (`gen_split_smt.py`,
 `|b| <= 10^38 - 1`, `|A| <= 2 * 10^38 - 2`) it is `unsat` under Z3 and cvc5 at each of the 32
 values of `k`, at once, with the plant "always `T1`" `sat`. Counts: 200720 type pairs are
-admitted, 193328 with the check dead and 7392 with it live.
+admitted, 193328 with the check dead and 7392 with it live. Heights, measured through
+`dev/varka_emit.sh` on the coverage rows: `d30s2 + d38s10`, `d38s10 - d30s2` and
+`try_add(d30s2, d38s10)` are 39 levels at both the 256-bit and the 128-bit long vector
+(maxChainDepth measured: compiles at 39, declines at 38), so at two long lanes each declines
+with the cap's reason and the row engine answers.
 
 #### 11.4.7 Class C at two scales with `k = j + 1`: the digit form (part 363c2)
 

@@ -161,6 +161,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val d20s10b = AttributeReference("d20s10b", DecimalType(20, 10))()
     val d38s38 = AttributeReference("d38s38", DecimalType(38, 38))()
     val d38s38b = AttributeReference("d38s38b", DecimalType(38, 38))()
+    // Part 363c1's split sum: a coarser DECIMAL(30, 2) beside DECIMAL(38, 10) gives
+    // DECIMAL(38, 9), the operand of the smaller scale rescaled up by 8 digits and the cut by
+    // one.
+    val d30s2 = AttributeReference("d30s2", DecimalType(30, 2))()
   }
 
   // The InSet row's eleven elements at d18's scale: three the differential fixtures hold, a
@@ -172,7 +176,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     y1, y2, s1, s2, ntz, ntz2, x, x2, f, f2, d9, d9b, d18, d18b,
     d9s4, d16s9, d8, d19, d20, d38, d38b, d3810, CutColumns.d19s8, CutColumns.d19s8b,
     CutColumns.d3810b, CutColumns.d38s10, CutColumns.d38s10b, CutColumns.d20s10,
-    CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b)
+    CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b, CutColumns.d30s2)
 
   // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
   // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
@@ -545,6 +549,26 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("d38s38 * d38s38b", "DECIMAL(38, 37): the deepest cut, 39 digits, its check dead; "
         + "57 levels (maxChainDepth measured: compiles at 57, declines at 56), so at two long "
         + "lanes it declines and the row engine answers"))))
+
+  /**
+   * Part 363c1's split form (`VARKA-363.md` 11.4.6): a sum or difference of two scales whose
+   * exact result Spark cuts by `k <= j` digits, rounded by the operand of the smaller scale,
+   * rescaled up to `A = a * 10^(j - k)`, beside the finer one's magnitude rounded twice.
+   * DECIMAL(30, 2) + DECIMAL(38, 10) is DECIMAL(38, 9), the check dead by the operands'
+   * bounds, so one kernel serves LEGACY, ANSI and TRY and no row names a domain. In a method,
+   * so the suite's constructor stays within the JVM's 64 KB method limit; inserted after the
+   * 256-bit cut product's families.
+   */
+  private def splitFamilies: Seq[Family] = Seq(
+    Family("DECIMAL split sum", predicates = false, Seq(
+      Row("d30s2 + d38s10", "DECIMAL(38, 9): the split form's two words, the operand of the "
+        + "smaller scale rescaled up by 7 digits and the finer one's magnitude rounded twice by "
+        + "one; 39 levels (maxChainDepth measured: compiles at 39, declines at 38, at the "
+        + "128-bit long vector too), against the 128-bit long lane's cap of 16, so at two long "
+        + "lanes it declines and the row engine answers"),
+      Row("d38s10 - d30s2", "the difference's two words, the operand of the smaller scale "
+        + "negated"),
+      Row("try_add(d30s2, d38s10)", "TRY's store is the same"))))
 
   private val families: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
@@ -2118,7 +2142,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("DECIMAL full multiply values", predicates = false,
       Seq(Row("d19 * d18b", "DECIMAL(38, 4): both words of the pair product in Arrow's "
         + "sixteen-byte slot")) ++ checkedMultiplyRows)
-    ) ++ cutFamilies ++ wideCutFamilies ++ Seq(
+    ) ++ cutFamilies ++ wideCutFamilies ++ splitFamilies ++ Seq(
 
     // Decimal +, - and * whose result stays within 18 digits (VARKA-349), under a comparison:
     // a sum or difference is one long add or subtract of the operands rescaled to the result's
