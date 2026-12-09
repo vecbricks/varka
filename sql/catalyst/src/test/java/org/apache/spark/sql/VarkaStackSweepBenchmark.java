@@ -46,6 +46,7 @@ import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorSpecies;
 
 import org.apache.spark.sql.VarkaHyperbolicPortBenchmark.Inputs;
+import org.apache.spark.sql.VarkaPowPortBenchmark.PairInputs;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaGeneratedClassLoader;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport;
@@ -61,6 +62,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Col
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -79,6 +81,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
  * call), and a control, {@code x * x + x}, with no call and few live vectors. Each is swept on
  * the three classes of {@link VarkaHyperbolicPortBenchmark#inputs()}. At two lanes on x86 the
  * ports are not swept (there a port boxes, and its timings would be the allocator's).
+ *
+ * <p><b>{@code pow}</b> joins them (part 715c, {@code VARKA-715.md} 8.3): the port inline,
+ * 358f2's expansion with its {@code MathFinish}, and the per-lane {@code StrictMath.pow} call,
+ * over the two columns {@code x} and {@code y}. They are emitted with two inputs as
+ * {@link VarkaPowPortBenchmark} emits its kernels, and swept on its four classes
+ * ({@link VarkaPowPortBenchmark#inputs()}). The ports' two-lane x86 skip above covers this port
+ * too.
  *
  * <p><b>Two library arms</b>, at 256 bits only: {@code VFdlibm.atan2} and the package-private
  * {@code Atan2.atan2Guarded}, each a plain loop over the same {@code y} and {@code x} buffers
@@ -101,7 +110,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
  * launch is <i>noise</i>; a kernel is <i>clear</i> at a width with no window and <i>exposed</i>
  * with one. This class prints no verdict: it takes two runs (715b). The section {@code the rule's
  * inputs} gives, for {@code sinh} and {@code cosh}, the per-lane call's median over the port's
- * on each class, which {@code VARKA-715.md} 3.3 reads in place of the probe's best times.
+ * on each class, which {@code VARKA-715.md} 3.3 reads in place of the probe's best times; for
+ * {@code pow} it gives the same ratio on the three classes {@code VARKA-358.md} 12.6 names (not
+ * {@code negative x, y = 3}, which decides nothing).
  *
  * <p><b>Settled first.</b> Each kernel is driven until its dense loops are C2 code, then the
  * timing path (both helpers at depth 0, {@code time}, every drive) runs {@link #WARM_CALLS} times
@@ -189,8 +200,37 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
     }
   }
 
+  /** A root over the two {@code pow} columns. */
+  @FunctionalInterface
+  interface PairRoot {
+    VarkaVectorIR apply(VarkaMathPort port, ColumnRef x, ColumnRef y);
+  }
+
+  /** The two {@code pow} kernels, in the report's order: a label, whether a port, and its root. */
+  enum PairArm {
+    POW_PORT("pow, the port inline", true, VarkaMathPort::pow),
+    POW_CALL("pow, the per-lane call", false, (p, x, y) -> new MathBinary(MathFn.POW, x, y));
+
+    final String label;
+    final boolean port;
+    private final PairRoot root;
+
+    PairArm(String label, boolean port, PairRoot root) {
+      this.label = label;
+      this.port = port;
+      this.root = root;
+    }
+
+    VarkaVectorIR root(VarkaMathPort port, ColumnRef x, ColumnRef y) {
+      return root.apply(port, x, y);
+    }
+  }
+
   /** One emitted kernel: its arm, instance, long literals and class bytes. */
   private record Kernel(Arm arm, VarkaFusedKernel kernel, long[] lits, byte[] bytes) {}
+
+  /** One emitted {@code pow} kernel: its arm, instance, long literals and class bytes. */
+  private record PairKernel(PairArm arm, VarkaFusedKernel kernel, long[] lits, byte[] bytes) {}
 
   /** One slow depth: {@code A:<depth>} or {@code B:<depth>}, and its ratio to the median. */
   record Slow(String index, double ratio) {}
@@ -375,6 +415,63 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
     }
   }
 
+  /**
+   * A {@code pow} kernel over the two columns in chunks of {@link #CHUNK}, each call's status
+   * checked: {@code src} holds two input addresses, as {@link VarkaPowPortBenchmark}'s drive has
+   * them.
+   */
+  private static final class PairKernelDrive implements Runnable {
+    private final VarkaFusedKernel kernel;
+    private final long[] lits;
+    private final MemorySegment inX;
+    private final MemorySegment inY;
+    private final MemorySegment out;
+    private final MemorySegment validity;
+    private final long[] src = new long[2];
+    private final long[] srcValidity = new long[2];
+    private final int[] nulls = new int[2];
+    private final long[] dst = new long[1];
+    private final long[] dstValidity = new long[1];
+    private final int[] intLits = new int[0];
+    private final long scratch;
+
+    PairKernelDrive(PairKernel k, MemorySegment inX, MemorySegment inY, Arena arena) {
+      this.kernel = k.kernel();
+      this.lits = k.lits();
+      this.inX = inX;
+      this.inY = inY;
+      this.out = arena.allocate(BUFFER_ROWS * 8L, 64);
+      // A word-writing kernel owns the whole last word of its validity.
+      this.validity = arena.allocate(BUFFER_ROWS / 8 + 8, 64);
+      this.scratch = VarkaEmitterTestSupport.scratch(kernel, CHUNK);
+    }
+
+    int drive() {
+      int status = 0;
+      for (int off = 0; off < BUFFER_ROWS; off += CHUNK) {
+        src[0] = inX.address() + off * 8L;
+        src[1] = inY.address() + off * 8L;
+        dst[0] = out.address() + off * 8L;
+        dstValidity[0] = validity.address() + off / 8;
+        status |= kernel.run(src, srcValidity, nulls, dst, dstValidity, intLits, lits, CHUNK,
+            scratch);
+      }
+      return status;
+    }
+
+    void driveChecked() {
+      int status = drive();
+      if (status != 0) {
+        throw requirementFailed("the kernel declined a batch: status " + status);
+      }
+    }
+
+    @Override
+    public void run() {
+      driveChecked();
+    }
+  }
+
   /** The handle to vfdlibm's package-private {@code Atan2.atan2Guarded}, constant to C2. */
   private static final class Guarded {
     static final MethodHandle ATAN2 = lookup();
@@ -462,13 +559,27 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
     return new Kernel(arm, defineKernel(loader, name, bytes), lits, bytes);
   }
 
+  private PairKernel emitPair(PairArm arm, VarkaGeneratedClassLoader loader) {
+    var table = new VarkaMathPort.Table();
+    var x = new ColumnRef(0, LaneType.DOUBLE);
+    var y = new ColumnRef(1, LaneType.DOUBLE);
+    var root = arm.root(new VarkaMathPort(table), x, y);
+    long[] lits = table.values();
+    int id = nextId++;
+    claimCaseId(id);
+    String name = "org.apache.spark.sql.varka.execution.VarkaStackSweepPowBench" + id;
+    byte[] bytes = VarkaLoopEmitter.emit(name, List.of(root), 2, lits.length, null, null,
+        VarkaEmitOptions.DEFAULTS);
+    return new PairKernel(arm, defineKernel(loader, name, bytes), lits, bytes);
+  }
+
   /**
    * The lane count the kernel runs at, or a failure when it would differ from the preferred
    * species': every species constant its bytecode reads must be as wide in bits as it.
    */
-  private static int lanes(Kernel k) {
+  private static int lanes(String label, byte[] bytes) {
     var read = new TreeMap<String, Integer>();
-    for (MethodModel m : ClassFile.of().parse(k.bytes()).methods()) {
+    for (MethodModel m : ClassFile.of().parse(bytes).methods()) {
       for (CodeElement e : m.code().map(c -> c.elementList()).orElse(List.of())) {
         if (e instanceof FieldInstruction f
             && f.owner().asInternalName().startsWith("jdk/incubator/vector/")
@@ -479,10 +590,10 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
         }
       }
     }
-    require(!read.isEmpty(), "the " + k.arm().label + " kernel reads no species constant");
-    require(read.values().stream().allMatch(n -> n == SPECIES.vectorBitSize()), "the "
-        + k.arm().label + " kernel's species, by bits, " + read + " and the preferred "
-        + SPECIES.vectorBitSize() + " bits differ");
+    require(!read.isEmpty(), label + " reads no species constant");
+    require(read.values().stream().allMatch(n -> n == SPECIES.vectorBitSize()), label
+        + "'s species, by bits, " + read + " and the preferred " + SPECIES.vectorBitSize()
+        + " bits differ");
     require(CHUNK % SPECIES.length() == 0, SPECIES.length() + " lanes do not divide " + CHUNK);
     return SPECIES.length();
   }
@@ -496,12 +607,11 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
   }
 
   /** Drives the kernel until the tier witness reads every dense loop as C2 code. */
-  private static String settle(KernelDrive drive) {
-    Class<?> kernelClass = drive.kernel.getClass();
+  private static String settle(Class<?> kernelClass, Runnable drive) {
     var s = new Settle(kernelClass, VarkaEmitterTestSupport.loopLevels(kernelClass).keySet(),
         Map.of(), () -> {
           for (int p = 0; p < SETTLE_PASSES; p++) {
-            drive.driveChecked();
+            drive.run();
           }
         },
         new Settle.Bounds(MIN_WARM_DRIVES, STEADY_FRACTION, WARM_WAIT_MILLIS), true);
@@ -512,13 +622,13 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
   }
 
   /** Fails a timed run whose kernel is no longer C2 code after its sweep; a dry run prints. */
-  private static void checkTier(Kernel k, String cls) {
-    var levels = VarkaEmitterTestSupport.loopLevels(k.kernel().getClass());
+  private static void checkTier(String label, VarkaFusedKernel kernel, String cls) {
+    var levels = VarkaEmitterTestSupport.loopLevels(kernel.getClass());
     boolean c2 = VarkaEmitterTestSupport.allLoopsC2(levels);
     if (dryRun()) {
-      System.out.println("dry run, tier of " + k.arm().label + ", " + cls + ": loops " + levels);
+      System.out.println("dry run, tier of " + label + ", " + cls + ": loops " + levels);
     } else {
-      require(c2, "the " + k.arm().label + " kernel is not C2 code after its sweep on " + cls
+      require(c2, "the " + label + " kernel is not C2 code after its sweep on " + cls
           + ": loops " + levels);
     }
   }
@@ -549,11 +659,19 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
           kernels.add(emit(arm, loader));
         }
       }
-      kernels.forEach(VarkaStackSweepBenchmark::lanes);
+      var powKernels = new ArrayList<PairKernel>();
+      for (PairArm arm : PairArm.values()) {
+        if (ports || !arm.port) {
+          powKernels.add(emitPair(arm, loader));
+        }
+      }
+      kernels.forEach(k -> lanes(k.arm().label, k.bytes()));
+      powKernels.forEach(k -> lanes(k.arm().label, k.bytes()));
       reportCaseIds();
       // The witness records from before any kernel runs, so it sees every compile of each.
       var witness = VarkaTierWitness.get();
       kernels.forEach(k -> witness.watch(k.kernel().getClass().getName()));
+      powKernels.forEach(k -> witness.watch(k.kernel().getClass().getName()));
       List<Inputs> classes = VarkaHyperbolicPortBenchmark.inputs();
       MemorySegment in = arena.allocate(BUFFER_ROWS * 8L, 64);
       in.copyFrom(MemorySegment.ofArray(classes.get(0).xs()));
@@ -561,6 +679,16 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
       var all = new ArrayList<Runnable>();
       kernels.forEach(k -> drives.add(new KernelDrive(k, in, arena)));
       all.addAll(drives);
+      require(VarkaPowPortBenchmark.BUFFER_ROWS == BUFFER_ROWS, "the pow probe's "
+          + VarkaPowPortBenchmark.BUFFER_ROWS + " rows and the sweep's " + BUFFER_ROWS + " differ");
+      List<PairInputs> powClasses = VarkaPowPortBenchmark.inputs();
+      MemorySegment inX = arena.allocate(BUFFER_ROWS * 8L, 64);
+      MemorySegment inY = arena.allocate(BUFFER_ROWS * 8L, 64);
+      inX.copyFrom(MemorySegment.ofArray(powClasses.get(0).xs()));
+      inY.copyFrom(MemorySegment.ofArray(powClasses.get(0).ys()));
+      var powDrives = new ArrayList<PairKernelDrive>();
+      powKernels.forEach(k -> powDrives.add(new PairKernelDrive(k, inX, inY, arena)));
+      all.addAll(powDrives);
       var atan2 = library ? atan2Drives(arena) : List.<LibraryDrive>of();
       all.addAll(atan2);
       section("settle and warm-up", () -> {
@@ -570,10 +698,16 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
           note("the ports are not swept at two lanes on x86: there a port boxes");
         }
         for (int i = 0; i < kernels.size(); i++) {
-          note("tier of " + kernels.get(i).arm().label + ": " + settle(drives.get(i)));
+          note("tier of " + kernels.get(i).arm().label + ": "
+              + settle(drives.get(i).kernel.getClass(), drives.get(i)));
         }
-        // No kernel has a data-dependent path C2 could compile as a trap (the port blends every
-        // branch, the call has none), so the ordinary class settles them for all three. The
+        for (int i = 0; i < powKernels.size(); i++) {
+          note("tier of " + powKernels.get(i).arm().label + ": "
+              + settle(powKernels.get(i).kernel().getClass(), powDrives.get(i)));
+        }
+        // The six kernels have no data-dependent path C2 could compile as a trap (the port
+        // blends every branch, the call has none), so their ordinary class settles them for all
+        // three; pow's arms are settled on pow's ordinary class as the probe settles them. The
         // library loops are driven as long as a settle drives a kernel.
         for (var d : atan2) {
           for (int p = 0; p < SETTLE_PASSES; p++) {
@@ -593,7 +727,7 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
             var k = kernels.get(i);
             note("sweeping " + k.arm().label);
             var timings = sweep(drives.get(i), depths, passes);
-            checkTier(k, cls.label());
+            checkTier(k.arm().label, k.kernel(), cls.label());
             var reading = read(depths, timings);
             readings.put(k.arm(), reading);
             rows.add(new Row(k.arm().label, timings, reading));
@@ -605,11 +739,43 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
           }
           report(rows, depths);
           if (ports) {
-            rule.add("sinh, " + cls.label() + ": " + ratio(readings, Arm.SINH_CALL, Arm.SINH_PORT));
-            rule.add("cosh, " + cls.label() + ": " + ratio(readings, Arm.COSH_CALL, Arm.COSH_PORT));
+            rule.add("sinh, " + cls.label() + ": "
+                + ratio(readings.get(Arm.SINH_CALL), readings.get(Arm.SINH_PORT)));
+            rule.add("cosh, " + cls.label() + ": "
+                + ratio(readings.get(Arm.COSH_CALL), readings.get(Arm.COSH_PORT)));
           }
         });
       }
+      section("pow, VarkaPowPortBenchmark's four classes", () -> {
+        for (PairInputs cls : powClasses) {
+          note("class " + cls.label());
+          inX.copyFrom(MemorySegment.ofArray(cls.xs()));
+          inY.copyFrom(MemorySegment.ofArray(cls.ys()));
+          var rows = new ArrayList<Row>();
+          var readings = new EnumMap<PairArm, Reading>(PairArm.class);
+          for (int i = 0; i < powKernels.size(); i++) {
+            var k = powKernels.get(i);
+            note("sweeping " + k.arm().label);
+            var timings = sweep(powDrives.get(i), depths, passes);
+            checkTier(k.arm().label, k.kernel(), cls.label());
+            var reading = read(depths, timings);
+            readings.put(k.arm(), reading);
+            rows.add(new Row(k.arm().label, timings, reading));
+          }
+          for (PairArm arm : PairArm.values()) {
+            if (!readings.containsKey(arm)) {
+              rows.add(arm.ordinal(), new Row(arm.label, null, null));
+            }
+          }
+          report(rows, depths);
+          // The rule reads the three classes of VARKA-358.md 12.6; negative x, y = 3 decides
+          // nothing, so it gets a table but no ratio.
+          if (ports && !cls.label().startsWith("negative x")) {
+            rule.add("pow, " + cls.label() + ": "
+                + ratio(readings.get(PairArm.POW_CALL), readings.get(PairArm.POW_PORT)));
+          }
+        }
+      });
       section("the rule's inputs", () -> {
         if (ports) {
           rule.forEach(this::note);
@@ -639,9 +805,9 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
     }
   }
 
-  private static String ratio(Map<Arm, Reading> readings, Arm call, Arm port) {
+  private static String ratio(Reading call, Reading port) {
     return String.format(Locale.ROOT, "per-lane call median over the port's %.2f",
-        readings.get(call).median() / readings.get(port).median());
+        call.median() / port.median());
   }
 
   /** The two library arms over fresh {@code y} and {@code x} buffers, their bits checked equal. */

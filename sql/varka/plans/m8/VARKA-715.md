@@ -244,7 +244,7 @@ lead's mechanism.
 |---|---|---|---|---|---|
 | 715a | Varka, `varka-715a-sweep`, master after 357b3 | `VarkaStackSweepBenchmark`, its dry run and self-check, vfdlibm's two `atan2` arms; 357b3's classes package-visible. *Merged as #1895 (`1d7591928bc`).* | about 470 | 357b3 (#1889) | Sonnet-class |
 | 715b | Varka, `varka-715b-runs`, master after 715a | the EPYC 7763 runs, the verdict, the lesson, the measurement paragraph. *Merged as #1905 (`dcd478cdbc8`).* | about 90 | 715a | the lead dispatches; Sonnet-class |
-| 715c | Varka, `varka-715c-pow`, master after 715a and 358f4 | `pow`'s two arms in the sweep, on 358f4's classes. *Not on master (checked 5 December 2026).* | about 150 | 715a, 358f4 | Sonnet-class |
+| 715c | Varka, `varka-715c-pow`, master after 715a and 358f4 | `pow`'s two arms in the sweep, on 358f4's classes. *Built on `varka-715c-pow`, dry run green, not pushed (9 December 2026).* | about 150 | 715a, 358f4 | Sonnet-class |
 
 357b6 waits on 715b, and 358f5 on 715c. This plan's own pull request says so in `VARKA-357.md`
 12.4, 12.5.7 and 12.6 and in `VARKA-358.md` 12.4, 12.5.6 and 12.6. Every sheet follows
