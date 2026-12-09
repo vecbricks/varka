@@ -580,6 +580,11 @@ public final class VarkaPowPortSuite {
     }
     assertTrue(declined, "the compiler's mirror never declined");
     assertEquals(VarkaEmitBudget.POW_PORT_MAX_CHAIN_DEPTH, d + added);
+    var admitted = VarkaEmitterFixtures.emit(List.of(root), 2, table.values().length, options);
+    int largest = VarkaEmittedClass.measure(admitted.bytes()).codeLength().values().stream()
+        .mapToInt(Integer::intValue).max().orElseThrow();
+    assertTrue(largest < options.methodByteBudget(),
+        "128 levels, largest method " + largest + " bytes");
     VarkaVectorIR over = VarkaMathPort.add(root, port.lit(1.0));
     var e = assertThrows(IllegalArgumentException.class,
         () -> VarkaEmitterFixtures.emit(List.of(over), 2, table.values().length, options));
@@ -612,11 +617,12 @@ public final class VarkaPowPortSuite {
     var rnd = new SplittableRandom(0x358fL);
     var failures = new ArrayList<String>();
     Pairs fixed = fixedPairs();
-    // The four draws, then every 16th fixed pair: the guard's rare lanes as well as the common.
-    for (int i = 0; i < 4096 + fixed.size() / 16 && failures.size() < 10; i++) {
+    // The four draws, then every 17th fixed pair: 17 is coprime with the cross's 32-value y
+    // block and with the 33-value threshold runs, so every y value is sampled, rare ones too.
+    for (int i = 0; i < 4096 + fixed.size() / 17 && failures.size() < 10; i++) {
       double[] pair = i < 4096 ? draw(i % 4, rnd)
-          : new double[] {Double.longBitsToDouble(fixed.xs()[(i - 4096) * 16]),
-              Double.longBitsToDouble(fixed.ys()[(i - 4096) * 16])};
+          : new double[] {Double.longBitsToDouble(fixed.xs()[(i - 4096) * 17]),
+              Double.longBitsToDouble(fixed.ys()[(i - 4096) * 17])};
       long x = Double.doubleToRawLongBits(pair[0]);
       long y = Double.doubleToRawLongBits(pair[1]);
       var got = VarkaReference.mixedValue(built.root(), new long[] {x, y},
@@ -624,7 +630,8 @@ public final class VarkaPowPortSuite {
       long want = Double.doubleToRawLongBits(StrictMath.pow(pair[0], pair[1]));
       if (got.isEmpty() || !same(x, y, want, got.getAsLong())) {
         failures.add("pow(" + hex(pair[0]) + ", " + hex(pair[1]) + "): want "
-            + hex(Double.longBitsToDouble(want)) + ", reference " + got);
+            + hex(Double.longBitsToDouble(want)) + ", reference "
+            + (got.isEmpty() ? "empty" : hex(Double.longBitsToDouble(got.getAsLong()))));
       }
     }
     assertEquals(List.of(), failures);
