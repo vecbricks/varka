@@ -27,6 +27,7 @@ import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeP
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity.SKIPS_NULL;
 import static org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaNodeProps.Validity.STRICT;
 
+import java.lang.reflect.RecordComponent;
 import java.math.BigInteger;
 import java.util.EnumSet;
 import java.util.Collections;
@@ -869,6 +870,7 @@ public sealed interface VarkaVectorIR
    * on; it keeps the several hundred int-lane trees in the suites reading as they did.
    */
   record ColumnRef(int ordinal, LaneType lane) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public ColumnRef {
       Objects.requireNonNull(lane, "lane");
     }
@@ -914,6 +916,7 @@ public sealed interface VarkaVectorIR
    * bounds are constants in the code, take two classes.
    */
   record DecimalColumn(int ordinal, LaneType lane, int precision) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     /**
      * The widest precision whose unscaled values fit a long, {@code 10^18 - 1 < 2^63}: Spark's own
      * {@code Decimal.MAX_LONG_DIGITS}, the precision up to which its readers and writers keep an
@@ -987,6 +990,7 @@ public sealed interface VarkaVectorIR
    * two precisions, whose bounds are constants in the code, take two classes.
    */
   record DecimalWord(int ordinal, Word word, int precision) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public DecimalWord {
       Objects.requireNonNull(word, "word");
       if (ordinal < 0) {
@@ -1034,6 +1038,7 @@ public sealed interface VarkaVectorIR
    * <p>The one-argument form is the int lane, as {@link ColumnRef}'s is.
    */
   record LiteralSlot(int index, LaneType lane) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public LiteralSlot {
       Objects.requireNonNull(lane, "lane");
     }
@@ -1060,6 +1065,7 @@ public sealed interface VarkaVectorIR
    * lane. Only the long lane takes one.
    */
   record WordConst(long value, LaneType lane) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public WordConst {
       if (lane != LaneType.LONG) {
         throw VarkaErrors.illegalArgument("a word constant is on the long lane, not " + lane);
@@ -1093,6 +1099,7 @@ public sealed interface VarkaVectorIR
    * species, and no consumer reads the zero of a lane whose validity word is clear.
    */
   record NullValue(LaneType lane) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public NullValue {
       Objects.requireNonNull(lane, "lane");
     }
@@ -1134,6 +1141,7 @@ public sealed interface VarkaVectorIR
    * standing over a value nothing bounds - a wrong answer rather than a slower one.
    */
   record GuardedDay(VarkaVectorIR days, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public GuardedDay {
       requireInt("guardedDay", days);
       hash = hashOf(days);
@@ -1190,6 +1198,7 @@ public sealed interface VarkaVectorIR
    */
   record GuardedRange(VarkaVectorIR child, long lo, long hi, Overflow mode, int hash)
       implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public GuardedRange {
       if (child.laneType().isFloating()) {
         double low = valueOf(child.laneType(), lo);
@@ -1302,6 +1311,7 @@ public sealed interface VarkaVectorIR
    * the long lane, the int-to-long cast this node was introduced for.
    */
   record WidenLane(VarkaVectorIR child, LaneType target, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public WidenLane {
       Objects.requireNonNull(target, "target");
       if (!target.isWiderThan(child.laneType())) {
@@ -1360,6 +1370,7 @@ public sealed interface VarkaVectorIR
    * {@code TINYINT} or {@code SMALLINT} store.
    */
   record NarrowLane(VarkaVectorIR child, LaneType target, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public NarrowLane {
       Objects.requireNonNull(target, "target");
       if (!child.laneType().isWiderThan(target)) {
@@ -1416,6 +1427,7 @@ public sealed interface VarkaVectorIR
    * until row 343's later parts.
    */
   record ConvertLane(VarkaVectorIR child, LaneType target, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public ConvertLane {
       Objects.requireNonNull(target, "target");
       LaneType from = child.laneType();
@@ -1459,6 +1471,7 @@ public sealed interface VarkaVectorIR
    */
   record ReinterpretLane(VarkaVectorIR child, LaneType target, int hash)
       implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public ReinterpretLane {
       Objects.requireNonNull(target, "target");
       LaneType from = child.laneType();
@@ -1503,6 +1516,7 @@ public sealed interface VarkaVectorIR
    * with a {@code BIGINT} root of the same tree, whose store writes eight bytes a row.
    */
   record WidenDecimal(VarkaVectorIR child, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public WidenDecimal {
       if (child.laneType() != LaneType.LONG) {
         throw VarkaErrors.illegalArgument("a decimal output widens a long-lane value, not a "
@@ -1540,6 +1554,7 @@ public sealed interface VarkaVectorIR
    */
   record InterleaveDecimal(VarkaVectorIR lo, VarkaVectorIR hi, int hash)
       implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public InterleaveDecimal {
       for (VarkaVectorIR w : new VarkaVectorIR[] {lo, hi}) {
         if (w.laneType() != LaneType.LONG) {
@@ -1574,6 +1589,7 @@ public sealed interface VarkaVectorIR
    * {@code Slots.planWordRef}).
    */
   record AddDays(VarkaVectorIR days, VarkaVectorIR offset, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public AddDays {
       requireInt("addDays", days, offset);
       hash = hashOf(days, offset);
@@ -1594,6 +1610,7 @@ public sealed interface VarkaVectorIR
 
   /** {@code days - offset}, lane-wise; the {@code DateSub} counterpart of {@link AddDays}. */
   record SubDays(VarkaVectorIR days, VarkaVectorIR offset, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public SubDays {
       requireInt("subDays", days, offset);
       hash = hashOf(days, offset);
@@ -1619,6 +1636,7 @@ public sealed interface VarkaVectorIR
    * the compiler tracks per output so the evaluator allocates the right vector.
    */
   record DateDiff(VarkaVectorIR end, VarkaVectorIR start, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public DateDiff {
       requireInt("dateDiff", end, start);
       hash = hashOf(end, start);
@@ -1670,6 +1688,7 @@ public sealed interface VarkaVectorIR
    */
   record IntArith(IntOp op, Overflow mode, VarkaVectorIR left, VarkaVectorIR right, int hash)
       implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public IntArith {
       requireSameLane("int arithmetic", left, right);
       if (left.laneType().isFloating()) {
@@ -1730,6 +1749,7 @@ public sealed interface VarkaVectorIR
    */
   record WideMul(VarkaVectorIR left, VarkaVectorIR right, Word word, boolean rightOneLimb,
       int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public WideMul {
       Objects.requireNonNull(word, "word");
       if (left.laneType() != LaneType.LONG || right.laneType() != LaneType.LONG) {
@@ -1782,6 +1802,7 @@ public sealed interface VarkaVectorIR
    */
   record ScaleDown(List<VarkaVectorIR> magnitude, int k, BigInteger bound, ScaleRound round,
       int word, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public ScaleDown {
       magnitude = List.copyOf(magnitude);
       Objects.requireNonNull(round, "round");
@@ -1863,6 +1884,7 @@ public sealed interface VarkaVectorIR
    */
   record PairMul(VarkaVectorIR xLo, VarkaVectorIR xHi, VarkaVectorIR yLo, VarkaVectorIR yHi,
       int words, int word, boolean rightLong, Sign sign, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
 
     /** How a pair's two words read as a value: signed, the default, or as a magnitude. */
     enum Sign { TWOS, UNSIGNED }
@@ -1948,6 +1970,7 @@ public sealed interface VarkaVectorIR
    */
   record IntNeg(Overflow mode, VarkaVectorIR child, boolean abs, int hash)
       implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public IntNeg {
       if (child.laneType().isFloating() && mode != Overflow.WRAP) {
         throw VarkaErrors.illegalArgument("a floating negation or abs cannot overflow, so it has "
@@ -2038,6 +2061,7 @@ public sealed interface VarkaVectorIR
    */
   record ConstDivide(VarkaVectorIR child, long divisor, long dividendBound, int hash)
       implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
 
     /**
      * The exclusive bound on a 64-bit dividend's magnitude that a caller must prove. It is a
@@ -2181,6 +2205,7 @@ public sealed interface VarkaVectorIR
    */
   record BoundedDivide(VarkaVectorIR child, int divisor, int bound, int multiplier, int shift,
       int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
 
     /** The node over {@code child}, with the pair found by search and proven over the bound. */
     public static BoundedDivide of(VarkaVectorIR child, int divisor, int bound) {
@@ -2261,6 +2286,7 @@ public sealed interface VarkaVectorIR
    */
   record BitOp(BitOpKind op, VarkaVectorIR left, VarkaVectorIR right, int hash)
       implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public BitOp {
       Objects.requireNonNull(op, "op");
       requireSameLane("a bitwise operation", left, right);
@@ -2294,6 +2320,7 @@ public sealed interface VarkaVectorIR
    * count is delivered as an int by a {@link NarrowLane} over it, at a root or under another node.
    */
   record BitCount(VarkaVectorIR child, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public BitCount {
       hash = hashOf(child);
     }
@@ -2318,6 +2345,7 @@ public sealed interface VarkaVectorIR
    * Null-intolerant: the validity is the child's, and no input nulls a lane.
    */
   record MathUnary(MathFn fn, VarkaVectorIR child, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public MathUnary {
       if (!child.laneType().isFloating()) {
         throw VarkaErrors.illegalArgument(fn + " takes a floating child, not "
@@ -2363,6 +2391,7 @@ public sealed interface VarkaVectorIR
    */
   record Fma(VarkaVectorIR a, VarkaVectorIR b, VarkaVectorIR c, int hash)
       implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public Fma {
       requireSameLane("an FMA", a, b, c);
       if (!a.laneType().isFloating()) {
@@ -2398,6 +2427,7 @@ public sealed interface VarkaVectorIR
    */
   record FloatRemainder(VarkaVectorIR dividend, VarkaVectorIR divisor, int hash)
       implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public FloatRemainder {
       requireSameLane("a floating remainder", dividend, divisor);
       if (dividend.laneType() != LaneType.DOUBLE) {
@@ -2433,6 +2463,7 @@ public sealed interface VarkaVectorIR
    */
   record MathBinary(MathFn fn, VarkaVectorIR left, VarkaVectorIR right, int hash)
       implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public MathBinary {
       if (!fn.binary()) {
         throw VarkaErrors.illegalArgument(fn + " takes one operand, a MathUnary's");
@@ -2473,6 +2504,7 @@ public sealed interface VarkaVectorIR
    */
   record MathFinish(MathFn fn, Cond rare, VarkaVectorIR vector, VarkaVectorIR left,
       VarkaVectorIR right, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public MathFinish {
       if (!fn.binary()) {
         throw VarkaErrors.illegalArgument(fn + " takes one operand, a MathUnary's");
@@ -2519,6 +2551,7 @@ public sealed interface VarkaVectorIR
    */
   record RoundToIntegral(RoundMode mode, VarkaVectorIR child, int hash)
       implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public RoundToIntegral {
       Objects.requireNonNull(mode, "mode");
       if (child.laneType() != LaneType.DOUBLE) {
@@ -2568,6 +2601,7 @@ public sealed interface VarkaVectorIR
    */
   record RoundToScale(ScaleMode mode, int scale, VarkaVectorIR child, ScaleOut out,
       int precision, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public RoundToScale {
       Objects.requireNonNull(mode, "mode");
       Objects.requireNonNull(out, "out");
@@ -2642,6 +2676,7 @@ public sealed interface VarkaVectorIR
    * one node. Build it through {@link #of}.
    */
   record CanonicalFloat(VarkaVectorIR child, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public CanonicalFloat {
       if (!child.laneType().isFloating()) {
         throw VarkaErrors.illegalArgument("a canonicalisation takes a floating child, not "
@@ -2684,6 +2719,7 @@ public sealed interface VarkaVectorIR
    * floating value's bits without Spark's {@code -0.0} and NaN rule. Its validity is the child's.
    */
   record CanonicalBits(VarkaVectorIR child, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public CanonicalBits {
       if (!(child instanceof CanonicalFloat)) {
         throw VarkaErrors.illegalArgument("the bits of a floating value are read from its "
@@ -2721,6 +2757,7 @@ public sealed interface VarkaVectorIR
    */
   record HashStep(HashMix mix, VarkaVectorIR seed, VarkaVectorIR word, int hash)
       implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public HashStep {
       Objects.requireNonNull(mix, "mix");
       if (seed.laneType() != mix.lane() || word.laneType() != mix.lane()) {
@@ -2762,6 +2799,7 @@ public sealed interface VarkaVectorIR
    * unknown elsewhere.
    */
   record Compare(CompareOp op, VarkaVectorIR left, VarkaVectorIR right, int hash) implements Cond {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public Compare {
       requireSameLane("a comparison", left, right);
       if (op.isUnsigned() && left.laneType().isFloating()) {
@@ -2809,6 +2847,7 @@ public sealed interface VarkaVectorIR
    * {@code p <=> true} is composed from {@link And} and {@link IsNotNull} by the compiler.
    */
   record NullSafeEqual(VarkaVectorIR left, VarkaVectorIR right, int hash) implements Cond {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public NullSafeEqual {
       requireSameLane("a null-safe equality", left, right);
       hash = hashOf(left, right);
@@ -2841,6 +2880,7 @@ public sealed interface VarkaVectorIR
    * one-argument form is the int lane, as {@link ColumnRef}'s is.
    */
   record BoolColumn(int ordinal, LaneType lane) implements Cond {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public BoolColumn {
       Objects.requireNonNull(lane, "lane");
     }
@@ -2866,6 +2906,7 @@ public sealed interface VarkaVectorIR
    * {@link BoolColumn}'s; the one-argument form is the int lane.
    */
   record CondConst(Truth value, LaneType lane) implements Cond {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public CondConst {
       Objects.requireNonNull(value, "value");
       Objects.requireNonNull(lane, "lane");
@@ -2895,6 +2936,7 @@ public sealed interface VarkaVectorIR
    * for {@code a = NULL, b = TRUE}, where {@code a <= b} is null).
    */
   record BoolCompare(CompareOp op, Cond left, Cond right, int hash) implements Cond {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public BoolCompare {
       requireSameLane("a boolean comparison", left, right);
       if (op.isUnsigned() || op.isIeee()) {
@@ -2924,6 +2966,7 @@ public sealed interface VarkaVectorIR
    * it.
    */
   record CondIf(Cond cond, Cond thenCond, Cond elseCond, int hash) implements Cond {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public CondIf {
       requireSameLane("a boolean choice", cond, thenCond, elseCond);
       hash = hashOf(cond, thenCond, elseCond);
@@ -2950,6 +2993,7 @@ public sealed interface VarkaVectorIR
    * a consumer that truncates the bits above the lane count reads it as any other condition.
    */
   record BoolNullSafeEq(Cond left, Cond right, int hash) implements Cond {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public BoolNullSafeEq {
       requireSameLane("a boolean null-safe equality", left, right);
       hash = hashOf(left, right);
@@ -2973,6 +3017,7 @@ public sealed interface VarkaVectorIR
    * side is known false.
    */
   record And(Cond left, Cond right, int hash) implements Cond {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public And {
       requireSameLane("and", left, right);
       hash = hashOf(left, right);
@@ -2993,6 +3038,7 @@ public sealed interface VarkaVectorIR
 
   /** Three-valued OR, the dual of {@link And}. */
   record Or(Cond left, Cond right, int hash) implements Cond {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public Or {
       requireSameLane("or", left, right);
       hash = hashOf(left, right);
@@ -3013,6 +3059,7 @@ public sealed interface VarkaVectorIR
 
   /** Three-valued NOT: swaps the known-true and known-false masks - why known-false exists. */
   record Not(Cond child, int hash) implements Cond {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public Not {
       hash = hashOf(child);
     }
@@ -3043,6 +3090,7 @@ public sealed interface VarkaVectorIR
    * condition is lifted to the int lane before it crosses.
    */
   record CrossLane(Cond child, LaneType lane, int hash) implements Cond {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public CrossLane {
       Objects.requireNonNull(lane, "lane");
       if (lane == child.laneType() || lane.isNarrow() || child.laneType().isNarrow()) {
@@ -3084,6 +3132,7 @@ public sealed interface VarkaVectorIR
    * unknown lane, so there it is true, as over a column.
    */
   record IsNotNull(VarkaVectorIR child, int hash) implements Cond {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public IsNotNull {
       hash = hashOf(child);
     }
@@ -3124,6 +3173,7 @@ public sealed interface VarkaVectorIR
    * written as a pair cannot.
    */
   record IsNull(VarkaVectorIR child, int hash) implements Cond {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public IsNull {
       hash = hashOf(child);
     }
@@ -3167,6 +3217,7 @@ public sealed interface VarkaVectorIR
    * {@code int[]}.
    */
   record InRanges(VarkaVectorIR child, List<Integer> bounds, int hash) implements Cond {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public InRanges {
       requireNarrowOrInt("inRanges", child);
       bounds = List.copyOf(bounds);
@@ -3239,6 +3290,7 @@ public sealed interface VarkaVectorIR
    */
   record IfElse(Cond cond, VarkaVectorIR thenNode, VarkaVectorIR elseNode, int hash)
       implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public IfElse {
       requireSameLane("if", thenNode, elseNode, cond);
       hash = hashOf(cond, thenNode, elseNode);
@@ -3271,6 +3323,7 @@ public sealed interface VarkaVectorIR
    * lane has no such value.
    */
   record CondValue(Cond cond, LaneType lane, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public CondValue {
       if (lane.isFloating()) {
         throw VarkaErrors.illegalArgument("CondValue at the floating lane " + lane);
@@ -3305,6 +3358,7 @@ public sealed interface VarkaVectorIR
    * {@code Analysis} refuses it anywhere but a root. Its lane is its condition's.
    */
   record BoolOutput(Cond cond, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public BoolOutput {
       hash = hashOf(cond);
     }
@@ -3327,6 +3381,7 @@ public sealed interface VarkaVectorIR
    * substitute-then-max.
    */
   record Greatest(VarkaVectorIR left, VarkaVectorIR right, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public Greatest {
       requireSameLane("greatest", left, right);
       hash = hashOf(left, right);
@@ -3347,6 +3402,7 @@ public sealed interface VarkaVectorIR
 
   /** The {@code least} counterpart of {@link Greatest}. */
   record Least(VarkaVectorIR left, VarkaVectorIR right, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public Least {
       requireSameLane("least", left, right);
       hash = hashOf(left, right);
@@ -3371,6 +3427,7 @@ public sealed interface VarkaVectorIR
    * int days. An {@code IntegerType} output at the Spark level.
    */
   record DayOfWeek(VarkaVectorIR days, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public DayOfWeek {
       requireInt("dayOfWeek", days);
       hash = hashOf(days);
@@ -3388,6 +3445,7 @@ public sealed interface VarkaVectorIR
 
   /** Spark's {@code weekday}: {@code floorMod(days + 3, 7)}, Monday = 0. */
   record WeekDay(VarkaVectorIR days, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public WeekDay {
       requireInt("weekDay", days);
       hash = hashOf(days);
@@ -3411,6 +3469,7 @@ public sealed interface VarkaVectorIR
    * plus one lanewise add, the same op that separates {@link DayOfWeek} from {@link WeekDay}.
    */
   record DayOfWeekIso(VarkaVectorIR days, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public DayOfWeekIso {
       requireInt("dayOfWeekIso", days);
       hash = hashOf(days);
@@ -3439,6 +3498,7 @@ public sealed interface VarkaVectorIR
    * {@code offset} since it reproduces Spark's wrapping arithmetic.
    */
   record NextDay(VarkaVectorIR days, VarkaVectorIR offset, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public NextDay {
       requireInt("nextDay", days, offset);
       hash = hashOf(days, offset);
@@ -3466,6 +3526,7 @@ public sealed interface VarkaVectorIR
    * prefix. Costs {@code NextDay}'s mod-7 plus four ops.
    */
   record ThursdayOf(VarkaVectorIR days, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public ThursdayOf {
       requireInt("thursdayOf", days);
       hash = hashOf(days);
@@ -3508,6 +3569,7 @@ public sealed interface VarkaVectorIR
    * node run a civil-from-days decomposition", which this one does.
    */
   record AddMonths(VarkaVectorIR days, VarkaVectorIR months, int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public AddMonths {
       requireInt("addMonths", days, months);
       hash = hashOf(days, months);
@@ -3538,6 +3600,7 @@ public sealed interface VarkaVectorIR
    */
   record MakeDate(VarkaVectorIR year, VarkaVectorIR month, VarkaVectorIR day, boolean failOnError,
       int hash) implements VarkaVectorIR {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public MakeDate {
       requireInt("makeDate", year, month, day);
       hash = hashOf(year, month, day, failOnError);
@@ -3575,6 +3638,7 @@ public sealed interface VarkaVectorIR
    * fragment keyed on the date, without the IR naming a multi-value node for it.
    */
   record Year(VarkaVectorIR days, int hash) implements Chrono {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public Year {
       requireInt("year", days);
       hash = hashOf(days);
@@ -3593,6 +3657,7 @@ public sealed interface VarkaVectorIR
 
   /** Spark's {@code month}, 1-12; see {@link Year} for what the node costs and why. */
   record Month(VarkaVectorIR days, int hash) implements Chrono {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public Month {
       requireInt("month", days);
       hash = hashOf(days);
@@ -3611,6 +3676,7 @@ public sealed interface VarkaVectorIR
 
   /** Spark's {@code dayofmonth}, 1-31; see {@link Year}. */
   record DayOfMonth(VarkaVectorIR days, int hash) implements Chrono {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public DayOfMonth {
       requireInt("dayOfMonth", days);
       hash = hashOf(days);
@@ -3629,6 +3695,7 @@ public sealed interface VarkaVectorIR
 
   /** Spark's {@code quarter}, 1-4 - the month's own division by three; see {@link Year}. */
   record Quarter(VarkaVectorIR days, int hash) implements Chrono {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public Quarter {
       requireInt("quarter", days);
       hash = hashOf(days);
@@ -3651,6 +3718,7 @@ public sealed interface VarkaVectorIR
    * {@link Year} for what the node costs and why.
    */
   record DayOfYear(VarkaVectorIR days, int hash) implements Chrono {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public DayOfYear {
       requireInt("dayOfYear", days);
       hash = hashOf(days);
@@ -3672,6 +3740,7 @@ public sealed interface VarkaVectorIR
    * which all return an int. See {@link Year} for what a chrono node costs and why.
    */
   record LastDay(VarkaVectorIR days, int hash) implements Chrono {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public LastDay {
       requireInt("lastDay", days);
       hash = hashOf(days);
@@ -3696,6 +3765,7 @@ public sealed interface VarkaVectorIR
    * precedent. See {@link Year} for what a chrono node costs and why.
    */
   record TruncDate(VarkaVectorIR days, TruncLevel level, int hash) implements Chrono {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public TruncDate {
       requireInt("truncDate", days);
       hash = hashOf(days, level);
@@ -3731,6 +3801,7 @@ public sealed interface VarkaVectorIR
    * child is {@code days}.
    */
   record TruncDateDynamic(VarkaVectorIR days, VarkaVectorIR level, int hash) implements Chrono {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public TruncDateDynamic {
       requireInt("truncDateDynamic", days, level);
       hash = hashOf(days, level);
@@ -3758,6 +3829,7 @@ public sealed interface VarkaVectorIR
    * value. See {@link Year} for what a chrono node costs and why.
    */
   record WeekOfYear(VarkaVectorIR days, int hash) implements Chrono {
+    @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public WeekOfYear {
       requireInt("weekOfYear", days);
       hash = hashOf(days);
@@ -4197,6 +4269,86 @@ public sealed interface VarkaVectorIR
     String dag = canonicalDag(List.of(node));
     return dag.substring(0, Math.min(dag.length(), 240)) + "... (a tree rendering of "
         + (length >= Long.MAX_VALUE / 4 ? "over 10^18" : String.valueOf(length)) + " characters)";
+  }
+
+  /**
+   * The deepest node level {@link #boundedToString} prints before an elision marker: a shape
+   * admitted at the int lane's cap of 64 prints whole, and a deeper one - which no kernel admits -
+   * ends its text at this depth rather than at its stack.
+   */
+  int PRINT_DEPTH_LIMIT = 64;
+
+  /**
+   * The most characters {@link #boundedToString} builds before an elision marker. An admitted
+   * shape's tree text stays below this; a node reached again costs one marker, not a subtree.
+   */
+  int PRINT_LENGTH_LIMIT = 8192;
+
+  /**
+   * A record's {@code toString}: the shape the default record rendering gives, bounded so a
+   * shared or deep node cannot expand it exponentially. Every record of the interface overrides
+   * {@code toString} to call this. A node already printed is written {@code <shared SimpleName>},
+   * so each object's subtree is printed once however many parents reach it; past
+   * {@link #PRINT_DEPTH_LIMIT} or {@link #PRINT_LENGTH_LIMIT} the text ends in {@code ...}. The
+   * record default inlines every child, so a node reached k times at each of d levels builds k^d
+   * copies - the growth that exhausted a CI test JVM's heap in
+   * {@code VarkaCoverageHarnessSuite.ansiForm()} (VARKA-738).
+   */
+  static String boundedToString(VarkaVectorIR node) {
+    StringBuilder out = new StringBuilder();
+    renderBounded(node, out, Collections.newSetFromMap(new IdentityHashMap<>()), 0);
+    if (out.length() > PRINT_LENGTH_LIMIT) {
+      out.setLength(PRINT_LENGTH_LIMIT);
+      out.append("...");
+    }
+    return out.toString();
+  }
+
+  private static void renderBounded(VarkaVectorIR node, StringBuilder out,
+      Set<VarkaVectorIR> printed, int depth) {
+    if (depth > PRINT_DEPTH_LIMIT || out.length() >= PRINT_LENGTH_LIMIT) {
+      out.append("...");
+      return;
+    }
+    if (!printed.add(node)) {
+      out.append("<shared ").append(node.getClass().getSimpleName()).append('>');
+      return;
+    }
+    out.append(node.getClass().getSimpleName()).append('[');
+    RecordComponent[] components = node.getClass().getRecordComponents();
+    for (int i = 0; i < components.length; i++) {
+      if (i > 0) {
+        out.append(", ");
+      }
+      out.append(components[i].getName()).append('=');
+      Object value;
+      try {
+        value = components[i].getAccessor().invoke(node);
+      } catch (ReflectiveOperationException e) {
+        out.append("<unreadable>");
+        continue;
+      }
+      renderComponent(value, out, printed, depth);
+    }
+    out.append(']');
+  }
+
+  private static void renderComponent(Object value, StringBuilder out, Set<VarkaVectorIR> printed,
+      int depth) {
+    if (value instanceof VarkaVectorIR child) {
+      renderBounded(child, out, printed, depth + 1);
+    } else if (value instanceof List<?> list) {
+      out.append('[');
+      for (int i = 0; i < list.size(); i++) {
+        if (i > 0) {
+          out.append(", ");
+        }
+        renderComponent(list.get(i), out, printed, depth);
+      }
+      out.append(']');
+    } else {
+      out.append(value);
+    }
   }
 
   /** Whether {@code root}'s subtree contains a member of {@code nodes} (structural equality). */
