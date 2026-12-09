@@ -164,7 +164,18 @@ is declared settled before timing. A pair on the runner is not asked for (questi
    (`loopCheckP`, `loopProductP` and `loopNegP`) each settled after 8 drives, and
    `-XX:+PrintCompilation` showed a standard level-4 compile beside the OSR one, so the case did
    not arise there; a loop whose standard compile is refused would report it rather than be timed
-   as settled.
+   as settled. *Corrected 10 December 2026 (the review's finding 3):* the review reads the 9
+   December reading as the pastl3 section of a full ladder, where the `l2` rung had already
+   compiled the loops; the run did not record whether its JVM was fresh and strictly narrowed.
+   Re-run strictly narrowed on a fresh JVM (`-Dvarka.pair.rungs=pastl3 -Dvarka.pair.forms=p
+   -Dvarka.bench.only=...`, one arm), `loopCheckP` settled after 8 drives again. At pastl3 a drive
+   is `reps` = 2^24 / 2^22 = 4 invocations, so the 8 drives are 32 invocations (33 with the
+   agreement check), but each invocation runs 65,536 back edges of the 4,194,304-row loop;
+   `-XX:+PrintCompilation` shows a standard level-4 compile of `loopCheckP` (compile id 4030, no
+   `%` OSR mark) beside its OSR versions at `@ 19`, and the witness confirms that standard
+   version. Priming is therefore not needed and the assurance stands for the narrowed run: the
+   concern did not reproduce, and a loop whose standard compile is refused would still report it
+   rather than be timed as settled.
 2. **The witness started too late.** A loop C2 compiled before `watch` throws nothing: the
    recording never sees the compile, so the arm drives out its 30 s bound and is timed with "did
    not settle" (2.4). The dry run does not reach it (it returns before `requireHarness`), so 5.3's
@@ -214,10 +225,25 @@ Checks, all local on the laptop:
 6. The review's finding that a pastl3-only pair run can no longer settle was tested and did not
    reproduce: `loopCheckP`, `loopProductP` and `loopNegP` each settled after 8 drives at 4194304
    rows, and `-XX:+PrintCompilation` showed a standard level-4 compile beside the OSR one. Risk 1
-   now names the pair spike, not the remainder spike, as the one to watch.
+   now names the pair spike, not the remainder spike, as the one to watch. *Corrected 10 December
+   2026 (the review's finding 3):* that reading may have come from the pastl3 section of a full
+   ladder, where `l2` had already compiled the loops, and it did not record whether its JVM was
+   fresh. Strictly narrowed on a fresh JVM (`-Dvarka.pair.rungs=pastl3 -Dvarka.pair.forms=p
+   -Dvarka.bench.only=...`, one arm), `loopCheckP` settled after 8 drives again:
+   `-XX:+PrintCompilation` shows the standard level-4 compile of the loop (id 4030, no `%`) beside
+   its OSR versions, so the 32 invocations of the 8 drives suffice because each runs 65,536 back
+   edges. The concern still does not reproduce and no 30 s-per-arm cost is paid.
 7. The review's other findings are fixed: the not-settled line carries the drive count and the
    loop verdicts, `requireHarness` still catches `LinkageError`, and 2's item 3 is corrected for
    the out-of-line F arm.
+8. The 10 December review's five findings are fixed. The narrow-lane harness requires the same
+   exact `dontinline,<class>::loop*` command as the pair and remainder spikes, through the pair
+   spike's one `isCommand` comparison (the remainder's private copy now delegates to it), and
+   every harness refuses a JVM where `FlightRecorder.isAvailable()` is false before the witness
+   starts. The narrow-lane arm filter requires a non-empty selection after the dry-run return.
+   All three not-settled lines print the bound, the last two drives, C2's state and the reason
+   once, in the parenthetical `VarkaNarrowEmitBenchmark` uses, then the loop and kernel
+   verdicts. Finding 3's strict pastl3 re-run is item 6.
 
 Question 1 is answered by the owner's brief for this build: no runner dispatch. The timed loops
 do not change, and the dry runs, the plant and the smoke runs are 5.3's checks.

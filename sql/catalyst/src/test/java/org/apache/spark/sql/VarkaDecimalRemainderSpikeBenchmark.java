@@ -59,6 +59,7 @@ import jdk.incubator.vector.LongVector;
 import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorShuffle;
 import jdk.incubator.vector.VectorSpecies;
+import jdk.jfr.FlightRecorder;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalRemainderOps;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport;
@@ -1301,7 +1302,10 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
   // Driving an arm to compiled code (VARKA-359's harness)
   // ---------------------------------------------------------------------------------------
 
-  /** Refuses a run that cannot read the code list, or that lacks either compile command. */
+  /**
+   * Refuses a run that cannot read the code list or record with JFR, or that lacks either
+   * compile command.
+   */
   private static void requireHarness() {
     try {
       VarkaTierWitness.readCodeList();
@@ -1309,6 +1313,9 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
       throw new IllegalStateException("Compiler.codelist cannot be read (" + e + "), so no loop"
           + " can be shown compiled; run on a HotSpot JVM with the DiagnosticCommand MBean", e);
     }
+    require(FlightRecorder.isAvailable(), "FlightRecorder is unavailable (a JVM run with"
+        + " -XX:-FlightRecorder), so the tier witness cannot say what C2 compiled; run on a"
+        + " HotSpot JVM with JFR enabled");
     List<String> args = ManagementFactory.getRuntimeMXBean().getInputArguments();
     require(args.stream().anyMatch(VarkaDecimalRemainderSpikeBenchmark::keepsTheLoopsOutOfLine),
         "no " + DONTINLINE_LOOPS + " is set, so a loop may be inlined into the drive and show no"
@@ -1328,13 +1335,10 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
     return isCommand(arg, "inline", "body*");
   }
 
+  /** The pair spike's comparison, with this class named: the single copy the spikes share. */
   private static boolean isCommand(String arg, String command, String methods) {
-    String prefix = "-XX:CompileCommand=" + command + ",";
-    if (!arg.startsWith(prefix)) {
-      return false;
-    }
-    String pattern = arg.substring(prefix.length()).strip().replace('/', '.').replace("::", ".");
-    return pattern.equals(VarkaDecimalRemainderSpikeBenchmark.class.getName() + "." + methods);
+    return VarkaDecimalPairSpikeBenchmark.isCommand(arg,
+        VarkaDecimalRemainderSpikeBenchmark.class.getName(), command, methods);
   }
 
   private static void drive(Arm arm, Data d, MemorySegment out, long[] words, int reps) {
@@ -1372,8 +1376,14 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
           + " drives, the loop confirmed at C2");
       return;
     }
-    System.out.println(name + " did not settle" + state.why() + " after " + state.drives()
-        + " drives, loops C2 " + state.loopsC2() + ", kernel code " + state.kernelLevels());
+    System.out.println(name + " did not settle in " + WARM_WAIT_MILLIS + " ms ("
+        + state.drives() + " drives, the last "
+        + TimeUnit.NANOSECONDS.toMicros(state.lastDriveNanos()) + " us after "
+        + TimeUnit.NANOSECONDS.toMicros(state.previousDriveNanos()) + " us, C2 "
+        + (state.c2Idle() ? "idle" : "busy")
+        + (state.reason().isEmpty() ? "" : ", " + state.reason())
+        + ", loops C2 " + state.loopsC2() + ", kernel code " + state.kernelLevels()
+        + "); it is timed as it is");
   }
 
   // ---------------------------------------------------------------------------------------

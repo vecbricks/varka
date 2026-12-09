@@ -33,6 +33,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.SplittableRandom;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import jdk.incubator.vector.ByteVector;
@@ -41,6 +42,7 @@ import jdk.incubator.vector.ShortVector;
 import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorShape;
 import jdk.incubator.vector.VectorSpecies;
+import jdk.jfr.FlightRecorder;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.Settle;
@@ -650,8 +652,9 @@ public class VarkaNarrowLaneBenchmark extends VarkaBenchmarkBase {
 
   /**
    * Refuses a run that cannot tell whether a loop is compiled: one where {@code
-   * Compiler.codelist} is unreadable, or where no {@code dontinline} compile command is set, so
-   * that a loop method is inlined into its caller and has no code of its own to find in the list.
+   * Compiler.codelist} is unreadable, JFR is off so the tier witness cannot record, or no
+   * {@code dontinline} compile command for this class's loops is set, so that a loop method is
+   * inlined into its caller and has no code of its own to find in the list.
    */
   private static void requireHarness() {
     try {
@@ -660,11 +663,25 @@ public class VarkaNarrowLaneBenchmark extends VarkaBenchmarkBase {
       throw new IllegalStateException("Compiler.codelist cannot be read (" + e + "), so no loop"
           + " can be shown compiled; run on a HotSpot JVM with the DiagnosticCommand MBean", e);
     }
+    require(FlightRecorder.isAvailable(), "FlightRecorder is unavailable (a JVM run with"
+        + " -XX:-FlightRecorder), so the tier witness cannot say what C2 compiled; run on a"
+        + " HotSpot JVM with JFR enabled");
     boolean dontInline = ManagementFactory.getRuntimeMXBean().getInputArguments().stream()
-        .anyMatch(a -> a.startsWith("-XX:CompileCommand") && a.contains("dontinline"));
+        .anyMatch(VarkaNarrowLaneBenchmark::keepsTheLoopsOutOfLine);
     require(dontInline, "no -XX:CompileCommand=dontinline,"
         + VarkaNarrowLaneBenchmark.class.getName().replace('.', '/') + "::loop* is set, so a"
         + " loop may be inlined into the drive and show no code of its own in the code list");
+  }
+
+  /**
+   * Whether the JVM argument {@code arg} is this class's {@code dontinline loop*} command, with
+   * the class named in HotSpot's slash form or its dotted one and the method after {@code ::} or a
+   * dot. The comparison is the pair spike's, shared so that a command of some other pattern is
+   * never mistaken for this class's.
+   */
+  static boolean keepsTheLoopsOutOfLine(String arg) {
+    return VarkaDecimalPairSpikeBenchmark.isCommand(arg,
+        VarkaNarrowLaneBenchmark.class.getName(), "dontinline", "loop*");
   }
 
   private static void drive(Arm arm, MemorySegment[] cols, long[] out, int numRows, int reps) {
@@ -688,8 +705,13 @@ public class VarkaNarrowLaneBenchmark extends VarkaBenchmarkBase {
       return;
     }
     System.out.println("VarkaNarrowLaneBenchmark: " + arm.label() + " at " + numRows
-        + " rows did not settle" + state.why() + " after " + state.drives() + " drives, loops C2 "
-        + state.loopsC2() + ", kernel code " + state.kernelLevels());
+        + " rows did not settle in " + WARM_WAIT_MILLIS + " ms (" + state.drives() + " drives,"
+        + " the last " + TimeUnit.NANOSECONDS.toMicros(state.lastDriveNanos()) + " us after "
+        + TimeUnit.NANOSECONDS.toMicros(state.previousDriveNanos()) + " us, C2 "
+        + (state.c2Idle() ? "idle" : "busy")
+        + (state.reason().isEmpty() ? "" : ", " + state.reason())
+        + ", loops C2 " + state.loopsC2() + ", kernel code " + state.kernelLevels()
+        + "); it is timed as it is");
   }
 
   // ---------------------------------------------------------------------------------------
@@ -704,9 +726,13 @@ public class VarkaNarrowLaneBenchmark extends VarkaBenchmarkBase {
     var arms = arms().stream()
         .filter(a -> groups.contains(a.group()))
         .filter(a -> only().map(a.label()::contains).orElse(true)).toList();
-    if (dryRun() || arms.isEmpty()) {
+    if (dryRun()) {
       return;
     }
+    require(!arms.isEmpty(), "no arm is in groups "
+        + groups.stream().map(Group::token).sorted().toList()
+        + only().map(o -> " with a label holding \"" + o + "\"").orElse("")
+        + ", so the run would time nothing");
     requireHarness();
     // The witness records from before any loop runs, so it knows every compile of the class:
     // which are on-stack replacements, and which loops C2 inlined into a caller.
