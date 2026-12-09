@@ -21,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
@@ -724,7 +723,6 @@ public final class VarkaMathPortSuite {
   @Test
   @DisplayName("each port's kernel answers StrictMath's and vfdlibm's bits on every sampled input")
   void sampledDifferential() {
-    assumeTrue(!VarkaRow716Host.skip(portBase()), VarkaRow716Host.MESSAGE);
     for (Fn fn : FUNCTIONS) {
       var firstFew = new ArrayList<String>();
       long n;

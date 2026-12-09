@@ -21,34 +21,16 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import jdk.incubator.vector.DoubleVector;
-
 /**
- * The host row 716 names: an AMD EPYC 9V74, a Zen 4 core, at eight double lanes, where a port's
- * kernel has answered wrong bits while its class compiled by OSR, and the same inputs answered
- * right on both re-runs at once (`m8/VARKA-716.md` 9). The ports' flags are off, so no production
- * path reaches these kernels on any host; until the row's fix lands, a port differential skips
- * itself there rather than turn a bin red for a state the row has not yet explained.
+ * The host row 716 names: an AMD EPYC 9V74, a Zen 4 core, where a port's kernel has answered
+ * wrong bits while its class compiled by OSR, with the same inputs right on both re-runs at once
+ * (`m8/VARKA-716.md` 9). The evidence block a differential prints on a mismatch names its CPU
+ * through {@link #cpuModel}, so a run can be placed on that host; the differentials themselves
+ * run on every host.
  */
 final class VarkaRow716Host {
 
   private VarkaRow716Host() {
-  }
-
-  /** What a skipped port differential says, naming the row and where its evidence is recorded. */
-  static final String MESSAGE = "VARKA-716: at eight double lanes on the AMD EPYC 9V74 a port's "
-      + "kernel has answered wrong bits transiently, while its class compiled by OSR; the "
-      + "recorded evidence is in `m8/VARKA-716.md` 9";
-
-  /**
-   * Whether {@code options} emit a kernel of the shape row 716's evidence names, on the host it
-   * names: the lanes are the kernel's own, {@code lanesOverride} or the JVM's preferred species,
-   * not the reference species, since a matrix bin may bake another count.
-   */
-  static boolean skip(VarkaEmitOptions options) {
-    int lanes = options.lanesOverride() != 0
-        ? options.lanesOverride() : DoubleVector.SPECIES_PREFERRED.length();
-    return lanes == 8 && cpuModel().startsWith("AMD EPYC 9V74");
   }
 
   /** The host's CPU, `/proc/cpuinfo`'s first model, as row 716's evidence prints it. */
