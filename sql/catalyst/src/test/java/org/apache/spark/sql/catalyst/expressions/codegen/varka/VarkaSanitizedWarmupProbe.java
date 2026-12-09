@@ -18,17 +18,20 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import java.lang.foreign.Arena;
 
+import jdk.incubator.vector.IntVector;
+
 /**
  * One kernel warmed by {@link VarkaKernelWarmup} and then called in the memory sanitizer's
  * window, in a JVM of its own, for {@code VarkaSanitizedWarmupSuite}.
  *
  * <p>Run with {@code -Dvarka.sanitizeMemory=true} and {@code -Xlog:deoptimization=debug}, it
- * prints {@link #BEFORE} once the warm-up has its verdict, then makes {@link #CALLS} calls of
- * {@link VarkaKernelWarmupProbe#shape()}'s kernel the way the evaluator's batches do (a window
- * with the call's buffers registered), then prints {@link #AFTER}. Between the two markers the
- * deoptimization log holds what those calls threw away: a kernel warmed outside the window
- * leaves a {@code speculate_null_assert} trap at {@link VarkaMemorySanitizer#check}, whose
- * window the warm-up's profile saw as always null.
+ * prints first {@code VARKA_SANITIZED_WARMUP_SUPPORT=preferredLanes=<n>}, the int lanes of this
+ * JVM's preferred species, then {@link #BEFORE} once the warm-up has its verdict, then makes
+ * {@link #CALLS} calls of {@link VarkaKernelWarmupProbe#shape()}'s kernel the way the
+ * evaluator's batches do (a window with the call's buffers registered), then prints
+ * {@link #AFTER}. Between the two markers the deoptimization log holds what those calls threw
+ * away: a kernel warmed outside the window leaves a {@code speculate_null_assert} trap at
+ * {@link VarkaMemorySanitizer#check}, whose window the warm-up's profile saw as always null.
  */
 public final class VarkaSanitizedWarmupProbe {
 
@@ -40,6 +43,7 @@ public final class VarkaSanitizedWarmupProbe {
   public static final String WINDOWLESS_BEFORE = "VARKA_SANITIZED_WARMUP_WINDOWLESS_BEFORE";
   public static final String WINDOWLESS_AFTER = "VARKA_SANITIZED_WARMUP_WINDOWLESS_AFTER";
   public static final String CLASS_PREFIX = "VARKA_SANITIZED_WARMUP_CLASS=";
+  public static final String SUPPORT_PREFIX = "VARKA_SANITIZED_WARMUP_SUPPORT=";
   public static final String STATE_PREFIX = "VARKA_SANITIZED_WARMUP_STATE=";
   public static final String CHECKED_PREFIX = "VARKA_SANITIZED_WARMUP_CHECKED=";
 
@@ -52,6 +56,8 @@ public final class VarkaSanitizedWarmupProbe {
   private static final int ROWS = 1024;
 
   public static void main(String[] args) throws InterruptedException {
+    System.out.println(SUPPORT_PREFIX + "preferredLanes="
+        + IntVector.SPECIES_PREFERRED.length());
     var warmed = VarkaKernelWarmupProbe.warm(new VarkaShapeCacheImpl(8), 10000,
         VarkaKernelWarmupProbe.Nulls.SOME_NULLS);
     var entry = warmed.entry();
