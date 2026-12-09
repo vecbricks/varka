@@ -204,6 +204,23 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
+  @DisplayName("a two-operand call declines at a width with no baked lane count, with pow's port "
+      + "flag on and off")
+  void powCallNeedsBakedLanes() {
+    // The two-operand call, which pow keeps where its port is not built, is unrolled over the
+    // baked double lanes as the finish is. A width that bakes none declines the whole shape by
+    // the emitter's reason, with the port flag on (the finish is never built) and off (the call
+    // would be), rather than building a kernel the emitter refuses (VARKA-358.md 12.3.5).
+    for (boolean on : List.of(false, true)) {
+      VarkaEmitOptions options = flagOn(
+          portBase().withValidityByWidth(false).withLanesOverride(0), MathFn.POW, on);
+      String why = reason("pow(x, y)", Set.of(), options);
+      assertTrue(why.contains(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL),
+          "pow's flag " + on + ": " + why);
+    }
+  }
+
+  @Test
   @DisplayName("asinh and acosh over an operand past the chain cap decline naming the "
       + "emitter's budget")
   void inverseHyperbolicPastTheCapDeclines() {
@@ -340,10 +357,9 @@ public final class VarkaMathCompilerSuite {
 
   /**
    * That {@code sql} compiled to {@code fn}'s per-lane call under {@code options}, or declined
-   * only for want of a baked lane count, which the call needs: either way the compiler built the
-   * call. {@code pow}'s port needs a baked count too, its finish unrolling its calls over it, and
-   * {@link VarkaMathCompiler#portOrCall2} keeps the call where none is baked, so its decline is
-   * accepted on the same terms.
+   * only for want of a baked lane count, which the call needs. {@code pow}'s port needs a baked
+   * count too, its finish unrolling its calls over it, and {@link VarkaMathCompiler#portOrCall2}
+   * declines the whole shape where none is baked, so its decline is accepted on the same terms.
    */
   private static void assertCall(MathFn fn, String sql, VarkaEmitOptions options,
       VarkaAdmission admission) {
@@ -434,7 +450,7 @@ public final class VarkaMathCompilerSuite {
           VarkaAdmission.NO_HOST_REFUSAL).orElseThrow(() -> new AssertionError("no pow at four"));
       assertTrue(four.outputs().get(0) instanceof MathFinish, "no finish at four");
       // The finish unrolls its calls over a baked lane count: with validityByWidth off, or with
-      // 16 pinned long lanes (1024 bits, no species), the gate keeps the call.
+      // 16 pinned long lanes (1024 bits, no species), the gate declines the whole shape.
       for (VarkaEmitOptions unbaked : List.of(portBase().withValidityByWidth(false),
           portBase().withLanesOverride(16))) {
         assertCall(MathFn.POW, sql, flagOn(unbaked, MathFn.POW, true),

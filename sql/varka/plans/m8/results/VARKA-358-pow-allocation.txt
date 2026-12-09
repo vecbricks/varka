@@ -111,3 +111,11 @@ public class PowAlloc {
     System.out.println(sink);
   }
 }
+
+Option matrix, b001 (10 December 2026). The same window, run under isa=w128
+(-XX:MaxVectorSize=16 on JDK 25, the two-lane long species) on the branch of PR #2040 before the
+fix: the port the compiler does not build there allocated 3,792,896,000 bytes over 2,000 batches
+of 1,024 rows, 1852.0 a row. The compiler declines that port by twoLaneMasksFallBack (VARKA-636)
+and keeps the per-lane call, 95.8125 bytes a row, the "before" above; the window now assumes the
+host fact away. The CI run that opened the pull request printed 2032.0 a row, the same shape under
+another sampler.

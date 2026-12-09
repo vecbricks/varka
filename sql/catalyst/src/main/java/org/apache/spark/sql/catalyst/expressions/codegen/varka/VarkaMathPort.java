@@ -1482,11 +1482,25 @@ public final class VarkaMathPort {
    * Whether {@code options} bake the 64-bit lane count that {@link MathFinish} unrolls its calls
    * over ({@link Lane#emitLanes}): false where {@code validityByWidth} is off, or where the
    * pinned count names no species or validity pair at the long lane, such as a
-   * {@code lanesOverride} of 16, a width of 1024 bits. The compiler keeps the per-lane call where
-   * this is false ({@code VARKA-358.md} 12.5.4).
+   * {@code lanesOverride} of 1 or 16. The pow gate declines the whole shape where this is false,
+   * since the call it would keep cannot be emitted either ({@code VARKA-358.md} 12.3.5).
    */
   public static boolean bakesLongLanes(VarkaEmitOptions options) {
     return Lane.emitLanes(options, Lane.LONG) != 0;
+  }
+
+  /**
+   * Whether {@code options} bake the 64-bit lane count that a per-lane two-operand call
+   * ({@code MathBinary}) is unrolled over ({@link Lane#emitLanes}): false where
+   * {@code validityByWidth} is off, or where the pinned count names no species or validity pair
+   * at the {@code DOUBLE} lane, such as a {@code lanesOverride} of 1 or 16. The two 64-bit
+   * species share a preferred width, so this answers as {@link #bakesLongLanes} does; the call
+   * is unrolled at the {@code DOUBLE} lane, so the gate asks for that lane's count. A
+   * two-operand call cannot be emitted without it, so the gate declines the whole shape where
+   * this is false ({@code VARKA-358.md} 12.3.5).
+   */
+  public static boolean bakesCallLanes(VarkaEmitOptions options) {
+    return Lane.emitLanes(options, Lane.DOUBLE) != 0;
   }
 
   /** {@link #answersSparksCall(MathFn, int, String)} for the running JVM. */

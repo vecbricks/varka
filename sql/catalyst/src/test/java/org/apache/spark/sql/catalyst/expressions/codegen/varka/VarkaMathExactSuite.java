@@ -433,8 +433,8 @@ public final class VarkaMathExactSuite {
     if (VarkaMathPort.answersSparksCall(MathFn.POW)
         && VarkaMathPort.bakesLongLanes(portOptions().withLanesOverride(0))) {
       // The finish unrolls its calls over a baked lane count: under an arm that bakes none (the
-      // matrix's validityByWidth=false) the compiler keeps the call, and no pow cell is built.
-      // The guard reads the count compiledPort compiles at, the host's, not the arm's.
+      // matrix's validityByWidth=false) the compiler declines the shape, and no pow cell is
+      // built. The guard reads the count compiledPort compiles at, the host's, not the arm's.
       cells.add(compiledPort("pow(x, y)", MathFn.POW, (c, y) -> StrictMath.pow(c, y), 2,
           Domain.POW));
       cells.add(compiledPort("pow(x, 3.0D)", MathFn.POW, (c, b) -> StrictMath.pow(c, 3.0), 1,
@@ -1353,6 +1353,11 @@ public final class VarkaMathExactSuite {
   void noAllocationPerBatchTwoOperands() {
     assumeTrue(VarkaAllocationSampler.supported(), "thread allocation accounting unavailable");
     assumeTrue(VarkaMatrixRuns.BASE.lanesOverride() == 0, "a lane count other than the host's");
+    // The call is unrolled over the baked double lanes as the finish is; where none is baked
+    // the emit refuses the shape by design (NO_BAKED_LANES_FOR_A_CALL), and its window is not
+    // the emitter's to measure.
+    assumeTrue(VarkaMathPort.bakesCallLanes(VarkaMatrixRuns.BASE),
+        "no baked double lane count for the call");
     assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch")), "Math.pow is the x86 stub");
     assertNoAllocation(
         FUNCTIONS.stream().filter(f -> f.root() instanceof MathBinary).findFirst().orElseThrow(),
@@ -1430,6 +1435,10 @@ public final class VarkaMathExactSuite {
     assumeTrue(VarkaAllocationSampler.supported(), "thread allocation accounting unavailable");
     assumeTrue(VarkaMathPort.answersSparksCall(MathFn.POW), "pow's port is not exact here");
     assumeTrue(VarkaMathPort.bakesLongLanes(VarkaMatrixRuns.BASE), "no baked long lane count");
+    // The compiler declines the port where the host's 64-bit masks fall back, on x86 at two long
+    // lanes or fewer (VARKA-636): every blend the port makes would box, and the call is kept.
+    assumeTrue(!VarkaKernelPlan.twoLaneMasksFallBack(VarkaHostIsa.host()),
+        "the compiler keeps the call where 64-bit masks fall back");
     assumeTrue(VarkaMatrixRuns.BASE.lanesOverride() == 0, "a lane count other than the host's");
     double[] starts = {1.5, 3.25};
     // L19 admits every row: x positive, normal and not 1; y away from its specials and below

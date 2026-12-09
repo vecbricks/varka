@@ -25,6 +25,7 @@ import javax.annotation.Nullable;
 import scala.util.control.NonFatal;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaKernelPlan;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaLoopEmitter;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathDomain;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathHyperbolic;
@@ -272,7 +273,8 @@ final class VarkaMathCompiler {
    * {@code StrictMath.pow} in every lane ({@code VarkaPowPortSuite}, {@code VarkaMathExactSuite}),
    * so the choice is speed alone, and it is made here, where the node is built, never in the
    * emitter: the port is another tree, so it keys apart from the call by construction. The call
-   * stays in five cases.
+   * stays in the five cases below; where the width bakes no double lane count the whole shape
+   * declines instead, since the call is unrolled over that count as the finish is.
    *
    * <ul>
    *   <li>Where the flag is off.</li>
@@ -280,10 +282,8 @@ final class VarkaMathCompiler {
    *   ({@link VarkaMathPort#answersSparksCall(MathFn)}), a JDK feature version other than 25; it
    *   reads the running JVM, so each compile chooses for the host that runs the kernel.</li>
    *   <li>Where the port's blends would box: the session's host runs every 64-bit mask as the
-   *   Vector API's Java fallback ({@code DeclineSink.twoLaneMasksFallBack}, VARKA-636), the
-   *   options bake two 64-bit lanes or fewer ({@code lanesOverride} 1 or 2), or they bake none
-   *   ({@link VarkaMathPort#bakesLongLanes} false), since the finish unrolls its calls over the
-   *   count.</li>
+   *   Vector API's Java fallback ({@code DeclineSink.twoLaneMasksFallBack}, VARKA-636), or the
+   *   options bake two 64-bit lanes or fewer ({@code lanesOverride} 1 or 2).</li>
    *   <li>Where an operand literal is one the guard finishes in every lane whatever the other
    *   operand is ({@link VarkaMathPort#powFinishesEveryLane}): {@code pow(x, 2.0D)} and
    *   {@code pow(x, 0.5D)} keep the call, since the port would cost the call and its vector body
@@ -307,9 +307,15 @@ final class VarkaMathCompiler {
       return right;
     }
     VarkaEmitOptions options = sink.options();
+    if (!VarkaMathPort.bakesCallLanes(options)) {
+      // Neither form can be emitted without a baked lane count: the finish and the call are
+      // unrolled over it, so the whole shape declines by the emitter's own reason rather than
+      // building a kernel the emitter refuses (VARKA-358.md 12.3.5).
+      return sink.decline(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL, x);
+    }
     if (!flagged(fn, options) || !VarkaMathPort.answersSparksCall(fn)
         || sink.twoLaneMasksFallBack() || bakesTwoLongLanes(options)
-        || !VarkaMathPort.bakesLongLanes(options) || !options.cse()
+        || !options.cse()
         || VarkaMathPort.powFinishesEveryLane(literalValue(x), literalValue(y))
         || !VarkaLoopEmitter.fitsBudgets(
             List.of(new VarkaMathPort(new VarkaMathPort.Table()).pow(left.get(), right.get())),
