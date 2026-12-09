@@ -42,6 +42,10 @@ written.
    `dontinline` command, so the kernel class is the benchmark class and the loop set is
    `Set.of(arm.method())`. The three classes' bounds (8 drives, 0.3, 30 s) are the helper's
    `Bounds` record's three fields, and the helper's own idle wait is the spikes' 10 s.
+   *Corrected 9 December 2026 (row 614's build):* the remainder spike's out-of-line F arm is the
+   exception to "the kernel class is the benchmark class" - its vector code is
+   `VarkaDecimalRemainderOps.loop64`, so that arm's kernel class is `VarkaDecimalRemainderOps`
+   and the benchmark class is watched beside it (9).
 4. **What the helper needs that the spikes do not do yet.** The caller must start the witness
    (`VarkaTierWitness.get()`) and `watch` the class before the first call of any loop. The helper
    throws only if the class is not watched at all when `Settle.drive` is called (`isWatching`,
@@ -151,11 +155,16 @@ is declared settled before timing. A pair on the runner is not asked for (questi
 
 ## 7. Risks
 
-1. **An arm that settled before may now time out.** Where a loop is only ever OSR-compiled (the
-   remainder spike's rungs past L2), the witness does not confirm it and the arm is timed after
-   the 30 s bound with the reason. That is the correction the row asks for, but it costs 30 s an
-   arm and a later spike reading would show "did not settle" lines; 5.3's smoke at the first
-   rung would not see it, so the pull request says so.
+1. **An arm that settled before may now time out.** Where a loop is only ever OSR-compiled, the
+   witness does not confirm it and the arm is timed after the 30 s bound with the reason. That is
+   the correction the row asks for, but it costs 30 s an arm. The remainder spike's 20,000
+   priming calls standard-compile its loops and protect it; the pair spike, which has no priming,
+   is the one to watch when a run is narrowed to a high rung, where a drive is only four
+   invocations. Measured on the laptop on 9 December 2026, pastl3-only pair runs of three arms
+   (`loopCheckP`, `loopProductP` and `loopNegP`) each settled after 8 drives, and
+   `-XX:+PrintCompilation` showed a standard level-4 compile beside the OSR one, so the case did
+   not arise there; a loop whose standard compile is refused would report it rather than be timed
+   as settled.
 2. **The witness started too late.** A loop C2 compiled before `watch` throws nothing: the
    recording never sees the compile, so the arm drives out its 30 s bound and is timed with "did
    not settle" (2.4). The dry run does not reach it (it returns before `requireHarness`), so 5.3's
@@ -169,7 +178,49 @@ the change.
 
 ## 9. Outcome
 
-*To be written when the work lands.*
+Done, 9 December 2026, on `varka-614-work` from `origin/master` `3c4123e3f87`; not pushed.
+
+Each of the three classes starts the tier witness after `requireHarness` and watches the class
+it drives before the section runs any loop: the narrow-lane and pair spikes watch their own
+class, the remainder spike its own class and `VarkaDecimalRemainderOps`, whose `loop64` is the
+out-of-line F arm's unit. Each then settles through `VarkaEmitterTestSupport.Settle.drive` with
+`new Settle.Bounds(8, 0.3, 30_000)`, its own `levelInUse`, code-list parser and in-use fold, and
+its private `codeList()` gone; `requireHarness` reads the list through
+`VarkaTierWitness.readCodeList()`. A settled arm prints "settled after N drives, the loop
+confirmed at C2"; an unsettled one "did not settle" followed by `TierState.why()` (the bound,
+the last two drives, C2's state and the reason), its drive count, `loopsC2` and `kernelLevels`,
+so an OSR-only loop is told from a stale compile. The remainder spike keeps its 20,000 priming
+calls before the settle, and every arm's agreement check and timed loop is unchanged.
+
+Checks, all local on the laptop:
+
+1. `build/sbt catalyst/Test/compile` succeeded, and the helper's policy suites,
+   `VarkaEmitterTestSupportSuite` and `VarkaVectorTemplateWarmupSuite`, passed (14 tests).
+2. The three dry runs (`-Dvarka.bench.dryRun=true`) each printed `[success]`: 26 s for
+   narrow-lane, which compiled the changed source first, 8 s for the pair and 12 s for the
+   remainder.
+3. **The plant.** With the narrow-lane settle's loop set changed to a name nothing compiles
+   (`Set.of(arm.method() + "NeverCompiled")`), the scalar arm of `INT i1 < i2` printed, at each
+   of its four rungs, "did not settle after 30000 ms (the last drive ... us after ... us, C2
+   idle; timed as it is)": the helper reported the loop instead of timing it as settled. The
+   same arm with its real loop name settled after 8 or 9 drives at every rung. The plant was
+   reverted; the tree committed is the one that settles.
+4. Prediction 1 holds on the smoke runs: `INT i1 < i2, scalar` settled at all four rungs; the
+   pair's 34 P arms at L2 settled (121 s for the run, JVM start included); the remainder's
+   out-of-line "x % y, F" arm settled at 4096 rows after 8 drives, so the engine's `loop64`,
+   watched in another class, confirms.
+5. Prediction 2 was not timed: these one-rung smoke selections do not separate the witness's
+   confirmation from the JVM's start. Prediction 3 was not measured.
+6. The review's finding that a pastl3-only pair run can no longer settle was tested and did not
+   reproduce: `loopCheckP`, `loopProductP` and `loopNegP` each settled after 8 drives at 4194304
+   rows, and `-XX:+PrintCompilation` showed a standard level-4 compile beside the OSR one. Risk 1
+   now names the pair spike, not the remainder spike, as the one to watch.
+7. The review's other findings are fixed: the not-settled line carries the drive count and the
+   loop verdicts, `requireHarness` still catches `LinkageError`, and 2's item 3 is corrected for
+   the out-of-line F arm.
+
+Question 1 is answered by the owner's brief for this build: no runner dispatch. The timed loops
+do not change, and the dry runs, the plant and the smoke runs are 5.3's checks.
 
 ## 10. Questions for the owner
 

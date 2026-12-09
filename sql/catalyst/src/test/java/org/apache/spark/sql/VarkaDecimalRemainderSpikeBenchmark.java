@@ -47,13 +47,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.concurrent.atomic.AtomicBoolean;
-
-import javax.management.ObjectName;
 
 import jdk.incubator.vector.DoubleVector;
 import jdk.incubator.vector.LongVector;
@@ -63,6 +62,9 @@ import jdk.incubator.vector.VectorSpecies;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaDecimalRemainderOps;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.Settle;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.TierState;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTierWitness;
 
 /**
  * What the remainder of one 128-bit decimal by another costs in a Vector API loop under three
@@ -101,12 +103,13 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestS
  * the harness reads that method where it reads a spike loop's.
  *
  * <p>Every loop is checked against {@code BigInteger} before it is timed and again in compiled
- * code after its drive (the edge rows are at {@link #row}), and each arm is driven to level-4
- * code first by VARKA-359's harness. Each form's body is one method that both of its operations'
- * loops call with a constant {@code pmod}, and that is forced inline into each, so each loop is
- * its own compile unit with the other operation's code folded away.
+ * code after its drive (the edge rows are at {@link #row}), and each arm is driven to C2 code
+ * first through {@link VarkaEmitterTestSupport.Settle}, which confirms the loop with the tier
+ * witness. Each form's body is one method that both of its operations' loops call with a constant
+ * {@code pmod}, and that is forced inline into each, so each loop is its own compile unit with the
+ * other operation's code folded away.
  *
- * <p>Level 4 is not proof that the vector code is timed: a Vector API call C2 does not intrinsify
+ * <p>C2 code is not proof that the vector code is timed: a Vector API call C2 does not intrinsify
  * (no lowering on this machine, or a vector it cannot unbox) stays a call to the Java fallback,
  * which allocates every vector, and the code list shows that at level 4 too. So before timing,
  * {@link #intrinsicRefusals} compiles each loop once more in a child JVM with the run's flags and
@@ -175,7 +178,8 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
   private static final int MIN_WARM_DRIVES = 8;
   private static final double STEADY_FRACTION = 0.3;
   private static final long WARM_WAIT_MILLIS = 30_000;
-  private static final long IDLE_WAIT_MILLIS = 10_000;
+  private static final Settle.Bounds SETTLE_BOUNDS =
+      new Settle.Bounds(MIN_WARM_DRIVES, STEADY_FRACTION, WARM_WAIT_MILLIS);
 
   /** The child JVM of the intrinsic check: its rows a call, and its limits. */
   private static final int PROBE_ROWS = 64;
@@ -978,8 +982,13 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
 
     /** The class whose method holds the arm's vector code, which C2 compiles and the run reads. */
     String unitClass() {
-      return form == Form.FX ? VarkaDecimalRemainderOps.class.getName()
-          : VarkaDecimalRemainderSpikeBenchmark.class.getName();
+      return unitClassType().getName();
+    }
+
+    /** That class itself, for the settle that watches and confirms its compiles. */
+    Class<?> unitClassType() {
+      return form == Form.FX ? VarkaDecimalRemainderOps.class
+          : VarkaDecimalRemainderSpikeBenchmark.class;
     }
 
     /** That method: the arm's own loop, or the helper's 64-row loop for the out-of-line arm. */
@@ -1292,41 +1301,11 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
   // Driving an arm to compiled code (VARKA-359's harness)
   // ---------------------------------------------------------------------------------------
 
-  /**
-   * The highest tier of {@code method}'s code in use by {@code Compiler.codelist}, 0 if none, -1
-   * if the list cannot be read; the drive's steady times show a shared loop's rung settled. The
-   * list does not mark an on-stack-replacement version, so a level-4 OSR compile, whose boxed
-   * vectors {@link #fallbacks} passes over, also reads as 4: at the rungs past L2 a drive is four
-   * calls or one, and a loop whose method code was made not entrant there may be timed in it.
-   */
-  private static int levelInUse(String owner, String method) {
-    try {
-      String prefix = owner + "." + method + "(";
-      int level = 0;
-      for (String line : String.valueOf(codeList()).split("\\R")) {
-        // "<id> <tier> <state> <class>.<method><descriptor> [<addresses>]"; state 0 is in use.
-        String[] fields = line.strip().split(" ", 5);
-        if (fields.length >= 4 && fields[3].startsWith(prefix) && "0".equals(fields[2])) {
-          level = Math.max(level, Integer.parseInt(fields[1]));
-        }
-      }
-      return level;
-    } catch (Exception | LinkageError e) {
-      return -1;
-    }
-  }
-
-  private static Object codeList() throws Exception {
-    return ManagementFactory.getPlatformMBeanServer().invoke(
-        new ObjectName("com.sun.management:type=DiagnosticCommand"), "compilerCodelist",
-        new Object[] {null}, new String[] {String[].class.getName()});
-  }
-
   /** Refuses a run that cannot read the code list, or that lacks either compile command. */
   private static void requireHarness() {
     try {
-      codeList();
-    } catch (Exception | LinkageError e) {
+      VarkaTierWitness.readCodeList();
+    } catch (IllegalStateException | LinkageError e) {
       throw new IllegalStateException("Compiler.codelist cannot be read (" + e + "), so no loop"
           + " can be shown compiled; run on a HotSpot JVM with the DiagnosticCommand MBean", e);
     }
@@ -1365,11 +1344,12 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
   }
 
   /**
-   * Drives {@code arm} until its loop method is level-4 code and its drive time is steady. It
-   * first calls the loop {@link #PROBE_CALLS} times over {@link #PROBE_ROWS} rows, as the
-   * intrinsic check does: C2 takes a loop method at its invocation count (some 5,000 calls), and
-   * an arm that runs the Java fallback in level-3 code may not make that many calls of the rung's
-   * rows in the wait, so it was timed in C1's code (VARKA-577.md 10.4).
+   * Drives {@code arm} until its loop method is C2 code as the tier witness confirms it and the
+   * drive time is steady, through {@link VarkaEmitterTestSupport.Settle}. It first calls the loop
+   * {@link #PROBE_CALLS} times over {@link #PROBE_ROWS} rows, as the intrinsic check does: C2
+   * takes a loop method at its invocation count (some 5,000 calls), and an arm that runs the Java
+   * fallback in level-3 code may not make that many calls of the rung's rows in the wait, so it
+   * was timed in C1's code (VARKA-577.md 10.4).
    */
   private static void driveToCompiledCode(Arm arm, Data d, MemorySegment out, long[] words,
       int reps) {
@@ -1380,32 +1360,20 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
         apply(arm, small, smallOut, smallWords);
       }
     }
-    long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WARM_WAIT_MILLIS);
-    long previous = 0;
-    int drives = 0;
+    // The unit method's class: the benchmark's own loop, or the engine's loop64 for the
+    // out-of-line F arm.
+    var settle = new Settle(arm.unitClassType(), Set.of(arm.unitMethod()), Map.of(),
+        () -> drive(arm, d, out, words, reps), SETTLE_BOUNDS, true);
+    TierState state = Settle.drive(settle);
     String name = "VarkaDecimalRemainderSpikeBenchmark: " + arm.label() + " at " + d.numRows()
         + " rows";
-    while (true) {
-      long start = System.nanoTime();
-      drive(arm, d, out, words, reps);
-      long took = System.nanoTime() - start;
-      drives++;
-      boolean idle = VarkaEmitterTestSupport.awaitC2Idle(IDLE_WAIT_MILLIS);
-      int level = levelInUse(arm.unitClass(), arm.unitMethod());
-      boolean steady = previous > 0 && Math.abs(took - previous) <= previous * STEADY_FRACTION;
-      if (drives >= MIN_WARM_DRIVES && idle && steady && level == 4) {
-        System.out.println(name + " settled after " + drives + " drives, level " + level);
-        return;
-      }
-      if (System.nanoTime() > deadline) {
-        System.out.println(name + " did not settle in " + WARM_WAIT_MILLIS + " ms (" + drives
-            + " drives, last " + TimeUnit.NANOSECONDS.toMicros(took) + " us after "
-            + TimeUnit.NANOSECONDS.toMicros(previous) + " us, level " + level + ", C2 "
-            + (idle ? "idle" : "busy") + "); it is timed as it is");
-        return;
-      }
-      previous = took;
+    if (state.settled()) {
+      System.out.println(name + " settled after " + state.drives()
+          + " drives, the loop confirmed at C2");
+      return;
     }
+    System.out.println(name + " did not settle" + state.why() + " after " + state.drives()
+        + " drives, loops C2 " + state.loopsC2() + ", kernel code " + state.kernelLevels());
   }
 
   // ---------------------------------------------------------------------------------------
@@ -1632,20 +1600,29 @@ public class VarkaDecimalRemainderSpikeBenchmark extends VarkaBenchmarkBase {
       return;
     }
     requireHarness();
-    section("decimal remainder hand loops at " + LS.vectorBitSize() + " bits", () -> {
-      // An arm whose loop keeps a call to a Vector API fallback is timed as such a host runs
-      // it, but its label says so and the file lists the calls.
-      var labels = new HashMap<Arm, String>();
-      for (Arm arm : arms) {
-        List<String> refusals = intrinsicRefusals(arm);
-        labels.put(arm, arm.label() + (refusals.isEmpty() ? "" : " [Java fallback]"));
-        note("intrinsic check, " + arm.method() + ": " + (refusals.isEmpty()
-            ? "every Vector API call intrinsified" : summary(refusals)));
-      }
-      for (Rung rung : ladder()) {
-        runRung(rung, arms, labels);
-      }
-    });
+    // The witness records from before any loop runs, so it knows every compile of both classes:
+    // which are on-stack replacements, and which loops C2 inlined into a caller.
+    var witness = VarkaTierWitness.get();
+    witness.watch(VarkaDecimalRemainderSpikeBenchmark.class.getName());
+    witness.watch(VarkaDecimalRemainderOps.class.getName());
+    try {
+      section("decimal remainder hand loops at " + LS.vectorBitSize() + " bits", () -> {
+        // An arm whose loop keeps a call to a Vector API fallback is timed as such a host runs
+        // it, but its label says so and the file lists the calls.
+        var labels = new HashMap<Arm, String>();
+        for (Arm arm : arms) {
+          List<String> refusals = intrinsicRefusals(arm);
+          labels.put(arm, arm.label() + (refusals.isEmpty() ? "" : " [Java fallback]"));
+          note("intrinsic check, " + arm.method() + ": " + (refusals.isEmpty()
+              ? "every Vector API call intrinsified" : summary(refusals)));
+        }
+        for (Rung rung : ladder()) {
+          runRung(rung, arms, labels);
+        }
+      });
+    } finally {
+      VarkaTierWitness.close();
+    }
   }
 
   private void runRung(Rung rung, List<Arm> arms, Map<Arm, String> labels) {
