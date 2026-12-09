@@ -1,0 +1,39 @@
+================================================================================================
+pi: 4 * count(*) / n where x * x + y * y < 1
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+pi: 4 * count(*) / n where x * x + y * y < 1 over 20000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                       606            616           7         33.0          30.3       1.0X
+varka (SIMD)                                                                            736            746          19         27.2          36.8       0.8X
+varka (SIMD), fused count                                                                60             70           9        336.0           3.0      10.2X
+
+
+================================================================================================
+COUNT(*) over the filter, 15% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+COUNT(*) over the filter, 15% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                 51             56           5         38.9          25.7       1.0X
+varka (SIMD)                                                                      29             35           7         69.2          14.4       1.8X
+varka (SIMD), fused count                                                         14             18           5        138.3           7.2       3.6X
+
+
+================================================================================================
+COUNT(*) over the filter, 85% selected
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+COUNT(*) over the filter, 85% selected over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+baseline (Janino)                                                                 52             54           3         38.8          25.8       1.0X
+varka (SIMD)                                                                      63             66           4         31.9          31.3       0.8X
+varka (SIMD), fused count                                                         11             16           3        174.0           5.7       4.5X
+
+
