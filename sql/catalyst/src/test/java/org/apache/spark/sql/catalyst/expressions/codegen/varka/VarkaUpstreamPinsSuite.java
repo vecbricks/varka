@@ -31,8 +31,13 @@ import org.junit.jupiter.api.Test;
  * behaviour goes away, so the workaround and its pin are retired together rather than the
  * workaround staying on as dead code. Spark's cache pruning of NaN batches (SPARK-58482) needs a
  * session and is pinned in sql/core.
+ *
+ * <p>The sql tests' JVM disables {@code OmitStackTraceInFastThrow} so that an overflow's message
+ * does not depend on the JIT (VARKA-733), and the option matrix gives the sql options to the
+ * catalyst suites too; the pin below needs the default, so it runs in a JVM of its own that sets
+ * the flag back after the run's options.
  */
-@VarkaSuite
+@VarkaSuite(ownJvm = true, jvmFlags = {"-XX:+OmitStackTraceInFastThrow"})
 public final class VarkaUpstreamPinsSuite {
 
   /** The operand, read per call so that C2 cannot fold the overflow into a constant throw. */

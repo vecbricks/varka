@@ -199,6 +199,25 @@ trait VarkaSharedSessions extends SharedSparkSession with AdaptiveSparkPlanHelpe
   }
 
   /**
+   * Runs `body` with the SQL confs `pairs` set on one `session`, restoring each key's previous
+   * value afterwards, or unsetting it where the session had none. One session's form of
+   * [[withBothConf]], for a check that must move one side of a comparison alone, such as a rerun
+   * of the row engine with codegen off (VARKA-545).
+   */
+  protected def withSessionConf[T](session: SparkSession, pairs: (String, String)*)
+      (body: => T): T = {
+    // A registered key's `getOption` answers its default when nothing set it, so presence is
+    // read with `contains`, as `withBothConf` does: an absent key is unset on restore.
+    val before = pairs.map { case (k, _) =>
+      k -> (if (session.conf.contains(k)) Some(session.conf.get(k)) else None)
+    }
+    pairs.foreach { case (k, v) => session.conf.set(k, v) }
+    try body finally before.foreach { case (k, v) =>
+      v.fold(session.conf.unset(k))(session.conf.set(k, _))
+    }
+  }
+
+  /**
    * Runs `body` twice, with the two-lane condition refusal (VARKA-503) off and then on in both
    * sessions, passing it the setting. The shared sessions turn the refusal off, but a benchmark
    * on an x86 host whose 64-bit species have two lanes runs with it on, so a baseline suite that

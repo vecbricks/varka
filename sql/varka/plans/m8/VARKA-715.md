@@ -244,7 +244,7 @@ lead's mechanism.
 |---|---|---|---|---|---|
 | 715a | Varka, `varka-715a-sweep`, master after 357b3 | `VarkaStackSweepBenchmark`, its dry run and self-check, vfdlibm's two `atan2` arms; 357b3's classes package-visible. *Merged as #1895 (`1d7591928bc`).* | about 470 | 357b3 (#1889) | Sonnet-class |
 | 715b | Varka, `varka-715b-runs`, master after 715a | the EPYC 7763 runs, the verdict, the lesson, the measurement paragraph. *Merged as #1905 (`dcd478cdbc8`).* | about 90 | 715a | the lead dispatches; Sonnet-class |
-| 715c | Varka, `varka-715c-pow`, master after 715a and 358f4 | `pow`'s two arms in the sweep, on 358f4's classes. *Not on master (checked 5 December 2026).* | about 150 | 715a, 358f4 | Sonnet-class |
+| 715c | Varka, `varka-715c-pow`, master after 715a and 358f4 | `pow`'s two arms in the sweep, on 358f4's classes. *Built on `varka-715c-pow`, dry run green, not pushed (9 December 2026).* | about 150 | 715a, 358f4 | Sonnet-class |
 
 357b6 waits on 715b, and 358f5 on 715c. This plan's own pull request says so in `VARKA-357.md`
 12.4, 12.5.7 and 12.6 and in `VARKA-358.md` 12.4, 12.5.6 and 12.6. Every sheet follows
@@ -506,7 +506,8 @@ Planned (29 November 2026).
 
 **Started** (30 November 2026): 715a merged as #1895. It holds
 `VarkaStackSweepBenchmark`, with its dry run and its self-check, and vfdlibm's two `atan2` arms;
-357b3's `CHUNK`, `BUFFER_ROWS`, `Inputs` and `inputs()` are package-visible. 715c is not built.
+357b3's `CHUNK`, `BUFFER_ROWS`, `Inputs` and `inputs()` are package-visible. 715c's build is
+recorded below.
 
 **715b, the runs** (30 November 2026): 6.1's predictions 1 to 4 and 6 are registered as written
 there, before any run. The runs are dispatched on this plan's pull request at `3b825388183`
@@ -572,6 +573,20 @@ anywhere.
 6 is half right: the public arm shows 16 windows to the guarded arm's 0, but its median is 9.797
 ns a row against 16.157, so it is the faster arm by 1.65 times, where vfdlibm's laptop read the
 public path about twice the guarded one at one depth.
+
+**715c, the `pow` arms** (9 December 2026): built on `varka-715c-pow`, dry run green, not pushed.
+`VarkaStackSweepBenchmark` sweeps `pow`'s port inline (358f2's expansion over `MathFinish`) and
+its per-lane `StrictMath.pow` call, emitted with two inputs and driven with two input addresses
+(`new long[2]`), on 358f4's four classes and in a section of their own; `the rule's inputs` gains
+`pow`'s ratios on the three classes `VARKA-358.md` 12.6 names. The ports' two-lane x86 skip
+covers `pow`'s port too. The dry run at the laptop's 8 lanes emits and settles all eight kernels
+and sweeps every class, the reading's self-check first; no timing is quoted from it. Otherwise
+than its sheet: `VarkaPowPortBenchmark`'s `PairInputs`, `inputs()`, `CHUNK` and `BUFFER_ROWS`
+were already package-visible, so B0 prints the sheet's `4` and this part changes no line of that
+file; the two vfdlibm `atan2` arms remain 715a's. On the special classes the 4-depth dry run
+leaves the port's `loopDense0` at level 3, where the finish path first compiles; a laptop timed
+run (timings quoted nowhere) recompiles it to level 4 within the sparse class's sweep, so the
+post-sweep tier check passes there.
 
 ## 10. Questions for the owner
 

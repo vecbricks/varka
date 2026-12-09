@@ -1,0 +1,404 @@
+dt + dt2 - dt, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+abs(dt), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt * 3, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt * 1.5, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt / 24, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt / 1.5, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt / 2, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+extract(DAY FROM dt), no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+filter dt > dt2, control, fuses today, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths, no nulls: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt + dt2 - dt, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+abs(dt), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt * 3, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt * 1.5, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt / 24, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt / 1.5, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+dt / 2, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+extract(DAY FROM dt), one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+filter dt > dt2, control, fuses today, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths, one row in ten null: fuses whole on the varka on arm, so it times a kernel there, not the row path
+================================================================================================
+dt + dt2 - dt, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+dt + dt2 - dt, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                         97            103           4         20.7          48.4       1.0X
+varka on                                                           26             34          10         77.9          12.8       3.8X
+
+
+================================================================================================
+abs(dt), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+abs(dt), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                   84             89           3         23.7          42.2       1.0X
+varka on                                                     18             22           5        111.1           9.0       4.7X
+
+
+================================================================================================
+dt * 3, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+dt * 3, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                  72             74           2         27.8          35.9       1.0X
+varka on                                                    16             20           5        125.3           8.0       4.5X
+
+
+================================================================================================
+dt * 1.5, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+dt * 1.5, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                   150            180          17         13.3          75.1       1.0X
+varka on                                                      21             25           4         96.4          10.4       7.2X
+
+
+================================================================================================
+dt / 24, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+dt / 24, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                   86             91           4         23.2          43.0       1.0X
+varka on                                                     21             26           5         94.6          10.6       4.1X
+
+
+================================================================================================
+dt / 1.5, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+dt / 1.5, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                   695            697           1          2.9         347.3       1.0X
+varka on                                                      22             26           5         92.8          10.8      32.2X
+
+
+================================================================================================
+dt / 2, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+dt / 2, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                  81             85           4         24.7          40.5       1.0X
+varka on                                                    18             22           5        111.1           9.0       4.5X
+
+
+================================================================================================
+extract(DAY FROM dt), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+extract(DAY FROM dt), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                69             74           7         29.1          34.4       1.0X
+varka on                                                                  16             21           5        121.5           8.2       4.2X
+
+
+================================================================================================
+extract(HOUR FROM dt), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+extract(HOUR FROM dt), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                 70             74           5         28.8          34.8       1.0X
+varka on                                                                   70             75           5         28.6          35.0       1.0X
+
+
+================================================================================================
+extract DAY, HOUR, MINUTE and SECOND together, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+extract DAY, HOUR, MINUTE and SECOND together, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                         92             95           4         21.8          45.8       1.0X
+varka on                                                                                           93             97           4         21.6          46.4       1.0X
+
+
+================================================================================================
+make_dt_interval(i, i2, i3), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+make_dt_interval(i, i2, i3), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                      124            128           5         16.1          62.2       1.0X
+varka on                                                                        124            128           4         16.1          62.0       1.0X
+
+
+================================================================================================
+make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                 204            208           4          9.8         102.1       1.0X
+varka on                                                                                                   204            208           5          9.8         101.9       1.0X
+
+
+================================================================================================
+CAST(dt AS INTERVAL HOUR), no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+CAST(dt AS INTERVAL HOUR), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                    105            117          11         19.1          52.5       1.0X
+varka on                                                                      104            106           2         19.2          52.1       1.0X
+
+
+================================================================================================
+filter extract(HOUR FROM dt) >= 12, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter extract(HOUR FROM dt) >= 12, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                              64             68           4         31.0          32.2       1.0X
+varka on                                                                                65             70           6         30.8          32.4       1.0X
+
+
+================================================================================================
+filter dt > dt2, control, fuses today, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter dt > dt2, control, fuses today, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                 95            100           5         20.9          47.7       1.0X
+varka on                                                                                   58             62           4         34.7          28.8       1.7X
+
+
+================================================================================================
+CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths, no nulls
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                 100            104           5         20.1          49.8       1.0X
+varka on                                                                                                                    13             17           4        148.8           6.7       7.4X
+
+
+================================================================================================
+dt + dt2 - dt, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+dt + dt2 - dt, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                   103            106           4         19.5          51.4       1.0X
+varka on                                                                      14             18           5        147.6           6.8       7.6X
+
+
+================================================================================================
+abs(dt), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+abs(dt), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                              84             89           5         23.8          42.0       1.0X
+varka on                                                                13             17           4        154.4           6.5       6.5X
+
+
+================================================================================================
+dt * 3, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+dt * 3, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                             74             78           5         27.0          37.1       1.0X
+varka on                                                               12             16           5        170.2           5.9       6.3X
+
+
+================================================================================================
+dt * 1.5, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+dt * 1.5, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                              148            151           2         13.5          74.2       1.0X
+varka on                                                                 17             19           4        116.9           8.6       8.7X
+
+
+================================================================================================
+dt / 24, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+dt / 24, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                              91             93           3         22.0          45.4       1.0X
+varka on                                                                18             20           3        113.0           8.8       5.1X
+
+
+================================================================================================
+dt / 1.5, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+dt / 1.5, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                              628            630           2          3.2         314.2       1.0X
+varka on                                                                 19             23           4        102.8           9.7      32.3X
+
+
+================================================================================================
+dt / 2, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+dt / 2, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                             86             89           3         23.3          42.9       1.0X
+varka on                                                               16             19           4        128.4           7.8       5.5X
+
+
+================================================================================================
+extract(DAY FROM dt), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+extract(DAY FROM dt), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                           74             77           5         27.2          36.8       1.0X
+varka on                                                                             14             17           4        138.9           7.2       5.1X
+
+
+================================================================================================
+extract(HOUR FROM dt), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+extract(HOUR FROM dt), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                            78             82           4         25.6          39.0       1.0X
+varka on                                                                              79             83           4         25.4          39.4       1.0X
+
+
+================================================================================================
+extract DAY, HOUR, MINUTE and SECOND together, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+extract DAY, HOUR, MINUTE and SECOND together, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                    98            103           5         20.4          49.1       1.0X
+varka on                                                                                                      98            102           6         20.4          48.9       1.0X
+
+
+================================================================================================
+make_dt_interval(i, i2, i3), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+make_dt_interval(i, i2, i3), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                 139            157          54         14.4          69.3       1.0X
+varka on                                                                                   139            142           4         14.4          69.7       1.0X
+
+
+================================================================================================
+make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                            231            239          10          8.7         115.3       1.0X
+varka on                                                                                                              206            207           1          9.7         102.8       1.1X
+
+
+================================================================================================
+CAST(dt AS INTERVAL HOUR), one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+CAST(dt AS INTERVAL HOUR), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                               101            104           4         19.8          50.5       1.0X
+varka on                                                                                 102            105           3         19.7          50.8       1.0X
+
+
+================================================================================================
+filter extract(HOUR FROM dt) >= 12, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter extract(HOUR FROM dt) >= 12, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                         61             64           3         32.9          30.4       1.0X
+varka on                                                                                           61             63           2         32.7          30.6       1.0X
+
+
+================================================================================================
+filter dt > dt2, control, fuses today, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+filter dt > dt2, control, fuses today, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                            95             98           3         21.1          47.4       1.0X
+varka on                                                                                              53             56           4         37.4          26.7       1.8X
+
+
+================================================================================================
+CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths, one row in ten null
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+CASE WHEN dt > dt2 THEN dt ELSE dt2 END, control, fuses at both widths, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+spark row path (varka off)                                                                                                            108            112           4         18.5          54.2       1.0X
+varka on                                                                                                                               13             17           4        149.8           6.7       8.1X
+
+
