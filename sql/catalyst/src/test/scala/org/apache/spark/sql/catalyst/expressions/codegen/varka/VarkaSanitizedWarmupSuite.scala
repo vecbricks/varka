@@ -47,7 +47,8 @@ class VarkaSanitizedWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   /** The probe's output lines. */
   private def runProbe(): Seq[String] = {
-    val vectorFlags = VarkaChildProcess.vectorFlags(VarkaMatrix.base.lanesOverride())
+    val lanes = VarkaMatrix.base.lanesOverride()
+    val vectorFlags = VarkaChildProcess.vectorFlags(lanes)
     val config = VarkaMatrix.config
     val matrixConfig = if (config.isEmpty) Nil else Seq(s"-D${VarkaMatrix.PROPERTY}=$config")
     val command = VarkaChildProcess.javaCommand(
@@ -55,11 +56,32 @@ class VarkaSanitizedWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
         s"-D${VarkaMemorySanitizer.PROPERTY}=true", "-Xlog:deoptimization=debug") ++
         vectorFlags.asScala ++ matrixConfig).asJava,
       classOf[VarkaSanitizedWarmupProbe].getName, java.util.List.of())
+    val stop = new VarkaChildProcess.StopChild
     val lines = mutable.ArrayBuffer.empty[String]
-    VarkaChildProcess.run(s"$suiteName's sanitized warm-up probe", new ProcessBuilder(command),
-      childBudgetSeconds, lines += _).requireSuccess(true)
+    // A probe whose preferred species is narrower than the configuration's never earns its
+    // verdict: stop it at its support line rather than waiting out its warm-up's deadline.
+    try {
+      VarkaChildProcess.run(s"$suiteName's sanitized warm-up probe",
+        new ProcessBuilder(command), childBudgetSeconds, line => {
+          lines += line
+          preferredLanes(line).foreach { preferred =>
+            if (lanes != 0 && preferred != lanes) {
+              throw stop
+            }
+          }
+        }).requireSuccess(true)
+    } catch {
+      case e if e eq stop => ()
+    }
     lines.toSeq
   }
+
+  /** The preferred int lanes a probe support line reports, or None for another line. */
+  private def preferredLanes(line: String): Option[Int] =
+    if (!line.startsWith(SUPPORT_PREFIX)) None
+    else line.stripPrefix(SUPPORT_PREFIX).split("\\s+")
+      .find(_.startsWith("preferredLanes="))
+      .map(_.stripPrefix("preferredLanes=").toInt)
 
   private def marked(lines: Seq[String], prefix: String): Option[String] =
     lines.find(_.startsWith(prefix)).map(_.stripPrefix(prefix))
@@ -73,9 +95,8 @@ class VarkaSanitizedWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
   private def assumeOneSpecies(lines: Seq[String]): Unit = {
     val lanes = VarkaMatrix.base.lanesOverride()
     if (lanes != 0) {
-      val preferred = marked(lines, SUPPORT_PREFIX)
-        .getOrElse(fail("the probe printed no support line"))
-        .trim.stripPrefix("preferredLanes=").toInt
+      val preferred = lines.flatMap(preferredLanes).headOption
+        .getOrElse(fail("the probe printed no preferred lanes"))
       assume(preferred == lanes,
         s"this host cannot make $lanes int lanes (preferred $preferred at " +
           s"MaxVectorSize=${4 * lanes})")

@@ -68,6 +68,14 @@ public final class VarkaChildProcess {
     }
   }
 
+  /**
+   * Thrown from a line consumer to stop a child at the line it has just read: {@link #run}
+   * destroys the child and rethrows this. A caller throws it when the child's output already
+   * answers what it was started for, so the rest of its work would be discarded.
+   */
+  public static final class StopChild extends RuntimeException {
+  }
+
   /** How a child ended: its name, PID, exit status and last {@link #TAIL_LINES} lines. */
   public record Run(String what, long pid, int exitValue, List<String> tail) {
     public Run {

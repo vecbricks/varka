@@ -36,7 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.C2Cod
  * claimed the warm-up - its release when the shape leaves the cache, and the compiler directive
  * that keeps C1 off the warmed kernel classes so the verdict can arrive at all.
  *
- * The five tests of the verdict run each warm-up in a JVM of its own, through
+ * The six tests of the verdict run each warm-up in a JVM of its own, through
  * [[VarkaKernelWarmupProbe]]: a verdict is a JIT outcome, and a kernel compiled late in the
  * shared test JVM - after a suite has run a kernel of a second vector species there - boxes every
  * operation and never earns it. The rest of the suite runs in the shared JVM, since nothing it
@@ -89,9 +89,6 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private def childBudgetSeconds: Long = VarkaChildProcess.budgetSeconds(watchdogMinutes, 1)
 
-  /** Thrown from the probe's reader to stop a probe whose host cannot make the lanes. */
-  private final class HostCannotMakeLanes extends RuntimeException
-
   /** The preferred int lanes a probe support line reports, or None for another line. */
   private def preferredLanes(line: String): Option[Int] =
     if (!line.startsWith(SUPPORT_PREFIX)) None
@@ -111,7 +108,7 @@ class VarkaKernelWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
         (if (others) Seq("others") else Nil)).asJava)
     val what = s"$suiteName's warm-up probe of a batch with $claimed" +
       (if (wide) ", wide" else "") + (if (others) ", after other kernels" else "")
-    val stop = new HostCannotMakeLanes
+    val stop = new VarkaChildProcess.StopChild
     val lines = mutable.ArrayBuffer.empty[String]
     // A probe that cannot make the lanes never earns its verdict: stop it at its support line
     // instead of waiting out a warm-up whose outcome the test cancels on.
