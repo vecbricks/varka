@@ -1052,8 +1052,8 @@ final class Slots {
           // constant, and the null of a lane, a broadcast zero and an all-clear word a local
           // would only hold across the body. Nor is a decimal word, whose every later visit
           // reads the local its pair's load parks it in (decimalTmp), so a shared slot would
-          // hold the same vector twice. A shared word of a widening product is shared whatever
-          // `cse`: the two words are one network by construction (Analysis.sharedWords).
+          // hold the same vector twice. A shared word of a composite is shared whatever
+          // `cse`: the words are one network by construction (Analysis.sharedWords).
           if ((cse || analysis.sharedWords.contains(node))
               && bodyUses.getOrDefault(node, 0) > 1 && !(node instanceof LiteralSlot)
               && !(node instanceof VarkaVectorIR.WordConst)

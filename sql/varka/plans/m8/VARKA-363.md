@@ -712,8 +712,8 @@ from clean master `8520b6c8bc3`, where the defaults pass 3185 tests in
 The rows are `d38 + d9s4` and `d38 - d9s4 < 0` (360's uncapped add, cut at two long lanes), and
 363a3's cut rows `d38 * d38b`, `d20 * l`, `d18 * d38`, `try_multiply(d38, d38b)`,
 `d19s8 * d19s8b`, `d3810 + d3810b`, `d3810 - d3810b`, `try_add(d3810, d3810b)` and their three
-predicates. Each line in `sql/varka/matrix/skips.tsv` names its budget, the measured value and
-the limit, and ends with `row 363's word pairing (as 361a did for WideMul)`.
+predicates. Each of these lines named its budget, the measured value and the limit, and ended with
+`row 363's word pairing (as 361a did for WideMul)`.
 
 With the lines in place, each configuration rerun on this host ended green, 0 failed in every
 suite: `cse=false` 3185 harness tests with 23 cancelled, `chainCapLongBits=128` 30,
@@ -721,9 +721,76 @@ suite: `cse=false` 3185 harness tests with 23 cancelled, `chainCapLongBits=128` 
 on this x86 host, and its two long lanes are `isa=w128`'s, whose 43 harness tests are the same
 set.
 
-**These lines are interim, not a permanent skip.** Row 735 of `m8/PLAN.md` owns pairing the
-words as 361a did; it must delete every line this section's configurations added, and a `fails`
-line fails the matrix once its test passes, so the deletion cannot be forgotten silently.
+**Row 735: the words paired (9 December 2026).** `VarkaDecimalLowering.sharedWords` now covers
+`PairMul` and `ScaleDown` beside `WideMul`. It groups the words of every composite the outputs
+hold by the composite's fields less the word index, and returns the union of their lowered graphs
+less the leaves the emitter never shares; `Analysis.sharedWords` and `Slots.plan` are unchanged,
+so a node of the network used more than once - by two words, by a repeated use of one, or by
+both - becomes a shared local whatever `cse`. The union, not 361a's intersection, is what makes
+the words one network: form C's words each read a growing prefix of the carry chain, and a
+`ScaleDown`'s word likewise reads only the columns up to its quotient, so their intersection is
+the low prefix alone and the rest would still re-emit. For `WideMul` the union adds only the high
+word's tail; `VarkaWideMulSuite`'s `oneNetworkWithoutCse` and `wordsShareTheirNetwork` still hold.
+
+Measured on this host with `dev/varka_emit.sh "<shape>" --columns ... --options cse=false`, each
+figure the named method's bytes (before is clean master `a4c2a4c41d5`, after is this branch):
+
+| shape | before | after |
+|---|---|---|
+| `d38 * d38b` | loopDense0 21,389 | loopDense0 2,245 |
+| `d19s8 * d19s8b` | loopDense0 272,114 | loopDense0 1,901 |
+| `d19s8 * d19s8b < d19s8` | loopDense0 290,239 | loopDense0 2,125 |
+| `d20 * l` | loopDense0 22,501 | loopDense0 1,809 |
+| `d18 * d38` | loopDense0 67,843 | loopDense0 1,917 |
+| `d3810 + d3810b` | epilogueDense0 67,189 | epilogueDense0 1,813 |
+| `d3810 + d3810b > d3810 - d3810b` | loopDense0 172,794 | loopDense0 2,871 |
+| `try_add(d3810, d3810b) >= d3810 - d3810b` | loopDense0 172,794 | loopDense0 2,871 |
+| `try_multiply(d38, d38b)` | loopMasked0 29,108 | loopMasked0 3,428 |
+
+`d38 * d38b`'s defaults body is loopDense0 2,042 bytes, so the CSE-off body now sits within the
+same band, the difference being the shared slots' `dup`/`astore`/`load` that CSE elides. The
+defaults' own bodies do not move: `lowerAllAndShared` returns an empty set when `cse` is on,
+where the walk's use count already shares every node it names.
+
+**The matrix after the pairing** (this host, `dev/varka_matrix.sh`, both modules over
+`VarkaCoverageHarnessSuite`, `VarkaCoverageDifferentialSuite`, `VarkaFamilySwitchSuite` and
+`VarkaMaskFromWordSuite`; every run 0 failed, 0 unfused):
+
+| configuration | sql ok / cancelled | catalyst ok / cancelled |
+|---|---|---|
+| `cse=false` | 3263 / 11 | 7 / 2 |
+| `chainCapLongBits=128` | 3233 / 41 | 5 / 4 |
+| `maxChainDepth=32` | 3245 / 29 | 5 / 4 |
+| `methodByteBudget=0` | 3238 / 36 | 5 / 4 |
+| `isa=w128` (platform) | 3228 / 46 | 8 / 1 |
+
+All 24 `cse=false` lines were stale once the shapes fused, and were deleted: the 23 in
+`VarkaCoverageHarnessSuite` and the 1 in `VarkaFamilySwitchSuite`. Two more lines of the
+declarations PR named `VarkaCoverageDifferentialSuite` with the same two bodies (290,239 and
+272,114); they were stale too and are deleted. So 26 lines of that PR are gone: its 187 declared
+lines are now 163. Each deleted line named a body the pairing moved under the budget, and the
+matrix run that saw the test pass is what removed it.
+
+**What remains, and why it is not the pairing's.** The 163 lines that stay are the ones no byte
+budget moved: `methodByteBudget=0` 25, `chainCapLongBits=128` 32, `maxChainDepth=32` 18,
+`isa=w128` 44 and `isa=arm` 44. They declare declines the configuration makes by design, not the
+duplicated network:
+
+- Under `methodByteBudget=0` the kernel's one method is refused past `MAX_FUSED_NODES=64`
+  distinct ops; the cut product's lowered network is 151 nodes and its predicate 173, which is
+  the one network's own size - pairing gives a node a local, and removes none.
+- Under `chainCapLongBits=128`, `maxChainDepth=32` and at two long lanes the depth cap is 16 or
+  32 against chains of 25 to 41 levels. Those depths are the network's: form C's top word is 22
+  deep by itself (`VarkaPairMulSuite.columnSumHeight`) and the cut product's `ScaleDown` words
+  are past 16 at the 128-bit callers (`VarkaScaleDownSuite.height`). A shared local shortens no
+  root-to-leaf path, so the pairing cannot move them.
+- `isa=arm` has no x86 runner; its lines are `isa=w128`'s two long lanes (the same 44 tests),
+  whose run above is green with every line cancelled rather than stale.
+
+The remaining lines' reasons now say the words are paired and that the configuration's cap
+declines the shape by design, naming the row-735 measurement; none still claims the unpaired
+words. If the owner wants these configurations to fuse these shapes, the change is the caps or
+the networks' height and op count, not the word pairing.
 
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
