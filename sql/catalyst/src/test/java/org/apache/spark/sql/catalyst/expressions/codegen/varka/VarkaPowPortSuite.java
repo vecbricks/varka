@@ -16,7 +16,6 @@
  */
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -317,7 +316,6 @@ public final class VarkaPowPortSuite {
   @DisplayName("the pow port's kernel answers StrictMath's and vfdlibm's bits on every sampled "
       + "pair")
   void sampledDifferential() {
-    assumeTrue(!VarkaRow716Host.skip(portBase()), VarkaRow716Host.MESSAGE);
     var firstFew = new ArrayList<String>();
     long n = sampledMismatches(build(), SAMPLES, firstFew);
     assertEquals(0L, n, "pow: " + n + " mismatches, " + firstFew);

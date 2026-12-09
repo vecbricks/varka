@@ -326,3 +326,25 @@ CPU"). The verdict is the fingerprint: a green counts only if that line names `A
 716a drew the 9V74 on 10 of 24 jobs and 9 of 24, so expect a rerun or two. If the bin is red, the
 class bytes, the JFR compile batches and the lane fingerprint above are the upstream report's
 reproducer, and `-XX:UseAVX=2` is the fallback.
+
+*9 December 2026: the skip is removed on `varka-716skip-work`, pending the 9V74 run.* This
+corrects the two paragraphs above that left the skip in place, "What must happen next" included.
+The three `assumeTrue` lines and
+`VarkaRow716Host`'s `skip` and `MESSAGE` are removed; the class keeps `cpuModel`, which the
+differential's evidence block prints. `VarkaMathExactSuite`'s "no port is exact on this JVM"
+assumption stays, so no other guard is touched. On the laptop (AMD Ryzen AI 9 HX PRO 370, eight
+double lanes) `build/sbt 'catalyst/testOnly *VarkaMathPortSuite *VarkaMathExactSuite
+*VarkaPowPortSuite'` passes: `VarkaMathPortSuite` 13 tests in 45.6 s, `VarkaMathExactSuite` 16 in
+252.8 s and `VarkaPowPortSuite` 7 in 11.8 s, 36 in all, 0 failed and 0 canceled in 325 s, and each
+differential is logged as started. The verification is still owed: push `varka-716skip-work` with
+`dev/varka_ops/push-no-ci.sh /home/max/proj/varka-716skip varka-716skip-work` and dispatch
+`gh workflow run varka-option-matrix.yml -R MaxGekk/spark --ref varka-716skip-work -f scope=full -f
+configs=useAVX=3` (b206's configuration), and again with `configs=truncDate=RECOMPOSE` (b178's). A
+green counts only if the bin that runs `VarkaMathExactSuite` has a `CPU:` line naming
+`AMD EPYC 9V74` and its `portSampledDifferential` ran rather than skipped: the report job's "Bins
+by CPU" list counts the CPUs, the bin's `*-platform/platform.txt` names its own CPU, and the bin's
+`run.log` names the test without a `CANCELED` marker. 716a drew the 9V74 on 10 of 24 and 9 of 24
+jobs, so expect a rerun or two. A red is the known fingerprint: every wrong lane in one draw's
+batch, lane mod 8 in 4 to 7, lane at least 8212 of 16384, every re-run on the same inputs right,
+and the level-4 non-OSR `loopDense0` compile two to three batches before; the class bytes, that
+JFR record and the lanes are the upstream report's reproducer, and `-XX:UseAVX=2` is the fallback.
