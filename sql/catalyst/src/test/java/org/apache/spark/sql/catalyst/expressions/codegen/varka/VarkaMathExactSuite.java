@@ -798,7 +798,6 @@ public final class VarkaMathExactSuite {
       + "input")
   void portSampledDifferential() {
     assumeTrue(!ports().isEmpty(), "no port is exact on this JVM");
-    assumeTrue(!VarkaRow716Host.skip(portOptions()), VarkaRow716Host.MESSAGE);
     var failures = new ArrayList<String>();
     for (Fn f : ports()) {
       var firstFew = new ArrayList<String>();
