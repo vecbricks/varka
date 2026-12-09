@@ -1648,11 +1648,18 @@ public record VarkaEmitOptions(
   }
 
   /**
-   * The bits of the long vector a lane count pinned by {@link #lanesOverride} bakes
-   * ({@link Lane#emitLanes}), or 0 where none is pinned or the pinned one is not baked: the
-   * width a session carries in place of its host's when a suite's options pin one.
+   * The bits of the long vector a session carries in place of its host's
+   * ({@code VarkaSessionEmit.longBits}): an explicit {@link #chainCapLongBits} where this option
+   * sets one - any nonzero value, since 0, the option's default, is its auto value, "the width
+   * this compile emits at" - otherwise the width a lane count pinned by {@link #lanesOverride}
+   * bakes ({@link Lane#emitLanes}), or 0 where neither names one. An explicit setting wins over
+   * the width a session carries: {@code VarkaSessionEmit.apply} lays its width over the base
+   * options only where the base leaves this option at 0.
    */
   public int pinnedLongBits() {
+    if (chainCapLongBits != 0) {
+      return chainCapLongBits;
+    }
     return lanesOverride == 0 ? 0 : Lane.emitLanes(this, Lane.LONG) * Long.SIZE;
   }
 

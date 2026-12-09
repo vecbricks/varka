@@ -417,6 +417,8 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     val chain = (0 until 24).foldLeft[Expression](x)((e, _) => Add(e, y, EvalMode.LEGACY))
     val project = Seq[NamedExpression](Alias(chain, "deep")(),
       Alias(Add(x, y, EvalMode.LEGACY), "near")())
+    // The near entry keeps the projection eligible where the deep chain declines: a projection
+    // of residuals alone is not compiled at all, and compilePartial would be empty.
     def fuses(options: VarkaEmitOptions): Boolean = VarkaExpressionCompiler.compilePartial(
       project, Seq(x, y), options).get.specs.get(0).isInstanceOf[VarkaOutputSpec.FusedOutput]
     val base = VarkaMatrix.base.withMaxChainDepth(0).withValidityByWidth(true)
@@ -474,6 +476,78 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
     out.close()
     val in = new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray))
     assert(in.readObject() === driver(256))
+  }
+
+  test("an explicit base chainCapLongBits wins over the session's carried width (VARKA-734)") {
+    // VARKA-734. A session carries the driver's long width into the plan (VARKA-697), but it may
+    // fill only the option's auto (0) case: an explicit chainCapLongBits is a user's or a suite's
+    // choice of cap and must not be overwritten by the carried width. Catches: the carried width
+    // laid over an explicit cap, which made the matrix arm chainCapLongBits=128 inert in every
+    // suite that builds its plan through the session.
+    val x = AttributeReference("x", LongType)()
+    val y = AttributeReference("y", LongType)()
+    val chain = (0 until 24).foldLeft[Expression](x)((e, _) => Add(e, y, EvalMode.LEGACY))
+    val project = Seq[NamedExpression](Alias(chain, "deep")(),
+      Alias(Add(x, y, EvalMode.LEGACY), "near")())
+    // The near entry keeps the projection eligible where the deep chain declines: a projection
+    // of residuals alone is not compiled at all, and compilePartial would be empty.
+    def fuses(options: VarkaEmitOptions): Boolean = VarkaExpressionCompiler.compilePartial(
+      project, Seq(x, y), options).get.specs.get(0).isInstanceOf[VarkaOutputSpec.FusedOutput]
+    val base = VarkaMatrix.base.withMaxChainDepth(0).withValidityByWidth(true)
+      .withLanesOverride(0).withChainCapLongBits(0)
+    val conf = new SQLConf
+    conf.setConfString(SQLConf.VARKA_DECLINE_TWO_LANE_CONDITIONS.key, "false")
+    conf.setConf(SQLConf.VARKA_EMIT_USE_AVX, VarkaEmitOptions.USE_AVX_UNKNOWN)
+    val hook = VarkaColumnarToRowExec.currentEmitOptions
+    VarkaSessionEmit.setHostForTesting(
+      new VarkaHostIsa.Reading("amd64", "avx, avx2, fma", null, 256))
+    try {
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(base.withChainCapLongBits(128))
+      val plan = VarkaColumnarToRowExec.emitOptions(VarkaSessionEmit.of(conf))
+      assert(plan.chainCapLongBits === 128,
+        "the session's 256-bit carried width overwrote the explicit 128-bit cap")
+      assert(!fuses(plan), "a 24-level BIGINT chain fused under the explicit 128-bit cap")
+    } finally {
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(hook)
+      VarkaSessionEmit.setHostForTesting(null)
+    }
+  }
+
+  test("the auto chainCapLongBits still follows the session's carried width (VARKA-734)") {
+    // The fix for VARKA-734 leaves the default path alone: where the base options leave
+    // chainCapLongBits at 0 (auto), the session's carried width still decides the long-lane cap,
+    // so a 256-bit driver admits a 24-level BIGINT chain and a 128-bit one declines it.
+    val x = AttributeReference("x", LongType)()
+    val y = AttributeReference("y", LongType)()
+    val chain = (0 until 24).foldLeft[Expression](x)((e, _) => Add(e, y, EvalMode.LEGACY))
+    val project = Seq[NamedExpression](Alias(chain, "deep")(),
+      Alias(Add(x, y, EvalMode.LEGACY), "near")())
+    // The near entry keeps the projection eligible where the deep chain declines: a projection
+    // of residuals alone is not compiled at all, and compilePartial would be empty.
+    def fuses(options: VarkaEmitOptions): Boolean = VarkaExpressionCompiler.compilePartial(
+      project, Seq(x, y), options).get.specs.get(0).isInstanceOf[VarkaOutputSpec.FusedOutput]
+    val base = VarkaMatrix.base.withMaxChainDepth(0).withValidityByWidth(true)
+      .withLanesOverride(0).withChainCapLongBits(0)
+    val conf = new SQLConf
+    conf.setConfString(SQLConf.VARKA_DECLINE_TWO_LANE_CONDITIONS.key, "false")
+    conf.setConf(SQLConf.VARKA_EMIT_USE_AVX, VarkaEmitOptions.USE_AVX_UNKNOWN)
+    val hook = VarkaColumnarToRowExec.currentEmitOptions
+    try {
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(base)
+      VarkaSessionEmit.setHostForTesting(
+        new VarkaHostIsa.Reading("amd64", "avx, avx2, fma", null, 256))
+      val wide = VarkaColumnarToRowExec.emitOptions(VarkaSessionEmit.of(conf))
+      assert(wide.chainCapLongBits === 256)
+      assert(fuses(wide))
+      VarkaSessionEmit.setHostForTesting(
+        new VarkaHostIsa.Reading("amd64", "avx, avx2, fma", null, 128))
+      val narrow = VarkaColumnarToRowExec.emitOptions(VarkaSessionEmit.of(conf))
+      assert(narrow.chainCapLongBits === 128)
+      assert(!fuses(narrow))
+    } finally {
+      VarkaColumnarToRowExec.setEmitOptionsForTesting(hook)
+      VarkaSessionEmit.setHostForTesting(null)
+    }
   }
 
   test("a host's level takes the magic form only at a long species of 256 bits or more") {

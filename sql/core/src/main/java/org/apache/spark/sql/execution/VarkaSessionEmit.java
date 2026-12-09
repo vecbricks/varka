@@ -82,13 +82,16 @@ import org.apache.spark.sql.internal.SQLConf;
  * @param longBits the width in bits of the driver's long vector, which the default chain-depth
  *        cap of a {@code BIGINT} tree is resolved for ({@code VarkaEmitOptions.chainCapLongBits},
  *        VARKA-697), or 0 to leave the base options', whose default is the width of the JVM
- *        that compiles. {@link #of} resolves it on the driver: the lane count the base options
- *        pin where a suite pins one, the host's preferred long species otherwise. The cap reads
- *        the vector width, and an executor's may differ from the driver's (another CPU, or
- *        {@code -XX:MaxVectorSize} in its options alone), so the driver's travels with the plan
- *        and the compile in a task admits the trees the plan admitted. An executor of a narrower
- *        vector then emits such a tree at its own lane count: the answers are the same, and a
- *        deep chain is slower there than on the row path ({@code VARKA-620.md} 9).
+ *        that compiles. An explicit {@code chainCapLongBits} in the base options wins over this
+ *        width: {@link #apply} lays the carried width over the base only where that option is 0
+ *        (auto). {@link #of} resolves it on the driver: the base options' explicit
+ *        chainCapLongBits or pinned lane count where one is set, the host's preferred long
+ *        species otherwise. The cap reads the vector width, and an executor's may differ from
+ *        the driver's (another CPU, or {@code -XX:MaxVectorSize} in its options alone), so the
+ *        driver's travels with the plan and the compile in a task admits the trees the plan
+ *        admitted. An executor of a narrower vector then emits such a tree at its own lane
+ *        count: the answers are the same, and a deep chain is slower there than on the row path
+ *        ({@code VARKA-620.md} 9).
  */
 public record VarkaSessionEmit(
     int useAVX, @Nullable Boolean exactRefusalStatus, Set<VarkaFamily> familiesOff,
@@ -290,7 +293,11 @@ public record VarkaSessionEmit(
     return UNREADABLE_LOGGED.getAndSet(logged);
   }
 
-  /** {@code base} with the session's settings laid over it, or {@code base} when none is set. */
+  /**
+   * {@code base} with the session's settings laid over it, or {@code base} when none is set. An
+   * explicit {@code chainCapLongBits} in {@code base} wins over the session's {@link #longBits}:
+   * the carried width fills only that option's auto (0) case.
+   */
   public VarkaEmitOptions apply(VarkaEmitOptions base) {
     if (useAVX == VarkaEmitOptions.USE_AVX_UNKNOWN && exactRefusalStatus == null
         && mathUlpContract == null && longBits == 0) {
@@ -306,7 +313,7 @@ public record VarkaSessionEmit(
     if (mathUlpContract != null) {
       options.mathUlpContract(mathUlpContract);
     }
-    if (longBits != 0) {
+    if (longBits != 0 && base.chainCapLongBits() == 0) {
       options.chainCapLongBits(longBits);
     }
     return options.build();
