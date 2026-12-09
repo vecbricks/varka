@@ -193,4 +193,76 @@ fuzzer) print the label in the failure message and the reproducer.
 
 ## 9. Outcome
 
-Not built yet.
+Built 9 December 2026 on branch `varka-545-work`, from `origin/master` `3c4123e3f87`, and not
+pushed. The admission check of section 2 held at that base: `git log origin/master
+--grep='\[VARKA-545\]'` finds no commit, and none of the fuzzer's sources names the interpreted
+path or a label.
+
+- **3.1.** `labelOf` in `VarkaSparkDifferential` runs rerun A - `recheck` with
+  `spark.sql.codegen.wholeStage=false` and `spark.sql.codegen.factoryMode=NO_CODEGEN` on `spark`
+  alone, through the now shared `VarkaSharedSessions.withSessionConf` - and rerun B, Spark's two
+  engines over every query the check sent to `spark`. `checkOnce` records its main query, the
+  pivot's query and the partition queries with the view each ran over; `warmedDisagreement`
+  records both `cacheAndAsk` views and the pivot alone. Both reruns run `withoutCounting`. The
+  labels are `varka`, `spark-codegen`, `varka, spark paths differ too` and `unrepeated`, and a
+  kind a check of `spark` alone raised reads rerun B alone. On a passing run the recorder is one
+  `Option` check: the reruns start only for a case already failing.
+- **3.2.** `failureText` prefixes the failure line with `[<label>]` and writes `-- label: <label>`
+  after `-- kind:` in the reproducer for the shrunk case; the warmed arm does the same for its
+  unshrunk case. `Reproducer` gains `label: Option[String]`, rendered when present and parsed, so
+  every saved file parses as it is. `VarkaSparkReproducerSuite.verdict` recomputes a `known`
+  file's label and fails when it moved; a file without a label is not checked.
+- `VarkaCodegenGiveUpSuite`'s private `withSessionConf` moved to `VarkaSharedSessions` beside
+  `withBothConf`, which it generalizes, and the suite inherits it. No pinned fixture moves; no
+  saved reproducer changes, and none is `known`, so the replay suite's label check has no stored
+  label to read yet.
+
+### What the tests showed
+
+`build/sbt 'sql/testOnly *VarkaSparkFuzzSuite *VarkaSparkReproducerSuite'` passes, 39 tests:
+
+- "a planted Varka-only fault is labelled Varka's": the failure line starts `[varka]`, the
+  reproducer holds `-- label: varka`, and neither codegen conf leaks off `spark`.
+- "a case of row 386's shape is labelled Spark's codegen against its interpreter": the 386
+  reproducer with `spark.sql.legacy.filterShortCircuitOnNullConjunct=true` on `spark` alone is
+  labelled `spark-codegen`. Prediction 6.1.1 holds: the interpreted filter raises past the NULL
+  conjunct as Varka does, so only Spark's codegen moves.
+- "a reproducer with a label parses back to what was rendered": and a rendered file without the
+  line parses with `label = None`.
+- "a known reproducer whose label moved fails": a constructed `known` case stored as
+  `spark-codegen` is reported as moved to `unrepeated`.
+
+P3 scored: in the whole suite, where `plantedFirst` is shared with the existing planted tests,
+the four new tests took 6.7 s, 1.5 s, 2 ms and 2.6 s, about 11 s together, against the registered
+30 s. Read alone, the planted test re-pays `plantedFirst`'s scan of about 42 s; the shrink and
+its label reruns are about 33 s of that.
+
+Section 3.3 holds: a `spark-codegen` disagreement still fails the run (question 1, not mine), and
+the fixed differential suites and the IR fuzzer are not labelled (question 2).
+
+### The review, and what it changed
+
+`/code-review high` on the worktree found six issues; all were verified and fixed. Rerun A read a
+kind the rerun attributed to the row engine alone as a Varka difference, which would have
+mislabelled a Spark-codegen case `varka, spark paths differ too`: the rerun's own kind now decides
+A, as the original kind decides the two-argument form. Rerun B compared the two-partition view of a
+check that had raised, whose two partitions can raise different conditions whichever task fails
+first (VARKA-381): where the check recorded a one-partition run of the same query, B now compares
+that one. Rerun B cached and ran a floating query with the cache's batch pruning on, where the check
+ran with it off: it now takes the same `withFloatingPruningOff` wrapper. The planted test's
+reproducer named the run's seed for a case drawn from `plantedSeed`, which the nightly's own seed
+would misname and could overwrite: `failureText` now names the stream and tags the file `planted`.
+The hoisted `withSessionConf` restored a registered key's default where the key had been unset; it
+now reads presence as `withBothConf` does. The plan file ended with a blank line, removed.
+
+### The option matrix, and the test's pin
+
+The option matrix's `checkIntOverflow=false` run of the 386 label test first reported `varka, spark
+paths differ too` rather than `spark-codegen`. The option is a Varka emit option, not a SQL conf:
+with it off Varka wraps the reproducer's year-month subtraction where the interpreted filter raises
+by design, a third answer the test's premise excludes. The test now pins `checkIntOverflow=true`
+through `withEmitOptions` for its duration, as the main fuzz loop pins it per composition, so it
+tests the label's mechanism and not the configuration; the assertion is unchanged. On the pin,
+`dev/varka_matrix.sh --config checkIntOverflow=false --suites
+VarkaSparkFuzzSuite,VarkaSparkReproducerSuite --module sql` passed both the defaults and the
+configuration, 39 tests each.

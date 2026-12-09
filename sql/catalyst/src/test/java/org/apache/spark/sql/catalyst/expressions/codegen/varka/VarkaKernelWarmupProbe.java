@@ -23,6 +23,8 @@ import java.lang.foreign.ValueLayout;
 import java.util.Arrays;
 import java.util.List;
 
+import jdk.incubator.vector.IntVector;
+
 import org.apache.spark.util.Utils;
 
 /**
@@ -43,7 +45,8 @@ import org.apache.spark.util.Utils;
  * argument names, waits for the warm-up to finish, then measures sixteen calls of 1024 rows on a
  * batch with no nulls and on one with some, and prints:
  * <ul>
- *   <li>{@code VARKA_WARMUP_SUPPORT=sampler=<bool> canWarm=<bool>};</li>
+ *   <li>{@code VARKA_WARMUP_SUPPORT=sampler=<bool> canWarm=<bool> preferredLanes=<n>}, the int
+ *       lanes of the Vector API's preferred species in this JVM;</li>
  *   <li>where the sampler works, {@code VARKA_WARMUP_OUTCOME=queued=<bool> idle=<bool>
  *       matches=<bool> state=<state> entryState=<state> ready=<bool> first=<bytes> last=<bytes>
  *       outcome=<the outcome record>}, {@code matches} saying the outcome is this shape's;</li>
@@ -381,7 +384,8 @@ public final class VarkaKernelWarmupProbe {
     startBusyThreads(Integer.getInteger("varka.probe.busyThreads", 0));
     boolean sampler = VarkaAllocationSampler.supported();
     boolean canWarm = VarkaKernelWarmup.canWarm();
-    System.out.println(SUPPORT_PREFIX + "sampler=" + sampler + " canWarm=" + canWarm);
+    System.out.println(SUPPORT_PREFIX + "sampler=" + sampler + " canWarm=" + canWarm
+        + " preferredLanes=" + IntVector.SPECIES_PREFERRED.length());
     if (sampler) {
       Warmed warmed;
       if (wide) {

@@ -52,8 +52,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Com
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondIf;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.InRanges;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.YearMonthIntervalType;
@@ -154,6 +158,56 @@ public final class VarkaVectorIRSharingSuite {
       assertEquals(1, specs.size());
       assertEquals(chain[3], specs.get(0).fused(), () -> chain[1] + " " + chain[2] + " deep");
     }
+  }
+
+  @Test
+  @DisplayName("a deep shared IR prints once per node within a bound where the record default is "
+      + "exponential (VARKA-738)")
+  void deepSharedIrPrintsBounded() {
+    // Each level reaches the level below by two paths. The default record toString inlines every
+    // child, so it builds 2^depth copies: about 91,556 characters at depth 10 and 23,453,636 at
+    // 18, and about 10^14 at 40. The bounded print visits each object once and stops at the depth
+    // cap. The exact lengths move a little between JVMs: a node's hash renders, and an enum's
+    // hashCode is its identity.
+    VarkaVectorIR node = new ColumnRef(0, LaneType.INT);
+    int at20 = 0;
+    int at40 = 0;
+    for (int depth = 1; depth <= 100; depth++) {
+      node = new IntArith(IntOp.ADD, Overflow.WRAP, node, node);
+      if (depth == 20) {
+        at20 = node.toString().length();
+      } else if (depth == 40) {
+        at40 = node.toString().length();
+      }
+    }
+    String text = node.toString();
+    assertTrue(text.length() <= VarkaVectorIR.PRINT_LENGTH_LIMIT + 3,
+        () -> "a 100-deep shared chain printed " + text.length() + " characters");
+    assertTrue(text.startsWith("IntArith[op=ADD, mode=WRAP, left=IntArith["),
+        () -> "the first occurrence prints in full: " + text.substring(0, 80));
+    assertTrue(text.contains("<shared IntArith>"), "a repeated node is marked shared");
+    assertTrue(text.contains("..."), "the depth cap elides what it does not print");
+    // Twenty more levels cost a fixed amount, not the record default's doubling every level.
+    int added = at40 - at20;
+    assertTrue(added < 4096, "twenty more levels added " + added + " characters");
+  }
+
+  @Test
+  @DisplayName("a wide node's print stops at the length cap and elides the rest")
+  void wideNodeTruncatesAtTheLengthCap() {
+    // A folded IN list becomes one InRanges node whose bounds are part of it; a few thousand
+    // bounds are more text than the cap, so the list is where the length cap has to bite.
+    var bounds = new ArrayList<Integer>();
+    for (int i = 0; i < 6000; i++) {
+      bounds.add(i * 3);
+      bounds.add(i * 3);
+    }
+    VarkaVectorIR node = new InRanges(new ColumnRef(0, LaneType.INT), bounds);
+    String text = node.toString();
+    assertEquals(VarkaVectorIR.PRINT_LENGTH_LIMIT + 3, text.length());
+    assertTrue(text.endsWith("..."), "the truncated text ends in the elision marker");
+    assertTrue(text.startsWith("InRanges[child=ColumnRef[ordinal=0, lane=INT], bounds=["),
+        () -> "the first occurrence prints in full: " + text.substring(0, 80));
   }
 
   /**

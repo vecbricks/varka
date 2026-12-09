@@ -18,13 +18,10 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka
 
 import java.lang.foreign.Arena
-import java.lang.management.ManagementFactory
 
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
 import scala.util.Using
-
-import jdk.incubator.vector.IntVector
 
 import org.apache.spark.SparkFunSuite
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSanitizedWarmupProbe._
@@ -50,29 +47,65 @@ class VarkaSanitizedWarmupSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   /** The probe's output lines. */
   private def runProbe(): Seq[String] = {
-    val vectorFlags = ManagementFactory.getRuntimeMXBean.getInputArguments.asScala.toSeq
-      .filter(a => Seq("-XX:MaxVectorSize=", "-XX:UseAVX=", "-XX:UseSVE=").exists(a.startsWith))
+    val lanes = VarkaMatrix.base.lanesOverride()
+    val vectorFlags = VarkaChildProcess.vectorFlags(lanes)
     val config = VarkaMatrix.config
     val matrixConfig = if (config.isEmpty) Nil else Seq(s"-D${VarkaMatrix.PROPERTY}=$config")
     val command = VarkaChildProcess.javaCommand(
       (Seq("-Xmx1g", "-Dvarka.warmup.deadlineSeconds=120",
         s"-D${VarkaMemorySanitizer.PROPERTY}=true", "-Xlog:deoptimization=debug") ++
-        vectorFlags ++ matrixConfig).asJava,
+        vectorFlags.asScala ++ matrixConfig).asJava,
       classOf[VarkaSanitizedWarmupProbe].getName, java.util.List.of())
+    val stop = new VarkaChildProcess.StopChild
     val lines = mutable.ArrayBuffer.empty[String]
-    VarkaChildProcess.run(s"$suiteName's sanitized warm-up probe", new ProcessBuilder(command),
-      childBudgetSeconds, lines += _).requireSuccess(true)
+    // A probe whose preferred species is narrower than the configuration's never earns its
+    // verdict: stop it at its support line rather than waiting out its warm-up's deadline.
+    try {
+      VarkaChildProcess.run(s"$suiteName's sanitized warm-up probe",
+        new ProcessBuilder(command), childBudgetSeconds, line => {
+          lines += line
+          preferredLanes(line).foreach { preferred =>
+            if (lanes != 0 && preferred != lanes) {
+              throw stop
+            }
+          }
+        }).requireSuccess(true)
+    } catch {
+      case e if e eq stop => ()
+    }
     lines.toSeq
   }
+
+  /** The preferred int lanes a probe support line reports, or None for another line. */
+  private def preferredLanes(line: String): Option[Int] =
+    if (!line.startsWith(SUPPORT_PREFIX)) None
+    else line.stripPrefix(SUPPORT_PREFIX).split("\\s+")
+      .find(_.startsWith("preferredLanes="))
+      .map(_.stripPrefix("preferredLanes=").toInt)
 
   private def marked(lines: Seq[String], prefix: String): Option[String] =
     lines.find(_.startsWith(prefix)).map(_.stripPrefix(prefix))
 
-  test("a kernel warmed in a sanitized run keeps its code through its first sanitized calls") {
+  /**
+   * Cancels the forked test when the probe could not make the configuration's int lane count:
+   * [[VarkaChildProcess.vectorFlags]] asks for `4 * lanes` bytes, and a narrower host falls back
+   * to its widest, so the kernel is a second species beside the probe's preferred one and cannot
+   * earn a verdict.
+   */
+  private def assumeOneSpecies(lines: Seq[String]): Unit = {
     val lanes = VarkaMatrix.base.lanesOverride()
-    assume(lanes == 0 || lanes == IntVector.SPECIES_PREFERRED.length(),
-      s"a kernel at $lanes int lanes is a second species beside this JVM's preferred one")
+    if (lanes != 0) {
+      val preferred = lines.flatMap(preferredLanes).headOption
+        .getOrElse(fail("the probe printed no preferred lanes"))
+      assume(preferred == lanes,
+        s"this host cannot make $lanes int lanes (preferred $preferred at " +
+          s"MaxVectorSize=${4 * lanes})")
+    }
+  }
+
+  test("a kernel warmed in a sanitized run keeps its code through its first sanitized calls") {
     val lines = runProbe()
+    assumeOneSpecies(lines)
     // The warm-up's own mappings are checked now; an over-mapping would end its warm-up with a
     // logged failure and no verdict, which the assumption below would turn into a cancel.
     val failed = lines.filter(l => l.contains("VarkaMemoryViolation") ||

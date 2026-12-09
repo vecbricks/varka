@@ -1070,6 +1070,16 @@ jobs:
       if: github.repository != 'apache/spark'
       continue-on-error: true
       run: |
+        # A run of master - a schedule, a dispatch, or the push after each merge - has no
+        # change to measure: its base is its own head, and the weekly matrix names the jobs
+        # to run rather than narrowing them. Skip it with a line, so a base that
+        # checkout-and-sync could not compute cannot fail the run. A pull request, and the
+        # push to a branch that its fork builds, keep the check: both name a real change.
+        if [ "${GITHUB_REF_NAME:-}" = "master" ] \
+            && [ "${GITHUB_EVENT_NAME:-}" != "pull_request" ]; then
+          echo "a run of master has no change to measure; the size cap is for pull requests"
+          exit 0
+        fi
         if [ -z "${VARKA_DIFF_BASE:-}" ]; then
           echo "::error::no merge base with Varka's master; the size cap cannot be checked"
           exit 1

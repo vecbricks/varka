@@ -299,3 +299,52 @@ eight lanes), and the child completed 15 of 16 tests before the 9-minute budget 
 directly on the same runner class (run 48250003975, `Varka suites: catalyst 4 of 4`), so the cap,
 not an answer, is the red. It is a whole-suite time budget, recorded as row 737; this row's cause
 and evidence stand.
+
+*9 December 2026: the 9V74 run could not be made here; the skip stays.* The row's next step is a
+matrix bin on the AMD EPYC 9V74 with the skip removed, and this worktree could not take it. The
+option-matrix workflow has no input that requires a CPU: its inputs are `stages`, `scope`,
+`configs`, `pr`, `sha`, `slots` and `plant-straggler`, and its bins run on `ubuntu-latest`
+(`RUNNER`, `dev/varka_matrix_bins.py`), a pool that mixes the 9V74 with the 9V45, the 7763 and
+Xeon models. The `expected-cpu` pin in `benchmark.yml`, `varka-surface-benchmark.yml` and
+`varka-demo.yml` belongs to those workflows; none of them runs a test suite, and the differential
+is a test, not a benchmark. The fallback, `gh workflow run varka-option-matrix.yml -R
+MaxGekk/spark --ref <branch>`, tests the pushed head of a fork branch: `varka-716v-work` is not a
+ref on `MaxGekk/spark` (`git ls-remote --heads fork 'refs/heads/*716v*'` printed nothing), a push
+is outside this task's rules, and the dispatch was refused with `HTTP 422: No ref found for:
+varka-716v-work`. No bin ran, so no 9V74 was drawn. Master already carries the shape to verify:
+`VarkaMathPort.reduce` builds one `ConvertLane(kArg, LaneType.LONG)` (`VarkaMathPort.java:380`,
+#1981 `0632083b808`), so no int species is built. The three port differentials still skip through
+`VarkaRow716Host.skip` (`VarkaMathPortSuite.sampledDifferential` 727, `VarkaMathExactSuite`
+`portSampledDifferential` 769, `VarkaPowPortSuite.sampledDifferential` 320); removing the skip
+without a 9V74 run would publish an unverified removal. **What remains owed:** push the branch
+with those three `assumeTrue` lines and the helper's `skip` and `MESSAGE` removed, dispatch the
+matrix with `scope=full` and `configs=useAVX=3` (b206's) or `configs=truncDate=RECOMPOSE`
+(b178's), find the bin whose units run `VarkaMathExactSuite`, and read its `CPU:` line in the
+job's step summary or `*-platform/platform.txt` (the report job lists every bin under "Bins by
+CPU"). The verdict is the fingerprint: a green counts only if that line names `AMD EPYC 9V74` and
+`portSampledDifferential` actually ran rather than skipped; a green on another CPU says nothing.
+716a drew the 9V74 on 10 of 24 jobs and 9 of 24, so expect a rerun or two. If the bin is red, the
+class bytes, the JFR compile batches and the lane fingerprint above are the upstream report's
+reproducer, and `-XX:UseAVX=2` is the fallback.
+
+*9 December 2026: the skip is removed on `varka-716skip-work`, pending the 9V74 run.* This
+corrects the two paragraphs above that left the skip in place, "What must happen next" included.
+The three `assumeTrue` lines and
+`VarkaRow716Host`'s `skip` and `MESSAGE` are removed; the class keeps `cpuModel`, which the
+differential's evidence block prints. `VarkaMathExactSuite`'s "no port is exact on this JVM"
+assumption stays, so no other guard is touched. On the laptop (AMD Ryzen AI 9 HX PRO 370, eight
+double lanes) `build/sbt 'catalyst/testOnly *VarkaMathPortSuite *VarkaMathExactSuite
+*VarkaPowPortSuite'` passes: `VarkaMathPortSuite` 13 tests in 45.6 s, `VarkaMathExactSuite` 16 in
+252.8 s and `VarkaPowPortSuite` 7 in 11.8 s, 36 in all, 0 failed and 0 canceled in 325 s, and each
+differential is logged as started. The verification is still owed: push `varka-716skip-work` with
+`dev/varka_ops/push-no-ci.sh /home/max/proj/varka-716skip varka-716skip-work` and dispatch
+`gh workflow run varka-option-matrix.yml -R MaxGekk/spark --ref varka-716skip-work -f scope=full -f
+configs=useAVX=3` (b206's configuration), and again with `configs=truncDate=RECOMPOSE` (b178's). A
+green counts only if the bin that runs `VarkaMathExactSuite` has a `CPU:` line naming
+`AMD EPYC 9V74` and its `portSampledDifferential` ran rather than skipped: the report job's "Bins
+by CPU" list counts the CPUs, the bin's `*-platform/platform.txt` names its own CPU, and the bin's
+`run.log` names the test without a `CANCELED` marker. 716a drew the 9V74 on 10 of 24 and 9 of 24
+jobs, so expect a rerun or two. A red is the known fingerprint: every wrong lane in one draw's
+batch, lane mod 8 in 4 to 7, lane at least 8212 of 16384, every re-run on the same inputs right,
+and the level-4 non-OSR `loopDense0` compile two to three batches before; the class bytes, that
+JFR record and the lanes are the upstream report's reproducer, and `-XX:UseAVX=2` is the fallback.
