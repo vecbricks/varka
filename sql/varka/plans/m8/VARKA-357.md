@@ -1820,13 +1820,14 @@ otherwise than its sheet.
   `cosh`, over 1.3, while the ordinary and one-in-64 conditions hold in both runs. The probe's
   own best times keep both off too, though on `ordinary` they read a tie for `sinh` and a call
   win for `cosh` where the sweep reads a port win; the sweep decides, and both reach the same
-  verdict. Prediction 1, which named the probe's best times, is right on the ordinary port's
-  lead by the sweep's medians (2.48 and 1.85) and wrong that the rule turns both on, since the
-  probe's own best times read a tie or a call win; prediction 2 is right (at 128 bits the port
-  allocates 55967744 B for `sinh` and 71172096 B for `cosh` a pass against the call's 640 B and
-  0, and is 21.6 to 121.5 times slower); prediction 4 was each earlier part's to score. 715b's
-  prediction 5, which `VARKA-715.md` 3.3 assigns to this part, holds: both functions give the
-  same verdict from the sweep's medians as from the probe's best times. Otherwise than its
-  sheet: the branch name (`varka-357b6-runs`) and the two 256-bit runs dispatched together
-  rather than one after the other. No default moved, so no generated file changes; `tanh`'s
-  default is 357b7's.
+  verdict. Prediction 1 names the probe's best times; on that reading it is wrong, since the
+  ordinary port leads by only 1.088 for `sinh` and is behind at 0.690 for `cosh`. On the
+  amended rule's sweep medians its ordinary claim holds (the port ahead by 2.48 and 1.85), but
+  its conclusion that the rule turns both on is still wrong: the every-row-special condition
+  fails. Prediction 2 is right (at 128 bits the port allocates 55967744 B for `sinh` and
+  71172096 B for `cosh` a pass against the call's 640 B and 0, and is 21.6 to 121.5 times
+  slower); prediction 4 was each earlier part's to score. 715b's prediction 5, which
+  `VARKA-715.md` 3.3 assigns to this part, holds: both functions give the same verdict from the
+  sweep's medians as from the probe's best times. Otherwise than its sheet: the branch name
+  (`varka-357b6-runs`) and the two 256-bit runs dispatched together rather than one after the
+  other. No default moved, so no generated file changes; `tanh`'s default is 357b7's.
