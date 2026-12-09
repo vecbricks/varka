@@ -116,7 +116,14 @@ import org.apache.spark.sql.types.DataTypes;
  * over two NaNs, whose answer the same method gave as either operand's payload on one JVM; there
  * two NaNs agree, by {@link VarkaSameAnswer}'s row level.
  */
-@VarkaSuite(ownJvm = true)
+/*
+ * {@code watchdogMinutes = 20} gives the child JVM 19 minutes for the whole suite, about 1.8
+ * times the 635.7 s the suite took when run directly on the four-lane AMD EPYC 7763 the full
+ * Build's sweep draws (run 48250003975, {@code Varka suites: catalyst 4 of 4}); the 10-minute
+ * default's 9-minute child killed it at 540 s in the full catalyst sweep (row 737). Each test
+ * keeps a 20-minute cap of its own, still a bound on a hang.
+ */
+@VarkaSuite(ownJvm = true, watchdogMinutes = 20)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public final class VarkaMathExactSuite {
 

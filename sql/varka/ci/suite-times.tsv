@@ -143,7 +143,7 @@ VarkaMathBindingSuite	0.7
 VarkaMathBoundSuite	2.7
 VarkaMathCompilerSuite	1.0
 VarkaMathContractSuite	0.0
-VarkaMathExactSuite	314.7
+VarkaMathExactSuite	635.7
 VarkaMathPortSuite	30.8
 VarkaMatrixSuite	0.4
 VarkaMemorySanitizerEndToEndSuite	2.8
