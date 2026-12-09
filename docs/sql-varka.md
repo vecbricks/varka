@@ -293,8 +293,8 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `ShortType` (`short`) | SHORT, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 61 |
 | `IntegerType` (`int`) | INT | 94 | 69 | 3 | plumbing 4, semantics 18 | 0 | 142 |
 | `LongType` (`bigint`) | LONG | 89 | 64 | 3 | plumbing 5, semantics 17 | 0 | 113 |
-| `FloatType` (`float`) | FLOAT | 68 | 38 | 3 | plumbing 5, semantics 22 | 0 | 67 |
-| `DoubleType` (`double`) | DOUBLE | 104 | 73 | 3 | plumbing 4, semantics 23, ulp 1 | 0 | 116 |
+| `FloatType` (`float`) | FLOAT | 68 | 42 | 3 | plumbing 5, semantics 18 | 0 | 73 |
+| `DoubleType` (`double`) | DOUBLE | 104 | 77 | 3 | plumbing 4, semantics 19, ulp 1 | 0 | 122 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 168: 103 to precision 18, 65 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 52 | 0 | plumbing 1, semantics 1 | 0 | 81 |
@@ -344,8 +344,8 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `short` | fused | fused | = | fused | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused |
-| `float` | fused | declined | declined | declined | declined | = | fused | 2 of 5 |  |  |  |  |  |
-| `double` | fused | declined | declined | declined | declined | fused | = | 2 of 5 |  |  |  |  |  |
+| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  |
+| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 7 of 20 |  |  |  | declined | declined |
 | `date` | declined | declined | declined | declined | declined | declined | declined | declined | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
@@ -385,8 +385,8 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `short` | fused | fused | = | fused | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused |
-| `float` | fused | declined | declined | declined | declined | = | fused | 2 of 5 |  |  |  |  |  |
-| `double` | fused | declined | declined | declined | declined | fused | = | 2 of 5 |  |  |  |  |  |
+| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  |
+| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 7 of 20 |  |  |  | declined | declined |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
@@ -426,8 +426,8 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `short` | fused | fused | = | fused | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused |
-| `float` | fused | declined | declined | declined | declined | = | fused | 2 of 5 |  |  |  |  |  |
-| `double` | fused | declined | declined | declined | declined | fused | = | 2 of 5 |  |  |  |  |  |
+| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  |
+| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 7 of 20 |  |  |  | declined | declined |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
@@ -1586,6 +1586,23 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `CASE WHEN f > 1.5F AND i > 3 THEN i END` | `predicate`, `condition` |  | a mixed AND at the int lane, as a guard | vector |
 | `CAST((f > 1.5F AND i > 3) AS INT)` | `predicate`, `integralCast` |  | the mixed AND as its one or zero | vector |
 
+#### Floating casts to integral types
+
+| Expression | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `CAST(x AS INT)` | `floatingCast` | `x BETWEEN -2.0E9 AND 2.0E9` | truncated toward zero; a value past the int range declines its batch, as Spark raises | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `try_cast(x AS INT)` | `floatingCast` |  | the same conversion, null past the int range and at a NaN | per-lane: compare to mask, mask logic, mask broadcast, mask cast, other, load or store, mask test |
+| `CAST(f AS INT)` | `floatingCast` | `f BETWEEN -2.0E9F AND 2.0E9F` | the float twin | vector |
+| `try_cast(f AS INT)` | `floatingCast` |  | null at the float values past 2147483520 and below -2^31 | vector |
+| `try_cast(x AS SMALLINT)` | `floatingCast` |  | the int conversion wrapped, under the short range's guard | per-lane: compare to mask, mask logic, mask broadcast, mask cast, other, load or store, mask test |
+| `try_cast(f AS SMALLINT)` | `floatingCast` |  | the short twin over a float, in a kernel of the int lane | vector |
+| `try_cast(f AS TINYINT)` | `floatingCast` |  | the byte twin over a float, in a kernel of the int lane | vector |
+| `CAST(x AS TINYINT)` | `floatingCast` | `x BETWEEN -100.0D AND 100.0D` | the int conversion stored as a byte from a double kernel | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `CAST(x AS BIGINT)` | `floatingCast` | `x BETWEEN -9.0E18 AND 9.0E18` | the integer assembled from the bits at emit level 2; a value past the long range declines its batch | per-lane: compare to mask, mask logic, mask broadcast, mask cast, mask test, other, load or store |
+| `try_cast(x AS BIGINT)` | `floatingCast` |  | null past the long range and at a NaN; 2^63 saturates as Spark reads Long.MaxValue | per-lane: compare to mask, mask logic, mask broadcast, mask cast, other, load or store, mask test |
+| `CAST(f AS BIGINT)` | `floatingCast` | `f BETWEEN -9.0E18F AND 9.0E18F` | the float widened exactly, then the same | per-lane: mask logic, mask broadcast, mask test, other, compare to mask, load or store |
+| `try_cast(f AS BIGINT)` | `floatingCast` |  | the float twin | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+
 #### Floating casts as conditions
 
 | Predicate | Switches | Domain | Notes | 128-bit lanes |
@@ -1879,9 +1896,9 @@ operands (a row counts once for each type it reads):
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
 | `dec` | 179 | 1 | 50 | 72 | 1 | 0 | 55 |
-| `double` | 131 | 0 | 0 | 1 | 10 | 0 | 120 |
+| `double` | 137 | 0 | 0 | 1 | 10 | 0 | 126 |
 | `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
-| `float` | 68 | 0 | 0 | 0 | 0 | 0 | 68 |
+| `float` | 74 | 0 | 0 | 0 | 0 | 0 | 74 |
 | `int` | 205 | 14 | 0 | 7 | 5 | 1 | 178 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 61 | 0 | 0 | 1 | 0 | 8 | 52 |
