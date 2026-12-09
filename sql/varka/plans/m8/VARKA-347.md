@@ -1016,11 +1016,13 @@ measurement, 11.8's rule applied, and the row's record.*
 - **128 bits:** run 48416582959, with `extra-java-options=-XX:MaxVectorSize=16` and the same
   `cpu:` line.
 
-Each results file's 96 tier lines read `loops C2 {loopDense0=true}` and none says `not settled`,
-so every arm of every rung is timed on compiled code; `grep -c 'loops C2 {.*false'` prints `0` in
-both. The dispatches that drew another CPU are left out and named: runs 48415829792 (EPYC 9V74),
-48415845089 (EPYC 9V45), 48416202314 (EPYC 9V45), 48416223847 (Xeon Platinum 8370C), 48416494361
-(Xeon 6975P-C), 48416567035 (EPYC 9V74) and 48416520134 (Xeon Platinum 8573C). The results and
+Each results file's 96 arm tier lines read `loops C2 {loopDense0=true}` and none says `not
+settled` (the three scalar pre-pass lines read `deinterleave C2 true`), so every arm of every
+rung is timed on compiled code; `grep -c 'loops C2 {.*false'` prints `0` in both. The dispatches
+that drew another CPU are left out and named: runs 48415829792 (EPYC 9V74), 48415845089 (EPYC
+9V45), 48416202314 (EPYC 9V45), 48416223847 (Xeon Platinum 8370C), 48416494361 (Xeon 6975P-C),
+48416567035 (EPYC 9V74), 48416520134 (Xeon Platinum 8573C) and 48416598756 (Xeon 6975P-C,
+cancelled after its CPU check failed). The results and
 provenance files are the four
 `sql/catalyst/benchmarks/VarkaDecimalLoadBenchmark-jdk25-runner-epyc7763-*` files (11.8 step 2).
 
@@ -1058,6 +1060,9 @@ bits it is 74.12x and 259.44x. The line is added to `m10/SCOPE.md` item 140.
   1.71x spread wider than the 1.3x the prediction's "tied" allows.
 - **4.2, third clause: holds.** `COMPRESS`'s load-only rate in L2 is 602.3 M/s against
   `REARRANGE`'s 1340.7 M/s.
+- **4.2, the shuffle-free clause: misses.** The check does not save part of the `rearrange`
+  cost in L2: `REARRANGE with the shuffle-free check` reads 763.4 M/s against the plain form's
+  1340.7, 0.57x, or 1.75 times slower.
 - **4.3: misses.** The int arm's load-only rate is below `REARRANGE`'s at every rung (0.64x,
   0.65x and 0.87x), but its 16-add rate in L2 is 627.8 M/s against the best long form's 724.8
   M/s, below rather than at or above.
@@ -1069,9 +1074,8 @@ bits it is 74.12x and 259.44x. The line is added to `m10/SCOPE.md` item 140.
 
 **What the row's close says.** Row 347 is Done: the load's forms are built and measured per
 width, the arms that lose stay behind their options, the int arm's condition-shaped measurement
-and the fuzzers' decimal sites are `m10/SCOPE.md` item 140 and row 352's part 352d, and the
-cache layout is a row of its own by the owner's rule.
-
+is `m10/SCOPE.md` item 140's, the fuzzers' decimal sites landed with row 352's part 352d
+(#1966), and the cache layout is a row of its own by the owner's rule.
 
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
@@ -1705,11 +1709,14 @@ write it from memory.
           B/VarkaDecimalLoadBenchmark-jdk25-runner-epyc7763-128bit-results.txt \
           R/VARKA-329-census-epyc-7763.json R/VARKA-329-census-ubuntu-24.04-arm.json \
           > R/VARKA-347/verdict.txt
+        cp R/VARKA-347/verdict.txt R/VARKA-347-verdict.txt
 
-   and quote its last line in the record.
+   The second line keeps the flat copy the quote check's globs read (one level below
+   `results/` they do not reach), so a re-run writes both. Quote the last line in the record.
 4. **The descriptor is not edited here** (review 1, M1): 352d fills the `DECIMAL` entry (11.3
-   decision 6). `grep -P '^DECIMAL\t' sql/varka/fuzz/types.tsv` still shows `owed:347` twice
-   when this part merges.
+   decision 6), and it did: #1966 landed the fuzzers' decimal columns, so
+   `grep -P '^DECIMAL\t' sql/varka/fuzz/types.tsv` reads `present` for the row's sites when
+   this part merges, not `owed:347`.
 5. **The record.** Append the tip's decisions block (`/^### Decisions taken while the owner
    was away/` to the end of the tip's file), then a new subsection 10.8,
    "The measurement and its verdict", holding: the run ids; the script's `DEFAULT`, `CACHE` and
