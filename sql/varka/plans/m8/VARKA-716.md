@@ -232,3 +232,57 @@ int species of twice the long lane count - a 512-bit int vector half of it paddi
 class JDK-8365196 names, AVX-512 register state lost across a safepoint poll, reproduced on the
 EPYC 9V45 and 9V74 with `UseAVX=3` and `MaxVectorSize=64`; if b173 still fails with the shape
 change, that report is the reading, and its `-XX:UseAVX=2` workaround is the fallback.
+
+*9 December 2026: the cause is named; the two 29 November failures are the same shape.* Row 728
+closed the general case: the reduction's `D2I` into the int species of twice the long lane count,
+half of it padding, then `I2L`, is answered wrongly by the loop's level-4 compiled form on AVX-512
+hosts, and #1981 lowers `k` to one `D2L` at every width so that no int species is built. This
+row's two 29 November failures are that same shape, not a second cause:
+
+1. **One reducer, both ports.** `sinh` is `expm1(|x|)` scaled, and `expm1` is `expm1Core`; both
+   call `VarkaMathPort.reduce`, whose pre-#1981 body is the `D2I`/`I2L` shape (`new ConvertLane`
+   to `INT`, then `new WidenLane` to `LONG`). `sinh` under `useAVX=3` and `expm1` under
+   `truncDate=RECOMPOSE` therefore reach the same emitted lowering; the configurations differ,
+   but both bins ran at eight double lanes on the EPYC 9V74 (`CPU: AMD EPYC 9V74 80-Core
+   Processor` in both logs).
+2. **The recorded failures carry the fingerprint.** b206's `sinh` printed 66 mismatches, its five
+   printed inputs all draw 3, the first a `sinh(-1.5070394008089365)` read as
+   `-0.4262812850981404`; b178's `expm1` printed 11, its five printed inputs all draw 1, the first
+   an `expm1(12.491731026757769)` read as `3983.561348885083` against `266126.56134888506`. Both
+   runs predate 716b and print no lane indices, but a cluster inside one draw is the one-batch
+   fingerprint b185 and b191 show.
+3. **The 716b blocks give the mechanism.** b185 (64 lanes recorded of 75) and b191 (52 of 52) put
+   every wrong lane in one draw-3 batch (246 and 250), every one in lanes 4 to 7 of its eight-lane
+   vector and at lane 8212 or above of 16384, and every re-run right. The class b185's block
+   carries does `convertShape(D2I, IntVector.SPECIES_512, 0)` and then
+   `convertShape(I2L, LongVector.SPECIES_512, 0)`: the 16-lane, half-padding int species of the
+   old reduction, in the class that answered wrong.
+4. **The compiled form, not the emission.** The JFR record puts the level-4 non-OSR `loopDense0`
+   compile at draw 3 batch 243 (b185) and 248 (b191), two to three batches before the wrong batch;
+   the level-4 OSR compile at batch 49 had run correctly for some two hundred batches. The emitter
+   writes the same bytecode on every host, and the same inputs answer right on the re-runs and at
+   four lanes, so the wrongness is one C2-compiled form of the eight-lane shape: a JIT fact, not a
+   Varka emission fault and not the test's.
+
+JDK-8365196, which the 6 December entry names, is a Windows-kernel report: a thread resuming a
+hardware exception there can lose extended register state. These runners are Ubuntu. Its CPU list
+matches - the EPYC 9V45 and 9V74 affected, the AVX2-only 7763 not, under `UseAVX=3` and
+`MaxVectorSize=64` - so it names the class of fault, but it is not this row's cause and its fix is
+not on Linux. The shape is the trigger the row can act on; the underlying C2 fault is not named
+further here.
+
+**What was tried here, and what did not reproduce.** A standalone Java 25 harness (kept in
+`~/varka-ops/716/repro/D2I425.java`, not committed: section 4 gives this sheet no code path)
+repeats the exact `D2I`-into-`IntVector.SPECIES_512` then `I2L` shape over 131 million lanes, with
+12 safepoint-driving threads and a GC every 64 batches: no mismatch. The pre-#1981 suite itself,
+run at `0632083b808^` (master before #1981) under `-XX:UseAVX=3 -XX:MaxVectorSize=64` with the
+failing test's name, passed in 24 s on this host (AMD Ryzen AI 9 HX PRO 370, Zen 5, AVX-512,
+eight double lanes preferred); master's earlier laptop runs had passed too. The fault needs the
+EPYC 9V74's timing or load, not the shape alone, so it is not reproduced here.
+
+**What must happen next.** The original host is still excluded: `VarkaRow716Host` skips the three
+port differentials at eight lanes on the EPYC 9V74, so no bin has run the post-#1981 shape there.
+Row 716 closes when a matrix bin on that CPU, with the skip removed, runs the differential green;
+then the exclusion goes and the row can be Done. If that bin is red, the class bytes, the JFR
+compile batches and the lane fingerprint above are the upstream report's reproducer, and
+`-XX:UseAVX=2` is the fallback; the ports' flags stay off until then.
