@@ -1619,7 +1619,7 @@ with `CHUNK` and `BUFFER_ROWS` as in 357b3's probe, so that part 715c can sweep 
 #### 12.5.6 358f5: the measurement and the default
 
 **Title:** `[VARKA-358] Decide pow's default from the runner sweeps and the probe`.
-**Branch:** `varka-358f5-default`, from master after 358f3, 358f4 and 715c merged. **Held** by the owner's word of 30 November 2026 ("Hold") until row 716 names the cause of the ports' intermittent wrong bits (`VARKA-716.md`); the lead dispatches nothing for it before then. The lead
+**Branch:** `varka-358f5-default`, from master after 358f3, 358f4 and 715c merged. **Unheld on 9 December 2026** by the owner's word, after row 716 named the cause: the pre-#1981 `D2I`-into-a-512-bit-int-species lowering in `VarkaMathPort.reduce`, which #1981 (row 728) replaced with a single `D2L`; the fingerprint is lanes 4-7 of an eight-lane vector and a level-4 compile two to three batches before the wrong batch, and every rerun is right (`VARKA-716.md` 9, merged as #2033). The 9V74 verification the row names as its next step is still owed, so the verdict this part writes must say whether its readings came from a host where that shape was ever exercised. The lead
 dispatches the runs; the builder commits the files and writes the verdict (added 30 November 2026,
 so that `dev/varka_task_new.sh 358 --part 358f5` reads it).
 
@@ -1636,7 +1636,7 @@ first, so that the runs have a number `<n>`, registers 12.6's predictions in 12.
    fails at the CPU probe with `CPU mismatch!`; do not dispatch again (5.2 step 2's rule).
    Beside them, the stack sweep of `VARKA-715.md`, with 715c's `pow` arms, twice at 256 bits:
 
-        gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend*"
+        gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 -f class=VarkaStackSweepBenchmark -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:CompileCommand=exclude,org.apache.spark.sql.VarkaStackSweepBenchmark::descend* -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
 
    committed in step 2 as `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-358f5-results.txt` and
    `-runner-epyc7763-358f5-2-results.txt`, each with its provenance file.
