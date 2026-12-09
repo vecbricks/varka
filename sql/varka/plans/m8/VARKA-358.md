@@ -1860,12 +1860,15 @@ otherwise than its sheet.
   `m8/results/VARKA-358-pow-allocation.txt`, whose "before" is `StrictMath.pow` at 95.8125 bytes
   a row.
 
-  Suites: `VarkaMathCompilerSuite` 14 tests (B0's 13 plus `powLiteralTheGuardFinishesKeepsTheCall`),
-  `VarkaMathExactSuite` 18 (B0's 16 plus the two-operand window and `powPortAllocatesNothing`),
-  `VarkaPowPortSuite` 8 (B0's 7 plus `answersSparksCallForPow`), all `Failed 0, Errors 0`; and
-  `VarkaEmitOptionSuite`, `VarkaShapeCacheSuite`, `VarkaMatrixSuite` and
-  `VarkaEmitOptionClassSuite` 51, all passed. B0 printed `1` for `VarkaMathPort.pow`, 8 sites of
-  `mathPortSinh`, `0` for `mathPortPow` in the sources, and 13, 16 and 7 `@Test`s; the
+  Suites at 358f3's build: `VarkaMathCompilerSuite` 14 tests (B0's 13 plus
+  `powLiteralTheGuardFinishesKeepsTheCall`), `VarkaMathExactSuite` 18 (B0's 16 plus the
+  two-operand window and `powPortAllocatesNothing`), `VarkaPowPortSuite` 8 (B0's 7 plus
+  `answersSparksCallForPow`), all `Failed 0, Errors 0`; and `VarkaEmitOptionSuite`,
+  `VarkaShapeCacheSuite`, `VarkaMatrixSuite` and `VarkaEmitOptionClassSuite` 51, all passed. At
+  the branch head after the merge and this part's matrix fix they hold 15, 19 and 12 `@Test`s
+  (`powCallNeedsBakedLanes` added, and the merge's tests in the other two). B0 printed `1` for
+  `VarkaMathPort.pow`, 8 sites of `mathPortSinh`, `0` for `mathPortPow` in the sources, and 13,
+  16 and 7 `@Test`s on 358f3's base (the merged master's base holds 13, 17 and 11); the
   noAllocationPerBatchTwoOperands grep printed `0`, so the commit was picked.
 
   The three allocation windows at 2000 warmed batches of 1024 rows: the per-lane call and the
@@ -1916,7 +1919,9 @@ otherwise than its sheet.
   declines the whole shape by `VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL`; the window asserts
   the count first, as the other windows assert the gate's, and cancels there (defaults 1 passed,
   the configuration 1 canceled, both exit 0). `powCallNeedsBakedLanes` pins the decline with the
-  flag on and off. The emitted bytes do not move: `dev/varka_bytes_moved.py origin/master
+  flag on and off. Re-run at the branch head over the two suites: the defaults and
+  `mathPortPow=true` report 33 passed, 0 failed each, and `validityByWidth=false` 17 passed, 16
+  canceled, 0 failed. The emitted bytes do not move: `dev/varka_bytes_moved.py origin/master
   --ignore option_arms` prints nothing.
 - **358f4** (3 December 2026, built on `varka-358f4-probe`, merged as #1935 (`aed099ec921`)): `VarkaPowPortBenchmark`, the probe
   of 12.5.5, `sql/catalyst/src/test/java/org/apache/spark/sql/`: four arms over each of four

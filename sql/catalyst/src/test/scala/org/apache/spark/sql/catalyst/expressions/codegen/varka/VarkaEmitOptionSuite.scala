@@ -140,8 +140,9 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     // Fourteen options change only a shape holding one node kind, so the general draws and the
     // steering leave them out whatever their reason (VARKA-157, VARKA-348, VARKA-343,
     // VARKA-347, VARKA-357, VARKA-358, VARKA-361); the option matrix runs those whose node the
-    // compiler builds and the decimal load's forms (VarkaMatrixRuns). sinh's, cosh's and pow's
-    // port flags are read where the compiler builds the function's MathUnary or MathBinary.
+    // compiler builds and the decimal load's forms (VarkaMatrixRuns). sinh's, cosh's, tanh's
+    // and pow's port flags are read where the compiler builds the function's MathUnary or
+    // MathBinary.
     assert(table.filter(o => VarkaEmitOption.readOnlyBy(o).isPresent)
       .map(o => o.name -> VarkaEmitOption.readOnlyBy(o).get) ===
       Seq("decimalAbsLanewise" -> classOf[VarkaVectorIR.DecimalColumn],

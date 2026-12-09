@@ -265,7 +265,7 @@ public final class VarkaMathCompilerSuite {
   }
 
   // -------------------------------------------------------------------------------------------
-  // the port arms of sinh, cosh and tanh (mathPortSinh, mathPortCosh, mathPortTanh)
+  // the port arms of sinh, cosh, tanh and pow (the four mathPort flags)
   // -------------------------------------------------------------------------------------------
 
   /**

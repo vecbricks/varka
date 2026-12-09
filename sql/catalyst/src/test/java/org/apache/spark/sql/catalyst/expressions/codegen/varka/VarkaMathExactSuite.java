@@ -346,7 +346,7 @@ public final class VarkaMathExactSuite {
   private static final List<Fn> FUNCTIONS = functions(FloatingFault.NONE);
 
   // -------------------------------------------------------------------------------------------
-  // sinh's, cosh's and tanh's ports, as the compiler builds them
+  // sinh's, cosh's, tanh's and pow's ports, as the compiler builds them
   // -------------------------------------------------------------------------------------------
 
   /**
@@ -1360,7 +1360,7 @@ public final class VarkaMathExactSuite {
         "no baked double lane count for the call");
     assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch")), "Math.pow is the x86 stub");
     assertNoAllocation(
-        FUNCTIONS.stream().filter(f -> f.root() instanceof MathBinary).findFirst().orElseThrow(),
+        FUNCTIONS.stream().filter(f -> f.name().equals("pow")).findFirst().orElseThrow(),
         VarkaMatrixRuns.BASE.withFloatingFault(VarkaEmitOptions.FloatingFault.MATH_OTHER_CLASS));
   }
 
