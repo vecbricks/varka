@@ -1814,6 +1814,44 @@ otherwise than its sheet.
   (`depthIsWithinThePowCap`, `powStopsAtItsCap`, `declinedWithoutAByteBudget`,
   `referenceEvaluatesThePort`) are part 358f2b, on `varka-358f2b-cap-tests` from this part's
   commit.
+- **358f3** (9 December 2026, built on `varka-358f3-flag`): `mathPortPow`, off by default, and
+  the compiler's gate `portOrCall2` with 12.3.5's five cases: the flag; `VarkaMathPort`'s JDK-25
+  gate, `case POW -> jdk == PORTS_EXACT_ON_JDK`; the two-lane box and `bakesLongLanes`, for the
+  count `MathFinish` unrolls its calls over; the literal rule `powFinishesEveryLane` over each
+  operand that is a `Literal` of a `Double`; and the budgets, `cse` among them. Its registries:
+  `VarkaEmitOption.TABLE` (the `FlagTag("portPow", true)` tag, the `MathBinary` subject),
+  `option-classes.tsv`, `C2_OPTIONS`, `COMPILED_NODE_KINDS`, `changesC2`, and
+  `VarkaEmitOptionSuite`'s lists. The allocation commit of 29 November (`3d8c768e425`) came in by
+  a clean cherry-pick: `VarkaMathExactSuite`'s window became a helper over a function's columns,
+  `noAllocationPerBatchTwoOperands` came with it, and so did
+  `m8/results/VARKA-358-pow-allocation.txt`, whose "before" is `StrictMath.pow` at 95.8125 bytes
+  a row.
+
+  Suites: `VarkaMathCompilerSuite` 14 tests (B0's 13 plus `powLiteralTheGuardFinishesKeepsTheCall`),
+  `VarkaMathExactSuite` 18 (B0's 16 plus the two-operand window and `powPortAllocatesNothing`),
+  `VarkaPowPortSuite` 8 (B0's 7 plus `answersSparksCallForPow`), all `Failed 0, Errors 0`; and
+  `VarkaEmitOptionSuite`, `VarkaShapeCacheSuite`, `VarkaMatrixSuite` and
+  `VarkaEmitOptionClassSuite` 51, all passed. B0 printed `1` for `VarkaMathPort.pow`, 8 sites of
+  `mathPortSinh`, `0` for `mathPortPow` in the sources, and 13, 16 and 7 `@Test`s; the
+  noAllocationPerBatchTwoOperands grep printed `0`, so the commit was picked.
+
+  The three allocation windows at 2000 warmed batches of 1024 rows: the per-lane call and the
+  two-operand call allocate nothing a batch, and pow's port allocates nothing a batch on its
+  common path (column 0 at `1.5 + i * 0.001`, column 1 at `3.25 + i * 0.001`, every row of which
+  L19 admits), all under the sampler's allowance; the "after" beside 95.8125 is in the results
+  file. The planted checks, once and reverted: `portOrCall2` building the port through
+  `Fault.DROP_CORRECTION` fails `portSampledDifferential` naming `pow(x, y)`; and the port's
+  window with every lane finished through L19's overflow bound (`x` in `[2.05, 2.4592]`,
+  `y = 1024`) fails at 96.0 bytes a row, so the finish's call is what allocates. The sheet's
+  constant 2.0 does not fail on JDK 25: `StrictMath.pow`'s `y == 2` fast path allocates nothing,
+  and `0.5`'s either; the results file records both windows.
+  `dev/varka_regen_generated.sh --all` moved `coverage.json` and the docs' support
+  table in the two `pow` rows only; `emitted_bytes.json`, `width_audit.json`, the census and the
+  cast tables are unchanged, so prediction 5 holds: no shape's bytes moved, the option being off
+  by default. The option matrix's defaults and `mathPortPow=true` runs over
+  `VarkaMathCompilerSuite`, `VarkaMathExactSuite`, `VarkaCoverageHarnessSuite` and
+  `VarkaCoverageDifferentialSuite` passed: 3306 and 3295 tests, 0 failed, the 11 cancels the
+  `PinsDefaults` error tests under any configuration.
 - **358f4** (3 December 2026, built on `varka-358f4-probe`, merged as #1935 (`aed099ec921`)): `VarkaPowPortBenchmark`, the probe
   of 12.5.5, `sql/catalyst/src/test/java/org/apache/spark/sql/`: four arms over each of four
   input classes. The arms are `StrictMath.pow` per row (the base of `Relative`), `vfdlibm`

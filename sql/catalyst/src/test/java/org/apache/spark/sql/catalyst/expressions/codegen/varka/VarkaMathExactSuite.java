@@ -96,9 +96,9 @@ import org.apache.spark.sql.types.DataTypes;
  * <p>The log family's domain null is checked as a null: a lane Spark's code nulls must come back
  * null, and a lane it answers must come back valid with Spark's bits.
  *
- * <p>{@code sinh}, {@code cosh} and {@code tanh} have a second exact form, their fdlibm ports,
- * which the compiler builds under {@code mathPortSinh}, {@code mathPortCosh} and
- * {@code mathPortTanh} where the port is Spark's bits on this JVM
+ * <p>{@code sinh}, {@code cosh}, {@code tanh} and {@code pow} have a second exact form, their
+ * fdlibm ports, which the compiler builds under {@code mathPortSinh}, {@code mathPortCosh},
+ * {@code mathPortTanh} and {@code mathPortPow} where the port is Spark's bits on this JVM
  * ({@link VarkaMathPort#answersSparksCall(MathFn)}): the port's tests compile the SQL under the
  * flags and run the tree and the long literal table the compiler built, through the same
  * differential and fixed vectors.
@@ -141,7 +141,7 @@ public final class VarkaMathExactSuite {
   private static final ColumnRef B = new ColumnRef(1, LaneType.DOUBLE);
 
   /** The inputs a function's own draw takes, and its fixed vectors' extra edges. */
-  private enum Domain { TRIG, UNIT, PLAIN, EXP, LOG, LOG1P, HYPER, POW, ASINH, ACOSH }
+  private enum Domain { TRIG, UNIT, PLAIN, EXP, LOG, LOG1P, HYPER, POW, POW_BASE, ASINH, ACOSH }
 
   /**
    * Spark's generated code for a function, evaluated by scalar Java: its answer for the operand
@@ -354,30 +354,40 @@ public final class VarkaMathExactSuite {
         .withCse(true)
         .withMathPortSinh(true)
         .withMathPortCosh(true)
-        .withMathPortTanh(true);
+        .withMathPortTanh(true)
+        .withMathPortPow(true);
   }
 
   /**
-   * {@code sql} over a {@code DOUBLE} column {@code x}, compiled under {@link #portOptions}: the
-   * tree and the long literal table the compiler built, which must hold the port (a lane's bits
-   * read, which no call does) and read no int literal.
+   * {@code sql} over one or two {@code DOUBLE} columns, {@code x} and, for two, {@code y},
+   * compiled under {@link #portOptions}: the tree and the long literal table the compiler built,
+   * which must hold the port (a lane's bits read, which no call does) and read no int literal.
    */
-  private static Fn compiledPort(String sql, MathFn fn, Code spark) {
-    var columns = CollectionConverters.asScala(
-        List.<Attribute>of(VarkaSqlResolve.column("x", DataTypes.DoubleType))).toSeq();
+  private static Fn compiledPort(String sql, MathFn fn, Code spark, int columns, Domain domain) {
+    var names = new ArrayList<Attribute>();
+    names.add(VarkaSqlResolve.column("x", DataTypes.DoubleType));
+    if (columns == 2) {
+      names.add(VarkaSqlResolve.column("y", DataTypes.DoubleType));
+    }
+    var columnsSeq = CollectionConverters.asScala(names).toSeq();
     var entries = CollectionConverters.asScala(List.<NamedExpression>of(
-        VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, columns), "o"))).toSeq();
+        VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, columnsSeq), "o"))).toSeq();
     // Compiled at the host's lane count: at a lanesOverride of 1 or 2 the compiler keeps the
     // call (VarkaMathCompilerSuite), and the tree, which no lane count shapes otherwise, is then
     // emitted at the arm's lanes by the checks below, as an answer check.
-    CompiledVarkaProjection p = VarkaExpressionCompiler.compile(entries, columns,
+    CompiledVarkaProjection p = VarkaExpressionCompiler.compile(entries, columnsSeq,
         portOptions().withLanesOverride(0))
         .orElseThrow(() -> new AssertionError(sql + " did not fuse under its port flag"));
     VarkaVectorIR root = p.outputs().get(0);
     assertTrue(holdsPort(root), sql + ": the compiler built no port");
     assertEquals(List.of(), p.literals(), sql + ": an int literal");
     long[] lits = p.longLiterals().stream().mapToLong(Long::longValue).toArray();
-    return new Fn(sql + " (port)", root, lits, 1, spark, Domain.HYPER, fn, false);
+    return new Fn(sql + " (port)", root, lits, columns, spark, domain, fn, false);
+  }
+
+  /** {@code sql} over one column, the hyperbolic port's form. */
+  private static Fn compiledPort(String sql, MathFn fn, Code spark) {
+    return compiledPort(sql, fn, spark, 1, Domain.HYPER);
   }
 
   private static boolean holdsPort(VarkaVectorIR node) {
@@ -393,10 +403,12 @@ public final class VarkaMathExactSuite {
   }
 
   /**
-   * {@code sinh}, {@code cosh} and {@code tanh} alone and under arithmetic, each as its port,
-   * against the method Spark's code calls; only the cells whose function's port is Spark's bits
-   * on this JVM (the gate), since the compiler builds the call elsewhere: on x86 {@code tanh}'s
-   * is not, and its cell is absent.
+   * {@code sinh}, {@code cosh} and {@code tanh} alone and under arithmetic, and {@code pow}'s
+   * first three cells, each as its port, against the method Spark's code calls; only the cells
+   * whose function's port is Spark's bits on this JVM (the gate), since the compiler builds the
+   * call elsewhere: on x86 {@code tanh}'s is not, and its cell is absent. {@code pow(x, 3.0D)}
+   * draws {@code x} in {@code [-10, 10)}, where about half the lanes are finished per lane, and
+   * {@code power(x, y)} is the alias's form of {@code pow(x, y)}.
    */
   private static List<Fn> ports() {
     var cells = new ArrayList<Fn>();
@@ -410,6 +422,17 @@ public final class VarkaMathExactSuite {
     }
     if (VarkaMathPort.answersSparksCall(MathFn.TANH)) {
       cells.add(compiledPort("tanh(x)", MathFn.TANH, (c, b) -> Math.tanh(c)));
+    }
+    if (VarkaMathPort.answersSparksCall(MathFn.POW)
+        && VarkaMathPort.bakesLongLanes(portOptions())) {
+      // The finish unrolls its calls over a baked lane count: under an arm that bakes none (the
+      // matrix's validityByWidth=false) the compiler keeps the call, and no pow cell is built.
+      cells.add(compiledPort("pow(x, y)", MathFn.POW, (c, y) -> StrictMath.pow(c, y), 2,
+          Domain.POW));
+      cells.add(compiledPort("pow(x, 3.0D)", MathFn.POW, (c, b) -> StrictMath.pow(c, 3.0), 1,
+          Domain.POW_BASE));
+      cells.add(compiledPort("power(x, y)", MathFn.POW, (c, y) -> StrictMath.pow(c, y), 2,
+          Domain.POW));
     }
     return cells;
   }
@@ -432,11 +455,13 @@ public final class VarkaMathExactSuite {
     if (!valid) {
       return at + ": want " + hex(want) + ", got null";
     }
-    if (f.root() instanceof MathBinary && VarkaSameAnswer.sameAnswer(f.root(),
-        Double.doubleToRawLongBits(want), got, operands(f.root(), want, x, b))) {
+    if ((f.root() instanceof MathBinary || f.root() instanceof MathFinish)
+        && VarkaSameAnswer.sameAnswer(f.root(), Double.doubleToRawLongBits(want), got,
+            operands(f.root(), want, x, b))) {
       // Two NaN operands: fdlibm's pow answers a sum of the two, and a method of that form
       // answered x's payload in the kernel and y's in this scalar call on one JVM (VARKA-358),
-      // so Spark's own answer is either NaN: the open NaN of VarkaSameAnswer's row level.
+      // so Spark's own answer is either NaN: the open NaN of VarkaSameAnswer's row level. The
+      // port's finish is the same call on the lanes L19 rejects, the two NaN operands among them.
       return null;
     }
     return Double.doubleToRawLongBits(want) == got ? null
@@ -465,7 +490,10 @@ public final class VarkaMathExactSuite {
       }
 
       @Override public boolean holds(VarkaVectorIR.Cond cond) {
-        return false;
+        // Only the pow port's finish reads this: its rare set is L19's guard, which rejects a
+        // lane whose x is a NaN, so the row the two-NaN rule reads is exactly a finished lane.
+        return root instanceof MathFinish finish && finish.rare().equals(cond)
+            && Double.isNaN(x) && Double.isNaN(b);  // nan-compare: ok, inputs
       }
     };
   }
@@ -524,6 +552,9 @@ public final class VarkaMathExactSuite {
           rnd.nextBoolean() ? 1.0 : -1.0);
       // pow's own draw is a pair, powDraw's, which sampledMismatches takes in place of this.
       case POW -> throw new IllegalArgumentException("pow's own draw is a pair: powDraw");
+      // pow's literal-exponent cell: x in [-10, 10), where the guard finishes about half the
+      // lanes, the negative x.
+      case POW_BASE -> rnd.nextDouble(-10.0, 10.0);
       // From below exp's subnormal edge, -708.05, and its underflow to zero, to past its
       // overflow at 709.78.
       case EXP -> rnd.nextDouble(-750.0, 712.0);
@@ -1322,19 +1353,29 @@ public final class VarkaMathExactSuite {
   }
 
   private static void assertNoAllocation(Fn f) {
-    assertNoAllocation(f, VarkaMatrixRuns.BASE);
+    assertNoAllocation(f, VarkaMatrixRuns.BASE, null);
   }
 
   private static void assertNoAllocation(Fn f, VarkaEmitOptions options) {
+    assertNoAllocation(f, options, null);
+  }
+
+  /**
+   * The window: {@code f}'s kernel over {@code rows} rows a batch, warmed until a measured window
+   * stays under the sampler's allowance. Column {@code c}'s values start at {@code starts[c]}
+   * (or {@code c} where {@code starts} is null) and rise by {@code 0.001} a row.
+   */
+  private static void assertNoAllocation(Fn f, VarkaEmitOptions options, double[] starts) {
     var loaded = VarkaEmitterFixtures.load(
-        VarkaEmitterFixtures.emit(List.of(f.root()), f.columns(), 0, options));
+        VarkaEmitterFixtures.emit(List.of(f.root()), f.columns(), f.lits().length, options));
     try (Arena arena = Arena.ofConfined()) {
       int rows = 1024;
       long[] data = new long[f.columns()];
       for (int c = 0; c < f.columns(); c++) {
         MemorySegment in = VarkaEmitterFixtures.alloc(arena, rows * 8L);
+        double start = starts == null ? c : starts[c];
         for (int i = 0; i < rows; i++) {
-          in.set(ValueLayout.JAVA_DOUBLE, i * 8L, c + i * 0.001);
+          in.set(ValueLayout.JAVA_DOUBLE, i * 8L, start + i * 0.001);
         }
         data[c] = in.address();
       }
@@ -1367,5 +1408,36 @@ public final class VarkaMathExactSuite {
     } finally {
       loaded.loader().release();
     }
+  }
+
+  /**
+   * pow's port on its common path: L19 admits every row of the window, so the finish's per-lane
+   * {@code StrictMath.pow} is never called and the kernel allocates nothing a batch. The bytes
+   * {@code StrictMath.pow} itself allocates on a finished lane are the "before" of
+   * {@code m8/results/VARKA-358-pow-allocation.txt}; the port's common path is the "after".
+   */
+  @Test
+  @Order(3)
+  @DisplayName("pow's port kernel allocates nothing a batch on the common path")
+  void powPortAllocatesNothing() {
+    assumeTrue(VarkaAllocationSampler.supported(), "thread allocation accounting unavailable");
+    assumeTrue(VarkaMathPort.answersSparksCall(MathFn.POW), "pow's port is not exact here");
+    assumeTrue(VarkaMathPort.bakesLongLanes(VarkaMatrixRuns.BASE), "no baked long lane count");
+    assumeTrue(VarkaMatrixRuns.BASE.lanesOverride() == 0, "a lane count other than the host's");
+    double[] starts = {1.5, 3.25};
+    // L19 admits every row: x positive, normal and not 1; y away from its specials and below
+    // 2^31 in size; and z = y log2(x) in (0, 6), inside lines 266 and 272 with a normal result.
+    // The window's 1024 rows are valueAt's, which assertNoAllocation builds.
+    for (int i = 0; i < 1024; i++) {
+      double x = starts[0] + i * 0.001;
+      double y = starts[1] + i * 0.001;
+      double z = y * StrictMath.log(x) / StrictMath.log(2.0);
+      assertTrue(Double.isFinite(x) && x > 0.0 && x != 1.0, "x " + x);
+      assertTrue(Double.isFinite(y) && y != 0.0 && y != 1.0 && y != -1.0 && y != 2.0
+          && y != 0.5 && Math.abs(y) < 0x1p31, "y " + y);
+      assertTrue(z > -1074.0 && z < 6.0, "z " + z);
+    }
+    assertNoAllocation(compiledPort("pow(x, y)", MathFn.POW, (c, y) -> StrictMath.pow(c, y), 2,
+        Domain.POW), portOptions(), starts);
   }
 }

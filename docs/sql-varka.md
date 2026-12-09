@@ -1475,8 +1475,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `log(2.0D, x)` | `math` |  | a constant base: StrictMath.log(2.0) folded as the divisor | exact: per-lane StrictMath call | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
 | `log(x2, x)` | `math` |  | StrictMath.log(x) / StrictMath.log(x2), null where either is at or below 0.0 | exact: per-lane StrictMath call | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
 | `exp(x) * 2.0D + 1.0D` | `floatingArithmetic`, `math` |  | the arithmetic around the call in the kernel | exact: per-lane StrictMath call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `pow(x, x2)` | `math` |  | exact: a per-lane StrictMath.pow call, as Spark's code makes, fdlibm's weak branch included | exact: per-lane StrictMath call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `IF(x2 IS NULL, 0.0D, pow(x, x2))` | `predicate`, `condition`, `math` |  | a choice over the call, which reads the call's validity, both operands' AND, inside the kernel | exact: per-lane StrictMath call | per-lane: mask broadcast, mask logic, blend, other, load or store, compare to mask, mask test |
+| `pow(x, x2)` | `math` |  | exact: a per-lane StrictMath.pow call, as Spark's code makes, fdlibm's weak branch included; under mathPortPow, e_pow.c's common path as IR nodes and its other lanes by a per-lane StrictMath.pow, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `IF(x2 IS NULL, 0.0D, pow(x, x2))` | `predicate`, `condition`, `math` |  | a choice over the call, which reads the call's validity, both operands' AND, inside the kernel | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, mask logic, blend, other, load or store, compare to mask, mask test |
 
 #### Math functions as conditions
 

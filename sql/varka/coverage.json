@@ -8649,9 +8649,9 @@
     "operands" : [ "Pow:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.pow call, as Spark's code makes, fdlibm's weak branch included",
+    "note" : "exact: a per-lane StrictMath.pow call, as Spark's code makes, fdlibm's weak branch included; under mathPortPow, e_pow.c's common path as IR nodes and its other lanes by a per-lane StrictMath.pow, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "IF(x2 IS NULL, 0.0D, pow(x, x2))",
     "executable" : "IF(x2 IS NULL, 0.0D, pow(x, x2))",
@@ -8664,7 +8664,7 @@
     "domain" : "",
     "note" : "a choice over the call, which reads the call's validity, both operands' AND, inside the kernel",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "sin(x) < 0.5D",
     "executable" : "sin(x) < 0.5D",

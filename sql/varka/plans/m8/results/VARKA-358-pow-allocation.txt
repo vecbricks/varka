@@ -65,6 +65,20 @@ Options for the lead (pow's 96 bytes a row are Spark's own cost too):
  d. Call Math.pow. Rejected: on x86 its stub's bits differ from StrictMath.pow's (VARKA-356.md
     item 0.3, and otherClassIsCaught fails it by design).
 
+358f3 (9 December 2026, branch varka-358f3-flag). The port's window, the same instrument and
+batches, with column 0 at 1.5 + i * 0.001 and column 1 at 3.25 + i * 0.001: every row is an
+admitted lane of L19, so the finish's per-lane StrictMath.pow is never called and the kernel
+allocates nothing a batch, 0 bytes a row under the allowance. The before, 95.8125 a row, is
+unchanged for the call arm.
+
+The planted check. The sheet's window with column 1 at the constant 2.0, every lane finished,
+does not fail: StrictMath.pow's y == 2 fast path allocates nothing, and its y == 0.5 path too (a
+scalar probe prints 0.000 bytes a call at each, 96.000 at 3.0 and at x = -2, y = 3). The window
+used instead finishes every lane through L19's overflow bound: column 0 at 2.05 + i * 0.0004
+(x in [2.05, 2.4592], so z = y log2(x) is at least 1024) and column 1 at 1024.0. It fails at
+196608000 bytes over 2000 batches of 1024 rows, 96.0 a row, so the finish's call is what
+allocates and the port's common path is the "after".
+
 ---- program (PowAlloc.java) ----
 import java.lang.management.ManagementFactory;
 public class PowAlloc {

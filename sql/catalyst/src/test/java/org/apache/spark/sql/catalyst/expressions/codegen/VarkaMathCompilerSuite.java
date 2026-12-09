@@ -57,6 +57,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMathPort;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
@@ -273,6 +275,7 @@ public final class VarkaMathCompilerSuite {
       case SINH -> options.withMathPortSinh(on);
       case COSH -> options.withMathPortCosh(on);
       case TANH -> options.withMathPortTanh(on);
+      case POW -> options.withMathPortPow(on);
       default -> throw new IllegalArgumentException("no port flag of " + fn);
     };
   }
@@ -292,6 +295,7 @@ public final class VarkaMathCompilerSuite {
         .withMathPortSinh(false)
         .withMathPortCosh(false)
         .withMathPortTanh(false)
+        .withMathPortPow(false)
         .withLanesOverride(base.lanesOverride() == 1 || base.lanesOverride() == 2
             ? 0 : base.lanesOverride());
   }
@@ -321,7 +325,8 @@ public final class VarkaMathCompilerSuite {
   }
 
   private static boolean callOf(VarkaVectorIR node, MathFn fn) {
-    return node instanceof MathUnary m && m.fn() == fn;
+    return (node instanceof MathUnary m && m.fn() == fn)
+        || (node instanceof MathBinary b && b.fn() == fn);
   }
 
   /** The port's trees read a lane's bits, which no call form does. */
@@ -350,8 +355,8 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("under its flag sinh, cosh or tanh compiles to its fdlibm port where the port is "
-      + "Spark's bits, and without it to the call")
+  @DisplayName("under its flag sinh, cosh, tanh or pow compiles to its fdlibm port where the port "
+      + "is Spark's bits, and without it to the call")
   void portFlagSelectsTheForm() {
     for (MathFn fn : FLAGGED) {
       for (String sql : shapes(fn)) {
@@ -369,11 +374,25 @@ public final class VarkaMathCompilerSuite {
         assertCall(fn, sql, flagOn(portBase(), fn, false), VarkaAdmission.NO_HOST_REFUSAL);
       }
     }
+    // pow's flag builds its finish, whose root is the MathFinish the port returns; without it
+    // the root is the two-operand call. An arm that bakes no long lane count keeps the call,
+    // since the finish unrolls its calls over it, so the cells are built only where it is baked.
+    if (VarkaMathPort.answersSparksCall(MathFn.POW)
+        && VarkaMathPort.bakesLongLanes(portBase())) {
+      for (String sql : List.of("pow(x, y)", "pow(x, 3.0D)")) {
+        CompiledVarkaProjection p = compiled(sql, flagOn(portBase(), MathFn.POW, true),
+            VarkaAdmission.NO_HOST_REFUSAL).orElseThrow(() -> new AssertionError(sql));
+        assertTrue(p.outputs().get(0) instanceof MathFinish, sql + ": not a finish");
+        assertFalse(holds(p.outputs(), n -> callOf(n, MathFn.POW)), sql + ": a call");
+        assertCall(MathFn.POW, sql, flagOn(portBase(), MathFn.POW, false),
+            VarkaAdmission.NO_HOST_REFUSAL);
+      }
+    }
   }
 
   @Test
-  @DisplayName("on a host whose 64-bit masks fall back, and at two baked long lanes, sinh and "
-      + "cosh keep their calls under their flags, since the port's blends would box")
+  @DisplayName("on a host whose 64-bit masks fall back, and at two baked long lanes or none, sinh, "
+      + "cosh and pow keep their calls under their flags, since the port's blends would box")
   void portKeepsTheCallWhereItBoxes() {
     // The admission the session resolves on x86 at two 64-bit lanes or fewer
     // (VarkaKernelPlan.twoLaneMasksFallBack): the EPYC runners at 128 bits, or the laptop under
@@ -395,11 +414,32 @@ public final class VarkaMathCompilerSuite {
           .orElseThrow(() -> new AssertionError(name(fn) + "(x) at four lanes"));
       assertTrue(holds(four.outputs(), VarkaMathCompilerSuite::portNode), "no port at four");
     }
+    if (VarkaMathPort.answersSparksCall(MathFn.POW)
+        && VarkaMathPort.bakesLongLanes(portBase())) {
+      String sql = "pow(x, y)";
+      assertCall(MathFn.POW, sql, flagOn(portBase(), MathFn.POW, true), twoLaneHost);
+      for (int lanes : List.of(1, 2)) {
+        assertCall(MathFn.POW, sql,
+            flagOn(portBase().withLanesOverride(lanes), MathFn.POW, true),
+            VarkaAdmission.NO_HOST_REFUSAL);
+      }
+      CompiledVarkaProjection four = compiled("pow(x, y)",
+          flagOn(portBase().withLanesOverride(4), MathFn.POW, true),
+          VarkaAdmission.NO_HOST_REFUSAL).orElseThrow(() -> new AssertionError("no pow at four"));
+      assertTrue(four.outputs().get(0) instanceof MathFinish, "no finish at four");
+      // The finish unrolls its calls over a baked lane count: with validityByWidth off, or with
+      // 16 pinned long lanes (1024 bits, no species), the gate keeps the call.
+      for (VarkaEmitOptions unbaked : List.of(portBase().withValidityByWidth(false),
+          portBase().withLanesOverride(16))) {
+        assertCall(MathFn.POW, sql, flagOn(unbaked, MathFn.POW, true),
+            VarkaAdmission.NO_HOST_REFUSAL);
+      }
+    }
   }
 
   @Test
-  @DisplayName("where the port does not fit the budgets sinh and cosh keep their calls, with no "
-      + "port literal left in the kernel's table")
+  @DisplayName("where the port does not fit the budgets sinh, cosh and pow keep their calls, with "
+      + "no port literal left in the kernel's table")
   void portOverTheBudgetsKeepsTheCall() {
     for (MathFn fn : PORTED) {
       assumeTrue(VarkaMathPort.answersSparksCall(fn), name(fn) + "'s port is not exact here");
@@ -413,6 +453,43 @@ public final class VarkaMathCompilerSuite {
         compiled(sql, options, VarkaAdmission.NO_HOST_REFUSAL).ifPresent(p ->
             assertEquals(callLiterals, p.numLiterals(), options.canonical()));
       }
+    }
+    if (VarkaMathPort.answersSparksCall(MathFn.POW)) {
+      String sql = "pow(x, y) * 2.0D + 1.0D";
+      long callLiterals = compiled(sql, flagOn(portBase(), MathFn.POW, false),
+          VarkaAdmission.NO_HOST_REFUSAL).map(p -> (long) p.numLiterals()).orElse(-1L);
+      for (VarkaEmitOptions small : List.of(portBase().withMaxChainDepth(16),
+          portBase().withMethodByteBudget(0), portBase().withCse(false))) {
+        VarkaEmitOptions options = flagOn(small, MathFn.POW, true);
+        assertCall(MathFn.POW, sql, options, VarkaAdmission.NO_HOST_REFUSAL);
+        compiled(sql, options, VarkaAdmission.NO_HOST_REFUSAL).ifPresent(p ->
+            assertEquals(callLiterals, p.numLiterals(), options.canonical()));
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("under mathPortPow an operand literal the guard finishes in every lane keeps the "
+      + "call, and one it does not take the port")
+  void powLiteralTheGuardFinishesKeepsTheCall() {
+    assumeTrue(VarkaMathPort.answersSparksCall(MathFn.POW), "pow's port is not exact here");
+    // The finish unrolls its calls over a baked lane count; an arm that bakes none keeps the
+    // call for every input, so the literal rule cannot be read there.
+    assumeTrue(VarkaMathPort.bakesLongLanes(portBase()), "no baked long lane count");
+    VarkaEmitOptions on = flagOn(portBase(), MathFn.POW, true);
+    // Where the literal makes every lane rare whatever the other operand is, the port would cost
+    // the call and its vector body too: pow(x, 2.0), pow(x, 0.5), pow(x, -1.0), pow(x, 0.0),
+    // pow(x, 1e10) and pow(1.0, x) keep the two-operand call.
+    for (String sql : List.of("pow(x, 2.0D)", "pow(x, 0.5D)", "pow(x, -1.0D)", "pow(x, 0.0D)",
+        "pow(x, 1.0E10D)", "pow(1.0D, x)")) {
+      assertCall(MathFn.POW, sql, on, VarkaAdmission.NO_HOST_REFUSAL);
+    }
+    // A literal the guard does not finish in every lane leaves the port: pow(x, 3.0) finishes
+    // only the lanes whose x is not positive, normal and not 1; pow(2.0, x) only y's specials.
+    for (String sql : List.of("pow(x, 3.0D)", "pow(2.0D, x)")) {
+      CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
+          .orElseThrow(() -> new AssertionError(sql + " did not fuse"));
+      assertTrue(p.outputs().get(0) instanceof MathFinish, sql + ": not a finish");
     }
   }
 

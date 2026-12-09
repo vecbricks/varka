@@ -564,6 +564,20 @@ public final class VarkaPowPortSuite {
   }
 
   // -------------------------------------------------------------------------------------------
+  // The gate
+  // -------------------------------------------------------------------------------------------
+
+  @Test
+  @DisplayName("pow's port is Spark's bits on JDK 25 on every architecture, and on no other JDK")
+  void answersSparksCallForPow() {
+    // Planted JDKs and architectures only: no other test names a JDK number or an architecture.
+    assertTrue(VarkaMathPort.answersSparksCall(MathFn.POW, 25, "amd64"), "pow on 25, amd64");
+    assertTrue(VarkaMathPort.answersSparksCall(MathFn.POW, 25, "aarch64"), "pow on 25, aarch64");
+    assertFalse(VarkaMathPort.answersSparksCall(MathFn.POW, 26, "amd64"), "pow on 26, amd64");
+    assertFalse(VarkaMathPort.answersSparksCall(MathFn.POW, 21, "aarch64"), "pow on 21, aarch64");
+  }
+
+  // -------------------------------------------------------------------------------------------
   // The literal rule
   // -------------------------------------------------------------------------------------------
 
