@@ -5975,6 +5975,10 @@ final class VarkaProofFiles {
         ; two-word table entry the DOWN network of N * c that rows 351 and 364 call (11.4.2, 12).
         ; Then the concrete grounds of both layers at Nmax, the 10^38 check of 11.4.5, and the
         ; planted column-1 sum (2.7): refuted where it cannot fire and witnessed where it can.
+        ;
+        ; The split form of two scales (11.4.6), per k from 1 to 32: T1 and T0, the rescaled
+        ; coarser operand beside the finer one's magnitude rounded HALF_UP and one less, are
+        ; HALF_UP of the exact sum; the plant that always takes T1 is refuted at k = 1.
         """);
     out.append(RENDERED);
     String n = "(declare-const n Int)";
@@ -6019,6 +6023,7 @@ final class VarkaProofFiles {
     }
     carryNetwork(out);
     cutCheck(out);
+    splitClaim(out);
     precisionLossLemma(out, big);
     checkBounds(out, n);
     return out.toString();
@@ -6298,6 +6303,51 @@ final class VarkaProofFiles {
     check(out, "ground at 2^64 times the high word of 10^38 - 1 alone: the check passes", "unsat",
         List.of(words, range, "(assert (= " + value + " "
             + bhi.multiply(two64) + "))", "(assert (not (= " + outside + " false)))"));
+  }
+
+  /**
+   * VARKA-363 11.4.6: the split form's rounding of two scales, per {@code k} from 1 to 32. With
+   * {@code A = a * 10^i} the rescaled coarser operand, {@code b} the finer one's value and
+   * {@code E = A * 10^k + b} the exact sum, {@code r1 = HALF_UP(|b| / 10^k)} and
+   * {@code r0 = HALF_UP((|b| - [b != 0]) / 10^k)}, the answers {@code T1 = A +- r1} and
+   * {@code T0 = A +- r0} round as Spark does: {@code T0} where {@code T1} is of {@code b}'s
+   * sign or zero, {@code T1} elsewhere. The first check is the claim for every {@code A} within
+   * {@code +-(2 * 10^38 - 2)} and every {@code b} within {@code +-(10^38 - 1)}, the bounds the
+   * part's type pairs give; the plant that always takes {@code T1} is a witness at {@code k = 1}.
+   */
+  private static void splitClaim(StringBuilder out) {
+    BigInteger b = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    out.append("""
+
+        ; The split form of two scales (VARKA-363 11.4.6), per k from 1 to 32: A is the coarser
+        ; operand rescaled by i = j - k digits, b the finer one's value, E = A * 10^k + b the
+        ; exact sum; T1 and T0 round the finer magnitude HALF_UP and one less, and the sign test
+        ; picks T0 where T1 is b's sign or zero. The claim is that pick is HALF_UP of E; the
+        ; plant that always takes T1 is a witness at k = 1.
+        """);
+    for (int k = 1; k <= 32; k++) {
+      BigInteger t = BigInteger.TEN.pow(k);
+      BigInteger h = t.shiftRight(1);
+      List<String> body = new ArrayList<>(List.of(
+          "(declare-const A Int) (declare-const b Int)",
+          "(define-fun absv ((v Int)) Int (ite (< v 0) (- v) v))",
+          "(define-fun hup ((n Int)) Int (div (+ n " + h + ") " + t + "))",
+          "(define-fun exact ((e Int)) Int (ite (< e 0) (- (hup (- e))) (hup e)))",
+          "(define-fun beta () Int (absv b))",
+          "(define-fun r1 () Int (hup beta))",
+          "(define-fun r0 () Int (hup (- beta (ite (= beta 0) 0 1))))",
+          "(define-fun t1 () Int (ite (< b 0) (- A r1) (+ A r1)))",
+          "(define-fun t0 () Int (ite (< b 0) (- A r0) (+ A r0)))",
+          "(define-fun w () Bool (ite (< b 0) (>= t1 0) (<= t1 0)))",
+          "(assert (and (<= (- " + b + ") b) (<= b " + b + ")))",
+          "(assert (and (<= (- (* 2 " + b + ")) A) (<= A (* 2 " + b + "))))"));
+      check(out, "k = " + k + ": the split form is HALF_UP of A * 10^k + b (11.4.6)", "unsat",
+          append(body, "(assert (not (= (ite w t0 t1) (exact (+ (* A " + t + ") b)))))"));
+      if (k == 1) {
+        check(out, "k = 1: the plant that always takes T1 is not HALF_UP of the exact sum", "sat",
+            append(body, "(assert (not (= t1 (exact (+ (* A " + t + ") b)))))"));
+      }
+    }
   }
 
   /** {@code name}'s halves: {@code value = name_l + 2^32 name_h}, the low half a limb. */
