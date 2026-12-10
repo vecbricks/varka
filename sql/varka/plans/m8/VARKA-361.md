@@ -507,9 +507,9 @@ them, and a body gives them a shared slot and a local whatever `VarkaEmitOptions
 rule is the one `VARKA-361.md` 2.2 states: "the two words of one product share one network". After
 it, `cse=false` emits 1331, 1346 and 1584 bytes on the three shapes above, the defaults' figures
 are unchanged, and the two configurations agree to within the shared slots'
-`dup`/`astore`/`load` that CSE instead elides. The mechanism is `WideMul`'s alone: `PairMul`
-(362) and `ScaleDown` (363) lower their words independently too, and their words remain
-CSE-dependent until their compilers land; the same pairing takes them when their rows do.
+`dup`/`astore`/`load` that CSE instead elides. The mechanism began with `WideMul`'s words;
+row 735 extended the same pairing to `PairMul` (362) and `ScaleDown` (363) on 9 December 2026,
+so the set this file describes is now the union of every composite's lowered word graphs.
 
 **Owed after this part** nothing.
 
