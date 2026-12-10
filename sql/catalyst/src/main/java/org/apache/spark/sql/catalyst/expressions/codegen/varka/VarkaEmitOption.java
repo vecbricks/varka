@@ -747,7 +747,7 @@ public sealed interface VarkaEmitOption
       new Flag("mathPortPow", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortPow, Builder::mathPortPow,
           new FlagTag("portPow", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
-      // asin's fdlibm port (VARKA-345.md 2.1, row 747): e_asin.c's sequence as IR nodes in place
+      // asin's fdlibm port (VARKA-345.md 2.1, VARKA-747): e_asin.c's sequence as IR nodes in place
       // of the one-operand Math.asin call, Math.asin's bits either way on JDK 25. The compiler
       // reads it where it builds the function's MathUnary, so that node kind alone reads it,
       // and the option matrix runs it as a node the compiler builds

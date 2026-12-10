@@ -2523,11 +2523,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // the gate is closed no row may build one.
     val gateOpen = VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.SINH) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.COSH) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ASIN) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.POW)
     // mathPortTanh stays off: tanh's port is Spark's bits on aarch64 alone, so on an x86 reading,
     // which the generated table is, the flag builds nothing and its row names no port arm.
     val ports = VarkaMatrixRuns.CREDIT.withMathPortSinh(true).withMathPortCosh(true)
-      .withMathPortPow(true)
+      .withMathPortAsin(true).withMathPortPow(true)
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
       VarkaVectorIR.childrenOf(ir).exists(holdsPort)
     val findings = families.filterNot(_.predicates).flatMap(_.rows).filter(_.math.isDefined)

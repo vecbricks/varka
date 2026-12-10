@@ -535,7 +535,10 @@ public final class VarkaMathPort {
 
   // The constants of e_sinh.c and e_cosh.c, with the C's words beside them; the two files'
   // one, half and huge are ONE, 0.5 and HUGE, and the filter and the non-finite word are exp's.
-  /** {@code |x| < 1}: sinh's split between its two forms (e_sinh.c line 65). */
+  /**
+   * {@code |x| < 1}: sinh's split between its two forms (e_sinh.c line 65), and asin's rare
+   * bound {@code |x| >= 1} (e_asin.c line 80).
+   */
   static final int HX_ONE = 0x3ff00000;
   /** {@code |x| < 22}: where both functions stop using expm1 and exp of {@code |x|} (line 61). */
   static final int HX_22 = 0x40360000;
