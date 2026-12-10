@@ -1573,8 +1573,9 @@ public final class VarkaMathPort {
   // are PIO2_HI and PIO2_LO. VarkaMathPortSuite checks the bits.
   static final double PI = 3.141592653589793; // 0x400921FB, 0x54442D18
   /**
-   * {@code ix <= 0x3c600000}: the lanes whose result is the constant {@code pio2_hi+pio2_lo}, the
-   * doubles up to just under {@code 2^-57} (line 79).
+   * {@code ix <= 0x3c600000}: the lanes whose result is the constant {@code pio2_hi+pio2_lo} -
+   * {@code 2^-57} itself, and every double of its high word up to just under
+   * {@code 2^-57*(1 + 2^-20)} (line 79).
    */
   static final int HX_ACOS_TINY = 0x3c600000;
 

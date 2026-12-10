@@ -169,6 +169,9 @@ public final class VarkaMathPortSuite {
       List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.DROP_PIO2_LO,
           VarkaMathPort.Fault.SKIP_LOW_CLEAR));
 
+  // vfdlibm's Acos plants a fourth fault, tinyMoved (line 79's bound); each Varka port plants
+  // three, as tanh leaves its fourth out (VARKA-357.md 12.3.1), so the fixed vectors hold the
+  // tiny bound and the three faults here cover the correction, the split and the low clear.
   private static final Fn ACOS = new Fn("acos", (p, f) -> p.acos(X, f), StrictMath::acos,
       VFdlibm::acos, blendedArm("Acos", "acos"), acosFixedVectors(), -1.0, 1.0,
       List.of(VarkaMathPort.Fault.DROP_PIO2_LO, VarkaMathPort.Fault.HALF_MOVED,
