@@ -2016,3 +2016,12 @@ otherwise than its sheet.
   premise ("from master after 358f3, 358f4 and 715c") did not hold; the probe runs it could make
   were made, and the sweeps, the rule's verdict and the default are owed to the parts that bring
   the flag and the arms.
+- **358f5, the sweeps** (10 December 2026, built on `varka-358f5`, from master `aa73c1fc9d4`
+  after 358f3 and 715c): 12.6's predictions are registered here for scoring by the two 256-bit
+  `VarkaStackSweepBenchmark` runs dispatched on this branch's pull request for an AMD EPYC 7763:
+  (1) on `ordinary` the port at or below half the call's; (2) on `every pair special` the port
+  within 1.3x of the call; (3) on `ordinary` the call about 96 bytes a row and the port 0;
+  (4) on `negative x, y = 3` the port faster than the call by less than on `ordinary`;
+  (5) no committed shape's bytes move; (6) 358f2's largest emitted method within 3500 to 6000
+  bytes and the height 109. The verdict, its median pair, the probe's verdict beside it and the
+  default follow the runs.
