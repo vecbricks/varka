@@ -737,7 +737,7 @@ To be written by each part.
   part, the benchmark keeps `hypot(x, y)` at `Fusion.NONE`, and prediction 2 below reads it that
   way. No test holds a two-operand kernel to "allocates nothing a batch" (section 9, item 5).
 
-- **358r** (9 December 2026, built on `varka-358r-results`; the lead opens the pull request):
+- **358r** (9 December 2026, built on `varka-358r-results`, merged as #2028 (`4cf8837311a`)):
   `VarkaMathBaselineBenchmark` was measured at both widths on an AMD EPYC 7763 through
   `.github/workflows/benchmark.yml`: run `48235136303` at 256 bits (`extra-java-options=<none>`)
   and run `48235146356` at 128 bits (`-XX:MaxVectorSize=16`), both at master `5cfdc90c80f`, the
@@ -1823,7 +1823,8 @@ otherwise than its sheet.
   `referenceEvaluatesThePort`) are part 358f2b, on `varka-358f2b-cap-tests` from this part's
   commit.
 - **358f2b** (9 December 2026, built on `varka-358f2b-cap-tests` from master `8b323869c4c`, the
-  two commits of 30 November 2026 replayed over it): the four tests split out of 358f2, and
+  two commits of 30 November 2026 replayed over it; merged as #2054 (`43d51638e07`)): the four
+  tests split out of 358f2, and
   `VarkaPowPortSuite` now runs 11 tests green in 18.3 s (`Passed: Total 11, Failed 0, Errors
   0`). `depthIsWithinThePowCap` asserts the port's height is over `PORT_MAX_CHAIN_DEPTH` 64 and
   at most `POW_PORT_MAX_CHAIN_DEPTH` 128 (built: 109) and that its largest emitted method's
@@ -2050,7 +2051,8 @@ otherwise than its sheet.
   `mathPortPow` stays off and **no default moves**: this branch changes nothing but this record,
   and no pair run is needed. The probe's verdict beside it is the opposite, on by best times
   (the port 1.286 and 1.287 times the call on `every pair special`, in
-  `VarkaPowPortBenchmark-jdk25-runner-epyc7763-results.txt`); where the two disagree the sweep's
+  `VarkaPowPortBenchmark-jdk25-runner-epyc7763-results.txt` and
+  `VarkaPowPortBenchmark-jdk25-runner-epyc7763-2-results.txt`); where the two disagree the sweep's
   medians decide (the owner's answer of 30 November 2026), and they decide against the port on
   the class where its finish runs every lane. The 128-bit probe run decides nothing (12.6); on
   `negative x, y = 3`, 48561108161 reads the port 72.982 against the call's 108.853, faster by
@@ -2059,7 +2061,7 @@ otherwise than its sheet.
   12.6's predictions: 1 holds in both runs (the port below half the call on `ordinary`); 2 fails
   in both (the port 1.328 and 1.335 times the call on `every pair special`, over the 1.3x limit);
   3 holds (the probe's committed allocation notes, 96 bytes a row for the call and 0 for the
-  port); 4 holds (1.49x in both runs against `ordinary`'s 5.20x); 5 holds (this part changes no
+  port); 4 holds (1.49x and 1.50x against `ordinary`'s 5.20x and 5.17x); 5 holds (this part changes no
   code, and 358f3's entry scores it); 6 holds (358f2's entry: height 109, largest method 4647
   bytes).
 
@@ -2067,3 +2069,15 @@ otherwise than its sheet.
   the only shape the port's reduction emits, so these hosts never exercise the eight-lane `D2I`
   shape row 716 names. The 9V74 verification is still owed, and the verdict claims no more than
   these hosts.
+
+  These files also change what the sweep reads of the other ports: the `exp` port's `ordinary`
+  median is 14.075 and 13.927 ns a row in
+  `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-358f5-results.txt` and
+  `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-358f5-2-results.txt`, against 4.822 and 4.824
+  in the pre-#1981 `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-results.txt` and
+  `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-2-results.txt`, and it is exposed at 27 slow
+  depths in the first file and 31 in the second, 24 of them in both, where those files read
+  none. `VARKA-715.md` 9's verdict and `the-jit.md`'s "no port shows a window" were read from
+  the pre-#1981 files, whose citation glob `VarkaStackSweepBenchmark-jdk25-runner-epyc7763*`
+  also matches these; each needs a follow-up that scopes its claim to the files it read or reads
+  the post-#1981 ones. This part records the readings, not their cause.
