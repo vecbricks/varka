@@ -763,7 +763,8 @@ The row stays `Done in part` until the first of these lands.
 This part adds no code. It set out to re-measure `VarkaDecimalBaselineBenchmark` at both widths
 on `master` `43d51638e07`, which carries 361c (#2024) and the baseline class, through
 `.github/workflows/benchmark.yml` with `class=VarkaDecimalBaselineBenchmark jdk=25 scala=2.13
-num-splits=1` and `expected-cpu="AMD EPYC 7763"`.
+num-splits=1`, `expected-cpu="AMD EPYC 7763"`, and, for the 128-bit run,
+`extra-java-options=-XX:MaxVectorSize=16`.
 
 **The 128-bit run, committed.** Run 48416111094 completed on an **AMD EPYC 7763**: its
 provenance reads `cpu: AMD EPYC 7763 64-Core Processor` and `inputs: jdk=25 scala=2.13
@@ -782,8 +783,13 @@ in ms over 2,000,000 Arrow-cached rows, the row path / varka on:
 | `x15 * y15 < z15` filter | 351 / 346 (1.01x) | 282 / 285 (0.99x) |
 | `(x9 + y9) * z9 - x` chain | 376 / 378 (0.99x) | 316 / 314 (1.01x) |
 
-Every cell ties, 0.98x to 1.03x, which is the design and not a regression: at two long lanes
-these shapes decline to the row path (11.3 decision 5), so both arms time the same engine. The
+This splice supersedes 10.7's 128-bit column, which quotes the numbers the 10 December run
+moved away from (`x15 * y15` 392 / 336 there and 379 / 335 here; the chain 388 / 314 and
+376 / 316), and 10.7's caption and its "varka's cell in every entry is owed" line describe the
+file before this run. Every cell ties, 0.98x to 1.03x, in this one run, which is the design and
+not a regression: at two long lanes these shapes decline to the row path (11.3 decision 5), so
+both arms time the same engine. The tie rests on a ratio under 1.3x, so
+`.agents/measurements.md` asks for a repeat compared by minima; it is owed, as 10.7's is. The
 128-bit measurement is committed, but it cannot decide the row: the done-when's check is
 "every section of 11.6 faster than the row path by 1.3x or more at 256 bits".
 
@@ -798,17 +804,18 @@ before the build; each attempt is left out, named, and commits nothing:
 | 48418542447 | 3 | `INTEL(R) XEON(R) PLATINUM 8573C` |
 
 Each job failed at "Probe the machine's CPU and vector datapath" with `CPU mismatch! Expected
-'AMD EPYC 7763' but got '<that CPU>'`. Attempt 3 was the one rerun allowed through
-`.github/workflows/varka-bench-cpu-retry.yml` (run 48435282801); its watchers were cancelled so
-no fourth attempt ran. The pool, not the code, is the blocker.
+'AMD EPYC 7763' but got '<that CPU>'`. Attempt 3 was rerun through
+`.github/workflows/varka-bench-cpu-retry.yml` (run 48435282801) on benchmark run 48418542447;
+that workflow reruns up to six attempts, so its watchers were cancelled after this one, the
+third wrong CPU, and no fourth attempt ran. The pool, not the code, is the blocker.
 
-**Predictions.** 1 to 4, 6 and 7 were scored in 10.7 from the spike's runs 48169336724 (256
-bits, EPYC 7763) and 48175069686 (128 bits, EPYC 9V74): **1 missed** at 256, S 9.6x ahead;
-**2 held in part** (no win on the 7763, a tie); **3 held in part** (the AVX2 win refuted, the
-AVX-512 tie and BLEND's tie and 128-bit loss held); **4 missed as written** (E ties L); **6
-not built** (declined at two lanes); **7 held** (no existing digest moves and `option_arms`
-gains the three arms). **5 is not scored**, and the 1.3x check is not decided: both need the
-256-bit baseline-class run the pool would not hand out. The row stays `Done in part`.
+**Predictions.** 1 to 4 and 7 were scored in 10.7 from the spike's runs 48169336724 (256 bits,
+EPYC 7763) and 48175069686 (128 bits, EPYC 9V74): **1 missed** at 256, S 9.6x ahead; **2 held
+in part** (no win on the 7763, a tie); **3 held in part** (the AVX2 win refuted, the AVX-512 tie
+and BLEND's tie and 128-bit loss held); **4 missed as written** (E ties L); **7 held** (no
+existing digest moves and `option_arms` gains the three arms); **6 was not built** (declined at
+two lanes). **5 is not scored**, and the 1.3x check is not decided: both need the 256-bit
+baseline-class run the pool would not hand out. The row stays `Done in part`.
 
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 

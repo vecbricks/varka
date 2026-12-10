@@ -11,7 +11,7 @@ datapath:    45.1 / 90.5 / 90.5 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2
 pinned to:   none (the runner is not pinned)
 spliced:     2026-12-10, 12 sections re-timed: row 361's product, its difference under row 349, the two BIGINT products, the product filter and the DECIMAL(9, 2) chain (VARKA-361.md 11.6), at both null densities, from
              https://github.com/vecbricks/varka/actions/runs/48416111094, commit 43d51638e07 (master of vecbricks/varka), AMD EPYC 7763,
-             extra-java-options=-XX:MaxVectorSize=16, datapath 45.1 / 90.4 / 90.5 lane-ops/ns at 128 / 256 / 512 bits, run at 2026-12-09T23:01:47Z, by dev/varka_bench_sections.py splice; every other section is the
+             extra-java-options=-XX:MaxVectorSize=16, datapath 45.1 / 90.4 / 90.5 lane-ops/ns at 128 / 256 / 512 bits, run at 2026-12-09T23:01:47Z, by dev/varka_bench_sections.py splice; every section not named by a spliced line is the
              runs above
 spliced:     2026-12-09, 14 sections re-timed: row 360's sums, the filter and the cast (VARKA-360.md 11.6), at both null densities, from
              https://github.com/MaxGekk/spark/actions/runs/48303817810, commit 555fd0725b7 (varka-362b2-column-sum of MaxGekk/spark),
