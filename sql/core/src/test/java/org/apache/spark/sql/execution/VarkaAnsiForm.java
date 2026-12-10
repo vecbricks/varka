@@ -313,6 +313,26 @@ public final class VarkaAnsiForm {
         "time_bucket(INTERVAL '7' HOUR, ntz)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
     }
+    // A floating-to-integral cast's own ANSI guard - the conversion's GuardedRange of
+    // VarkaTypes.castBounds in FAIL mode - declines the batch with VALUE_RANGE from the
+    // fixture's NaN lane, which the left side of the AND already rejected: the unqualified
+    // check above, with the guard the code emits (VARKA-343.md 2.4, m10/SCOPE.md item 96).
+    String castBound = "the conversion's guard of VarkaTypes.castBounds declines the batch with "
+        + "VALUE_RANGE from a lane the left side of the AND rejected, and at an unknown emit "
+        + "level a BIGINT target meets the plan's conversion refusal first (343b2b; "
+        + "m10/SCOPE.md item 96)";
+    for (String sql : List.of("CAST(x AS INT)", "CAST(f AS INT)", "CAST(x AS BIGINT)",
+        "CAST(f AS BIGINT)")) {
+      out.put(sql + "\t" + FALSE_AND, castBound);
+    }
+    // The untaken arm's cast to a narrow type, beside the ELSE's narrow column, leaves a narrow
+    // value under the kernel's DOUBLE drive: VarkaKernelPlan.narrowRefusal declines the shape
+    // whole with "a narrow value under a DOUBLE kernel has no lowering (row 343)".
+    String narrowUnderDouble = "a narrow value under the DOUBLE kernel's drive has no lowering "
+        + "(row 343, VarkaKernelPlan.narrowRefusal)";
+    for (String sql : List.of("try_cast(x AS SMALLINT)", "CAST(x AS TINYINT)")) {
+      out.put(sql + "\t" + CASE_ARM, narrowUnderDouble);
+    }
     // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
     // the TINYINT bit of a bigint, as a COALESCE argument beside a narrow column: a narrow
     // choice in a long kernel, which has no lowering there (VARKA-332.md 10.1).
