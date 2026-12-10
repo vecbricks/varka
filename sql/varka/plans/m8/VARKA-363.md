@@ -888,6 +888,15 @@ one copy of each while the 10912 ordered count stays asserted. Three comments ar
 `pairSum`'s callers, `digitCounts`' GT/GE wording, and the conformance pair form's rationale
 for two-scale sums.
 
+The smoke gate's Spark fuzzer then failed: the three coverage rows change the fuzzer's draw, and
+at seed 20261008 iteration 91 (select `d38 * d38b, d38 + d38b, CAST(b AS DOUBLE)`, output 1
+forced) the planted rollback's disagreement was `unrepeated` under VARKA-545's label rerun, so
+the planted test could not label it Varka's. The planted test now draws the next composition
+when a forced plant's label is `unrepeated`, bounded at 20 attempts and logged (its own run: 1
+labelled, 1 of 2 unobservable), and still fails an observable plant not labelled `varka`; row
+756 owns the generator-side question. The suite passes, 36 tests in 5 m 14 s, its planted test
+41 s.
+
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;

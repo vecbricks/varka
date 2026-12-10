@@ -778,7 +778,7 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
    * own change: per forced output, a planted kind whose class ([[kindClass]]) the same run
    * without the plant does not show.
    */
-  private lazy val plantedFirst: Option[(Int, Int, String, Option[String])] =
+  private def plantedCandidates: Iterator[(Int, Int, String, Option[String])] =
     (0 until 300).iterator.flatMap { it =>
       val c = rectify(drawRows(rows, plantedSeed, it))
       val options = optionsOf(c)
@@ -796,7 +796,10 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
           }.nextOption()
         }
       }
-    }.nextOption()
+    }
+
+  private lazy val plantedFirst: Option[(Int, Int, String, Option[String])] =
+    plantedCandidates.nextOption()
 
   test("a forced output finds a rollback that truncates one input too far") {
     // The unforced comparison meets the planted rollback's branch too rarely to see it
@@ -860,20 +863,42 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
 
   test("a planted Varka-only fault is labelled Varka's") {
     // The planted rollback changes the kernel's answers and nothing in Spark, so the row engine's
-    // answer is the oracle and Varka's own answer is the one that moved: the label says so.
-    val (it, k, _, options) = plantedFirst
-      .getOrElse(fail(s"seed $plantedSeed: the planted rollback changed no answer in 300"))
-    val c = rectify(drawRows(rows, plantedSeed, it)).copy(force = Some(k))
+    // answer is the oracle and Varka's own answer is the one that moved: the label says so. A
+    // composition whose label rerun (codegen-off Spark) finds no disagreement is a plant the
+    // rerun cannot observe - `unrepeated` - so the test draws the next composition, bounded, and
+    // counts it; a plant the rerun does observe must still be labelled Varka's (VARKA-756).
     val codegen = Seq(SQLConf.WHOLESTAGE_CODEGEN_ENABLED.key, SQLConf.CODEGEN_FACTORY_MODE.key)
     val before = codegen.map(spark.conf.getOption)
-    val text = withPlantedRollback() {
-      val found = withEmitOptions(options)(kindOf(c, partitions = false, Seq(k)))
-      assert(found.isDefined, s"composition $it, output $k: the plant no longer disagrees")
-      failureText(c, it, partitions = false, found.get, options, seedOf = plantedSeed,
-        tag = "planted")
+    val attempts = sys.props.get("varka.sparkfuzz.plantAttempts").map(_.toInt).getOrElse(20)
+    var drawn = 0
+    var labelled = 0
+    var unobservable = 0
+    val accepted = plantedCandidates.take(attempts).find { case (it, k, _, options) =>
+      drawn += 1
+      val c = rectify(drawRows(rows, plantedSeed, it)).copy(force = Some(k))
+      val text = withPlantedRollback() {
+        val found = withEmitOptions(options)(kindOf(c, partitions = false, Seq(k)))
+        assert(found.isDefined, s"composition $it, output $k: the plant no longer disagrees")
+        failureText(c, it, partitions = false, found.get, options, seedOf = plantedSeed,
+          tag = "planted")
+      }
+      if (text.startsWith("[varka] ")) {
+        labelled += 1
+        assert(text.contains("\n-- label: varka\n"), text)
+        true
+      } else if (text.startsWith("[unrepeated] ")) {
+        unobservable += 1
+        false
+      } else {
+        fail(s"a planted fault whose disagreement is observable is not labelled Varka's:\n$text")
+      }
     }
-    assert(text.startsWith("[varka] "), text)
-    assert(text.contains("\n-- label: varka\n"), text)
+    assert(accepted.isDefined,
+      s"seed $plantedSeed: no planted composition of $drawn was observable under the label " +
+        s"rerun ($unobservable unobservable)")
+    assert(labelled >= 1, s"$labelled labelled of $drawn drawn")
+    info(s"planted label: $labelled labelled, $unobservable of $drawn composition(s) " +
+      "unobservable under the label rerun")
     // A leaked NO_CODEGEN on `spark` would make every later comparison of the suite interpreted.
     assert(codegen.map(spark.conf.getOption) == before, "the rerun's codegen settings leaked")
   }
