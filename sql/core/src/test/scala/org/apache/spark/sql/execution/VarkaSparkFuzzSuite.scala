@@ -67,6 +67,11 @@ import org.apache.spark.sql.internal.SQLConf
  */
 class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
 
+  // The main test draws 200 compositions, which on a loaded four-core runner needs more than the
+  // ten-minute default: two runs cut it at 600 s mid-draw, while the same test takes 215 to 270 s
+  // on a fast runner, so each test here gets twenty minutes (VARKA-744).
+  override protected def watchdogMinutes: Long = 20
+
   private lazy val rows: Seq[CoverageRow] =
     coverageRows(getWorkspaceFilePath("sql", "varka", "coverage.json").toFile)
 
