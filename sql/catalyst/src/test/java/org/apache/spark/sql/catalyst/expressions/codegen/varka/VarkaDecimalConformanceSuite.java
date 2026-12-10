@@ -46,8 +46,9 @@ import org.apache.spark.sql.types.DecimalType;
  * {@code greatest}, {@code least}, the negation and {@code abs} (VARKA-359), the sums and
  * differences, which at this suite's {@code DECIMAL(30, 4)} are within 38 digits (VARKA-360),
  * and the 256-bit cut product, which part 363b2 fuses at this type (VARKA-363.md 11.4.5) - are
- * not read by this harness: they cancel as unverified ({@link #declinesInPart()}), and
- * {@code VarkaDecimalPairSuite} holds them to Spark.
+ * not read by this harness: they cancel as unverified when the compiled shape stores the pair
+ * ({@link VarkaTypeConformance}), and {@link #declinesInPart()} names the operators whose forms
+ * may still decline; {@code VarkaDecimalPairSuite} holds them to Spark.
  *
  * <p>In its own JVM, as the long-lane suites are ({@link VarkaSpeciesGuard}).
  */

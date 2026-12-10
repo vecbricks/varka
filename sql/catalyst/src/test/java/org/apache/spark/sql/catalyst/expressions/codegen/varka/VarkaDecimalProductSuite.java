@@ -871,15 +871,22 @@ public final class VarkaDecimalProductSuite {
     return new DecimalType(38, Math.max(0, scale - (precision - 38)));
   }
 
-  /** Whether {@code reason} is the auto cap's: the deliberate skip the census names. */
+  /**
+   * Whether {@code reason} is the auto cap's, the deliberate skip the census names. The compiler
+   * reports a shape over the cap as the emitter's fused budget, because the cap is one of
+   * {@link VarkaLoopEmitter#fitsBudgets}' structural budgets; the emitter's own words,
+   * {@code chain deeper than MAX_CHAIN_DEPTH=}, are read where it throws (this suite's
+   * {@code deeperThanTheCapDeclines}). {@link VarkaDecimalPairSuite#AUTO_CAP} pins the method
+   * byte budget to the defaults, so no other budget produces the fused-budget reason here.
+   */
   private static boolean atTheCap(String reason) {
-    return reason.contains("chain deeper than MAX_CHAIN_DEPTH=");
+    return reason.contains("exceeds the emitter's fused budget")
+        || reason.contains("chain deeper than MAX_CHAIN_DEPTH=");
   }
 
-  /** Whether {@code reason} is a size bound rather than a form's gap. */
+  /** Whether {@code reason} is the emitter's method byte budget, a size bound on one shape. */
   private static boolean overASizeBound(String reason) {
-    return reason.contains("over the method budget")
-        || reason.contains("exceeds the emitter's fused budget");
+    return reason.contains("over the method budget");
   }
 
   /**
@@ -888,10 +895,10 @@ public final class VarkaDecimalProductSuite {
    * with a column at the session's auto cap ({@link VarkaDecimalPairSuite#AUTO_CAP}), once under
    * the default setting and once with {@code allowPrecisionLoss=false}, each settings' SQL
    * analysed under its own rule. A class is examined when one of its two shapes compiles, and
-   * the shape that declines may then take the cap's reason or a size bound's. A class whose two
-   * shapes both decline is skipped only when each reason is the cap's, the deliberate skip the
-   * census names; any other reason fails, because no product was emitted and no answer checked.
-   * 180 classes are the 256-bit cut's under the default setting.
+   * the shape that declines may then take the cap's reason or the emitter's method byte budget.
+   * A class whose two shapes both decline is skipped only when each reason is the cap's, the
+   * deliberate skip the census names; any other reason fails, because no product was emitted and
+   * no answer checked. 180 classes are the 256-bit cut's under the default setting.
    */
   @Test
   @DisplayName("every product class compiles in one shape, or both shapes decline only at the "
@@ -922,6 +929,7 @@ public final class VarkaDecimalProductSuite {
       withPrecisionLoss(setting, () -> {
         int examined = 0;
         int skipped = 0;
+        int capShape = 0;
         int size = 0;
         var failed = new ArrayList<String>();
         for (var e : first.entrySet()) {
@@ -933,8 +941,8 @@ public final class VarkaDecimalProductSuite {
           String where =
               e.getKey() + " over " + t1.simpleString() + ", " + t2.simpleString();
           if (output.isPresent() && condition.isPresent()) {
-            // Neither shape answers. The cap is the deliberate skip the census names; a size
-            // bound here emitted no product and checked no answer, so it fails.
+            // Neither shape answers. The cap is the deliberate skip the census names; any
+            // other reason here emitted no product and checked no answer, so it fails.
             if (atTheCap(output.get()) && atTheCap(condition.get())) {
               skipped++;
             } else {
@@ -944,12 +952,14 @@ public final class VarkaDecimalProductSuite {
             continue;
           }
           examined++;
-          // One shape answered. The other may decline for the cap's reason or a size bound, as
-          // the sheet says the matrix's methodByteBudget=0 makes the comparison do; any other
-          // reason is a form's gap and fails.
+          // One shape answered. The other may decline for the cap's reason or the emitter's
+          // method byte budget; any other reason is a form's gap and fails. AUTO_CAP pins the
+          // method byte budget to its default, so a fused-budget refusal here is the cap's.
           for (Optional<String> reason : List.of(output, condition)) {
-            if (reason.isPresent() && !atTheCap(reason.get())) {
-              if (overASizeBound(reason.get())) {
+            if (reason.isPresent()) {
+              if (atTheCap(reason.get())) {
+                capShape++;
+              } else if (overASizeBound(reason.get())) {
                 size++;
               } else {
                 failed.add(where + " declined by " + reason.get());
@@ -963,8 +973,9 @@ public final class VarkaDecimalProductSuite {
                 + String.join("; ", failed));
         assertEquals(first.size(), examined + skipped, "every class is examined or skipped");
         System.out.println("product class sweep: " + first.size() + " classes, " + examined
-            + " examined, " + skipped + " skipped at the cap"
-            + (size == 0 ? "" : ", " + size + " over a size bound in one shape"));
+            + " examined, " + skipped + " skipped, " + capShape
+            + " with one shape at the cap"
+            + (size == 0 ? "" : ", " + size + " with one shape over a size bound"));
       });
     }
   }
