@@ -330,6 +330,11 @@ and, once the pull request is open, one run at 256 bits (as #1640's run was disp
       -f stop-after=run -f require-datapath=any -f expected-cpu="AMD EPYC 7763" \
       -f benchmark=count -f rows=100000000 -f label-suffix=-zen3
 
+The committed run added `-f max-fixed-share=30`: at 1e8 rows the fused count leaves the job
+constant at 22.5% of the counted wall time, above the default 5, and no larger row count fits
+the runner (the workflow's `rows` note: 1e8 is the only count measured resident, and 2e8 is not
+at any partition count or driver memory tried).
+
 The workflow's `--ref` must hold the new choice; if it refuses a fork's branch, merge the code
 first and dispatch on `master`, and commit the results in a second pull request, as row 633
 did (#1635, then #1640). Commit the four files the run's artifact holds, under
@@ -409,8 +414,10 @@ batches, fallback 0)`, so the entry ran fused.
 
 The dispatch lifted the fixed-share bound to 30, which the sheet's command does not: at 1e8 rows
 the fused count leaves the job constant at 22.5% of the counted wall time, over the standing 5%,
-and the file prints that share. The bound is lifted for this entry only, because no row count
-that fits the runner brings it under 5%; the executor-time table is the uncompressed reading.
+and the file prints that share. The bound is lifted for this entry only, because the workflow's
+`rows` note records that 1e8 is the only count measured resident on the runner and 2e8 is not at
+any partition count or driver memory tried, so a larger table cannot amortise the constant; the
+executor-time table is the uncompressed reading.
 On the counted shape stock 4.3.0 on JDK 25 reads 2066 ms against Varka's 235 ms, 8.8x on wall
 time (2008 ms against 182 ms, 11.0x by executor time). 650a's pi section read 0.8X with Spark's
 aggregate (Varka 733 ms against the row engine's 609 ms); 650a's fused-count arm reads 10.2X, and
@@ -420,6 +427,11 @@ committed reading: runs 48477205417 and 48478766002 landed on an AMD EPYC 9V74, 
 an EPYC 9V45, all refused by the CPU gate; runs 48479334013 and 48479337572 passed the gate but
 failed the 5% bound (25.2% and 23.7%) and are not committed, though their arms agree with this
 run's.
+
+The review found two pre-existing lines stale from the fused count's default: `README.md`'s
+capability sentence and `docs/sql-varka.md`'s glossary still say a bare counted filter cannot
+clear the read-back floor. Row 651's close owns the surfaces' counted shape and those two lines;
+this part leaves them to it.
 
 ## 10. Risks and house rules
 
