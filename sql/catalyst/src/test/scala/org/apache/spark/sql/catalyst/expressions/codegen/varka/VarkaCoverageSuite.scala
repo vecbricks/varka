@@ -2649,11 +2649,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Files.writeString(doc, blocks.foldLeft(text) { case (t, (marks, rendered)) =>
         replaceBetween(t, marks, rendered)
       })
-      logInfo(s"regenerated the coverage table and the family switches in $doc")
+      logInfo(s"regenerated the coverage, switch and count blocks of $doc")
     } else {
       blocks.foreach { case (marks, rendered) =>
         // `replaceBetween` puts a blank line after the marker before a body that starts with a
-        // table row; expecting it makes this check fail when that line is missing.
+        // table row and the body ends with one before the end marker; expecting both makes this
+        // check fail when either is missing.
+        if (rendered.startsWith("|")) {
+          assert(rendered.endsWith("\n\n"),
+            s"the table body of docs/sql-varka.md's ${marks._1} block must end with a blank line")
+        }
         val expected = if (rendered.startsWith("|")) "\n" + rendered else rendered
         assert(between(text, marks) === expected,
           s"docs/sql-varka.md's ${marks._1} block is not what this suite renders. " +
@@ -3454,7 +3459,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   private def blockBounds(text: String, marks: (String, String)): (Int, Int) = {
     val (beginMark, endMark) = marks
     val from = text.indexOf(beginMark)
-    val to = text.indexOf(endMark)
+    val to = if (from < 0) -1 else text.indexOf(endMark, from + beginMark.length)
     assert(from >= 0 && to > from, s"docs/sql-varka.md has no $beginMark ... $endMark block")
     (from, to)
   }
