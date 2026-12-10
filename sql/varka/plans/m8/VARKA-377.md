@@ -175,8 +175,6 @@ rows' own pairs.
 
 ## 9. Outcome
 
-*To be written when the work lands.*
-
 **The floating baseline's data holds no denormals (10 December 2026).** The question of 27 October
 2026 (`READING_0X80.md` 2, `READING_TRACE.md` 2 item 8) is about the committed class's own values.
 `VarkaFloatingBaselineBenchmark.tableSql` (lines 101 to 119) builds `x`, `y`, `z` and `w` from
@@ -184,10 +182,10 @@ integer remainders divided by 7, 11, 3 and 13 and shifted to straddle zero, and 
 `wf` are their `FLOAT` casts. A scratch computation, kept out of the tree, evaluated the
 generator's exact expressions for every one of the 2,000,000 ids, in Java and again in Python with
 `struct` doing the `FLOAT` rounding, and both agreed: **none of the 16,000,000 values of the eight
-floating columns is subnormal**. The smallest non-zero magnitude is `1/26` (about 0.038, in `w` and
-`wf`), about 1.7e306 times `Double.MIN_NORMAL` and, for `wf`, about 3.3e36 times
-`Float.MIN_NORMAL`; the largest is 7286 (`x`). The generator's exact zeros (20 in `x`, 20 in `y`,
-1983 in `z`, none in `w`) are zeros, not denormals. The baseline therefore does not measure
-subnormal handling, and its timings say nothing about the denormal penalty (`READING_0X80.md` 2);
-a close should carry that. The data is unchanged on purpose: the row asks what the committed
-baseline holds.
+value columns is subnormal** (the null-carrying variants repeat them). The smallest non-zero
+magnitude is `1/26` (about 0.038, in `w` and `wf`), about 1.7e306 times `Double.MIN_NORMAL` and,
+for `wf`, about 3.3e36 times `Float.MIN_NORMAL`; the largest is 7286 (`x`). The generator's exact
+zeros (20 in `x`, 20 in `y`, 1983 in `z`, none in `w`) are zeros, not denormals. The baseline
+therefore does not measure subnormal handling, and its timings say nothing about the denormal
+penalty (`READING_0X80.md` 2); a close should carry that. The data is unchanged on purpose: the
+row asks what the committed baseline holds.
