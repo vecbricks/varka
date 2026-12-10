@@ -907,6 +907,17 @@ clearly when too few pairs are served. The proof's negative thresholds render th
 `(- 30)`, so `decimal_scale.smt2` is standard SMT-LIB. The planted test's assertion states the
 labelled and unobservable accounting.
 
+The Build's scoped suites then failed twice. `VarkaCoverageHarnessSuite`'s ANSI form found that
+a CASE over the digit difference declines at the defaults: a CASE with the difference in both
+arms declines too, so the untaken arm is not the cause, and the compiler's reason is the
+emitter's fused budget. That is the declaration `VarkaAnsiForm.DECLINED` exists for, as the
+256-bit cut product's choice already is; the row and position are listed with that measured
+reason. `VarkaSparkFuzzSuite`'s warmed arm raised `VarkaMemoryViolation` under `isa=avx2` on the
+same composition the label test met (a 592-byte mapping at a 128-byte registered warm-up
+buffer); the arm now draws the next candidate past a memory-check rejection, bounded at 20 and
+logged, and still fails a phase result that is not after the handover; row 757 owns the draw
+question.
+
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;

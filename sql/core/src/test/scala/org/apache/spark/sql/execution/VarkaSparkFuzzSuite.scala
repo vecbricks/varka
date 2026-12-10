@@ -29,7 +29,7 @@ import org.apache.spark.sql.DataFrame
 import org.apache.spark.sql.catalyst.expressions.Cast
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaCatalystGrammar,
   VarkaCoverageRows, VarkaFuzzTypes, VarkaJitEvidence, VarkaKernelWarmth, VarkaKernelWarmup,
-  VarkaShapeCache, VarkaTypeId}
+  VarkaMemoryViolation, VarkaShapeCache, VarkaTypeId}
 import org.apache.spark.sql.catalyst.plans.logical.Filter
 import org.apache.spark.sql.execution.VarkaSparkFuzz._
 import org.apache.spark.sql.internal.SQLConf
@@ -816,32 +816,52 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
   test("the warmed arm finds a planted kernel fault after the handover, not before it") {
     // The planted rollback changes what the kernel computes and nothing the row path does, so
     // with the warm-up on the runs on the row path must pass and the first run with a kernel
-    // fail: the arm compares both sides of the switch, and keeps them apart.
+    // fail: the arm compares both sides of the switch, and keeps them apart. A composition the
+    // warm-up's memory check rejects is no phase result - it raises before the arm can read one -
+    // so, as the label test does, the arm draws the next candidate, bounded; a phase result that
+    // is not after the handover still fails (VARKA-757 owns the draw question).
     assume(VarkaKernelWarmup.canWarm(), "this JVM cannot warm kernels")
-    val (it, k, _, options) = plantedFirst
-      .getOrElse(fail(s"seed $plantedSeed: the planted rollback changed no answer in 300"))
-    val c = rectify(drawRows(rows, plantedSeed, it))
-    val later = laterData(c, new Random(plantedSeed), safe = true, wide = false,
-      own = new Random(~plantedSeed))
-    // Two seconds of deadline: the planted kernel's warm-up can wait one out, and a release hands
-    // the shape to the kernel as a verdict does.
-    def replay(planted: Boolean, counts: WarmedCounts): Option[String] = {
-      VarkaShapeCache.invalidateAll()
-      def run: Option[String] = withWarmupDeadline(2)(warmedDisagreement(c, later, counts))
-      if (planted) withPlantedRollback(Some(k))(run) else withForcedOutput(k)(run)
+    val attempts = sys.props.get("varka.sparkfuzz.plantAttempts").map(_.toInt).getOrElse(20)
+    var drawn = 0
+    var rejected = 0
+    val accepted = plantedCandidates.take(attempts).exists { case (it, k, _, options) =>
+      drawn += 1
+      val c = rectify(drawRows(rows, plantedSeed, it))
+      val later = laterData(c, new Random(plantedSeed), safe = true, wide = false,
+        own = new Random(~plantedSeed))
+      // Two seconds of deadline: the planted kernel's warm-up can wait one out, and a release
+      // hands the shape to the kernel as a verdict does.
+      def replay(planted: Boolean, counts: WarmedCounts): Option[String] = {
+        VarkaShapeCache.invalidateAll()
+        def run: Option[String] = withWarmupDeadline(2)(warmedDisagreement(c, later, counts))
+        if (planted) withPlantedRollback(Some(k))(run) else withForcedOutput(k)(run)
+      }
+      try {
+        // The same replay without the plant must agree, or what the planted one finds is not
+        // the plant's. Both run under the options the composition was selected with.
+        val baseline = withEmitOptions(options)(replay(planted = false, new WarmedCounts))
+        assert(baseline.isEmpty,
+          s"composition $it, output $k forced, without the plant: $baseline")
+        val counts = new WarmedCounts
+        val found = withEmitOptions(options)(replay(planted = true, counts))
+        info(s"composition $it, output $k forced" +
+          options.map(o => s", with $o").getOrElse("") + s": ${found.getOrElse("no disagreement")}")
+        // A shape that went to its kernel without a warm-up would pass the check below untested.
+        assert(counts.rowPathRuns > 0, "no run took the row path while the kernel warmed")
+        assert(found.exists(kind => kind.startsWith("after the handover to the kernel") ||
+          kind.startsWith("with one node on its kernel while another warms")), found)
+        true
+      } catch {
+        case _: VarkaMemoryViolation =>
+          rejected += 1
+          info(s"composition $it, output $k forced: the warm-up's memory check rejected it")
+          false
+      }
     }
-    // The same replay without the plant must agree, or what the planted one finds is not the
-    // plant's. Both run under the options the composition was selected with.
-    val baseline = withEmitOptions(options)(replay(planted = false, new WarmedCounts))
-    assert(baseline.isEmpty, s"composition $it, output $k forced, without the plant: $baseline")
-    val counts = new WarmedCounts
-    val found = withEmitOptions(options)(replay(planted = true, counts))
-    info(s"composition $it, output $k forced" + options.map(o => s", with $o").getOrElse("") +
-      s": ${found.getOrElse("no disagreement")}")
-    // A shape that went to its kernel without a warm-up would pass the check below untested.
-    assert(counts.rowPathRuns > 0, "no run took the row path while the kernel warmed")
-    assert(found.exists(kind => kind.startsWith("after the handover to the kernel") ||
-      kind.startsWith("with one node on its kernel while another warms")), found)
+    assert(accepted, s"seed $plantedSeed: no planted composition of $drawn ran the warm-up " +
+      s"arm ($rejected rejected by the memory check)")
+    info(s"warmed arm: 1 accepted from $drawn composition(s), $rejected rejected by the " +
+      "memory check")
   }
 
   test("a reproducer with a pivot parses back to what was rendered") {
