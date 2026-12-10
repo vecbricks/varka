@@ -30,12 +30,12 @@ varka on                                                                     126
 DECIMAL(9, 2) arithmetic chain, no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DECIMAL(9, 2) arithmetic chain, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                         388            426          29          5.2         193.9       1.0X
-varka on                                                                           392            413          25          5.1         195.8       1.0X
+spark row path (varka off)                                                         376            389          18          5.3         187.9       1.0X
+varka on                                                                           378            410          45          5.3         188.8       1.0X
 
 
 ================================================================================================
@@ -78,12 +78,12 @@ varka on                                                                        
 DECIMAL(9, 2) arithmetic chain, one row in ten null
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DECIMAL(9, 2) arithmetic chain, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                    314            329          18          6.4         156.8       1.0X
-varka on                                                                                      315            326          10          6.3         157.7       1.0X
+spark row path (varka off)                                                                    316            327           9          6.3         157.9       1.0X
+varka on                                                                                      314            327          13          6.4         157.0       1.0X
 
 
 ================================================================================================
@@ -1338,60 +1338,60 @@ varka on                                                                        
 DECIMAL(15, 2) x * y as a value, no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DECIMAL(15, 2) x * y as a value, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 --------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                          392            408          16          5.1         195.9       1.0X
-varka on                                                                            383            402          16          5.2         191.5       1.0X
+spark row path (varka off)                                                          379            400          21          5.3         189.4       1.0X
+varka on                                                                            374            395          18          5.3         186.9       1.0X
 
 
 ================================================================================================
 DECIMAL(15, 2) x * (1 - y) as a value, no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DECIMAL(15, 2) x * (1 - y) as a value, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 --------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                438            463          28          4.6         219.1       1.0X
-varka on                                                                                  452            472          22          4.4         226.1       1.0X
+spark row path (varka off)                                                                442            464          24          4.5         221.1       1.0X
+varka on                                                                                  430            453          25          4.7         214.9       1.0X
 
 
 ================================================================================================
 BIGINT l * x as a value, x a DECIMAL(9, 2), no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 BIGINT l * x as a value, x a DECIMAL(9, 2), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                     365            380          14          5.5         182.3       1.0X
-varka on                                                                                       359            376          16          5.6         179.4       1.0X
+spark row path (varka off)                                                                     343            362          18          5.8         171.6       1.0X
+varka on                                                                                       349            367          17          5.7         174.3       1.0X
 
 
 ================================================================================================
 BIGINT l * x as a value, x a DECIMAL(18, 4), no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 BIGINT l * x as a value, x a DECIMAL(18, 4), no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                      404            428          33          4.9         202.2       1.0X
-varka on                                                                                        408            434          35          4.9         204.1       1.0X
+spark row path (varka off)                                                                      390            413          20          5.1         194.8       1.0X
+varka on                                                                                        396            413          15          5.0         198.2       1.0X
 
 
 ================================================================================================
 DECIMAL(15, 2) x * y < z filter, no nulls
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DECIMAL(15, 2) x * y < z filter, no nulls over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 --------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                          389            407          18          5.1         194.5       1.0X
-varka on                                                                            413            439          26          4.8         206.4       0.9X
+spark row path (varka off)                                                          351            368          20          5.7         175.7       1.0X
+varka on                                                                            346            370          27          5.8         173.2       1.0X
 
 
 ================================================================================================
@@ -1470,60 +1470,60 @@ varka on                                                                        
 DECIMAL(15, 2) x * y as a value, one row in ten null
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DECIMAL(15, 2) x * y as a value, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                     336            349          13          6.0         167.9       1.0X
-varka on                                                                                       342            354          11          5.9         170.9       1.0X
+spark row path (varka off)                                                                     335            361          35          6.0         167.4       1.0X
+varka on                                                                                       329            341          12          6.1         164.6       1.0X
 
 
 ================================================================================================
 DECIMAL(15, 2) x * (1 - y) as a value, one row in ten null
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DECIMAL(15, 2) x * (1 - y) as a value, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                           387            402          13          5.2         193.6       1.0X
-varka on                                                                                             389            406          16          5.1         194.5       1.0X
+spark row path (varka off)                                                                           376            390          11          5.3         188.2       1.0X
+varka on                                                                                             381            393          14          5.2         190.6       1.0X
 
 
 ================================================================================================
 BIGINT l * x as a value, x a DECIMAL(9, 2), one row in ten null
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 BIGINT l * x as a value, x a DECIMAL(9, 2), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                                332            342           9          6.0         166.1       1.0X
-varka on                                                                                                  327            339          10          6.1         163.5       1.0X
+spark row path (varka off)                                                                                309            317           9          6.5         154.6       1.0X
+varka on                                                                                                  312            326          18          6.4         156.1       1.0X
 
 
 ================================================================================================
 BIGINT l * x as a value, x a DECIMAL(18, 4), one row in ten null
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 BIGINT l * x as a value, x a DECIMAL(18, 4), one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                                 348            383          41          5.7         174.2       1.0X
-varka on                                                                                                   348            375          46          5.8         173.8       1.0X
+spark row path (varka off)                                                                                 339            350          10          5.9         169.4       1.0X
+varka on                                                                                                   341            355          13          5.9         170.7       1.0X
 
 
 ================================================================================================
 DECIMAL(15, 2) x * y < z filter, one row in ten null
 ================================================================================================
 
-OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
 AMD EPYC 7763 64-Core Processor
 DECIMAL(15, 2) x * y < z filter, one row in ten null over 2000000 Arrow-cached rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------
-spark row path (varka off)                                                                     317            331          19          6.3         158.3       1.0X
-varka on                                                                                       310            323          16          6.4         155.1       1.0X
+spark row path (varka off)                                                                     282            297          16          7.1         140.9       1.0X
+varka on                                                                                       285            308          40          7.0         142.7       1.0X
 
 
 ================================================================================================
