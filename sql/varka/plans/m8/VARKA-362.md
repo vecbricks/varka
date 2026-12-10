@@ -727,6 +727,17 @@ caught one transcription error before the final numbers: the planted sum added t
 files, and their times were measured by splitting the rendered section, each file run under both
 solvers.
 
+### 10.9 362c: the measurement and the close (10 December 2026)
+
+Part 362c adds no code. The class's two runner files hold the reading of 27 November 2026
+(10.2), taken before any product fused: the eight sections of this row time the row path on
+both arms there. The parts that fuse those shapes are on master (362a2, 10.5; 362b2, 10.7),
+so the class is dispatched again on this pull request's head, through `benchmark.yml` with
+`class=VarkaDecimalBaselineBenchmark`, `jdk=25`, `expected-cpu="AMD EPYC 7763"`, at 256 bits
+and at `-XX:MaxVectorSize=16`, and the row's sections are spliced into the two runner files
+when the runs return. The reading, every prediction of section 4 scored and the row's state
+follow in this section.
+
 ## Decisions taken while the owner was away (20 November 2026)
 
 1. **The checked sections read narrower columns than section 4 names.** Section 4 names
