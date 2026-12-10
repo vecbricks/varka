@@ -37,15 +37,16 @@ import org.apache.spark.sql.types.DecimalType;
  * both words set ({@code 2^64 + 5}), and zero and one each way, so that both words of a value
  * carry bits and both signs occur.
  *
- * <p>The census marks the comparisons fused in part for {@code dec}: at one scale they fuse,
- * across two they wait for rows 360 and 363. So load, null handling and ordering hold every
- * comparison, {@code <=>} and the null tests to the reference and to Spark. The forms the census
- * owes (the casts, 364's; the products, 361 to 363's) must decline, and cancel their checks
- * naming the rows. A comparison that declines fails: at one scale the census's fused-in-part
- * marker means it fuses. The values that fuse as outputs over the pair's two-word store - the
- * choices, {@code greatest}, {@code least}, the negation and {@code abs} (VARKA-359), and the
- * sums and differences, which at this suite's {@code DECIMAL(30, 4)} are within 38 digits
- * (VARKA-360) - are not read by this harness: they cancel as unverified, and
+ * <p>The census marks the comparisons fused in part for {@code dec}: at one scale they fuse, and
+ * across two they fuse through row 360's sums and part 363b2's products. So load, null handling
+ * and ordering hold every comparison, {@code <=>} and the null tests to the reference and to
+ * Spark. The forms the census still owes (the casts, row 364's) must decline, and cancel their
+ * checks naming that row. A comparison that declines fails: the census's fused-in-part marker
+ * means it fuses. The values that fuse as outputs over the pair's two-word store - the choices,
+ * {@code greatest}, {@code least}, the negation and {@code abs} (VARKA-359), the sums and
+ * differences, which at this suite's {@code DECIMAL(30, 4)} are within 38 digits (VARKA-360),
+ * and the 256-bit cut product, which part 363b2 fuses at this type (VARKA-363.md 11.4.5) - are
+ * not read by this harness: they cancel as unverified ({@link #declinesInPart()}), and
  * {@code VarkaDecimalPairSuite} holds them to Spark.
  *
  * <p>In its own JVM, as the long-lane suites are ({@link VarkaSpeciesGuard}).
