@@ -2032,3 +2032,38 @@ otherwise than its sheet.
   verdict, its three median ratios, the probe's verdict beside it and the default follow the
   runs. Otherwise than its sheet: the branch is `varka-358f5`, not the sheet's
   `varka-358f5-default`, which the earlier part of this entry used and which master took.
+- **358f5, the verdict** (10 December 2026, built on `varka-358f5`): the two 256-bit
+  `VarkaStackSweepBenchmark` runs on AMD EPYC 7763s (Zulu25.38+201), committed under
+  `sql/catalyst/benchmarks/` as
+  `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-358f5-results.txt` (run 48561108161) and
+  `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-358f5-2-results.txt` (run 48561091553's fifth
+  attempt; its first four drew two AMD EPYC 9V74s and two Intel Xeon 6975P-Cs and failed the
+  CPU probe). Every `cpu:` line reads
+  `AMD EPYC 7763 64-Core Processor`, and every `inputs:` line is 12.5.6's 256-bit command,
+  without `MaxVectorSize`. By 12.6's amended rule, the per-lane call's median over the port's:
+  run 48561108161 reads 5.20 on `ordinary` (103.046 against 19.825 ns a row), 5.19 on `one pair
+  in 64 special` (103.967 against 20.043) and 0.75 on `every pair special` (51.467 against
+  68.345, so the port 1.328 times the call); 48561091553's fifth attempt reads 5.17 (103.048
+  against 19.916), 5.21 (104.531 against 20.050) and 0.75 (51.245 against 68.402, so the port
+  1.335 times the call). The first two conditions hold in both runs; the third fails in both,
+  over the rule's 1.3x limit, so the rule keeps the call.
+  `mathPortPow` stays off and **no default moves**: this branch changes nothing but this record,
+  and no pair run is needed. The probe's verdict beside it is the opposite, on by best times
+  (the port 1.286 and 1.287 times the call on `every pair special`, in
+  `VarkaPowPortBenchmark-jdk25-runner-epyc7763-results.txt`); where the two disagree the sweep's
+  medians decide (the owner's answer of 30 November 2026), and they decide against the port on
+  the class where its finish runs every lane. The 128-bit probe run decides nothing (12.6); on
+  `negative x, y = 3`, 48561108161 reads the port 72.982 against the call's 108.853, faster by
+  1.49x, less than `ordinary`'s 5.20x.
+
+  12.6's predictions: 1 holds in both runs (the port below half the call on `ordinary`); 2 fails
+  in both (the port 1.328 and 1.335 times the call on `every pair special`, over the 1.3x limit);
+  3 holds (the probe's committed allocation notes, 96 bytes a row for the call and 0 for the
+  port); 4 holds (1.49x in both runs against `ordinary`'s 5.20x); 5 holds (this part changes no
+  code, and 358f3's entry scores it); 6 holds (358f2's entry: height 109, largest method 4647
+  bytes).
+
+  The host: both runs are AVX2 EPYC 7763s at 256 bits; the build is post-#1981, whose `D2L` is
+  the only shape the port's reduction emits, so these hosts never exercise the eight-lane `D2I`
+  shape row 716 names. The 9V74 verification is still owed, and the verdict claims no more than
+  these hosts.
