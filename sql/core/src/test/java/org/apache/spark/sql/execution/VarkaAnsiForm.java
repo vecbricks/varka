@@ -332,6 +332,8 @@ public final class VarkaAnsiForm {
         + "(row 343, VarkaKernelPlan.narrowRefusal)";
     for (String sql : List.of("try_cast(x AS SMALLINT)", "CAST(x AS TINYINT)")) {
       out.put(sql + "\t" + CASE_ARM, narrowUnderDouble);
+      out.put(sql + "\t" + COALESCE_TAIL, narrowUnderDouble);
+      out.put(sql + "\t" + FALSE_AND, narrowUnderDouble);
     }
     // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
     // the TINYINT bit of a bigint, as a COALESCE argument beside a narrow column: a narrow
