@@ -20,9 +20,7 @@
 ; ANSI's tails only narrow the guard. Per divisor both forms of long_divide.smt2, whose
 ; header shows them, are v / 5^k for every 0 < |v| under that bound, one check per
 ; binade the quotient can fall in there, and one that the binades listed cover every
-; quotient. long_round.smt2 proves the guard keeps t under the bound the compiler
-; states, and VarkaDivisorProofSuite that no compiled division by a 5^k states a larger
-; one.
+; quotient. long_round.smt2 proves the guard keeps t under the bound the compiler states.
 ;
 ; Rendered by VarkaProofFiles. VarkaProofFilesSuite fails when this file differs from its
 ; rendering, and VARKA_PROOFS_REGEN=true build/sbt 'catalyst/testOnly *VarkaProofFilesSuite'

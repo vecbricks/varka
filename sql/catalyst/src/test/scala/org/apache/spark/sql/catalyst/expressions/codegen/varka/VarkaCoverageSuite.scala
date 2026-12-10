@@ -507,11 +507,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private def longRoundingRows: Seq[Row] = Seq(
     Row("round(l, -1)", "the long lane's pre-shift: (|x| >>> 1) / 5, stepping away from zero "
-      + "past the half; under ANSI a value whose rounding leaves the long raises, so its batch "
-      + "declines",
-      domain = Some("l BETWEEN -9223372036854775804 AND 9223372036854775804")),
-    Row("bround(l, -1)", "HALF_EVEN on the magnitude with one compare for the tie",
-      domain = Some("l BETWEEN -9223372036854775805 AND 9223372036854775805")),
+      + "past the half; the guard is the pre-shift's |x| < 2^53 - 1 inside ANSI's window, and a "
+      + "value past it declines to the row engine",
+      domain = Some("l BETWEEN -9007199254740991 AND 9007199254740991")),
+    Row("bround(l, -1)", "HALF_EVEN on the magnitude with one compare for the tie, under the "
+      + "same pre-shift guard",
+      domain = Some("l BETWEEN -9007199254740991 AND 9007199254740991")),
     Row("truncate(l, -2)", "DOWN needs no ANSI tail, but the pre-shift's dividend must stay "
       + "under 2^52, so a batch past its window declines",
       domain = Some("l BETWEEN -18014398509481983 AND 18014398509481983")),
