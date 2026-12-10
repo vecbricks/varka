@@ -354,12 +354,16 @@ run. No proof, no fuzzer production, no coverage row: the row adds no kernel.
 This row is the measurement. **Predictions, registered before the runs.**
 
 1. On the EPYC 7763 at 256 bits, the 85% section's Varka arm reads below 1.0X, as the laptop's
-   0.8X does. Yes or no.
-2. The 15% section's Varka arm reads above 1.0X. Yes or no.
+   0.8X does. **Yes**: 0.8X, from
+   `sql/core/benchmarks/VarkaCountBenchmark-jdk25-runner-epyc7763-results.txt`.
+2. The 15% section's Varka arm reads above 1.0X. **Yes**: 1.7X, the same file.
 3. The pi section's Varka arm at 256 bits reads below 1.5X: 78.5% of its rows pass (F4), so
-   most rows still cross to Spark's aggregate. Yes or no.
+   most rows still cross to Spark's aggregate. **Yes**: 0.8X, the same file. The fused count
+   row 651 added to the same class reads 10.2X in its `-fused-count` file.
 4. In the surface run, stock 4.3.0 on JDK 25 and the fork with Varka off differ by less than
-   10% on the counted shape. Yes or no.
+   10% on the counted shape. **Yes**: 2066 ms against 2050 ms, 0.8%, from
+   `sql/varka/bench/benchmarks/CountSurface-spark-4.3.0-jdk25-zen3-results.txt` and
+   `sql/varka/bench/benchmarks/CountSurface-varka-off-jdk25-zen3-results.txt`.
 
 Row 650's closing note scores them from the committed files.
 
@@ -385,6 +389,37 @@ those runs land; 650b, the stock arm, is not built here. The branch is
 `varka-650a-pi-baseline`, not the name the part's heading gives it; that name is stale. The
 part's four files come from two runs, the 256-bit one and the 128-bit companion (5, step 6), so
 the row's "one EPYC 7763 run" is read as that pair.
+
+**Corrected (10 December 2026).** The four baseline files this section called owed landed after it
+was written, from runs 47020077037 (256 bits) and 47020093254 (128 bits) on an AMD EPYC 7763 at
+commit `542662df3e3`; the `-fused-count` pair followed, from runs 48199343699 and 48204050452
+(row 652).
+
+**650b built on `varka-650b-count-surface`, merged as #1983 (`96231e43212`).** The stock arm is
+`Counts`, `CountSurfaceBenchmark`, `DateSurfaceBenchmark.TableShape.UNIT`, the `--benchmark
+count` switch, `CountsTest` and `SurfaceTest`'s `varka_unit`, as 4.2 says; master agrees with the
+sheet on every name. It was measured on one AMD EPYC 7763 in run 48480733337 (commit
+`c1860494643`, `benchmark=count`, 100000000 rows, `label-suffix` `-zen3`, datapath 90.4
+lane-ops/ns at 256 bits, `MaxVectorSize` 32). The four files under `sql/varka/bench/benchmarks/`
+are `CountSurface-spark-4.3.0-jdk17-zen3-results.txt`,
+`CountSurface-spark-4.3.0-jdk25-zen3-results.txt`, `CountSurface-varka-off-jdk25-zen3-results.txt`
+and `CountSurface-varka-jdk25-zen3-results.txt`; each names that one `run:` and reads `cpu: AMD
+EPYC 7763 64-Core Processor`, and the Varka arm's counted shape planned `Varka (kernel 160000
+batches, fallback 0)`, so the entry ran fused.
+
+The dispatch lifted the fixed-share bound to 30, which the sheet's command does not: at 1e8 rows
+the fused count leaves the job constant at 22.5% of the counted wall time, over the standing 5%,
+and the file prints that share. The bound is lifted for this entry only, because no row count
+that fits the runner brings it under 5%; the executor-time table is the uncompressed reading.
+On the counted shape stock 4.3.0 on JDK 25 reads 2066 ms against Varka's 235 ms, 8.8x on wall
+time (2008 ms against 182 ms, 11.0x by executor time). 650a's pi section read 0.8X with Spark's
+aggregate (Varka 733 ms against the row engine's 609 ms); 650a's fused-count arm reads 10.2X, and
+650b's 8.8x is the same fused count, now the default. The headline 0.8X and the surface's 8.8x
+therefore do not disagree once the arm is named. Earlier dispatches that did not produce a
+committed reading: runs 48477205417 and 48478766002 landed on an AMD EPYC 9V74, run 48480737149 on
+an EPYC 9V45, all refused by the CPU gate; runs 48479334013 and 48479337572 passed the gate but
+failed the 5% bound (25.2% and 23.7%) and are not committed, though their arms agree with this
+run's.
 
 ## 10. Risks and house rules
 

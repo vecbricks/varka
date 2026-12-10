@@ -1,0 +1,41 @@
+label:          spark-4.3.0-jdk25-zen3
+spark:          4.3.0
+commit:         c1860494643
+cores:          1
+datapath:       90.4 lane-ops/ns at 256 bits, 90.4 at 512 bits, ratio 1.00
+canary:         OFF
+host:           runnervmr193z
+spark home:     /home/runner/stock-spark/spark-4.3.0-bin-hadoop3
+run:            https://github.com/vecbricks/varka/actions/runs/48480733337/attempts/1
+date:           2026-12-10T05:45:32Z
+jdk:            OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS
+kernel:         7.0.0-1024-azure
+cpu:            AMD EPYC 7763 64-Core Processor
+cpu flags:      avx avx2
+MaxVectorSize:  32
+power:          governor=n/a epp=n/a
+load at start:  1.38
+rows:           100000000
+partitions:     1
+cache:          1 of 1 partitions cached, 1.5 GiB in memory, 0.0 GiB on disk, Memory Deserialized 1x Replicated
+input:          cache
+table columns:  unit (2)
+benchmark:      count
+shard:          0/1
+entries:        1
+methodology:    5+ iterations over 2s windows after 2s warm-up; wall time by nanoTime, executor time as the sum of TaskMetrics.executorRunTime over the iteration
+
+x * x + y * y < 1 over 100000000 rows:    Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------
+filter, columnar consumer                          3032           3075          34         33.0          30.3       1.0X
+filter, counted                                    2066           2074          10         48.4          20.7       1.5X
+
+x * x + y * y < 1 over 100000000 rows, executor time:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+------------------------------------------------------------------------------------------------------------------------------------
+filter, columnar consumer                                      2978           3011          35         33.6          29.8       1.0X
+filter, counted                                                2008           2021          15         49.8          20.1       1.5X
+# plan: filter, columnar consumer plain, filter, counted plain
+# selectivity: 78542650 of 100000000 rows, 78.5%
+# checksum: filter rows=78542650 nonnull=78542650 fold=39276047589863108
+# fixed share (wall - executor) / wall: filter, columnar consumer 1.8%, filter, counted 2.8%
+
