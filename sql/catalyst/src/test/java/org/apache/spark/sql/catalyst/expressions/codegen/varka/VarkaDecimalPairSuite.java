@@ -2276,7 +2276,9 @@ public final class VarkaDecimalPairSuite {
     List<SplitType> digit = digitTypes();
     assertEquals(10912, digit.size(), "the digit form's type pairs");
     SplitType first = new SplitType(new DecimalType(38, 9), new DecimalType(38, 10), 1, 2);
-    var pool = new ArrayList<>(digit);
+    // The ordered sweep visits each unordered pair twice, as (t1, t2) and as (t2, t1); the
+    // draw takes one copy of each, so 20 pairs are 20 distinct pairs.
+    var pool = new ArrayList<>(new LinkedHashSet<>(digit));
     assertTrue(pool.remove(first), "DECIMAL(38, 9) + DECIMAL(38, 10) is a digit pair");
     var pairs = new ArrayList<SplitType>();
     pairs.add(first);

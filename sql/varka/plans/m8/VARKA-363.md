@@ -880,6 +880,14 @@ emitter's C1 method budget bounds fusion beyond the coverage row: `(38, 8) + (38
 `j = 2` has `loopMasked0` 8298 bytes, over `HUGE_METHOD_LIMIT = 8000`, so it declines at the
 defaults and the row engine answers. Test (3) draws the 19 pairs the emitter serves.
 
+The review's findings: `VarkaExpressionCompilerSuite` still expected a cut of two scales to
+decline naming row 363 for `DECIMAL(38, 10) + DECIMAL(38, 7)`, which is this part's digit form
+now; the expectation moves to the guarded group's `DECIMAL(38, 10) + DECIMAL(38, 0)`.
+`digitTypes` visits each unordered pair twice, as `(t1, t2)` and `(t2, t1)`, so the draw takes
+one copy of each while the 10912 ordered count stays asserted. Three comments are corrected:
+`pairSum`'s callers, `digitCounts`' GT/GE wording, and the conformance pair form's rationale
+for two-scale sums.
+
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;

@@ -1161,7 +1161,10 @@ final class VarkaDecimalCompiler {
     return new Pair(v, new BitOp(BitOpKind.SHR, v, sink.longSlot(Long.SIZE - 1)), type);
   }
 
-  /** The number of {@code ts} below {@code y} ({@code GT}) or at it ({@code GE}), 0 to 4. */
+  /**
+   * The number of {@code ts} strictly below {@code y} ({@code GT}) or at or below it
+   * ({@code GE}), 0 to 4.
+   */
   private static VarkaVectorIR digitCounts(VarkaVectorIR y, CompareOp op, DeclineSink sink) {
     VarkaVectorIR sum = null;
     for (long t : new long[] {-30L, -10L, 10L, 30L}) {
@@ -1182,7 +1185,10 @@ final class VarkaDecimalCompiler {
     return List.of(p.lo(), p.hi());
   }
 
-  /** The pair sum {@code x + y} of {@link #splitSum}, the low words' carry in the high word. */
+  /**
+   * The pair sum {@code x + y} of {@link #splitSum} and {@link #digitSum}, the low words' carry
+   * in the high word.
+   */
   private static Pair pairSum(Pair x, Pair y, DecimalType type) {
     VarkaVectorIR lo = new IntArith(IntOp.ADD, Overflow.WRAP, x.lo(), y.lo());
     return new Pair(lo, new IntArith(IntOp.ADD, Overflow.WRAP,
