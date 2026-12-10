@@ -317,9 +317,10 @@ public final class VarkaAnsiForm {
     // VarkaTypes.castBounds in FAIL mode - declines the batch with VALUE_RANGE from the
     // fixture's NaN lane, which the left side of the AND already rejected: the unqualified
     // check above, with the guard the code emits (VARKA-343.md 2.4, m10/SCOPE.md item 96).
+    // A BIGINT target is admitted at every emit level on this branch, as every target is; its
+    // AVX2 form and the unknown level's conversion refusal come with 343b2b.
     String castBound = "the conversion's guard of VarkaTypes.castBounds declines the batch with "
-        + "VALUE_RANGE from a lane the left side of the AND rejected, and at an unknown emit "
-        + "level a BIGINT target meets the plan's conversion refusal first (343b2b; "
+        + "VALUE_RANGE from a lane the left side of the AND rejected (VARKA-343.md 2.4, "
         + "m10/SCOPE.md item 96)";
     for (String sql : List.of("CAST(x AS INT)", "CAST(f AS INT)", "CAST(x AS BIGINT)",
         "CAST(f AS BIGINT)")) {
