@@ -544,7 +544,8 @@ speed figure for the shifts and `bit_count`.
 
 ### 9.5 335b, the rest: `bit_get`, `getbit` and `bit_count(bool)` (20 November 2026)
 
-*Built by an agent in the owner's absence, laptop only, nothing pushed.* With rows 329 (the byte
+*Built by an agent in the owner's absence; merged as #1617 on 22 November 2026, merge commit
+`390095474391dcc663e84f9ef9b8e722a014e406`.* With rows 329 (the byte
 store) and 331 (the boolean leaf) merged, the three items section 9.4 left open are built, and with
 them every item of 335b. Section 2's facts held on master `767dcddce50`: `dev/varka_emit.sh`-level
 reading of the compiler showed no arm for `BitwiseGet` (it fell to the unsupported-expression
