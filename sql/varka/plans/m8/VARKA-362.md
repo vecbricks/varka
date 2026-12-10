@@ -731,14 +731,16 @@ solvers.
 
 Part 362c adds no code. The row's eight sections in the class's two runner files still hold the
 reading of 27 November 2026 (10.2), taken before any product fused, and time the row path on
-both arms; the files' other sections were spliced by rows 350, 360 and 361 and are not this
-row's. The parts that fuse those shapes are on master (362a2, 10.5; 362b2, 10.7), so the class
-was measured again, at the branch's base at dispatch. The dispatches were `benchmark.yml` with
+both arms; the 256-bit file's other sections were spliced by rows 350 and 360, and the
+128-bit file's by rows 350, 360 and 361, and none of them is this row's. The parts that fuse
+those shapes are on master (362a2, 10.5; 362b2, 10.7), so the class was measured again, at
+the branch's base at dispatch. The dispatches were `benchmark.yml` with
 `class=VarkaDecimalBaselineBenchmark`, `jdk=25` and `expected-cpu="AMD EPYC 7763"`: run
 48634727630 at 256 bits, at master `48f9cb690b4`, and run 48641574855 with
 `-XX:MaxVectorSize=16`, at master `4e98ec95763`, since master advanced during the reads by
-#2086, whose delta is results and plan text only and no source. The branch's own delta from
-`48f9cb690b4` is this plan text and the two runner files. Both runs landed on an AMD
+#2086, whose delta is results and plan text only and no source. The branch's own commits, on
+top of `4e98ec95763`, change this plan text and the two results files with their provenance
+sidecars. Both runs landed on an AMD
 EPYC 7763 by the job's probe, and their provenance files record
 `inputs: jdk=25 scala=2.13 num-splits=1 extra-java-options=<none>` and the same with
 `-XX:MaxVectorSize=16`. Three 128-bit dispatches before 48641574855 are left out and named,
@@ -750,9 +752,9 @@ whole there, and the green 128-bit run that they decline to the row path. The se
 spliced with `dev/varka_bench_sections.py`, so every section another row measured keeps the
 number its own part committed.
 
-**The reading.** Best time (ms), Spark's row path / varka on, at both densities; from the two
-runner files, `VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-results.txt` and its
-`-128bit` companion:
+**The reading.** Best time (ms), Spark's row path / varka on, at both densities; the ratio
+divides the two displayed best times, as 10.2's table does. From the two runner files,
+`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-results.txt` and its `-128bit` companion:
 
 | section | 256 bits, no nulls | 256 bits, one in ten null | 128 bits, no nulls | 128 bits, one in ten null |
 |---|---|---|---|---|
@@ -764,8 +766,8 @@ runner files, `VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-results.txt` 
 At 256 bits every section of this row reads faster than the row path: the shortcut projection
 23.6 to 32.6 times, the checked products 16.6 to 26.2, the filter 12.1 to 12.4, so the part
 sheet's decision rule holds. At 128 bits every section ties, 0.99x to 1.02x, which
-is the design and not a measurement: at two long lanes on x86 every arm of this row declines
-(11.3 decision 8), and both arms time the row engine.
+is expected by design and not a regression: at two long lanes on x86 every arm of this row
+declines (11.3 decision 8), and both arms time the row engine.
 
 **The predictions, scored.** One line each, by number; "run" names the run whose file supplies
 the reading, and a prediction with no run says why. Predictions 1 and 3 are scored from the
