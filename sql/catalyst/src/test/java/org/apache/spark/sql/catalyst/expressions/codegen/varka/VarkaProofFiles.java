@@ -85,6 +85,7 @@ final class VarkaProofFiles {
     files.put("java_check.smt2", javaCheck());
     files.put("int_mulhi_divide.smt2", intMulHiDivide());
     files.put("long_divide.smt2", longDivide());
+    files.put("round_divide.smt2", roundDivide());
     files.put("chrono_divide.smt2", chronoDivide());
     files.put("floor_mod7.smt2", floorMod7());
     files.put("leap_hash.smt2", leapHash());
@@ -111,6 +112,7 @@ final class VarkaProofFiles {
     files.put("fp_round.smt2", fpRound());
     files.put("fp_remainder.smt2", fpRemainder());
     files.put("int_round.smt2", intRound());
+    files.put("long_round.smt2", longRound());
     files.put("refinement.smt2", VarkaRefinementFile.render());
     files.put("smt_print_check.smt2", smtPrintCheck());
     files.put("smt_nodes_check.smt2", smtNodesCheck());
@@ -280,6 +282,42 @@ final class VarkaProofFiles {
       7 * DateTimeConstants.MICROS_PER_HOUR);
 
   /**
+   * The divisors of the integral rounding's pre-shift over a {@code BIGINT}
+   * ({@code VarkaRoundingCompiler.preShiftForm}, VARKA-344): {@code 5^k} for each scale
+   * {@code -k} from -1 to -18, proven in {@code round_divide.smt2} under
+   * {@link #dividendBound}. Their dividend is {@code |x| >>> k}, which the guard keeps under
+   * 2^52, so the conversion form's behaviour past 2^53 is no fact about them and is not stated.
+   */
+  static final List<Long> ROUNDING_DIVISORS = roundingDivisors();
+
+  private static List<Long> roundingDivisors() {
+    var out = new ArrayList<Long>();
+    long five = 1;
+    for (int k = 1; k <= 18; k++) {
+      five *= 5;
+      out.add(five);
+    }
+    return List.copyOf(out);
+  }
+
+  /**
+   * The exclusive bound on the dividend's magnitude under which the proofs state the long-lane
+   * division by {@code d}: {@code ConstDivide.EXACT_DIVIDEND_BOUND} for the other divisors, and
+   * for {@code 5^k} the bound the rounding states to it under the widest guard it builds,
+   * {@code preShiftBound(k)} over {@code preShiftGuard(k)}: 2^52 to {@code k = 11},
+   * {@code 2^(63 - k) + 1} from {@code k = 12}, where every long is inside the guard. ANSI's
+   * tails only narrow the guard, and so the bound.
+   */
+  static long dividendBound(long d) {
+    int k = ROUNDING_DIVISORS.indexOf(d) + 1;
+    if (k == 0) {
+      return VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND;
+    }
+    long[] g = VarkaRoundingCompiler.preShiftGuard(k);
+    return VarkaRoundingCompiler.preShiftBound(k, g[0], g[1]);
+  }
+
+  /**
    * The divisors of {@link #LONG_DIVISORS} that only the day split divides by: their dividend is
    * under twice a day, so where the conversion form first fails past {@code 2^53} is no fact
    * about them, and the rule that finds it does not hold for them.
@@ -341,6 +379,31 @@ final class VarkaProofFiles {
         ; ways, so the rule that renders it is checked too.
         """);
     out.append(RENDERED);
+    divideLemmas(out);
+    for (long d : LONG_DIVISORS) {
+      long m = Math.abs(d);
+      out.append("\n; d = ").append(d).append("\n");
+      conversionExact(out, d, m);
+      // Where the conversion form first goes wrong past 2^53 is a fact about the TIME divisors,
+      // whose dividends reach the bound. The day's odd part is still exact at the dividend the
+      // rule renders - both solvers say so - and its caller states a bound near 2^50.
+      if (d != NTZ_DAY_ODD && !DAY_SPLIT_DIVISORS.contains(d)
+          && !DECIMAL_SHIFT_DIVISORS.contains(d)) {
+        conversionBound(out, d, m);
+      }
+      magicExact(out, d, m);
+    }
+    floorDivDay(out);
+    truncDivDay(out);
+    timeBucket(out);
+    return out.toString();
+  }
+
+  /**
+   * The constants both division files are stated for, the prelude, and their two lemmas: an
+   * integer up to 2^53 rounds to itself, and the magic form's OR is disjoint below 2^52.
+   */
+  private static void divideLemmas(StringBuilder out) {
     out.append("""
 
         ; Lemma: an integer n with 0 < n <= 2^53 rounds to itself - L2D of it, and any sum or
@@ -367,22 +430,36 @@ final class VarkaProofFiles {
                 + "))",
             "(assert (not (and (= (jdouble.fromBits.E xb) 0) (= (jdouble.fromBits.M xb) (+ "
                 + P52 + " a)))))"));
-    for (long d : LONG_DIVISORS) {
-      long m = Math.abs(d);
-      out.append("\n; d = ").append(d).append("\n");
-      conversionExact(out, d, m);
-      // Where the conversion form first goes wrong past 2^53 is a fact about the TIME divisors,
-      // whose dividends reach the bound. The day's odd part is still exact at the dividend the
-      // rule renders - both solvers say so - and its caller states a bound near 2^50.
-      if (d != NTZ_DAY_ODD && !DAY_SPLIT_DIVISORS.contains(d)
-          && !DECIMAL_SHIFT_DIVISORS.contains(d)) {
-        conversionBound(out, d, m);
-      }
-      magicExact(out, d, m);
+  }
+
+  /**
+   * {@code round_divide.smt2}: for each of the {@link #ROUNDING_DIVISORS} {@code 5^k}, both forms
+   * of {@code long_divide.smt2} are Java's {@code v / 5^k} for every {@code |v|} under
+   * {@link #dividendBound}, the bound the rounding states to the division (VARKA-344). A file of
+   * its own so that {@code dev/varka_prove.sh --lint} runs it beside the others.
+   */
+  static String roundDivide() {
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The long lane's constant division by 5^k, the integral rounding's pre-shift
+        ; (VarkaRoundingCompiler.preShiftForm, VARKA-344): Q = t / 5^k over t = |x| >>> k, a
+        ; ConstDivide told t < preShiftBound(k, lo, hi). Over the widest guard the rounding
+        ; builds, preShiftGuard(k), that bound is 2^52 to k = 11 and 2^(63 - k) + 1 from k = 12;
+        ; ANSI's tails only narrow the guard. Per divisor both forms of long_divide.smt2, whose
+        ; header shows them, are v / 5^k for every 0 < |v| under that bound, one check per
+        ; binade the quotient can fall in there, and one that the binades listed cover every
+        ; quotient. long_round.smt2 proves the guard keeps t under the bound the compiler
+        ; states, and VarkaDivisorProofSuite that no compiled division by a 5^k states a larger
+        ; one.
+        """);
+    out.append(RENDERED);
+    divideLemmas(out);
+    for (long d : ROUNDING_DIVISORS) {
+      long bound = dividendBound(d);
+      out.append("\n; d = ").append(d).append(", |v| < ").append(bound).append("\n");
+      conversionExact(out, d, d, bound);
+      magicExact(out, d, d, bound);
     }
-    floorDivDay(out);
-    truncDivDay(out);
-    timeBucket(out);
     return out.toString();
   }
 
@@ -571,18 +648,27 @@ final class VarkaProofFiles {
 
   /** The conversion form, for every {@code 0 < |v| < 2^53}: one check per quotient binade. */
   static void conversionExact(StringBuilder out, long d, long m) {
-    int kLo = binade(BigInteger.valueOf(P53 - 1), BigInteger.valueOf(m)) - 1;
+    conversionExact(out, d, m, P53);
+  }
+
+  /**
+   * The conversion form, for every {@code 0 < |v| < bound}, {@code bound <= 2^53}: one check per
+   * quotient binade.
+   */
+  static void conversionExact(StringBuilder out, long d, long m, long bound) {
+    int kLo = binade(BigInteger.valueOf(bound - 1), BigInteger.valueOf(m)) - 1;
     int kHi = binade(BigInteger.ONE, BigInteger.valueOf(m));
-    check(out, "d = " + d + ": the conversion form's quotients for 0 < v < 2^53 lie in binades 2^-"
-        + (kLo + 1) + " to 2^-" + kHi, "unsat", List.of("(declare-const v Int)",
-        "(assert (and (<= 1 v) (< v " + P53 + ")))",
+    String under = bounded(bound);
+    check(out, "d = " + d + ": the conversion form's quotients for 0 < v < " + under
+        + " lie in binades 2^-" + (kLo + 1) + " to 2^-" + kHi, "unsat", List.of(
+        "(declare-const v Int)", "(assert (and (<= 1 v) (< v " + bound + ")))",
         "(assert (not " + inBinades("v", m, kLo + 1, kHi) + "))"));
     for (int k = kLo; k <= kHi; k++) {
       String[] s = scale(-k);
-      check(out, "d = " + d + ": the conversion form is v / d for 0 < |v| < 2^53, quotient in "
-          + "binade 2^-" + k, "unsat", List.of(
+      check(out, "d = " + d + ": the conversion form is v / d for 0 < |v| < " + under
+          + ", quotient in binade 2^-" + k, "unsat", List.of(
           "(declare-const v Int)", "(declare-const M Int)", "(declare-const r Int)",
-          "(assert (and (< 0 (abs v)) (< (abs v) " + P53 + ")))",
+          "(assert (and (< 0 (abs v)) (< (abs v) " + bound + ")))",
           "; L2D leaves v as it is (the lemma); |v| / |d| rounds to M * 2^-" + k
               + "; D2L truncates it",
           "(assert (jdouble.rne (abs v) " + m + " M " + s[0] + " " + s[1] + "))",
@@ -591,6 +677,11 @@ final class VarkaProofFiles {
     }
     check(out, "d = " + d + ": both forms take 0 to 0", "unsat",
         List.of("(assert (not (= 0 (jlong.div 0 " + lit(d) + "))))"));
+  }
+
+  /** A dividend bound as the checks name it: 2^52 or 2^53 by its power, any other in full. */
+  private static String bounded(long bound) {
+    return bound == P52 ? "2^52" : bound == P53 ? "2^53" : Long.toString(bound);
   }
 
   /**
@@ -636,22 +727,31 @@ final class VarkaProofFiles {
 
   /** The magic form, for every {@code 0 < |v| < 2^52}: one check per quotient binade. */
   static void magicExact(StringBuilder out, long d, long m) {
-    int kLo = binade(BigInteger.valueOf(P52 - 1), BigInteger.valueOf(m)) - 1;
+    magicExact(out, d, m, P52);
+  }
+
+  /**
+   * The magic form, for every {@code 0 < |v| < bound}, {@code bound <= 2^52}: one check per
+   * quotient binade.
+   */
+  static void magicExact(StringBuilder out, long d, long m, long bound) {
+    int kLo = binade(BigInteger.valueOf(bound - 1), BigInteger.valueOf(m)) - 1;
     int kHi = binade(BigInteger.ONE, BigInteger.valueOf(m));
-    check(out, "d = " + d + ": the magic form's quotients for 0 < a < 2^52 lie in binades 2^-"
-        + (kLo + 1) + " to 2^-" + kHi, "unsat", List.of("(declare-const a Int)",
-        "(assert (and (<= 1 a) (< a " + P52 + ")))",
+    String under = bounded(bound);
+    check(out, "d = " + d + ": the magic form's quotients for 0 < a < " + under
+        + " lie in binades 2^-" + (kLo + 1) + " to 2^-" + kHi, "unsat", List.of(
+        "(declare-const a Int)", "(assert (and (<= 1 a) (< a " + bound + ")))",
         "(assert (not " + inBinades("a", m, kLo + 1, kHi) + "))"));
     String flip = d < 0 ? "(not (< v 0))" : "(< v 0)";
     for (int k = kLo; k <= kHi; k++) {
       String[] s = scale(-k);
       BigInteger p = BigInteger.ONE.shiftLeft(k);
       String sum = "(+ Mq " + BigInteger.valueOf(P52).shiftLeft(k) + ")";
-      check(out, "d = " + d + ": the magic form is v / d for 0 < |v| < 2^52, quotient in binade 2^-"
-          + k, "unsat", List.of(
+      check(out, "d = " + d + ": the magic form is v / d for 0 < |v| < " + under
+          + ", quotient in binade 2^-" + k, "unsat", List.of(
           "(declare-const v Int)", "(declare-const Mq Int)", "(declare-const Ms Int)",
           "(declare-const s Int)",
-          "(assert (and (< 0 (abs v)) (< (abs v) " + P52 + ")))",
+          "(assert (and (< 0 (abs v)) (< (abs v) " + bound + ")))",
           "; a = |v|; x = 2^52 + a (the second lemma); x - 2^52 = a (the first); a / |d| rounds to "
               + "Mq * 2^-" + k,
           "(define-fun a () Int (ite (< v 0) (jlong.neg v) v))",
@@ -4408,6 +4508,216 @@ final class VarkaProofFiles {
       }
     }
     return out.toString();
+  }
+
+  /**
+   * {@code long_round.smt2}: {@code VarkaRoundingCompiler}'s rounding of a {@code BIGINT} at a
+   * negative scale is Spark's {@code BigDecimal.setScale(-k, mode).longValue()} for every long
+   * its guard admits, with the guard's ends, the division's stated bound and ANSI's windows
+   * rendered from the compiler's own methods (VARKA-344, part 344a3).
+   */
+  static String longRound() {
+    var out = new StringBuilder(LICENSE);
+    out.append("""
+        ; The integral rounding of a BIGINT at scale -k (VARKA-344, part 344a3), round, bround
+        ; and truncate, is Spark's BigDecimal.setScale(-k, HALF_UP | HALF_EVEN | DOWN).longValue()
+        ; for every long its guard admits. What VarkaRoundingCompiler.preShiftForm emits, per
+        ; lane, for 1 <= k <= 18, d = 10^k, h = d / 2, every operation the long lane's wrapping
+        ; one:
+        ;
+        ;   guard  x in [lo, hi]           GuardedRange: the pre-shift's window, narrowed by
+        ;                                  ANSI's tails; a batch with a lane outside declines
+        ;   s  = x >> 63                   0 or -1
+        ;   a  = (x ^ s) - s               |x|, Long.MIN_VALUE giving itself
+        ;   t  = a >>> k                   floor(|x| / 2^k), a read unsigned
+        ;   Q  = t / 5^k                   ConstDivide, told t < preShiftBound(k, lo, hi)
+        ;   r  = a - Q * d                 the magnitude's remainder, in [0, d)
+        ;   M  = (Q + [up]) * d            HALF_UP:   up = r >= h
+        ;                                  HALF_EVEN: up = r + (Q & 1) > h
+        ;                                  DOWN:      M = Q * d
+        ;   out = M * (s | 1)              the sign put back, s | 1 being 1 or -1
+        ;
+        ; At k = 19, 10^19 is past the long range: q0 = 0, r = x, and out is q times 10^19
+        ; wrapped, q = [x >= h] - [x <= -h] (or > and <), h = 5 * 10^18; DOWN is x * 0, and so is
+        ; every mode from k = 20.
+        ;
+        ; The specification is the rounding in unbounded integers: the magnitude |x| divided by
+        ; d, raised by one past the half (HALF_UP at it too, HALF_EVEN at it for an odd
+        ; quotient), the sign put back, times d; longValue() is its low 64 bits, jlong.wrap. It
+        ; is pinned to BigDecimal at sample values. The division itself is not proven here:
+        ; round_divide.smt2 proves the ConstDivide exact by each 5^k for every dividend under
+        ; the bound the pre-shift's own guard gives, and these checks take Q as the exact floor
+        ; of a non-negative t, beside a check per scale that the guard keeps t under the bound
+        ; the compiler states, which ANSI's narrower guard only lowers. So the claims split at
+        ; the quotient: over the guard the pre-shift gives floor(|x| / d), and the steps after it
+        ; give the rounding from that Q, over every long, Long.MIN_VALUE's wrapped magnitude
+        ; included. x ^ s is written as an ite on s, which is Java's XOR for s in {0, -1}, as
+        ; s | 1 is, and a first check shows s is one of them. Beside the claims: each guard's end
+        ; is tight (one past it reaches the bound, or overflows ANSI's long), and the arithmetic
+        ; shift in place of the logical one is wrong at Long.MIN_VALUE.
+        """);
+    out.append(rendered("ALL"));
+    out.append("""
+
+        (define-fun xor.sign ((v Int) (s Int)) Int (ite (= s (- 1)) (jlong.not v) v))
+        (define-fun or.one ((s Int)) Int (ite (= s (- 1)) (- 1) 1))
+        ; m * (s | 1) for s in {0, -1}, as the case split a check below shows it equal to.
+        (define-fun times.sign ((m Int) (s Int)) Int (ite (= s (- 1)) (jlong.neg m) m))
+
+        (define-fun rnd.half.up ((x Int) (d Int)) Int
+          (let ((m (+ (div (abs x) d) (ite (>= (* 2 (mod (abs x) d)) d) 1 0))))
+            (ite (< x 0) (- (* m d)) (* m d))))
+        (define-fun rnd.half.even ((x Int) (d Int)) Int
+          (let ((q (div (abs x) d)) (r2 (* 2 (mod (abs x) d))))
+            (let ((m (+ q (ite (or (> r2 d) (and (= r2 d) (= (mod q 2) 1))) 1 0))))
+              (ite (< x 0) (- (* m d)) (* m d)))))
+        (define-fun rnd.down ((x Int) (d Int)) Int
+          (let ((m (div (abs x) d)))
+            (ite (< x 0) (- (* m d)) (* m d))))
+
+        ; The steps after the quotient, per mode, from the magnitude a, its quotient Q and the
+        ; sign s.
+        (define-fun form.half.up ((a Int) (Q Int) (s Int) (d Int) (h Int)) Int
+          (let ((r (jlong.sub a (jlong.mul Q d))))
+            (let ((m (jlong.mul (jlong.add Q (ite (>= r h) 1 0)) d)))
+              (times.sign m s))))
+        (define-fun form.half.even ((a Int) (Q Int) (s Int) (d Int) (h Int)) Int
+          (let ((r (jlong.sub a (jlong.mul Q d))))
+            (let ((up (> (jlong.add r (jlong.and.low Q 2)) h)))
+              (let ((m (jlong.mul (jlong.add Q (ite up 1 0)) d)))
+                (times.sign m s)))))
+        (define-fun form.down ((a Int) (Q Int) (s Int) (d Int) (h Int)) Int
+          (times.sign (jlong.mul Q d) s))
+        """);
+    String x = "(declare-const x Int)\n(assert (jlong.in x))";
+    check(out, "s = x >> 63 is 0 or -1 for every long", "unsat",
+        List.of(x, "(assert (not (or (= (jlong.shr x 63) 0) (= (jlong.shr x 63) (- 1)))))"));
+    check(out, "m * (s | 1) is times.sign for every long m and s in {0, -1}", "unsat",
+        List.of("(declare-const m Int) (declare-const s Int)",
+            "(assert (and (jlong.in m) (or (= s 0) (= s (- 1)))))",
+            "(assert (not (= (jlong.mul m (or.one s)) (times.sign m s))))"));
+    for (int k = 1; k <= 18; k++) {
+      long[] g = VarkaRoundingCompiler.preShiftGuard(k);
+      long bound = VarkaRoundingCompiler.preShiftBound(k, g[0], g[1]);
+      long five = BigInteger.valueOf(5).pow(k).longValueExact();
+      long d = BigInteger.TEN.pow(k).longValueExact();
+      String in = "(assert (and (<= " + lit(g[0]) + " x) (<= x " + lit(g[1]) + ")))";
+      String shift = preShift("jlong.ushr", k);
+      String window = k >= 12 ? "every long" : "[" + g[0] + ", " + g[1] + "]";
+      check(out, "k = " + k + ": over " + window + " the dividend a >>> k lies in [0, " + bound
+          + "), the bound the division is told, at most 2^52", "unsat",
+          List.of(x, in, shift, "(assert (not (and (<= 0 t) (< t " + bound + ") (<= " + bound
+              + " " + VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND + "))))"));
+      check(out, "k = " + k + ": over " + window + " Q = (a >>> k) / " + five
+          + " is |x| / 10^" + k, "unsat",
+          List.of(x, in, shift, "(declare-const Q Int)", "(assert (= Q (div t " + five + ")))",
+              "(assert (not (= Q (div (abs x) " + d + "))))"));
+      if (k < 12) {
+        long past = k == 11 ? Long.MIN_VALUE : g[1] + 1;
+        check(out, "k = " + k + ": and at x = " + past + ", one past the guard, the dividend "
+            + "reaches 2^52", "sat", List.of(x, "(assert (= x " + lit(past) + "))", shift,
+                "(assert (>= t " + VarkaVectorIR.ConstDivide.EXACT_DIVIDEND_BOUND + "))"));
+      }
+      for (Rounding m : ROUNDINGS) {
+        // Under ANSI the guard is the pre-shift's narrowed by the mode's window, and the bound
+        // the division is told is derived from the narrower range.
+        Optional<VarkaTypes.IntegralRange> w =
+            VarkaRoundingCompiler.window(VarkaVectorIR.LaneType.LONG, k, m.mode());
+        if (w.isPresent() && (w.get().min() > g[0] || w.get().max() < g[1])) {
+          long lo = Math.max(g[0], w.get().min());
+          long hi = Math.min(g[1], w.get().max());
+          long b = VarkaRoundingCompiler.preShiftBound(k, lo, hi);
+          check(out, "k = " + k + ", ANSI " + m.fn() + ": over [" + lo + ", " + hi
+              + "] the dividend lies in [0, " + b + "), the bound the division is told", "unsat",
+              List.of(x, "(assert (and (<= " + lit(lo) + " x) (<= x " + lit(hi) + ")))", shift,
+                  "(assert (not (and (<= 0 t) (< t " + b + "))))"));
+        }
+        String form = m.spec().replace("rnd.", "form.");
+        check(out, "k = " + k + ": " + m.fn() + "'s steps from Q = |x| / 10^" + k
+            + " are the rounding wrapped, for every long", "unsat",
+            List.of(x, shift, "(declare-const Q Int)", "(assert (= Q (div (abs x) " + d + ")))",
+                "(assert (not (= (" + form + " a Q s " + d + " " + (d / 2) + ") (jlong.wrap ("
+                    + m.spec() + " x " + d + ")))))"));
+      }
+    }
+    check(out, "k = 1: bround's steps in round's place are not round", "sat",
+        List.of(x, preShift("jlong.ushr", 1), "(declare-const Q Int)",
+            "(assert (= Q (div (abs x) 10)))",
+            "(assert (not (= (form.half.even a Q s 10 5) (jlong.wrap (rnd.half.up x 10)))))"));
+    check(out, "k = 12: with the arithmetic shift in place of the logical one the dividend is "
+        + "negative at Long.MIN_VALUE", "sat", List.of(x, "(assert (= x jlong.MIN))",
+            preShift("jlong.shr", 12), "(assert (< t 0))"));
+    long h19 = VarkaRoundingCompiler.HALF_AT_19;
+    long d19 = BigInteger.TEN.pow(19).longValue();
+    String ten19 = BigInteger.TEN.pow(19).toString();
+    check(out, "k = 19: round's sign test is the rounding wrapped, for every long", "unsat",
+        List.of(x, "(assert (not (= (jlong.mul (jlong.sub (ite (>= x " + h19 + ") 1 0) (ite (<= x "
+            + lit(-h19) + ") 1 0)) " + lit(d19) + ") (jlong.wrap (rnd.half.up x " + ten19
+            + ")))))"));
+    check(out, "k = 19: bround's sign test is the rounding wrapped, for every long", "unsat",
+        List.of(x, "(assert (not (= (jlong.mul (jlong.sub (ite (> x " + h19 + ") 1 0) (ite (< x "
+            + lit(-h19) + ") 1 0)) " + lit(d19) + ") (jlong.wrap (rnd.half.even x " + ten19
+            + ")))))"));
+    for (int k : new int[] {19, 20}) {
+      for (Rounding m : ROUNDINGS) {
+        if (k == 19 && m.mode() != RoundingMode.DOWN) {
+          continue;
+        }
+        check(out, "k = " + k + ": " + m.fn() + " is x * 0 for every long", "unsat",
+            List.of(x, "(assert (not (= (jlong.mul x 0) (jlong.wrap (" + m.spec() + " x "
+                + BigInteger.TEN.pow(k) + ")))))"));
+      }
+    }
+    for (int k = 1; k <= 19; k++) {
+      String dk = BigInteger.TEN.pow(k).toString();
+      for (Rounding m : ROUNDINGS) {
+        Optional<VarkaTypes.IntegralRange> w =
+            VarkaRoundingCompiler.window(VarkaVectorIR.LaneType.LONG, k, m.mode());
+        if (w.isEmpty()) {
+          continue;
+        }
+        String spec = "(" + m.spec() + " x " + dk + ")";
+        check(out, "ANSI, k = " + k + ": " + m.fn() + " over [" + w.get().min() + ", "
+            + w.get().max() + "] stays a long", "unsat", List.of(x, "(assert (and (<= "
+                + lit(w.get().min()) + " x) (<= x " + lit(w.get().max()) + ")))",
+                "(assert (not (jlong.in " + spec + ")))"));
+        if (w.get().max() < Long.MAX_VALUE) {
+          check(out, "ANSI, k = " + k + ": and at " + (w.get().max() + 1) + " it overflows",
+              "unsat", List.of(x, "(assert (= x " + lit(w.get().max() + 1) + "))",
+                  "(assert (jlong.in " + spec + "))"));
+        }
+        if (w.get().min() > Long.MIN_VALUE) {
+          check(out, "ANSI, k = " + k + ": and at " + (w.get().min() - 1) + " it overflows",
+              "unsat", List.of(x, "(assert (= x " + lit(w.get().min() - 1) + "))",
+                  "(assert (jlong.in " + spec + "))"));
+        }
+      }
+    }
+    long[] pins = {15, -15, 25, -25, 35, 1234567895, -1234567895, 4999999999999999999L,
+        5000000000000000000L, -5000000000000000000L, Long.MAX_VALUE, Long.MIN_VALUE};
+    for (Rounding m : ROUNDINGS) {
+      for (int k : new int[] {1, 3, 18, 19}) {
+        var v = new StringBuilder();
+        for (long p : pins) {
+          long want = BigDecimal.valueOf(p).setScale(-k, m.mode()).longValue();
+          v.append("\n  (= (jlong.wrap (").append(m.spec()).append(' ').append(lit(p))
+              .append(' ').append(BigInteger.TEN.pow(k)).append(")) ").append(lit(want))
+              .append(')');
+        }
+        check(out, "the specification of " + m.fn() + " at k = " + k + " is "
+            + "BigDecimal's at sample values", "unsat",
+            List.of("(assert (not (and" + v + ")))"));
+      }
+    }
+    return out.toString();
+  }
+
+  /** The pre-shift over {@code x} as declared constants s, a and t, shifting with {@code op}. */
+  private static String preShift(String op, int k) {
+    return "(declare-const s Int) (declare-const a Int) (declare-const t Int)\n"
+        + "(assert (= s (jlong.shr x 63)))\n"
+        + "(assert (= a (jlong.sub (xor.sign x s) s)))\n"
+        + "(assert (= t (" + op + " a " + k + ")))";
   }
 
   /**

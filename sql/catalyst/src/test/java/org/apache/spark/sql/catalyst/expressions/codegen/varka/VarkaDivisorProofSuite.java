@@ -157,9 +157,10 @@ public final class VarkaDivisorProofSuite {
     return home;
   }
 
-  /** The divisors the two proof files state. */
+  /** The divisors the proof files state. */
   private static List<Long> proven() {
     var out = new ArrayList<Long>(VarkaProofFiles.LONG_DIVISORS);
+    out.addAll(VarkaProofFiles.ROUNDING_DIVISORS);
     out.addAll(VarkaDecimalCastProofFile.DIVISORS);
     return out;
   }
@@ -260,6 +261,9 @@ public final class VarkaDivisorProofSuite {
         + String.join("\n  ", unproven));
     var stale = new TreeSet<Long>(proven);
     stale.removeAll(collected.divisors().keySet());
+    // The rounding's 5^k are proven for every scale the long lane's pre-shift serves; a
+    // coverage row compiles a subset of the scales, so an uncompiled 5^k is expected.
+    stale.removeAll(VarkaProofFiles.ROUNDING_DIVISORS);
     assertEquals(new TreeSet<>(PROVEN_ONLY), stale, "the proof's divisors no compiled kernel "
         + "divides by should be exactly PROVEN_ONLY; collected: " + collected.divisors().keySet());
   }
