@@ -758,6 +758,58 @@ asks for a claim that rests on ratios under 1.3x. A wider arm-rule script, row 3
 loops 14 to 16 as its own cells, and row 360's requote of its 10.8 against the new 256-bit file.
 The row stays `Done in part` until the first of these lands.
 
+### 10.8 The close attempt, and the 256-bit pool block (10 December 2026)
+
+This part adds no code. It set out to re-measure `VarkaDecimalBaselineBenchmark` at both widths
+on `master` `43d51638e07`, which carries 361c (#2024) and the baseline class, through
+`.github/workflows/benchmark.yml` with `class=VarkaDecimalBaselineBenchmark jdk=25 scala=2.13
+num-splits=1` and `expected-cpu="AMD EPYC 7763"`.
+
+**The 128-bit run, committed.** Run 48416111094 completed on an **AMD EPYC 7763**: its
+provenance reads `cpu: AMD EPYC 7763 64-Core Processor` and `inputs: jdk=25 scala=2.13
+num-splits=1 extra-java-options=-XX:MaxVectorSize=16`, commit `43d51638e07 (master of
+vecbricks/varka)`; the datapath is the provenance's line. Its twelve sections of 11.6 are
+spliced into `VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-128bit-results.txt`; every
+other section is as committed, row 350's and row 360's splices included (VARKA-256). Best time
+in ms over 2,000,000 Arrow-cached rows, the row path / varka on:
+
+| section | no nulls | one row in ten null |
+|---|---|---|
+| `x15 * y15`, a value | 379 / 374 (1.01x) | 335 / 329 (1.02x) |
+| `x15 * (1 - y15)`, a value | 442 / 430 (1.03x) | 376 / 381 (0.99x) |
+| `l * x9`, a value | 343 / 349 (0.98x) | 309 / 312 (0.99x) |
+| `l * x18`, a value | 390 / 396 (0.98x) | 339 / 341 (0.99x) |
+| `x15 * y15 < z15` filter | 351 / 346 (1.01x) | 282 / 285 (0.99x) |
+| `(x9 + y9) * z9 - x` chain | 376 / 378 (0.99x) | 316 / 314 (1.01x) |
+
+Every cell ties, 0.98x to 1.03x, which is the design and not a regression: at two long lanes
+these shapes decline to the row path (11.3 decision 5), so both arms time the same engine. The
+128-bit measurement is committed, but it cannot decide the row: the done-when's check is
+"every section of 11.6 faster than the row path by 1.3x or more at 256 bits".
+
+**The 256-bit run, blocked by the pool.** Every dispatch drew another CPU and failed the probe
+before the build; each attempt is left out, named, and commits nothing:
+
+| run | attempt | the probe's CPU line |
+|---|---|---|
+| 48416088310 | 1 | `Intel(R) Xeon(R) 6975P-C` |
+| 48418542447 | 1 | `AMD EPYC 9V45 96-Core Processor` |
+| 48418542447 | 2 | `AMD EPYC 9V45 96-Core Processor` |
+| 48418542447 | 3 | `INTEL(R) XEON(R) PLATINUM 8573C` |
+
+Each job failed at "Probe the machine's CPU and vector datapath" with `CPU mismatch! Expected
+'AMD EPYC 7763' but got '<that CPU>'`. Attempt 3 was the one rerun allowed through
+`.github/workflows/varka-bench-cpu-retry.yml` (run 48435282801); its watchers were cancelled so
+no fourth attempt ran. The pool, not the code, is the blocker.
+
+**Predictions.** 1 to 4, 6 and 7 were scored in 10.7 from the spike's runs 48169336724 (256
+bits, EPYC 7763) and 48175069686 (128 bits, EPYC 9V74): **1 missed** at 256, S 9.6x ahead;
+**2 held in part** (no win on the 7763, a tie); **3 held in part** (the AVX2 win refuted, the
+AVX-512 tie and BLEND's tie and 128-bit loss held); **4 missed as written** (E ties L); **6
+not built** (declined at two lanes); **7 held** (no existing digest moves and `option_arms`
+gains the three arms). **5 is not scored**, and the 1.3x check is not decided: both need the
+256-bit baseline-class run the pool would not hand out. The row stays `Done in part`.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New section, written on 28 November 2026 by a planner that built nothing. Sections 0 to 10 above
