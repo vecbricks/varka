@@ -729,14 +729,65 @@ solvers.
 
 ### 10.9 362c: the measurement and the close (10 December 2026)
 
-Part 362c adds no code. The class's two runner files hold the reading of 27 November 2026
-(10.2), taken before any product fused: the eight sections of this row time the row path on
-both arms there. The parts that fuse those shapes are on master (362a2, 10.5; 362b2, 10.7),
-so the class is dispatched again on this pull request's head, through `benchmark.yml` with
-`class=VarkaDecimalBaselineBenchmark`, `jdk=25`, `expected-cpu="AMD EPYC 7763"`, at 256 bits
-and at `-XX:MaxVectorSize=16`, and the row's sections are spliced into the two runner files
-when the runs return. The reading, every prediction of section 4 scored and the row's state
-follow in this section.
+Part 362c adds no code. The row's eight sections in the class's two runner files still hold the
+reading of 27 November 2026 (10.2), taken before any product fused, and time the row path on
+both arms; the files' other sections were spliced by rows 350, 360 and 361 and are not this
+row's. The parts that fuse those shapes are on master (362a2, 10.5; 362b2, 10.7), so the class
+was measured again, at the branch's base at dispatch. The dispatches were `benchmark.yml` with
+`class=VarkaDecimalBaselineBenchmark`, `jdk=25` and `expected-cpu="AMD EPYC 7763"`: run
+48634727630 at 256 bits, at master `48f9cb690b4`, and run 48641574855 with
+`-XX:MaxVectorSize=16`, at master `4e98ec95763`, since master advanced during the reads by
+#2086, whose delta is results and plan text only and no source. The branch's own delta from
+`48f9cb690b4` is this plan text and the two runner files. Both runs landed on an AMD
+EPYC 7763 by the job's probe, and their provenance files record
+`inputs: jdk=25 scala=2.13 num-splits=1 extra-java-options=<none>` and the same with
+`-XX:MaxVectorSize=16`. Three 128-bit dispatches before 48641574855 are left out and named,
+each failed at the probe: run 48634742773 drew an Intel Xeon 6975P-C, run 48637831908 an AMD
+EPYC 9V45, and run 48639738405 an AMD EPYC 9V74, each on the line "CPU mismatch! Expected 'AMD
+EPYC 7763' but got ...". The class's `requireBaseline` check pins each section's fusion class
+before it is timed, so the green 256-bit run is also the assertion that the four shapes plan
+whole there, and the green 128-bit run that they decline to the row path. The sections are
+spliced with `dev/varka_bench_sections.py`, so every section another row measured keeps the
+number its own part committed.
+
+**The reading.** Best time (ms), Spark's row path / varka on, at both densities; from the two
+runner files, `VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-results.txt` and its
+`-128bit` companion:
+
+| section | 256 bits, no nulls | 256 bits, one in ten null | 128 bits, no nulls | 128 bits, one in ten null |
+|---|---|---|---|---|
+| `x20 * y17s2` as a value (shortcut) | 815 / 25 (32.6x) | 708 / 30 (23.6x) | 726 / 735 (0.99x) | 643 / 652 (0.99x) |
+| `w20 * l` as a value (checked) | 744 / 34 (21.9x) | 663 / 40 (16.6x) | 714 / 700 (1.02x) | 639 / 639 (1.00x) |
+| `x38s2 * w38s2` as a value (checked) | 1049 / 40 (26.2x) | 939 / 46 (20.4x) | 979 / 989 (0.99x) | 886 / 888 (1.00x) |
+| `x20 * y17s2 < z20` as a filter | 1247 / 103 (12.1x) | 1045 / 84 (12.4x) | 1208 / 1221 (0.99x) | 1018 / 1009 (1.01x) |
+
+At 256 bits every section of this row reads faster than the row path: the shortcut projection
+23.6 to 32.6 times, the checked products 16.6 to 26.2, the filter 12.1 to 12.4, so the part
+sheet's decision rule holds. At 128 bits every section ties, 0.99x to 1.02x, which
+is the design and not a measurement: at two long lanes on x86 every arm of this row declines
+(11.3 decision 8), and both arms time the row engine.
+
+**The predictions, scored.** One line each, by number; "run" names the run whose file supplies
+the reading, and a prediction with no run says why. Predictions 1 and 3 are scored from the
+committed spike reading, and 2's arms were decided in 11.3.
+
+| # | prediction | reading | verdict |
+|---|---|---|---|
+| 1 | C against S: S ahead by up to 2 times at 256 bits; C within 1.5 times of S either way at 512 on the laptop | run 48169336724 (`VarkaDecimalPairSpikeBenchmark-jdk25-runner-epyc7763-results.txt`): C 5.3 to 5.6 ns a row against S 7.1 to 10.9, C ahead 1.3 to 2.0 times; the laptop's 512-bit run (`VarkaDecimalPairSpikeBenchmark-jdk25-laptop-results.txt`): C 34 to 44 against S 55 to 94, 1.6 to 2.4 times faster | **missed as written** in both halves: C is ahead at 256, not behind, and more than 1.5 times ahead at 512 |
+| 2 | N 1.5 to 2.5 times faster than C; the gate HIGH recovers most of it and costs under 10% on full-width columns | no run: N and C serve disjoint type pairs (the check is dead for N, live for C), so no section can pair them; the gate is not built (11.3 decisions 4 and 6) | **held in part**: N is the built shortcut form and C the checked one; the ratio was never measured and the gate's clauses are void |
+| 3 | `TWOS` 1.1 to 1.4 times ahead of `MAGNITUDE` | run 48169336724 times C under `TWOS` alone; `MAGNITUDE` is not built, its 1.1 to 1.4 lying inside the 1.3 tie rule on a kernel fifty times under the row path (11.3 decision 5) | **held in part**: `TWOS` is the single built sign form; the ratio is unmeasured and the arm moved to m10 |
+| 4 | at 256 bits the shortcut 10 to 40 times faster than the row path, the checked product 5 to 20 | run 48634727630: the shortcut projection 23.6x and 32.6x, its filter 12.1x and 12.4x, the checked products 16.6x, 20.4x, 21.9x and 26.2x | **held in part**: the shortcut is inside its band; the checked product is under-predicted at the top, above 20x in three of its four cells |
+| 5 | at 128 bits the shortcut projection beats the row path by 3 to 10 times; the checked product is measured, not predicted to win | run 48641574855: the shortcut projection 0.99x in both density cells, the checked products 0.99x to 1.02x | **missed as written**: the shortcut does not beat the row path there, since every arm of the row declines at two long lanes (11.3 decision 8); the checked product's measured half ties |
+| 6 | no existing shape's bytes move; the `option_arms` digests move with the three options | 10.5 and 10.7: `emitted_bytes.json` gains the shapes and moves the option arms' digests, and no existing shape's stored value moves; no emit option was added | **held in part**: the first half holds; the digests moved with the added shapes, not with three options, none of which was added (11.3 decisions 6 and 9) |
+
+**Row 362's state.** The measurement is committed at both widths with every prediction scored,
+so section 9's measurement clause holds, and row 362 opens **Done** in `PLAN.md`; this section
+holds the reading and the scores, the row the state. Part 362b3 was built early (10.8): its
+four-limb pair network's ring, carry, folds, check and plant layers hold under both solvers,
+while the long-right (128 by 64) column sum's proof and the `UNSIGNED` sign arm are still open
+and are a follow-up row's; by the owner's decision E1 of 28 November 2026 the proof part does
+not gate this row. The pull request's Build and option matrix are the last of the done-when's
+clauses and gate the merge, not this record.
 
 ## Decisions taken while the owner was away (20 November 2026)
 
@@ -1461,8 +1512,10 @@ marks the row without it.
 #### Part 362c, `[VARKA-362] Score the full product against its baseline`
 
 After 362b2 merges: dispatch `benchmark.yml` for `VarkaDecimalBaselineBenchmark` at 256 bits and
-with `-XX:MaxVectorSize=16`, as section 10.2 records the runs of #1797; commit the two runner
-files; score predictions 4 to 6 of section 4 in section 10; mark the row in `PLAN.md`. The
+with `-XX:MaxVectorSize=16`, as section 10.2 records the runs 46057445085 and 46057448792 of
+#1793 that #1797 committed; splice the row's sections into the two runner files; score section
+4's predictions in section 10, 1 to 3 already scored or decided in 11.3; mark the row in
+`PLAN.md`. The
 decision rule: a section of this row whose `varka on` best time is not under its row path's at
 256 bits is reported to the lead before anything is committed; at 128 bits every section ties,
 since each declines (11.3 decision 8). *[E1 rework, 28 November 2026.]* Part 362b3 does not

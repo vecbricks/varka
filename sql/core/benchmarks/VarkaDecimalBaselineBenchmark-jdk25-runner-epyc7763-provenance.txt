@@ -17,3 +17,7 @@ spliced:     2026-12-05, 40 sections re-timed: row 350's 64-bit decimal casts (t
              https://github.com/vecbricks/varka/actions/runs/47529461498, commit 7aebcf13cd0 (master of vecbricks/varka), AMD EPYC 7763,
              extra-java-options=<none>, datapath 45.0 / 90.4 / 90.4 lane-ops/ns at 128 / 256 / 512 bits, run at 2026-12-05T15:20:54Z, by dev/varka_bench_sections.py splice; every other section is the
              runs above
+spliced:     2026-12-10, 8 sections re-timed: the shortcut product and its filter, and the checked 128 by 64 and 128 by 128 products (VARKA-362.md 10.9), at both null densities, from
+             https://github.com/vecbricks/varka/actions/runs/48634727630, commit 48f9cb690b4 (master of vecbricks/varka), AMD EPYC 7763,
+             extra-java-options=<none>, datapath 45.0 / 90.4 / 90.5 lane-ops/ns at 128 / 256 / 512 bits, run at 2026-12-10T21:07:47Z, by dev/varka_bench_sections.py splice; every section not named by a spliced line is the
+             runs above
