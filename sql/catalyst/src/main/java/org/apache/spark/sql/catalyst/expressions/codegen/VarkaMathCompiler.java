@@ -256,6 +256,8 @@ final class VarkaMathCompiler {
    *   the call stays there too.</li>
    * </ul>
    */
+  // InvalidParam reads the doc's {@code sinh} as a typo for this method's sink parameter.
+  @SuppressWarnings("InvalidParam")
   private static Optional<VarkaVectorIR> portOrCall(MathFn fn, Expression x,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     return operand(x, inputs, literals, sink).map(
