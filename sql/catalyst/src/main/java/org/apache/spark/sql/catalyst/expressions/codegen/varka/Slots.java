@@ -686,8 +686,9 @@ final class Slots {
     s.liveWordOwners = live;
     // How often this body visits each node; see bodyUses. Only a loop or epilogue body walks
     // vectors, and the count decides two things there: its shared slots under CSE (VARKA-223) or
-    // for a product's words by construction (Analysis.sharedWords), and under elideUnreadLocals
-    // which columns it reads for their values (VARKA-239). No other plan pays for it.
+    // for a composite's words by construction (Analysis.sharedWords), and under
+    // elideUnreadLocals which columns it reads for their values (VARKA-239). No other plan pays
+    // for it.
     boolean elide = analysis.options.elideUnreadLocals();
     final Map<VarkaVectorIR, Integer> bodyUses =
         (mode == BodyMode.LOOP || mode == BodyMode.EPILOGUE)
@@ -1052,8 +1053,8 @@ final class Slots {
           // constant, and the null of a lane, a broadcast zero and an all-clear word a local
           // would only hold across the body. Nor is a decimal word, whose every later visit
           // reads the local its pair's load parks it in (decimalTmp), so a shared slot would
-          // hold the same vector twice. A shared word of a widening product is shared whatever
-          // `cse`: the two words are one network by construction (Analysis.sharedWords).
+          // hold the same vector twice. A shared word of a composite is shared whatever
+          // `cse`: the words are one network by construction (Analysis.sharedWords).
           if ((cse || analysis.sharedWords.contains(node))
               && bodyUses.getOrDefault(node, 0) > 1 && !(node instanceof LiteralSlot)
               && !(node instanceof VarkaVectorIR.WordConst)

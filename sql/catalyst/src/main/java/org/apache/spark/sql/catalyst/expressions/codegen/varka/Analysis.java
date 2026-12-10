@@ -297,10 +297,10 @@ final class Analysis {
    */
   final Map<List<Object>, Map<VarkaVectorIR, Integer>> bodyUses = new HashMap<>();
   /**
-   * The nodes the lowering builds as one network shared between the two words of a widening
-   * product ({@link VarkaDecimalLowering#lowerAllAndShared}): the bodies share them whatever
-   * {@link VarkaEmitOptions#cse}, since they are one computation of the product rather than
-   * independent subtrees.
+   * The nodes the lowering builds as one network shared between the words of a composite
+   * ({@link VarkaDecimalLowering#lowerAllAndShared}): the bodies share them whatever
+   * {@link VarkaEmitOptions#cse}, since they are one computation of the product or quotient
+   * rather than independent subtrees.
    */
   Set<VarkaVectorIR> sharedWords = Set.of();
   /**
