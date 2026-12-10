@@ -319,8 +319,8 @@ Left: step 4, at the close (row 354 step 3).
    stale the docs block on each plan edit.
 5. **The cast matrices sit under `<details markdown="1">`**, one per mode (risk 2), which the
    docs had not used before; whether kramdown renders the table inside it is owed to the Jekyll
-   build (`SKIP_API=1 bundle exec jekyll build` in `docs/`), not run here. Answered in a
-   container on 10 December 2026, section 14: it does.
+   build (`SKIP_API=1 bundle exec jekyll build` in `docs/`), not run at the time. Answered in
+   a container on 10 December 2026, section 14: it does.
 
 ## 13. Tests
 
@@ -338,9 +338,6 @@ No JVM suite was run, since no Scala or Java changed.
 
 Owed:
 
-* The Jekyll docs build. Ruby is not installed on the laptop, so nothing has checked how
-  kramdown reads the tables inside `<details markdown="1">`. Checked in Docker on 10 December
-  2026, section 14: it renders them as tables.
 * `VarkaCoverageSuite` on the branch. It reads the docs file but checks only its own three
   blocks, so the new fourth block must not trip it.
 * `dev/varka_regen_generated.sh --all` before the push. `docs/sql-varka.md` is one of the
@@ -353,19 +350,22 @@ Owed:
 Decision 5 of section 12 is answered: yes. kramdown renders each cast matrix inside
 `<details markdown="1">` as a full table, every row and column, with every cell's value intact.
 
-Ruby is still absent from the laptop, so the site was built in Docker, installing nothing on
-the host. The image matches the lock: `docs/Gemfile.lock` pins Ruby `3.3.7p123`, Bundler
+Ruby is still absent from the laptop, so the site was built in Docker, with no gem installed
+on the host. The image matches the lock: `docs/Gemfile.lock` pins Ruby `3.3.7p123`, Bundler
 `2.4.22` and Jekyll `4.4.1`. From the root of any checkout of this branch:
 
     mkdir -p /tmp/varka-353-site
     docker run --rm \
       -v "$PWD":/srv/spark -v /tmp/varka-353-site:/out -w /srv/spark/docs \
       ruby:3.3.7 bash -lc 'gem install bundler -v 2.4.22 && bundle install --retry=100 \
-        && SKIP_ERRORDOC=1 SKIP_API=1 bundle exec jekyll build --destination /out'
+        && SKIP_ERRORDOC=1 SKIP_API=1 bundle exec jekyll build \
+          --disable-disk-cache --destination /out'
 
 `SKIP_API=1` and `SKIP_ERRORDOC=1` are the flags the docs job builds with
-(`.github/workflows/build_and_test.yml`); they keep the build from calling sbt or python3,
-neither of which the image carries. The build exited 0 in 5.8 s and wrote
+(`.github/workflows/build_and_test.yml`): the first keeps the build from calling sbt, the
+second from the error-doc generator, whose script imports `mkdocs`, which the image lacks (it
+does carry python3). `--disable-disk-cache` keeps Jekyll from writing its cache into the
+mounted `docs/` as root; the build writes only `/out`. It exited 0 in 5.8 s and wrote
 `/tmp/varka-353-site/sql-varka.html` (756,388 bytes).
 
 The "What fuses, by type" section renders six tables: the by-type (8 columns, 13 rows), the
@@ -387,5 +387,5 @@ followed by thirteen `<th>` cells whose text is the target type in a code span (
 types. The LEGACY `dt` row ends `<td style="text-align: left">36 of 90</td>`, and its `dec`
 row carries `2 of 5`, `1 of 5` and `7 of 20` in their columns. Parsed from the page, each
 matrix equals its source cell for cell (3 of 3, 14 by 14): no cell is blanked, escaped,
-shifted or merged, no literal `|` row or `&lt;table&gt;` remains, and no `markdown="1"`
-survives in the HTML.
+shifted or merged, no literal `|` row or `&lt;table&gt;` remains in them, and no
+`markdown="1"` survives in the HTML.
