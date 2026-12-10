@@ -24,6 +24,15 @@ on:
     branches:
     - '**'
 
+# The head that matters is the one that will be merged, and the merge names it with
+# `--match-head-commit <sha>`, so this branch's older runs are dead once a newer push lands: a
+# newer run of the same ref cancels the older. Another branch is another group and is not
+# cancelled. A fork's push to master starts no run (the job's `if` below), so the fork has no
+# master run for a branch's new run to cancel.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   call-build-and-test:
     permissions:

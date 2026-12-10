@@ -80,6 +80,17 @@ on:
         required: false
         default: ''
 
+# The head that matters is the one that will be merged, and the merge names it with
+# `--match-head-commit <sha>`, so this branch's older runs are dead once a newer push or
+# dispatch lands: a newer run of the same ref cancels the older. Another branch is another group
+# and is not cancelled. The weekly schedule runs on `refs/heads/master`, the default branch, so a
+# fork dispatch on a pull request's branch cannot cancel it. On vecbricks/varka a pull request's
+# dispatch also runs on `refs/heads/master`, with the pull request named in `pr`, so those
+# dispatches share master's group with the schedule and replace one another rather than queue.
+concurrency:
+  group: varka-option-matrix-${{ github.ref }}
+  cancel-in-progress: true
+
 # Read-only: with `pr` the jobs build and run a pull request's code. `actions: read` lets the
 # build job read the Build runs and artifacts it reuses. report-failure keeps a wider block.
 permissions:
