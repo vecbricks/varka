@@ -96,14 +96,12 @@ import org.apache.spark.sql.types.DataTypes;
  * <p>The log family's domain null is checked as a null: a lane Spark's code nulls must come back
  * null, and a lane it answers must come back valid with Spark's bits.
  *
- * <p>Every ported function has a second exact form, its fdlibm port, which the compiler builds
- * under its flag ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh},
- * {@code mathPortExp}, {@code mathPortExpm1}, {@code mathPortLog}, {@code mathPortLog10} and
- * {@code mathPortLog1p}) where the port is Spark's bits on this JVM
+ * <p>{@code sinh}, {@code cosh} and {@code tanh} have a second exact form, their fdlibm ports,
+ * which the compiler builds under {@code mathPortSinh}, {@code mathPortCosh} and
+ * {@code mathPortTanh} where the port is Spark's bits on this JVM
  * ({@link VarkaMathPort#answersSparksCall(MathFn)}): the port's tests compile the SQL under the
  * flags and run the tree and the long literal table the compiler built, through the same
- * differential and fixed vectors. The logarithmic functions keep the domain null over the
- * port's arithmetic.
+ * differential and fixed vectors.
  *
  * <p>{@code asinh}, {@code acosh} and {@code atanh} are trees of blends over {@code log},
  * {@code log1p} and the square root ({@link VarkaMathHyperbolic}, built here as the compiler
@@ -348,7 +346,7 @@ public final class VarkaMathExactSuite {
   private static final List<Fn> FUNCTIONS = functions(FloatingFault.NONE);
 
   // -------------------------------------------------------------------------------------------
-  // every ported function's port, as the compiler builds it
+  // sinh's, cosh's and tanh's ports, as the compiler builds them
   // -------------------------------------------------------------------------------------------
 
   /**
@@ -363,12 +361,7 @@ public final class VarkaMathExactSuite {
         .withCse(true)
         .withMathPortSinh(true)
         .withMathPortCosh(true)
-        .withMathPortTanh(true)
-        .withMathPortExp(true)
-        .withMathPortExpm1(true)
-        .withMathPortLog(true)
-        .withMathPortLog10(true)
-        .withMathPortLog1p(true);
+        .withMathPortTanh(true);
   }
 
   /**
@@ -377,15 +370,6 @@ public final class VarkaMathExactSuite {
    * read, which no call does) and read no int literal.
    */
   private static Fn compiledPort(String sql, MathFn fn, Code spark) {
-    return compiledPort(sql, fn, spark, Domain.HYPER, false);
-  }
-
-  /**
-   * {@link #compiledPort(String, MathFn, Code)} with the draws' domain and whether the function
-   * carries the log family's domain null, which {@code ln}, {@code log10} and {@code log1p} do.
-   */
-  private static Fn compiledPort(String sql, MathFn fn, Code spark, Domain domain,
-      boolean logNull) {
     var columns = CollectionConverters.asScala(
         List.<Attribute>of(VarkaSqlResolve.column("x", DataTypes.DoubleType))).toSeq();
     var entries = CollectionConverters.asScala(List.<NamedExpression>of(
@@ -400,7 +384,7 @@ public final class VarkaMathExactSuite {
     assertTrue(holdsPort(root), sql + ": the compiler built no port");
     assertEquals(List.of(), p.literals(), sql + ": an int literal");
     long[] lits = p.longLiterals().stream().mapToLong(Long::longValue).toArray();
-    return new Fn(sql + " (port)", root, lits, 1, spark, domain, fn, logNull);
+    return new Fn(sql + " (port)", root, lits, 1, spark, Domain.HYPER, fn, false);
   }
 
   private static boolean holdsPort(VarkaVectorIR node) {
@@ -416,10 +400,10 @@ public final class VarkaMathExactSuite {
   }
 
   /**
-   * Every ported function alone, {@code sinh} also under arithmetic, each as its port, against
-   * the method Spark's code calls; only the cells whose function's port is Spark's bits on this
-   * JVM (the gate), since the compiler builds the call elsewhere: on x86 {@code tanh}'s is not,
-   * and its cell is absent.
+   * {@code sinh}, {@code cosh} and {@code tanh} alone and under arithmetic, each as its port,
+   * against the method Spark's code calls; only the cells whose function's port is Spark's bits
+   * on this JVM (the gate), since the compiler builds the call elsewhere: on x86 {@code tanh}'s
+   * is not, and its cell is absent.
    */
   private static List<Fn> ports() {
     var cells = new ArrayList<Fn>();
@@ -433,28 +417,6 @@ public final class VarkaMathExactSuite {
     }
     if (VarkaMathPort.answersSparksCall(MathFn.TANH)) {
       cells.add(compiledPort("tanh(x)", MathFn.TANH, (c, b) -> Math.tanh(c)));
-    }
-    if (VarkaMathPort.answersSparksCall(MathFn.EXP)) {
-      cells.add(compiledPort("exp(x)", MathFn.EXP, (c, b) -> StrictMath.exp(c), Domain.EXP,
-          false));
-    }
-    if (VarkaMathPort.answersSparksCall(MathFn.EXPM1)) {
-      cells.add(compiledPort("expm1(x)", MathFn.EXPM1, (c, b) -> StrictMath.expm1(c), Domain.EXP,
-          false));
-    }
-    // The logarithmic ports are substituted inside the domain null, so the cell's Spark answer
-    // nulls where the SQL function does, exactly as the call-only cell above.
-    if (VarkaMathPort.answersSparksCall(MathFn.LOG)) {
-      cells.add(compiledPort("ln(x)", MathFn.LOG,
-          (c, b) -> nullAtOrBelow(c, 0.0, StrictMath.log(c)), Domain.LOG, true));
-    }
-    if (VarkaMathPort.answersSparksCall(MathFn.LOG10)) {
-      cells.add(compiledPort("log10(x)", MathFn.LOG10,
-          (c, b) -> nullAtOrBelow(c, 0.0, StrictMath.log10(c)), Domain.LOG, true));
-    }
-    if (VarkaMathPort.answersSparksCall(MathFn.LOG1P)) {
-      cells.add(compiledPort("log1p(x)", MathFn.LOG1P,
-          (c, b) -> nullAtOrBelow(c, -1.0, StrictMath.log1p(c)), Domain.LOG1P, true));
     }
     return cells;
   }

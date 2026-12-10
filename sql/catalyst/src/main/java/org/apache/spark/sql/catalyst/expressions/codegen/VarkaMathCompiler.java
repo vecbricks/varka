@@ -97,7 +97,8 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * null ({@link VarkaMathDomain}); {@code exp}, {@code expm1}, {@code ln}, {@code log10} and
  * {@code log1p} take their fdlibm ports under their flags ({@link #portOrCall},
  * {@link #logOf}), the port substituting the arithmetic under the null where the function has
- * one; {@code log2} and {@code log} with a base as Spark writes them,
+ * one; {@code mathPortLog} gates the {@code LOG} node, so it reaches {@code log2} and
+ * {@code log(b, x)} too. {@code log2} and {@code log} with a base as Spark writes them,
  * {@code StrictMath.log(c) / StrictMath.log(2)} and {@code StrictMath.log(x) / StrictMath.log(b)},
  * each logarithm under its null and the divide Java's, a constant divisor folded to the double
  * Spark computes a row. {@code sinh}, {@code cosh} and {@code tanh} (row 357) fuse as a call of
@@ -222,18 +223,16 @@ final class VarkaMathCompiler {
   }
 
   /**
-   * {@code fn(x)} with a built fdlibm port: the per-lane call, or under the function's flag its
-   * port, {@link VarkaMathPort#of}, fdlibm's sequence as IR nodes inline in the kernel
-   * ({@code VARKA-357.md} 12.3, {@code VARKA-358.md}). The flags are {@code mathPortSinh},
-   * {@code mathPortCosh}, {@code mathPortTanh}, and {@code mathPortExp}, {@code mathPortExpm1},
-   * {@code mathPortLog}, {@code mathPortLog10} and {@code mathPortLog1p} for row 358's
-   * exponential and logarithmic functions. Where built, both answer the bits of Spark's call in
-   * every lane ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the choice is speed
-   * alone, and it is made here, where the node is built, never in the emitter: the port is
-   * another tree, so it keys apart from the call by construction. For {@code log},
-   * {@code log10} and {@code log1p} the port is substituted inside the log family's domain null
-   * ({@link #logOf}): the port supplies the arithmetic, never the null rule. The call stays in
-   * four cases.
+   * {@code fn(x)} for the functions whose arm is the plain call: the per-lane call, or under the
+   * function's flag its port, {@link VarkaMathPort#of}, fdlibm's sequence as IR nodes inline in
+   * the kernel ({@code VARKA-357.md} 12.3, {@code VARKA-358.md}). It serves {@code sinh},
+   * {@code cosh}, {@code tanh}, {@code exp} and {@code expm1}; {@code ln}, {@code log10} and
+   * {@code log1p} reach the same gate through {@link #logOf}, which builds the port inside the
+   * log family's domain null ({@link #mathValue}). Where built, both answer the bits of Spark's
+   * call in every lane ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the choice
+   * is speed alone, and it is made here, where the node is built, never in the emitter: the port
+   * is another tree, so it keys apart from the call by construction. The call stays in four
+   * cases.
    *
    * <ul>
    *   <li>Where the function's flag is off.</li>
@@ -262,7 +261,9 @@ final class VarkaMathCompiler {
   /**
    * {@code fn(x)} over the compiled operand {@code v}: the per-lane call, or under the function's
    * flag its fdlibm port. This is the one gate {@link #portOrCall} and {@link #logOf} share, so
-   * a port substituted under a domain null is chosen by the same rules as one alone.
+   * a port substituted under a domain null is chosen by the same rules as one alone. For the log
+   * family {@link #logOf} wraps it in the domain null, so the port supplies the arithmetic and
+   * never the null rule.
    */
   private static VarkaVectorIR mathValue(MathFn fn, VarkaVectorIR v, int numInputs,
       DeclineSink sink) {

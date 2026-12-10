@@ -275,9 +275,9 @@ public final class VarkaMatrixRuns {
    * {@code decimalStore=SELECT_FROM} runs; a {@code ConvertLane} is every floating cast's, so
    * {@code wideConversionForm}'s two other arms, {@code roundToOddByShifts} and
    * {@code narrowConversionForm}'s two other arms run, over {@code useAVX=2}, where the forms are
-   * read; and a {@code MathUnary} is every math row's, so {@code mathPortSinh=true} and
-   * {@code mathPortCosh=true} and {@code mathPortTanh=true} run, the compiler building the
-   * function's port in its place. A {@code WideMul} is every widening product's and every
+   * read; and a {@code MathUnary} is every math row's, so each {@code mathPort*}
+   * {@code Flag} runs, the compiler building the function's port in its place. A {@code WideMul}
+   * is every widening product's and every
    * rescale's word pair since row 361a, so {@code decimalWideMulLow=MULVL} and
    * {@code decimalSignWord}'s two other arms run (VARKA-361.md 361b).
    */

@@ -1474,10 +1474,10 @@ public final class VarkaMathPort {
    * Whether the port of fn answers the bits of the method Spark's code calls on a JVM of
    * feature version jdk on os.arch arch: sinh, cosh, exp, expm1, log, log10 and log1p on JDK 25,
    * where Math delegates to StrictMath for the hyperbolics (on JDK 26 Math.sinh has its own x86
-   * routine) and where the logarithmic ports were compared with StrictMath; tanh on aarch64
-   * only, where Math.tanh is fdlibm; on x86 it is Intel's stub, and the port is no answer of
-   * Spark's there. m8/PLAN.md 2.7.1 keeps every port off any other version. VARKA-357.md 12.3.4,
-   * VARKA-358.md.
+   * routine), and where StrictMath's exp, expm1 and logarithm methods are the fdlibm the ports
+   * were compared with; tanh on aarch64 only, where Math.tanh is fdlibm; on x86 it is Intel's
+   * stub, and the port is no answer of Spark's there. m8/PLAN.md 2.7.1 keeps every port off any
+   * other version. VARKA-357.md 12.3.4, VARKA-358.md.
    */
   static boolean answersSparksCall(MathFn fn, int jdk, String arch) {
     return switch (fn) {
