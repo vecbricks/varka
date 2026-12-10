@@ -974,7 +974,8 @@ public final class VarkaMathPortSuite {
   }
 
   @Test
-  @DisplayName("each port is Spark's bits on JDK 25 and on no other version, tanh's on aarch64")
+  @DisplayName("each one-operand port is Spark's bits on JDK 25 and on no other version, tanh's "
+      + "on aarch64; pow's gate is checked in VarkaPowPortSuite")
   void answersSparksCallIsTheGate() {
     // Planted JDKs and architectures only: no other test names a JDK number or an architecture.
     for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH)) {

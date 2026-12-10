@@ -35,6 +35,12 @@
 #      those the push check's R1 and R2 choose, and, when the branch changes the coverage rows,
 #      VarkaCoverageCompositionFuzzSuite's per-row tests (coverage_reader_cmd). Plain sbt: the
 #      matrix runner's memory sanitizer and both-bodies check stay CI's
+#  4d. the declaration check (VARKA-746): the suites the diff touches, from the changed scope,
+#      the changed skips.tsv lines and the suites referencing a changed test declaration file, run
+#      under exactly the configurations skips.tsv declares for them and once under the defaults,
+#      inside PRE_PR_DECL_TIMEOUT (900 s), so a stale line, a baseline class or an undeclared
+#      decline fails here; a cap hit says on stdout what it left unchecked. PRE_PR_DECL=0 turns it
+#      off, and a branch that touches no declaration pays seconds (dev/varka_ops/decl-gate.sh)
 #   5. no regeneration: when the branch changes an input of the generated files, a line names the
 #      command to run if CI's Build reports them stale (dev/varka_regen_generated.sh --all) and
 #      the subject its commit takes
@@ -358,6 +364,16 @@ if [ $FULL = 0 ]; then
     build/sbt -batch "${cmds[@]}" >> "$L" 2>&1 \
       || { grep -E "\*\*\* FAILED|\[error\]" "$L" | head -20; die "sbt: ${cmds[*]} (see $L)"; }
     say "compile and suites passed"
+  fi
+  # 4d. the bounded declaration check (VARKA-746): the configuration-gated assertions a stale
+  # skips line, a baseline class or an undeclared decline trips, run only for the suites and
+  # configurations the diff touches, and only until PRE_PR_DECL_TIMEOUT.
+  if [ "$DRY" = 1 ]; then
+    "$OPS_DIR/decl-gate.sh" "$w" --base "$base" --dry
+  else
+    "$OPS_DIR/decl-gate.sh" "$w" --base "$base" --log "$L" \
+      || die "the declaration check (see $OPS/logs/decl-gate-$n.log)"
+    say "declaration check passed or said what it left unchecked"
   fi
   # 5. no regeneration: CI's Build checks the generated files are current
   inputs=$(ops_regen_inputs "$w")

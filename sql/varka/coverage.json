@@ -46,7 +46,8 @@
     "d20s10" : "decimal(20,10)",
     "d20s10b" : "decimal(20,10)",
     "d38s38" : "decimal(38,38)",
-    "d38s38b" : "decimal(38,38)"
+    "d38s38b" : "decimal(38,38)",
+    "d30s2" : "decimal(30,2)"
   },
   "expressions" : [ {
     "sql" : "date_add(d, 3)",
@@ -8655,9 +8656,9 @@
     "operands" : [ "Pow:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.pow call, as Spark's code makes, fdlibm's weak branch included",
+    "note" : "exact: a per-lane StrictMath.pow call, as Spark's code makes, fdlibm's weak branch included; under mathPortPow, e_pow.c's common path as IR nodes and its other lanes by a per-lane StrictMath.pow, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "IF(x2 IS NULL, 0.0D, pow(x, x2))",
     "executable" : "IF(x2 IS NULL, 0.0D, pow(x, x2))",
@@ -8670,7 +8671,7 @@
     "domain" : "",
     "note" : "a choice over the call, which reads the call's validity, both operands' AND, inside the kernel",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "sin(x) < 0.5D",
     "executable" : "sin(x) < 0.5D",
@@ -11287,6 +11288,42 @@
     "switches" : [ ],
     "domain" : "",
     "note" : "DECIMAL(38, 37): the deepest cut, 39 digits, its check dead; 57 levels (maxChainDepth measured: compiles at 57, declines at 56), so at two long lanes it declines and the row engine answers",
+    "verified" : "differential"
+  }, {
+    "sql" : "d30s2 + d38s10",
+    "executable" : "d30s2 + d38s10",
+    "family" : "DECIMAL split sum",
+    "form" : "projection",
+    "catalyst" : [ "Add" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 9): the split form's two words, the operand of the smaller scale rescaled up by 7 digits and the finer one's magnitude rounded twice by one; 39 levels (maxChainDepth measured: compiles at 39, declines at 38, at the 128-bit long vector too), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
+    "verified" : "differential"
+  }, {
+    "sql" : "d38s10 - d30s2",
+    "executable" : "d38s10 - d30s2",
+    "family" : "DECIMAL split sum",
+    "form" : "projection",
+    "catalyst" : [ "Subtract" ],
+    "casts" : [ ],
+    "operands" : [ "Subtract:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "the difference's two words, the operand of the smaller scale negated",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_add(d30s2, d38s10)",
+    "executable" : "try_add(d30s2, d38s10)",
+    "family" : "DECIMAL split sum",
+    "form" : "projection",
+    "catalyst" : [ "Add", "TryAdd" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec", "TryAdd:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "TRY's store is the same",
     "verified" : "differential"
   }, {
     "sql" : "d9 + d9b < d18",
