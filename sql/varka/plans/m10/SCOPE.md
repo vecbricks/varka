@@ -6335,9 +6335,9 @@ parts of rows 344 and 337, which the owner's decision 1 moved under the named ga
 target, and the eight `PORT` arms of row 345, which his decision 3 moved and which have since all
 returned to milestone 8 (`sinh` and `cosh` on 28 November 2026, `pow` on 29 November 2026, and
 `hypot`, `asin`, `acos`, `atan` and `atan2` on 10 December 2026; row 345's line names each m8
-row that now owns it). Unlike item 138, no plan
-file moves with this item: each stays at `m8/VARKA-<n>.md`, where the row's unmerged branch, if it
-has one, still edits it. The branches named are local, unmerged and kept. None of the rows is
+row that now owns it). Unlike item 138, no plan file moves with this item: each stays at
+`m8/VARKA-<n>.md`, where the row's unmerged branch, if it has one, still edits it. The branches
+named are local, unmerged and kept. None of the rows is
 ordered against this catalogue's spine; each re-enters with its own argument.
 
 Five rows of the same reading went to milestone 9's task plan instead, not here: 577, 604, 579, 609
