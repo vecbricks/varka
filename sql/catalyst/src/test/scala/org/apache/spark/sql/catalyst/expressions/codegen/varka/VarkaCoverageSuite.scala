@@ -1797,7 +1797,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some("x BETWEEN -0.5D AND 0.5D")),
       Row("ym * f", "the float factor widened exactly, then the same rounding",
         domain = Some("f BETWEEN -0.5F AND 0.5F")),
-      Row("ym * 0.5D", "a literal factor, every odd month count a tie")))) ++
+      Row("ym * 0.5D", "a literal factor, every odd month count a tie",
+        domain = Some(s"ym BETWEEN ${ymLiteral(Int.MinValue)} AND " +
+          s"${ymLiteral(Int.MaxValue)}"))))) ++
       remainderFamilies ++ Seq(
     // The rounding functions (VARKA-344): rint is the 2^52 construction, exact in every mode;
     // floor and ceil of a bigint are the operand and of an int its widening to a bigint, exact
