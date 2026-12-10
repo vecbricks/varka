@@ -348,3 +348,11 @@ jobs, so expect a rerun or two. A red is the known fingerprint: every wrong lane
 batch, lane mod 8 in 4 to 7, lane at least 8212 of 16384, every re-run on the same inputs right,
 and the level-4 non-OSR `loopDense0` compile two to three batches before; the class bytes, that
 JFR record and the lanes are the upstream report's reproducer, and `-XX:UseAVX=2` is the fallback.
+
+*10 December 2026: the 9V74 verification is green; the row is Done.* Run 48366133678
+(MaxGekk/spark, `useAVX=3` at `MaxVectorSize=64` with no `-XX:UseAVX=2` fallback, branch
+`varka-716skip-work` at `496ac5b9bc9`, merged as #2051) drew 22 bins on an AMD EPYC 9V74, and
+bin b024 on that host ran `VarkaMathExactSuite` 16 tests, 0 failed and 0 canceled,
+`portSampledDifferential` among them: the bin's `exit` is 0 and its `run.log` logs the test
+rather than a cancel. The skip stayed until a host existed to verify on: the earlier 9 December
+attempt could not reach a 9V74 and refused to publish an unverified removal.
