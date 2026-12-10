@@ -977,7 +977,8 @@ public final class VarkaMathPortSuite {
   @DisplayName("each port is Spark's bits on JDK 25 and on no other version, tanh's on aarch64")
   void answersSparksCallIsTheGate() {
     // Planted JDKs and architectures only: no other test names a JDK number or an architecture.
-    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH)) {
+    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH, MathFn.EXP, MathFn.EXPM1, MathFn.LOG,
+        MathFn.LOG10, MathFn.LOG1P)) {
       assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "amd64"), fn + " on 25, amd64");
       assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "aarch64"), fn + " on 25, aarch64");
       assertFalse(VarkaMathPort.answersSparksCall(fn, 26, "amd64"), fn + " on 26, amd64");

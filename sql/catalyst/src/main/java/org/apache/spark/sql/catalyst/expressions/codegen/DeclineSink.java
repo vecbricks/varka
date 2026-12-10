@@ -149,9 +149,8 @@ final class DeclineSink {
   }
 
   /**
-   * The options the compile runs under: the math compiler reads a port's flag
-   * ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh}) and checks the port's
-   * tree against the budgets they set.
+   * The options the compile runs under: the math compiler reads a ported function's
+   * {@code mathPort*} flag and checks the port's tree against the budgets they set.
    */
   VarkaEmitOptions options() {
     return options;

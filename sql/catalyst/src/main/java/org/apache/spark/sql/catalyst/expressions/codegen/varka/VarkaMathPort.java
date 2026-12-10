@@ -1447,13 +1447,22 @@ public final class VarkaMathPort {
 
   /**
    * The port of {@code fn} over {@code x}: {@link #sinh} for {@code SINH}, {@link #cosh} for
-   * {@code COSH}, {@link #tanh} for {@code TANH}. Any other function has no port here.
+   * {@code COSH}, {@link #tanh} for {@code TANH}, {@link #exp} for {@code EXP}, {@link #expm1}
+   * for {@code EXPM1}, {@link #log} for {@code LOG}, {@link #log10} for {@code LOG10} and
+   * {@link #log1p} for {@code LOG1P}. Any other function has no port here. The logarithmic ports
+   * answer {@code StrictMath.log}'s, {@code log10}'s and {@code log1p}'s bits, which the caller
+   * keeps under Spark's domain null ({@link VarkaMathDomain}).
    */
   public VarkaVectorIR of(MathFn fn, VarkaVectorIR x) {
     return switch (fn) {
       case SINH -> sinh(x);
       case COSH -> cosh(x);
       case TANH -> tanh(x);
+      case EXP -> exp(x);
+      case EXPM1 -> expm1(x);
+      case LOG -> log(x);
+      case LOG10 -> log10(x);
+      case LOG1P -> log1p(x);
       default -> throw VarkaErrors.illegalArgument("no port of " + fn);
     };
   }
@@ -1463,14 +1472,16 @@ public final class VarkaMathPort {
 
   /**
    * Whether the port of fn answers the bits of the method Spark's code calls on a JVM of
-   * feature version jdk on os.arch arch: sinh and cosh on JDK 25, where Math delegates to
-   * StrictMath (on JDK 26 Math.sinh has its own x86 routine); tanh on aarch64 only, where
-   * Math.tanh is fdlibm; on x86 it is Intel's stub, and the port is no answer of Spark's
-   * there. m8/PLAN.md 2.7.1 keeps every port off any other version. VARKA-357.md 12.3.4.
+   * feature version jdk on os.arch arch: sinh, cosh, exp, expm1, log, log10 and log1p on JDK 25,
+   * where Math delegates to StrictMath for the hyperbolics (on JDK 26 Math.sinh has its own x86
+   * routine) and where the logarithmic ports were compared with StrictMath; tanh on aarch64
+   * only, where Math.tanh is fdlibm; on x86 it is Intel's stub, and the port is no answer of
+   * Spark's there. m8/PLAN.md 2.7.1 keeps every port off any other version. VARKA-357.md 12.3.4,
+   * VARKA-358.md.
    */
   static boolean answersSparksCall(MathFn fn, int jdk, String arch) {
     return switch (fn) {
-      case SINH, COSH -> jdk == PORTS_EXACT_ON_JDK;
+      case SINH, COSH, EXP, EXPM1, LOG, LOG10, LOG1P -> jdk == PORTS_EXACT_ON_JDK;
       case TANH -> jdk == PORTS_EXACT_ON_JDK && VarkaHostIsa.AARCH64.equals(arch);
       default -> false;
     };

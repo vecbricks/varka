@@ -58,9 +58,22 @@ public final class VarkaMathDomain {
     if (!fn.laneCall()) {
       throw VarkaErrors.illegalArgument(fn + " has no domain null: it is a lanewise operator");
     }
+    return nullAtOrBelow(fn, x, threshold, new MathUnary(fn, x), fault);
+  }
+
+  /**
+   * {@code value}, null where {@code x <= threshold}: the null rule of
+   * {@link #nullAtOrBelow(MathFn, VarkaVectorIR, VarkaVectorIR, FloatingFault)} over an arithmetic
+   * the caller builds. A port substitutes the call's arithmetic here and never the null, so the
+   * compare and the {@link NullValue} stay one definition for both forms.
+   */
+  public static VarkaVectorIR nullAtOrBelow(MathFn fn, VarkaVectorIR x,
+      VarkaVectorIR threshold, VarkaVectorIR value, FloatingFault fault) {
+    if (!fn.laneCall()) {
+      throw VarkaErrors.illegalArgument(fn + " has no domain null: it is a lanewise operator");
+    }
     CompareOp op = fault == FloatingFault.MATH_DOMAIN_LT ? CompareOp.IEEE_LT : CompareOp.IEEE_LE;
-    return new IfElse(new Compare(op, x, threshold), new NullValue(LaneType.DOUBLE),
-        new MathUnary(fn, x));
+    return new IfElse(new Compare(op, x, threshold), new NullValue(LaneType.DOUBLE), value);
   }
 
   /**
