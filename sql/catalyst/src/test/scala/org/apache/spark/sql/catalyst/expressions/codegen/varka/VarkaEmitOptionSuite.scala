@@ -137,11 +137,12 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       .endsWith("|ulpContract)"))
     assert(Reason.values.filterNot(_.drawn).toSet ===
       Set(Reason.FAULT_INJECTOR, Reason.MISCOMPILED, Reason.CONTRACT))
-    // Thirteen options change only a shape holding one node kind, so the general draws and the
+    // Fourteen options change only a shape holding one node kind, so the general draws and the
     // steering leave them out whatever their reason (VARKA-157, VARKA-348, VARKA-343,
-    // VARKA-347, VARKA-357, VARKA-361); the option matrix runs those whose node the compiler
-    // builds and the decimal load's forms (VarkaMatrixRuns). sinh's and cosh's port flags are
-    // read where the compiler builds the function's MathUnary.
+    // VARKA-347, VARKA-357, VARKA-358, VARKA-361); the option matrix runs those whose node the
+    // compiler builds and the decimal load's forms (VarkaMatrixRuns). sinh's, cosh's, tanh's
+    // and pow's port flags are read where the compiler builds the function's MathUnary or
+    // MathBinary.
     assert(table.filter(o => VarkaEmitOption.readOnlyBy(o).isPresent)
       .map(o => o.name -> VarkaEmitOption.readOnlyBy(o).get) ===
       Seq("decimalAbsLanewise" -> classOf[VarkaVectorIR.DecimalColumn],
@@ -155,12 +156,13 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "mathPortSinh" -> classOf[VarkaVectorIR.MathUnary],
         "mathPortCosh" -> classOf[VarkaVectorIR.MathUnary],
         "mathPortTanh" -> classOf[VarkaVectorIR.MathUnary],
+        "mathPortPow" -> classOf[VarkaVectorIR.MathBinary],
         "decimalWideMulLow" -> classOf[VarkaVectorIR.WideMul],
         "decimalSignWord" -> classOf[VarkaVectorIR.WideMul]))
     for (name <- Seq("decimalAbsLanewise", "decimalStore", "wideConversionForm",
         "roundToOddByShifts", "narrowConversionForm", "decimalLoad",
         "decimalCheckShuffleFree", "decimalIntLane", "mathPortSinh", "mathPortCosh",
-        "mathPortTanh", "decimalWideMulLow", "decimalSignWord")) {
+        "mathPortTanh", "mathPortPow", "decimalWideMulLow", "decimalSignWord")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
       assert(!VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named(name)), name)
     }
@@ -171,16 +173,18 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       Seq("decimalStore=SELECT_FROM", "decimalLoad=COMPRESS", "decimalLoad=SELECT_FROM",
         "decimalCheckShuffleFree=true", "decimalIntLane=true", "decimalWideMulLow=MULVL",
         "decimalSignWord=NEG_LSHR", "decimalSignWord=BLEND"))
-    // And the hyperbolic ports, whose call node is every such row's (VARKA-357 357b2, 357b5);
-    // off by default, their tags keeping the defaults' rendering empty.
+    // And the hyperbolic ports and pow's, whose call node is every such row's (VARKA-357 357b2,
+    // 357b5; VARKA-358 358f3); off by default, their tags keeping the defaults' rendering empty.
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("mathPort")) ===
-      Seq("mathPortSinh=true", "mathPortCosh=true", "mathPortTanh=true"))
+      Seq("mathPortSinh=true", "mathPortCosh=true", "mathPortTanh=true", "mathPortPow=true"))
     assert(!VarkaEmitOptions.DEFAULTS.mathPortSinh())
     assert(!VarkaEmitOptions.DEFAULTS.mathPortCosh())
     assert(!VarkaEmitOptions.DEFAULTS.mathPortTanh())
+    assert(!VarkaEmitOptions.DEFAULTS.mathPortPow())
     assert(VarkaEmitOptions.DEFAULTS.withMathPortSinh(true).canonical().endsWith("|portSinh)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortCosh(true).canonical().endsWith("|portCosh)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortTanh(true).canonical().endsWith("|portTanh)"))
+    assert(VarkaEmitOptions.DEFAULTS.withMathPortPow(true).canonical().endsWith("|portPow)"))
   }
 
   test("an option is found by name, and an enum constant by its name or not at all") {

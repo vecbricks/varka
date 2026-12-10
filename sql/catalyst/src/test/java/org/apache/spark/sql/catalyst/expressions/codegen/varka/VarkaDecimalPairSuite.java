@@ -1615,15 +1615,11 @@ public final class VarkaDecimalPairSuite {
     refused = VarkaKernelPlan.admit(List.of(root), VarkaMatrixRuns.BASE, true);
     assertEquals(VarkaKernelPlan.TWO_LANE_CONDITION_REASON, refused.orElseThrow().reason());
     assertTrue(VarkaKernelPlan.admit(List.of(root), VarkaMatrixRuns.BASE, false).isEmpty());
-    // VarkaDecimalCompiler.TWO_LANE_WIDE_REASON, a constant of a class this package cannot see.
-    String twoLane = "a decimal rescale, checked sum or product past 18 digits, on an x86 host "
-        + "whose 64-bit species have two lanes or fewer: a pair is loaded and stored by "
-        + "two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698)";
     var entries = CollectionConverters.asScala(List.of(entry)).toSeq();
     var declines = VarkaExpressionCompiler.declines(entries, seq(columns), VarkaMatrixRuns.BASE,
         new VarkaAdmission(Set.of(), true));
     assertEquals(1, declines.size());
-    assertEquals(twoLane, declines.get(declines.firstKey()).reason());
+    assertEquals(TWO_LANE_WIDE_REASON, declines.get(declines.firstKey()).reason());
     assertTrue(VarkaExpressionCompiler.compile(entries, seq(columns), DEEP).isPresent());
   }
 
@@ -1795,10 +1791,6 @@ public final class VarkaDecimalPairSuite {
       + "reason, and fuse with the admission off")
   void cutShapesTwoLaneRefusals() {
     record Shape(String sql, DecimalType ta, DecimalType tb) { }
-    // VarkaDecimalCompiler.TWO_LANE_WIDE_REASON, a constant of a class this package cannot see.
-    String twoLane = "a decimal rescale, checked sum or product past 18 digits, on an x86 host "
-        + "whose 64-bit species have two lanes or fewer: a pair is loaded and stored by "
-        + "two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698)";
     List<Shape> shapes = List.of(
         new Shape("a * b", new DecimalType(19, 8), new DecimalType(19, 8)),
         new Shape("a + b", new DecimalType(38, 10), new DecimalType(38, 10)),
@@ -1812,7 +1804,7 @@ public final class VarkaDecimalPairSuite {
       var declines = VarkaExpressionCompiler.declines(entries, seq(columns),
           VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), true));
       assertEquals(1, declines.size(), s.sql());
-      assertEquals(twoLane, declines.get(declines.firstKey()).reason(), s.sql());
+      assertEquals(TWO_LANE_WIDE_REASON, declines.get(declines.firstKey()).reason(), s.sql());
       // DEEP pins the cap, the byte budget and CSE, so the arm is the only thing admission
       // decides: BASE would let the configuration or the 128-bit cap decline the shape first.
       assertTrue(VarkaExpressionCompiler.declines(entries, seq(columns), DEEP,
@@ -1820,6 +1812,296 @@ public final class VarkaDecimalPairSuite {
       assertTrue(VarkaExpressionCompiler.compile(entries, seq(columns), DEEP).isPresent(),
           s.sql());
     }
+  }
+
+  /**
+   * {@code VarkaDecimalCompiler.TWO_LANE_WIDE_REASON}, a constant of a class this package cannot
+   * see.
+   */
+  static final String TWO_LANE_WIDE_REASON = "a decimal rescale, checked sum or product past 18 "
+      + "digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded "
+      + "and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, "
+      + "VARKA-698)";
+
+  /**
+   * One two-scale split type pair (`VARKA-363.md` 11.4.6): the coarser operand (the smaller
+   * scale), the finer one, and the digits j it is rescaled up by and the k Spark cuts.
+   */
+  private record SplitType(DecimalType coarse, DecimalType fine, int j, int k) { }
+
+  /** The type pairs of tests (2), (4) and (7), which test (3) draws 5000 rows of each. */
+  private static final List<SplitType> SPLIT_TYPES = List.of(
+      new SplitType(new DecimalType(30, 2), new DecimalType(38, 10), 8, 1),
+      new SplitType(new DecimalType(38, 6), new DecimalType(38, 7), 1, 1),
+      new SplitType(new DecimalType(10, 0), new DecimalType(38, 30), 30, 3));
+
+  /** A value uniform in {@code [-bound, bound]}. */
+  private static BigInteger uniform(Random r, BigInteger bound) {
+    if (bound.signum() == 0) {
+      return BigInteger.ZERO;
+    }
+    BigInteger v = new BigInteger(1 + r.nextInt(bound.bitLength()), r).min(bound);
+    return r.nextBoolean() ? v : v.negate();
+  }
+
+  /** A value uniform in {@code [0, bound]}. */
+  private static BigInteger nonNegative(Random r, BigInteger bound) {
+    if (bound.signum() == 0) {
+      return BigInteger.ZERO;
+    }
+    return new BigInteger(1 + r.nextInt(bound.bitLength()), r).min(bound);
+  }
+
+  /** The split rule's answer to the exact {@code a * 10^j + b'}, {@code HALF_UP} of it by k. */
+  private static BigInteger splitAnswer(BigInteger a, BigInteger b, int j, int k) {
+    BigInteger e = a.multiply(BigInteger.TEN.pow(j)).add(b);
+    return new BigDecimal(e).movePointLeft(k).setScale(0, RoundingMode.HALF_UP)
+        .toBigIntegerExact();
+  }
+
+  /**
+   * The {@code count} draws of test (3) for one type pair, in the three SQL rows that make every
+   * row's exact value {@code E = a * 10^j + b'}: {@code (a, b')} for {@code a + b}, {@code (a,
+   * -b')} for {@code a - b} and {@code (-a, b')} for {@code b - a}. A third of the rows tie the
+   * finer operand at the cut, half of them on each side of the quotient.
+   */
+  private static List<List<Row>> splitDraws(SplitType t, int count, long seed) {
+    var r = new Random(seed);
+    BigInteger topA = bound(t.coarse());
+    BigInteger topB = bound(t.fine());
+    BigInteger tenK = BigInteger.TEN.pow(t.k());
+    BigInteger half = BigInteger.valueOf(5).multiply(BigInteger.TEN.pow(t.k() - 1));
+    BigInteger tenJ = BigInteger.TEN.pow(t.j());
+    var sums = new ArrayList<Row>();
+    var diffs = new ArrayList<Row>();
+    var reverses = new ArrayList<Row>();
+    for (int d = 0; d < count; d++) {
+      BigInteger a;
+      BigInteger b;
+      if (d % 3 != 0) {
+        a = uniform(r, topA);
+        b = uniform(r, topB);
+      } else {
+        BigInteger q = nonNegative(r, topB.subtract(half).divide(tenK));
+        int sg = r.nextBoolean() ? 1 : -1;
+        b = q.multiply(tenK).add(half).multiply(BigInteger.valueOf(sg));
+        BigInteger m = b.abs().divide(tenJ).add(BigInteger.valueOf((d / 3) % 2));
+        a = m.compareTo(topA) <= 0 ? m.multiply(BigInteger.valueOf(-sg)) : uniform(r, topA);
+      }
+      sums.add(new Row(a, b));
+      diffs.add(new Row(a, b.negate()));
+      reverses.add(new Row(a.negate(), b));
+    }
+    return List.of(sums, diffs, reverses);
+  }
+
+  /**
+   * The split form over the cut at {@code k = 1, i = 7}: {@code DECIMAL(30, 2) + DECIMAL(38, 10)}
+   * typed {@code DECIMAL(38, 9)}, the sheet's exact vectors, sums and differences alike
+   * (`VARKA-363.md` 11.4.6). {@code 1 + (-15)} is the exact {@code 99999985} at scale 10, which
+   * rounds to {@code 9999999} at scale 9.
+   */
+  @Test
+  @DisplayName("DECIMAL(30, 2) + DECIMAL(38, 10) cut to DECIMAL(38, 9) answers the split "
+      + "form's vectors, the differences with the right operand negated")
+  void splitSumVectors() {
+    var coarse = new DecimalType(30, 2);
+    var fine = new DecimalType(38, 10);
+    record Vector(BigInteger a, BigInteger b, BigInteger want) { }
+    var vectors = List.of(
+        new Vector(BigInteger.ONE, BigInteger.valueOf(-15), BigInteger.valueOf(9999999)),
+        new Vector(BigInteger.valueOf(2), BigInteger.valueOf(-15), BigInteger.valueOf(19999999)),
+        new Vector(BigInteger.ZERO, BigInteger.valueOf(15), BigInteger.valueOf(2)),
+        new Vector(BigInteger.ZERO, BigInteger.valueOf(-15), BigInteger.valueOf(-2)),
+        new Vector(BigInteger.valueOf(-1), BigInteger.valueOf(15),
+            BigInteger.valueOf(-9999999)),
+        new Vector(BigInteger.ZERO, BigInteger.ZERO, BigInteger.ZERO));
+    var sums = new ArrayList<Row>();
+    var diffs = new ArrayList<Row>();
+    for (Vector v : vectors) {
+      assertEquals(v.want(), splitAnswer(v.a(), v.b(), 8, 1), v::toString);
+      sums.add(new Row(v.a(), v.b()));
+      diffs.add(new Row(v.a(), v.b().negate()));
+    }
+    // The nulls of either operand and of both: the split form propagates them, as Spark does.
+    for (Row r : List.of(new Row(null, BigInteger.valueOf(15)),
+        new Row(BigInteger.ONE, null), new Row(null, null))) {
+      sums.add(r);
+      diffs.add(new Row(r.a(), r.b() == null ? null : r.b().negate()));
+    }
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> {
+        checkStored("a + b", coarse, fine, sums, DEEP);
+        checkStored("a - b", coarse, fine, diffs, DEEP);
+        // The split sum under the pair's negation, a choice and a coalesce, which build it
+        // through pair as their operand rather than decline it as wide arithmetic below them.
+        checkStored("-(a + b)", coarse, fine, sums, DEEP);
+        checkStored("IF(a > b, a + b, a)", coarse, fine, sums, DEEP);
+        checkStored("coalesce(a - b, a)", coarse, fine, diffs, DEEP);
+      });
+    }
+    inMode(false, () -> {
+      checkStored("try_add(a, b)", coarse, fine, sums, DEEP);
+      checkStored("try_subtract(a, b)", coarse, fine, diffs, DEEP);
+    });
+  }
+
+  /**
+   * 5000 seeded draws of each of tests (2)'s, (4)'s and (7)'s type pairs, a third of them ties of
+   * the finer operand at the cut, held to Spark's {@code Decimal} as sums and differences in both
+   * operand orders, in the three modes (`VARKA-363.md` 11.4.6, test (3)).
+   */
+  @Test
+  @DisplayName("5000 seeded draws of the split form's type pairs, the finer operand's ties among "
+      + "them, answer as Spark's Decimal in the three modes")
+  void splitSumDraws() {
+    for (SplitType t : SPLIT_TYPES) {
+      List<List<Row>> draws = splitDraws(t, 5000, 3631);
+      for (boolean ansi : new boolean[] {true, false}) {
+        inMode(ansi, () -> {
+          storedOrDeclined("a + b", t.coarse(), t.fine(), ansi, DEEP, draws.get(0));
+          storedOrDeclined("a - b", t.coarse(), t.fine(), ansi, DEEP, draws.get(1));
+          storedOrDeclined("b - a", t.coarse(), t.fine(), ansi, DEEP, draws.get(2));
+        });
+      }
+      inMode(false, () -> {
+        storedOrDeclined("try_add(a, b)", t.coarse(), t.fine(), false, DEEP, draws.get(0));
+        storedOrDeclined("try_subtract(a, b)", t.coarse(), t.fine(), false, DEEP, draws.get(1));
+        storedOrDeclined("try_subtract(b, a)", t.coarse(), t.fine(), false, DEEP, draws.get(2));
+      });
+    }
+  }
+
+  /**
+   * The split form's live check: {@code DECIMAL(38, 6) + DECIMAL(38, 7)} typed {@code DECIMAL(38,
+   * 6)} has {@code k = 1} and {@code i = 0}, and the exact sum's rounding can reach
+   * {@code 10^38}, which is null under LEGACY and TRY and a declined batch under ANSI
+   * (`VARKA-363.md` 11.4.6, test (4)).
+   */
+  @Test
+  @DisplayName("the split form's live check rounds DECIMAL(38, 6) + DECIMAL(38, 7) to 10^38, "
+      + "null under LEGACY and TRY and a declined batch under ANSI")
+  void splitSumLiveCheck() {
+    var coarse = new DecimalType(38, 6);
+    var fine = new DecimalType(38, 7);
+    BigInteger nines = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    assertEquals(nines, splitAnswer(nines, BigInteger.valueOf(4), 1, 1),
+        "(10^38 - 1) + 4 rounds back to 10^38 - 1");
+    assertEquals(BigInteger.TEN.pow(38), splitAnswer(nines, BigInteger.valueOf(5), 1, 1),
+        "(10^38 - 1) + 5 rounds to 10^38");
+    List<Row> given = List.of(
+        new Row(nines, BigInteger.valueOf(4)),
+        new Row(nines, BigInteger.valueOf(5)),
+        new Row(BigInteger.ZERO, BigInteger.ZERO),
+        new Row(BigInteger.ONE, BigInteger.valueOf(-4)),
+        new Row(BigInteger.ONE.negate(), BigInteger.valueOf(5)));
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> storedOrDeclined("a + b", coarse, fine, ansi, DEEP, given));
+    }
+    inMode(false, () -> storedOrDeclined("try_add(a, b)", coarse, fine, false, DEEP, given));
+    // The overflow is the check's own, so a null test over the sum is not the operands': its
+    // consumers decline to the row engine, which knows the null the rounded value can be.
+    assertEquals("the validity of a decimal sum cut by its finer operand's rounding with a live "
+        + "check: its overflow nulls or fails rows its operands do not, so its null test, "
+        + "coalesce or pick is left to the row engine (VARKA-363)",
+        decline("(a + b) IS NULL", coarse, fine));
+    assertEquals("the validity of a decimal sum cut by its finer operand's rounding with a live "
+        + "check: its overflow nulls or fails rows its operands do not, so its null test, "
+        + "coalesce or pick is left to the row engine (VARKA-363)",
+        decline("coalesce(a + b, a) IS NOT NULL", coarse, fine));
+  }
+
+  /**
+   * The split form's two remaining groups decline with the arm's own reasons
+   * (`VARKA-363.md` 11.4.6, test (5)): {@code DECIMAL(38, 9) + DECIMAL(38, 10)} has
+   * {@code k = j + 1}, the digit form's (11.4.7), and {@code DECIMAL(38, 0) + DECIMAL(38, 10)}
+   * rescaled to {@code DECIMAL(38, 6)} can pass 38 digits, the guarded form's (11.4.8).
+   */
+  @Test
+  @DisplayName("the digit form and the guarded split form decline with the split arm's own "
+      + "reasons")
+  void splitFormsDecline() {
+    String digit = "a decimal sum cut past its coarser operand's scale is row 363's digit form";
+    String guarded = "a decimal sum whose rescaled operand can pass 38 digits is row 363's "
+        + "guarded split form";
+    assertEquals(digit, decline("a + b > 0", new DecimalType(38, 9), new DecimalType(38, 10)));
+    assertEquals(guarded,
+        decline("a + b > 0", new DecimalType(38, 0), new DecimalType(38, 10)));
+  }
+
+  /**
+   * The split arm's two-lane refusal, by the compiler's own admission, as part 363a3's test (8):
+   * {@code splitSum} asks {@code sink.declinesTwoLaneChecks()} first and declines with
+   * {@code TWO_LANE_WIDE_REASON}; with the admission off it fuses under {@code DEEP}.
+   */
+  @Test
+  @DisplayName("the split sum declines at two long lanes by the arm's own reason and fuses "
+      + "with the admission off")
+  void splitSumTwoLaneRefusal() {
+    var coarse = new DecimalType(30, 2);
+    var fine = new DecimalType(38, 10);
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", coarse), VarkaSqlResolve.column("b", fine));
+    NamedExpression entry =
+        VarkaSqlResolve.named(VarkaSqlResolve.parse("a + b", seq(columns)), "c");
+    var entries = CollectionConverters.asScala(List.of(entry)).toSeq();
+    var declines = VarkaExpressionCompiler.declines(entries, seq(columns),
+        VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), true));
+    assertEquals(1, declines.size());
+    assertEquals(TWO_LANE_WIDE_REASON, declines.get(declines.firstKey()).reason());
+    assertTrue(VarkaExpressionCompiler.declines(entries, seq(columns), DEEP,
+        new VarkaAdmission(Set.of(), false)).isEmpty());
+    assertTrue(VarkaExpressionCompiler.compile(entries, seq(columns), DEEP).isPresent());
+  }
+
+  /**
+   * The split form's two {@code pairTimesWord} rescales: {@code DECIMAL(10, 0) + DECIMAL(38, 30)}
+   * typed {@code DECIMAL(38, 27)} has {@code i = 27}, so {@code A} is built by an 18-digit and a
+   * 9-digit rescale. The sheet's vectors, then 1000 seeded draws against Spark's Decimal
+   * (`VARKA-363.md` 11.4.6, test (7)).
+   */
+  @Test
+  @DisplayName("DECIMAL(10, 0) + DECIMAL(38, 30) cut to DECIMAL(38, 27) answers the sheet's "
+      + "vectors and 1000 draws through two pairTimesWord rescales")
+  void splitSumTwiceRescaled() {
+    var coarse = new DecimalType(10, 0);
+    var fine = new DecimalType(38, 30);
+    BigInteger nines10 = BigInteger.TEN.pow(10).subtract(BigInteger.ONE);
+    BigInteger nines38 = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    record Vector(BigInteger a, BigInteger b, String want) { }
+    var vectors = List.of(
+        new Vector(nines10, BigInteger.ZERO, "9999999999000000000000000000000000000"),
+        new Vector(BigInteger.ONE, BigInteger.valueOf(1500),
+            "1000000000000000000000000002"),
+        new Vector(BigInteger.ONE, BigInteger.valueOf(-1500),
+            "999999999999999999999999999"),
+        new Vector(nines10, nines38, "10099999999000000000000000000000000000"));
+    var sums = new ArrayList<Row>();
+    var diffs = new ArrayList<Row>();
+    for (Vector v : vectors) {
+      BigInteger want = new BigInteger(v.want());
+      assertEquals(want, splitAnswer(v.a(), v.b(), 30, 3), v::toString);
+      sums.add(new Row(v.a(), v.b()));
+      diffs.add(new Row(v.a(), v.b().negate()));
+    }
+    SplitType t = SPLIT_TYPES.get(2);
+    assertEquals(27, t.j() - t.k(), "i = 27");
+    List<List<Row>> draws = splitDraws(t, 1000, 3637);
+    sums.addAll(draws.get(0));
+    diffs.addAll(draws.get(1));
+    var reverses = draws.get(2);
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> {
+        checkStored("a + b", coarse, fine, sums, DEEP);
+        checkStored("a - b", coarse, fine, diffs, DEEP);
+        checkStored("b - a", coarse, fine, reverses, DEEP);
+      });
+    }
+    inMode(false, () -> {
+      checkStored("try_add(a, b)", coarse, fine, sums, DEEP);
+      checkStored("try_subtract(a, b)", coarse, fine, diffs, DEEP);
+      checkStored("try_subtract(b, a)", coarse, fine, reverses, DEEP);
+    });
   }
 
   /** {@link #decline(String, DataType, DecimalType)} under {@code options}. */

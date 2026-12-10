@@ -49,8 +49,9 @@ import java.util.Set;
  *        microsecond precision (VARKA-709), are left to the row engine; the projection compile
  *        reads the
  *        checks through {@code DeclineSink.declinesTwoLaneChecks}, and the math compiler, which
- *        keeps the per-lane call of {@code sinh}, {@code cosh} and {@code tanh} under
- *        {@code mathPortSinh}, {@code mathPortCosh} and {@code mathPortTanh} where it holds,
+ *        keeps the per-lane call of {@code sinh}, {@code cosh}, {@code tanh} and {@code pow}
+ *        under {@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh} and
+ *        {@code mathPortPow} where it holds,
  *        through {@code DeclineSink.twoLaneMasksFallBack}
  */
 public record VarkaAdmission(Set<VarkaFamily> familiesOff, boolean declineTwoLaneConditions) {

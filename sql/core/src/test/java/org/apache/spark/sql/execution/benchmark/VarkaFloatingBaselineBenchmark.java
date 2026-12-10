@@ -90,9 +90,11 @@ public class VarkaFloatingBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * The table: {@code x}, {@code y}, {@code z} as doubles and {@code f}, {@code g}, {@code h} as
    * floats with no null, and {@code xn} to {@code hn} the same values with one row in ten null, at
    * a different row in each column. The values are spread over a few thousand either side of zero,
-   * so the comparisons select about half the rows and no product or cast leaves its range. Beside
-   * them, {@code w} is a double divisor and {@code wf} its float, with {@code wn} and {@code wfn}
-   * their columns with one row in ten null: {@code k / 13 - 3846.5} for an integer {@code k}, which
+   * so the comparisons select about half the rows and no product or cast leaves its range. No value
+   * is subnormal: the smallest non-zero magnitude is {@code 1 / 26}, so these sections do not
+   * exercise denormal handling. Beside them, {@code w} is a double divisor and {@code wf} its
+   * float, with {@code wn} and {@code wfn} their columns with one row in ten null:
+   * {@code k / 13 - 3846.5} for an integer {@code k}, which
    * is never zero, since {@code 13 * 3846.5} is not an integer, and is at least {@code 1 / 26} in
    * magnitude. {@code y} and {@code g} are zero on some rows, so they divide nothing here.
    */

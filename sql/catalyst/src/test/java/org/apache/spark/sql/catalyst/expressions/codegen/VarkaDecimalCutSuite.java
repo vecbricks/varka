@@ -43,6 +43,7 @@ import org.apache.spark.sql.catalyst.expressions.NumericEvalContext;
 import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecimalCompiler.Cut;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecimalCompiler.Pair;
+import org.apache.spark.sql.catalyst.expressions.codegen.VarkaDecimalCompiler.Split;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.DecimalWords;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrixRuns;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaReference;
@@ -127,6 +128,60 @@ public final class VarkaDecimalCutSuite {
     assertEquals(new Census(101270, 100529, 0, 0), sweep(true, false));
     assertEquals(new Census(234832, 29568, 1024, 0), sweep(false, true));
     assertEquals(new Census(0, 0, 0, 0), sweep(false, false));
+  }
+
+  private record SplitCensus(int split, int splitUnchecked, int splitChecked, int digit,
+      int guarded) { }
+
+  /** Every ordered pair's split form under one setting, `VARKA-363.md` 11.4.6. */
+  private static SplitCensus sweepSplit(boolean allowPrecisionLoss) {
+    int split = 0;
+    int unchecked = 0;
+    int checked = 0;
+    int digit = 0;
+    int guarded = 0;
+    NumericEvalContext context = context(allowPrecisionLoss);
+    for (int p1 = 1; p1 <= 38; p1++) {
+      for (int s1 = 0; s1 <= p1; s1++) {
+        var t1 = new DecimalType(p1, s1);
+        for (int p2 = 1; p2 <= 38; p2++) {
+          for (int s2 = 0; s2 <= p2; s2++) {
+            var t2 = new DecimalType(p2, s2);
+            var result = (DecimalType) new Add(new BoundReference(0, t1, true),
+                new BoundReference(1, t2, true), context).dataType();
+            Optional<Split> form = Cut.ofSplit(t1, t2, result);
+            if (form.isEmpty()) {
+              continue;
+            }
+            switch (form.get().form()) {
+              case SPLIT -> {
+                split++;
+                if (form.get().checked()) {
+                  checked++;
+                } else {
+                  unchecked++;
+                }
+              }
+              case DIGIT -> digit++;
+              case GUARDED -> guarded++;
+            }
+          }
+        }
+      }
+    }
+    return new SplitCensus(split, unchecked, checked, digit, guarded);
+  }
+
+  @Test
+  @DisplayName("the split form of every ordered pair of decimal types takes 200720 pairs, "
+      + "10912 the digit form and 22176 the guarded one, and none without precision loss")
+  void splitSweep() {
+    // `VARKA-363.md` 11.4.6: over the 606841 ordered pairs of the 779 types, the split form takes
+    // 200720 (193328 with a dead check, 7392 with a live one), the digit form 10912 and the
+    // guarded one 22176, every one of the last two checked alike (11.4.7, 11.4.8); with Spark's
+    // setting off no sum is cut, so no pair is any form. Parts 363c2 and 363c3 change no number.
+    assertEquals(new SplitCensus(200720, 193328, 7392, 10912, 22176), sweepSplit(true));
+    assertEquals(new SplitCensus(0, 0, 0, 0, 0), sweepSplit(false));
   }
 
   // -------------------------------------------------------------------------------------------
