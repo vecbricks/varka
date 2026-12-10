@@ -548,7 +548,8 @@ final class VarkaDecimalCompiler {
   /**
    * A class C sum or difference of two scales (VARKA-363.md 11.4.6 to 11.4.8): a, the
    * operand of the smaller scale, is rescaled up by j digits, Spark cuts k, and the
-   * result's scale is a's plus i = j - k (-1 for the digit form).
+   * result's scale is a's plus i = j - k (-1 for the digit form). Part 363c2 reads j, whose
+   * digit form has k = j + 1.
    */
   record Split(Form form, int k, int j, int i, boolean leftIsA, boolean checked) {
     enum Form { SPLIT, DIGIT, GUARDED }
@@ -980,8 +981,10 @@ final class VarkaDecimalCompiler {
    * {@code a} is rescaled up by {@code i = j - k} digits into {@code A}, and {@code b'}'s
    * magnitude is rounded twice, {@code T1 = A + sgn(b') HALF_UP(|b'| / 10^k)} and one less in
    * the magnitude, {@code T0}; the answer is {@code T0} where the sign test {@code w} holds and
-   * {@code T1} elsewhere. Both magnitudes are below {@code 2 * 10^38}, so no word wraps; where
-   * the check is live the words are guarded against {@code 10^38 - 1} in the eval mode's way.
+   * {@code T1} elsewhere. The answer's magnitude is below {@code (10^38 - 1) + 10^37 < 2^127},
+   * so no word wraps (the claim's {@code 2 * 10^38 - 2} is its integer envelope, not a word's);
+   * where the check is live the words are guarded against {@code 10^38 - 1} in the eval mode's
+   * way.
    */
   private static Optional<Pair> splitSum(Expression e, Split s, DecimalType type,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {

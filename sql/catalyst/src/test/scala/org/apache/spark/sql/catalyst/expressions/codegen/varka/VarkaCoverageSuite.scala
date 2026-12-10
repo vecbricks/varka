@@ -162,8 +162,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val d38s38 = AttributeReference("d38s38", DecimalType(38, 38))()
     val d38s38b = AttributeReference("d38s38b", DecimalType(38, 38))()
     // Part 363c1's split sum: a coarser DECIMAL(30, 2) beside DECIMAL(38, 10) gives
-    // DECIMAL(38, 9), the operand of the smaller scale rescaled up by 8 digits and the cut by
-    // one.
+    // DECIMAL(38, 9): the operand of the smaller scale is rescaled up to the common scale by 8
+    // digits, Spark cuts one, and the kernel rescales by 7.
     val d30s2 = AttributeReference("d30s2", DecimalType(30, 2))()
   }
 

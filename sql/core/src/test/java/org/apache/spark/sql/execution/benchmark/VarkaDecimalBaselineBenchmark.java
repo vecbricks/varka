@@ -682,7 +682,7 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
         // with it at the two-lane refusal.
         out.add(new Section(type + " arithmetic chain, " + density,
             "SELECT (" + x + " + " + y + ") * " + z + " - " + x + " AS a FROM varka_decimal",
-            p.precision() <= 18 ? fusedFilter : Fusion.NONE));
+            p.precision() == 9 || p.precision() == 18 ? fusedFilter : Fusion.NONE));
         String castTo = p.castTo().orElseThrow(() -> new IllegalStateException(p.type()
             + " has no cast type, so its cast section has nothing to cast to"));
         // A decimal value within 18 digits is an output through the decimal store (VARKA-348b),
