@@ -42,11 +42,11 @@ import org.apache.spark.sql.internal.SQLConf
  * reproducer under `target/varka-sparkfuzz/`, and fails the test with the reproducer in its
  * message; `sql/varka/fuzz/spark/` is where a reviewed one is kept.
  *
- * Budget: `-Dvarka.sparkfuzz.iterations` (default 200, about a minute) and
- * `-Dvarka.sparkfuzz.seed`; `-Dvarka.sparkfuzz.only=<iteration>` replays one, and
- * `-Dvarka.sparkfuzz.maxFailures` (default 3) is how many disagreements stop the run, which a
- * census of what a seed finds raises so that a known one does not end it early. Every
- * `partitionEvery`th composition with a filter also checks the
+ * Budget: `-Dvarka.sparkfuzz.iterations` (default 200: about 85 s on the laptop and 215 to 270 s
+ * on a fast four-core runner) and `-Dvarka.sparkfuzz.seed`; `-Dvarka.sparkfuzz.only=<iteration>`
+ * replays one, and `-Dvarka.sparkfuzz.maxFailures` (default 3) is how many disagreements stop
+ * the run, which a census of what a seed finds raises so that a known one does not end it early.
+ * Every `partitionEvery`th composition with a filter also checks the
  * ternary partition on both engines. The planted-rollback test draws from a seed of its own,
  * `-Dvarka.sparkfuzz.plantedSeed`, so a run at another seed does not move it (VARKA-309).
  *
@@ -66,6 +66,12 @@ import org.apache.spark.sql.internal.SQLConf
  * those kernels; `VarkaCoverageHarnessSuite` covers that lowering under the matrix.
  */
 class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
+
+  // The main test draws 200 compositions, which on a loaded four-core runner needs more than the
+  // ten-minute default: two runs cut it at 600 s mid-draw, while the same test takes 215 to 270 s
+  // on a fast runner, so twenty minutes is the floor. A longer run that raises the property, as
+  // the nightly's 5,000-draw step does, keeps the window it asks for (VARKA-744).
+  override protected def watchdogMinutes: Long = math.max(20L, super.watchdogMinutes)
 
   private lazy val rows: Seq[CoverageRow] =
     coverageRows(getWorkspaceFilePath("sql", "varka", "coverage.json").toFile)
