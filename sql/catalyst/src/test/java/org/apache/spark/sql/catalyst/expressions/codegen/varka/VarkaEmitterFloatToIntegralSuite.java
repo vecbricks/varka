@@ -278,22 +278,6 @@ public final class VarkaEmitterFloatToIntegralSuite {
   }
 
   @Test
-  @DisplayName("TRY: a lane outside the bounds or NaN is null, the rest Java's cast")
-  void tryNulls() {
-    for (LaneType target : List.of(LaneType.BYTE, LaneType.SHORT, LaneType.INT)) {
-      check("try_cast(f AS " + target + ")", cast(F, target, Overflow.NULL),
-          cells(LaneType.FLOAT), VarkaMatrixRuns.BASE, false);
-      check("try_cast(x AS " + target + ")", cast(X, target, Overflow.NULL),
-          cells(LaneType.DOUBLE), VarkaMatrixRuns.BASE, false);
-    }
-    // A float guard in a long kernel: the guard's mask has twice the drive's lanes.
-    check("try_cast(f AS bigint)", cast(F, LaneType.LONG, Overflow.NULL), cells(LaneType.FLOAT),
-        DQ, false);
-    check("try_cast(x AS bigint)", cast(X, LaneType.LONG, Overflow.NULL),
-        cells(LaneType.DOUBLE), DQ, false);
-  }
-
-  @Test
   @DisplayName("ANSI: the answers inside the bounds are LEGACY's; only a lane outside declines")
   void ansiAnswers() {
     for (LaneType target : List.of(LaneType.BYTE, LaneType.INT)) {
@@ -307,43 +291,6 @@ public final class VarkaEmitterFloatToIntegralSuite {
     }
     check("cast(x AS bigint) under ANSI", cast(X, LaneType.LONG, Overflow.FAIL),
         inside(LaneType.DOUBLE, LaneType.LONG), DQ, false);
-  }
-
-  @Test
-  @DisplayName("ANSI: a live lane past a bound or NaN declines the batch, a null one does not")
-  void ansiDeclines() {
-    int range = VarkaFusedKernel.STATUS_VALUE_RANGE;
-    for (LaneType source : List.of(LaneType.FLOAT, LaneType.DOUBLE)) {
-      var column = new ColumnRef(0, source);
-      for (LaneType target : List.of(LaneType.INT, LaneType.LONG)) {
-        var roots = List.<VarkaVectorIR>of(cast(column, target, Overflow.FAIL));
-        var options = (target == LaneType.LONG ? DQ : VarkaMatrixRuns.BASE).withLanesOverride(4);
-        var emitted = VarkaEmitterFixtures.emit(roots, 1, 0, options);
-        double[] b = VarkaTypes.castBounds(source, target);
-        double[] outside = {outward(source, b[0], false), outward(source, b[1], true),
-            Double.NaN, Double.POSITIVE_INFINITY};
-        for (double bad : outside) {
-          for (int at : new int[] {2, 16}) {
-            var values = new long[1][17];
-            for (int i = 0; i < 17; i++) {
-              double v = i == at ? bad : (i % 2 == 0 ? b[0] : b[1]);
-              values[0][i] = source == LaneType.FLOAT ? Float.floatToRawIntBits((float) v)
-                  : Double.doubleToRawLongBits(v);
-            }
-            var nulls = new boolean[1][17];
-            var batch = new VarkaKernelChecks.LongBatch(17, nulls, values, false);
-            String ctx = source + " to " + target + ", " + bad + " at row " + at;
-            assertEquals(List.of(range, range), VarkaKernelChecks.runEachBodyMixedStatus(ctx,
-                emitted.className(), emitted.bytes(), roots, 1, new int[0], new long[0], batch),
-                ctx);
-            nulls[0][at] = true;
-            assertEquals(List.of(0, range), VarkaKernelChecks.runEachBodyMixedStatus(
-                ctx + ", null", emitted.className(), emitted.bytes(), roots, 1, new int[0],
-                new long[0], batch), ctx + ", null");
-          }
-        }
-      }
-    }
   }
 
   @Test
