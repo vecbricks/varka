@@ -5979,6 +5979,12 @@ final class VarkaProofFiles {
         ; The split form of two scales (11.4.6), per k from 1 to 32: T1 and T0, the rescaled
         ; coarser operand beside the finer one's magnitude rounded HALF_UP and one less, are
         ; HALF_UP of the exact sum; the plant that always takes T1 is refuted at k = 1.
+        ;
+        ; The digit form of two scales (11.4.7), per j from 1 to 31: the four HALF_UP divisions
+        ; of a magnitude plus a constant give the last digit of each operand, the count of half
+        ; points below the exact value and the tie's direction, and the picked answer is HALF_UP
+        ; of the exact sum; each division is stated as its floor identity, which the table part
+        ; proves the node's network computes; the plant that always takes Tg is refuted at j = 1.
         """);
     out.append(RENDERED);
     String n = "(declare-const n Int)";
@@ -6024,6 +6030,7 @@ final class VarkaProofFiles {
     carryNetwork(out);
     cutCheck(out);
     splitClaim(out);
+    digitClaim(out);
     precisionLossLemma(out, big);
     checkBounds(out, n);
     return out.toString();
@@ -6346,6 +6353,90 @@ final class VarkaProofFiles {
       if (k == 1) {
         check(out, "k = 1: the plant that always takes T1 is not HALF_UP of the exact sum", "sat",
             append(body, "(assert (not (= t1 (exact (+ (* A " + t + ") b)))))"));
+      }
+    }
+  }
+
+  /**
+   * VARKA-363 11.4.7: the digit form's rounding of two scales at {@code k = j + 1}, per
+   * {@code j} from 1 to 31. With {@code a} and {@code b'} within {@code +-(10^38 - 1)} and
+   * {@code E = a * 10^j + b'}, the four {@code HALF_UP} divisions of a magnitude plus a constant
+   * give the last digit of {@code |a|}, the digit of {@code |b'|} at {@code 10^j} and whether
+   * {@code 10^j} divides {@code |b'|}; the halves and the exact halves are counted from them and
+   * the sign of {@code Tt} picks between the two answers. The claim is that pick is
+   * {@code HALF_UP} of {@code E / 10^(j + 1)}; the plant that always takes {@code Tg} is a
+   * witness at {@code j = 1}. The digit bounds in the premise hold by the rule's construction and
+   * are asserted so a wrapped word cannot pass. Each division appears as its quotient under the
+   * floor identity {@code d q <= n < d (q + 1)}, which the file's table part proves the node's
+   * network computes: as {@code div} over the symbolic magnitudes the composition is past
+   * cvc5's per-check limit, and the quotient form is the same statement in linear arithmetic.
+   */
+  private static void digitClaim(StringBuilder out) {
+    BigInteger bound = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    out.append("""
+
+        ; The digit form of two scales (VARKA-363 11.4.7), per j from 1 to 31: a and b' are
+        ; within +-(10^38 - 1), E = a * 10^j + b' the exact sum, and the four HALF_UP divisions
+        ; of a magnitude plus a constant give the digits a0 and d1 and the inexactness st. y
+        ; folds the fraction to its sign, the count of half points below it corrects the two
+        ; digits' wholes, and the sign of Tt picks the tie's direction. The claim is that pick is
+        ; HALF_UP of E; the plant that always takes Tg is a witness at j = 1.
+        """);
+    for (int j = 1; j <= 31; j++) {
+      BigInteger five = BigInteger.valueOf(5);
+      BigInteger hj = five.multiply(BigInteger.TEN.pow(j - 1));
+      BigInteger hj1 = five.multiply(BigInteger.TEN.pow(j));
+      BigInteger tenJ = BigInteger.TEN.pow(j);
+      BigInteger tenJ1 = BigInteger.TEN.pow(j + 1);
+      // The five divisions are declared as their quotients under the floor identity
+      // d q <= n < d (q + 1), which the file's table part proves ScaleDown's network
+      // computes: as `div` over the symbolic magnitudes this composition is past cvc5's
+      // per-check limit, and the identity is the same statement in linear arithmetic.
+      List<String> body = new ArrayList<>(List.of(
+          "(declare-const a Int) (declare-const b Int)",
+          "(declare-const A1p Int) (declare-const Qc Int) (declare-const Q1 Int)",
+          "(declare-const B1p Int) (declare-const H Int)",
+          "(define-fun absv ((v Int)) Int (ite (< v 0) (- v) v))",
+          "(define-fun na () Bool (< a 0))",
+          "(define-fun nb () Bool (< b 0))",
+          "(define-fun ma () Int (absv a))",
+          "(define-fun mb () Int (absv b))",
+          "(assert (and (<= (* 10 A1p) (+ ma 10)) (< (+ ma 10) (* 10 (+ A1p 1)))))",
+          "(assert (and (<= (* " + tenJ + " Qc) (+ mb " + hj.add(hj).subtract(BigInteger.ONE)
+              + ")) (< (+ mb " + hj.add(hj).subtract(BigInteger.ONE) + ") (* " + tenJ
+              + " (+ Qc 1)))))",
+          "(assert (and (<= (* " + tenJ + " Q1) (+ mb " + hj.add(hj) + ")) (< (+ mb "
+              + hj.add(hj) + ") (* " + tenJ + " (+ Q1 1)))))",
+          "(assert (and (<= (* " + tenJ1 + " B1p) (+ mb " + hj1.add(hj1) + ")) (< (+ mb "
+              + hj1.add(hj1) + ") (* " + tenJ1 + " (+ B1p 1)))))",
+          "(define-fun a0 () Int (+ (- ma (* 10 A1p)) 10))",
+          "(define-fun d1 () Int (+ (- Q1 (* 10 B1p)) 9))",
+          "(define-fun st () Int (+ (- Qc Q1) 1))",
+          "(define-fun sgnv ((v Int) (neg Bool)) Int (ite neg (- v) v))",
+          "(define-fun y () Int (+ (* 2 (+ (sgnv a0 na) (sgnv d1 nb))) (sgnv st nb)))",
+          "(define-fun cgt () Int (+ (ite (> y -30) 1 0) (ite (> y -10) 1 0) "
+              + "(ite (> y 10) 1 0) (ite (> y 30) 1 0)))",
+          "(define-fun cge () Int (+ (ite (>= y -30) 1 0) (ite (>= y -10) 1 0) "
+              + "(ite (>= y 10) 1 0) (ite (>= y 30) 1 0)))",
+          "(define-fun Ip () Int (+ (sgnv A1p na) (sgnv B1p nb)))",
+          "(define-fun e () Int (+ -4 (ite na 2 0) (ite nb 2 0)))",
+          "(define-fun Tt () Int (+ Ip cgt e))",
+          "(define-fun Tg () Int (+ Ip cge e))",
+          "(define-fun digits () Bool (and (<= 0 a0) (<= a0 9) (<= 0 d1) (<= d1 9) "
+              + "(<= 0 st) (<= st 1)))",
+          "(define-fun E () Int (+ (* a " + tenJ + ") b))",
+          "(define-fun absE () Int (ite (< E 0) (- E) E))",
+          "(assert (and (<= (* " + tenJ1 + " H) (+ absE " + hj1 + ")) (< (+ absE " + hj1
+              + ") (* " + tenJ1 + " (+ H 1)))))",
+          "(define-fun exact () Int (ite (< E 0) (- H) H))",
+          "(assert (and (<= (- " + bound + ") a) (<= a " + bound + ") "
+              + "(<= (- " + bound + ") b) (<= b " + bound + ")))"));
+      check(out, "j = " + j + ": the digit form is HALF_UP of (a * 10^j + b) / 10^(j + 1) "
+          + "(11.4.7)", "unsat",
+          append(body, "(assert (or (not digits) (not (= (ite (< Tt 0) Tt Tg) exact))))"));
+      if (j == 1) {
+        check(out, "j = 1: the plant that always takes Tg is not HALF_UP of the exact sum", "sat",
+            append(body, "(assert (or (not digits) (not (= Tg exact))))"));
       }
     }
   }
