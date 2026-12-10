@@ -1716,8 +1716,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.COS)))),
       Row("tan(x)", "exact: a per-lane Math.tan call",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.TAN)))),
-      Row("asin(x)", "exact: a per-lane Math.asin call, as Spark's code makes",
-        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ASIN)))),
+      Row("asin(x)", "exact: a per-lane Math.asin call, as Spark's code makes; under "
+        + "mathPortAsin, e_asin.c's sequence as IR nodes, the same bits on JDK 25",
+        math = Some(MathCell(exactForms(2), portArm = true,
+          operator = Some(VarkaMathBinding.Operator.ASIN)))),
       Row("acos(x)", "exact: a per-lane Math.acos call, as Spark's code makes",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ACOS)))),
       Row("atan(x)", "exact: a per-lane Math.atan call, as Spark's code makes",

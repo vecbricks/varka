@@ -84,7 +84,8 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  *
  * <p>Fused: {@code sin}, {@code cos}, {@code tan}, {@code asin}, {@code acos} and {@code atan},
  * each a {@link MathUnary} whose lanes call the method Spark's code calls (for the inverse
- * three, {@code java.lang.Math}'s, which on JDK 25 is fdlibm's); and {@code sec},
+ * three, {@code java.lang.Math}'s, which on JDK 25 is fdlibm's); {@code asin} takes its fdlibm
+ * port under {@code mathPortAsin} ({@link #portOrCall}); and {@code sec},
  * {@code csc} and {@code cot} as Spark writes them, {@code 1 / Math.cos(c)} and the rest: Java's
  * division of doubles, never Spark's {@code Divide}, so a zero divisor answers an infinity and is
  * no null, which is the floating division in {@code WRAP} over the call.
@@ -178,7 +179,7 @@ final class VarkaMathCompiler {
       case Sin f -> () -> call(MathFn.SIN, f.child(), inputs, literals, sink);
       case Cos f -> () -> call(MathFn.COS, f.child(), inputs, literals, sink);
       case Tan f -> () -> call(MathFn.TAN, f.child(), inputs, literals, sink);
-      case Asin f -> () -> call(MathFn.ASIN, f.child(), inputs, literals, sink);
+      case Asin f -> () -> portOrCall(MathFn.ASIN, f.child(), inputs, literals, sink);
       case Acos f -> () -> call(MathFn.ACOS, f.child(), inputs, literals, sink);
       case Atan f -> () -> call(MathFn.ATAN, f.child(), inputs, literals, sink);
       case Sec f -> () -> reciprocal(MathFn.COS, f.child(), inputs, literals, sink);
@@ -222,15 +223,15 @@ final class VarkaMathCompiler {
   }
 
   /**
-   * {@code fn(x)} for a hyperbolic function: the per-lane {@code Math} call, or under the
-   * function's flag ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh}) its
-   * fdlibm port, {@link VarkaMathPort#of}, {@code e_sinh.c}'s, {@code e_cosh.c}'s or
-   * {@code s_tanh.c}'s sequence as IR nodes
-   * inline in the kernel ({@code VARKA-357.md} 12.3). Where built, both answer the bits of
-   * Spark's call in every lane ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the
-   * choice is speed alone, and it is made here, where the node is built, never in the emitter:
-   * the port is another tree, so it keys apart from the call by construction. The call stays in
-   * four cases.
+   * {@code fn(x)} for a function with a one-operand port: the per-lane {@code Math} call, or
+   * under the function's flag ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh},
+   * {@code mathPortAsin}) its fdlibm port, {@link VarkaMathPort#of}, {@code e_sinh.c}'s,
+   * {@code e_cosh.c}'s, {@code s_tanh.c}'s or {@code e_asin.c}'s sequence as IR nodes inline in
+   * the kernel ({@code VARKA-357.md} 12.3, {@code VARKA-345.md} 2.1). Where built, both answer
+   * the bits of Spark's call in every lane ({@code VarkaMathPortSuite},
+   * {@code VarkaMathExactSuite}), so the choice is speed alone, and it is made here, where the
+   * node is built, never in the emitter: the port is another tree, so it keys apart from the
+   * call by construction. The call stays in four cases.
    *
    * <ul>
    *   <li>Where the function's flag is off.</li>
@@ -339,6 +340,7 @@ final class VarkaMathCompiler {
       case SINH -> options.mathPortSinh();
       case COSH -> options.mathPortCosh();
       case TANH -> options.mathPortTanh();
+      case ASIN -> options.mathPortAsin();
       case POW -> options.mathPortPow();
       default -> false;
     };
