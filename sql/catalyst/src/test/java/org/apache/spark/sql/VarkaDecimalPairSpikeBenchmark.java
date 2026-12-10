@@ -31,20 +31,23 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-
-import javax.management.ObjectName;
 
 import jdk.incubator.vector.LongVector;
 import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorShuffle;
 import jdk.incubator.vector.VectorSpecies;
+import jdk.jfr.FlightRecorder;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.Settle;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.TierState;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTierWitness;
 import org.apache.spark.sql.types.Decimal;
 
 /**
@@ -140,12 +143,14 @@ import org.apache.spark.sql.types.Decimal;
  * borrow), rows where {@code y} equals {@code x} or shares its high word, and {@code HALF_UP}
  * ties; about half the products are past {@code 10^38}.
  *
- * <p>Every arm is driven to compiled code at its own turn, just before it is timed, as row 329's
- * spike does: at least eight drives, then two consecutive drives within 30 percent, C2 idle after
- * each, and a loop method that {@code Compiler.codelist} shows at level 4. An arm that does not
- * settle in 30 seconds says so on the console and is timed as it is; at 128 bits on x86 every P
- * and A loop is the Java fallback (`VARKA-359.md` 0, item 9) and may never settle. Row counts are
- * multiples of 64, so no loop has a tail.
+ * <p>Every arm is driven to compiled code at its own turn, just before it is timed, through
+ * {@link VarkaEmitterTestSupport.Settle}: at least eight drives, then two consecutive drives within
+ * 30 percent, C2 idle after each, and the loop confirmed at C2 by the tier witness, which tells a
+ * loop's own C2 compile from an on-stack-replacement version and sees a loop C2 inlined into its
+ * caller. An arm that does not settle in 30 seconds says so on the console, with the reason, and
+ * is timed as it is; at 128 bits on x86 every P and A loop is the Java fallback
+ * ({@code VARKA-359.md} 0, item 9) and may never settle. Row counts are multiples of 64, so no
+ * loop has a tail.
  *
  * <p>Run it with {@code -XX:CompileCommand=dontinline,<this class>::loop*} so that each loop is a
  * compile unit of its own, at {@code -XX:MaxVectorSize=64}, {@code 32} and {@code 16} for the
@@ -234,7 +239,8 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
   private static final int MIN_WARM_DRIVES = 8;
   private static final double STEADY_FRACTION = 0.3;
   private static final long WARM_WAIT_MILLIS = 30_000;
-  private static final long IDLE_WAIT_MILLIS = 10_000;
+  private static final Settle.Bounds SETTLE_BOUNDS =
+      new Settle.Bounds(MIN_WARM_DRIVES, STEADY_FRACTION, WARM_WAIT_MILLIS);
 
   // ---------------------------------------------------------------------------------------
   // The species, the shuffles and the constants
@@ -1998,49 +2004,29 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
   // ---------------------------------------------------------------------------------------
 
   /**
-   * The highest tier of {@code method}'s code in use according to {@code Compiler.codelist}, 0 if
-   * it has none, -1 if the list cannot be read. An on-stack-replacement version is not marked as
-   * one in the list, and a loop method is shared by every rung, so from the second rung on this
-   * is true on arrival: the steady drive times are what show a rung's loop is settled.
-   */
-  private static int levelInUse(String method) {
-    try {
-      String prefix = VarkaDecimalPairSpikeBenchmark.class.getName() + "." + method + "(";
-      int level = 0;
-      for (String line : String.valueOf(codeList()).split("\\R")) {
-        // "<id> <tier> <state> <class>.<method><descriptor> [<addresses>]"; state 0 is in use.
-        String[] fields = line.strip().split(" ", 5);
-        if (fields.length >= 4 && fields[3].startsWith(prefix) && "0".equals(fields[2])) {
-          level = Math.max(level, Integer.parseInt(fields[1]));
-        }
-      }
-      return level;
-    } catch (Exception | LinkageError e) {
-      return -1;
-    }
-  }
-
-  private static Object codeList() throws Exception {
-    return ManagementFactory.getPlatformMBeanServer().invoke(
-        new ObjectName("com.sun.management:type=DiagnosticCommand"), "compilerCodelist",
-        new Object[] {null}, new String[] {String[].class.getName()});
-  }
-
-  /**
    * Refuses a run that cannot tell whether a loop is compiled: one where {@code
-   * Compiler.codelist} is unreadable, or where no {@code dontinline} compile command is set.
+   * Compiler.codelist} is unreadable, JFR is off so the tier witness cannot record, or no
+   * {@code dontinline} compile command is set.
    */
   private static void requireHarness() {
     try {
-      codeList();
-    } catch (Exception | LinkageError e) {
+      VarkaTierWitness.readCodeList();
+    } catch (IllegalStateException | LinkageError e) {
       throw new IllegalStateException("Compiler.codelist cannot be read (" + e + "), so no loop"
           + " can be shown compiled; run on a HotSpot JVM with the DiagnosticCommand MBean", e);
     }
+    requireJfr();
     boolean dontInline = ManagementFactory.getRuntimeMXBean().getInputArguments().stream()
         .anyMatch(VarkaDecimalPairSpikeBenchmark::keepsTheLoopsOutOfLine);
     require(dontInline, "no " + DONTINLINE_LOOPS + " is set, so a loop may be inlined into the"
         + " drive and show no code of its own in the code list");
+  }
+
+  /** Refuses a JVM where JFR is off, before the tier witness would throw its own error. */
+  private static void requireJfr() {
+    require(FlightRecorder.isAvailable(), "FlightRecorder is unavailable (a JVM run with"
+        + " -XX:-FlightRecorder), so the tier witness cannot say what C2 compiled; run on a"
+        + " HotSpot JVM with JFR enabled");
   }
 
   /**
@@ -2049,12 +2035,22 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
    * {@code dontinline} of some other pattern does not keep these loops out of line, and is not it.
    */
   static boolean keepsTheLoopsOutOfLine(String arg) {
-    String prefix = "-XX:CompileCommand=dontinline,";
+    return isCommand(arg, VarkaDecimalPairSpikeBenchmark.class.getName(), "dontinline", "loop*");
+  }
+
+  /**
+   * Whether {@code arg} is a compile command {@code command} for {@code methods} of
+   * {@code className}, with the class named in HotSpot's slash form or its dotted one and the
+   * method after {@code ::} or a dot: the one comparison the three spike harnesses share, so that
+   * a command of some other pattern is never mistaken for the one a run requires.
+   */
+  static boolean isCommand(String arg, String className, String command, String methods) {
+    String prefix = "-XX:CompileCommand=" + command + ",";
     if (!arg.startsWith(prefix)) {
       return false;
     }
     String pattern = arg.substring(prefix.length()).strip().replace('/', '.').replace("::", ".");
-    return pattern.equals(VarkaDecimalPairSpikeBenchmark.class.getName() + ".loop*");
+    return pattern.equals(className + "." + methods);
   }
 
   private static void drive(Arm arm, MemorySegment in, MemorySegment y, MemorySegment out,
@@ -2064,35 +2060,28 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
     }
   }
 
-  /** Drives {@code arm} until its loop method is level-4 code and its drive time is steady. */
+  /**
+   * Drives {@code arm} until its loop method is C2 code as the tier witness confirms it and the
+   * drive time is steady, through {@link VarkaEmitterTestSupport.Settle}.
+   */
   private static void driveToCompiledCode(Arm arm, MemorySegment in, MemorySegment y,
       MemorySegment out, long[] words, int n, int reps) {
-    long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WARM_WAIT_MILLIS);
-    long previous = 0;
-    int drives = 0;
-    while (true) {
-      long start = System.nanoTime();
-      drive(arm, in, y, out, words, n, reps);
-      long took = System.nanoTime() - start;
-      drives++;
-      boolean idle = VarkaEmitterTestSupport.awaitC2Idle(IDLE_WAIT_MILLIS);
-      int level = levelInUse(arm.method());
-      boolean steady = previous > 0 && Math.abs(took - previous) <= previous * STEADY_FRACTION;
-      if (drives >= MIN_WARM_DRIVES && idle && steady && level == 4) {
-        System.out.println("VarkaDecimalPairSpikeBenchmark: " + arm.label() + " at " + n
-            + " rows settled after " + drives + " drives, level " + level);
-        return;
-      }
-      if (System.nanoTime() > deadline) {
-        System.out.println("VarkaDecimalPairSpikeBenchmark: " + arm.label() + " at " + n
-            + " rows did not settle in " + WARM_WAIT_MILLIS + " ms (" + drives + " drives, last "
-            + TimeUnit.NANOSECONDS.toMicros(took) + " us after "
-            + TimeUnit.NANOSECONDS.toMicros(previous) + " us, level " + level + ", C2 "
-            + (idle ? "idle" : "busy") + "); it is timed as it is");
-        return;
-      }
-      previous = took;
+    var settle = new Settle(VarkaDecimalPairSpikeBenchmark.class, Set.of(arm.method()), Map.of(),
+        () -> drive(arm, in, y, out, words, n, reps), SETTLE_BOUNDS, true);
+    TierState state = Settle.drive(settle);
+    if (state.settled()) {
+      System.out.println("VarkaDecimalPairSpikeBenchmark: " + arm.label() + " at " + n
+          + " rows settled after " + state.drives() + " drives, the loop confirmed at C2");
+      return;
     }
+    System.out.println("VarkaDecimalPairSpikeBenchmark: " + arm.label() + " at " + n
+        + " rows did not settle in " + WARM_WAIT_MILLIS + " ms (" + state.drives() + " drives,"
+        + " the last " + TimeUnit.NANOSECONDS.toMicros(state.lastDriveNanos()) + " us after "
+        + TimeUnit.NANOSECONDS.toMicros(state.previousDriveNanos()) + " us, C2 "
+        + (state.c2Idle() ? "idle" : "busy")
+        + (state.reason().isEmpty() ? "" : ", " + state.reason())
+        + ", loops C2 " + state.loopsC2() + ", kernel code " + state.kernelLevels()
+        + "); it is timed as it is");
   }
 
   // ---------------------------------------------------------------------------------------
@@ -2107,6 +2096,9 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
   @Override
   public void main(String[] args) {
     boolean writesResults = "1".equals(System.getenv("SPARK_GENERATE_BENCHMARK_FILES"));
+    if (writesResults) {
+      requireJfr();
+    }
     for (String property : List.of(FORMS_PROPERTY, RUNGS_PROPERTY)) {
       String value = System.getProperty(property);
       if (writesResults && value != null) {
@@ -2134,12 +2126,20 @@ public class VarkaDecimalPairSpikeBenchmark extends VarkaBenchmarkBase {
       return;
     }
     requireHarness();
-    section("decimal lane pair hand loops at " + LS.vectorBitSize() + " bits, forms "
-        + forms.stream().map(Form::token).sorted().toList(), () -> {
-      for (Rung rung : rungs) {
-        runRung(rung, arms);
-      }
-    });
+    // The witness records from before any loop runs, so it knows every compile of the class:
+    // which are on-stack replacements, and which loops C2 inlined into a caller.
+    var witness = VarkaTierWitness.get();
+    witness.watch(VarkaDecimalPairSpikeBenchmark.class.getName());
+    try {
+      section("decimal lane pair hand loops at " + LS.vectorBitSize() + " bits, forms "
+          + forms.stream().map(Form::token).sorted().toList(), () -> {
+            for (Rung rung : rungs) {
+              runRung(rung, arms);
+            }
+          });
+    } finally {
+      VarkaTierWitness.close();
+    }
   }
 
   private void runRung(Rung rung, List<Arm> arms) {

@@ -872,16 +872,37 @@ public final class VarkaDecimalProductSuite {
   }
 
   /**
+   * Whether {@code reason} is the auto cap's, the deliberate skip the census names. The compiler
+   * reports a shape over the cap as the emitter's fused budget, because the cap is one of
+   * {@link VarkaLoopEmitter#fitsBudgets}' structural budgets; the emitter's own words,
+   * {@code chain deeper than MAX_CHAIN_DEPTH=}, are read where it throws (this suite's
+   * {@code deeperThanTheCapDeclines}). {@link VarkaDecimalPairSuite#AUTO_CAP} pins the method
+   * byte budget to the defaults, so no other budget produces the fused-budget reason here.
+   */
+  private static boolean atTheCap(String reason) {
+    return reason.contains("exceeds the emitter's fused budget")
+        || reason.contains("chain deeper than MAX_CHAIN_DEPTH=");
+  }
+
+  /** Whether {@code reason} is the emitter's method byte budget, a size bound on one shape. */
+  private static boolean overASizeBound(String reason) {
+    return reason.contains("over the method budget");
+  }
+
+  /**
    * The products' class sweep (`VARKA-363.md` 363b2 test 8): every class one type pair reaches,
    * the first in the order {@code p1, s1, p2, s2}, compiled as an output and under a comparison
    * with a column at the session's auto cap ({@link VarkaDecimalPairSuite#AUTO_CAP}), once under
    * the default setting and once with {@code allowPrecisionLoss=false}, each settings' SQL
-   * analysed under its own rule. A decline is the cap's or a size bound's and any other fails
-   * the test; 180 classes are the 256-bit cut's under the default setting.
+   * analysed under its own rule. A class is examined when one of its two shapes compiles, and
+   * the shape that declines may then take the cap's reason or the emitter's method byte budget.
+   * A class whose two shapes both decline is skipped only when each reason is the cap's, the
+   * deliberate skip the census names; any other reason fails, because no product was emitted and
+   * no answer checked. 180 classes are the 256-bit cut's under the default setting.
    */
   @Test
-  @DisplayName("every product class compiles, or declines only by the auto cap or a size bound, "
-      + "in both settings")
+  @DisplayName("every product class compiles in one shape, or both shapes decline only at the "
+      + "auto cap, in both settings")
   void productClassSweep() {
     for (boolean allow : new boolean[] {true, false}) {
       var first = new LinkedHashMap<ProductClass, DecimalType[]>();
@@ -906,32 +927,55 @@ public final class VarkaDecimalProductSuite {
       // the same one, or a false-setting class would compile as the default setting's type.
       boolean setting = allow;
       withPrecisionLoss(setting, () -> {
-        int atCap = 0;
+        int examined = 0;
+        int skipped = 0;
+        int capShape = 0;
         int size = 0;
+        var failed = new ArrayList<String>();
         for (var e : first.entrySet()) {
           DecimalType t1 = e.getValue()[0];
           DecimalType t2 = e.getValue()[1];
-          for (Optional<String> reason : List.of(outputDecline(t1, t2),
-              conditionDecline(t1, t2, productType(t1, t2, setting)))) {
+          Optional<String> output = outputDecline(t1, t2);
+          Optional<String> condition =
+              conditionDecline(t1, t2, productType(t1, t2, setting));
+          String where =
+              e.getKey() + " over " + t1.simpleString() + ", " + t2.simpleString();
+          if (output.isPresent() && condition.isPresent()) {
+            // Neither shape answers. The cap is the deliberate skip the census names; any
+            // other reason here emitted no product and checked no answer, so it fails.
+            if (atTheCap(output.get()) && atTheCap(condition.get())) {
+              skipped++;
+            } else {
+              failed.add(where + " declined as an output by " + output.get()
+                  + " and under a comparison by " + condition.get());
+            }
+            continue;
+          }
+          examined++;
+          // One shape answered. The other may decline for the cap's reason or the emitter's
+          // method byte budget; any other reason is a form's gap and fails. AUTO_CAP pins the
+          // method byte budget to its default, so a fused-budget refusal here is the cap's.
+          for (Optional<String> reason : List.of(output, condition)) {
             if (reason.isPresent()) {
-              // The cap is the declaration the census needs. A size bound is the other reason a
-              // shape here may decline, as the sheet says the matrix's methodByteBudget=0 would
-              // make it: the default budget's or the emitter's fused budget, never a form's gap.
-              String why = reason.get();
-              if (why.contains("chain deeper than MAX_CHAIN_DEPTH=")) {
-                atCap++;
-              } else {
+              if (atTheCap(reason.get())) {
+                capShape++;
+              } else if (overASizeBound(reason.get())) {
                 size++;
-                assertTrue(why.contains("over the method budget")
-                        || why.contains("exceeds the emitter's fused budget"),
-                    () -> e.getKey() + " over " + t1.simpleString() + ", " + t2.simpleString()
-                        + " declined by " + why);
+              } else {
+                failed.add(where + " declined by " + reason.get());
               }
             }
           }
         }
-        System.out.println("product class sweep: " + first.size() + " classes, " + atCap
-            + " at the cap" + (size == 0 ? "" : ", " + size + " over a size bound"));
+        assertTrue(failed.isEmpty(),
+            () -> "these product classes have a decline the sweep does not accept, a reason "
+                + "other than the cap's or a size bound's, or two declines not both the cap's: "
+                + String.join("; ", failed));
+        assertEquals(first.size(), examined + skipped, "every class is examined or skipped");
+        System.out.println("product class sweep: " + first.size() + " classes, " + examined
+            + " examined, " + skipped + " skipped, " + capShape
+            + " with one shape at the cap"
+            + (size == 0 ? "" : ", " + size + " with one shape over a size bound"));
       });
     }
   }

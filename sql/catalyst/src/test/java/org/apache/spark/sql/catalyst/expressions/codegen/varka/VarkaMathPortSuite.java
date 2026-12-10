@@ -64,10 +64,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 /**
  * The {@code PORT} form's frame and its ports (`VARKA-345.md` 2.2, 2.3, 3.2): the word helpers
  * of {@link VarkaMathPort} against their definitions on the raw bits, and each port's expansion,
- * {@code exp}'s, {@code expm1}'s, {@code log}'s, {@code log10}'s, {@code log1p}'s, {@code sinh}'s,
- * {@code cosh}'s and {@code tanh}'s, emitted as a kernel, against its {@code StrictMath} method
- * and against the vector fdlibm library's {@code VFdlibm} method and blended arm on the same
- * inputs, bit for bit.
+ * {@code exp}'s, {@code expm1}'s, {@code log}'s, {@code log10}'s, {@code log1p}'s, {@code asin}'s,
+ * {@code sinh}'s, {@code cosh}'s and {@code tanh}'s, emitted as a kernel, against its
+ * {@code StrictMath} method and against the vector fdlibm library's {@code VFdlibm} method and
+ * blended arm on the same inputs, bit for bit.
  *
  * <p>The library is {@code io.github.vecbricks:vfdlibm}, a test-scope dependency: the
  * reference and the oracle, never a kernel's run-time call. The sampled draws are 2.3's four over
@@ -164,6 +164,11 @@ public final class VarkaMathPortSuite {
       List.of(VarkaMathPort.Fault.DROP_CORRECTION, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
           VarkaMathPort.Fault.THRESHOLD_MOVED, VarkaMathPort.Fault.FOLD_SHORT_PATH));
 
+  private static final Fn ASIN = new Fn("asin", (p, f) -> p.asin(X, f), StrictMath::asin,
+      VFdlibm::asin, blendedArm("Asin", "asin"), asinFixedVectors(), -1.0, 1.0,
+      List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.DROP_PIO2_LO,
+          VarkaMathPort.Fault.SKIP_LOW_CLEAR));
+
   private static final Fn SINH = new Fn("sinh", (p, f) -> p.sinh(X, f), StrictMath::sinh,
       VFdlibm::sinh, blendedArm("Sinh", "sinh"), sinhFixedVectors(), -711, 711,
       List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
@@ -181,7 +186,7 @@ public final class VarkaMathPortSuite {
           VarkaMathPort.Fault.THRESHOLD_MOVED));
 
   private static final List<Fn> FUNCTIONS =
-      List.of(EXP, EXPM1, LOG, LOG10, LOG1P, SINH, COSH, TANH);
+      List.of(EXP, EXPM1, LOG, LOG10, LOG1P, ASIN, SINH, COSH, TANH);
 
   private static String hex(double v) {
     return String.format(Locale.ROOT, "%s (0x%016x)", v, Double.doubleToRawLongBits(v));
@@ -276,6 +281,19 @@ public final class VarkaMathPortSuite {
     words.put(VarkaMathPort.LOG10_2HI, 0x3FD34413_509F6000L);
     words.put(VarkaMathPort.LOG10_2LO, 0x3D59FEF3_11F12B36L);
     words.put(VarkaMathPort.TWO_THIRDS, 0x3FE55555_55555555L);
+    words.put(VarkaMathPort.PIO2_HI, 0x3FF921FB_54442D18L);
+    words.put(VarkaMathPort.PIO2_LO, 0x3C91A626_33145C07L);
+    words.put(VarkaMathPort.PIO4_HI, 0x3FE921FB_54442D18L);
+    words.put(VarkaMathPort.PS0, 0x3FC55555_55555555L);
+    words.put(VarkaMathPort.PS1, 0xBFD4D612_03EB6F7DL);
+    words.put(VarkaMathPort.PS2, 0x3FC9C155_0E884455L);
+    words.put(VarkaMathPort.PS3, 0xBFA48228_B5688F3BL);
+    words.put(VarkaMathPort.PS4, 0x3F49EFE0_7501B288L);
+    words.put(VarkaMathPort.PS5, 0x3F023DE1_0DFDF709L);
+    words.put(VarkaMathPort.QS1, 0xC0033A27_1C8A2D4BL);
+    words.put(VarkaMathPort.QS2, 0x40002AE5_9C598AC8L);
+    words.put(VarkaMathPort.QS3, 0xBFE6066C_1B8D0159L);
+    words.put(VarkaMathPort.QS4, 0x3FB3B8C5_B12E9282L);
     for (var e : words.entrySet()) {
       assertEquals(e.getValue(), Double.doubleToRawLongBits(e.getKey()), hex(e.getKey()));
     }
@@ -291,6 +309,12 @@ public final class VarkaMathPortSuite {
         (int) (Double.doubleToRawLongBits(Math.scalb(1.0, -55)) >>> 32));
     assertEquals(0x3fd62e43, VarkaMathPort.HX_COSH_SMALL);
     assertEquals(VarkaMathPort.HX_HALF_LN2 + 1, VarkaMathPort.HX_COSH_SMALL);
+    // asin's three thresholds: 0.5, 2^-27 and 0.975's own word (e_asin.c lines 85, 86 and 101).
+    assertEquals(VarkaMathPort.HX_HALF, (int) (Double.doubleToRawLongBits(0.5) >>> 32));
+    assertEquals(VarkaMathPort.HX_ASIN_TINY,
+        (int) (Double.doubleToRawLongBits(Math.scalb(1.0, -27)) >>> 32));
+    assertEquals(VarkaMathPort.HX_ASIN_SPLIT,
+        (int) (Double.doubleToRawLongBits(0.975) >>> 32));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -778,6 +802,18 @@ public final class VarkaMathPortSuite {
   }
 
   /**
+   * Every threshold of e_asin.c in both signs with its 64 neighbours each way: {@code 2^-27}
+   * (line 86), {@code 0.5} (line 85), {@code 0.975} (line 101) and {@code 1.0} (line 80), the
+   * split's moved word {@code 0x3FFF3333} and {@code 0.975} itself, which is the split's own
+   * lane; {@code +-1} and the special values are in {@code fixedVectors} already.
+   */
+  static long[] asinFixedVectors() {
+    return fixedVectors(fromHi(VarkaMathPort.HX_ASIN_TINY), fromHi(VarkaMathPort.HX_HALF),
+        fromHi(VarkaMathPort.HX_ASIN_SPLIT), fromHi(VarkaMathPort.HX_ONE),
+        fromHi(0x3FFF3333), 0.975, -0.975);
+  }
+
+  /**
    * Every threshold of e_sinh.c in both signs with its 64 neighbours each way: {@code 2^-28}
    * (line 62), {@code 22} (line 61), the faults' {@code 32} and {@code 2} (words
    * {@code 0x40400000} and {@code 0x40000000}), the filter's {@code 709.78} (line 70), the
@@ -974,10 +1010,11 @@ public final class VarkaMathPortSuite {
   }
 
   @Test
-  @DisplayName("each port is Spark's bits on JDK 25 and on no other version, tanh's on aarch64")
+  @DisplayName("each one-operand port is Spark's bits on JDK 25 and on no other version, tanh's "
+      + "on aarch64; pow's gate is checked in VarkaPowPortSuite")
   void answersSparksCallIsTheGate() {
     // Planted JDKs and architectures only: no other test names a JDK number or an architecture.
-    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH)) {
+    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN)) {
       assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "amd64"), fn + " on 25, amd64");
       assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "aarch64"), fn + " on 25, aarch64");
       assertFalse(VarkaMathPort.answersSparksCall(fn, 26, "amd64"), fn + " on 26, amd64");

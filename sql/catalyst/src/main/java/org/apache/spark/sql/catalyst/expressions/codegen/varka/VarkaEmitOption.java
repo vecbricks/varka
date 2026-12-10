@@ -42,6 +42,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.WideConversionForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
@@ -721,12 +722,13 @@ public sealed interface VarkaEmitOption
           VarkaEmitOptions::decimalIntLane, Builder::decimalIntLane,
           new FlagTag("decimalIntLane", true), Subject.DEFAULTS,
           Optional.of(DecimalColumn.class)),
-      // Machine choices (VARKA-357.md 12.1): sinh's, cosh's and tanh's fdlibm ports as IR or
-      // their per-lane calls, Math's bits on JDK 25 (tanh's on aarch64 only), whichever
-      // measures faster on the host; tanh's flag builds nothing elsewhere. One flag per port.
-      // The compiler reads each where it builds the function's MathUnary, so each is read by
-      // that node kind alone, and the option matrix runs it as a node the compiler builds
-      // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Their tags keep the default's rendering empty.
+      // Machine choices (VARKA-357.md 12.1, VARKA-345.md 2.1): sinh's, cosh's, tanh's and
+      // asin's fdlibm ports as IR or their per-lane calls, Math's bits on JDK 25 (tanh's on
+      // aarch64 only), whichever measures faster on the host; tanh's flag builds nothing
+      // elsewhere. One flag per port. The compiler reads each where it builds the function's
+      // MathUnary, so each is read by that node kind alone, and the option matrix runs it as a
+      // node the compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Their tags keep the
+      // default's rendering empty.
       new Flag("mathPortSinh", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortSinh, Builder::mathPortSinh,
           new FlagTag("portSinh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
@@ -736,6 +738,23 @@ public sealed interface VarkaEmitOption
       new Flag("mathPortTanh", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortTanh, Builder::mathPortTanh,
           new FlagTag("portTanh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      // pow's fdlibm port (VARKA-358.md 12): e_pow.c's common path as IR nodes, the lanes its
+      // guard names finished by a per-lane StrictMath.pow, in place of the two-operand call,
+      // StrictMath.pow's bits either way on JDK 25. The compiler reads it where it builds the
+      // function's MathBinary, so that node kind alone reads it, and the option matrix runs it
+      // as a node the compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the
+      // default's rendering empty.
+      new Flag("mathPortPow", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortPow, Builder::mathPortPow,
+          new FlagTag("portPow", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
+      // asin's fdlibm port (VARKA-345.md 2.1, VARKA-747): e_asin.c's sequence as IR nodes in place
+      // of the one-operand Math.asin call, Math.asin's bits either way on JDK 25. The compiler
+      // reads it where it builds the function's MathUnary, so that node kind alone reads it,
+      // and the option matrix runs it as a node the compiler builds
+      // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's rendering empty.
+      new Flag("mathPortAsin", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortAsin, Builder::mathPortAsin,
+          new FlagTag("portAsin", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       // A machine choice (`VARKA-361.md` 2.1, 361b): a WideMul's low word from its limb
       // products, one vpmuludq each on x86, or one long multiply, one evpmullq with AVX-512DQ
       // and C2's emulation without it; the runner's reading of the spike picks. Its tag keeps

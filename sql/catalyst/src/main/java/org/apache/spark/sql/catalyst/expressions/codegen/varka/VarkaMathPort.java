@@ -63,6 +63,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
@@ -91,10 +92,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Rei
  * {@link #log} and {@link #log10} from {@code Log.logBlended} and {@code Log10.log10Blended}, on
  * e_log.c's common path ({@link #logCore}), and {@link #log1p} from {@code Log1p.log1pBlended}.
  * {@link #sinh} and {@link #cosh} follow e_sinh.c and e_cosh.c over {@link #expm1} and
- * {@link #exp}, and {@link #tanh} follows s_tanh.c over {@link #expm1Core}. {@link #pow} follows
- * {@code vfdlibm}'s {@code Pow.pow}: e_pow.c's common path in the vector, and every other lane
- * finished per lane by the call ({@link MathFinish}); its guard is {@code PROOFS.md}'s L19 and
- * its words in long lanes are L25's.
+ * {@link #exp}, and {@link #tanh} follows s_tanh.c over {@link #expm1Core}. {@link #asin} follows
+ * e_asin.c: the three ranges below 1 in one pass over {@code t}, and the {@code |x| >= 1} lanes
+ * answered in the vector too, by the C's {@code x*pio2_hi+x*pio2_lo} and
+ * {@code (x-x)/(x-x)}. {@link #pow} follows {@code vfdlibm}'s {@code Pow.pow}: e_pow.c's common
+ * path in the vector, and every other lane finished per lane by the call ({@link MathFinish});
+ * its guard is {@code PROOFS.md}'s L19 and its words in long lanes are L25's.
  */
 public final class VarkaMathPort {
 
@@ -142,6 +145,8 @@ public final class VarkaMathPort {
    * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #DROP_CORRECTION};
    * {@code Tanh}'s are {@code splitMoved}, {@code twoOneUlpOff} and {@code thresholdMoved}, here
    * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #THRESHOLD_MOVED}.
+   * {@code Asin}'s are {@code dropPio2Lo}, {@code splitMoved} and {@code skipLowClear}, here
+   * {@link #DROP_PIO2_LO}, {@link #SPLIT_MOVED} and {@link #SKIP_LOW_CLEAR}.
    * {@code Pow}'s are {@code dropT2}, here {@link #DROP_CORRECTION}, {@code guardAdmitsNegativeX}
    * and {@code guardMissesSubnormal}, here {@link #GUARD_ADMITS_NEGATIVE_X} and
    * {@link #GUARD_MISSES_SUBNORMAL}.
@@ -160,6 +165,10 @@ public final class VarkaMathPort {
      * general path, which differs there on about one input in 2^29 ({@code vfdlibm}'s L12).
      */
     FOLD_SHORT_PATH,
+    /** {@code Asin.dropPio2Lo}: {@code pio2_lo} as zero in the two forms below {@code |x| = 1}. */
+    DROP_PIO2_LO,
+    /** {@code Asin.skipLowClear}: the split root's low word kept, not cleared. */
+    SKIP_LOW_CLEAR,
     /** {@code Pow.guardAdmitsNegativeX}: the guard's part 1 reads {@code |x|}'s bits. */
     GUARD_ADMITS_NEGATIVE_X,
     /** {@code Pow.guardMissesSubnormal}: the guard has no part 7, line 306's subnormal result. */
@@ -526,7 +535,10 @@ public final class VarkaMathPort {
 
   // The constants of e_sinh.c and e_cosh.c, with the C's words beside them; the two files'
   // one, half and huge are ONE, 0.5 and HUGE, and the filter and the non-finite word are exp's.
-  /** {@code |x| < 1}: sinh's split between its two forms (e_sinh.c line 65). */
+  /**
+   * {@code |x| < 1}: sinh's split between its two forms (e_sinh.c line 65), and asin's rare
+   * bound {@code |x| >= 1} (e_asin.c line 80).
+   */
   static final int HX_ONE = 0x3ff00000;
   /** {@code |x| < 22}: where both functions stop using expm1 and exp of {@code |x|} (line 61). */
   static final int HX_22 = 0x40360000;
@@ -1120,7 +1132,7 @@ public final class VarkaMathPort {
    * 2**31 in size, the infinities and NaNs among them. The port then costs the call and its
    * vector body too, so the compiler keeps the call.
    */
-  static boolean powFinishesEveryLane(@Nullable Double x, @Nullable Double y) {
+  public static boolean powFinishesEveryLane(@Nullable Double x, @Nullable Double y) {
     if (x != null) {
       long xb = Double.doubleToRawLongBits(x);
       if (xb < COMMON_LO || xb >= COMMON_HI || xb == X_ONE_BITS) {
@@ -1442,17 +1454,121 @@ public final class VarkaMathPort {
   }
 
   // -------------------------------------------------------------------------------------------
+  // asin, from e_asin.c
+  // -------------------------------------------------------------------------------------------
+
+  // The constants of e_asin.c, each in its shortest decimal form with the C's two words beside
+  // it; VarkaMathPortSuite checks the bits.
+  static final double PIO2_HI = 1.5707963267948966; // 0x3FF921FB, 0x54442D18
+  static final double PIO2_LO = 6.123233995736766e-17; // 0x3C91A626, 0x33145C07
+  static final double PIO4_HI = 0.7853981633974483; // 0x3FE921FB, 0x54442D18
+  static final double PS0 = 0.16666666666666666; // 0x3FC55555, 0x55555555
+  static final double PS1 = -0.3255658186224009; // 0xBFD4D612, 0x03EB6F7D
+  static final double PS2 = 0.20121253213486293; // 0x3FC9C155, 0x0E884455
+  static final double PS3 = -0.04005553450067941; // 0xBFA48228, 0xB5688F3B
+  static final double PS4 = 0.0007915349942898145; // 0x3F49EFE0, 0x7501B288
+  static final double PS5 = 3.479331075960212e-05; // 0x3F023DE1, 0x0DFDF709
+  static final double QS1 = -2.403394911734414; // 0xC0033A27, 0x1C8A2D4B
+  static final double QS2 = 2.0209457602335057; // 0x40002AE5, 0x9C598AC8
+  static final double QS3 = -0.6882839716054533; // 0xBFE6066C, 0x1B8D0159
+  static final double QS4 = 0.07703815055590194; // 0x3FB3B8C5, 0xB12E9282
+
+  /** {@code |x| < 0.5}: the lanes of the {@code x+x*w} form (line 85). */
+  static final int HX_HALF = 0x3fe00000;
+  /** {@code |x| < 2^-27}: the lanes whose result is {@code x} (line 86). */
+  static final int HX_ASIN_TINY = 0x3e400000;
+  /** {@code ix >= 0x3FEF3333}: {@code |x| > 0.975}, the lanes of the root form (line 101). */
+  static final int HX_ASIN_SPLIT = 0x3FEF3333;
+
+  /** {@code StrictMath.asin(x)} in every lane of the double node {@code x}, bit for bit. */
+  public VarkaVectorIR asin(VarkaVectorIR x) {
+    return asin(x, Fault.NONE);
+  }
+
+  /**
+   * The expansion of e_asin.c, in the idiom of {@link #exp}: every branch is computed in every
+   * lane and a blend keeps each lane's, in the C's order of precedence. The three ranges below 1
+   * share one pass (lines 89-93, 96-99 and 102 or 108): {@code t} is {@code x*x} below 0.5 and
+   * {@code (one-fabs(x))*0.5} from it on, and the polynomials and the first division are the
+   * same operations on it; {@code s} is the lane's {@code SQRT} (line 100). The split range's
+   * second division is computed on every lane, and its root's low word is cleared by the C's own
+   * AND on the bits (lines 105-106). The rare lanes, {@code |x| >= 1}, the infinities and the
+   * NaNs, are answered in the vector by lines 80-84: exactly {@code +-1} takes
+   * {@code x*pio2_hi+x*pio2_lo}, anything else {@code (x-x)/(x-x)}. The sign is line 113's,
+   * {@code hx > 0 ? t : -t}, one blend of the value and its exact negation.
+   *
+   * <p>A null {@code x} answers null: every condition reads {@code x}, so it is unknown there
+   * and each blend takes its {@code otherwise} arm, and every chain of those ends in a value
+   * computed from {@code x}.
+   */
+  VarkaVectorIR asin(VarkaVectorIR x, Fault fault) {
+    if (x.laneType() != LaneType.DOUBLE) {
+      throw VarkaErrors.illegalArgument("asin takes a DOUBLE operand, not " + x.laneType());
+    }
+    double pio2Lo = fault == Fault.DROP_PIO2_LO ? 0.0 : PIO2_LO;
+    int splitWord = fault == Fault.SPLIT_MOVED ? 0x3FFF3333 : HX_ASIN_SPLIT;
+    long keepLow = fault == Fault.SKIP_LOW_CLEAR ? -1L : HIGH_WORD;
+    VarkaVectorIR bits = bits(x);
+    VarkaVectorIR absBits = absBits(bits);
+    VarkaVectorIR ax = fromBits(absBits);
+    // Lines 80, 85 and 86: |x| >= 1 (rare), |x| < 0.5 (small) and |x| < 2^-27 (tiny).
+    Cond rare = hiAtLeast(absBits, HX_ONE);
+    Cond small = hiBelow(absBits, HX_HALF);
+    Cond tiny = hiBelow(absBits, HX_ASIN_TINY);
+    // Lines 89 and 96-97: t = x*x below 0.5, and (one-fabs(x))*0.5 from it on (L13 H2).
+    VarkaVectorIR t = blend(small, mul(x, x), mul(sub(lit(ONE), ax), lit(0.5)));
+    // Lines 90-91 and 98-99: p = t*(pS0+t*(...)), q = one+t*(qS1+t*(...)), the C's order.
+    VarkaVectorIR pInner = horner(t, PS5, PS4, PS3, PS2, PS1);
+    VarkaVectorIR p = mul(t, add(lit(PS0), mul(t, pInner)));
+    VarkaVectorIR q = horner(t, QS4, QS3, QS2, QS1, ONE);
+    // Lines 92, 102 and 108: w = p/q, one division in all three forms.
+    VarkaVectorIR w = div(p, q);
+    // Line 93: the first form, x+x*w.
+    VarkaVectorIR first = add(x, mul(x, w));
+    // Line 100: s = sqrt(t), the lane's SQRT; a discarded lane's is a value (L13 H3).
+    VarkaVectorIR s = new MathUnary(MathFn.SQRT, t);
+    // Lines 102-103, |x| > 0.975: pio2_hi-(2.0*(s+s*w)-pio2_lo).
+    VarkaVectorIR root = sub(lit(PIO2_HI),
+        sub(mul(add(s, mul(s, w)), lit(2.0)), lit(pio2Lo)));
+    // Lines 105-106: w = s; __LO(w) = 0, the C's clear of the low word.
+    VarkaVectorIR wl = fromBits(new BitOp(BitOpKind.AND, bits(s), lit(keepLow)));
+    // Line 107: c = (t-w*w)/(s+w), the split range's second division.
+    VarkaVectorIR c = div(sub(t, mul(wl, wl)), add(s, wl));
+    // Lines 109-111: p = 2.0*s*r-(pio2_lo-2.0*c); q = pio4_hi-2.0*w; t = pio4_hi-(p-q).
+    VarkaVectorIR pSplit = sub(mul(mul(lit(2.0), s), w),
+        sub(lit(pio2Lo), mul(lit(2.0), c)));
+    VarkaVectorIR qSplit = sub(lit(PIO4_HI), mul(lit(2.0), wl));
+    VarkaVectorIR split = sub(lit(PIO4_HI), sub(pSplit, qSplit));
+    // Line 101: the two forms above half, the root from 0.975.
+    VarkaVectorIR second = blend(hiAtLeast(absBits, splitWord), root, split);
+    // Line 113: if (hx > 0) return t; else return -t.
+    VarkaVectorIR signed = blend(new Compare(CompareOp.LT, bits, lit(0L)),
+        new IntNeg(Overflow.WRAP, second), second);
+    // Line 85: below 0.5, x+x*w.
+    VarkaVectorIR result = blend(small, first, signed);
+    // Lines 86-87: |x| < 2^-27 returns x (huge+x > one holds for every such x).
+    result = blend(tiny, x, result);
+    // Lines 80-84: exactly +-1 is x*pio2_hi+x*pio2_lo; above it, and a NaN, (x-x)/(x-x).
+    VarkaVectorIR edge = blend(new Compare(CompareOp.EQ, absBits, lit(fromHiBits(HX_ONE))),
+        add(mul(x, lit(PIO2_HI)), mul(x, lit(PIO2_LO))),
+        div(sub(x, x), sub(x, x)));
+    return blend(rare, edge, result);
+  }
+
+  // -------------------------------------------------------------------------------------------
   // Which port answers a function, and where it is Spark's bits
   // -------------------------------------------------------------------------------------------
 
   /**
    * The port of {@code fn} over {@code x}: {@link #sinh} for {@code SINH}, {@link #cosh} for
-   * {@code COSH}, {@link #tanh} for {@code TANH}. Any other function has no port here.
+   * {@code COSH}, {@link #tanh} for {@code TANH}, {@link #asin} for {@code ASIN}. Any other
+   * function has no port here.
    */
   public VarkaVectorIR of(MathFn fn, VarkaVectorIR x) {
     return switch (fn) {
       case SINH -> sinh(x);
       case COSH -> cosh(x);
+      case ASIN -> asin(x);
       case TANH -> tanh(x);
       default -> throw VarkaErrors.illegalArgument("no port of " + fn);
     };
@@ -1466,14 +1582,43 @@ public final class VarkaMathPort {
    * feature version jdk on os.arch arch: sinh and cosh on JDK 25, where Math delegates to
    * StrictMath (on JDK 26 Math.sinh has its own x86 routine); tanh on aarch64 only, where
    * Math.tanh is fdlibm; on x86 it is Intel's stub, and the port is no answer of Spark's
-   * there. m8/PLAN.md 2.7.1 keeps every port off any other version. VARKA-357.md 12.3.4.
+   * there; asin and pow on JDK 25 on every architecture, where Math.asin and StrictMath.pow are
+   * fdlibm's e_asin.c and e_pow.c. m8/PLAN.md 2.7.1 keeps every port off any other version.
+   * VARKA-345.md 2.1, VARKA-357.md 12.3.4, VARKA-358.md 12.3.5.
    */
   static boolean answersSparksCall(MathFn fn, int jdk, String arch) {
     return switch (fn) {
       case SINH, COSH -> jdk == PORTS_EXACT_ON_JDK;
       case TANH -> jdk == PORTS_EXACT_ON_JDK && VarkaHostIsa.AARCH64.equals(arch);
+      case ASIN, POW -> jdk == PORTS_EXACT_ON_JDK;
       default -> false;
     };
+  }
+
+  /**
+   * Whether {@code options} bake the 64-bit lane count that {@link MathFinish} unrolls its calls
+   * over ({@link Lane#emitLanes}): false where {@code validityByWidth} is off, or where the
+   * pinned count names no species or validity pair at the long lane, such as a
+   * {@code lanesOverride} of 1 or 16. The pow gate asks the double lane's count
+   * ({@link #bakesCallLanes}) and declines the whole shape where it is 0, since the call it
+   * would keep cannot be emitted either ({@code VARKA-358.md} 12.3.5).
+   */
+  public static boolean bakesLongLanes(VarkaEmitOptions options) {
+    return Lane.emitLanes(options, Lane.LONG) != 0;
+  }
+
+  /**
+   * Whether {@code options} bake the 64-bit lane count that a per-lane two-operand call
+   * ({@code MathBinary}) is unrolled over ({@link Lane#emitLanes}): false where
+   * {@code validityByWidth} is off, or where the pinned count names no species or validity pair
+   * at the {@code DOUBLE} lane, such as a {@code lanesOverride} of 1 or 16. The two 64-bit
+   * species share a preferred width, so this answers as {@link #bakesLongLanes} does; the call
+   * is unrolled at the {@code DOUBLE} lane, so the gate asks for that lane's count. A
+   * two-operand call cannot be emitted without it, so the gate declines the whole shape where
+   * this is false ({@code VARKA-358.md} 12.3.5).
+   */
+  public static boolean bakesCallLanes(VarkaEmitOptions options) {
+    return Lane.emitLanes(options, Lane.DOUBLE) != 0;
   }
 
   /** {@link #answersSparksCall(MathFn, int, String)} for the running JVM. */

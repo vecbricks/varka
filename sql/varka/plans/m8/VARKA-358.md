@@ -737,7 +737,7 @@ To be written by each part.
   part, the benchmark keeps `hypot(x, y)` at `Fusion.NONE`, and prediction 2 below reads it that
   way. No test holds a two-operand kernel to "allocates nothing a batch" (section 9, item 5).
 
-- **358r** (9 December 2026, built on `varka-358r-results`; the lead opens the pull request):
+- **358r** (9 December 2026, built on `varka-358r-results`, merged as #2028 (`4cf8837311a`)):
   `VarkaMathBaselineBenchmark` was measured at both widths on an AMD EPYC 7763 through
   `.github/workflows/benchmark.yml`: run `48235136303` at 256 bits (`extra-java-options=<none>`)
   and run `48235146356` at 128 bits (`-XX:MaxVectorSize=16`), both at master `5cfdc90c80f`, the
@@ -1164,7 +1164,8 @@ expand into a tree several times larger, so `cse` on is one of the compiler's co
 
 `VarkaMathCompiler`'s `Pow` arm calls a new `portOrCall2(MathFn fn, Expression x, Expression y,
 ...)`, written after 357b2's `portOrCall`. It builds `VarkaMathPort.pow(left, right)` in place
-of `MathBinary(POW, left, right)` only where all of these hold, and the call otherwise:
+of `MathBinary(POW, left, right)` only where all of these hold, and the call otherwise where the
+width bakes the double lane count; where it bakes none the shape declines (below).
 
 1. `mathPortPow` is on (`flagged`'s `POW` case);
 2. `VarkaMathPort.answersSparksCall(MathFn.POW)` holds: `jdk == PORTS_EXACT_ON_JDK` on every
@@ -1179,8 +1180,12 @@ of `MathBinary(POW, left, right)` only where all of these hold, and the call oth
    `pow(x, 0.5D)` keep the call; `pow(p, 3.0D)`, a baseline section, takes the port;
 5. `cse` is on, and the port with its operands fits the budgets by itself, as 357b2's item 4.
 
-Nothing new declines: every case keeps the call, which fuses. `VARKA-356.md` 11 item 4 (c)'s
-exact nodes for `y == 2`, `0.5` and `+-1` belong to the opt-in ULP mode, not to this default.
+Where the width bakes no double lane count (`VarkaMathPort.bakesCallLanes` false:
+`validityByWidth` off, or a `lanesOverride` of 1 or 16), neither the finish nor the call can be
+unrolled, so `portOrCall2` declines the whole shape first, by
+`VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL`, and the row engine answers it. Every other case
+keeps the call, which fuses. `VARKA-356.md` 11 item 4 (c)'s exact nodes for `y == 2`, `0.5` and
+`+-1` belong to the opt-in ULP mode, not to this default.
 
 ### 12.4 The parts
 
@@ -1473,10 +1478,12 @@ every width).
   `VarkaMathCompilerSuite.java`, `VarkaMathExactSuite.java` and `VarkaPowPortSuite.java`.
 
 **The lane count.** `MathFinish` unrolls its calls over a baked lane count, which
-`lanesOverride=16` and `validityByWidth=false` leave unbaked (`VarkaMathPort.pow` emitted
+`lanesOverride=1 or 16` and `validityByWidth=false` leave unbaked (`VarkaMathPort.pow` emitted
 there throws "a per-lane math call needs a baked lane count", VarkaPowPortSuite's matrix
-failure of 30 November 2026). So `portOrCall2`'s gate must decline the port, keeping the call,
-where `Lane.emitLanes` for the long lane is 0, and a test must run it at those two options.
+failure of 30 November 2026). The per-lane two-operand call the gate would keep is unrolled over
+it too, so `portOrCall2` declines the whole shape, by `NO_BAKED_LANES_FOR_A_CALL`, where
+`Lane.emitLanes` for the double lane is 0 (`VarkaMathPort.bakesCallLanes`); a test runs it at
+those two options.
 
 **Steps** (the model for each is the file 357b2 changed for `mathPortSinh`):
 
@@ -1516,7 +1523,8 @@ where `Lane.emitLanes` for the long lane is 0, and a test must run it at those t
    emitter's shape) and `m8/results/VARKA-358-pow-allocation.txt`, the "before": `StrictMath.pow`'s
    call kernel at about 96 bytes a row. Then a third window, `@Order(3)`, "pow's port kernel
    allocates nothing a batch on the common path": under `mathPortPow` (the port built as
-   `compiledPort` builds it, `assumeTrue` on the gate and on `lanesOverride() == 0`), column 0 at
+   `compiledPort` builds it, `assumeTrue` on the gate, on `lanesOverride() == 0` and on the host's
+   64-bit masks not falling back, where the compiler keeps the call, VARKA-636), column 0 at
    `1.5 + i * 0.001` and column 1 at `3.25 + i * 0.001`. L19 admits every row of it: `x` in
    `[1.5, 2.53)` is positive, normal and not 1, `y` in `[3.25, 4.28)` is none of the special
    values and far below `2^31`, and `y * log2(x)` under 6 is inside lines 266 and 272 with a
@@ -1815,7 +1823,8 @@ otherwise than its sheet.
   `referenceEvaluatesThePort`) are part 358f2b, on `varka-358f2b-cap-tests` from this part's
   commit.
 - **358f2b** (9 December 2026, built on `varka-358f2b-cap-tests` from master `8b323869c4c`, the
-  two commits of 30 November 2026 replayed over it): the four tests split out of 358f2, and
+  two commits of 30 November 2026 replayed over it; merged as #2054 (`43d51638e07`)): the four
+  tests split out of 358f2, and
   `VarkaPowPortSuite` now runs 11 tests green in 18.3 s (`Passed: Total 11, Failed 0, Errors
   0`). `depthIsWithinThePowCap` asserts the port's height is over `PORT_MAX_CHAIN_DEPTH` 64 and
   at most `POW_PORT_MAX_CHAIN_DEPTH` 128 (built: 109) and that its largest emitted method's
@@ -1839,6 +1848,82 @@ otherwise than its sheet.
   128-level tree and holds its largest method under the budget. A mismatch printed the
   reference's raw bits in decimal: it prints them in hex. And the replay date read 29 November
   for commits authored on the 30th.
+- **358f3** (9 December 2026, built on `varka-358f3-flag`): `mathPortPow`, off by default, and
+  the compiler's gate `portOrCall2` with 12.3.5's five cases: the flag; `VarkaMathPort`'s JDK-25
+  gate, `case POW -> jdk == PORTS_EXACT_ON_JDK`; the two-lane box and `bakesLongLanes`, for the
+  count `MathFinish` unrolls its calls over; the literal rule `powFinishesEveryLane` over each
+  operand that is a `Literal` of a `Double`; and the budgets, `cse` among them. Its registries:
+  `VarkaEmitOption.TABLE` (the `FlagTag("portPow", true)` tag, the `MathBinary` subject),
+  `option-classes.tsv`, `C2_OPTIONS`, `COMPILED_NODE_KINDS`, `changesC2`, and
+  `VarkaEmitOptionSuite`'s lists. The allocation commit of 29 November (`3d8c768e425`) came in by
+  a clean cherry-pick: `VarkaMathExactSuite`'s window became a helper over a function's columns,
+  `noAllocationPerBatchTwoOperands` came with it, and so did
+  `m8/results/VARKA-358-pow-allocation.txt`, whose "before" is `StrictMath.pow` at 95.8125 bytes
+  a row.
+
+  Suites at 358f3's build: `VarkaMathCompilerSuite` 14 tests (B0's 13 plus
+  `powLiteralTheGuardFinishesKeepsTheCall`), `VarkaMathExactSuite` 18 (B0's 16 plus the
+  two-operand window and `powPortAllocatesNothing`), `VarkaPowPortSuite` 8 (B0's 7 plus
+  `answersSparksCallForPow`), all `Failed 0, Errors 0`; and `VarkaEmitOptionSuite`,
+  `VarkaShapeCacheSuite`, `VarkaMatrixSuite` and `VarkaEmitOptionClassSuite` 51, all passed. At
+  the branch head after the merge and this part's matrix fix they hold 15, 19 and 12 `@Test`s
+  (`powCallNeedsBakedLanes` added, and the merge's tests in the other two). B0 printed `1` for
+  `VarkaMathPort.pow`, 8 sites of `mathPortSinh`, `0` for `mathPortPow` in the sources, and 13,
+  16 and 7 `@Test`s on 358f3's base (the merged master's base holds 13, 17 and 11); the
+  noAllocationPerBatchTwoOperands grep printed `0`, so the commit was picked.
+
+  The three allocation windows at 2000 warmed batches of 1024 rows: the per-lane call and the
+  two-operand call allocate nothing a batch, and pow's port allocates nothing a batch on its
+  common path (column 0 at `1.5 + i * 0.001`, column 1 at `3.25 + i * 0.001`, every row of which
+  L19 admits), all under the sampler's allowance; the "after" beside 95.8125 is in the results
+  file. The planted checks, once and reverted: `portOrCall2` building the port through
+  `Fault.DROP_CORRECTION` fails `portSampledDifferential` naming `pow(x, y)`; and the port's
+  window with every lane finished through L19's overflow bound (`x` in `[2.05, 2.4592]`,
+  `y = 1024`) fails at 96.0 bytes a row, so the finish's call is what allocates. The sheet's
+  constant 2.0 does not fail on JDK 25: `StrictMath.pow`'s `y == 2` fast path allocates nothing,
+  and `0.5`'s either; the results file records both windows.
+  `dev/varka_regen_generated.sh --all` moved `coverage.json` and the docs' support
+  table in the two `pow` rows only; `emitted_bytes.json`, `width_audit.json`, the census and the
+  cast tables are unchanged, so prediction 5 holds: no shape's bytes moved, the option being off
+  by default. The option matrix's defaults and `mathPortPow=true` runs over
+  `VarkaMathCompilerSuite`, `VarkaMathExactSuite`, `VarkaCoverageHarnessSuite` and
+  `VarkaCoverageDifferentialSuite` passed: 3306 and 3295 tests, 0 failed, the 11 cancels the
+  `PinsDefaults` error tests under any configuration.
+
+  Review (`/code-review high`, 9 December 2026) found six, all nits in the test and doc set, the
+  production gate clean. Five are fixed: the one-operand `FLAGGED`/`PORTED` docs and a pow
+  cross-check in `eachFlagBuildsOnlyItsOwnPort`; `assertCall`'s comment, which now says the pow
+  port needs a baked count too; the pow cells' guard, which reads the lane count `compiledPort`
+  compiles at (`withLanesOverride(0)`) rather than the arm's; `VarkaMathPortSuite`'s display
+  name, which now says pow's gate is in `VarkaPowPortSuite`; and the window's precondition
+  `z > 0.0`. The sixth, naming `mathPortPow` in the `IF` row's note, is declined: 12.5.4 step 8
+  says the `IF` row's note stays.
+
+  The pull request's first option matrix failed two units, both real and both fixed here.
+  `b001`, `isa=w128` over `VarkaMathExactSuite`: `powPortAllocatesNothing` measured the port the
+  compiler does not build there. At 128 bits the JVM's preferred long species has two lanes and
+  C2 lowers no mask at two 64-bit lanes, so every blend the port makes boxes; the window
+  allocated 3,792,896,000 bytes over 2,000 batches of 1,024 rows, 1852.0 a row (the failure
+  report quotes 2032.0, the same shape under another sampler;
+  `m8/results/VARKA-358-pow-allocation.txt` holds both). The compiler already declines the
+  port there by `sink.twoLaneMasksFallBack` (`VarkaKernelPlan.twoLaneMasksFallBack`, VARKA-636) and
+  keeps the per-lane call, so the window now assumes that host fact away, as it assumes
+  `lanesOverride() == 0`, and runs only where the port is reachable; re-run under `isa=w128`, it
+  cancels with that reason, 1 selected, exit 0. At 128 bits pow costs the call:
+  `StrictMath.pow` at 95.8125 bytes a row (the results file's "before"), against the port's
+  1,852, about nineteen times the call, so the port must decline there. `b036`,
+  `validityByWidth=false` over `VarkaMathExactSuite`: `noAllocationPerBatchTwoOperands` emitted
+  a `MathBinary` at a width that bakes no lane, and `VarkaLoopEmitter` raised
+  `[INTERNAL_ERROR] a per-lane math call needs a baked lane count to be unrolled`. The gate was
+  wrong: the call needs the count as the finish does, so `portOrCall2` now asks
+  `VarkaMathPort.bakesCallLanes(options)` (the `DOUBLE` lane's `Lane.emitLanes`) first and
+  declines the whole shape by `VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL`; the window asserts
+  the count first, as the other windows assert the gate's, and cancels there (defaults 1 passed,
+  the configuration 1 canceled, both exit 0). `powCallNeedsBakedLanes` pins the decline with the
+  flag on and off. Re-run at the branch head over the two suites: the defaults and
+  `mathPortPow=true` report 33 passed, 0 failed each, and `validityByWidth=false` 17 passed, 16
+  canceled, 0 failed. The emitted bytes do not move: `dev/varka_bytes_moved.py origin/master
+  --ignore option_arms` prints nothing.
 - **358f4** (3 December 2026, built on `varka-358f4-probe`, merged as #1935 (`aed099ec921`)): `VarkaPowPortBenchmark`, the probe
   of 12.5.5, `sql/catalyst/src/test/java/org/apache/spark/sql/`: four arms over each of four
   input classes. The arms are `StrictMath.pow` per row (the base of `Relative`), `vfdlibm`
@@ -1932,3 +2017,67 @@ otherwise than its sheet.
   premise ("from master after 358f3, 358f4 and 715c") did not hold; the probe runs it could make
   were made, and the sweeps, the rule's verdict and the default are owed to the parts that bring
   the flag and the arms.
+- **358f5, the sweeps** (10 December 2026, built on `varka-358f5`, from master `aa73c1fc9d4`
+  after 358f3 and 715c): 12.6's predictions are registered here, quoted from 12.6. The two
+  256-bit `VarkaStackSweepBenchmark` runs, dispatched on this branch's pull request for an AMD
+  EPYC 7763, score the timing predictions, 1, 2 and 4: (1) "the port's best time is below half
+  the call's" on `ordinary`; (2) "the port within 1.3x of the call" on `every pair special`;
+  (4) "the port faster than the call, by less than on `ordinary`" on `negative x, y = 3`.
+  Prediction 3's allocation is scored from the probe's allocation notes ("the call arm about 96
+  bytes a row, the port 0"), prediction 5 by 358f3's regeneration ("no committed shape's bytes
+  move in 358f1 to 358f4"), and prediction 6 by 358f2's emit ("its largest emitted method between
+  3500 and 6000 bytes, and its height 109 within a few levels"); the first 358f5 entry above
+  already scores 6 and 3, and 358f3's entry scores 5. The rule's second condition, the sparse
+  class `one pair in 64 special`, is read by the sweeps but was registered by no prediction; the
+  probe read 5.20x and 5.26x there, and the sweeps' ratio is recorded beside the others. The
+  verdict, its three median ratios, the probe's verdict beside it and the default follow the
+  runs. Otherwise than its sheet: the branch is `varka-358f5`, not the sheet's
+  `varka-358f5-default`, which the earlier part of this entry used and which master took.
+- **358f5, the verdict** (10 December 2026, built on `varka-358f5`): the two 256-bit
+  `VarkaStackSweepBenchmark` runs on AMD EPYC 7763s (Zulu25.38+201), committed under
+  `sql/catalyst/benchmarks/` as
+  `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-358f5-results.txt` (run 48561108161) and
+  `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-358f5-2-results.txt` (run 48561091553's fifth
+  attempt; its first four drew two AMD EPYC 9V74s and two Intel Xeon 6975P-Cs and failed the
+  CPU probe). Every `cpu:` line reads
+  `AMD EPYC 7763 64-Core Processor`, and every `inputs:` line is 12.5.6's 256-bit command,
+  without `MaxVectorSize`. By 12.6's amended rule, the per-lane call's median over the port's:
+  run 48561108161 reads 5.20 on `ordinary` (103.046 against 19.825 ns a row), 5.19 on `one pair
+  in 64 special` (103.967 against 20.043) and 0.75 on `every pair special` (51.467 against
+  68.345, so the port 1.328 times the call); 48561091553's fifth attempt reads 5.17 (103.048
+  against 19.916), 5.21 (104.531 against 20.050) and 0.75 (51.245 against 68.402, so the port
+  1.335 times the call). The first two conditions hold in both runs; the third fails in both,
+  over the rule's 1.3x limit, so the rule keeps the call.
+  `mathPortPow` stays off and **no default moves**: this branch changes nothing but this record,
+  and no pair run is needed. The probe's verdict beside it is the opposite, on by best times
+  (the port 1.286 and 1.287 times the call on `every pair special`, in
+  `VarkaPowPortBenchmark-jdk25-runner-epyc7763-results.txt` and
+  `VarkaPowPortBenchmark-jdk25-runner-epyc7763-2-results.txt`); where the two disagree the sweep's
+  medians decide (the owner's answer of 30 November 2026), and they decide against the port on
+  the class where its finish runs every lane. The 128-bit probe run decides nothing (12.6); on
+  `negative x, y = 3`, 48561108161 reads the port 72.982 against the call's 108.853, faster by
+  1.49x, less than `ordinary`'s 5.20x.
+
+  12.6's predictions: 1 holds in both runs (the port below half the call on `ordinary`); 2 fails
+  in both (the port 1.328 and 1.335 times the call on `every pair special`, over the 1.3x limit);
+  3 holds (the probe's committed allocation notes, 96 bytes a row for the call and 0 for the
+  port); 4 holds (1.49x and 1.50x against `ordinary`'s 5.20x and 5.17x); 5 holds (this part changes no
+  code, and 358f3's entry scores it); 6 holds (358f2's entry: height 109, largest method 4647
+  bytes).
+
+  The host: both runs are AVX2 EPYC 7763s at 256 bits; the build is post-#1981, whose `D2L` is
+  the only shape the port's reduction emits, so these hosts never exercise the eight-lane `D2I`
+  shape row 716 names. The 9V74 verification is still owed, and the verdict claims no more than
+  these hosts.
+
+  These files also change what the sweep reads of the other ports: the `exp` port's `ordinary`
+  median is 14.075 and 13.927 ns a row in
+  `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-358f5-results.txt` and
+  `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-358f5-2-results.txt`, against 4.822 and 4.824
+  in the pre-#1981 `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-results.txt` and
+  `VarkaStackSweepBenchmark-jdk25-runner-epyc7763-2-results.txt`, and it is exposed at 27 slow
+  depths in the first file and 31 in the second, 24 of them in both, where those files read
+  none. `VARKA-715.md` 9's verdict and `the-jit.md`'s "no port shows a window" were read from
+  the pre-#1981 files, whose citation glob `VarkaStackSweepBenchmark-jdk25-runner-epyc7763*`
+  also matches these; each needs a follow-up that scopes its claim to the files it read or reads
+  the post-#1981 ones. This part records the readings, not their cause.

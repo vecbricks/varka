@@ -175,8 +175,11 @@ By executor time, which excludes the job's fixed cost, the same twelve read
 21.0x to 53.2x with a median of **34.9x**. Against the fork with the engine off
 they read 17.5x to 36.4x, median 25.9x.
 
-These are the one set of files taken above this project's 5% fixed-cost
-ceiling. A cloud runner's constant is about 36 ms, Varka does 0.42 s of work per
+These are one of two sets of files taken above this project's 5% fixed-cost
+ceiling. The other is the count surface's counted row (`benchmark=count`, VARKA-650): its
+fused count leaves the job constant at 22.5% of a 235 ms wall time at 1e8 rows, so its four
+files were taken with the bound lifted to 30 and each prints its own share. A cloud runner's
+constant is about 36 ms, Varka does 0.42 s of work per
 iteration here, and no row count both fits 15 GiB and keeps the constant under
 5% - so the bound was lifted to 11% and each file records the bound it was held
 to. The constant inflates every arm alike, so it drags the ratio *down*: the
@@ -340,11 +343,14 @@ driver, so the recipe above needs no extra flag), and `--benchmark timechains`
 the `TIME` chains over that table. The script refuses a run
 whose cached table did not stay in memory or whose per-row fixed cost exceeds 5%
 of wall time, so a result that survives is one worth reading; it records the
-datapath probe and the machine in every file it writes. The one place that
-bound has been lifted is the `TIME` chains on a cloud runner, where the job's
+datapath probe and the machine in every file it writes. The bound has been
+lifted in two places: the `TIME` chains on a cloud runner, where the job's
 constant is about 36 ms and no row count both fits 15 GiB and keeps the
 constant under 5% - those files were taken at 11%, which the dispatch below
-passes explicitly so that a run records the bound it was held to. Sizes are for a 16 GiB
+passes explicitly so that a run records the bound it was held to - and the
+count surface's counted row (VARKA-650), whose fused count leaves 22.5% of a
+235 ms wall at 1e8 rows and whose four committed files were taken with
+`max-fixed-share=30`. Sizes are for a 16 GiB
 machine - lower `--rows` if the table will not fit, and the script will tell you
 if it did not.
 

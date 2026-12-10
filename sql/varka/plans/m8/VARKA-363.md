@@ -687,7 +687,7 @@ is unproven with no caller to reach it.
 `VarkaProofFilesSuite` held after the regeneration (`[success]`), and the rendered file is the
 one the code produces.
 
-### 10.6 The option matrix's interim skips for the unpaired words (9 December 2026)
+### 10.6 The option matrix's skips for the cut words, and the pairing (9 December 2026)
 
 Part 363a3's cut products (`PairMul`) and cut sums (`ScaleDown`) lower their two words
 independently, the gap `VARKA-361.md` 10.4 records and closed for `WideMul`: with common
@@ -712,8 +712,8 @@ from clean master `8520b6c8bc3`, where the defaults pass 3185 tests in
 The rows are `d38 + d9s4` and `d38 - d9s4 < 0` (360's uncapped add, cut at two long lanes), and
 363a3's cut rows `d38 * d38b`, `d20 * l`, `d18 * d38`, `try_multiply(d38, d38b)`,
 `d19s8 * d19s8b`, `d3810 + d3810b`, `d3810 - d3810b`, `try_add(d3810, d3810b)` and their three
-predicates. Each line in `sql/varka/matrix/skips.tsv` names its budget, the measured value and
-the limit, and ends with `row 363's word pairing (as 361a did for WideMul)`.
+predicates. Each of these lines named its budget, the measured value and the limit, and ended with
+`row 363's word pairing (as 361a did for WideMul)`.
 
 With the lines in place, each configuration rerun on this host ended green, 0 failed in every
 suite: `cse=false` 3185 harness tests with 23 cancelled, `chainCapLongBits=128` 30,
@@ -721,9 +721,124 @@ suite: `cse=false` 3185 harness tests with 23 cancelled, `chainCapLongBits=128` 
 on this x86 host, and its two long lanes are `isa=w128`'s, whose 43 harness tests are the same
 set.
 
-**These lines are interim, not a permanent skip.** Row 735 of `m8/PLAN.md` owns pairing the
-words as 361a did; it must delete every line this section's configurations added, and a `fails`
-line fails the matrix once its test passes, so the deletion cannot be forgotten silently.
+**Row 735: the words paired (9 December 2026).** `VarkaDecimalLowering.sharedWords` now covers
+`PairMul` and `ScaleDown` beside `WideMul`. It groups the words of every composite the outputs
+hold by the composite's fields less the word index, and returns the union of their lowered graphs
+less the leaves the emitter never shares; `Analysis.sharedWords` and `Slots.plan` are unchanged,
+so a node of the network used more than once - by two words, by a repeated use of one, or by
+both - becomes a shared local whatever `cse`. The union, not 361a's intersection, is what makes
+the words one network: form C's words each read a growing prefix of the carry chain, and a
+`ScaleDown`'s word likewise reads only the columns up to its quotient, so their intersection is
+the low prefix alone and the rest would still re-emit. For `WideMul` the union adds both words' differing tails: the low word's
+final combination and the high word's carries and corrections; `VarkaWideMulSuite`'s
+`oneNetworkWithoutCse` and `wordsShareTheirNetwork` still hold.
+
+Measured on this host with `dev/varka_emit.sh "<shape>" --columns ... --options cse=false`, each
+figure the named method's bytes (before is clean master `a4c2a4c41d5`, after is this branch):
+
+| shape | before | after |
+|---|---|---|
+| `d38 * d38b` | loopDense0 21,389 | loopDense0 2,245 |
+| `d19s8 * d19s8b` | loopDense0 272,114 | loopDense0 1,901 |
+| `d19s8 * d19s8b < d19s8` | loopDense0 290,239 | loopDense0 2,125 |
+| `d20 * l` | loopDense0 22,501 | loopDense0 1,809 |
+| `d18 * d38` | loopDense0 67,843 | loopDense0 1,917 |
+| `d3810 + d3810b` | epilogueDense0 67,189 | epilogueDense0 1,813 |
+| `d3810 - d3810b` | loopDense0 73,159 | loopDense0 1,729 |
+| `try_add(d3810, d3810b)` | epilogueDense0 67,189 | epilogueDense0 1,813 |
+| `d3810 + d3810b > d3810 - d3810b` | loopDense0 172,794 | loopDense0 2,871 |
+| `try_add(d3810, d3810b) >= d3810 - d3810b` | loopDense0 172,794 | loopDense0 2,871 |
+| `try_multiply(d38, d38b)` | loopMasked0 29,108 | loopMasked0 3,428 |
+
+`d38 * d38b`'s defaults body is loopDense0 2,042 bytes, so the CSE-off body now sits within the
+same band. The difference is the nodes CSE shares beyond the composite's network - the guard's
+condition nodes and the roots' shared tails - which the CSE-off body still re-emits; the shared
+slots themselves are the same mechanism under either setting. The defaults' own bodies do not
+move: `lowerAllAndShared` returns an empty set when `cse` is on, where the walk's use count
+already shares every node it names.
+
+**The matrix after the pairing** (this host, `dev/varka_matrix.sh`, both modules over
+`VarkaCoverageHarnessSuite`, `VarkaCoverageDifferentialSuite`, `VarkaFamilySwitchSuite` and
+`VarkaMaskFromWordSuite`; every run 0 failed, 0 unfused):
+
+| configuration | sql ok / cancelled | catalyst ok / cancelled |
+|---|---|---|
+| `cse=false` | 3263 / 11 | 7 / 2 |
+| `chainCapLongBits=128` | 3233 / 41 | 5 / 4 |
+| `maxChainDepth=32` | 3245 / 29 | 5 / 4 |
+| `methodByteBudget=0` | 3238 / 36 | 5 / 4 |
+| `isa=w128` (platform) | 3228 / 46 | 8 / 1 |
+
+At the merge with the declarations PR the file carried 32 `cse=false` lines. Two
+`--config cse=false` runs over `VarkaCoverageHarnessSuite`, `VarkaCoverageDifferentialSuite` and
+`VarkaFamilySwitchSuite` named 27 of them stale (`735-cse-sql.log`, `735-cse-sql3.log`), and they
+were deleted. The five that stay were shown necessary by the same measurement: deleting them
+failed four tests, among them `DECIMAL cut product over 256 bits: d38s10 * d38s10b`, whose
+kernel answers no fixture under `cse=false` (six declines). The final run reads defaults 3,284 ok
+and `cse=false` 3,269 ok, 15 canceled, no stale entry and no failure (`735-cse-sql4.log`).
+The 163 cap-driven lines stay.
+
+**What remains, and why it is not the pairing's.** The 163 lines that stay are the ones no byte
+budget moved: `methodByteBudget=0` 25, `chainCapLongBits=128` 32, `maxChainDepth=32` 18,
+`isa=w128` 44 and `isa=arm` 44. They declare declines the configuration makes by design, not the
+duplicated network:
+
+- Under `methodByteBudget=0` the kernel's one method is refused past `MAX_FUSED_NODES=64`
+  distinct ops; the cut product's lowered network is 151 nodes and its predicate 173, which is
+  the one network's own size - pairing gives a node a local, and removes none.
+- Under `chainCapLongBits=128`, `maxChainDepth=32` and at two long lanes the depth cap is 16 or
+  32 against chains of 25 to 41 levels. Those depths are the network's: form C's top word is 22
+  deep by itself (`VarkaPairMulSuite.columnSumHeight`) and the cut product's `ScaleDown` words
+  are past 16 at the 128-bit callers (`VarkaScaleDownSuite.height`). A shared local shortens no
+  root-to-leaf path, so the pairing cannot move them.
+- `isa=arm` has no x86 runner; its lines are `isa=w128`'s two long lanes (the same 44 tests),
+  whose run above is green with every line cancelled rather than stale.
+
+The remaining lines' reasons now say the words are paired and that the configuration's cap
+declines the shape by design, naming the row-735 measurement; none still claims the unpaired
+words. If the owner wants these configurations to fuse these shapes, the change is the caps or
+the networks' height and op count, not the word pairing.
+
+### 10.7 Part 363c1, the split sum (10 December 2026)
+
+Built on `varka-363c1-work` from master `43d51638e07` (363b2's merge). B0: `Pair
+pairTimesWord(` 1, `Pair rounded(` 1 and `static Pair guardedPair` 1 in
+`VarkaDecimalCompiler.java`; `LONG_LANE_MAX_CHAIN_DEPTH` 4 in `VarkaEmitBudget.java`; `^  @Test`
+in `VarkaDecimalPairSuite` **47**, not the sheet's 48, so the suite ends at **53**, and in
+`VarkaDecimalCutSuite` 4, so it ends at **5**. Nothing in the chain's order added or removed a
+pair-suite test between 363a3 and this part: 363b2's commit to the suite only adds `AUTO_CAP` and
+widens `storedOrDeclined`'s visibility.
+
+The compiler gains `Cut.ofSplit`, `Split`, `splitOf`, the two `pair` arms (after 363a3's
+`cutPair` arms and ahead of `widePair`'s), `splitSum`, `pairSum` and `negated`, as 11.4.6 writes
+them. Each `r` is the two words of its `ScaleDown`, not one: at `k = 1` with a 38-digit finer
+operand the quotient passes `2^64`, which the first test run caught as a wrapped answer. The two
+declines of 11.3 decision 5 are the texts parts 363c2 and 363c3 replace, each on one line. The
+sweep matches 11.4.6: `SPLIT` 200720 (193328 unchecked, 7392 checked), `DIGIT` 10912, `GUARDED`
+22176, and no form with precision loss off; the cut suite's 5 tests run in about 3 s and the pair
+suite's 53 in 64 to 185 s at the run's load. The review's finding: `valid()` did not decline a null
+test (or a `coalesce` or a pick) over a split sum whose check is live, so an overflowing sum
+answered non-null; the case is added beside the 256-bit cut product's and test (4) asserts it.
+The harness's ANSI form then failed each row's untaken CASE arm: `wideArithmeticBelow` did not
+list the split form among the pair forms it leaves to `pair`, so a choice over one declined with
+`widePair`'s sum reason; the list gains it and test (2) stores the sum under a negation, a
+choice and a coalesce.
+
+`VarkaProofFiles` renders the split claim as 33 checks (one per `k` from 1 to 32 and the plant
+"always `T1`" at `k = 1`), and `decimal_scale.smt2` grew from 4549 to 4582 checks. Under
+`dev/varka_prove.sh --solver both` the whole file holds: **Z3 27.20 s and cvc5 54.65 s** at the
+laptop's 10 December load (`results/VARKA-363c1-proof-laptop.txt`). The regeneration moved
+`coverage.json`, `docs/sql-varka.md` (the three rows and the census's 172 to 175 coverage rows,
+69 to 72 at precision 19 to 38), `emitted_bytes.json` and `width_audit.json`, and
+`results/VARKA-612-refused.txt` (75 of 632 value rows refused at two lanes).
+
+The three coverage rows are 39 levels at the 256-bit and the 128-bit long vector (maxChainDepth
+measured through `dev/varka_emit.sh`: compiles at 39, declines at 38), past the 128-bit long
+lane's cap of 16. With the byte budget off they decline over `MAX_FUSED_NODES=64`; with CSE off
+their `loopDense0` methods are 113546, 113718 and 101532 bytes, over the 65,535-byte cap. So the
+three rows and the family's differential sample are declared in `matrix/skips.tsv` for
+`isa=w128` and `isa=arm` (the null test's consumers included) and for `maxChainDepth=32`,
+`chainCapLongBits=128`, `methodByteBudget=0` and `cse=false`, with the measured numbers.
 
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
@@ -1035,7 +1150,11 @@ exhaustively, on 151397 typed draws, and through the lowered networks on 240000 
 `(k, precision)` pairs, none wrong; and as an SMT claim over integers (`gen_split_smt.py`,
 `|b| <= 10^38 - 1`, `|A| <= 2 * 10^38 - 2`) it is `unsat` under Z3 and cvc5 at each of the 32
 values of `k`, at once, with the plant "always `T1`" `sat`. Counts: 200720 type pairs are
-admitted, 193328 with the check dead and 7392 with it live.
+admitted, 193328 with the check dead and 7392 with it live. Heights, measured through
+`dev/varka_emit.sh` on the coverage rows: `d30s2 + d38s10`, `d38s10 - d30s2` and
+`try_add(d30s2, d38s10)` are 39 levels at both the 256-bit and the 128-bit long vector
+(maxChainDepth measured: compiles at 39, declines at 38), so at two long lanes each declines
+with the cap's reason and the row engine answers.
 
 #### 11.4.7 Class C at two scales with `k = j + 1`: the digit form (part 363c2)
 
