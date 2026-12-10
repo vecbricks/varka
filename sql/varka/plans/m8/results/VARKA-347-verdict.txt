@@ -1,0 +1,10 @@
+DEFAULT COMPRESS: L2 0.45, L3 0.46, 4-add min 0.52, census ok: stays
+DEFAULT SELECT_FROM: L2 0.91, L3 0.80, 4-add min 0.97, census falls back: stays
+DEFAULT REARRANGE with the shuffle-free check: L2 0.57, L3 0.50, 4-add min 0.62, census ok: stays
+DEFAULT COMPRESS with the shuffle-free check: L2 0.47, L3 0.43, 4-add min 0.44, census ok: stays
+DEFAULT SELECT_FROM with the shuffle-free check: L2 0.63, L3 0.62, 4-add min 0.62, census falls back: stays
+CACHE 256: BIGINT over the best form, past L3 1.67, L2 4.41: meets
+CACHE 128: BIGINT over the best form, past L3 74.12, L2 259.44: meets
+INT 256: L2/0:0.64 L2/1:0.69 L2/4:0.73 L2/16:0.87 L3/0:0.65 L3/1:0.69 L3/4:0.75 L3/16:0.87 past L3/0:0.87 past L3/1:1.05 past L3/4:1.06 past L3/16:0.91
+INT 128: L2/0:0.46 L2/1:0.46 L2/4:0.45 L2/16:0.45 L3/0:0.45 L3/1:0.45 L3/4:0.45 L3/16:0.45 past L3/0:0.46 past L3/1:0.46 past L3/4:0.45 past L3/16:0.45
+VERDICT: default=REARRANGE cache=due
