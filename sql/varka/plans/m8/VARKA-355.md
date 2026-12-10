@@ -157,6 +157,28 @@ rest as later work. Row 367 moved too: the post owes the opt-in mode's measured 
 names the mode, and it does not name it unless that row's probe has run. Row 368's cast half is
 merged, which is what the fourth line asks; its hash suite moved.
 
+*The four-arm run owed to the math story (VARKA-752).* `VarkaHyperbolicPortBenchmark` (in
+`sql/catalyst/src/test/java/org/apache/spark/sql/`) times, in one JVM over one dataset and one
+expression, four arms for `sinh`, `cosh` and `tanh`: stock Spark's own codegen (`UnsafeProjection`
+over the Catalyst `Sinh`, `Cosh` and `Tanh`), vfdlibm's public `VFdlibm.<fn>` entry called
+directly, Varka's per-lane `Math.<fn>` kernel, and Varka's fdlibm port as IR inline. `pow` prints
+"not built here" until its `mathPortPow` flag (VARKA-358, part 358f) is in the tree. The class
+prints each arm's
+form and each port the compiler would decline on the host, settles each kernel before timing it,
+and writes no ratio to a file; the numbers come from the native 512-bit host VARKA-752 rents,
+never the laptop. The host run is:
+
+    gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f jdk=25 \
+      -f class=VarkaHyperbolicPortBenchmark -f expected-cpu="<the host's model>" \
+      -f extra-java-options="-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
+
+and the laptop dry run, which forces the wide datapath and times nothing, is:
+
+    build/sbt "project catalyst" \
+      'set Test/javaOptions += "-XX:MaxVectorSize=64"' \
+      'set Test/javaOptions += "-Dvarka.bench.dryRun=true"' \
+      "Test/runMain org.apache.spark.sql.VarkaHyperbolicPortBenchmark"
+
 ## 7. Steps
 
 1. **Freeze the data** on the commit after the owed rows merge. Done when `python3
