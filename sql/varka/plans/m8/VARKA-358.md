@@ -2016,3 +2016,19 @@ otherwise than its sheet.
   premise ("from master after 358f3, 358f4 and 715c") did not hold; the probe runs it could make
   were made, and the sweeps, the rule's verdict and the default are owed to the parts that bring
   the flag and the arms.
+- **358f5, the sweeps** (10 December 2026, built on `varka-358f5`, from master `aa73c1fc9d4`
+  after 358f3 and 715c): 12.6's predictions are registered here, quoted from 12.6. The two
+  256-bit `VarkaStackSweepBenchmark` runs, dispatched on this branch's pull request for an AMD
+  EPYC 7763, score the timing predictions, 1, 2 and 4: (1) "the port's best time is below half
+  the call's" on `ordinary`; (2) "the port within 1.3x of the call" on `every pair special`;
+  (4) "the port faster than the call, by less than on `ordinary`" on `negative x, y = 3`.
+  Prediction 3's allocation is scored from the probe's allocation notes ("the call arm about 96
+  bytes a row, the port 0"), prediction 5 by 358f3's regeneration ("no committed shape's bytes
+  move in 358f1 to 358f4"), and prediction 6 by 358f2's emit ("its largest emitted method between
+  3500 and 6000 bytes, and its height 109 within a few levels"); the first 358f5 entry above
+  already scores 6 and 3, and 358f3's entry scores 5. The rule's second condition, the sparse
+  class `one pair in 64 special`, is read by the sweeps but was registered by no prediction; the
+  probe read 5.20x and 5.26x there, and the sweeps' ratio is recorded beside the others. The
+  verdict, its three median ratios, the probe's verdict beside it and the default follow the
+  runs. Otherwise than its sheet: the branch is `varka-358f5`, not the sheet's
+  `varka-358f5-default`, which the earlier part of this entry used and which master took.
