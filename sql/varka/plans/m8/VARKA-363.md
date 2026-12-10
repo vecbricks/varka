@@ -916,7 +916,9 @@ reason. `VarkaSparkFuzzSuite`'s warmed arm raised `VarkaMemoryViolation` under `
 same composition the label test met (a 592-byte mapping at a 128-byte registered warm-up
 buffer); the arm now draws the next candidate past a memory-check rejection, bounded at 20 and
 logged, and still fails a phase result that is not after the handover; row 757 owns the draw
-question.
+question. A fourth review's five nits are fixed: `var` in `digitSum`'s new locals, its two-lane
+comment naming `splitSum`'s text as authoritative, the `plantedCandidates` doc naming the
+warmed-arm draw, and both draws' bound of two known rejections (row 757's one).
 
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where

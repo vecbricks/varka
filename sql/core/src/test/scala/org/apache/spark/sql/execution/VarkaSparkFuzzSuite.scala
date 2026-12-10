@@ -771,9 +771,10 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
   /**
    * Every composition of the planted seed whose answer the planted rollback changes, in order,
    * with the output whose force shows the change, the kind of the change and the composition's
-   * own options ([[optionsOf]]), as they replay it. [[plantedFirst]] takes the first for the two
-   * tests below; the planted label test draws further candidates when a label rerun cannot
-   * observe one (VARKA-757). The compositions are the
+   * own options ([[optionsOf]]), as they replay it. [[plantedFirst]] gives the forced-output
+   * test the first; the warmed-arm and planted-label tests each draw from
+   * {@code plantedCandidates.take(attempts)} when a memory check or a label rerun cannot observe
+   * a candidate (VARKA-757). The compositions are the
    * coverage rows' alone (`drawRows`): a nested tree meets the planted rollback's branch without a
    * force (VARKA-298.md 9), and these tests are about the force. What is counted is the plant's
    * own change: per forced output, a planted kind whose class ([[kindClass]]) the same run
@@ -860,6 +861,10 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     }
     assert(accepted, s"seed $plantedSeed: no planted composition of $drawn ran the warm-up " +
       s"arm ($rejected rejected by the memory check)")
+    // VARKA-757's composition is the one the memory check is known to reject here; a rise over
+    // a couple is a new finding, not a reason to keep drawing.
+    assert(rejected <= 2, s"$rejected of $drawn composition(s) rejected by the warm-up's " +
+      "memory check; VARKA-757 records the known one")
     info(s"warmed arm: 1 accepted from $drawn composition(s), $rejected rejected by the " +
       "memory check")
   }
@@ -924,8 +929,9 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
       }
     }
     // The test's own one draw must be observable: at least one candidate labelled, and every
-    // drawn candidate accounted for as labelled or unobservable.
-    assert(accepted && labelled >= 1 && labelled + unobservable == drawn,
+    // drawn candidate accounted for as labelled or unobservable. VARKA-757's composition is the
+    // one the label rerun is known not to observe here; a rise over a couple is a new finding.
+    assert(accepted && labelled >= 1 && labelled + unobservable == drawn && unobservable <= 2,
       s"seed $plantedSeed: $labelled labelled, $unobservable unobservable of $drawn drawn; " +
         "no planted composition was observable under the label rerun")
     info(s"planted label: $labelled labelled, $unobservable of $drawn composition(s) " +
