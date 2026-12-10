@@ -1086,7 +1086,7 @@ which fuses.
 | release | `vfdlibm` | 0.3.2 with `tanh`, to Maven Central | none | 357b4, merged | the owner |
 | 357b5 | Varka, `varka-357b5-tanh`, master after 357b2 and 357b3 | the oracle to 0.3.2, `VarkaMathPort.tanh`, `mathPortTanh`, the probe's `tanh`. *Merged as #1914 (`dd2f368cef7`).* | about 270 | 357b2, 357b3, the release (its one direct wait on `vfdlibm`) | Sonnet-class |
 | 357b6 | Varka, `varka-357b6-runs`, master after 357b2, 357b3 and 715b | the EPYC runs for `sinh` and `cosh`, scored by 12.6 from the stack sweep's medians, and their defaults. *Built on `varka-357b6-runs` (9 December 2026), PR #2053.* | about 80 | 357b2, 357b3, 715b (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
-| 357b7 | Varka, `varka-357b7-tanh-default`, master after 357b5 and 357b6 | the same for `tanh`, on the Arm runner. *Not on master (checked 5 December 2026).* | about 50 | 357b5, 357b6 | the lead dispatches; Sonnet-class |
+| 357b7 | Varka, `varka-357b7-work`, master after 357b5 and 357b6 | the same for `tanh`, on the Arm runner. *Built on `varka-357b7-work` (10 December 2026), PR #2063.* | about 50 | 357b5, 357b6 | the lead dispatches; Sonnet-class |
 
 The counts are what `dev/varka_msg_check.py size` counts (hand-written source, text and data;
 no results or generated file), each the sum of its sheet's steps; 357b0 and 357b4 are `vfdlibm`
@@ -1667,6 +1667,22 @@ the same verdict. At 128 bits in run 48396146293 the port allocates 55967744 B a
 48.2 times the call's for `sinh` and 42.7 to 121.5 times for `cosh`; that width decides
 nothing.
 
+**Verdict of 357b7** (10 December 2026). Read from the committed probe files at 128 bits on the
+Arm runner (runs 48436909007 and 48436924228, the Neoverse N2), by `Best Time(ms)` over
+4,194,304 rows, the port arm against the per-lane call arm:
+
+- `tanh`, run 1: call/port 109/73 = 1.493 on `ordinary`, 108/73 = 1.479 on `one row in 64
+  special`, port/call 72/20 = 3.600 on `every row special`.
+- `tanh`, run 2: 110/73 = 1.507, 109/73 = 1.493 and 72/20 = 3.600.
+
+Both runs clear the first two conditions and fail the third: with every row special the port
+costs 3.6 times the call, over the rule's 1.3, so the rule keeps the call. `mathPortTanh` stays
+off; no default moves. `Math.tanh` is fdlibm on aarch64, so the probe's bit-check notes read 0
+differing rows on all three tables in both runs, and the port's bits are Spark's there.
+Prediction 3 is right in its conclusion and wrong in its ratio: the port is not within 1.3x of
+the call, but 1.48 to 1.51 times faster on `ordinary` and `one row in 64 special` and 3.6 times
+slower on `every row special`.
+
 ### 12.7 Tests and proofs
 
 | test | part | what it holds | the slip only it catches |
@@ -1831,10 +1847,15 @@ otherwise than its sheet.
   sweep's medians as from the probe's best times. Otherwise than its sheet: the branch name
   (`varka-357b6-runs`) and the two 256-bit runs dispatched together rather than one after the
   other. No default moved, so no generated file changes; `tanh`'s default is 357b7's.
-- 357b7 (10 December 2026, built on `varka-357b7-work`): 12.6's prediction 3 stays as
-  registered and is scored with the verdict; the part's runs are dispatched at the branch's head
-  on the Arm runner (Neoverse N2, 128 bits), twice, as 12.5.7 says. The rule's verdict for
-  `tanh` is recorded in 12.6 with its ratios once the runs return, and its default follows. An
-  Arm provenance's `cpu:` line is blank, so each run's host is checked by the probe's `Runner
-  CPU: Neoverse-N2` annotation and recorded as a `cpu check:` line. Otherwise than its sheet:
-  the branch name is `varka-357b7-work`, not the sheet's `varka-357b7-tanh-default`.
+- 357b7 (10 December 2026, built on `varka-357b7-work`, PR #2063): the two Arm runs committed
+  (`48436909007` and `48436924228`, both the Neoverse N2 at 128 bits, each on attempt 1), each
+  provenance carrying the `cpu check:` line its blank `cpu:` needs. The verdict
+  in 12.6: from the probe's best times both runs clear the ordinary and one-in-64 conditions
+  (call/port 1.493 and 1.479, then 1.507 and 1.493) and fail the every-row-special one
+  (port/call 3.600), so `mathPortTanh` stays off and no default moves. The tanh bit-check notes
+  read 0 differing rows on all three tables in both runs, so `Math.tanh` is fdlibm on aarch64
+  and the port's bits are Spark's there. Prediction 3's conclusion holds; its ratio does not
+  (the port is 1.48 to 1.51 times faster on ordinary and sparse, 3.6 times slower on every row
+  special). Otherwise than its sheet: the branch name is `varka-357b7-work`, not the sheet's
+  `varka-357b7-tanh-default`, and both runs were dispatched together rather than one after the
+  other.
