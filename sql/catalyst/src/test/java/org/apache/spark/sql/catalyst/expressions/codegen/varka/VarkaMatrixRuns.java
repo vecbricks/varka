@@ -143,9 +143,9 @@ public final class VarkaMatrixRuns {
    * table subject's {@code lanesOverride=4} ({@code VarkaEmitOption.TABLE}). Whether C2 counts
    * the main loop ({@code uncountedMainLoop}, VARKA-383) decides the loop nest and its traps. A
    * math port ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh},
-   * {@code mathPortExp}, {@code mathPortExpm1}, {@code mathPortLog}, {@code mathPortLog10} and
-   * {@code mathPortLog1p}) is a sequence of Vector API calls in place of a per-lane call: its int
-   * lanes add the half-width int species
+   * {@code mathPortExp}, {@code mathPortExpm1}, {@code mathPortLog}, {@code mathPortLog10},
+   * {@code mathPortLog1p} and {@code mathPortPow}) is a sequence of Vector API calls in place of
+   * a per-lane call: its int lanes add the half-width int species
    * to a 64-bit kernel, and its blends are masks, which box where C2 lowers none (VARKA-636).
    * The decimal int arm ({@code decimalIntLane}) drives a qualifying condition's kernel at the
    * int species in place of the long one, a second species in the JVM (VARKA-347 2.3).
@@ -153,7 +153,7 @@ public final class VarkaMatrixRuns {
   public static final Set<String> C2_OPTIONS = Set.of("lanesOverride", "narrowHalfSpecies",
       "useAVX", "maskFromWord", "uncountedMainLoop", "mathPortSinh", "mathPortCosh",
       "mathPortTanh", "mathPortExp", "mathPortExpm1", "mathPortLog", "mathPortLog10",
-      "mathPortLog1p", "decimalIntLane");
+      "mathPortLog1p", "mathPortPow", "decimalIntLane");
 
   /** Whether {@code config} sets an option of {@link #C2_OPTIONS}. */
   public static boolean changesC2(String config) {
@@ -275,15 +275,16 @@ public final class VarkaMatrixRuns {
    * {@code decimalStore=SELECT_FROM} runs; a {@code ConvertLane} is every floating cast's, so
    * {@code wideConversionForm}'s two other arms, {@code roundToOddByShifts} and
    * {@code narrowConversionForm}'s two other arms run, over {@code useAVX=2}, where the forms are
-   * read; and a {@code MathUnary} is every math row's, so each {@code mathPort*}
-   * {@code Flag} runs, the compiler building the function's port in its place. A {@code WideMul}
-   * is every widening product's and every
-   * rescale's word pair since row 361a, so {@code decimalWideMulLow=MULVL} and
+   * read; a {@code MathUnary} is every math row's, so each one-operand {@code mathPort*} flag
+   * runs, the compiler building the function's port in its place; a {@code MathBinary} is
+   * {@code pow}'s, so {@code mathPortPow} runs. A {@code WideMul} is every widening product's and
+   * every rescale's word pair since row 361a, so {@code decimalWideMulLow=MULVL} and
    * {@code decimalSignWord}'s two other arms run (VARKA-361.md 361b).
    */
   static final Set<Class<? extends VarkaVectorIR>> COMPILED_NODE_KINDS = Set.of(
       VarkaVectorIR.WidenDecimal.class, VarkaVectorIR.ConvertLane.class,
-      VarkaVectorIR.MathUnary.class, VarkaVectorIR.WideMul.class);
+      VarkaVectorIR.MathUnary.class, VarkaVectorIR.MathBinary.class,
+      VarkaVectorIR.WideMul.class);
 
   /**
    * The options of a {@code DecimalColumn} the matrix runs: the decimal load's forms, which every

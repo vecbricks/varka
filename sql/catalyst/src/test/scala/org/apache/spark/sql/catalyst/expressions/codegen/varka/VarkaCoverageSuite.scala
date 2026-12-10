@@ -1793,11 +1793,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "mathPortExp the call is e_exp.c's sequence",
         math = Some(MathCell(exactForms.head, portArm = true))),
       Row("pow(x, x2)", "exact: a per-lane StrictMath.pow call, as Spark's code makes, "
-        + "fdlibm's weak branch included",
-        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.POW)))),
+        + "fdlibm's weak branch included; under mathPortPow, e_pow.c's common path as IR nodes "
+        + "and its other lanes by a per-lane StrictMath.pow, the same bits on JDK 25",
+        math = Some(MathCell(exactForms.head, portArm = true,
+          operator = Some(VarkaMathBinding.Operator.POW)))),
       Row("IF(x2 IS NULL, 0.0D, pow(x, x2))", "a choice over the call, which reads the call's "
         + "validity, both operands' AND, inside the kernel",
-        math = Some(MathCell(exactForms.head))))),
+        math = Some(MathCell(exactForms.head, portArm = true))))),
     Family("Math functions as conditions", predicates = true, Seq(
       Row("sin(x) < 0.5D", "the call, then the floating compare in Spark's order",
         math = Some(MathCell(exactForms(2)))))),
@@ -2538,12 +2540,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.EXPM1) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG10) &&
-      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG1P)
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG1P) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.POW)
     // mathPortTanh stays off: tanh's port is Spark's bits on aarch64 alone, so on an x86 reading,
     // which the generated table is, the flag builds nothing and its row names no port arm.
     val ports = VarkaMatrixRuns.CREDIT.withMathPortSinh(true).withMathPortCosh(true)
       .withMathPortExp(true).withMathPortExpm1(true).withMathPortLog(true)
-      .withMathPortLog10(true).withMathPortLog1p(true)
+      .withMathPortLog10(true).withMathPortLog1p(true).withMathPortPow(true)
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
       VarkaVectorIR.childrenOf(ir).exists(holdsPort)
     val findings = families.filterNot(_.predicates).flatMap(_.rows).filter(_.math.isDefined)
