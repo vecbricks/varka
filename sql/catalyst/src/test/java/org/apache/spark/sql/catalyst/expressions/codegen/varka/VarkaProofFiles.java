@@ -6388,10 +6388,11 @@ final class VarkaProofFiles {
       BigInteger hj1 = five.multiply(BigInteger.TEN.pow(j));
       BigInteger tenJ = BigInteger.TEN.pow(j);
       BigInteger tenJ1 = BigInteger.TEN.pow(j + 1);
-      // The five divisions are declared as their quotients under the floor identity
-      // d q <= n < d (q + 1), which the file's table part proves ScaleDown's network
-      // computes: as `div` over the symbolic magnitudes this composition is past cvc5's
-      // per-check limit, and the identity is the same statement in linear arithmetic.
+      // The four HALF_UP divisions are declared as their quotients under the floor identity
+      // d q <= n < d (q + 1), which the file's table part proves ScaleDown's network computes,
+      // and the reference H of the exact sum as its own: as `div` over the symbolic magnitudes
+      // this composition is past cvc5's per-check limit, and the identities are the same
+      // statement in linear arithmetic.
       List<String> body = new ArrayList<>(List.of(
           "(declare-const a Int) (declare-const b Int)",
           "(declare-const A1p Int) (declare-const Qc Int) (declare-const Q1 Int)",

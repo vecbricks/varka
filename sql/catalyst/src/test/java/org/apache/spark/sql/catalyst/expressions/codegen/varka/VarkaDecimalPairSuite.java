@@ -854,6 +854,11 @@ public final class VarkaDecimalPairSuite {
     assertTrue(reason.contains("363"), reason);
   }
 
+  /** Runs {@code body} with precision loss allowed, the cut the digit form's types need. */
+  private static void withPrecisionLoss(Runnable body) {
+    withConf(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS().key(), "true", body);
+  }
+
   /** Runs {@code body} with {@code spark.sql.ansi.enabled} set to {@code ansi}. */
   static void inMode(boolean ansi, Runnable body) {
     withConf(SQLConf.ANSI_ENABLED().key(), Boolean.toString(ansi), body);
@@ -2205,13 +2210,13 @@ public final class VarkaDecimalPairSuite {
    * The digit form over the cut at {@code k = 2, j = 1}: {@code DECIMAL(38, 9) + DECIMAL(38, 10)}
    * typed {@code DECIMAL(38, 8)}, the sheet's exact vectors, sums and differences alike
    * (`VARKA-363.md` 11.4.7). {@code 1 + (-60)} is the exact {@code -50} at scale 10, which
-   * rounds to {@code -1} at scale 8: the tie away from zero that the select's {@code c_ge} arm
-   * takes.
+   * rounds to {@code -1} at scale 8: the negative tie the select's {@code c_gt} arm takes.
    */
   @Test
   @DisplayName("DECIMAL(38, 9) + DECIMAL(38, 10) cut to DECIMAL(38, 8) answers the digit form's "
       + "vectors, the differences with the right operand negated")
   void digitSumVectors() {
+    withPrecisionLoss(() -> {
     var coarse = new DecimalType(38, 9);
     var fine = new DecimalType(38, 10);
     BigInteger nines = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
@@ -2259,6 +2264,7 @@ public final class VarkaDecimalPairSuite {
       checkStored("try_subtract(a, b)", coarse, fine, diffs, DEEP);
       checkStored("try_subtract(b, a)", coarse, fine, reverses, DEEP);
     });
+    });
   }
 
   /**
@@ -2273,6 +2279,7 @@ public final class VarkaDecimalPairSuite {
   @DisplayName("250 seeded draws of 20 digit-form type pairs the emitter serves, their ties "
       + "among them, answer as Spark's Decimal in the three modes with one shape hash")
   void digitSumDraws() {
+    withPrecisionLoss(() -> {
     List<SplitType> digit = digitTypes();
     assertEquals(10912, digit.size(), "the digit form's type pairs");
     SplitType first = new SplitType(new DecimalType(38, 9), new DecimalType(38, 10), 1, 2);
@@ -2313,6 +2320,7 @@ public final class VarkaDecimalPairSuite {
     inMode(false, () -> hashes.add(shapeHash("a + b", first.coarse(), first.fine())));
     hashes.add(shapeHash("try_add(a, b)", first.coarse(), first.fine()));
     assertEquals(1, hashes.size(), hashes::toString);
+    });
   }
 
   /**
@@ -2324,6 +2332,7 @@ public final class VarkaDecimalPairSuite {
   @DisplayName("the digit form declines at two long lanes by the arm's own reason and fuses with "
       + "the admission off")
   void digitSumTwoLaneRefusal() {
+    withPrecisionLoss(() -> {
     var coarse = new DecimalType(38, 9);
     var fine = new DecimalType(38, 10);
     List<Attribute> columns =
@@ -2338,6 +2347,7 @@ public final class VarkaDecimalPairSuite {
     assertTrue(VarkaExpressionCompiler.declines(entries, seq(columns), DEEP,
         new VarkaAdmission(Set.of(), false)).isEmpty());
     assertTrue(VarkaExpressionCompiler.compile(entries, seq(columns), DEEP).isPresent());
+    });
   }
 
   /**
@@ -2348,6 +2358,7 @@ public final class VarkaDecimalPairSuite {
   @Test
   @DisplayName("at maxChainDepth(16) the digit sum is declined by the long lane's cap")
   void digitSumDeeperThanTheCapDeclines() {
+    withPrecisionLoss(() -> {
     var coarse = new DecimalType(38, 9);
     var fine = new DecimalType(38, 10);
     VarkaEmitOptions capped = DEEP.toBuilder()
@@ -2368,6 +2379,7 @@ public final class VarkaDecimalPairSuite {
       assertTrue(refused.getMessage().contains("chain deeper than MAX_CHAIN_DEPTH=16"),
           refused::getMessage);
     }
+    });
   }
 
   /** Whether every shape of a digit-form type pair fuses as an output under {@code DEEP}. */

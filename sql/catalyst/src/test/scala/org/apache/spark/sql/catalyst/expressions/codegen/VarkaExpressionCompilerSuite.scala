@@ -1062,6 +1062,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
 
   test("a decimal output above precision 18 is the lane pair's, and a form it lacks declines " +
       "naming its row at plan time") {
+    val conf = SQLConf.get.clone()
+    conf.setConfString(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS.key, "true")
+    SQLConf.withExistingConf(conf) {
     // A wide output is the value's two words (VarkaDecimalCompiler.output, VARKA-359), a sum
     // within 38 digits among them (VARKA-360), and one Spark caps at 38 digits with its scale
     // kept behind its check (360c1); one whose scale the cap cuts is row 363's, so the
@@ -1086,6 +1089,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val zeroScale = AttributeReference("zeroScale", DecimalType(38, 0))()
     val reason = declineReason(Add(cut, zeroScale), childOutput ++ Seq(cut, zeroScale))
     assert(reason.contains("row 363"), reason)
+    }
   }
 
   test("a decimal output fuses beside a long-lane output, and beside an int one apart") {

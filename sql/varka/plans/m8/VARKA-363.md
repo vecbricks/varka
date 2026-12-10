@@ -857,8 +857,9 @@ is dead for the form's 10912 type pairs.
 
 `VarkaProofFiles` renders the digit claim as 32 checks (one per `j` from 1 to 31 and the plant
 "always `Tg`" at `j = 1`), and `decimal_scale.smt2` grew from 4582 to 4614 checks. Each of the
-five divisions is stated as its quotient under the floor identity `d q <= n < d (q + 1)`,
-which the file's table part proves the node's network computes: written as `div` over the
+four `HALF_UP` divisions is stated as its quotient under the floor identity
+`d q <= n < d (q + 1)`, which the file's table part proves the node's network computes, and the
+reference `H` of the exact sum as its own: written as `div` over the
 symbolic magnitudes, the composition was `unknown` to cvc5 at `j = 13` and `j = 26` even with a
 120 s per-check limit, while the quotient form is the same statement in linear arithmetic. Under
 `dev/varka_prove.sh --solver both` the whole file holds: **Z3 15.62 s and cvc5 29.12 s** at the

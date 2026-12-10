@@ -769,10 +769,11 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
   }
 
   /**
-   * The first composition of the planted seed whose answer the planted rollback changes, the
-   * output whose force shows the change, and the kind of the change; shared by the two tests
-   * below, each composition under its own options ([[optionsOf]]), as they replay it, and those
-   * options with it. The compositions are the
+   * Every composition of the planted seed whose answer the planted rollback changes, in order,
+   * with the output whose force shows the change, the kind of the change and the composition's
+   * own options ([[optionsOf]]), as they replay it. [[plantedFirst]] takes the first for the two
+   * tests below; the planted label test draws further candidates when a label rerun cannot
+   * observe one (VARKA-756). The compositions are the
    * coverage rows' alone (`drawRows`): a nested tree meets the planted rollback's branch without a
    * force (VARKA-298.md 9), and these tests are about the force. What is counted is the plant's
    * own change: per forced output, a planted kind whose class ([[kindClass]]) the same run
@@ -882,15 +883,24 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
         failureText(c, it, partitions = false, found.get, options, seedOf = plantedSeed,
           tag = "planted")
       }
-      if (text.startsWith("[varka] ")) {
-        labelled += 1
-        assert(text.contains("\n-- label: varka\n"), text)
-        true
-      } else if (text.startsWith("[unrepeated] ")) {
-        unobservable += 1
-        false
-      } else {
-        fail(s"a planted fault whose disagreement is observable is not labelled Varka's:\n$text")
+      val varkaLabel =
+        if (text.startsWith("[varka] ")) {
+          Some("varka")
+        } else if (text.startsWith("[varka, spark paths differ too] ")) {
+          Some("varka, spark paths differ too")
+        } else {
+          None
+        }
+      varkaLabel match {
+        case Some(label) =>
+          labelled += 1
+          assert(text.contains(s"\n-- label: $label\n"), text)
+          true
+        case None if text.startsWith("[unrepeated] ") =>
+          unobservable += 1
+          false
+        case None =>
+          fail(s"a planted fault whose disagreement is observable is not labelled Varka's:\n$text")
       }
     }
     assert(accepted.isDefined,
