@@ -70,10 +70,18 @@ import org.junit.jupiter.api.Test;
  * 128 where forced or native on Arm; the host's datapath may be narrower than its species.
  *
  * <p>The suite defines no vector species in its own JVM, so it needs no child JVM of its own:
- * every species lives in a fork. Regenerate this host's file with
+ * every species lives in a fork.
+ *
+ * <p>The census forks a child JVM per cell and width, 414 of them, four at a time on the laptop
+ * but one at a time on a four-core CI runner, where they take about 580 s: more than the 540 s a
+ * ten-minute cap leaves one test's children, so the fork at that minute was destroyed and the
+ * census failed on the cell it was reading (VARKA-756's Build). The suite asks for the twenty
+ * minutes the decimal product and exact-math suites do, which leaves its forks 1,140 s.
+ *
+ * <p>Regenerate this host's file with
  * {@code VARKA_CENSUS_REGEN=true build/sbt 'catalyst/testOnly *VarkaOperatorCensusSuite'}.
  */
-@VarkaSuite
+@VarkaSuite(watchdogMinutes = 20)
 public final class VarkaOperatorCensusSuite {
 
   /** The widths asked for, in bytes as the JVM names them; a host caps what it cannot run. */
@@ -84,9 +92,9 @@ public final class VarkaOperatorCensusSuite {
 
   /**
    * When the running test's children must have ended: one budget of
-   * {@code VarkaChildProcess.budgetSeconds(cap, 1)}, 540 s at the watchdog's ten minutes, that
+   * {@code VarkaChildProcess.budgetSeconds(cap, 1)}, 1,140 s at the suite's twenty minutes, that
    * every child the test starts takes what is left of, so they end before the test's cap however
-   * many there are. The census forks one JVM per cell and width, up to 405, four at a time on the
+   * many there are. The census forks one JVM per cell and width, up to 414, four at a time on the
    * laptop and one at a time on a four-core runner, so no fixed share of the cap would fit them.
    * With the watchdog off (a cap of 0) the children have no budget either.
    */
@@ -412,7 +420,8 @@ public final class VarkaOperatorCensusSuite {
           try {
             readings.put(f.getKey(), f.getValue().get());
           } catch (ExecutionException e) {
-            throw new IllegalStateException(f.getKey() + " at " + bytes * 8 + " bits", e);
+            throw new IllegalStateException(
+                f.getKey() + " at " + bytes * 8 + " bits: " + e.getCause(), e);
           }
         }
         result.byWidth.put(bytes * 8, readings);
