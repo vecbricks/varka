@@ -920,6 +920,15 @@ question. A fourth review's five nits are fixed: `var` in `digitSum`'s new local
 comment naming `splitSum`'s text as authoritative, the `plantedCandidates` doc naming the
 warmed-arm draw, and both draws' bound of two known rejections (row 757's one).
 
+The option matrix's first run on the built head then measured two red bins. `cse=false`'s
+`d30s2 + d38s10` differential skip was stale: the test passes under that configuration, and
+its line is deleted. `maskFromWord=true` grows the difference's masked loop to 8060 bytes, over
+the C1 budget of 8000, so the difference declines at the defaults there while the sum fuses:
+`digitCheck` now asserts that measured decline and checks the same form's values under a budget
+up to the class-file cap, and the cap test measures the depth at that cap, where the chain is
+the same in every configuration. Both bins pass locally (the differential test 1/1, the pair
+suite 57/57 at the defaults and under `maskFromWord=true`).
+
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;

@@ -2251,18 +2251,19 @@ public final class VarkaDecimalPairSuite {
       diffs.add(new Row(r.a(), r.b() == null ? null : r.b().negate()));
       reverses.add(new Row(r.a() == null ? null : r.a().negate(), r.b()));
     }
+    var first = new SplitType(coarse, fine, 1, 2);
     for (boolean ansi : new boolean[] {true, false}) {
       inMode(ansi, () -> {
-        checkStored("a + b", coarse, fine, sums, DEEP);
-        checkStored("a - b", coarse, fine, diffs, DEEP);
+        digitCheck(first, "a + b", sums);
+        digitCheck(first, "a - b", diffs);
         // With the finer operand first, b - a negates the coarser one.
-        checkStored("b - a", coarse, fine, reverses, DEEP);
+        digitCheck(first, "b - a", reverses);
       });
     }
     inMode(false, () -> {
-      checkStored("try_add(a, b)", coarse, fine, sums, DEEP);
-      checkStored("try_subtract(a, b)", coarse, fine, diffs, DEEP);
-      checkStored("try_subtract(b, a)", coarse, fine, reverses, DEEP);
+      digitCheck(first, "try_add(a, b)", sums);
+      digitCheck(first, "try_subtract(a, b)", diffs);
+      digitCheck(first, "try_subtract(b, a)", reverses);
     });
     // Part 363c1's compiler suite asserted that DECIMAL(38, 10) + DECIMAL(38, 7) -- the coarser
     // operand DECIMAL(38, 7), j = 3 -- declined naming row 363; the digit form admits it now,
@@ -2292,7 +2293,9 @@ public final class VarkaDecimalPairSuite {
    * in the three modes, and one shape hash for the three modes: the digit form's check is dead
    * (`VARKA-363.md` 11.4.7, test (3)). The 19 drawn pairs are the first the seeded draw meets
    * whose kernels the emitter serves within its C1 method budget of 8000 bytes: a pair whose
-   * masked loop is over it declines in production, so its kernel has no answer to hold.
+   * masked loop is over it declines in production, so its kernel has no answer to hold. The
+   * sheet's pair's forms are held at the class-file cap where this configuration's budget
+   * declines one ({@link #digitCheck}).
    */
   @Test
   @DisplayName("250 seeded draws of 20 digit-form type pairs the emitter serves, their ties "
@@ -2383,7 +2386,11 @@ public final class VarkaDecimalPairSuite {
     withPrecisionLoss(() -> {
     var coarse = new DecimalType(38, 9);
     var fine = new DecimalType(38, 10);
-    VarkaEmitOptions capped = DEEP.toBuilder()
+    // The chain's depth is the IR's, the same under every configuration; the byte budget is not:
+    // under maskFromWord=true the difference's masked loop is 8060 bytes, over DEEP's 8000, so
+    // the cap is measured at a budget up to the class-file cap, where the depth alone decides.
+    VarkaEmitOptions admits = DEEP.toBuilder().methodByteBudget(65535).build();
+    VarkaEmitOptions capped = admits.toBuilder()
         .maxChainDepth(VarkaEmitBudget.MAX_CHAIN_DEPTH).build();
     for (String sql : List.of("a + b > 0", "a - b < 0")) {
       assertNotEquals("fused", decline(sql, coarse, fine, capped),
@@ -2391,9 +2398,10 @@ public final class VarkaDecimalPairSuite {
       List<Attribute> columns =
           List.of(VarkaSqlResolve.column("a", coarse), VarkaSqlResolve.column("b", fine));
       CompiledVarkaPredicate compiled = VarkaExpressionCompiler.compilePredicate(
-          VarkaSqlResolve.parse(sql, seq(columns)), seq(columns), DEEP,
+          VarkaSqlResolve.parse(sql, seq(columns)), seq(columns), admits,
           VarkaAdmission.NO_HOST_REFUSAL)
-          .orElseThrow(() -> new AssertionError(sql + " does not fuse under DEEP"));
+          .orElseThrow(() -> new AssertionError(
+              sql + " does not fuse under the class-file cap"));
       IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
           () -> VarkaLoopEmitter.emit("org.apache.spark.sql.varka.execution.VarkaDigit",
               compiled.fused().outputs(), compiled.fused().inputOrdinals().size(),
@@ -2420,12 +2428,46 @@ public final class VarkaDecimalPairSuite {
     return true;
   }
 
-  /** {@link #checkStored} over a digit-form pair's draws, the pair named if it does not fuse. */
+  /** The configuration's options with the byte budget raised to the class-file cap. */
+  private static VarkaEmitOptions classFileCap() {
+    return DEEP.toBuilder().methodByteBudget(65535).build();
+  }
+
+  /** Whether the digit-form output {@code sql} over {@code t} fuses under {@code options}. */
+  private static boolean digitFuses(SplitType t, String sql, VarkaEmitOptions options) {
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", t.coarse()), VarkaSqlResolve.column("b", t.fine()));
+    NamedExpression entry =
+        VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, seq(columns)), "c");
+    return VarkaExpressionCompiler.compile(
+        CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns), options)
+        .isPresent();
+  }
+
+  /**
+   * {@link #checkStored} over a digit-form pair's form, the pair named if it does not fuse. A
+   * form the configuration's C1 budget declines - under maskFromWord=true the difference's
+   * masked loop is 8060 bytes, over the budget of 8000 - is first asserted to be that decline,
+   * then checked under a budget up to the class-file cap, so every form's values are held at
+   * every configuration (VARKA-363.md 11.4.7).
+   */
   private static void digitCheck(SplitType t, String sql, List<Row> rows) {
     try {
-      checkStored(sql, t.coarse(), t.fine(), rows, DEEP);
+      boolean fused = digitFuses(t, sql, DEEP);
+      if (!fused) {
+        List<Attribute> columns = List.of(VarkaSqlResolve.column("a", t.coarse()),
+            VarkaSqlResolve.column("b", t.fine()));
+        var entry = VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, seq(columns)), "c");
+        var declines = VarkaExpressionCompiler.declines(
+            CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns), DEEP);
+        assertEquals(1, declines.size(), declines.toString());
+        String reason = declines.get(declines.firstKey()).reason();
+        assertTrue(reason.contains("method budget"),
+            () -> t + ", " + sql + " declines under this configuration: " + reason);
+      }
+      checkStored(sql, t.coarse(), t.fine(), rows, fused ? DEEP : classFileCap());
     } catch (AssertionError e) {
-      fail(t + ": " + e.getMessage(), e);
+      fail(t + ": " + sql + ": " + e.getMessage(), e);
     }
   }
 
