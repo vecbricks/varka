@@ -351,8 +351,11 @@ JFR record and the lanes are the upstream report's reproducer, and `-XX:UseAVX=2
 
 *10 December 2026: the 9V74 verification is green; the row is Done.* Run 48366133678
 (MaxGekk/spark, `useAVX=3` at `MaxVectorSize=64` with no `-XX:UseAVX=2` fallback, branch
-`varka-716skip-work` at `496ac5b9bc9`, merged as #2051) drew 22 bins on an AMD EPYC 9V74, and
-bin b024 on that host ran `VarkaMathExactSuite` 16 tests, 0 failed and 0 canceled,
-`portSampledDifferential` among them: the bin's `exit` is 0 and its `run.log` logs the test
-rather than a cancel. The skip stayed until a host existed to verify on: the earlier 9 December
-attempt could not reach a 9V74 and refused to publish an unverified removal.
+`varka-716skip-work` at `496ac5b9bc9`, merged as #2051) drew 58 bins, 22 of them on an AMD
+EPYC 9V74, and bin b024 on that host ran `VarkaMathExactSuite` 16 tests, 0 failed and 0
+canceled, `portSampledDifferential` among them: the bin's `exit` is 0 and its `run.log` logs
+the test rather than a cancel. That differential builds `asin`, `sinh`, `cosh`, `tanh` and
+`pow` through the compiler, `sinh` among them, the function b206 failed on under this
+configuration. The skip stayed until a host existed to verify on: the earlier 9 December
+attempt was not allowed to push the branch and so could not dispatch to a host, and refused to
+publish an unverified removal.
