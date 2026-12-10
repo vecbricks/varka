@@ -295,7 +295,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `LongType` (`bigint`) | LONG | 89 | 64 | 3 | plumbing 5, semantics 17 | 0 | 113 |
 | `FloatType` (`float`) | FLOAT | 68 | 38 | 3 | plumbing 5, semantics 22 | 0 | 67 |
 | `DoubleType` (`double`) | DOUBLE | 104 | 73 | 3 | plumbing 4, semantics 23, ulp 1 | 0 | 116 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 175: 103 to precision 18, 72 at precision 19 to 38 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 172: 103 to precision 18, 69 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 52 | 0 | plumbing 1, semantics 1 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 49 | 36 | 3 | plumbing 1, semantics 9 | 0 | 49 |
@@ -1475,8 +1475,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `log(2.0D, x)` | `math` |  | a constant base: StrictMath.log(2.0) folded as the divisor | exact: per-lane StrictMath call | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
 | `log(x2, x)` | `math` |  | StrictMath.log(x) / StrictMath.log(x2), null where either is at or below 0.0 | exact: per-lane StrictMath call | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
 | `exp(x) * 2.0D + 1.0D` | `floatingArithmetic`, `math` |  | the arithmetic around the call in the kernel | exact: per-lane StrictMath call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `pow(x, x2)` | `math` |  | exact: a per-lane StrictMath.pow call, as Spark's code makes, fdlibm's weak branch included; under mathPortPow, e_pow.c's common path as IR nodes and its other lanes by a per-lane StrictMath.pow, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `IF(x2 IS NULL, 0.0D, pow(x, x2))` | `predicate`, `condition`, `math` |  | a choice over the call, which reads the call's validity, both operands' AND, inside the kernel | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, mask logic, blend, other, load or store, compare to mask, mask test |
+| `pow(x, x2)` | `math` |  | exact: a per-lane StrictMath.pow call, as Spark's code makes, fdlibm's weak branch included | exact: per-lane StrictMath call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `IF(x2 IS NULL, 0.0D, pow(x, x2))` | `predicate`, `condition`, `math` |  | a choice over the call, which reads the call's validity, both operands' AND, inside the kernel | exact: per-lane StrictMath call | per-lane: mask broadcast, mask logic, blend, other, load or store, compare to mask, mask test |
 
 #### Math functions as conditions
 
@@ -1779,14 +1779,6 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `d20s10 * d20s10b` | none |  | DECIMAL(38, 17): the same 256-bit product cut by 3 digits with the check dead by the operands' bounds; 49 levels (maxChainDepth measured: compiles at 49, declines at 48), so at two long lanes it declines and the row engine answers | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 | `d38s38 * d38s38b` | none |  | DECIMAL(38, 37): the deepest cut, 39 digits, its check dead; 57 levels (maxChainDepth measured: compiles at 57, declines at 56), so at two long lanes it declines and the row engine answers | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 
-#### DECIMAL split sum
-
-| Expression | Switches | Domain | Notes | 128-bit lanes |
-|---|---|---|---|---|
-| `d30s2 + d38s10` | none |  | DECIMAL(38, 9): the split form's two words, the operand of the smaller scale rescaled up by 7 digits and the finer one's magnitude rounded twice by one; 39 levels (maxChainDepth measured: compiles at 39, declines at 38, at the 128-bit long vector too), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
-| `d38s10 - d30s2` | none |  | the difference's two words, the operand of the smaller scale negated | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
-| `try_add(d30s2, d38s10)` | none |  | TRY's store is the same | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
-
 #### DECIMAL arithmetic
 
 | Predicate | Switches | Domain | Notes | 128-bit lanes |
@@ -1889,13 +1881,14 @@ whose entry names something that does not exist. The counts, per column type of 
 operands (a row counts once for each type it reads):
 
 <!-- BEGIN generated verification counts -->
+
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `bigint` | 125 | 0 | 0 | 11 | 0 | 2 | 112 |
 | `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 186 | 1 | 50 | 72 | 1 | 0 | 62 |
+| `dec` | 183 | 1 | 50 | 72 | 1 | 0 | 59 |
 | `double` | 131 | 0 | 0 | 1 | 10 | 0 | 120 |
 | `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
 | `float` | 68 | 0 | 0 | 0 | 0 | 0 | 68 |
@@ -1904,6 +1897,7 @@ operands (a row counts once for each type it reads):
 | `short` | 61 | 0 | 0 | 1 | 0 | 8 | 52 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
 | `ym` | 46 | 7 | 0 | 2 | 0 | 2 | 35 |
+
 <!-- END generated verification counts -->
 
 ## Glossary
@@ -2783,6 +2777,7 @@ The family switches (VARKA-318), generated from `VarkaFamily` by `VarkaCoverageS
 coverage table, and regenerated by the same command:
 
 <!-- BEGIN generated family switches -->
+
 | Config | Default | Covers |
 | :--- | :--- | :--- |
 | `spark.sql.codegen.varka.family.calendar.enabled` | `true` | The calendar family: day arithmetic (date_add, date_sub, datediff, unix_date, date_from_unix_date), the calendar fields (year to weekofyear), make_date, last_day, next_day, trunc, add_months and a date plus a year-month interval, and the same fields and month shifts of a TIMESTAMP_NTZ through its date, its sum with a year-month interval and timestampadd of months, quarters or years. |
@@ -2798,6 +2793,7 @@ coverage table, and regenerated by the same command:
 | `spark.sql.codegen.varka.family.rounding.enabled` | `true` | The rounding family: rint over a double; floor, ceil and ceiling over bigint and int operands; and round, bround and truncate over tinyint, smallint and int at a constant scale, and over bigint at a scale of zero or more. |
 | `spark.sql.codegen.varka.family.math.enabled` | `true` | The math family: the math functions over double operands (sin, cos, tan, asin, acos, atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln, log, log10, log1p, log2, pow, hypot and cbrt), each bit for bit Spark's unless spark.sql.codegen.varka.math.ulpContract.enabled is true; all fuse but hypot, which declines naming the row of the plan that fuses it. |
 | `spark.sql.codegen.varka.family.hash.enabled` | `true` | The hash family: hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float, double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or less, Spark's seed folded through the children and a null child skipped; a float or double child is canonicalised by the floating arithmetic family and a boolean child cast to int by the integral cast family, whose switches it asks too. |
+
 <!-- END generated family switches -->
 
 The rule is registered on every `SparkSession` but does nothing while the
