@@ -30,12 +30,11 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-
-import javax.management.ObjectName;
 
 import jdk.incubator.vector.ByteVector;
 import jdk.incubator.vector.IntVector;
@@ -43,8 +42,12 @@ import jdk.incubator.vector.ShortVector;
 import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorShape;
 import jdk.incubator.vector.VectorSpecies;
+import jdk.jfr.FlightRecorder;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.Settle;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestSupport.TierState;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTierWitness;
 
 /**
  * What a {@code TINYINT} or {@code SMALLINT} column costs to compare in a Vector API loop under
@@ -73,15 +76,20 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitterTestS
  * part-width byte species before the widening under NATIVE and after it under WIDENED, which is
  * where the two differ.
  *
- * <p>Every arm is driven to compiled code at its own turn, just before it is timed: at least
- * eight drives, then two consecutive drives within 30 percent, C2 idle after each, and a loop
- * method that {@code Compiler.codelist} shows at level 4 (VARKA-407's rule). An arm that does not
- * settle in 30 seconds says so on the console and is timed as it is. Row counts are multiples of
- * 64, so no loop has a tail: this measures the loops, not the epilogue.
+ * <p>Every arm is driven to compiled code at its own turn, just before it is timed, through
+ * {@link VarkaEmitterTestSupport.Settle}: at least eight drives, then two consecutive drives within
+ * 30 percent, C2 idle after each, and the loop confirmed at C2 by the tier witness, which tells a
+ * loop's own C2 compile from an on-stack-replacement version and sees a loop C2 inlined into its
+ * caller. An arm that does not settle in 30 seconds says so on the console, with the reason, and
+ * is timed as it is. Row counts are multiples of 64, so no loop has a tail: this measures the
+ * loops, not the epilogue.
  *
  * <p>Run it with {@code -XX:CompileCommand=dontinline,<this class>::loop*} so that each loop is
  * a compile unit of its own, at {@code -XX:MaxVectorSize=64}, {@code 32} and {@code 16} for the
- * three widths. {@code -Dvarka.narrow.arms=widened,native,int,scalar} (a subset)
+ * three widths. The run refuses to start without that command, and it accepts only that
+ * spelling: {@code -XX:CompileCommand=dontinline,} and this class's loops, the class dotted or
+ * slashed and the method after {@code ::} or a dot; a {@code dontinline} of another pattern is
+ * refused. {@code -Dvarka.narrow.arms=widened,native,int,scalar} (a subset)
  * keeps the second byte species of one arm out of the JVM of the other, and
  * {@code -Dvarka.narrow.pastL3=true} adds the 33554432-row rung, the only one past the
  * last-level cache for bytes (about 600 MB of columns, so a default run leaves it out).
@@ -129,7 +137,8 @@ public class VarkaNarrowLaneBenchmark extends VarkaBenchmarkBase {
   private static final int MIN_WARM_DRIVES = 8;
   private static final double STEADY_FRACTION = 0.3;
   private static final long WARM_WAIT_MILLIS = 30_000;
-  private static final long IDLE_WAIT_MILLIS = 10_000;
+  private static final Settle.Bounds SETTLE_BOUNDS =
+      new Settle.Bounds(MIN_WARM_DRIVES, STEADY_FRACTION, WARM_WAIT_MILLIS);
 
   private static final String ARMS_PROPERTY = "varka.narrow.arms";
 
@@ -645,54 +654,42 @@ public class VarkaNarrowLaneBenchmark extends VarkaBenchmarkBase {
   // ---------------------------------------------------------------------------------------
 
   /**
-   * The highest tier of {@code method}'s code in use according to {@code Compiler.codelist}, 0 if
-   * it has none, -1 if the list cannot be read ({@link #requireHarness} refuses a run where it
-   * cannot, so a -1 here is a failure partway, and is never counted as settled). An
-   * on-stack-replacement version is not marked as one in the list, and a loop method is shared
-   * by every rung, so from the second rung on this is true on arrival: the steady drive times
-   * are what show a rung's loop is settled.
-   */
-  private static int levelInUse(String method) {
-    try {
-      Object list = codeList();
-      String prefix = VarkaNarrowLaneBenchmark.class.getName() + "." + method + "(";
-      int level = 0;
-      for (String line : String.valueOf(list).split("\\R")) {
-        // "<id> <tier> <state> <class>.<method><descriptor> [<addresses>]"; state 0 is in use.
-        String[] fields = line.strip().split(" ", 5);
-        if (fields.length >= 4 && fields[3].startsWith(prefix) && "0".equals(fields[2])) {
-          level = Math.max(level, Integer.parseInt(fields[1]));
-        }
-      }
-      return level;
-    } catch (Exception | LinkageError e) {
-      return -1;
-    }
-  }
-
-  private static Object codeList() throws Exception {
-    return ManagementFactory.getPlatformMBeanServer().invoke(
-        new ObjectName("com.sun.management:type=DiagnosticCommand"), "compilerCodelist",
-        new Object[] {null}, new String[] {String[].class.getName()});
-  }
-
-  /**
    * Refuses a run that cannot tell whether a loop is compiled: one where {@code
-   * Compiler.codelist} is unreadable, or where no {@code dontinline} compile command is set, so
-   * that a loop method is inlined into its caller and has no code of its own to find in the list.
+   * Compiler.codelist} is unreadable, JFR is off so the tier witness cannot record, or no
+   * {@code dontinline} compile command for this class's loops is set, so that a loop method is
+   * inlined into its caller and has no code of its own to find in the list.
    */
   private static void requireHarness() {
     try {
-      codeList();
-    } catch (Exception | LinkageError e) {
+      VarkaTierWitness.readCodeList();
+    } catch (IllegalStateException | LinkageError e) {
       throw new IllegalStateException("Compiler.codelist cannot be read (" + e + "), so no loop"
           + " can be shown compiled; run on a HotSpot JVM with the DiagnosticCommand MBean", e);
     }
+    requireJfr();
     boolean dontInline = ManagementFactory.getRuntimeMXBean().getInputArguments().stream()
-        .anyMatch(a -> a.startsWith("-XX:CompileCommand") && a.contains("dontinline"));
+        .anyMatch(VarkaNarrowLaneBenchmark::keepsTheLoopsOutOfLine);
     require(dontInline, "no -XX:CompileCommand=dontinline,"
         + VarkaNarrowLaneBenchmark.class.getName().replace('.', '/') + "::loop* is set, so a"
         + " loop may be inlined into the drive and show no code of its own in the code list");
+  }
+
+  /** Refuses a JVM where JFR is off, before the tier witness would throw its own error. */
+  private static void requireJfr() {
+    require(FlightRecorder.isAvailable(), "FlightRecorder is unavailable (a JVM run with"
+        + " -XX:-FlightRecorder), so the tier witness cannot say what C2 compiled; run on a"
+        + " HotSpot JVM with JFR enabled");
+  }
+
+  /**
+   * Whether the JVM argument {@code arg} is this class's {@code dontinline loop*} command, with
+   * the class named in HotSpot's slash form or its dotted one and the method after {@code ::} or a
+   * dot. The comparison is the pair spike's, shared so that a command of some other pattern is
+   * never mistaken for this class's.
+   */
+  static boolean keepsTheLoopsOutOfLine(String arg) {
+    return VarkaDecimalPairSpikeBenchmark.isCommand(arg,
+        VarkaNarrowLaneBenchmark.class.getName(), "dontinline", "loop*");
   }
 
   private static void drive(Arm arm, MemorySegment[] cols, long[] out, int numRows, int reps) {
@@ -701,40 +698,45 @@ public class VarkaNarrowLaneBenchmark extends VarkaBenchmarkBase {
     }
   }
 
-  /** Drives {@code arm} until its loop method is level-4 code and its drive time is steady. */
+  /**
+   * Drives {@code arm} until its loop method is C2 code as the tier witness confirms it and the
+   * drive time is steady, through {@link VarkaEmitterTestSupport.Settle}.
+   */
   private static void driveToCompiledCode(Arm arm, MemorySegment[] cols, long[] out,
       int numRows, int reps) {
-    long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WARM_WAIT_MILLIS);
-    long previous = 0;
-    int drives = 0;
-    while (true) {
-      long start = System.nanoTime();
-      drive(arm, cols, out, numRows, reps);
-      long took = System.nanoTime() - start;
-      drives++;
-      boolean idle = VarkaEmitterTestSupport.awaitC2Idle(IDLE_WAIT_MILLIS);
-      int level = levelInUse(arm.method());
-      boolean steady = previous > 0 && Math.abs(took - previous) <= previous * STEADY_FRACTION;
-      if (drives >= MIN_WARM_DRIVES && idle && steady && level == 4) {
-        System.out.println("VarkaNarrowLaneBenchmark: " + arm.label() + " at " + numRows
-            + " rows settled after " + drives + " drives, level " + level);
-        return;
-      }
-      if (System.nanoTime() > deadline) {
-        System.out.println("VarkaNarrowLaneBenchmark: " + arm.label() + " at " + numRows
-            + " rows did not settle in " + WARM_WAIT_MILLIS + " ms (" + drives + " drives, last "
-            + TimeUnit.NANOSECONDS.toMicros(took) + " us after "
-            + TimeUnit.NANOSECONDS.toMicros(previous) + " us, level " + level + ", C2 "
-            + (idle ? "idle" : "busy") + "); it is timed as it is");
-        return;
-      }
-      previous = took;
+    var settle = new Settle(VarkaNarrowLaneBenchmark.class, Set.of(arm.method()), Map.of(),
+        () -> drive(arm, cols, out, numRows, reps), SETTLE_BOUNDS, true);
+    TierState state = Settle.drive(settle);
+    if (state.settled()) {
+      System.out.println("VarkaNarrowLaneBenchmark: " + arm.label() + " at " + numRows
+          + " rows settled after " + state.drives() + " drives, the loop confirmed at C2");
+      return;
     }
+    System.out.println("VarkaNarrowLaneBenchmark: " + arm.label() + " at " + numRows
+        + " rows did not settle in " + WARM_WAIT_MILLIS + " ms (" + state.drives() + " drives,"
+        + " the last " + TimeUnit.NANOSECONDS.toMicros(state.lastDriveNanos()) + " us after "
+        + TimeUnit.NANOSECONDS.toMicros(state.previousDriveNanos()) + " us, C2 "
+        + (state.c2Idle() ? "idle" : "busy")
+        + (state.reason().isEmpty() ? "" : ", " + state.reason())
+        + ", loops C2 " + state.loopsC2() + ", kernel code " + state.kernelLevels()
+        + "); it is timed as it is");
   }
 
   // ---------------------------------------------------------------------------------------
   // The benchmark
   // ---------------------------------------------------------------------------------------
+
+  /**
+   * Refuses a results-file run on a JVM without JFR before Spark's main opens the results file,
+   * which it empties: {@link #requireHarness}'s check would run too late.
+   */
+  @Override
+  public void main(String[] args) {
+    if ("1".equals(System.getenv("SPARK_GENERATE_BENCHMARK_FILES"))) {
+      requireJfr();
+    }
+    super.main(args);
+  }
 
   @Override
   public void runBenchmarkSuite(String[] mainArgs) {
@@ -744,16 +746,28 @@ public class VarkaNarrowLaneBenchmark extends VarkaBenchmarkBase {
     var arms = arms().stream()
         .filter(a -> groups.contains(a.group()))
         .filter(a -> only().map(a.label()::contains).orElse(true)).toList();
-    if (dryRun() || arms.isEmpty()) {
+    if (dryRun()) {
       return;
     }
+    require(!arms.isEmpty(), "no arm is in groups "
+        + groups.stream().map(Group::token).sorted().toList()
+        + only().map(o -> " with a label holding \"" + o + "\"").orElse("")
+        + ", so the run would time nothing");
     requireHarness();
-    section("narrow-lane hand loops at " + IS.vectorBitSize() + " bits, arms "
-        + groups.stream().map(Group::token).sorted().toList(), () -> {
-      for (Rung rung : ladder()) {
-        runRung(rung, arms);
-      }
-    });
+    // The witness records from before any loop runs, so it knows every compile of the class:
+    // which are on-stack replacements, and which loops C2 inlined into a caller.
+    var witness = VarkaTierWitness.get();
+    witness.watch(VarkaNarrowLaneBenchmark.class.getName());
+    try {
+      section("narrow-lane hand loops at " + IS.vectorBitSize() + " bits, arms "
+          + groups.stream().map(Group::token).sorted().toList(), () -> {
+            for (Rung rung : ladder()) {
+              runRung(rung, arms);
+            }
+          });
+    } finally {
+      VarkaTierWitness.close();
+    }
   }
 
   private void runRung(Rung rung, List<Arm> arms) {
