@@ -1720,8 +1720,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "mathPortAsin, e_asin.c's sequence as IR nodes, the same bits on JDK 25",
         math = Some(MathCell(exactForms(2), portArm = true,
           operator = Some(VarkaMathBinding.Operator.ASIN)))),
-      Row("acos(x)", "exact: a per-lane Math.acos call, as Spark's code makes",
-        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ACOS)))),
+      Row("acos(x)", "exact: a per-lane Math.acos call, as Spark's code makes; under "
+        + "mathPortAcos, e_acos.c's sequence as IR nodes, the same bits on JDK 25",
+        math = Some(MathCell(exactForms(2), portArm = true,
+          operator = Some(VarkaMathBinding.Operator.ACOS)))),
       Row("atan(x)", "exact: a per-lane Math.atan call, as Spark's code makes",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ATAN)))),
       Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
@@ -2524,11 +2526,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val gateOpen = VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.SINH) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.COSH) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ASIN) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ACOS) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.POW)
     // mathPortTanh stays off: tanh's port is Spark's bits on aarch64 alone, so on an x86 reading,
     // which the generated table is, the flag builds nothing and its row names no port arm.
     val ports = VarkaMatrixRuns.CREDIT.withMathPortSinh(true).withMathPortCosh(true)
-      .withMathPortAsin(true).withMathPortPow(true)
+      .withMathPortAsin(true).withMathPortAcos(true).withMathPortPow(true)
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
       VarkaVectorIR.childrenOf(ir).exists(holdsPort)
     val findings = families.filterNot(_.predicates).flatMap(_.rows).filter(_.math.isDefined)
