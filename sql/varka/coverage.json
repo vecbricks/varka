@@ -8319,9 +8319,9 @@
     "operands" : [ "Asin:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.asin call, as Spark's code makes",
+    "note" : "exact: a per-lane Math.asin call, as Spark's code makes; under mathPortAsin, e_asin.c's sequence as IR nodes, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: per-lane Math call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "acos(x)",
     "executable" : "acos(x)",
