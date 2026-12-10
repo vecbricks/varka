@@ -6415,10 +6415,10 @@ final class VarkaProofFiles {
           "(define-fun st () Int (+ (- Qc Q1) 1))",
           "(define-fun sgnv ((v Int) (neg Bool)) Int (ite neg (- v) v))",
           "(define-fun y () Int (+ (* 2 (+ (sgnv a0 na) (sgnv d1 nb))) (sgnv st nb)))",
-          "(define-fun cgt () Int (+ (ite (> y -30) 1 0) (ite (> y -10) 1 0) "
-              + "(ite (> y 10) 1 0) (ite (> y 30) 1 0)))",
-          "(define-fun cge () Int (+ (ite (>= y -30) 1 0) (ite (>= y -10) 1 0) "
-              + "(ite (>= y 10) 1 0) (ite (>= y 30) 1 0)))",
+          "(define-fun cgt () Int (+ (ite (> y " + lit(-30) + ") 1 0) (ite (> y " + lit(-10)
+              + ") 1 0) (ite (> y " + lit(10) + ") 1 0) (ite (> y " + lit(30) + ") 1 0)))",
+          "(define-fun cge () Int (+ (ite (>= y " + lit(-30) + ") 1 0) (ite (>= y " + lit(-10)
+              + ") 1 0) (ite (>= y " + lit(10) + ") 1 0) (ite (>= y " + lit(30) + ") 1 0)))",
           "(define-fun Ip () Int (+ (sgnv A1p na) (sgnv B1p nb)))",
           "(define-fun e () Int (+ -4 (ite na 2 0) (ite nb 2 0)))",
           "(define-fun Tt () Int (+ Ip cgt e))",

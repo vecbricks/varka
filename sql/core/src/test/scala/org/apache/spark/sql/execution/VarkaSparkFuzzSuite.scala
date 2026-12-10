@@ -874,7 +874,7 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     var drawn = 0
     var labelled = 0
     var unobservable = 0
-    val accepted = plantedCandidates.take(attempts).find { case (it, k, _, options) =>
+    val accepted = plantedCandidates.take(attempts).exists { case (it, k, _, options) =>
       drawn += 1
       val c = rectify(drawRows(rows, plantedSeed, it)).copy(force = Some(k))
       val text = withPlantedRollback() {
@@ -903,10 +903,11 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
           fail(s"a planted fault whose disagreement is observable is not labelled Varka's:\n$text")
       }
     }
-    assert(accepted.isDefined,
-      s"seed $plantedSeed: no planted composition of $drawn was observable under the label " +
-        s"rerun ($unobservable unobservable)")
-    assert(labelled >= 1, s"$labelled labelled of $drawn drawn")
+    // The test's own one draw must be observable: at least one candidate labelled, and every
+    // drawn candidate accounted for as labelled or unobservable.
+    assert(accepted && labelled >= 1 && labelled + unobservable == drawn,
+      s"seed $plantedSeed: $labelled labelled, $unobservable unobservable of $drawn drawn; " +
+        "no planted composition was observable under the label rerun")
     info(s"planted label: $labelled labelled, $unobservable of $drawn composition(s) " +
       "unobservable under the label rerun")
     // A leaked NO_CODEGEN on `spark` would make every later comparison of the suite interpreted.

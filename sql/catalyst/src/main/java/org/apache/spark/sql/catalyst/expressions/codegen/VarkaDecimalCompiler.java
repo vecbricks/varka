@@ -1072,6 +1072,8 @@ final class VarkaDecimalCompiler {
   private static Optional<Pair> digitSum(Expression e, Split s, DecimalType type,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     if (sink.declinesTwoLaneChecks()) {
+      // splitSum, digitSum's only caller, refuses first (11.4.7's sheet asks the guard first);
+      // this one stands for a direct caller of the form.
       return sink.decline(TWO_LANE_WIDE_REASON, e);
     }
     Expression left = e.children().apply(0);

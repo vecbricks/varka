@@ -2264,6 +2264,25 @@ public final class VarkaDecimalPairSuite {
       checkStored("try_subtract(a, b)", coarse, fine, diffs, DEEP);
       checkStored("try_subtract(b, a)", coarse, fine, reverses, DEEP);
     });
+    // Part 363c1's compiler suite asserted that DECIMAL(38, 10) + DECIMAL(38, 7) -- the coarser
+    // operand DECIMAL(38, 7), j = 3 -- declined naming row 363; the digit form admits it now,
+    // and VARKA-363.md 11.6 asks the assertion to become a check of the same shape. Under DEEP
+    // it declines over the emitter's C1 method budget (loopMasked0 is 8306 bytes), and a budget
+    // up to the class-file cap admits its kernel, which the draws hold to Spark's.
+    var j3coarse = new DecimalType(38, 7);
+    var j3fine = new DecimalType(38, 10);
+    List<Attribute> j3columns =
+        List.of(VarkaSqlResolve.column("a", j3coarse), VarkaSqlResolve.column("b", j3fine));
+    var j3entries = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(
+        VarkaSqlResolve.parse("a + b", seq(j3columns)), "c"))).toSeq();
+    var j3declines = VarkaExpressionCompiler.declines(j3entries, seq(j3columns), DEEP);
+    assertEquals(1, j3declines.size(), j3declines.toString());
+    assertTrue(j3declines.get(j3declines.firstKey()).reason().contains("method budget"),
+        j3declines.toString());
+    VarkaEmitOptions admits = DEEP.toBuilder().methodByteBudget(65535).build();
+    List<List<Row>> j3draws = digitDraws(new SplitType(j3coarse, j3fine, 3, 4), 200, 3633);
+    checkStored("a + b", j3coarse, j3fine, j3draws.get(0), admits);
+    checkStored("a - b", j3coarse, j3fine, j3draws.get(1), admits);
     });
   }
 
@@ -2291,6 +2310,8 @@ public final class VarkaDecimalPairSuite {
     pairs.add(first);
     var pick = new Random(3632);
     while (pairs.size() < 20) {
+      assertTrue(!pool.isEmpty(), () -> "only " + pairs.size()
+          + " of the digit-form pairs the emitter serves were found");
       SplitType t = pool.remove(pick.nextInt(pool.size()));
       // A pair whose masked loop is over the emitter's C1 method budget (8000 bytes) declines
       // in production, so its kernel has no answer to hold to Spark's: the draw keeps the
@@ -2325,8 +2346,9 @@ public final class VarkaDecimalPairSuite {
 
   /**
    * The digit arm's two-lane refusal, by the compiler's own admission, as part 363a3's test (8):
-   * {@code digitSum} asks {@code sink.declinesTwoLaneChecks()} and declines with
-   * {@code TWO_LANE_WIDE_REASON}; with the admission off it fuses under {@code DEEP}.
+   * {@code splitSum}, {@code digitSum}'s only caller, asks {@code sink.declinesTwoLaneChecks()}
+   * first and declines with {@code TWO_LANE_WIDE_REASON} (the digit sum repeats the guard for a
+   * direct caller); with the admission off it fuses under {@code DEEP}.
    */
   @Test
   @DisplayName("the digit form declines at two long lanes by the arm's own reason and fuses with "

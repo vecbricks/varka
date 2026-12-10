@@ -898,6 +898,15 @@ labelled, 1 of 2 unobservable), and still fails an observable plant not labelled
 757 owns the generator-side question. The suite passes, 36 tests in 5 m 14 s, its planted test
 41 s.
 
+The third review's findings: the fused shape `DECIMAL(38, 10) + DECIMAL(38, 7)` (`j = 3`),
+which the compiler suite asserted declined naming row 363, now has its own check, as 11.6 asks:
+it declines at `DEEP` over the emitter's C1 method budget, and a budget up to the class-file
+cap admits its kernel, whose draws are held to Spark's. `digitSum`'s two-lane guard is
+documented as defensive, since `splitSum`, its only caller, refuses first. The draw fails
+clearly when too few pairs are served. The proof's negative thresholds render through `lit` as
+`(- 30)`, so `decimal_scale.smt2` is standard SMT-LIB. The planted test's assertion states the
+labelled and unobservable accounting.
+
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;
