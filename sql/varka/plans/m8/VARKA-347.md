@@ -974,6 +974,109 @@ fixed as a guard, one declined as the sheet decides it:
 The `decimalIntLane=true` configuration over the decimal, option, matrix, coverage and two-lane
 suites then passes (`0` failed; the defaults beside it too).
 
+### Decisions taken while the owner was away (20 November 2026)
+
+1. **`SELECT_FROM` is built as a third form of `decimalLoad`.** 2.2 builds it only if the AVX2
+   runner's assembly or the measurement shows it ahead, but both need the form to exist: the
+   assembly is `dev/varka_emit.sh --asm` over an emitted kernel, and section 4 times emitted
+   kernels. The decimal store already carries the same index-vector form
+   (`decimalStore=SELECT_FROM`), so it is about twenty lines. It is not the default, and step 6's
+   verdict keeps or drops it.
+2. **The load's forms join the option matrix by name**, not by adding `DecimalColumn` to
+   `COMPILED_NODE_KINDS`: that set would also put `decimalAbsLanewise` in the matrix, which #1323's
+   review took out because it changes no kernel without an `abs`.
+3. **The int arm is built at the IR level, without its option or compiler hook** (10.5 departure
+   1; corrected by 10.7, which builds the option and the plan's choice): the compiler file that would choose it is row 348's and is being edited in parallel, and an
+   option no code reads cannot be a matrix configuration. Recorded as a dependency on row 348.
+4. **Two runs of `VarkaDecimalLoadSuite`, one per part**, where the brief allowed one targeted
+   run: the int arm's bytecode cannot be checked by a compile, and the suite takes under a minute
+   (38 s for part 347a, all 19 tests passing; all 20 for part 347b).
+5. **Recorded dependency on rows 348 and 349, built in parallel.** Row 349's branch
+   (`varka-349-decimal-arith`) adds a third option read only by a `DecimalColumn`,
+   `decimalMulIntInputs`, in the same files as part 347a: `VarkaEmitOptions` (a record component
+   beside `decimalStore`), `VarkaEmitOption`'s table, `VarkaEmitOptionSuite`'s `readOnlyBy` list,
+   `VarkaIrFuzzSuite`'s pinned `decimalColumnOptions`, `VarkaEmitBudget` and `VarkaVectorWalk`.
+   The second to merge rebases over the first: the components and table entries both stay, the
+   pinned lists take all three names, and `decimalColumnCaseStream` keeps `decimalAbsLanewise`
+   alone, so 349's flag is drawn from a stream of its own as the load's forms are, and no
+   committed draw moves. Row 348's branch edits `VarkaDecimalCompiler` and `VarkaTimeCompiler`,
+   which no part here touches; the int arm's compiler hook (10.5 departure 1) waits on it.
+
+### 10.8 The measurement and its verdict
+
+*10 December 2026, on `varka-347m-measure` from master `43d51638e07`: part 347m, the runner
+measurement, 11.8's rule applied, and the row's record.*
+
+**The runs.** `VarkaDecimalLoadBenchmark` on the AMD EPYC 7763 through
+`.github/workflows/benchmark.yml`, dispatched at master `43d51638e07` with `jdk=25`,
+`generate-tpcds=false` and `expected-cpu="AMD EPYC 7763"`:
+
+- **256 bits:** run 48416552699. Its provenance reads `cpu: AMD EPYC 7763 64-Core Processor` and
+  `inputs: jdk=25 scala=2.13 num-splits=1 extra-java-options=<none>`.
+- **128 bits:** run 48416582959, with `extra-java-options=-XX:MaxVectorSize=16` and the same
+  `cpu:` line.
+
+Each results file's 96 arm tier lines read `loops C2 {loopDense0=true}` and none says `not
+settled` (the three scalar pre-pass lines read `deinterleave C2 true`), so every arm of every
+rung is timed on compiled code; `grep -c 'loops C2 {.*false'` prints `0` in both. The dispatches
+that drew another CPU are left out and named: runs 48415829792 (EPYC 9V74), 48415845089 (EPYC
+9V45), 48416202314 (EPYC 9V45), 48416223847 (Xeon Platinum 8370C), 48416494361 (Xeon 6975P-C),
+48416567035 (EPYC 9V74), 48416520134 (Xeon Platinum 8573C) and 48416598756 (Xeon 6975P-C,
+cancelled after its CPU check failed). The results and
+provenance files are the four
+`sql/catalyst/benchmarks/VarkaDecimalLoadBenchmark-jdk25-runner-epyc7763-*` files (11.8 step 2).
+
+**The verdict.** `python3 sql/varka/plans/m8/results/VARKA-347/load_verdict.py` over the two
+results files and the two runner censuses, its output in
+`sql/varka/plans/m8/results/VARKA-347/verdict.txt` and copied flat to
+`sql/varka/plans/m8/results/VARKA-347-verdict.txt`, the path the quote check's globs reach:
+
+    DEFAULT COMPRESS: L2 0.45, L3 0.46, 4-add min 0.52, census ok: stays
+    DEFAULT SELECT_FROM: L2 0.91, L3 0.80, 4-add min 0.97, census falls back: stays
+    DEFAULT REARRANGE with the shuffle-free check: L2 0.57, L3 0.50, 4-add min 0.62, census ok: stays
+    DEFAULT COMPRESS with the shuffle-free check: L2 0.47, L3 0.43, 4-add min 0.44, census ok: stays
+    DEFAULT SELECT_FROM with the shuffle-free check: L2 0.63, L3 0.62, 4-add min 0.62, census falls back: stays
+    CACHE 256: BIGINT over the best form, past L3 1.67, L2 4.41: meets
+    CACHE 128: BIGINT over the best form, past L3 74.12, L2 259.44: meets
+    INT 256: L2/0:0.64 L2/1:0.69 L2/4:0.73 L2/16:0.87 L3/0:0.65 L3/1:0.69 L3/4:0.75 L3/16:0.87 past L3/0:0.87 past L3/1:1.05 past L3/4:1.06 past L3/16:0.91
+    INT 128: L2/0:0.46 L2/1:0.46 L2/4:0.45 L2/16:0.45 L3/0:0.45 L3/1:0.45 L3/4:0.45 L3/16:0.45 past L3/0:0.46 past L3/1:0.46 past L3/4:0.45 past L3/16:0.45
+    VERDICT: default=REARRANGE cache=due
+
+**The default does not move.** No form reaches 1.3 times `REARRANGE`'s load-only rate at both L2
+and L3 with a 4-add rate at least `REARRANGE`'s, so 11.8's `DEFAULT` rule names `REARRANGE` and
+347f is not needed; `decimalCheckShuffleFree` stays false too.
+
+**The cache layout is due as a row of its own** (11.3 decision 3, the owner's answer to question
+1): at 256 bits `BIGINT` load-only over the best form is 1.67x past L3 and 4.41x in L2; at 128
+bits it is 74.12x and 259.44x. The line is added to `m10/SCOPE.md` item 140.
+
+**The predictions of section 4, scored** (rates at 256 bits unless named):
+
+- **4.2, first clause: misses.** `BIGINT` load-only over `REARRANGE`'s in L2 is 4.41x, above the
+  predicted 2 to 3: the `rearrange` costs about 4.4 times the `BIGINT` kernel, more than the
+  prediction.
+- **4.2, second clause: misses.** `BIGINT` over `REARRANGE` past L3 is 1.67x, inside the
+  predicted 1.5 to 2.5, but the six forms' load-only rates past L3 span 527.1 to 902.6 M/s, a
+  1.71x spread wider than the 1.3x the prediction's "tied" allows.
+- **4.2, third clause: holds.** `COMPRESS`'s load-only rate in L2 is 602.3 M/s against
+  `REARRANGE`'s 1340.7 M/s.
+- **4.2, the shuffle-free clause: misses.** The check does not save part of the `rearrange`
+  cost in L2: `REARRANGE with the shuffle-free check` reads 763.4 M/s against the plain form's
+  1340.7, 0.57x, or 1.75 times slower.
+- **4.3: misses.** The int arm's load-only rate is below `REARRANGE`'s at every rung (0.64x,
+  0.65x and 0.87x), but its 16-add rate in L2 is 627.8 M/s against the best long form's 724.8
+  M/s, below rather than at or above.
+- **4.4: holds.** At 128 bits every form's load-only rate in L2 is 8.2 to 23.5 M/s against
+  `BIGINT`'s 6096.9, far below half.
+- **4.5: holds.** 347a to 347d each ran `python3 dev/varka_bytes_moved.py origin/master` and it
+  printed nothing or only keys under `option_arms` (10.4 to 10.7).
+- **The 512-bit clause:** not measured: no full-width runner in the pool.
+
+**What the row's close says.** Row 347 is Done: the load's forms are built and measured per
+width, the arms that lose stay behind their options, the int arm's condition-shaped measurement
+is `m10/SCOPE.md` item 140's, the fuzzers' decimal sites landed with row 352's part 352d
+(#1966), and the cache layout is a row of its own by the owner's rule.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New on 28 November 2026. Code facts were read on master `dbaa94ff498` and on the local branches
@@ -1606,11 +1709,14 @@ write it from memory.
           B/VarkaDecimalLoadBenchmark-jdk25-runner-epyc7763-128bit-results.txt \
           R/VARKA-329-census-epyc-7763.json R/VARKA-329-census-ubuntu-24.04-arm.json \
           > R/VARKA-347/verdict.txt
+        cp R/VARKA-347/verdict.txt R/VARKA-347-verdict.txt
 
-   and quote its last line in the record.
+   The second line keeps the flat copy the quote check's globs read (one level below
+   `results/` they do not reach), so a re-run writes both. Quote the last line in the record.
 4. **The descriptor is not edited here** (review 1, M1): 352d fills the `DECIMAL` entry (11.3
-   decision 6). `grep -P '^DECIMAL\t' sql/varka/fuzz/types.tsv` still shows `owed:347` twice
-   when this part merges.
+   decision 6), and it did: #1966 landed the fuzzers' decimal columns, so
+   `grep -P '^DECIMAL\t' sql/varka/fuzz/types.tsv` reads `present` for the row's sites when
+   this part merges, not `owed:347`.
 5. **The record.** Append the tip's decisions block (`/^### Decisions taken while the owner
    was away/` to the end of the tip's file), then a new subsection 10.8,
    "The measurement and its verdict", holding: the run ids; the script's `DEFAULT`, `CACHE` and
