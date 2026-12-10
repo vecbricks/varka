@@ -36,7 +36,7 @@ bit for bit". So the row owes two parts, and, by the owner's word of 28 November
 | :--- | :--- | ---: |
 | 357a1 | `sinh`, `cosh` and `tanh` as per-lane calls. *Merged as #1847 (`d6fbabec0a4`).* | about 220 |
 | 357a2 | `asinh`, `acosh` and `atanh` as Spark's own expressions over nodes that exist. *Merged as #1912 (`9f681dd32dd`).* | about 480 |
-| 357b | `sinh`, `cosh` and `tanh` as fdlibm ports in IR, one emit flag each, with two paired `vfdlibm` parts (section 12.4). *In parts: 357b1 #1878, 357b2 #1890, 357b3 #1889 and 357b5 #1914 merged; 357b0 and 357b4 merged on vfdlibm (#197 and #195); 357b6 and 357b7 not on master (checked 5 December 2026).* | about 1,600 in six Varka parts |
+| 357b | `sinh`, `cosh` and `tanh` as fdlibm ports in IR, one emit flag each, with two paired `vfdlibm` parts (section 12.4). *In parts: 357b1 #1878, 357b2 #1890, 357b3 #1889, 357b5 #1914 and 357b6 #2053 merged; 357b0 and 357b4 merged on vfdlibm (#197 and #195); 357b7 built on `varka-357b7-work`, PR #2063 open.* | about 1,600 in six Varka parts |
 
 The runner measurement of the six sections is part 358r of `VARKA-358.md`, one run for the
 whole family after its last fusing part merges; section 7 here registers this row's predictions.
@@ -1085,8 +1085,8 @@ which fuses.
 | 357b4 | `vfdlibm`, `port-tanh`, `main` | **Merged** as vecbricks/vfdlibm#195 (28 November 2026): `Tanh` from `s_tanh.c`, its tests, four faults, benchmark, L23, the reference file | about 950 | nothing | Sonnet-class |
 | release | `vfdlibm` | 0.3.2 with `tanh`, to Maven Central | none | 357b4, merged | the owner |
 | 357b5 | Varka, `varka-357b5-tanh`, master after 357b2 and 357b3 | the oracle to 0.3.2, `VarkaMathPort.tanh`, `mathPortTanh`, the probe's `tanh`. *Merged as #1914 (`dd2f368cef7`).* | about 270 | 357b2, 357b3, the release (its one direct wait on `vfdlibm`) | Sonnet-class |
-| 357b6 | Varka, `varka-357b6-runs`, master after 357b2, 357b3 and 715b | the EPYC runs for `sinh` and `cosh`, scored by 12.6 from the stack sweep's medians, and their defaults. *Built on `varka-357b6-runs` (9 December 2026), PR #2053.* | about 80 | 357b2, 357b3, 715b (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
-| 357b7 | Varka, `varka-357b7-work`, master after 357b5 and 357b6 | the same for `tanh`, on the Arm runner. *Built on `varka-357b7-work` (10 December 2026), PR #2063.* | about 50 | 357b5, 357b6 | the lead dispatches; Sonnet-class |
+| 357b6 | Varka, `varka-357b6-runs`, master after 357b2, 357b3 and 715b | the EPYC runs for `sinh` and `cosh`, scored by 12.6 from the stack sweep's medians, and their defaults. *Merged as #2053 (`dd4fa29a0f9`).* | about 80 | 357b2, 357b3, 715b (`VARKA-715.md`) | the lead dispatches; Sonnet-class |
+| 357b7 | Varka, `varka-357b7-work`, master after 357b5 and 357b6 | the same for `tanh`, on the Arm runner. *Built on `varka-357b7-work` (10 December 2026), PR #2063.* | about 40 | 357b5, 357b6 | the lead dispatches; Sonnet-class |
 
 The counts are what `dev/varka_msg_check.py size` counts (hand-written source, text and data;
 no results or generated file), each the sum of its sheet's steps; 357b0 and 357b4 are `vfdlibm`
@@ -1853,9 +1853,13 @@ otherwise than its sheet.
   in 12.6: from the probe's best times both runs clear the ordinary and one-in-64 conditions
   (call/port 1.493 and 1.479, then 1.507 and 1.493) and fail the every-row-special one
   (port/call 3.600), so `mathPortTanh` stays off and no default moves. The tanh bit-check notes
-  read 0 differing rows on all three tables in both runs, so `Math.tanh` is fdlibm on aarch64
-  and the port's bits are Spark's there. Prediction 3's conclusion holds; its ratio does not
+  read 0 differing rows on all three tables in both runs (the source note ends `and a nonzero
+  count is`, truncated, a pre-existing wording bug of #1914), so `Math.tanh` is fdlibm on
+  aarch64 and the port's bits are Spark's there. Prediction 3's conclusion holds; its ratio does not
   (the port is 1.48 to 1.51 times faster on ordinary and sparse, 3.6 times slower on every row
-  special). Otherwise than its sheet: the branch name is `varka-357b7-work`, not the sheet's
-  `varka-357b7-tanh-default`, and both runs were dispatched together rather than one after the
-  other.
+  special). The six hyperbolic functions' `Maths.ENTRIES` lines and their surface runs are not
+  this row's done-when: `PLAN.md` row 633's rule gives a function's entry to the row that makes
+  it fuse, and those entries stay open there; this row's functions are measured by
+  `VarkaMathBaselineBenchmark` and the hyperbolic probe. Otherwise than its sheet: the branch
+  name is `varka-357b7-work`, not the sheet's `varka-357b7-tanh-default`, and both runs were
+  dispatched together rather than one after the other.
