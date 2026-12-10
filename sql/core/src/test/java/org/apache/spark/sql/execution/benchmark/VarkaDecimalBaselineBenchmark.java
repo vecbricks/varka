@@ -675,9 +675,14 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
         out.add(new Section(type + " comparison, " + density,
             "SELECT " + x + " FROM varka_decimal WHERE " + x + " < " + y,
             fusedFilter));
+        // The chain's last node is a sum of two scales: at DECIMAL(9, 2) an uncapped one, built
+        // by the pair (widePair), and at DECIMAL(18, 4) one Spark caps at 38 digits with its
+        // scale cut, built by the split form (VARKA-363.md 11.4.6, part 363c1). Either is a pair
+        // output, so the chain fuses whole where the session admits the pair output and declines
+        // with it at the two-lane refusal.
         out.add(new Section(type + " arithmetic chain, " + density,
             "SELECT (" + x + " + " + y + ") * " + z + " - " + x + " AS a FROM varka_decimal",
-            p.precision() == 9 ? fusedFilter : Fusion.NONE));
+            p.precision() <= 18 ? fusedFilter : Fusion.NONE));
         String castTo = p.castTo().orElseThrow(() -> new IllegalStateException(p.type()
             + " has no cast type, so its cast section has nothing to cast to"));
         // A decimal value within 18 digits is an output through the decimal store (VARKA-348b),
