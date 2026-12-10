@@ -895,7 +895,7 @@ forced) the planted rollback's disagreement was `unrepeated` under VARKA-545's l
 the planted test could not label it Varka's. The planted test now draws the next composition
 when a forced plant's label is `unrepeated`, bounded at 20 attempts and logged (its own run: 1
 labelled, 1 of 2 unobservable), and still fails an observable plant not labelled `varka`; row
-756 owns the generator-side question. The suite passes, 36 tests in 5 m 14 s, its planted test
+757 owns the generator-side question. The suite passes, 36 tests in 5 m 14 s, its planted test
 41 s.
 
 ## 11. The build plan for what is left (28 November 2026)

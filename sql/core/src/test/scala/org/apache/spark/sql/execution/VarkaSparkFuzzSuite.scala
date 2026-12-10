@@ -773,7 +773,7 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
    * with the output whose force shows the change, the kind of the change and the composition's
    * own options ([[optionsOf]]), as they replay it. [[plantedFirst]] takes the first for the two
    * tests below; the planted label test draws further candidates when a label rerun cannot
-   * observe one (VARKA-756). The compositions are the
+   * observe one (VARKA-757). The compositions are the
    * coverage rows' alone (`drawRows`): a nested tree meets the planted rollback's branch without a
    * force (VARKA-298.md 9), and these tests are about the force. What is counted is the plant's
    * own change: per forced output, a planted kind whose class ([[kindClass]]) the same run
@@ -867,7 +867,7 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     // answer is the oracle and Varka's own answer is the one that moved: the label says so. A
     // composition whose label rerun (codegen-off Spark) finds no disagreement is a plant the
     // rerun cannot observe - `unrepeated` - so the test draws the next composition, bounded, and
-    // counts it; a plant the rerun does observe must still be labelled Varka's (VARKA-756).
+    // counts it; a plant the rerun does observe must still be labelled Varka's (VARKA-757).
     val codegen = Seq(SQLConf.WHOLESTAGE_CODEGEN_ENABLED.key, SQLConf.CODEGEN_FACTORY_MODE.key)
     val before = codegen.map(spark.conf.getOption)
     val attempts = sys.props.get("varka.sparkfuzz.plantAttempts").map(_.toInt).getOrElse(20)
