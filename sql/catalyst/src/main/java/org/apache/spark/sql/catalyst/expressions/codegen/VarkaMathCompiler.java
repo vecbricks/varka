@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -100,7 +101,11 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * branch included, and its fdlibm port under {@code mathPortPow}; {@code exp}, {@code expm1} and
  * {@code cbrt} as a call; {@code ln},
  * {@code log10}, {@code log1p} and {@code log} with one argument as a call under Spark's domain
- * null ({@link VarkaMathDomain}); {@code log2} and {@code log} with a base as Spark writes them,
+ * null ({@link VarkaMathDomain}); {@code exp}, {@code expm1}, {@code ln}, {@code log10} and
+ * {@code log1p} take their fdlibm ports under their flags ({@link #portOrCall},
+ * {@link #logOf}), the port substituting the arithmetic under the null where the function has
+ * one; {@code mathPortLog} gates the {@code LOG} node, so it reaches {@code log2} and
+ * {@code log(b, x)} too. {@code log2} and {@code log} with a base as Spark writes them,
  * {@code StrictMath.log(c) / StrictMath.log(2)} and {@code StrictMath.log(x) / StrictMath.log(b)},
  * each logarithm under its null and the divide Java's, a constant divisor folded to the double
  * Spark computes a row. {@code sinh}, {@code cosh} and {@code tanh} (row 357) fuse as a call of
@@ -187,8 +192,8 @@ final class VarkaMathCompiler {
       case Sec f -> () -> reciprocal(MathFn.COS, f.child(), inputs, literals, sink);
       case Csc f -> () -> reciprocal(MathFn.SIN, f.child(), inputs, literals, sink);
       case Cot f -> () -> reciprocal(MathFn.TAN, f.child(), inputs, literals, sink);
-      case Exp f -> () -> call(MathFn.EXP, f.child(), inputs, literals, sink);
-      case Expm1 f -> () -> call(MathFn.EXPM1, f.child(), inputs, literals, sink);
+      case Exp f -> () -> portOrCall(MathFn.EXP, f.child(), inputs, literals, sink);
+      case Expm1 f -> () -> portOrCall(MathFn.EXPM1, f.child(), inputs, literals, sink);
       case Cbrt f -> () -> call(MathFn.CBRT, f.child(), inputs, literals, sink);
       case Sinh f -> () -> portOrCall(MathFn.SINH, f.child(), inputs, literals, sink);
       case Cosh f -> () -> portOrCall(MathFn.COSH, f.child(), inputs, literals, sink);
@@ -225,17 +230,16 @@ final class VarkaMathCompiler {
   }
 
   /**
-   * {@code fn(x)} for a function with a one-operand port: the per-lane {@code Math} call, or
-   * under the function's flag ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh},
-   * {@code mathPortAsin}, {@code mathPortAcos}, {@code mathPortAtan}) its fdlibm port,
-   * {@link VarkaMathPort#of}, {@code e_sinh.c}'s,
-   * {@code e_cosh.c}'s, {@code s_tanh.c}'s, {@code e_asin.c}'s, {@code e_acos.c}'s or
-   * {@code s_atan.c}'s sequence as IR nodes inline in
-   * the kernel ({@code VARKA-357.md} 12.3, {@code VARKA-345.md} 2.1). Where built, both answer
-   * the bits of Spark's call in every lane ({@code VarkaMathPortSuite},
-   * {@code VarkaMathExactSuite}), so the choice is speed alone, and it is made here, where the
-   * node is built, never in the emitter: the port is another tree, so it keys apart from the
-   * call by construction. The call stays in four cases.
+   * {@code fn(x)} for the functions whose arm is the plain call: the per-lane call, or under the
+   * function's flag its fdlibm port, {@link VarkaMathPort#of}, fdlibm's sequence as IR nodes
+   * inline in the kernel ({@code VARKA-357.md} 12.3, {@code VARKA-358.md}, {@code VARKA-345.md}
+   * 2.1). It serves {@code sinh}, {@code cosh}, {@code tanh}, {@code asin}, {@code acos},
+   * {@code atan}, {@code exp} and {@code expm1}; {@code ln}, {@code log10} and {@code log1p}
+   * reach the same gate through {@link #logOf}, which builds the port inside the log family's
+   * domain null ({@link #mathValue}). Where built, both answer the bits of Spark's call in every
+   * lane ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the choice is speed alone,
+   * and it is made here, where the node is built, never in the emitter: the port is another
+   * tree, so it keys apart from the call by construction. The call stays in four cases.
    *
    * <ul>
    *   <li>Where the function's flag is off.</li>
@@ -255,19 +259,42 @@ final class VarkaMathCompiler {
    *   the call stays there too.</li>
    * </ul>
    */
+  // InvalidParam reads the doc's {@code sinh} as a typo for this method's sink parameter.
+  @SuppressWarnings("InvalidParam")
   private static Optional<VarkaVectorIR> portOrCall(MathFn fn, Expression x,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    return operand(x, inputs, literals, sink).map(v -> {
-      VarkaEmitOptions options = sink.options();
-      if (!flagged(fn, options) || !VarkaMathPort.answersSparksCall(fn)
-          || sink.twoLaneMasksFallBack() || bakesTwoLongLanes(options) || !options.cse()
-          || !VarkaLoopEmitter.fitsBudgets(
-              List.of(new VarkaMathPort(new VarkaMathPort.Table()).of(fn, v)), inputs.size(),
-              options)) {
-        return new MathUnary(fn, v);
-      }
-      return new VarkaMathPort(sink::longSlot).of(fn, v);
-    });
+    return operand(x, inputs, literals, sink).map(
+        v -> mathValue(fn, v, inputs.size(), sink));
+  }
+
+  /**
+   * {@code fn(x)} over the compiled operand {@code v}: the per-lane call, or under the function's
+   * flag its fdlibm port. This is the one gate {@link #portOrCall} and {@link #logOf} share, so
+   * a port substituted under a domain null is chosen by the same rules as one alone. For the log
+   * family {@link #logOf} wraps it in the domain null, so the port supplies the arithmetic and
+   * never the null rule.
+   */
+  private static VarkaVectorIR mathValue(MathFn fn, VarkaVectorIR v, int numInputs,
+      DeclineSink sink) {
+    return portAllowed(fn,
+        () -> new VarkaMathPort(new VarkaMathPort.Table()).of(fn, v), numInputs, sink)
+        ? new VarkaMathPort(sink::longSlot).of(fn, v) : new MathUnary(fn, v);
+  }
+
+  /**
+   * Whether the port of {@code fn} may be substituted for the call: the flag on, the port
+   * Spark's bits on this JVM, no boxing (the host's 64-bit masks fall back, or the options bake
+   * two long lanes or fewer), {@code cse} on, and the port over its operands within the
+   * budgets. This is the one set the unary and two-operand gates share; a caller with a decline
+   * of its own, such as {@code pow}'s unbaked lane count or its literal guard, applies it beside
+   * this one.
+   */
+  private static boolean portAllowed(MathFn fn, Supplier<VarkaVectorIR> port, int numInputs,
+      DeclineSink sink) {
+    VarkaEmitOptions options = sink.options();
+    return flagged(fn, options) && VarkaMathPort.answersSparksCall(fn)
+        && !sink.twoLaneMasksFallBack() && !bakesTwoLongLanes(options) && options.cse()
+        && VarkaLoopEmitter.fitsBudgets(List.of(port.get()), numInputs, options);
   }
 
   /**
@@ -318,13 +345,10 @@ final class VarkaMathCompiler {
       // building a kernel the emitter refuses (VARKA-358.md 12.3.5).
       return sink.decline(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL, x);
     }
-    if (!flagged(fn, options) || !VarkaMathPort.answersSparksCall(fn)
-        || sink.twoLaneMasksFallBack() || bakesTwoLongLanes(options)
-        || !options.cse()
-        || VarkaMathPort.powFinishesEveryLane(literalValue(x), literalValue(y))
-        || !VarkaLoopEmitter.fitsBudgets(
-            List.of(new VarkaMathPort(new VarkaMathPort.Table()).pow(left.get(), right.get())),
-            inputs.size(), options)) {
+    if (!portAllowed(fn,
+            () -> new VarkaMathPort(new VarkaMathPort.Table()).pow(left.get(), right.get()),
+            inputs.size(), sink)
+        || VarkaMathPort.powFinishesEveryLane(literalValue(x), literalValue(y))) {
       return Optional.of(new MathBinary(fn, left.get(), right.get()));
     }
     return Optional.of(new VarkaMathPort(sink::longSlot).pow(left.get(), right.get()));
@@ -345,6 +369,11 @@ final class VarkaMathCompiler {
       case COSH -> options.mathPortCosh();
       case TANH -> options.mathPortTanh();
       case ASIN -> options.mathPortAsin();
+      case EXP -> options.mathPortExp();
+      case EXPM1 -> options.mathPortExpm1();
+      case LOG -> options.mathPortLog();
+      case LOG10 -> options.mathPortLog10();
+      case LOG1P -> options.mathPortLog1p();
       case ACOS -> options.mathPortAcos();
       case ATAN -> options.mathPortAtan();
       case POW -> options.mathPortPow();
@@ -390,7 +419,8 @@ final class VarkaMathCompiler {
   private static Optional<VarkaVectorIR> logOf(MathFn fn, double asymptote, Expression x,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     return operand(x, inputs, literals, sink).map(v -> VarkaMathDomain.nullAtOrBelow(fn, v,
-        VarkaNodeCompiler.doubleSlot(asymptote, sink), sink.floatingFault()));
+        VarkaNodeCompiler.doubleSlot(asymptote, sink), mathValue(fn, v, inputs.size(), sink),
+        sink.floatingFault()));
   }
 
   /** Java's {@code /} on doubles: the bare IEEE quotient, a zero divisor an infinity. */

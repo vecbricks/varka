@@ -1782,10 +1782,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         math = Some(MathCell(exactForms(2)))),
       Row("sin(i)", "the int converted exactly, then the call",
         math = Some(MathCell(exactForms(2)))),
-      Row("exp(x)", "exact: a per-lane StrictMath.exp call, as Spark's code makes",
-        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.EXP)))),
-      Row("expm1(x)", "exact: a per-lane StrictMath.expm1 call",
-        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.EXPM1)))),
+      Row("exp(x)", "exact: a per-lane StrictMath.exp call, as Spark's code makes; under "
+        + "mathPortExp, e_exp.c's sequence as IR nodes, the same bits on JDK 25",
+        math = Some(MathCell(exactForms.head, portArm = true,
+          operator = Some(VarkaMathBinding.Operator.EXP)))),
+      Row("expm1(x)", "exact: a per-lane StrictMath.expm1 call; under mathPortExpm1, "
+        + "s_expm1.c's sequence as IR nodes, the same bits on JDK 25",
+        math = Some(MathCell(exactForms.head, portArm = true,
+          operator = Some(VarkaMathBinding.Operator.EXPM1)))),
       Row("cbrt(x)", "exact: a per-lane Math.cbrt call, the host's answer as Spark's",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.CBRT)))),
       Row("sinh(x)", "exact: a per-lane Math.sinh call, as Spark's code makes; under "
@@ -1806,24 +1810,37 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("atanh(x)", "0.5 * (StrictMath.log1p(x) - StrictMath.log1p(-x)) as Spark writes it, "
         + "with no domain null", math = Some(MathCell(exactForms.head))),
       Row("ln(x)", "exact: a per-lane StrictMath.log call, null at x <= 0.0 by Java's <=, "
-        + "so at -0.0 and not at NaN",
-        math = Some(MathCell(exactForms.head,
+        + "so at -0.0 and not at NaN; under mathPortLog, e_log.c's sequence as IR nodes under "
+        + "the same null, the same bits on JDK 25",
+        math = Some(MathCell(exactForms.head, portArm = true,
           operator = Some(VarkaMathBinding.Operator.LOG)))),
       Row("log(x)", "the one-argument log as parsed: ln's call and null, with no divide; once "
-        + "the optimizer folds e, the divide by StrictMath.log(e) that Spark's code then makes",
-        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.LOG)))),
-      Row("log10(x)", "exact: a per-lane StrictMath.log10 call, null at x <= 0.0",
-        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.LOG10)))),
-      Row("log1p(x)", "exact: a per-lane StrictMath.log1p call, null at x <= -1.0",
-        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.LOG1P)))),
-      Row("log2(x)", "ln(x) / StrictMath.log(2) as Spark writes it, the divisor folded",
-        math = Some(MathCell(exactForms.head))),
-      Row("log(2.0D, x)", "a constant base: StrictMath.log(2.0) folded as the divisor",
-        math = Some(MathCell(exactForms.head))),
+        + "the optimizer folds e, the divide by StrictMath.log(e) that Spark's code then makes; "
+        + "under mathPortLog the log arithmetic is e_log.c's, under the same null",
+        math = Some(MathCell(exactForms.head, portArm = true,
+          operator = Some(VarkaMathBinding.Operator.LOG)))),
+      Row("log10(x)", "exact: a per-lane StrictMath.log10 call, null at x <= 0.0; under "
+        + "mathPortLog10, e_log10.c's sequence as IR nodes under the same null, the same bits "
+        + "on JDK 25",
+        math = Some(MathCell(exactForms.head, portArm = true,
+          operator = Some(VarkaMathBinding.Operator.LOG10)))),
+      Row("log1p(x)", "exact: a per-lane StrictMath.log1p call, null at x <= -1.0; under "
+        + "mathPortLog1p, s_log1p.c's sequence as IR nodes under the same null, the same bits "
+        + "on JDK 25",
+        math = Some(MathCell(exactForms.head, portArm = true,
+          operator = Some(VarkaMathBinding.Operator.LOG1P)))),
+      Row("log2(x)", "ln(x) / StrictMath.log(2) as Spark writes it, the divisor folded; under "
+        + "mathPortLog ln's arithmetic is e_log.c's, the divisor still the folded double",
+        math = Some(MathCell(exactForms.head, portArm = true))),
+      Row("log(2.0D, x)", "a constant base: StrictMath.log(2.0) folded as the divisor; under "
+        + "mathPortLog x's logarithm is e_log.c's, under its null",
+        math = Some(MathCell(exactForms.head, portArm = true))),
       Row("log(x2, x)", "StrictMath.log(x) / StrictMath.log(x2), null where either is at or "
-        + "below 0.0", math = Some(MathCell(exactForms.head))),
-      Row("exp(x) * 2.0D + 1.0D", "the arithmetic around the call in the kernel",
-        math = Some(MathCell(exactForms.head))),
+        + "below 0.0; under mathPortLog both logarithms are e_log.c's, under the same nulls",
+        math = Some(MathCell(exactForms.head, portArm = true))),
+      Row("exp(x) * 2.0D + 1.0D", "the arithmetic around the call in the kernel; under "
+        + "mathPortExp the call is e_exp.c's sequence",
+        math = Some(MathCell(exactForms.head, portArm = true))),
       Row("pow(x, x2)", "exact: a per-lane StrictMath.pow call, as Spark's code makes, "
         + "fdlibm's weak branch included; under mathPortPow, e_pow.c's common path as IR nodes "
         + "and its other lanes by a per-lane StrictMath.pow, the same bits on JDK 25",
@@ -2596,11 +2613,18 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ASIN) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ACOS) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ATAN) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.EXP) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.EXPM1) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG10) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG1P) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.POW)
     // mathPortTanh stays off: tanh's port is Spark's bits on aarch64 alone, so on an x86 reading,
     // which the generated table is, the flag builds nothing and its row names no port arm.
     val ports = VarkaMatrixRuns.CREDIT.withMathPortSinh(true).withMathPortCosh(true)
-      .withMathPortAsin(true).withMathPortAcos(true).withMathPortAtan(true).withMathPortPow(true)
+      .withMathPortExp(true).withMathPortExpm1(true).withMathPortLog(true)
+      .withMathPortLog10(true).withMathPortLog1p(true).withMathPortPow(true)
+      .withMathPortAsin(true).withMathPortAcos(true).withMathPortAtan(true)
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
       VarkaVectorIR.childrenOf(ir).exists(holdsPort)
     val findings = families.filterNot(_.predicates).flatMap(_.rows).filter(_.math.isDefined)
