@@ -1036,3 +1036,14 @@ jobs:
       uses: ./.github/actions/report-scheduled-failure
       with:
         needs: ${{ toJSON(needs) }}
+
+# The head that matters is the one that will be merged, and the merge names it with
+# `--match-head-commit <sha>`, so a pull request's older matrix run is dead once a newer dispatch
+# of the same pull request lands: a newer run of the same group cancels the older. Another pull
+# request or branch is another group and is not cancelled, and the weekly schedule, which runs on
+# `refs/heads/master` with no `pr`, is its own group; the event name keeps it apart from a
+# dispatch on master. The block sits at the end of the file so that the line numbers the plans
+# cite above it do not move.
+concurrency:
+  group: varka-option-matrix-${{ github.event_name }}-${{ inputs.pr || github.ref }}
+  cancel-in-progress: true
