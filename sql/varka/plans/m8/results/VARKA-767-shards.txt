@@ -11,14 +11,17 @@ Command:
   dev/varka_suite_shards.py --update-weights sql/varka/ci/suite-times.tsv \
     <run-48875101331> <run-48707261878> <run-48526092553>
 
-Why three runs and not five. The two older master runs, 48408414444 (9 December
-21:22) and 48239788722 (9 December 05:56), differ from these three in the test
-counts of 13 suites: VarkaDecimalProductSuite grew from 14 to 21 tests,
-VarkaMathExactSuite from 16 to 18, VarkaPowPortSuite from 7 to 12, and
-VarkaCoverageHarnessSuite from 3185 to 3200. Their times measure a different
-workload, so a five-run mean would give VarkaDecimalProductSuite 365.8 s against
-595.8 s in the three current runs. The three runs have 255, 255 and 256 suite
-reports, the union 256; no report is a duplicate suite.
+Why three runs and not five. Both older master runs predate the current suite
+set. Run 48239788722 (9 December 05:56) differs from at least one of the three
+used runs in the test counts of 17 suites and lacks
+VarkaEmitterFloatToIntegralSuite; run 48408414444 (9 December 21:22) differs in
+12 and lacks the same suite. The largest changes are VarkaDecimalProductSuite
+from 14 to 21 tests, VarkaMathExactSuite from 16 to 18 and VarkaPowPortSuite
+from 7 to 12, and VarkaCoverageHarnessSuite ran 3185 tests there against 3200
+to 3244 here. Their times measure a different workload, so a five-run mean would
+give VarkaDecimalProductSuite 365.8 s against 595.8 s in the three current runs.
+The three runs have 255, 255 and 256 suite reports, the union 256; no report is
+a duplicate suite.
 
 The ten heaviest suites after the refresh, seconds (old -> new):
 
@@ -47,9 +50,10 @@ catalyst  new         4  1676.3 1676.4 1676.3 1676.3  1676.4  1676.3  1.00     0
 sql       current     3  1072.7 1072.8 1072.8         1072.8  1072.8  1.00     0.0
 sql       new         3  1787.5 1787.6 1787.5         1787.6  1787.5  1.00     0.1
 
-Forecast: each run's measured suite times placed by each plan, seconds. The
-times are the same run's JUnit reports, so the table is what each plan would
-have produced on that run.
+Forecast: each run's measured suite times placed by each plan, seconds. A suite
+absent from a run, VarkaEmitterFloatToIntegralSuite, which only the newest run
+reports, is charged the median, as the tool does; every other load is that
+run's own JUnit times.
 
 run        module    plan  loads                          max     mean    max/min  max-mean
 48875101331 catalyst old   1729.2 1284.3 1899.8 2383.2  2383.2  1824.1  1.86     559.1
@@ -85,8 +89,9 @@ VarkaCoverageHarnessSuite alone is 1703.7 s, heavier than a four-way fair share
 (1340.7 s), so one job holds it and only it. In either plan a job's share runs
 over two JVMs, and the suite sits alone on one of them; the lane, not the small
 suites beside it, sets that job's wall. The fourth job therefore removes no
-wall time from the critical path. It costs one runner, one more cache restore
-and one more artifact set per Build. The head start is not in the workflow:
+wall time from the critical path. It costs one runner and one more slot of the
+fork's build concurrency, one more cache restore and one more artifact set per
+Build. The head start is not in the workflow:
 since VARKA-519 the option matrix's classes have a job of their own
 (varka-matrix-classes, 246 s on this run), and dev/varka_scoped_suites.sh
 passes no --head-start. Folded back in, the three-way critical path would rise
