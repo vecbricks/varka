@@ -21,14 +21,12 @@
 # What it measures: the SQL-level per-row cost of sinh, cosh, tanh, exp, expm1 and
 # sinh(x)+cosh(x)+tanh(x) on Spark 4.2.1 under stock Spark, Gluten 1.8.0 and Comet
 # 1.2.0, plus a stock-vs-stock A/A control. The cost is
-# (min over N of sum(f(x)) - min over N of sum(x)) / rows, so the scan and aggregate
-# cancel.
+# (min over N of sum(f(x)) - min over N of sum(x)) / rows, so the scan and aggregate cancel.
 #
 # Why 4.2.1: Varka is Spark 5.0-SNAPSHOT and neither plugin loads on 4.3.0 (Gluten
-# fails at plugin init, Comet at a Parquet scan). Varka's side is VARKA-764's committed
-# kernel benchmark, named by the dispatcher or written as a marked placeholder; no
-# Varka number is invented. Every download is checked against the sha256 recorded in
-# the accelerator study's provenance before it runs.
+# fails at plugin init, Comet at a Parquet scan). Varka's side is a VARKA-764 kernel
+# benchmark, named by the dispatcher or written as a marked placeholder; no Varka
+# number is invented. Every download is checked against its recorded sha256.
 name: Varka accelerator benchmark
 
 on:
@@ -66,7 +64,6 @@ on:
         required: true
         default: false
 
-# Read-only except for the commit step, which writes the results to the branch.
 permissions:
   contents: read
 
@@ -74,7 +71,6 @@ env:
   SPARK_VERSION: '4.2.1'
   GLUTEN_VERSION: '1.8.0'
   COMET_VERSION: '1.2.0'
-  # From ~/varka-ops/accelerators/PROVENANCE.md; the workflow fails on a mismatch.
   SPARK_SHA256: '8766fd9132079ddf3f0b54a51796d05bf442871c62a51374ca9e18d345bb2bd6'
   GLUTEN_SHA256: '05f3354fc7eb11bbec62060ee6a9209303d0c2f8e308328241f63d395b7abd6a'
   COMET_SHA256: 'ea5d1caba4db6b16e86c31aa0694ea1330a8faaec58d44856df425adf5f7fe86'
@@ -207,8 +203,7 @@ jobs:
           --conf spark.driver.bindAddress=127.0.0.1 --conf spark.driver.host=127.0.0.1 \
           dev/varka_accel_bench.py make-data --data "$RUNNER_TEMP/math" --rows "$ROWS"
 
-    # One fresh spark-submit per arm. An arm that cannot run writes its exact error to its
-    # own results file; the steps below use !cancelled() so the evidence is still uploaded.
+    # One fresh spark-submit per arm; a failed arm writes its error and !cancelled() keeps the evidence.
     - name: Run the four arms
       if: ${{ inputs.stop-after == 'run' }}
       env:

@@ -19,14 +19,12 @@
 # Spark 4.2.1 arms - stock, Gluten 1.8.0, Comet 1.2.0 - and one stock/stock A/A control.
 # Row 765 of sql/varka/plans/m8/PLAN.md; design in sql/varka/plans/m8/VARKA-765.md.
 #
-#   dev/varka_accel_bench.py make-data --data DIR --rows 2000000
-#   dev/varka_accel_bench.py run-all --spark-home DIR --data DIR --out-dir DIR ...
-#   dev/varka_accel_bench.py summarize --out FILE --stock FILE --stock-aa FILE ...
+# Usage: dev/varka_accel_bench.py {make-data,run-all,summarize} --help
 #
 # `make-data` and `measure` run under the downloaded Spark's spark-submit, because Gluten
 # and Comet are chosen before the JVM starts. `run-all` launches one spark-submit per arm,
-# so no plugin leaks into another. `summarize` joins the arms with VARKA-764's committed
-# kernel benchmark when named, and writes a marked placeholder otherwise.
+# so no plugin leaks into another. `summarize` joins the arms with VARKA-764's benchmark
+# when named, and writes a marked placeholder otherwise.
 #
 # The cost is (min over N of sum(f(x)) - min over N of sum(x)) / rows, in ns/row; the scan
 # and the aggregate are in both terms, so they cancel and the function's own cost remains.
@@ -178,9 +176,8 @@ def _plan_lines(frame):
 def _engaged(engine, plan):
     """Did the engine run this expression itself, not merely touch the plan?
 
-    A scan-only node (Gluten's FileFileSourceScanExecTransformer, or Comet's
-    CometColumnarToRow) does not show that the function was vectorized, so the
-    marker has to be the projection or the aggregate that carries it."""
+    A scan-only node does not show that the function was vectorized, so the marker is
+    the projection or the aggregate that carries it."""
     if engine == "stock":
         return "n/a"
     if engine == "gluten":
@@ -201,11 +198,10 @@ def _min_time(frame, iterations):
 
 
 def _answer(frame, f, value):
-    """A checksum the A/A pair can compare even though the timed sum is NaN.
+    """The A/A checksum: the non-null count and the sum of the finite results.
 
-    The special class puts NaN and infinities in f(x), so sum(f(x)) is NaN for every
-    function and for the control. This counts the non-null results and sums the finite
-    ones, masking NaN and both infinities, which is a value two stock runs must agree on.
+    The timed sum is NaN because the special class holds NaN and infinities, so this
+    masks both non-finite kinds and sums what remains; two stock runs must agree on it.
     """
     finite = (
         f.when(value != value, f.lit(0.0))
@@ -290,64 +286,62 @@ def measure(args):
     spark.stop()
 
 
-def _submit(spark_home, script, spark_args, app_args):
+BASE_CONFS = [
+    "spark.sql.ansi.enabled=false",
+    "spark.ui.enabled=false",
+    "spark.driver.bindAddress=127.0.0.1",
+    "spark.driver.host=127.0.0.1",
+]
+
+# Each arm's own confs and jar; stock runs twice for the A/A control.
+ARM_CONFS = {
+    "stock": [],
+    "stock-aa": [],
+    "gluten": [
+        "spark.plugins=org.apache.gluten.GlutenPlugin",
+        "spark.memory.offHeap.enabled=true",
+        "spark.memory.offHeap.size=2g",
+        "spark.gluten.sql.columnar.backend.lib=velox",
+    ],
+    "comet": [
+        "spark.plugins=org.apache.spark.CometPlugin",
+        "spark.memory.offHeap.enabled=true",
+        "spark.memory.offHeap.size=2g",
+        "spark.comet.enabled=true",
+        "spark.comet.exec.enabled=true",
+        "spark.comet.shuffle.enabled=false",
+    ],
+}
+ARM_JARS = {"stock": None, "stock-aa": None, "gluten": "gluten_jar", "comet": "comet_jar"}
+
+
+def _submit(spark_home, script, confs, jar, app_args):
     """spark-submit's own options come before the script; the app's flags come after it."""
-    base = [
+    cmd = [
         os.path.join(spark_home, "bin", "spark-submit"),
         "--master",
         "local[2]",
         "--driver-memory",
         "2g",
-        "--conf",
-        "spark.sql.ansi.enabled=false",
-        "--conf",
-        "spark.ui.enabled=false",
-        "--conf",
-        "spark.driver.bindAddress=127.0.0.1",
-        "--conf",
-        "spark.driver.host=127.0.0.1",
     ]
-    return base + spark_args + [script] + app_args
+    for conf in BASE_CONFS + confs:
+        cmd += ["--conf", conf]
+    if jar:
+        cmd += ["--jars", jar]
+    return cmd + [script] + app_args
 
 
 def run_all(args):
     """One fresh spark-submit per arm, so no plugin reaches another arm's JVM."""
-    jsons = {
-        "stock": [],
-        "stock-aa": [],
-        "gluten": [
-            "--jars",
-            args.gluten_jar,
-            "--conf",
-            "spark.plugins=org.apache.gluten.GlutenPlugin",
-            "--conf",
-            "spark.memory.offHeap.enabled=true",
-            "--conf",
-            "spark.memory.offHeap.size=2g",
-            "--conf",
-            "spark.gluten.sql.columnar.backend.lib=velox",
-        ],
-        "comet": [
-            "--jars",
-            args.comet_jar,
-            "--conf",
-            "spark.plugins=org.apache.spark.CometPlugin",
-            "--conf",
-            "spark.memory.offHeap.enabled=true",
-            "--conf",
-            "spark.memory.offHeap.size=2g",
-            "--conf",
-            "spark.comet.enabled=true",
-            "--conf",
-            "spark.comet.exec.enabled=true",
-            "--conf",
-            "spark.comet.shuffle.enabled=false",
-        ],
-    }
     os.makedirs(args.out_dir, exist_ok=True)
     failed = []
     for arm in ARMS:
         out = os.path.join(args.out_dir, args.arm_file.format(arm=arm))
+        jar = getattr(args, ARM_JARS[arm]) if ARM_JARS[arm] else None
+        if jar is not None and not os.path.isfile(jar):
+            failed.append(arm)
+            _error_file(out, arm, f"jar not found: {jar!r}")
+            continue
         app_args = [
             "measure",
             "--data",
@@ -363,12 +357,7 @@ def run_all(args):
             "--datapath",
             args.datapath,
         ]
-        cmd = _submit(args.spark_home, os.path.abspath(__file__), jsons[arm], app_args)
-        jar = {"gluten": args.gluten_jar, "comet": args.comet_jar}.get(arm)
-        if jar is not None and not os.path.isfile(jar):
-            failed.append(arm)
-            _error_file(out, arm, f"jar not found: {jar!r}")
-            continue
+        cmd = _submit(args.spark_home, os.path.abspath(__file__), ARM_CONFS[arm], jar, app_args)
         print("+ " + " ".join(cmd))
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
@@ -543,9 +532,6 @@ def summarize(args):
 
 
 def main(argv):
-    if any(a in ("-h", "--help") for a in argv):
-        _parser().parse_args(argv)
-        return 0
     args = _parser().parse_args(argv)
     return args.func(args) or 0
 

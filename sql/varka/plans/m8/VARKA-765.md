@@ -14,8 +14,7 @@ verdict is section 2.
 ## 2. The admission check, done
 
 A design is worth building only if all three arms can run on one release and one table. The
-study loaded each combination on an x86 laptop (JDK 17 and 25) and recorded the evidence under
-`logs/`; the result decides the Spark version.
+study loaded each combination on an x86 laptop (JDK 17 and 25) and recorded the evidence.
 
 | combination | result |
 |---|---|
@@ -25,9 +24,8 @@ study loaded each combination on an x86 laptop (JDK 17 and 25) and recorded the 
 | Spark 4.3.0 + Gluten 1.8.0 | fails at driver plugin init (`NoSuchMethodError` on `StaticSQLConf$.UI_RETAINED_EXECUTIONS`), and `spark.gluten.ui.enabled=false` does not avoid it |
 | Spark 4.3.0 + Comet 1.2.0 | partly loads, but a Parquet query fails at execution (`NoSuchMethodError` on `FileSourceScanExec.copy`) |
 
-So the measured arms run on Spark 4.2.1. The check would have rejected 4.3.0, and it rejects
-Varka's own Spark 5.0-SNAPSHOT: Varka's side is VARKA-764's committed kernel benchmark, not a
-fourth arm here.
+So the measured arms run on Spark 4.2.1. The check rejects 4.3.0, and it rejects Varka's own
+Spark 5.0-SNAPSHOT: Varka's side is VARKA-764's kernel benchmark when it lands, not a fourth arm.
 
 ## 3. The design
 
@@ -168,16 +166,12 @@ is set, and uploaded as an artifact otherwise.
 
 ## 8. Sequencing
 
-1. The plan file and the PLAN row.
-2. The tool, the workflow and the template, with the workflow's YAML and the tool's `--help`
-   checked locally.
-3. The local gate (`pre-pr-slot.sh`) on the head.
-4. After the pool frees, the dispatcher runs it on the two hosts; the results files are committed
-   by the run or by a follow-up whose only change is results.
+The plan and row, then the tool, workflow and template with their local checks, then the gate.
+After the pool frees the dispatcher runs it on the two hosts, and the run commits the results.
 
 ## 9. Outcome
 
 Not run yet: the CI pool is held for two named pull requests, so this task stops at a committed,
 locally gated head. The done-when: each arm's committed results file names CPU, JDK, Spark,
-plugin version, URL and sha256; the A/A pair bounds the noise; and any arm that cannot run
-records its exact error.
+plugin version, URL and sha256; the A/A pair bounds the noise; any arm that cannot run records
+its exact error.
