@@ -15,10 +15,12 @@
 # limitations under the License.
 #
 
-"""Figure 80: the port's three paths - one vector of eight seats drawn once per path, then a
-selection strip that keeps one path's value a seat. The drawing shows the blend the port pays
-for: every path is computed for every seat before any is chosen, which is work a per-lane
-form does not do. It has no numbers from a run."""
+"""Figure 80: the port's three paths over one vector of eight real values. Every path row shows
+every seat's value; a seat's value is solid on the path that keeps it and dashed on the paths
+that compute it and throw it away, so the blend's cost is visible seat by seat. One arrow per
+seat carries the kept value into the blend's output, and the two other values that were
+computed are named in the note. The solid and dashed treatments are a second encoding beside
+colour, so the figure says what is kept without relying on the colours alone."""
 
 from rough import Rough, finish
 
@@ -27,65 +29,88 @@ RED = "#c92a2a"  # the overflow path
 AMBER = "#f59f00"  # the underflow path
 MUTED = "#5c5f66"
 DARK = "#343a40"
+FADED = "#adb5bd"
 
-SEAT_W, SEAT_H, STEP = 62, 58, 76
-SX = 260
-ROWS = [
-    ("ordinary path", "the common-range formula", "computed for every seat", ORANGE),
-    ("overflow path", "|x| at or past the", "function's overflow threshold", RED),
-    ("underflow path", "|x| below the", "function's tiny threshold", AMBER),
+SEAT_W, SEAT_H, STEP, X0 = 46, 24, 72, 172
+VALUES = ["0.4", "-1.2", "3.0", "88", "-90", "1e-30", "0.0", "5.5"]
+PATHS = [
+    ("ordinary", "the common formula", ORANGE),
+    ("overflow", "large |x|", RED),
+    ("underflow", "tiny |x|", AMBER),
 ]
-# The seat each path wins: five ordinary, two overflow, one underflow.
-WINNERS = [ORANGE] * 5 + [RED, RED, AMBER]
+ROWS = [182, 252, 322]
+KEPT = [0, 0, 0, 1, 1, 2, 0, 0]  # five ordinary, two overflow, one underflow
+BLEND_Y = 410
 
-r = Rough(1080, 790, seed=8001)
-r.text(40, 44, "The port's three paths", size=32)
+
+def seat(r, x, y, value, colour, kept=True):
+    """One 46x24 seat holding a double. Kept values are solid; computed and discarded values
+    are drawn dashed in a faded ink, which is the second encoding beside the path's colour."""
+    if kept:
+        r.rect(x, y, SEAT_W, SEAT_H, color=colour, width=1.5)
+        r.text(x + SEAT_W / 2, y + SEAT_H / 2, value, size=12, anchor="middle", color=colour)
+    else:
+        for x1, y1, x2, y2 in [
+            (x, y, x + SEAT_W, y),
+            (x, y, x, y + SEAT_H),
+            (x + SEAT_W, y, x + SEAT_W, y + SEAT_H),
+            (x, y + SEAT_H, x + SEAT_W, y + SEAT_H),
+        ]:
+            r.line(x1, y1, x2, y2, color=colour, width=1.0, dash="3 3")
+        r.text(x + SEAT_W / 2, y + SEAT_H / 2, value, size=12, anchor="middle", color=FADED)
+
+
+def legend(r):
+    r.rect(32, 88, 16, 12, color=MUTED, width=1.2)
+    r.text(56, 94, "kept", size=12, color=MUTED)
+    x, y = 120, 88
+    for x1, y1, x2, y2 in [
+        (x, y, x + 16, y),
+        (x, y, x, y + 12),
+        (x + 16, y, x + 16, y + 12),
+        (x, y + 12, x + 16, y + 12),
+    ]:
+        r.line(x1, y1, x2, y2, color=MUTED, width=1.0, dash="3 3")
+    r.text(144, 94, "computed, thrown away", size=12, color=MUTED)
+
+
+r = Rough(760, 540, seed=8001)
+r.text(32, 38, "The port's three paths", size=27)
+r.text(32, 68, "all three paths run for every seat; the blend keeps one", size=15, color=MUTED)
+legend(r)
+
+# The input: eight doubles a reader can classify before seeing any answer.
+r.text(32, 132, "input: eight doubles", size=13, color=MUTED)
+for s, value in enumerate(VALUES):
+    seat(r, X0 + s * STEP, 120, value, DARK)
+
+# Each path computes every seat; only the seats it keeps are solid.
+for i, (name, note, colour) in enumerate(PATHS):
+    y = ROWS[i]
+    r.text(32, y + 8, name, size=15, color=colour)
+    r.text(32, y + 22, note, size=11, color=MUTED)
+    for s, value in enumerate(VALUES):
+        seat(r, X0 + s * STEP, y, value, colour, kept=KEPT[s] == i)
+
+# The blend: one output seat a column, each fed by one arrow from the path it kept.
+r.text(32, BLEND_Y + 12, "blend", size=15, color=MUTED)
+for s, value in enumerate(VALUES):
+    x = X0 + s * STEP
+    y = ROWS[KEPT[s]]
+    colour = PATHS[KEPT[s]][2]
+    gap = x - 9
+    r.line(x, y + SEAT_H / 2, gap, y + SEAT_H / 2, color=colour, width=1.2)
+    r.line(gap, y + SEAT_H / 2, gap, BLEND_Y + SEAT_H / 2, color=colour, width=1.2)
+    r.arrow(gap, BLEND_Y + SEAT_H / 2, x - 2, BLEND_Y + SEAT_H / 2, color=colour, width=1.2, head=8)
+    r.rect(x, BLEND_Y, SEAT_W, SEAT_H, color=DARK, width=1.3)
+    r.text(x + SEAT_W / 2, BLEND_Y + SEAT_H / 2, value, size=12, anchor="middle", color=DARK)
+
 r.text(
-    40,
-    80,
-    "one vector, eight seats: every path is computed, then a blend keeps one value a seat",
-    size=18,
+    X0 + 3.5 * STEP + SEAT_W / 2,
+    470,
+    "one value per seat; the other two were computed",
+    size=14,
+    anchor="middle",
     color=MUTED,
-)
-
-for i, (name, line1, line2, colour) in enumerate(ROWS):
-    y = 160 + i * 140
-    r.text(40, y + 20, name, size=19, color=colour)
-    r.text(40, y + 44, line1, size=12, color=MUTED)
-    r.text(40, y + 60, line2, size=12, color=MUTED)
-    for s in range(8):
-        x = SX + s * STEP
-        r.rect(x, y, SEAT_W, SEAT_H, color=colour, width=1.3)
-
-# The three paths all feed the selection; the strips are column-aligned with the seats.
-r.text(SX, 520, "blend: all three computed, one kept a seat", size=15, color=MUTED)
-for s in range(8):
-    x = SX + s * STEP
-    r.rect(x, 545, SEAT_W, 42, color=DARK, width=1.2)
-    r.rect(x + 8, 553, SEAT_W - 16, 26, fill=WINNERS[s])
-
-for s in range(8):
-    x = SX + s * STEP
-    r.arrow(x + SEAT_W / 2, 589, x + SEAT_W / 2, 652, color=DARK, width=1.1)
-
-r.text(40, 692, "output: one value a seat", size=15, color=MUTED)
-for s in range(8):
-    x = SX + s * STEP
-    r.rect(x, 660, SEAT_W, SEAT_H, color=DARK, width=1.3)
-    r.text(x + SEAT_W / 2, 689, "y", size=15, anchor="middle", color=DARK)
-
-# The legend for the strip's colours.
-r.text(890, 160, "kept value", size=14, color=MUTED)
-for i, (word, colour) in enumerate([("ordinary", ORANGE), ("overflow", RED), ("underflow", AMBER)]):
-    yy = 190 + i * 30
-    r.rect(890, yy - 10, 20, 20, fill=colour)
-    r.text(918, yy, word, size=13, color=MUTED)
-
-r.note(
-    40,
-    748,
-    "every seat pays for all three paths before the blend keeps one; that is the cost a "
-    "per-lane form does not pay",
-    size=15,
 )
 finish(r, "fig80-three-paths")

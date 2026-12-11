@@ -90,10 +90,9 @@ Two rankings go the other way. First, `sinh` and `cosh` against vfdlibm: the por
 for ordinary `sinh` where vfdlibm takes 2.7, and 5.1 for `cosh` where vfdlibm takes 1.6, so vfdlibm
 is 1.7x to 3.2x faster. This is the price of the blend (Figure 7).
 
-![The port's three paths](figures/svg/fig80-three-paths.svg)
+![The port's three paths with kept and discarded values](figures/svg/fig80-three-paths.svg)
 
-*Figure 7. An illustrative vector's eight seats through the port's three paths: every path is
-computed for every seat, then a blend keeps one path's value a seat.*
+*Figure 7. Every path computes all eight seats; the blend keeps one per seat.*
 
 Second, every-row-special data inverts the ranking among the vector arms. When every lane takes the
 slow path, the port has nothing to amortize: 7.6 ns for `sinh` against the per-lane call's 6.9, 7.5
