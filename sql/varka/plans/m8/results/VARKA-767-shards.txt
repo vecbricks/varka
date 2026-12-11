@@ -94,8 +94,8 @@ queries are job 1, with planned loads 1787.5, 1787.6 and 1787.5 s (max/min
 (max/min 1.49); the residual maximum is VarkaSparkFuzzSuite at 1574.4 s against
 its refreshed 772.3 s (2.04x), a slow-runner effect, not the two heavies
 together. The weights stay the three master runs' mean: this PR build's total
-is 7434.2 s against 5362.3 s for the three, 1.39x, so it is evidence for the
-variance rather than a fourth sample in the mean.
+is 7434.2 s against 5362.3 s, the mean of the three runs, 1.39x, so it is
+evidence for the variance rather than a fourth sample in the mean.
 
 The fourth sql job. With the refreshed weights, --job I/3 and --job I/4:
 
@@ -105,7 +105,8 @@ shards  head start   loads (seconds)                      max     mean    max/mi
 3       246 s job 0  1869.5 1869.6 1869.5                 1869.6  1869.5  1.00     0.1
 4       246 s job 0  1301.7 1703.7 1301.6 1301.6          1703.7  1402.2  1.31     301.5
 
-The fourth share lowers the planned maximum by 83.9 s, 1787.6 to 1703.7, 4.7%.
+The fourth share lowers the planned maximum by 83.9 s, 1787.6 to 1703.7, 4.7%;
+the four-job max/mean is 1.27 against 1.00 for three.
 VarkaCoverageHarnessSuite alone is 1703.7 s, heavier than a four-way fair share
 (1340.7 s), so one job holds it and only it. On this slow run's times the four
 shares give 1942.7, 1506.9, 2178.4 and 1806.2 s (max/min 1.45): the maximum is
@@ -128,10 +129,10 @@ Recommendation: keep three sql jobs and four catalyst jobs. The refreshed
 weights already remove the old co-location of the two heavies and bring the
 planned loads to 1.00; the critical path is now the coverage harness's own
 runtime (793 to 2122 s across the five master runs, 1942.7 s here) and
-SparkFuzz's variance (398 to 1574 s). The fix is to cut those runtimes, not to
-add a job. A dedicated job for the harness is the four-way plan; it moves the
-83.8 s of small suites off the harness's share but not the harness's own time,
-so it does not lower the floor.
+SparkFuzz's variance (398 to 993 s across the five, 1574.4 s here). The fix is
+to cut those runtimes, not to add a job. A dedicated job for the harness is the
+four-way plan; it moves the 83.8 s of small suites off the harness's share but
+not the harness's own time, so it does not lower the floor.
 
 No other suite is a whole job's share: the heaviest catalyst suite,
 VarkaWidthAuditSuite at 1198.3 s, fits under the four-way mean of 1676.3 s, and
