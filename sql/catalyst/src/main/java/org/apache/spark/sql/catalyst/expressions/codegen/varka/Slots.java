@@ -1088,8 +1088,12 @@ final class Slots {
               && VarkaDivisionLowering.takesMagicDivide(analysis, n)) {
             s.constDivideTmp.put(node, new int[] {slot++, slot++, slot++, slot++});
           }
-          if (node instanceof RoundToIntegral) {
-            s.roundTmp.put(node, new int[] {slot++});
+          if (node instanceof RoundToIntegral n) {
+            int[] tmp = new int[VarkaRoundingLowering.scratch(n)];
+            for (int k = 0; k < tmp.length; k++) {
+              tmp[k] = slot++;
+            }
+            s.roundTmp.put(node, tmp);
           }
           if (node instanceof FloatRemainder) {
             int[] tmp = new int[VarkaFloatRemainderLowering.SCRATCH];

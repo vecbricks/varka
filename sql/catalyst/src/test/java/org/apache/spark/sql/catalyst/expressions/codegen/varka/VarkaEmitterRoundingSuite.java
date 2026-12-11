@@ -609,6 +609,210 @@ public final class VarkaEmitterRoundingSuite {
   }
 
   // -----------------------------------------------------------------------------------------
+  // FLOOR and CEIL to BIGINT (VARKA-344, part 344b).
+  // -----------------------------------------------------------------------------------------
+
+  private static final double TWO_51 = 0x1.0p51;
+  /** {@code 2^63 - 1024}: the largest double below the long's top, 2^63. */
+  private static final double LONG_TOP = Math.nextDown(0x1.0p63);
+  private static final double LONG_BOTTOM = -0x1.0p63;
+
+  /** The cells of {@code VARKA-344.md} 3.1 for a floor and a ceiling, as doubles. */
+  private static double[] floorCells() {
+    double c51 = TWO_51;
+    double c52 = 0x1.0p52;
+    return new double[] {
+        -0.3, 0.3, -0.5, 0.5, -0.7, 0.7, -1.5, 1.5, -0.0, 0.0, -2.5, 2.5,
+        -(c51 - 0.5), c51 - 0.5, -c51, c51, Math.nextUp(-c51), Math.nextUp(c51),
+        Math.nextDown(-c51), Math.nextDown(c51), -(c52 - 0.5), c52 - 0.5, -c52, c52,
+        Math.nextUp(-c52), Math.nextUp(c52), LONG_TOP, Math.nextUp(LONG_TOP), -LONG_BOTTOM,
+        Double.MAX_VALUE, -Double.MAX_VALUE, Double.MIN_VALUE, -Double.MIN_VALUE,
+        Double.MIN_NORMAL, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NaN,
+        Double.longBitsToDouble(0xfff8000000000000L), 4503599627370495.5, 2147483647.5,
+        -2147483648.5, 9007199254740991.0};
+  }
+
+  /** The cells, every exponent, the ties and their neighbours, and a seeded draw. */
+  private static double[] floorData() {
+    var out = new java.util.ArrayList<Double>();
+    for (double d : floorCells()) {
+      out.add(d);
+    }
+    for (int e = -1074; e <= 1023; e++) {
+      double p = Math.scalb(1.0, e);
+      for (double v : new double[] {p, 1.5 * p, Math.nextUp(p), Math.nextDown(p)}) {
+        out.add(v);
+        out.add(-v);
+      }
+    }
+    for (int k = 0; k < 64; k++) {
+      double tie = Math.scalb(1.0, 52 - k) + 0.5;
+      out.add(tie);
+      out.add(-tie);
+      out.add(Math.nextUp(tie));
+      out.add(Math.nextDown(tie));
+    }
+    var rnd = new SplittableRandom(344L);
+    for (int i = 0; i < 4000; i++) {
+      long bits = rnd.nextLong();
+      out.add(Double.longBitsToDouble(bits));
+      out.add(Math.floor(Math.scalb(1.0, rnd.nextInt(64))) + 0.5);
+    }
+    return out.stream().mapToDouble(Double::doubleValue).toArray();
+  }
+
+  /** Whether {@code v} is inside ANSI's window, with a NaN blended to 0 before the guard. */
+  private static boolean inAnsiWindow(double v) {
+    return Double.isNaN(v) || (v >= LONG_BOTTOM && v <= LONG_TOP);
+  }
+
+  /** Whether {@code v} is inside the MAGIC arm's window, {@code |x| < 2^51}, NaN to 0. */
+  private static boolean inMagicWindow(double v) {
+    return Double.isNaN(v) || (v > -TWO_51 && v < TWO_51);
+  }
+
+  /** The floor or ceiling of one double to the long, Java's cast: NaN to 0, saturating. */
+  private static long floorOrCeilAt(VarkaVectorIR.RoundMode mode, double v) {
+    return (long) (mode == VarkaVectorIR.RoundMode.FLOOR ? Math.floor(v) : Math.ceil(v));
+  }
+
+  /** {@code in} through {@code kernel} as a double column, the status and the answers. */
+  private static int runDoubleToLong(VarkaFusedKernel kernel, int[] ints, long[] longs,
+      double[] in, long[] got) {
+    int n = in.length;
+    try (Arena arena = Arena.ofConfined()) {
+      MemorySegment data = VarkaEmitterFixtures.alloc(arena, n * 8L);
+      for (int i = 0; i < n; i++) {
+        data.set(ValueLayout.JAVA_LONG, i * 8L, Double.doubleToRawLongBits(in[i]));
+      }
+      Output out = VarkaEmitterFixtures.makeLongOutput(arena, n);
+      int status = kernel.run(new long[] {data.address()}, new long[] {0L}, new int[] {0},
+          new long[] {out.data().address()}, new long[] {out.validity().address()}, ints, longs,
+          n, VarkaEmitterTestSupport.scratch(kernel, n));
+      for (int i = 0; i < n; i++) {
+        got[i] = out.data().get(ValueLayout.JAVA_LONG, i * 8L);
+      }
+      return status;
+    }
+  }
+
+  /**
+   * One floor or ceiling under {@code options}: every value the arm answers in one chunk, held
+   * to Java's {@code (long)} of {@code Math.floor} or {@code Math.ceil} (Spark's answer in both
+   * modes inside the guard), and every value it must decline in a chunk of its own beside two it
+   * answers.
+   */
+  private static void checkFloorOrCeil(String fn, VarkaVectorIR.RoundMode mode, boolean ansi,
+      VarkaEmitOptions options, boolean magicArm, double[] values) {
+    Compiled compiled = compile(fn + "(x)", ansi, "x", DataTypes.DoubleType);
+    CompiledVarkaProjection plan = compiled.plan();
+    Expression spark = compiled.spark();
+    var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(plan.outputs(),
+        plan.inputOrdinals().size(), plan.numLiterals(), options));
+    int[] ints = plan.literals().stream().mapToInt(Integer::intValue).toArray();
+    long[] longs = plan.longLiterals().stream().mapToLong(Long::longValue).toArray();
+    var row = new GenericInternalRow(new Object[1]);
+    String ctx = fn + "(x)" + (ansi ? " under ANSI" : " under LEGACY")
+        + (magicArm ? ", the MAGIC arm" : ", the default arm");
+    try {
+      var answered = new ArrayList<Double>();
+      var declined = new ArrayList<Double>();
+      for (double v : values) {
+        boolean inside = magicArm ? inMagicWindow(v) : !ansi || inAnsiWindow(v);
+        (inside ? answered : declined).add(v);
+      }
+      double[] in = answered.stream().mapToDouble(Double::doubleValue).toArray();
+      long[] got = new long[in.length];
+      int status = runDoubleToLong(loaded.kernel(), ints, longs, in, got);
+      assertEquals(0, status, ctx + ": a chunk inside the window was declined");
+      for (int i = 0; i < in.length; i++) {
+        long want = floorOrCeilAt(mode, in[i]);
+        if (got[i] != want) {
+          fail(ctx + ": over " + in[i] + " the kernel gave " + got[i] + " and Java " + want);
+        }
+        row.update(0, in[i]);
+        // Spark's own expression inside the guard answers the same; a NaN is 0 in both modes.
+        assertEquals(want, ((Number) spark.eval(row)).longValue(),
+            ctx + ": Spark over " + in[i]);
+      }
+      double[] two = {0.25, -0.25};
+      for (double v : declined) {
+        double[] one = {two[0], v, two[1]};
+        long[] sink = new long[3];
+        int st = runDoubleToLong(loaded.kernel(), ints, longs, one, sink);
+        assertTrue(st != 0, ctx + ": a chunk holding " + v + ", outside the window, was answered");
+      }
+    } finally {
+      loaded.loader().release();
+    }
+  }
+
+  @Test
+  @DisplayName("floor and ceil of a double are Spark's to a bigint over the cells, every "
+      + "exponent, the ties and a draw, in LEGACY and ANSI, and the MAGIC arm answers its "
+      + "window and declines past it")
+  void floorAndCeilMatchSpark() {
+    double[] values = floorData();
+    VarkaEmitOptions magic = VarkaMatrixRuns.BASE.withUseAVX(2)
+        .withWideConversionForm(VarkaEmitOptions.WideConversionForm.MAGIC);
+    for (String fn : List.of("floor", "ceil")) {
+      VarkaVectorIR.RoundMode mode = fn.equals("floor")
+          ? VarkaVectorIR.RoundMode.FLOOR : VarkaVectorIR.RoundMode.CEIL;
+      for (boolean ansi : new boolean[] {false, true}) {
+        checkFloorOrCeil(fn, mode, ansi, VarkaMatrixRuns.BASE, false, values);
+        checkFloorOrCeil(fn, mode, ansi, magic, true, values);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("factorial is Spark's table for every int in and around its range, a seeded "
+      + "draw and nulls, null outside [0, 20]")
+  void factorialMatchesSpark() {
+    int n = 4 * (1 << 16);
+    int[] values = new int[n];
+    boolean[] nulls = new boolean[n];
+    for (int i = 0; i < n; i++) {
+      int v = i < 42000 ? i - 21000 : new SplittableRandom(344L + i).nextInt();
+      values[i] = v;
+      nulls[i] = i % 11 == 7;
+    }
+    for (boolean ansi : new boolean[] {false, true}) {
+      Compiled compiled = compile("factorial(i)", ansi, "i", DataTypes.IntegerType);
+      CompiledVarkaProjection plan = compiled.plan();
+      Expression spark = compiled.spark();
+      var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(plan.outputs(),
+          plan.inputOrdinals().size(), plan.numLiterals(), VarkaMatrixRuns.BASE));
+      int[] ints = plan.literals().stream().mapToInt(Integer::intValue).toArray();
+      long[] longs = plan.longLiterals().stream().mapToLong(Long::longValue).toArray();
+      try (Arena arena = Arena.ofConfined()) {
+        var col = VarkaEmitterFixtures.makeInputData(arena, n, i -> nulls[i], i -> values[i],
+            true);
+        var out = VarkaEmitterFixtures.makeLongOutput(arena, n);
+        int status = loaded.kernel().run(new long[] {col.data().address()},
+            new long[] {col.validityAddress(n)}, new int[] {col.nullCount()},
+            new long[] {out.data().address()}, new long[] {out.validity().address()}, ints,
+            longs, n, VarkaEmitterTestSupport.scratch(loaded.kernel(), n));
+        assertEquals(0, status, "factorial declined a batch it computes");
+        var row = new GenericInternalRow(new Object[1]);
+        for (int i = 0; i < n; i++) {
+          boolean valid = (out.validity().get(ValueLayout.JAVA_BYTE, i / 8L)
+              & (1 << (i % 8))) != 0;
+          row.update(0, values[i]);
+          Object want = spark.eval(row);
+          assertEquals(want != null && !nulls[i], valid, "validity of row " + i);
+          if (valid) {
+            assertEquals(((Number) want).longValue(),
+                out.data().get(ValueLayout.JAVA_LONG, i * 8L), "factorial of " + values[i]);
+          }
+        }
+      } finally {
+        loaded.loader().release();
+      }
+    }
+  }
+
+  // -----------------------------------------------------------------------------------------
   // BIGINT: the long lane's pre-shift (VARKA-344, part 344a3).
   // -----------------------------------------------------------------------------------------
 

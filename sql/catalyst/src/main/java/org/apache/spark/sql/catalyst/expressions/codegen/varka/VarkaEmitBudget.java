@@ -907,6 +907,15 @@ final class VarkaEmitBudget {
         case SCALAR -> VarkaConversionLowering.scalarCalls(SCALAR_WEIGHT_LANES);
       };
     }
+    // A floor or a ceiling to the long weighs the MAGIC arm's calls where it takes it: the
+    // NaN blend, the window's two compares, the two IEEE operations, the bits' subtract, the
+    // correction's compare and blend and two reinterpretations (which emit nothing). The
+    // default arm is the node's own weight: the rint construction, the correction and the
+    // conversion to the long (VARKA-344 2.3).
+    if (node instanceof VarkaVectorIR.RoundToIntegral n
+        && VarkaRoundingLowering.takesMagic(options, n)) {
+      return 10;
+    }
     return node.props().weight();
   }
 

@@ -27,6 +27,7 @@ import org.apache.spark.sql.catalyst.expressions.BRound;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Ceil;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.Factorial;
 import org.apache.spark.sql.catalyst.expressions.Floor;
 import org.apache.spark.sql.catalyst.expressions.Rint;
 import org.apache.spark.sql.catalyst.expressions.Round;
@@ -36,6 +37,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTypes.IntegralRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.And;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
@@ -47,6 +49,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Gua
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -130,8 +133,11 @@ public final class VarkaRoundingCompiler {
     return switch (e) {
       case Rint r -> () -> operand(r.child(), LaneType.DOUBLE, inputs, literals, sink)
           .map(x -> new RoundToIntegral(RoundMode.RINT, x));
-      case Floor f -> () -> floorOrCeil(f, f.child(), inputs, literals, sink);
-      case Ceil c -> () -> floorOrCeil(c, c.child(), inputs, literals, sink);
+      case Floor f -> () -> floorOrCeil(f, f.child(), RoundMode.FLOOR, f.failOnError(), inputs,
+          literals, sink);
+      case Ceil c -> () -> floorOrCeil(c, c.child(), RoundMode.CEIL, c.failOnError(), inputs,
+          literals, sink);
+      case Factorial f -> () -> factorial(f, inputs, literals, sink);
       case Round r -> () -> integral(r, RoundingMode.HALF_UP, r.ansiEnabled(), inputs, literals,
           sink);
       case BRound r -> () -> integral(r, RoundingMode.HALF_EVEN, r.ansiEnabled(), inputs,
@@ -143,8 +149,8 @@ public final class VarkaRoundingCompiler {
   }
 
   private static Optional<VarkaVectorIR> floorOrCeil(
-      Expression whole, Expression child, VarkaSlotTable inputs, VarkaSlotTable literals,
-      DeclineSink sink) {
+      Expression whole, Expression child, RoundMode mode, boolean ansi, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
     DataType t = child.dataType();
     if (DataTypes.LongType.equals(t)) {
       return operand(child, LaneType.LONG, inputs, literals, sink);
@@ -169,12 +175,82 @@ public final class VarkaRoundingCompiler {
       }
     }
     if (DataTypes.DoubleType.equals(t)) {
-      return sink.decline("floor or ceil over double (row 344b)", whole);
+      return operand(child, LaneType.DOUBLE, inputs, literals, sink)
+          .map(x -> roundDouble(x, mode, ansi, literals, sink));
     }
     if (t instanceof DecimalType) {
       return sink.decline("floor or ceil over a decimal (row 351)", whole);
     }
     return sink.decline("floor or ceil over " + t.simpleString(), whole);
+  }
+
+  /**
+   * {@code floor} or {@code ceil} of a {@code DOUBLE}, the answer a {@code BIGINT}: the
+   * {@link RoundToIntegral} at the long result. Under ANSI Spark's {@code MathUtils.doubleToLong}
+   * raises where the rounded value is not NaN and leaves the long, so a {@link GuardedRange}
+   * declines a batch holding one, over {@code nanvl(x, 0.0)}: a NaN lane becomes 0, which Spark
+   * passes to {@code (long)} as 0, while the range's own floating compare would condemn it
+   * ({@code VARKA-344.md} 2.4). The window is {@code [-2^63, 2^63 - 1024]}, the doubles that
+   * convert; on the AVX2 MAGIC arm the emission narrows it to {@code |x| < 2^51} itself.
+   */
+  private static VarkaVectorIR roundDouble(VarkaVectorIR x, RoundMode mode, boolean ansi,
+      VarkaSlotTable literals, DeclineSink sink) {
+    VarkaVectorIR operand = x;
+    if (ansi) {
+      operand = GuardedRange.floating(nanToZero(x, literals, sink), -0x1.0p63,
+          Math.nextDown(0x1.0p63), Overflow.FAIL);
+    }
+    return new RoundToIntegral(mode, operand, LaneType.LONG);
+  }
+
+  /** {@code nanvl(x, 0.0)}: the operand's NaN lanes as {@code 0.0}, and the operand elsewhere. */
+  private static VarkaVectorIR nanToZero(VarkaVectorIR x, VarkaSlotTable literals,
+      DeclineSink sink) {
+    Cond isNaN = new Compare(CompareOp.EQ, x,
+        VarkaNodeCompiler.nanSlot(LaneType.DOUBLE, literals, sink));
+    return new IfElse(new And(new IsNotNull(isNaN), isNaN),
+        VarkaNodeCompiler.doubleSlot(0.0, sink), x);
+  }
+
+  /**
+   * {@code factorial(i)}: Spark's table of 21 longs, null outside {@code [0, 20]}. The guard
+   * clears the validity of a live lane outside the bounds ({@code NULL}, 343b's disposal), the
+   * operand widened to the long lane, and the table is a balanced tree of {@code IfElse} over
+   * {@code i < mid} with the leaves the factorials, five levels rather than twenty
+   * ({@code VARKA-344.md} 2.6).
+   */
+  private static Optional<VarkaVectorIR> factorial(Factorial f, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    return operand(f.child(), LaneType.INT, inputs, literals, sink).map(i -> {
+      VarkaVectorIR guarded = new GuardedRange(i, 0, 20, Overflow.NULL);
+      VarkaVectorIR key = new WidenLane(guarded, LaneType.LONG);
+      // The tree's IfElse takes its ELSE arm where its condition is not known true, so an
+      // out-of-range lane would answer a leaf. One multiply by a CondValue that is 1 on every
+      // live lane and 0 with the guard's cleared validity on the rest carries that validity
+      // through: a null or out-of-range operand stays null, as Spark's answer outside is.
+      Cond live = new Compare(CompareOp.GE, key, key);
+      return new IntArith(IntOp.MUL, Overflow.WRAP, factorialTree(key, 0, 20, sink),
+          new CondValue(live, LaneType.LONG));
+    });
+  }
+
+  /** The factorials of {@code [0, 20]}: {@code 20!} is the last that fits a long. */
+  private static final long[] FACTORIALS = {
+      1L, 1L, 2L, 6L, 24L, 120L, 720L, 5040L, 40320L, 362880L, 3628800L, 39916800L,
+      479001600L, 6227020800L, 87178291200L, 1307674368000L, 20922789888000L,
+      355687428096000L, 6402373705728000L, 121645100408832000L, 2432902008176640000L};
+
+  /**
+   * The table of {@link #FACTORIALS} as a balanced tree over the keys {@code [lo, hi]}: the
+   * {@code i < mid} comparison at each node, so the depth is five for the 21 entries.
+   */
+  private static VarkaVectorIR factorialTree(VarkaVectorIR i, int lo, int hi, DeclineSink sink) {
+    if (lo == hi) {
+      return sink.longSlot(FACTORIALS[lo]);
+    }
+    int mid = (lo + hi + 1) >>> 1;
+    return new IfElse(new Compare(CompareOp.LT, i, sink.longSlot(mid)),
+        factorialTree(i, lo, mid - 1, sink), factorialTree(i, mid, hi, sink));
   }
 
   /** An operand compiled to {@code lane}, or empty with the lane named. */

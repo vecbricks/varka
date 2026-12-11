@@ -1015,6 +1015,15 @@ final class Analysis {
             refuse(node, Refusal.VALUE_RANGE);
           }
         }
+        // A floor or a ceiling to the long lane takes the bounded MAGIC arm under
+        // wideConversionForm, exact over |x| < 2^51 alone, so a lane outside it declines the
+        // batch as the bounded L2D's does (VarkaRoundingLowering, VARKA-344 2.4). The default
+        // and the ANSI guard are the node's own, and neither is an emission-level refusal.
+        case RoundToIntegral n -> {
+          if (VarkaRoundingLowering.takesMagic(this, n)) {
+            refuse(node, Refusal.VALUE_RANGE);
+          }
+        }
         case ReinterpretLane n -> { }
         case NarrowLane n -> { }
         case WidenDecimal n -> { }
@@ -1049,7 +1058,6 @@ final class Analysis {
         case FloatRemainder n -> refuse(node, Refusal.REMAINDER_BAND);
         case MathBinary n -> { }
         case MathFinish n -> { }
-        case RoundToIntegral n -> { }
         case RoundToScale n -> {
           if (VarkaScaleRoundingLowering.hasBand(n)) {
             refuse(node, Refusal.ROUNDING_BAND);

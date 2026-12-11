@@ -1254,8 +1254,10 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
         assert(reason.contains("row 344c"), reason)
       }
     }
+    // A bare double fuses through 344b's floor and ceiling to the long lane.
     for (e <- bothOver(dbl)) {
-      assert(declineReason(e, output).contains("floor or ceil over double (row 344b)"))
+      assert(VarkaExpressionCompiler.compile(Seq(out(e)), output).isPresent,
+        s"$e did not fuse (344b)")
     }
   }
 

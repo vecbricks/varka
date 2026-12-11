@@ -209,7 +209,7 @@ public sealed interface VarkaVectorIR
       case FloatRemainder n -> n.dividend().laneType();
       case MathBinary n -> LaneType.DOUBLE;
       case MathFinish n -> LaneType.DOUBLE;
-      case RoundToIntegral n -> n.child().laneType();
+      case RoundToIntegral n -> n.result();
       case RoundToScale n -> n.out() == ScaleOut.UNSCALED ? LaneType.LONG : LaneType.DOUBLE;
       case CanonicalFloat n -> n.child().laneType();
       case CanonicalBits n -> n.lane();
@@ -769,10 +769,11 @@ public sealed interface VarkaVectorIR
   /**
    * How a {@link RoundToIntegral} picks the integer: {@code RINT} is the nearest, a tie going to
    * the even one, as {@code Math.rint} does, and the canonical NaN for a NaN, as Spark's
-   * {@code MathUtils.rint} does. {@code FLOOR} and {@code CEIL} join it with the
-   * lowerings that read them.
+   * {@code MathUtils.rint} does; {@code FLOOR} and {@code CEIL} are the nearest integer at or
+   * below and at or above the operand, Java's {@code Math.floor} and {@code Math.ceil}, whose
+   * {@code (long)} of a NaN is 0 and whose conversion saturates the infinities.
    */
-  enum RoundMode { RINT }
+  enum RoundMode { RINT, FLOOR, CEIL }
 
 
   /**
@@ -2540,40 +2541,59 @@ public sealed interface VarkaVectorIR
   }
 
   /**
-   * Spark's {@code rint(child)} over the double lane ({@code MathUtils.rint}): the nearest
-   * integer-valued double, a tie going to the even one, with the operand's sign kept on a zero
-   * result ({@code rint(-0.3)} is {@code -0.0}), the infinities returned as they are, and every
-   * NaN answered as the canonical {@code Double.NaN}, whatever its sign or payload. The vector
-   * API has no rounding operator on any host, so the emitter builds it from IEEE additions (the
-   * 2^52 construction of {@code VarkaRoundingLowering}), exact for every input.
-   * Null-intolerant: the validity is the child's. A discrete consumer of a contracted child
-   * (row 345's question 2) is a decline that row owns.
+   * A rounding of a double to an integral value ({@code VARKA-344}). {@code RINT} answers the
+   * nearest integer-valued double ({@code Spark's rint}), and {@code FLOOR} and {@code CEIL} the
+   * integer at or below and at or above the operand as a {@code LONG}, Spark's {@code floor} and
+   * {@code ceil} to {@code BIGINT}: Java's {@code (long)} of the integral double, so a NaN is 0
+   * in every mode and an infinity saturates. The vector API has no rounding operator on any host,
+   * so the emitter builds it from IEEE additions (the 2^52 construction of
+   * {@code VarkaRoundingLowering}), exact for every input.
+   *
+   * <p>{@code result} is the node's own lane: {@code DOUBLE} for {@code RINT} and {@code LONG}
+   * for {@code FLOOR} and {@code CEIL}. It is a component, so the constructor refuses a pair no
+   * function reads. Null-intolerant: the validity is the child's. A discrete consumer of a
+   * contracted child (row 345's question 2) is a decline that row owns.
    */
-  record RoundToIntegral(RoundMode mode, VarkaVectorIR child, int hash)
+  record RoundToIntegral(RoundMode mode, VarkaVectorIR child, LaneType result, int hash)
       implements VarkaVectorIR {
     @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public RoundToIntegral {
       Objects.requireNonNull(mode, "mode");
+      Objects.requireNonNull(result, "result");
       if (child.laneType() != LaneType.DOUBLE) {
         throw VarkaErrors.illegalArgument("a rounding takes a double child, not "
             + child.laneType() + ", from a " + child.getClass().getSimpleName());
       }
-      hash = hashOf(mode, child);
+      if (mode == RoundMode.RINT ? result != LaneType.DOUBLE : result != LaneType.LONG) {
+        throw VarkaErrors.illegalArgument("a " + mode + " rounding answers "
+            + (mode == RoundMode.RINT ? "a double" : "a long") + ", not a " + result);
+      }
+      hash = hashOf(mode, child, result);
     }
 
-    public RoundToIntegral(RoundMode mode, VarkaVectorIR child) { this(mode, child, 0); }
+    /** {@code rint}'s form: the nearest integer, as a double. */
+    public RoundToIntegral(RoundMode mode, VarkaVectorIR child) {
+      this(mode, child, LaneType.DOUBLE, 0);
+    }
+
+    public RoundToIntegral(RoundMode mode, VarkaVectorIR child, LaneType result) {
+      this(mode, child, result, 0);
+    }
     @Override public int hashCode() { return hash; }
 
     @Override
     public VarkaNodeProps props() {
-      // The rint construction: the absolute value, the add and subtract of 2^52, the
-      // sign's AND and OR, the compare against 2^52 and the blend, and three
-      // reinterpretations, which the budget counts as calls though they emit no
-      // instruction; then the NaN's compare and blend, where the operand can hold a NaN
-      // other than the canonical one.
+      // The rint construction: the absolute value, the add and subtract of 2^52, the sign's
+      // AND and OR, the compare against 2^52 and the blend, and three reinterpretations, which
+      // the budget counts as calls though they emit no instruction; then the NaN's compare and
+      // blend, where the operand can hold a NaN other than the canonical one. A floor or a
+      // ceiling adds the correction's compare and blend and the conversion to the long, which
+      // the budget weighs per arm in VarkaEmitBudget.weightOf.
       return new VarkaNodeProps(NEVER, false, STRICT,
-          VarkaRoundingLowering.mayHoldOtherNaN(this) ? 12 : 10,
-          getClass().getSimpleName() + '/' + mode + '/' + laneType(), FILLS_NOTHING,
+          result == LaneType.DOUBLE
+              ? (VarkaRoundingLowering.mayHoldOtherNaN(this) ? 12 : 10)
+              : 14,
+          getClass().getSimpleName() + '/' + mode + '/' + result, FILLS_NOTHING,
           RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }
@@ -3973,7 +3993,8 @@ public sealed interface VarkaVectorIR
           + kid.apply(n.right()) + ")";
       case MathFinish n -> "(finish:" + n.fn().name() + " " + kid.apply(n.vector()) + " "
           + kid.apply(n.rare()) + " " + kid.apply(n.left()) + " " + kid.apply(n.right()) + ")";
-      case RoundToIntegral n -> "(round:" + n.mode().name() + " " + kid.apply(n.child()) + ")";
+      case RoundToIntegral n -> "(round:" + n.mode().name()
+          + (n.result() == LaneType.LONG ? ":long" : "") + " " + kid.apply(n.child()) + ")";
       case RoundToScale n -> "(roundScale:" + n.mode().name() + ":" + n.scale() + ":"
           + scaleOutName(n) + " " + kid.apply(n.child()) + ")";
       case CanonicalFloat n -> "(canon " + kid.apply(n.child()) + ")";
@@ -4114,8 +4135,9 @@ public sealed interface VarkaVectorIR
       case MathFinish n -> "(finish:" + n.fn().name() + " " + lineOf.applyAsInt(n.vector()) + " "
           + lineOf.applyAsInt(n.rare()) + " " + lineOf.applyAsInt(n.left()) + " "
           + lineOf.applyAsInt(n.right()) + ")";
-      case RoundToIntegral n ->
-          "(round:" + n.mode().name() + " " + lineOf.applyAsInt(n.child()) + ")";
+      case RoundToIntegral n -> "(round:" + n.mode().name()
+          + (n.result() == LaneType.LONG ? ":long" : "") + " "
+          + lineOf.applyAsInt(n.child()) + ")";
       case RoundToScale n -> "(roundScale:" + n.mode().name() + ":" + n.scale() + ":"
           + scaleOutName(n) + " " + lineOf.applyAsInt(n.child()) + ")";
       case CanonicalFloat n -> "(canon " + lineOf.applyAsInt(n.child()) + ")";
@@ -4617,7 +4639,7 @@ public sealed interface VarkaVectorIR
       case MathBinary n -> new MathBinary(n.fn(), children[0], children[1]);
       case MathFinish n ->
           new MathFinish(n.fn(), asCond(children[1]), children[0], children[2], children[3]);
-      case RoundToIntegral n -> new RoundToIntegral(n.mode(), children[0]);
+      case RoundToIntegral n -> new RoundToIntegral(n.mode(), children[0], n.result());
       case RoundToScale n ->
           new RoundToScale(n.mode(), n.scale(), children[0], n.out(), n.precision());
       case CanonicalFloat n -> CanonicalFloat.of(children[0]);
