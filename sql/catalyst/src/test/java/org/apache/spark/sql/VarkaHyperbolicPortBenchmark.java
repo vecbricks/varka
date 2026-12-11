@@ -130,19 +130,20 @@ import org.apache.spark.sql.types.DataTypes;
  * and the labels carry no width, so a 256-bit and a 128-bit file diff by label.
  *
  * <p><b>The inputs</b> are per function, each class over {@link #BUFFER_ROWS} rows, 128 KB in,
- * inside a core's L2, re-driven {@link #numRows} rows an iteration. Every function has an
- * ordinary class, a dense class at the thresholds its branches read, a one-row-in-64-special
- * class and an every-row-special class; {@code pow} has the four pair classes its own probe and
- * the 358f5 sweeps used. The ordinary and threshold classes name their ranges in the code and in
- * every table title: {@code exp} ordinary {@code [-10, 10)}, near its {@code 709.78} overflow and
- * {@code -745.13} underflow and below its {@code 2^-28} tiny cutoff; {@code expm1} ordinary
- * {@code [-10, 10)}, near its {@code 56 ln2} filter and below its {@code 2^-54} cutoff;
- * {@code log} and {@code log10} positive, near {@code 1}, and from {@code 2^-1074} to
- * {@code 2^-1022}; {@code log1p} from {@code -0.5} up, near {@code 0} and just above
- * {@code -1}; {@code asin} and {@code acos} in {@code [-1, 1]}, at {@code +-1}, next to their
- * split thresholds and below their tiny cutoffs; {@code atan} in {@code [-10, 10)}, near its
- * {@code 7/16}, {@code 11/16}, {@code 19/16} and {@code 39/16} bounds, and with magnitudes to
- * {@code 10^300}. The hyperbolic functions keep the three classes the committed table measured:
+ * inside a core's L2, re-driven {@link #numRows} rows an iteration. Every new unary function has
+ * an ordinary class, a threshold class at the branches its ranges and splits read, a
+ * one-row-in-64-special class and an every-row-special class; {@code pow} has the four pair
+ * classes its own probe and the 358f5 sweeps used. The ordinary and threshold classes name their
+ * ranges in the code and in every table title: {@code exp} ordinary {@code [-10, 10)}, near its
+ * {@code 709.78} overflow and {@code -745.13} underflow and below its {@code 2^-28} tiny cutoff;
+ * {@code expm1} ordinary {@code [-10, 10)}, near its {@code 56 ln2} filter and below its
+ * {@code 2^-54} cutoff; {@code log} and {@code log10} positive, near {@code 1}, and from
+ * {@code 2^-1074} to {@code 2^-1022}; {@code log1p} from {@code -0.5} up, near {@code 0} and
+ * just above {@code -1}; {@code asin} and {@code acos} in {@code [-1, 1]}, at {@code +-1}, next
+ * to their split thresholds and below their tiny cutoffs; {@code atan} in {@code [-10, 10)},
+ * near its {@code 7/16}, {@code 11/16}, {@code 19/16} and {@code 39/16} bounds, and with
+ * magnitudes to {@code 10^300}. The hyperbolic functions keep the three classes the committed
+ * table measured:
  * {@code ordinary x in [-10, 10)}, the sparse and the dense class, whose special value is one of
  * eight kinds - a tiny {@code |x|} below {@code 2^-55}, one from 22 to {@code 0x1p9}, one in the
  * window from {@code exp}'s overflow word to {@code 710.4758600739439} (where fdlibm halves the
@@ -299,6 +300,11 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
   /** A class of inputs: its label, as a table's title holds it, and its one or two columns. */
   record Inputs(String label, double[] xs, double[] ys) {
+    Inputs {
+      require(ys.length == 0 || ys.length == xs.length,
+          "an input class's second column is empty or as long as the first");
+    }
+
     Inputs(String label, double[] xs) {
       this(label, xs, new double[0]);
     }
@@ -488,14 +494,18 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     return switch (fn) {
       case EXP -> new Inputs[] {
           rows("ordinary x in [-10, 10)", r, g -> g.nextDouble(-10.0, 10.0)),
-          rows("x near exp's overflow (704 to 710) and underflow (-746 to -742)", r,
-              g -> g.nextBoolean()
-                  ? g.nextDouble(EXP_OVERFLOW - 6.0, EXP_OVERFLOW + 0.2)
-                  : g.nextDouble(EXP_UNDERFLOW - 0.9, EXP_UNDERFLOW + 3.1))};
+          rows("x near exp's overflow, underflow and 2^-28 tiny cutoff", r,
+              g -> switch (g.nextInt(3)) {
+                case 0 -> g.nextDouble(EXP_OVERFLOW - 6.0, EXP_OVERFLOW + 0.2);
+                case 1 -> g.nextDouble(EXP_UNDERFLOW - 0.9, EXP_UNDERFLOW + 3.1);
+                default -> sign(g) * g.nextDouble(0.0, TINY_EXP);
+              })};
       case EXPM1 -> new Inputs[] {
           rows("ordinary x in [-10, 10)", r, g -> g.nextDouble(-10.0, 10.0)),
-          rows("x near expm1's 56 ln2 filter (38.82)", r,
-              g -> sign(g) * g.nextDouble(EXPM1_FILTER, EXPM1_FILTER + 1.0))};
+          rows("x near expm1's 56 ln2 filter and 2^-54 tiny cutoff", r,
+              g -> g.nextBoolean()
+                  ? sign(g) * g.nextDouble(EXPM1_FILTER, EXPM1_FILTER + 1.0)
+                  : sign(g) * g.nextDouble(0.0, TINY_54))};
       case LOG, LOG10 -> new Inputs[] {
           rows("positive x = 10^u, u in [-6, 6)", r, g -> Math.pow(10.0, g.nextDouble(-6, 6))),
           rows("x near 1 and at the subnormal cutoff 2^-1022", r,
@@ -527,8 +537,10 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
               })};
       case ATAN -> new Inputs[] {
           rows("ordinary x in [-10, 10)", r, g -> g.nextDouble(-10.0, 10.0)),
-          rows("x near atan's 7/16, 11/16, 19/16 and 39/16 bounds", r,
-              g -> sign(g) * (ATAN_BOUNDS[g.nextInt(4)] + g.nextDouble(-1.0, 1.0) * 0x1p-10))};
+          rows("x near atan's 7/16, 11/16, 19/16 and 39/16 bounds, and to 10^300", r,
+              g -> g.nextBoolean()
+                  ? sign(g) * (ATAN_BOUNDS[g.nextInt(4)] + g.nextDouble(-1.0, 1.0) * 0x1p-10)
+                  : sign(g) * Math.pow(10.0, g.nextDouble(-300.0, 300.0)))};
       case POW, SINH, COSH, TANH -> throw new IllegalStateException(fn + " has its own classes");
     };
   }
@@ -613,6 +625,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       double[] dense = powSpecial(rnd);
       dx[i] = dense[0];
       dy[i] = dense[1];
+      // Half the lanes have negative x, which exercises e_pow.c's L19 guard.
       nx[i] = rnd.nextDouble(-10.0, 10.0);
       three[i] = 3.0;
     }
@@ -622,7 +635,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         new Inputs("ordinary, x = 10^u, u in [-6, 6), y in [-10, 10)", ox, oy),
         new Inputs("one pair in " + SPARSE + " special", sx, sy),
         new Inputs("every pair special", dx, dy),
-        new Inputs("negative x, y = 3", nx, three));
+        new Inputs("x in [-10, 10), y = 3 (half negative)", nx, three));
   }
 
   /**
@@ -1340,7 +1353,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
    */
   private static String formLine(Fn fn, UnsafeProjection projection, int lanes) {
     String name = fn.lower();
-    String args = fn.binary() ? "(x, y)" : "(x)";
+    String args = fn.binary() ? "(x, y)" : "";
     return name + args + "(form): arm 1 vanilla Spark, stock codegen ("
         + projection.getClass().getSimpleName() + "); arm 2 vfdlibm " + VFDLIBM_VERSION
         + " VFdlibm." + name + ", one call per vector; arm 3 Varka kernel, the per-lane call; "
