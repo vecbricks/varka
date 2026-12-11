@@ -23,19 +23,13 @@
 #   dev/varka_accel_bench.py run-all --spark-home DIR --data DIR --out-dir DIR ...
 #   dev/varka_accel_bench.py summarize --out FILE --stock FILE --stock-aa FILE ...
 #
-# `make-data` and `measure` run under the downloaded Spark's own spark-submit, because
-# Gluten and Comet are driver and executor plugins chosen before the JVM starts. `run-all`
-# is plain Python: it launches one spark-submit per arm, so each arm gets a fresh JVM and
-# no plugin leaks into another. `summarize` reads the per-arm files and joins them with
-# row 764's committed kernel benchmark, when the caller names one; without it, the Varka
-# cell carries a placeholder and no number is invented.
+# `make-data` and `measure` run under the downloaded Spark's spark-submit, because Gluten
+# and Comet are chosen before the JVM starts. `run-all` launches one spark-submit per arm,
+# so no plugin leaks into another. `summarize` joins the arms with VARKA-764's committed
+# kernel benchmark when named, and writes a marked placeholder otherwise.
 #
-# The cost this writes is the SQL-level per-row cost the workflow defines:
-#   (min over N iterations of sum(f(x)) - min over N iterations of sum(x)) / rows,
-# reported in ns/row. The control scan and the aggregate are in both terms, so the
-# subtraction removes them and leaves the function's own per-row cost. The comparison
-# is a timing, not an answer: the answers are recorded so the A/A pair can show the two
-# stock runs agree.
+# The cost is (min over N of sum(f(x)) - min over N of sum(x)) / rows, in ns/row; the scan
+# and the aggregate are in both terms, so they cancel and the function's own cost remains.
 
 import argparse
 import os
@@ -47,10 +41,9 @@ import time
 
 ITERATIONS = 5
 
-# The functions the workflow times. The composition is the three hyperbolics in one
+# The functions the workflow times; the composition is the three hyperbolics in one
 # expression, the shape a fused kernel sees when a query adds them.
 FUNCTIONS = ["sinh", "cosh", "tanh", "exp", "expm1"]
-COMPOSITION = "sinh(x)+cosh(x)+tanh(x)"
 ARMS = ["stock", "stock-aa", "gluten", "comet"]
 
 # An arm's plugin metadata is written into its results file, so a reader never has to
@@ -72,6 +65,17 @@ PLUGINS = {
 }
 
 PLAN_KEYS = ("Project", "Scan", "Aggregate", "Comet", "Transformer")
+
+# The configuration each arm ran under, written into its results file so a reader can
+# repeat it without reading the workflow. ANSI is off on every arm, so a difference is
+# never a semantics difference.
+CONFIGS = {
+    "stock": "local[2]; spark.sql.ansi.enabled=false",
+    "stock-aa": "local[2]; spark.sql.ansi.enabled=false",
+    "gluten": "local[2]; ansi off; GlutenPlugin; off-heap 2g; backend velox; "
+    "no ColumnarShuffleManager in local mode",
+    "comet": "local[2]; ansi off; CometPlugin; off-heap 2g; spark.comet.shuffle.enabled=false",
+}
 
 
 def _spark():
@@ -222,6 +226,7 @@ def measure(args):
     lines.append(f"plugin:        {plugin}")
     lines.append(f"plugin-url:    {url}")
     lines.append(f"plugin-sha256: {sha}")
+    lines.append(f"config:        {CONFIGS[args.arm]}")
     lines.append(f"rows:          {rows}")
     lines.append(f"iterations:    {args.iterations}")
     lines.append("input:         one Parquet table; ordinary x in [-10,10);")
@@ -350,6 +355,7 @@ def _error_file(out, arm, args, proc):
         handle.write(f"arm:           {arm}\n")
         handle.write(f"plugin-url:    {url}\n")
         handle.write(f"plugin-sha256: {sha}\n")
+        handle.write(f"config:        {CONFIGS[arm]}\n")
         handle.write("status:        ERROR\n")
         handle.write(f"exit:          {proc.returncode}\n")
         handle.write("error:\n")
@@ -465,15 +471,15 @@ def summarize(args):
         f"{'function':<12}{'stock':>10}{'stock-aa':>10}{'gluten':>10}{'comet':>10}  varka (row 764)"
     )
     lines.append(header)
-    max_delta = 0.0
+    max_delta = None
     max_name = ""
     for name in names:
         cells = {arm: arms[arm][1].get(name, "error") for arm in ARMS}
         try:
             delta = abs(float(cells["stock"]) - float(cells["stock-aa"]))
         except ValueError:
-            delta = 0.0
-        if delta > max_delta:
+            delta = None
+        if delta is not None and (max_delta is None or delta > max_delta):
             max_delta, max_name = delta, name
         varka = _varka_cell(args.varka, name)
         lines.append(
@@ -482,9 +488,16 @@ def summarize(args):
         )
     lines.append("")
     lines.append("A/A (stock vs stock-aa):")
-    lines.append(f"  largest per-function difference: {max_delta:.3f} ns/row ({max_name})")
+    if max_delta is None:
+        lines.append("  largest per-function difference: no reading (an arm did not run)")
+    else:
+        lines.append(f"  largest per-function difference: {max_delta:.3f} ns/row ({max_name})")
+    answered = all(arms["stock"][2].get(n) and arms["stock-aa"][2].get(n) for n in names)
     same = all(arms["stock"][2].get(n) == arms["stock-aa"][2].get(n) for n in names)
-    lines.append(f"  answers identical: {'yes' if same else 'NO - investigate'}")
+    if not answered:
+        lines.append("  answers identical: no reading (an arm did not run)")
+    else:
+        lines.append(f"  answers identical: {'yes' if same else 'NO - investigate'}")
     lines.append("  a difference between the two stock columns bounds this machine's noise")
     with open(args.out, "w", encoding="ascii") as handle:
         handle.write("\n".join(lines) + "\n")

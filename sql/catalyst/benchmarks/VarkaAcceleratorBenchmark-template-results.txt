@@ -21,6 +21,7 @@ spark:         <spark.version>
 plugin:        <stock Spark | Apache Gluten 1.8.0 (spark-4.2 build) | Comet 1.2.0>
 plugin-url:    <the publisher URL the artifact was downloaded from>
 plugin-sha256: <the sha256 the workflow verified before running it>
+config:        <local[2] and the arm's settings, including ANSI off and the plugin's own>
 rows:          <rows in the one Parquet table>
 iterations:    <timed passes per query>
 input:         one Parquet table; ordinary x in [-10,10);

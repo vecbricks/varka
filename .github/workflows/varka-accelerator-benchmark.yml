@@ -18,24 +18,17 @@
 #
 # Row 765 of sql/varka/plans/m8/PLAN.md; the design is sql/varka/plans/m8/VARKA-765.md.
 #
-# What it measures: the SQL-level per-row cost of one fused double math function -
-# sinh, cosh, tanh, exp, expm1, and sinh(x)+cosh(x)+tanh(x) - on Spark 4.2.1 with
-# three arms that differ only in what executes the scan and the projection: stock
-# Spark, Gluten 1.8.0 (Velox) and Comet 1.2.0 (DataFusion). A fourth launch repeats
-# the stock arm as an A/A control, which is what bounds this machine's noise. The
-# cost per row is (min over N of sum(f(x)) - min over N of sum(x)) / rows, so the
-# scan and the aggregate, which both terms pay, cancel out.
+# What it measures: the SQL-level per-row cost of sinh, cosh, tanh, exp, expm1 and
+# sinh(x)+cosh(x)+tanh(x) on Spark 4.2.1 under stock Spark, Gluten 1.8.0 and Comet
+# 1.2.0, plus a stock-vs-stock A/A control. The cost is
+# (min over N of sum(f(x)) - min over N of sum(x)) / rows, so the scan and aggregate
+# cancel.
 #
-# Why Spark 4.2.1 and not this checkout: Varka is Spark 5.0-SNAPSHOT, and neither
-# plugin loads on a later release (PROVENANCE.md's load tests: Gluten 1.8.0 fails on
-# 4.3.0 at plugin init, Comet 1.2.0 fails at a Parquet scan). Varka's side of the
-# comparison is row 764's committed kernel benchmark; summarize writes its numbers
-# when the dispatcher names that file and a clearly marked placeholder otherwise. It
-# never invents a Varka number.
-#
-# Every download is checked against the sha256 recorded in
-# ~/varka-ops/accelerators/PROVENANCE.md before it is run, and that value is written
-# into the arm's results file. The Spark download and the Gluten tarball are cached.
+# Why 4.2.1: Varka is Spark 5.0-SNAPSHOT and neither plugin loads on 4.3.0 (Gluten
+# fails at plugin init, Comet at a Parquet scan). Varka's side is VARKA-764's committed
+# kernel benchmark, named by the dispatcher or written as a marked placeholder; no
+# Varka number is invented. Every download is checked against the sha256 recorded in
+# the accelerator study's provenance before it runs.
 name: Varka accelerator benchmark
 
 on:
@@ -136,13 +129,14 @@ jobs:
       run: |
         set -euo pipefail
         cpu="$(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //')"
-        slug="$(printf '%s' "$cpu" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' \
-          | cut -c1-40)"
+        slug="$(printf '%s' "$cpu" | tr '[:upper:]' '[:lower:]' \
+          | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-40)"
         echo "cpu=$cpu" >> "$GITHUB_OUTPUT"
         echo "slug=runner-$slug" >> "$GITHUB_OUTPUT"
         echo "::notice::measuring on $cpu"
 
     - name: Restore the Spark distribution
+      if: ${{ inputs.stop-after == 'run' }}
       id: cache-spark
       uses: actions/cache/restore@v5
       with:
@@ -150,7 +144,7 @@ jobs:
         key: accel-spark-${{ env.SPARK_VERSION }}-${{ env.SPARK_SHA256 }}
 
     - name: Download and verify Spark 4.2.1
-      if: ${{ steps.cache-spark.outputs.cache-hit != 'true' }}
+      if: ${{ inputs.stop-after == 'run' && steps.cache-spark.outputs.cache-hit != 'true' }}
       run: |
         set -euo pipefail
         mkdir -p ~/accelerators/spark && cd ~/accelerators/spark
@@ -160,13 +154,14 @@ jobs:
         tar -xzf "$TGZ" && rm -f "$TGZ"
 
     - name: Save the Spark distribution
-      if: ${{ steps.cache-spark.outputs.cache-hit != 'true' }}
+      if: ${{ inputs.stop-after == 'run' && steps.cache-spark.outputs.cache-hit != 'true' }}
       uses: actions/cache/save@v5
       with:
         path: ~/accelerators/spark
         key: accel-spark-${{ env.SPARK_VERSION }}-${{ env.SPARK_SHA256 }}
 
     - name: Restore the Gluten distribution
+      if: ${{ inputs.stop-after == 'run' }}
       id: cache-gluten
       uses: actions/cache/restore@v5
       with:
@@ -174,7 +169,7 @@ jobs:
         key: accel-gluten-${{ env.GLUTEN_VERSION }}-${{ env.GLUTEN_SHA256 }}
 
     - name: Download, verify and extract Gluten 1.8.0
-      if: ${{ steps.cache-gluten.outputs.cache-hit != 'true' }}
+      if: ${{ inputs.stop-after == 'run' && steps.cache-gluten.outputs.cache-hit != 'true' }}
       run: |
         set -euo pipefail
         mkdir -p ~/accelerators/gluten && cd ~/accelerators/gluten
@@ -184,13 +179,14 @@ jobs:
         tar -xzf "$TGZ" && rm -f "$TGZ"
 
     - name: Save the Gluten distribution
-      if: ${{ steps.cache-gluten.outputs.cache-hit != 'true' }}
+      if: ${{ inputs.stop-after == 'run' && steps.cache-gluten.outputs.cache-hit != 'true' }}
       uses: actions/cache/save@v5
       with:
         path: ~/accelerators/gluten
         key: accel-gluten-${{ env.GLUTEN_VERSION }}-${{ env.GLUTEN_SHA256 }}
 
     - name: Download and verify the Comet jar
+      if: ${{ inputs.stop-after == 'run' }}
       run: |
         set -euo pipefail
         mkdir -p ~/accelerators/comet && cd ~/accelerators/comet
@@ -274,7 +270,8 @@ jobs:
         git add sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421-*.txt \
           sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-*.txt
         git commit -m "Varka accelerator benchmark results on Spark ${SPARK_VERSION}"
-        for i in {1..5}; do
+        for attempt in {1..5}; do
+          echo "push attempt $attempt"
           git fetch origin "${{ github.ref_name }}"
           git rebase "origin/${{ github.ref_name }}"
           if git push origin "${{ github.ref_name }}:${{ github.ref_name }}"; then
