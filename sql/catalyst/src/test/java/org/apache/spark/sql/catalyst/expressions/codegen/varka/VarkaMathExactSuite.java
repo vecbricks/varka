@@ -96,9 +96,11 @@ import org.apache.spark.sql.types.DataTypes;
  * <p>The log family's domain null is checked as a null: a lane Spark's code nulls must come back
  * null, and a lane it answers must come back valid with Spark's bits.
  *
- * <p>{@code asin}, {@code acos}, {@code sinh}, {@code cosh}, {@code tanh} and {@code pow} have a
+ * <p>{@code asin}, {@code acos}, {@code atan}, {@code sinh}, {@code cosh}, {@code tanh} and
+ * {@code pow} have a
  * second exact form, their fdlibm ports, which the compiler builds under {@code mathPortAsin},
- * {@code mathPortAcos}, {@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh} and
+ * {@code mathPortAcos}, {@code mathPortAtan}, {@code mathPortSinh}, {@code mathPortCosh},
+ * {@code mathPortTanh} and
  * {@code mathPortPow} where the port is Spark's bits on this JVM
  * ({@link VarkaMathPort#answersSparksCall(MathFn)}): the port's tests compile the SQL under the
  * flags and run the tree and the long literal table the compiler built, through the same
@@ -366,7 +368,8 @@ public final class VarkaMathExactSuite {
         .withMathPortPow(true)
         .withMathPortAsin(true)
         .withMathPortLog(true)
-        .withMathPortAcos(true);
+        .withMathPortAcos(true)
+        .withMathPortAtan(true);
   }
 
   /**
@@ -423,10 +426,10 @@ public final class VarkaMathExactSuite {
   }
 
   /**
-   * {@code asin} and {@code acos} alone, {@code sinh}, {@code cosh} and {@code tanh} alone and
-   * under arithmetic, {@code ln} with the port under the log family's domain null, and
-   * {@code pow}'s first three cells, each as its port, against the method Spark's code calls;
-   * only the cells
+   * {@code asin}, {@code acos} and {@code atan} alone, {@code sinh}, {@code cosh} and
+   * {@code tanh} alone and under arithmetic, {@code ln} with the port under the log family's
+   * domain null, and {@code pow}'s first three cells, each as its port, against the method
+   * Spark's code calls; only the cells
    * whose function's port is Spark's bits on this JVM (the gate), since the compiler builds the
    * call elsewhere: on x86 {@code tanh}'s is not, and its cell is absent. {@code pow(x, 3.0D)}
    * draws {@code x} in {@code [-10, 10)}, where about half the lanes are finished per lane, and
@@ -439,6 +442,9 @@ public final class VarkaMathExactSuite {
     }
     if (VarkaMathPort.answersSparksCall(MathFn.ACOS)) {
       cells.add(compiledPort("acos(x)", MathFn.ACOS, (c, b) -> Math.acos(c), 1, Domain.UNIT));
+    }
+    if (VarkaMathPort.answersSparksCall(MathFn.ATAN)) {
+      cells.add(compiledPort("atan(x)", MathFn.ATAN, (c, b) -> Math.atan(c), 1, Domain.PLAIN));
     }
     if (VarkaMathPort.answersSparksCall(MathFn.SINH)) {
       cells.add(compiledPort("sinh(x)", MathFn.SINH, (c, b) -> Math.sinh(c)));

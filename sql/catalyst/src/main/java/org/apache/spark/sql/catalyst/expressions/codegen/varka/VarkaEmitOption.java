@@ -778,6 +778,14 @@ public sealed interface VarkaEmitOption
       new Flag("mathPortAcos", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortAcos, Builder::mathPortAcos,
           new FlagTag("portAcos", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      // atan's fdlibm port (VARKA-345.md 2.1, VARKA-749): s_atan.c's sequence as IR nodes in place
+      // of the one-operand Math.atan call, Math.atan's bits either way on JDK 25. The compiler
+      // reads it where it builds the function's MathUnary, so that node kind alone reads it,
+      // and the option matrix runs it as a node the compiler builds
+      // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's rendering empty.
+      new Flag("mathPortAtan", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortAtan, Builder::mathPortAtan,
+          new FlagTag("portAtan", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       // A machine choice (`VARKA-361.md` 2.1, 361b): a WideMul's low word from its limb
       // products, one vpmuludq each on x86, or one long multiply, one evpmullq with AVX-512DQ
       // and C2's emulation without it; the runner's reading of the spike picks. Its tag keeps

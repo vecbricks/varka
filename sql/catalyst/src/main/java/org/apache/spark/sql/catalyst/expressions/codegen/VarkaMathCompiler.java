@@ -84,8 +84,9 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  *
  * <p>Fused: {@code sin}, {@code cos}, {@code tan}, {@code asin}, {@code acos} and {@code atan},
  * each a {@link MathUnary} whose lanes call the method Spark's code calls (for the inverse
- * three, {@code java.lang.Math}'s, which on JDK 25 is fdlibm's); {@code asin} and {@code acos}
- * take their fdlibm ports under {@code mathPortAsin} and {@code mathPortAcos}
+ * three, {@code java.lang.Math}'s, which on JDK 25 is fdlibm's); {@code asin}, {@code acos} and
+ * {@code atan} take their fdlibm ports under {@code mathPortAsin}, {@code mathPortAcos} and
+ * {@code mathPortAtan}
  * ({@link #portOrCall}); and {@code sec},
  * {@code csc} and {@code cot} as Spark writes them, {@code 1 / Math.cos(c)} and the rest: Java's
  * division of doubles, never Spark's {@code Divide}, so a zero divisor answers an infinity and is
@@ -186,7 +187,7 @@ final class VarkaMathCompiler {
       case Tan f -> () -> call(MathFn.TAN, f.child(), inputs, literals, sink);
       case Asin f -> () -> portOrCall(MathFn.ASIN, f.child(), inputs, literals, sink);
       case Acos f -> () -> portOrCall(MathFn.ACOS, f.child(), inputs, literals, sink);
-      case Atan f -> () -> call(MathFn.ATAN, f.child(), inputs, literals, sink);
+      case Atan f -> () -> portOrCall(MathFn.ATAN, f.child(), inputs, literals, sink);
       case Sec f -> () -> reciprocal(MathFn.COS, f.child(), inputs, literals, sink);
       case Csc f -> () -> reciprocal(MathFn.SIN, f.child(), inputs, literals, sink);
       case Cot f -> () -> reciprocal(MathFn.TAN, f.child(), inputs, literals, sink);
@@ -232,10 +233,10 @@ final class VarkaMathCompiler {
    * function's flag its fdlibm port, {@link VarkaMathPort#of}, fdlibm's sequence as IR nodes
    * inline in the kernel ({@code VARKA-357.md} 12.3, {@code VARKA-358.md}, {@code VARKA-345.md}
    * 2.1). It serves {@code sinh}, {@code cosh}, {@code tanh}, {@code asin}, {@code acos},
-   * {@code exp} and {@code expm1}; {@code ln}, {@code log10} and {@code log1p} reach the same
-   * gate through {@link #logOf}, which builds the port inside the log family's domain null
-   * ({@link #mathValue}). Where built, both answer the bits of Spark's call in every lane
-   * ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the choice is speed alone,
+   * {@code atan}, {@code exp} and {@code expm1}; {@code ln}, {@code log10} and {@code log1p}
+   * reach the same gate through {@link #logOf}, which builds the port inside the log family's
+   * domain null ({@link #mathValue}). Where built, both answer the bits of Spark's call in every
+   * lane ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the choice is speed alone,
    * and it is made here, where the node is built, never in the emitter: the port is another
    * tree, so it keys apart from the call by construction. The call stays in four cases.
    *
@@ -378,6 +379,7 @@ final class VarkaMathCompiler {
       case LOG10 -> options.mathPortLog10();
       case LOG1P -> options.mathPortLog1p();
       case ACOS -> options.mathPortAcos();
+      case ATAN -> options.mathPortAtan();
       case POW -> options.mathPortPow();
       default -> false;
     };

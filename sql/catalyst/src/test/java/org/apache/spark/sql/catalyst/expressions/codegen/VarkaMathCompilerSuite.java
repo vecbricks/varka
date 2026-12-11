@@ -265,8 +265,8 @@ public final class VarkaMathCompilerSuite {
   }
 
   // -------------------------------------------------------------------------------------------
-  // the port arms: sinh, cosh, tanh, asin, acos, exp, expm1, log, log10, log1p and pow (the
-  // eleven mathPort flags)
+  // the port arms: sinh, cosh, tanh, asin, acos, atan, exp, expm1, log, log10, log1p and pow
+  // (the twelve mathPort flags)
   // -------------------------------------------------------------------------------------------
 
   /**
@@ -275,16 +275,16 @@ public final class VarkaMathCompilerSuite {
    * is too, over two operands, and its cells are written out separately.
    */
   private static final List<MathFn> PORTED =
-      List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS, MathFn.EXP, MathFn.EXPM1,
-          MathFn.LOG, MathFn.LOG10, MathFn.LOG1P);
+      List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS, MathFn.ATAN, MathFn.EXP,
+          MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P);
 
   /**
    * The one-operand functions that have a port flag; {@code pow}'s is checked separately, its
    * shape two-operand.
    */
   private static final List<MathFn> FLAGGED =
-      List.of(MathFn.SINH, MathFn.COSH, MathFn.TANH, MathFn.ASIN, MathFn.ACOS, MathFn.EXP,
-          MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P);
+      List.of(MathFn.SINH, MathFn.COSH, MathFn.TANH, MathFn.ASIN, MathFn.ACOS, MathFn.ATAN,
+          MathFn.EXP, MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P);
 
   private static String name(MathFn fn) {
     return fn.name().toLowerCase(Locale.ROOT);
@@ -317,6 +317,7 @@ public final class VarkaMathCompilerSuite {
       case LOG10 -> options.withMathPortLog10(on);
       case LOG1P -> options.withMathPortLog1p(on);
       case ACOS -> options.withMathPortAcos(on);
+      case ATAN -> options.withMathPortAtan(on);
       case POW -> options.withMathPortPow(on);
       default -> throw new IllegalArgumentException("no port flag of " + fn);
     };
@@ -326,8 +327,8 @@ public final class VarkaMathCompilerSuite {
    * The matrix base with what the port's size needs put back, as {@code VarkaMathPortSuite} has
    * it: the auto chain cap, the defaults' byte budget and {@code cse}, each of which an option
    * arm sets so that the compiler keeps the call (the budget test below states that); and a lane
-   * count past two long lanes, at which the call stays too (the boxing test states it); and every
-   * port flag off, which a matrix configuration of one of them turns on in the base.
+   * count past two long lanes, at which the call stays too (the boxing test states it); and the
+   * port flags off, which a matrix configuration of one of them turns on in the base.
    */
   private static VarkaEmitOptions portBase() {
     VarkaEmitOptions base = VarkaMatrixRuns.BASE;
@@ -345,6 +346,7 @@ public final class VarkaMathCompilerSuite {
         .withMathPortPow(false)
         .withMathPortAsin(false)
         .withMathPortAcos(false)
+        .withMathPortAtan(false)
         .withLanesOverride(base.lanesOverride() == 1 || base.lanesOverride() == 2
             ? 0 : base.lanesOverride());
   }

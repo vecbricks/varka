@@ -65,9 +65,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
  * The {@code PORT} form's frame and its ports (`VARKA-345.md` 2.2, 2.3, 3.2): the word helpers
  * of {@link VarkaMathPort} against their definitions on the raw bits, and each port's expansion,
  * {@code exp}'s, {@code expm1}'s, {@code log}'s, {@code log10}'s, {@code log1p}'s, {@code asin}'s,
- * {@code acos}'s, {@code sinh}'s, {@code cosh}'s and {@code tanh}'s, emitted as a kernel, against
- * its {@code StrictMath} method and against the vector fdlibm library's {@code VFdlibm} method
- * and blended arm on the same inputs, bit for bit.
+ * {@code acos}'s, {@code atan}'s, {@code sinh}'s, {@code cosh}'s and {@code tanh}'s, emitted as a
+ * kernel, against its {@code StrictMath} method and against the vector fdlibm library's
+ * {@code VFdlibm} method and blended arm on the same inputs, bit for bit.
  *
  * <p>The library is {@code io.github.vecbricks:vfdlibm}, a test-scope dependency: the
  * reference and the oracle, never a kernel's run-time call. The sampled draws are 2.3's four over
@@ -76,7 +76,21 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
  * patterns, lengths and three widths. Each of the library's planted faults, built into the
  * expansion, fails the differential.
  */
-@VarkaSuite(ownJvm = true)
+/*
+ * {@code watchdogMinutes = 20} gives each test 20 minutes (1,200 s), and the child JVM 19
+ * minutes for the whole suite (1,140 s) when this class runs in a shared one. The eleven ports'
+ * sampled differential, one test, measures 132.6 s here at two lanes
+ * ({@code -XX:MaxVectorSize=16}) and 160.9 s on a four-lane AMD EPYC 7763 runner, where the
+ * 128-bit platform's two-lane Vector API fallback multiplies the cost: the runner's
+ * {@code isa=w128} unit was still in the test at the 10-minute cap and the watchdog halted the
+ * JVM at 645 s (run 48815141155). The runner's whole suite takes 244.1 s at {@code isa=avx2},
+ * 4.2 to 5.1 times this laptop's 47.5 to 58.2 s at the same width, so the same suite at 128 bits
+ * is about 720 to 880 s and the differential about 560 to 680 s: the 20-minute cap leaves the
+ * differential about 76 to 116% headroom and the 19-minute child the whole suite at least 29%,
+ * while a hang still hits a cap. The draws and the planted faults are unchanged, so the
+ * differential's pass/fail power is too.
+ */
+@VarkaSuite(ownJvm = true, watchdogMinutes = 20)
 public final class VarkaMathPortSuite {
 
   private static final int SAMPLES = Integer.getInteger("varka.math.samples", 1 << 24);
@@ -177,6 +191,13 @@ public final class VarkaMathPortSuite {
       List.of(VarkaMathPort.Fault.DROP_PIO2_LO, VarkaMathPort.Fault.HALF_MOVED,
           VarkaMathPort.Fault.SKIP_LOW_CLEAR));
 
+  // vfdlibm's Atan plants dropLo, splitMoved and hiOneUlpOff; the port's SPLIT_MOVED is the C's
+  // 19/16 bound moved to 2.0, and its other two are DROP_ATAN_LO and ATAN_HI_ONE_ULP_OFF.
+  private static final Fn ATAN = new Fn("atan", (p, f) -> p.atan(X, f), StrictMath::atan,
+      VFdlibm::atan, blendedArm("Atan", "atan"), atanFixedVectors(), -1e6, 1e6,
+      List.of(VarkaMathPort.Fault.DROP_ATAN_LO, VarkaMathPort.Fault.SPLIT_MOVED,
+          VarkaMathPort.Fault.ATAN_HI_ONE_ULP_OFF));
+
   private static final Fn SINH = new Fn("sinh", (p, f) -> p.sinh(X, f), StrictMath::sinh,
       VFdlibm::sinh, blendedArm("Sinh", "sinh"), sinhFixedVectors(), -711, 711,
       List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
@@ -194,7 +215,7 @@ public final class VarkaMathPortSuite {
           VarkaMathPort.Fault.THRESHOLD_MOVED));
 
   private static final List<Fn> FUNCTIONS =
-      List.of(EXP, EXPM1, LOG, LOG10, LOG1P, ASIN, ACOS, SINH, COSH, TANH);
+      List.of(EXP, EXPM1, LOG, LOG10, LOG1P, ASIN, ACOS, ATAN, SINH, COSH, TANH);
 
   private static String hex(double v) {
     return String.format(Locale.ROOT, "%s (0x%016x)", v, Double.doubleToRawLongBits(v));
@@ -303,6 +324,26 @@ public final class VarkaMathPortSuite {
     words.put(VarkaMathPort.QS2, 0x40002AE5_9C598AC8L);
     words.put(VarkaMathPort.QS3, 0xBFE6066C_1B8D0159L);
     words.put(VarkaMathPort.QS4, 0x3FB3B8C5_B12E9282L);
+    // s_atan.c's atanhi[], atanlo[] and aT[].
+    words.put(VarkaMathPort.ATANHI_0, 0x3FDDAC67_0561BB4FL);
+    words.put(VarkaMathPort.ATANHI_1, 0x3FE921FB_54442D18L);
+    words.put(VarkaMathPort.ATANHI_2, 0x3FEF730B_D281F69BL);
+    words.put(VarkaMathPort.ATANHI_3, 0x3FF921FB_54442D18L);
+    words.put(VarkaMathPort.ATANLO_0, 0x3C7A2B7F_222F65E2L);
+    words.put(VarkaMathPort.ATANLO_1, 0x3C81A626_33145C07L);
+    words.put(VarkaMathPort.ATANLO_2, 0x3C700788_7AF0CBBDL);
+    words.put(VarkaMathPort.ATANLO_3, 0x3C91A626_33145C07L);
+    words.put(VarkaMathPort.AT0, 0x3FD55555_5555550DL);
+    words.put(VarkaMathPort.AT1, 0xBFC99999_9998EBC4L);
+    words.put(VarkaMathPort.AT2, 0x3FC24924_920083FFL);
+    words.put(VarkaMathPort.AT3, 0xBFBC71C6_FE231671L);
+    words.put(VarkaMathPort.AT4, 0x3FB745CD_C54C206EL);
+    words.put(VarkaMathPort.AT5, 0xBFB3B0F2_AF749A6DL);
+    words.put(VarkaMathPort.AT6, 0x3FB10D66_A0D03D51L);
+    words.put(VarkaMathPort.AT7, 0xBFADDE2D_52DEFD9AL);
+    words.put(VarkaMathPort.AT8, 0x3FA97B4B_24760DEBL);
+    words.put(VarkaMathPort.AT9, 0xBFA2B444_2C6A6C2FL);
+    words.put(VarkaMathPort.AT10, 0x3F90AD3A_E322DA11L);
     for (var e : words.entrySet()) {
       assertEquals(e.getValue(), Double.doubleToRawLongBits(e.getKey()), hex(e.getKey()));
     }
@@ -327,6 +368,20 @@ public final class VarkaMathPortSuite {
     // acos's tiny bound: 2^-57's own word (e_acos.c line 79); its 0.5 and 1.0 are asin's.
     assertEquals(VarkaMathPort.HX_ACOS_TINY,
         (int) (Double.doubleToRawLongBits(Math.scalb(1.0, -57)) >>> 32));
+    // atan's bounds: 2^66 and 2^-29 (s_atan.c lines 97 and 104), and 7/16, 11/16, 19/16 and
+    // 39/16, the four reductions' edges (lines 103, 111, 110 and 117).
+    assertEquals(VarkaMathPort.HX_ATAN_BIG,
+        (int) (Double.doubleToRawLongBits(Math.scalb(1.0, 66)) >>> 32));
+    assertEquals(VarkaMathPort.HX_ATAN_TINY,
+        (int) (Double.doubleToRawLongBits(Math.scalb(1.0, -29)) >>> 32));
+    assertEquals(VarkaMathPort.HX_ATAN_NO_REDUCTION,
+        (int) (Double.doubleToRawLongBits(7.0 / 16.0) >>> 32));
+    assertEquals(VarkaMathPort.HX_ATAN_ID0,
+        (int) (Double.doubleToRawLongBits(11.0 / 16.0) >>> 32));
+    assertEquals(VarkaMathPort.HX_ATAN_ID1,
+        (int) (Double.doubleToRawLongBits(19.0 / 16.0) >>> 32));
+    assertEquals(VarkaMathPort.HX_ATAN_ID2,
+        (int) (Double.doubleToRawLongBits(39.0 / 16.0) >>> 32));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -837,6 +892,20 @@ public final class VarkaMathPortSuite {
   }
 
   /**
+   * Every threshold of s_atan.c in both signs with its 64 neighbours each way: {@code 2^66}
+   * (line 97), {@code 2^-29} (line 104), and the four reductions' edges {@code 7/16},
+   * {@code 11/16}, {@code 19/16} and {@code 39/16} (lines 103, 111, 110 and 117), with the
+   * split-moved fault's word {@code 0x40000000}; {@code +-1} and the special values are in
+   * {@code fixedVectors} already.
+   */
+  static long[] atanFixedVectors() {
+    return fixedVectors(fromHi(VarkaMathPort.HX_ATAN_BIG), fromHi(VarkaMathPort.HX_ATAN_TINY),
+        fromHi(VarkaMathPort.HX_ATAN_NO_REDUCTION), fromHi(VarkaMathPort.HX_ATAN_ID0),
+        fromHi(VarkaMathPort.HX_ATAN_ID1), fromHi(VarkaMathPort.HX_ATAN_ID2),
+        fromHi(0x40000000));
+  }
+
+  /**
    * Every threshold of e_sinh.c in both signs with its 64 neighbours each way: {@code 2^-28}
    * (line 62), {@code 22} (line 61), the faults' {@code 32} and {@code 2} (words
    * {@code 0x40400000} and {@code 0x40000000}), the filter's {@code 709.78} (line 70), the
@@ -1037,8 +1106,8 @@ public final class VarkaMathPortSuite {
       + "on aarch64; pow's gate is checked in VarkaPowPortSuite")
   void answersSparksCallIsTheGate() {
     // Planted JDKs and architectures only: no other test names a JDK number or an architecture.
-    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS, MathFn.EXP,
-        MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P)) {
+    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS, MathFn.ATAN,
+        MathFn.EXP, MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P)) {
       assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "amd64"), fn + " on 25, amd64");
       assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "aarch64"), fn + " on 25, aarch64");
       assertFalse(VarkaMathPort.answersSparksCall(fn, 26, "amd64"), fn + " on 26, amd64");
