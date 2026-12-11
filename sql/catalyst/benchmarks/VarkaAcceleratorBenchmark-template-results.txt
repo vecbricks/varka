@@ -8,10 +8,12 @@
 # so a reader can see that Gluten or Comet actually took the expression rather than
 # merely scanning the file vectorized.
 #
-# The cost per row is (min over N of sum(f(x)) - min over N of sum(x)) / rows, in
-# ns/row. Both terms pay the scan and the aggregate, so the difference is the
-# function's own per-row cost. It is a timing, not an answer: the answer column is
-# recorded so the A/A pair can show the two stock runs returned the same sums.
+# The cost per row is the median of the interleaved pairwise differences
+# ((measured - control) / rows per round), in ns/row. Both terms pay the scan and the
+# aggregate, and the fresh query per pass makes each round re-execute the work: a
+# DataFrame reused across collect() calls lets Spark 4.2 reuse AQE's materialized query
+# stages, after which the timed passes do no row work. The minimum pair is kept beside
+# the median as a second reading. The answer column is the A/A pair's checksum.
 benchmark:     VarkaAcceleratorBenchmark
 arm:           <stock | stock-aa | gluten | comet>
 cpu:           <the CPU model from /proc/cpuinfo>
@@ -23,16 +25,22 @@ plugin-url:    <the publisher URL the artifact was downloaded from>
 plugin-sha256: <the sha256 the workflow verified before running it>
 config:        <local[2] and the arm's settings, including ANSI off and the plugin's own>
 rows:          <rows in the one Parquet table>
-iterations:    <timed passes per query>
+iterations:    <timed passes per query> (interleaved with <n> warm-up rounds)
 input:         one Parquet table; ordinary x in [-10,10);
                one row in 64 special (NaN/overflow/inf); about one row in 10 null
 control:       sum(x)
-cost:          (min sum(f(x)) - min sum(x)) / rows, ns/row
+cost:          median over rounds of (sum(f(x)) - sum(x)) / rows, ns/row
+passes:        every pass rebuilds the DataFrame, so AQE re-executes it
 engaged:       <yes | no | n/a> (the composition's projection/aggregate ran in the plugin)
 physical plan:
-  <the composition query's plan lines that name a Project, Scan, Aggregate, Comet or
-   Transformer node>
+  <the composition query's plan lines that name a Project, Scan, Aggregate, Exchange,
+   Comet or Transformer node>
+control plan:
+  <the control query's same lines, so the two work shapes can be compared>
+timing trace (ms; control and measured alternate, one fresh query each):
+  <fn>         control [<ms>, ...] measured [<ms>, ...] median <ns> ns/row
 # The answer is the non-null count and the sum of the finite results: the timed sum is
 # NaN by design, so this checksum is what the A/A pair compares.
-function       control_ms  measured_ms per_row_ns engaged  answer
-<fn>                <ms>         <ms>       <ns>   <yes>  n=<count> finite=<sum>
+function       control_ms  measured_ms per_row_ns min_pair engaged  answer
+<fn>                <ms>         <ms>       <ns>     <ns>   <yes>  n=<count> finite=<sum>
+

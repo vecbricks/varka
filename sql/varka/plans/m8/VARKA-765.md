@@ -39,9 +39,12 @@ One 2,000,000-row Parquet table; each arm is a fresh `spark-submit` on `local[2]
 
 ### 3.2 The expressions, the control and the input classes
 
-Every measured query is `sum(f(x))`; the control is `sum(x)`, measured once per arm. The cost
-per row is `(min over 5 of sum(f) - min over 5 of sum(x)) / rows`, in ns/row, so the scan and
-the aggregate cancel. The measured functions are `sinh`, `cosh`, `tanh`, `exp`, `expm1` and the
+Every measured query is `sum(f(x))`; the control is `sum(x)`, timed in the same round. Each
+pass rebuilds the DataFrame, because a DataFrame reused across `collect()` calls lets Spark 4.2
+reuse AQE's materialized query stages and the later passes do no row work (section 9). The cost
+per row is the median of the interleaved pairwise differences, in ns/row, so the scan and the
+aggregate cancel and one outlier pass does not set the reading; the smallest pair is kept as a
+second reading. The measured functions are `sinh`, `cosh`, `tanh`, `exp`, `expm1` and the
 composition `sinh(x)+cosh(x)+tanh(x)`.
 
 | class | share of rows | value |
@@ -78,13 +81,15 @@ One results file per arm, named
 | `function` | `sinh`, `cosh`, `tanh`, `exp`, `expm1` or `composition` |
 | `control_ms` | minimum of the 5 `sum(x)` passes |
 | `measured_ms` | minimum of the 5 `sum(f(x))` passes |
-| `per_row_ns` | `(measured_ms - control_ms) / rows` in ns/row |
+| `per_row_ns` | the median of the interleaved `(measured - control) / rows` rounds, in ns/row |
+| `min_pair` | the smallest interleaved pairwise difference, as a second reading |
 | `engaged` | yes/no when the arm's own projection or aggregate carries that function; `n/a` for stock |
 | `answer` | the non-null count and the sum of the finite results of `f(x)`; the timed sum is NaN by design, so this is the A/A pair's checksum |
 
 The provenance lines name the CPU, JDK, datapath, Spark, plugin version, URL and sha256. The
-composition's physical plan is recorded with its `Project`/`Transformer`/`Comet`/`Scan` lines,
-so a reader sees that the accelerator engaged rather than inferring it from a number.
+composition's and the control's physical plans are recorded with their `Project`/`Exchange`/
+`Transformer`/`Comet`/`Scan` lines, and every arm records its per-pass timing trace, so a reader
+sees the work shapes and can check that the measured passes re-executed.
 
 The summary joins the arms and adds a Varka column from a VarkaHyperbolicPortBenchmark file
 when named; the committed example is the EPYC 7763 file of rows 752 and 753, and VARKA-764's own
@@ -107,7 +112,10 @@ There is no JVM test: the workflow is its own check.
 
 - **sha256 check**: a substituted or truncated download fails before a JVM starts.
 - **datapath gate**: the machine is recorded and named, and `expected-cpu` can fail it early.
-- **A/A pair**: two stock JVMs bound the machine's noise; a smaller plugin difference is no win.
+- **fresh query per pass**: every timed pass rebuilds the DataFrame, so AQE re-executes it; a
+  reused DataFrame would measure stage-reuse overhead (section 9).
+- **A/A pair**: two stock JVMs bound the machine's noise. The summary **fails the run** when the
+  pair differs by more than 3 ns/row or any per-row cost is not positive.
 - **`engaged` column**: a function the plugin leaves to Spark shows `no`, not a slow kernel.
 - **answers and errors**: the A/A checksums must be identical, and an arm that cannot run records
   its exact error.
@@ -124,8 +132,8 @@ Dispatch on a qualifying host: an EPYC 9V45 for AVX-512, a 7763 for AVX2. The ru
    back to Spark if Velox has no matching function, which the `engaged` column would show.
 2. Comet accelerates the scan, the projection and the aggregate, as the study's
    `CometHashAggregate` plan showed; its per-row cost is below stock for all five functions.
-3. The A/A pair's largest per-function difference is small beside the plugin differences; if it
-   is not, the summary says so and no plugin move below it is claimed.
+3. The A/A pair's largest per-function difference is below the 3 ns/row bound, and a pair over
+   it fails the run rather than being read as noise.
 4. The composition's per-row cost is not the sum of the three functions' costs, because each
    engine fuses and common-subexpression-eliminates differently.
 
@@ -150,6 +158,30 @@ Dispatch on a qualifying host: an EPYC 9V45 for AVX-512, a 7763 for AVX2. The ru
 
 ## 9. Outcome
 
-Not run yet: the task stops at a committed, locally gated head. Done-when: each results file names
-CPU, JDK, Spark, plugin version, URL and sha256; the A/A pair bounds the noise; a failed arm
-records its exact error.
+**The first 9V45 run (48875552800) was invalid and its numbers are not used.** Every per-row
+cost was negative and the stock A/A pair differed by 14 ns/row on `cosh`, although the provenance,
+sha256, `engaged` column, identical `n=1806250` answers and CPU were all correct. Reproduced on
+the laptop: `sum(x)` stayed at 30 to 52 ms across its timed passes while the later queries fell
+to 12 to 20 ms, so the control was the coldest query in the JVM. The decisive test was a Python
+UDF: its first pass took 5.4 s, its next passes about 60 ms. **A DataFrame reused across
+`collect()` calls lets Spark 4.2 reuse AQE's materialized query stages, so every pass after the
+first returns the staged result and does no scan or expression work.** The "min of five" was
+therefore a minimum over stage-reuse overhead, and the control's first real execution was also
+the coldest one.
+
+The fix: rebuild the DataFrame for every warm-up and timed pass; warm all seven queries three
+rounds before timing; interleave the control and the expression in each round; take the median of
+the pairwise differences (the smallest pair is kept as `min_pair`); mask NaN with `isnan`, since
+Spark's `=` treats NaN as equal to NaN and the earlier `v != v` mask left `finite=nan`; record
+both the control's and the composition's plans and the per-pass timing trace. The summary now
+**fails the run** when the A/A pair exceeds 3 ns/row or any per-row cost is not positive, instead
+of printing the fact.
+
+Validated on the laptop at 2,000,000 rows with five rounds: `sinh` 12.4, `cosh` 11.9, `tanh`
+12.4, `exp` 5.2, `expm1` 10.0 and the composition 33.2 ns/row, all positive; the A/A pair's
+largest difference 2.9 ns/row, under the bound; the answers identical. The 9V45 re-run through
+`stop-after=run` is the arm this plan now awaits; its table is committed only when that run
+passes the A/A and positive-cost checks.
+
+Done-when: each results file names CPU, JDK, Spark, plugin version, URL and sha256; the A/A pair
+bounds the noise; a failed arm records its exact error.

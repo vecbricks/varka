@@ -37,6 +37,10 @@ import sys
 import time
 
 ITERATIONS = 5
+WARMUPS = 3
+# The two stock runs must agree this closely for the machine's noise to be bounded; a
+# pair further apart fails the run rather than decorating the summary.
+AA_LIMIT_NS = 3.0
 
 # The functions the workflow times; the composition is the three hyperbolics in one
 # expression, the shape a fused kernel sees when a query adds them.
@@ -61,7 +65,7 @@ PLUGINS = {
     ),
 }
 
-PLAN_KEYS = ("Project", "Scan", "Aggregate", "Comet", "Transformer")
+PLAN_KEYS = ("Project", "Scan", "Aggregate", "Comet", "Transformer", "Exchange")
 
 # The configuration each arm ran under, written into its results file so a reader can
 # repeat it without reading the workflow. ANSI is off on every arm, so a difference is
@@ -161,14 +165,29 @@ def _expr(f, name):
     return table[name]
 
 
-def _timed(frame):
+def _fresh(spark, data, f, name):
+    """A new DataFrame for every pass.
+
+    Spark 4.2 reuses one QueryExecution's AQE-materialized query stages across collect()
+    calls on the same DataFrame: after its first execution a reused query returns the
+    staged result and does no scan or expression work (a Python UDF drops from seconds
+    to tens of milliseconds). Every warm-up and timed pass therefore rebuilds the
+    DataFrame, which is the only way the pass measures the work.
+    """
+    frame = spark.read.parquet(data)
+    if name == "control":
+        return frame.agg(f.sum(f.col("x")).alias("v"))
+    return frame.agg(f.sum(_expr(f, name)).alias("v"))
+
+
+def _timed(query):
     start = time.perf_counter()
-    answer = frame.collect()[0][0]
-    return time.perf_counter() - start, answer
+    query.collect()
+    return time.perf_counter() - start
 
 
-def _plan_lines(frame):
-    text = frame._jdf.queryExecution().executedPlan().toString()
+def _plan_lines(query):
+    text = query._jdf.queryExecution().executedPlan().toString()
     lines = [line.rstrip() for line in text.splitlines() if any(k in line for k in PLAN_KEYS)]
     return text, lines[:24]
 
@@ -189,24 +208,19 @@ def _engaged(engine, plan):
     return "yes" if ("CometProject" in plan or "CometHashAggregate" in plan) else "no"
 
 
-def _min_time(frame, iterations):
-    best = None
-    for _ in range(iterations):
-        elapsed, answer = _timed(frame)
-        best = elapsed if best is None else min(best, elapsed)
-    return best, answer
-
-
-def _answer(frame, f, value):
+def _answer(spark, data, f, name):
     """The A/A checksum: the non-null count and the sum of the finite results.
 
     The timed sum is NaN for every function, so this masks NaN and both infinities.
+    Spark's `=` treats NaN as equal to NaN, so the mask tests isnan, not `v != v`.
     """
+    value = _expr(f, name)
     finite = (
-        f.when(value != value, f.lit(0.0))
+        f.when(f.isnan(value), f.lit(0.0))
         .when(f.abs(value) == f.lit(float("inf")), f.lit(0.0))
         .otherwise(value)
     )
+    frame = spark.read.parquet(data)
     row = frame.agg(f.count(value).alias("n"), f.sum(finite).alias("finite")).collect()[0]
     return f"n={row['n']} finite={row['finite']!r}"
 
@@ -214,27 +228,36 @@ def _answer(frame, f, value):
 def measure(args):
     spark = _session(f"varka-accel-{args.arm}")
     _, f = _spark()
-    frame = spark.read.parquet(args.data)
-    rows = frame.count()
-    control = frame.agg(f.sum(f.col("x")).alias("v"))
-
-    # Two warm-ups so the aggregate and the generated projection are compiled before the
-    # timed passes; the minimum over the passes is what is written.
-    _timed(control)
-    _timed(control)
-    control_s, _ = _min_time(control, args.iterations)
-
+    rows = spark.read.parquet(args.data).count()
     names = FUNCTIONS + ["composition"]
-    measured = {}
-    plans = {}
-    for name in names:
-        value = _expr(f, name)
-        query = frame.agg(f.sum(value).alias("v"))
-        _timed(query)
-        best, _ = _min_time(query, args.iterations)
-        measured[name] = (best, _answer(frame, f, value))
-        plans[name] = _plan_lines(query)
 
+    # Warm every query on a fresh DataFrame: each warm-up pass does the real work, so
+    # the timed passes start from a steady code cache rather than measuring compilation.
+    for _ in range(WARMUPS):
+        for name in ["control"] + names:
+            _timed(_fresh(spark, args.data, f, name))
+
+    measured = {}
+    traces = {}
+    for name in names:
+        control_s, measure_s = [], []
+        for _ in range(args.iterations):
+            control_s.append(_timed(_fresh(spark, args.data, f, "control")))
+            measure_s.append(_timed(_fresh(spark, args.data, f, name)))
+        # The per-row cost is the median of the interleaved pairwise differences: the
+        # control and the expression share a round, so drift cancels, and the median
+        # is not set by one outlier pass. The smallest pair is kept as a second reading.
+        deltas = sorted(m - c for c, m in zip(control_s, measure_s))
+        measured[name] = (
+            min(control_s),
+            min(measure_s),
+            deltas[len(deltas) // 2],
+            deltas[0],
+            _answer(spark, args.data, f, name),
+        )
+        traces[name] = (control_s, measure_s, deltas)
+
+    plans = {name: _plan_lines(_fresh(spark, args.data, f, name)) for name in names}
     plugin, url, sha = PLUGINS[args.arm]
     engine = args.arm.replace("-aa", "")
     composition_plan = plans["composition"][1]
@@ -251,32 +274,45 @@ def measure(args):
     lines.append(f"plugin-sha256: {sha}")
     lines.append(f"config:        {CONFIGS[args.arm]}")
     lines.append(f"rows:          {rows}")
-    lines.append(f"iterations:    {args.iterations}")
+    lines.append(f"iterations:    {args.iterations} (interleaved with {WARMUPS} warm-up rounds)")
     lines.append("input:         one Parquet table; ordinary x in [-10,10);")
     lines.append(
         "               one row in 64 special (NaN/overflow/inf); about one row in 10 null"
     )
     lines.append("control:       sum(x)")
     lines.append("cost:          (min sum(f(x)) - min sum(x)) / rows, ns/row")
+    lines.append("passes:        every pass rebuilds the DataFrame, so AQE re-executes it")
     lines.append(
         f"engaged:       {engaged_plan} (the composition's projection/aggregate ran in the plugin)"
     )
     lines.append("physical plan:")
     for line in composition_plan:
         lines.append(f"  {line}")
+    lines.append("control plan:")
+    for line in _plan_lines(_fresh(spark, args.data, f, "control"))[1][:8]:
+        lines.append(f"  {line}")
+    lines.append("timing trace (ms; control and measured alternate, one fresh query each):")
+    for name in names:
+        control_s, measure_s, deltas = traces[name]
+        lines.append(
+            f"  {name:<12} control {[round(t * 1e3, 1) for t in control_s]}"
+            f" measured {[round(t * 1e3, 1) for t in measure_s]}"
+            f" median {deltas[len(deltas) // 2] / rows * 1e9:.3f} ns/row"
+        )
     lines.append("")
     width = max(len(n) for n in names)
     lines.append(
         f"{'function':<{width}}  {'control_ms':>11}  {'measured_ms':>11}  "
-        f"{'per_row_ns':>10}  {'engaged':>7}  answer"
+        f"{'per_row_ns':>10}  {'min_pair':>9}  {'engaged':>7}  answer"
     )
     for name in names:
-        elapsed, answer = measured[name]
-        per_row = (elapsed - control_s) / rows * 1e9
+        control_best, measure_best, median_s, min_s, answer = measured[name]
+        per_row = median_s / rows * 1e9
+        min_pair = min_s / rows * 1e9
         engaged = _engaged(engine, plans[name][0])
         lines.append(
-            f"{name:<{width}}  {control_s * 1e3:>11.3f}  {elapsed * 1e3:>11.3f}  "
-            f"{per_row:>10.3f}  {engaged:>7}  {answer}"
+            f"{name:<{width}}  {control_best * 1e3:>11.3f}  {measure_best * 1e3:>11.3f}  "
+            f"{per_row:>10.3f}  {min_pair:>9.3f}  {engaged:>7}  {answer}"
         )
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="ascii") as handle:
@@ -436,12 +472,13 @@ def _read_arm(path):
                 continue
             match = re.match(r"^(sinh|cosh|tanh|exp|expm1|composition)\s", line)
             if match:
-                # maxsplit=5 keeps the answer column, which may hold a space, whole.
+                # maxsplit=5 leaves "engaged answer" in the last field.
                 fields = line.split(None, 5)
                 # A truncated row is a missing reading, not a crash for the whole summary.
                 if len(fields) >= 6:
                     cost[fields[0]] = fields[3]
-                    answer[fields[0]] = fields[5]
+                    rest = fields[5].split(None, 1)
+                    answer[fields[0]] = rest[1] if len(rest) > 1 else ""
             elif ":" in line and not line.startswith(" "):
                 key, _, value = line.partition(":")
                 header[key.strip()] = value.strip()
@@ -513,20 +550,40 @@ def summarize(args):
         )
     lines.append("")
     lines.append("A/A (stock vs stock-aa):")
+    failed = []
     if max_delta is None:
         lines.append("  largest per-function difference: no reading (an arm did not run)")
+        failed.append("A/A")
     else:
         lines.append(f"  largest per-function difference: {max_delta:.3f} ns/row ({max_name})")
+        if max_delta > AA_LIMIT_NS:
+            lines.append(f"  FAIL: exceeds the {AA_LIMIT_NS} ns/row bound")
+            failed.append("A/A")
     answered = all(arms["stock"][2].get(n) and arms["stock-aa"][2].get(n) for n in names)
     same = all(arms["stock"][2].get(n) == arms["stock-aa"][2].get(n) for n in names)
     if not answered:
         lines.append("  answers identical: no reading (an arm did not run)")
+        failed.append("answers")
     else:
         lines.append(f"  answers identical: {'yes' if same else 'NO - investigate'}")
-    lines.append("  a difference between the two stock columns bounds this machine's noise")
+        if not same:
+            failed.append("answers")
+    non_positive = []
+    for arm in ARMS:
+        for name in names:
+            try:
+                if float(arms[arm][1].get(name, "error")) <= 0:
+                    non_positive.append(f"{arm}:{name}")
+            except ValueError:
+                pass
+    if non_positive:
+        lines.append("  FAIL: non-positive per-row cost: " + ", ".join(non_positive))
+        failed.append("cost")
+    lines.append(f"status:        {'PASS' if not failed else 'FAIL - ' + ', '.join(failed)}")
     with open(args.out, "w", encoding="ascii") as handle:
         handle.write("\n".join(lines) + "\n")
     print(f"wrote {args.out}")
+    return 2 if failed else 0
 
 
 def main(argv):

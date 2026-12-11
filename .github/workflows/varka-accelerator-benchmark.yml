@@ -263,7 +263,9 @@ jobs:
         path: target/varka-accelerator-results.tar
 
     - name: Commit the results
-      if: ${{ inputs.stop-after == 'run' && inputs.create-commit && !cancelled() }}
+      # success(), not !cancelled(): a summary that failed the A/A or positive-cost check
+      # must not reach the branch, though its evidence is still uploaded above.
+      if: ${{ inputs.stop-after == 'run' && inputs.create-commit && success() }}
       run: |
         set -euo pipefail
         git config --local user.name "${{ github.actor }}"
