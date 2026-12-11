@@ -97,19 +97,17 @@ jobs:
       with:
         fetch-depth: 0
 
-    # Both plugins' documented Spark 4.2 target is JDK 17, and it is the JDK the
-    # provenance study loaded them under. The datapath probe needs only
-    # jdk.incubator.vector, which 17 carries.
+    # JDK 17 is both plugins' documented Spark 4.2 target and what the study loaded them
+    # under; the datapath probe needs only jdk.incubator.vector, which 17 carries.
     - name: Install JDK 17
       uses: actions/setup-java@v5
       with:
         distribution: zulu
         java-version: '17'
 
-    # The gate runs on the machine that will measure, and is placed before the
-    # downloads so a miss costs seconds. --require any records the CPU and the
-    # datapath without failing, because a 7763 (AVX2, ratio 1.00) is a legitimate
-    # reference run and the CPU model is pinned by expected-cpu instead.
+    # The gate runs on the machine that measures and before the downloads, so a miss costs
+    # seconds. --require any records the CPU and datapath; expected-cpu can fail it early,
+    # because an AVX2 7763 is a legitimate reference run.
     - name: Gate - record this machine
       id: probe
       continue-on-error: ${{ inputs.expected-cpu == '' }}
@@ -206,9 +204,8 @@ jobs:
           --conf spark.driver.bindAddress=127.0.0.1 --conf spark.driver.host=127.0.0.1 \
           dev/varka_accel_bench.py make-data --data "$RUNNER_TEMP/math" --rows "$ROWS"
 
-    # One fresh spark-submit per arm. An arm that cannot run writes its exact error
-    # into its own results file and the step stays red; the steps below use
-    # !cancelled() so the evidence is still uploaded.
+    # One fresh spark-submit per arm. An arm that cannot run writes its exact error to its
+    # own results file; the steps below use !cancelled() so the evidence is still uploaded.
     - name: Run the four arms
       if: ${{ inputs.stop-after == 'run' }}
       env:

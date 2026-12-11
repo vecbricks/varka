@@ -112,26 +112,21 @@ changed; this workflow only reads its committed results. No generated Varka file
 
 ## 5. Tests, and what each is for
 
-There is no JVM test: the workflow is its own check. What each step would catch that no other
-step would:
+There is no JVM test: the workflow is its own check.
 
-- **sha256 check**: a truncated or substituted download fails before a JVM starts, rather than
-  producing a number nobody can reproduce.
-- **datapath gate**: a run on the wrong machine is recorded and named (the CPU is in the
-  provenance), and `expected-cpu` can fail it early.
-- **A/A pair**: two stock JVMs, same query, same table. Their per-function difference bounds the
-  machine's noise; a plugin difference below that bound is not read as a win.
-- **`engaged` column**: a function the plugin leaves to Spark shows `no`, so a near-stock number
-  is not mistaken for a slow vectorized kernel.
-- **answer column**: the A/A pair must return identical sums; a mismatch is a finding.
-- **error file**: an arm that cannot run records its exact stderr and exit status.
-- **placeholder**: with no VARKA-764 file named, the Varka cell is marked rather than fabricated.
+- **sha256 check**: a substituted or truncated download fails before a JVM starts.
+- **datapath gate**: the machine is recorded and named, and `expected-cpu` can fail it early.
+- **A/A pair**: two stock JVMs bound the machine's noise; a smaller plugin difference is no win.
+- **`engaged` column**: a function the plugin leaves to Spark shows `no`, not a slow kernel.
+- **answers and errors**: the A/A sums must be identical, and an arm that cannot run records its
+  exact stderr and exit status.
+- **placeholder**: a Varka cell with no VARKA-764 file is marked, never fabricated.
 
 ## 6. The measurement
 
-Dispatch on a qualifying host after the CI pool frees: an EPYC 9V45 for the AVX-512 reference,
-and an EPYC 7763 for the AVX2 reference. The run is committed by this workflow only when
-`create-commit` is set; otherwise it is uploaded as an artifact.
+Dispatch on a qualifying host after the CI pool frees: an EPYC 9V45 for the AVX-512 reference and
+an EPYC 7763 for the AVX2 reference. The results are committed by the run when `create-commit`
+is set, and uploaded as an artifact otherwise.
 
 ### 6.1 Predictions, registered before the run
 
@@ -160,11 +155,10 @@ and an EPYC 7763 for the AVX2 reference. The run is committed by this workflow o
    VARKA-764's host and its own evidence.
 4. **Gluten's tested release is 4.2.0.** It runs on 4.2.1 with a version warning the results file
    records; an answer difference would be a finding, and the study saw none.
-5. **Local mode.** Both plugins run under `local[2]`, where Gluten uses no ColumnarShuffleManager
-   and Comet has its shuffle off. This query has no shuffle, so the configurations are recorded
-   for honesty rather than because they change the plan.
-6. **A pool miss.** A run that lands on an unexpected CPU is named by its provenance; the
-   dispatcher reruns, as the surface benchmark does.
+5. **Local mode and a pool miss.** Both plugins run under `local[2]`, where Gluten uses no
+   ColumnarShuffleManager and Comet has its shuffle off; this query has no shuffle, so those
+   settings are recorded for honesty. A run on an unexpected CPU is named by its provenance and
+   rerun, as the surface benchmark does.
 
 ## 8. Sequencing
 
