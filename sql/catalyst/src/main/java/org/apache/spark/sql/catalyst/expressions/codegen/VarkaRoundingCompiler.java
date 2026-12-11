@@ -40,6 +40,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Bit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.BitOpKind;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Cond;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CondValue;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConstDivide;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
@@ -88,12 +90,17 @@ import org.apache.spark.sql.types.DecimalType;
  * LEGACY. Under ANSI Spark raises where the rounded value leaves the type; the rounding is
  * monotone in the operand, so those operands are two tails, found at compile time by bisection
  * over {@code BigDecimal}'s own answer ({@link #window}), and a {@link GuardedRange} declines a
- * batch holding one, so the row engine raises. A {@code BIGINT} at a negative scale needs the
- * long lane's pre-shift, part 344a3, and declines naming it. {@code int_round.smt2} proves the
- * int lane's steps and windows.
+ * batch holding one, so the row engine raises. A {@code BIGINT} at a negative scale rounds at
+ * the long lane: its {@code 10^k} is past what a long holds at {@code k = 19}, and
+ * {@link ConstDivide}'s exactness needs a dividend under {@code 2^52}, so the rounding works on
+ * the magnitude with a pre-shift, dividing {@code |x| >>> k} by {@code 5^k} (see
+ * {@link #roundLong} and {@link #preShiftForm}). {@code int_round.smt2} proves the int lane's
+ * steps and windows, and {@code long_round.smt2} and {@code round_divide.smt2} the pre-shift.
  *
- * <p>Public for {@code VarkaProofFiles}, which renders {@code int_round.smt2} from
- * {@link #window}; the family is reached through {@link #arm} alone.
+ * <p>Public for {@code VarkaProofFiles}, which renders {@code int_round.smt2},
+ * {@code long_round.smt2} and {@code round_divide.smt2} from {@link #window},
+ * {@link #preShiftLimit}, {@link #preShiftGuard}, {@link #preShiftBound} and
+ * {@link #HALF_AT_19}; the family is reached through {@link #arm} alone.
  */
 public final class VarkaRoundingCompiler {
 
@@ -103,6 +110,13 @@ public final class VarkaRoundingCompiler {
    * kernel would not reproduce.
    */
   static final int MAX_NEGATIVE_SCALE = 100;
+
+  /**
+   * Half of {@code 10^19}, {@code 5 * 10^18}: at scale -19 the truncating quotient is 0 for
+   * every long, and {@code round} and {@code bround} step away from zero from this magnitude on,
+   * where the rounded value leaves the long range.
+   */
+  public static final long HALF_AT_19 = 5_000_000_000_000_000_000L;
 
   private VarkaRoundingCompiler() {
   }
@@ -218,8 +232,8 @@ public final class VarkaRoundingCompiler {
       return sink.decline("a scale below -" + MAX_NEGATIVE_SCALE, whole);
     }
     if (lane == LaneType.LONG) {
-      return sink.decline("round, bround or truncate over bigint at a negative scale, which "
-          + "needs the long lane's pre-shift (row 344, part 344a3)", whole);
+      return operand(child, lane, inputs, literals, sink)
+          .map(x -> roundLong(x, -scale, mode, ansi, sink));
     }
     return operand(child, lane, inputs, literals, sink)
         .map(x -> roundInt(x, lane, -scale, mode, ansi, literals));
@@ -284,6 +298,143 @@ public final class VarkaRoundingCompiler {
   }
 
   /**
+   * The rounding at the long lane. {@code 10^k} is a long up to {@code k = 18}, and the
+   * conversion route of {@link ConstDivide} is exact only for a dividend under
+   * {@link ConstDivide#EXACT_DIVIDEND_BOUND}, so the rounding is {@link #preShiftForm}'s, over
+   * the magnitude, whose dividend is {@code |x| >>> k}: the operand is guarded to
+   * {@link #preShiftGuard}, {@code |x| < 2^(52 + k)} up to {@code k = 10} and every long but
+   * {@code Long.MIN_VALUE} at {@code k = 11}, and a batch with a lane past it declines; from
+   * {@code k = 12} every long is inside. ANSI's tails narrow the guard where they reach into it.
+   * At {@code k = 19} the quotient is 0 for every long, so the remainder is the operand and needs
+   * no division, and from {@code k = 20} every long rounds to 0.
+   */
+  private static VarkaVectorIR roundLong(VarkaVectorIR x, int k, RoundingMode mode,
+      boolean ansi, DeclineSink sink) {
+    Optional<IntegralRange> w = ansi ? window(LaneType.LONG, k, mode) : Optional.empty();
+    if (k <= 18) {
+      long[] ends = preShiftGuard(k);
+      long lo = ends[0];
+      long hi = ends[1];
+      if (w.isPresent()) {
+        lo = Math.max(lo, w.get().min());
+        hi = Math.min(hi, w.get().max());
+      }
+      VarkaVectorIR g = lo == Long.MIN_VALUE && hi == Long.MAX_VALUE ? x
+          : new GuardedRange(x, lo, hi, Overflow.FAIL);
+      return preShiftForm(g, k, lo, hi, mode, sink);
+    }
+    VarkaVectorIR g = w.isEmpty() ? x
+        : new GuardedRange(x, w.get().min(), w.get().max(), Overflow.FAIL);
+    if (k >= 20) {
+      return new IntArith(IntOp.MUL, Overflow.WRAP, g, sink.longSlot(0L));
+    }
+    // k = 19: q0 = 0 and r = x; the half is 5 * 10^18 and 10^19 wraps to its low 64 bits.
+    long h = HALF_AT_19;
+    long dWrapped = BigInteger.TEN.pow(19).longValue();
+    if (mode == RoundingMode.DOWN) {
+      return new IntArith(IntOp.MUL, Overflow.WRAP, g, sink.longSlot(0L));
+    }
+    boolean halfUp = mode == RoundingMode.HALF_UP;
+    Cond up = new Compare(halfUp ? CompareOp.GE : CompareOp.GT, g, sink.longSlot(h));
+    Cond down = new Compare(halfUp ? CompareOp.LE : CompareOp.LT, g, sink.longSlot(-h));
+    // CondValue, not IfElse over literals: a null operand leaves both conditions unknown, and
+    // the answer must stay null rather than take a literal arm.
+    VarkaVectorIR q = new IntArith(IntOp.SUB, Overflow.WRAP, new CondValue(up, LaneType.LONG),
+        new CondValue(down, LaneType.LONG));
+    return new IntArith(IntOp.MUL, Overflow.WRAP, q, sink.longSlot(dWrapped));
+  }
+
+  /**
+   * The largest magnitude, inclusive, that the pre-shift at scale {@code -k} admits below
+   * {@code k = 12}: {@code 2^(52 + k) - 1} up to {@code k = 10}, and {@code Long.MAX_VALUE} at
+   * {@code k = 11}, where every long but {@code Long.MIN_VALUE} is admitted. From {@code k = 12}
+   * every long is admitted; {@link #preShiftGuard} reads that {@code Long.MAX_VALUE} to widen the
+   * lower end to {@code Long.MIN_VALUE} as well. At {@code k = 11} the magnitude of
+   * {@code Long.MIN_VALUE} is {@code 2^63}, and {@code 2^63 >>> 11} is {@code 2^52}, the
+   * division's bound itself.
+   */
+  public static long preShiftLimit(int k) {
+    if (k < 1 || k > 18) {
+      throw VarkaErrors.illegalArgument("the pre-shift serves scales -1 to -18, not -" + k);
+    }
+    return k >= 11 ? Long.MAX_VALUE : (1L << (52 + k)) - 1;
+  }
+
+  /**
+   * The pre-shift's own guard at scale {@code -k}, as {@code [lo, hi]} with both ends inclusive:
+   * {@code [-limit, limit]} of {@link #preShiftLimit} below {@code k = 12}, and every long from
+   * it.
+   */
+  public static long[] preShiftGuard(int k) {
+    long limit = preShiftLimit(k);
+    return new long[] {k >= 12 ? Long.MIN_VALUE : -limit, limit};
+  }
+
+  /**
+   * The rounding of {@code x} inside {@code [lo, hi]} at scale {@code -k}, over its magnitude:
+   * {@code s = x >> 63} is 0 or -1, {@code a = (x ^ s) - s} is {@code |x|} (read unsigned, so
+   * {@code Long.MIN_VALUE} gives {@code 2^63}), {@code a >>> k} is {@code floor(|x| / 2^k)}, and
+   * its quotient {@code Q} by {@code 5^k} is {@code floor(|x| / 10^k)}, since nested floor
+   * divisions by positive integers compose. The remainder {@code R = a - Q * 10^k} is not
+   * negative, so {@code Q} steps up by one past the half - at it too for {@code HALF_UP}
+   * ({@code R >= h}), at it only for an odd {@code Q} for {@code HALF_EVEN}
+   * ({@code R + (Q & 1) > h}, one compare where the tie test would be three nodes), never for
+   * {@code DOWN} - and the magnitude {@code M} times {@code 10^k} gets its sign back as a
+   * multiply by {@code s | 1}, which is 1 or -1, every step wrapping: the rounding is symmetric
+   * in the sign, and its low 64 bits are {@code longValue()}'s. The form keeps the chain
+   * shallow: it is 14 deep for {@code HALF_EVEN}, two below the emitter's
+   * {@code MAX_CHAIN_DEPTH} of 16. The dividend {@code a >>> k} is under the bound stated to the
+   * division, derived from the guard's ends; {@code long_round.smt2} proves each step.
+   */
+  private static VarkaVectorIR preShiftForm(VarkaVectorIR x, int k, long lo, long hi,
+      RoundingMode mode, DeclineSink sink) {
+    long bound = preShiftBound(k, lo, hi);
+    long d = BigInteger.TEN.pow(k).longValueExact();
+    VarkaVectorIR s = new BitOp(BitOpKind.SHR, x, sink.longSlot(63L));
+    VarkaVectorIR a = new IntArith(IntOp.SUB, Overflow.WRAP,
+        new BitOp(BitOpKind.XOR, x, s), s);
+    VarkaVectorIR t = new BitOp(BitOpKind.USHR, a, sink.longSlot(k));
+    long five = BigInteger.valueOf(5).pow(k).longValueExact();
+    VarkaVectorIR q = new ConstDivide(t, five, bound);
+    VarkaVectorIR dSlot = sink.longSlot(d);
+    VarkaVectorIR qd = new IntArith(IntOp.MUL, Overflow.WRAP, q, dSlot);
+    VarkaVectorIR m;
+    if (mode == RoundingMode.DOWN) {
+      m = qd;
+    } else {
+      VarkaVectorIR r = new IntArith(IntOp.SUB, Overflow.WRAP, a, qd);
+      VarkaVectorIR half = sink.longSlot(d / 2);
+      Cond up = mode == RoundingMode.HALF_UP
+          ? new Compare(CompareOp.GE, r, half)
+          : new Compare(CompareOp.GT, new IntArith(IntOp.ADD, Overflow.WRAP, r,
+              new BitOp(BitOpKind.AND, q, sink.longSlot(1L))), half);
+      // CondValue, not IfElse: see roundLong.
+      m = new IntArith(IntOp.MUL, Overflow.WRAP,
+          new IntArith(IntOp.ADD, Overflow.WRAP, q, new CondValue(up, LaneType.LONG)), dSlot);
+    }
+    VarkaVectorIR sign = new BitOp(BitOpKind.OR, s, sink.longSlot(1L));
+    return new IntArith(IntOp.MUL, Overflow.WRAP, m, sign);
+  }
+
+  /**
+   * The exclusive bound on the pre-shift's dividend {@code |x| >>> k} over {@code x} in
+   * {@code [lo, hi]}, which is what the division is told: the larger end's magnitude, read
+   * unsigned, shifted, plus one. It refuses a range whose dividend passes
+   * {@link ConstDivide#EXACT_DIVIDEND_BOUND}.
+   */
+  public static long preShiftBound(int k, long lo, long hi) {
+    long magLo = lo == Long.MIN_VALUE ? Long.MIN_VALUE : -Math.min(lo, 0L);
+    long magHi = Math.max(hi, 0L);
+    long mag = Long.compareUnsigned(magLo, magHi) >= 0 ? magLo : magHi;
+    long bound = (mag >>> k) + 1;
+    if (bound > ConstDivide.EXACT_DIVIDEND_BOUND) {
+      throw VarkaErrors.illegalState("the pre-shift at scale -" + k + " over [" + lo + ", " + hi
+          + "] gives a dividend past the division's bound");
+    }
+    return bound;
+  }
+
+  /**
    * {@code q * d} with {@code q} the truncating quotient {@code q0 = x / d} stepped away from
    * zero by the remainder {@code r = x - q0 * d}, which has {@code x}'s sign and {@code |r| < d}:
    * up where {@code r} passes the half {@code h = d / 2} and down where it passes {@code -h} - at
@@ -333,15 +484,16 @@ public final class VarkaRoundingCompiler {
 
   /**
    * The largest {@code k} at which some value of an int-lane type rounds to a nonzero multiple of
-   * {@code 10^k}; the long lane's, where {@code 10^19} is not a long, is 344a3's.
+   * {@code 10^k}: the long lane's 19, where {@code 10^19} is not a long; past it every value
+   * rounds to 0.
    */
   public static int digits(LaneType lane) {
     return switch (lane) {
       case BYTE -> 2;
       case SHORT -> 4;
       case INT -> 9;
-      case LONG, FLOAT, DOUBLE -> throw VarkaErrors.illegalArgument("not an int-lane type: "
-          + lane);
+      case LONG -> 19;
+      case FLOAT, DOUBLE -> throw VarkaErrors.illegalArgument("not an integral lane: " + lane);
     };
   }
 

@@ -94,9 +94,11 @@ in_ci() { [ -n "${GITHUB_ACTIONS:-}" ]; }
 # the step short (57 s on the laptop before decimal_divide.smt2, 87 s with it):
 # long_divide.smt2 takes Z3 59 s on the runner and cvc5 a third of that (VARKA-241.md 9.5);
 # decimal_divide.smt2, the decimal casts' other 21 divisors, Z3 83 s and cvc5 24 s on the laptop
-# (VARKA-350.md 10.4); fp_remainder.smt2, the float sum of 346's pmod, Z3 does not decide while
-# cvc5 proves both checks in about 7 s, under the per-check limit (VARKA-346.md 11.4, 346p1).
-CVC5_IN_LINT=(long_divide.smt2 decimal_divide.smt2 fp_remainder.smt2)
+# (VARKA-350.md 10.4); round_divide.smt2, the integral rounding's 5^k, Z3 141 s and cvc5 41 s on
+# the laptop (VARKA-344.md 10, 344a3); fp_remainder.smt2, the float sum of 346's pmod, Z3 does not
+# decide while cvc5 proves both checks in about 7 s, under the per-check limit (VARKA-346.md 11.4,
+# 346p1).
+CVC5_IN_LINT=(long_divide.smt2 decimal_divide.smt2 round_divide.smt2 fp_remainder.smt2)
 # The proofs Z3 does not decide: a non-lint run skips them under Z3 and runs them under cvc5
 # where cvc5 is asked for, so the default run and the nightly's --solver both still hold.
 # fp_remainder.smt2's float sum is unknown under Z3 at the per-check limit and unsat under cvc5

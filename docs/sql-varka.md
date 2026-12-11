@@ -292,7 +292,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `ByteType` (`byte`) | BYTE, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 63 |
 | `ShortType` (`short`) | SHORT, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 61 |
 | `IntegerType` (`int`) | INT | 94 | 69 | 3 | plumbing 4, semantics 18 | 0 | 142 |
-| `LongType` (`bigint`) | LONG | 89 | 64 | 3 | plumbing 5, semantics 17 | 0 | 113 |
+| `LongType` (`bigint`) | LONG | 89 | 64 | 3 | plumbing 5, semantics 17 | 0 | 118 |
 | `FloatType` (`float`) | FLOAT | 68 | 42 | 3 | plumbing 5, semantics 18 | 0 | 73 |
 | `DoubleType` (`double`) | DOUBLE | 104 | 77 | 3 | plumbing 4, semantics 19, ulp 1 | 0 | 122 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 175: 103 to precision 18, 72 at precision 19 to 38 |
@@ -1441,6 +1441,11 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `round(s1, -1)` | `rounding` | `s1 BETWEEN -32764 AND 32764` | computed at the int lane and wrapped to the short | vector |
 | `bround(s1, -2)` | `rounding` | `s1 BETWEEN -32749 AND 32749` |  | vector |
 | `truncate(s1, -2)` | `rounding` |  |  | vector |
+| `round(l, -1)` | `rounding` | `l BETWEEN -9007199254740991 AND 9007199254740991` | the long lane's pre-shift: (\|x\| >>> 1) / 5, stepping away from zero past the half; the guard is the pre-shift's \|x\| < 2^53 (inclusive at 2^53 - 1) inside ANSI's window, and a value past it declines to the row engine | per-lane: compare to mask, mask logic, masked operation, mask broadcast, mask test, mask cast, other, load or store |
+| `bround(l, -1)` | `rounding` | `l BETWEEN -9007199254740991 AND 9007199254740991` | HALF_EVEN on the magnitude with one compare for the tie, under the same pre-shift guard | per-lane: compare to mask, mask logic, masked operation, mask broadcast, mask test, mask cast, other, load or store |
+| `truncate(l, -2)` | `rounding` | `l BETWEEN -18014398509481983 AND 18014398509481983` | DOWN needs no ANSI tail, but the pre-shift's dividend must stay under 2^52, so a batch past its window declines | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `round(l, -12)` | `rounding` |  | from this scale the pre-shift keeps every long's dividend under 2^52, so the whole long range answers | per-lane: compare to mask, masked operation, mask cast, mask broadcast, other, mask logic, load or store, mask test |
+| `bround(l, -19)` | `rounding` | `l BETWEEN -5000000000000000000 AND 5000000000000000000` | 10^19 is not a long: the quotient is 0, the remainder the operand, and the rounded value wraps; under ANSI a magnitude past the half raises | per-lane: compare to mask, mask logic, masked operation, mask broadcast, mask test, mask cast, other, load or store |
 
 #### Math functions
 
@@ -1451,7 +1456,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `tan(x)` | `math` |  | exact: a per-lane Math.tan call | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `asin(x)` | `math` |  | exact: a per-lane Math.asin call, as Spark's code makes; under mathPortAsin, e_asin.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `acos(x)` | `math` |  | exact: a per-lane Math.acos call, as Spark's code makes; under mathPortAcos, e_acos.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `atan(x)` | `math` |  | exact: a per-lane Math.atan call, as Spark's code makes | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `atan(x)` | `math` |  | exact: a per-lane Math.atan call, as Spark's code makes; under mathPortAtan, s_atan.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `atan2(x, x2)` | `math` |  | Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make a -0.0 operand +0.0 before the call | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `sec(x)` | `math` |  | 1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine is an infinity and no null | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `csc(x)` | `math` |  | 1 / Math.sin(x): csc(0.0) is +inf and csc(-0.0) -inf | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
@@ -1909,7 +1914,7 @@ operands (a row counts once for each type it reads):
 
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 125 | 0 | 0 | 11 | 0 | 2 | 112 |
+| `bigint` | 130 | 0 | 0 | 11 | 0 | 2 | 117 |
 | `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
@@ -1917,7 +1922,7 @@ operands (a row counts once for each type it reads):
 | `double` | 137 | 0 | 0 | 1 | 10 | 0 | 126 |
 | `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
 | `float` | 74 | 0 | 0 | 0 | 0 | 0 | 74 |
-| `int` | 205 | 14 | 0 | 7 | 5 | 1 | 178 |
+| `int` | 210 | 14 | 0 | 7 | 5 | 1 | 183 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 61 | 0 | 0 | 1 | 0 | 8 | 52 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
