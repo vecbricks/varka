@@ -78,7 +78,21 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
  * patterns, lengths and three widths. Each of the library's planted faults, built into the
  * expansion, fails the differential.
  */
-@VarkaSuite(ownJvm = true)
+/*
+ * {@code watchdogMinutes = 20} gives each test 20 minutes (1,200 s), and the child JVM 19
+ * minutes for the whole suite (1,140 s) when this class runs in a shared one. The eleven ports'
+ * sampled differential, one test, measures 132.6 s here at two lanes
+ * ({@code -XX:MaxVectorSize=16}) and 160.9 s on a four-lane AMD EPYC 7763 runner, where the
+ * 128-bit platform's two-lane Vector API fallback multiplies the cost: the runner's
+ * {@code isa=w128} unit was still in the test at the 10-minute cap and the watchdog halted the
+ * JVM at 645 s (run 48815141155). The runner's whole suite takes 244.1 s at {@code isa=avx2},
+ * 4.2 to 5.1 times this laptop's 47.5 to 58.2 s at the same width, so the same suite at 128 bits
+ * is about 720 to 880 s and the differential about 560 to 680 s: the 20-minute cap leaves the
+ * differential about 76 to 116% headroom and the 19-minute child the whole suite at least 29%,
+ * while a hang still hits a cap. The draws and the planted faults are unchanged, so the
+ * differential's pass/fail power is too.
+ */
+@VarkaSuite(ownJvm = true, watchdogMinutes = 20)
 public final class VarkaMathPortSuite {
 
   private static final int SAMPLES = Integer.getInteger("varka.math.samples", 1 << 24);
