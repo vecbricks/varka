@@ -15,7 +15,7 @@
 # limitations under the License.
 #
 
-"""The readers figures 70 and 71 share: VARKA-753's four-arm run 48633342835, committed as the
+"""The readers figures 75 and 76 share: VARKA-753's four-arm run 48633342835, committed as the
 results and provenance files below. Every number a figure draws comes from one of them; the
 script fails rather than draw an arm the run did not time."""
 

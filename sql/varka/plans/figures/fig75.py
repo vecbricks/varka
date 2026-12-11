@@ -15,16 +15,15 @@
 # limitations under the License.
 #
 
-"""Figure 70: four arms, one dataset - the four forms of `sinh`, `cosh` and `tanh` on the
+"""Figure 75: four arms, one dataset - the four forms of `sinh`, `cosh` and `tanh` on the
 ordinary input class, with each arm's every-row-special value as the thin bar under it. The
 numbers are the Per Row(ns) column of VARKA-753's run 48633342835
 (sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc9v45-results.txt)."""
 
-from hyperbolic import cases, datapath, machine
+from hyperbolic import cases, machine
 from rough import Rough, finish
 
 GREY = "#5c5f66"
-LABEL = "#343a40"
 COLOUR = {
     "arm1": "#343a40",  # stock Spark's codegen
     "arm2": "#1c7ed6",  # vfdlibm's public entry - the arm a fused port beats only for tanh
@@ -39,7 +38,6 @@ NAME = {
 }
 
 data = cases()
-dp = datapath()
 FNS = ["sinh", "cosh", "tanh"]
 TOP = 32.0
 X0, X1 = 300, 860
@@ -106,5 +104,11 @@ r.note(
     "every arm timed in one JVM over one 16,384-row dataset",
     size=16,
 )
-r.h = int(y + 80)
-finish(r, "fig70-four-arms")
+r.note(
+    40,
+    y + 62,
+    "a near-1 ratio is inside the run's spread, not a claimed win",
+    size=16,
+)
+r.h = int(y + 110)
+finish(r, "fig75-four-arms")

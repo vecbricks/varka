@@ -15,7 +15,7 @@
 # limitations under the License.
 #
 
-"""Figure 71: a full-width 512-bit datapath - the same integer vector loop timed at 128, 256
+"""Figure 76: a full-width 512-bit datapath - the same integer vector loop timed at 128, 256
 and 512 bits, in lane-operations per nanosecond, from the datapath line of VARKA-753's
 provenance file. The right-hand note is the 512:256 ratios of the hosts HARDWARE.md records."""
 
@@ -87,4 +87,4 @@ for i, line in enumerate(
 r.text(600, 388 + 5 * 28, "a host qualifies at 1.50 and above", size=16, color="#6741d9")
 
 r.h = 640
-finish(r, "fig71-full-width-datapath")
+finish(r, "fig76-full-width-datapath")

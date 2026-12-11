@@ -16,16 +16,18 @@ at 128, 256 and 512 bits, a 512:256 ratio of 2.04.
 >
 > On a full-width AVX-512 host, Varka's inline `sinh`, `cosh` and `tanh` port is 3.3x to 4.6x
 > faster than stock Spark's codegen and 4.8x to 8.4x faster than Varka's per-lane `Math` call on
-> ordinary and sparse data. It beats vfdlibm's direct entry only for `tanh`, by 1.2x; for `sinh`
-> and `cosh`, vfdlibm is 1.7x to 3.2x faster. Every-row-special data inverts the ranking, `pow`
-> was not in this run, and on x86 `tanh`'s port is a measured form, not the code the compiler
-> emits. The numbers speak for this EPYC 9V45, whose 512:256 datapath reads 2.04.
+> ordinary and sparse data. Its `tanh` reading also edges vfdlibm's direct entry, 1.2x, inside
+> the single run's spread; for `sinh` and `cosh`, vfdlibm is 1.7x to 3.2x faster. Every-row-special
+> data inverts the ranking, `pow` was not in this run, and on x86 `tanh`'s port is a measured form,
+> not the code the compiler emits. The numbers speak for this EPYC 9V45, whose 512:256 datapath
+> reads 2.04.
 
-![Four arms, one dataset](figures/svg/fig70-four-arms.svg)
+![Four arms, one dataset](figures/svg/fig75-four-arms.svg)
 
 *Figure 1. Nanoseconds per row for the four forms of `sinh`, `cosh` and `tanh` on ordinary
 `x` in [-10, 10), with each arm's every-row-special value as the thin bar under it; blue is
-vfdlibm's public entry, orange is Varka's port, and a ratio below 1 means the port is slower. One
+vfdlibm's public entry, orange is Varka's port, a ratio below 1 means the port is slower, and a
+ratio near 1 is inside the run's spread. One
 JVM, one 16,384-row dataset, from
 `sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc9v45-results.txt`. The
 host's datapath, from
@@ -50,12 +52,13 @@ and finishes the lanes outside that range with one `StrictMath` call at a time. 
 once, not once a lane, which is why it can be the fastest arm even though it crosses a call
 boundary every vector.
 
-All four arms compute the same bits. Over all three input classes vanilla Spark and the
-per-lane call agreed on every sampled row, and `StrictMath`, vfdlibm and the port agreed on
-every sampled row. On x86 `Math.tanh` and `StrictMath.tanh` differ on 926 of 16,384 ordinary
-rows and 909 of the one-in-64 class, and on none of the all-special class: that is Intel's stub
-in `Math.tanh`, the reading the harness expects on this host. The port is compared with the
-reference, not with the stub.
+The arms fall into two groups by the routine they call, and each group agrees with itself. Over
+all three input classes vanilla Spark and the per-lane call agreed with each other on every
+sampled row, and `StrictMath`, vfdlibm and the port agreed with each other on every sampled row.
+On x86 `Math.tanh` and `StrictMath.tanh` differ on 926 of 16,384 ordinary rows and 909 of the
+one-in-64 class, and on none of the all-special class: that is Intel's stub in `Math.tanh`, the
+reading the harness expects on this host. The port is compared with the reference, not with the
+stub.
 
 ## The row the port wins
 
@@ -65,8 +68,8 @@ replaces: at 30.1 ns a row for `sinh`, 26.1 for `cosh` and 21.1 for `tanh`, eigh
 vector cost more than the whole fused kernel.
 
 Its best case is `tanh`. The port's 2.5 ns against the per-lane call's 21.1 and stock Spark's
-11.4 is an 8.4x and a 4.6x win. It also beats vfdlibm's entry's 3.1 ns by 1.2x, the one function
-where the fused form is the fastest thing measured.
+11.4 is an 8.4x and a 4.6x win. It also edges vfdlibm's entry, 2.5 ns to 3.1, by 1.2x; that
+ratio is inside the run's spread, so it is recorded as a reading, not claimed as a win.
 
 Sparse data barely moves the port: with one row in 64 special, its `sinh` cost goes from 4.5 to
 4.9 ns, `cosh` from 5.1 to 5.3, `tanh` from 2.5 to 2.9. vfdlibm's entry stays fast too, and the
@@ -87,7 +90,7 @@ Second, every-row-special data inverts the ranking among the vector arms. When e
 the slow path, the port has nothing to amortize: 7.6 ns for `sinh` against the per-lane call's
 6.9, 7.5 for `cosh` against 6.0, 7.2 for `tanh` against 4.1. The per-lane call is 1.1x to 1.8x
 faster there. The port still beats stock Spark on `sinh` and `cosh` (1.8x and 1.4x); its `tanh`
-win over stock Spark falls to 1.2x, inside the run's spread.
+edge over stock Spark falls to 1.2x, inside the run's spread.
 
 That spread deserves naming. The near-1 ratios - port against vfdlibm on all-special data at
 1.0x to 1.1x, and port against stock Spark on `tanh` at 1.2x - are single-run readings. They are
@@ -118,7 +121,7 @@ on two; the owner's laptop reads 1.14. Those hosts are named and left out. Nothi
 for a machine that reads below 1.50, and the next step for the port on a 256-bit datapath is a
 measurement there, not an interpolation from this one.
 
-![A full-width 512-bit datapath](figures/svg/fig71-full-width-datapath.svg)
+![A full-width 512-bit datapath](figures/svg/fig76-full-width-datapath.svg)
 
 *Figure 2. The datapath probe's three widths on the EPYC 9V45, in lane-operations per
 nanosecond, with the 256:128 control and the 512:256 ratio that qualify the host for the
