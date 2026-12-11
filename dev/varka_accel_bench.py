@@ -15,18 +15,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Measure what a fused double math function costs a row, at the SQL surface, on three
-# Spark 4.2.1 arms - stock, Gluten 1.8.0, Comet 1.2.0 - and one stock/stock A/A control.
-# Row 765 of sql/varka/plans/m8/PLAN.md; design in sql/varka/plans/m8/VARKA-765.md.
-# Usage: dev/varka_accel_bench.py {make-data,run-all,summarize} --help
+# Measure what a fused double math function costs a row, at the SQL surface, on stock
+# Spark 4.2.1, Gluten 1.8.0 and Comet 1.2.0, plus a stock/stock A/A control (VARKA-765;
+# design in sql/varka/plans/m8/VARKA-765.md). Usage: --help.
 #
-# `make-data` and `measure` run under the downloaded Spark's spark-submit, because Gluten
-# and Comet are chosen before the JVM starts. `run-all` launches one spark-submit per arm,
-# so no plugin leaks into another. `summarize` joins the arms with VARKA-764's benchmark
-# when named, and writes a marked placeholder otherwise.
-#
-# The cost is (min over N of sum(f(x)) - min over N of sum(x)) / rows, in ns/row; the scan
-# and the aggregate are in both terms, so they cancel and the function's own cost remains.
+# `run-all` launches one spark-submit per arm, so no plugin leaks into another; `measure`
+# runs under that Spark. The cost is the median interleaved (sum(f(x)) - sum(x)) / rows.
 
 import argparse
 import os
@@ -42,13 +36,11 @@ WARMUPS = 3
 # pair further apart fails the run rather than decorating the summary.
 AA_LIMIT_NS = 3.0
 
-# The functions the workflow times; the composition is the three hyperbolics in one
-# expression, the shape a fused kernel sees when a query adds them.
+# The functions the workflow times; the composition is the three in one expression.
 FUNCTIONS = ["sinh", "cosh", "tanh", "exp", "expm1"]
 ARMS = ["stock", "stock-aa", "gluten", "comet"]
 
-# An arm's plugin metadata is written into its results file, so a reader never has to
-# trust the workflow's log for the version, the URL or the checksum the run verified.
+# Each arm's plugin metadata goes into its results file, not the workflow's log.
 PLUGINS = {
     "stock": ("stock Spark", "none", "none"),
     "stock-aa": ("stock Spark", "none", "none"),
@@ -166,14 +158,9 @@ def _expr(f, name):
 
 
 def _fresh(spark, data, f, name):
-    """A new DataFrame for every pass.
-
-    Spark 4.2 reuses one QueryExecution's AQE-materialized query stages across collect()
-    calls on the same DataFrame: after its first execution a reused query returns the
-    staged result and does no scan or expression work (a Python UDF drops from seconds
-    to tens of milliseconds). Every warm-up and timed pass therefore rebuilds the
-    DataFrame, which is the only way the pass measures the work.
-    """
+    """A new DataFrame per pass: Spark 4.2 reuses a QueryExecution's AQE-materialized
+    query stages across collect() calls, so a reused query does no row work after its
+    first execution (a Python UDF drops from seconds to tens of milliseconds)."""
     frame = spark.read.parquet(data)
     if name == "control":
         return frame.agg(f.sum(f.col("x")).alias("v"))
@@ -209,11 +196,8 @@ def _engaged(engine, plan):
 
 
 def _answer(spark, data, f, name):
-    """The A/A checksum: the non-null count and the sum of the finite results.
-
-    The timed sum is NaN for every function, so this masks NaN and both infinities.
-    Spark's `=` treats NaN as equal to NaN, so the mask tests isnan, not `v != v`.
-    """
+    """The A/A checksum: non-null count and sum of the finite results. The mask tests
+    isnan, since Spark's `=` treats NaN as equal to NaN."""
     value = _expr(f, name)
     finite = (
         f.when(f.isnan(value), f.lit(0.0))
@@ -231,8 +215,7 @@ def measure(args):
     rows = spark.read.parquet(args.data).count()
     names = FUNCTIONS + ["composition"]
 
-    # Warm every query on a fresh DataFrame: each warm-up pass does the real work, so
-    # the timed passes start from a steady code cache rather than measuring compilation.
+    # Every warm-up pass does the real work, so timing starts from a steady code cache.
     for _ in range(WARMUPS):
         for name in ["control"] + names:
             _timed(_fresh(spark, args.data, f, name))
@@ -244,9 +227,8 @@ def measure(args):
         for _ in range(args.iterations):
             control_s.append(_timed(_fresh(spark, args.data, f, "control")))
             measure_s.append(_timed(_fresh(spark, args.data, f, name)))
-        # The per-row cost is the median of the interleaved pairwise differences: the
-        # control and the expression share a round, so drift cancels, and the median
-        # is not set by one outlier pass. The smallest pair is kept as a second reading.
+        # Median of the interleaved pairwise differences: drift cancels and no single
+        # outlier pass sets the reading; the smallest pair is kept as a second reading.
         deltas = sorted(m - c for c, m in zip(control_s, measure_s))
         measured[name] = (
             min(control_s),

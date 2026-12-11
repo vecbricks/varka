@@ -130,16 +130,8 @@ jobs:
         echo "slug=runner-$slug" >> "$GITHUB_OUTPUT"
         echo "::notice::measuring on $cpu"
 
-    - name: Restore the Spark distribution
-      if: ${{ inputs.stop-after == 'run' }}
-      id: cache-spark
-      uses: actions/cache/restore@v5
-      with:
-        path: ~/accelerators/spark
-        key: accel-spark-${{ env.SPARK_VERSION }}-${{ env.SPARK_SHA256 }}
-
     - name: Download and verify Spark 4.2.1
-      if: ${{ inputs.stop-after == 'run' && steps.cache-spark.outputs.cache-hit != 'true' }}
+      if: ${{ inputs.stop-after == 'run' }}
       run: |
         set -euo pipefail
         mkdir -p ~/accelerators/spark && cd ~/accelerators/spark
@@ -148,23 +140,8 @@ jobs:
         echo "$SPARK_SHA256  $TGZ" | sha256sum -c -
         tar -xzf "$TGZ" && rm -f "$TGZ"
 
-    - name: Save the Spark distribution
-      if: ${{ inputs.stop-after == 'run' && steps.cache-spark.outputs.cache-hit != 'true' }}
-      uses: actions/cache/save@v5
-      with:
-        path: ~/accelerators/spark
-        key: accel-spark-${{ env.SPARK_VERSION }}-${{ env.SPARK_SHA256 }}
-
-    - name: Restore the Gluten distribution
-      if: ${{ inputs.stop-after == 'run' }}
-      id: cache-gluten
-      uses: actions/cache/restore@v5
-      with:
-        path: ~/accelerators/gluten
-        key: accel-gluten-${{ env.GLUTEN_VERSION }}-${{ env.GLUTEN_SHA256 }}
-
     - name: Download, verify and extract Gluten 1.8.0
-      if: ${{ inputs.stop-after == 'run' && steps.cache-gluten.outputs.cache-hit != 'true' }}
+      if: ${{ inputs.stop-after == 'run' }}
       run: |
         set -euo pipefail
         mkdir -p ~/accelerators/gluten && cd ~/accelerators/gluten
@@ -172,13 +149,6 @@ jobs:
         curl -fsSL -o "$TGZ" "$GLUTEN_URL"
         echo "$GLUTEN_SHA256  $TGZ" | sha256sum -c -
         tar -xzf "$TGZ" && rm -f "$TGZ"
-
-    - name: Save the Gluten distribution
-      if: ${{ inputs.stop-after == 'run' && steps.cache-gluten.outputs.cache-hit != 'true' }}
-      uses: actions/cache/save@v5
-      with:
-        path: ~/accelerators/gluten
-        key: accel-gluten-${{ env.GLUTEN_VERSION }}-${{ env.GLUTEN_SHA256 }}
 
     - name: Download and verify the Comet jar
       if: ${{ inputs.stop-after == 'run' }}
@@ -246,21 +216,14 @@ jobs:
           --comet "${arms}-comet-jdk17-${SLUG}-results.txt" \
           --varka "$VARKA_RESULTS"
 
-    - name: Tar the results
-      if: ${{ inputs.stop-after == 'run' && !cancelled() }}
-      run: |
-        set -euo pipefail
-        mkdir -p target
-        tar -cvf target/varka-accelerator-results.tar \
-          sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421-*.txt \
-          sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-*.txt
-
     - name: Upload the results
       if: ${{ inputs.stop-after == 'run' && !cancelled() }}
       uses: actions/upload-artifact@v7
       with:
         name: varka-accelerator-results
-        path: target/varka-accelerator-results.tar
+        path: |
+          sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421-*.txt
+          sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-*.txt
 
     - name: Commit the results
       # success(), not !cancelled(): a summary that failed the A/A or positive-cost check
