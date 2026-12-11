@@ -313,6 +313,18 @@ public final class VarkaAnsiForm {
         "time_bucket(INTERVAL '7' HOUR, ntz)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
     }
+    // A BIGINT rounding at a negative scale carries the long lane's pre-shift guard,
+    // |x| < 2^(52 + k) below k = 12, or at -19 ANSI's window, which on the right side of an AND
+    // is unqualified: the extremes row's Long.MinValue or Long.MaxValue is past it, so the batch
+    // declines (VARKA-344 2.5). At -12 the whole long range is inside the pre-shift and ANSI's
+    // window, so that row is served and is not listed.
+    String preShift = "the long lane's pre-shift guard (or, at -19, ANSI's window) is a check on "
+        + "the right side of the AND, and the extremes row's Long.MinValue or Long.MaxValue lane "
+        + "is past it, so the batch declines (VARKA-344 2.5)";
+    for (String sql : List.of("round(l, -1)", "bround(l, -1)", "truncate(l, -2)",
+        "bround(l, -19)")) {
+      out.put(sql + "\t" + FALSE_AND, preShift);
+    }
     // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
     // the TINYINT bit of a bigint, as a COALESCE argument beside a narrow column: a narrow
     // choice in a long kernel, which has no lowering there (VARKA-332.md 10.1).
