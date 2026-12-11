@@ -79,13 +79,15 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 import org.apache.spark.sql.types.DataTypes;
 
 /**
- * The four-arm comparison of every fdlibm port Varka has (VARKA-752, extended by VARKA-764): in
- * one JVM run, over one dataset and one expression, the four forms a reader compares. The
- * functions are {@link VarkaMathPort}'s twelve - {@code exp}, {@code expm1}, {@code log},
- * {@code log10}, {@code log1p}, {@code pow}, {@code sinh}, {@code cosh}, {@code tanh},
- * {@code asin}, {@code acos} and {@code atan} - and the class keeps the name its committed
- * results files carry. The arms are the comparison's, not a measurement's: this class prints no
- * ratio to a file, and the numbers come from the native 512-bit host VARKA-752 rents.
+ * The arm comparison of every fdlibm port Varka has: the four arms VARKA-752 built for
+ * {@code sinh}, {@code cosh} and {@code tanh}, extended to all twelve functions by VARKA-764,
+ * and the fifth arm VARKA-759 added for the three hyperbolic functions. In one JVM run, over one
+ * dataset and one expression, the forms a reader compares. The functions are
+ * {@link VarkaMathPort}'s twelve - {@code exp}, {@code expm1}, {@code log}, {@code log10},
+ * {@code log1p}, {@code pow}, {@code sinh}, {@code cosh}, {@code tanh}, {@code asin},
+ * {@code acos} and {@code atan} - and the class keeps the name its committed results files
+ * carry. The arms are the comparison's, not a measurement's: this class prints no ratio to a
+ * file, and the numbers come from the native 512-bit host VARKA-752 rents.
  *
  * <ul>
  *   <li>{@code vanilla Spark, stock codegen}: the function's Catalyst expression - {@link Sinh},
@@ -94,7 +96,7 @@ import org.apache.spark.sql.types.DataTypes;
  *       Spark's own {@link UnsafeProjection} over one {@code DOUBLE} column (two for {@code pow})
  *       and driven a row at a time. It is the first case of every table, so the {@code Relative}
  *       column reads against it. The log family's inputs stay in its domain, where Spark's
- *       generated null test never fires, so the four arms compare values only.</li>
+ *       generated null test never fires, so the arms compare values only.</li>
  *   <li>{@code vfdlibm 0.3.2 VFdlibm.<fn>, one call per vector}: the library's public entry over
  *       the same buffer, called directly and never through Varka's IR. It finishes the lanes
  *       outside its common range with one {@code StrictMath} call each, so a vector holding such
@@ -146,34 +148,36 @@ import org.apache.spark.sql.types.DataTypes;
  * one-row-in-64-special class and an every-row-special class; {@code pow} has the four pair
  * classes its own probe and the 358f5 sweeps used. The ordinary and threshold classes name their
  * ranges in the code and in every table title: {@code exp} ordinary {@code [-10, 10)}, near its
- * {@code 709.78} overflow and {@code -745.13} underflow and below its {@code 2^-28} tiny cutoff;
- * {@code expm1} ordinary {@code [-10, 10)}, near its {@code 56 ln2} filter and below its
- * {@code 2^-54} cutoff; {@code log} and {@code log10} positive, near {@code 1}, and from
- * {@code 2^-1074} to {@code 2^-1022}; {@code log1p} from {@code -0.5} up, near {@code 0} and
- * just above {@code -1}; {@code asin} and {@code acos} in {@code [-1, 1]}, at {@code +-1}, next
- * to their split thresholds and below their tiny cutoffs; {@code atan} in {@code [-10, 10)},
- * near its {@code 7/16}, {@code 11/16}, {@code 19/16} and {@code 39/16} bounds, and with
- * magnitudes to {@code 10^300}. The hyperbolic functions keep the three classes the committed
- * table measured:
- * {@code ordinary x in [-10, 10)}, the sparse and the dense class, whose special value is one of
- * eight kinds - a tiny {@code |x|} below {@code 2^-55}, one from 22 to {@code 0x1p9}, one in the
- * window from {@code exp}'s overflow word to {@code 710.4758600739439} (where fdlibm halves the
- * argument twice), one past it up to {@code 1e300}, NaN of several payloads, {@code +inf},
- * {@code -inf} and a zero of either sign. A special value in a new function's sparse or dense
- * class is one of that function's own kinds, each named beside its generator. The log family's
- * inputs stay in the domain of Spark's expression (positive, or above {@code -1} for
- * {@code log1p}); a nonpositive input is a null in Spark's row engine and is a domain test, not
- * a speed comparison, so it is not drawn here. The arms are the bare calls: Spark's generated
- * null test and the compiler's domain-null node never fire on these classes, and the harness
- * does not charge either arm for a test that always takes the call.
+ * {@code 709.78} overflow, {@code -745.13} underflow and {@code 2^-28} tiny cutoff;
+ * {@code expm1} ordinary {@code [-10, 10)}, near its {@code 56 ln2} filter and {@code 2^-54}
+ * cutoff; {@code log} and {@code log10} positive, near {@code 1}, and from {@code 2^-1074} to
+ * {@code 2^-1022}; {@code log1p} from {@code -0.5} up, near {@code 0} and just above
+ * {@code -1}; {@code asin} and {@code acos} in {@code [-1, 1]}, at {@code +-1}, next to their
+ * split thresholds and below their tiny cutoffs; {@code atan} in {@code [-10, 10)}, near its
+ * {@code 7/16}, {@code 11/16}, {@code 19/16} and {@code 39/16} bounds, and with magnitudes to
+ * {@code 10^300}. The hyperbolic functions keep the three classes the committed table measured,
+ * which arm 5's dispatch reads too: {@code ordinary x in [-10, 10)}, the sparse and the dense
+ * class, whose special value is one of eight kinds - a tiny {@code |x|} below {@code 2^-55}, one
+ * from 22 to {@code 0x1p9}, one in the window from {@code exp}'s overflow word to
+ * {@code 710.4758600739439} (where fdlibm halves the argument twice), one past it up to
+ * {@code 1e300}, NaN of several payloads, {@code +inf}, {@code -inf} and a zero of either sign.
+ * A special value in a new function's sparse or dense class is one of that function's own kinds,
+ * each named beside its generator. The log family's inputs stay in the domain of Spark's
+ * expression (positive, or above {@code -1} for {@code log1p}); a nonpositive input is a null in
+ * Spark's row engine and is a domain test, not a speed comparison, so it is not drawn here. The
+ * arms are the bare calls: Spark's generated null test and the compiler's domain-null node never
+ * fire on these classes, and the harness does not charge either arm for a test that always takes
+ * the call.
  *
- * <p><b>Before timing, once both kernels have settled</b>, each function's four arms run over
- * each of its classes and their raw bits are compared row by row, in two groups: the stock Spark
+ * <p><b>Before timing, once both kernels have settled</b>, each function's arms run over each of
+ * its classes and their raw bits are compared row by row, in two groups: the stock Spark
  * projection and the per-lane call kernel must agree (both make the call Spark's expression
  * makes), and {@code StrictMath.<fn>} per row (computed once, not timed), {@code vfdlibm} and the
  * port kernel must agree; any difference inside a group fails the run, as does an invalid kernel
- * row. {@code pow}'s two-NaN lanes are compared at {@link VarkaSameAnswer}'s row level, as its
- * own probe does, since fdlibm's pow answers their sum and one JVM answered either payload. The
+ * row. Arm 5, where a function has one, is held to arm 4 bit for bit over every class.
+ * {@code pow}'s two-NaN lanes are compared at {@link VarkaSameAnswer}'s row level in both groups,
+ * as its own probe does, since fdlibm's pow answers their sum and one JVM answered either
+ * payload. The
  * check waits for the settle because a port kernel has answered wrong bits while its class
  * compiled by OSR ({@code VARKA-716}), and only settled code is the probe's to hold to
  * {@code StrictMath}. Then a note per table says on how many rows the two groups differ: 0 is the
@@ -294,7 +298,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
   /**
    * The twelve functions; the per-row and library arms switch on it outside their timed loops.
-   * {@code binary} marks the two-operand form, {@code pow}.
+   * {@code binary} marks the two-operand form, {@code pow}; {@code shaped} marks the three
+   * hyperbolic functions, whose arm 5 is a hand-written Vector API preview (VARKA-759).
    */
   private enum Fn {
     EXP(false), EXPM1(false), LOG(false), LOG10(false), LOG1P(false), POW(true),
@@ -308,6 +313,10 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
     boolean binary() {
       return binary;
+    }
+
+    boolean shaped() {
+      return this == SINH || this == COSH || this == TANH;
     }
 
     String lower() {
@@ -367,7 +376,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   }
 
   /**
-   * The three classes of the hyperbolic functions, the same for all three. Package-visible:
+   * The three classes, the same for every function. Package-visible:
    * {@code VarkaStackSweepBenchmark} sweeps the same classes.
    */
   static List<Inputs> inputs() {
@@ -674,17 +683,18 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   }
 
   // ---------------------------------------------------------------------------------------
-  // The four arms
+  // The arms
   // ---------------------------------------------------------------------------------------
 
   /**
-   * The buffers of one class: the one or two input columns and each arm's output. The three
-   * vector arms write off the heap; the stock Spark projection writes to a Java array, its own
-   * output form.
+   * The buffers of one class: the one or two input columns and each arm's output. The vector
+   * arms write off the heap; the stock Spark projection writes to a Java array, its own output
+   * form.
    */
   private record Buffers(MemorySegment in, MemorySegment inY, double[] spark, UnsafeRow row,
       MemorySegment strict, MemorySegment library, MemorySegment call, MemorySegment callValidity,
-      MemorySegment port, MemorySegment portValidity) {
+      MemorySegment port, MemorySegment portValidity, MemorySegment shape,
+      MemorySegment shapeValidity) {
 
     static Buffers of(Arena arena) {
       long bytes = BUFFER_ROWS * 8L;
@@ -697,7 +707,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       return new Buffers(arena.allocate(bytes, 64), arena.allocate(bytes, 64),
           new double[BUFFER_ROWS], row, arena.allocate(bytes, 64), arena.allocate(bytes, 64),
           arena.allocate(bytes, 64), arena.allocate(validity, 64), arena.allocate(bytes, 64),
-          arena.allocate(validity, 64));
+          arena.allocate(validity, 64), arena.allocate(bytes, 64), arena.allocate(validity, 64));
     }
 
     void fill(Inputs in) {
@@ -1034,6 +1044,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       case SINH -> fromHi(HX_TINY_SINH);
       case COSH -> fromHi(HX_TINY_EXPM1);
       case TANH -> fromHi(HX_TINY_55);
+      default -> throw new IllegalStateException(fn + " has no shape-dispatched arm");
     };
     int fast = 0;
     for (int i = 0; i < BUFFER_ROWS; i += SPECIES.length()) {
@@ -1086,6 +1097,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         case SINH -> fromHi(HX_TINY_SINH);
         case COSH -> fromHi(HX_TINY_EXPM1);
         case TANH -> fromHi(HX_TINY_55);
+        default -> throw new IllegalStateException(fn + " has no shape-dispatched arm");
       };
       for (int i = 0; i < BUFFER_ROWS; i += lanes) {
         long at = i * 8L;
@@ -1218,6 +1230,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
                   bits.compare(VectorOperators.LT, 0L).cast(SPECIES);
               yield z.blend(z.neg(), negative);
             }
+            default -> throw new IllegalStateException(fn + " has no shape-dispatched arm");
           };
           value.intoMemorySegment(out, at, ORDER);
         } else {
@@ -1388,25 +1401,28 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   /**
    * Runs the arms once over {@code inputs}, fails on any row whose bits differ inside a group
    * (the stock Spark projection with the per-lane call kernel; {@code StrictMath}, vfdlibm and,
-   * when it settled, the port kernel), and returns the rows on which the two groups differ. An
+   * when it settled, the port kernel), and holds arm 5 to arm 4 where the function has one. An
    * unsettled port is not compared: it is the arm the caller leaves out, and holding code C2
    * never compiled to {@code StrictMath} is the false failure VARKA-716 warns of.
    */
   private static int checkBits(Fn fn, UnsafeProjection projection, Buffers b, KernelDrive call,
-      KernelDrive port, boolean portSettled, Inputs inputs) {
+      KernelDrive port, ShapeDrive shape, boolean portSettled, Inputs inputs) {
     b.fill(inputs);
     b.call().fill((byte) 0x5A);
     b.port().fill((byte) 0x5A);
     b.shape().fill((byte) 0x5A);
     b.callValidity().fill((byte) 0);
     b.portValidity().fill((byte) 0);
+    b.shapeValidity().fill((byte) 0);
     sparkDrive(projection, b.row(), inputs, b.spark());
     strict(fn, b);
     library(fn, b);
     call.driveChecked();
     if (portSettled) {
       port.driveChecked();
-      shape.driveChecked();
+      if (shape != null) {
+        shape.driveChecked();
+      }
     }
     String name = fn.lower();
     int groupsDiffer = 0;
@@ -1424,9 +1440,15 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         portOk = same(fn, inputs, i, strict, ported) && port.valid(i);
         portPart = String.format(Locale.ROOT, "; 0x%016x (valid %b) by the port kernel", ported,
             port.valid(i));
+        if (shape != null) {
+          long shaped = b.shape().get(ValueLayout.JAVA_LONG, at);
+          shapeOk = shaped == ported;
+          portPart = String.format(Locale.ROOT, "; 0x%016x (valid %b) by the port kernel, "
+              + "0x%016x by arm 5's shape-dispatched port", ported, port.valid(i), shaped);
+        }
       }
       if (!same(fn, inputs, i, spark, perLane) || !call.valid(i)
-          || !same(fn, inputs, i, strict, lib) || !portOk) {
+          || !same(fn, inputs, i, strict, lib) || !portOk || !shapeOk) {
         String args = fn.binary() ? inputs.xs()[i] + ", " + inputs.ys()[i]
             : "" + inputs.xs()[i];
         throw requirementFailed(String.format(Locale.ROOT,
@@ -1488,14 +1510,16 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
    * {@link #ALLOCATION_PASSES}, as a line for the results file.
    */
   private static String allocation(Fn fn, UnsafeProjection projection, Buffers b,
-      KernelDrive call, KernelDrive port, Inputs in) {
+      KernelDrive call, KernelDrive port, ShapeDrive shape, Inputs in) {
     b.fill(in);
-    return "allocated in one pass, " + fn.lower() + ", " + in.label()
+    String line = "allocated in one pass, " + fn.lower() + ", " + in.label()
         + ": vanilla Spark "
         + allocated(() -> sparkDrive(projection, b.row(), in, b.spark()))
         + " B, vfdlibm " + allocated(() -> library(fn, b)) + " B, per-lane call kernel "
         + allocated(call::driveChecked) + " B, port kernel " + allocated(port::driveChecked)
-        + " B, shape-dispatched port " + allocated(shape::driveChecked) + " B";
+        + " B";
+    return shape == null ? line
+        : line + ", shape-dispatched port " + allocated(shape::driveChecked) + " B";
   }
 
   /** The passes an allocation reading takes the least of. */
@@ -1545,13 +1569,11 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       for (Kernel[] pair : pairs) {
         sparks.add(sparkProjection(pair[0].fn()));
       }
-      List<Inputs> classes = inputs();
       Buffers b = Buffers.of(arena);
-      // Arm 5's dispatch drives each function's lanes through the slim body or, for a rare
-      // vector, the port kernel it wraps (arm 4).
+      // Arm 5's dispatch exists for the three hyperbolic functions only (VARKA-759).
       List<ShapeDrive> shapes = new ArrayList<>(pairs.size());
       for (Kernel[] pair : pairs) {
-        shapes.add(new ShapeDrive(pair[1], b));
+        shapes.add(pair[0].fn().shaped() ? new ShapeDrive(pair[1], b) : null);
       }
       // The witness records from before any kernel runs, so it sees every compile of each.
       var witness = VarkaTierWitness.get();
@@ -1560,7 +1582,6 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
           witness.watch(k.kernel().getClass().getName());
         }
       }
-      Buffers b = Buffers.of(arena);
       if (dryRun()) {
         int passes = numRows / BUFFER_ROWS;
         for (int f = 0; f < pairs.size(); f++) {
@@ -1570,8 +1591,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
           List<Inputs> fnClasses = inputs(fn);
           var call = new KernelDrive(pair[0], b);
           var port = new KernelDrive(pair[1], b);
-          var shape = shapes.get(f);
-          System.out.println("dry run, " + formLine(fn, sparks.get(f), lanes));
+          ShapeDrive shape = shapes.get(f);
+          System.out.println("dry run, " + formLine(fn, sparks.get(f), lanes, shape != null));
           String decline = portDecline(fn, lanes);
           if (!decline.isEmpty()) {
             System.out.println("dry run, " + decline);
@@ -1590,21 +1611,26 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
                 + portResult.text());
           }
           for (Inputs in : fnClasses) {
-            int differ = checkBits(fn, sparks.get(f), b, call, port, portResult.settled(), in);
+            int differ = checkBits(fn, sparks.get(f), b, call, port, shape,
+                portResult.settled(), in);
             System.out.println("dry run, " + title(fn) + ", " + in.label() + ": "
                 + BUFFER_ROWS + " rows give the same bits inside each group; "
                 + groupsNote(fn, in, differ));
-            System.out.println("dry run, arm 5 dispatch, " + name + ", " + in.label() + ": "
-                + fastVectors(fn, in.xs()) + " of " + BUFFER_ROWS / SPECIES.length()
-                + " vectors took the slim body, the rest the fallback");
+            if (shape != null) {
+              System.out.println("dry run, arm 5 dispatch, " + name + ", " + in.label() + ": "
+                  + fastVectors(fn, in.xs()) + " of " + BUFFER_ROWS / SPECIES.length()
+                  + " vectors took the slim body, the rest the fallback");
+            }
           }
-          if (portResult.settled()) {
-            System.out.println("dry run, arm 5 (" + name + "): a hand-written Vector API "
-                + "preview of a shape-dispatched codegen, held bit for bit to arm 4 over every "
-                + "class");
-          } else {
-            System.out.println("dry run, " + name + ": arm 5 declined with arm 4: its fallback "
-                + "is arm 4's kernel");
+          if (shape != null) {
+            if (portResult.settled()) {
+              System.out.println("dry run, arm 5 (" + name + "): a hand-written Vector API "
+                  + "preview of a shape-dispatched codegen, held bit for bit to arm 4 over "
+                  + "every class");
+            } else {
+              System.out.println("dry run, " + name + ": arm 5 declined with arm 4: its fallback "
+                  + "is arm 4's kernel");
+            }
           }
         }
         System.out.println("dry run, " + lanes + " lanes, " + jar);
@@ -1624,18 +1650,21 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
             sparkDrive(projection, b.row(), in, b.spark());
             strict(fn, b);
             library(fn, b);
-            shapes.get(f).drive();
+            if (shapes.get(f) != null) {
+              shapes.get(f).drive();
+            }
           }
         }
       }
       for (int f = 0; f < pairs.size(); f++) {
         Kernel[] pair = pairs.get(f);
         UnsafeProjection projection = sparks.get(f);
+        ShapeDrive shape = shapes.get(f);
         List<Inputs> classes = inputs(pair[0].fn());
         section(title(pair[0].fn()), () -> {
           note(lanes + " doubles a vector (" + lanes * 64 + "-bit) for the Varka kernels and "
               + "vfdlibm alike; vfdlibm from " + jar + ", its bodies inlined by " + INLINE_FLAG);
-          note(formLine(pair[0].fn(), projection, lanes));
+          note(formLine(pair[0].fn(), projection, lanes, shape != null));
           String decline = portDecline(pair[0].fn(), lanes);
           if (!decline.isEmpty()) {
             note(decline);
@@ -1658,23 +1687,25 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
   /**
    * The line that names each arm's actual form, so a reader sees which code ran and not only a
-   * number: the stock projection's generated class, the library's entry point, and the two
-   * kernels' lane count.
+   * number: the stock projection's generated class, the library's entry point, the kernels' lane
+   * count, and, where the function has one, arm 5's hand-written shape dispatch.
    */
-  private static String formLine(Fn fn, UnsafeProjection projection, int lanes) {
+  private static String formLine(Fn fn, UnsafeProjection projection, int lanes, boolean shaped) {
     String name = fn.lower();
     String args = fn.binary() ? "(x, y)" : "";
     return name + args + "(form): arm 1 vanilla Spark, stock codegen ("
         + projection.getClass().getSimpleName() + "); arm 2 vfdlibm " + VFDLIBM_VERSION
         + " VFdlibm." + name + ", one call per vector; arm 3 Varka kernel, the per-lane call; "
-        + "arm 4 Varka kernel, the port inline; arm 5 a hand-written Vector API preview of a "
-        + "shape-dispatched port (ordinary vectors run a slim body, rare vectors fall back to "
-        + "arm 4), not the compiler's output; " + lanes + " doubles a vector ("
-        + lanes * 64 + "-bit)";
+        + "arm 4 Varka kernel, the port inline; "
+        + (shaped ? "arm 5 a hand-written Vector API preview of a shape-dispatched port "
+            + "(ordinary vectors run a slim body, rare vectors fall back to arm 4), not the "
+            + "compiler's output; " : "")
+        + lanes + " doubles a vector (" + lanes * 64 + "-bit)";
   }
 
-  /** One class of one function: the bit check, the four arms timed, and the notes. */
-  private void runClass(Kernel[] pair, UnsafeProjection projection, Buffers b, Inputs in) {
+  /** One class of one function: the bit check, the arms timed, and the notes. */
+  private void runClass(Kernel[] pair, UnsafeProjection projection, ShapeDrive shape, Buffers b,
+      Inputs in) {
     Fn fn = pair[0].fn();
     String name = fn.lower();
     var call = new KernelDrive(pair[0], b);
@@ -1723,21 +1754,23 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         }
         timer.stopTiming();
       });
-      benchmark.addTimerCase(
-          "Varka kernel, the shape-dispatched port (hand-written preview, arm 5)", timer -> {
-            timer.startTiming();
-            for (int p = 0; p < passes; p++) {
-              shape.drive();
-            }
-            timer.stopTiming();
-          });
+      if (shape != null) {
+        benchmark.addTimerCase(
+            "Varka kernel, the shape-dispatched port (hand-written preview, arm 5)", timer -> {
+              timer.startTiming();
+              for (int p = 0; p < passes; p++) {
+                shape.drive();
+              }
+              timer.stopTiming();
+            });
+      }
     }
     runCases(benchmark);
     note(groupsNote(fn, in, differ));
     note(allocation(fn, projection, b, call, port, shape, in));
     note("tier of the " + name + " kernels, " + in.label() + ": per-lane call "
         + callResult.text() + "; port " + portResult.text());
-    if (portResult.settled()) {
+    if (shape != null && portResult.settled()) {
       note("arm 5 (" + name + ", " + in.label() + "): a hand-written Vector API preview of a "
           + "shape-dispatched codegen, not the compiler's output; rare vectors fall back to "
           + "arm 4 one vector at a time, so a class with special rows measures that call's "
