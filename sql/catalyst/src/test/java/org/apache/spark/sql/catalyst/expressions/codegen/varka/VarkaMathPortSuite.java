@@ -1139,7 +1139,7 @@ public final class VarkaMathPortSuite {
         case LOG -> new VarkaMathPort(new VarkaMathPort.Table()).log(X);
         case LOG10 -> new VarkaMathPort(new VarkaMathPort.Table()).log10(X);
         case LOG1P -> new VarkaMathPort(new VarkaMathPort.Table()).log1p(X);
-        default -> throw new AssertionError(fn + " has no one-operand port");
+        default -> fail(fn + " has no one-operand port");
       };
       assertEquals(direct, new VarkaMathPort(new VarkaMathPort.Table()).of(fn, X),
           fn + ": of() built another function's port");
