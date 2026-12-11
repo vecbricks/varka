@@ -1,0 +1,11 @@
+benchmark:   *.VarkaHyperbolicPortBenchmark
+where:       a GitHub-hosted runner, through .github/workflows/benchmark.yml
+run:         https://github.com/vecbricks/varka/actions/runs/48751654951
+commit:      b94c3856bc3 (refs/pull/2103/head of vecbricks/varka)
+date:        2026-12-11T09:33:26Z
+inputs:      jdk=25 scala=2.13 num-splits=1 extra-java-options=-XX:MaxVectorSize=64 -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*
+jdk:         OpenJDK Runtime Environment Zulu25.38+201-CA (build 25.0.5.1+2-LTS)
+kernel:      7.0.0-1020-azure
+cpu:         AMD EPYC 9V45 96-Core Processor
+datapath:    56.4 / 112.8 / 226.3 lane-ops/ns at 128 / 256 / 512 bits; 256:128 = 2.00 (control), 512:256 = 2.01 (dev/varka_datapath.sh)
+pinned to:   none (the runner is not pinned)

@@ -179,7 +179,7 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
   private def failureText(c: Case, it: Int, partitions: Boolean, found: String,
       options: Option[String] = None, seedOf: Long = seed, tag: String = ""): String = {
     // A kind may carry a prefix ("at two partitions only, "), so a forced one is found anywhere.
-    def isForced(kind: String): Boolean = kind.contains("with an output forced")
+    def isForced(kind: String): Boolean = kindClass(kind).startsWith(forcedPrefix)
     val (kind, small) = withoutCounting {
       val (kind, start) = withEmitOptions(options) {
         // A forced disagreement is shrunk with the one output that shows it forced, so the
@@ -753,6 +753,12 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
   }
 
   /**
+   * The prefix of a kind whose disagreement is an output forced to decline (VARKA-296), which
+   * [[kindClass]] keeps when it drops a rerun's conditions.
+   */
+  private val forcedPrefix = "with an output forced to decline"
+
+  /**
    * A disagreement's kind without what may change between two runs of one composition: the
    * prefix a raise's rerun adds and the conditions a race may choose
    * (`VarkaErrorRerun.withoutConditions`), and an unexpected condition's name. What stays says
@@ -760,7 +766,7 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
    */
   private def kindClass(kind: String): String = {
     val core = kind.stripPrefix("at two partitions only, ")
-    val forced = "with an output forced to decline, "
+    val forced = forcedPrefix + ", "
     val (prefix, rest) =
       if (core.startsWith(forced)) (forced, core.stripPrefix(forced)) else ("", core)
     val unexpected = "unexpected error condition"
@@ -769,14 +775,17 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
   }
 
   /**
-   * The first composition of the planted seed whose answer the planted rollback changes, the
-   * output whose force shows the change, and the kind of the change; shared by the two tests
-   * below, each composition under its own options ([[optionsOf]]), as they replay it, and those
-   * options with it. The compositions are the
+   * The first composition of the planted seed whose answer the planted rollback changes through a
+   * forced output, the output whose force shows the change, and the kind of the change; shared by
+   * the tests below, each composition under its own options ([[optionsOf]]), as they replay
+   * it, and those options with it. The compositions are the
    * coverage rows' alone (`drawRows`): a nested tree meets the planted rollback's branch without a
    * force (VARKA-298.md 9), and these tests are about the force. What is counted is the plant's
    * own change: per forced output, a planted kind whose class ([[kindClass]]) the same run
-   * without the plant does not show.
+   * without the plant does not show, and that kind is the forced output's. A configuration that
+   * declines an entry without a force - one that bakes no lane, say - shows the plant in the
+   * unforced comparison, and such a composition cannot show that a force reveals it, so it is
+   * skipped.
    */
   private lazy val plantedFirst: Option[(Int, Int, String, Option[String])] =
     (0 until 300).iterator.flatMap { it =>
@@ -791,7 +800,8 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
         } else {
           c.outputs.indices.iterator.flatMap { k =>
             planted(Seq(k)).filter { p =>
-              !kindOf(c, partitions = false, Seq(k)).exists(kindClass(_) == kindClass(p))
+              kindClass(p).startsWith(forcedPrefix) &&
+                kindOf(c, partitions = false, Seq(k)).isEmpty
             }.map((it, k, _, options))
           }.nextOption()
         }
@@ -799,14 +809,15 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
     }.nextOption()
 
   test("a forced output finds a rollback that truncates one input too far") {
-    // The unforced comparison meets the planted rollback's branch too rarely to see it
-    // (VARKA-296.md 2), and forcing every output of each composition does.
+    // A configuration that bakes no lane declines an entry without a force, so the plant can
+    // change an unforced answer; the search skips such a composition and takes the first whose
+    // change is the forced output's (VARKA-296.md 2).
     val found = plantedFirst
     info(s"seed $plantedSeed: the planted rollback first changes an answer at composition " +
       found.map { case (it, k, _, options) =>
         s"$it, output $k forced${options.map(o => s", with $o").getOrElse("")}"
       }.getOrElse("none of 300"))
-    assert(found.exists(_._3.startsWith("with an output forced to decline")), found)
+    assert(found.exists(f => kindClass(f._3).startsWith(forcedPrefix)), found)
   }
 
   test("the warmed arm finds a planted kernel fault after the handover, not before it") {
