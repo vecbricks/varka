@@ -1,0 +1,286 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Row 765 of sql/varka/plans/m8/PLAN.md; the design is sql/varka/plans/m8/VARKA-765.md.
+#
+# What it measures: the SQL-level per-row cost of one fused double math function -
+# sinh, cosh, tanh, exp, expm1, and sinh(x)+cosh(x)+tanh(x) - on Spark 4.2.1 with
+# three arms that differ only in what executes the scan and the projection: stock
+# Spark, Gluten 1.8.0 (Velox) and Comet 1.2.0 (DataFusion). A fourth launch repeats
+# the stock arm as an A/A control, which is what bounds this machine's noise. The
+# cost per row is (min over N of sum(f(x)) - min over N of sum(x)) / rows, so the
+# scan and the aggregate, which both terms pay, cancel out.
+#
+# Why Spark 4.2.1 and not this checkout: Varka is Spark 5.0-SNAPSHOT, and neither
+# plugin loads on a later release (PROVENANCE.md's load tests: Gluten 1.8.0 fails on
+# 4.3.0 at plugin init, Comet 1.2.0 fails at a Parquet scan). Varka's side of the
+# comparison is row 764's committed kernel benchmark; summarize writes its numbers
+# when the dispatcher names that file and a clearly marked placeholder otherwise. It
+# never invents a Varka number.
+#
+# Every download is checked against the sha256 recorded in
+# ~/varka-ops/accelerators/PROVENANCE.md before it is run, and that value is written
+# into the arm's results file. The Spark download and the Gluten tarball are cached.
+name: Varka accelerator benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      stop-after:
+        type: choice
+        description: 'How far to go. "gate" surveys one runner and stops; "run" measures.'
+        required: true
+        default: 'gate'
+        options:
+          - 'gate'
+          - 'run'
+      expected-cpu:
+        type: string
+        description: 'Expected CPU model, as benchmark.yml means it (e.g. "AMD EPYC 9V45"). Documentation and deliberate repeats; the datapath probe is the gate.'
+        required: false
+        default: ''
+      varka-results:
+        type: string
+        description: 'Row 764''s committed kernel results file, e.g. sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc9v45-results.txt. Blank writes the "from row 764''s run, not this workflow" placeholder.'
+        required: false
+        default: ''
+      rows:
+        description: 'Rows in the one Parquet table all arms read'
+        required: true
+        default: '2000000'
+      iterations:
+        description: 'Timed passes per query; the minimum is taken'
+        required: true
+        default: '5'
+      create-commit:
+        type: boolean
+        description: 'Commit the results files to the dispatched branch'
+        required: true
+        default: false
+
+# Read-only except for the commit step, which writes the results to the branch.
+permissions:
+  contents: read
+
+env:
+  SPARK_VERSION: '4.2.1'
+  GLUTEN_VERSION: '1.8.0'
+  COMET_VERSION: '1.2.0'
+  # From ~/varka-ops/accelerators/PROVENANCE.md; the workflow fails on a mismatch.
+  SPARK_SHA256: '8766fd9132079ddf3f0b54a51796d05bf442871c62a51374ca9e18d345bb2bd6'
+  GLUTEN_SHA256: '05f3354fc7eb11bbec62060ee6a9209303d0c2f8e308328241f63d395b7abd6a'
+  COMET_SHA256: 'ea5d1caba4db6b16e86c31aa0694ea1330a8faaec58d44856df425adf5f7fe86'
+  SPARK_URL: 'https://archive.apache.org/dist/spark/spark-4.2.1/spark-4.2.1-bin-hadoop3.tgz'
+  GLUTEN_URL: 'https://archive.apache.org/dist/gluten/1.8.0/apache-gluten-1.8.0-bin-spark-4.2.tar.gz'
+  COMET_URL: 'https://repo1.maven.org/maven2/org/apache/datafusion/comet-spark-spark4.2_2.13/1.2.0/comet-spark-spark4.2_2.13-1.2.0.jar'
+
+jobs:
+  measure:
+    name: "Measure stock, Gluten and Comet on Spark 4.2.1"
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write
+    env:
+      SPARK_LOCAL_IP: 127.0.0.1
+    steps:
+    - name: Checkout Varka
+      uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+
+    # Both plugins' documented Spark 4.2 target is JDK 17, and it is the JDK the
+    # provenance study loaded them under. The datapath probe needs only
+    # jdk.incubator.vector, which 17 carries.
+    - name: Install JDK 17
+      uses: actions/setup-java@v5
+      with:
+        distribution: zulu
+        java-version: '17'
+
+    # The gate runs on the machine that will measure, and is placed before the
+    # downloads so a miss costs seconds. --require any records the CPU and the
+    # datapath without failing, because a 7763 (AVX2, ratio 1.00) is a legitimate
+    # reference run and the CPU model is pinned by expected-cpu instead.
+    - name: Gate - record this machine
+      id: probe
+      continue-on-error: ${{ inputs.expected-cpu == '' }}
+      env:
+        EXPECTED_CPU: ${{ inputs.expected-cpu }}
+      run: |
+        set -euo pipefail
+        dev/varka_datapath.sh --require any --expected-cpu "$EXPECTED_CPU" --github \
+          2>&1 | tee datapath.txt
+        # One line for the results files, whatever the probe's multi-line output. The
+        # notice prefix is stripped so the file reads as a provenance line.
+        echo "line=$(grep -m1 'lane-ops/ns' datapath.txt | sed 's/^::notice:://' || true)" \
+          >> "$GITHUB_OUTPUT"
+
+    - name: Record the machine and the results-file slug
+      id: tag
+      run: |
+        set -euo pipefail
+        cpu="$(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //')"
+        slug="$(printf '%s' "$cpu" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' \
+          | cut -c1-40)"
+        echo "cpu=$cpu" >> "$GITHUB_OUTPUT"
+        echo "slug=runner-$slug" >> "$GITHUB_OUTPUT"
+        echo "::notice::measuring on $cpu"
+
+    - name: Restore the Spark distribution
+      id: cache-spark
+      uses: actions/cache/restore@v5
+      with:
+        path: ~/accelerators/spark
+        key: accel-spark-${{ env.SPARK_VERSION }}-${{ env.SPARK_SHA256 }}
+
+    - name: Download and verify Spark 4.2.1
+      if: ${{ steps.cache-spark.outputs.cache-hit != 'true' }}
+      run: |
+        set -euo pipefail
+        mkdir -p ~/accelerators/spark && cd ~/accelerators/spark
+        TGZ="spark-${SPARK_VERSION}-bin-hadoop3.tgz"
+        curl -fsSL -o "$TGZ" "$SPARK_URL"
+        echo "$SPARK_SHA256  $TGZ" | sha256sum -c -
+        tar -xzf "$TGZ" && rm -f "$TGZ"
+
+    - name: Save the Spark distribution
+      if: ${{ steps.cache-spark.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v5
+      with:
+        path: ~/accelerators/spark
+        key: accel-spark-${{ env.SPARK_VERSION }}-${{ env.SPARK_SHA256 }}
+
+    - name: Restore the Gluten distribution
+      id: cache-gluten
+      uses: actions/cache/restore@v5
+      with:
+        path: ~/accelerators/gluten
+        key: accel-gluten-${{ env.GLUTEN_VERSION }}-${{ env.GLUTEN_SHA256 }}
+
+    - name: Download, verify and extract Gluten 1.8.0
+      if: ${{ steps.cache-gluten.outputs.cache-hit != 'true' }}
+      run: |
+        set -euo pipefail
+        mkdir -p ~/accelerators/gluten && cd ~/accelerators/gluten
+        TGZ="apache-gluten-${GLUTEN_VERSION}-bin-spark-4.2.tar.gz"
+        curl -fsSL -o "$TGZ" "$GLUTEN_URL"
+        echo "$GLUTEN_SHA256  $TGZ" | sha256sum -c -
+        tar -xzf "$TGZ" && rm -f "$TGZ"
+
+    - name: Save the Gluten distribution
+      if: ${{ steps.cache-gluten.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v5
+      with:
+        path: ~/accelerators/gluten
+        key: accel-gluten-${{ env.GLUTEN_VERSION }}-${{ env.GLUTEN_SHA256 }}
+
+    - name: Download and verify the Comet jar
+      run: |
+        set -euo pipefail
+        mkdir -p ~/accelerators/comet && cd ~/accelerators/comet
+        JAR="comet-spark-spark4.2_2.13-${COMET_VERSION}.jar"
+        curl -fsSL -o "$JAR" "$COMET_URL"
+        echo "$COMET_SHA256  $JAR" | sha256sum -c -
+
+    - name: Write the 2,000,000-row Parquet table
+      if: ${{ inputs.stop-after == 'run' }}
+      env:
+        ROWS: ${{ inputs.rows }}
+      run: |
+        set -euo pipefail
+        SPARK="$HOME/accelerators/spark/spark-${SPARK_VERSION}-bin-hadoop3"
+        "$SPARK/bin/spark-submit" --master 'local[2]' --driver-memory 2g \
+          --conf spark.ui.enabled=false --conf spark.sql.ansi.enabled=false \
+          --conf spark.driver.bindAddress=127.0.0.1 --conf spark.driver.host=127.0.0.1 \
+          dev/varka_accel_bench.py make-data --data "$RUNNER_TEMP/math" --rows "$ROWS"
+
+    # One fresh spark-submit per arm. An arm that cannot run writes its exact error
+    # into its own results file and the step stays red; the steps below use
+    # !cancelled() so the evidence is still uploaded.
+    - name: Run the four arms
+      if: ${{ inputs.stop-after == 'run' }}
+      env:
+        ROWS: ${{ inputs.rows }}
+        ITERATIONS: ${{ inputs.iterations }}
+        CPU: ${{ steps.tag.outputs.cpu }}
+        DATAPATH: ${{ steps.probe.outputs.line }}
+        SLUG: ${{ steps.tag.outputs.slug }}
+      run: |
+        set -euo pipefail
+        SPARK="$HOME/accelerators/spark/spark-${SPARK_VERSION}-bin-hadoop3"
+        GLUTEN_JAR="$(find "$HOME/accelerators/gluten" -name 'gluten-velox-bundle-*.jar' \
+          ! -name '._*' | head -1)"
+        COMET_JAR="$HOME/accelerators/comet/comet-spark-spark4.2_2.13-${COMET_VERSION}.jar"
+        dev/varka_accel_bench.py run-all --spark-home "$SPARK" --data "$RUNNER_TEMP/math" \
+          --out-dir sql/catalyst/benchmarks --gluten-jar "$GLUTEN_JAR" \
+          --comet-jar "$COMET_JAR" --iterations "$ITERATIONS" --cpu "$CPU" \
+          --datapath "$DATAPATH" \
+          --arm-file "VarkaAcceleratorBenchmark-spark421-{arm}-jdk17-${SLUG}-results.txt"
+
+    - name: Summarize, with row 764's Varka column when named
+      if: ${{ inputs.stop-after == 'run' && !cancelled() }}
+      env:
+        VARKA_RESULTS: ${{ inputs.varka-results }}
+        SLUG: ${{ steps.tag.outputs.slug }}
+      run: |
+        set -euo pipefail
+        arms="sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421"
+        dev/varka_accel_bench.py summarize \
+          --out "sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-${SLUG}-results.txt" \
+          --stock "${arms}-stock-jdk17-${SLUG}-results.txt" \
+          --stock-aa "${arms}-stock-aa-jdk17-${SLUG}-results.txt" \
+          --gluten "${arms}-gluten-jdk17-${SLUG}-results.txt" \
+          --comet "${arms}-comet-jdk17-${SLUG}-results.txt" \
+          --varka "$VARKA_RESULTS"
+
+    - name: Tar the results
+      if: ${{ inputs.stop-after == 'run' && !cancelled() }}
+      run: |
+        set -euo pipefail
+        mkdir -p target
+        tar -cvf target/varka-accelerator-results.tar \
+          sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421-*.txt \
+          sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-*.txt
+
+    - name: Upload the results
+      if: ${{ inputs.stop-after == 'run' && !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: varka-accelerator-results
+        path: target/varka-accelerator-results.tar
+
+    - name: Commit the results
+      if: ${{ inputs.stop-after == 'run' && inputs.create-commit && !cancelled() }}
+      run: |
+        set -euo pipefail
+        git config --local user.name "${{ github.actor }}"
+        git config --local user.email "${{ github.actor }}@users.noreply.github.com"
+        git add sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421-*.txt \
+          sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-*.txt
+        git commit -m "Varka accelerator benchmark results on Spark ${SPARK_VERSION}"
+        for i in {1..5}; do
+          git fetch origin "${{ github.ref_name }}"
+          git rebase "origin/${{ github.ref_name }}"
+          if git push origin "${{ github.ref_name }}:${{ github.ref_name }}"; then
+            exit 0
+          fi
+          sleep 3
+        done
+        echo "::error::failed to push after 5 attempts"
+        exit 1

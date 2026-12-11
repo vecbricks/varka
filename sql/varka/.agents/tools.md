@@ -258,6 +258,9 @@ an idle machine and refuse a busy one.
 - `dev/varka_bench_canary.sh`: is the machine in the state the committed files were measured
   in? About 35 seconds. A host with no baseline needs `--record` once. `[java]`
   `dev/varka_bench_canary.sh`
+- `dev/varka_accel_bench.py`: the SQL-level per-row math cost of stock Spark, Gluten and Comet,
+  and the join with VARKA-764's kernel reading; one fresh spark-submit per arm. `[java]`
+  `dev/varka_accel_bench.py run-all --spark-home ... --data ... --out-dir ...`
 - `dev/varka_canary/`: the Java probes and the per-host baselines that
   `dev/varka_bench_canary.sh` and `dev/varka_datapath.sh` run and read. `[data]`
 - `dev/varka_datapath.sh`: describe this machine, measure its vector datapath, and fail if it

@@ -1,0 +1,35 @@
+# Template for one arm's results file from
+# .github/workflows/varka-accelerator-benchmark.yml (VARKA-765).
+#
+# This file is the shape, not a measurement: angle brackets are the values the run
+# fills in. The workflow writes one file per arm into this directory, and one summary
+# beside them. A line before the table is provenance; the table is the reading.
+# "engaged" says whether that function's physical plan named an accelerator node, so a
+# reader can see that Gluten or Comet actually took the expression rather than leaving
+# it to Spark.
+#
+# The cost per row is (min over N of sum(f(x)) - min over N of sum(x)) / rows, in
+# ns/row. Both terms pay the scan and the aggregate, so the difference is the
+# function's own per-row cost. It is a timing, not an answer: the answer column is
+# recorded so the A/A pair can show the two stock runs returned the same sums.
+benchmark:     VarkaAcceleratorBenchmark
+arm:           <stock | stock-aa | gluten | comet>
+cpu:           <the CPU model from /proc/cpuinfo>
+jdk:           <the JVM's java.version>
+datapath:      <dev/varka_datapath.sh's lane-ops/ns line for this machine>
+spark:         <spark.version>
+plugin:        <stock Spark | Apache Gluten 1.8.0 (spark-4.2 build) | Comet 1.2.0>
+plugin-url:    <the publisher URL the artifact was downloaded from>
+plugin-sha256: <the sha256 the workflow verified before running it>
+rows:          <rows in the one Parquet table>
+iterations:    <timed passes per query>
+input:         one Parquet table; ordinary x in [-10,10);
+               one row in 64 special (overflow/NaN/inf); one row in 10 null
+control:       sum(x)
+cost:          (min sum(f(x)) - min sum(x)) / rows, ns/row
+engaged:       <yes | no | n/a> (the composition's plan names an accelerator node)
+physical plan:
+  <the composition query's plan lines that name a Project, Scan, Aggregate, Comet or
+   Transformer node>
+function       control_ms  measured_ms per_row_ns engaged  answer
+<fn>                <ms>         <ms>       <ns>   <yes>  <repr of sum(f(x))>
