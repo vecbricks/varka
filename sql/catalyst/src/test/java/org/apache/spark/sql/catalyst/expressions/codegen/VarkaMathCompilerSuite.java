@@ -265,7 +265,7 @@ public final class VarkaMathCompilerSuite {
   }
 
   // -------------------------------------------------------------------------------------------
-  // the port arms of sinh, cosh, tanh, asin and pow (the five mathPort flags)
+  // the port arms of sinh, cosh, tanh, asin, acos and pow (the six mathPort flags)
   // -------------------------------------------------------------------------------------------
 
   /**
@@ -273,14 +273,15 @@ public final class VarkaMathCompilerSuite {
    * the tests of the port's form assume; {@code tanh}'s is Spark's on aarch64 alone. {@code pow}'s
    * is too, over two operands, and its cells are written out separately.
    */
-  private static final List<MathFn> PORTED = List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN);
+  private static final List<MathFn> PORTED =
+      List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS);
 
   /**
    * The one-operand functions that have a port flag; {@code pow}'s is checked separately, its
    * shape two-operand.
    */
   private static final List<MathFn> FLAGGED =
-      List.of(MathFn.SINH, MathFn.COSH, MathFn.TANH, MathFn.ASIN);
+      List.of(MathFn.SINH, MathFn.COSH, MathFn.TANH, MathFn.ASIN, MathFn.ACOS);
 
   private static String name(MathFn fn) {
     return fn.name().toLowerCase(Locale.ROOT);
@@ -298,6 +299,7 @@ public final class VarkaMathCompilerSuite {
       case COSH -> options.withMathPortCosh(on);
       case TANH -> options.withMathPortTanh(on);
       case ASIN -> options.withMathPortAsin(on);
+      case ACOS -> options.withMathPortAcos(on);
       case POW -> options.withMathPortPow(on);
       default -> throw new IllegalArgumentException("no port flag of " + fn);
     };
@@ -320,6 +322,7 @@ public final class VarkaMathCompilerSuite {
         .withMathPortTanh(false)
         .withMathPortPow(false)
         .withMathPortAsin(false)
+        .withMathPortAcos(false)
         .withLanesOverride(base.lanesOverride() == 1 || base.lanesOverride() == 2
             ? 0 : base.lanesOverride());
   }
@@ -380,7 +383,8 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("under its flag sinh, cosh, tanh, asin or pow compiles to its fdlibm port where "
+  @DisplayName("under its flag sinh, cosh, tanh, asin, acos or pow compiles to its fdlibm port "
+      + "where "
       + "the port is Spark's bits, and without it to the call")
   void portFlagSelectsTheForm() {
     for (MathFn fn : FLAGGED) {
@@ -417,7 +421,8 @@ public final class VarkaMathCompilerSuite {
 
   @Test
   @DisplayName("on a host whose 64-bit masks fall back, and at two baked long lanes or none, "
-      + "sinh, cosh, asin and pow keep their calls under their flags, since the port's blends "
+      + "sinh, cosh, asin, acos and pow keep their calls under their flags, since the ports' "
+      + "blends "
       + "would box")
   void portKeepsTheCallWhereItBoxes() {
     // The admission the session resolves on x86 at two 64-bit lanes or fewer
@@ -464,7 +469,7 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("where the port does not fit the budgets sinh, cosh, asin and pow keep their "
+  @DisplayName("where the port does not fit the budgets sinh, cosh, asin, acos and pow keep their "
       + "calls, with no port literal left in the kernel's table")
   void portOverTheBudgetsKeepsTheCall() {
     for (MathFn fn : PORTED) {

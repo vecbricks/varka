@@ -626,12 +626,15 @@ public final class VarkaKernelPlan {
       if (drive.isNarrow()) {
         continue;
       }
-      if (drive.isFloating() && !(drive == LaneType.DOUBLE && narrowColumnsOnly(root))) {
+      if (drive.isFloating() && !(drive == LaneType.DOUBLE
+          && (narrowColumnsOnly(root) || narrowsAnIntAtRoot(root)))) {
         // A floating kernel reads a narrow value only through its int conversion, and a tree
         // holding one drives at the int lane unless it holds a 64-bit value. A double kernel
         // loads a narrow column as a long kernel does, widened into the low half of the int
-        // species (VARKA-332), so CAST(y AS DOUBLE) fuses; any other narrow node there - a
-        // narrowing, narrow arithmetic, a narrow store - has no lowering at the double lane.
+        // species (VARKA-332), so CAST(y AS DOUBLE) fuses, and stores an int value narrowed at
+        // its root as a long kernel does, so CAST(x AS TINYINT) does; any other narrow node
+        // there - narrow arithmetic, a narrowing something reads - has no lowering at the
+        // double lane.
         return Optional.of(new Refusal(Kind.NARROW,
             "a narrow value under a " + drive + " kernel has no lowering (row 343)"));
       }
@@ -679,6 +682,19 @@ public final class VarkaKernelPlan {
   }
 
   /**
+   * Whether {@code root} is an int value narrowed to {@code TINYINT} or {@code SMALLINT} at its
+   * store, over a tree whose narrow nodes {@link #narrowColumnsOnly} admits: the store a double
+   * kernel shares with a long one, from the low half of the int species, as Spark's
+   * {@code CAST(x AS TINYINT)} of a double builds it over the int conversion (`VARKA-343.md`
+   * 2.4). The plan's narrowings at the store are the roots no other node reads, so a narrowing
+   * read by another root is not one; the long kernel's rule refuses it after this.
+   */
+  static boolean narrowsAnIntAtRoot(VarkaVectorIR root) {
+    return root instanceof NarrowLane n && n.target().isNarrow()
+        && n.child().laneType() == LaneType.INT && narrowColumnsOnly(n.child());
+  }
+
+  /**
    * Whether every narrow node of {@code root} is a column, read as a value or for its validity
    * word alone, and the root itself is not narrow: the narrow nodes a double kernel lowers, a
    * value through the long kernel's narrow load and a null test through the word, a bit per row
@@ -723,10 +739,12 @@ public final class VarkaKernelPlan {
    * {@code VarkaConversionLowering} below level 3, where x86 has no rule for either without
    * AVX512DQ; at the unknown level ({@link VarkaEmitOptions#levelUnknown()}), the defaults' and an
    * unset session's, which may be such a host, {@code convertShape} would run as the Vector API's
-   * Java loop and the entry declines. A floating source converted to an
-   * integral lane waits for part 343b2, at every level, but {@code D2I} and {@code D2L}, which an
-   * fdlibm port takes for its {@code k}. A boolean whose condition compares longs
-   * is not a conversion from a long: the compiler narrows its one or zero to the int lane first.
+   * Java loop and the entry declines. A floating source converted to the int lane, {@code F2I}
+   * or {@code D2I}, is one {@code convertShape} at every level, intrinsic from AVX2 up; one
+   * converted to the long lane, {@code F2L} or {@code D2L}, is the Vector API's Java loop below
+   * level 3 and one {@code convertShape} there, and is admitted at every level. A boolean whose
+   * condition compares longs is not a conversion from a long: the compiler narrows its one or
+   * zero to the int lane first.
    *
    * <p>The test reads the options' {@code UseAVX} level and not the CPU: the level is part of
    * the shape key, and a plan that read the host would key one shape two ways. The feature
@@ -749,16 +767,6 @@ public final class VarkaKernelPlan {
         continue;
       }
       if (node instanceof ConvertLane c) {
-        // D2I and D2L alone of the conversions to an integral lane: Java's (int) and (long) of a
-        // double, which the JDK's convertShape answers on every host, D2L as its Java loop below
-        // AVX512DQ; an fdlibm port takes D2L for its k. No compiler arm builds either conversion
-        // for a SQL cast yet.
-        boolean d2i = c.child().laneType() == LaneType.DOUBLE && c.target() == LaneType.INT;
-        boolean d2l = c.child().laneType() == LaneType.DOUBLE && c.target() == LaneType.LONG;
-        if (!c.target().isFloating() && !d2i && !d2l) {
-          return Optional.of(new Refusal(Kind.CONVERSION, "a conversion from "
-              + c.child().laneType() + " to " + c.target() + " is not built yet (row 343)"));
-        }
         if (c.child().laneType() == LaneType.LONG && options.levelUnknown()) {
           return Optional.of(new Refusal(Kind.CONVERSION, "a BIGINT conversion to " + c.target()
               + " at an unknown emit level, which may be a host's without AVX512DQ (row 343)"));
@@ -1062,7 +1070,8 @@ public final class VarkaKernelPlan {
 
   /**
    * Whether a narrow-typed store of {@code stored} in this kernel's loop body may be whole: in a
-   * kernel at the long lane, where the kernel converts between lanes - whose loop bound leaves
+   * kernel at a 64-bit lane (the long one, or the double one since a double converts to a narrow
+   * type, VARKA-343), where the kernel converts between lanes - whose loop bound leaves
    * room for one int group of the long width past each lane group - and the store fills exactly
    * that group ({@link #wholeNarrowStoreFits}). The plan makes a kernel with such a narrowing at
    * its store one that converts between lanes, so this holds for every narrow store that can be
@@ -1071,7 +1080,7 @@ public final class VarkaKernelPlan {
    */
   boolean wholeNarrowStoreAtLong(Lane stored) {
     requireEmittable();
-    return lane == Lane.LONG && mixed && wholeNarrowStoreFits(stored, lanes);
+    return lane.bits == Long.SIZE && mixed && wholeNarrowStoreFits(stored, lanes);
   }
 
   /**
