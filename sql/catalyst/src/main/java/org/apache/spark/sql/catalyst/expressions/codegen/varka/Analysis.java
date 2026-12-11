@@ -1636,9 +1636,10 @@ final class Analysis {
       case LONG -> !type.isNarrow() || validityOnlyNarrow.contains(node)
           || validityOnlyWidenings.contains(node)
           || VarkaKernelPlan.longNarrowRole(node) != VarkaKernelPlan.LongNarrowRole.NONE;
-      // A narrow column alone of the narrow nodes, loaded as the long lane loads it (the plan's
-      // narrowRefusal admits no other there).
-      case DOUBLE -> (!type.isNarrow() || node instanceof ColumnRef)
+      // A narrow column, loaded as the long lane loads it, and an int value narrowed at its
+      // store, of the narrow nodes (the plan's narrowRefusal admits no other there).
+      case DOUBLE -> (!type.isNarrow() || node instanceof ColumnRef
+          || VarkaKernelPlan.narrowsAnIntAtRoot(node))
           && type != VarkaVectorIR.LaneType.LONG;
     };
     if (!fits) {

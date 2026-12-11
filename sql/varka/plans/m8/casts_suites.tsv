@@ -128,13 +128,13 @@ VarkaCastWithAnsiOffSuite	dec	short	DECIMAL(38,18)	SMALLINT	legacy	declined	a ca
 VarkaCastWithAnsiOffSuite	dec	ym	DECIMAL(5,2)	INTERVAL YEAR	ansi	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	dec	ym	DECIMAL(8,0)	INTERVAL MONTH	ansi	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	dec	ym	DECIMAL(8,3)	INTERVAL YEAR TO MONTH	ansi	declined	unsupported expression
-VarkaCastWithAnsiOffSuite	double	-	DOUBLE	CHAR(10)	legacy	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOffSuite	double	-	DOUBLE	STRING	legacy	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOffSuite	double	-	DOUBLE	TIMESTAMP	legacy	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOffSuite	double	-	DOUBLE	VARCHAR(10)	legacy	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOffSuite	double	bigint	DOUBLE	BIGINT	legacy	declined	a cast from a floating type (row 343's second part)
+VarkaCastWithAnsiOffSuite	double	-	DOUBLE	CHAR(10)	legacy	declined	a cast from a floating type to char(10), which no floating lowering serves
+VarkaCastWithAnsiOffSuite	double	-	DOUBLE	STRING	legacy	declined	a cast from a floating type to string, which no floating lowering serves
+VarkaCastWithAnsiOffSuite	double	-	DOUBLE	TIMESTAMP	legacy	declined	a cast from a floating type to timestamp, which no floating lowering serves
+VarkaCastWithAnsiOffSuite	double	-	DOUBLE	VARCHAR(10)	legacy	declined	a cast from a floating type to varchar(10), which no floating lowering serves
+VarkaCastWithAnsiOffSuite	double	bigint	DOUBLE	BIGINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	bool	DOUBLE	BOOLEAN	legacy	fused	
-VarkaCastWithAnsiOffSuite	double	byte	DOUBLE	TINYINT	legacy	declined	a cast from a floating type (row 343's second part)
+VarkaCastWithAnsiOffSuite	double	byte	DOUBLE	TINYINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(1,0)	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(10,0)	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(2,0)	legacy	fused	
@@ -146,8 +146,8 @@ VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(38,18)	legacy	declined	a dec
 VarkaCastWithAnsiOffSuite	double	dec	DOUBLE	DECIMAL(4,2)	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	double	DOUBLE	DOUBLE	legacy	fused	
 VarkaCastWithAnsiOffSuite	double	float	DOUBLE	FLOAT	legacy	fused	
-VarkaCastWithAnsiOffSuite	double	int	DOUBLE	INT	legacy	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOffSuite	double	short	DOUBLE	SMALLINT	legacy	declined	a cast from a floating type (row 343's second part)
+VarkaCastWithAnsiOffSuite	double	int	DOUBLE	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	double	short	DOUBLE	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	dt	-	INTERVAL DAY	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	dt	-	INTERVAL DAY TO HOUR	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	dt	-	INTERVAL DAY TO MINUTE	STRING	legacy	declined	unsupported expression
@@ -225,19 +225,19 @@ VarkaCastWithAnsiOffSuite	dt	short	INTERVAL HOUR TO SECOND	SMALLINT	legacy	fused
 VarkaCastWithAnsiOffSuite	dt	short	INTERVAL MINUTE	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	dt	short	INTERVAL MINUTE TO SECOND	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	dt	short	INTERVAL SECOND	SMALLINT	legacy	fused	
-VarkaCastWithAnsiOffSuite	float	-	FLOAT	STRING	legacy	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOffSuite	float	-	FLOAT	TIMESTAMP	legacy	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOffSuite	float	bigint	FLOAT	BIGINT	legacy	declined	a cast from a floating type (row 343's second part)
+VarkaCastWithAnsiOffSuite	float	-	FLOAT	STRING	legacy	declined	a cast from a floating type to string, which no floating lowering serves
+VarkaCastWithAnsiOffSuite	float	-	FLOAT	TIMESTAMP	legacy	declined	a cast from a floating type to timestamp, which no floating lowering serves
+VarkaCastWithAnsiOffSuite	float	bigint	FLOAT	BIGINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	float	bool	FLOAT	BOOLEAN	legacy	fused	
-VarkaCastWithAnsiOffSuite	float	byte	FLOAT	TINYINT	legacy	declined	a cast from a floating type (row 343's second part)
+VarkaCastWithAnsiOffSuite	float	byte	FLOAT	TINYINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	float	dec	FLOAT	DECIMAL(10,0)	legacy	fused	
 VarkaCastWithAnsiOffSuite	float	dec	FLOAT	DECIMAL(2,1)	legacy	fused	
 VarkaCastWithAnsiOffSuite	float	dec	FLOAT	DECIMAL(20,5)	legacy	declined	a decimal wider than 18 digits is row 359's
 VarkaCastWithAnsiOffSuite	float	dec	FLOAT	DECIMAL(38,18)	legacy	declined	a decimal wider than 18 digits is row 359's
 VarkaCastWithAnsiOffSuite	float	double	FLOAT	DOUBLE	legacy	fused	
 VarkaCastWithAnsiOffSuite	float	float	FLOAT	FLOAT	legacy	fused	
-VarkaCastWithAnsiOffSuite	float	int	FLOAT	INT	legacy	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOffSuite	float	short	FLOAT	SMALLINT	legacy	declined	a cast from a floating type (row 343's second part)
+VarkaCastWithAnsiOffSuite	float	int	FLOAT	INT	legacy	fused	
+VarkaCastWithAnsiOffSuite	float	short	FLOAT	SMALLINT	legacy	fused	
 VarkaCastWithAnsiOffSuite	int	-	INT	CHAR(10)	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	int	-	INT	STRING	legacy	declined	unsupported expression
 VarkaCastWithAnsiOffSuite	int	-	INT	TIMESTAMP	legacy	declined	unsupported expression
@@ -462,21 +462,21 @@ VarkaCastWithAnsiOnSuite	dec	short	DECIMAL(5,0)	SMALLINT	ansi	fused
 VarkaCastWithAnsiOnSuite	dec	ym	DECIMAL(5,2)	INTERVAL YEAR	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	dec	ym	DECIMAL(8,0)	INTERVAL MONTH	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	dec	ym	DECIMAL(8,3)	INTERVAL YEAR TO MONTH	ansi	declined	unsupported expression
-VarkaCastWithAnsiOnSuite	double	-	DOUBLE	CHAR(10)	ansi	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOnSuite	double	-	DOUBLE	STRING	ansi	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOnSuite	double	-	DOUBLE	TIMESTAMP	ansi	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOnSuite	double	-	DOUBLE	VARCHAR(10)	ansi	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOnSuite	double	bigint	DOUBLE	BIGINT	ansi	declined	a cast from a floating type (row 343's second part)
+VarkaCastWithAnsiOnSuite	double	-	DOUBLE	CHAR(10)	ansi	declined	a cast from a floating type to char(10), which no floating lowering serves
+VarkaCastWithAnsiOnSuite	double	-	DOUBLE	STRING	ansi	declined	a cast from a floating type to string, which no floating lowering serves
+VarkaCastWithAnsiOnSuite	double	-	DOUBLE	TIMESTAMP	ansi	declined	a cast from a floating type to timestamp, which no floating lowering serves
+VarkaCastWithAnsiOnSuite	double	-	DOUBLE	VARCHAR(10)	ansi	declined	a cast from a floating type to varchar(10), which no floating lowering serves
+VarkaCastWithAnsiOnSuite	double	bigint	DOUBLE	BIGINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	double	bool	DOUBLE	BOOLEAN	ansi	fused	
-VarkaCastWithAnsiOnSuite	double	byte	DOUBLE	TINYINT	ansi	declined	a cast from a floating type (row 343's second part)
+VarkaCastWithAnsiOnSuite	double	byte	DOUBLE	TINYINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	double	dec	DOUBLE	DECIMAL(10,0)	ansi	fused	
 VarkaCastWithAnsiOnSuite	double	dec	DOUBLE	DECIMAL(20,5)	ansi	declined	a decimal wider than 18 digits is row 359's
 VarkaCastWithAnsiOnSuite	double	dec	DOUBLE	DECIMAL(3,2)	ansi	fused	
 VarkaCastWithAnsiOnSuite	double	dec	DOUBLE	DECIMAL(38,18)	ansi	declined	a decimal wider than 18 digits is row 359's
 VarkaCastWithAnsiOnSuite	double	double	DOUBLE	DOUBLE	ansi	fused	
 VarkaCastWithAnsiOnSuite	double	float	DOUBLE	FLOAT	ansi	fused	
-VarkaCastWithAnsiOnSuite	double	int	DOUBLE	INT	ansi	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOnSuite	double	short	DOUBLE	SMALLINT	ansi	declined	a cast from a floating type (row 343's second part)
+VarkaCastWithAnsiOnSuite	double	int	DOUBLE	INT	ansi	fused	
+VarkaCastWithAnsiOnSuite	double	short	DOUBLE	SMALLINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	dt	-	INTERVAL DAY	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	dt	-	INTERVAL DAY TO HOUR	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	dt	-	INTERVAL DAY TO MINUTE	STRING	ansi	declined	unsupported expression
@@ -513,18 +513,18 @@ VarkaCastWithAnsiOnSuite	dt	dt	INTERVAL HOUR TO SECOND	INTERVAL HOUR TO SECOND	a
 VarkaCastWithAnsiOnSuite	dt	dt	INTERVAL MINUTE	INTERVAL MINUTE	ansi	declined	day-time interval narrowed to a coarser end field, which truncates
 VarkaCastWithAnsiOnSuite	dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL MINUTE TO SECOND	ansi	fused	
 VarkaCastWithAnsiOnSuite	dt	dt	INTERVAL SECOND	INTERVAL SECOND	ansi	fused	
-VarkaCastWithAnsiOnSuite	float	-	FLOAT	STRING	ansi	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOnSuite	float	-	FLOAT	TIMESTAMP	ansi	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOnSuite	float	bigint	FLOAT	BIGINT	ansi	declined	a cast from a floating type (row 343's second part)
+VarkaCastWithAnsiOnSuite	float	-	FLOAT	STRING	ansi	declined	a cast from a floating type to string, which no floating lowering serves
+VarkaCastWithAnsiOnSuite	float	-	FLOAT	TIMESTAMP	ansi	declined	a cast from a floating type to timestamp, which no floating lowering serves
+VarkaCastWithAnsiOnSuite	float	bigint	FLOAT	BIGINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	float	bool	FLOAT	BOOLEAN	ansi	fused	
-VarkaCastWithAnsiOnSuite	float	byte	FLOAT	TINYINT	ansi	declined	a cast from a floating type (row 343's second part)
+VarkaCastWithAnsiOnSuite	float	byte	FLOAT	TINYINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	float	dec	FLOAT	DECIMAL(10,0)	ansi	fused	
 VarkaCastWithAnsiOnSuite	float	dec	FLOAT	DECIMAL(20,5)	ansi	declined	a decimal wider than 18 digits is row 359's
 VarkaCastWithAnsiOnSuite	float	dec	FLOAT	DECIMAL(38,18)	ansi	declined	a decimal wider than 18 digits is row 359's
 VarkaCastWithAnsiOnSuite	float	double	FLOAT	DOUBLE	ansi	fused	
 VarkaCastWithAnsiOnSuite	float	float	FLOAT	FLOAT	ansi	fused	
-VarkaCastWithAnsiOnSuite	float	int	FLOAT	INT	ansi	declined	a cast from a floating type (row 343's second part)
-VarkaCastWithAnsiOnSuite	float	short	FLOAT	SMALLINT	ansi	declined	a cast from a floating type (row 343's second part)
+VarkaCastWithAnsiOnSuite	float	int	FLOAT	INT	ansi	fused	
+VarkaCastWithAnsiOnSuite	float	short	FLOAT	SMALLINT	ansi	fused	
 VarkaCastWithAnsiOnSuite	int	-	INT	CHAR(10)	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	int	-	INT	STRING	ansi	declined	unsupported expression
 VarkaCastWithAnsiOnSuite	int	-	INT	VARCHAR(10)	ansi	declined	unsupported expression
@@ -725,21 +725,21 @@ VarkaTryCastSuite	dec	short	DECIMAL(5,0)	SMALLINT	try	fused
 VarkaTryCastSuite	dec	ym	DECIMAL(5,2)	INTERVAL YEAR	ansi	declined	unsupported expression
 VarkaTryCastSuite	dec	ym	DECIMAL(8,0)	INTERVAL MONTH	ansi	declined	unsupported expression
 VarkaTryCastSuite	dec	ym	DECIMAL(8,3)	INTERVAL YEAR TO MONTH	ansi	declined	unsupported expression
-VarkaTryCastSuite	double	-	DOUBLE	CHAR(10)	try	declined	a cast from a floating type (row 343's second part)
-VarkaTryCastSuite	double	-	DOUBLE	STRING	try	declined	a cast from a floating type (row 343's second part)
-VarkaTryCastSuite	double	-	DOUBLE	TIMESTAMP	try	declined	a cast from a floating type (row 343's second part)
-VarkaTryCastSuite	double	-	DOUBLE	VARCHAR(10)	try	declined	a cast from a floating type (row 343's second part)
-VarkaTryCastSuite	double	bigint	DOUBLE	BIGINT	try	declined	a cast from a floating type (row 343's second part)
+VarkaTryCastSuite	double	-	DOUBLE	CHAR(10)	try	declined	a cast from a floating type to char(10), which no floating lowering serves
+VarkaTryCastSuite	double	-	DOUBLE	STRING	try	declined	a cast from a floating type to string, which no floating lowering serves
+VarkaTryCastSuite	double	-	DOUBLE	TIMESTAMP	try	declined	a cast from a floating type to timestamp, which no floating lowering serves
+VarkaTryCastSuite	double	-	DOUBLE	VARCHAR(10)	try	declined	a cast from a floating type to varchar(10), which no floating lowering serves
+VarkaTryCastSuite	double	bigint	DOUBLE	BIGINT	try	fused	
 VarkaTryCastSuite	double	bool	DOUBLE	BOOLEAN	try	fused	
-VarkaTryCastSuite	double	byte	DOUBLE	TINYINT	try	declined	a cast from a floating type (row 343's second part)
+VarkaTryCastSuite	double	byte	DOUBLE	TINYINT	try	fused	
 VarkaTryCastSuite	double	dec	DOUBLE	DECIMAL(10,0)	try	fused	
 VarkaTryCastSuite	double	dec	DOUBLE	DECIMAL(20,5)	try	declined	a decimal wider than 18 digits is row 359's
 VarkaTryCastSuite	double	dec	DOUBLE	DECIMAL(3,2)	try	fused	
 VarkaTryCastSuite	double	dec	DOUBLE	DECIMAL(38,18)	try	declined	a decimal wider than 18 digits is row 359's
 VarkaTryCastSuite	double	double	DOUBLE	DOUBLE	try	fused	
 VarkaTryCastSuite	double	float	DOUBLE	FLOAT	try	fused	
-VarkaTryCastSuite	double	int	DOUBLE	INT	try	declined	a cast from a floating type (row 343's second part)
-VarkaTryCastSuite	double	short	DOUBLE	SMALLINT	try	declined	a cast from a floating type (row 343's second part)
+VarkaTryCastSuite	double	int	DOUBLE	INT	try	fused	
+VarkaTryCastSuite	double	short	DOUBLE	SMALLINT	try	fused	
 VarkaTryCastSuite	dt	-	INTERVAL DAY	STRING	try	declined	unsupported expression
 VarkaTryCastSuite	dt	-	INTERVAL DAY TO HOUR	STRING	try	declined	unsupported expression
 VarkaTryCastSuite	dt	-	INTERVAL DAY TO MINUTE	STRING	try	declined	unsupported expression
@@ -777,18 +777,18 @@ VarkaTryCastSuite	dt	dt	INTERVAL HOUR TO SECOND	INTERVAL HOUR TO SECOND	try	fuse
 VarkaTryCastSuite	dt	dt	INTERVAL MINUTE	INTERVAL MINUTE	try	declined	day-time interval narrowed to a coarser end field, which truncates
 VarkaTryCastSuite	dt	dt	INTERVAL MINUTE TO SECOND	INTERVAL MINUTE TO SECOND	try	fused	
 VarkaTryCastSuite	dt	dt	INTERVAL SECOND	INTERVAL SECOND	try	fused	
-VarkaTryCastSuite	float	-	FLOAT	STRING	try	declined	a cast from a floating type (row 343's second part)
-VarkaTryCastSuite	float	-	FLOAT	TIMESTAMP	try	declined	a cast from a floating type (row 343's second part)
-VarkaTryCastSuite	float	bigint	FLOAT	BIGINT	try	declined	a cast from a floating type (row 343's second part)
+VarkaTryCastSuite	float	-	FLOAT	STRING	try	declined	a cast from a floating type to string, which no floating lowering serves
+VarkaTryCastSuite	float	-	FLOAT	TIMESTAMP	try	declined	a cast from a floating type to timestamp, which no floating lowering serves
+VarkaTryCastSuite	float	bigint	FLOAT	BIGINT	try	fused	
 VarkaTryCastSuite	float	bool	FLOAT	BOOLEAN	try	fused	
-VarkaTryCastSuite	float	byte	FLOAT	TINYINT	try	declined	a cast from a floating type (row 343's second part)
+VarkaTryCastSuite	float	byte	FLOAT	TINYINT	try	fused	
 VarkaTryCastSuite	float	dec	FLOAT	DECIMAL(10,0)	try	fused	
 VarkaTryCastSuite	float	dec	FLOAT	DECIMAL(20,5)	try	declined	a decimal wider than 18 digits is row 359's
 VarkaTryCastSuite	float	dec	FLOAT	DECIMAL(38,18)	try	declined	a decimal wider than 18 digits is row 359's
 VarkaTryCastSuite	float	double	FLOAT	DOUBLE	try	fused	
 VarkaTryCastSuite	float	float	FLOAT	FLOAT	try	fused	
-VarkaTryCastSuite	float	int	FLOAT	INT	try	declined	a cast from a floating type (row 343's second part)
-VarkaTryCastSuite	float	short	FLOAT	SMALLINT	try	declined	a cast from a floating type (row 343's second part)
+VarkaTryCastSuite	float	int	FLOAT	INT	try	fused	
+VarkaTryCastSuite	float	short	FLOAT	SMALLINT	try	fused	
 VarkaTryCastSuite	int	-	INT	CHAR(10)	try	declined	unsupported expression
 VarkaTryCastSuite	int	-	INT	STRING	try	declined	unsupported expression
 VarkaTryCastSuite	int	-	INT	VARCHAR(10)	try	declined	unsupported expression

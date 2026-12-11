@@ -304,6 +304,15 @@ public final class VarkaDomains {
       + "declinesTheBand holds the guard (VARKA-346)";
 
   /**
+   * Rows whose filter form the compiler declines whole, with the reason it gives: the same
+   * promise {@link VarkaAnsiForm#DECLINED} makes for the ANSI form's positions. A row here must
+   * still decline for that reason, and a row not here must compile to one kernel.
+   */
+  static final Map<String, String> FILTER_DECLINED = Map.ofEntries(
+      Map.entry("CAST(x AS TINYINT)",
+          "a narrow value under a DOUBLE kernel has no lowering (row 343)"));
+
+  /**
    * Rows whose outside partition is empty by construction - the guard's bound is the column
    * type's own range, or the guarded value cannot reach the bound from any value of the column -
    * with the reason. Checked both ways: an unlisted row with no row outside fails, so the check
@@ -475,6 +484,24 @@ public final class VarkaDomains {
           VarkaHarnessPlans.condition("(" + e + ") = " + c, columns)));
     }
     VarkaEmitOptions options = VarkaColumnarToRowExec$.MODULE$.currentEmitOptions();
+    String filterDeclared = FILTER_DECLINED.get(row.sql());
+    if (filterDeclared != null) {
+      // The filter form is declared declined whole, and it is the same condition under every
+      // partition: check it once, and a compile that now fuses is a stale declaration.
+      Optional<Form> filter = forms.stream().filter(f -> f.condition() != null).findFirst();
+      if (filter.isEmpty()) {
+        findings.add(row.sql() + ": a declared filter refusal, but the row has no filter form");
+      } else {
+        List<VarkaConjunctSpec> specs = VarkaExpressionCompiler.explainPredicate(
+            filter.get().condition(), columns, options, VarkaAdmission.NO_HOST_REFUSAL);
+        boolean holds = specs.stream().anyMatch(s -> s.decline()
+            .map(d -> d.reason().equals(filterDeclared)).orElse(false));
+        if (!holds) {
+          findings.add(row.sql() + ": the filter's declared refusal `" + filterDeclared
+              + "` no longer holds: " + specs);
+        }
+      }
+    }
     // An empty partition - a total domain's outside - has no batch for a kernel to serve or
     // decline, so nothing runs over it; its emptiness is what the list above polices.
     for (Map.Entry<String, List<InternalRow>> part : parts.entrySet()) {
@@ -486,6 +513,9 @@ public final class VarkaDomains {
       for (Form form : forms) {
         String where = partition + " the domain, in " + form.name();
         String context = row.sql() + ", " + where;
+        if (form.condition() != null && filterDeclared != null) {
+          continue;
+        }
         VarkaExpressionHarness.Outcome outcome = form.list() != null
             ? VarkaExpressionHarness.projection(context, form.list(), fixture, conf)
             : VarkaExpressionHarness.filter(context, form.condition(), fixture, conf);
