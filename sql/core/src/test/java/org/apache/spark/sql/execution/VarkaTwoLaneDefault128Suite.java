@@ -70,8 +70,9 @@ import org.apache.spark.sql.internal.SQLConf;
  *
  * <p>The projections the refusal covers are checked the same way: a boolean output over a
  * decimal column (VARKA-596), a checked day-time interval entry (VARKA-612), a day-time
- * quotient that divides twice and {@code make_timestamp_ntz} over a date column (VARKA-710), and
- * a truncating {@code CAST(ntz AS TIME(3))} (VARKA-709), each beside an entry that stays fused,
+ * quotient that divides twice and {@code make_timestamp_ntz} over a date column (VARKA-710), a
+ * truncating {@code CAST(ntz AS TIME(3))} (VARKA-709), and {@code CAST(dt AS BIGINT)} at a
+ * sub-day end field (VARKA-729), each beside an entry that stays fused,
  * so that the node and its {@code EXPLAIN} remain.
  *
  * <p>On a JVM that is not x86 the flags are ignored and nothing is refused; the session's default
@@ -153,15 +154,19 @@ public final class VarkaTwoLaneDefault128Suite {
   /**
    * The checked forms' columns: {@code dt} and {@code dt2} day-time intervals of either sign up to
    * about 24855 days, as the day-time baseline makes them; {@code dts}, an interval inside an hour
-   * either way; {@code t}, a {@code TIME} between 01:00 and 22:59:59, so {@code t + dts} stays in
+   * either way; {@code days}, the day count a DAY-end interval is built from inside the projection,
+   * since Arrow carries every day-time interval as DAY TO SECOND; {@code t}, a {@code TIME}
+   * between 01:00 and 22:59:59, so {@code t + dts} stays in
    * the day; {@code ntz}, a {@code TIMESTAMP_NTZ} within 20000 days after 2020; {@code d}, a date
-   * between 1970 and 2024; and {@code dtn}, {@code tn}, {@code ntzn} and {@code dn}, the same with
+   * between 1970 and 2024; and {@code dtn}, {@code tn}, {@code ntzn}, {@code dn} and
+   * {@code daysn}, the same with
    * one row in ten null.
    */
   private static String checksTableSql() {
     return """
-        select dt, dt2, dts, t, ntz, d,
+        select dt, dt2, dts, days, t, ntz, d,
                case when id %% 10 = 1 then null else dt end as dtn,
+               case when id %% 10 = 9 then null else days end as daysn,
                case when id %% 10 = 3 then null else t end as tn,
                case when id %% 10 = 5 then null else ntz end as ntzn,
                case when id %% 10 = 7 then null else d end as dn
@@ -172,6 +177,7 @@ public final class VarkaTwoLaneDefault128Suite {
                          + pmod(hash(id, 4), 1000000) * 0.000001 as decimal(18, 6))) as dt2,
                      make_dt_interval(0, 0, 0,
                          cast(pmod(hash(id, 5), 7200) - 3600 as decimal(18, 6))) as dts,
+                     cast(pmod(hash(id, 11), 100000) as int) as days,
                      make_time(cast(pmod(hash(id, 6), 22) + 1 as int),
                          cast(pmod(hash(id, 7), 60) as int),
                          cast(pmod(hash(id, 8), 60) as decimal(16, 6))) as t,
@@ -400,6 +406,45 @@ public final class VarkaTwoLaneDefault128Suite {
       String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
       assertTrue(explained.contains(VarkaKernelPlan.TWO_LANE_NTZ_TIME_TRUNCATE_REASON),
           explained);
+      SQLMetric batches = node.metrics().get("numVarkaBatches").get();
+      assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
+    }
+  }
+
+  @Test
+  @DisplayName("a day-time interval cast to BIGINT declines at a sub-day end field at the "
+      + "default, the DAY end fuses")
+  void dayTimeCastDeclines() {
+    // The 128-bit run measured CAST(dt AS BIGINT) over a DAY TO SECOND interval slower than the
+    // row path: the sub-day form guards its dividend to 2^52 microseconds on the long lane, and
+    // C2 does not lower that mask at two lanes (VARKA-729). The DAY end divides exactly with no
+    // guard, which measured a win there, so it fuses beside it.
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    for (String n : List.of("", "n")) {
+      String dt = "n".equals(n) ? "dtn" : "dt";
+      String days = "n".equals(n) ? "daysn" : "days";
+      // The DAY-end twin is built inside the projection: an INTERVAL DAY column would be cached
+      // as DAY TO SECOND, since Arrow carries every day-time interval so.
+      String query = "SELECT CAST(" + dt + " AS BIGINT) AS a, CAST(CAST(" + days
+          + " AS INTERVAL DAY) AS BIGINT) AS b FROM two_lane_checks";
+      Dataset<Row> actual = varka.sql(query);
+      List<String> got = sorted(actual.collectAsList());
+      assertEquals(sorted(off.sql(query).collectAsList()), got, query);
+      SparkPlan plan = actual.queryExecution().executedPlan();
+      String clue = query + "\n" + plan.treeString();
+      List<SparkPlan> projections = new ArrayList<>();
+      collectProjections(plan, projections);
+      assertEquals(1, projections.size(), clue);
+      SparkPlan node = projections.get(0);
+      PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
+          ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
+          .orElseThrow(() -> new AssertionError("no classification: " + clue));
+      assertEquals(Set.of(0), partial.declines().keySet(), clue);
+      assertEquals(VarkaKernelPlan.TWO_LANE_DAY_TIME_CAST_REASON,
+          partial.declines().get(0).reason(), clue);
+      assertTrue(partial.specs().get(1) instanceof VarkaOutputSpec.FusedOutput, clue);
+      String explained = actual.queryExecution().explainString(FormattedMode$.MODULE$);
+      assertTrue(explained.contains(VarkaKernelPlan.TWO_LANE_DAY_TIME_CAST_REASON), explained);
       SQLMetric batches = node.metrics().get("numVarkaBatches").get();
       assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
     }

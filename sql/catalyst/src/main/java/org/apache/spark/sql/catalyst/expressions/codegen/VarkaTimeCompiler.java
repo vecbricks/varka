@@ -213,13 +213,19 @@ final class VarkaTimeCompiler {
     throw VarkaErrors.illegalArgument("not a day-time interval field: " + endField);
   }
 
-  /** {@code CAST(dt AS BIGINT)}; see the arm in {@link #arm}. */
+  /**
+   * {@code CAST(dt AS BIGINT)}; see the arm in {@link #arm}. {@code quotientIsResult} is false
+   * when a narrower target's cast reads this quotient and range-checks it
+   * ({@code VarkaIntervalCastCompiler.toIntegral}), whose own form the 128-bit baseline has not
+   * measured: only the BIGINT target itself declines at two long lanes.
+   */
   static Optional<VarkaVectorIR> dayTimeToLong(
       Cast c,
       DayTimeIntervalType from,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
-      DeclineSink sink) {
+      DeclineSink sink,
+      boolean quotientIsResult) {
     long unit = unitMicros(from.endField());
     return VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink).flatMap(x -> {
       if (x.laneType() != LaneType.LONG) {
@@ -227,6 +233,14 @@ final class VarkaTimeCompiler {
       }
       if (unit == DateTimeConstants.MICROS_PER_DAY) {
         return Optional.of(VarkaNodeCompiler.truncDivLong(x, unit, sink));
+      }
+      // A sub-day end field guards its dividend to 2^52 microseconds before the constant
+      // division, and that guard's mask on the 64-bit lane runs the Vector API's Java fallback
+      // at two lanes: the form ran slower than the row path there, 0.60x and 0.50x, while the
+      // same division at four lanes reads 5.30x and 6.10x (VARKA-729). The DAY end keeps only the
+      // exact division, whose lowering measured a win there (VARKA-709).
+      if (quotientIsResult && sink.declinesTwoLaneChecks()) {
+        return sink.decline(VarkaKernelPlan.TWO_LANE_DAY_TIME_CAST_REASON, c);
       }
       long bound = ConstDivide.EXACT_DIVIDEND_BOUND;
       return Optional.of((VarkaVectorIR) new ConstDivide(
@@ -312,10 +326,12 @@ final class VarkaTimeCompiler {
       // any mode, so LEGACY, ANSI and TRY are one kernel. A DAY end is the exact division over
       // every long (`truncDivLong`); a coarser unit has no exact full-range form, so its dividend
       // is guarded to |v| < 2^52 microseconds (about 142 years) and a batch holding a longer
-      // interval goes to the row engine, which divides it (`VARKA-332.md` 2.4).
+      // interval goes to the row engine, which divides it (`VARKA-332.md` 2.4). That guard on
+      // the long lane runs the Vector API's Java fallback at two lanes, where the cast was
+      // measured slower than the row path, so the sub-day forms decline there (VARKA-729).
       case Cast c when c.dataType().equals(DataTypes.LongType)
           && c.child().dataType() instanceof DayTimeIntervalType from ->
-          () -> dayTimeToLong(c, from, inputs, literals, sink);
+          () -> dayTimeToLong(c, from, inputs, literals, sink, true);
       // The other casts between a day-time interval and an integral type: any of them to one,
       // and one to TINYINT, SMALLINT or INT, the quotient above range-checked (VARKA-332).
       case Cast c when VarkaIntervalCastCompiler.claims(c)

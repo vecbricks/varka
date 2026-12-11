@@ -22,6 +22,7 @@ import java.util.Map;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.execution.VarkaSessionEmit;
 import org.apache.spark.sql.internal.SQLConf;
 
 /**
@@ -58,7 +59,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * pull request (332a) fuses the LEGACY and ANSI narrowings, {@code CAST(y AS BIGINT)},
  * {@code CAST(b AS INT)} and the filter's {@code CAST(i AS BOOLEAN)} whole too, at both
  * densities, as do {@code try_cast(k AS TINYINT)} and the two interval casts,
- * {@code CAST(m AS INTERVAL YEAR)} and {@code CAST(dt AS BIGINT)}. A row that fuses more of a
+ * {@code CAST(m AS INTERVAL YEAR)} and {@code CAST(dt AS BIGINT)}, the latter listed fused only
+ * where the session does not decline two-lane checks, since its sub-day end field guards the
+ * dividend on the long lane and ran slower than the row path at two long lanes (VARKA-729). A
+ * row that fuses more of a
  * section sets its new class, so that its fusion cannot turn a baseline section into a fused one
  * unnoticed.
  *
@@ -177,8 +181,13 @@ public class VarkaIntegralCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
               from range(0, %d))""".formatted(rows);
   }
 
-  /** Every section, in the order they run: each null density, then each cast. */
-  static List<Section> sections() {
+  /**
+   * Every section, in the order they run: each null density, then each cast.
+   * {@code CAST(dt AS BIGINT)} is listed fused only where the session does not decline two-lane
+   * checks: a sub-day end field guards its dividend on the long lane and ran slower than the row
+   * path at two long lanes (VARKA-729).
+   */
+  static List<Section> sections(boolean declinesTwoLaneChecks) {
     List<Section> out = new ArrayList<>();
     Map<String, String> legacy = Map.of(SQLConf.ANSI_ENABLED().key(), "false");
     Map<String, String> ansi = Map.of(SQLConf.ANSI_ENABLED().key(), "true");
@@ -216,7 +225,8 @@ public class VarkaIntegralCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
       out.add(new Section("INT CAST(m AS INTERVAL YEAR)" + density,
           "SELECT CAST(" + m + " AS INTERVAL YEAR)" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("INTERVAL DAY TO SECOND CAST(dt AS BIGINT)" + density,
-          "SELECT CAST(" + dt + " AS BIGINT)" + from, Map.of(), Fusion.WHOLE));
+          "SELECT CAST(" + dt + " AS BIGINT)" + from, Map.of(),
+          declinesTwoLaneChecks ? Fusion.NONE : Fusion.WHOLE));
       out.add(new Section("INT CAST(i AS BIGINT), control, fuses today" + density,
           "SELECT CAST(" + i + " AS BIGINT)" + from, Map.of(), Fusion.WHOLE));
     }
@@ -237,10 +247,12 @@ public class VarkaIntegralCastBaselineBenchmark extends VarkaSqlBenchmarkBase {
         session.sql(tableSql(NUM_ROWS)).createOrReplaceTempView(VIEW);
         VarkaArrowSessions.cache(session, VIEW);
       }
-      for (Section s : sections()) {
+      List<Section> sections = sections(
+          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions());
+      for (Section s : sections) {
         withConf(varka, s.conf(), () -> requireBaseline(varka, s.title(), s.query(), s.fusion()));
       }
-      for (Section s : sections()) {
+      for (Section s : sections) {
         section(s.title(), () -> withConf(baseline, s.conf(), () -> withConf(varka, s.conf(),
             () -> {
               VarkaBenchmark benchmark = benchmark(

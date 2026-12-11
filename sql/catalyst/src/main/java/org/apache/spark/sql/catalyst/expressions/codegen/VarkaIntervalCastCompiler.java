@@ -163,7 +163,7 @@ final class VarkaIntervalCastCompiler {
           .map(x -> ym.endField() == YearMonthIntervalType.YEAR() ? new ConstDivide(x, 12) : x);
     } else {
       units = VarkaTimeCompiler.dayTimeToLong(c, (DayTimeIntervalType) c.child().dataType(),
-          inputs, literals, sink);
+          inputs, literals, sink, false);
     }
     return units.map(q -> {
       if (target == q.laneType()) {
