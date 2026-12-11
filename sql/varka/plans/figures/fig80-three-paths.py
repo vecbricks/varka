@@ -62,7 +62,7 @@ r.text(SX, 520, "blend: all three computed, one kept a seat", size=15, color=MUT
 for s in range(8):
     x = SX + s * STEP
     r.rect(x, 545, SEAT_W, 42, color=DARK, width=1.2)
-    r.rect(x + 8, 553, SEAT_W - 16, 26, fill=WINNERS[s], solid=True)
+    r.rect(x + 8, 553, SEAT_W - 16, 26, fill=WINNERS[s])
 
 for s in range(8):
     x = SX + s * STEP
@@ -78,7 +78,7 @@ for s in range(8):
 r.text(890, 160, "kept value", size=14, color=MUTED)
 for i, (word, colour) in enumerate([("ordinary", ORANGE), ("overflow", RED), ("underflow", AMBER)]):
     yy = 190 + i * 30
-    r.rect(890, yy - 10, 20, 20, fill=colour, solid=True)
+    r.rect(890, yy - 10, 20, 20, fill=colour)
     r.text(918, yy, word, size=13, color=MUTED)
 
 r.note(

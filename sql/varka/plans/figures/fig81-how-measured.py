@@ -21,8 +21,34 @@ four arms, 256 passes and a tier witness, out to the result file, with the first
 they are part of the method: each was rerun, not averaged in."""
 
 import math
+import os
 
 from rough import Rough, finish
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BENCH = os.path.join(
+    HERE, "../../../catalyst/src/test/java/org/apache/spark/sql/VarkaHyperbolicPortBenchmark.java"
+)
+RECORD = os.path.join(HERE, "../m8/VARKA-355.md")
+
+
+def method():
+    """The figure draws the harness's method, so read its constants from the harness and the
+    discarded draws from the record, and stop if either has moved rather than drawing a method
+    the run did not use."""
+    src = open(BENCH).read()
+    assert "static final int CHUNK = 4096;" in src
+    assert "static final int BUFFER_ROWS = 4 * CHUNK;" in src
+    assert "private static int numRows = 1 << 22;" in src
+    rows = 4 * 4096
+    passes = (1 << 22) // rows
+    assert (rows, passes) == (16384, 256)
+    record = open(RECORD).read()
+    assert "EPYC 7763" in record and "EPYC 9V74" in record
+    return rows, passes
+
+
+ROWS, PASSES = method()
 
 DARK = "#343a40"
 BLUE = "#1c7ed6"
@@ -52,7 +78,7 @@ for i, (name, detail) in enumerate(CLASSES):
     r.text(56, y + 26, name, size=16, color=DARK)
     r.text(56, y + 48, detail, size=12, color=MUTED)
     r.arrow(284, y + 35, 384, y + 35, color=DARK)
-r.text(40, 458, "16,384 rows a class, 128 KB in", size=13, color=MUTED)
+r.text(40, 458, f"{ROWS:,} rows a class, 128 KB in", size=13, color=MUTED)
 
 # One JVM: four arms, 256 passes, a tier witness that refuses an unsettled arm.
 r.rect(390, 130, 370, 310, color=BLUE, width=2.0)
@@ -64,7 +90,7 @@ for i, arm in enumerate(ARMS):
     y = 216 + (i // 2) * 38
     r.rect(x, y, 118, 28, color=BLUE, width=1.1)
     r.text(x + 59, y + 14, arm, size=12, anchor="middle", color=BLUE)
-r.text(410, 322, "256 passes over each class", size=14, color=DARK)
+r.text(410, 322, f"{PASSES} passes over each class", size=14, color=DARK)
 r.text(410, 352, "a tier witness refuses", size=14, color=DARK)
 r.text(410, 372, "an unsettled arm, not timed", size=14, color=DARK)
 r.text(410, 410, "one expression a function", size=13, color=MUTED)

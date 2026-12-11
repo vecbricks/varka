@@ -25,8 +25,9 @@ that one kernel.
 ![How each arm evaluates one vector](figures/svg/fig79-how-each-arm-evaluates.svg)
 
 *Figure 1. The same eight rows, four ways of filling them: eight scalar calls, eight `Math` calls,
-one call with a scalar tail, or one kernel with no call. Every row starts from the same eight
-doubles; what differs is what the seats pass through.*
+one call with a scalar tail, or one kernel with no call. In row order: stock Spark's row loop,
+vfdlibm's one call with a scalar tail, the per-lane loop's eight calls, and the port's one kernel.
+Every row starts from the same eight doubles; what differs is what the seats pass through.*
 
 The port pays a blend; vfdlibm pays one call a vector and, beyond the vector's common range, one
 `StrictMath` call a lane. That is why vfdlibm can beat the fused port although it crosses a call
@@ -79,9 +80,9 @@ while the scalar-family call has none to blend.
 
 ![The port's three paths](figures/svg/fig80-three-paths.svg)
 
-*Figure 4. The port's three paths across one vector's eight seats: every path is computed for
-every seat, then a blend keeps one path's value a seat. That selection is the cost a per-lane
-form does not pay.*
+*Figure 4. An illustrative vector's eight seats through the port's three paths: every path is
+computed for every seat, then a blend keeps one path's value a seat. That selection is the cost a
+per-lane form does not pay.*
 
 Second, every-row-special data inverts the ranking among the vector arms. When every lane takes the
 slow path, the port has nothing to amortize: 7.6 ns for `sinh` against the per-lane call's 6.9, 7.5

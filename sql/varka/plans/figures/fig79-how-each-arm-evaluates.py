@@ -31,7 +31,7 @@ AMBER = "#f59f00"  # the port's underflow path
 MUTED = "#5c5f66"
 
 SEAT_W, SEAT_H, STEP = 28, 52, 33
-IX, PX, OX = 250, 600, 950
+IX, PX, OX = 220, 530, 850
 ROWS = [
     ("stock Spark", "Janino-generated Java,", "a row at a time", DARK),
     ("vfdlibm entry", "one VFdlibm call,", "its body inlined", BLUE),
@@ -39,7 +39,7 @@ ROWS = [
     ("Varka port", "one fused kernel,", "no call at all", ORANGE),
 ]
 
-r = Rough(1240, 860, seed=7901)
+r = Rough(1140, 860, seed=7901)
 r.text(32, 44, "How each arm evaluates one vector", size=32)
 r.text(
     32,
@@ -89,15 +89,15 @@ for i, (name, what, how, colour) in enumerate(ROWS):
         r.text(PX + 4, y + 6, "Varka's emitted loop: eight calls", size=13, color=colour)
         for s in range(8):
             gy = y + 24 + 12 * s
-            r.rect(PX + 2, gy - 5, 24, 10, color=colour, width=1.0)
-            r.text(PX + 14, gy, "M", size=9, anchor="middle", color=colour)
+            r.rect(PX + 2, gy - 6, 24, 12, color=colour, width=1.0)
+            r.text(PX + 14, gy, "M", size=11, anchor="middle", color=colour)
             r.arrow(PX + 28, gy, PX + 250, gy, color=colour, width=0.9)
-            # One arrow from the input block's edge to each call, fanned in lane order.
-            r.arrow(
-                IX + 7 * STEP + SEAT_W + 4, y + 8 + 5.5 * s, PX - 4, gy, color=colour, width=0.9
-            )
-        r.line(PX + 256, y + 22, PX + 256, y + 110, color=colour, width=1.2)
-        r.arrow(PX + 256, y + 66, OX - 12, mid, color=colour)
+            # All eight arrows leave one point on the input block and fan to their calls, so
+            # the lane order is drawn once rather than as a band of near-parallel lines.
+            r.arrow(IX + 7 * STEP + SEAT_W + 4, mid, PX - 4, gy, color=colour, width=0.9)
+        r.line(PX + 256, y + 24, PX + 256, y + 110, color=colour, width=1.2)
+        # The loop returns at the output seats' centre, not below them.
+        r.arrow(PX + 256, mid, OX - 12, mid, color=colour)
     else:
         # One kernel, no call: three paths computed and blended per lane.
         r.arrow(IX + 7 * STEP + SEAT_W + 4, mid, PX - 12, mid, color=colour)
