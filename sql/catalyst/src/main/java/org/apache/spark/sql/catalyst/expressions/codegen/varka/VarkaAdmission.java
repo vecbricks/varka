@@ -50,8 +50,10 @@ import java.util.Set;
  *        reads the
  *        checks through {@code DeclineSink.declinesTwoLaneChecks}, and the math compiler, which
  *        keeps the per-lane call of {@code sinh}, {@code cosh}, {@code tanh}, {@code asin},
- *        {@code acos} and {@code pow} under {@code mathPortSinh}, {@code mathPortCosh},
- *        {@code mathPortTanh}, {@code mathPortAsin}, {@code mathPortAcos} and
+ *        {@code acos}, {@code atan} and {@code pow} under {@code mathPortSinh},
+ *        {@code mathPortCosh},
+ *        {@code mathPortTanh}, {@code mathPortAsin}, {@code mathPortAcos}, {@code mathPortAtan}
+ *        and
  *        {@code mathPortPow} where it holds,
  *        through {@code DeclineSink.twoLaneMasksFallBack}
  */

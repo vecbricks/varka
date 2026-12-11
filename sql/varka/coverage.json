@@ -8270,6 +8270,66 @@
     "note" : "",
     "verified" : "differential"
   }, {
+    "sql" : "round(l, -1)",
+    "executable" : "round(l, -1)",
+    "family" : "Rounding",
+    "form" : "projection",
+    "catalyst" : [ "Round" ],
+    "casts" : [ ],
+    "operands" : [ "Round:bigint", "Round:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "l BETWEEN -9007199254740991 AND 9007199254740991",
+    "note" : "the long lane's pre-shift: (|x| >>> 1) / 5, stepping away from zero past the half; the guard is the pre-shift's |x| < 2^53 (inclusive at 2^53 - 1) inside ANSI's window, and a value past it declines to the row engine",
+    "verified" : "differential"
+  }, {
+    "sql" : "bround(l, -1)",
+    "executable" : "bround(l, -1)",
+    "family" : "Rounding",
+    "form" : "projection",
+    "catalyst" : [ "BRound" ],
+    "casts" : [ ],
+    "operands" : [ "BRound:bigint", "BRound:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "l BETWEEN -9007199254740991 AND 9007199254740991",
+    "note" : "HALF_EVEN on the magnitude with one compare for the tie, under the same pre-shift guard",
+    "verified" : "differential"
+  }, {
+    "sql" : "truncate(l, -2)",
+    "executable" : "truncate(l, -2)",
+    "family" : "Rounding",
+    "form" : "projection",
+    "catalyst" : [ "Truncate" ],
+    "casts" : [ ],
+    "operands" : [ "Truncate:bigint", "Truncate:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "l BETWEEN -18014398509481983 AND 18014398509481983",
+    "note" : "DOWN needs no ANSI tail, but the pre-shift's dividend must stay under 2^52, so a batch past its window declines",
+    "verified" : "differential"
+  }, {
+    "sql" : "round(l, -12)",
+    "executable" : "round(l, -12)",
+    "family" : "Rounding",
+    "form" : "projection",
+    "catalyst" : [ "Round" ],
+    "casts" : [ ],
+    "operands" : [ "Round:bigint", "Round:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "",
+    "note" : "from this scale the pre-shift keeps every long's dividend under 2^52, so the whole long range answers",
+    "verified" : "differential"
+  }, {
+    "sql" : "bround(l, -19)",
+    "executable" : "bround(l, -19)",
+    "family" : "Rounding",
+    "form" : "projection",
+    "catalyst" : [ "BRound" ],
+    "casts" : [ ],
+    "operands" : [ "BRound:bigint", "BRound:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "l BETWEEN -5000000000000000000 AND 5000000000000000000",
+    "note" : "10^19 is not a long: the quotient is 0, the remainder the operand, and the rounded value wraps; under ANSI a magnitude past the half raises",
+    "verified" : "differential"
+  }, {
     "sql" : "sin(x)",
     "executable" : "sin(x)",
     "family" : "Math functions",
@@ -8344,9 +8404,9 @@
     "operands" : [ "Atan:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.atan call, as Spark's code makes",
+    "note" : "exact: a per-lane Math.atan call, as Spark's code makes; under mathPortAtan, s_atan.c's sequence as IR nodes, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: per-lane Math call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "atan2(x, x2)",
     "executable" : "atan2(x, x2)",
