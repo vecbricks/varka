@@ -142,9 +142,8 @@ Dispatch on a qualifying host after the CI pool frees: an EPYC 9V45 for AVX-512 
    kernel-level ns/row on another JDK and another host, taken from its ordinary input class,
    while the three arms measure the mixed table (ordinary, special and null). The comparison is
    of per-row function cost, not of identical measurements.
-2. **Comet is not bit-exact.** Its answers differ from stock at about 1e-8. The workflow records
-   a mask-independent checksum but compares it only within the A/A pair; a cross-arm difference
-   is expected and is not a failure.
+2. **Comet is not bit-exact** (about 1e-8 against stock); the checksum compares only within the
+   A/A pair, so a cross-arm difference is expected and is not a failure.
 3. **No per-function AVX-512 claim.** The datapath line is recorded, but the workflow does not
    read either plugin's generated code. That a binary contains AVX-512 instructions (the study's
    `objdump` count) does not show these kernels use them; a per-function vector-width claim needs
@@ -152,13 +151,11 @@ Dispatch on a qualifying host after the CI pool frees: an EPYC 9V45 for AVX-512 
 4. **Gluten's tested release is 4.2.0.** It runs on 4.2.1 and its shim prints a version warning
    to the job log; the results file records the plugin version, not the warning. An answer
    difference would be a finding, and the study saw none.
-5. **Local mode and a pool miss.** Under `local[2]` Gluten uses no ColumnarShuffleManager and
-   Comet has its shuffle off; this query has no shuffle, so those settings are recorded for
-   honesty. A run on an unexpected CPU is named by its provenance and rerun.
+5. **Local mode:** Gluten runs without ColumnarShuffleManager and Comet with shuffle off; this
+   query has none, so the settings are recorded for honesty. A wrong-CPU draw is named and rerun.
 
 ## 9. Outcome
 
-Not run yet: the CI pool is held for two named pull requests, so this task stops at a committed,
-locally gated head. The done-when: each arm's committed results file names CPU, JDK, Spark,
-plugin version, URL and sha256; the A/A pair bounds the noise; any arm that cannot run records
-its exact error.
+Not run yet: the task stops at a committed, locally gated head. Done-when: each results file names
+CPU, JDK, Spark, plugin version, URL and sha256; the A/A pair bounds the noise; a failed arm
+records its exact error.
