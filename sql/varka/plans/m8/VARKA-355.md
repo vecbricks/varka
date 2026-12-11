@@ -279,6 +279,54 @@ arm4/arm1 of 1.2x on the all-special class - are within the run's own spread: th
 readings, recorded, not claimed as wins, and every win the paragraph above names rests on a ratio
 of 3.3x or more.
 
+### The fifth arm: the shape-dispatched port (VARKA-759)
+
+*Measured 11 December 2026 on an AMD EPYC 9V45, run 48751654951: `cpu:` `AMD EPYC 9V45 96-Core
+Processor`, `inputs:` `jdk=25 scala=2.13 num-splits=1 extra-java-options=-XX:MaxVectorSize=64
+-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*`; the probe's `256:128 = 2.00`
+(control) and `512:256 = 2.01` clear the native-512-bit gate, and its own lane-ops numbers are in
+the committed provenance. Five dispatches were made; three drew an AMD EPYC 7763 and one an Intel
+Xeon 6973P-C, and each wrong draw is left out and named. The results and provenance are
+`sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc9v45-2-results.txt` and
+`...-2-provenance.txt`.*
+
+Arm 5 is a hand-written Vector API preview of what code generation could emit, **not the
+compiler's output**: each vector reduces its largest and smallest `|x|` lanewise and, when every
+lane is in the ordinary range, runs a slim body with the overflow and underflow path not computed
+at all; any other vector falls back to arm 4's emitted kernel one vector at a time. The slim body
+is written into the drive loop, so no `DoubleVector` escapes to the heap and a pass allocates 0 B;
+a first version whose helpers took and returned vectors boxed each one and allocated 1.87 MB a
+pass, and was rewritten. The dry run held arm 5 bit for bit to arm 4 over all three classes before
+any timer started, and the dispatch note prints how many vectors took the slim body: 2048 of 2048
+on ordinary data, 1817 of 2048 on one-in-64, 0 on every-row-special. All five numbers in this
+table are from one run, so every ratio below is within one JVM.
+
+| function | input | arm 1 | arm 2 | arm 3 | arm 4 | arm 5 | arm5/arm4 | arm5/arm2 |
+|---|---|---|---|---|---|---|---|---|
+| sinh | ordinary x in [-10, 10) | 16.8 | 2.7 | 29.8 | 4.9 | 2.9 | 0.59x | 1.07x |
+| sinh | one row in 64 special | 16.5 | 2.8 | 29.5 | 5.1 | 3.9 | 0.76x | 1.39x |
+| sinh | every row special | 12.4 | 6.5 | 5.7 | 7.7 | 11.7 | 1.52x | 1.80x |
+| cosh | ordinary x in [-10, 10) | 14.3 | 1.6 | 24.2 | 5.0 | 3.5 | 0.70x | 2.19x |
+| cosh | one row in 64 special | 13.8 | 1.8 | 23.9 | 5.2 | 4.5 | 0.87x | 2.50x |
+| cosh | every row special | 10.8 | 8.6 | 6.8 | 7.6 | 11.8 | 1.55x | 1.37x |
+| tanh | ordinary x in [-10, 10) | 11.4 | 3.1 | 21.8 | 2.6 | 2.9 | 1.12x | 0.94x |
+| tanh | one row in 64 special | 11.4 | 3.3 | 21.6 | 2.9 | 3.6 | 1.24x | 1.09x |
+| tanh | every row special | 8.3 | 7.6 | 4.0 | 6.8 | 10.1 | 1.49x | 1.33x |
+
+**The answer, per function.** For `sinh` the port's loss to vfdlibm's entry is the per-vector path
+selection: the slim body reaches 2.9 ns/row against vfdlibm's 2.7 and the blended port's 4.9, a
+1.7x recovery, because the selection also pays an entire `exp` (its reduction, polynomial and
+scale-back) that no lane below 22 keeps. A shape dispatch before the port's ordinary path would
+recover most of `sinh`'s loss, and row 759 carries that codegen task. For `cosh` the selection is
+part of the loss (3.5 against 5.0, 1.4x) but the polynomial remains the larger cost: even with no
+selection, `cosh` is 2.2x vfdlibm's entry, because its `exp` is genuinely needed from 0.5 ln2 up
+and the slim body still runs it. For `tanh` the port's ordinary body is already the polynomial
+(`expm1Core` and one division), and the dispatch costs more than the selection it removes (2.9
+against 2.6, 1.12x slower). What the fifth arm cannot say: on the special classes its number is
+the fallback's call granularity, a rare vector going through the emitted kernel one vector at a
+time, so every-row-special arm 5 is 1.49x to 1.55x the blended port and is not a codegen shape's cost; and
+it is one host and one run, like every row of the four-arm table above.
+
 ## 10. Questions for the owner
 
 1. **The headline: the census share alone, or with a per-type benchmark** (`m8/PLAN.md` section 7
