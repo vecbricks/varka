@@ -79,25 +79,25 @@ def frame(seed, title, subtitle):
 
 
 def arm1():
-    r = frame(7901, "Arm 1: stock Spark", "eight separate row cycles, one after another")
-    x0, stagger = 76, 52
+    r = frame(7901, "Arm 1: stock Spark", "eight row cycles, one scalar call at a time")
+    x0, stagger = 76, 60
     for i in range(8):
         y = COL_TOP + i * 34
         x = x0 + i * stagger
         r.text(44, y + 12, str(i + 1), size=11, anchor="middle", color=MUTED)
         r.rect(x, y, SEAT_W, SEAT_H, color=DARK, width=1.3)
         r.text(x + SEAT_W / 2, y + SEAT_H / 2, "x", size=13, anchor="middle", color=DARK)
-        r.arrow(x + SEAT_W, y + 12, x + 58, y + 12, color=DARK, width=0.9, head=8)
-        r.rect(x + 60, y, 100, SEAT_H, color=DARK, width=1.3)
-        r.text(x + 110, y + 12, "Math.sinh", size=12, anchor="middle", color=DARK)
-        r.arrow(x + 160, y + 12, x + 172, y + 12, color=DARK, width=0.9, head=8)
-        r.rect(x + 174, y, SEAT_W, SEAT_H, color=DARK, width=1.3)
-        r.text(x + 197, y + 12, "y", size=13, anchor="middle", color=DARK)
-    for dx, word in [(23, "load"), (110, "scalar call"), (197, "store")]:
+        r.arrow(x + SEAT_W, y + 12, x + 52, y + 12, color=DARK, width=0.9, head=6)
+        r.rect(x + 54, y, 60, SEAT_H, color=DARK, width=1.3)
+        r.text(x + 84, y + 12, "sinh", size=12, anchor="middle", color=DARK)
+        r.arrow(x + 114, y + 12, x + 118, y + 12, color=DARK, width=0.9, head=6)
+        r.rect(x + 120, y, SEAT_W, SEAT_H, color=DARK, width=1.3)
+        r.text(x + 143, y + 12, "y", size=13, anchor="middle", color=DARK)
+    for dx, word in [(23, "load"), (84, "Math.sinh"), (143, "store")]:
         r.text(x0 + dx, 100, word, size=11, anchor="middle", color=MUTED)
     r.text(MID, BATCH_Y + 16, "no batch", size=16, anchor="middle", color=RED)
     time_axis(r, [x0 + i * stagger for i in range(8)])
-    r.note(32, 514, "each row loads, calls and stores before the next row's call", size=14)
+    r.note(32, 514, "one scalar call at a time; each row's cycle starts a step later", size=14)
     finish(r, "fig79a-arm1-stock-spark")
 
 
@@ -119,19 +119,20 @@ def arm2():
     r.arrow(LOAD_X + SEAT_W, CYCLE_Y, 148, CYCLE_Y, color=BLUE)
     r.arrow(208, CYCLE_Y, 248, CYCLE_Y, color=BLUE)
     r.arrow(402, CYCLE_Y, STORE_X - 2, CYCLE_Y, color=BLUE)
-    # The tail: one seat leaves after the gate and rejoins at the store, alone.
+    # The body runs over all eight seats; the tail then overwrites the rare seat's value.
     tc = COL_TOP + 5 * ROW_STEP + SEAT_H / 2
-    r.line(206, tc, 226, tc, color=BLUE, width=1.2)
-    r.line(226, tc, 226, 386, color=BLUE, width=1.2)
-    r.rect(236, 374, 34, 24, color=BLUE, width=1.2)
-    r.text(253, 386, "x", size=12, anchor="middle", color=BLUE)
-    r.arrow(272, 386, 300, 386, color=BLUE, width=1.2)
-    r.rect(302, 370, 150, 32, color=BLUE, width=1.4)
-    r.text(377, 386, "StrictMath, one seat", size=12, anchor="middle", color=BLUE)
-    r.arrow(454, 386, 600, 386, color=BLUE, width=1.2)
-    r.line(600, 386, 600, tc, color=BLUE, width=1.2)
-    r.arrow(600, tc, STORE_X - 2, tc, color=BLUE, width=1.2)
-    r.text(480, 366, "tail", size=12, color=MUTED)
+    r.line(402, tc, 430, tc, color=BLUE, width=1.2)
+    r.line(430, tc, 430, 386, color=BLUE, width=1.2)
+    r.arrow(430, 386, 438, 386, color=BLUE, width=1.2, head=6)
+    r.rect(440, 374, 34, 24, color=BLUE, width=1.2)
+    r.text(457, 386, "x", size=12, anchor="middle", color=BLUE)
+    r.arrow(474, 386, 488, 386, color=BLUE, width=1.2, head=6)
+    r.rect(490, 370, 130, 32, color=BLUE, width=1.4)
+    r.text(555, 386, "StrictMath, one seat", size=12, anchor="middle", color=BLUE)
+    r.line(620, 386, 630, 386, color=BLUE, width=1.2)
+    r.line(630, 386, 630, tc, color=BLUE, width=1.2)
+    r.arrow(630, tc, STORE_X - 2, tc, color=BLUE, width=1.2, head=6)
+    r.text(520, 358, "tail", size=12, color=MUTED)
     batch(r)
     time_axis(r, [148, 208, 250, 402, STORE_X])
     r.note(32, 514, "the tail: one out-of-range seat, one StrictMath call", size=14)
