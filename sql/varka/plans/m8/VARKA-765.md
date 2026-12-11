@@ -82,7 +82,7 @@ One results file per arm, named
 | `control_ms` | minimum of the 5 `sum(x)` passes |
 | `measured_ms` | minimum of the 5 `sum(f(x))` passes |
 | `per_row_ns` | `(measured_ms - control_ms) / rows` in ns/row |
-| `engaged` | yes/no when the accelerator node is in that function's plan; `n/a` for stock |
+| `engaged` | yes/no when the arm's own projection or aggregate carries that function; `n/a` for stock |
 | `answer` | `repr` of `sum(f(x))`, so the A/A pair can show the two stock runs agree |
 
 The provenance lines name the CPU, JDK, datapath, Spark, plugin version, URL and sha256. The

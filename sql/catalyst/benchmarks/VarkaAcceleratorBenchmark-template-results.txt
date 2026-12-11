@@ -4,9 +4,9 @@
 # This file is the shape, not a measurement: angle brackets are the values the run
 # fills in. The workflow writes one file per arm into this directory, and one summary
 # beside them. A line before the table is provenance; the table is the reading.
-# "engaged" says whether that function's physical plan named an accelerator node, so a
-# reader can see that Gluten or Comet actually took the expression rather than leaving
-# it to Spark.
+# "engaged" says whether that function's own projection or aggregate ran in the plugin,
+# so a reader can see that Gluten or Comet actually took the expression rather than
+# merely scanning the file vectorized.
 #
 # The cost per row is (min over N of sum(f(x)) - min over N of sum(x)) / rows, in
 # ns/row. Both terms pay the scan and the aggregate, so the difference is the

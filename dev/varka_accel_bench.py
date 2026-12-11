@@ -174,11 +174,20 @@ def _plan_lines(frame):
 
 
 def _engaged(engine, plan):
+    """Did the engine run this expression itself, not merely touch the plan?
+
+    A scan-only node (Gluten's FileFileSourceScanExecTransformer, or Comet's
+    CometColumnarToRow) does not show that the function was vectorized, so the
+    marker has to be the projection or the aggregate that carries it."""
     if engine == "stock":
         return "n/a"
     if engine == "gluten":
-        return "yes" if ("Transformer" in plan or "VeloxColumnarToRow" in plan) else "no"
-    return "yes" if "Comet" in plan else "no"
+        return (
+            "yes"
+            if ("ProjectExecTransformer" in plan or "HashAggregateExecTransformer" in plan)
+            else "no"
+        )
+    return "yes" if ("CometProject" in plan or "CometHashAggregate" in plan) else "no"
 
 
 def _min_time(frame, iterations):
@@ -338,7 +347,7 @@ def run_all(args):
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
             failed.append(arm)
-            _error_file(out, arm, args, proc)
+            _error_file(out, arm, proc)
         else:
             print(proc.stdout[-2000:])
     if failed:
@@ -347,7 +356,7 @@ def run_all(args):
     return 0
 
 
-def _error_file(out, arm, args, proc):
+def _error_file(out, arm, proc):
     """An arm that cannot run records its exact error, never a number."""
     _, url, sha = PLUGINS[arm]
     with open(out, "w", encoding="ascii") as handle:
