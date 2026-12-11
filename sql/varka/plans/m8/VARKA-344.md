@@ -660,8 +660,7 @@ measurement exists, and this row keeps the option's one default until then.
 
 Declines that stay: a batch with a live lane Spark raises on (ANSI's `floor` and `ceil` past the
 long, an integral rounding past its type); on the `MAGIC` arm, a lane with `|x| >= 2^51`;
-a `BIGINT` rounding at `k <= 11` with a lane at or past `2^(52 + k)`, and until 344a3 every
-`BIGINT` rounding at a negative scale; at the forced 128-bit
+a `BIGINT` rounding at `k <= 11` with a lane at or past `2^(52 + k)`; at the forced 128-bit
 species on x86, the floating forms' recorded refusals; until 343a, `floor(f)`, and `rint(i)` or
 `rint(f)`, which arrive under a cast to double; until 332's narrow load in a `BIGINT` kernel,
 `floor` and `ceil` over `SMALLINT` and `TINYINT`; until 343b, `floor` and `ceil` over a double
@@ -818,3 +817,30 @@ extremes.
 
 *Left.* 344a3 (the `BIGINT` rounding with the pre-shift and 3.6), 344b, 344c; the 3.5 sweep in the
 gate's sweep step; with 344a1, the `rint(-NaN)` probe and the measurement.
+
+### 344a3, built 10 December 2026
+
+*Built.* `round`, `bround` and `truncate` over a `BIGINT` at a negative scale, in the rounding
+family (`VarkaRoundingCompiler`), as 2.5 has it. `ConstDivide`'s long-lane route is exact only
+for a dividend under `2^52`, and `10^k` leaves the long at `k = 19`, so the rounding works on the
+magnitude: `s = x >> 63`, `a = (x ^ s) - s`, `t = a >>> k`, `Q = t / 5^k` (the `ConstDivide`
+told the bound derived from the guard), `r = a - Q * 10^k`, the quotient stepped away from zero
+past the half (`r >= h` for `HALF_UP`, the one-compare `r + (Q & 1) > h` for `HALF_EVEN`), the
+magnitude `Q * 10^k` or `(Q + [up]) * 10^k`, and the sign restored by a multiply by `s | 1`,
+every step wrapping. The operand is guarded to `preShiftGuard`: `|x| < 2^(52 + k)` up to
+`k = 10`, every long but `Long.MIN_VALUE` at `k = 11`, and every long from `k = 12`; ANSI's tails
+narrow it where they reach in. At `k = 19` the quotient is 0 and the answer is a sign test against
+`HALF_AT_19 = 5 * 10^18` times `10^19` wrapped, ANSI declining every lane the test makes nonzero;
+from `k = 20` every value rounds to 0. `digits(LONG)` is 19. The long lane's masked add is in the
+warm-up block. `long_round.smt2` proves the steps and the guard from `Q`, and `round_divide.smt2`
+the `ConstDivide` by each `5^k` under `dividendBound`.
+
+*Tested.* `VarkaEmitterRoundingSuite#bigintWindow`: for each of the three functions at each scale
+from -1 to -20, in LEGACY and ANSI, the named cells (the window's edges, `2^52`, `2^55`,
+`HALF_AT_19`, `Long.MIN_VALUE`, `Long.MAX_VALUE`, and the ties nearest them), a seeded draw of
+1024 longs inside the window held to Spark's answer, and every other named cell in a chunk of its
+own that must decline. `VarkaCoverageSuite` gains five `BIGINT` rows (the long lane's pre-shift at
+-1, -2, -12 and -19); `VarkaDivisorProofSuite` now proves the `5^k`; `VarkaExpressionCompilerSuite`
+holds the three forms to fusing.
+
+*Left.* 344b, 344c; with 344a1, the `rint(-NaN)` probe and the measurement.

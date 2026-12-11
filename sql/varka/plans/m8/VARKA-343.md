@@ -3059,6 +3059,13 @@ to an integral one in the three modes, with `GuardedRange`'s floating bounds. Ro
 5. **The branch is `varka-343-conversions`**, the brief's name, and the stacked part
    `varka-343b2b-avx2`.
 
+- **Rebased onto master `8b323869c4c` (9 December 2026, branch A
+  `varka-343b2a2-avx2`)**: `VarkaEmitterFloatToIntegralSuite` passes with its seven tests,
+  and `try_cast(f AS SMALLINT)` joins the coverage family, whose rows are the branch's seven,
+  it and the four BIGINT rows. The LONG-conversion refusal and its level test travel with
+  343b2b, the AVX2 form that makes them true. The 343b2b and 342 commits stack on this
+  branch. The part is 986 counted lines.
+
 ### 343b2b as built (20 November 2026, branch `varka-343b2b-avx2`, stacked on 343b2a)
 
 `D2L` and `F2L` fuse at every named emit level: one `convertShape` at level 3, below it the AVX2
@@ -3096,6 +3103,7 @@ conversion on the runners. The unknown level still declines them, as it declines
   which this window could not run; the C2 reading under `-XX:UseAVX=2` (`dev/varka_emit.sh
   --asm`) to confirm both forms are `ymm` code with no call; and 2.3's measurement on the EPYC
   runners, the assembly against the truncated magic by 4.4's rule.
+
 
 ### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
 

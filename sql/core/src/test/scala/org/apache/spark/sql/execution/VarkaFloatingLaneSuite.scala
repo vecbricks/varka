@@ -29,7 +29,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaEmitOptions
 import org.apache.spark.sql.catalyst.plans.logical.Project
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.{DataType, DateType, DayTimeIntervalType, DoubleType,
-  FloatType, IntegerType, LongType, ShortType, StructField, StructType, YearMonthIntervalType}
+  FloatType, LongType, ShortType, StringType, StructField, StructType, YearMonthIntervalType}
 
 /**
  * The floating lanes' first nodes, end to end: a `DOUBLE` or `FLOAT` column read from Varka's
@@ -264,16 +264,6 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
         assert(bits(actual).sortBy(_.toString) === bits(expected).sortBy(_.toString))
         assertNotFused(actual.queryExecution.executedPlan)
       }
-    }
-  }
-
-  /** One query on every fixture: no Varka node, and the row engine's answer. */
-  private def checkDeclined(query: String): Unit = names.foreach { fixture =>
-    val q = query.replace("$t", fixture)
-    val actual = varkaSpark.sql(q)
-    withClue(s"$fixture: $q") {
-      assertNotFused(actual.queryExecution.executedPlan)
-      checkAnswer(actual, expectedSql(q, actual))
     }
   }
 
@@ -590,13 +580,14 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     val lines = VarkaFusionReport.lines(Seq(
       Alias(Coalesce(Seq(x1, x2)), "a")(),
       Alias(Greatest(Seq(x1, x2)), "b")(),
-      Alias(org.apache.spark.sql.catalyst.expressions.Cast(f1, IntegerType), "c")(),
+      Alias(org.apache.spark.sql.catalyst.expressions.Cast(f1, StringType), "c")(),
       Alias(org.apache.spark.sql.catalyst.expressions.Remainder(x1, x2), "e")(),
       Alias(org.apache.spark.sql.catalyst.expressions.Add(x1, x2), "g")()), output)
     assert(lines.size == 5, lines)
     assert(lines.head.endsWith(": fused"), lines)
     assert(lines(1).endsWith(": fused"), lines)
-    assert(lines(2).contains("a cast from a floating type (row 343's second part)"), lines)
+    assert(lines(2).contains("a cast from a floating type to string, which no floating "
+      + "lowering serves"), lines)
     assert(lines(3).endsWith(": fused"), lines)
     assert(lines(4).endsWith(": fused"), lines)
   }
@@ -772,8 +763,10 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     assert(castDecline(IsNotNull(y), FloatType, base).isEmpty)
   }
 
-  // The casts from a floating type are TRY's, since the fixtures' NaNs raise under ANSI.
-  private val declined = Seq("try_cast(f1 AS INT)", "try_cast(x1 AS BIGINT)")
+  test("SELECT try_cast(f1 AS INT) fuses and answers as the row engine does") {
+    // F2I fuses at every level, its NaN and its values past the int nulled (VARKA-343).
+    checkFused("SELECT try_cast(f1 AS INT) AS v FROM $t")
+  }
 
   // The divisors are literals: the fixtures' zero divisors raise under ANSI on both sides.
   Seq("x1 % 2.5D", "pmod(f1, 2.5F)").foreach { expr =>
@@ -781,12 +774,6 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
       // A non-zero literal divisor has no zero test, so no mode changes the answer; the two
       // modes of the zero test are VarkaFloatRemainderQuerySuite's.
       checkFusedArith(s"SELECT $expr AS v FROM $$t", ansi = false)
-    }
-  }
-
-  declined.foreach { expr =>
-    test(s"SELECT $expr declines and answers as the row engine does") {
-      checkDeclined(s"SELECT $expr AS v FROM $$t")
     }
   }
 
