@@ -104,8 +104,15 @@ runs:
             echo "::warning::could not fetch master from $varka_upstream; retrying"
           fi
         done
+        # git merge-base exits 1 when the commits share no history and above 1 on an error:
+        # the first is the fallback below, the second ends the step with git's message.
+        merge_status=0
+        merge_error=""
         if [ "$fetched" = true ]; then
-          base="$(git merge-base FETCH_HEAD HEAD 2>/dev/null || true)"
+          merge_error="$(git merge-base FETCH_HEAD HEAD 2>&1)" || merge_status=$?
+          if [ "$merge_status" = 0 ]; then
+            base="$merge_error"
+          fi
         fi
         if [ -n "$base" ]; then
           echo "VARKA_DIFF_BASE=$base" >> "$GITHUB_ENV"
@@ -118,6 +125,11 @@ runs:
           echo "::error::change detection needs this merge base; rerun the job"
           echo "VARKA_DIFF_STATUS=fetch-failed" >> "$GITHUB_ENV"
           exit 1
+        elif [ "$merge_status" != 1 ]; then
+          echo "::error::git merge-base with $varka_upstream master failed:"
+          printf '%s\n' "$merge_error" | sed 's/^/    /'
+          echo "VARKA_DIFF_STATUS=merge-base-failed" >> "$GITHUB_ENV"
+          exit 1
         else
           echo "::warning::no merge base with $varka_upstream master: no shared history"
           if ! fetch_error="$(git fetch --quiet "$apache_upstream" master 2>&1)"; then
@@ -126,12 +138,19 @@ runs:
             echo "VARKA_DIFF_STATUS=fetch-failed" >> "$GITHUB_ENV"
             exit 1
           fi
-          base="$(git merge-base FETCH_HEAD HEAD 2>/dev/null || true)"
-          if [ -z "$base" ]; then
+          merge_status=0
+          merge_error="$(git merge-base FETCH_HEAD HEAD 2>&1)" || merge_status=$?
+          if [ "$merge_status" = 1 ]; then
             echo "::error::no merge base with $apache_upstream master either"
-            echo "VARKA_DIFF_STATUS=fetch-failed" >> "$GITHUB_ENV"
+            echo "VARKA_DIFF_STATUS=merge-base-failed" >> "$GITHUB_ENV"
+            exit 1
+          elif [ "$merge_status" != 0 ]; then
+            echo "::error::git merge-base with $apache_upstream master failed:"
+            printf '%s\n' "$merge_error" | sed 's/^/    /'
+            echo "VARKA_DIFF_STATUS=merge-base-failed" >> "$GITHUB_ENV"
             exit 1
           fi
+          base="$merge_error"
           echo "change detection base: $base (merge base with $apache_upstream master)"
           echo "that base measures the fork's whole divergence: every module runs"
           echo "VARKA_DIFF_STATUS=no-merge-base" >> "$GITHUB_ENV"
