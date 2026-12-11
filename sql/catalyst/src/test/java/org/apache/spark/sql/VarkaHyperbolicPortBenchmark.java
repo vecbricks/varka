@@ -67,9 +67,10 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 import org.apache.spark.sql.types.DataTypes;
 
 /**
- * The four-arm comparison of Varka's fdlibm ports of {@code sinh}, {@code cosh} and {@code tanh}
- * (VARKA-752, built from VARKA-357's probe): in one JVM run, over one dataset and one expression,
- * the four forms a reader compares. The arms are the comparison's, not a measurement's: this
+ * The five-arm comparison of Varka's fdlibm ports of {@code sinh}, {@code cosh} and {@code tanh}
+ * (VARKA-752, built from VARKA-357's probe; arm 5 is VARKA-759's): in one JVM run, over one
+ * dataset and one expression, the forms a reader compares. The arms are the comparison's, not a
+ * measurement's: this
  * class prints no ratio to a file, and the numbers come from the native 512-bit host VARKA-752
  * rents.
  *
@@ -97,8 +98,9 @@ import org.apache.spark.sql.types.DataTypes;
  *       smallest {@code |x|} are reduced lanewise; when every lane is inside the ordinary range
  *       a slim body runs with the overflow and underflow path not computed at all, and any other
  *       vector falls back to arm 4's emitted kernel one vector at a time. It answers the
- *       question whether the port's loss to vfdlibm's entry is the lanewise blend or the
- *       polynomial, and the report says which the run measured (VARKA-759).</li>
+ *       question whether the port's loss to vfdlibm's entry is the per-vector path selection or
+ *       the polynomial inside the ordinary path, function by function: for {@code sinh} the
+ *       selection also pays an entire {@code exp} the ordinary lanes never use (VARKA-759).</li>
  * </ul>
  *
  * <p>{@code pow} belongs to the row that wires its {@code mathPortPow} flag ({@code VARKA-358},
@@ -132,7 +134,7 @@ import org.apache.spark.sql.types.DataTypes;
  * {@code 710.4758600739439} (where fdlibm halves the argument twice), one past it up to
  * {@code 1e300}, NaN of several payloads, {@code +inf}, {@code -inf} and a zero of either sign.
  *
- * <p><b>Before timing, once both kernels have settled</b>, each function's four arms run over
+ * <p><b>Before timing, once both kernels have settled</b>, each function's arms run over
  * each class and their raw bits are compared row by row, in two groups: the stock Spark
  * projection and the per-lane call kernel must agree (both are {@code Math.<fn>}), and
  * {@code StrictMath.<fn>} per row (computed once, not timed), {@code vfdlibm} and the port kernel
@@ -171,7 +173,7 @@ import org.apache.spark.sql.types.DataTypes;
  *     "Test/runMain org.apache.spark.sql.VarkaHyperbolicPortBenchmark"
  * </pre>
  *
- * <p>To time the four arms, on a GitHub runner (the results come back as an artifact) whose CPU
+ * <p>To time the arms, on a GitHub runner (the results come back as an artifact) whose CPU
  * is the native 512-bit host row 752 rents, at the host's own width and at 128 bits:
  * <pre>
  *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
@@ -302,7 +304,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   }
 
   // ---------------------------------------------------------------------------------------
-  // The four arms
+  // The arms
   // ---------------------------------------------------------------------------------------
 
   /**
@@ -474,12 +476,14 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
    * largest and smallest |x|, and when every lane is inside the ordinary range the slim body
    * runs, with the overflow and the underflow path not computed at all; any other vector falls
    * back to the emitted port kernel (arm 4) over its own lanes, the blended body. The slim body
-   * and the fallback are separate methods, so the hot one compiles as straight-line code. The
-   * slim bodies' constants and operations are the port's, in the port's order, and the bit check
-   * holds them to arm 4.
+   * is written into the drive loop itself and every one of its Vector API operations is in the
+   * same method, so no vector crosses a call boundary and C2 compiles the loop as straight-line
+   * vector code; a helper that took or returned a vector would box it, as the allocation note
+   * shows. The slim body's constants and operations are the port's, in the port's order, and the
+   * bit check holds them to arm 4 over every input class.
    */
 
-  // The port's constants the slim bodies read, in the port's shortest decimals.
+  // The port's constants the slim body reads, in the port's shortest decimals.
   private static final double ONE = 1.0;
   private static final double LN2HI = 0.6931471803691238;
   private static final double LN2LO = 1.9082149292705877e-10;
@@ -513,97 +517,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     return Integer.toUnsignedLong(h) << 32;
   }
 
-  /** The reduction e_exp.c and s_expm1.c share, the port's {@code reduce} on the Vector API. */
-  private record Reduction(LongVector k, DoubleVector hi, DoubleVector lo, DoubleVector r) {}
-
-  private static Reduction reduce(DoubleVector x) {
-    LongVector bits = (LongVector) x.viewAsIntegralLanes();
-    LongVector absBits = bits.and(Long.MAX_VALUE);
-    VectorMask<Double> reduced =
-        absBits.compare(VectorOperators.GE, fromHi(HX_HALF_LN2 + 1)).cast(SPECIES);
-    DoubleVector halF =
-        (DoubleVector) bits.and(Long.MIN_VALUE).or(HALF_BITS).viewAsFloatingLanes();
-    DoubleVector kArg = DoubleVector.zero(SPECIES).blend(x.mul(INVLN2).add(halF), reduced);
-    LongVector k = (LongVector) kArg.convertShape(VectorOperators.D2L, LONG_SPECIES, 0);
-    DoubleVector t =
-        ((DoubleVector) k.add(DK_MAGIC_BITS).viewAsFloatingLanes()).sub(DK_MAGIC);
-    DoubleVector hi = x.sub(t.mul(LN2HI));
-    DoubleVector lo = t.mul(LN2LO);
-    return new Reduction(k, hi, lo, hi.sub(lo));
-  }
-
-  /** {@code __HI(y) += k << 20}: {@code k << 52} added to {@code y}'s bits, as the port does. */
-  private static DoubleVector addExponent(DoubleVector y, LongVector k) {
-    LongVector bits = (LongVector) y.viewAsIntegralLanes();
-    return (DoubleVector) bits.add(k.lanewise(VectorOperators.LSHL, 52L)).viewAsFloatingLanes();
-  }
-
-  /**
-   * The port's {@code expm1Core}: s_expm1.c's common path in every lane, with none of the early
-   * returns. The slim bodies' lanes take none of them, so this is expm1's value there.
-   */
-  private static DoubleVector expm1Core(DoubleVector x) {
-    Reduction red = reduce(x);
-    LongVector k = red.k();
-    DoubleVector r = red.r();
-    DoubleVector c = red.hi().sub(r).sub(red.lo());
-    DoubleVector hfx = r.mul(0.5);
-    DoubleVector hxs = r.mul(hfx);
-    DoubleVector r1 = hxs.mul(Q5).add(Q4);
-    r1 = r1.mul(hxs).add(Q3).mul(hxs).add(Q2).mul(hxs).add(Q1).mul(hxs).add(ONE);
-    DoubleVector tt = DoubleVector.broadcast(SPECIES, 3.0).sub(r1.mul(hfx));
-    DoubleVector e = hxs.mul(r1.sub(tt).div(DoubleVector.broadcast(SPECIES, 6.0)
-        .sub(r.mul(tt))));
-    DoubleVector em = r.mul(e.sub(c)).sub(c).sub(hxs);
-    DoubleVector rMinusE = r.sub(em);
-    VectorMask<Long> far = k.compare(VectorOperators.LE, -2L)
-        .or(k.compare(VectorOperators.GT, K_FAR));
-    VectorMask<Long> mid = k.compare(VectorOperators.GE, 2L)
-        .and(k.compare(VectorOperators.LT, K_SPLIT));
-    VectorMask<Long> high = k.compare(VectorOperators.GE, K_SPLIT).and(far.not());
-    LongVector midWord = LongVector.broadcast(LONG_SPECIES, ONE_HI)
-        .sub(LongVector.broadcast(LONG_SPECIES, 0x200000L)
-            .lanewise(VectorOperators.LSHR, k));
-    LongVector highWord = LongVector.broadcast(LONG_SPECIES, 0x3ffL).sub(k)
-        .lanewise(VectorOperators.LSHL, 20L);
-    LongVector tWord = LongVector.broadcast(LONG_SPECIES, ONE_HI).blend(midWord, mid)
-        .blend(highWord, high);
-    DoubleVector tv = (DoubleVector) tWord.lanewise(VectorOperators.LSHL, 32L)
-        .viewAsFloatingLanes();
-    DoubleVector y = tv.sub(em.sub(r))
-        .blend(r.sub(em.add(tv)).add(ONE), high.cast(SPECIES));
-    DoubleVector scaled = addExponent(y, k);
-    DoubleVector result = scaled.blend(scaled.sub(ONE), far.cast(SPECIES));
-    DoubleVector kOne = rMinusE.mul(2.0).add(ONE)
-        .blend(em.sub(r.add(0.5)).mul(-2.0), r.compare(VectorOperators.LT, -0.25));
-    result = result.blend(kOne, k.compare(VectorOperators.EQ, 1L).cast(SPECIES));
-    result = result.blend(rMinusE.mul(0.5).sub(0.5),
-        k.compare(VectorOperators.EQ, -1L).cast(SPECIES));
-    return result.blend(rMinusE, k.compare(VectorOperators.EQ, 0L).cast(SPECIES));
-  }
-
-  /**
-   * The port's exp for a positive operand inside the ordinary range: its reduction and tail,
-   * without the filter, tiny and subnormal scale-back the slim callers' lanes never take.
-   */
-  private static DoubleVector expOrdinary(DoubleVector x) {
-    Reduction red = reduce(x);
-    DoubleVector r = red.r();
-    DoubleVector tt = r.mul(r);
-    DoubleVector poly = tt.mul(P5).add(P4);
-    poly = poly.mul(tt).add(P3).mul(tt).add(P2).mul(tt).add(P1);
-    DoubleVector c = r.sub(tt.mul(poly));
-    DoubleVector frac = r.mul(c).div(DoubleVector.broadcast(SPECIES, 2.0).sub(c));
-    DoubleVector y = DoubleVector.broadcast(SPECIES, ONE)
-        .sub(red.lo().sub(frac).sub(red.hi()));
-    return addExponent(y, red.k());
-  }
-
-  /** {@code |x| < 22} and not below the function's tiny return: the slim body's range. */
-  private static boolean ordinary(Fn fn, DoubleVector x) {
-    LongVector absBits = ((LongVector) x.viewAsIntegralLanes()).and(Long.MAX_VALUE);
-    long max = absBits.reduceLanes(VectorOperators.MAX);
-    long min = absBits.reduceLanes(VectorOperators.MIN);
+  /** How many of the buffer's vectors the slim body would take, a diagnostic, never timed. */
+  private static int fastVectors(Fn fn, double[] xs) {
     long tiny = switch (fn) {
       // The port computes expm1Core on |x| for sinh and tanh, whose own tiny return is |x| below
       // 2^-28 (sinh) or x*(1+x) below 2^-55 (tanh); cosh calls expm1, whose tiny return starts
@@ -612,74 +527,24 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       case COSH -> fromHi(HX_TINY_EXPM1);
       case TANH -> fromHi(HX_TINY_55);
     };
-    return max < fromHi(HX_22) && min >= tiny;
-  }
-
-  /** How many of the buffer's vectors the slim body would take, a diagnostic, never timed. */
-  private static int fastVectors(Fn fn, double[] xs) {
     int fast = 0;
     for (int i = 0; i < BUFFER_ROWS; i += SPECIES.length()) {
-      if (ordinary(fn, DoubleVector.fromArray(SPECIES, xs, i))) {
+      LongVector absBits = ((LongVector) DoubleVector.fromArray(SPECIES, xs, i)
+          .viewAsIntegralLanes()).and(Long.MAX_VALUE);
+      if (absBits.reduceLanes(VectorOperators.MAX) < fromHi(HX_22)
+          && absBits.reduceLanes(VectorOperators.MIN) >= tiny) {
         fast++;
       }
     }
     return fast;
   }
 
-  /** sinh's small form for lanes in {@code [2^-28, 22)}: one expm1Core, no overflow or tiny. */
-  private static DoubleVector sinhOrdinary(DoubleVector x) {
-    LongVector bits = (LongVector) x.viewAsIntegralLanes();
-    LongVector absBits = bits.and(Long.MAX_VALUE);
-    DoubleVector t = expm1Core((DoubleVector) absBits.viewAsFloatingLanes());
-    VectorMask<Double> belowOne =
-        absBits.compare(VectorOperators.LT, fromHi(HX_ONE)).cast(SPECIES);
-    DoubleVector q = t.blend(t.mul(t), belowOne).div(t.add(ONE));
-    DoubleVector small = t.add(q).blend(t.mul(2.0).sub(q), belowOne);
-    DoubleVector h =
-        (DoubleVector) bits.and(Long.MIN_VALUE).or(HALF_BITS).viewAsFloatingLanes();
-    return h.mul(small);
-  }
-
-  /**
-   * cosh for lanes in {@code [2^-54, 22)}: one expm1Core and one exp, neither the tiny return
-   * nor the window and overflow blends.
-   */
-  private static DoubleVector coshOrdinary(DoubleVector x) {
-    LongVector absBits = ((LongVector) x.viewAsIntegralLanes()).and(Long.MAX_VALUE);
-    DoubleVector ax = (DoubleVector) absBits.viewAsFloatingLanes();
-    DoubleVector t = expm1Core(ax);
-    DoubleVector w1 = t.add(ONE);
-    DoubleVector e = expOrdinary(ax);
-    DoubleVector he = e.mul(0.5);
-    VectorMask<Double> small =
-        absBits.compare(VectorOperators.LT, fromHi(HX_COSH_SMALL)).cast(SPECIES);
-    DoubleVector q = DoubleVector.broadcast(SPECIES, 0.5).blend(t.mul(t), small)
-        .div(e.blend(w1.add(w1), small));
-    return he.add(q).blend(q.add(ONE), small);
-  }
-
-  /** tanh for lanes in {@code [2^-55, 22)}: one expm1Core, no saturation or tiny return. */
-  private static DoubleVector tanhOrdinary(DoubleVector x) {
-    LongVector bits = (LongVector) x.viewAsIntegralLanes();
-    LongVector absBits = bits.and(Long.MAX_VALUE);
-    DoubleVector ax = (DoubleVector) absBits.viewAsFloatingLanes();
-    VectorMask<Double> atLeastOne =
-        absBits.compare(VectorOperators.GE, fromHi(HX_ONE)).cast(SPECIES);
-    VectorMask<Double> negative = bits.compare(VectorOperators.LT, 0L).cast(SPECIES);
-    DoubleVector operand = ax.mul(-2.0).blend(ax.mul(2.0), atLeastOne);
-    DoubleVector t = expm1Core(operand);
-    DoubleVector one = DoubleVector.broadcast(SPECIES, ONE);
-    DoubleVector two = DoubleVector.broadcast(SPECIES, 2.0);
-    DoubleVector q = t.neg().blend(two, atLeastOne).div(t.add(two));
-    DoubleVector z = q.blend(one.sub(q), atLeastOne);
-    return z.blend(z.neg(), negative);
-  }
-
   /**
    * Arm 5's drive, a vector at a time: the slim body when every lane is ordinary, and the
    * emitted port kernel (arm 4) over the vector's own lanes otherwise. The fallback is the
    * blended body verbatim, so a rare vector costs the kernel call's granularity, not a second
-   * hand-written body; ordinary data never takes it.
+   * hand-written body; ordinary data never takes it. The slim body is written out in the loop,
+   * not in a method, so its vectors never escape to the heap.
    */
   private static final class ShapeDrive {
     private final Fn fn;
@@ -709,19 +574,152 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
     int drive() {
       int status = 0;
+      long tiny = switch (fn) {
+        case SINH -> fromHi(HX_TINY_SINH);
+        case COSH -> fromHi(HX_TINY_EXPM1);
+        case TANH -> fromHi(HX_TINY_55);
+      };
       for (int i = 0; i < BUFFER_ROWS; i += lanes) {
         long at = i * 8L;
         DoubleVector x = DoubleVector.fromMemorySegment(SPECIES, in, at, ORDER);
-        if (ordinary(fn, x)) {
-          switch (fn) {
-            case SINH -> { sinhOrdinary(x).intoMemorySegment(out, at, ORDER); }
-            case COSH -> { coshOrdinary(x).intoMemorySegment(out, at, ORDER); }
-            case TANH -> { tanhOrdinary(x).intoMemorySegment(out, at, ORDER); }
+        LongVector bits = (LongVector) x.viewAsIntegralLanes();
+        LongVector absBits = bits.and(Long.MAX_VALUE);
+        long max = absBits.reduceLanes(VectorOperators.MAX);
+        long min = absBits.reduceLanes(VectorOperators.MIN);
+        if (max < fromHi(HX_22) && min >= tiny) {
+          DoubleVector ax = (DoubleVector) absBits.viewAsFloatingLanes();
+          DoubleVector operand;
+          if (fn == Fn.TANH) {
+            // Lines 71 and 74: expm1(two*fabs(x)) from one, expm1(-two*fabs(x)) below it.
+            VectorMask<Double> atLeastOne =
+                absBits.compare(VectorOperators.GE, fromHi(HX_ONE)).cast(SPECIES);
+            operand = ax.mul(-2.0).blend(ax.mul(2.0), atLeastOne);
+          } else {
+            operand = ax;
           }
+          // The reduction e_exp.c and s_expm1.c share (the port's `reduce`), written out here:
+          // no vector leaves this method.
+          LongVector rb = (LongVector) operand.viewAsIntegralLanes();
+          LongVector rabs = rb.and(Long.MAX_VALUE);
+          VectorMask<Double> reduced =
+              rabs.compare(VectorOperators.GE, fromHi(HX_HALF_LN2 + 1)).cast(SPECIES);
+          DoubleVector halF =
+              (DoubleVector) rb.and(Long.MIN_VALUE).or(HALF_BITS).viewAsFloatingLanes();
+          DoubleVector kArg =
+              DoubleVector.zero(SPECIES).blend(operand.mul(INVLN2).add(halF), reduced);
+          LongVector k = (LongVector) kArg.convertShape(VectorOperators.D2L, LONG_SPECIES, 0);
+          DoubleVector redT =
+              ((DoubleVector) k.add(DK_MAGIC_BITS).viewAsFloatingLanes()).sub(DK_MAGIC);
+          DoubleVector hi = operand.sub(redT.mul(LN2HI));
+          DoubleVector lo = redT.mul(LN2LO);
+          DoubleVector r = hi.sub(lo);
+          DoubleVector c = hi.sub(r).sub(lo);
+          // The port's `expm1Core`.
+          DoubleVector hfx = r.mul(0.5);
+          DoubleVector hxs = r.mul(hfx);
+          DoubleVector r1 = hxs.mul(Q5).add(Q4);
+          r1 = r1.mul(hxs).add(Q3).mul(hxs).add(Q2).mul(hxs).add(Q1).mul(hxs).add(ONE);
+          DoubleVector tt = DoubleVector.broadcast(SPECIES, 3.0).sub(r1.mul(hfx));
+          DoubleVector e = hxs.mul(r1.sub(tt)
+              .div(DoubleVector.broadcast(SPECIES, 6.0).sub(r.mul(tt))));
+          DoubleVector em = r.mul(e.sub(c)).sub(c).sub(hxs);
+          DoubleVector rMinusE = r.sub(em);
+          VectorMask<Long> far = k.compare(VectorOperators.LE, -2L)
+              .or(k.compare(VectorOperators.GT, K_FAR));
+          VectorMask<Long> mid = k.compare(VectorOperators.GE, 2L)
+              .and(k.compare(VectorOperators.LT, K_SPLIT));
+          VectorMask<Long> high = k.compare(VectorOperators.GE, K_SPLIT).and(far.not());
+          LongVector midWord = LongVector.broadcast(LONG_SPECIES, ONE_HI)
+              .sub(LongVector.broadcast(LONG_SPECIES, 0x200000L)
+                  .lanewise(VectorOperators.LSHR, k));
+          LongVector highWord = LongVector.broadcast(LONG_SPECIES, 0x3ffL).sub(k)
+              .lanewise(VectorOperators.LSHL, 20L);
+          LongVector tWord = LongVector.broadcast(LONG_SPECIES, ONE_HI).blend(midWord, mid)
+              .blend(highWord, high);
+          DoubleVector tv = (DoubleVector) tWord.lanewise(VectorOperators.LSHL, 32L)
+              .viewAsFloatingLanes();
+          DoubleVector y = tv.sub(em.sub(r))
+              .blend(r.sub(em.add(tv)).add(ONE), high.cast(SPECIES));
+          DoubleVector scaled = (DoubleVector) ((LongVector) y.viewAsIntegralLanes())
+              .add(k.lanewise(VectorOperators.LSHL, 52L)).viewAsFloatingLanes();
+          DoubleVector t = scaled.blend(scaled.sub(ONE), far.cast(SPECIES));
+          DoubleVector kOne = rMinusE.mul(2.0).add(ONE)
+              .blend(em.sub(r.add(0.5)).mul(-2.0), r.compare(VectorOperators.LT, -0.25));
+          t = t.blend(kOne, k.compare(VectorOperators.EQ, 1L).cast(SPECIES));
+          t = t.blend(rMinusE.mul(0.5).sub(0.5),
+              k.compare(VectorOperators.EQ, -1L).cast(SPECIES));
+          t = t.blend(rMinusE, k.compare(VectorOperators.EQ, 0L).cast(SPECIES));
+          DoubleVector value = switch (fn) {
+            case SINH -> {
+              // Lines 65-66: q = (|x| < 1 ? t*t : t)/(t+1); h*(2t-q) or h*(t+q).
+              VectorMask<Double> belowOne =
+                  absBits.compare(VectorOperators.LT, fromHi(HX_ONE)).cast(SPECIES);
+              DoubleVector q = t.blend(t.mul(t), belowOne).div(t.add(ONE));
+              DoubleVector small = t.add(q).blend(t.mul(2.0).sub(q), belowOne);
+              DoubleVector h = (DoubleVector) bits.and(Long.MIN_VALUE).or(HALF_BITS)
+                  .viewAsFloatingLanes();
+              yield h.mul(small);
+            }
+            case COSH -> {
+              // t = expm1(|x|), e = exp(|x|): every operation below runs only on ordinary
+              // lanes, so the window, overflow and tiny returns are not computed. A lane below
+              // 0.5*ln2 is the small form below, where e is discarded, so this exp needs no
+              // tiny return even for |x| in [2^-54, 2^-28).
+              LongVector eb = (LongVector) ax.viewAsIntegralLanes();
+              LongVector eabs = eb.and(Long.MAX_VALUE);
+              VectorMask<Double> ered =
+                  eabs.compare(VectorOperators.GE, fromHi(HX_HALF_LN2 + 1)).cast(SPECIES);
+              DoubleVector ehalF =
+                  (DoubleVector) eb.and(Long.MIN_VALUE).or(HALF_BITS).viewAsFloatingLanes();
+              DoubleVector ekArg =
+                  DoubleVector.zero(SPECIES).blend(ax.mul(INVLN2).add(ehalF), ered);
+              LongVector ek =
+                  (LongVector) ekArg.convertShape(VectorOperators.D2L, LONG_SPECIES, 0);
+              DoubleVector eredT = ((DoubleVector) ek.add(DK_MAGIC_BITS).viewAsFloatingLanes())
+                  .sub(DK_MAGIC);
+              DoubleVector ehi = ax.sub(eredT.mul(LN2HI));
+              DoubleVector elo = eredT.mul(LN2LO);
+              DoubleVector er = ehi.sub(elo);
+              DoubleVector ett = er.mul(er);
+              DoubleVector epoly = ett.mul(P5).add(P4);
+              epoly = epoly.mul(ett).add(P3).mul(ett).add(P2).mul(ett).add(P1);
+              DoubleVector ec = er.sub(ett.mul(epoly));
+              DoubleVector efrac = er.mul(ec)
+                  .div(DoubleVector.broadcast(SPECIES, 2.0).sub(ec));
+              DoubleVector ey = DoubleVector.broadcast(SPECIES, ONE)
+                  .sub(elo.sub(efrac).sub(ehi));
+              DoubleVector ev = (DoubleVector) ((LongVector) ey.viewAsIntegralLanes())
+                  .add(ek.lanewise(VectorOperators.LSHL, 52L)).viewAsFloatingLanes();
+              DoubleVector w1 = t.add(ONE);
+              DoubleVector he = ev.mul(0.5);
+              VectorMask<Double> small =
+                  absBits.compare(VectorOperators.LT, fromHi(HX_COSH_SMALL)).cast(SPECIES);
+              DoubleVector q = DoubleVector.broadcast(SPECIES, 0.5).blend(t.mul(t), small)
+                  .div(ev.blend(w1.add(w1), small));
+              yield he.add(q).blend(q.add(ONE), small);
+            }
+            case TANH -> {
+              // z = 1 - 2/(t+2) from one, -t/(t+2) below; sign applied last.
+              VectorMask<Double> atLeastOne =
+                  absBits.compare(VectorOperators.GE, fromHi(HX_ONE)).cast(SPECIES);
+              DoubleVector two = DoubleVector.broadcast(SPECIES, 2.0);
+              DoubleVector one = DoubleVector.broadcast(SPECIES, ONE);
+              DoubleVector q = t.neg().blend(two, atLeastOne).div(t.add(two));
+              DoubleVector z = q.blend(one.sub(q), atLeastOne);
+              VectorMask<Double> negative =
+                  bits.compare(VectorOperators.LT, 0L).cast(SPECIES);
+              yield z.blend(z.neg(), negative);
+            }
+          };
+          value.intoMemorySegment(out, at, ORDER);
         } else {
           src[0] = in.address() + at;
           dst[0] = out.address() + at;
-          dstValidity[0] = validity.address() + i / 8;
+          // Arm 5 never reads the output validity: every input row is a value, so each fallback
+          // lane is valid. The kernel still writes a whole word of it, so point it at one byte
+          // of a dedicated segment instead of at a bit offset, which a lane count below eight
+          // cannot express through the pointer's bit zero.
+          dstValidity[0] = validity.address();
           status |= port.run(src, srcValidity, nulls, dst, dstValidity, intLits, lits, lanes,
               scratch);
         }
@@ -1046,8 +1044,14 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
                 + fastVectors(fn, in.xs()) + " of " + BUFFER_ROWS / SPECIES.length()
                 + " vectors took the slim body, the rest the fallback");
           }
-          System.out.println("dry run, arm 5 (" + name + "): a hand-written Vector API preview "
-              + "of a shape-dispatched codegen, held bit for bit to arm 4 over every class");
+          if (portResult.settled()) {
+            System.out.println("dry run, arm 5 (" + name + "): a hand-written Vector API "
+                + "preview of a shape-dispatched codegen, held bit for bit to arm 4 over every "
+                + "class");
+          } else {
+            System.out.println("dry run, " + name + ": arm 5 declined with arm 4: its fallback "
+                + "is arm 4's kernel");
+          }
         }
         System.out.println("dry run, " + lanes + " lanes, " + jar);
         return;
@@ -1200,12 +1204,15 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     note(allocation(fn, projection, b, call, port, shape, in));
     note("tier of the " + name + " kernels, " + in.label() + ": per-lane call "
         + callResult.text() + "; port " + portResult.text());
-    note("arm 5 (" + name + ", " + in.label() + "): a hand-written Vector API preview of a "
-        + "shape-dispatched codegen, not the compiler's output; rare vectors fall back to arm 4 "
-        + "one vector at a time, so a class with special rows measures that call's granularity");
-    note("arm 5 dispatch, " + name + ", " + in.label() + ": " + fastVectors(fn, in.xs())
-        + " of " + BUFFER_ROWS / SPECIES.length() + " vectors took the slim body, the rest the "
-        + "fallback");
+    if (portResult.settled()) {
+      note("arm 5 (" + name + ", " + in.label() + "): a hand-written Vector API preview of a "
+          + "shape-dispatched codegen, not the compiler's output; rare vectors fall back to "
+          + "arm 4 one vector at a time, so a class with special rows measures that call's "
+          + "granularity");
+      note("arm 5 dispatch, " + name + ", " + in.label() + ": " + fastVectors(fn, in.xs())
+          + " of " + BUFFER_ROWS / SPECIES.length() + " vectors took the slim body, the rest "
+          + "the fallback");
+    }
   }
 
   /** A settle's verdict and the note that says how it ended. */
