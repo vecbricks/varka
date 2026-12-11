@@ -99,13 +99,7 @@ this workflow only reads, and no generated Varka file moves.
 
 ## 4. Files
 
-| file | what |
-|---|---|
-| `.github/workflows/varka-accelerator-benchmark.yml` | the three arms, the A/A pair, the sha256 checks, the gate, the artifact and the optional commit |
-| `dev/varka_accel_bench.py` | data generation, one-arm measurement, the arm loop and the summary |
-| `sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-template-results.txt` | the per-arm results shape |
-| `sql/varka/plans/m8/PLAN.md` row 765 | the task's state and done-when |
-| `sql/varka/.agents/tools.md` | the index bullet for the new tool |
+The workflow, `dev/varka_accel_bench.py`, the results template, PLAN row 765 and the tools index.
 
 ## 5. Tests, and what each is for
 
