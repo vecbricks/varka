@@ -148,8 +148,13 @@ public final class VarkaEmitOptionClassSuite {
     return filesContaining(sources, "." + token);
   }
 
-  /** The main-source files containing {@code text} as a whole token, a file name each. */
+  /**
+   * The main-source files containing {@code text}, a file name each. A text bounded by Java
+   * identifier characters must match as a whole token; otherwise it keeps substring matching
+   * ({@link #tokenPattern}).
+   */
   private static Set<String> filesContaining(Path[] sources, String text) {
+    Pattern token = tokenPattern(text);
     var out = new TreeSet<String>();
     for (Path p : sources) {
       String source;
@@ -158,7 +163,7 @@ public final class VarkaEmitOptionClassSuite {
       } catch (IOException e) {
         throw new UncheckedIOException(e);
       }
-      if (containsToken(source, text)) {
+      if (token.matcher(source).find()) {
         out.add(p.getFileName().toString());
       }
     }
@@ -173,9 +178,20 @@ public final class VarkaEmitOptionClassSuite {
    * matching, which the {@code .accessor()} read tokens rely on.
    */
   private static boolean containsToken(String source, String text) {
+    return tokenPattern(text).matcher(source).find();
+  }
+
+  /**
+   * The pattern {@link #containsToken} matches with, or a pattern matching nothing when
+   * {@code text} is empty, which a malformed table cell can produce.
+   */
+  private static Pattern tokenPattern(String text) {
+    if (text.isEmpty()) {
+      return Pattern.compile("(?!)");
+    }
     String lead = isWordChar(text.charAt(0)) ? "(?<![\\w$])" : "";
     String trail = isWordChar(text.charAt(text.length() - 1)) ? "(?![\\w$])" : "";
-    return Pattern.compile(lead + Pattern.quote(text) + trail).matcher(source).find();
+    return Pattern.compile(lead + Pattern.quote(text) + trail);
   }
 
   /** Whether {@code c} can continue a Java identifier, so a token boundary is needed. */
@@ -479,6 +495,20 @@ public final class VarkaEmitOptionClassSuite {
       assertTrue(containsToken("new MathBinary(" + longer + ", y, x)", longer),
           longer + " must select its own construct");
     }
+  }
+
+  /**
+   * A read token starts at a {@code .} and ends at a {@code )}, so {@link #containsToken} must
+   * keep substring matching for it: {@code .mathPortSinh()} occurs inside
+   * {@code opts.mathPortSinh()} and still stops at the longer {@code mathPortSinh2()}.
+   */
+  @Test
+  @DisplayName("a read token keeps substring matching at non-identifier ends")
+  void readTokensKeepSubstringMatching() {
+    assertTrue(containsToken("opts.mathPortSinh()", ".mathPortSinh()"),
+        "an accessor read token matches inside a longer expression");
+    assertFalse(containsToken("x.mathPortSinh2()", ".mathPortSinh()"),
+        "an accessor read token must not match a longer accessor's name");
   }
 
   /**
