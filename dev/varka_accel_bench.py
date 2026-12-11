@@ -18,7 +18,6 @@
 # Measure what a fused double math function costs a row, at the SQL surface, on three
 # Spark 4.2.1 arms - stock, Gluten 1.8.0, Comet 1.2.0 - and one stock/stock A/A control.
 # Row 765 of sql/varka/plans/m8/PLAN.md; design in sql/varka/plans/m8/VARKA-765.md.
-#
 # Usage: dev/varka_accel_bench.py {make-data,run-all,summarize} --help
 #
 # `make-data` and `measure` run under the downloaded Spark's spark-submit, because Gluten
