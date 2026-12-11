@@ -81,8 +81,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * each section's plan on the Varka session against the section's {@code fuses} flag, the list of
  * the sections a row has fused, and fails when an unlisted section fuses or a listed one does not;
  * the results file notes each section that fuses. Listed: {@code rint(x)} and {@code floor(i)}
- * (344a1), {@code round(i, -2)} and {@code bround(i, -2)} (344a2), in every mode and density, and
- * {@code round(x, 2)}, {@code bround(x, 2)}, {@code truncate(x, 2)} and {@code round(x, 0)} (346b)
+ * (344a1), {@code round(i, -2)} and {@code bround(i, -2)} (344a2), {@code truncate(l, -3)} in
+ * both modes and {@code round(l, -3)} under ANSI (344a3), at both densities, and
+ * {@code round(x, 2)},
+ * {@code bround(x, 2)}, {@code truncate(x, 2)} and {@code round(x, 0)} (346b)
  * at both densities; {@code round(f, 1)} is unlisted until its narrowing lands.
  * A row that fuses a section lists it, so that its fusion cannot turn a baseline section into a
  * fused one unnoticed. A listed section must also run every batch as a kernel
@@ -288,7 +290,7 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
           new Form("INT floor(i)", "floor(" + i + ")", "BIGINT", true),
           new Form("INT round(i, -2)", "round(" + i + ", -2)", "INT", true),
           new Form("INT bround(i, -2)", "bround(" + i + ", -2)", "INT", true),
-          new Form("BIGINT truncate(l, -3)", "truncate(" + l + ", -3)", "BIGINT"))) {
+          new Form("BIGINT truncate(l, -3)", "truncate(" + l + ", -3)", "BIGINT", true))) {
         for (String mode : new String[] {"LEGACY", "ANSI"}) {
           out.add(new Section(f.title() + ", " + mode + density, "SELECT " + f.expr() + from,
               mode.equals("ANSI") ? ansi : legacy, f.fuses(), f.resultType(), nullInputs,
@@ -297,7 +299,7 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
       }
       out.add(new Section("BIGINT round(l, -3), ANSI" + density,
           "SELECT round(" + l + ", -3)" + from,
-          ansi, false, "BIGINT", nullInputs, NullRule.INPUT, false));
+          ansi, true, "BIGINT", nullInputs, NullRule.INPUT, false));
       out.add(new Section("INT factorial(k)" + density, "SELECT factorial(" + k + ")" + from,
           Map.of(), false, "BIGINT", nullInputs, NullRule.INPUT_OR_OUTSIDE_FACTORIAL, false));
       out.add(new Section("DOUBLE width_bucket(x, lo, hi, 10)" + density,

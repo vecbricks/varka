@@ -722,10 +722,10 @@ public sealed interface VarkaEmitOption
           VarkaEmitOptions::decimalIntLane, Builder::decimalIntLane,
           new FlagTag("decimalIntLane", true), Subject.DEFAULTS,
           Optional.of(DecimalColumn.class)),
-      // Machine choices (VARKA-357.md 12.1, VARKA-345.md 2.1): sinh's, cosh's, tanh's, asin's
-      // and acos's fdlibm ports as IR or their per-lane calls, Math's bits on JDK 25 (tanh's on
-      // aarch64 only), whichever measures faster on the host; tanh's flag builds nothing
-      // elsewhere. One flag per port. The compiler reads each where it builds the function's
+      // Machine choices (VARKA-357.md 12.1, VARKA-345.md 2.1): sinh's, cosh's, tanh's, asin's,
+      // acos's and atan's fdlibm ports as IR or their per-lane calls, Math's bits on JDK 25
+      // (tanh's on aarch64 only), whichever measures faster on the host; tanh's flag builds
+      // nothing elsewhere. One flag per port. The compiler reads each where it builds the
       // MathUnary, so each is read by that node kind alone, and the option matrix runs it as a
       // node the compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Their tags keep the
       // default's rendering empty.
@@ -763,6 +763,14 @@ public sealed interface VarkaEmitOption
       new Flag("mathPortAcos", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortAcos, Builder::mathPortAcos,
           new FlagTag("portAcos", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      // atan's fdlibm port (VARKA-345.md 2.1, VARKA-749): s_atan.c's sequence as IR nodes in place
+      // of the one-operand Math.atan call, Math.atan's bits either way on JDK 25. The compiler
+      // reads it where it builds the function's MathUnary, so that node kind alone reads it,
+      // and the option matrix runs it as a node the compiler builds
+      // (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the default's rendering empty.
+      new Flag("mathPortAtan", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortAtan, Builder::mathPortAtan,
+          new FlagTag("portAtan", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       // A machine choice (`VARKA-361.md` 2.1, 361b): a WideMul's low word from its limb
       // products, one vpmuludq each on x86, or one long multiply, one evpmullq with AVX-512DQ
       // and C2's emulation without it; the runner's reading of the spike picks. Its tag keeps
