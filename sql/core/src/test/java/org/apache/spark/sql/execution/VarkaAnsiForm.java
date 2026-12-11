@@ -324,6 +324,7 @@ public final class VarkaAnsiForm {
     for (String sql : List.of("round(l, -1)", "bround(l, -1)", "truncate(l, -2)",
         "bround(l, -19)")) {
       out.put(sql + "\t" + FALSE_AND, preShift);
+    }
     // A floating-to-integral cast's own ANSI guard - the conversion's GuardedRange of
     // VarkaTypes.castBounds in FAIL mode - declines the batch with VALUE_RANGE from the
     // fixture's NaN lane, which the left side of the AND already rejected: the unqualified
