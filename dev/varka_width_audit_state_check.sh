@@ -69,6 +69,17 @@ fi
 cd "$ROOT"
 mkdir -p "$OUT"
 
+# The census is a property of the host it was taken on, so two treatments compared on another
+# CPU say nothing about the committed file: refuse to run off the census host.
+committed_cpu=$(git show HEAD:sql/varka/width_audit.json |
+  python3 -I -c 'import json, sys; print(json.load(sys.stdin)["host"]["cpu"])')
+local_cpu=$(awk -F: '/^model name/ { sub(/^[ \t]+/, "", $2); print $2; exit }' /proc/cpuinfo)
+if [ "$committed_cpu" != "$local_cpu" ]; then
+  echo "varka-width-audit-state: the committed census is $committed_cpu's and this is" \
+    "$local_cpu; run the check on the census host" >&2
+  exit 1
+fi
+
 restore() {
   git restore -- "$CENSUS"
 }

@@ -845,7 +845,7 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         "the row's other conjuncts fused. A predicate row that fuses in part for another " +
         "reason records its fused kernel. The census is a property of the CPU, the JDK and " +
         "the treatment it was taken under, so the host and the state are part of the record." +
-        (if (forcedPhases == "ragged") {
+        ((if (forcedPhases == "ragged") {
           " At the host's preferred width each shape runs a batch every lane count divides and " +
             "then one none divides, so its epilogue's refusals are told from its loop body's; " +
             "at a forced width it runs only the second batch, so a line C2 prints only when it " +
@@ -854,7 +854,7 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         } else {
           " Each shape runs a batch every lane count divides and then one none divides, so " +
             "every width's column includes the epilogue's refusals."
-        } + " Two censuses compare only when their state blocks match.")),
+        }) + " Two censuses compare only when their state blocks match.")),
       "host" -> ordered(
         "cpu" -> cpuModel,
         "arch" -> System.getProperty("os.arch"),
@@ -908,12 +908,17 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         val before = new ObjectMapper().readTree(committed).get("widths")
         val after = new ObjectMapper().readTree(rendered).get("widths")
         val moved = Seq.newBuilder[String]
-        after.fieldNames().asScala.foreach { bits =>
+        // Both sides of the comparison: a shape or a width the committed file still pins but
+        // this host no longer renders is a move too, not only one the render adds.
+        val bitsNames = after.fieldNames().asScala.toSet ++ before.fieldNames().asScala
+        bitsNames.toSeq.sorted.foreach { bits =>
           val b = Option(before.get(bits))
-          val a = after.get(bits)
-          a.fieldNames().asScala.foreach { shape =>
+          val a = Option(after.get(bits))
+          val shapeNames = a.map(_.fieldNames().asScala.toSet).getOrElse(Set.empty[String]) ++
+            b.map(_.fieldNames().asScala.toSet).getOrElse(Set.empty[String])
+          shapeNames.toSeq.sorted.foreach { shape =>
             val was = b.flatMap(n => Option(n.get(shape))).map(_.toString).getOrElse("(absent)")
-            val now = a.get(shape).toString
+            val now = a.flatMap(n => Option(n.get(shape))).map(_.toString).getOrElse("(absent)")
             if (was != now) moved += s"$bits bits: $shape: $was -> $now"
           }
         }

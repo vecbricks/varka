@@ -457,19 +457,36 @@ def merge_tsv(base_text, ours_text, theirs_text, key_columns, owed):
 
 
 def audit_host_mix(base_text, ours_text, theirs_text, owed):
-    """The width audit's refusals are the census of the CPU and JDK in its `host`. When one side
-    moved `host` and the other changed or added shapes, the per-key merge would put the other
-    side's shapes, taken on the old host, under the new one: the audit is owed. Both sides
-    moving `host` the same way is one host; moving it two ways is a conflict of `host` itself,
-    which the merge owes anyway."""
+    """The width audit's refusals are the census of the CPU, the JDK and the treatment in its
+    `host` and `state`. When one side moved either and the other changed or added shapes, the
+    per-key merge would put the other side's shapes, taken under the old identity, under the
+    new one: the audit is owed. Both sides moving it the same way is one identity; moving it
+    two ways is a conflict of that field itself, which the merge owes anyway."""
 
     def parts(text):
         doc = json.loads(text) if text.strip() else {}
-        return canon(doc.get("host")), canon(doc.get("widths"))
+        return (canon(doc.get("host")), canon(doc.get("state")), canon(doc.get("widths")))
 
-    (bh, bw), (oh, ow), (th, tw) = (parts(t) for t in (base_text, ours_text, theirs_text))
-    if (oh != bh and th == bh and tw != bw) or (th != bh and oh == bh and ow != bw):
-        owed.add("host (one side moved it, the other changed shapes under the old one)")
+    (bh, bs, bw), (oh, os_, ow), (th, ts, tw) = (
+        parts(t) for t in (base_text, ours_text, theirs_text)
+    )
+
+    def moved(host, state):
+        return [
+            name
+            for name, value, base in (("host", host, bh), ("state", state, bs))
+            if value != base
+        ]
+
+    ours, theirs = moved(oh, os_), moved(th, ts)
+    if ours and not theirs and tw != bw:
+        owed.add(
+            ", ".join(ours) + " (one side moved it, the other changed shapes under the old one)"
+        )
+    if theirs and not ours and ow != bw:
+        owed.add(
+            ", ".join(theirs) + " (one side moved it, the other changed shapes under the old one)"
+        )
 
 
 def merge_text(name, base_text, ours_text, theirs_text, owed):
@@ -1441,6 +1458,36 @@ def review_cases(expect, merged):
     both = {"host": {"cpu": "B"}, "widths": {"128": {"s": [], "t": []}}}
     m, o = merged("width_audit.json", old_host, new_host, both)
     expect(not o, f"23: the same host move on both sides was owed: {o}")
+    # 27. One side moves the treatment (`state`) and the other changes shapes: the audit is
+    # owed, in both orders. The same state move on both sides is not.
+    old_audit = {
+        "host": {"cpu": "A"},
+        "state": {"phases": "both", "shards": 1},
+        "widths": {"128": {"s": []}},
+    }
+    ragged = {
+        "host": {"cpu": "A"},
+        "state": {"phases": "ragged", "shards": 1},
+        "widths": {"128": {"s": ["x"]}},
+    }
+    shapes = {
+        "host": {"cpu": "A"},
+        "state": {"phases": "both", "shards": 1},
+        "widths": {"128": {"s": [], "t": []}},
+    }
+    for a, b in ((ragged, shapes), (shapes, ragged)):
+        m, o = merged("width_audit.json", old_audit, a, b)
+        expect(
+            any(p.startswith("state") for p in o),
+            f"27: a state move merged with the other side's shapes: {m} {o}",
+        )
+    both_state = {
+        "host": {"cpu": "A"},
+        "state": {"phases": "ragged", "shards": 1},
+        "widths": {"128": {"s": [], "t": []}},
+    }
+    m, o = merged("width_audit.json", old_audit, ragged, both_state)
+    expect(not o, f"27: the same state move on both sides was owed: {o}")
     # 6. Rows whose keys happen to be sorted in a structure the writer does not sort.
     t, o = merged("types.tsv", "id\nA\nZ\n", "id\nA\nB\nZ\n", "id\nA\nC\nZ\n")
     expect(o == ["order after ('A',)"], f"6: coincidentally sorted rows were sorted: {o}")
