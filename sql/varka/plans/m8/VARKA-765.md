@@ -2,14 +2,10 @@
 
 ## 1. Where this came from
 
-The owner asked for Varka's double math functions to be compared, function by function, with
-the two vectorized engines a Spark reader meets: Apache Gluten (Velox) and DataFusion Comet.
-VARKA-764, a sibling row in flight, measures Varka's twelve fdlibm ports at the kernel level on
-Spark 5.0-SNAPSHOT. This task measures the SQL-level per-row cost of the same functions on the
-last Spark release both plugins load on, so a reader can see what an accelerator buys over
-stock Spark's codegen and what Varka's own kernel is worth beside them. The feasibility study
-that proved the build is recorded in the accelerator study's `PROVENANCE.md`; its load-test
-verdict is section 2.
+The owner asked for Varka's math functions to be compared with Apache Gluten (Velox) and
+DataFusion Comet. VARKA-764 measures Varka's twelve ports at kernel level on 5.0-SNAPSHOT; this
+task measures the same functions' SQL-level per-row cost on the last release both plugins load
+on. The feasibility study and its load tests are in the accelerator study's `PROVENANCE.md`.
 
 ## 2. The admission check, done
 
@@ -159,11 +155,6 @@ Dispatch on a qualifying host after the CI pool frees: an EPYC 9V45 for AVX-512 
 5. **Local mode and a pool miss.** Under `local[2]` Gluten uses no ColumnarShuffleManager and
    Comet has its shuffle off; this query has no shuffle, so those settings are recorded for
    honesty. A run on an unexpected CPU is named by its provenance and rerun.
-
-## 8. Sequencing
-
-The plan and row, then the tool, workflow and template with their local checks, then the gate.
-After the pool frees the dispatcher runs it on the two hosts, and the run commits the results.
 
 ## 9. Outcome
 
