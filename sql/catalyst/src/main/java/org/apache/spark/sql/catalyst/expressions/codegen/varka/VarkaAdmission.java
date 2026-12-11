@@ -40,8 +40,8 @@ import java.util.Set;
  * says {@link #NO_HOST_REFUSAL}, as the projection's overloads without an admission do.
  *
  * @param familiesOff the expression families switched off
- * @param declineTwoLaneConditions whether a filter's 64-bit-lane condition, a boolean output
- *        over a decimal column, and the measured checked operations on a 64-bit lane, whose
+ * @param declineTwoLaneConditions whether a filter's 64-bit-lane condition, a projection entry
+ *        that reads a DECIMAL column, and the measured checked operations on a 64-bit lane, whose
  *        overflow test is a long-lane mask that host does not lower either (VARKA-104,
  *        VARKA-612) and the forms of VARKA-710 (a day-time interval divided by a literal whose
  *        reciprocal's denominator is not a power of two, {@code make_timestamp_ntz} over a date

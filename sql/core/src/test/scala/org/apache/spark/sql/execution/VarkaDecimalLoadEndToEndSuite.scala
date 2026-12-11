@@ -44,9 +44,9 @@ import org.apache.spark.sql.vectorized.{ArrowColumnVector, ColumnarBatch}
  * answered by the row path. A `Decimal256Vector` never reaches a columnar batch:
  * `ArrowColumnVector` refuses one when it is built.
  *
- * On an x86 host whose long species has two lanes the plan refuses a boolean output over a
- * decimal (`VarkaKernelPlan.TWO_LANE_DECIMAL_VALUE_REASON`), so there no batch is served and the
- * suite checks the answers alone.
+ * On an x86 host whose long species has two lanes the decimal readers decline a boolean output
+ * over a decimal (`VarkaDecimalCompiler.TWO_LANE_READ_REASON`, VARKA-597), so there no batch is
+ * served and the suite checks the answers alone.
  */
 class VarkaDecimalLoadEndToEndSuite extends QueryTest with VarkaSharedSessions {
   import VarkaDecimalLoadEndToEndSuite._

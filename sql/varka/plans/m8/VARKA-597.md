@@ -457,7 +457,76 @@ Or, under question 4's answer (b), the same for every form of 0 item 11 as its r
 
 ## 10. Outcome
 
-Nothing built yet.
+597b is built on `varka-597b`, off master `06fce825700` (11 December 2026), by a Sonnet-class
+builder, and its pull request opens from it. Nothing of 597a is built; it stays in
+`m10/SCOPE.md` item 140.
+
+**What moved.** Every decimal leaf now declines once, in the decimal compiler's readers.
+`VarkaDecimalCompiler.declinesAtTwoLanes` is the first statement of `column`, of `columnPair`
+and of `bigintPair`, and it stands at the head of `VarkaDecimalCastCompiler.intoDecimal` for a
+source that is not a decimal; so a projection entry that reads a decimal column - a value over
+the long lane, the lane pair, a `BIGINT` cast into a decimal, a condition written as a
+`BOOLEAN`, and a cast into a decimal from an integral, boolean or floating source - declines
+with `TWO_LANE_READ_REASON`: "a DECIMAL operand of a projection entry, on an x86 host whose
+64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the
+decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java
+fallback, slower than the row engine (VARKA-597)".
+
+The root's arm went: `VarkaKernelPlan.hostRefusal` no longer refuses a `BoolOutput` over a
+decimal column, and `readsDecimal`, `TWO_LANE_DECIMAL_VALUE_REASON` and that branch are
+removed; the pair output's root (`InterleaveDecimal`) stays for the pair that reads no column.
+The arm-level reasons went: `VarkaDecimalCastCompiler.TWO_LANE_REASON` and
+`FLOATING_TWO_LANE_REASON` and every statement using them are removed, and
+`TWO_LANE_WIDE_REASON` is removed from every reader-gated arm of `VarkaDecimalCompiler` except
+`splitSum`.
+
+*Carve-out, 11 December 2026.* `splitSum` keeps its `TWO_LANE_WIDE_REASON` statement, and the
+constant stays for it: the open part 363c2 (#2085) owns `splitSum`, `digitSum` and `splitOf` and
+edits that method on its branch, so this part does not touch it. The three "DECIMAL split sum"
+coverage rows keep the wide reason in `VARKA-612-refused.txt`; the part after 363c2 removes them
+(`VARKA-597.md` 11.5 step 3b item 5).
+
+**The census.** `VARKA-612-refused.txt`'s header was `# 75 of 644 value rows refused;` before
+the part and is `# 86 of 644 value rows refused;` after; 65 rows carry `TWO_LANE_READ_REASON`,
+13 a checked operation's, 3 the split sum's wide reason, and 5 the other measured arms'.
+Prediction 2 of `VARKA-597.md` 11.6 (a rise of at least 40, from 26) was registered on the
+plan's base; on this
+base 54 rows already declined through the cast, wide and pair-output reasons and only their
+reason text moved, so the count rose by 11. `coverage.json`, `emitted_bytes.json`, `census.tsv`
+and `casts_fused.tsv` did not move, as `VARKA-597.md` 11.4 requires.
+
+**The width audit**, regenerated on the laptop it belongs to (AMD Ryzen AI 9 HX PRO 370),
+moved 11 rows at 128 bits from a shape with refused calls to a declined row with the new reason
+and re-worded 54; nothing moved at 256 or 512 bits. One row that reads no decimal,
+`CAST(y1 AS FLOAT)`, changed from a per-lane mask cast to `vector` in the same run, a
+re-measurement of the audit's probe and not this part's.
+
+**The compiler's tests.** The new test "a value that reads a decimal column declines on a
+two-lane host, and fuses elsewhere" passes for 11 long-lane and 5 pair shapes at x86 with 2 long
+lanes and with 1, at 4, on Arm with 2, and under `NO_HOST_REFUSAL`; no line of rule 1 was
+removed. The planted fault of rule 3 (the pair reader's call deleted by hand) fails the test at
+the first pair shape, `(w < w2)`, which returned `List()` instead of the reason, after the 11
+long-lane shapes passed; no long-lane shape failed. The call was restored.
+
+**The emit.** Under the defaults, and under `isa=avx2` (`-XX:UseAVX=2 -XX:MaxVectorSize=32`)
+with `cse=false,maskFromWord=true`, all four shapes of 11.8 - `CAST(x < y AS INT)` and
+`IF(x < y, l, l2)` over `DECIMAL(9, 2)` and over `DECIMAL(38, 10)` - are `FusedOutput(0)` under
+the emitter's own admission, so the decline is the reader's and not a size, lane or option cap's.
+The emitter compiles under no session admission; the decline and its reason are the compiler
+suite's and the refused census's 65 rows.
+
+**The sql-core suites.** `VarkaEvaluatorComponentsSuite`'s session test checks the same hosts
+through `VarkaSessionEmit.admission()`. `VarkaTwoLaneDefault128Suite` gains
+`decimalProjectionEntriesDecline`: four entries over `p`, `w` and `p < p2` decline with the read
+reason, and five that read no decimal are a kernel's; its `k` entry is `i + 1`, not the sheet's
+`i + i2`, whose values overflow the ANSI int sum and raise in the row engine too - the sheet's
+stop rule's "the query is wrong" - and that entry is the int lane's own kernel.
+`VarkaDecimalBaselineQueriesSuite`'s fuse check and the boolean-output suite pass with the
+benchmark's classes moved to `fusedFilter`.
+
+**Owed.** Done-when item 2, the twelve ratios at 0.9X to 1.1X, waits on the 128-bit runner
+dispatch of 11.5 step 10, made on the pull request's head. The Build and the option matrix are
+CI's.
 
 ## 11. What is left, as one part a Sonnet-class agent can build (28 November 2026)
 
