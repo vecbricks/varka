@@ -273,6 +273,9 @@ final class VarkaMathCompiler {
    */
   private static VarkaVectorIR mathValue(MathFn fn, VarkaVectorIR v, int numInputs,
       DeclineSink sink) {
+    if (!flagged(fn, sink.options())) {
+      return new MathUnary(fn, v);
+    }
     VarkaVectorIR port = new VarkaMathPort(new VarkaMathPort.Table()).of(fn, v);
     return portAllowed(fn, port, numInputs, sink) ? new VarkaMathPort(sink::longSlot).of(fn, v)
         : new MathUnary(fn, v);
@@ -341,6 +344,9 @@ final class VarkaMathCompiler {
       // unrolled over it, so the whole shape declines by the emitter's own reason rather than
       // building a kernel the emitter refuses (VARKA-358.md 12.3.5).
       return sink.decline(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL, x);
+    }
+    if (!flagged(fn, options)) {
+      return Optional.of(new MathBinary(fn, left.get(), right.get()));
     }
     VarkaVectorIR port = new VarkaMathPort(new VarkaMathPort.Table()).pow(left.get(), right.get());
     if (!portAllowed(fn, port, inputs.size(), sink)

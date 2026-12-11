@@ -8578,7 +8578,7 @@
     "operands" : [ "Log10:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.log10 call, null at x <= 0.0; under mathPortLog10, e_log10.c's sequence as IR nodes under the same null, the same bits",
+    "note" : "exact: a per-lane StrictMath.log10 call, null at x <= 0.0; under mathPortLog10, e_log10.c's sequence as IR nodes under the same null, the same bits on JDK 25",
     "verified" : "differential",
     "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
@@ -8591,7 +8591,7 @@
     "operands" : [ "Log1p:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.log1p call, null at x <= -1.0; under mathPortLog1p, s_log1p.c's sequence as IR nodes under the same null, the same bits",
+    "note" : "exact: a per-lane StrictMath.log1p call, null at x <= -1.0; under mathPortLog1p, s_log1p.c's sequence as IR nodes under the same null, the same bits on JDK 25",
     "verified" : "differential",
     "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {

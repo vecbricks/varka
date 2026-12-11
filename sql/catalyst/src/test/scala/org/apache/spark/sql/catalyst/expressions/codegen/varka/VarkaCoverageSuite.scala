@@ -1775,11 +1775,13 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         math = Some(MathCell(exactForms.head, portArm = true,
           operator = Some(VarkaMathBinding.Operator.LOG)))),
       Row("log10(x)", "exact: a per-lane StrictMath.log10 call, null at x <= 0.0; under "
-        + "mathPortLog10, e_log10.c's sequence as IR nodes under the same null, the same bits",
+        + "mathPortLog10, e_log10.c's sequence as IR nodes under the same null, the same bits "
+        + "on JDK 25",
         math = Some(MathCell(exactForms.head, portArm = true,
           operator = Some(VarkaMathBinding.Operator.LOG10)))),
       Row("log1p(x)", "exact: a per-lane StrictMath.log1p call, null at x <= -1.0; under "
-        + "mathPortLog1p, s_log1p.c's sequence as IR nodes under the same null, the same bits",
+        + "mathPortLog1p, s_log1p.c's sequence as IR nodes under the same null, the same bits "
+        + "on JDK 25",
         math = Some(MathCell(exactForms.head, portArm = true,
           operator = Some(VarkaMathBinding.Operator.LOG1P)))),
       Row("log2(x)", "ln(x) / StrictMath.log(2) as Spark writes it, the divisor folded; under "

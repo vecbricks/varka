@@ -352,9 +352,9 @@ public final class VarkaMathExactSuite {
 
   /**
    * The matrix base with what the port's size needs put back ({@code VarkaMathPortSuite}'s
-   * {@code portBase}), and both port arms on: an option arm of a smaller chain cap or byte
-   * budget, or of {@code cse} off, makes the compiler keep the call, which the compiler suite
-   * states.
+   * {@code portBase}), and the port arms this suite builds on: an option arm of a smaller chain
+   * cap or byte budget, or of {@code cse} off, makes the compiler keep the call, which the
+   * compiler suite states.
    */
   private static VarkaEmitOptions portOptions() {
     return VarkaMatrixRuns.BASE.withMaxChainDepth(VarkaEmitBudget.AUTO_CHAIN_DEPTH)
@@ -364,7 +364,8 @@ public final class VarkaMathExactSuite {
         .withMathPortCosh(true)
         .withMathPortTanh(true)
         .withMathPortPow(true)
-        .withMathPortAsin(true);
+        .withMathPortAsin(true)
+        .withMathPortLog(true);
   }
 
   /**
@@ -373,6 +374,15 @@ public final class VarkaMathExactSuite {
    * which must hold the port (a lane's bits read, which no call does) and read no int literal.
    */
   private static Fn compiledPort(String sql, MathFn fn, Code spark, int columns, Domain domain) {
+    return compiledPort(sql, fn, spark, columns, domain, false);
+  }
+
+  /**
+   * The same, with {@code logNull} saying whether the compiled tree carries the log family's
+   * domain null over the port, as {@code ln}'s cell does.
+   */
+  private static Fn compiledPort(String sql, MathFn fn, Code spark, int columns, Domain domain,
+      boolean logNull) {
     var names = new ArrayList<Attribute>();
     names.add(VarkaSqlResolve.column("x", DataTypes.DoubleType));
     if (columns == 2) {
@@ -391,7 +401,7 @@ public final class VarkaMathExactSuite {
     assertTrue(holdsPort(root), sql + ": the compiler built no port");
     assertEquals(List.of(), p.literals(), sql + ": an int literal");
     long[] lits = p.longLiterals().stream().mapToLong(Long::longValue).toArray();
-    return new Fn(sql + " (port)", root, lits, columns, spark, domain, fn, false);
+    return new Fn(sql + " (port)", root, lits, columns, spark, domain, fn, logNull);
   }
 
   /** {@code sql} over one column, the hyperbolic port's form. */
@@ -413,8 +423,8 @@ public final class VarkaMathExactSuite {
 
   /**
    * {@code asin} alone, {@code sinh}, {@code cosh} and {@code tanh} alone and under arithmetic,
-   * and {@code pow}'s first three cells, each as its port, against the method Spark's code
-   * calls; only the cells
+   * {@code ln} with the port under the log family's domain null, and {@code pow}'s first three
+   * cells, each as its port, against the method Spark's code calls; only the cells
    * whose function's port is Spark's bits on this JVM (the gate), since the compiler builds the
    * call elsewhere: on x86 {@code tanh}'s is not, and its cell is absent. {@code pow(x, 3.0D)}
    * draws {@code x} in {@code [-10, 10)}, where about half the lanes are finished per lane, and
@@ -435,6 +445,10 @@ public final class VarkaMathExactSuite {
     }
     if (VarkaMathPort.answersSparksCall(MathFn.TANH)) {
       cells.add(compiledPort("tanh(x)", MathFn.TANH, (c, b) -> Math.tanh(c)));
+    }
+    if (VarkaMathPort.answersSparksCall(MathFn.LOG)) {
+      cells.add(compiledPort("ln(x)", MathFn.LOG,
+          (c, b) -> nullAtOrBelow(c, 0.0, StrictMath.log(c)), 1, Domain.LOG, true));
     }
     if (VarkaMathPort.answersSparksCall(MathFn.POW)
         && VarkaMathPort.bakesLongLanes(portOptions().withLanesOverride(0))) {
