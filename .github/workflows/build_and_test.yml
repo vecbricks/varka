@@ -142,10 +142,10 @@ jobs:
             fi
             # Printed because its size is the tell. The first form is the pull request's own
             # change - the checked-out commit against its merge base with Varka's master, both
-            # set by checkout-and-sync. The second is the fallback for a fork whose upstream
-            # could not be fetched: checkout-and-sync then sets APACHE_SPARK_REF to the merge
-            # base with apache/spark, which measures this fork's whole divergence, so almost
-            # every run selects `root` and tests everything.
+            # set by checkout-and-sync. The second is the fallback for a commit that shares no
+            # history with Varka's master: checkout-and-sync then sets APACHE_SPARK_REF to the
+            # merge base with apache/spark, which measures this fork's whole divergence, so
+            # almost every run selects `root` and tests everything.
             echo "changed files vs base: $(echo "$changed_files" | grep -c . || true)"
             if [ -n "$changed_files" ]; then
               static_only=true

@@ -34,7 +34,9 @@ upstreams a run fetches replaced by local fixtures, so the check needs no networ
     apache/spark's merge base, and says every module runs;
   * apache/spark is unreachable too: the step fails naming that URL;
   * git merge-base itself errors (a fake git fails that one subcommand): the step fails with
-    that message, rather than reading the error as a missing merge base.
+    that message, rather than reading the error as a missing merge base;
+  * it is a run of master: the base is the head and no fetch is tried, so an unreachable
+    upstream cannot fail the run.
 
 The exit status is the number of failed cases.
 """
@@ -144,7 +146,7 @@ def fake_merge_base_error(tmp):
     return bin_dir
 
 
-def run_case(script, work, index, upstream, apache, path_prefix=None):
+def run_case(script, work, index, upstream, apache, path_prefix=None, event="push", ref_name=None):
     """Run the step in a fresh clone of the branch with both upstream URLs redirected to
     local fixtures. Returns (exit status, combined output, the GITHUB_ENV entries)."""
     case = work.parent / f"case{index}"
@@ -171,12 +173,17 @@ def run_case(script, work, index, upstream, apache, path_prefix=None):
             # the fixture. A URL the rewrite misses is refused rather than reached.
             "GIT_ALLOW_PROTOCOL": "file",
             "VARKA_UPSTREAM_URL": str(upstream),
-            "GITHUB_EVENT_NAME": "push",
+            "GITHUB_EVENT_NAME": event,
+            # git's own messages are asserted below, so they must not be translated.
+            "LC_ALL": "C",
+            "LANG": "C",
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": f"url.{apache}.insteadOf",
             "GIT_CONFIG_VALUE_0": APACHE_URL,
         }
     )
+    if ref_name is not None:
+        env["GITHUB_REF_NAME"] = ref_name
     step = case / "base-step.sh"
     step.write_text(script)
     done = subprocess.run(["bash", "-eo", "pipefail", str(step)], cwd=case, env=env,
@@ -269,14 +276,24 @@ def main():
             "merge-base-failed",
             {},
             ["VARKA_DIFF_BASE"],
-            ["git merge-base with", "fatal: fake merge-base error"],
+            # The Varka fixture's path pins the first merge-base's error: the apache
+            # fallback's message carries the other URL, so it cannot satisfy this case.
+            [f"git merge-base with {varka_related}", "fatal: fake merge-base error"],
             failures,
         )
 
+        # A run of master must not fetch: an unreachable upstream cannot fail it.
+        status, output, entries = run_case(
+            script, work, 6, missing, apache, event="schedule", ref_name="master"
+        )
+        check("run of master", status, output, entries, True, "no-change",
+              {"VARKA_DIFF_BASE": head, "VARKA_DIFF_HEAD": head, "APACHE_SPARK_REF": head},
+              [], ["has no change to measure"], failures)  # fmt: skip
+
         if failures:
-            print(f"{len(failures)} of 5 cases failed")
+            print(f"{len(failures)} of 6 cases failed")
             return len(failures)
-        print("all 5 cases passed")
+        print("all 6 cases passed")
         return 0
     finally:
         if opts.keep:

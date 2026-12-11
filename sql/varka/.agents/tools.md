@@ -355,7 +355,8 @@ Workflow steps call these; a person runs them to read a run or to test the step.
 
 - `dev/varka_action_check.py`: run the checkout-and-sync action's base step over local git
   fixtures, offline: a reachable master, an unreachable one that must fail the run by name, a
-  commit with no shared history, and an unreachable apache/spark. `[no JVM]`
+  commit with no shared history, an unreachable apache/spark, a `git merge-base` that errors,
+  and a run of master that must need no fetch. `[no JVM]`
   `dev/varka_action_check.py`
 - `dev/varka_scope.py`: classify a change by its files as `spark`, `scoped`, `docs` or `none`,
   for the Build's precondition. `[no JVM]` `git diff --name-only BASE HEAD | dev/varka_scope.py`
