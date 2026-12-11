@@ -524,6 +524,19 @@ stop rule's "the query is wrong" - and that entry is the int lane's own kernel.
 `VarkaDecimalBaselineQueriesSuite`'s fuse check and the boolean-output suite pass with the
 benchmark's classes moved to `fusedFilter`.
 
+**The review.** `/code-review high` found one important gap that step 3b opens: a sum or a
+product over a `BIGINT` cast into the pair compiles the `BIGINT` child directly in
+`longOperand` and in `atScale`, never through `bigintPair`, so removing the arms' two-lane tests
+left those forms fused. Both branches now call `declinesAtTwoLanes` on the cast, and the new
+test's `bigintOperands` shapes - `CAST(l AS DECIMAL(20, 0)) * CAST(l2 AS DECIMAL(20, 0))` and
+their sum - pin them. Its other findings: `VarkaDecimalLoadEndToEndSuite`'s `refused` was read
+from the host fact although `VarkaSharedSessions` leaves the refusal off, so `assertServed` now
+holds `batches > 0`; the comments that still said a `BOOLEAN` output is refused by the plan
+(`VarkaAdmission`, `VarkaSessionEmit`, `VarkaEvaluatorBase`, `VarkaExpressionCompiler`) now name
+the readers. The `decimalIntLane` interaction and the one reason for a non-decimal source's cast
+are the plan's own choices (`VARKA-597.md` 11.3 and the answers of its 11.7), recorded and not
+changed.
+
 **Owed.** Done-when item 2, the twelve ratios at 0.9X to 1.1X, waits on the 128-bit runner
 dispatch of 11.5 step 10, made on the pull request's head. The Build and the option matrix are
 CI's.

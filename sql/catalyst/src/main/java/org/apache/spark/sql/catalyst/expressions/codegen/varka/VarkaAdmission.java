@@ -23,7 +23,7 @@ import java.util.Set;
  * as one value every predicate entry point and the session's projection compiles take: the
  * families switched off (VARKA-318) and whether a filter's condition in a kernel driven at a
  * 64-bit lane (one reading a column of any type on the long or the {@code DOUBLE} lane), a
- * projection's {@code BOOLEAN} output over a decimal column (VARKA-596) and a checked operation
+ * projection entry that reads a decimal column (VARKA-597) and a checked operation
  * on a 64-bit lane the 128-bit baselines measured slower - a checked {@code BIGINT} operation
  * (VARKA-104) and the day-time interval arithmetic (VARKA-612), the forms of VARKA-710 (a
  * day-time interval divided by a literal whose reciprocal's denominator is not a power of two,

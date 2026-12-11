@@ -1447,6 +1447,11 @@ final class VarkaDecimalCompiler {
     if (!(e instanceof Cast c && DataTypes.LongType.equals(c.child().dataType()) && isWide(e))) {
       return value(e, inputs, literals, sink).map(Scaled::unscaled);
     }
+    // The BIGINT under its cast is compiled here, not by bigintPair, so the readers' two-lane
+    // test is made here (VARKA-597).
+    if (declinesAtTwoLanes(c, sink)) {
+      return Optional.empty();
+    }
     Optional<VarkaVectorIR> l = VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
     if (l.isPresent() && l.get().laneType() != LaneType.LONG) {
       return sink.decline("a BIGINT under its cast to a decimal that is not on the long lane", c);
@@ -2012,6 +2017,11 @@ final class VarkaDecimalCompiler {
     if (bigintCast != null) {
       // A BIGINT under coercion's cast into the pair, which keeps every long: the long itself,
       // rescaled, compiled as bigintPair compiles it. Class K reads a rescale past 18 digits.
+      // The BIGINT is compiled here, not by bigintPair, so the readers' two-lane test is made
+      // here (VARKA-597).
+      if (declinesAtTwoLanes(bigintCast, sink)) {
+        return Optional.empty();
+      }
       Optional<VarkaVectorIR> l = VarkaNodeCompiler.compileNode(bigintCast.child(), inputs,
           literals, sink);
       if (l.isEmpty()) {

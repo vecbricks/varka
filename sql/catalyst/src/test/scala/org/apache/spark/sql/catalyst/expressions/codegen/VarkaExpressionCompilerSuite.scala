@@ -3868,7 +3868,12 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       If(IsNotNull(p), l, l2))
     val pair = Seq[Expression](LessThan(w, w2), Cast(LessThan(w, w2), IntegerType),
       UnaryMinus(w), If(LessThan(w, w2), l, l2), IsNull(w))
-    for (e <- longLane ++ pair) {
+    // A BIGINT under coercion's cast into the pair is compiled directly by the product's and the
+    // sum's operand paths, not by bigintPair, so it needs the readers' test too.
+    val bigintOperands = Seq[Expression](
+      Multiply(Cast(l, DecimalType(20, 0)), Cast(l2, DecimalType(20, 0))),
+      Add(Cast(l, DecimalType(20, 0)), Cast(l2, DecimalType(20, 0))))
+    for (e <- longLane ++ pair ++ bigintOperands) {
       withClue(e) {
         assert(reasons(e, host(x86, 2)) === Seq(VarkaDecimalCompiler.TWO_LANE_READ_REASON))
         assert(reasons(e, host(x86, 1)) === Seq(VarkaDecimalCompiler.TWO_LANE_READ_REASON))
