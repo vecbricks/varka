@@ -1847,7 +1847,7 @@ public final class VarkaMathPort {
    * column leaf or a condition, not a computed value such as the {@code + 0.0} sum the compiler
    * passes for an operand.
    */
-  static Cond known(VarkaVectorIR v) {
+  private static Cond known(VarkaVectorIR v) {
     Cond self = new Compare(CompareOp.IEEE_EQ, v, v);
     return new VarkaVectorIR.Or(self, new Not(self));
   }

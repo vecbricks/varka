@@ -50,11 +50,10 @@ import java.util.Set;
  *        reads the
  *        checks through {@code DeclineSink.declinesTwoLaneChecks}, and the math compiler, which
  *        keeps the per-lane call of {@code sinh}, {@code cosh}, {@code tanh}, {@code asin},
- *        {@code acos}, {@code atan} and {@code pow} under {@code mathPortSinh},
- *        {@code mathPortCosh},
- *        {@code mathPortTanh}, {@code mathPortAsin}, {@code mathPortAcos}, {@code mathPortAtan}
- *        and
- *        {@code mathPortPow} where it holds,
+ *        {@code acos}, {@code atan}, {@code atan2} and {@code pow} under
+ *        {@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh},
+ *        {@code mathPortAsin}, {@code mathPortAcos}, {@code mathPortAtan},
+ *        {@code mathPortAtan2} and {@code mathPortPow} where it holds,
  *        through {@code DeclineSink.twoLaneMasksFallBack}
  */
 public record VarkaAdmission(Set<VarkaFamily> familiesOff, boolean declineTwoLaneConditions) {

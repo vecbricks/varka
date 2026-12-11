@@ -221,10 +221,15 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("atan2's flag builds its fdlibm port, and the two-lane mask and baked-lane "
-      + "declines keep the call, as pow's")
+  @DisplayName("atan2's flag builds its fdlibm port; the two-lane mask keeps the call and a "
+      + "width that bakes no lane count declines, as pow's")
   void atan2PortFlagSelectsTheForm() {
     assumeTrue(VarkaMathPort.answersSparksCall(MathFn.ATAN2), "atan2's port is not exact here");
+    // Both forms are unrolled over a baked double lane count; an arm that bakes none (a
+    // matrix validityByWidth=false, or the 16-lane override with no species) declines the whole
+    // shape, which the no-baked-lanes block below states, so the form is read only where one is
+    // baked, as pow's cell is.
+    assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
     String sql = "atan2(x, y)";
     VarkaEmitOptions on = flagOn(portBase(), MathFn.ATAN2, true);
     CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
@@ -233,14 +238,13 @@ public final class VarkaMathCompilerSuite {
     assertFalse(holds(p.outputs(), n -> callOf(n, MathFn.ATAN2)), sql);
     assertCall(MathFn.ATAN2, sql, flagOn(portBase(), MathFn.ATAN2, false),
         VarkaAdmission.NO_HOST_REFUSAL);
-    // The port's blends would box on a two-lane-mask host and at one or two baked long lanes.
+    // The port's blends would box on a two-lane-mask host and at two baked long lanes; one lane
+    // bakes none at all, where the whole shape declines (below).
     var twoLaneHost = new VarkaAdmission(Set.of(), true);
     assertCall(MathFn.ATAN2, sql, on, twoLaneHost);
-    for (int lanes : List.of(1, 2)) {
-      assertCall(MathFn.ATAN2, sql,
-          flagOn(portBase().withLanesOverride(lanes), MathFn.ATAN2, true),
-          VarkaAdmission.NO_HOST_REFUSAL);
-    }
+    assertCall(MathFn.ATAN2, sql,
+        flagOn(portBase().withLanesOverride(2), MathFn.ATAN2, true),
+        VarkaAdmission.NO_HOST_REFUSAL);
     // A width that bakes no lane count declines the whole shape, with the flag on and off.
     for (boolean flag : List.of(false, true)) {
       String why = reason(sql, Set.of(),
@@ -355,6 +359,7 @@ public final class VarkaMathCompilerSuite {
         .withMathPortAsin(false)
         .withMathPortAcos(false)
         .withMathPortAtan(false)
+        .withMathPortAtan2(false)
         .withLanesOverride(base.lanesOverride() == 1 || base.lanesOverride() == 2
             ? 0 : base.lanesOverride());
   }
@@ -397,7 +402,9 @@ public final class VarkaMathCompilerSuite {
    * That {@code sql} compiled to {@code fn}'s per-lane call under {@code options}, or declined
    * only for want of a baked lane count, which the call needs. {@code pow}'s port needs a baked
    * count too, its finish unrolling its calls over it, and {@link VarkaMathCompiler#portOrCall2}
-   * declines the whole shape where none is baked, so its decline is accepted on the same terms.
+   * declines the whole shape where none is baked; {@code atan2}'s gate declines the same way, its
+   * two-operand call being unrolled over the count as well. Both declines are accepted on the
+   * same terms.
    */
   private static void assertCall(MathFn fn, String sql, VarkaEmitOptions options,
       VarkaAdmission admission) {
