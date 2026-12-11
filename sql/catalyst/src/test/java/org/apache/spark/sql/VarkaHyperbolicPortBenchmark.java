@@ -97,10 +97,10 @@ import org.apache.spark.sql.types.DataTypes;
  *       outside its common range with one {@code StrictMath} call each, so a vector holding such
  *       a lane costs more.</li>
  *   <li>{@code Varka kernel, the per-lane call}: {@code new MathUnary(MathFn.<FN>, x)} emitted
- *       as any kernel is, which calls {@code Math.<fn>} once a lane, or {@code MathBinary}
- *       {@code POW} for {@code pow}. It is what the compiler builds when a function's port flag
- *       is off, or where the port does not answer Spark's bits on the host, as {@code tanh} on
- *       x86.</li>
+ *       as any kernel is, which calls {@code Math.<fn>} once a lane, or the {@code StrictMath}
+ *       method for the exp and log family, or {@code MathBinary} {@code POW} for {@code pow}. It
+ *       is what the compiler builds when a function's port flag is off, or where the port does
+ *       not answer Spark's bits on the host, as {@code tanh} on x86.</li>
  *   <li>{@code Varka kernel, the port inline}: {@link VarkaMathPort}'s expansion of the function,
  *       emitted as a kernel. It computes every branch of fdlibm's C in every lane, so it costs
  *       the same whatever the lanes hold. Where
@@ -117,8 +117,8 @@ import org.apache.spark.sql.types.DataTypes;
  * select; the section note says so.
  *
  * <p><b>The kernels</b> are built as {@code VarkaMathPortBenchmark} builds its port, without the
- * SQL layer: the root over one {@code DOUBLE} column, the port's constants in a
- * {@link VarkaMathPort.Table}, emitted once by {@link VarkaLoopEmitter} under
+ * SQL layer: the root over one {@code DOUBLE} column (two for {@code pow}), the port's constants
+ * in a {@link VarkaMathPort.Table}, emitted once by {@link VarkaLoopEmitter} under
  * {@link VarkaEmitOptions#DEFAULTS}. A timed case calls only the kernel's {@code run}, over the
  * buffer in chunks of {@link #CHUNK} rows, Spark's batch size. The Spark arm is one row loop over
  * the same values; the library arm is one loop over the whole buffer.
@@ -151,7 +151,9 @@ import org.apache.spark.sql.types.DataTypes;
  * class is one of that function's own kinds, each named beside its generator. The log family's
  * inputs stay in the domain of Spark's expression (positive, or above {@code -1} for
  * {@code log1p}); a nonpositive input is a null in Spark's row engine and is a domain test, not
- * a speed comparison, so it is not drawn here.
+ * a speed comparison, so it is not drawn here. The arms are the bare calls: Spark's generated
+ * null test and the compiler's domain-null node never fire on these classes, and the harness
+ * does not charge either arm for a test that always takes the call.
  *
  * <p><b>Before timing, once both kernels have settled</b>, each function's four arms run over
  * each of its classes and their raw bits are compared row by row, in two groups: the stock Spark
@@ -164,9 +166,11 @@ import org.apache.spark.sql.types.DataTypes;
  * compiled by OSR ({@code VARKA-716}), and only settled code is the probe's to hold to
  * {@code StrictMath}. Then a note per table says on how many rows the two groups differ: 0 is the
  * expected reading on JDK 25 for {@code sinh} and {@code cosh}, where {@code Math.sinh} and
- * {@code Math.cosh} delegate to {@code StrictMath}, and for {@code tanh} on aarch64, where
- * {@code Math.tanh} is fdlibm; on x86 {@code Math.tanh} is Intel's stub, and its count of rows is
- * not 0. It is a reading, not a check, since another JDK may give another count. After the
+ * {@code Math.cosh} delegate to {@code StrictMath}, for {@code tanh} on aarch64, where
+ * {@code Math.tanh} is fdlibm, and for every other function here, whose Spark call is the
+ * {@code StrictMath} method or fdlibm's {@code Math} method; on x86 {@code Math.tanh} is Intel's
+ * stub, and its count of rows is not 0. It is a reading, not a check, since another JDK may give
+ * another count. After the
  * table, notes record the bytes each arm allocated
  * in a warmed pass, the least of several, and each kernel's tier state as
  * {@link VarkaTierWitness} read it after the settle. A vector arm that allocates is boxing its
@@ -296,7 +300,12 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   /** A class of inputs: its label, as a table's title holds it, and its one or two columns. */
   record Inputs(String label, double[] xs, double[] ys) {
     Inputs(String label, double[] xs) {
-      this(label, xs, null);
+      this(label, xs, new double[0]);
+    }
+
+    /** Whether this class carries a second column, as {@code pow}'s does. */
+    boolean binary() {
+      return ys.length > 0;
     }
   }
 
@@ -335,7 +344,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   }
 
   /**
-   * The three classes, the same for every function. Package-visible:
+   * The three classes of the hyperbolic functions, the same for all three. Package-visible:
    * {@code VarkaStackSweepBenchmark} sweeps the same classes.
    */
   static List<Inputs> inputs() {
@@ -665,7 +674,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       for (int i = 0; i < BUFFER_ROWS; i++) {
         long at = i * 8L;
         this.in.set(ValueLayout.JAVA_DOUBLE, at, in.xs()[i]);
-        inY.set(ValueLayout.JAVA_DOUBLE, at, in.ys() == null ? 0.0 : in.ys()[i]);
+        inY.set(ValueLayout.JAVA_DOUBLE, at, in.binary() ? in.ys()[i] : 0.0);
       }
     }
   }
@@ -713,7 +722,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
    */
   private static void sparkDrive(UnsafeProjection projection, UnsafeRow row, Inputs in,
       double[] out) {
-    if (in.ys() == null) {
+    if (!in.binary()) {
       for (int i = 0; i < BUFFER_ROWS; i++) {
         row.setDouble(0, in.xs()[i]);
         out[i] = projection.apply(row).getDouble(0);
@@ -1114,14 +1123,17 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         portPart = String.format(Locale.ROOT, "; 0x%016x (valid %b) by the port kernel", ported,
             port.valid(i));
       }
-      if (perLane != spark || !call.valid(i) || !same(fn, inputs, i, strict, lib) || !portOk) {
+      if (!same(fn, inputs, i, spark, perLane) || !call.valid(i)
+          || !same(fn, inputs, i, strict, lib) || !portOk) {
+        String args = fn.binary() ? inputs.xs()[i] + ", " + inputs.ys()[i]
+            : "" + inputs.xs()[i];
         throw requirementFailed(String.format(Locale.ROOT,
             "%s, %s, row %d: %s(%s) is 0x%016x by vanilla Spark and 0x%016x (valid %b) by the "
                 + "per-lane call kernel; 0x%016x by StrictMath, 0x%016x by vfdlibm%s", name,
-            inputs.label(), i, name, inputs.xs()[i], spark, perLane, call.valid(i), strict, lib,
+            inputs.label(), i, name, args, spark, perLane, call.valid(i), strict, lib,
             portPart));
       }
-      groupsDiffer += spark != strict ? 1 : 0;
+      groupsDiffer += same(fn, inputs, i, strict, spark) ? 0 : 1;
     }
     return groupsDiffer;
   }
