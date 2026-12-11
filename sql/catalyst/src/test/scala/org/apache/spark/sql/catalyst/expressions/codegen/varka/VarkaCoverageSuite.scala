@@ -524,6 +524,130 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_add(d3810, d3810b)", "TRY's store is the same"))))
 
   /**
+   * Java's floating remainder (VARKA-346, part 346a): one floor and one FMA, exact while the
+   * quotient's magnitude is below 2^53, past which the batch declines; the zero divisor is the
+   * division's test, null under the legacy mode and TRY and raised under ANSI. In a method, so
+   * the suite's constructor stays within the JVM's 64 KB method limit.
+   */
+  private def remainderFamilies: Seq[Family] = Seq(
+    Family("Floating remainder", predicates = false, Seq(
+      // The family's first row runs through a session over x2's zero: it cannot raise.
+      Row("x % 2.5D", "a non-zero literal divisor has no zero test",
+        domain = Some(remainderDomain("2.5D"))),
+      Row("x % x2", "Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI",
+        domain = Some(remainderDomain("x2"))),
+      Row("mod(x, x2)", "the same remainder", domain = Some(remainderDomain("x2"))),
+      Row("try_mod(x, x2)", "null on a zero divisor in every mode",
+        domain = Some(remainderDomain("x2", zeroAnswers = true))),
+      Row("pmod(x, x2)", "MathUtils.pmod: a negative remainder plus the divisor, then its "
+        + "remainder again", domain = Some(remainderDomain("x2")))))
+  )
+
+  /**
+   * The predicate rows over every type (VARKA-29 and its kin). In a method, so the suite's
+   * constructor stays within the JVM's 64 KB method limit.
+   */
+  private def predicateFamilies: Seq[Family] = Seq(
+    Family("Predicates", predicates = true, Seq(
+      Row("d IS NULL"),
+      Row("d IS NOT NULL"),
+      Row("d = d2"),
+      Row("d < d2"),
+      Row("d <= d2"),
+      Row("d > d2"),
+      Row("d >= d2"),
+      Row("year(d) = 2021", domain = Some(dayBound)),
+      Row("NOT (d = d2)"),
+      Row("d IN (DATE '2021-01-01', DATE '2021-06-01')", "up to 16 literals"),
+      Row("year(d) = 2021 AND i > 0",
+        "every conjunct of an AND fuses or the predicate is not in this table; the int column "
+          + "compares in the kernel rather than leaving a residual row filter (VARKA-122)",
+        domain = Some(dayBound)),
+      Row("i > 0", "a bare int column compares in the kernel (VARKA-122)"),
+      Row("i IS NOT NULL",
+        "the same column's validity word, which the optimizer infers beside `i > 0`"),
+      Row("i = 5"),
+      Row("month(d) > i", "an int column against a fused int field", domain = Some(dayBound)),
+      Row("year(d) = 2021 OR month(d) = 3", domain = Some(dayBound)),
+      Row("(d < d2) IS NULL",
+        "the unknown partition of a comparison, read off the masks it computes (VARKA-334)"
+          + pushedNote),
+      Row("(d < d2) IS NOT NULL", "the comparison known, true or false" + pushedNote),
+      Row("(d = d2) IS NOT NULL",
+        "the optimizer leaves an equality under its null test, so a default session reaches "
+          + "this form"),
+      Row("(year(d) = 2021 AND i > 0) IS NULL",
+        "whether a conjunction is known depends on its operands' values, so the calendar field "
+          + "under it keeps its guard", domain = Some(dayBound)),
+      Row("(d < d2 OR i = 5) IS NOT NULL",
+        "a disjunction is not null-intolerant, so a default session reaches this form"),
+      Row("(NOT (d = d2)) IS NULL", "a negation's masks are its child's, swapped; a default "
+        + "session drops the negation and keeps the equality under the test"),
+      Row("(d < d2) IS NULL OR d < d2",
+        "one comparison under its null test and beside it: the rows where it is not false"
+          + pushedNote),
+      // Null-safe equality (VARKA-336): never null, so a default session's NullPropagation folds
+      // a null test over it and the partition oracle excludes that rule for these rows.
+      Row("d <=> d2", "two nulls are equal and a null is not equal to a value: a condition that "
+        + "is never unknown"),
+      Row("i <=> 5", "an int column against an int literal"),
+      Row(s"ym <=> ${ymLiteral(14)}"),
+      Row("NOT (d <=> d2)", "a total condition under a negation"),
+      Row("d <=> d2 OR i = 5", "beside a three-valued condition, which it never makes unknown"),
+      Row("equal_null(d, d2)", "the function form, a replacement of the operator"),
+      Row("year(d) <=> month(d2)",
+        "computed operands: a calendar field's validity is read after its value walk",
+        domain = Some(s"$dayBound AND unix_date(d2) BETWEEN ${VarkaChrono.CONTRACT_MIN_DAYS} " +
+          s"AND ${VarkaChrono.CONTRACT_MAX_DAYS}")),
+      Row("coalesce(d, d2) <=> d",
+        "an operand with a validity word of its own (it is null only where both are), so the "
+          + "known-true mask is not a subset of the validity the operand comparison reads"),
+      Row("greatest(d, d2) <=> d2", "the same with a greatest, valid where either input is"),
+      Row("if(i > 3, d, d2) <=> d", "a choice as an operand: the validity follows the branch"),
+      Row("(d < d2) IS TRUE",
+        "the predicate and its own validity: true where the comparison is true, false where it "
+          + "is false or unknown"),
+      Row("(d < d2) IS NOT FALSE", "the negation of IS FALSE, which is the predicate negated "
+        + "and then tested for validity"),
+      Row("(d < d2) IS NOT TRUE", "the negation of IS TRUE: false exactly where the comparison "
+        + "is true"),
+      Row("(d < d2) IS FALSE", "the same composition over the negated comparison"),
+      Row("d IS DISTINCT FROM d2", "parses to the negation of a null-safe equality"),
+      Row("(year(d) = 2021 AND i > 0) IS TRUE",
+        "a calendar field under a conjunction tested for validity keeps its guard",
+        domain = Some(dayBound)),
+      // Over `spark.sql.optimizer.inSetConversionThreshold` (10 by default) the optimizer
+      // rewrites the list to an `InSet`, which fuses up to the compiler's own cap of 16.
+      Row("d IN (11 to 16 date literals)",
+        "an IN list this long arrives from the optimizer as an InSet and fuses the same way",
+        Some(InSet(d, (1 to 11).map(v => v.asInstanceOf[Any]).toSet)),
+        Some((1 to 11).map(m => f"DATE '2021-$m%02d-01'").mkString("d IN (", ", ", ")"))),
+      // The int lane's other types, one comparison or null test a row, so that each type the
+      // census credits to a class rests on a row naming that class alone (VARKA-328).
+      Row("i < 7"),
+      Row("i <= 7"),
+      Row("i >= 7"),
+      Row("i IS NULL"),
+      Row("i IN (3, 1, 12)", "an int IN, the same equality chain as a date's"),
+      Row("i IN (11 to 16 int literals)",
+        "an IN list this long arrives from the optimizer as an InSet and fuses the same way",
+        Some(InSet(i, (1 to 11).map(v => v.asInstanceOf[Any]).toSet)),
+        Some((1 to 11).mkString("i IN (", ", ", ")"))),
+      Row(s"ym = ${ymLiteral(14)}"),
+      Row(s"ym < ${ymLiteral(14)}"),
+      Row(s"ym <= ${ymLiteral(14)}"),
+      Row(s"ym > ${ymLiteral(14)}"),
+      Row(s"ym >= ${ymLiteral(14)}"),
+      Row(s"ym IN (${ymLiteral(14)}, ${ymLiteral(-3)})"),
+      Row("ym IN (11 to 16 year-month literals)",
+        "an IN list this long arrives from the optimizer as an InSet and fuses the same way",
+        Some(InSet(ym, (1 to 11).map(v => v.asInstanceOf[Any]).toSet)),
+        Some((1 to 11).map(ymLiteral(_)).mkString("ym IN (", ", ", ")"))),
+      Row("ym IS NULL"),
+      Row("ym IS NOT NULL")))
+  )
+
+  /**
    * Part 363b2's cut product over 256 bits (`VARKA-363.md` 11.4.5): the operands' magnitudes are
    * multiplied by the unsigned four-word PairMul, the product is rounded by one ScaleDown, and the
    * quotient's magnitude is checked against 10^38 - 1 before the sign returns. DECIMAL(38, 10)
@@ -830,105 +954,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CASE WHEN ym IS NULL THEN INTERVAL '1-2' YEAR TO MONTH ELSE ym END"),
       Row("coalesce(ym, INTERVAL '1-2' YEAR TO MONTH)"),
       Row("greatest(ym, INTERVAL '1-2' YEAR TO MONTH)"),
-      Row("least(ym, INTERVAL '-1-2' YEAR TO MONTH)"))),
+      Row("least(ym, INTERVAL '-1-2' YEAR TO MONTH)")))) ++ predicateFamilies ++ Seq(
 
-    Family("Predicates", predicates = true, Seq(
-      Row("d IS NULL"),
-      Row("d IS NOT NULL"),
-      Row("d = d2"),
-      Row("d < d2"),
-      Row("d <= d2"),
-      Row("d > d2"),
-      Row("d >= d2"),
-      Row("year(d) = 2021", domain = Some(dayBound)),
-      Row("NOT (d = d2)"),
-      Row("d IN (DATE '2021-01-01', DATE '2021-06-01')", "up to 16 literals"),
-      Row("year(d) = 2021 AND i > 0",
-        "every conjunct of an AND fuses or the predicate is not in this table; the int column "
-          + "compares in the kernel rather than leaving a residual row filter (VARKA-122)",
-        domain = Some(dayBound)),
-      Row("i > 0", "a bare int column compares in the kernel (VARKA-122)"),
-      Row("i IS NOT NULL",
-        "the same column's validity word, which the optimizer infers beside `i > 0`"),
-      Row("i = 5"),
-      Row("month(d) > i", "an int column against a fused int field", domain = Some(dayBound)),
-      Row("year(d) = 2021 OR month(d) = 3", domain = Some(dayBound)),
-      Row("(d < d2) IS NULL",
-        "the unknown partition of a comparison, read off the masks it computes (VARKA-334)"
-          + pushedNote),
-      Row("(d < d2) IS NOT NULL", "the comparison known, true or false" + pushedNote),
-      Row("(d = d2) IS NOT NULL",
-        "the optimizer leaves an equality under its null test, so a default session reaches "
-          + "this form"),
-      Row("(year(d) = 2021 AND i > 0) IS NULL",
-        "whether a conjunction is known depends on its operands' values, so the calendar field "
-          + "under it keeps its guard", domain = Some(dayBound)),
-      Row("(d < d2 OR i = 5) IS NOT NULL",
-        "a disjunction is not null-intolerant, so a default session reaches this form"),
-      Row("(NOT (d = d2)) IS NULL", "a negation's masks are its child's, swapped; a default "
-        + "session drops the negation and keeps the equality under the test"),
-      Row("(d < d2) IS NULL OR d < d2",
-        "one comparison under its null test and beside it: the rows where it is not false"
-          + pushedNote),
-      // Null-safe equality (VARKA-336): never null, so a default session's NullPropagation folds
-      // a null test over it and the partition oracle excludes that rule for these rows.
-      Row("d <=> d2", "two nulls are equal and a null is not equal to a value: a condition that "
-        + "is never unknown"),
-      Row("i <=> 5", "an int column against an int literal"),
-      Row(s"ym <=> ${ymLiteral(14)}"),
-      Row("NOT (d <=> d2)", "a total condition under a negation"),
-      Row("d <=> d2 OR i = 5", "beside a three-valued condition, which it never makes unknown"),
-      Row("equal_null(d, d2)", "the function form, a replacement of the operator"),
-      Row("year(d) <=> month(d2)",
-        "computed operands: a calendar field's validity is read after its value walk",
-        domain = Some(s"$dayBound AND unix_date(d2) BETWEEN ${VarkaChrono.CONTRACT_MIN_DAYS} " +
-          s"AND ${VarkaChrono.CONTRACT_MAX_DAYS}")),
-      Row("coalesce(d, d2) <=> d",
-        "an operand with a validity word of its own (it is null only where both are), so the "
-          + "known-true mask is not a subset of the validity the operand comparison reads"),
-      Row("greatest(d, d2) <=> d2", "the same with a greatest, valid where either input is"),
-      Row("if(i > 3, d, d2) <=> d", "a choice as an operand: the validity follows the branch"),
-      Row("(d < d2) IS TRUE",
-        "the predicate and its own validity: true where the comparison is true, false where it "
-          + "is false or unknown"),
-      Row("(d < d2) IS NOT FALSE", "the negation of IS FALSE, which is the predicate negated "
-        + "and then tested for validity"),
-      Row("(d < d2) IS NOT TRUE", "the negation of IS TRUE: false exactly where the comparison "
-        + "is true"),
-      Row("(d < d2) IS FALSE", "the same composition over the negated comparison"),
-      Row("d IS DISTINCT FROM d2", "parses to the negation of a null-safe equality"),
-      Row("(year(d) = 2021 AND i > 0) IS TRUE",
-        "a calendar field under a conjunction tested for validity keeps its guard",
-        domain = Some(dayBound)),
-      // Over `spark.sql.optimizer.inSetConversionThreshold` (10 by default) the optimizer
-      // rewrites the list to an `InSet`, which fuses up to the compiler's own cap of 16.
-      Row("d IN (11 to 16 date literals)",
-        "an IN list this long arrives from the optimizer as an InSet and fuses the same way",
-        Some(InSet(d, (1 to 11).map(v => v.asInstanceOf[Any]).toSet)),
-        Some((1 to 11).map(m => f"DATE '2021-$m%02d-01'").mkString("d IN (", ", ", ")"))),
-      // The int lane's other types, one comparison or null test a row, so that each type the
-      // census credits to a class rests on a row naming that class alone (VARKA-328).
-      Row("i < 7"),
-      Row("i <= 7"),
-      Row("i >= 7"),
-      Row("i IS NULL"),
-      Row("i IN (3, 1, 12)", "an int IN, the same equality chain as a date's"),
-      Row("i IN (11 to 16 int literals)",
-        "an IN list this long arrives from the optimizer as an InSet and fuses the same way",
-        Some(InSet(i, (1 to 11).map(v => v.asInstanceOf[Any]).toSet)),
-        Some((1 to 11).mkString("i IN (", ", ", ")"))),
-      Row(s"ym = ${ymLiteral(14)}"),
-      Row(s"ym < ${ymLiteral(14)}"),
-      Row(s"ym <= ${ymLiteral(14)}"),
-      Row(s"ym > ${ymLiteral(14)}"),
-      Row(s"ym >= ${ymLiteral(14)}"),
-      Row(s"ym IN (${ymLiteral(14)}, ${ymLiteral(-3)})"),
-      Row("ym IN (11 to 16 year-month literals)",
-        "an IN list this long arrives from the optimizer as an InSet and fuses the same way",
-        Some(InSet(ym, (1 to 11).map(v => v.asInstanceOf[Any]).toSet)),
-        Some((1 to 11).map(ymLiteral(_)).mkString("ym IN (", ", ", ")"))),
-      Row("ym IS NULL"),
-      Row("ym IS NOT NULL"))),
 
     // The long lane (VARKA-29): three types, their comparisons and IN. Arithmetic over a bigint
     // is the family above (VARKA-104); over `TIME` and intervals it is VARKA-102's and
@@ -1653,21 +1680,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("signum(ym)", "the months' sign as a double: (m > 0) - (m < 0) on the int lane, then "
         + "I2D, so a zero is +0.0 and a null null"),
       Row("signum(dt)", "the microseconds' sign on the long lane, narrowed to the int lane, then "
-        + "I2D: no conversion from a long"))),
-    // Java's floating remainder (VARKA-346, part 346a): one floor and one FMA, exact while the
-    // quotient's magnitude is below 2^53, past which the batch declines; the zero divisor is the
-    // division's test, null under the legacy mode and TRY and raised under ANSI.
-    Family("Floating remainder", predicates = false, Seq(
-      // The family's first row runs through a session over x2's zero: it cannot raise.
-      Row("x % 2.5D", "a non-zero literal divisor has no zero test",
-        domain = Some(remainderDomain("2.5D"))),
-      Row("x % x2", "Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI",
-        domain = Some(remainderDomain("x2"))),
-      Row("mod(x, x2)", "the same remainder", domain = Some(remainderDomain("x2"))),
-      Row("try_mod(x, x2)", "null on a zero divisor in every mode",
-        domain = Some(remainderDomain("x2", zeroAnswers = true))),
-      Row("pmod(x, x2)", "MathUtils.pmod: a negative remainder plus the divisor, then its "
-        + "remainder again", domain = Some(remainderDomain("x2"))))),
+        + "I2D: no conversion from a long")))) ++
+      remainderFamilies ++ Seq(
     // The rounding functions (VARKA-344): rint is the 2^52 construction, exact in every mode;
     // floor and ceil of a bigint are the operand and of an int its widening to a bigint, exact
     // in every mode; round, bround and truncate at a negative scale over the int lane are the
@@ -1906,6 +1920,31 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("IF(NOT (x > 1.5D OR f > 1.5F), i, 7)", "NOT and OR at the double lane, then down"),
       Row("CASE WHEN f > 1.5F AND i > 3 THEN i END", "a mixed AND at the int lane, as a guard"),
       Row("CAST((f > 1.5F AND i > 3) AS INT)", "the mixed AND as its one or zero"))),
+    // The casts from a floating type to an integral one (VARKA-343 2.4): Java's cast, then
+    // under ANSI a guard of the values Spark's floor-and-ceil test admits, which declines a
+    // batch Spark raises on, and under TRY the same guard nulling the lane. A BIGINT target is
+    // the long lane's conversion, listed here beside the int ones.
+    Family("Floating casts to integral types", predicates = false, Seq(
+      Row("CAST(x AS INT)", "truncated toward zero; a value past the int range declines its "
+        + "batch, as Spark raises", domain = Some("x BETWEEN -2.0E9 AND 2.0E9")),
+      Row("try_cast(x AS INT)", "the same conversion, null past the int range and at a NaN"),
+      Row("CAST(f AS INT)", "the float twin",
+        domain = Some("f BETWEEN -2.0E9F AND 2.0E9F")),
+      Row("try_cast(f AS INT)", "null at the float values past 2147483520 and below -2^31"),
+      Row("try_cast(x AS SMALLINT)", "the int conversion wrapped, under the short range's "
+        + "guard"),
+      Row("try_cast(f AS SMALLINT)", "the short twin over a float, in a kernel of the int lane"),
+      Row("try_cast(f AS TINYINT)", "the byte twin over a float, in a kernel of the int lane"),
+      Row("CAST(x AS TINYINT)", "the int conversion stored as a byte from a double kernel",
+        domain = Some("x BETWEEN -100.0D AND 100.0D")),
+      Row("CAST(x AS BIGINT)", "the integer assembled from the bits at emit level 2; a value "
+        + "past the long range declines its batch",
+        domain = Some("x BETWEEN -9.0E18 AND 9.0E18")),
+      Row("try_cast(x AS BIGINT)", "null past the long range and at a NaN; 2^63 saturates as "
+        + "Spark reads Long.MaxValue"),
+      Row("CAST(f AS BIGINT)", "the float widened exactly, then the same",
+        domain = Some("f BETWEEN -9.0E18F AND 9.0E18F")),
+      Row("try_cast(f AS BIGINT)", "the float twin"))),
     // Conditions of two kinds in one kernel (VARKA-343 2.2.1): each condition off the meeting
     // lane - LONG, else DOUBLE, else INT, else FLOAT - crossed to it, by VectorMask.cast at one
     // width and through the mask's word between the widths; Spark's inferred null tests among

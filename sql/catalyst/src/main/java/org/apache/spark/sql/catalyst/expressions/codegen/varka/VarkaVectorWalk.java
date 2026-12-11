@@ -1194,16 +1194,15 @@ final class VarkaVectorWalk {
 
   /**
    * The value on the stack, of lane {@code from}, as lane {@code to}: {@code I2L} and
-   * {@code L2I}, and the six conversions to a floating lane and between the two, part 0, each
-   * into the target species of the width the emission bakes. A narrow value is widened once at
-   * its load and narrowed once at its store, so a conversion node over one names the lane it is
-   * already emitted at and emits nothing, and any other pair is a lowering this emitter has not
-   * built: of the conversions from a floating lane to an integral one only {@code D2I}, Java's
-   * {@code (int)} of a double, which an fdlibm port takes (`VARKA-345.md` 10.2), and the rest are
-   * row 343's second part.
+   * {@code L2I}, and the ten conversions with a floating side, part 0, each into the target
+   * species of the width the emission bakes. A narrow value is widened once at its load and
+   * narrowed once at its store, so a conversion node over one names the lane it is already
+   * emitted at and emits nothing, and any other pair is a lowering this emitter has not built.
    * {@code L2F} and {@code L2D} come here at level 3 alone, where x86 has AVX512DQ, the level an
    * aarch64 host resolves to as well; below it they take {@link VarkaConversionLowering}'s
-   * forms.
+   * forms. {@code F2L} and {@code D2L} have the same rule on x86, and the kernel plan admits
+   * them at every level, by the Vector API's Java loop below level 3; {@code F2I} and
+   * {@code D2I} are intrinsic from AVX2 up, NaN to 0 and saturating as Java's cast.
    * The one form of the conversion: a long kernel's narrowing store converts through it too
    * ({@code VarkaBodyEmitter.emitNarrowStore}), into the low half of the int species.
    */
@@ -1219,8 +1218,10 @@ final class VarkaVectorWalk {
         : from == Lane.LONG && to == Lane.FLOAT ? "L2F"
         : from == Lane.LONG && to == Lane.DOUBLE ? "L2D"
         : from == Lane.DOUBLE && to == Lane.LONG ? "D2L"
+        : from == Lane.FLOAT && to == Lane.LONG ? "F2L"
         : from == Lane.FLOAT && to == Lane.DOUBLE ? "F2D"
         : from == Lane.DOUBLE && to == Lane.FLOAT ? "D2F"
+        : from == Lane.FLOAT && to == Lane.INT ? "F2I"
         : from == Lane.DOUBLE && to == Lane.INT ? "D2I"
         : null;
     if (op == null) {

@@ -107,10 +107,10 @@ bigint	dt	BIGINT	INTERVAL MINUTE	fused	fused	fused
 bigint	dt	BIGINT	INTERVAL MINUTE TO SECOND	fused	fused	fused
 bigint	dt	BIGINT	INTERVAL SECOND	fused	fused	fused
 float	bool	FLOAT	BOOLEAN	fused	fused	fused
-float	byte	FLOAT	TINYINT	declined	declined	declined
-float	short	FLOAT	SMALLINT	declined	declined	declined
-float	int	FLOAT	INT	declined	declined	declined
-float	bigint	FLOAT	BIGINT	declined	declined	declined
+float	byte	FLOAT	TINYINT	fused	fused	fused
+float	short	FLOAT	SMALLINT	fused	fused	fused
+float	int	FLOAT	INT	fused	fused	fused
+float	bigint	FLOAT	BIGINT	fused	fused	fused
 float	double	FLOAT	DOUBLE	fused	fused	fused
 float	dec	FLOAT	DECIMAL(10,2)	fused	fused	fused
 float	dec	FLOAT	DECIMAL(30,4)	declined	declined	declined
@@ -118,10 +118,10 @@ float	dec	FLOAT	DECIMAL(20,0)	declined	declined	declined
 float	dec	FLOAT	DECIMAL(20,5)	declined	declined	declined
 float	dec	FLOAT	DECIMAL(7,4)	fused	fused	fused
 double	bool	DOUBLE	BOOLEAN	fused	fused	fused
-double	byte	DOUBLE	TINYINT	declined	declined	declined
-double	short	DOUBLE	SMALLINT	declined	declined	declined
-double	int	DOUBLE	INT	declined	declined	declined
-double	bigint	DOUBLE	BIGINT	declined	declined	declined
+double	byte	DOUBLE	TINYINT	fused	fused	fused
+double	short	DOUBLE	SMALLINT	fused	fused	fused
+double	int	DOUBLE	INT	fused	fused	fused
+double	bigint	DOUBLE	BIGINT	fused	fused	fused
 double	float	DOUBLE	FLOAT	fused	fused	fused
 double	dec	DOUBLE	DECIMAL(10,2)	fused	fused	fused
 double	dec	DOUBLE	DECIMAL(30,4)	declined	declined	declined
