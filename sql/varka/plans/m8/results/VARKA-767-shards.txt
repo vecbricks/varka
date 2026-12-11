@@ -12,13 +12,13 @@ Command:
     <run-48875101331> <run-48707261878> <run-48526092553>
 
 Why three runs and not five. The two older master runs, 48408414444 (9 December
-21:22) and 48239788722 (9 December 05:56), predate test-count changes in 17
-suites: VarkaDecimalProductSuite grew from 14 to 21 tests, VarkaMathExactSuite
-from 16 to 18, VarkaPowPortSuite from 7 to 12, VarkaEmitOptionClassSuite from 3
-to 6. Their times measure a different workload, so a five-run mean would give
-VarkaDecimalProductSuite 366.0 s against 595.8 s in the three current runs. The
-three runs have 255, 255 and 256 suite reports, the union 256; no report is a
-duplicate suite.
+21:22) and 48239788722 (9 December 05:56), differ from these three in the test
+counts of 13 suites: VarkaDecimalProductSuite grew from 14 to 21 tests,
+VarkaMathExactSuite from 16 to 18, VarkaPowPortSuite from 7 to 12, and
+VarkaCoverageHarnessSuite from 3185 to 3200. Their times measure a different
+workload, so a five-run mean would give VarkaDecimalProductSuite 366.0 s against
+595.8 s in the three current runs. The three runs have 255, 255 and 256 suite
+reports, the union 256; no report is a duplicate suite.
 
 The ten heaviest suites after the refresh, seconds (old -> new):
 
@@ -77,8 +77,8 @@ The fourth sql job. With the refreshed weights, --job I/3 and --job I/4:
 shards  head start   loads (seconds)                      max     mean    max/min  max-mean
 3       none         1787.5 1787.6 1787.5                 1787.6  1787.5  1.00     0.1
 4       none         1703.7 1219.6 1219.6 1219.7          1703.7  1340.7  1.40     363.0
-3       246 s job 0  1623.5 1869.6 1869.5                 1869.6  1787.5  1.15     82.1
-4       246 s job 0  1055.7 1703.7 1301.6 1301.6          1703.7  1340.7  1.61     363.0
+3       246 s job 0  1869.5 1869.6 1869.5                 1869.6  1869.5  1.00     0.1
+4       246 s job 0  1301.7 1703.7 1301.6 1301.6          1703.7  1402.2  1.31     301.5
 
 The fourth share lowers the planned maximum by 83.8 s, 1787.6 to 1703.7, 4.7%.
 VarkaCoverageHarnessSuite alone is 1703.7 s, heavier than a four-way fair share
@@ -89,8 +89,9 @@ wall time from the critical path. It costs one runner, one more cache restore
 and one more artifact set per Build. The head start is not in the workflow:
 since VARKA-519 the option matrix's classes have a job of their own
 (varka-matrix-classes, 246 s on this run), and dev/varka_scoped_suites.sh
-passes no --head-start. Folded back in, the four-way max/min would be 1.61,
-worse than the three-way 1.15.
+passes no --head-start. Folded back in, the three-way critical path would rise
+to 1869.6 s and the four-way max/min would be 1.31 against the three-way 1.00,
+with the coverage harness's JVM still the maximum.
 
 Recommendation: keep three sql jobs and four catalyst jobs, and do not add a
 fourth sql job. To shorten the sql critical path the suite is the target:
