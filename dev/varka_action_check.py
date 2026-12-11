@@ -32,7 +32,9 @@ upstreams a run fetches replaced by local fixtures, so the check needs no networ
     error, and VARKA_DIFF_STATUS says fetch-failed (VARKA-731);
   * it is reachable but the commit shares no history with it: the step warns, falls back to
     apache/spark's merge base, and says every module runs;
-  * apache/spark is unreachable too: the step fails naming that URL.
+  * apache/spark is unreachable too: the step fails naming that URL;
+  * git merge-base itself errors (a fake git fails that one subcommand): the step fails with
+    that message, rather than reading the error as a missing merge base.
 
 The exit status is the number of failed cases.
 """
@@ -49,6 +51,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ACTION = ROOT / ".github" / "actions" / "checkout-and-sync" / "action.yml"
 STEP = "Find the base the branch's change is measured against"
 APACHE_URL = "https://github.com/apache/spark.git"
+REAL_GIT = shutil.which("git")
 GIT = ["git", "-c", "user.name=check", "-c", "user.email=check@example.com",
        "-c", "commit.gpgsign=false"]  # fmt: skip
 
@@ -123,7 +126,25 @@ def build_fixtures(tmp):
     return work, varka_related, varka_unrelated, apache
 
 
-def run_case(script, work, index, upstream, apache):
+def fake_merge_base_error(tmp):
+    """A PATH entry whose `git merge-base` fails: every other subcommand reaches the real
+    git, so the step gets past its fetches and fails at the merge base."""
+    bin_dir = tmp / "fake-bin"
+    bin_dir.mkdir()
+    shim = bin_dir / "git"
+    shim.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ "$1" = "merge-base" ]; then\n'
+        '  echo "fatal: fake merge-base error" >&2\n'
+        "  exit 128\n"
+        "fi\n"
+        f'exec "{REAL_GIT}" "$@"\n'
+    )
+    shim.chmod(0o755)
+    return bin_dir
+
+
+def run_case(script, work, index, upstream, apache, path_prefix=None):
     """Run the step in a fresh clone of the branch with both upstream URLs redirected to
     local fixtures. Returns (exit status, combined output, the GITHUB_ENV entries)."""
     case = work.parent / f"case{index}"
@@ -140,6 +161,8 @@ def run_case(script, work, index, upstream, apache):
         "GITHUB_OUTPUT",
     ):
         env.pop(key, None)
+    if path_prefix is not None:
+        env["PATH"] = str(path_prefix) + os.pathsep + env["PATH"]
     env.update(
         {
             "GITHUB_ENV": str(env_file),
@@ -235,10 +258,25 @@ def main():
               [f"could not fetch master from {APACHE_URL}",
                "does not appear to be a git repository"], failures)  # fmt: skip
 
+        fake = fake_merge_base_error(tmp)
+        status, output, entries = run_case(script, work, 5, varka_related, apache, path_prefix=fake)
+        check(
+            "merge-base error",
+            status,
+            output,
+            entries,
+            False,
+            "merge-base-failed",
+            {},
+            ["VARKA_DIFF_BASE"],
+            ["git merge-base with", "fatal: fake merge-base error"],
+            failures,
+        )
+
         if failures:
-            print(f"{len(failures)} of 4 cases failed")
+            print(f"{len(failures)} of 5 cases failed")
             return len(failures)
-        print("all 4 cases passed")
+        print("all 5 cases passed")
         return 0
     finally:
         if opts.keep:
