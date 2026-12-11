@@ -102,6 +102,10 @@ One suite or one test goes through sbt as the root `AGENTS.md` says. These are t
   stops; `dev/varka_gate.sh --only wide,narrow` runs a subset.
 - `dev/varka_scoped_suites.sh`: one module's Varka suites under the defaults, as CI's
   varka-scoped job runs them. `[sbt]` `dev/varka_scoped_suites.sh catalyst`
+- `dev/varka_width_audit_state_check.sh`: run the width audit's census under the default
+  treatment and the ragged one, in both orders, and check that one state's census is
+  reproducible while the two states are labelled rather than compared (VARKA-732). `[sbt]`
+  `dev/varka_width_audit_state_check.sh`
 - `dev/varka_new_tests.py`: list, rerun and base-check the Varka tests a branch adds. `[sbt]`
   for `fails-on-base`, which builds the base; `rerun` starts JVMs on a build that exists; `list`
   reads the diff only. `dev/varka_new_tests.py list catalyst --base origin/master`
