@@ -221,10 +221,10 @@ final class VarkaDecimalCompiler {
    * below make the one test that every decimal value passes (VARKA-597).
    */
   static final String TWO_LANE_READ_REASON = "a DECIMAL operand of a projection entry, on an "
-      + "x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or "
-      + "two-vector rearrange there, so the decimal slots' load and check, and a lane pair's "
-      + "compares, would run the Vector API's Java fallback, slower than the row engine "
-      + "(VARKA-597)";
+      + "x86 host whose 64-bit species have two lanes or fewer: "
+      + "C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, "
+      + "and a lane pair's compares, "
+      + "would run the Vector API's Java fallback, slower than the row engine (VARKA-597)";
 
   /**
    * Whether a decimal operand declines here: on an x86 host whose 64-bit species have two
