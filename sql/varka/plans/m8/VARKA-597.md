@@ -487,7 +487,8 @@ coverage rows keep the wide reason in `VARKA-612-refused.txt`; the part after 36
 (`VARKA-597.md` 11.5 step 3b item 5).
 
 **The census.** `VARKA-612-refused.txt`'s header was `# 75 of 644 value rows refused;` before
-the part and is `# 86 of 644 value rows refused;` after; 65 rows carry `TWO_LANE_READ_REASON`,
+the part and is `# 86 of 649 value rows refused;` at the branch's head, the denominator rising
+by five value rows that #2098 merged and none of which declines; 65 rows carry the read reason,
 13 a checked operation's, 3 the split sum's wide reason, and 5 the other measured arms'.
 Prediction 2 of `VARKA-597.md` 11.6 (a rise of at least 40, from 26) was registered on the
 plan's base; on this
