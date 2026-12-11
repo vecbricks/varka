@@ -74,16 +74,17 @@ r.text(
     size=16,
     color=GREY,
 )
-for i, line in enumerate(
+for i, (host, ratio) in enumerate(
     [
-        "the owner's laptop   1.14",
-        "Intel 8573C          1.34 to 1.36",
-        "Intel 6973P-C        1.33 to 1.35",
-        "EPYC 9V74            0.91 to 1.00",
-        "EPYC 7763            1.00",
+        ("the owner's laptop", "1.14"),
+        ("Intel 8573C", "1.34 to 1.36"),
+        ("Intel 6973P-C", "1.33 to 1.35"),
+        ("EPYC 9V74", "0.91 to 1.00"),
+        ("EPYC 7763", "1.00"),
     ]
 ):
-    r.text(600, 388 + i * 28, line, size=16)
+    r.text(600, 388 + i * 28, host, size=16)
+    r.text(880, 388 + i * 28, ratio, size=16, anchor="end")
 r.text(600, 388 + 5 * 28, "a host qualifies at 1.50 and above", size=16, color="#6741d9")
 
 r.h = 640

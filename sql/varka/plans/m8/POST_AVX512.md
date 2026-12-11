@@ -7,7 +7,8 @@ the port loses: for `sinh` and `cosh`, vfdlibm's public entry is 1.7x and 3.2x f
 port, because that entry is a scalar-family call made once a vector, and the port blends its
 branches lane by lane.
 
-Both halves come from one run: four arms, one JVM, one dataset, one expression per function. The
+Both halves come from one run: four arms, one JVM, one expression per function, over three
+input classes. The
 numbers are the run's, not a promise about another machine. The host matters because its
 datapath is full width: the same probe reads 58.9 / 116.4 / 237.4 lane-operations per nanosecond
 at 128, 256 and 512 bits, a 512:256 ratio of 2.04.
@@ -28,7 +29,7 @@ at 128, 256 and 512 bits, a 512:256 ratio of 2.04.
 `x` in [-10, 10), with each arm's every-row-special value as the thin bar under it; blue is
 vfdlibm's public entry, orange is Varka's port, a ratio below 1 means the port is slower, and a
 ratio near 1 is inside the run's spread. One
-JVM, one 16,384-row dataset, from
+JVM, a 16,384-row buffer per input class, from
 `sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc9v45-results.txt`. The
 host's datapath, from
 `VarkaHyperbolicPortBenchmark-jdk25-runner-epyc9v45-provenance.txt`:
@@ -144,8 +145,9 @@ class and host, not a single speedup.
 Run 48633342835 on `AMD EPYC 9V45 96-Core Processor`, OpenJDK 25.0.5.1, with
 `-XX:MaxVectorSize=64` and the vfdlibm inline command, through
 `.github/workflows/benchmark.yml`. The class is `VarkaHyperbolicPortBenchmark` from row 752's
-pull request (#2076). One JVM times arm 1, arm 2, arm 3 and arm 4 over one 16,384-row dataset in
-the three input classes, 256 passes each, and refuses to time an arm its tier witness does not
+pull request (#2076). One JVM times arm 1, arm 2, arm 3 and arm 4 over a 16,384-row buffer for
+each of the three input classes, 256 passes each, and refuses to time an arm its tier witness does
+not
 read as settled. The numbers are the run's `Per Row(ns)` column in
 `sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc9v45-results.txt`; the
 provenance file beside it,
