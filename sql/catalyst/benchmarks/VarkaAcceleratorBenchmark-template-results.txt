@@ -20,6 +20,8 @@ cpu:           <the CPU model from /proc/cpuinfo>
 jdk:           <the JVM's java.version>
 datapath:      <dev/varka_datapath.sh's lane-ops/ns line for this machine>
 spark:         <spark.version>
+spark-url:     <the Spark tarball URL the workflow verified>
+spark-sha256:  <the verified Spark tarball sha256>
 plugin:        <stock Spark | Apache Gluten 1.8.0 (spark-4.2 build) | Comet 1.2.0>
 plugin-url:    <the publisher URL the artifact was downloaded from>
 plugin-sha256: <the sha256 the workflow verified before running it>
@@ -29,7 +31,7 @@ iterations:    <timed passes per query> (interleaved with <n> warm-up rounds)
 input:         one Parquet table; ordinary x in [-10,10);
                one row in 64 special (NaN/overflow/inf); about one row in 10 null
 control:       sum(x)
-cost:          median over rounds of (sum(f(x)) - sum(x)) / rows, ns/row
+cost:          median over rounds of (measured_ms - control_ms) * 1e6 / rows, ns/row
 passes:        every pass rebuilds the DataFrame, so AQE re-executes it
 engaged:       <yes | no | n/a> (the composition's projection/aggregate ran in the plugin)
 physical plan:

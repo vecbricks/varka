@@ -251,6 +251,8 @@ def measure(args):
     lines.append(f"jdk:           {_java_version(spark)}")
     lines.append(f"datapath:      {args.datapath or 'not probed'}")
     lines.append(f"spark:         {spark.version}")
+    lines.append(f"spark-url:     {args.spark_url or 'not recorded'}")
+    lines.append(f"spark-sha256:  {args.spark_sha256 or 'not recorded'}")
     lines.append(f"plugin:        {plugin}")
     lines.append(f"plugin-url:    {url}")
     lines.append(f"plugin-sha256: {sha}")
@@ -373,6 +375,10 @@ def run_all(args):
             args.cpu,
             "--datapath",
             args.datapath,
+            "--spark-url",
+            args.spark_url,
+            "--spark-sha256",
+            args.spark_sha256,
         ]
         cmd = _submit(args.spark_home, os.path.abspath(__file__), ARM_CONFS[arm], jar, app_args)
         print("+ " + " ".join(cmd))
@@ -391,7 +397,7 @@ def run_all(args):
 def _error_file(out, arm, detail):
     """An arm that cannot run records its exact error, never a number."""
     _, url, sha = PLUGINS[arm]
-    with open(out, "w", encoding="ascii") as handle:
+    with open(out, "w", encoding="utf-8", errors="replace") as handle:
         handle.write("benchmark:     VarkaAcceleratorBenchmark\n")
         handle.write(f"arm:           {arm}\n")
         handle.write(f"plugin-url:    {url}\n")
@@ -420,6 +426,8 @@ def _parser():
     one.add_argument("--iterations", type=int, default=ITERATIONS)
     one.add_argument("--cpu", default="")
     one.add_argument("--datapath", default="")
+    one.add_argument("--spark-url", default="")
+    one.add_argument("--spark-sha256", default="")
     one.set_defaults(func=measure)
 
     every = sub.add_parser("run-all", help="one fresh spark-submit per arm")
@@ -431,6 +439,8 @@ def _parser():
     every.add_argument("--iterations", type=int, default=ITERATIONS)
     every.add_argument("--cpu", default="")
     every.add_argument("--datapath", default="")
+    every.add_argument("--spark-url", default="")
+    every.add_argument("--spark-sha256", default="")
     every.add_argument(
         "--arm-file", default="VarkaAcceleratorBenchmark-spark421-{arm}-jdk17-results.txt"
     )
@@ -469,8 +479,6 @@ def _read_arm(path):
 
 def _varka_cell(path, name):
     """The ordinary class's port-inline Per Row(ns) from row 764's benchmark, if present."""
-    if not path or not os.path.exists(path):
-        return "Varka: from row 764's run, not this workflow"
     headings = {
         "sinh": "sinh(x)",
         "cosh": "cosh(x)",
@@ -478,11 +486,15 @@ def _varka_cell(path, name):
         "exp": "exp(x)",
         "expm1": "expm1(x)",
     }
-    with open(path, encoding="ascii") as handle:
-        text = handle.read()
     wanted = headings.get(name)
     if not wanted:
         return "Varka: no single-kernel reading (composition), not this workflow"
+    if not path or not os.path.exists(path):
+        return "Varka: from row 764's run, not this workflow"
+    with open(path, encoding="ascii") as handle:
+        text = handle.read()
+    if wanted not in text:
+        return f"Varka: the named benchmark does not measure {name}, not this workflow"
     section = text.split(wanted)
     for part in section[1:]:
         table = part.split("every row special")[0]

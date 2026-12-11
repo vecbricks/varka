@@ -214,7 +214,7 @@ jobs:
         set -euo pipefail
         SPARK="$HOME/accelerators/spark/spark-${SPARK_VERSION}-bin-hadoop3"
         GLUTEN_JAR="$(find "$HOME/accelerators/gluten" -name 'gluten-velox-bundle-*.jar' \
-          ! -name '._*' | head -1)"
+          ! -name '._*' -print -quit)"
         COMET_JAR="$HOME/accelerators/comet/comet-spark-spark4.2_2.13-${COMET_VERSION}.jar"
         if [ -z "$GLUTEN_JAR" ] || [ ! -f "$GLUTEN_JAR" ]; then
           echo "::error::the Gluten bundle was not found under ~/accelerators/gluten"
@@ -227,7 +227,8 @@ jobs:
         dev/varka_accel_bench.py run-all --spark-home "$SPARK" --data "$RUNNER_TEMP/math" \
           --out-dir sql/catalyst/benchmarks --gluten-jar "$GLUTEN_JAR" \
           --comet-jar "$COMET_JAR" --iterations "$ITERATIONS" --cpu "$CPU" \
-          --datapath "$DATAPATH" \
+          --datapath "$DATAPATH" --spark-url "$SPARK_URL" \
+          --spark-sha256 "$SPARK_SHA256" \
           --arm-file "VarkaAcceleratorBenchmark-spark421-{arm}-jdk17-${SLUG}-results.txt"
 
     - name: Summarize, with row 764's Varka column when named

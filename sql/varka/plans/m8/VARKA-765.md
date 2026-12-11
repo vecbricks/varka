@@ -40,8 +40,8 @@ One 2,000,000-row Parquet table; each arm is a fresh `spark-submit` on `local[2]
 Every measured query is `sum(f(x))`; the control is `sum(x)`, timed in the same round. **Each pass
 rebuilds the DataFrame**, because a reused DataFrame lets Spark 4.2 reuse AQE's materialized query
 stages and the later passes do no row work (section 9). The cost is the median of the interleaved
-pairwise differences (`min_pair` kept beside it), so the scan and aggregate cancel and no outlier
-pass sets the reading. Functions: `sinh`, `cosh`, `tanh`, `exp`, `expm1` and
+pairwise differences, `(measured_ms - control_ms) * 1e6 / rows` (`min_pair` kept beside it),
+so the scan and aggregate cancel and no outlier pass sets the reading. Functions: `sinh`, `cosh`, `tanh`, `exp`, `expm1` and
 `sinh(x)+cosh(x)+tanh(x)`.
 
 | class | share | value |
@@ -71,7 +71,7 @@ summary; the template is `VarkaAcceleratorBenchmark-template-results.txt`.
 | column | what it is |
 |---|---|
 | `control_ms`, `measured_ms` | the minima of the interleaved passes |
-| `per_row_ns` | median pairwise `(measured - control) / rows`, in ns/row |
+| `per_row_ns` | median pairwise `(measured_ms - control_ms) * 1e6 / rows`, in ns/row |
 | `min_pair` | the smallest pairwise difference, a second reading |
 | `engaged` | yes/no when the arm's own projection or aggregate carries the function; `n/a` for stock |
 | `answer` | non-null count and sum of finite results; the timed sum is NaN by design, so this is the A/A checksum |
