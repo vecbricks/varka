@@ -324,7 +324,7 @@ and the slim body still runs it. For `tanh` the port's ordinary body is already 
 (`expm1Core` and one division), and the dispatch costs more than the selection it removes (2.9
 against 2.6, 1.12x slower). What the fifth arm cannot say: on the special classes its number is
 the fallback's call granularity, a rare vector going through the emitted kernel one vector at a
-time, so every-row-special arm 5 is 1.5x the blended port and is not a codegen shape's cost; and
+time, so every-row-special arm 5 is 1.49x to 1.55x the blended port and is not a codegen shape's cost; and
 it is one host and one run, like every row of the four-arm table above.
 
 ## 10. Questions for the owner
