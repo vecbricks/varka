@@ -1,0 +1,112 @@
+Row 767: the Varka suite weights refreshed, and the sql shard count measured.
+11 December 2026.
+
+Runs used: MaxGekk/spark, workflow "Build / Varka master after each merge (JDK 25)",
+artifacts varka-scoped-junit-<module>-<i>of<n>, all seven jobs present:
+  48875101331  head 71ec7e0125  11 December 2026, 21:02 UTC
+  48707261878  head 2eeed16179  11 December 2026, 03:38 UTC
+  48526092553  head 1f42df8f38  10 December 2026, 10:32 UTC
+
+Command:
+  dev/varka_suite_shards.py --update-weights sql/varka/ci/suite-times.tsv \
+    <run-48875101331> <run-48707261878> <run-48526092553>
+
+Why three runs and not five. The two older master runs, 48408414444 (9 December
+21:22) and 48239788722 (9 December 05:56), predate test-count changes in 17
+suites: VarkaDecimalProductSuite grew from 14 to 21 tests, VarkaMathExactSuite
+from 16 to 18, VarkaPowPortSuite from 7 to 12, VarkaEmitOptionClassSuite from 3
+to 6. Their times measure a different workload, so a five-run mean would give
+VarkaDecimalProductSuite 366.0 s against 595.8 s in the three current runs. The
+three runs have 255, 255 and 256 suite reports, the union 256; no report is a
+duplicate suite.
+
+The ten heaviest suites after the refresh, seconds (old -> new):
+
+suite                                         old      new
+VarkaCoverageHarnessSuite                   584.6   1703.7
+VarkaWidthAuditSuite                       1151.7   1198.3
+VarkaDecimalBaselineQueriesSuite             43.7    844.8
+VarkaSparkFuzzSuite                         490.2    772.3
+VarkaEmittedBytesSuite                      437.0    709.0
+VarkaDecimalProductSuite                    602.2    595.8
+VarkaMathExactSuite                         635.7    569.6
+VarkaOperatorCensusSuite                    338.8    518.7
+VarkaIrFuzzSuite                            326.3    407.8
+VarkaWarmupReachSuite                       130.3    264.8
+
+Suites in the file: 237 before, 256 after; 19 added, none removed.
+
+Planned load per job, seconds, as dev/varka_suite_shards.py --job places each
+module's suites over its jobs. Both plans balance the weights they are given:
+the old weights were wrong, not unbalanced, which is why the measured forecast
+below is the evidence.
+
+module    weights  jobs  loads                          max     mean    max/min  max-mean
+catalyst  current     4  1321.0 1320.9 1320.9 1320.9  1321.0  1320.9  1.00     0.1
+catalyst  new         4  1676.3 1676.4 1676.3 1676.3  1676.4  1676.3  1.00     0.1
+sql       current     3  1072.7 1072.8 1072.8         1072.8  1072.8  1.00     0.0
+sql       new         3  1787.5 1787.6 1787.5         1787.6  1787.5  1.00     0.1
+
+Forecast: each run's measured suite times placed by each plan, seconds. The
+times are the same run's JUnit reports, so the table is what each plan would
+have produced on that run.
+
+run        module    plan  loads                          max     mean    max/min  max-mean
+48875101331 catalyst old   1729.2 1284.3 1899.8 2383.2  2383.2  1824.1  1.86     559.1
+48875101331 catalyst new   1937.5 1808.1 1870.3 1680.6  1937.5  1824.1  1.15     113.4
+48875101331 sql      old   2683.3 1257.8 1045.1         2683.3  1662.1  2.57     1021.3
+48875101331 sql      new   1495.6 1738.7 1752.0         1752.0  1662.1  1.17     89.9
+48707261878 catalyst old   1278.9 1557.0 1861.7 1873.1  1873.1  1642.7  1.46     230.5
+48707261878 catalyst new   1524.5 1577.1 1809.9 1659.7  1809.9  1642.8  1.19     167.1
+48707261878 sql      old   2828.8 1137.6 876.8          2828.8  1614.4  3.23     1214.4
+48707261878 sql      new   1671.3 1666.9 1505.1         1671.3  1614.4  1.11     56.9
+48526092553 catalyst old   1340.0 1690.7 1346.8 1879.0  1879.0  1564.1  1.40     314.9
+48526092553 catalyst new   1567.1 1643.9 1349.9 1696.0  1696.0  1564.3  1.26     131.8
+48526092553 sql      old   3606.3 1598.2 1052.9         3606.3  2085.8  3.43     1520.5
+48526092553 sql      new   2195.3 1956.1 2106.0         2195.3  2085.8  1.12     109.5
+
+Wall clock of the seven Varka suite jobs on run 48875101331, minutes. Every job
+started at 21:05:09 UTC; the times include the build and two JVM lanes. This is
+the owner's observed imbalance, under the old weights:
+
+catalyst 1 of 4  31.0   2 of 4  15.4   3 of 4  21.6   4 of 4  27.8   max/min 2.01
+sql      1 of 3  42.4   2 of 3  20.2   3 of 3  14.2                  max/min 2.98
+
+The fourth sql job. With the refreshed weights, --job I/3 and --job I/4:
+
+shards  head start   loads (seconds)                      max     mean    max/min  max-mean
+3       none         1787.5 1787.6 1787.5                 1787.6  1787.5  1.00     0.1
+4       none         1703.7 1219.6 1219.6 1219.7          1703.7  1340.7  1.40     363.0
+3       246 s job 0  1623.5 1869.6 1869.5                 1869.6  1787.5  1.15     82.1
+4       246 s job 0  1055.7 1703.7 1301.6 1301.6          1703.7  1340.7  1.61     363.0
+
+The fourth share lowers the planned maximum by 83.8 s, 1787.6 to 1703.7, 4.7%.
+VarkaCoverageHarnessSuite alone is 1703.7 s, heavier than a four-way fair share
+(1340.7 s), so one job holds it and only it. In either plan a job's share runs
+over two JVMs, and the suite sits alone on one of them; the lane, not the small
+suites beside it, sets that job's wall. The fourth job therefore removes no
+wall time from the critical path. It costs one runner, one more cache restore
+and one more artifact set per Build. The head start is not in the workflow:
+since VARKA-519 the option matrix's classes have a job of their own
+(varka-matrix-classes, 246 s on this run), and dev/varka_scoped_suites.sh
+passes no --head-start. Folded back in, the four-way max/min would be 1.61,
+worse than the three-way 1.15.
+
+Recommendation: keep three sql jobs and four catalyst jobs, and do not add a
+fourth sql job. To shorten the sql critical path the suite is the target:
+VarkaCoverageHarnessSuite measured 793 to 2122 s across the five runs.
+
+No other suite is a whole job's share: the heaviest catalyst suite,
+VarkaWidthAuditSuite at 1198.3 s, fits under the four-way mean of 1676.3 s, and
+VarkaOperatorCensusSuite is 518.7 s.
+
+--check-weights on run 48875101331's reports, all seven jobs. With the old
+weights it warns on nine suites: VarkaDecimalBaselineQueriesSuite 43.7 ->
+728.8; VarkaDecimalCastQuerySuite 21.9 -> 81.1; VarkaDecimalPairSuite 24.8 ->
+89.3; VarkaDecimalReadPathSuite 10.0 -> 48.7; VarkaEmitterIntegralCastSuite
+23.4 -> 114.2; VarkaFusedCountSuite no weight -> 33.9; VarkaHugeMethodSuite
+27.3 -> 146.9; VarkaPowPortSuite no weight -> 39.6; VarkaWideningProductSuite
+no weight -> 40.5. With the refreshed weights, runs 48875101331 and 48707261878
+print no warning; run 48526092553 prints one, VarkaHugeMethodSuite weight 106.7 s
+against 16.0 s in that run, a single runner's outlier (146.9 and 157.3 s in the
+other two).
