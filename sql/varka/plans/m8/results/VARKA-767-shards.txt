@@ -16,7 +16,7 @@ Why three runs and not five. The two older master runs, 48408414444 (9 December
 counts of 13 suites: VarkaDecimalProductSuite grew from 14 to 21 tests,
 VarkaMathExactSuite from 16 to 18, VarkaPowPortSuite from 7 to 12, and
 VarkaCoverageHarnessSuite from 3185 to 3200. Their times measure a different
-workload, so a five-run mean would give VarkaDecimalProductSuite 366.0 s against
+workload, so a five-run mean would give VarkaDecimalProductSuite 365.8 s against
 595.8 s in the three current runs. The three runs have 255, 255 and 256 suite
 reports, the union 256; no report is a duplicate suite.
 
@@ -80,7 +80,7 @@ shards  head start   loads (seconds)                      max     mean    max/mi
 3       246 s job 0  1869.5 1869.6 1869.5                 1869.6  1869.5  1.00     0.1
 4       246 s job 0  1301.7 1703.7 1301.6 1301.6          1703.7  1402.2  1.31     301.5
 
-The fourth share lowers the planned maximum by 83.8 s, 1787.6 to 1703.7, 4.7%.
+The fourth share lowers the planned maximum by 83.9 s, 1787.6 to 1703.7, 4.7%.
 VarkaCoverageHarnessSuite alone is 1703.7 s, heavier than a four-way fair share
 (1340.7 s), so one job holds it and only it. In either plan a job's share runs
 over two JVMs, and the suite sits alone on one of them; the lane, not the small
