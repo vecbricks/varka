@@ -265,8 +265,8 @@ public final class VarkaMathCompilerSuite {
   }
 
   // -------------------------------------------------------------------------------------------
-  // the port arms: sinh, cosh, tanh, asin, exp, expm1, log, log10, log1p and pow (the ten
-  // mathPort flags)
+  // the port arms: sinh, cosh, tanh, asin, acos, exp, expm1, log, log10, log1p and pow (the
+  // eleven mathPort flags)
   // -------------------------------------------------------------------------------------------
 
   /**
@@ -274,15 +274,17 @@ public final class VarkaMathCompilerSuite {
    * the tests of the port's form assume; {@code tanh}'s is Spark's on aarch64 alone. {@code pow}'s
    * is too, over two operands, and its cells are written out separately.
    */
-  private static final List<MathFn> PORTED = List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN,
-      MathFn.EXP, MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P);
+  private static final List<MathFn> PORTED =
+      List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS, MathFn.EXP, MathFn.EXPM1,
+          MathFn.LOG, MathFn.LOG10, MathFn.LOG1P);
 
   /**
    * The one-operand functions that have a port flag; {@code pow}'s is checked separately, its
    * shape two-operand.
    */
-  private static final List<MathFn> FLAGGED = List.of(MathFn.SINH, MathFn.COSH, MathFn.TANH,
-      MathFn.ASIN, MathFn.EXP, MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P);
+  private static final List<MathFn> FLAGGED =
+      List.of(MathFn.SINH, MathFn.COSH, MathFn.TANH, MathFn.ASIN, MathFn.ACOS, MathFn.EXP,
+          MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P);
 
   private static String name(MathFn fn) {
     return fn.name().toLowerCase(Locale.ROOT);
@@ -314,6 +316,7 @@ public final class VarkaMathCompilerSuite {
       case LOG -> options.withMathPortLog(on);
       case LOG10 -> options.withMathPortLog10(on);
       case LOG1P -> options.withMathPortLog1p(on);
+      case ACOS -> options.withMathPortAcos(on);
       case POW -> options.withMathPortPow(on);
       default -> throw new IllegalArgumentException("no port flag of " + fn);
     };
@@ -341,6 +344,7 @@ public final class VarkaMathCompilerSuite {
         .withMathPortLog1p(false)
         .withMathPortPow(false)
         .withMathPortAsin(false)
+        .withMathPortAcos(false)
         .withLanesOverride(base.lanesOverride() == 1 || base.lanesOverride() == 2
             ? 0 : base.lanesOverride());
   }

@@ -65,9 +65,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
  * The {@code PORT} form's frame and its ports (`VARKA-345.md` 2.2, 2.3, 3.2): the word helpers
  * of {@link VarkaMathPort} against their definitions on the raw bits, and each port's expansion,
  * {@code exp}'s, {@code expm1}'s, {@code log}'s, {@code log10}'s, {@code log1p}'s, {@code asin}'s,
- * {@code sinh}'s, {@code cosh}'s and {@code tanh}'s, emitted as a kernel, against its
- * {@code StrictMath} method and against the vector fdlibm library's {@code VFdlibm} method and
- * blended arm on the same inputs, bit for bit.
+ * {@code acos}'s, {@code sinh}'s, {@code cosh}'s and {@code tanh}'s, emitted as a kernel, against
+ * its {@code StrictMath} method and against the vector fdlibm library's {@code VFdlibm} method
+ * and blended arm on the same inputs, bit for bit.
  *
  * <p>The library is {@code io.github.vecbricks:vfdlibm}, a test-scope dependency: the
  * reference and the oracle, never a kernel's run-time call. The sampled draws are 2.3's four over
@@ -169,6 +169,14 @@ public final class VarkaMathPortSuite {
       List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.DROP_PIO2_LO,
           VarkaMathPort.Fault.SKIP_LOW_CLEAR));
 
+  // vfdlibm's Acos plants a fourth fault, tinyMoved (line 79's bound); each Varka port plants
+  // three, as tanh leaves its fourth out (VARKA-357.md 12.3.1), so the fixed vectors hold the
+  // tiny bound and the three faults here cover the correction, the split and the low clear.
+  private static final Fn ACOS = new Fn("acos", (p, f) -> p.acos(X, f), StrictMath::acos,
+      VFdlibm::acos, blendedArm("Acos", "acos"), acosFixedVectors(), -1.0, 1.0,
+      List.of(VarkaMathPort.Fault.DROP_PIO2_LO, VarkaMathPort.Fault.HALF_MOVED,
+          VarkaMathPort.Fault.SKIP_LOW_CLEAR));
+
   private static final Fn SINH = new Fn("sinh", (p, f) -> p.sinh(X, f), StrictMath::sinh,
       VFdlibm::sinh, blendedArm("Sinh", "sinh"), sinhFixedVectors(), -711, 711,
       List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
@@ -186,7 +194,7 @@ public final class VarkaMathPortSuite {
           VarkaMathPort.Fault.THRESHOLD_MOVED));
 
   private static final List<Fn> FUNCTIONS =
-      List.of(EXP, EXPM1, LOG, LOG10, LOG1P, ASIN, SINH, COSH, TANH);
+      List.of(EXP, EXPM1, LOG, LOG10, LOG1P, ASIN, ACOS, SINH, COSH, TANH);
 
   private static String hex(double v) {
     return String.format(Locale.ROOT, "%s (0x%016x)", v, Double.doubleToRawLongBits(v));
@@ -284,6 +292,7 @@ public final class VarkaMathPortSuite {
     words.put(VarkaMathPort.PIO2_HI, 0x3FF921FB_54442D18L);
     words.put(VarkaMathPort.PIO2_LO, 0x3C91A626_33145C07L);
     words.put(VarkaMathPort.PIO4_HI, 0x3FE921FB_54442D18L);
+    words.put(VarkaMathPort.PI, 0x400921FB_54442D18L);
     words.put(VarkaMathPort.PS0, 0x3FC55555_55555555L);
     words.put(VarkaMathPort.PS1, 0xBFD4D612_03EB6F7DL);
     words.put(VarkaMathPort.PS2, 0x3FC9C155_0E884455L);
@@ -315,6 +324,9 @@ public final class VarkaMathPortSuite {
         (int) (Double.doubleToRawLongBits(Math.scalb(1.0, -27)) >>> 32));
     assertEquals(VarkaMathPort.HX_ASIN_SPLIT,
         (int) (Double.doubleToRawLongBits(0.975) >>> 32));
+    // acos's tiny bound: 2^-57's own word (e_acos.c line 79); its 0.5 and 1.0 are asin's.
+    assertEquals(VarkaMathPort.HX_ACOS_TINY,
+        (int) (Double.doubleToRawLongBits(Math.scalb(1.0, -57)) >>> 32));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -814,6 +826,17 @@ public final class VarkaMathPortSuite {
   }
 
   /**
+   * Every threshold of e_acos.c in both signs with its 64 neighbours each way: {@code 2^-57}'s
+   * word {@code 0x3c600000} (line 79), {@code 0.5} (line 78) and {@code 1.0} (line 71), the
+   * half-moved fault's word {@code 0x3fe80000}; {@code +-1} and the special values are in
+   * {@code fixedVectors} already.
+   */
+  static long[] acosFixedVectors() {
+    return fixedVectors(fromHi(VarkaMathPort.HX_ACOS_TINY), fromHi(VarkaMathPort.HX_HALF),
+        fromHi(VarkaMathPort.HX_ONE), fromHi(0x3fe80000));
+  }
+
+  /**
    * Every threshold of e_sinh.c in both signs with its 64 neighbours each way: {@code 2^-28}
    * (line 62), {@code 22} (line 61), the faults' {@code 32} and {@code 2} (words
    * {@code 0x40400000} and {@code 0x40000000}), the filter's {@code 709.78} (line 70), the
@@ -1014,8 +1037,8 @@ public final class VarkaMathPortSuite {
       + "on aarch64; pow's gate is checked in VarkaPowPortSuite")
   void answersSparksCallIsTheGate() {
     // Planted JDKs and architectures only: no other test names a JDK number or an architecture.
-    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.EXP, MathFn.EXPM1,
-        MathFn.LOG, MathFn.LOG10, MathFn.LOG1P)) {
+    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS, MathFn.EXP,
+        MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P)) {
       assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "amd64"), fn + " on 25, amd64");
       assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "aarch64"), fn + " on 25, aarch64");
       assertFalse(VarkaMathPort.answersSparksCall(fn, 26, "amd64"), fn + " on 26, amd64");

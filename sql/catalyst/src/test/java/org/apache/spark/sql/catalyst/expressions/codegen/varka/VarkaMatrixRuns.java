@@ -143,9 +143,11 @@ public final class VarkaMatrixRuns {
    * table subject's {@code lanesOverride=4} ({@code VarkaEmitOption.TABLE}). Whether C2 counts
    * the main loop ({@code uncountedMainLoop}, VARKA-383) decides the loop nest and its traps. A
    * math port ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh},
+   * math port ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh},
    * {@code mathPortExp}, {@code mathPortExpm1}, {@code mathPortLog}, {@code mathPortLog10},
-   * {@code mathPortLog1p}, {@code mathPortPow} and {@code mathPortAsin}) is a sequence of Vector
-   * API calls in place of a per-lane call: its int lanes add the half-width int species
+   * {@code mathPortLog1p}, {@code mathPortPow}, {@code mathPortAsin} and {@code mathPortAcos}) is
+   * a sequence of Vector API calls in place of a per-lane call: its int lanes add the half-width
+   * int species
    * to a 64-bit kernel, and its blends are masks, which box where C2 lowers none (VARKA-636).
    * The decimal int arm ({@code decimalIntLane}) drives a qualifying condition's kernel at the
    * int species in place of the long one, a second species in the JVM (VARKA-347 2.3).
@@ -153,7 +155,7 @@ public final class VarkaMatrixRuns {
   public static final Set<String> C2_OPTIONS = Set.of("lanesOverride", "narrowHalfSpecies",
       "useAVX", "maskFromWord", "uncountedMainLoop", "mathPortSinh", "mathPortCosh",
       "mathPortTanh", "mathPortExp", "mathPortExpm1", "mathPortLog", "mathPortLog10",
-      "mathPortLog1p", "mathPortPow", "mathPortAsin", "decimalIntLane");
+      "mathPortLog1p", "mathPortPow", "mathPortAsin", "mathPortAcos", "decimalIntLane");
 
   /** Whether {@code config} sets an option of {@link #C2_OPTIONS}. */
   public static boolean changesC2(String config) {

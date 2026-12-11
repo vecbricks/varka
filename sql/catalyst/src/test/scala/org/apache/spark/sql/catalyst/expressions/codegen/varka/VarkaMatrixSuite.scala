@@ -197,6 +197,7 @@ class VarkaMatrixSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(VarkaMatrixRuns.changesC2("mathPortLog1p=true"))
     assert(VarkaMatrixRuns.changesC2("mathPortPow=true"))
     assert(VarkaMatrixRuns.changesC2("mathPortAsin=true"))
+    assert(VarkaMatrixRuns.changesC2("mathPortAcos=true"))
     assert(VarkaMatrixRuns.changesC2("decimalIntLane=true"))
     assert(VarkaMatrixRuns.changesC2("cse=false,lanesOverride=16"))
     assert(!VarkaMatrixRuns.changesC2("cse=false"))

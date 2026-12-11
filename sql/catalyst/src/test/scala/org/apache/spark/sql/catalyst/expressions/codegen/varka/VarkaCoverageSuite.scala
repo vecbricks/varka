@@ -1720,8 +1720,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "mathPortAsin, e_asin.c's sequence as IR nodes, the same bits on JDK 25",
         math = Some(MathCell(exactForms(2), portArm = true,
           operator = Some(VarkaMathBinding.Operator.ASIN)))),
-      Row("acos(x)", "exact: a per-lane Math.acos call, as Spark's code makes",
-        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ACOS)))),
+      Row("acos(x)", "exact: a per-lane Math.acos call, as Spark's code makes; under "
+        + "mathPortAcos, e_acos.c's sequence as IR nodes, the same bits on JDK 25",
+        math = Some(MathCell(exactForms(2), portArm = true,
+          operator = Some(VarkaMathBinding.Operator.ACOS)))),
       Row("atan(x)", "exact: a per-lane Math.atan call, as Spark's code makes",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ATAN)))),
       Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
@@ -2541,6 +2543,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val gateOpen = VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.SINH) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.COSH) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ASIN) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ACOS) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.EXP) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.EXPM1) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG) &&
@@ -2552,7 +2555,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val ports = VarkaMatrixRuns.CREDIT.withMathPortSinh(true).withMathPortCosh(true)
       .withMathPortExp(true).withMathPortExpm1(true).withMathPortLog(true)
       .withMathPortLog10(true).withMathPortLog1p(true).withMathPortPow(true)
-      .withMathPortAsin(true)
+      .withMathPortAsin(true).withMathPortAcos(true)
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
       VarkaVectorIR.childrenOf(ir).exists(holdsPort)
     val findings = families.filterNot(_.predicates).flatMap(_.rows).filter(_.math.isDefined)
