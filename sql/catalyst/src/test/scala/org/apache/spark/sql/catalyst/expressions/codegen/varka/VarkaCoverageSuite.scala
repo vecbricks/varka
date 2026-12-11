@@ -499,6 +499,31 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       domain = Some(tryDomain("try_multiply(d18, d38)", "d18", "d38"))))
 
   /**
+   * The rounding family's {@code BIGINT} rows at a negative scale (VARKA-344, part 344a3): the
+   * long lane's pre-shift, dividing {@code |x| >>> k} by {@code 5^k}, with the guard that keeps
+   * the dividend under 2^52 below {@code k = 12} and ANSI's tails above it. In a method, so the
+   * suite's constructor stays within the JVM's 64 KB method limit; the rows extend the rounding
+   * family's table.
+   */
+  private def longRoundingRows: Seq[Row] = Seq(
+    Row("round(l, -1)", "the long lane's pre-shift: (|x| >>> 1) / 5, stepping away from zero "
+      + "past the half; the guard is the pre-shift's |x| < 2^53 (inclusive at 2^53 - 1) inside "
+      + "ANSI's window, and a "
+      + "value past it declines to the row engine",
+      domain = Some("l BETWEEN -9007199254740991 AND 9007199254740991")),
+    Row("bround(l, -1)", "HALF_EVEN on the magnitude with one compare for the tie, under the "
+      + "same pre-shift guard",
+      domain = Some("l BETWEEN -9007199254740991 AND 9007199254740991")),
+    Row("truncate(l, -2)", "DOWN needs no ANSI tail, but the pre-shift's dividend must stay "
+      + "under 2^52, so a batch past its window declines",
+      domain = Some("l BETWEEN -18014398509481983 AND 18014398509481983")),
+    Row("round(l, -12)", "from this scale the pre-shift keeps every long's dividend under 2^52, "
+      + "so the whole long range answers"),
+    Row("bround(l, -19)", "10^19 is not a long: the quotient is 0, the remainder the operand, "
+      + "and the rounded value wraps; under ANSI a magnitude past the half raises",
+      domain = Some("l BETWEEN -5000000000000000000 AND 5000000000000000000")))
+
+  /**
    * Row 363's cut by one digit over 128 bits (part 363a3): a product whose operands' digits sum
    * to 38 (DECIMAL(39, 16) exact, DECIMAL(38, 15) after the cut) and a sum or difference of one
    * scale (DECIMAL(39, 10) exact, DECIMAL(38, 9) after the cut), each rounded HALF_UP by one
@@ -1686,7 +1711,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // floor and ceil of a bigint are the operand and of an int its widening to a bigint, exact
     // in every mode; round, bround and truncate at a negative scale over the int lane are the
     // signed remainder of a truncating division by 10^k, wrapped as Spark's
-    // BigDecimal.intValue() is, ANSI's two overflowing tails declined by a guard.
+    // BigDecimal.intValue() is, ANSI's two overflowing tails declined by a guard, and over a
+    // bigint the long lane's pre-shift, dividing |x| >>> k by 5^k so the dividend stays under
+    // 2^52 and guarding the batch below that bound until k = 12.
     Family("Rounding", predicates = false, Seq(
       Row("rint(x)", "the nearest integer, a tie to the even one, the sign kept on a zero, "
         + "the canonical NaN for every NaN"),
@@ -1716,7 +1743,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("round(s1, -1)", "computed at the int lane and wrapped to the short",
         domain = Some("s1 BETWEEN -32764 AND 32764")),
       Row("bround(s1, -2)", "", domain = Some("s1 BETWEEN -32749 AND 32749")),
-      Row("truncate(s1, -2)"))),
+      Row("truncate(s1, -2)")) ++ longRoundingRows),
     // The math functions (VARKA-345, VARKA-356, VARKA-357, VARKA-358), exact by default: each
     // lane is passed to the scalar method Spark's generated code calls, so the bits are that
     // method's on this host - Math's for sin, cos, tan, asin, acos, atan, cbrt, sinh, cosh and
@@ -1738,8 +1765,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "mathPortAcos, e_acos.c's sequence as IR nodes, the same bits on JDK 25",
         math = Some(MathCell(exactForms(2), portArm = true,
           operator = Some(VarkaMathBinding.Operator.ACOS)))),
-      Row("atan(x)", "exact: a per-lane Math.atan call, as Spark's code makes",
-        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ATAN)))),
+      Row("atan(x)", "exact: a per-lane Math.atan call, as Spark's code makes; under "
+        + "mathPortAtan, s_atan.c's sequence as IR nodes, the same bits on JDK 25",
+        math = Some(MathCell(exactForms(2), portArm = true,
+          operator = Some(VarkaMathBinding.Operator.ATAN)))),
       Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
         + "a -0.0 operand +0.0 before the call",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ATAN2)))),
@@ -2566,11 +2595,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.COSH) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ASIN) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ACOS) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ATAN) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.POW)
     // mathPortTanh stays off: tanh's port is Spark's bits on aarch64 alone, so on an x86 reading,
     // which the generated table is, the flag builds nothing and its row names no port arm.
     val ports = VarkaMatrixRuns.CREDIT.withMathPortSinh(true).withMathPortCosh(true)
-      .withMathPortAsin(true).withMathPortAcos(true).withMathPortPow(true)
+      .withMathPortAsin(true).withMathPortAcos(true).withMathPortAtan(true).withMathPortPow(true)
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
       VarkaVectorIR.childrenOf(ir).exists(holdsPort)
     val findings = families.filterNot(_.predicates).flatMap(_.rows).filter(_.math.isDefined)
