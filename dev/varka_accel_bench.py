@@ -67,9 +67,10 @@ PLAN_KEYS = ("Project", "Scan", "Aggregate", "Comet", "Transformer")
 # The configuration each arm ran under, written into its results file so a reader can
 # repeat it without reading the workflow. ANSI is off on every arm, so a difference is
 # never a semantics difference.
+STOCK_CONFIG = "local[2]; spark.sql.ansi.enabled=false"
 CONFIGS = {
-    "stock": "local[2]; spark.sql.ansi.enabled=false",
-    "stock-aa": "local[2]; spark.sql.ansi.enabled=false",
+    "stock": STOCK_CONFIG,
+    "stock-aa": STOCK_CONFIG,
     "gluten": "local[2]; ansi off; GlutenPlugin; off-heap 2g; backend velox; "
     "no ColumnarShuffleManager in local mode",
     "comet": "local[2]; ansi off; CometPlugin; off-heap 2g; spark.comet.shuffle.enabled=false",
@@ -200,8 +201,7 @@ def _min_time(frame, iterations):
 def _answer(frame, f, value):
     """The A/A checksum: the non-null count and the sum of the finite results.
 
-    The timed sum is NaN because the special class holds NaN and infinities, so this
-    masks both non-finite kinds and sums what remains; two stock runs must agree on it.
+    The timed sum is NaN for every function, so this masks NaN and both infinities.
     """
     finite = (
         f.when(value != value, f.lit(0.0))
@@ -493,7 +493,6 @@ def summarize(args):
         + (args.varka if args.varka else "row 764's results file not named in this dispatch")
     )
     lines.append("")
-    lines.append("per-row cost in ns/row; the A/A pair is stock run twice")
     header = (
         f"{'function':<12}{'stock':>10}{'stock-aa':>10}{'gluten':>10}{'comet':>10}  varka (row 764)"
     )

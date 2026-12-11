@@ -31,9 +31,8 @@ Spark 5.0-SNAPSHOT: Varka's side is VARKA-764's kernel benchmark when it lands, 
 
 ### 3.1 The arms and their configuration
 
-One 2,000,000-row Parquet table; each arm is a fresh `spark-submit` on `local[2]` under JDK 17,
-so no plugin reaches another arm's JVM. `spark.sql.ansi.enabled=false` is set on every arm:
-Gluten requires it, and setting it everywhere keeps the arms' SQL semantics the same.
+One 2,000,000-row Parquet table; each arm is a fresh `spark-submit` on `local[2]` under JDK 17.
+`spark.sql.ansi.enabled=false` is set on every arm, as Gluten requires and for one semantics.
 
 | arm | what runs | configuration that differs |
 |---|---|---|
@@ -100,8 +99,8 @@ exact error into its own results file instead of a number.
 
 ### 3.5 What is deliberately unchanged
 
-`benchmark.yml`, the post and the compiler are not touched. VARKA-764's harness, a sibling row,
-is not changed; this workflow only reads its committed results. No generated Varka file moves.
+`benchmark.yml`, the post and the compiler are untouched; VARKA-764's harness is a sibling row
+this workflow only reads, and no generated Varka file moves.
 
 ## 4. Files
 
@@ -127,9 +126,8 @@ There is no JVM test: the workflow is its own check.
 
 ## 6. The measurement
 
-Dispatch on a qualifying host after the CI pool frees: an EPYC 9V45 for the AVX-512 reference and
-an EPYC 7763 for the AVX2 reference. The results are committed by the run when `create-commit`
-is set, and uploaded as an artifact otherwise.
+Dispatch on a qualifying host after the CI pool frees: an EPYC 9V45 for AVX-512 and an EPYC
+7763 for AVX2. The run commits its results when `create-commit` is set, and uploads otherwise.
 
 ### 6.1 Predictions, registered before the run
 
@@ -159,10 +157,9 @@ is set, and uploaded as an artifact otherwise.
 4. **Gluten's tested release is 4.2.0.** It runs on 4.2.1 and its shim prints a version warning
    to the job log; the results file records the plugin version, not the warning. An answer
    difference would be a finding, and the study saw none.
-5. **Local mode and a pool miss.** Both plugins run under `local[2]`, where Gluten uses no
-   ColumnarShuffleManager and Comet has its shuffle off; this query has no shuffle, so those
-   settings are recorded for honesty. A run on an unexpected CPU is named by its provenance and
-   rerun, as the surface benchmark does.
+5. **Local mode and a pool miss.** Under `local[2]` Gluten uses no ColumnarShuffleManager and
+   Comet has its shuffle off; this query has no shuffle, so those settings are recorded for
+   honesty. A run on an unexpected CPU is named by its provenance and rerun.
 
 ## 8. Sequencing
 
