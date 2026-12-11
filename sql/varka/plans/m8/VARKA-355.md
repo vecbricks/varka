@@ -228,6 +228,57 @@ five figure scripts about 150 each, this plan's outcome), over the cap by the de
 
 *Filled as the post is drafted.*
 
+### The four-arm run on a native 512-bit host (VARKA-753)
+
+*Measured 10 December 2026 on an AMD EPYC 9V45 (Zen 5), run 48633342835. The datapath line, the
+caption's fact: `dev/varka_datapath.sh` read `58.9 / 116.4 / 237.4` lane-ops/ns at 128 / 256 / 512
+bits, `256:128 = 1.98` (control), `512:256 = 2.04` - a native 512-bit datapath. The owner's laptop
+(1.14), Intel's Xeon 8573C (1.34 to 1.36) and 6973P-C (1.33 to 1.35), AMD's EPYC 9V74 (0.91 to
+1.00) and EPYC 7763 (1.00) all read below 1.50 and are named and left out (`sql/varka/HARDWARE.md`);
+the two wrong draws this run made before the 9V45 were a 7763 and a 9V74, and each was rerun.*
+
+Four arms run in one JVM over one dataset and one expression: stock Spark's codegen
+(`UnsafeProjection` over `Sinh`, `Cosh` and `Tanh`, a row at a time), vfdlibm 0.3.2's public
+`VFdlibm.<fn>` entry called once a vector, Varka's per-lane `Math.<fn>` kernel, and Varka's fdlibm
+port emitted as IR inline. Arm 1 and arm 4 are timed in the same run over the same rows, so this is
+the run that licenses an arm4/arm1 ratio: the earlier probe was the same class before #2076 made
+arm 1 stock Spark's codegen, and measured a bare per-row `Math` call. Each ratio below is a speed ratio, the other arm's ns/row divided by the port's, so
+above 1 means the port is faster; the ns/row values are the results file's `Per Row(ns)`.
+
+| function | input | arm 1 | arm 2 | arm 3 | arm 4 | arm4/arm3 | arm4/arm1 | arm4/arm2 |
+|---|---|---|---|---|---|---|---|---|
+| sinh | ordinary x in [-10, 10) | 17.8 | 2.7 | 30.1 | 4.5 | 6.7x | 4.0x | 0.6x |
+| sinh | one row in 64 special | 16.6 | 2.7 | 29.7 | 4.9 | 6.1x | 3.4x | 0.6x |
+| sinh | every row special | 13.6 | 7.4 | 6.9 | 7.6 | 0.9x | 1.8x | 1.0x |
+| cosh | ordinary x in [-10, 10) | 17.5 | 1.6 | 26.1 | 5.1 | 5.1x | 3.4x | 0.3x |
+| cosh | one row in 64 special | 17.6 | 1.8 | 25.6 | 5.3 | 4.8x | 3.3x | 0.3x |
+| cosh | every row special | 10.5 | 8.0 | 6.0 | 7.5 | 0.8x | 1.4x | 1.1x |
+| tanh | ordinary x in [-10, 10) | 11.4 | 3.1 | 21.1 | 2.5 | 8.4x | 4.6x | 1.2x |
+| tanh | one row in 64 special | 11.0 | 3.4 | 20.7 | 2.9 | 7.1x | 3.8x | 1.2x |
+| tanh | every row special | 8.5 | 7.7 | 4.1 | 7.2 | 0.6x | 1.2x | 1.1x |
+
+The forms are the harness's, and two are named on the output. `pow` printed "mathPortPow is in this
+checkout; its four arms are VARKA-358's to add here", so the run says nothing about `pow`. On this
+x86 host `tanh`'s arm 4 is a measured form, not the code emitted: the harness printed that the port
+does not answer Spark's bits on JDK 25 amd64, so the compiler keeps `Math.tanh` and the row measures
+the port's own cost (`VARKA-357.md` 12.3.4 item 2). The bit checks held over all three input
+classes: vanilla Spark and the per-lane call agreed on every sampled row, and `StrictMath`, vfdlibm
+and the port agreed on every sampled row; `Math.tanh` and `StrictMath` differ on 926 and 909 of
+16384 rows on the ordinary and one-in-64 classes and on 0 on the all-special class, Intel's stub
+being the reading the harness expects on x86.
+
+**What the run cannot say.** It does not earn an arm 4 win over arm 2 wherever vfdlibm's direct
+entry is faster: for `sinh` and `cosh` over ordinary and one-in-64 data the port is 0.6x and 0.3x of
+vfdlibm, so vfdlibm is 1.7x to 3.2x faster there. It does not earn an arm 4 win over arm 3 on
+every-row-special data: the per-lane call is 1.1x to 1.8x faster than the port there (0.9x, 0.8x and
+0.6x). What it does earn is the ordinary and sparse row: the port beats stock Spark's codegen by
+3.3x to 4.6x and the per-lane call by 4.8x to 8.4x on all three functions, and beats vfdlibm only
+for `tanh` (1.2x, and there a measured form on x86, not the compiler's choice). It says nothing
+about a host other than this EPYC 9V45. The near-1 ratios - arm4/arm2 of 1.0x to 1.2x, and
+arm4/arm1 of 1.2x on the all-special class - are within the run's own spread: they are single-run
+readings, recorded, not claimed as wins, and every win the paragraph above names rests on a ratio
+of 3.3x or more.
+
 ## 10. Questions for the owner
 
 1. **The headline: the census share alone, or with a per-type benchmark** (`m8/PLAN.md` section 7
