@@ -349,7 +349,7 @@ public final class VarkaMathExactSuite {
   private static final List<Fn> FUNCTIONS = functions(FloatingFault.NONE);
 
   // -------------------------------------------------------------------------------------------
-  // sinh's, cosh's, tanh's and pow's ports, as the compiler builds them
+  // the one-operand ports and pow's, as the compiler builds them
   // -------------------------------------------------------------------------------------------
 
   /**
@@ -378,15 +378,6 @@ public final class VarkaMathExactSuite {
    * which must hold the port (a lane's bits read, which no call does) and read no int literal.
    */
   private static Fn compiledPort(String sql, MathFn fn, Code spark, int columns, Domain domain) {
-    return compiledPort(sql, fn, spark, columns, domain, false);
-  }
-
-  /**
-   * The same, with {@code logNull} saying whether the compiled tree carries the log family's
-   * domain null over the port, as {@code ln}'s cell does.
-   */
-  private static Fn compiledPort(String sql, MathFn fn, Code spark, int columns, Domain domain,
-      boolean logNull) {
     var names = new ArrayList<Attribute>();
     names.add(VarkaSqlResolve.column("x", DataTypes.DoubleType));
     if (columns == 2) {
@@ -405,7 +396,7 @@ public final class VarkaMathExactSuite {
     assertTrue(holdsPort(root), sql + ": the compiler built no port");
     assertEquals(List.of(), p.literals(), sql + ": an int literal");
     long[] lits = p.longLiterals().stream().mapToLong(Long::longValue).toArray();
-    return new Fn(sql + " (port)", root, lits, columns, spark, domain, fn, logNull);
+    return new Fn(sql + " (port)", root, lits, columns, spark, domain, fn, false);
   }
 
   /** {@code sql} over one column, the hyperbolic port's form. */
@@ -459,7 +450,7 @@ public final class VarkaMathExactSuite {
     }
     if (VarkaMathPort.answersSparksCall(MathFn.LOG)) {
       cells.add(compiledPort("ln(x)", MathFn.LOG,
-          (c, b) -> nullAtOrBelow(c, 0.0, StrictMath.log(c)), 1, Domain.LOG, true));
+          (c, b) -> nullAtOrBelow(c, 0.0, StrictMath.log(c)), 1, Domain.LOG));
     }
     if (VarkaMathPort.answersSparksCall(MathFn.POW)
         && VarkaMathPort.bakesLongLanes(portOptions().withLanesOverride(0))) {

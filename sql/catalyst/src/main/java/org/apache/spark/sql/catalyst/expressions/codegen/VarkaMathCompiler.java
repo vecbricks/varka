@@ -19,6 +19,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -275,12 +276,9 @@ final class VarkaMathCompiler {
    */
   private static VarkaVectorIR mathValue(MathFn fn, VarkaVectorIR v, int numInputs,
       DeclineSink sink) {
-    if (!flagged(fn, sink.options())) {
-      return new MathUnary(fn, v);
-    }
-    VarkaVectorIR port = new VarkaMathPort(new VarkaMathPort.Table()).of(fn, v);
-    return portAllowed(fn, port, numInputs, sink) ? new VarkaMathPort(sink::longSlot).of(fn, v)
-        : new MathUnary(fn, v);
+    return portAllowed(fn,
+        () -> new VarkaMathPort(new VarkaMathPort.Table()).of(fn, v), numInputs, sink)
+        ? new VarkaMathPort(sink::longSlot).of(fn, v) : new MathUnary(fn, v);
   }
 
   /**
@@ -291,12 +289,12 @@ final class VarkaMathCompiler {
    * of its own, such as {@code pow}'s unbaked lane count or its literal guard, applies it beside
    * this one.
    */
-  private static boolean portAllowed(MathFn fn, VarkaVectorIR port, int numInputs,
+  private static boolean portAllowed(MathFn fn, Supplier<VarkaVectorIR> port, int numInputs,
       DeclineSink sink) {
     VarkaEmitOptions options = sink.options();
     return flagged(fn, options) && VarkaMathPort.answersSparksCall(fn)
         && !sink.twoLaneMasksFallBack() && !bakesTwoLongLanes(options) && options.cse()
-        && VarkaLoopEmitter.fitsBudgets(List.of(port), numInputs, options);
+        && VarkaLoopEmitter.fitsBudgets(List.of(port.get()), numInputs, options);
   }
 
   /**
@@ -347,11 +345,9 @@ final class VarkaMathCompiler {
       // building a kernel the emitter refuses (VARKA-358.md 12.3.5).
       return sink.decline(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL, x);
     }
-    if (!flagged(fn, options)) {
-      return Optional.of(new MathBinary(fn, left.get(), right.get()));
-    }
-    VarkaVectorIR port = new VarkaMathPort(new VarkaMathPort.Table()).pow(left.get(), right.get());
-    if (!portAllowed(fn, port, inputs.size(), sink)
+    if (!portAllowed(fn,
+            () -> new VarkaMathPort(new VarkaMathPort.Table()).pow(left.get(), right.get()),
+            inputs.size(), sink)
         || VarkaMathPort.powFinishesEveryLane(literalValue(x), literalValue(y))) {
       return Optional.of(new MathBinary(fn, left.get(), right.get()));
     }

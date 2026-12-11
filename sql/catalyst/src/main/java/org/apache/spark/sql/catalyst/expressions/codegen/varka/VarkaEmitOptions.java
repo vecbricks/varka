@@ -628,8 +628,9 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        sequence as IR nodes, in place of the per-lane {@code StrictMath.expm1} call.
  * @param mathPortLog the same for the {@code StrictMath.log} call: {@code VarkaMathPort.log},
  *        {@code e_log.c}'s sequence as IR nodes, under the log family's domain null. It applies
- *        wherever the compiler builds the {@code LOG} node, so to {@code ln}, to {@code log2}, to
- *        {@code log(b, x)} and to {@code log(x)} parsed as {@code Logarithm}; the port substitutes
+ *        where {@code logOf} builds the {@code LOG} node, so to {@code ln}, to {@code log2}, to
+ *        {@code log(b, x)} and to {@code log(x)} parsed as {@code Logarithm}; the inverse
+ *        hyperbolics' logarithms are built elsewhere and are not ported. The port substitutes
  *        the arithmetic, never the null rule.
  * @param mathPortLog10 the same for {@code log10}: {@code VarkaMathPort.log10},
  *        {@code e_log10.c}'s sequence as IR nodes, under the domain null.
