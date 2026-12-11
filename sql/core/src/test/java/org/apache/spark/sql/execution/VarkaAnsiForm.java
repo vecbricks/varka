@@ -313,6 +313,29 @@ public final class VarkaAnsiForm {
         "time_bucket(INTERVAL '7' HOUR, ntz)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
     }
+    // A floating-to-integral cast's own ANSI guard - the conversion's GuardedRange of
+    // VarkaTypes.castBounds in FAIL mode - declines the batch with VALUE_RANGE from the
+    // fixture's NaN lane, which the left side of the AND already rejected: the unqualified
+    // check above, with the guard the code emits (VARKA-343.md 2.4, m10/SCOPE.md item 96).
+    // A BIGINT target is admitted at every emit level on this branch, as every target is; its
+    // AVX2 form and the unknown level's conversion refusal come with 343b2b.
+    String castBound = "the conversion's guard of VarkaTypes.castBounds declines the batch with "
+        + "VALUE_RANGE from a lane the left side of the AND rejected (VARKA-343.md 2.4, "
+        + "m10/SCOPE.md item 96)";
+    for (String sql : List.of("CAST(x AS INT)", "CAST(f AS INT)", "CAST(x AS BIGINT)",
+        "CAST(f AS BIGINT)")) {
+      out.put(sql + "\t" + FALSE_AND, castBound);
+    }
+    // The untaken arm's cast to a narrow type, beside the ELSE's narrow column, leaves a narrow
+    // value under the kernel's DOUBLE drive: VarkaKernelPlan.narrowRefusal declines the shape
+    // whole with "a narrow value under a DOUBLE kernel has no lowering (row 343)".
+    String narrowUnderDouble = "a narrow value under the DOUBLE kernel's drive has no lowering "
+        + "(row 343, VarkaKernelPlan.narrowRefusal)";
+    for (String sql : List.of("try_cast(x AS SMALLINT)", "CAST(x AS TINYINT)")) {
+      out.put(sql + "\t" + CASE_ARM, narrowUnderDouble);
+      out.put(sql + "\t" + COALESCE_TAIL, narrowUnderDouble);
+      out.put(sql + "\t" + FALSE_AND, narrowUnderDouble);
+    }
     // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
     // the TINYINT bit of a bigint, as a COALESCE argument beside a narrow column: a narrow
     // choice in a long kernel, which has no lowering there (VARKA-332.md 10.1).
