@@ -243,7 +243,7 @@ def measure(args):
     lines.append("control:       sum(x)")
     lines.append("cost:          (min sum(f(x)) - min sum(x)) / rows, ns/row")
     lines.append(
-        f"engaged:       {engaged_plan} (the composition's plan names an accelerator node)"
+        f"engaged:       {engaged_plan} (the composition's projection/aggregate ran in the plugin)"
     )
     lines.append("physical plan:")
     for line in composition_plan:
