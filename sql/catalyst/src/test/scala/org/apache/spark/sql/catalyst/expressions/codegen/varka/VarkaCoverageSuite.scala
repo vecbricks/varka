@@ -2700,14 +2700,25 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val text = Files.readString(doc)
     val blocks = Seq(tableMarks -> render(), switchMarks -> renderSwitches(),
       verificationMarks -> verificationCounts())
+    // The renderer must end a table body with a blank line before the end marker, in both modes:
+    // a regeneration that wrote it without that line would still render literal pipes.
+    blocks.foreach { case (marks, rendered) =>
+      if (rendered.startsWith("|")) {
+        assert(rendered.endsWith("\n\n"),
+          s"the rendered table body of ${marks._1} must end with a blank line")
+      }
+    }
     if (regen) {
       Files.writeString(doc, blocks.foldLeft(text) { case (t, (marks, rendered)) =>
         replaceBetween(t, marks, rendered)
       })
-      logInfo(s"regenerated the coverage table and the family switches in $doc")
+      logInfo(s"regenerated the coverage, switch and count blocks of $doc")
     } else {
       blocks.foreach { case (marks, rendered) =>
-        assert(between(text, marks) === rendered,
+        // `replaceBetween` puts a blank line after the marker before a body that starts with a
+        // table row; expecting it makes this check fail when that line is missing.
+        val expected = if (rendered.startsWith("|")) "\n" + rendered else rendered
+        assert(between(text, marks) === expected,
           s"docs/sql-varka.md's ${marks._1} block is not what this suite renders. " +
             "Regenerate it with\n" +
             "  VARKA_COVERAGE_REGEN=true build/sbt 'catalyst/testOnly *VarkaCoverageSuite'")
@@ -3274,7 +3285,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       sb.append(s"| `$t` | ${c.values.sum} | " + kinds.map(k => c.getOrElse(k, 0)).mkString(" | ") +
         " |\n")
     }
-    sb.toString
+    // A table block ends with a blank line before the generated block's end marker; kramdown
+    // reads no table when the marker's line follows the last row directly.
+    sb.append("\n").toString
   }
 
   // --- rendering --------------------------------------------------------------------------
@@ -3394,7 +3407,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       val default = SQLConf.VARKA_FAMILY_SWITCHES(f).defaultValueString
       sb.append(s"| `${f.switchKey}` | `$default` | The ${f.label} family: ${f.covers}. |\n")
     }
-    sb.toString
+    // A table block ends with a blank line before the generated block's end marker; kramdown
+    // reads no table when the marker's line follows the last row directly.
+    sb.append("\n").toString
   }
 
   /**
@@ -3499,19 +3514,28 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     }.distinct.sorted
   }
 
-  private def between(text: String, marks: (String, String)): String = {
+  /** The body's start offset and the end marker's offset: after the begin and end markers. */
+  private def blockBounds(text: String, marks: (String, String)): (Int, Int) = {
     val (beginMark, endMark) = marks
     val from = text.indexOf(beginMark)
-    val to = text.indexOf(endMark)
-    assert(from >= 0 && to > from, s"docs/sql-varka.md has no $beginMark ... $endMark block")
-    text.substring(from + beginMark.length, to).stripPrefix("\n")
+    val to = if (from < 0) -1 else text.indexOf(endMark, from + beginMark.length)
+    assert(from >= 0 && to > from, s"the text has no $beginMark ... $endMark block")
+    (from + beginMark.length, to)
+  }
+
+  private def between(text: String, marks: (String, String)): String = {
+    val (bodyStart, to) = blockBounds(text, marks)
+    // The marker's own line ending; the body follows as the file writes it, so a table body
+    // carries the blank line before it.
+    text.substring(bodyStart, to).stripPrefix("\n")
   }
 
   private def replaceBetween(text: String, marks: (String, String), body: String): String = {
-    val (beginMark, endMark) = marks
-    val from = text.indexOf(beginMark)
-    val to = text.indexOf(endMark)
-    text.substring(0, from + beginMark.length) + "\n" + body + text.substring(to)
+    val (bodyStart, to) = blockBounds(text, marks)
+    // kramdown reads a table only when a blank line separates it from the preceding block, and
+    // the marker line is one: without the empty line the pipes render as text.
+    val gap = if (body.startsWith("|")) "\n\n" else "\n"
+    text.substring(0, bodyStart) + gap + body + text.substring(to)
   }
 
   /**
