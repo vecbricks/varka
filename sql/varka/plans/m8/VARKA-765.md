@@ -121,8 +121,8 @@ There is no JVM test: the workflow is its own check.
 
 ## 6. The measurement
 
-Dispatch on a qualifying host after the CI pool frees: an EPYC 9V45 for AVX-512 and an EPYC
-7763 for AVX2. The run commits its results when `create-commit` is set, and uploads otherwise.
+Dispatch on a qualifying host: an EPYC 9V45 for AVX-512, a 7763 for AVX2. The run commits when
+`create-commit` is set, and uploads otherwise.
 
 ### 6.1 Predictions, registered before the run
 
