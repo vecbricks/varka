@@ -95,6 +95,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Rei
  * {@link #exp}, and {@link #tanh} follows s_tanh.c over {@link #expm1Core}. {@link #asin} follows
  * e_asin.c: the three ranges below 1 in one pass over {@code t}, and the {@code |x| >= 1} lanes
  * answered in the vector too, by the C's {@code x*pio2_hi+x*pio2_lo} and
+ * {@code (x-x)/(x-x)}. {@link #acos} follows e_acos.c: the same three ranges over {@code z}, the
+ * forms below and above {@code 0.5} split by the sign of the high word, and the {@code |x| >= 1}
+ * lanes answered in the vector by the C's {@code 0.0}, {@code pi+2.0*pio2_lo} and
  * {@code (x-x)/(x-x)}. {@link #pow} follows {@code vfdlibm}'s {@code Pow.pow}: e_pow.c's common
  * path in the vector, and every other lane finished per lane by the call ({@link MathFinish});
  * its guard is {@code PROOFS.md}'s L19 and its words in long lanes are L25's.
@@ -146,7 +149,9 @@ public final class VarkaMathPort {
    * {@code Tanh}'s are {@code splitMoved}, {@code twoOneUlpOff} and {@code thresholdMoved}, here
    * {@link #SPLIT_MOVED}, {@link #CONSTANT_OFF_BY_ONE_ULP} and {@link #THRESHOLD_MOVED}.
    * {@code Asin}'s are {@code dropPio2Lo}, {@code splitMoved} and {@code skipLowClear}, here
-   * {@link #DROP_PIO2_LO}, {@link #SPLIT_MOVED} and {@link #SKIP_LOW_CLEAR}.
+   * {@link #DROP_PIO2_LO}, {@link #SPLIT_MOVED} and {@link #SKIP_LOW_CLEAR}; {@code Acos}'s are
+   * {@code dropPio2Lo}, {@code halfMoved} and {@code skipLowClear}, here
+   * {@link #DROP_PIO2_LO}, {@link #HALF_MOVED} and {@link #SKIP_LOW_CLEAR}.
    * {@code Pow}'s are {@code dropT2}, here {@link #DROP_CORRECTION}, {@code guardAdmitsNegativeX}
    * and {@code guardMissesSubnormal}, here {@link #GUARD_ADMITS_NEGATIVE_X} and
    * {@link #GUARD_MISSES_SUBNORMAL}.
@@ -165,10 +170,15 @@ public final class VarkaMathPort {
      * general path, which differs there on about one input in 2^29 ({@code vfdlibm}'s L12).
      */
     FOLD_SHORT_PATH,
-    /** {@code Asin.dropPio2Lo}: {@code pio2_lo} as zero in the two forms below {@code |x| = 1}. */
+    /**
+     * {@code Asin.dropPio2Lo} and {@code Acos.dropPio2Lo}: {@code pio2_lo} as zero in the forms
+     * of {@code |x| < 1}.
+     */
     DROP_PIO2_LO,
-    /** {@code Asin.skipLowClear}: the split root's low word kept, not cleared. */
+    /** {@code Asin.skipLowClear} and {@code Acos.skipLowClear}: a root's low word kept. */
     SKIP_LOW_CLEAR,
+    /** {@code Acos.halfMoved}: the {@code 0.5} split moved to {@code 0.75}'s word. */
+    HALF_MOVED,
     /** {@code Pow.guardAdmitsNegativeX}: the guard's part 1 reads {@code |x|}'s bits. */
     GUARD_ADMITS_NEGATIVE_X,
     /** {@code Pow.guardMissesSubnormal}: the guard has no part 7, line 306's subnormal result. */
@@ -1556,19 +1566,102 @@ public final class VarkaMathPort {
   }
 
   // -------------------------------------------------------------------------------------------
+  // acos, from e_acos.c
+  // -------------------------------------------------------------------------------------------
+
+  // e_acos.c's pi; its pS0 to qS4 are e_asin.c's PS0 to QS4 above, and its pio2_hi and pio2_lo
+  // are PIO2_HI and PIO2_LO. VarkaMathPortSuite checks the bits.
+  static final double PI = 3.141592653589793; // 0x400921FB, 0x54442D18
+  /**
+   * {@code ix <= 0x3c600000}: the lanes whose result is the constant {@code pio2_hi+pio2_lo} -
+   * {@code 2^-57} itself, and every double of its high word up to just under
+   * {@code 2^-57*(1 + 2^-20)} (line 79).
+   */
+  static final int HX_ACOS_TINY = 0x3c600000;
+
+  /** {@code StrictMath.acos(x)} in every lane of the double node {@code x}, bit for bit. */
+  public VarkaVectorIR acos(VarkaVectorIR x) {
+    return acos(x, Fault.NONE);
+  }
+
+  /**
+   * The expansion of e_acos.c, in the idiom of {@link #exp}: every branch is computed in every
+   * lane and a blend keeps each lane's, in the C's order of precedence. The three ranges below 1
+   * share one pass: {@code z} is {@code x*x} below 0.5, {@code (one+x)*0.5} for {@code x < -0.5}
+   * and {@code (one-x)*0.5} from 0.5 on, and the polynomials and the first division {@code r = p/q}
+   * are the same operations on it; {@code s} is the lane's {@code SQRT}. The positive range
+   * divides a second time, for {@code c}, and clears the root's low word with the C's own AND on
+   * the bits (lines 96-98). The rare lanes, {@code |x| >= 1}, the infinities and the NaNs, are
+   * answered in the vector by lines 71-76: exactly {@code +-1} takes {@code 0.0} or
+   * {@code pi+2.0*pio2_lo}, anything else {@code (x-x)/(x-x)}.
+   *
+   * <p>A null {@code x} answers null: every condition reads {@code x}, so it is unknown there
+   * and each blend takes its {@code otherwise} arm, and every chain of those ends in a value
+   * computed from {@code x}.
+   */
+  VarkaVectorIR acos(VarkaVectorIR x, Fault fault) {
+    if (x.laneType() != LaneType.DOUBLE) {
+      throw VarkaErrors.illegalArgument("acos takes a DOUBLE operand, not " + x.laneType());
+    }
+    double pio2Lo = fault == Fault.DROP_PIO2_LO ? 0.0 : PIO2_LO;
+    int halfWord = fault == Fault.HALF_MOVED ? 0x3fe80000 : HX_HALF;
+    long keepLow = fault == Fault.SKIP_LOW_CLEAR ? -1L : HIGH_WORD;
+    VarkaVectorIR bits = bits(x);
+    VarkaVectorIR absBits = absBits(bits);
+    // Lines 70-71, 78 and 79: |x| >= 1 (rare), |x| < 0.5 (small) and ix <= 0x3c600000 (tiny).
+    Cond rare = hiAtLeast(absBits, HX_ONE);
+    Cond small = hiBelow(absBits, halfWord);
+    Cond tiny = hiBelow(absBits, HX_ACOS_TINY + 1);
+    Cond negative = new Compare(CompareOp.LT, bits, lit(0L));
+    // Lines 80, 86 and 94: z = (one-x)*0.5 above 0.5, (one+x)*0.5 below -0.5 and x*x below 0.5.
+    VarkaVectorIR z = mul(sub(lit(ONE), x), lit(0.5));
+    z = blend(negative, mul(add(lit(ONE), x), lit(0.5)), z);
+    z = blend(small, mul(x, x), z);
+    // Lines 81-82, 87-88 and 99-100: p = z*(pS0+z*(...)), q = one+z*(qS1+...), the C's order.
+    VarkaVectorIR pInner = horner(z, PS5, PS4, PS3, PS2, PS1);
+    VarkaVectorIR p = mul(z, add(lit(PS0), mul(z, pInner)));
+    VarkaVectorIR q = horner(z, QS4, QS3, QS2, QS1, ONE);
+    // Lines 83, 90 and 101: r = p/q, one division in all three forms.
+    VarkaVectorIR r = div(p, q);
+    // Lines 89 and 95: s = sqrt(z), the lane's SQRT.
+    VarkaVectorIR s = new MathUnary(MathFn.SQRT, z);
+    // Line 84: pio2_hi - (x - (pio2_lo - x*r)), the first form.
+    VarkaVectorIR first = sub(lit(PIO2_HI), sub(x, sub(lit(pio2Lo), mul(x, r))));
+    // Lines 91-92: w = r*s - pio2_lo; pi - 2.0*(s+w), for x < -0.5.
+    VarkaVectorIR wSecond = sub(mul(r, s), lit(pio2Lo));
+    VarkaVectorIR second = sub(lit(PI), mul(add(s, wSecond), lit(2.0)));
+    // Lines 96-97: df = s; __LO(df) = 0, the C's clear of the low word.
+    VarkaVectorIR df = fromBits(new BitOp(BitOpKind.AND, bits(s), lit(keepLow)));
+    // Line 98: c = (z-df*df)/(s+df), the positive range's second division.
+    VarkaVectorIR c = div(sub(z, mul(df, df)), add(s, df));
+    // Lines 102-103: w = r*s + c; 2.0*(df+w), for x > 0.5.
+    VarkaVectorIR third = mul(add(df, add(mul(r, s), c)), lit(2.0));
+    // The C's precedence: the form above 0.5, then below -0.5, then below 0.5, then the constant.
+    VarkaVectorIR result = blend(negative, second, third);
+    result = blend(small, first, result);
+    result = blend(tiny, lit(PIO2_HI + PIO2_LO), result);
+    // Lines 71-76: exactly +-1 takes 0.0 or pi+2.0*pio2_lo; above it, and a NaN, (x-x)/(x-x).
+    VarkaVectorIR edge = blend(new Compare(CompareOp.EQ, absBits, lit(fromHiBits(HX_ONE))),
+        blend(negative, lit(PI + 2.0 * PIO2_LO), lit(0.0)),
+        div(sub(x, x), sub(x, x)));
+    return blend(rare, edge, result);
+  }
+
+  // -------------------------------------------------------------------------------------------
   // Which port answers a function, and where it is Spark's bits
   // -------------------------------------------------------------------------------------------
 
   /**
    * The port of {@code fn} over {@code x}: {@link #sinh} for {@code SINH}, {@link #cosh} for
-   * {@code COSH}, {@link #tanh} for {@code TANH}, {@link #asin} for {@code ASIN}. Any other
-   * function has no port here.
+   * {@code COSH}, {@link #tanh} for {@code TANH}, {@link #asin} for {@code ASIN} and {@link #acos}
+   * for {@code ACOS}. Any other function has no port here.
    */
   public VarkaVectorIR of(MathFn fn, VarkaVectorIR x) {
     return switch (fn) {
       case SINH -> sinh(x);
       case COSH -> cosh(x);
       case ASIN -> asin(x);
+      case ACOS -> acos(x);
       case TANH -> tanh(x);
       default -> throw VarkaErrors.illegalArgument("no port of " + fn);
     };
@@ -1582,15 +1675,15 @@ public final class VarkaMathPort {
    * feature version jdk on os.arch arch: sinh and cosh on JDK 25, where Math delegates to
    * StrictMath (on JDK 26 Math.sinh has its own x86 routine); tanh on aarch64 only, where
    * Math.tanh is fdlibm; on x86 it is Intel's stub, and the port is no answer of Spark's
-   * there; asin and pow on JDK 25 on every architecture, where Math.asin and StrictMath.pow are
-   * fdlibm's e_asin.c and e_pow.c. m8/PLAN.md 2.7.1 keeps every port off any other version.
-   * VARKA-345.md 2.1, VARKA-357.md 12.3.4, VARKA-358.md 12.3.5.
+   * there; asin, acos and pow on JDK 25 on every architecture, where Math.asin, Math.acos and
+   * StrictMath.pow are fdlibm's e_asin.c, e_acos.c and e_pow.c. m8/PLAN.md 2.7.1 keeps every
+   * port off any other version. VARKA-345.md 2.1, VARKA-357.md 12.3.4, VARKA-358.md 12.3.5.
    */
   static boolean answersSparksCall(MathFn fn, int jdk, String arch) {
     return switch (fn) {
       case SINH, COSH -> jdk == PORTS_EXACT_ON_JDK;
       case TANH -> jdk == PORTS_EXACT_ON_JDK && VarkaHostIsa.AARCH64.equals(arch);
-      case ASIN, POW -> jdk == PORTS_EXACT_ON_JDK;
+      case ASIN, ACOS, POW -> jdk == PORTS_EXACT_ON_JDK;
       default -> false;
     };
   }
