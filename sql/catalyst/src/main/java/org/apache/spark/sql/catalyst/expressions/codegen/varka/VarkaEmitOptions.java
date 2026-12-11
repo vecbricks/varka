@@ -661,6 +661,16 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        faster on the EPYC runners; the compiler keeps the call where the port would box, not
  *        fit the budgets, or not be Spark's bits ({@code VARKA-345.md} 2.1,
  *        {@code VARKA-357.md} 12.3.4).
+ * @param mathPortAtan2 whether the compiler builds {@code atan2} as its fdlibm port,
+ *        {@code VarkaMathPort.atan2}: {@code e_atan2.c}'s quadrant logic and its {@code atan} as
+ *        ordinary IR nodes inline in the kernel, rather than a per-lane {@code Math.atan2} call
+ *        over the operands plus {@code 0.0}. Both are {@code Math.atan2}'s bits wherever the
+ *        compiler builds the port, JDK 25, where {@code Math.atan2} is fdlibm on every
+ *        architecture. Read by the compiler when it builds the node, never by the emitter, so
+ *        the two forms are two trees and key apart by construction. False, the default, the
+ *        call, until the port measures faster on the EPYC runners; the compiler keeps the call
+ *        where the port would box, not fit the budgets, or not be Spark's bits
+ *        ({@code VARKA-345.md} 2.1, {@code VARKA-357.md} 12.3.4).
  * @param decimalWideMulLow how a {@code WideMul}'s low word is lowered ({@code VARKA-361.md}
  *        2.1): {@link DecimalWideMulLow#LIMBS}, the default, from the limb network's own
  *        products, {@code (u << 32) | (p0 & M)}, every multiply a {@code vpmuludq} on x86;
@@ -753,6 +763,7 @@ public record VarkaEmitOptions(
     boolean mathPortAsin,
     boolean mathPortAcos,
     boolean mathPortAtan,
+    boolean mathPortAtan2,
     DecimalWideMulLow decimalWideMulLow,
     DecimalSignWord decimalSignWord) {
 
@@ -1049,7 +1060,7 @@ public record VarkaEmitOptions(
           false, false, false, DecimalStore.REARRANGE, WideConversionForm.XOR_SPLIT, false,
           NarrowConversionForm.ROUND_TO_ODD, false, NarrowGroupStore.MASKED, FloatingFault.NONE,
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
-          false, false, false, false, false, false, false, false, false,
+          false, false, false, false, false, false, false, false, false, false,
           DecimalWideMulLow.LIMBS,
           DecimalSignWord.ASHR);
 
@@ -1212,6 +1223,7 @@ public record VarkaEmitOptions(
       b.mathPortAsin = mathPortAsin;
       b.mathPortAcos = mathPortAcos;
       b.mathPortAtan = mathPortAtan;
+      b.mathPortAtan2 = mathPortAtan2;
       b.decimalWideMulLow = decimalWideMulLow;
       b.decimalSignWord = decimalSignWord;
     return b;
@@ -1291,6 +1303,7 @@ public record VarkaEmitOptions(
     private boolean mathPortAsin;
     private boolean mathPortAcos;
     private boolean mathPortAtan;
+    private boolean mathPortAtan2;
     private DecimalWideMulLow decimalWideMulLow;
     private DecimalSignWord decimalSignWord;
 
@@ -1657,6 +1670,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder mathPortAtan2(boolean port) {
+      this.mathPortAtan2 = port;
+      return this;
+    }
+
     public Builder decimalWideMulLow(DecimalWideMulLow form) {
       this.decimalWideMulLow = form;
       return this;
@@ -1686,7 +1704,8 @@ public record VarkaEmitOptions(
           narrowGroupStore,
           floatingFault, intervalFault, maxChainDepth, uncountedMainLoop, chainCapLongBits,
           decimalLoad, decimalCheckShuffleFree, decimalIntLane, mathPortSinh, mathPortCosh,
-          mathPortTanh, mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, decimalWideMulLow,
+          mathPortTanh, mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2,
+          decimalWideMulLow,
           decimalSignWord);
     }
   }
@@ -1738,6 +1757,10 @@ public record VarkaEmitOptions(
 
   public VarkaEmitOptions withMathPortAtan(boolean port) {
     return toBuilder().mathPortAtan(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortAtan2(boolean port) {
+    return toBuilder().mathPortAtan2(port).build();
   }
 
   public VarkaEmitOptions withChainCapLongBits(int bits) {

@@ -771,6 +771,15 @@ public sealed interface VarkaEmitOption
       new Flag("mathPortAtan", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortAtan, Builder::mathPortAtan,
           new FlagTag("portAtan", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      // atan2's fdlibm port (VARKA-345.md 2.1, VARKA-750): e_atan2.c's quadrants and its atan as
+      // IR nodes in place of the two-operand Math.atan2 call over each operand plus 0.0,
+      // Math.atan2's bits either way on JDK 25. The compiler reads it where it builds the
+      // function's MathBinary, so that node kind alone reads it, and the option matrix runs it
+      // as a node the compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the
+      // default's rendering empty.
+      new Flag("mathPortAtan2", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortAtan2, Builder::mathPortAtan2,
+          new FlagTag("portAtan2", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
       // A machine choice (`VARKA-361.md` 2.1, 361b): a WideMul's low word from its limb
       // products, one vpmuludq each on x86, or one long multiply, one evpmullq with AVX-512DQ
       // and C2's emulation without it; the runner's reading of the spike picks. Its tag keeps

@@ -8417,9 +8417,9 @@
     "operands" : [ "Atan2:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make a -0.0 operand +0.0 before the call",
+    "note" : "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make a -0.0 operand +0.0 before the call; under mathPortAtan2, e_atan2.c's quadrants and its atan as IR nodes, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: per-lane Math call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "sec(x)",
     "executable" : "sec(x)",

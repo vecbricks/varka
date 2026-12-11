@@ -137,12 +137,12 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       .endsWith("|ulpContract)"))
     assert(Reason.values.filterNot(_.drawn).toSet ===
       Set(Reason.FAULT_INJECTOR, Reason.MISCOMPILED, Reason.CONTRACT))
-    // Seventeen options change only a shape holding one node kind, so the general draws and the
+    // Eighteen options change only a shape holding one node kind, so the general draws and the
     // steering leave them out whatever their reason (VARKA-157, VARKA-348, VARKA-343,
-    // VARKA-347, VARKA-357, VARKA-358, VARKA-361, VARKA-345); the option matrix runs those whose
-    // node the compiler builds and the decimal load's forms (VarkaMatrixRuns). sinh's, cosh's,
-    // tanh's, asin's, acos's, atan's and pow's port flags are read where the compiler builds the
-    // function's MathUnary or MathBinary.
+    // VARKA-347, VARKA-357, VARKA-358, VARKA-361, VARKA-345, VARKA-750); the option matrix runs
+    // those whose node the compiler builds and the decimal load's forms (VarkaMatrixRuns).
+    // sinh's, cosh's, tanh's, asin's, acos's, atan's and pow's and atan2's port flags are read
+    // where the compiler builds the function's MathUnary or MathBinary.
     assert(table.filter(o => VarkaEmitOption.readOnlyBy(o).isPresent)
       .map(o => o.name -> VarkaEmitOption.readOnlyBy(o).get) ===
       Seq("decimalAbsLanewise" -> classOf[VarkaVectorIR.DecimalColumn],
@@ -160,12 +160,14 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "mathPortAsin" -> classOf[VarkaVectorIR.MathUnary],
         "mathPortAcos" -> classOf[VarkaVectorIR.MathUnary],
         "mathPortAtan" -> classOf[VarkaVectorIR.MathUnary],
+        "mathPortAtan2" -> classOf[VarkaVectorIR.MathBinary],
         "decimalWideMulLow" -> classOf[VarkaVectorIR.WideMul],
         "decimalSignWord" -> classOf[VarkaVectorIR.WideMul]))
     for (name <- Seq("decimalAbsLanewise", "decimalStore", "wideConversionForm",
         "roundToOddByShifts", "narrowConversionForm", "decimalLoad",
         "decimalCheckShuffleFree", "decimalIntLane", "mathPortSinh", "mathPortCosh",
         "mathPortTanh", "mathPortPow", "mathPortAsin", "mathPortAcos", "mathPortAtan",
+        "mathPortAtan2",
         "decimalWideMulLow",
         "decimalSignWord")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
@@ -183,7 +185,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     // default, their tags keeping the defaults' rendering empty.
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("mathPort")) ===
       Seq("mathPortSinh=true", "mathPortCosh=true", "mathPortTanh=true", "mathPortPow=true",
-        "mathPortAsin=true", "mathPortAcos=true", "mathPortAtan=true"))
+        "mathPortAsin=true", "mathPortAcos=true", "mathPortAtan=true", "mathPortAtan2=true"))
     assert(!VarkaEmitOptions.DEFAULTS.mathPortSinh())
     assert(!VarkaEmitOptions.DEFAULTS.mathPortCosh())
     assert(!VarkaEmitOptions.DEFAULTS.mathPortTanh())
@@ -191,6 +193,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(!VarkaEmitOptions.DEFAULTS.mathPortAsin())
     assert(!VarkaEmitOptions.DEFAULTS.mathPortAcos())
     assert(!VarkaEmitOptions.DEFAULTS.mathPortAtan())
+    assert(!VarkaEmitOptions.DEFAULTS.mathPortAtan2())
     assert(VarkaEmitOptions.DEFAULTS.withMathPortSinh(true).canonical().endsWith("|portSinh)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortCosh(true).canonical().endsWith("|portCosh)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortTanh(true).canonical().endsWith("|portTanh)"))
@@ -198,6 +201,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
     assert(VarkaEmitOptions.DEFAULTS.withMathPortAsin(true).canonical().endsWith("|portAsin)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortAcos(true).canonical().endsWith("|portAcos)"))
     assert(VarkaEmitOptions.DEFAULTS.withMathPortAtan(true).canonical().endsWith("|portAtan)"))
+    assert(VarkaEmitOptions.DEFAULTS.withMathPortAtan2(true).canonical().endsWith("|portAtan2)"))
   }
 
   test("an option is found by name, and an enum constant by its name or not at all") {

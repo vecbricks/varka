@@ -221,6 +221,35 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
+  @DisplayName("atan2's flag builds its fdlibm port, and the two-lane mask and baked-lane "
+      + "declines keep the call, as pow's")
+  void atan2PortFlagSelectsTheForm() {
+    assumeTrue(VarkaMathPort.answersSparksCall(MathFn.ATAN2), "atan2's port is not exact here");
+    String sql = "atan2(x, y)";
+    VarkaEmitOptions on = flagOn(portBase(), MathFn.ATAN2, true);
+    CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
+        .orElseThrow(() -> new AssertionError(sql));
+    assertTrue(holds(p.outputs(), VarkaMathCompilerSuite::portNode), sql);
+    assertFalse(holds(p.outputs(), n -> callOf(n, MathFn.ATAN2)), sql);
+    assertCall(MathFn.ATAN2, sql, flagOn(portBase(), MathFn.ATAN2, false),
+        VarkaAdmission.NO_HOST_REFUSAL);
+    // The port's blends would box on a two-lane-mask host and at one or two baked long lanes.
+    var twoLaneHost = new VarkaAdmission(Set.of(), true);
+    assertCall(MathFn.ATAN2, sql, on, twoLaneHost);
+    for (int lanes : List.of(1, 2)) {
+      assertCall(MathFn.ATAN2, sql,
+          flagOn(portBase().withLanesOverride(lanes), MathFn.ATAN2, true),
+          VarkaAdmission.NO_HOST_REFUSAL);
+    }
+    // A width that bakes no lane count declines the whole shape, with the flag on and off.
+    for (boolean flag : List.of(false, true)) {
+      String why = reason(sql, Set.of(),
+          flagOn(portBase().withValidityByWidth(false).withLanesOverride(0), MathFn.ATAN2, flag));
+      assertTrue(why.contains(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL), why);
+    }
+  }
+
+  @Test
   @DisplayName("asinh and acosh over an operand past the chain cap decline naming the "
       + "emitter's budget")
   void inverseHyperbolicPastTheCapDeclines() {
@@ -301,6 +330,7 @@ public final class VarkaMathCompilerSuite {
       case ASIN -> options.withMathPortAsin(on);
       case ACOS -> options.withMathPortAcos(on);
       case ATAN -> options.withMathPortAtan(on);
+      case ATAN2 -> options.withMathPortAtan2(on);
       case POW -> options.withMathPortPow(on);
       default -> throw new IllegalArgumentException("no port flag of " + fn);
     };

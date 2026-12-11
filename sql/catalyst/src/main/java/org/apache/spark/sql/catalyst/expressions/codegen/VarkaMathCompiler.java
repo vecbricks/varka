@@ -93,7 +93,8 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * no null, which is the floating division in {@code WRAP} over the call.
  *
  * <p>{@code atan2} (row 356) fuses as Spark writes it, a two-operand call of {@code Math.atan2}
- * over each operand plus {@code 0.0} ({@link VarkaMathDomain#atan2}).
+ * over each operand plus {@code 0.0} ({@link VarkaMathDomain#atan2}), and under
+ * {@code mathPortAtan2} its fdlibm port ({@link #atan2}).
  *
  * <p>Row 358's functions but {@code hypot} fuse the same way: {@code pow} as a two-operand call
  * ({@link MathBinary}) of {@code StrictMath.pow}, the method Spark's code names, fdlibm's weak
@@ -347,6 +348,7 @@ final class VarkaMathCompiler {
       case ASIN -> options.mathPortAsin();
       case ACOS -> options.mathPortAcos();
       case ATAN -> options.mathPortAtan();
+      case ATAN2 -> options.mathPortAtan2();
       case POW -> options.mathPortPow();
       default -> false;
     };
@@ -360,15 +362,69 @@ final class VarkaMathCompiler {
     return options.lanesOverride() != 0 && options.lanesOverride() <= 2;
   }
 
-  /** Spark's {@code atan2(y, x)}: the per-lane call over each operand plus {@code 0.0}. */
+  /**
+   * Spark's {@code atan2(y, x)}: the per-lane call over each operand plus {@code 0.0}, or under
+   * {@code mathPortAtan2} its fdlibm port, {@link VarkaMathPort#atan2}, {@code e_atan2.c}'s
+   * quadrants and its {@code atan} as IR nodes over the same operands inline in the kernel
+   * ({@code VARKA-357.md} 12.3). Where built, both answer the bits of {@code Math.atan2} in every
+   * lane ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the choice is speed alone,
+   * and it is made here, where the node is built, never in the emitter: the port is another tree,
+   * so it keys apart from the call by construction. The call stays in the same cases as
+   * {@link #portOrCall2}'s, its two-operand form's:
+   *
+   * <ul>
+   *   <li>Where the function's flag is off.</li>
+   *   <li>Where the port is not Spark's bits on this JVM
+   *   ({@link VarkaMathPort#answersSparksCall(MathFn)}), a JDK feature version other than 25.</li>
+   *   <li>Where the port's blends would box: the session's host runs every 64-bit mask as the
+   *   Vector API's Java fallback ({@code DeclineSink.twoLaneMasksFallBack}, VARKA-636), or the
+   *   options bake two 64-bit lanes or fewer ({@code lanesOverride} 1 or 2).</li>
+   *   <li>Where the port with its operands does not fit the budgets by itself: an explicit
+   *   {@code maxChainDepth} below its depth with the operands', or {@code methodByteBudget} 0,
+   *   refuses it; the check builds the port over a table of its own, so a port not taken leaves no
+   *   literal in the kernel's. With {@code cse} off, a reference form, the port's shared words
+   *   are expanded at each use, into methods past the byte budget HotSpot compiles, so the call
+   *   stays there too.</li>
+   * </ul>
+   *
+   * Where the width bakes no double lane count neither form can be emitted, both being unrolled
+   * over it, so the whole shape declines by the emitter's own reason, as {@code pow}'s gate does.
+   * The {@code + 0.0} sums are kept either way: the port takes {@code mathPortAtan2}'s operands as
+   * Spark's call does, so a {@code -0.0} argument reaches it {@code +0.0}. {@link
+   * VarkaEmitOptions.FloatingFault#MATH_ATAN2_BARE}, the test hook, keeps the bare call.
+   */
   private static Optional<VarkaVectorIR> atan2(Atan2 f, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
     Optional<VarkaVectorIR> y = operand(f.left(), inputs, literals, sink);
     if (y.isEmpty()) {
       return y;
     }
-    return operand(f.right(), inputs, literals, sink).map(x -> VarkaMathDomain.atan2(y.get(),
-        x, VarkaNodeCompiler.doubleSlot(0.0, sink), sink.floatingFault()));
+    Optional<VarkaVectorIR> x = operand(f.right(), inputs, literals, sink);
+    if (x.isEmpty()) {
+      return x;
+    }
+    VarkaEmitOptions options = sink.options();
+    if (options.floatingFault() == VarkaEmitOptions.FloatingFault.MATH_ATAN2_BARE) {
+      return Optional.of(new MathBinary(MathFn.ATAN2, y.get(), x.get()));
+    }
+    // Spark's `Math.atan2(y + 0.0, x + 0.0)`, over the same two sums the call form takes.
+    VarkaVectorIR zero = VarkaNodeCompiler.doubleSlot(0.0, sink);
+    VarkaVectorIR yPlus = new IntArith(IntOp.ADD, Overflow.WRAP, y.get(), zero);
+    VarkaVectorIR xPlus = new IntArith(IntOp.ADD, Overflow.WRAP, x.get(), zero);
+    if (!VarkaMathPort.bakesCallLanes(options)) {
+      // Neither form can be emitted without a baked lane count: both are unrolled over it, so
+      // the whole shape declines by the emitter's own reason rather than building a kernel the
+      // emitter refuses (VARKA-358.md 12.3.5).
+      return sink.decline(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL, f.left());
+    }
+    if (!flagged(MathFn.ATAN2, options) || !VarkaMathPort.answersSparksCall(MathFn.ATAN2)
+        || sink.twoLaneMasksFallBack() || bakesTwoLongLanes(options) || !options.cse()
+        || !VarkaLoopEmitter.fitsBudgets(
+            List.of(new VarkaMathPort(new VarkaMathPort.Table()).atan2(yPlus, xPlus)),
+            inputs.size(), options)) {
+      return Optional.of(new MathBinary(MathFn.ATAN2, yPlus, xPlus));
+    }
+    return Optional.of(new VarkaMathPort(sink::longSlot).atan2(yPlus, xPlus));
   }
 
   /** The double operand of a math function, compiled; a value on another lane declines. */
