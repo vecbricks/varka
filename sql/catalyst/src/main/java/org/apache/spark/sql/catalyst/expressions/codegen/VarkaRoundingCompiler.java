@@ -345,12 +345,13 @@ public final class VarkaRoundingCompiler {
   }
 
   /**
-   * The largest magnitude, exclusive, the pre-shift at scale {@code -k} divides exactly, so that
-   * the guard is {@code [-limit, limit]}: {@code 2^(52 + k)} up to {@code k = 10}, every long but
-   * {@code Long.MIN_VALUE} at {@code k = 11}, and every long from {@code k = 12}, answered as
-   * {@code Long.MAX_VALUE}, where {@link #preShiftGuard} admits {@code Long.MIN_VALUE} too. At
-   * {@code k = 11} the magnitude of {@code Long.MIN_VALUE} is {@code 2^63}, and
-   * {@code 2^63 >>> 11} is {@code 2^52}, the division's bound itself.
+   * The largest magnitude, inclusive, that the pre-shift at scale {@code -k} admits below
+   * {@code k = 12}: {@code 2^(52 + k) - 1} up to {@code k = 10}, and {@code Long.MAX_VALUE} at
+   * {@code k = 11}, where every long but {@code Long.MIN_VALUE} is admitted. From {@code k = 12}
+   * every long is admitted; {@link #preShiftGuard} reads that {@code Long.MAX_VALUE} to widen the
+   * lower end to {@code Long.MIN_VALUE} as well. At {@code k = 11} the magnitude of
+   * {@code Long.MIN_VALUE} is {@code 2^63}, and {@code 2^63 >>> 11} is {@code 2^52}, the
+   * division's bound itself.
    */
   public static long preShiftLimit(int k) {
     if (k < 1 || k > 18) {
@@ -360,8 +361,9 @@ public final class VarkaRoundingCompiler {
   }
 
   /**
-   * The pre-shift's own guard at scale {@code -k}, as {@code [lo, hi]}: {@code [-limit, limit]}
-   * of {@link #preShiftLimit}, and every long from {@code k = 12}.
+   * The pre-shift's own guard at scale {@code -k}, as {@code [lo, hi]} with both ends inclusive:
+   * {@code [-limit, limit]} of {@link #preShiftLimit} below {@code k = 12}, and every long from
+   * it.
    */
   public static long[] preShiftGuard(int k) {
     long limit = preShiftLimit(k);

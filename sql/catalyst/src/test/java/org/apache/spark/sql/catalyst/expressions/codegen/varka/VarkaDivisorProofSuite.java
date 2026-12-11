@@ -262,8 +262,12 @@ public final class VarkaDivisorProofSuite {
     var stale = new TreeSet<Long>(proven);
     stale.removeAll(collected.divisors().keySet());
     // The rounding's 5^k are proven for every scale the long lane's pre-shift serves; a
-    // coverage row compiles a subset of the scales, so an uncompiled 5^k is expected.
-    stale.removeAll(VarkaProofFiles.ROUNDING_DIVISORS);
+    // coverage row compiles a subset of the scales, so an uncompiled 5^k is expected. The three
+    // that are also LONG_DIVISORS (5^2, 5^7, 5^9) stay checked: the decimal-cast corpus keeps
+    // compiling them.
+    var roundingOnly = new ArrayList<Long>(VarkaProofFiles.ROUNDING_DIVISORS);
+    roundingOnly.removeAll(VarkaProofFiles.LONG_DIVISORS);
+    stale.removeAll(roundingOnly);
     assertEquals(new TreeSet<>(PROVEN_ONLY), stale, "the proof's divisors no compiled kernel "
         + "divides by should be exactly PROVEN_ONLY; collected: " + collected.divisors().keySet());
   }

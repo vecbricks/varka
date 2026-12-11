@@ -507,7 +507,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private def longRoundingRows: Seq[Row] = Seq(
     Row("round(l, -1)", "the long lane's pre-shift: (|x| >>> 1) / 5, stepping away from zero "
-      + "past the half; the guard is the pre-shift's |x| < 2^53 - 1 inside ANSI's window, and a "
+      + "past the half; the guard is the pre-shift's |x| < 2^53 (inclusive at 2^53 - 1) inside "
+      + "ANSI's window, and a "
       + "value past it declines to the row engine",
       domain = Some("l BETWEEN -9007199254740991 AND 9007199254740991")),
     Row("bround(l, -1)", "HALF_EVEN on the magnitude with one compare for the tie, under the "

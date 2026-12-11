@@ -31,8 +31,9 @@ import org.apache.spark.sql.types.{ByteType, IntegerType, LongType, ShortType, S
  * a scale of 0. Under LEGACY every form fuses and answers as the row engine does; under ANSI
  * every cell of a form that can raise is run on its own, and Varka's answer or error is the row
  * engine's, a cell Spark raises on reaching it through the declined batch. A `BIGINT` at a
- * negative scale fuses through the long lane's pre-shift (part 344a3), its batch declining where
- * the pre-shift's dividend guard is crossed.
+ * negative scale fuses through the long lane's pre-shift (part 344a3): at -12 every long is
+ * inside the pre-shift's window and the kernel answers, while below -12 a batch holding a value
+ * past the window declines to the row engine.
  */
 // varka-session-lint: allow the cells of the plan's 3.1 through the cached Arrow path, each
 // raising cell its own query, so the error is the row engine's after the kernel declines its batch
@@ -144,9 +145,12 @@ class VarkaRoundingSuite extends QueryTest with VarkaSharedSessions with VarkaTe
     }
   }
 
-  test("a bigint at a negative scale fuses through the long lane's pre-shift") {
+  test("a bigint at -12 fuses and answers through the long lane's pre-shift") {
+    // At -12 every long is inside the pre-shift's window, so the cached batch reaches the
+    // kernel (its Long.MinValue and Long.MaxValue cells included) rather than declining; the
+    // guarded declines are the emitter suite's cells.
     withAnsi(false) {
-      val q = s"SELECT id, round(l, -3) AS v FROM $table"
+      val q = s"SELECT id, round(l, -12) AS v FROM $table"
       val actual = varkaSpark.sql(q)
       assertFused(actual.queryExecution.executedPlan)
       checkAnswer(actual, expectedSql(q, actual))
