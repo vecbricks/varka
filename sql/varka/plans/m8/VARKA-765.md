@@ -90,12 +90,11 @@ The provenance lines name the CPU, JDK, datapath, Spark, plugin version, URL and
 composition's physical plan is recorded with its `Project`/`Transformer`/`Comet`/`Scan` lines,
 so a reader sees that the accelerator engaged rather than inferring it from a number.
 
-The summary joins the four arms and adds a Varka column from a VarkaHyperbolicPortBenchmark
-results file when the dispatcher names it. The committed example is the EPYC 7763 file of rows
-752 and 753; VARKA-764's own run, a sibling row, lands separately. When none is named the cell
-reads exactly `Varka: from row 764's run, not this workflow`; a composition cell reads that no
-single-kernel reading exists. No Varka number is invented. An arm that cannot run writes its
-exact error into its own results file instead of a number.
+The summary joins the arms and adds a Varka column from a VarkaHyperbolicPortBenchmark file
+when named; the committed example is the EPYC 7763 file of rows 752 and 753, and VARKA-764's own
+run lands separately. Unnamed, the cell reads exactly `Varka: from row 764's run, not this
+workflow`, a composition cell reads that no single-kernel reading exists, and no Varka number is
+invented. An arm that cannot run writes its exact error instead of a number.
 
 ### 3.5 What is deliberately unchanged
 

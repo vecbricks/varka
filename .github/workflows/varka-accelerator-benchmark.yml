@@ -23,10 +23,9 @@
 # 1.2.0, plus a stock-vs-stock A/A control. The cost is
 # (min over N of sum(f(x)) - min over N of sum(x)) / rows, so the scan and aggregate cancel.
 #
-# Why 4.2.1: Varka is Spark 5.0-SNAPSHOT and neither plugin loads on 4.3.0 (Gluten
-# fails at plugin init, Comet at a Parquet scan). Varka's side is a VARKA-764 kernel
-# benchmark, named by the dispatcher or written as a marked placeholder; no Varka
-# number is invented. Every download is checked against its recorded sha256.
+# Why 4.2.1: Varka is Spark 5.0-SNAPSHOT and neither plugin loads on 4.3.0. Varka's side
+# is a VARKA-764 kernel benchmark, named by the dispatcher or marked as a placeholder;
+# no Varka number is invented, and every download is checked against its recorded sha256.
 name: Varka accelerator benchmark
 
 on:
@@ -101,9 +100,8 @@ jobs:
         distribution: zulu
         java-version: '17'
 
-    # The gate runs on the machine that measures and before the downloads, so a miss costs
-    # seconds. --require any records the CPU and datapath; expected-cpu can fail it early,
-    # because an AVX2 7763 is a legitimate reference run.
+    # The gate runs on the measuring machine before the downloads. --require any records
+    # the CPU and datapath; an AVX2 7763 is a legitimate reference run and is named.
     - name: Gate - record this machine
       id: probe
       continue-on-error: ${{ inputs.expected-cpu == '' }}
