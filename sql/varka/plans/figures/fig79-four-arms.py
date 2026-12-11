@@ -15,11 +15,12 @@
 # limitations under the License.
 #
 
-"""Figures 79a to 79d: one arm each, four SVGs. Every figure is drawn on the same canvas, with
-the same eight input seats and the same eight output seats, so the four can be read side by
-side and each stands alone under its own paragraph. What differs is the middle: stock Spark's
-scalar row loop, vfdlibm's one call with a range test and a scalar tail, Varka's eight `Math`
-calls in one loop, and the port's one fused kernel. The drawings carry no run numbers; they
+"""Figures 79a to 79d: one arm each, four SVGs on one canvas with one time axis. Every figure
+runs left to right, from load through compute to store, so the reader sees when each arm
+touches the eight rows. Arm 1 is eight separate row cycles staggered along the axis, with no
+batch; arms 2 to 4 process all eight rows in one batch, marked by the same bracket, and differ
+in what the compute step does: one vfdlibm call with a scalar tail, eight `Math` calls in
+sequence, or one fused kernel that blends three paths. The drawings carry no run numbers; they
 show the form the benchmark describes."""
 
 from rough import Rough, finish
@@ -32,128 +33,160 @@ RED = "#c92a2a"  # the port's overflow path
 AMBER = "#f59f00"  # the port's underflow path
 MUTED = "#5c5f66"
 
-W, H = 760, 480
-X0, SEAT_W, STEP, SEAT_H = 77, 60, 78, 46
-MID = W / 2
-BOX_X, BOX_Y, BOX_W, BOX_H = 56, 196, 648, 136
+W, H = 760, 540
+AXIS_X0, AXIS_X1, AXIS_Y = 58, 706, 470
+BATCH_X0, BATCH_X1, BATCH_Y = 58, 704, 408
+LOAD_X, STORE_X = 60, 640
+SEAT_W, SEAT_H, ROW_STEP = 46, 24, 30
+COL_TOP = 112
+COL_BOT = COL_TOP + 7 * ROW_STEP + SEAT_H
+CYCLE_Y = (COL_TOP + COL_BOT) / 2
+MID = 382
 
 
-def seats(r, y, colour, letter):
-    """The same eight seats in every figure: the shared input, or the output it fills."""
+def column(r, x, colour, letter):
+    """One end of the batch: eight rows stacked so the time axis is free to run left to right."""
     for s in range(8):
-        x = X0 + s * STEP
-        r.rect(x, y, SEAT_W, SEAT_H, color=colour, width=1.4)
-        r.text(x + SEAT_W / 2, y + SEAT_H / 2, letter, size=20, anchor="middle", color=colour)
+        y = COL_TOP + s * ROW_STEP
+        r.rect(x, y, SEAT_W, SEAT_H, color=colour, width=1.2)
+        r.text(x + SEAT_W / 2, y + SEAT_H / 2, letter, size=13, anchor="middle", color=colour)
 
 
-def frame(seed, title, subtitle, colour, note):
-    """The four figures' common frame: title, the shared input seats, an empty middle, the
-    shared output seats, and the arm's one-line note."""
+def batch(r):
+    """The one bracket arms 2 to 4 share: the same span, shape and words in all three, so a
+    reader sees that each processes eight rows at once. Arm 1 has no such bracket."""
+    r.line(BATCH_X0, BATCH_Y, BATCH_X1, BATCH_Y, color=MUTED, width=1.2)
+    r.line(BATCH_X0, BATCH_Y, BATCH_X0, BATCH_Y - 12, color=MUTED, width=1.2)
+    r.line(BATCH_X1, BATCH_Y, BATCH_X1, BATCH_Y - 12, color=MUTED, width=1.2)
+    r.text(
+        MID, BATCH_Y + 16, "one batch: eight rows at once", size=14, anchor="middle", color=MUTED
+    )
+
+
+def time_axis(r, ticks):
+    """A shared time axis: left to right, with a tick wherever a figure takes a step in time."""
+    r.arrow(AXIS_X0, AXIS_Y, AXIS_X1, AXIS_Y, color=MUTED, width=1.2)
+    r.text(AXIS_X1 + 10, AXIS_Y, "time", size=15, color=MUTED)
+    for x in ticks:
+        r.line(x, AXIS_Y - 5, x, AXIS_Y + 5, color=MUTED, width=0.9)
+
+
+def frame(seed, title, subtitle):
     r = Rough(W, H, seed=seed)
-    r.text(32, 40, title, size=28)
-    r.text(32, 74, subtitle, size=16, color=MUTED)
-    r.text(X0, 106, "input: eight doubles", size=15, color=MUTED)
-    seats(r, 118, colour, "x")
-    r.arrow(MID, 168, MID, 192, color=colour)
-    seats(r, 356, colour, "y")
-    r.arrow(MID, 334, MID, 352, color=colour)
-    r.text(MID, 424, "output: eight doubles", size=15, anchor="middle", color=MUTED)
-    r.note(32, 452, note, size=16)
+    r.text(32, 38, title, size=27)
+    r.text(32, 68, subtitle, size=15, color=MUTED)
     return r
 
 
 def arm1():
-    title = "Arm 1: stock Spark"
-    r = frame(
-        7901,
-        title,
-        "Janino-generated Java, a row at a time",
-        DARK,
-        "the baseline: no vector, one scalar call a row",
-    )
-    r.rect(BOX_X, BOX_Y, BOX_W, BOX_H, color=DARK, width=1.6)
-    r.text(72, 214, "Janino-generated Java", size=16, color=DARK)
-    for i, s in enumerate(["row 1", "row 2", "row 3"]):
-        y = 240 + i * 22
-        r.text(76, y, s, size=15, color=MUTED)
-        r.text(160, y, "x -> Math.sinh -> y", size=15, color=DARK)
-    r.text(160, 312, ". . . eight rows a vector", size=14, color=MUTED)
+    r = frame(7901, "Arm 1: stock Spark", "eight separate row cycles, one after another")
+    x0, stagger = 76, 52
+    for i in range(8):
+        y = COL_TOP + i * 34
+        x = x0 + i * stagger
+        r.text(44, y + 12, str(i + 1), size=11, anchor="middle", color=MUTED)
+        r.rect(x, y, SEAT_W, SEAT_H, color=DARK, width=1.3)
+        r.text(x + SEAT_W / 2, y + SEAT_H / 2, "x", size=13, anchor="middle", color=DARK)
+        r.arrow(x + SEAT_W, y + 12, x + 58, y + 12, color=DARK, width=0.9, head=8)
+        r.rect(x + 60, y, 100, SEAT_H, color=DARK, width=1.3)
+        r.text(x + 110, y + 12, "Math.sinh", size=12, anchor="middle", color=DARK)
+        r.arrow(x + 160, y + 12, x + 172, y + 12, color=DARK, width=0.9, head=8)
+        r.rect(x + 174, y, SEAT_W, SEAT_H, color=DARK, width=1.3)
+        r.text(x + 197, y + 12, "y", size=13, anchor="middle", color=DARK)
+    for dx, word in [(23, "load"), (110, "scalar call"), (197, "store")]:
+        r.text(x0 + dx, 100, word, size=11, anchor="middle", color=MUTED)
+    r.text(MID, BATCH_Y + 16, "no batch", size=16, anchor="middle", color=RED)
+    time_axis(r, [x0 + i * stagger for i in range(8)])
+    r.note(32, 514, "each row loads, calls and stores before the next row's call", size=14)
     finish(r, "fig79a-arm1-stock-spark")
 
 
 def arm2():
-    r = frame(
-        7902,
-        "Arm 2: vfdlibm's public entry",
-        "one VFdlibm call a vector, its bodies inlined",
-        BLUE,
-        "wins sinh and cosh on ordinary data",
-    )
-    r.rect(BOX_X, BOX_Y, BOX_W, BOX_H, color=BLUE, width=1.8)
-    r.text(72, 214, "VFdlibm.sinh: one call a vector", size=16, color=BLUE)
-    stages = [
-        (72, 176, "range test", "once"),
-        (286, 200, "common-range body", "over eight seats"),
-        (524, 168, "outside it: StrictMath", "one seat at a time"),
-    ]
-    for x, w, top, bottom in stages:
-        r.rect(x, 228, w, 80, color=BLUE, width=1.2)
-        r.text(x + w / 2, 256, top, size=14, anchor="middle", color=BLUE)
-        r.text(x + w / 2, 282, bottom, size=13, anchor="middle", color=MUTED)
-    r.arrow(250, 268, 284, 268, color=BLUE, width=1.0)
-    r.arrow(488, 268, 522, 268, color=BLUE, width=1.0)
+    r = frame(7902, "Arm 2: vfdlibm's public entry", "one batch, one call, a scalar tail")
+    column(r, LOAD_X, BLUE, "x")
+    column(r, STORE_X, BLUE, "y")
+    r.text(LOAD_X, 100, "load 8", size=13, color=MUTED)
+    r.text(STORE_X, 100, "store 8", size=13, color=MUTED)
+    # One gate the whole batch passes through, then the common body over all eight seats.
+    r.rect(150, COL_TOP, 56, COL_BOT - COL_TOP, color=BLUE, width=1.6)
+    r.text(178, 208, "range", size=12, anchor="middle", color=BLUE)
+    r.text(178, 228, "test", size=12, anchor="middle", color=BLUE)
+    r.text(178, 248, "once", size=12, anchor="middle", color=MUTED)
+    r.rect(250, COL_TOP, 150, COL_BOT - COL_TOP, color=BLUE, width=1.6)
+    r.text(325, 210, "common-range", size=12, anchor="middle", color=BLUE)
+    r.text(325, 230, "body, eight", size=12, anchor="middle", color=BLUE)
+    r.text(325, 250, "seats", size=12, anchor="middle", color=BLUE)
+    r.arrow(LOAD_X + SEAT_W, CYCLE_Y, 148, CYCLE_Y, color=BLUE)
+    r.arrow(208, CYCLE_Y, 248, CYCLE_Y, color=BLUE)
+    r.arrow(402, CYCLE_Y, STORE_X - 2, CYCLE_Y, color=BLUE)
+    # The tail: one seat leaves after the gate and rejoins at the store, alone.
+    tc = COL_TOP + 5 * ROW_STEP + SEAT_H / 2
+    r.line(206, tc, 226, tc, color=BLUE, width=1.2)
+    r.line(226, tc, 226, 386, color=BLUE, width=1.2)
+    r.rect(236, 374, 34, 24, color=BLUE, width=1.2)
+    r.text(253, 386, "x", size=12, anchor="middle", color=BLUE)
+    r.arrow(272, 386, 300, 386, color=BLUE, width=1.2)
+    r.rect(302, 370, 150, 32, color=BLUE, width=1.4)
+    r.text(377, 386, "StrictMath, one seat", size=12, anchor="middle", color=BLUE)
+    r.arrow(454, 386, 600, 386, color=BLUE, width=1.2)
+    r.line(600, 386, 600, tc, color=BLUE, width=1.2)
+    r.arrow(600, tc, STORE_X - 2, tc, color=BLUE, width=1.2)
+    r.text(480, 366, "tail", size=12, color=MUTED)
+    batch(r)
+    time_axis(r, [148, 208, 250, 402, STORE_X])
+    r.note(32, 514, "the tail: one out-of-range seat, one StrictMath call", size=14)
     finish(r, "fig79b-arm2-vfdlibm")
 
 
 def arm3():
-    r = frame(
-        7903,
-        "Arm 3: Varka's per-lane call",
-        "the emitted loop, one Math call a seat",
-        GREY,
-        "the form the port replaces: eight calls a vector",
-    )
-    # The loop's frame is open at the bottom, where its one output leaves.
-    r.line(BOX_X, BOX_Y, BOX_X + BOX_W, BOX_Y, color=GREY, width=1.2)
-    r.line(BOX_X, BOX_Y, BOX_X, BOX_Y + BOX_H, color=GREY, width=1.2)
-    r.line(BOX_X + BOX_W, BOX_Y, BOX_X + BOX_W, BOX_Y + BOX_H, color=GREY, width=1.2)
-    centres = [X0 + s * STEP + SEAT_W / 2 for s in range(8)]
-    for c in centres:
-        r.arrow(c, 168, c, 218, color=GREY, width=0.9)
-        r.rect(c - 24, 220, 48, 26, color=GREY, width=1.0)
-        r.text(c, 233, "Math", size=13, anchor="middle", color=GREY)
-        r.arrow(c, 248, c, 270, color=GREY, width=0.9)
-    r.line(centres[0], 272, centres[-1], 272, color=GREY, width=1.4)
-    r.text(72, 312, "Varka's emitted loop: eight calls a vector, one a seat", size=14, color=MUTED)
-    r.arrow(MID, 274, MID, 352, color=GREY)
+    r = frame(7903, "Arm 3: Varka's per-lane call", "one batch, eight Math calls")
+    column(r, LOAD_X, GREY, "x")
+    column(r, STORE_X, GREY, "y")
+    r.text(LOAD_X, 100, "load 8", size=13, color=MUTED)
+    r.text(STORE_X, 100, "store 8", size=13, color=MUTED)
+    r.arrow(LOAD_X + SEAT_W, CYCLE_Y, 168, CYCLE_Y, color=GREY)
+    centres = []
+    for s in range(8):
+        x = 172 + s * 56
+        r.rect(x, 212, 44, 34, color=GREY, width=1.3)
+        r.text(x + 22, 224, str(s + 1), size=11, anchor="middle", color=MUTED)
+        r.text(x + 22, 238, "Math", size=11, anchor="middle", color=GREY)
+        centres.append(x + 22)
+    for s in range(7):
+        r.arrow(
+            centres[s] + 24, CYCLE_Y, centres[s + 1] - 24, CYCLE_Y, color=GREY, width=0.9, head=8
+        )
+    r.arrow(610, CYCLE_Y, STORE_X - 2, CYCLE_Y, color=GREY)
+    batch(r)
+    time_axis(r, centres)
+    r.note(32, 514, "one batch, but the eight calls run one after another", size=14)
     finish(r, "fig79c-arm3-per-lane-call")
 
 
 def arm4():
-    r = frame(
-        7904,
-        "Arm 4: Varka's fdlibm port",
-        "one fused kernel as IR, no call at all",
-        ORANGE,
-        "no call: three paths, blended one a seat",
-    )
-    r.rect(BOX_X, BOX_Y, BOX_W, BOX_H, color=ORANGE, width=1.8)
-    r.text(72, 214, "fused kernel: no call", size=16, color=ORANGE)
-    for j, (word, path) in enumerate(
-        [("ordinary", ORANGE), ("overflow", RED), ("underflow", AMBER)]
-    ):
-        y = 242 + j * 24
-        r.text(76, y, word, size=14, color=path)
-        r.line(188, y, 500, y, color=path, width=2.4)
-        # Eight ticks on each path say it is computed for all eight seats, not one.
-        for s in range(8):
-            x = 188 + s * 44
-            r.line(x, y - 5, x, y + 5, color=path, width=0.8)
-        r.arrow(504, y, 536, 245 + j * 17, color=path, width=0.9)
-    r.rect(540, 228, 150, 68, color=ORANGE, width=1.4)
-    r.text(615, 252, "blend", size=15, anchor="middle", color=ORANGE)
-    r.text(615, 276, "one path a seat", size=13, anchor="middle", color=MUTED)
-    r.text(76, 312, "every path runs for every seat", size=14, color=MUTED)
+    r = frame(7904, "Arm 4: Varka's fdlibm port", "one batch, one kernel, no call")
+    column(r, LOAD_X, ORANGE, "x")
+    column(r, STORE_X, ORANGE, "y")
+    r.text(LOAD_X, 100, "load 8", size=13, color=MUTED)
+    r.text(STORE_X, 100, "store 8", size=13, color=MUTED)
+    r.arrow(LOAD_X + SEAT_W, CYCLE_Y, 198, CYCLE_Y, color=ORANGE)
+    r.rect(200, COL_TOP, 400, COL_BOT - COL_TOP, color=ORANGE, width=1.8)
+    r.text(216, 132, "one fused kernel, no call", size=14, color=ORANGE)
+    for word, colour, y in [
+        ("ordinary", ORANGE, 180),
+        ("overflow", RED, 226),
+        ("underflow", AMBER, 272),
+    ]:
+        r.text(214, y, word, size=12, color=colour)
+        r.line(290, y, 520, y, color=colour, width=3.2)
+        r.arrow(522, y, 528, y, color=colour, width=0.9, head=6)
+    r.rect(530, 160, 60, 130, color=ORANGE, width=1.4)
+    r.text(560, 214, "blend", size=11, anchor="middle", color=ORANGE)
+    r.text(560, 236, "per seat", size=11, anchor="middle", color=MUTED)
+    r.arrow(602, CYCLE_Y, STORE_X - 2, CYCLE_Y, color=ORANGE)
+    batch(r)
+    time_axis(r, [LOAD_X + SEAT_W, STORE_X])
+    r.note(32, 514, "one step over the whole batch, with no call", size=14)
     finish(r, "fig79d-arm4-varka-port")
 
 

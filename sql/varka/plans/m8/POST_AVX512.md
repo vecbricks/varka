@@ -18,7 +18,7 @@ come out. It is the baseline every codegen change is measured against.
 
 ![Stock Spark's row loop](figures/svg/fig79a-arm1-stock-spark.svg)
 
-*Figure 1. Stock Spark's row loop: eight scalar calls, one a row, no vector.*
+*Figure 1. Stock Spark: one row's full cycle, eight times; no batch.*
 
 ### Arm 2: vfdlibm's public entry
 
@@ -28,7 +28,7 @@ doubles come out, and this arm wins `sinh` and `cosh` on ordinary data.
 
 ![vfdlibm's one call a vector](figures/svg/fig79b-arm2-vfdlibm.svg)
 
-*Figure 2. vfdlibm's one call a vector: one range test, one common body, a scalar tail.*
+*Figure 2. vfdlibm: one batch: load, range test, body, tail, store.*
 
 ### Arm 3: Varka's per-lane call
 
@@ -38,7 +38,7 @@ its 21.1 ns for `tanh` is a measured cost, not a strawman.
 
 ![Varka's per-lane calls](figures/svg/fig79c-arm3-per-lane-call.svg)
 
-*Figure 3. Varka's per-lane loop: eight `Math` calls a vector, one a seat.*
+*Figure 3. Varka's per-lane call: one batch, eight calls in sequence.*
 
 ### Arm 4: Varka's fdlibm port
 
@@ -49,7 +49,7 @@ loses `sinh` and `cosh` to vfdlibm on ordinary and sparse data.
 
 ![The port's fused kernel](figures/svg/fig79d-arm4-varka-port.svg)
 
-*Figure 4. The port's one fused kernel: three paths computed for every seat, one kept.*
+*Figure 4. The port: one batch, one kernel, no call.*
 
 So vfdlibm can beat the fused port although it crosses a call boundary every vector (Figure 5).
 
@@ -150,5 +150,5 @@ provenance file gives the datapath, the CPU and the exact command. The table and
 ![How the measurement was made](figures/svg/fig81-how-measured.svg)
 
 *Figure 10. How the run was made: three input classes through one JVM, four arms, 256 passes, and
-a tier witness that refuses an unsettled arm; the first two draws, a 7763 and a 9V74, fell off to
-the side and were rerun, not averaged.*
+a tier witness that refuses an unsettled arm; the first two draws, a 7763 and a 9V74, were not
+native 512-bit datapaths, so they fell off to the side and were rerun, not averaged.*
