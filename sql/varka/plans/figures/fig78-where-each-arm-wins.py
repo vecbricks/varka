@@ -66,6 +66,7 @@ for row, fn in enumerate(FNS):
         r.text(x + 14, y + 32, SHORT[win], size=22, color=COLOUR[win])
         if win == "arm4":
             second = min((a for a in cost if a != "arm4"), key=lambda a: cost[a])
+            margin = cost[second] / port
             r.text(x + 14, y + 60, "1.0x - the fastest here", size=15)
             r.text(
                 x + 14,
@@ -74,10 +75,11 @@ for row, fn in enumerate(FNS):
                 size=13,
                 color="#5c5f66",
             )
+            tail = ", a reading" if margin < 1.5 else ""
             r.text(
                 x + 14,
                 y + 108,
-                "%.1fx over %s, a reading" % (cost[second] / port, SHORT[second]),
+                "%.1fx over %s%s" % (margin, SHORT[second], tail),
                 size=13,
                 color=NOTE,
             )

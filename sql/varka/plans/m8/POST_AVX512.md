@@ -1,11 +1,12 @@
 # Eight lanes at once: where a fused math port wins
 
-Take a query that computes `sinh` over a column of doubles. Varka evaluates eight rows at a time,
-so one kernel serves eight seats. The simplest arm puts a `Math` call in every seat: for `tanh`,
-eight calls a vector cost 21.1 ns a row, while a kernel that blends its branches across the seats
-costs 2.5 ns. The simplest arm is not the fastest. Nor is that kernel fastest everywhere: for
-`sinh`, a library form that makes one call a vector beats it. A query pays this once per row, so
-the form Varka emits decides whether the vector work is paid back.
+Take a query that computes `sinh` or `tanh` over a column of doubles. Varka evaluates eight rows at
+a time, so one kernel serves eight seats. The simplest way to fill the seats is a `Math` call in
+every one: for `tanh`, eight calls a vector cost 21.1 ns a row, while a kernel that blends its
+branches across the seats costs 2.5 ns. That simple form is not the fastest. Nor is the blended
+kernel fastest everywhere: for `sinh`, a library form that makes one call a vector beats it. A
+query pays this once per row, so the form Varka emits decides whether the vector work is paid
+back.
 
 ## Four arms, one run
 
@@ -21,9 +22,10 @@ boundary every vector (Figure 1).
 
 ![What each arm pays per vector](figures/svg/fig77-per-vector-cost.svg)
 
-*Figure 1. What each arm pays for one 512-bit vector of eight seats: stock Spark one row call a
-seat, the per-lane kernel one `Math` call a seat, vfdlibm one call a vector and a scalar tail, the
-port no call and three paths blended across the seats.*
+*Figure 1. What each arm pays to produce one 512-bit vector, drawn as eight seats: stock Spark
+makes one call a row, so eight calls fill the seats; the per-lane kernel makes one `Math` call a
+seat; vfdlibm makes one call a vector and a scalar tail; the port makes no call and blends three
+paths across the seats.*
 
 One JVM times them over three input classes. Vanilla Spark and the per-lane call agree on every
 sampled row, and so do `StrictMath`, vfdlibm and the port. On x86, `Math.tanh` and
@@ -34,7 +36,8 @@ not the stub.
 ![Four arms, one dataset](figures/svg/fig75-four-arms.svg)
 
 *Figure 2. Nanoseconds per row for the four forms on ordinary `x` in [-10, 10), with each arm's
-every-row-special value as the thin bar under it; blue is vfdlibm's entry, orange the port. One
+every-row-special value as the thin bar under it; blue is vfdlibm's entry, orange the port, and a
+ratio below 1 means the port is slower. One
 JVM, a 16,384-row buffer per class, from
 `sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc9v45-results.txt`;
 `sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc9v45-provenance.txt`
@@ -71,11 +74,11 @@ Spark falls to 1.2x, inside the run's spread.
 
 *Figure 3. The fastest arm for each function and input class, and how much faster it is than the
 port; 1.0x is the port itself. Blue is vfdlibm, orange the port, grey the per-lane call. A ratio
-near 1, and `tanh`'s 1.2x over vfdlibm, is a reading, not a win.*
+near 1, and `tanh`'s 1.2x over vfdlibm, are readings, not wins.*
 
 The near-1 ratios - port against vfdlibm on all-special data at 1.0x to 1.1x, and port against
-stock Spark on `tanh` at 1.2x - are single-run readings, not wins. Every win above rests on a ratio
-of 3.3x or more.
+stock Spark on `tanh` at 1.2x - are single-run readings, not wins. Every win the port takes on
+ordinary or sparse data rests on a ratio of 3.3x or more.
 
 ## Why this host
 
@@ -113,6 +116,6 @@ inline command, through `.github/workflows/benchmark.yml`. The class is
 a 16,384-row buffer per input class, 256 passes each, and refuses an arm its tier witness does not
 read as settled. The numbers are the `Per Row(ns)` column of
 `VarkaHyperbolicPortBenchmark-jdk25-runner-epyc9v45-results.txt`; the provenance file gives the
-datapath, the CPU and the exact command. The first two draws, an EPYC 7763 and an EPYC 9V74, were
-neither a native 512-bit datapath and were discarded and rerun, not averaged. The table and caveats
-are in `VARKA-355.md` section 9; the measurement is row 753.
+datapath, the CPU and the exact command. The first two draws were an EPYC 7763 and an EPYC 9V74,
+neither a native 512-bit datapath; both were discarded and rerun, not averaged. The table and
+caveats are in `VARKA-355.md` section 9; the measurement is row 753.

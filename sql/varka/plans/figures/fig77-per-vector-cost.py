@@ -58,7 +58,7 @@ for i, (name, price, colour) in enumerate(rows):
 
 # Arm 1 and arm 2: a call in every seat.
 for i, (word, colour, above) in enumerate(
-    [("row", DARK, "8 row calls a vector"), ("Math", GREY, "8 Math calls a vector")]
+    [("row", DARK, "one call a row, eight a vector"), ("Math", GREY, "8 Math calls a vector")]
 ):
     y = 150 + i * 150
     r.text(X0, y - 14, above, size=15, color=colour)
