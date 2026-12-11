@@ -107,7 +107,7 @@ DISCARDS = [("EPYC 7763", 510, -9), ("EPYC 9V74", 730, 9)]
 for name, cx, tilt in DISCARDS:
     tilted_box(cx, 532, 160, 64, tilt, RED)
     r.text(cx, 526, name, size=15, anchor="middle", color=RED)
-    r.text(cx, 548, "not a 512-bit host", size=11, anchor="middle", color=MUTED)
+    r.text(cx, 548, "not a native 512-bit host", size=10, anchor="middle", color=MUTED)
 r.curve([(520, 440), (512, 470), (505, 492), (510, 498)], color=RED, arrow=True)
 r.curve([(640, 440), (680, 470), (720, 492), (730, 498)], color=RED, arrow=True)
 
