@@ -1745,7 +1745,7 @@ stays as the conf's own doc, describing the partial aggregate it replaces; part 
 
 No generated file moved: the change adds no kernel, no coverage row and no emit option.
 
-### Part 1b, built on `varka-651b-complete-arm`
+### Part 1b, built on `varka-651b-complete-arm` and merged as #1952
 
 Part 1b landed the `Complete` arm of `VarkaColumnarRule.postColumnarTransitions`: the match
 `isCompleteCountStar` on the aggregate Spark's `CombineAdjacentAggregation` makes of the two
@@ -1779,7 +1779,7 @@ of 9. `dev/lint-scala` and `dev/lint-java` passed.
 
 No generated file moved: the change adds no kernel, no coverage row and no emit option.
 
-### Part 2, built on `varka-651p2-count-suite`
+### Part 2, built on `varka-651p2-count-suite` and merged as #1996
 
 Part 2 taught `VarkaSharedSessions.isVarkaNode` and `VarkaSqlBenchmarkBase.isVarkaNode` the count
 node, added `VarkaFusedCountSuite`'s ten SQL tests, and added `VarkaCountBenchmark`'s third arm
@@ -1818,7 +1818,7 @@ the shared `isVarkaNode` is `VarkaFusedCountSuite`; `VarkaFilterCountExecSuite` 
 over hand-built plans and does not use it, so the added case changes no plan elsewhere. No
 generated file moved but `SKILLS.md`'s contents block, which the new skills section required.
 
-### Part 3a, built on `varka-651d-count-default`
+### Part 3a, built on `varka-651d-count-default` and merged as #2004
 
 Part 3a flipped `spark.sql.codegen.varka.fusedCount.enabled` to true, in the conf's doc and in
 the docs row, whose text adds the sentence that false plans Spark's aggregate. The docs'
@@ -1869,7 +1869,7 @@ when run alone and beside `VarkaDayTimeIntervalBaselineQueriesSuite`, so it is a
 order-dependent failure unrelated to the flip; no assertion was changed for it. It is filed as
 row 733 with its reproduction, and the test is unchanged. No generated file moved.
 
-### Part 3b, built on `varka-651e-count-results`
+### Part 3b, built on `varka-651e-count-results` and merged as #2020 (`de1c2d003c9`)
 
 Part 3b dispatched the five classes of the sheet's table on `master` (`d328da2c9b5`), each to the
 benchmark pool with `-f expected-cpu="AMD EPYC 7763"` and, where the class has a `-128bit` file, a
@@ -1926,6 +1926,13 @@ the Varka arm at the row path because the kernel declined on this two-long-lane 
 beat the baseline that the gate's derived pair requires; the class's own note says the arm times
 the row path there. The file is left uncommitted, and committing it needs the gate to model a
 declined arm, a code change outside this part.
+
+**Went differently from the sheet.** The part's done-when asks each of the five classes for runner
+files from a run after the flip; three classes got them, and `VarkaFilterBenchmark` only at 128
+bits, so six files stay owed: its default-width runner, both runner files of
+`VarkaNarrowingBenchmark` and of `VarkaFilterNarrowingBenchmark`, and
+`VarkaLongLaneThroughputBenchmark`'s 128-bit runner. Row 651 therefore reads **Done in part**
+rather than the **Done** its step 5 prescribes at the merge.
 
 The requote of each committed runner file against its class's laptop file lists document lines
 only because the two files were measured on different machines; each line quotes the laptop file's
