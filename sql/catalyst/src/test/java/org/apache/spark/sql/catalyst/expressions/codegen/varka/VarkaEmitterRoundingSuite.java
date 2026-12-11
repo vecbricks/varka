@@ -33,6 +33,7 @@ import java.util.Optional;
 import java.util.SplittableRandom;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.IntPredicate;
 import java.util.function.IntSupplier;
 import java.util.function.LongToIntFunction;
 import java.util.stream.IntStream;
@@ -679,14 +680,19 @@ public final class VarkaEmitterRoundingSuite {
   /** {@code in} through {@code kernel} as a double column, the status and the answers. */
   private static int runDoubleToLong(VarkaFusedKernel kernel, int[] ints, long[] longs,
       double[] in, long[] got) {
+    return runDoubleToLong(kernel, ints, longs, in, i -> false, got);
+  }
+
+  /** {@link #runDoubleToLong} with row {@code i} null where {@code isNull} says so. */
+  private static int runDoubleToLong(VarkaFusedKernel kernel, int[] ints, long[] longs,
+      double[] in, IntPredicate isNull, long[] got) {
     int n = in.length;
     try (Arena arena = Arena.ofConfined()) {
-      MemorySegment data = VarkaEmitterFixtures.alloc(arena, n * 8L);
-      for (int i = 0; i < n; i++) {
-        data.set(ValueLayout.JAVA_LONG, i * 8L, Double.doubleToRawLongBits(in[i]));
-      }
+      var col = VarkaEmitterFixtures.makeLongInput(arena, n, isNull,
+          i -> Double.doubleToRawLongBits(in[i]), true);
       Output out = VarkaEmitterFixtures.makeLongOutput(arena, n);
-      int status = kernel.run(new long[] {data.address()}, new long[] {0L}, new int[] {0},
+      int status = kernel.run(new long[] {col.data().address()},
+          new long[] {col.validityAddress(n)}, new int[] {col.nullCount()},
           new long[] {out.data().address()}, new long[] {out.validity().address()}, ints, longs,
           n, VarkaEmitterTestSupport.scratch(kernel, n));
       for (int i = 0; i < n; i++) {
@@ -741,6 +747,21 @@ public final class VarkaEmitterRoundingSuite {
         long[] sink = new long[3];
         int st = runDoubleToLong(loaded.kernel(), ints, longs, one, sink);
         assertTrue(st != 0, ctx + ": a chunk holding " + v + ", outside the window, was answered");
+      }
+      // The masked body: every fourth row null, so the guard's word and the null-skipping
+      // blend run, the nulls stay null and the rest answer.
+      long[] masked = new long[in.length];
+      int mstatus = runDoubleToLong(loaded.kernel(), ints, longs, in, i -> i % 4 == 1, masked);
+      assertEquals(0, mstatus, ctx + ": a masked chunk inside the window was declined");
+      for (int i = 0; i < in.length; i++) {
+        if (i % 4 == 1) {
+          continue;
+        }
+        long want = floorOrCeilAt(mode, in[i]);
+        if (masked[i] != want) {
+          fail(ctx + ": the masked chunk over " + in[i] + " gave " + masked[i] + ", want "
+              + want);
+        }
       }
     } finally {
       loaded.loader().release();

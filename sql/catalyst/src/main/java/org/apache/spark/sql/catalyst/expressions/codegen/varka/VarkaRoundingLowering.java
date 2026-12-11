@@ -75,10 +75,6 @@ final class VarkaRoundingLowering {
   private static final double MAGIC_LO = Math.nextUp(-0x1.0p51);
   private static final double MAGIC_HI = Math.nextDown(0x1.0p51);
 
-  /** {@code DoubleVector.zero(VectorSpecies)}. */
-  private static final MethodTypeDesc DOUBLE_ZERO =
-      MethodTypeDesc.of(DOUBLE_VECTOR, VECTOR_SPECIES);
-
   private VarkaRoundingLowering() {
   }
 
@@ -299,7 +295,8 @@ final class VarkaRoundingLowering {
     cb.astore(mask);
     cb.getstatic(Lane.DOUBLE.vector, Lane.DOUBLE.speciesField(analysis.lanesOf(Lane.DOUBLE)),
         VECTOR_SPECIES);
-    cb.invokestatic(DOUBLE_VECTOR, "zero", DOUBLE_ZERO);
+    cb.loadConstant(0.0);
+    cb.invokestatic(DOUBLE_VECTOR, "broadcast", Lane.DOUBLE.broadcast);
     cb.loadConstant(ONE_BIT);
     cb.aload(mask);
     cb.invokevirtual(DOUBLE_VECTOR, "blend", BLEND_SCALAR);

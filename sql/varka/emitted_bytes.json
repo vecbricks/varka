@@ -21336,8 +21336,8 @@
       "16" : "d52dd3bcc8ac1728"
     },
     "wideConversionForm=MAGIC over useAVX=2" : {
-      "4" : "935ed2de33bcfc8d",
-      "16" : "59b9fb89a094ba9b"
+      "4" : "649b8922f12ce3c8",
+      "16" : "3dd0ca9713ae1b50"
     },
     "wideConversionForm=XOR_SPLIT over useAVX=2" : {
       "4" : "dbadee4348543a76",

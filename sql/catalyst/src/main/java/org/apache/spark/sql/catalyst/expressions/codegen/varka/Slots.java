@@ -1145,7 +1145,11 @@ final class Slots {
           // Only a reason that parks its value takes one (see Analysis.Refusal): MakeDate guards
           // out of makeDateTmp, and allocating one for it would shift every later local and
           // move the pinned bytes.
-          if (guardScratch(analysis, node, families, mode == BodyMode.LOOP)) {
+          // A floor or a ceiling to the long refuses its MAGIC window's lanes from the mask its
+          // own roundTmp already holds, so it takes no guardTmp; allocating one would shift
+          // every later local of that emission for a slot nothing reads.
+          if (guardScratch(analysis, node, families, mode == BodyMode.LOOP)
+              && !(node instanceof RoundToIntegral)) {
             s.guardTmp.put(node, slot++);
           }
           // A NULL range guard registers no refusal, so guardScratch does not see it, and parks

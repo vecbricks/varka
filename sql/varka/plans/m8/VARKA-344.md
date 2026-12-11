@@ -663,8 +663,9 @@ long, an integral rounding past its type); on the `MAGIC` arm, a lane with `|x| 
 a `BIGINT` rounding at `k <= 11` with a lane at or past `2^(52 + k)`; at the forced 128-bit
 species on x86, the floating forms' recorded refusals; until 343a, `floor(f)`, and `rint(i)` or
 `rint(f)`, which arrive under a cast to double; until 332's narrow load in a `BIGINT` kernel,
-`floor` and `ceil` over `SMALLINT` and `TINYINT`; until 343b, `floor` and `ceil` over a double
-and `factorial`; until 342 and 343, `width_bucket`.
+`floor` and `ceil` over `SMALLINT` and `TINYINT`; until 342 and 343, `width_bucket`. The
+whole-range `floor`, `ceil` and `factorial` are served; `factorial`'s GATHER arm waits for its
+census cell and a gather node (10, 344b).
 
 ## 8. Open points for the lead
 
@@ -876,8 +877,9 @@ TREE arm is the one served, and the option arm is recorded under `m10/SCOPE.md` 
 exponent from -1074 to 1023 with its neighbours and half-integers, every tie below `2^52` and its
 neighbours, and a seeded draw, about 25,000 values, held to Java's `(long)` of `Math.floor` and
 `ceil` and to Spark's own expression, in LEGACY and ANSI, on the default arm and on the MAGIC arm
-(`useAVX = 2`, `wideConversionForm = MAGIC`); each window's outside is declined in a chunk of its
-own. `#factorialMatchesSpark`: the ints in and around `[0, 20]`, a seeded draw over every int and
+(`useAVX = 2`, `wideConversionForm = MAGIC`); each window's outside is declined in a chunk of
+its own, and a masked chunk with every fourth row null holds the null lanes and answers the
+rest. `#factorialMatchesSpark`: the ints in and around `[0, 20]`, a seeded draw over every int and
 nulls, held to Spark's `Factorial`. `VarkaCoverageSuite` gains `floor(x)`, `ceil(x)` and `factorial(i)`, the first two
 `Exhausted` by the sweep and the third by the table's test. A filter row `floor(x) > 3` is not
 in the table: the predicate partitions run over the extremes' `x`, whose infinity and
@@ -888,8 +890,12 @@ stale-entry check held against them, so they are not listed). `emitted_bytes.jso
 existing shape's bytes move. `dev/varka_emit.sh` fuses all three shapes at the defaults and under
 `useAVX=2`, `cse=false` and `maskFromWord=true`, and under `useAVX=2,wideConversionForm=MAGIC`,
 whose dense loop is 554 bytes against the default's 750. The structural heights are 5 for
-`floor(x)` and `ceil(x)` under ANSI (1 under LEGACY), 6 for `floor(x) > 3` and 9 for
-`factorial(i)`, under the long lane's cap of 64 and the tree's of 16.
+`floor(x)` and `ceil(x)` under ANSI (1 under LEGACY) and 9 for `factorial(i)`, under the long
+lane's cap of 64 and the tree's of 16. The review's findings are fixed: `option-classes.tsv`
+names `VarkaRoundingLowering` as a reader of `useAVX` and `wideConversionForm`; the correction
+step broadcasts 0.0 through `DoubleVector.broadcast`, which the warm-up already calls, rather
+than the unwarmed `DoubleVector.zero`; the MAGIC refusal takes no `guardTmp`, since its mask
+rides `roundTmp`; and `ROUNDING.covers()` names the new forms.
 
 *Left.* 344c; `factorial`'s GATHER arm with its census cell; with 344a1, the `rint(-NaN)` probe
 on the runners and the measurement against the baseline.
