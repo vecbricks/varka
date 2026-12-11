@@ -148,7 +148,10 @@ pull request (#2076). One JVM times arm 1, arm 2, arm 3 and arm 4 over one 16,38
 the three input classes, 256 passes each, and refuses to time an arm its tier witness does not
 read as settled. The numbers are the run's `Per Row(ns)` column in
 `sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc9v45-results.txt`; the
-datapath line, CPU and command are in the provenance file beside it. The run's first two draws
+provenance file beside it,
+`sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc9v45-provenance.txt`,
+records the datapath probe at 58.9 / 116.4 / 237.4 lane-ops/ns at 128 / 256 / 512 bits, a
+512:256 ratio of 2.04, with the CPU and the exact command. The run's first two draws
 were an EPYC 7763 and an EPYC 9V74, neither of them a native 512-bit datapath; both were
 discarded and rerun rather than averaged into the result. The per-function four-arm table and
 the caveats are in `sql/varka/plans/m8/VARKA-355.md` section 9, and the measurement itself is
