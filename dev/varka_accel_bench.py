@@ -121,13 +121,14 @@ def _session(name):
 
 
 def _special(f, column):
-    """One row in 64 special: overflow, both infinities and NaN in a fixed rotation."""
-    block = (f.pmod(column, f.lit(256)) / f.lit(64)).cast("int")
+    """One row in 64 special: NaN, overflow either way, and both infinities, rotating."""
+    block = (f.pmod(column, f.lit(320)) / f.lit(64)).cast("int")
     return (
         f.when(block == 0, f.lit(float("nan")))
         .when(block == 1, f.lit(1e308))
         .when(block == 2, f.lit(-1e308))
-        .otherwise(f.lit(float("inf")))
+        .when(block == 3, f.lit(float("inf")))
+        .otherwise(f.lit(float("-inf")))
     )
 
 
@@ -135,10 +136,11 @@ def make_data(args):
     spark = _session("varka-accel-data")
     _, f = _spark()
     ident = f.col("id")
-    # Null wins over special, so the classes stay disjoint and their shares are known.
+    # Special wins over null, so its share is exactly one row in 64. Null is then the
+    # multiples of 10 that are not special, about one row in 10.
     x = (
-        f.when(f.pmod(ident, f.lit(10)) == 0, f.lit(None).cast("double"))
-        .when(f.pmod(ident, f.lit(64)) == 0, _special(f, ident))
+        f.when(f.pmod(ident, f.lit(64)) == 0, _special(f, ident))
+        .when(f.pmod(ident, f.lit(10)) == 0, f.lit(None).cast("double"))
         .otherwise((f.pmod(ident, f.lit(2000)).cast("double") / f.lit(100.0)) - f.lit(10.0))
     )
     table = spark.range(0, args.rows, numPartitions=2).select(x.alias("x"))
@@ -198,6 +200,22 @@ def _min_time(frame, iterations):
     return best, answer
 
 
+def _answer(frame, f, value):
+    """A checksum the A/A pair can compare even though the timed sum is NaN.
+
+    The special class puts NaN and infinities in f(x), so sum(f(x)) is NaN for every
+    function and for the control. This counts the non-null results and sums the finite
+    ones, masking NaN and both infinities, which is a value two stock runs must agree on.
+    """
+    finite = (
+        f.when(value != value, f.lit(0.0))
+        .when(f.abs(value) == f.lit(float("inf")), f.lit(0.0))
+        .otherwise(value)
+    )
+    row = frame.agg(f.count(value).alias("n"), f.sum(finite).alias("finite")).collect()[0]
+    return f"n={row['n']} finite={row['finite']!r}"
+
+
 def measure(args):
     spark = _session(f"varka-accel-{args.arm}")
     _, f = _spark()
@@ -215,10 +233,11 @@ def measure(args):
     measured = {}
     plans = {}
     for name in names:
-        query = frame.agg(f.sum(_expr(f, name)).alias("v"))
+        value = _expr(f, name)
+        query = frame.agg(f.sum(value).alias("v"))
         _timed(query)
-        best, answer = _min_time(query, args.iterations)
-        measured[name] = (best, repr(answer))
+        best, _ = _min_time(query, args.iterations)
+        measured[name] = (best, _answer(frame, f, value))
         plans[name] = _plan_lines(query)
 
     plugin, url, sha = PLUGINS[args.arm]
@@ -239,7 +258,9 @@ def measure(args):
     lines.append(f"rows:          {rows}")
     lines.append(f"iterations:    {args.iterations}")
     lines.append("input:         one Parquet table; ordinary x in [-10,10);")
-    lines.append("               one row in 64 special (overflow/NaN/inf); one row in 10 null")
+    lines.append(
+        "               one row in 64 special (NaN/overflow/inf); about one row in 10 null"
+    )
     lines.append("control:       sum(x)")
     lines.append("cost:          (min sum(f(x)) - min sum(x)) / rows, ns/row")
     lines.append(
@@ -343,11 +364,16 @@ def run_all(args):
             args.datapath,
         ]
         cmd = _submit(args.spark_home, os.path.abspath(__file__), jsons[arm], app_args)
+        jar = {"gluten": args.gluten_jar, "comet": args.comet_jar}.get(arm)
+        if jar is not None and not os.path.isfile(jar):
+            failed.append(arm)
+            _error_file(out, arm, f"jar not found: {jar!r}")
+            continue
         print("+ " + " ".join(cmd))
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
             failed.append(arm)
-            _error_file(out, arm, proc)
+            _error_file(out, arm, f"exit {proc.returncode}\n{proc.stderr or proc.stdout}")
         else:
             print(proc.stdout[-2000:])
     if failed:
@@ -356,7 +382,7 @@ def run_all(args):
     return 0
 
 
-def _error_file(out, arm, proc):
+def _error_file(out, arm, detail):
     """An arm that cannot run records its exact error, never a number."""
     _, url, sha = PLUGINS[arm]
     with open(out, "w", encoding="ascii") as handle:
@@ -366,9 +392,8 @@ def _error_file(out, arm, proc):
         handle.write(f"plugin-sha256: {sha}\n")
         handle.write(f"config:        {CONFIGS[arm]}\n")
         handle.write("status:        ERROR\n")
-        handle.write(f"exit:          {proc.returncode}\n")
         handle.write("error:\n")
-        for line in (proc.stderr or proc.stdout).strip().splitlines():
+        for line in detail.strip().splitlines():
             handle.write(f"  {line}\n")
 
 
@@ -423,9 +448,12 @@ def _read_arm(path):
                 continue
             match = re.match(r"^(sinh|cosh|tanh|exp|expm1|composition)\s", line)
             if match:
-                fields = line.split()
-                cost[fields[0]] = fields[3]
-                answer[fields[0]] = fields[5] if len(fields) > 5 else ""
+                # maxsplit=5 keeps the answer column, which may hold a space, whole.
+                fields = line.split(None, 5)
+                # A truncated row is a missing reading, not a crash for the whole summary.
+                if len(fields) >= 6:
+                    cost[fields[0]] = fields[3]
+                    answer[fields[0]] = fields[5]
             elif ":" in line and not line.startswith(" "):
                 key, _, value = line.partition(":")
                 header[key.strip()] = value.strip()
@@ -443,7 +471,8 @@ def _varka_cell(path, name):
         "exp": "exp(x)",
         "expm1": "expm1(x)",
     }
-    text = open(path, encoding="ascii").read()
+    with open(path, encoding="ascii") as handle:
+        text = handle.read()
     wanted = headings.get(name)
     if not wanted:
         return "Varka: no single-kernel reading (composition), not this workflow"

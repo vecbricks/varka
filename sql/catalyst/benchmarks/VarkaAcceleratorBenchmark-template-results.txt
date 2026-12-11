@@ -25,12 +25,14 @@ config:        <local[2] and the arm's settings, including ANSI off and the plug
 rows:          <rows in the one Parquet table>
 iterations:    <timed passes per query>
 input:         one Parquet table; ordinary x in [-10,10);
-               one row in 64 special (overflow/NaN/inf); one row in 10 null
+               one row in 64 special (NaN/overflow/inf); about one row in 10 null
 control:       sum(x)
 cost:          (min sum(f(x)) - min sum(x)) / rows, ns/row
-engaged:       <yes | no | n/a> (the composition's plan names an accelerator node)
+engaged:       <yes | no | n/a> (the composition's projection/aggregate ran in the plugin)
 physical plan:
   <the composition query's plan lines that name a Project, Scan, Aggregate, Comet or
    Transformer node>
+# The answer is the non-null count and the sum of the finite results: the timed sum is
+# NaN by design, so this checksum is what the A/A pair compares.
 function       control_ms  measured_ms per_row_ns engaged  answer
-<fn>                <ms>         <ms>       <ns>   <yes>  <repr of sum(f(x))>
+<fn>                <ms>         <ms>       <ns>   <yes>  n=<count> finite=<sum>

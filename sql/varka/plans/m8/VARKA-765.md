@@ -4,11 +4,12 @@
 
 The owner asked for Varka's double math functions to be compared, function by function, with
 the two vectorized engines a Spark reader meets: Apache Gluten (Velox) and DataFusion Comet.
-VARKA-764 measures Varka's twelve fdlibm ports at the kernel level on Spark 5.0-SNAPSHOT.
-This task measures the SQL-level per-row cost of the same functions on the last Spark release
-both plugins load on, so a reader can see what an accelerator buys over stock Spark's codegen
-and what Varka's own kernel is worth beside them. The feasibility study that proved the build
-is recorded in the accelerator study's `PROVENANCE.md`; its load-test verdict is section 2.
+VARKA-764, a sibling row in flight, measures Varka's twelve fdlibm ports at the kernel level on
+Spark 5.0-SNAPSHOT. This task measures the SQL-level per-row cost of the same functions on the
+last Spark release both plugins load on, so a reader can see what an accelerator buys over
+stock Spark's codegen and what Varka's own kernel is worth beside them. The feasibility study
+that proved the build is recorded in the accelerator study's `PROVENANCE.md`; its load-test
+verdict is section 2.
 
 ## 2. The admission check, done
 
@@ -53,8 +54,11 @@ composition `sinh(x)+cosh(x)+tanh(x)`.
 | class | share of rows | value |
 |---|---|---|
 | ordinary | the rest | `x` in `[-10, 10)`, `(id mod 2000)/100 - 10` |
-| special | one row in 64 | a fixed rotation of NaN, `1e308`, `-1e308` and `+inf` (overflow and NaN) |
-| null | one row in 10 | `NULL`; null wins where the classes overlap, so they stay disjoint |
+| special | one row in 64 | a fixed rotation of NaN, `1e308`, `-1e308`, `+inf` and `-inf` |
+| null | about one row in 10 | `NULL`; the multiples of 10 that are not special |
+
+Special wins where the classes overlap, so its share is exactly one row in 64 and null is the
+remaining multiples of 10.
 
 The table is written by `dev/varka_accel_bench.py make-data` in a step the workflow runs.
 
@@ -83,22 +87,23 @@ One results file per arm, named
 | `measured_ms` | minimum of the 5 `sum(f(x))` passes |
 | `per_row_ns` | `(measured_ms - control_ms) / rows` in ns/row |
 | `engaged` | yes/no when the arm's own projection or aggregate carries that function; `n/a` for stock |
-| `answer` | `repr` of `sum(f(x))`, so the A/A pair can show the two stock runs agree |
+| `answer` | the non-null count and the sum of the finite results of `f(x)`; the timed sum is NaN by design, so this is the A/A pair's checksum |
 
 The provenance lines name the CPU, JDK, datapath, Spark, plugin version, URL and sha256. The
 composition's physical plan is recorded with its `Project`/`Transformer`/`Comet`/`Scan` lines,
 so a reader sees that the accelerator engaged rather than inferring it from a number.
 
-The summary joins the four arms and adds a Varka column from VARKA-764's committed kernel
-benchmark when the dispatcher names its file. When none is named the cell reads exactly
-`Varka: from row 764's run, not this workflow`; a composition cell reads that no single-kernel
-reading exists. No Varka number is invented. An arm that cannot run writes its exact exit
-status and stderr into its own results file instead of a number.
+The summary joins the four arms and adds a Varka column from a VarkaHyperbolicPortBenchmark
+results file when the dispatcher names it. The committed example is the EPYC 7763 file of rows
+752 and 753; VARKA-764's own run, a sibling row, lands separately. When none is named the cell
+reads exactly `Varka: from row 764's run, not this workflow`; a composition cell reads that no
+single-kernel reading exists. No Varka number is invented. An arm that cannot run writes its
+exact error into its own results file instead of a number.
 
 ### 3.5 What is deliberately unchanged
 
-`benchmark.yml`, the post and the compiler are not touched. VARKA-764's harness is not
-changed; this workflow only reads its committed results. No generated Varka file moves.
+`benchmark.yml`, the post and the compiler are not touched. VARKA-764's harness, a sibling row,
+is not changed; this workflow only reads its committed results. No generated Varka file moves.
 
 ## 4. Files
 
@@ -118,8 +123,8 @@ There is no JVM test: the workflow is its own check.
 - **datapath gate**: the machine is recorded and named, and `expected-cpu` can fail it early.
 - **A/A pair**: two stock JVMs bound the machine's noise; a smaller plugin difference is no win.
 - **`engaged` column**: a function the plugin leaves to Spark shows `no`, not a slow kernel.
-- **answers and errors**: the A/A sums must be identical, and an arm that cannot run records its
-  exact stderr and exit status.
+- **answers and errors**: the A/A checksums must be identical, and an arm that cannot run records
+  its exact error.
 - **placeholder**: a Varka cell with no VARKA-764 file is marked, never fabricated.
 
 ## 6. The measurement
@@ -142,19 +147,20 @@ is set, and uploaded as an artifact otherwise.
 ## 7. Risks and caveats
 
 1. **Different Spark versions and input classes.** The arms run on Spark 4.2.1; Varka is Spark
-   5.0-SNAPSHOT and does not run here. The Varka column is VARKA-764's kernel-level ns/row on
-   another JDK and another host, taken from its ordinary input class, while the three arms
-   measure the mixed table (ordinary, special and null). The comparison is of per-row function
-   cost, not of identical measurements.
+   5.0-SNAPSHOT and does not run here. The Varka column is a VarkaHyperbolicPortBenchmark
+   kernel-level ns/row on another JDK and another host, taken from its ordinary input class,
+   while the three arms measure the mixed table (ordinary, special and null). The comparison is
+   of per-row function cost, not of identical measurements.
 2. **Comet is not bit-exact.** Its answers differ from stock at about 1e-8. The workflow records
-   answers but compares them only within the A/A pair; a cross-arm difference is expected and is
-   not a failure.
+   a mask-independent checksum but compares it only within the A/A pair; a cross-arm difference
+   is expected and is not a failure.
 3. **No per-function AVX-512 claim.** The datapath line is recorded, but the workflow does not
    read either plugin's generated code. That a binary contains AVX-512 instructions (the study's
    `objdump` count) does not show these kernels use them; a per-function vector-width claim needs
    VARKA-764's host and its own evidence.
-4. **Gluten's tested release is 4.2.0.** It runs on 4.2.1 with a version warning the results file
-   records; an answer difference would be a finding, and the study saw none.
+4. **Gluten's tested release is 4.2.0.** It runs on 4.2.1 and its shim prints a version warning
+   to the job log; the results file records the plugin version, not the warning. An answer
+   difference would be a finding, and the study saw none.
 5. **Local mode and a pool miss.** Both plugins run under `local[2]`, where Gluten uses no
    ColumnarShuffleManager and Comet has its shuffle off; this query has no shuffle, so those
    settings are recorded for honesty. A run on an unexpected CPU is named by its provenance and

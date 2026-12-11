@@ -49,7 +49,7 @@ on:
         default: ''
       varka-results:
         type: string
-        description: 'Row 764''s committed kernel results file, e.g. sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc9v45-results.txt. Blank writes the "from row 764''s run, not this workflow" placeholder.'
+        description: 'A committed VarkaHyperbolicPortBenchmark results file, e.g. sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc7763-results.txt (rows 752 and 753). VARKA-764''s own run lands separately. Blank writes the "from row 764''s run, not this workflow" placeholder.'
         required: false
         default: ''
       rows:
@@ -114,13 +114,16 @@ jobs:
       env:
         EXPECTED_CPU: ${{ inputs.expected-cpu }}
       run: |
-        set -euo pipefail
+        set +e
         dev/varka_datapath.sh --require any --expected-cpu "$EXPECTED_CPU" --github \
           2>&1 | tee datapath.txt
-        # One line for the results files, whatever the probe's multi-line output. The
-        # notice prefix is stripped so the file reads as a provenance line.
+        status=${PIPESTATUS[0]}
+        set -e
+        # The line is written whatever the probe's exit status, so a failed control check
+        # still leaves the machine's reading in the provenance.
         echo "line=$(grep -m1 'lane-ops/ns' datapath.txt | sed 's/^::notice:://' || true)" \
           >> "$GITHUB_OUTPUT"
+        exit "$status"
 
     - name: Record the machine and the results-file slug
       id: tag
@@ -220,6 +223,14 @@ jobs:
         GLUTEN_JAR="$(find "$HOME/accelerators/gluten" -name 'gluten-velox-bundle-*.jar' \
           ! -name '._*' | head -1)"
         COMET_JAR="$HOME/accelerators/comet/comet-spark-spark4.2_2.13-${COMET_VERSION}.jar"
+        if [ -z "$GLUTEN_JAR" ] || [ ! -f "$GLUTEN_JAR" ]; then
+          echo "::error::the Gluten bundle was not found under ~/accelerators/gluten"
+          exit 1
+        fi
+        if [ ! -f "$COMET_JAR" ]; then
+          echo "::error::the Comet jar was not found"
+          exit 1
+        fi
         dev/varka_accel_bench.py run-all --spark-home "$SPARK" --data "$RUNNER_TEMP/math" \
           --out-dir sql/catalyst/benchmarks --gluten-jar "$GLUTEN_JAR" \
           --comet-jar "$COMET_JAR" --iterations "$ITERATIONS" --cpu "$CPU" \
