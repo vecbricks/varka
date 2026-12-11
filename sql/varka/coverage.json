@@ -8271,6 +8271,66 @@
     "note" : "",
     "verified" : "differential"
   }, {
+    "sql" : "round(l, -1)",
+    "executable" : "round(l, -1)",
+    "family" : "Rounding",
+    "form" : "projection",
+    "catalyst" : [ "Round" ],
+    "casts" : [ ],
+    "operands" : [ "Round:bigint", "Round:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "l BETWEEN -9007199254740991 AND 9007199254740991",
+    "note" : "the long lane's pre-shift: (|x| >>> 1) / 5, stepping away from zero past the half; the guard is the pre-shift's |x| < 2^53 (inclusive at 2^53 - 1) inside ANSI's window, and a value past it declines to the row engine",
+    "verified" : "differential"
+  }, {
+    "sql" : "bround(l, -1)",
+    "executable" : "bround(l, -1)",
+    "family" : "Rounding",
+    "form" : "projection",
+    "catalyst" : [ "BRound" ],
+    "casts" : [ ],
+    "operands" : [ "BRound:bigint", "BRound:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "l BETWEEN -9007199254740991 AND 9007199254740991",
+    "note" : "HALF_EVEN on the magnitude with one compare for the tie, under the same pre-shift guard",
+    "verified" : "differential"
+  }, {
+    "sql" : "truncate(l, -2)",
+    "executable" : "truncate(l, -2)",
+    "family" : "Rounding",
+    "form" : "projection",
+    "catalyst" : [ "Truncate" ],
+    "casts" : [ ],
+    "operands" : [ "Truncate:bigint", "Truncate:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "l BETWEEN -18014398509481983 AND 18014398509481983",
+    "note" : "DOWN needs no ANSI tail, but the pre-shift's dividend must stay under 2^52, so a batch past its window declines",
+    "verified" : "differential"
+  }, {
+    "sql" : "round(l, -12)",
+    "executable" : "round(l, -12)",
+    "family" : "Rounding",
+    "form" : "projection",
+    "catalyst" : [ "Round" ],
+    "casts" : [ ],
+    "operands" : [ "Round:bigint", "Round:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "",
+    "note" : "from this scale the pre-shift keeps every long's dividend under 2^52, so the whole long range answers",
+    "verified" : "differential"
+  }, {
+    "sql" : "bround(l, -19)",
+    "executable" : "bround(l, -19)",
+    "family" : "Rounding",
+    "form" : "projection",
+    "catalyst" : [ "BRound" ],
+    "casts" : [ ],
+    "operands" : [ "BRound:bigint", "BRound:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "l BETWEEN -5000000000000000000 AND 5000000000000000000",
+    "note" : "10^19 is not a long: the quotient is 0, the remainder the operand, and the rounded value wraps; under ANSI a magnitude past the half raises",
+    "verified" : "differential"
+  }, {
     "sql" : "sin(x)",
     "executable" : "sin(x)",
     "family" : "Math functions",
@@ -8332,9 +8392,9 @@
     "operands" : [ "Acos:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.acos call, as Spark's code makes",
+    "note" : "exact: a per-lane Math.acos call, as Spark's code makes; under mathPortAcos, e_acos.c's sequence as IR nodes, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: per-lane Math call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "atan(x)",
     "executable" : "atan(x)",
@@ -8345,9 +8405,9 @@
     "operands" : [ "Atan:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.atan call, as Spark's code makes",
+    "note" : "exact: a per-lane Math.atan call, as Spark's code makes; under mathPortAtan, s_atan.c's sequence as IR nodes, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane Math call"
+    "math_form" : "exact: per-lane Math call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "atan2(x, x2)",
     "executable" : "atan2(x, x2)",
@@ -9609,6 +9669,150 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.integralCast.enabled" ],
     "domain" : "",
     "note" : "the mixed AND as its one or zero",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(x AS INT)",
+    "executable" : "CAST(x AS INT)",
+    "family" : "Floating casts to integral types",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "double>int:ansi" ],
+    "operands" : [ "Cast:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "x BETWEEN -2.0E9 AND 2.0E9",
+    "note" : "truncated toward zero; a value past the int range declines its batch, as Spark raises",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_cast(x AS INT)",
+    "executable" : "try_cast(x AS INT)",
+    "family" : "Floating casts to integral types",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "double>int:try" ],
+    "operands" : [ "Cast:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "",
+    "note" : "the same conversion, null past the int range and at a NaN",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(f AS INT)",
+    "executable" : "CAST(f AS INT)",
+    "family" : "Floating casts to integral types",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "float>int:ansi" ],
+    "operands" : [ "Cast:float" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "f BETWEEN -2.0E9F AND 2.0E9F",
+    "note" : "the float twin",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_cast(f AS INT)",
+    "executable" : "try_cast(f AS INT)",
+    "family" : "Floating casts to integral types",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "float>int:try" ],
+    "operands" : [ "Cast:float" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "",
+    "note" : "null at the float values past 2147483520 and below -2^31",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_cast(x AS SMALLINT)",
+    "executable" : "try_cast(x AS SMALLINT)",
+    "family" : "Floating casts to integral types",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "double>short:try" ],
+    "operands" : [ "Cast:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "",
+    "note" : "the int conversion wrapped, under the short range's guard",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_cast(f AS SMALLINT)",
+    "executable" : "try_cast(f AS SMALLINT)",
+    "family" : "Floating casts to integral types",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "float>short:try" ],
+    "operands" : [ "Cast:float" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "",
+    "note" : "the short twin over a float, in a kernel of the int lane",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_cast(f AS TINYINT)",
+    "executable" : "try_cast(f AS TINYINT)",
+    "family" : "Floating casts to integral types",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "float>byte:try" ],
+    "operands" : [ "Cast:float" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "",
+    "note" : "the byte twin over a float, in a kernel of the int lane",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(x AS TINYINT)",
+    "executable" : "CAST(x AS TINYINT)",
+    "family" : "Floating casts to integral types",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "double>byte:ansi" ],
+    "operands" : [ "Cast:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "x BETWEEN -100.0D AND 100.0D",
+    "note" : "the int conversion stored as a byte from a double kernel",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(x AS BIGINT)",
+    "executable" : "CAST(x AS BIGINT)",
+    "family" : "Floating casts to integral types",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "double>bigint:ansi" ],
+    "operands" : [ "Cast:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "x BETWEEN -9.0E18 AND 9.0E18",
+    "note" : "the integer assembled from the bits at emit level 2; a value past the long range declines its batch",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_cast(x AS BIGINT)",
+    "executable" : "try_cast(x AS BIGINT)",
+    "family" : "Floating casts to integral types",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "double>bigint:try" ],
+    "operands" : [ "Cast:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "",
+    "note" : "null past the long range and at a NaN; 2^63 saturates as Spark reads Long.MaxValue",
+    "verified" : "differential"
+  }, {
+    "sql" : "CAST(f AS BIGINT)",
+    "executable" : "CAST(f AS BIGINT)",
+    "family" : "Floating casts to integral types",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "float>bigint:ansi" ],
+    "operands" : [ "Cast:float" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "f BETWEEN -9.0E18F AND 9.0E18F",
+    "note" : "the float widened exactly, then the same",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_cast(f AS BIGINT)",
+    "executable" : "try_cast(f AS BIGINT)",
+    "family" : "Floating casts to integral types",
+    "form" : "projection",
+    "catalyst" : [ "Cast" ],
+    "casts" : [ "float>bigint:try" ],
+    "operands" : [ "Cast:float" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingCast.enabled" ],
+    "domain" : "",
+    "note" : "the float twin",
     "verified" : "differential"
   }, {
     "sql" : "CAST(i AS FLOAT) > 1.5F",

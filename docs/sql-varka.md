@@ -344,8 +344,8 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `short` | fused | fused | = | fused | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused |
-| `float` | fused | declined | declined | declined | declined | = | fused | 2 of 5 |  |  |  |  |  |
-| `double` | fused | declined | declined | declined | declined | fused | = | 2 of 5 |  |  |  |  |  |
+| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  |
+| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 7 of 20 |  |  |  | declined | declined |
 | `date` | declined | declined | declined | declined | declined | declined | declined | declined | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
@@ -385,8 +385,8 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `short` | fused | fused | = | fused | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused |
-| `float` | fused | declined | declined | declined | declined | = | fused | 2 of 5 |  |  |  |  |  |
-| `double` | fused | declined | declined | declined | declined | fused | = | 2 of 5 |  |  |  |  |  |
+| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  |
+| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 7 of 20 |  |  |  | declined | declined |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
@@ -426,8 +426,8 @@ One matrix per evaluation mode, rows the source type and columns the target, eac
 | `short` | fused | fused | = | fused | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `int` | fused | fused | fused | = | fused | fused | fused | 2 of 5 |  |  |  | fused | fused |
 | `bigint` | fused | fused | fused | fused | = | fused | fused | 4 of 5 |  |  |  | fused | fused |
-| `float` | fused | declined | declined | declined | declined | = | fused | 2 of 5 |  |  |  |  |  |
-| `double` | fused | declined | declined | declined | declined | fused | = | 2 of 5 |  |  |  |  |  |
+| `float` | fused | fused | fused | fused | fused | = | fused | 2 of 5 |  |  |  |  |  |
+| `double` | fused | fused | fused | fused | fused | fused | = | 2 of 5 |  |  |  |  |  |
 | `dec` | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 2 of 5 | 1 of 5 | 2 of 5 | 7 of 20 |  |  |  | declined | declined |
 | `date` |  |  |  |  |  |  |  |  | = | fused |  |  |  |
 | `ntz` |  |  |  |  |  |  |  |  | fused | = | fused |  |  |
@@ -1441,6 +1441,11 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `round(s1, -1)` | `rounding` | `s1 BETWEEN -32764 AND 32764` | computed at the int lane and wrapped to the short | vector |
 | `bround(s1, -2)` | `rounding` | `s1 BETWEEN -32749 AND 32749` |  | vector |
 | `truncate(s1, -2)` | `rounding` |  |  | vector |
+| `round(l, -1)` | `rounding` | `l BETWEEN -9007199254740991 AND 9007199254740991` | the long lane's pre-shift: (\|x\| >>> 1) / 5, stepping away from zero past the half; the guard is the pre-shift's \|x\| < 2^53 (inclusive at 2^53 - 1) inside ANSI's window, and a value past it declines to the row engine | per-lane: compare to mask, mask logic, masked operation, mask broadcast, mask test, mask cast, other, load or store |
+| `bround(l, -1)` | `rounding` | `l BETWEEN -9007199254740991 AND 9007199254740991` | HALF_EVEN on the magnitude with one compare for the tie, under the same pre-shift guard | per-lane: compare to mask, mask logic, masked operation, mask broadcast, mask test, mask cast, other, load or store |
+| `truncate(l, -2)` | `rounding` | `l BETWEEN -18014398509481983 AND 18014398509481983` | DOWN needs no ANSI tail, but the pre-shift's dividend must stay under 2^52, so a batch past its window declines | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `round(l, -12)` | `rounding` |  | from this scale the pre-shift keeps every long's dividend under 2^52, so the whole long range answers | per-lane: compare to mask, masked operation, mask cast, mask broadcast, other, mask logic, load or store, mask test |
+| `bround(l, -19)` | `rounding` | `l BETWEEN -5000000000000000000 AND 5000000000000000000` | 10^19 is not a long: the quotient is 0, the remainder the operand, and the rounded value wraps; under ANSI a magnitude past the half raises | per-lane: compare to mask, mask logic, masked operation, mask broadcast, mask test, mask cast, other, load or store |
 
 #### Math functions
 
@@ -1450,8 +1455,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `cos(x)` | `math` |  | exact: a per-lane Math.cos call | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `tan(x)` | `math` |  | exact: a per-lane Math.tan call | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `asin(x)` | `math` |  | exact: a per-lane Math.asin call, as Spark's code makes; under mathPortAsin, e_asin.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `acos(x)` | `math` |  | exact: a per-lane Math.acos call, as Spark's code makes | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `atan(x)` | `math` |  | exact: a per-lane Math.atan call, as Spark's code makes | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `acos(x)` | `math` |  | exact: a per-lane Math.acos call, as Spark's code makes; under mathPortAcos, e_acos.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `atan(x)` | `math` |  | exact: a per-lane Math.atan call, as Spark's code makes; under mathPortAtan, s_atan.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `atan2(x, x2)` | `math` |  | Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make a -0.0 operand +0.0 before the call | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `sec(x)` | `math` |  | 1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine is an infinity and no null | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `csc(x)` | `math` |  | 1 / Math.sin(x): csc(0.0) is +inf and csc(-0.0) -inf | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
@@ -1585,6 +1590,23 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `IF(NOT (x > 1.5D OR f > 1.5F), i, 7)` | `predicate`, `condition` |  | NOT and OR at the double lane, then down | per-lane: compare to mask, mask broadcast, mask logic, mask cast, other, load or store, mask test |
 | `CASE WHEN f > 1.5F AND i > 3 THEN i END` | `predicate`, `condition` |  | a mixed AND at the int lane, as a guard | vector |
 | `CAST((f > 1.5F AND i > 3) AS INT)` | `predicate`, `integralCast` |  | the mixed AND as its one or zero | vector |
+
+#### Floating casts to integral types
+
+| Expression | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `CAST(x AS INT)` | `floatingCast` | `x BETWEEN -2.0E9 AND 2.0E9` | truncated toward zero; a value past the int range declines its batch, as Spark raises | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `try_cast(x AS INT)` | `floatingCast` |  | the same conversion, null past the int range and at a NaN | per-lane: compare to mask, mask logic, mask broadcast, mask cast, other, load or store, mask test |
+| `CAST(f AS INT)` | `floatingCast` | `f BETWEEN -2.0E9F AND 2.0E9F` | the float twin | vector |
+| `try_cast(f AS INT)` | `floatingCast` |  | null at the float values past 2147483520 and below -2^31 | vector |
+| `try_cast(x AS SMALLINT)` | `floatingCast` |  | the int conversion wrapped, under the short range's guard | per-lane: compare to mask, mask logic, mask broadcast, mask cast, other, load or store, mask test |
+| `try_cast(f AS SMALLINT)` | `floatingCast` |  | the short twin over a float, in a kernel of the int lane | vector |
+| `try_cast(f AS TINYINT)` | `floatingCast` |  | the byte twin over a float, in a kernel of the int lane | vector |
+| `CAST(x AS TINYINT)` | `floatingCast` | `x BETWEEN -100.0D AND 100.0D` | the int conversion stored as a byte from a double kernel | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `CAST(x AS BIGINT)` | `floatingCast` | `x BETWEEN -9.0E18 AND 9.0E18` | the integer assembled from the bits at emit level 2; a value past the long range declines its batch | per-lane: compare to mask, mask logic, mask broadcast, mask cast, mask test, other, load or store |
+| `try_cast(x AS BIGINT)` | `floatingCast` |  | null past the long range and at a NaN; 2^63 saturates as Spark reads Long.MaxValue | per-lane: compare to mask, mask logic, mask broadcast, mask cast, other, load or store, mask test |
+| `CAST(f AS BIGINT)` | `floatingCast` | `f BETWEEN -9.0E18F AND 9.0E18F` | the float widened exactly, then the same | per-lane: mask logic, mask broadcast, mask test, other, compare to mask, load or store |
+| `try_cast(f AS BIGINT)` | `floatingCast` |  | the float twin | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
 
 #### Floating casts as conditions
 
@@ -1897,21 +1919,23 @@ whose entry names something that does not exist. The counts, per column type of 
 operands (a row counts once for each type it reads):
 
 <!-- BEGIN generated verification counts -->
+
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 125 | 0 | 0 | 11 | 0 | 2 | 112 |
+| `bigint` | 130 | 0 | 0 | 11 | 0 | 2 | 117 |
 | `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 189 | 1 | 50 | 72 | 1 | 0 | 65 |
-| `double` | 131 | 0 | 0 | 1 | 10 | 0 | 120 |
+| `dec` | 186 | 1 | 50 | 72 | 1 | 0 | 62 |
+| `double` | 137 | 0 | 0 | 1 | 10 | 0 | 126 |
 | `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
-| `float` | 68 | 0 | 0 | 0 | 0 | 0 | 68 |
-| `int` | 205 | 14 | 0 | 7 | 5 | 1 | 178 |
+| `float` | 74 | 0 | 0 | 0 | 0 | 0 | 74 |
+| `int` | 210 | 14 | 0 | 7 | 5 | 1 | 183 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 61 | 0 | 0 | 1 | 0 | 8 | 52 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
 | `ym` | 46 | 7 | 0 | 2 | 0 | 2 | 35 |
+
 <!-- END generated verification counts -->
 
 ## Glossary
@@ -2791,6 +2815,7 @@ The family switches (VARKA-318), generated from `VarkaFamily` by `VarkaCoverageS
 coverage table, and regenerated by the same command:
 
 <!-- BEGIN generated family switches -->
+
 | Config | Default | Covers |
 | :--- | :--- | :--- |
 | `spark.sql.codegen.varka.family.calendar.enabled` | `true` | The calendar family: day arithmetic (date_add, date_sub, datediff, unix_date, date_from_unix_date), the calendar fields (year to weekofyear), make_date, last_day, next_day, trunc, add_months and a date plus a year-month interval, and the same fields and month shifts of a TIMESTAMP_NTZ through its date, its sum with a year-month interval and timestampadd of months, quarters or years. |
@@ -2806,6 +2831,7 @@ coverage table, and regenerated by the same command:
 | `spark.sql.codegen.varka.family.rounding.enabled` | `true` | The rounding family: rint over a double; floor, ceil and ceiling over bigint and int operands; and round, bround and truncate over tinyint, smallint and int at a constant scale, and over bigint at a scale of zero or more. |
 | `spark.sql.codegen.varka.family.math.enabled` | `true` | The math family: the math functions over double operands (sin, cos, tan, asin, acos, atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln, log, log10, log1p, log2, pow, hypot and cbrt), each bit for bit Spark's unless spark.sql.codegen.varka.math.ulpContract.enabled is true; all fuse but hypot, which declines naming the row of the plan that fuses it. |
 | `spark.sql.codegen.varka.family.hash.enabled` | `true` | The hash family: hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float, double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or less, Spark's seed folded through the children and a null child skipped; a float or double child is canonicalised by the floating arithmetic family and a boolean child cast to int by the integral cast family, whose switches it asks too. |
+
 <!-- END generated family switches -->
 
 The rule is registered on every `SparkSession` but does nothing while the

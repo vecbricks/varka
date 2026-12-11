@@ -1287,11 +1287,11 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val dbl = AttributeReference("dbl", DoubleType)()
     val i = AttributeReference("i", IntegerType)()
     val output = childOutput ++ Seq(l, dbl, i)
+    // A BIGINT at a negative scale fuses through the long lane's pre-shift (VARKA-344, part
+    // 344a3), at every mode and at a scale past 10^19 where the quotient is 0.
     for (e <- Seq(Round(l, Literal(-1), false), BRound(l, Literal(-19), true),
         Truncate(l, Literal(-3), false))) {
-      val reason = declineReason(e, output)
-      assert(reason.contains("bigint at a negative scale"), reason)
-      assert(reason.contains("344a3"), reason)
+      assert(fuses(e, output), e.toString)
     }
     // A double at a scale outside [0, 22] and a float at any scale decline by name (VARKA-346).
     assert(declineReason(Round(dbl, Literal(-1), false), output).contains("a negative scale"))

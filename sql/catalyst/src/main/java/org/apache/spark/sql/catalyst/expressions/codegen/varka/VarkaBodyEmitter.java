@@ -1333,14 +1333,15 @@ final class VarkaBodyEmitter {
     cb.loadConstant(stored.byteStride);
     cb.lmul();
     cb.getstatic(BYTE_ORDER, "LITTLE_ENDIAN", BYTE_ORDER);
-    // In a kernel driven at the long lane the group is the low half of the int species, and the
-    // store is whole in the loop only where the plan says the loop bound leaves room for the
-    // whole species and the species is the int group's own (`wholeNarrowStoreAtLong`); a byte at
-    // two long lanes is stored a row at a time before this (`narrowRowsInBody`), and a width with
-    // no baked lane count stays masked. The upper half's rows
+    // In a kernel driven at a 64-bit lane, long or double, the group is the low half of the int
+    // species, and the store is whole in the loop only where the plan says the loop bound leaves
+    // room for the whole species and the species is the int group's own
+    // (`wholeNarrowStoreAtLong`); a byte at two long lanes is stored a row at a time before this
+    // (`narrowRowsInBody`), and a width with no baked lane count stays masked. The upper half's
+    // rows
     // are the next lane group's, which that group stores over, as `emitLowHalfStore` does
     // (VARKA-332).
-    boolean wholeFits = analysis.lane != Lane.LONG || analysis.wholeNarrowStoreAtLong(stored);
+    boolean wholeFits = analysis.lane.bits != Long.SIZE || analysis.wholeNarrowStoreAtLong(stored);
     if (s.epilogue || speciesLanes > analysis.lanesOf(Lane.INT) || !wholeFits) {
       // The mask is not the epilogue's alone: a narrow species wider than the int group writes
       // past the group's own rows, and in the last iteration there is no next group to write

@@ -28,7 +28,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaCoverageRow
   VarkaTestWatchdog}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.util.DateTimeConstants
-import org.apache.spark.sql.execution.VarkaMaybeThrows.{difference => outcomeDifference, Answered, Raised}
+import org.apache.spark.sql.execution.VarkaMaybeThrows.{difference => outcomeDifference,
+  Answered, Outcome, Raised}
 import org.apache.spark.sql.execution.columnar.InMemoryTableScanExec
 import org.apache.spark.sql.internal.SQLConf
 
@@ -114,25 +115,62 @@ class VarkaCoverageDifferentialSuite extends QueryTest with VarkaMaybeThrows
     case _ => s"SELECT ${row.executable} AS v FROM $fixture"
   }
 
+  /**
+   * How the two consumers' outcomes differ, or nothing. Answers compare as
+   * [[outcomeDifference]] compares them. Two raises agree when they carry the same condition,
+   * SQLSTATE, exception class and parameters other than `value`: over a multi-row fixture a cast
+   * row raises on every row whose value leaves the type - `CAST(x AS INT)` over `x` = NaN,
+   * `Double.Max` and `Infinity` among them - and the error names whichever offending row the
+   * engine met first, the row engine in row order and a kernel by lane, so that one parameter is
+   * not part of the agreement. A raise where the other answers still differs, and so does
+   * another condition. The field-by-field comparison stays
+   * [[VarkaMaybeThrows.checkSparkAnswerMaybeThrows]]'s, where a fixture row raises alone.
+   */
+  private def sameOutcome(expected: Outcome, actual: Outcome): Option[String] =
+    (expected, actual) match {
+      case (e: Raised, a: Raised)
+          if e.condition != null && e.condition == a.condition && e.sqlState == a.sqlState &&
+            e.exceptionClass == a.exceptionClass &&
+            (e.parameters - "value") == (a.parameters - "value") => None
+      case _ => outcomeDifference(expected, actual)
+    }
+
   /** The row consumer: the plan a direct query gets, checked warm as well as cold. */
   private def checkRowConsumer(row: CoverageRow, fixture: String): Unit = {
     val query = queryFor(row, fixture)
     val context = s"row consumer, $fixture, ${row.family}: ${row.sql}"
     val actual = varkaSpark.sql(query)
     val expected = expectedSql(query, actual)
-    val plan = actual.queryExecution.executedPlan
     withClue(context) {
+      // `runOutcome` returns the plan its outcome ran, whose metrics the batch count reads; the
+      // plan `actual` holds above only gave `expectedSql` its frame and never executed.
+      val (expectedOutcome, _) = runOutcome(spark, query)
+      val (varkaOutcome, varkaPlan) = runOutcome(varkaSpark, query)
+      val plan = varkaPlan.getOrElse(fail(s"$context: Varka planned no query: $varkaOutcome"))
       assertFused(plan)
-      checkAnswer(actual, expected)
+      // A row whose value over the fixture leaves the type raises under ANSI (CAST(x AS INT)
+      // over x = Double.Max is one), and both consumers must raise the same condition; a row
+      // that answers must answer alike. `sameOutcome` compares the two, values or raises.
+      val diff = sameOutcome(expectedOutcome, varkaOutcome)
+      assert(diff.isEmpty, diff.getOrElse(""))
       // A predicate that selects nothing on a fixture may never reach the kernel: the in-memory
       // scan prunes a batch its column statistics rule out - an all-null batch under a
       // null-rejecting predicate, a null-free batch under `IS NULL` - before the Varka node
       // sees it. The node is in the plan and the empty answer is checked; only the batch
-      // metric has nothing to count.
+      // metric has nothing to count. The batch count is skipped where the row engine raises,
+      // never merely where Varka answered nothing: a Varka that wrongly raises would be a
+      // difference the comparison above catches first, and a Varka that wrongly answers
+      // nothing where the row engine answers must still fail the batch-count assertion.
       if (!(row.form == "predicate" && expected.isEmpty)) {
-        assertKernelsRan(plan)
+        expectedOutcome match {
+          case _: Raised =>
+            logInfo(s"$context: skipped where the row engine raises, so the batch count " +
+              "is not asserted")
+          case _: Answered => assertKernelsRan(plan)
+        }
       }
-      checkAnswer(varkaSpark.sql(query), expected)
+      val warmDiff = sameOutcome(expectedOutcome, outcome(varkaSpark, query))
+      assert(warmDiff.isEmpty, warmDiff.getOrElse(""))
     }
   }
 
@@ -176,7 +214,11 @@ class VarkaCoverageDifferentialSuite extends QueryTest with VarkaMaybeThrows
         assert(cached.get.find(isColumnarVarkaNode).isDefined,
           s"expected a columnar Varka node under the cache:\n${cached.get.treeString}")
         val served = varkaSpark.table(view)
-        checkAnswer(served, expectedOf(spark.table(view), served, view))
+        sameCacheReads(spark.table(view).queryExecution.executedPlan,
+          served.queryExecution.executedPlan, view, mustRead = true)
+        val diff = sameOutcome(outcome(spark, s"SELECT * FROM $view"),
+          outcome(varkaSpark, s"SELECT * FROM $view"))
+        assert(diff.isEmpty, diff.getOrElse(""))
       }
     } finally {
       for (session <- Seq(spark, varkaSpark)) session.catalog.uncacheTable(view)

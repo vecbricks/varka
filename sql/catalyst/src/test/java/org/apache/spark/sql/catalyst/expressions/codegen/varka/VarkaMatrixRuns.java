@@ -143,7 +143,8 @@ public final class VarkaMatrixRuns {
    * table subject's {@code lanesOverride=4} ({@code VarkaEmitOption.TABLE}). Whether C2 counts
    * the main loop ({@code uncountedMainLoop}, VARKA-383) decides the loop nest and its traps. A
    * math port ({@code mathPortSinh}, {@code mathPortCosh}, {@code mathPortTanh},
-   * {@code mathPortPow}, {@code mathPortAsin}) is a sequence of
+   * {@code mathPortPow}, {@code mathPortAsin}, {@code mathPortAcos}, {@code mathPortAtan}) is a
+   * sequence of
    * Vector API calls in place of a per-lane call: its int lanes add the half-width int species
    * to a 64-bit kernel, and its blends are masks, which box where C2 lowers none (VARKA-636).
    * The decimal int arm ({@code decimalIntLane}) drives a qualifying condition's kernel at the
@@ -151,7 +152,8 @@ public final class VarkaMatrixRuns {
    */
   public static final Set<String> C2_OPTIONS = Set.of("lanesOverride", "narrowHalfSpecies",
       "useAVX", "maskFromWord", "uncountedMainLoop", "mathPortSinh", "mathPortCosh",
-      "mathPortTanh", "mathPortPow", "mathPortAsin", "decimalIntLane");
+      "mathPortTanh", "mathPortPow", "mathPortAsin", "mathPortAcos", "mathPortAtan",
+      "decimalIntLane");
 
   /** Whether {@code config} sets an option of {@link #C2_OPTIONS}. */
   public static boolean changesC2(String config) {
@@ -274,8 +276,10 @@ public final class VarkaMatrixRuns {
    * {@code wideConversionForm}'s two other arms, {@code roundToOddByShifts} and
    * {@code narrowConversionForm}'s two other arms run, over {@code useAVX=2}, where the forms are
    * read; a {@code MathUnary} is every math row's, so {@code mathPortSinh=true} and
-   * {@code mathPortCosh=true} and {@code mathPortTanh=true} and {@code mathPortAsin=true} run,
-   * the compiler building the function's port in its place; a {@code MathBinary} is
+   * {@code mathPortCosh=true} and {@code mathPortTanh=true} and {@code mathPortAsin=true} and
+   * {@code mathPortAcos=true} and {@code mathPortAtan=true} run, the compiler building the
+   * function's port in its place; a
+   * {@code MathBinary} is
    * {@code pow}'s, so
    * {@code mathPortPow=true} runs. A {@code WideMul} is every widening product's and every
    * rescale's word pair since row 361a, so {@code decimalWideMulLow=MULVL} and
