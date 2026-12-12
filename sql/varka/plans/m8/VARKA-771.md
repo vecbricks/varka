@@ -16,11 +16,39 @@ versions; VARKA-587 measured it), and Varka's existing `tanh` port, and new fdli
 `cos`, `tan` and `cbrt`, answer Spark's bits on every host with no GPL code. The record below, written before the
 decision as its input, shows the other road: a port of the stubs is feasible for exactness, but
 matching them bit for bit takes their constants and tables, which in practice means translating
-GPLv2-only code into an Apache 2.0 project. That road is parked: it reopens only if Spark declines
-the change, and then only after the licence question is settled outside this repository.
+GPLv2-only code into an Apache 2.0 project. That road was parked: it was to reopen only if Spark declined
+the change, and then only after the licence question was settled outside this repository.
 
-The record in sections 2 to 7 was written before the decision, as its input. No port is
-approved; no code was written. Licensing discipline: this record describes structure only (kinds, sizes, ranges). It
+
+### 1.1 Amended the same day: the licence premise was wrong, and both roads go ahead
+
+Intel published the same library under a BSD 3-clause licence. From 2014 to 2022 AOSP's bionic
+libm carried `libm/x86_64/s_{sin,cos,tan,tanh,cbrt}.S`, added by Intel engineers (bionic commit
+`5d4f0e6a26b6`, "Add the optimized implementation of 18 math functions for x86 and x86_64
+respectively"), each headed "Copyright (c) 2014, Intel Corporation" with BSD terms. Bionic
+removed them on 18 November 2022 (`a0faeb299d3a`, "Remove remaining ASCII binary blobs") because
+they were compiler output without source, not for a licensing reason; the old commits keep the
+grant.
+
+They are the stubs' code. Assembled on the repository's laptop and run against OpenJDK 25.0.5.1's
+`Math` on 5,242,896 inputs per function (a million each over [-pi, pi), [-100, 100), [-1e6, 1e6)
+and [-1e300, 1e300), a million random bit patterns, and sixteen specials: zeros, NaN, infinities,
+subnormals, the range edges), they differ on 0 inputs for each of the five. One JDK build on one
+host: a later JDK can change its stubs, so a port keeps a parity test against `Math`.
+
+The constants could not have come from the literature instead: the `sin`/`cos` table matches its
+documented definition (sin and cos of j*pi/32 split into parts) on 62 to 64 of its 64 entries per
+field, but its low sine part carries only about 80 bits, and the polynomial coefficients are
+Intel's own fits. An independent derivation would not reproduce the bits; the BSD source does.
+
+The owner's decision (12 December 2026): **keep both roads**, so Varka's exactness does not
+depend on what Spark's committers decide. The Spark proposal goes ahead as above, and the x86
+port is derived from the BSD source, never from HotSpot's GPLv2 stubs: rows 772 (a gather node),
+773 (`tanh` and `cbrt`) and 774 (`sin` and `cos`). If Spark adopts `StrictMath`, the fdlibm ports
+serve the default, and if Spark also adds a legacy setting that restores `Math`, the ports serve it.
+
+The record in sections 2 to 7 was written before the decision, as its input. No code was
+written; the port is rows 772 to 774 (section 1.1). Licensing discipline: this record describes structure only (kinds, sizes, ranges). It
 quotes no code, assembly, constant, coefficient or table entry from the stubs. Sources read:
 `src/hotspot/cpu/x86/stubGenerator_x86_64_{sin,cos,tan,tanh,cbrt}.cpp` and
 `stubGenerator_x86_64_constants.cpp` (the shared sin/cos table), JDK 25 tree.
@@ -240,7 +268,7 @@ None: this row writes no code.
 
 ## 5. Tests, and what each is for
 
-None: no code. A port, if the parked road reopens, must be compared bit for bit with the stub
+None: no code. A port (rows 773, 774) must be compared bit for bit with `Math`
 over billions of inputs per function (section 7).
 
 ## 6. The measurement
@@ -265,12 +293,14 @@ None. The counts in 3.3 are estimates from the source.
   (regenerating the 64-entry sin table, tan's 32 minimax sets, cbrt/tanh tables) is possible
   in principle, but matching the stub's coefficient rounding bit for bit is an inverse problem
   with no guarantee. So the exact route in practice requires copying or mechanically
-  translating the constants, which is the owner's licensing decision.
+  translating the constants, which is the owner's licensing decision. Amended (section 1.1):
+  Intel's BSD-licensed copy supplies the same constants and bits, so no GPL code is needed.
 
 ## 8. Sequencing
 
-Spark first (section 1). The stub port reopens only if Spark declines the change and the licence
-question is settled outside this repository; it then needs a gather IR node before any function.
+Both roads (section 1.1). The Spark proposal is filed by the owner. The port is rows 772, 773 and
+774, in that order: the gather node first, then `tanh` and `cbrt`, then `sin` and `cos`; `tan` waits
+for row 772's gather throughput.
 
 ## 9. Outcome
 
@@ -283,8 +313,8 @@ them only for |x| >= 90112 (and NaN/Inf), tan for |x| >= about 1.3e4. The cost i
 (sin/cos 4 gathers per lane, tanh 2, cbrt 3, tan 20) plus 26 to 87 flops per lane, so tanh looks worth doing (about 3 ns against the call's 21.1),
 cbrt too (cheapest of the five; its per-lane call was not measured), sin/cos likely (about 4
 to 6 ns), tan doubtful
-until gather throughput is measured. A new gather IR node is the shared prerequisite. The real
-blocker is licensing: the exact constants and tables exist only in the GPLv2 sources, and an
-independent derivation of them that matches bit for bit is not guaranteed. On aarch64 the
+until gather throughput is measured. A new gather IR node is the shared prerequisite. The blocker this
+section first named, that the exact constants and tables exist only in the GPLv2 sources, was
+wrong: Intel's BSD-licensed copy gives the same bits (section 1.1). On aarch64 the
 sin/cos intrinsic is an FMA-fused fdlibm that differs from StrictMath (VARKA-587: sin 54,794 and cos
 29,538 of 1,048,576 lanes) and stays a per-lane call.
