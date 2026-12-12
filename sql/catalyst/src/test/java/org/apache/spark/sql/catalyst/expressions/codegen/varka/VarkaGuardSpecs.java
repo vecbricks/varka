@@ -414,7 +414,11 @@ public final class VarkaGuardSpecs {
       return cached;
     }
 
-    /** {@code refusedBelow(node, refused, this)} on this row, read once. */
+    /**
+     * {@code refusedBelow(node, refused, this)} on this row, read once. Valid because the walk
+     * runs after {@code rowVerdict}'s first loop has completed {@code refused}; a call made while
+     * the set is still growing would need its own key.
+     */
     boolean refusedBelow(VarkaVectorIR node, Set<VarkaVectorIR> refused) {
       Boolean cached = refusedBelow.get(node);
       if (cached == null) {

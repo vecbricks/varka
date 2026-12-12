@@ -75,9 +75,9 @@ suite's own `try_add(i, 1)` ANSI rows, which failed while the key was
 
 ## 6. The measurement
 
-Local suite JUnit time, master then this branch: 208.59 s -> 107.055 s
-(1.95x), 3,250 tests, 0 failed. The `d38s10 * d38s10b` domains test:
-93.06 s -> 19.37 s (4.80x). `VarkaDomains.check` alone: 65.7 s -> 17.6 s.
+Local suite JUnit time, master then this branch: 208.59 s -> 142.71 s at the
+median of three final runs (1.46x; best 107.055 s, 1.95x), 3,250 tests,
+0 failed. The `d38s10 * d38s10b` domains test: 93.06 s -> 19.37 s (4.80x). `VarkaDomains.check` alone: 65.7 s -> 17.6 s.
 With the CI harness store the suite is 148.161 s, 38.4% over 107.055 s. The
 reconciliation factor against CI is 6.6x before and 12.9x after (run
 48875101331); the store is measured above and the rest is the four-core
@@ -87,8 +87,10 @@ what the arithmetic does not model.
 
 ### 6.1 Predictions, registered before the run
 
-1. Domains falls at the reference evaluator's 4.80x on the heavy test and 4.0x
-   on the factory: the newest run's 172.5 s to about 43 s.
+1. Domains falls at the reference evaluator's 4.66x: the newest run's 172.5 s
+   to 38-70 s. Correction after the final measurement: the last edit of the
+   test made it 4.80x (19.37 s), and the PR Build's domains factory is
+   67.9 s, inside the registered range.
 2. The generated-code factories fall by the share of their repeated
    projections; the laptop cannot measure it (a duplicate Janino class is 20-30
    ms there), so the PR Build's shard decides. The done-when is the suite's
@@ -116,8 +118,9 @@ suite's time.
 
 ## 9. Outcome
 
-The local measurement is section 6: 208.59 s -> 107.055 s (1.95x) at
-3,250/3,250 tests, 0 failed. The PR Build's sql shard (fork run 48924002806,
+The local measurement is section 6: 208.59 s -> 142.71 s at the median of
+three final runs (1.46x; best 107.055 s, 1.95x) at 3,250/3,250 tests,
+0 failed. The PR Build's sql shard (fork run 48924002806,
 `sql 1 of 3`) measured the suite at 1644.130 s, 0 failed, on a draw with the
 slow master run's generated-code costs: domains 67.9 s against 172.5/231.6,
 the d38s10 domains test 26.509 s against 133.97/178.19, and 15.4% below the

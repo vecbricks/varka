@@ -271,8 +271,7 @@ public final class VarkaExpressionHarness {
   static Optional<PartialVarkaProjection> partialOf(Seq<NamedExpression> projectList,
       Seq<Attribute> columns, VarkaEmitOptions options) {
     String key = VarkaHarnessStore.columns(columns) + "\t" + options + "\t"
-        + VarkaHarnessStore.settings(SQLConf.get(), false) + "\t"
-        + VarkaHarnessStore.describeForCache(projectList);
+        + settingsKey() + "\t" + VarkaHarnessStore.describeForCache(projectList);
     Optional<PartialVarkaProjection> found = PARTIALS.get(key);
     if (found == null) {
       found = VarkaExpressionCompiler.compilePartial(projectList, columns, options);
@@ -303,6 +302,10 @@ public final class VarkaExpressionHarness {
    * The settings {@link #projectionKey} names, rendered once per conf: the suite clones a conf per
    * test, and rendering every entry of it on every check would be paid on every cache hit. A weak
    * key, so a conf the suite drops is not kept alive by the cache.
+   *
+   * <p>The memo assumes a conf is not mutated after its first harness check; every caller here
+   * clones a conf and sets its keys before the check reads them. A caller that sets a key on a
+   * conf it has already used must hand the check a fresh clone.
    */
   private static final Map<SQLConf, String> SETTINGS =
       java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
@@ -332,6 +335,10 @@ public final class VarkaExpressionHarness {
     List<Expected> interpreted;
     List<Expected> generated;
     synchronized (projections) {
+      // A cached projection is a partition's, as a session's is: initialize restarts any
+      // stateful expression (a sequence or an id) for this check's rows.
+      projections.interpreted().initialize(0);
+      projections.generated().initialize(0);
       interpreted = project(projections.interpreted(), rows);
       generated = project(projections.generated(), rows);
     }

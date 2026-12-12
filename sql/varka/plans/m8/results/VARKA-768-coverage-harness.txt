@@ -74,10 +74,14 @@ Before the change (master c4994e0f4c4): suite 208.59 s, 3250 tests, 0 failed.
   everyRow 13.5 s, booleanOutputs 4.7 s, domains+plain 102.5 s
   (of which the d38s10 domains test alone is 93.06 s).
 
-After the change: suite 107.055 s, 3250 tests, 0 failed.
-  ansiForm 29.8 s, partitions 16.3 s, nullTestConditions 26.2 s,
-  everyRow 5.9 s, booleanOutputs 2.6 s, domains 23.6 s, plain 2.8 s
-  (the d38s10 domains test is 19.37 s).
+After the change, three runs of the final code: 107.055 s, 142.71 s and
+158.596 s (median 142.71 s), 3250 tests, 0 failed each. The runs' spread is
+the machine's load, not a factory's; the d38s10 domains test is 16.83-19.96 s
+in them against 93.06 s before (median 19.37 s). In the 107.055 s run:
+ansiForm 29.8 s, partitions 16.3 s, nullTestConditions 26.2 s, everyRow
+5.9 s, booleanOutputs 2.6 s, domains 23.6 s, plain 2.8 s; the 142.71 s run
+reads ansiForm 44.3, partitions 26.5, nullTestConditions 28.5, everyRow 10.2,
+booleanOutputs 4.0, domains 25.9, plain 3.3.
 
 The same suite with the CI harness store on (-Dvarka.harness.store): 148.161 s,
 0 failed; the WRITE store reported 29,054 entries, 16,746 plans planned and
@@ -119,7 +123,7 @@ guard and every ancestor guard walk, not the kernel.
 ------------------------------------
 Before the change: laptop 208.59 s against CI 1383.904 s (run 48875101331) is
 6.6x, and against the slow run's 1942.672 s 9.3x. After the change the same
-comparison is 12.9x and 18.1x at 107.055 s. Per factory, CI newest over laptop
+comparison is 9.7x (median run) to 12.9x (best run) and 13.6x to 18.1x. Per factory, CI newest over laptop
 after: ansiForm 16.8x, everyRow 24.6x, booleanOutputs 18.8x, partitions 15.8x,
 nullTestConditions 9.7x, domains 7.3x. The store's 38.4% share is measured
 above; the rest is the four-core GitHub runner's compilation and contention,
@@ -170,14 +174,15 @@ b. VarkaExpressionHarness (sql/core/src/test/.../VarkaExpressionHarness.java).
    evaluation mode and was used instead; the failure is the reason the key is
    not the tree's printed SQL.
 
-c. The local net of (a) and (b) is 208.59 s -> 107.055 s (1.95x), the d38s10
-   domains test 93.06 s -> 19.37 s (4.80x). The generated-code factories move
-   because a repeated tree no longer renders its key on every check and no
-   longer generates its projection: everyRow 13.5 -> 5.9 s, partitions
-   26.7 -> 16.3 s, ansiForm 37.0 -> 29.8 s. The key's setting map is rendered
-   once per cloned conf (weakly keyed) and a shared projection's application
-   is serialized, since Spark's Test / parallelExecution may run two suites of
-   one project in one JVM.
+c. The local net of (a) and (b) is 208.59 s -> 142.71 s at the median of the
+   three final runs (1.46x; best 107.055 s, 1.95x), and the d38s10 domains
+   test 93.06 s -> 19.37 s (4.80x). The generated-code factories move with the
+   machine's load between runs; the cache removes a repeated tree's generation
+   and renders the settings half of its key once per cloned conf (weakly
+   keyed; the tree itself is still printed per check). A shared projection's
+   application is serialized and re-initialized per check, since Spark's
+   Test / parallelExecution may run two suites of one project in one JVM and
+   a projection is a partition's.
 
 8. The cap lines, verbatim
 --------------------------
