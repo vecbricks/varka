@@ -809,7 +809,7 @@ public sealed interface VarkaEmitOption
       // through a spilled int[] or by one scalar load a lane. Which wins depends on the host and
       // the width, so the default is AUTO, VarkaTableLookup.gatherPays, and both forced forms
       // stay behind the option for the differential and the benchmark. Only a TableLookup reads
-      // it, so the matrix and the fuzzer draw it for a shape that holds one alone.
+      // it, so no general draw has it; the tests build a shape with a lookup and set it.
       new Choice<>("tableLookup", Reason.MACHINE, TableLookupForm.class, TableLookupForm.AUTO,
           VarkaEmitOptions::tableLookup, Builder::tableLookup, new ChoiceTag("tableLookup="),
           Optional.of(TableLookup.class)));

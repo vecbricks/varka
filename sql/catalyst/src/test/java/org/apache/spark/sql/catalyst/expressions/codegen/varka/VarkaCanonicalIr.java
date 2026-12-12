@@ -410,14 +410,6 @@ public final class VarkaCanonicalIr {
   }
 
   /** {@code lo-hi,lo-hi,...}, either bound possibly negative. */
-  private static List<Long> table(String text) {
-    var bits = new ArrayList<Long>();
-    for (String entry : text.split(",")) {
-      bits.add(Long.parseUnsignedLong(entry, 16));
-    }
-    return bits;
-  }
-
   private static List<Integer> ranges(String text) {
     var bounds = new ArrayList<Integer>();
     for (String range : text.split(",")) {
@@ -429,5 +421,14 @@ public final class VarkaCanonicalIr {
       bounds.add(Integer.parseInt(m.group(2)));
     }
     return bounds;
+  }
+
+  /** The hex bits of a lookup table's entries, comma separated. */
+  private static List<Long> table(String text) {
+    var bits = new ArrayList<Long>();
+    for (String entry : text.split(",")) {
+      bits.add(Long.parseUnsignedLong(entry, 16));
+    }
+    return bits;
   }
 }

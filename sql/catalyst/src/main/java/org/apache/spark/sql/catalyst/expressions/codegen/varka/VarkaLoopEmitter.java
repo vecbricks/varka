@@ -1107,7 +1107,7 @@ public final class VarkaLoopEmitter {
     ClassFile classFile = analysis.options.dropStackMaps()
         ? ClassFile.of(ClassFile.StackMapsOption.DROP_STACK_MAPS) : ClassFile.of();
     return classFile.build(classDesc, (ClassBuilder b) -> {
-      emitRangeTables(b, classDesc, analysis);
+      emitStaticTables(b, classDesc, analysis);
       b.withFlags(AccessFlag.PUBLIC, AccessFlag.FINAL)
           .withInterfaceSymbols(FUSED_KERNEL)
           .with(java.lang.classfile.attribute.SourceFileAttribute.of(source))
@@ -1174,7 +1174,7 @@ public final class VarkaLoopEmitter {
    * lower and upper bound of each range in turn, and each table's entries (a zero is the array's
    * own). Nothing when the kernel has neither, so every other kernel's class is unchanged.
    */
-  private static void emitRangeTables(ClassBuilder b, ClassDesc classDesc, Analysis analysis) {
+  private static void emitStaticTables(ClassBuilder b, ClassDesc classDesc, Analysis analysis) {
     if (analysis.rangeTables.isEmpty() && analysis.lookupTables.isEmpty()) {
       return;
     }

@@ -658,13 +658,6 @@ final class VarkaBodyEmitter {
   }
 
   /**
-   * The species, the lane count and the loop bound. The species is read with getstatic so it
-   * stays a JIT constant - what lets C2 intrinsify the calls - and it is the concrete one this
-   * emission was built for where the width-specialised validity helpers are in use, so the class
-   * cannot disagree with the helper names beside it and the lane count is a bytecode constant;
-   * otherwise {@code SPECIES_PREFERRED} and its {@code length()}.
-   */
-  /**
    * The {@code int[]} a gathering {@code TableLookup} spills its index vector into, once a body:
    * as long as the int vector of the kernel's width, which holds twice the 64-bit lanes. A
    * batch's body makes one array of at most 64 bytes, not one per lane group.
@@ -685,6 +678,13 @@ final class VarkaBodyEmitter {
     cb.astore(s.lookupSpill);
   }
 
+  /**
+   * The species, the lane count and the loop bound. The species is read with getstatic so it
+   * stays a JIT constant - what lets C2 intrinsify the calls - and it is the concrete one this
+   * emission was built for where the width-specialised validity helpers are in use, so the class
+   * cannot disagree with the helper names beside it and the lane count is a bytecode constant;
+   * otherwise {@code SPECIES_PREFERRED} and its {@code length()}.
+   */
   private static void emitSpecies(CodeBuilder cb, Analysis analysis, Slots s) {
     cb.getstatic(analysis.lane.vector, analysis.lane.speciesField(analysis.lanes),
         VECTOR_SPECIES);
