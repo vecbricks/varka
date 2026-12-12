@@ -221,7 +221,7 @@ public final class VarkaMathPortSuite {
     return String.format(Locale.ROOT, "%s (0x%016x)", v, Double.doubleToRawLongBits(v));
   }
 
-  /** The raw bits of {@code v}, as the constants test reads a value. */
+  /** The raw bits of {@code v}, as the fixed pairs are built. */
   private static long bits(double v) {
     return Double.doubleToRawLongBits(v);
   }

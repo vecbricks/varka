@@ -1811,7 +1811,7 @@ public final class VarkaMathPort {
   // -------------------------------------------------------------------------------------------
 
   // The words of e_hypot.c, each as the C's int constant; the port holds them in long lanes.
-  // VarkaMathPortSuite checks them against the C's.
+  // VarkaMathPortSuite's differential reaches each of them: a wrong word moves a threshold.
   /** Line 63: {@code ha-hb > 0x3c00000}, a ratio above {@code 2^60}. */
   static final int HYPOT_RATIO_WORD = 0x3c00000;
   /** Line 65: {@code ha > 0x5f300000}, {@code a > 2^500}. */

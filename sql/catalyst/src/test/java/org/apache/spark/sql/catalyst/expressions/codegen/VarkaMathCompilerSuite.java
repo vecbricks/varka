@@ -605,8 +605,7 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("at the defaults hypot declines naming its flag, with the contract off and on, "
-      + "and it is the only math function that does")
+  @DisplayName("at the defaults hypot declines naming its flag, with the contract off and on")
   void hypotDeclinesAtTheDefaults() {
     for (boolean contract : List.of(false, true)) {
       VarkaEmitOptions options = portBase().withMathUlpContract(contract);
