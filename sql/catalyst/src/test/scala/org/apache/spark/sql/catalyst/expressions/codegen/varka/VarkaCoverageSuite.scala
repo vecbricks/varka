@@ -170,7 +170,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // own.
     val d38s9 = AttributeReference("d38s9", DecimalType(38, 9))()
     // Part 363c3's guarded split form: a DECIMAL(38, 0) beside DECIMAL(38, 10) gives
-    // DECIMAL(38, 6), its rescaled operand held below 10^32 - 1 by a guard.
+    // DECIMAL(38, 6), its rescaled operand held to at most 10^32 - 1 by a guard.
     val d38s0 = AttributeReference("d38s0", DecimalType(38, 0))()
   }
 
@@ -751,7 +751,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   /**
    * Part 363c3's guarded split form (`VARKA-363.md` 11.4.8): a sum or difference of two scales
    * whose operand of the smaller scale, rescaled up by `i` digits, can pass 38 digits, held
-   * below `10^(38 - i) - 1` by a guard that declines the batch in every mode.
+   * to at most `10^(38 - i) - 1` by a guard that declines the batch in every mode.
    * DECIMAL(38, 0) + DECIMAL(38, 10) is DECIMAL(38, 6) with `j = 10`, `k = 4` and `i = 6`, so
    * the guard is `|d38s0| <= 10^32 - 1`; inside it the rounded sum can still pass
    * `10^38 - 1`, which nulls under LEGACY and TRY and declines the batch under ANSI, so each

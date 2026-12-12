@@ -984,6 +984,13 @@ domain positions and the ANSI form's at the platforms included, with the measure
 Three `cse=false` lines of part 363c1's split sum were measured passing under that configuration
 (its `loopMasked0` is 5188 bytes there, under 8000) and are deleted.
 
+The high review's findings are fixed: the four guarded tests pin `allowPrecisionLoss=true`,
+as the digit tests do; the bound is worded "at most `10^(38 - i) - 1`", the inclusive form
+`rescaleGuard` holds; the fuzzer's fixture comment counts twenty-four decimal columns and
+names `d38s0`; the sweep asserts its recorded outcome (0 at the cap and 10 over a size bound
+under the default, 0 and 0 under the false setting); and `sumClass` names the rescale
+distance and the cut apart.
+
 The plant 11.4.8 names was made once: with `rescaleGuard`'s `GuardedRange` in `Overflow.NULL`
 the vectors test fails on `10^32 + (-5 * 10^13)`, which must decline under LEGACY although
 Spark answers a value (three other guard tests fail too), and the guard is back to `FAIL`.

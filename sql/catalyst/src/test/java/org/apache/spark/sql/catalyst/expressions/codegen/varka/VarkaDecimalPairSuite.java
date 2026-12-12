@@ -2423,6 +2423,7 @@ public final class VarkaDecimalPairSuite {
   @DisplayName("DECIMAL(38, 0) + DECIMAL(38, 10) cut to DECIMAL(38, 6) answers the guarded "
       + "split form's vectors, overflows inside its guard and declines past it in every mode")
   void guardedSplitSumVectors() {
+    withPrecisionLoss(() -> {
     var coarse = new DecimalType(38, 0);
     var fine = new DecimalType(38, 10);
     BigInteger top = BigInteger.TEN.pow(32);
@@ -2457,6 +2458,7 @@ public final class VarkaDecimalPairSuite {
     }
     inMode(false, () ->
         storedOrDeclined("try_add(a, b)", coarse, fine, false, DEEP, given, pastGuard));
+    });
   }
 
   /**
@@ -2468,6 +2470,7 @@ public final class VarkaDecimalPairSuite {
   @DisplayName("5000 seeded draws inside the guarded form's guard, a third ties, answer as "
       + "Spark's Decimal in the three modes")
   void guardedSumDraws() {
+    withPrecisionLoss(() -> {
     var coarse = new DecimalType(38, 0);
     var fine = new DecimalType(38, 10);
     SplitType t = new SplitType(coarse, fine, 10, 4);
@@ -2485,6 +2488,7 @@ public final class VarkaDecimalPairSuite {
       storedOrDeclined("try_subtract(a, b)", coarse, fine, false, DEEP, draws.get(1));
       storedOrDeclined("try_subtract(b, a)", coarse, fine, false, DEEP, draws.get(2));
     });
+    });
   }
 
   /**
@@ -2495,6 +2499,7 @@ public final class VarkaDecimalPairSuite {
   @DisplayName("the guarded split form compiles to one kernel for LEGACY and TRY and another "
       + "for ANSI")
   void guardedSumKernelsByMode() {
+    withPrecisionLoss(() -> {
     var coarse = new DecimalType(38, 0);
     var fine = new DecimalType(38, 10);
     var hashes = new ArrayList<String>();
@@ -2503,6 +2508,7 @@ public final class VarkaDecimalPairSuite {
     inMode(true, () -> hashes.add(shapeHash("a + b", coarse, fine)));
     assertEquals(hashes.get(0), hashes.get(1), hashes::toString);
     assertNotEquals(hashes.get(0), hashes.get(2), hashes::toString);
+    });
   }
 
   /**
@@ -2513,6 +2519,7 @@ public final class VarkaDecimalPairSuite {
   @DisplayName("the guarded split form declines at two long lanes by the arm's own reason and, "
       + "at maxChainDepth(16), by the cap's")
   void guardedSumRefusals() {
+    withPrecisionLoss(() -> {
     var coarse = new DecimalType(38, 0);
     var fine = new DecimalType(38, 10);
     List<Attribute> columns =
@@ -2547,6 +2554,7 @@ public final class VarkaDecimalPairSuite {
       assertTrue(refused.getMessage().contains("chain deeper than MAX_CHAIN_DEPTH=16"),
           refused::getMessage);
     }
+    });
   }
 
   /**
@@ -2578,14 +2586,14 @@ public final class VarkaDecimalPairSuite {
     String rescale = "none";
     DecimalType a = null;
     DecimalType b = null;
-    int k = 0;
+    int rescaleDigits = 0;
     if (s1 != s2) {
       boolean leftIsA = s1 < s2;
       a = leftIsA ? t1 : t2;
       b = leftIsA ? t2 : t1;
-      k = s - a.scale();
+      rescaleDigits = s - a.scale();
       rescale = (a.precision() <= 18 ? "L" : "P")
-          + (k <= 9 ? "1" : k <= 18 ? "2" : "W");
+          + (rescaleDigits <= 9 ? "1" : rescaleDigits <= 18 ? "2" : "W");
     }
     if (result.precision() <= 18) {
       return null;
@@ -2594,26 +2602,27 @@ public final class VarkaDecimalPairSuite {
       return new SumClass("U", width, rescale, false, 0, false);
     }
     if (result.scale() == s) {
-      return new SumClass("K", width, rescale, a != null && a.precision() + k > 38, 0, false);
+      return new SumClass("K", width, rescale,
+          a != null && a.precision() + rescaleDigits > 38, 0, false);
     }
     if (s1 == s2) {
       return new SumClass("C", width, "one scale", false, 0, false);
     }
     // The cut at two scales, as Cut.ofSplit builds it (11.4.6 to 11.4.8).
     int j = s - a.scale();
-    k = s - result.scale();
-    int i = j - k;
-    if (k == j + 1) {
-      return new SumClass("C", "DIGIT", null, false, k, false);
+    int cutDigits = s - result.scale();
+    int i = j - cutDigits;
+    if (cutDigits == j + 1) {
+      return new SumClass("C", "DIGIT", null, false, cutDigits, false);
     }
-    BigInteger ten = BigInteger.TEN.pow(k);
+    BigInteger ten = BigInteger.TEN.pow(cutDigits);
     BigInteger top = BigInteger.TEN.pow(a.precision()).subtract(BigInteger.ONE)
         .multiply(BigInteger.TEN.pow(i))
         .add(BigInteger.TEN.pow(b.precision()).subtract(BigInteger.ONE)
             .add(ten.shiftRight(1)).divide(ten));
     boolean live = top.compareTo(BigInteger.TEN.pow(38).subtract(BigInteger.ONE)) > 0;
-    return new SumClass("C", a.precision() + i <= 38 ? "SPLIT" : "GUARDED", null, false, k,
-        live);
+    return new SumClass("C", a.precision() + i <= 38 ? "SPLIT" : "GUARDED", null, false,
+        cutDigits, live);
   }
 
   /** Why {@code sql} does not compile as a projection's one output under {@code AUTO_CAP}. */
@@ -2762,6 +2771,9 @@ public final class VarkaDecimalPairSuite {
         }
         assertTrue(failed.isEmpty(), () -> "these sum classes have a decline the sweep does not "
             + "accept, a reason other than the cap's: " + String.join("; ", failed));
+        assertEquals(0, atCap, () -> "classes at the cap under allowPrecisionLoss=" + allow);
+        assertEquals(allow ? 10 : 0, overSize,
+            () -> "classes over a size bound under allowPrecisionLoss=" + allow);
         System.out.println("sum class sweep: " + first.size() + " classes, " + atCap
             + " at the cap" + (overSize == 0 ? "" : ", " + overSize + " over a size bound"));
       });

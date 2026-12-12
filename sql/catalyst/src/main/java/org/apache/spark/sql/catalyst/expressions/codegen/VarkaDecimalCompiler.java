@@ -985,8 +985,8 @@ final class VarkaDecimalCompiler {
    * so no word wraps (the claim's {@code 2 * 10^38 - 2} is its integer envelope, not a word's);
    * where the check is live the words are guarded against {@code 10^38 - 1} in the eval mode's
    * way. Where {@code p_a + i > 38} ({@link Split.Form#GUARDED}) the operand rescaled into
-   * {@code A} is held below {@code 10^(38 - i) - 1} by {@link #rescaleGuard}, which declines the
-   * batch in every mode (`VARKA-363.md` 11.4.8).
+   * {@code A} is held to at most {@code 10^(38 - i) - 1} by {@link #rescaleGuard}, which
+   * declines the batch in every mode (`VARKA-363.md` 11.4.8).
    */
   private static Optional<Pair> splitSum(Expression e, Split s, DecimalType type,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
@@ -1031,8 +1031,8 @@ final class VarkaDecimalCompiler {
     VarkaVectorIR r0lo = new ScaleDown(b1Words, s.k(), bBound, ScaleRound.HALF_UP, 0);
     VarkaVectorIR r0hi = new ScaleDown(b1Words, s.k(), bBound, ScaleRound.HALF_UP, 1);
     // A = a * 10^i by one pairTimesWord where i <= 18 and two past it (i <= 36). The guarded
-    // form's i is at most 6 and |a * 10^i| may pass 38 digits, so a is first held below
-    // 10^(38 - i) - 1, which declines the batch (VARKA-363.md 11.4.8).
+    // form's i is at most 6 and |a * 10^i| may pass 38 digits, so a is first held to at
+    // most 10^(38 - i) - 1, which declines the batch (VARKA-363.md 11.4.8).
     Pair scaled;
     if (s.form() == Split.Form.GUARDED) {
       scaled = pairTimesWord(rescaleGuard(av, s.i(), sink), s.i(),
