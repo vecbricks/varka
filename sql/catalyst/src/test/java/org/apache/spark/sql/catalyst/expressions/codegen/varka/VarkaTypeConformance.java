@@ -272,9 +272,11 @@ public abstract class VarkaTypeConformance {
    * the same scale, so a comparison reads it as a constant of the column's representation. The
    * pair form is {@code x < y}: null-intolerant, and fused over two columns of either
    * representation, where {@code x + y} of one scale cut by one digit is a value since part
-   * 363a3, a cut of two scales still declines (row 363c's), and a cut with a live check over
-   * operands past 38 digits is a 256-bit cut pair store since part 363b2, left unverified here
-   * (its two words are not the slot lane's).
+   * 363a3, a cut of two scales is the split form's and the digit form's where the coarser
+   * operand's rescale stays within 38 digits (parts 363c1 and 363c2) and declines for the
+   * guarded group (row 363c3's), and a cut with a live check over operands past 38 digits is a
+   * 256-bit cut pair store since part 363b2, left unverified here (its two words are not the
+   * slot lane's).
    */
   protected static ConformanceType decimal(DecimalType type, BigInteger[] slots, long[] picks) {
     return new ConformanceType("dec", type, type.sql(),

@@ -1,0 +1,19 @@
+VARKA-363c2: the digit form's proof run on the laptop (10 December 2026)
+
+Part 363c2 adds the digit claim of VARKA-363.md 11.4.7 to decimal_scale.smt2: one check for each
+j from 1 to 31 and the plant "always Tg" at j = 1 as a sat witness, 32 checks rendered by
+VarkaProofFiles. The file grew from 4582 to 4614 checks. Each of the five divisions is written
+as its quotient under the floor identity d q <= n < d (q + 1), which the file's table part proves
+the ScaleDown network computes; as `div` over the symbolic magnitudes the composition was
+`unknown` to cvc5 at j = 13 and j = 26 even with a 120 s per-check limit, while the quotient form
+is the same statement in linear arithmetic. Run on branch varka-363c2 at master 08d9d5b4890,
+with the pinned solvers in ~/.cache/varka-solvers (z3 5.1.0, cvc5 1.4.1 --incremental), the
+laptop shared with other agents' JVMs, so the times are an upper bound on an idle machine.
+
+$ dev/varka_prove.sh --solver both sql/varka/proofs/decimal_scale.smt2
+z3    decimal_scale.smt2           4614 checks   15.62 s  holds
+cvc5  decimal_scale.smt2           4614 checks   29.12 s  holds
+varka_prove: every proof holds under z3 cvc5
+
+The 32 new checks alone, rendered by the same text into a scratch file and run by hand, were
+Z3 1.17 s and cvc5 3.64 s; every claim is unsat and the plant sat under both.
