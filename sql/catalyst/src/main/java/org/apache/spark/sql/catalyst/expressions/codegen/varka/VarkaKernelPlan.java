@@ -63,7 +63,7 @@ public final class VarkaKernelPlan {
     CONVERSION,
     /**
      * A condition root of a kernel driven at a 64-bit lane, {@code LONG} or {@code DOUBLE}, or a
-     * boolean output over a decimal column, on an
+     * decimal pair output, on an
      * x86 host whose 64-bit species have two lanes or fewer and whose masks C2 does not lower
      * ({@link #TWO_LANE_CONDITION_REASON} names the column types): a refusal
      * of the host, not of the roots, so the compiler asks for it at admission ({@link #admit})
@@ -236,12 +236,6 @@ public final class VarkaKernelPlan {
       + "an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and "
       + "the selection would run the Vector API's Java fallback";
 
-  /** The reason a projection's boolean output records where {@link #hostRefusal} refuses it. */
-  public static final String TWO_LANE_DECIMAL_VALUE_REASON = "a condition over a DECIMAL column "
-      + "written as a BOOLEAN output, on an x86 host whose 64-bit species have two lanes or fewer: "
-      + "C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check "
-      + "and the compare would run the Vector API's Java fallback, slower than the row engine";
-
   /** The refusal of a decimal output wider than 18 digits at two long lanes (VARKA-359). */
   public static final String TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON = "a DECIMAL output wider than "
       + "18 digits, on an x86 host whose 64-bit species have two lanes or fewer: its store "
@@ -389,24 +383,14 @@ public final class VarkaKernelPlan {
    * filter to fuse: {@code d < d2} beside it stays an int kernel, and the long conjunct is the
    * row filter's.
    *
-   * <p>A projection's {@code BOOLEAN} output, a condition written as a value
-   * ({@link VarkaVectorIR.BoolOutput}), is refused only where its condition reads a decimal
-   * column (VARKA-596), since that is where its loss was measured. Every decimal is read from
-   * Arrow's sixteen-byte slots by two rearranges of two vectors of slots and a check of each slot,
-   * which at two long lanes run as the fallback with the compares: under
-   * {@code -XX:UseAVX=2 -XX:MaxVectorSize=16} {@code x < y} as a value ran at about 0.2X of the
-   * row path at {@code DECIMAL(9, 2)} and at 0.8X at {@code DECIMAL(38, 10)} and
-   * {@code DECIMAL(20, 2)}, on the EPYC 7763 as on the laptop, while {@code l < l2} over
-   * {@code BIGINT}, whose load is one plain vector, ran at 1.6X and more, and {@code x < x2} over
-   * {@code DOUBLE} tied ({@code m8/results/VARKA-596/}). A refused output leaves the other entries
-   * to fuse. A decimal output of the lane pair ({@link VarkaVectorIR.InterleaveDecimal}) is
-   * refused there too, by the same mechanism and before any measurement: its store is the two
-   * two-vector rearranges the load's split is, and its words read a decimal column's slots in
-   * every form but a constant's (`m8/VARKA-359.md` 10.7). A {@link VarkaVectorIR.WidenDecimal}
+   * <p>A projection entry that reads a decimal column never reaches this method on such a host:
+   * the decimal compiler's readers decline it first
+   * ({@code VarkaDecimalCompiler.declinesAtTwoLanes}, VARKA-597), a {@code BOOLEAN} output over a
+   * decimal column among them, which row 596 refused here. A decimal output of the lane pair
+   * ({@link VarkaVectorIR.InterleaveDecimal}) is still refused here, for the pair that reads no
+   * column: its store is two two-vector rearranges. A {@link VarkaVectorIR.WidenDecimal}
    * store, which interleaves in the same way, is not refused by itself: no measurement shows
-   * that store losing, and this refusal follows the measured losses. The pair's case is the
-   * load's: outside a constant its words come from a column's slots, whose load row 596 measured
-   * at 0.8X of the row path.
+   * that store losing, and this refusal follows the measured losses.
    *
    * <p>A check on the long lane is not refused here: the compiler declines the families whose
    * checked forms were measured slower than the row path at two lanes, a checked {@code BIGINT}
@@ -424,34 +408,12 @@ public final class VarkaKernelPlan {
       if (root instanceof VarkaVectorIR.Cond) {
         return Optional.of(new Refusal(Kind.TWO_LANE_CONDITION, TWO_LANE_CONDITION_REASON));
       }
-      if (root instanceof VarkaVectorIR.BoolOutput && readsDecimal(root, new HashSet<>())) {
-        return Optional.of(new Refusal(Kind.TWO_LANE_CONDITION, TWO_LANE_DECIMAL_VALUE_REASON));
-      }
       if (root instanceof VarkaVectorIR.InterleaveDecimal) {
         return Optional.of(new Refusal(Kind.TWO_LANE_CONDITION,
             TWO_LANE_DECIMAL_PAIR_OUTPUT_REASON));
       }
     }
     return Optional.empty();
-  }
-
-  /**
-   * Whether {@code node}'s tree reads a decimal column, on the long lane or as the lane pair's
-   * words. {@code seen} holds the nodes already walked, so a shared subtree is walked once.
-   */
-  private static boolean readsDecimal(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
-    if (node instanceof VarkaVectorIR.DecimalColumn || node instanceof VarkaVectorIR.DecimalWord) {
-      return true;
-    }
-    if (!seen.add(node)) {
-      return false;
-    }
-    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
-      if (readsDecimal(child, seen)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   // -------------------------------------------------------------------------------------------
