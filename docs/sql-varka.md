@@ -1516,14 +1516,14 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `hash(x)` | `floatingArithmetic`, `hash` |  | the bits of the canonical double: -0.0 hashes as 0.0 and every NaN as the one NaN, Spark's genHashDouble | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `xxhash64(x)` | `floatingArithmetic`, `hash` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `hash(f)` | `floatingArithmetic`, `hash` |  | the bits of the canonical float, Spark's genHashFloat | vector |
-| `xxhash64(f)` | `floatingArithmetic`, `hash` |  |  | per-lane: blend, mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `xxhash64(f)` | `floatingArithmetic`, `hash` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `hash(d9)` | `hash` |  | a decimal of precision 18 or less is its unscaled long | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 | `xxhash64(d18)` | `hash` |  |  | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 | `hash(coalesce(if(d9 > d9b, d9, d9b), d9))` | `predicate`, `condition`, `hash` |  | a computed decimal child, compiled in one call of the decimal compiler | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
-| `hash(i, l)` | `hash` |  | each child's step takes the previous step's value as its seed | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `xxhash64(l, i)` | `hash` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `hash(i, l, x, f)` | `floatingArithmetic`, `hash` |  | four children over both widths and both floating lanes | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `xxhash64(f, i, x, l)` | `floatingArithmetic`, `hash` |  |  | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
+| `hash(i, l)` | `hash` |  | each child's step takes the previous step's value as its seed | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `xxhash64(l, i)` | `hash` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `hash(i, l, x, f)` | `floatingArithmetic`, `hash` |  | four children over both widths and both floating lanes | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `xxhash64(f, i, x, l)` | `floatingArithmetic`, `hash` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `hash(y1, s1, i)` | `hash` |  | narrow children beside an int one, all in the int lane | vector |
 | `hash(b, i)` | `integralCast`, `hash` |  | a boolean child beside an int one | vector |
 | `hash(i, 7)` | `hash` |  | a literal child is hashed as its type is | vector |
@@ -1534,10 +1534,10 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `round(x, 0)` | `rounding` |  | HALF_UP of the shortest decimal; at scale 0 nothing declines, and a zero is +0.0 | per-lane: compare to mask, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `round(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_UP: 2.675 gives 2.68, as the shortest decimal does | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
-| `bround(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_EVEN of the shortest decimal | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
-| `truncate(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | DOWN of the shortest decimal | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
+| `round(x, 0)` | `rounding` |  | HALF_UP of the shortest decimal; at scale 0 nothing declines, and a zero is +0.0 | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `round(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_UP: 2.675 gives 2.68, as the shortest decimal does | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `bround(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_EVEN of the shortest decimal | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `truncate(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | DOWN of the shortest decimal | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)` | `decimalCast` | `isnan(x) OR abs(x) < 1.0E8D OR abs(x) > 1.7976931348623157E308D` | the shortest decimal's HALF_UP integer at scale 2 as the unscaled value, behind the operand's nulling guard, which answers NaN and the infinities null in every mode, and the precision check, which nulls an overflow under the legacy mode and TRY and declines it under ANSI | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 | `CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)` | `decimalCast` | `isnan(f) OR abs(f) < 1.0E8D OR abs(f) > 1.7976931348623157E308D` | the float widened first, as Spark's (double) f is | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 
@@ -1563,7 +1563,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `try_cast(i AS FLOAT)` | `floatingCast` |  | the same rounding: a cast to a floating type never fails | vector |
 | `CAST(CAST(y1 AS INT) * CAST(y2 AS INT) AS FLOAT)` | `intArithmetic`, `floatingCast` |  | a product of two widened bytes | vector |
 | `CAST(i AS DOUBLE)` | `floatingCast` |  | exact: an int's 32 bits fit the double's 53 | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
-| `CAST(y1 AS FLOAT)` | `floatingCast` |  | the byte widened at its load, then converted, exact | per-lane: mask cast |
+| `CAST(y1 AS FLOAT)` | `floatingCast` |  | the byte widened at its load, then converted, exact | vector |
 | `CAST(s1 AS FLOAT)` | `floatingCast` |  | the short twin | vector |
 | `CAST(y1 AS DOUBLE)` | `floatingCast` |  | the byte loaded as a bigint kernel loads it, into the low half of the int species, then converted | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(s1 AS DOUBLE)` | `floatingCast` |  | the short twin | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
