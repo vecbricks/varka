@@ -1796,8 +1796,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         math = Some(MathCell(exactForms(2), portArm = true,
           operator = Some(VarkaMathBinding.Operator.ATAN)))),
       Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
-        + "a -0.0 operand +0.0 before the call",
-        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ATAN2)))),
+        + "a -0.0 operand +0.0 before the call; under mathPortAtan2, e_atan2.c's quadrants and "
+        + "its atan as IR nodes, the same bits on JDK 25",
+        math = Some(MathCell(exactForms(2), portArm = true,
+          operator = Some(VarkaMathBinding.Operator.ATAN2)))),
 
       Row("sec(x)", "1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine "
         + "is an infinity and no null", math = Some(MathCell(exactForms(2)))),
@@ -2639,6 +2641,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ASIN) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ACOS) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ATAN) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ATAN2) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.EXP) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.EXPM1) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG) &&
@@ -2651,6 +2654,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       .withMathPortExp(true).withMathPortExpm1(true).withMathPortLog(true)
       .withMathPortLog10(true).withMathPortLog1p(true).withMathPortPow(true)
       .withMathPortAsin(true).withMathPortAcos(true).withMathPortAtan(true)
+      .withMathPortAtan2(true)
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
       VarkaVectorIR.childrenOf(ir).exists(holdsPort)
     val findings = families.filterNot(_.predicates).flatMap(_.rows).filter(_.math.isDefined)
