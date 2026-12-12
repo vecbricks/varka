@@ -300,10 +300,9 @@ None. The counts in 3.3 are estimates from the source.
 
 ## 8. Sequencing
 
-Both roads (section 1.1). The Spark proposal is SPARK-62895, open as apache/spark#61435
-(section 1). The port is rows 772, 773 and
-774, in that order: the gather node first, then `tanh` and `cbrt`, then `sin` and `cos`; `tan` waits
-for row 772's gather throughput.
+Both roads (section 1.1). The Spark proposal is SPARK-62895, open as apache/spark#61435 (section 1).
+The port is rows 772, 773 and 774, in that order: the gather node first, then `tanh` and `cbrt`,
+then `sin` and `cos`; `tan` waits for row 772's gather throughput.
 
 ## 9. Outcome
 
