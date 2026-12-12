@@ -1,0 +1,118 @@
+# VARKA-768: cut the coverage harness's 1,940-second runtime
+
+## 1. Where this came from
+
+Row 767 measured the sql critical path after the suite weights were refreshed
+(#2123, `9a1ed0788ca`): `VarkaCoverageHarnessSuite` is 1703.7 s of the
+committed weights, and 1942.672 s in the slow run it was measured in, 79.4% of
+`sql 1 of 3`. The refreshed weights balance the three sql shares to max/min
+1.00, so the remaining floor is this suite's own runtime. Its five master
+runs span 793 to 2,122 s (section 4 of
+`results/VARKA-768-coverage-harness.txt` has the runs). This task cuts it.
+
+## 2. The admission check, done
+
+The per-test JUnit times of two measured runs were read before changing
+anything (`results/VARKA-768-coverage-harness.txt` 3): 48 of 3,244 cases hold
+43.8% of the suite, all wide-decimal rows, and the two heaviest are a
+reference-evaluator walk (the `d38s10 * d38s10b` domains test, 133.97 s) and
+the ANSI form of `d38s38 * d38s38b` (128.63 s). A probe (section 5 of the
+results file) then timed the stages on the laptop: `VarkaDomains.check` for
+`d38s10 * d38s10b` spent 65.7 s in the guard reference evaluator, while a
+Janino-compiled Spark projection of `d38s38 * d38s38b` cost 23-31 ms and its
+Varka kernel's second batch 7 ms. The check rejected the hypotheses the row
+listed: the case count is not the cost (1,339 cases run under 0.1 s), the
+child-process budget does not apply (the suite starts no child), and the
+`validityByWidth` configurations are not in the defaults run this task
+measures. It admitted two cuts: memoize the guard verdict's pure answers per
+row, and reuse Spark's generated projections across the checks that bind the
+same tree.
+
+## 3. The design
+
+### 3.1 The mechanisms
+
+`VarkaGuardSpecs.Values` becomes a class with identity-keyed maps for one
+row's pure answers: a node's value, a condition's truth, `overflows`, the
+`overflowedBelow` and `refusedBelow` walks. `rowVerdict` routes both walks
+through the maps. The answers depend only on the immutable node, the row's
+values and the refused set, which is complete before the second walk.
+
+`VarkaExpressionHarness` keeps a bounded map of `SparkProjections`
+(interpreted and generated `UnsafeProjection`s) per `projectionKey`, the tree
+printed by `VarkaHarnessStore.describeForCache` - class names and product
+arguments, evaluation modes included, no ids and no origins - plus the SQL
+settings. `compilePartial`'s result is cached under the same shape keyed by
+columns and emit options, and `VarkaDomains.kernel` reuses it.
+
+### 3.2 What is deliberately unchanged
+
+No coverage row, test, case, expected answer or declaration moves. The option
+matrix, `VarkaWidthAuditSuite`, `VarkaDecimalCompiler` and the benchmark
+classes are other rows'. The suite stays in one JVM: its dynamic tests reach
+the process-wide reach recorder, which parallel execution would corrupt.
+
+## 4. Files
+
+| file | what |
+|---|---|
+| `VarkaGuardSpecs.java` | the per-row memo of the guard reference answers |
+| `VarkaExpressionHarness.java` | the projection and partial caches |
+| `VarkaDomains.java` | reuses the harness's compiled partial |
+| `VarkaHarnessStore.java` | `describeForCache`, `describe` without origins |
+| `results/VARKA-768-coverage-harness.txt` | the measurements |
+| `PLAN.md` row 768 | the record |
+
+## 5. Tests, and what each is for
+
+The suite's own 3,250 cases, all still run: `build/sbt 'sql/testOnly
+*VarkaCoverageHarnessSuite'` is green before and after, with and without the
+harness store. `VarkaGuardSpec` (the verdict spec), `VarkaCoverageSuite`
+(17 tests), `VarkaHarnessParitySuite` and `VarkaHarnessStoreSuite` are green.
+The key-collision failure (section 7 of the results file) is guarded by the
+suite's own `try_add(i, 1)` ANSI rows, which failed while the key was
+`toString` and pass under `describeForCache`.
+
+## 6. The measurement
+
+Local suite JUnit time, master then this branch: 208.59 s -> 142.71 s (1.46x),
+3,250 tests, 0 failed. The `d38s10 * d38s10b` domains test: 93.06 s -> 19.96 s.
+`VarkaDomains.check` alone: 65.7 s -> 17.6 s. With the CI harness store the
+suite is 161.31 s, 13.0% over 142.71 s. The reconciliation factor against CI
+is 6.6x before and 9.7x after (run 48875101331); the store is measured above
+and the rest is the four-core runner.
+
+### 6.1 Predictions, registered before the run
+
+1. Domains falls at the reference evaluator's 4.66x: the newest run's 172.5 s
+   to 38-70 s.
+2. The generated-code factories fall by the share of their repeated
+   projections; the laptop cannot measure it (a duplicate Janino class is 20-30
+   ms there), so the PR Build's shard decides. The done-when is the suite's
+   median CI time under 1,200 s, or a stated reason it cannot be.
+3. No count or answer changes: 3,250 tests and 1,001 coverage rows before and
+   after.
+
+## 7. Risks
+
+1. A cache key that collides on two trees with different behaviour would hold
+   one expression to another's answer; the `try_add` collision did exactly
+   that and the suite caught all 16 cases, so the key is printed with
+   evaluation modes and without origins.
+2. A generated projection reused across schemas with the same bound ordinals
+   and types is Spark's own use of a projection over several batches; the
+   suite's green run over both consumers and all fixtures is the check.
+3. The memo could mask a per-row difference; the guard spec and the suite's
+   187 domains cases are the check.
+
+## 8. Sequencing
+
+One commit: the memo, the caches, the row, the results file. The row opens as
+**Started**; it becomes **Done** when the PR Build's sql shard reports the
+suite's time.
+
+## 9. Outcome
+
+The local measurement in section 6; the CI number is the PR Build's. No case,
+count or coverage row changed. Nothing is left for later but the measured CI
+result and, if it misses 1,200 s, the stated reason.

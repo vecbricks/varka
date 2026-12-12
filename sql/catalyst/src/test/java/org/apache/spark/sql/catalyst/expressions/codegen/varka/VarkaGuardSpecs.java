@@ -22,8 +22,10 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.*;
@@ -316,8 +318,34 @@ public final class VarkaGuardSpecs {
    * ({@link VarkaReference#mixedValue}). {@code highs} holds a 128-bit decimal column's high
    * words, which no long in {@code row} carries, or is null where the row has none (VARKA-719).
    */
-  private record Values(long[] row, long[] highs, boolean[] isNull, long[] lits, boolean isLong,
-      int[] ints, int[] intLits) {
+  private static final class Values {
+    private final long[] row;
+    private final long[] highs;
+    private final boolean[] isNull;
+    private final long[] lits;
+    private final boolean isLong;
+    private final int[] ints;
+    private final int[] intLits;
+    // One row's evaluation reads a graph whose shared subexpressions a guard's walk reaches many
+    // times; each value and condition is a pure function of the node and the row, so it is
+    // answered once. Identity keys: a value-equal node the lowering did not share is a miss.
+    private final Map<VarkaVectorIR, Optional<BigInteger>> values = new IdentityHashMap<>();
+    private final Map<Cond, Optional<Boolean>> holds = new IdentityHashMap<>();
+    private final Map<VarkaVectorIR, Boolean> overflows = new IdentityHashMap<>();
+    private final Map<VarkaVectorIR, Boolean> overflowedBelow = new IdentityHashMap<>();
+    private final Map<VarkaVectorIR, Boolean> refusedBelow = new IdentityHashMap<>();
+
+    private Values(long[] row, long[] highs, boolean[] isNull, long[] lits, boolean isLong,
+        int[] ints, int[] intLits) {
+      this.row = row;
+      this.highs = highs;
+      this.isNull = isNull;
+      this.lits = lits;
+      this.isLong = isLong;
+      this.ints = ints;
+      this.intLits = intLits;
+    }
+
     static Values of(long[] row, long[] highs, boolean[] isNull, long[] lits, int[] mixedIntLits,
         boolean isLong) {
       int[] ints = new int[row.length];
@@ -333,19 +361,67 @@ public final class VarkaGuardSpecs {
       return new Values(row, highs, isNull, lits, isLong, ints, intLits);
     }
 
+    long[] row() {
+      return row;
+    }
+
     /** The node's value, or null where it is null. */
     BigInteger value(VarkaVectorIR node) {
-      if (isLong) {
-        var v = VarkaReference.mixedValue(node, row, isNull, intLits, lits, highs);
-        return v.isPresent() ? BigInteger.valueOf(v.getAsLong()) : null;
+      Optional<BigInteger> cached = values.get(node);
+      if (cached == null) {
+        if (isLong) {
+          var v = VarkaReference.mixedValue(node, row, isNull, intLits, lits, highs);
+          cached = v.isPresent() ? Optional.of(BigInteger.valueOf(v.getAsLong()))
+              : Optional.empty();
+        } else {
+          var v = VarkaReference.value(node, ints, isNull, intLits);
+          cached = v.isPresent() ? Optional.of(BigInteger.valueOf(v.getAsInt()))
+              : Optional.empty();
+        }
+        values.put(node, cached);
       }
-      var v = VarkaReference.value(node, ints, isNull, intLits);
-      return v.isPresent() ? BigInteger.valueOf(v.getAsInt()) : null;
+      return cached.orElse(null);
     }
 
     boolean holds(Cond cond) {
-      return isLong ? VarkaReference.mixedCond(cond, row, isNull, intLits, lits, highs).isTrue()
-          : VarkaReference.cond(cond, ints, isNull, intLits).isTrue();
+      Optional<Boolean> cached = holds.get(cond);
+      if (cached == null) {
+        cached = Optional.of(isLong
+            ? VarkaReference.mixedCond(cond, row, isNull, intLits, lits, highs).isTrue()
+            : VarkaReference.cond(cond, ints, isNull, intLits).isTrue());
+        holds.put(cond, cached);
+      }
+      return cached.get();
+    }
+
+    /** {@code overflows(node)} on this row, read once. */
+    boolean overflows(VarkaVectorIR node) {
+      Boolean cached = overflows.get(node);
+      if (cached == null) {
+        cached = VarkaGuardSpecs.overflows(node, this);
+        overflows.put(node, cached);
+      }
+      return cached;
+    }
+
+    /** {@code overflowedBelow(node, this, isLong)} on this row, read once. */
+    boolean overflowedBelow(VarkaVectorIR node) {
+      Boolean cached = overflowedBelow.get(node);
+      if (cached == null) {
+        cached = VarkaGuardSpecs.overflowedBelow(node, this, isLong);
+        overflowedBelow.put(node, cached);
+      }
+      return cached;
+    }
+
+    /** {@code refusedBelow(node, refused, this)} on this row, read once. */
+    boolean refusedBelow(VarkaVectorIR node, Set<VarkaVectorIR> refused) {
+      Boolean cached = refusedBelow.get(node);
+      if (cached == null) {
+        cached = VarkaGuardSpecs.refusedBelow(node, refused, this);
+        refusedBelow.put(node, cached);
+      }
+      return cached;
     }
   }
 
@@ -379,8 +455,8 @@ public final class VarkaGuardSpecs {
       // value the reference has none for - a guard refuses the row but leaves the lane the
       // child's value - and the batch is condemned by that guard or overflow anyway, so a guard
       // above it may fire where the reference has no value and fires() sees a null.
-      boolean below = !fired[i] && (overflowedBelow(guarded.node(), values, g.isLong())
-          || refusedBelow(guarded.node(), refused, values));
+      boolean below = !fired[i] && (values.overflowedBelow(guarded.node())
+          || values.refusedBelow(guarded.node(), refused));
       if (!fired[i] && !below) {
         continue;
       }
@@ -419,7 +495,7 @@ public final class VarkaGuardSpecs {
         ? new VarkaVectorIR[] {n.cond(), values.holds(n.cond()) ? n.thenNode() : n.elseNode()}
         : VarkaVectorIR.childrenOf(node);
     for (var child : below) {
-      if (refused.contains(child) || refusedBelow(child, refused, values)) {
+      if (refused.contains(child) || values.refusedBelow(child, refused)) {
         return true;
       }
     }
@@ -437,7 +513,7 @@ public final class VarkaGuardSpecs {
         ? new VarkaVectorIR[] {n.cond(), values.holds(n.cond()) ? n.thenNode() : n.elseNode()}
         : VarkaVectorIR.childrenOf(node);
     for (var child : below) {
-      if (overflows(child, values) || overflowedBelow(child, values, isLong)) {
+      if (values.overflows(child) || values.overflowedBelow(child)) {
         return true;
       }
     }

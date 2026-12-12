@@ -19,9 +19,11 @@ package org.apache.spark.sql.execution;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 
@@ -44,6 +46,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.PartialVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaExpressionCompiler;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.ResidualOutput;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSameAnswer;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.execution.columnar.VarkaCacheBatches;
@@ -217,12 +220,86 @@ public final class VarkaExpressionHarness {
     return out;
   }
 
+  /**
+   * Spark's two projections of one bound expression list, generated once for the run: the
+   * interpreted one and the generated one the row node would run. Both are pure functions of the
+   * tree, its data types and the SQL settings, and are reusable across rows, fixtures and the two
+   * consumers a check runs - the same projection a session generates once per query is generated
+   * here once instead of once per check. Generated code is what costs: each generation is a Janino
+   * compile and a class the JVM then JITs, and the coverage table reads the same trees across its
+   * three fixtures and its forms.
+   */
+  private record SparkProjections(UnsafeProjection interpreted, UnsafeProjection generated) {}
+
+  /** How many projections {@link #sparkProjections} keeps: the run's hot trees, not its file. */
+  private static final int SPARK_PROJECTIONS_LIMIT = 4096;
+
+  private static final Map<String, SparkProjections> SPARK_PROJECTIONS =
+      new ConcurrentHashMap<>();
+
+  /**
+   * {@code bound}'s Spark projections, from the cache the key of {@link #projectionKey} names or
+   * generated and kept.
+   */
+  private static SparkProjections sparkProjections(List<Expression> bound) {
+    String key = projectionKey(bound);
+    SparkProjections found = SPARK_PROJECTIONS.get(key);
+    if (found == null) {
+      Seq<Expression> exprs = CollectionConverters.asScala(bound).toList();
+      found = new SparkProjections(InterpretedUnsafeProjection.createProjection(exprs),
+          GenerateUnsafeProjection.generate(exprs, false));
+      if (SPARK_PROJECTIONS.size() >= SPARK_PROJECTIONS_LIMIT) {
+        SPARK_PROJECTIONS.clear();
+      }
+      SPARK_PROJECTIONS.put(key, found);
+    }
+    return found;
+  }
+
+  /** How many partial projections {@link #partialOf} keeps: as many as the generated ones. */
+  private static final Map<String, Optional<PartialVarkaProjection>> PARTIALS =
+      new ConcurrentHashMap<>();
+
+  /**
+   * {@code projectList}'s classification and fused kernel under {@code options}, which the decoder
+   * of {@link #projection} reads and the domains check's kernel does: pure in the tree, the scan's
+   * columns and the options, so it is computed once for every check that names the same tree over
+   * the same schema - the fixtures of one schema, a row's positions, a partition's forms.
+   */
+  static Optional<PartialVarkaProjection> partialOf(Seq<NamedExpression> projectList,
+      Seq<Attribute> columns, VarkaEmitOptions options) {
+    String key = VarkaHarnessStore.columns(columns) + "\t" + options + "\t"
+        + VarkaHarnessStore.describeForCache(projectList);
+    Optional<PartialVarkaProjection> found = PARTIALS.get(key);
+    if (found == null) {
+      found = VarkaExpressionCompiler.compilePartial(projectList, columns, options);
+      if (PARTIALS.size() >= SPARK_PROJECTIONS_LIMIT) {
+        PARTIALS.clear();
+      }
+      PARTIALS.put(key, found);
+    }
+    return found;
+  }
+
+  /**
+   * The key {@link #sparkProjections} keeps {@code bound} under: the tree as
+   * {@link VarkaHarnessStore#describeForCache} prints it - its nodes, literals, data types and
+   * input ordinals, with neither expression ids nor origins - and every SQL setting the code
+   * generator reads. Two fixtures of one schema bind the same tree to the same ordinals, so they
+   * name one projection; two rows whose printed trees agree in class and arguments but disagree in
+   * an evaluation mode, as {@code i + 1} and {@code try_add(i, 1)} do, name two.
+   */
+  private static String projectionKey(List<Expression> bound) {
+    return VarkaHarnessStore.settings(SQLConf.get(), false) + "\t"
+        + VarkaHarnessStore.describeForCache(bound);
+  }
+
   /** {@link #spark}'s evaluation: both of Spark's projections, row by row. */
   private static List<Expected> evaluate(String context, List<Expression> bound,
       List<InternalRow> rows, DataType[] types, Outcome outcome) {
-    Seq<Expression> exprs = CollectionConverters.asScala(bound).toList();
-    List<Expected> interpreted = project(InterpretedUnsafeProjection.createProjection(exprs), rows);
-    List<Expected> generated = project(GenerateUnsafeProjection.generate(exprs, false), rows);
+    SparkProjections projections = sparkProjections(bound);
+    List<Expected> interpreted = project(projections.interpreted(), rows);
+    List<Expected> generated = project(projections.generated(), rows);
     var out = new ArrayList<Expected>(rows.size());
     for (int i = 0; i < rows.size(); i++) {
       int row = i;
@@ -371,7 +448,7 @@ public final class VarkaExpressionHarness {
     List<Expected> answers = answers(context, boundOutputs, columns, all, types, conf, options,
         outcome);
     // The outputs the evaluator's compile leaves to the row path, by the same compile.
-    Optional<PartialVarkaProjection> partial = VarkaExpressionCompiler.compilePartial(
+    Optional<PartialVarkaProjection> partial = partialOf(
         projectList, columns, VarkaColumnarToRowExec$.MODULE$.currentEmitOptions());
     outcome.residual = partial
         .map(p -> (int) p.specs().stream().filter(x -> x instanceof ResidualOutput).count())

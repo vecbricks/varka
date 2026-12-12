@@ -653,7 +653,7 @@ public final class VarkaDomains {
       kernel = p.get().fused();
     } else {
       Optional<PartialVarkaProjection> p =
-          VarkaExpressionCompiler.compilePartial(form.list(), columns, options);
+          VarkaExpressionHarness.partialOf(form.list(), columns, options);
       if (p.isEmpty() || !p.get().more().isEmpty() || !p.get().declines().isEmpty()) {
         findings.add(where + ": the projection does not compile to one kernel: "
             + p.map(Object::toString).orElse(form.list().toString()));
