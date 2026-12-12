@@ -72,8 +72,9 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
 
   // The main test draws 200 compositions, which takes 215 to 270 s on a fast four-core runner and
   // 534 to 993 s across the sql shard's runs, a spread of 2x with the runner's speed: twenty
-  // minutes cut it on a slow one (VARKA-769). Forty leaves 2.4x over the slowest green run. Two
-  // caps govern a test and both move: this watchdog, and `SparkFunSuite`'s `failAfter`, which
+  // minutes cut it on a slow one (VARKA-769). Forty leaves 2.4x over the slowest green run, for
+  // every test of the suite and above any lower setting, as row 744's twenty did. Two caps
+  // govern a test and both move: this watchdog, and `SparkFunSuite`'s `failAfter`, which
   // reads `spark.test.timeout` as a test is registered. A longer run that raises the properties,
   // as the nightly's 5,000-draw step does, keeps the window it asks for (VARKA-744).
   // A def, so that a test a parent registers during construction reads it too.
@@ -83,7 +84,8 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
 
   override protected def test(testName: String, testTags: Tag*)(testBody: => Any)
       (implicit pos: Position): Unit = {
-    VarkaTestWatchdog.withSparkTimeoutAtLeast(watchdogMinutes) {
+    // One minute above the watchdog, so that a hang ends in its report of every thread's stack.
+    VarkaTestWatchdog.withSparkTimeoutAtLeast(watchdogMinutes + 1) {
       super.test(testName, testTags: _*)(testBody)
     }
   }

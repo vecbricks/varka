@@ -57,6 +57,8 @@ object VarkaTestWatchdog {
    * the body in `failAfter` of that many minutes, so a suite whose tests outlast the default
    * twenty raises it around each `test(...)` call, beside its [[VarkaTestWatchdog]] cap
    * (VARKA-769). A larger value the run already carries, such as the nightly's 170, is kept.
+   * The property is the JVM's, so this assumes suites are constructed one at a time, as the
+   * option matrix's runner and sbt's forked runs do.
    */
   def withSparkTimeoutAtLeast[T](minutes: Long)(registration: => T): T = {
     val prior = Option(System.getProperty(SparkTimeoutProperty))

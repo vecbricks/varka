@@ -106,3 +106,16 @@ own line for the test is still to read on the first Build after the merge.
 above replaces it); 2 held (no test added to a step beyond one sub-second unit test, and the
 step budget's "Run the Varka suites of sql" row, 947 s median, moves by nothing measurable);
 3 open until a Build runs it.
+
+Review (`/code-review high`), triaged:
+
+- Fixed: the failAfter cap is the watchdog's plus one minute, so a hang in an interruptible
+  region ends in the watchdog's report of every stack, not a bare ScalaTest timeout; the helper's
+  doc names its one-suite-at-a-time assumption.
+- Kept deliberately: the cap covers every test of the suite (a hang is reported after 40 minutes,
+  inside the 150-minute job limit) and wins over a lower external setting, as row 744's did.
+- The margin over the failing attempts is unmeasured: they were cut at 1,210 s. The row stays
+  Started until a Build's log line for the main test is read.
+- Not done, for the lead: `VarkaDecimalBaselineQueriesSuite` (844.8 to 999.4 s in `sql 1 or 2`)
+  has the same 20-minute `failAfter` with 1.2x headroom, and the two censuses hand-roll the
+  property swap that `withSparkTimeoutAtLeast` now does. Both are rows of their own.
