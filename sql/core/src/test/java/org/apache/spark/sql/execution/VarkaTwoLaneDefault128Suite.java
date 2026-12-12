@@ -68,8 +68,8 @@ import org.apache.spark.sql.internal.SQLConf;
  * batches, which the filter evaluator in a task does only where its compile, under the settings
  * the plan carried to it, fused every conjunct too ({@code VarkaFilterEvaluator.predicate}).
  *
- * <p>The projections the refusal covers are checked the same way: a boolean output over a
- * decimal column (VARKA-596), a checked day-time interval entry (VARKA-612), a day-time
+ * <p>The projections the refusal covers are checked the same way: a projection entry that reads
+ * a decimal column (VARKA-597), a checked day-time interval entry (VARKA-612), a day-time
  * quotient that divides twice and {@code make_timestamp_ntz} over a date column (VARKA-710), and
  * a truncating {@code CAST(ntz AS TIME(3))} (VARKA-709), each beside an entry that stays fused,
  * so that the node and its {@code EXPLAIN} remain.
@@ -82,6 +82,12 @@ import org.apache.spark.sql.internal.SQLConf;
 public final class VarkaTwoLaneDefault128Suite {
 
   private static final int ROWS = 20_000;
+
+  /**
+   * The start of {@code VarkaDecimalCompiler.TWO_LANE_READ_REASON}, a constant of a class this
+   * package cannot see.
+   */
+  private static final String READ_REASON_START = "a DECIMAL operand of a projection entry";
 
   /** The columns a Varka filter may hold on this host: dates and ints. */
   private static final Set<String> ADMITTED = Set.of("d", "d2", "i", "i2");
@@ -241,9 +247,65 @@ public final class VarkaTwoLaneDefault128Suite {
       // fused, so the rule that leaves a residual-heavy projection to Spark keeps this one.
       assertEquals(Set.of(0, 1), partial.declines().keySet(), clue);
       for (VarkaDecline d : partial.declines().values()) {
-        assertEquals(VarkaKernelPlan.TWO_LANE_DECIMAL_VALUE_REASON, d.reason(), clue);
+        assertTrue(d.reason().startsWith(READ_REASON_START), d.reason() + "\n" + clue);
       }
       assertTrue(partial.specs().get(2) instanceof VarkaOutputSpec.FusedOutput, clue);
+      // A task's compile, under the settings the plan carried: the evaluator the node builds in
+      // a task declines the same entries, and the kernels served the batches.
+      VarkaSessionEmit emit = node instanceof VarkaProjectExec p ? p.sessionEmit()
+          : ((VarkaColumnarToRowExec) node).sessionEmit();
+      Seq<NamedExpression> list = node instanceof VarkaProjectExec p ? p.projectList()
+          : ((VarkaColumnarToRowExec) node).projectList();
+      var task = new VarkaKernelEvaluator(list, node.children().head().output(), false,
+          "two-lane-default", Option.empty(), VarkaExecMetrics.NONE, emit, false, false);
+      assertEquals(partial.declines().keySet(),
+          task.partialPlan().orElseThrow().declines().keySet(), clue);
+      SQLMetric batches = node.metrics().get("numVarkaBatches").get();
+      assertTrue(batches.value() > 0, "the kernels served no batch: " + clue);
+    }
+  }
+
+  @Test
+  @DisplayName("a projection entry that reads a decimal column is the row path's at the default, "
+      + "and the fused entries beside it keep the node")
+  void decimalProjectionEntriesDecline() {
+    // VARKA-597: every decimal value declines through the decimal readers, beside the long-lane
+    // values that read none, and the tasks' compile declines the same positions.
+    assumeTrue(varka != null, "not x86: the refusal does not apply");
+    for (String n : List.of("", "n")) {
+      String query = "SELECT p" + n + " + p2" + n + " AS a, CASE WHEN p" + n + " < p2" + n
+          + " THEN p" + n + " ELSE p2" + n + " END AS b, CAST(p" + n + " < p2" + n
+          + " AS INT) AS c, IF(w" + n + " < w2" + n + ", l" + n + ", l2" + n + ") AS d, "
+          + "greatest(l" + n + ", 5) AS e, least(l" + n + ", l2" + n + ") AS f, greatest(l" + n
+          + ", l2" + n + ") AS g, CASE WHEN l" + n + " < l2" + n + " THEN l" + n + " ELSE l2" + n
+          + " END AS h, i" + n + " + 1 AS k FROM two_lane_default";
+      Dataset<Row> actual = varka.sql(query);
+      List<String> got = sorted(actual.collectAsList());
+      SparkPlan plan = actual.queryExecution().executedPlan();
+      String clue = query + "\n" + plan.treeString();
+      assertEquals(sorted(off.sql(query).collectAsList()), got, clue);
+      List<SparkPlan> projections = new ArrayList<>();
+      collectProjections(plan, projections);
+      assertEquals(1, projections.size(), clue);
+      SparkPlan node = projections.get(0);
+      PartialVarkaProjection partial = (node instanceof VarkaProjectExec p
+          ? p.classification() : ((VarkaColumnarToRowExec) node).classification())
+          .orElseThrow(() -> new AssertionError("no classification: " + clue));
+      // The four entries that read a decimal column are the row path's, with the readers' reason;
+      // the five that read none are fused, so the rule that leaves a residual-heavy projection
+      // to Spark keeps this one (VARKA-613).
+      assertEquals(Set.of(0, 1, 2, 3), partial.declines().keySet(), clue);
+      for (VarkaDecline d : partial.declines().values()) {
+        assertTrue(d.reason().startsWith(READ_REASON_START), d.reason() + "\n" + clue);
+      }
+      // The five that read no decimal are fused, in the long lane's kernel or, for the int
+      // sum, a kernel of its own, so the rule that leaves a residual-heavy projection to Spark
+      // keeps this one.
+      for (int fused = 4; fused < 9; fused++) {
+        var spec = partial.specs().get(fused);
+        assertTrue(spec instanceof VarkaOutputSpec.FusedOutput
+            || spec instanceof VarkaOutputSpec.KernelOutput, spec + "\n" + clue);
+      }
       // A task's compile, under the settings the plan carried: the evaluator the node builds in
       // a task declines the same entries, and the kernels served the batches.
       VarkaSessionEmit emit = node instanceof VarkaProjectExec p ? p.sessionEmit()

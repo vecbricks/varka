@@ -173,8 +173,9 @@ public class VarkaFloatingBaselineBenchmark extends VarkaSqlBenchmarkBase {
       out.add(new Section("DOUBLE pmod(x, w), " + density,
           "SELECT pmod(" + x + ", " + w + ")" + from, Fusion.WHOLE));
       // The cast into a decimal of 18 digits or fewer fuses whole since row 346's part 346c, and
-      // its compiler arm declines at the two-lane refusal (`FLOATING_TWO_LANE_REASON`), so its
-      // class follows the refusal as the DOUBLE filters' does.
+      // the decimal reader at the head of `intoDecimal` declines it at the two-lane refusal
+      // (`TWO_LANE_READ_REASON`, VARKA-597), so its class follows the refusal as the DOUBLE
+      // filters' does.
       out.add(new Section("DOUBLE cast to DECIMAL(10, 2), " + density,
           "SELECT CAST(" + x + " AS DECIMAL(10, 2))" + from,
           declinesLongConditions ? Fusion.NONE : Fusion.WHOLE));

@@ -37,7 +37,7 @@ import org.apache.spark.sql.execution.metric.SQLMetric
 import org.apache.spark.sql.execution.varka.{VarkaBatchLedger, VarkaClassDump,
   VarkaFallbackAccounting, VarkaKernelRunner, VarkaReasonMetric}
 import org.apache.spark.sql.internal.SQLConf
-import org.apache.spark.sql.types.LongType
+import org.apache.spark.sql.types.{DecimalType, LongType}
 import org.apache.spark.sql.util.ArrowUtils
 import org.apache.spark.sql.vectorized.{ColumnarBatch, ColumnVector}
 
@@ -387,6 +387,15 @@ class VarkaEvaluatorComponentsSuite extends SparkFunSuite {
         (x86, 8, false), (arm, 2, false))) {
       assert(VarkaSessionEmit.of(conf, host, lanes).declineTwoLaneConditions === refuses,
         s"${host.arch} at $lanes long lanes")
+    }
+    // VARKA-597: the same hosts, through the admission the compiler takes. On x86 at two long
+    // lanes a decimal sum declines; at four lanes and on Arm at two it fuses.
+    val p = AttributeReference("p", DecimalType(10, 2))()
+    val sum = Seq[NamedExpression](Alias(Add(p, p), "c")())
+    for ((host, lanes, refuses) <- Seq((x86, 2, true), (x86, 4, false), (arm, 2, false))) {
+      val declines = VarkaExpressionCompiler.declines(sum, Seq(p), VarkaEmitOptions.DEFAULTS,
+        VarkaSessionEmit.of(conf, host, lanes).admission())
+      assert(declines.isEmpty === !refuses, s"${host.arch} at $lanes long lanes")
     }
     assert(!VarkaSessionEmit.of(conf, arm).declineTwoLaneConditions)
     VarkaSessionEmit.setHostForTesting(arm)

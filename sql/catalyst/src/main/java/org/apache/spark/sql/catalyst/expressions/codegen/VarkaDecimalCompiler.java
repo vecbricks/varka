@@ -217,6 +217,31 @@ final class VarkaDecimalCompiler {
   }
 
   /**
+   * Why a decimal operand of a projection entry declines at two long lanes on x86: the readers
+   * below make the one test that every decimal value passes (VARKA-597).
+   */
+  static final String TWO_LANE_READ_REASON = "a DECIMAL operand of a projection entry, on an "
+      + "x86 host whose 64-bit species have two lanes or fewer: "
+      + "C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, "
+      + "and a lane pair's compares, "
+      + "would run the Vector API's Java fallback, slower than the row engine (VARKA-597)";
+
+  /**
+   * Whether a decimal operand declines here: on an x86 host whose 64-bit species have two
+   * lanes or fewer every decimal is loaded by two two-vector rearranges and a check of each
+   * slot, none of which C2 lowers there, and each fused decimal value of the 128-bit baseline
+   * ran at 0.18 to 0.40 of the row path (VARKA-597.md 11.2). Only a projection's sink carries
+   * the setting: a filter's condition is refused at its root (VarkaKernelPlan.hostRefusal).
+   */
+  static boolean declinesAtTwoLanes(Expression at, DeclineSink sink) {
+    if (!sink.declinesTwoLaneChecks()) {
+      return false;
+    }
+    sink.decline(TWO_LANE_READ_REASON, at);
+    return true;
+  }
+
+  /**
    * The value of the decimal expression {@code e}, or empty with the reason noted. A constant
    * ({@code foldable}: a literal under coercion's cast, or any tree over literals alone) folds
    * first, so it takes one slot already at its type's scale.
@@ -1420,13 +1445,13 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> bigintPair(Cast c, DecimalType type, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
+    if (declinesAtTwoLanes(c, sink)) {
+      return Optional.empty();
+    }
     // Every long has at most 19 digits (Long.MIN_VALUE's), so 19 integral digits hold them all.
     if (type.precision() - type.scale() < 19) {
       return sink.decline("a BIGINT cast into a decimal with fewer than 19 integral digits can "
           + "overflow, which takes row 350's guard", c);
-    }
-    if (type.scale() > 0 && sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, c);
     }
     Optional<VarkaVectorIR> l = VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
     if (l.isEmpty()) {
@@ -1494,8 +1519,10 @@ final class VarkaDecimalCompiler {
   }
 
   /**
-   * Why a form that rescales a decimal into a pair, or checks or multiplies one past 18 digits,
-   * declines at two long lanes on x86 (`VARKA-360.md` 11.3 decision 4).
+   * Why a split sum, whose rescale into a pair can outgrow a word, declines at two long lanes on
+   * x86 (`VARKA-360.md` 11.3 decision 4). Two arms use it after row 597's readers took the wide
+   * rescales and checked products, {@code splitSum} and {@code digitSum}; part 363c3 owns what
+   * remains of the split sum's use.
    */
   static final String TWO_LANE_WIDE_REASON = "a decimal rescale, checked sum or product "
       + "past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a "
@@ -1517,9 +1544,6 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> wideningProduct(Multiply m, DecimalType type,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, m);
-    }
     DecimalType t1 = (DecimalType) m.left().dataType();
     DecimalType t2 = (DecimalType) m.right().dataType();
     ResultType rule = ResultType.ofProduct(t1, t2);
@@ -1555,6 +1579,11 @@ final class VarkaDecimalCompiler {
       VarkaSlotTable literals, DeclineSink sink) {
     if (!(e instanceof Cast c && DataTypes.LongType.equals(c.child().dataType()) && isWide(e))) {
       return value(e, inputs, literals, sink).map(Scaled::unscaled);
+    }
+    // The BIGINT under its cast is compiled here, not by bigintPair, so the readers' two-lane
+    // test is made here (VARKA-597).
+    if (declinesAtTwoLanes(c, sink)) {
+      return Optional.empty();
     }
     Optional<VarkaVectorIR> l = VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
     if (l.isPresent() && l.get().laneType() != LaneType.LONG) {
@@ -1596,9 +1625,6 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> pairProduct(Multiply m, DecimalType type, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, m);
-    }
     DecimalType t1 = (DecimalType) m.left().dataType();
     DecimalType t2 = (DecimalType) m.right().dataType();
     ResultType rule = ResultType.ofProduct(t1, t2);
@@ -1643,9 +1669,6 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> cutProduct(Multiply m, DecimalType type, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, m);
-    }
     Cut cut = Cut.ofProduct((DecimalType) m.left().dataType(), (DecimalType) m.right().dataType(),
         type).orElseThrow();
     return productWords(m, type, inputs, literals, sink).map(p -> rounded(p.lo(), p.hi(),
@@ -1670,9 +1693,6 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> wideCutProduct(Multiply m, DecimalType type,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, m);
-    }
     DecimalType t1 = (DecimalType) m.left().dataType();
     DecimalType t2 = (DecimalType) m.right().dataType();
     Cut cut = Cut.ofProduct(t1, t2, type).orElseThrow();
@@ -1745,9 +1765,6 @@ final class VarkaDecimalCompiler {
   private static Optional<Pair> cutSum(Expression whole, IntOp op, Expression left,
       Expression right, DecimalType type, VarkaSlotTable inputs, VarkaSlotTable literals,
       DeclineSink sink) {
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, whole);
-    }
     Cut cut = Cut.ofSum((DecimalType) left.dataType(), (DecimalType) right.dataType(), type)
         .orElseThrow();
     Optional<Pair> a = pair(left, inputs, literals, sink);
@@ -1821,9 +1838,6 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> checkedProduct(Multiply m, DecimalType type,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, m);
-    }
     DecimalType t1 = (DecimalType) m.left().dataType();
     DecimalType t2 = (DecimalType) m.right().dataType();
     ResultType rule = ResultType.ofProduct(t1, t2);
@@ -2066,9 +2080,6 @@ final class VarkaDecimalCompiler {
     if (!capped) {
       return Optional.of(new Pair(lo, hi, type));
     }
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, whole);
-    }
     // LEGACY's null on overflow is TRY's; ANSI declines the batch and the row engine raises.
     return Optional.of(guardedPair(new CondValue(outside38(lo, hi, sink), LaneType.LONG),
         lo, hi, decimalOverflow(evalModeOf(whole)), type));
@@ -2136,12 +2147,14 @@ final class VarkaDecimalCompiler {
             whole);
       }
     }
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, whole);
-    }
     if (bigintCast != null) {
       // A BIGINT under coercion's cast into the pair, which keeps every long: the long itself,
       // rescaled, compiled as bigintPair compiles it. Class K reads a rescale past 18 digits.
+      // The BIGINT is compiled here, not by bigintPair, so the readers' two-lane test is made
+      // here (VARKA-597).
+      if (declinesAtTwoLanes(bigintCast, sink)) {
+        return Optional.empty();
+      }
       Optional<VarkaVectorIR> l = VarkaNodeCompiler.compileNode(bigintCast.child(), inputs,
           literals, sink);
       if (l.isEmpty()) {
@@ -2190,6 +2203,9 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> columnPair(BoundReference br, DecimalType type,
       VarkaSlotTable inputs, DeclineSink sink) {
+    if (declinesAtTwoLanes(br, sink)) {
+      return Optional.empty();
+    }
     boolean twoLongWords = VarkaTypes.read(type).orElse(null)
         instanceof VarkaTypes.Read.Lanes(LaneType lane, int words, _)
         && lane == LaneType.LONG && words == 2;
@@ -2767,6 +2783,9 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Scaled> column(BoundReference br, DecimalType type,
       VarkaSlotTable inputs, DeclineSink sink) {
+    if (declinesAtTwoLanes(br, sink)) {
+      return Optional.empty();
+    }
     boolean oneLongWord = VarkaTypes.read(type).orElse(null)
         instanceof VarkaTypes.Read.Lanes(LaneType lane, int words, _)
         && lane == LaneType.LONG && words == 1;

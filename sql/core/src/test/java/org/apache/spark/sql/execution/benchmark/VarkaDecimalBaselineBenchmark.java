@@ -190,12 +190,13 @@ import org.apache.spark.sql.internal.SQLConf;
  * {@code DECIMAL(9, 2)} chain's product. A session that refuses
  * a filter's condition in a kernel driven at 64 bits ({@code declinesLongConditions},
  * VARKA-503), the 128-bit companion's host by default, leaves every fused filter to the
- * row path, the lane pair's among them, since its words are on the long lane, and the projected
- * {@code x < y} sections too, a boolean output over a decimal column (VARKA-596), so they are
- * {@code NONE} there; the time producers stay {@code WHOLE}. The decimal store writes every 64-bit
- * decimal value (VARKA-348b), so the choice at precisions 9 and 18, the cast from 9 to
- * {@code DECIMAL(18, 4)} and the three arithmetic projections at precision 9 are {@code WHOLE}
- * as well, in either session, since a value root is no condition.
+ * row path, the lane pair's among them, since its words are on the long lane, and every
+ * projection entry that reads a decimal column too, a boolean output among them (VARKA-597), so
+ * they are {@code NONE} there; the time producers stay {@code WHOLE}. The decimal store writes
+ * every 64-bit decimal value (VARKA-348b), so the choice at precisions 9 and 18, the cast from 9
+ * to {@code DECIMAL(18, 4)} and the three arithmetic projections at precision 9 are {@code WHOLE}
+ * where the session takes a 64-bit condition and {@code NONE} where it refuses one, the decimal
+ * readers declining there.
  * The cast sections to an integral type and from a {@code BIGINT} (VARKA-350), their
  * {@code CAST(x AS BOOLEAN)} filter and the two casts between decimals are {@code WHOLE} where
  * the session takes a 64-bit condition and {@code NONE} where it refuses one, a decimal cast's
@@ -653,16 +654,17 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * two remainders, each remainder precision, then each null density; then the widening
    * arithmetic's eleven at each null density; then the casts' twenty, row 362's four products
    * and row 363's three cut scales, each group at each null density. Every filter that fuses
-   * is {@code NONE} when the session refuses its condition ({@code declinesLongConditions}),
-   * since every decimal lane, the lane pair's words among them, is a 64-bit one, and so is every
-   * comparison as a value, a boolean output over a decimal column. The cast to {@code DOUBLE}
+   * and every projection entry that reads a decimal column is {@code NONE} when the session
+   * refuses a 64-bit condition ({@code declinesLongConditions}), since every decimal lane, the
+   * lane pair's words among them, is a 64-bit one and the decimal readers decline there
+   * (VARKA-597). The cast to {@code DOUBLE}
    * at {@code DECIMAL(9, 2)} converts the unscaled long, so it fuses only where the session's
    * emit level admits a BIGINT conversion ({@code fusesLongCasts}, as
    * {@link VarkaFloatingCastBaselineBenchmark#fusesLongCasts} answers it).
    */
   static List<Section> sections(boolean declinesLongConditions, boolean fusesLongCasts) {
-    // A filter, or a comparison as a value, that fuses whole, or not at all where the session
-    // refuses its condition.
+    // A form that reads a decimal column, a filter's condition or a value root, fuses whole, or
+    // not at all where the session refuses a 64-bit condition (VARKA-597).
     Fusion fusedFilter = declinesLongConditions ? Fusion.NONE : Fusion.WHOLE;
     List<Section> out = new ArrayList<>();
     for (Precision p : PRECISIONS) {
@@ -685,18 +687,17 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
             p.precision() == 9 || p.precision() == 18 ? fusedFilter : Fusion.NONE));
         String castTo = p.castTo().orElseThrow(() -> new IllegalStateException(p.type()
             + " has no cast type, so its cast section has nothing to cast to"));
-        // A decimal value within 18 digits is an output through the decimal store (VARKA-348b),
-        // a value root and no condition, so it fuses whole in either session: the choice at
-        // precisions 9 and 18, and the cast from 9 to DECIMAL(18, 4), which only rescales. The
-        // cast from 18 to DECIMAL(38, 10) is an infallible rescale into the pair (VARKA-360b2),
-        // stored as the pair's choice is.
-        boolean longLane = p.precision() <= 18;
+        // A value that reads a decimal column fuses whole where the session takes a 64-bit
+        // condition and is NONE where it refuses one, the decimal readers declining there
+        // (VARKA-597): the cast from 9 to DECIMAL(18, 4), which only rescales, the cast from 18
+        // to DECIMAL(38, 10), an infallible rescale into the pair (VARKA-360b2), and the choice
+        // at both precisions.
         out.add(new Section(type + " cast to " + castTo + ", " + density,
             "SELECT CAST(" + x + " AS " + castTo + ") AS a FROM varka_decimal",
-            p.precision() == 9 ? Fusion.WHOLE : p.precision() == 18 ? fusedFilter : Fusion.NONE));
-        // Past 18 digits the choice as an output fuses over the lane pair's words and its store
-        // (VARKA-359), and declines at two long lanes as every pair output does.
-        Fusion choice = longLane ? Fusion.WHOLE : fusedFilter;
+            p.precision() <= 18 ? fusedFilter : Fusion.NONE));
+        // The choice as an output over the lane pair's words and its store (VARKA-359) reads a
+        // decimal column too, so it declines at two long lanes with the rest.
+        Fusion choice = fusedFilter;
         out.add(new Section(type + " choice, " + density,
             "SELECT CASE WHEN " + x + " < " + y + " THEN " + x + " ELSE " + y
                 + " END AS a FROM varka_decimal", choice));
@@ -750,8 +751,9 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
       String type = p9.type();
       String from = " FROM varka_decimal WHERE ";
       // The three filters fuse whole, the arithmetic under the comparison (VARKA-349), and so
-      // do the three projections, each value written by the decimal store (VARKA-348b), in
-      // either session, since a value root is no condition.
+      // do the three projections, each value written by the decimal store (VARKA-348b), where
+      // the session takes a 64-bit condition: they read a decimal column, so the readers
+      // decline them at two long lanes (VARKA-597).
       out.add(new Section(type + " x + y < z filter, " + density,
           "SELECT " + x + from + x + " + " + y + " < " + z, fusedFilter));
       out.add(new Section(type + " x - w > 0 filter, w at another scale, " + density,
@@ -759,11 +761,11 @@ public class VarkaDecimalBaselineBenchmark extends VarkaSqlBenchmarkBase {
       out.add(new Section(type + " x8 * y < z filter, x8 a DECIMAL(8, 2), " + density,
           "SELECT " + x + from + x8 + " * " + y + " < " + z, fusedFilter));
       out.add(new Section(type + " x + y as a value, " + density,
-          "SELECT " + x + " + " + y + " AS a FROM varka_decimal", Fusion.WHOLE));
+          "SELECT " + x + " + " + y + " AS a FROM varka_decimal", fusedFilter));
       out.add(new Section(type + " x - w as a value, w at another scale, " + density,
-          "SELECT " + x + " - " + w + " AS a FROM varka_decimal", Fusion.WHOLE));
+          "SELECT " + x + " - " + w + " AS a FROM varka_decimal", fusedFilter));
       out.add(new Section(type + " x8 * y as a value, x8 a DECIMAL(8, 2), " + density,
-          "SELECT " + x8 + " * " + y + " AS a FROM varka_decimal", Fusion.WHOLE));
+          "SELECT " + x8 + " * " + y + " AS a FROM varka_decimal", fusedFilter));
     }
     // The remainders by a column (VARKA-577): no decimal remainder fuses at any precision.
     for (Precision p : REMAINDER_PRECISIONS) {

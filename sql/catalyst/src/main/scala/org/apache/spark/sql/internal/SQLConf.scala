@@ -3756,8 +3756,9 @@ object SQLConf {
         " such columns alone stays a plain row filter, with no Varka node and so no reason in" +
         " EXPLAIN; VarkaFusionReport.predicateLines gives the reason under the session's" +
         " settings. Where another conjunct fuses, the Varka node's EXPLAIN gives it. A" +
-        " projection's BOOLEAN entry over a DECIMAL column, such as x < y AS c, is refused" +
-        " there too, its decimal load being slower than the row engine at two lanes. On the" +
+        " projection entry that reads a DECIMAL column, such as x + y AS c or x < y AS c, is" +
+        " left to the row engine there too, its decimal load being slower than the row engine" +
+        " at two lanes. On the" +
         " same hosts a projection's checked BIGINT +, -, *, negation or abs, one that raises or" +
         " nulls on overflow, declines too, its overflow test being a 64-bit vector mask; the" +
         " LEGACY forms stay fused. The day-time interval forms measured slower there decline" +
