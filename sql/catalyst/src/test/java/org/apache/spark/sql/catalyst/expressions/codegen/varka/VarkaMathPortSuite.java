@@ -1106,8 +1106,8 @@ public final class VarkaMathPortSuite {
       + "on aarch64; pow's gate is checked in VarkaPowPortSuite")
   void answersSparksCallIsTheGate() {
     // Planted JDKs and architectures only: no other test names a JDK number or an architecture.
-    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS,
-        MathFn.ATAN)) {
+    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS, MathFn.ATAN,
+        MathFn.EXP, MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P)) {
       assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "amd64"), fn + " on 25, amd64");
       assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "aarch64"), fn + " on 25, aarch64");
       assertFalse(VarkaMathPort.answersSparksCall(fn, 26, "amd64"), fn + " on 26, amd64");
@@ -1119,6 +1119,31 @@ public final class VarkaMathPortSuite {
     assertTrue(VarkaMathPort.answersSparksCall(MathFn.TANH, 25, "aarch64"));
     assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 26, "amd64"));
     assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 21, "aarch64"));
+  }
+
+  @Test
+  @DisplayName("of(fn, x) builds the port of the function it names and no other's")
+  void ofDispatchesToTheFunctionsOwnPort() {
+    // A wrong case in of()'s switch would otherwise ship silently: the suites that emit the
+    // ports call the named methods directly, so only a dispatch check ties the switch to them.
+    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS, MathFn.ATAN,
+        MathFn.EXP, MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P)) {
+      VarkaVectorIR direct = switch (fn) {
+        case SINH -> new VarkaMathPort(new VarkaMathPort.Table()).sinh(X);
+        case COSH -> new VarkaMathPort(new VarkaMathPort.Table()).cosh(X);
+        case ASIN -> new VarkaMathPort(new VarkaMathPort.Table()).asin(X);
+        case ACOS -> new VarkaMathPort(new VarkaMathPort.Table()).acos(X);
+        case ATAN -> new VarkaMathPort(new VarkaMathPort.Table()).atan(X);
+        case EXP -> new VarkaMathPort(new VarkaMathPort.Table()).exp(X);
+        case EXPM1 -> new VarkaMathPort(new VarkaMathPort.Table()).expm1(X);
+        case LOG -> new VarkaMathPort(new VarkaMathPort.Table()).log(X);
+        case LOG10 -> new VarkaMathPort(new VarkaMathPort.Table()).log10(X);
+        case LOG1P -> new VarkaMathPort(new VarkaMathPort.Table()).log1p(X);
+        default -> fail(fn + " has no one-operand port");
+      };
+      assertEquals(direct, new VarkaMathPort(new VarkaMathPort.Table()).of(fn, X),
+          fn + ": of() built another function's port");
+    }
   }
 
   @Test

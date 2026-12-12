@@ -265,7 +265,8 @@ public final class VarkaMathCompilerSuite {
   }
 
   // -------------------------------------------------------------------------------------------
-  // the port arms of sinh, cosh, tanh, asin, acos, atan and pow (the seven mathPort flags)
+  // the port arms: sinh, cosh, tanh, asin, acos, atan, exp, expm1, log, log10, log1p and pow
+  // (the twelve mathPort flags)
   // -------------------------------------------------------------------------------------------
 
   /**
@@ -274,22 +275,33 @@ public final class VarkaMathCompilerSuite {
    * is too, over two operands, and its cells are written out separately.
    */
   private static final List<MathFn> PORTED =
-      List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS, MathFn.ATAN);
+      List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS, MathFn.ATAN, MathFn.EXP,
+          MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P);
 
   /**
    * The one-operand functions that have a port flag; {@code pow}'s is checked separately, its
    * shape two-operand.
    */
   private static final List<MathFn> FLAGGED =
-      List.of(MathFn.SINH, MathFn.COSH, MathFn.TANH, MathFn.ASIN, MathFn.ACOS, MathFn.ATAN);
+      List.of(MathFn.SINH, MathFn.COSH, MathFn.TANH, MathFn.ASIN, MathFn.ACOS, MathFn.ATAN,
+          MathFn.EXP, MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P);
 
   private static String name(MathFn fn) {
     return fn.name().toLowerCase(Locale.ROOT);
   }
 
+  /**
+   * The function's SQL name: {@code LOG} is {@code ln}, so the test reaches the {@code Log}
+   * class; {@code log(x)} parses as a {@code Logarithm} over {@code e}, which the coverage suite
+   * covers as a form built from the same port.
+   */
+  private static String sqlName(MathFn fn) {
+    return fn == MathFn.LOG ? "ln" : name(fn);
+  }
+
   /** The shapes over {@code fn} the flag chooses the form of: alone and in arithmetic. */
   private static List<String> shapes(MathFn fn) {
-    return List.of(name(fn) + "(x)", name(fn) + "(x) * 2.0D + 1.0D");
+    return List.of(sqlName(fn) + "(x)", sqlName(fn) + "(x) * 2.0D + 1.0D");
   }
 
   /** The options with only {@code fn}'s port flag on. */
@@ -299,6 +311,11 @@ public final class VarkaMathCompilerSuite {
       case COSH -> options.withMathPortCosh(on);
       case TANH -> options.withMathPortTanh(on);
       case ASIN -> options.withMathPortAsin(on);
+      case EXP -> options.withMathPortExp(on);
+      case EXPM1 -> options.withMathPortExpm1(on);
+      case LOG -> options.withMathPortLog(on);
+      case LOG10 -> options.withMathPortLog10(on);
+      case LOG1P -> options.withMathPortLog1p(on);
       case ACOS -> options.withMathPortAcos(on);
       case ATAN -> options.withMathPortAtan(on);
       case POW -> options.withMathPortPow(on);
@@ -321,6 +338,11 @@ public final class VarkaMathCompilerSuite {
         .withMathPortSinh(false)
         .withMathPortCosh(false)
         .withMathPortTanh(false)
+        .withMathPortExp(false)
+        .withMathPortExpm1(false)
+        .withMathPortLog(false)
+        .withMathPortLog10(false)
+        .withMathPortLog1p(false)
         .withMathPortPow(false)
         .withMathPortAsin(false)
         .withMathPortAcos(false)
@@ -385,9 +407,8 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("under its flag sinh, cosh, tanh, asin, acos, atan or pow compiles to its fdlibm "
-      + "port where "
-      + "the port is Spark's bits, and without it to the call")
+  @DisplayName("under its flag each one-operand ported function, and pow, compiles to its fdlibm "
+      + "port where the port is Spark's bits, and without it to the call")
   void portFlagSelectsTheForm() {
     for (MathFn fn : FLAGGED) {
       for (String sql : shapes(fn)) {
@@ -422,11 +443,8 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("on a host whose 64-bit masks fall back, and at two baked long lanes or none, "
-      + "sinh, cosh, asin, acos, atan and pow keep their calls under their flags, since the "
-      + "ports' "
-      + "blends "
-      + "would box")
+  @DisplayName("on a host whose 64-bit masks fall back, and at two baked long lanes or none, each "
+      + "ported function and pow keep their calls under their flags, since the blends would box")
   void portKeepsTheCallWhereItBoxes() {
     // The admission the session resolves on x86 at two 64-bit lanes or fewer
     // (VarkaKernelPlan.twoLaneMasksFallBack): the EPYC runners at 128 bits, or the laptop under
@@ -443,9 +461,9 @@ public final class VarkaMathCompilerSuite {
         }
       }
       // Past two long lanes the flag builds the port.
-      CompiledVarkaProjection four = compiled(name(fn) + "(x)",
+      CompiledVarkaProjection four = compiled(sqlName(fn) + "(x)",
           flagOn(portBase().withLanesOverride(4), fn, true), VarkaAdmission.NO_HOST_REFUSAL)
-          .orElseThrow(() -> new AssertionError(name(fn) + "(x) at four lanes"));
+          .orElseThrow(() -> new AssertionError(sqlName(fn) + "(x) at four lanes"));
       assertTrue(holds(four.outputs(), VarkaMathCompilerSuite::portNode), "no port at four");
     }
     if (VarkaMathPort.answersSparksCall(MathFn.POW)
@@ -472,13 +490,12 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("where the port does not fit the budgets sinh, cosh, asin, acos, atan and pow "
-      + "keep their "
+  @DisplayName("where the port does not fit the budgets each ported function and pow keep their "
       + "calls, with no port literal left in the kernel's table")
   void portOverTheBudgetsKeepsTheCall() {
     for (MathFn fn : PORTED) {
       assumeTrue(VarkaMathPort.answersSparksCall(fn), name(fn) + "'s port is not exact here");
-      String sql = name(fn) + "(x) * 2.0D + 1.0D";
+      String sql = sqlName(fn) + "(x) * 2.0D + 1.0D";
       long callLiterals = compiled(sql, flagOn(portBase(), fn, false),
           VarkaAdmission.NO_HOST_REFUSAL).map(p -> (long) p.numLiterals()).orElse(-1L);
       for (VarkaEmitOptions small : List.of(portBase().withMaxChainDepth(16),
