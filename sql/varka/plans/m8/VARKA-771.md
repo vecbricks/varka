@@ -1,25 +1,35 @@
 # VARKA-771: An exact vector form for the Math functions HotSpot intrinsifies on x86
 
-## The owner's decision (12 December 2026)
+## 1. Where this came from
+
+Row 771, filed from the owner's question after the post "Eight lanes at once" (row 754): which
+real queries a fused kernel wins. Spark computes `sin`, `cos`, `tan`, `tanh` and `cbrt` with
+`java.lang.Math`, which on x86 runs Intel's scalar stubs, so the compiler emits a per-lane call
+for them. The row asked for the owner's decision on whether and how a port of the stubs may be
+derived (they are GPLv2 only; Varka is Apache 2.0), then a feasibility record per function.
 
 Spark first: propose upstream that Spark SQL call `java.lang.StrictMath` for `sin`, `cos`, `tan`,
 `cot`, `sec`, `csc`, `tanh` and `cbrt`, as SPARK-28519 did for `log`, `log1p`, `exp`, `expm1` and
 `pow` in Spark 3.0. Spark's answers for these functions then stop depending on the host (x86 runs
-Intel's stubs, aarch64 its own fdlibm with fused multiply-adds, and the stubs change between JDK
-versions; VARKA-587 measured it), and Varka's existing fdlibm ports and new ones for `sin`, `cos`
-and `tan` answer Spark's bits on every host with no GPL code. The record below, written before the
+Intel's stubs, aarch64's `sin` and `cos` its own fdlibm with fused multiply-adds, and the stubs change between JDK
+versions; VARKA-587 measured it), and Varka's existing `tanh` port, and new fdlibm ports for `sin`,
+`cos`, `tan` and `cbrt`, answer Spark's bits on every host with no GPL code. The record below, written before the
 decision as its input, shows the other road: a port of the stubs is feasible for exactness, but
 matching them bit for bit takes their constants and tables, which in practice means translating
 GPLv2-only code into an Apache 2.0 project. That road is parked: it reopens only if Spark declines
 the change, and then only after the licence question is settled outside this repository.
 
-Status: feasibility input for the owner's licensing decision. No port is approved; no code was
-written. Licensing discipline: this record describes structure only (kinds, sizes, ranges). It
+The record in sections 2 to 7 was written before the decision, as its input. No port is
+approved; no code was written. Licensing discipline: this record describes structure only (kinds, sizes, ranges). It
 quotes no code, assembly, constant, coefficient or table entry from the stubs. Sources read:
 `src/hotspot/cpu/x86/stubGenerator_x86_64_{sin,cos,tan,tanh,cbrt}.cpp` and
 `stubGenerator_x86_64_constants.cpp` (the shared sin/cos table), JDK 25 tree.
 
-## 0. How HotSpot picks the stubs
+The Spark side is prepared outside this repository and not yet filed: the JIRA text in
+`~/varka-ops/spark-jira-strictmath-trig.md` and the apache/spark change on the local branch
+`strictmath-trig`.
+
+## 2. The admission check, done
 
 * x86-64 `StubGenerator` generates all five stubs when `UseLibmIntrinsic && InlineIntrinsics`
   and `vmIntrinsics::is_intrinsic_available(...)` hold. `UseLibmIntrinsic` is a DIAGNOSTIC flag,
@@ -36,9 +46,14 @@ quotes no code, assembly, constant, coefficient or table entry from the stubs. S
 * Measured disagreement with fdlibm (row VARKA-587, `results/VARKA-587-math-host-laptop.txt` and
   `-x86-runner.txt`, same numbers on both, 1,048,576 inputs each): sin 21203, cos 21016, tan
   22721, tanh 130493 (max 2 ulp, 1563 lanes at 2), cbrt 86727 (+64 NaN-payload lanes). So the
-  stubs are not fdlibm and the difference is a few percent of lanes, 12% for tanh.
+  stubs are not fdlibm: about 2% of lanes for sin, cos and tan, 8% for cbrt, 12% for tanh.
 
-## 1. What every stub shares (matters for exactness)
+## 3. The design
+
+### 3.1 The stubs, function by function
+
+The ns figures below are predictions from operation counts read in the source; none is
+measured.
 
 * Pure SSE2 double arithmetic: add, sub, mul, and for tan and tanh one `divsd`. No FMA
   instruction in any of the five files (grep: none). No x87. No AVX. Rounding is the default
@@ -68,7 +83,7 @@ quotes no code, assembly, constant, coefficient or table entry from the stubs. S
   by a call: this is the model for the Payne-Hanek and special lanes), `ReinterpretLane`,
   `RoundToIntegral`, `ConvertLane`, `BitOp`, `ConstDivide` (for cbrt's exponent div 3).
 
-## 2. sin
+#### sin
 
 1. Ranges: main path 2^-252 <= |x| < 90112 (top-word window test). Below the window: a tiny-
    argument form (two sub-arms: for the smallest magnitudes one multiply by a constant just
@@ -80,13 +95,12 @@ quotes no code, assembly, constant, coefficient or table entry from the stubs. S
    correction c carried through. Done at full accuracy on every lane: branch-free. Large path
    (Payne-Hanek): |x| >= 90112; on |x| < 1e5 that is x in [90112, 1e5), about 10% of a
    uniform [0,1e5) draw but ~0 for typical data (angles, radians within +-1000).
-3. Table: 64 entries x 4 doubles (sigma, C_hl, S_hi, S_lo; 2 KB), index = N mod 64, shared
+3. Table: 64 entries x 4 doubles (an offset and three sine and cosine parts; 2 KB), index = N mod 64, shared
    with cos. A vector form: 1 index computation (and, shift or index = N&63), then 4 gathers
    per lane (one per field), or 4 `selectFrom` rounds of 4 registers each.
 4. Order details: the stub sums in four parts (hi, med, pols, corr) with two compensated
-   (Knuth two-sum style) summations and a fixed final sum order; the polynomial is evaluated in
-   a fixed split (even/odd parts via r2, r4, and a packed product with S_hi*r^2 and
-   (C_hl+sigma)*r^3), deg 7 in total. Bits depend on that order: reproduce it literally, do not
+   (Knuth two-sum style) summations and a fixed final sum order; the degree-7 polynomial is evaluated
+   in a fixed split of even and odd parts. Bits depend on that order: reproduce it literally, do not
    regroup. No FMA, no x87. Sign handling by bit AND/OR of the input.
 5. Per-lane fallback: |x| >= 90112, NaN, Inf (NaN arm could be a blend: result is a NaN; check
    the payload/sign rule against `nanPayload` in VARKA-587), plus possibly the tiny and zero
@@ -98,7 +112,7 @@ quotes no code, assembly, constant, coefficient or table entry from the stubs. S
    blend) is roughly 35 flops, 0 gathers. So ~1.6x the flops plus 4 gathers per lane.
 7. Verdict: FEASIBLE WITH CAVEATS (needs a table/gather IR node; large-argument lanes per-lane).
 
-## 3. cos
+#### cos
 
 Same structure, same table, same constants as sin; it differs in the index offset (N shifted
 by a quarter turn, i.e. +16 mod 64) and the small-argument arm: for |x| below the window the
@@ -108,7 +122,7 @@ result is 1 - |x| (one op, blendable); no tiny scaling arms. Large path as sin.
    cos in one query, e.g. haversine, can share the gathers only if the same N, which is not the
    case for different arguments).
 
-## 4. tan
+#### tan
 
 1. Ranges (top-word windows): main path about 0.10 <= |x| < 1.28e4 (I derived the endpoints from
    the window test, one top-word step is 1/16 of an octave; verify by test). Below: a small-
@@ -140,7 +154,7 @@ result is 1 - |x| (one op, blendable); no tiny scaling arms. Large path as sin.
    benefit over the call (which includes about 20 ns per row for libm calls) is smallest here
    after tanh and depends on gather throughput (slow on Zen 3 AVX2).
 
-## 5. tanh
+#### tanh
 
 1. Ranges: |x| >= 22 gives +-1 (blend, with the sign); NaN gives NaN; Inf gives +-1;
    main 2^-4 <= |x| < 22; Taylor arm 2^-64 <= |x| < 2^-4 (odd poly through x^13, 6 terms, no
@@ -153,11 +167,11 @@ result is 1 - |x| (one op, blendable); no tiny scaling arms. Large path as sin.
 3. Table: 256 entries x 2 doubles (Tn, Dn: 4 KB), indexed by f (8 bits). 2 gathers per lane (or
    one gather of an adjacent pair loaded as a pair; the Vector API needs two). Small constant
    sets (6 doubles) are literals.
-4. Order details: e^{-2|x|} = 2^{-k} (Tn + Dn)(1 + p) with p a degree-5 polynomial in r; the
+4. Order details: an exponential of -2|x| from a table pair times a degree-5 polynomial; the
    scaling by 2^{-k} is made by building a power of two in the exponent field with integer
    ops (`pinsrw`, shifts); the reciprocal R of (1 + T0 + p T0) is a single division, then
-   truncated by a bit mask to 35 significant bits; the result is (KH-2)*R plus correction
-   terms, sign applied at the end. Round-to-nearest convert (not truncate). No FMA.
+   truncated by a bit mask to 35 significant bits; the result is that reciprocal times a
+   short sum plus correction terms, sign applied at the end. Round-to-nearest convert (not truncate). No FMA.
 5. Fallback: none required for correctness; every arm is a closed form. A vector form can blend
    all arms; 0 per-lane lanes on any data. Fraction: 0.
 6. Cost: ~40 scalar + 5 packed = about 50 flops, 1 divide, 1 convert, 2 gathers, ~8 integer ops.
@@ -166,7 +180,7 @@ result is 1 - |x| (one op, blendable); no tiny scaling arms. Large path as sin.
 7. Verdict: FEASIBLE (needs the gather node; no per-lane lanes). Best candidate: the biggest win
    (21.1 ns -> ~3 ns), and the one where stubs differ from fdlibm most often (12% of lanes).
 
-## 6. cbrt
+#### cbrt
 
 1. Ranges: zero and NaN: result is x (one branch); +-Inf: result x; denormal inputs: scale by
    2^63 first, then the main path with an exponent correction; all other: main path. No other
@@ -178,8 +192,8 @@ result is 1 - |x| (one op, blendable); no tiny scaling arms. Large path as sin.
 3. Tables: 3 tables: reciprocal (32 doubles, indexed by the top 5 mantissa bits, 256 B), cbrt
    values T[j][b1..b5] (3 x 32 doubles = 768 B) and corrections D[j][b1..b5] (3 x 32 = 768 B).
    3 gathers per lane (index j*32 + b).
-4. Order details: result = 2^k*T + (2^k*T*r) * P(r) + 2^k * D, P degree 7 (8 coefficients),
-   evaluated as packed pairs (r^2, r^4 grouping); 2^k built by integer exponent arithmetic. No
+4. Order details: a table value plus a correction, scaled by a power of two, with a degree-7
+   polynomial evaluated as packed pairs; 2^k built by integer exponent arithmetic. No
    division, no FMA.
 5. Fallback: none required (zero, NaN, Inf, denormal are blendable; the denormal arm needs both
    scales computed or a blend of two reduced inputs). Fraction 0.
@@ -188,22 +202,7 @@ result is 1 - |x| (one op, blendable); no tiny scaling arms. Large path as sin.
    cheap exp port plus 3 gathers.
 7. Verdict: FEASIBLE (needs the gather node; least arithmetic of the five).
 
-## 7. Summary table (counts are estimates from the source, no benchmark)
-
-| fn | main path | per-lane lanes | fp ops/lane (ub) | div | gathers | table size |
-|---|---|---|---:|---:|---:|---|
-| sin | 2^-252 <= abs < 90112 | abs >= 90112, NaN, Inf | ~57 | 0 | 4 | 64x4 doubles, 2 KB |
-| cos | same | same | ~57 | 0 | 4 | same table |
-| tan | ~0.10 <= abs < 1.28e4 | abs >= 1.28e4, NaN, Inf | ~87 (+14) | 1 | 20 | 32x22 doubles, 5.6 KB |
-| tanh | 2^-4 <= abs < 22 | none | ~50 | 1 | 2 | 256x2 doubles, 4 KB |
-| cbrt | all normal | none | ~26 | 0 | 3 | 32+96+96 doubles, 1.8 KB |
-
-Gather cost is the main unknown. Each gather is 4 element loads at 256 bits or 8 at 512, through
-an int[] index map (sec. 1). Gather throughput is host-dependent (Zen 3 AVX2 is slow, EPYC 7763
-is the benchmark runner). A measurement (not done here) of a 4- or 20-gather microkernel on the
-laptop (Zen 5, AVX-512) and the EPYC would settle whether tan beats the 21 ns call.
-
-## 8. The aarch64 intrinsic (sin and cos; short)
+### 3.2 What is deliberately unchanged
 
 Its own header calls it "an optimized version of fdlibm sin/cos adapted for AARCH64": the same
 algorithm as the C `sin/cos` (reduction by `__ieee754_rem_pio2` with a medium path and a large
@@ -220,7 +219,35 @@ differs from fdlibm on 54,794 value lanes (+125 NaN-payload lanes) and cos on 29
 settle it. Consequence for Varka: aarch64 sin/cos stay per-lane Math calls; an exact port of this
 one would need FMA lanes and the stub's reduction details, a separate row.
 
-## 9. Overall verdict
+### 3.3 Registered op counts
+
+| fn | main path | per-lane lanes | fp ops/lane (ub) | div | gathers | table size |
+|---|---|---|---:|---:|---:|---|
+| sin | 2^-252 <= abs < 90112 | abs >= 90112, NaN, Inf | ~57 | 0 | 4 | 64x4 doubles, 2 KB |
+| cos | same | same | ~57 | 0 | 4 | same table |
+| tan | ~0.10 <= abs < 1.28e4 | abs >= 1.28e4, NaN, Inf | ~87 (+14) | 1 | 20 | 32x22 doubles, 5.6 KB |
+| tanh | 2^-4 <= abs < 22 | none | ~50 | 1 | 2 | 256x2 doubles, 4 KB |
+| cbrt | all normal | none | ~26 | 0 | 3 | 32+96+96 doubles, 1.8 KB |
+
+Gather cost is the main unknown. Each gather is 4 element loads at 256 bits or 8 at 512, through
+an int[] index map (sec. 1). Gather throughput is host-dependent (Zen 3 AVX2 is slow, EPYC 7763
+is the benchmark runner). A measurement (not done here) of a 4- or 20-gather microkernel on the
+laptop (Zen 5, AVX-512) and the EPYC would settle whether tan beats the 21 ns call.
+
+## 4. Files
+
+None: this row writes no code.
+
+## 5. Tests, and what each is for
+
+None: no code. A port, if the parked road reopens, must be compared bit for bit with the stub
+over billions of inputs per function (section 7).
+
+## 6. The measurement
+
+None. The counts in 3.3 are estimates from the source.
+
+## 7. Risks
 
 * Exactness is feasible in principle for all five: the stubs use only IEEE add/sub/mul/div and
   integer tricks, no FMA or x87, so a faithful operation-for-operation port gives the same bits
@@ -240,7 +267,12 @@ one would need FMA lanes and the stub's reduction details, a separate row.
   with no guarantee. So the exact route in practice requires copying or mechanically
   translating the constants, which is the owner's licensing decision.
 
-## 10. Summary for the owner
+## 8. Sequencing
+
+Spark first (section 1). The stub port reopens only if Spark declines the change and the licence
+question is settled outside this repository; it then needs a gather IR node before any function.
+
+## 9. Outcome
 
 HotSpot uses one x86-64 stub per function on all three tiers (interpreter, C1, C2), gated only
 by a default-on diagnostic flag and plain SSE2, so every x86 host answers with the same bits.
@@ -248,10 +280,11 @@ Those stubs use only separately rounded IEEE add, sub, mul, one division (tan, t
 integer bit tricks, with no FMA and no x87, so a Vector-API port that keeps each operation and
 grouping gives the same bits; a port of tanh and cbrt needs no per-lane calls, sin and cos need
 them only for |x| >= 90112 (and NaN/Inf), tan for |x| >= about 1.3e4. The cost is table lookups
-(sin/cos 4 gathers per lane, tanh 2, cbrt 3, tan 20) plus 26 to 87 flops per lane, so tanh and
-cbrt look worth doing (about 3 ns against 21), sin/cos likely (about 4 to 6 ns), tan doubtful
+(sin/cos 4 gathers per lane, tanh 2, cbrt 3, tan 20) plus 26 to 87 flops per lane, so tanh looks worth doing (about 3 ns against the call's 21.1),
+cbrt too (cheapest of the five; its per-lane call was not measured), sin/cos likely (about 4
+to 6 ns), tan doubtful
 until gather throughput is measured. A new gather IR node is the shared prerequisite. The real
 blocker is licensing: the exact constants and tables exist only in the GPLv2 sources, and an
 independent derivation of them that matches bit for bit is not guaranteed. On aarch64 the
-intrinsic is an FMA-fused fdlibm that differs from StrictMath (VARKA-587: sin 54,794 and cos
+sin/cos intrinsic is an FMA-fused fdlibm that differs from StrictMath (VARKA-587: sin 54,794 and cos
 29,538 of 1,048,576 lanes) and stays a per-lane call.
