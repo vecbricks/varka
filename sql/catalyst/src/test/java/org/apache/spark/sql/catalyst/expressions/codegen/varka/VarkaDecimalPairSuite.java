@@ -2782,8 +2782,19 @@ public final class VarkaDecimalPairSuite {
         assertTrue(failed.isEmpty(), () -> "these sum classes have a decline the sweep does not "
             + "accept, a reason other than the cap's: " + String.join("; ", failed));
         assertEquals(0, atCap, () -> "classes at the cap under allowPrecisionLoss=" + allow);
-        assertEquals(allow ? 10 : 0, overSize,
-            () -> "classes over a size bound under allowPrecisionLoss=" + allow);
+        // The count is the defaults': ten digit-form pairs past the 8000-byte method budget.
+        // Under maskFromWord=true the masked loops are larger (the difference's is 8060 bytes,
+        // see digitCheck) and more classes pass the budget, 19 in the option matrix of #2132,
+        // so there the count is held only from below; every other check above still holds.
+        int defaultsOverSize = allow ? 10 : 0;
+        if (VarkaMatrixRuns.BASE.maskFromWord()) {
+          int counted = overSize;
+          assertTrue(counted >= defaultsOverSize, () -> "classes over a size bound under "
+              + "allowPrecisionLoss=" + allow + " and maskFromWord: " + counted);
+        } else {
+          assertEquals(defaultsOverSize, overSize,
+              () -> "classes over a size bound under allowPrecisionLoss=" + allow);
+        }
         System.out.println("sum class sweep: " + first.size() + " classes, " + atCap
             + " at the cap" + (overSize == 0 ? "" : ", " + overSize + " over a size bound"));
       });
