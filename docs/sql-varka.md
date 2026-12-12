@@ -1563,7 +1563,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `try_cast(i AS FLOAT)` | `floatingCast` |  | the same rounding: a cast to a floating type never fails | vector |
 | `CAST(CAST(y1 AS INT) * CAST(y2 AS INT) AS FLOAT)` | `intArithmetic`, `floatingCast` |  | a product of two widened bytes | vector |
 | `CAST(i AS DOUBLE)` | `floatingCast` |  | exact: an int's 32 bits fit the double's 53 | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `CAST(y1 AS FLOAT)` | `floatingCast` |  | the byte widened at its load, then converted, exact | per-lane: mask cast |
+| `CAST(y1 AS FLOAT)` | `floatingCast` |  | the byte widened at its load, then converted, exact | vector |
 | `CAST(s1 AS FLOAT)` | `floatingCast` |  | the short twin | vector |
 | `CAST(y1 AS DOUBLE)` | `floatingCast` |  | the byte loaded as a bigint kernel loads it, into the low half of the int species, then converted | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
 | `CAST(s1 AS DOUBLE)` | `floatingCast` |  | the short twin | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
