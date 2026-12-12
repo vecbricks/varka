@@ -101,6 +101,9 @@ narrow class does not rename.
 
 Part 770a, built on `varka-770`. No timing is committed.
 
-- **The dry run** (laptop, `-XX:MaxVectorSize=64`, 8 lanes): see the report of the part; the
-  bit checks pass on the narrow class of `sinh`, `cosh` and `tanh`.
+- **The dry run** (laptop, `-XX:MaxVectorSize=64`, 8 lanes) passed the bit check on all 48
+  classes of the twelve functions, the narrow class of `sinh`, `cosh` and `tanh` included, and
+  arm 5 took the slim body on 2,048 of 2,048 vectors of each narrow class. The Spark-to-
+  `StrictMath` count is 0 of 16,384 rows for `sinh` and `cosh` and 7,352 for `tanh`, as on its
+  other classes, since `Math.tanh` is Intel's stub on x86.
 - The composite class was built, then withdrawn (section 1); rows 775 and 776 hold its finding.
