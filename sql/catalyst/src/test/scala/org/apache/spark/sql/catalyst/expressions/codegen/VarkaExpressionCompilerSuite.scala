@@ -1100,7 +1100,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       val whole = AttributeReference("whole", DecimalType(38, 0))()
       val fine = AttributeReference("fine", DecimalType(38, 20))()
       val reason = declineReason(Add(whole, fine), childOutput ++ Seq(whole, fine))
-      assert(reason.contains("no row's in this milestone"), reason)
+      assert(reason.contains("rescaled by more than 18 digits is no row's in this milestone"),
+        reason)
     }
   }
 
