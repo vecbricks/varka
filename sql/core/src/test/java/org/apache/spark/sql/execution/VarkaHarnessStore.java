@@ -643,21 +643,43 @@ public final class VarkaHarnessStore {
   /** {@link #describe}, each attribute with its expression id where {@code ids}. */
   static String describe(@Nullable Object o, boolean ids) {
     var sb = new StringBuilder();
-    describe(o, sb, ids);
+    describe(o, sb, ids, true);
     return sb.toString();
   }
 
-  private static void describe(@Nullable Object o, StringBuilder sb, boolean ids) {
+  /**
+   * {@link #describe} without an expression's origin, for a key whose value is a function of the
+   * expression's structure and not of the SQL text it was planned from: the harness's generated
+   * projections and compiled kernels are the same over two fixtures of one schema, whose plans
+   * carry the same expressions with different origins.
+   */
+  static String describeForCache(@Nullable Object o) {
+    var sb = new StringBuilder();
+    describe(o, sb, false, false);
+    return sb.toString();
+  }
+
+  private static String describeString(@Nullable Object o, boolean ids, boolean origins) {
+    var sb = new StringBuilder();
+    describe(o, sb, ids, origins);
+    return sb.toString();
+  }
+
+  private static void describe(@Nullable Object o, StringBuilder sb, boolean ids, boolean origins) {
     switch (o) {
       case null -> sb.append("null");
       case Expression e -> {
         sb.append(e.getClass().getName()).append('(');
         var args = e.productIterator();
         while (args.hasNext()) {
-          describe(args.next(), sb, ids);
+          describe(args.next(), sb, ids, origins);
           sb.append(',');
         }
-        sb.append(")@").append(e.origin());
+        if (origins) {
+          sb.append(")@").append(e.origin());
+        } else {
+          sb.append(')');
+        }
         if (field(TAGS, e) instanceof scala.collection.Map<?, ?> tags && !tags.isEmpty()) {
           var sorted = new TreeMap<String, Object>();
           var pairs = tags.iterator();
@@ -666,8 +688,8 @@ public final class VarkaHarnessStore {
             sorted.put(String.valueOf(pair._1()), pair._2());
           }
           sb.append("+tags:");
-          describe(sorted.entrySet().stream().map(x -> x.getKey() + "=" + describe(x.getValue(),
-              ids)).toList(), sb, ids);
+          describe(sorted.entrySet().stream().map(x -> x.getKey() + "="
+              + describeString(x.getValue(), ids, origins)).toList(), sb, ids, origins);
         }
         java.util.Set<Expression> arguments =
             java.util.Collections.newSetFromMap(new IdentityHashMap<>());
@@ -675,7 +697,7 @@ public final class VarkaHarnessStore {
         for (Expression child : CollectionConverters.asJava(e.children())) {
           if (!arguments.contains(child)) {
             sb.append("+child:");
-            describe(child, sb, ids);
+            describe(child, sb, ids, origins);
           }
         }
         if (ids && e instanceof AttributeReference a) {
@@ -685,40 +707,42 @@ public final class VarkaHarnessStore {
       case Double d -> sb.append("d:").append(Long.toHexString(Double.doubleToRawLongBits(d)));
       case Float f -> sb.append("f:").append(Integer.toHexString(Float.floatToRawIntBits(f)));
       case byte[] b -> sb.append("b:").append(HexFormat.of().formatHex(b));
-      case Object[] a -> elements(sb, "array", Arrays.asList(a).iterator(), ids);
-      case List<?> l -> elements(sb, "list", l.iterator(), ids);
+      case Object[] a -> elements(sb, "array", Arrays.asList(a).iterator(), ids, origins);
+      case List<?> l -> elements(sb, "list", l.iterator(), ids, origins);
       case scala.Option<?> opt -> {
         sb.append("option(");
         if (opt.isDefined()) {
-          describe(opt.get(), sb, ids);
+          describe(opt.get(), sb, ids, origins);
         }
         sb.append(')');
       }
       // A sequence's or a set's elements, not its class: a transform rebuilds a List as a Vector.
       case scala.collection.Seq<?> s ->
-          elements(sb, "seq", CollectionConverters.asJava(s.iterator()), ids);
+          elements(sb, "seq", CollectionConverters.asJava(s.iterator()), ids, origins);
       case scala.collection.Set<?> s ->
-          elements(sb, "set", CollectionConverters.asJava(s.iterator()), ids);
+          elements(sb, "set", CollectionConverters.asJava(s.iterator()), ids, origins);
       case scala.collection.Iterable<?> s ->
-          elements(sb, s.getClass().getName(), CollectionConverters.asJava(s.iterator()), ids);
+          elements(sb, s.getClass().getName(), CollectionConverters.asJava(s.iterator()), ids,
+              origins);
       case UnsafeRow r -> sb.append("unsafeRow:").append(HexFormat.of().formatHex(r.getBytes()));
-      case GenericInternalRow r -> elements(sb, "row", Arrays.asList(r.values()).iterator(), ids);
+      case GenericInternalRow r ->
+          elements(sb, "row", Arrays.asList(r.values()).iterator(), ids, origins);
       case UnsafeArrayData a -> sb.append("unsafeArray:")
           .append(HexFormat.of().formatHex(a.toByteArray()));
       case GenericArrayData a ->
-          elements(sb, "arrayData", Arrays.asList(a.array()).iterator(), ids);
+          elements(sb, "arrayData", Arrays.asList(a.array()).iterator(), ids, origins);
       case ArrayBasedMapData m -> {
         sb.append("map(");
-        describe(m.keyArray(), sb, ids);
+        describe(m.keyArray(), sb, ids, origins);
         sb.append("->");
-        describe(m.valueArray(), sb, ids);
+        describe(m.valueArray(), sb, ids, origins);
         sb.append(')');
       }
       case Record r -> {
         sb.append(r.getClass().getName()).append('{');
         for (var component : r.getClass().getRecordComponents()) {
           try {
-            describe(component.getAccessor().invoke(r), sb, ids);
+            describe(component.getAccessor().invoke(r), sb, ids, origins);
           } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
           }
@@ -727,7 +751,7 @@ public final class VarkaHarnessStore {
         sb.append('}');
       }
       case scala.Product p -> elements(sb, p.getClass().getName(),
-          CollectionConverters.asJava(p.productIterator()), ids);
+          CollectionConverters.asJava(p.productIterator()), ids, origins);
       default -> {
         // A Scala object is the one instance of its class, which names it; its toString may be
         // its identity (AnyTimeType's is), which differs between two JVMs.
@@ -741,10 +765,10 @@ public final class VarkaHarnessStore {
   }
 
   private static void elements(StringBuilder sb, String what, java.util.Iterator<?> it,
-      boolean ids) {
+      boolean ids, boolean origins) {
     sb.append(what).append('[');
     while (it.hasNext()) {
-      describe(it.next(), sb, ids);
+      describe(it.next(), sb, ids, origins);
       sb.append(',');
     }
     sb.append(']');
