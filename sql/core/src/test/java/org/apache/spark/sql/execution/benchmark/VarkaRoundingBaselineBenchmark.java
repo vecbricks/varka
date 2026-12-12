@@ -84,8 +84,10 @@ import org.apache.spark.sql.internal.SQLConf;
  * (344a1), {@code round(i, -2)} and {@code bround(i, -2)} (344a2), {@code truncate(l, -3)} in
  * both modes and {@code round(l, -3)} under ANSI (344a3), at both densities, and
  * {@code round(x, 2)},
- * {@code bround(x, 2)}, {@code truncate(x, 2)} and {@code round(x, 0)} (346b)
- * at both densities; {@code round(f, 1)} is unlisted until its narrowing lands.
+ * {@code bround(x, 2)}, {@code truncate(x, 2)} and {@code round(x, 0)} (346b), and
+ * {@code floor} and {@code ceil} over {@code x}, {@code xw} and {@code xwf} and
+ * {@code factorial(k)} (344b), at both densities; {@code round(f, 1)} is unlisted until its
+ * narrowing lands.
  * A row that fuses a section lists it, so that its fusion cannot turn a baseline section into a
  * fused one unnoticed. A listed section must also run every batch as a kernel
  * ({@link VarkaSqlBenchmarkBase#requireKernel}), except the sections over {@code xw} and
@@ -285,8 +287,8 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
       out.add(new Section("DOUBLE rint(x)" + density, "SELECT rint(" + x + ")" + from,
           Map.of(), true, "DOUBLE", nullInputs, NullRule.INPUT, false));
       for (Form f : List.of(
-          new Form("DOUBLE floor(x)", "floor(" + x + ")", "BIGINT"),
-          new Form("DOUBLE ceil(x)", "ceil(" + x + ")", "BIGINT"),
+          new Form("DOUBLE floor(x)", "floor(" + x + ")", "BIGINT", true),
+          new Form("DOUBLE ceil(x)", "ceil(" + x + ")", "BIGINT", true),
           new Form("INT floor(i)", "floor(" + i + ")", "BIGINT", true),
           new Form("INT round(i, -2)", "round(" + i + ", -2)", "INT", true),
           new Form("INT bround(i, -2)", "bround(" + i + ", -2)", "INT", true),
@@ -301,7 +303,7 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
           "SELECT round(" + l + ", -3)" + from,
           ansi, true, "BIGINT", nullInputs, NullRule.INPUT, false));
       out.add(new Section("INT factorial(k)" + density, "SELECT factorial(" + k + ")" + from,
-          Map.of(), false, "BIGINT", nullInputs, NullRule.INPUT_OR_OUTSIDE_FACTORIAL, false));
+          Map.of(), true, "BIGINT", nullInputs, NullRule.INPUT_OR_OUTSIDE_FACTORIAL, false));
       out.add(new Section("DOUBLE width_bucket(x, lo, hi, 10)" + density,
           "SELECT width_bucket(" + x + ", " + BUCKET_BOUNDS + ")" + from,
           Map.of(), false, "BIGINT", nullInputs, NullRule.INPUT_OR_NAN, false));
@@ -309,13 +311,13 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
           new Form("DOUBLE floor(xw)", "floor(" + xw + ")", "BIGINT"),
           new Form("DOUBLE ceil(xw)", "ceil(" + xw + ")", "BIGINT"))) {
         out.add(new Section(f.title() + ", LEGACY" + density, "SELECT " + f.expr() + from,
-            legacy, false, f.resultType(), nullInputs, NullRule.INPUT, true));
+            legacy, true, f.resultType(), nullInputs, NullRule.INPUT, true));
       }
       for (Form f : List.of(
           new Form("DOUBLE floor(xwf)", "floor(" + xwf + ")", "BIGINT"),
           new Form("DOUBLE ceil(xwf)", "ceil(" + xwf + ")", "BIGINT"))) {
         out.add(new Section(f.title() + ", ANSI" + density, "SELECT " + f.expr() + from,
-            ansi, false, f.resultType(), nullInputs, NullRule.INPUT, true));
+            ansi, true, f.resultType(), nullInputs, NullRule.INPUT, true));
       }
     }
     for (boolean nullInputs : new boolean[] {false, true}) {
