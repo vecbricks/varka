@@ -146,4 +146,48 @@ follow the push and their ids and states are recorded in section 9.
 
 ## 9. Outcome
 
-Owed until the two proof runs complete; filled in before the row changes state.
+Built on `varka-722` (12 December 2026). The admission check is section 2: the run-level status
+was read beside the jobs of four runs, and it is GitHub's aggregate - `queued` for as long as any
+job waits. Build run 48912634266 was `queued` with 23 jobs done, 18 running and 3 waiting, and
+`in_progress` with 43 done, 1 running, 0 waiting once the last ones started; matrix run
+48913779104 was `queued` with 33 done, 15 running and 204 waiting; #1965's last bins waited 7,400
+to 8,100 s for a runner. No job was stuck, no cell was excluded at runtime and `max-parallel` was
+not the limit (the observed concurrency was 16 of the declared 38), so the platform's aggregate,
+not the workflow, is why the run-level status said `queued`.
+
+- `.github/workflows/varka-option-matrix.yml` gains the `verdict` job, `Option matrix: verdict`,
+  after `report`, under the build job's admission condition and `always()`: green when the build,
+  the bins, the stage gate and the report passed or were skipped, red when any ended `failure` or
+  `cancelled`, when the gate found a failed unit, or when the build failed; it names the run's
+  failed jobs from the Actions API, every conclusion the verdict counts as red included, and fails
+  the run on red. A run outside a `workflow_dispatch`, or on apache/spark, skips it as it skips
+  every other job.
+- `dev/varka_ops/watch-infra.sh` skips its failure as it skips the report's, so a bin's runner
+  fault still classifies as infrastructure and the automatic rerun fires; `dev/varka_ci_ledger.py`
+  lists it in `REPORTING`, so its failure is no step line and leaves the report's line in place.
+- `dev/varka_bin_units_test.py` gains `Verdict`, which runs the step's own text: green on
+  all-green, on either stage skipped and on both skipped (the zero-bin plan); red and named for a
+  failed or cancelled first, second or report; red for a failed build with every later job skipped;
+  red for a gate that found a failed unit; and it holds the verdict's admission condition to the
+  build's own. `dev/varka_ci_ledger.py`'s selftest holds the verdict in `REPORTING`.
+
+The two proof runs on the fork, both with `configs=defaults`:
+
+1. Green, run 48920866568 on this pull request's branch: `completed`/`success`; 57 jobs
+   succeeded and 3 were skipped, and `Option matrix: verdict` concluded `success`.
+2. Red, run 48922758223 on `varka-722-red`, the same reviewed commit with the workflow's own
+   `plant-straggler=b056`: `completed`/`failure`; `Option matrix: verdict` concluded
+   `failure`, and its annotation read "rest ended failure; failed jobs: Option matrix: b056".
+   The input makes one bin miss its deadline, so no product or test change was pushed to the
+   pull request's branch. Run 48922758223 also showed the documented state live: `queued` at the
+   run level with 38 bins green, 2 running and 15 waiting.
+
+6.1's predictions scored: (1) held, the green run reached `completed`/`success` with the verdict
+green; (2) held, the red run reached `completed`/`failure` with the verdict red and the bin
+named; (3) held, the red run was `queued` while its tail waited, as 48913779104 and Build
+48912634266 were.
+
+What the platform still does, and why the row is **Done in part**: a run whose bins wait for
+runners still reports `queued` at the run level - GitHub's aggregate, outside the workflow. The
+matrix now names its answer in `Option matrix: verdict`, the check a reader reads, but the run
+status alone still shows the queue until the last bin starts.
