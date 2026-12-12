@@ -47,7 +47,8 @@
     "d20s10b" : "decimal(20,10)",
     "d38s38" : "decimal(38,38)",
     "d38s38b" : "decimal(38,38)",
-    "d30s2" : "decimal(30,2)"
+    "d30s2" : "decimal(30,2)",
+    "d38s9" : "decimal(38,9)"
   },
   "expressions" : [ {
     "sql" : "date_add(d, 3)",
@@ -8495,9 +8496,9 @@
     "operands" : [ "Exp:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.exp call, as Spark's code makes",
+    "note" : "exact: a per-lane StrictMath.exp call, as Spark's code makes; under mathPortExp, e_exp.c's sequence as IR nodes, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "expm1(x)",
     "executable" : "expm1(x)",
@@ -8508,9 +8509,9 @@
     "operands" : [ "Expm1:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.expm1 call",
+    "note" : "exact: a per-lane StrictMath.expm1 call; under mathPortExpm1, s_expm1.c's sequence as IR nodes, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "cbrt(x)",
     "executable" : "cbrt(x)",
@@ -8612,9 +8613,9 @@
     "operands" : [ "Log:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.log call, null at x <= 0.0 by Java's <=, so at -0.0 and not at NaN",
+    "note" : "exact: a per-lane StrictMath.log call, null at x <= 0.0 by Java's <=, so at -0.0 and not at NaN; under mathPortLog, e_log.c's sequence as IR nodes under the same null, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "log(x)",
     "executable" : "log(x)",
@@ -8625,9 +8626,9 @@
     "operands" : [ "Logarithm:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "the one-argument log as parsed: ln's call and null, with no divide; once the optimizer folds e, the divide by StrictMath.log(e) that Spark's code then makes",
+    "note" : "the one-argument log as parsed: ln's call and null, with no divide; once the optimizer folds e, the divide by StrictMath.log(e) that Spark's code then makes; under mathPortLog the log arithmetic is e_log.c's, under the same null",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "log10(x)",
     "executable" : "log10(x)",
@@ -8638,9 +8639,9 @@
     "operands" : [ "Log10:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.log10 call, null at x <= 0.0",
+    "note" : "exact: a per-lane StrictMath.log10 call, null at x <= 0.0; under mathPortLog10, e_log10.c's sequence as IR nodes under the same null, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "log1p(x)",
     "executable" : "log1p(x)",
@@ -8651,9 +8652,9 @@
     "operands" : [ "Log1p:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.log1p call, null at x <= -1.0",
+    "note" : "exact: a per-lane StrictMath.log1p call, null at x <= -1.0; under mathPortLog1p, s_log1p.c's sequence as IR nodes under the same null, the same bits on JDK 25",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "log2(x)",
     "executable" : "log2(x)",
@@ -8664,9 +8665,9 @@
     "operands" : [ "Log2:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "ln(x) / StrictMath.log(2) as Spark writes it, the divisor folded",
+    "note" : "ln(x) / StrictMath.log(2) as Spark writes it, the divisor folded; under mathPortLog ln's arithmetic is e_log.c's, the divisor still the folded double",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "log(2.0D, x)",
     "executable" : "log(2.0D, x)",
@@ -8677,9 +8678,9 @@
     "operands" : [ "Logarithm:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "a constant base: StrictMath.log(2.0) folded as the divisor",
+    "note" : "a constant base: StrictMath.log(2.0) folded as the divisor; under mathPortLog x's logarithm is e_log.c's, under its null",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "log(x2, x)",
     "executable" : "log(x2, x)",
@@ -8690,9 +8691,9 @@
     "operands" : [ "Logarithm:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "StrictMath.log(x) / StrictMath.log(x2), null where either is at or below 0.0",
+    "note" : "StrictMath.log(x) / StrictMath.log(x2), null where either is at or below 0.0; under mathPortLog both logarithms are e_log.c's, under the same nulls",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "exp(x) * 2.0D + 1.0D",
     "executable" : "exp(x) * 2.0D + 1.0D",
@@ -8703,9 +8704,9 @@
     "operands" : [ "Add:double", "Exp:double", "Multiply:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled", "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "the arithmetic around the call in the kernel",
+    "note" : "the arithmetic around the call in the kernel; under mathPortExp the call is e_exp.c's sequence",
     "verified" : "differential",
-    "math_form" : "exact: per-lane StrictMath call"
+    "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {
     "sql" : "pow(x, x2)",
     "executable" : "pow(x, x2)",
@@ -11384,6 +11385,42 @@
     "switches" : [ ],
     "domain" : "",
     "note" : "TRY's store is the same",
+    "verified" : "differential"
+  }, {
+    "sql" : "d38s9 + d38s10",
+    "executable" : "d38s9 + d38s10",
+    "family" : "DECIMAL digit sum",
+    "form" : "projection",
+    "catalyst" : [ "Add" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 8): the digit form's two words, four HALF_UP divisions over a magnitude plus a constant, the half points counted and the tie's direction; 49 levels (maxChainDepth measured: compiles at 49, declines at 48, at the 128-bit long vector too), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
+    "verified" : "differential"
+  }, {
+    "sql" : "d38s10 - d38s9",
+    "executable" : "d38s10 - d38s9",
+    "family" : "DECIMAL digit sum",
+    "form" : "projection",
+    "catalyst" : [ "Subtract" ],
+    "casts" : [ ],
+    "operands" : [ "Subtract:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "the difference's two words, the operand of the smaller scale negated; 50 levels (maxChainDepth measured: compiles at 50, declines at 49)",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_add(d38s9, d38s10)",
+    "executable" : "try_add(d38s9, d38s10)",
+    "family" : "DECIMAL digit sum",
+    "form" : "projection",
+    "catalyst" : [ "Add", "TryAdd" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec", "TryAdd:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "TRY's store is the same; 49 levels (maxChainDepth measured: compiles at 49, declines at 48)",
     "verified" : "differential"
   }, {
     "sql" : "d9 + d9b < d18",

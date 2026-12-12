@@ -840,6 +840,95 @@ three rows and the family's differential sample are declared in `matrix/skips.ts
 `isa=w128` and `isa=arm` (the null test's consumers included) and for `maxChainDepth=32`,
 `chainCapLongBits=128`, `methodByteBudget=0` and `cse=false`, with the measured numbers.
 
+### 10.8 Part 363c2, the digit sum (10 December 2026)
+
+Built on `varka-363c2` from master `08d9d5b4890` (363c1's merge). B0: `Optional<Pair> splitSum(`
+1, `"row 363's digit form"` 1, `LONG_LANE_MAX_CHAIN_DEPTH` 4 in `VarkaEmitBudget.java`, and
+`^  @Test` in `VarkaDecimalPairSuite` **53**, not the sheet's 54, so the suite ends at **57**; in
+`VarkaDecimalCutSuite` 5, unchanged.
+
+The compiler gains `digitSum`, `signedOffset`, `digitCounts` and `plusConstant` as 11.4.7
+writes them: the four `HALF_UP` divisions of a magnitude plus a constant give `a0`, `d1` and
+`st`, the two counts of half points give `c_gt` and `c_ge`, and the two-word select on `tt.hi`'s
+sign answers. The cut suite's 5 tests run in about 3 s and the pair suite's 57 in about 110 s at
+the run's load. `splitSum`'s `DIGIT` arm calls `digitSum` in place of its decline, so the decline text
+is deleted; the guarded split form's text stays on one line for part 363c3. No guard: the check
+is dead for the form's 10912 type pairs.
+
+`VarkaProofFiles` renders the digit claim as 32 checks (one per `j` from 1 to 31 and the plant
+"always `Tg`" at `j = 1`), and `decimal_scale.smt2` grew from 4582 to 4614 checks. Each of the
+four `HALF_UP` divisions is stated as its quotient under the floor identity
+`d q <= n < d (q + 1)`, which the file's table part proves the node's network computes, and the
+reference `H` of the exact sum as its own: written as `div` over the
+symbolic magnitudes, the composition was `unknown` to cvc5 at `j = 13` and `j = 26` even with a
+120 s per-check limit, while the quotient form is the same statement in linear arithmetic. Under
+`dev/varka_prove.sh --solver both` the whole file holds: **Z3 15.62 s and cvc5 29.12 s** at the
+laptop's 10 December load (`results/VARKA-363c2-proof-laptop.txt`). The regeneration moved
+`coverage.json`, `docs/sql-varka.md` (the three rows and the census's 175 to 178 coverage rows,
+72 to 75 at precision 19 to 38), `emitted_bytes.json` and `width_audit.json`, and
+`results/VARKA-612-refused.txt` (78 of 635 value rows refused at two lanes).
+
+The coverage rows `d38s9 + d38s10` and `try_add(d38s9, d38s10)` are 49 levels and
+`d38s10 - d38s9` is 50 at the 256-bit and the 128-bit long vector (maxChainDepth measured through
+`dev/varka_emit.sh`: compiles at 49 and 50, declines at 48 and 49), past the 128-bit long lane's
+cap of 16. With CSE off their `loopDense0` methods are 83913, 83997 and 83913 bytes, over the
+65,535-byte cap; with the byte budget off they decline over the emitter's `MAX_FUSED_NODES=64`
+distinct ops. So the rows and the family's differential sample are declared in
+`matrix/skips.tsv` for `isa=w128` and `isa=arm` (the null test's consumers included) and for
+`maxChainDepth=32`, `chainCapLongBits=128`, `methodByteBudget=0` and `cse=false`, with the
+measured numbers. The type sweep's 10912 admitted pairs are the form's correctness domain; the
+emitter's C1 method budget bounds fusion beyond the coverage row: `(38, 8) + (38, 10)` at
+`j = 2` has `loopMasked0` 8298 bytes, over `HUGE_METHOD_LIMIT = 8000`, so it declines at the
+defaults and the row engine answers. Test (3) draws the 19 pairs the emitter serves.
+
+The review's findings: `VarkaExpressionCompilerSuite` still expected a cut of two scales to
+decline naming row 363 for `DECIMAL(38, 10) + DECIMAL(38, 7)`, which is this part's digit form
+now; the expectation moves to the guarded group's `DECIMAL(38, 10) + DECIMAL(38, 0)`.
+`digitTypes` visits each unordered pair twice, as `(t1, t2)` and `(t2, t1)`, so the draw takes
+one copy of each while the 10912 ordered count stays asserted. Three comments are corrected:
+`pairSum`'s callers, `digitCounts`' GT/GE wording, and the conformance pair form's rationale
+for two-scale sums.
+
+The smoke gate's Spark fuzzer then failed: the three coverage rows change the fuzzer's draw, and
+at seed 20261008 iteration 91 (select `d38 * d38b, d38 + d38b, CAST(b AS DOUBLE)`, output 1
+forced) the planted rollback's disagreement was `unrepeated` under VARKA-545's label rerun, so
+the planted test could not label it Varka's. The planted test now draws the next composition
+when a forced plant's label is `unrepeated`, bounded at 20 attempts and logged (its own run: 1
+labelled, 1 of 2 unobservable), and still fails an observable plant not labelled `varka`; row
+757 owns the generator-side question. The suite passes, 36 tests in 5 m 14 s, its planted test
+41 s.
+
+The third review's findings: the fused shape `DECIMAL(38, 10) + DECIMAL(38, 7)` (`j = 3`),
+which the compiler suite asserted declined naming row 363, now has its own check, as 11.6 asks:
+it declines at `DEEP` over the emitter's C1 method budget, and a budget up to the class-file
+cap admits its kernel, whose draws are held to Spark's. `digitSum`'s two-lane guard is
+documented as defensive, since `splitSum`, its only caller, refuses first. The draw fails
+clearly when too few pairs are served. The proof's negative thresholds render through `lit` as
+`(- 30)`, so `decimal_scale.smt2` is standard SMT-LIB. The planted test's assertion states the
+labelled and unobservable accounting.
+
+The Build's scoped suites then failed twice. `VarkaCoverageHarnessSuite`'s ANSI form found that
+a CASE over the digit difference declines at the defaults: a CASE with the difference in both
+arms declines too, so the untaken arm is not the cause, and the compiler's reason is the
+emitter's fused budget. That is the declaration `VarkaAnsiForm.DECLINED` exists for, as the
+256-bit cut product's choice already is; the row and position are listed with that measured
+reason. `VarkaSparkFuzzSuite`'s warmed arm raised `VarkaMemoryViolation` under `isa=avx2` on the
+same composition the label test met (a 592-byte mapping at a 128-byte registered warm-up
+buffer); the arm now draws the next candidate past a memory-check rejection, bounded at 20 and
+logged, and still fails a phase result that is not after the handover; row 757 owns the draw
+question. A fourth review's five nits are fixed: `var` in `digitSum`'s new locals, its two-lane
+comment naming `splitSum`'s text as authoritative, the `plantedCandidates` doc naming the
+warmed-arm draw, and both draws' bound of two known rejections (row 757's one).
+
+The option matrix's first run on the built head then measured two red bins. `cse=false`'s
+`d30s2 + d38s10` differential skip was stale: the test passes under that configuration, and
+its line is deleted. `maskFromWord=true` grows the difference's masked loop to 8060 bytes, over
+the C1 budget of 8000, so the difference declines at the defaults there while the sum fuses:
+`digitCheck` now asserts that measured decline and checks the same form's values under a budget
+up to the class-file cap, and the cap test measures the depth at that cap, where the chain is
+the same in every configuration. Both bins pass locally (the differential test 1/1, the pair
+suite 57/57 at the defaults and under `maskFromWord=true`).
+
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;
@@ -1207,7 +1296,14 @@ is `unsat` under Z3 and cvc5 at each of the 31 values of `j`, and the plant "alw
 values of j; planted (always Tg): sat under both at 31 of 31`). Heights by the model (it
 overstates the signed compares and the select by at most 2): 48 (728 type pairs), 50 (2814),
 52 (7112), 53 (2), 54 (256). All fit row 697's cap of 64 and all are past 16, so where the cap
-is 16 each declines with the cap's reason.
+is 16 each declines with the cap's reason. Heights, measured through `dev/varka_emit.sh` on the
+coverage rows: `d38s9 + d38s10` and `try_add(d38s9, d38s10)` are 49 levels and `d38s10 - d38s9`
+is 50 at both the 256-bit and the 128-bit long vector (maxChainDepth measured: compiles at 49
+and 50, declines at 48 and 49), so at two long lanes each declines with the cap's reason and the
+row engine answers. The emitter's C1 method budget bounds the pairs that fuse on a wide host:
+the coverage row's `(38, 9) + (38, 10)` kernel fits it, and `(38, 8) + (38, 10)` (`j = 2`) has
+`loopMasked0` 8298 bytes, over `HUGE_METHOD_LIMIT = 8000`, so it declines and the row engine
+answers; test (3) draws the pairs the emitter serves.
 
 #### 11.4.8 Class C at two scales whose rescaled operand can pass 38 digits (part 363c3)
 

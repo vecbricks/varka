@@ -351,14 +351,14 @@ public final class VarkaMathExactSuite {
   private static final List<Fn> FUNCTIONS = functions(FloatingFault.NONE);
 
   // -------------------------------------------------------------------------------------------
-  // sinh's, cosh's, tanh's, pow's and atan2's ports, as the compiler builds them
+  // the one-operand ports, pow's and atan2's, as the compiler builds them
   // -------------------------------------------------------------------------------------------
 
   /**
    * The matrix base with what the port's size needs put back ({@code VarkaMathPortSuite}'s
-   * {@code portBase}), and every port arm on: an option arm of a smaller chain cap or byte
-   * budget, or of {@code cse} off, makes the compiler keep the call, which the compiler suite
-   * states.
+   * {@code portBase}), and the port arms this suite builds on: an option arm of a smaller chain
+   * cap or byte budget, or of {@code cse} off, makes the compiler keep the call, which the
+   * compiler suite states.
    */
   private static VarkaEmitOptions portOptions() {
     return VarkaMatrixRuns.BASE.withMaxChainDepth(VarkaEmitBudget.AUTO_CHAIN_DEPTH)
@@ -369,6 +369,7 @@ public final class VarkaMathExactSuite {
         .withMathPortTanh(true)
         .withMathPortPow(true)
         .withMathPortAsin(true)
+        .withMathPortLog(true)
         .withMathPortAcos(true)
         .withMathPortAtan(true)
         .withMathPortAtan2(true);
@@ -419,10 +420,10 @@ public final class VarkaMathExactSuite {
   }
 
   /**
-   * {@code asin}, {@code acos} and {@code atan} alone, {@code atan2} over two columns, {@code
-   * sinh}, {@code cosh} and
-   * {@code tanh} alone and
-   * under arithmetic, and {@code pow}'s first three cells, each as its port, against the method
+   * {@code asin}, {@code acos} and {@code atan} alone, {@code atan2} over two columns,
+   * {@code sinh}, {@code cosh} and {@code tanh} alone and under arithmetic, {@code ln} with the
+   * port under the log family's domain null, and {@code pow}'s first three cells, each as its
+   * port, against the method
    * Spark's code calls; only the cells
    * whose function's port is Spark's bits on this JVM (the gate), since the compiler builds the
    * call elsewhere: on x86 {@code tanh}'s is not, and its cell is absent. {@code pow(x, 3.0D)}
@@ -459,6 +460,10 @@ public final class VarkaMathExactSuite {
     }
     if (VarkaMathPort.answersSparksCall(MathFn.TANH)) {
       cells.add(compiledPort("tanh(x)", MathFn.TANH, (c, b) -> Math.tanh(c)));
+    }
+    if (VarkaMathPort.answersSparksCall(MathFn.LOG)) {
+      cells.add(compiledPort("ln(x)", MathFn.LOG,
+          (c, b) -> nullAtOrBelow(c, 0.0, StrictMath.log(c)), 1, Domain.LOG));
     }
     if (VarkaMathPort.answersSparksCall(MathFn.POW)
         && VarkaMathPort.bakesLongLanes(portOptions().withLanesOverride(0))) {

@@ -165,6 +165,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // DECIMAL(38, 9): the operand of the smaller scale is rescaled up to the common scale by 8
     // digits, Spark cuts one, and the kernel rescales by 7.
     val d30s2 = AttributeReference("d30s2", DecimalType(30, 2))()
+    // Part 363c2's digit form: a DECIMAL(38, 9) beside DECIMAL(38, 10) gives DECIMAL(38, 8),
+    // Spark cutting every digit of the finer operand below the coarser's scale and one of its
+    // own.
+    val d38s9 = AttributeReference("d38s9", DecimalType(38, 9))()
   }
 
   // The InSet row's eleven elements at d18's scale: three the differential fixtures hold, a
@@ -176,7 +180,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     y1, y2, s1, s2, ntz, ntz2, x, x2, f, f2, d9, d9b, d18, d18b,
     d9s4, d16s9, d8, d19, d20, d38, d38b, d3810, CutColumns.d19s8, CutColumns.d19s8b,
     CutColumns.d3810b, CutColumns.d38s10, CutColumns.d38s10b, CutColumns.d20s10,
-    CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b, CutColumns.d30s2)
+    CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b, CutColumns.d30s2,
+    CutColumns.d38s9)
 
   // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
   // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
@@ -718,6 +723,27 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("d38s10 - d30s2", "the difference's two words, the operand of the smaller scale "
         + "negated"),
       Row("try_add(d30s2, d38s10)", "TRY's store is the same"))))
+
+  /**
+   * Part 363c2's digit form (`VARKA-363.md` 11.4.7): a sum or difference of two scales whose
+   * exact result Spark cuts by `k = j + 1` digits, every digit of the finer operand below the
+   * coarser's scale and one of the coarser's own removed by four `HALF_UP` divisions of a
+   * magnitude plus a constant. DECIMAL(38, 9) + DECIMAL(38, 10) is DECIMAL(38, 8), the check dead
+   * by the operands' bounds, so one kernel serves LEGACY, ANSI and TRY and no row names a domain.
+   * In a method, so the suite's constructor stays within the JVM's 64 KB method limit; inserted
+   * after the split form's family.
+   */
+  private def digitFamilies: Seq[Family] = Seq(
+    Family("DECIMAL digit sum", predicates = false, Seq(
+      Row("d38s9 + d38s10", "DECIMAL(38, 8): the digit form's two words, four HALF_UP divisions "
+        + "over a magnitude plus a constant, the half points counted and the tie's direction; "
+        + "49 levels (maxChainDepth measured: compiles at 49, declines at 48, at the 128-bit "
+        + "long vector too), against the 128-bit long lane's cap of 16, so at two long lanes it "
+        + "declines and the row engine answers"),
+      Row("d38s10 - d38s9", "the difference's two words, the operand of the smaller scale "
+        + "negated; 50 levels (maxChainDepth measured: compiles at 50, declines at 49)"),
+      Row("try_add(d38s9, d38s10)", "TRY's store is the same; 49 levels (maxChainDepth "
+        + "measured: compiles at 49, declines at 48)"))))
 
   private val families: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
@@ -1784,10 +1810,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         math = Some(MathCell(exactForms(2)))),
       Row("sin(i)", "the int converted exactly, then the call",
         math = Some(MathCell(exactForms(2)))),
-      Row("exp(x)", "exact: a per-lane StrictMath.exp call, as Spark's code makes",
-        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.EXP)))),
-      Row("expm1(x)", "exact: a per-lane StrictMath.expm1 call",
-        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.EXPM1)))),
+      Row("exp(x)", "exact: a per-lane StrictMath.exp call, as Spark's code makes; under "
+        + "mathPortExp, e_exp.c's sequence as IR nodes, the same bits on JDK 25",
+        math = Some(MathCell(exactForms.head, portArm = true,
+          operator = Some(VarkaMathBinding.Operator.EXP)))),
+      Row("expm1(x)", "exact: a per-lane StrictMath.expm1 call; under mathPortExpm1, "
+        + "s_expm1.c's sequence as IR nodes, the same bits on JDK 25",
+        math = Some(MathCell(exactForms.head, portArm = true,
+          operator = Some(VarkaMathBinding.Operator.EXPM1)))),
       Row("cbrt(x)", "exact: a per-lane Math.cbrt call, the host's answer as Spark's",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.CBRT)))),
       Row("sinh(x)", "exact: a per-lane Math.sinh call, as Spark's code makes; under "
@@ -1808,24 +1838,37 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("atanh(x)", "0.5 * (StrictMath.log1p(x) - StrictMath.log1p(-x)) as Spark writes it, "
         + "with no domain null", math = Some(MathCell(exactForms.head))),
       Row("ln(x)", "exact: a per-lane StrictMath.log call, null at x <= 0.0 by Java's <=, "
-        + "so at -0.0 and not at NaN",
-        math = Some(MathCell(exactForms.head,
+        + "so at -0.0 and not at NaN; under mathPortLog, e_log.c's sequence as IR nodes under "
+        + "the same null, the same bits on JDK 25",
+        math = Some(MathCell(exactForms.head, portArm = true,
           operator = Some(VarkaMathBinding.Operator.LOG)))),
       Row("log(x)", "the one-argument log as parsed: ln's call and null, with no divide; once "
-        + "the optimizer folds e, the divide by StrictMath.log(e) that Spark's code then makes",
-        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.LOG)))),
-      Row("log10(x)", "exact: a per-lane StrictMath.log10 call, null at x <= 0.0",
-        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.LOG10)))),
-      Row("log1p(x)", "exact: a per-lane StrictMath.log1p call, null at x <= -1.0",
-        math = Some(MathCell(exactForms.head, operator = Some(VarkaMathBinding.Operator.LOG1P)))),
-      Row("log2(x)", "ln(x) / StrictMath.log(2) as Spark writes it, the divisor folded",
-        math = Some(MathCell(exactForms.head))),
-      Row("log(2.0D, x)", "a constant base: StrictMath.log(2.0) folded as the divisor",
-        math = Some(MathCell(exactForms.head))),
+        + "the optimizer folds e, the divide by StrictMath.log(e) that Spark's code then makes; "
+        + "under mathPortLog the log arithmetic is e_log.c's, under the same null",
+        math = Some(MathCell(exactForms.head, portArm = true,
+          operator = Some(VarkaMathBinding.Operator.LOG)))),
+      Row("log10(x)", "exact: a per-lane StrictMath.log10 call, null at x <= 0.0; under "
+        + "mathPortLog10, e_log10.c's sequence as IR nodes under the same null, the same bits "
+        + "on JDK 25",
+        math = Some(MathCell(exactForms.head, portArm = true,
+          operator = Some(VarkaMathBinding.Operator.LOG10)))),
+      Row("log1p(x)", "exact: a per-lane StrictMath.log1p call, null at x <= -1.0; under "
+        + "mathPortLog1p, s_log1p.c's sequence as IR nodes under the same null, the same bits "
+        + "on JDK 25",
+        math = Some(MathCell(exactForms.head, portArm = true,
+          operator = Some(VarkaMathBinding.Operator.LOG1P)))),
+      Row("log2(x)", "ln(x) / StrictMath.log(2) as Spark writes it, the divisor folded; under "
+        + "mathPortLog ln's arithmetic is e_log.c's, the divisor still the folded double",
+        math = Some(MathCell(exactForms.head, portArm = true))),
+      Row("log(2.0D, x)", "a constant base: StrictMath.log(2.0) folded as the divisor; under "
+        + "mathPortLog x's logarithm is e_log.c's, under its null",
+        math = Some(MathCell(exactForms.head, portArm = true))),
       Row("log(x2, x)", "StrictMath.log(x) / StrictMath.log(x2), null where either is at or "
-        + "below 0.0", math = Some(MathCell(exactForms.head))),
-      Row("exp(x) * 2.0D + 1.0D", "the arithmetic around the call in the kernel",
-        math = Some(MathCell(exactForms.head))),
+        + "below 0.0; under mathPortLog both logarithms are e_log.c's, under the same nulls",
+        math = Some(MathCell(exactForms.head, portArm = true))),
+      Row("exp(x) * 2.0D + 1.0D", "the arithmetic around the call in the kernel; under "
+        + "mathPortExp the call is e_exp.c's sequence",
+        math = Some(MathCell(exactForms.head, portArm = true))),
       Row("pow(x, x2)", "exact: a per-lane StrictMath.pow call, as Spark's code makes, "
         + "fdlibm's weak branch included; under mathPortPow, e_pow.c's common path as IR nodes "
         + "and its other lanes by a per-lane StrictMath.pow, the same bits on JDK 25",
@@ -2218,7 +2261,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("DECIMAL full multiply values", predicates = false,
       Seq(Row("d19 * d18b", "DECIMAL(38, 4): both words of the pair product in Arrow's "
         + "sixteen-byte slot")) ++ checkedMultiplyRows)
-    ) ++ cutFamilies ++ wideCutFamilies ++ splitFamilies ++ Seq(
+    ) ++ cutFamilies ++ wideCutFamilies ++ splitFamilies ++ digitFamilies ++ Seq(
 
     // Decimal +, - and * whose result stays within 18 digits (VARKA-349), under a comparison:
     // a sum or difference is one long add or subtract of the operands rescaled to the result's
@@ -2599,12 +2642,19 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ACOS) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ATAN) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ATAN2) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.EXP) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.EXPM1) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG10) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG1P) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.POW)
     // mathPortTanh stays off: tanh's port is Spark's bits on aarch64 alone, so on an x86 reading,
     // which the generated table is, the flag builds nothing and its row names no port arm.
     val ports = VarkaMatrixRuns.CREDIT.withMathPortSinh(true).withMathPortCosh(true)
+      .withMathPortExp(true).withMathPortExpm1(true).withMathPortLog(true)
+      .withMathPortLog10(true).withMathPortLog1p(true).withMathPortPow(true)
       .withMathPortAsin(true).withMathPortAcos(true).withMathPortAtan(true)
-      .withMathPortAtan2(true).withMathPortPow(true)
+      .withMathPortAtan2(true)
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
       VarkaVectorIR.childrenOf(ir).exists(holdsPort)
     val findings = families.filterNot(_.predicates).flatMap(_.rows).filter(_.math.isDefined)
