@@ -70,11 +70,12 @@ public final class VarkaTwoLaneConditionSuite {
   private static final ColumnRef F = new ColumnRef(6, LaneType.FLOAT);
   private static final ColumnRef F2 = new ColumnRef(7, LaneType.FLOAT);
 
-  /** VarkaDecimalCompiler.TWO_LANE_WIDE_REASON, a constant of a class this package cannot see. */
-  private static final String TWO_LANE_WIDE_REASON = "a decimal rescale, checked sum or product "
-      + "past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is "
-      + "loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, "
-      + "VARKA-698)";
+  /** VarkaDecimalCompiler.TWO_LANE_READ_REASON, a constant of a class this package cannot see. */
+  private static final String TWO_LANE_READ_REASON = "a DECIMAL operand of a projection entry, "
+      + "on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or "
+      + "two-vector rearrange there, so the decimal slots' load and check, and a lane pair's "
+      + "compares, would run the Vector API's Java fallback, slower than the row engine "
+      + "(VARKA-597)";
 
   private static Optional<Refusal> admit(VarkaVectorIR root, boolean twoLaneHost) {
     // These are the defaults' refusals: under decimalIntLane the int arm narrows a literal-free
@@ -151,9 +152,9 @@ public final class VarkaTwoLaneConditionSuite {
   }
 
   @Test
-  @DisplayName("a boolean output over a decimal column is refused on the two-lane host and "
-      + "admitted elsewhere, one over BIGINT or DOUBLE columns admitted on both")
-  void decimalBooleanOutput() {
+  @DisplayName("a boolean output over a decimal column is no longer the plan's refusal: the "
+      + "decimal readers decline it in the compiler")
+  void decimalBooleanOutputIsTheCompilersToDecline() {
     // `d9 < d9b` on the long lane and `d38 < d38b` over the lane pair's words, as values.
     var d9 = new DecimalColumn(0, LaneType.LONG, 9);
     var d9b = new DecimalColumn(1, LaneType.LONG, 9);
@@ -163,10 +164,7 @@ public final class VarkaTwoLaneConditionSuite {
         new DecimalWord(3, Word.HIGH, 38));
     for (VarkaVectorIR value : List.of(new BoolOutput(new Compare(CompareOp.LT, d9, d9b)),
         new BoolOutput(pair))) {
-      Optional<Refusal> refused = admit(value, true);
-      assertTrue(refused.isPresent(), value.toString());
-      assertEquals(Kind.TWO_LANE_CONDITION, refused.get().kind());
-      assertEquals(VarkaKernelPlan.TWO_LANE_DECIMAL_VALUE_REASON, refused.get().reason());
+      assertTrue(admit(value, true).isEmpty(), value.toString());
       assertTrue(admit(value, false).isEmpty(), value.toString());
     }
     // Their loads are one plain vector: at two lanes BIGINT beat the row path and DOUBLE tied.
@@ -237,7 +235,7 @@ public final class VarkaTwoLaneConditionSuite {
       + "admission, as a value and as a decimal condition under a value root, and fuses elsewhere")
   void wideRescaleDeclinesAtTwoLanes() {
     // CAST(a - b < a AS INT) is a value root over a decimal condition, which hostRefusal does not
-    // refuse, so the rescale's arm declines itself (VARKA-360.md 11.3 decision 4).
+    // refuse; the decimal pair's reader declines its operands (VARKA-597).
     List<Attribute> columns = List.of(VarkaSqlResolve.column("a", new DecimalType(20, 2)),
         VarkaSqlResolve.column("b", new DecimalType(20, 4)));
     var cols = CollectionConverters.asScala(columns).toSeq();
@@ -247,7 +245,7 @@ public final class VarkaTwoLaneConditionSuite {
       var declines = VarkaExpressionCompiler.declines(entries, cols, VarkaMatrixRuns.BASE,
           new VarkaAdmission(Set.of(), true));
       assertEquals(1, declines.size(), sql);
-      assertEquals(TWO_LANE_WIDE_REASON, declines.get(declines.firstKey()).reason(), sql);
+      assertEquals(TWO_LANE_READ_REASON, declines.get(declines.firstKey()).reason(), sql);
       assertTrue(VarkaExpressionCompiler.compile(entries, cols, VarkaDecimalPairSuite.DEEP)
           .isPresent(), sql);
     }
@@ -266,6 +264,6 @@ public final class VarkaTwoLaneConditionSuite {
     var declines = VarkaExpressionCompiler.declines(entries, cols, VarkaMatrixRuns.BASE,
         new VarkaAdmission(Set.of(), true));
     assertEquals(1, declines.size());
-    assertEquals(TWO_LANE_WIDE_REASON, declines.get(declines.firstKey()).reason());
+    assertEquals(TWO_LANE_READ_REASON, declines.get(declines.firstKey()).reason());
   }
 }
