@@ -1519,8 +1519,10 @@ final class VarkaDecimalCompiler {
   }
 
   /**
-   * Why a form that rescales a decimal into a pair, or checks or multiplies one past 18 digits,
-   * declines at two long lanes on x86 (`VARKA-360.md` 11.3 decision 4).
+   * Why a split sum, whose rescale into a pair can outgrow a word, declines at two long lanes on
+   * x86 (`VARKA-360.md` 11.3 decision 4). Two arms use it after row 597's readers took the wide
+   * rescales and checked products, {@code splitSum} and {@code digitSum}; part 363c3 owns what
+   * remains of the split sum's use.
    */
   static final String TWO_LANE_WIDE_REASON = "a decimal rescale, checked sum or product "
       + "past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a "

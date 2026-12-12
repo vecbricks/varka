@@ -562,12 +562,12 @@ public final class VarkaDecimalProductSuite {
 
   /**
    * The checked product's two-lane refusals, each by the call that makes it: the root's, by
-   * {@link VarkaKernelPlan#admit} over the stored product and the filter, and the arm's own, by
-   * the compiler's two-lane admission, which leaves the value under a value root.
+   * {@link VarkaKernelPlan#admit} over the stored product and the filter, and the value root's,
+   * by the operands' reader, which declines a DECIMAL operand at two long lanes.
    */
   @Test
   @DisplayName("a checked product declines at two long lanes by its root stored or filtered, and "
-      + "by its own arm as a value")
+      + "by its operands' reader as a value")
   void checkedProductTwoLaneRefusals() {
     var ta = new DecimalType(20, 2);
     var tb = new DecimalType(20, 2);
