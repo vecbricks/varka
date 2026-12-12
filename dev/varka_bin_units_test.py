@@ -682,6 +682,86 @@ class StageGate(unittest.TestCase):
         self.assertIn("/*-failed/units.txt", upload["with"]["path"])
 
 
+class Verdict(unittest.TestCase):
+    """The run's one terminal verdict (VARKA-722): the needs' results and the gate's answer
+    turned into green or red, so a reader never assembles one from the jobs."""
+
+    def run_verdict(self, **results):
+        """Runs the verdict step's `run:` text with these needs results; returns (exit status,
+        the step summary, stdout)."""
+        doc = load_yaml(WORKFLOW)
+        script = next(
+            s["run"] for s in doc["jobs"]["verdict"]["steps"] if s.get("name") == "Judge the run"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp, "summary.md")
+            env = {"PATH": os.environ["PATH"], "GITHUB_STEP_SUMMARY": str(summary)}
+            for job, result in results.items():
+                env[job.upper()] = result
+            done = subprocess.run(
+                ["bash", "-e", "-c", script],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            return done.returncode, summary.read_text(encoding="utf-8"), done.stdout
+
+    def test_a_green_build_every_green_stage_and_the_report_are_green(self):
+        status, summary, stdout = self.run_verdict(
+            build="success", first="success", rest="success", report="success", gate="passed"
+        )
+        self.assertEqual(status, 0, stdout)
+        self.assertIn("## Option matrix: green", summary)
+        self.assertIn("Option matrix green", stdout)
+
+    def test_a_skipped_stage_waited_for_nothing_and_stays_green(self):
+        for results in (
+            {"first": "skipped", "rest": "success"},
+            {"first": "success", "rest": "skipped"},
+        ):
+            status, summary, _ = self.run_verdict(
+                build="success", report="success", gate="", **results
+            )
+            self.assertEqual(status, 0, (results, summary))
+
+    def test_a_failed_or_cancelled_stage_is_red_and_named(self):
+        for job in ("first", "rest", "report"):
+            for result in ("failure", "cancelled"):
+                results = {
+                    "build": "success",
+                    "first": "success",
+                    "rest": "success",
+                    "report": "success",
+                    "gate": "",
+                }
+                results[job] = result
+                status, summary, _ = self.run_verdict(**results)
+                self.assertEqual(status, 1, (job, result))
+                self.assertIn("## Option matrix: red", summary)
+                self.assertIn(f"{job} ended {result}", summary)
+
+    def test_a_failed_build_is_red_even_with_every_later_job_skipped(self):
+        status, summary, _ = self.run_verdict(
+            build="failure", first="skipped", rest="skipped", report="skipped", gate=""
+        )
+        self.assertEqual(status, 1)
+        self.assertIn("the build job ended failure", summary)
+
+    def test_the_gate_finding_a_failed_unit_is_red(self):
+        status, summary, _ = self.run_verdict(
+            build="success", first="failure", rest="skipped", report="failure", gate="failed"
+        )
+        self.assertEqual(status, 1)
+        self.assertIn("the stage gate found a failed unit", summary)
+
+    def test_the_job_is_admitted_where_the_build_is_and_carries_always(self):
+        condition = load_yaml(WORKFLOW)["jobs"]["verdict"]["if"]
+        self.assertIn("always()", condition)
+        self.assertIn("github.repository != 'apache/spark'", condition)
+        self.assertIn("github.event_name == 'workflow_dispatch'", condition)
+
+
 class SweepStep(unittest.TestCase):
     def test_a_junit_shard_runs_in_this_jvm_with_its_property_and_its_texts(self):
         status, args = run_sweep_step("VarkaEmitterNarrowArithSuite")
