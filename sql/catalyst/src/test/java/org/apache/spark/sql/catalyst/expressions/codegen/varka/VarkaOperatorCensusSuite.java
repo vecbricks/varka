@@ -73,10 +73,10 @@ import org.junit.jupiter.api.Test;
  * Regenerate this host's file with
  * {@code VARKA_CENSUS_REGEN=true build/sbt 'catalyst/testOnly *VarkaOperatorCensusSuite'}.
  *
- * <p>{@code watchdogMinutes = 15} gives each test a 15-minute cap; with {@code ownJvm}, the child
- * JVM a shared JVM starts for the whole suite is capped at 14 minutes (840 s), since
- * {@code VarkaChildJvm.budgetMinutes(15)} is 15 - 1. Each test's probe children then share
- * {@code VarkaChildProcess.budgetSeconds(15, 1) = 15 * 60 - 60 = 840 s}, against the 540 s of the
+ * <p>{@code watchdogMinutes = 20} gives each test a 20-minute cap; with {@code ownJvm}, the child
+ * JVM a shared JVM starts for the whole suite is capped at 19 minutes (1,140 s), since
+ * {@code VarkaChildJvm.budgetMinutes(20)} is 20 - 1. Each test's probe children then share
+ * {@code VarkaChildProcess.budgetSeconds(20, 1) = 20 * 60 - 60 = 1,140 s}, against the 540 s of the
  * ten-minute default's {@code budgetSeconds(10, 1)}, which a contended four-core runner
  * exhausted: "every cell has a verdict" stopped a fraction of a second under 540 s in #2046's
  * Build, while the same shard had passed 22 minutes earlier on another four-core host (census
@@ -86,7 +86,7 @@ import org.junit.jupiter.api.Test;
  * their own. #2032's matrix lost bin b020 the same way: 69 minutes against a
  * 12-minute plan on an AMD EPYC 9V74, stopped as a straggler.
  */
-@VarkaSuite(ownJvm = true, watchdogMinutes = 15)
+@VarkaSuite(ownJvm = true, watchdogMinutes = 20)
 public final class VarkaOperatorCensusSuite {
 
   /** The widths asked for, in bytes as the JVM names them; a host caps what it cannot run. */
@@ -425,7 +425,8 @@ public final class VarkaOperatorCensusSuite {
           try {
             readings.put(f.getKey(), f.getValue().get());
           } catch (ExecutionException e) {
-            throw new IllegalStateException(f.getKey() + " at " + bytes * 8 + " bits", e);
+            throw new IllegalStateException(
+                f.getKey() + " at " + bytes * 8 + " bits: " + e.getCause(), e);
           }
         }
         result.byWidth.put(bytes * 8, readings);

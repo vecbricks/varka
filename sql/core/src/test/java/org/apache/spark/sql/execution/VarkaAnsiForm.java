@@ -382,6 +382,15 @@ public final class VarkaAnsiForm {
     for (String sql : List.of("d38s10 * d38s10b", "try_multiply(d38s10, d38s10b)")) {
       out.put(sql + "\t" + CASE_ARM, wideCutChoice);
     }
+    // The digit form's difference fuses alone (50 levels, its coverage row), but a CASE over
+    // its two-word pair declines at the defaults while the sum's and try_add's arms are served:
+    // a CASE with the difference in both arms declines too, so the untaken arm is not the
+    // cause, and the compiler's reason is the emitter's fused budget (part 363c2).
+    String digitChoice = "the digit form's difference fuses alone (50 levels, its coverage row), "
+        + "but a CASE over its two-word pair declines at the defaults (\"exceeds the emitter's "
+        + "fused budget\"); a CASE with the difference in both arms declines too, so the untaken "
+        + "arm is not the cause (part 363c2)";
+    out.put("d38s10 - d38s9\t" + CASE_ARM, digitChoice);
     // Its live guard, in a COALESCE's last argument, declines the extremes batch under ANSI as
     // the checked product's does.
     out.put("d38s10 * d38s10b\t" + COALESCE_TAIL, "the wide cut product fuses, and its live "

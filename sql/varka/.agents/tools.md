@@ -79,6 +79,10 @@ for the matrix: `flock ~/proj/.varka-locks/heavy.lock dev/varka_matrix.sh --conf
   `dev/varka_emit.sh "date_add(d, 7)" --columns d:date`. The emitted bytecode itself, a
   `javap -c -p` listing printed after the report, the class kept under `target/varka-emit/`:
   `dev/varka_emit.sh "date_add(d, 7)" --columns d:date --bytecode`
+- `dev/varka_emit_arena_check.sh`: the emit dump's hot run over a widened decimal output,
+  `x * y` over `DECIMAL(15, 2)` yielding `DECIMAL(31, 4)`, at the default 1024 rows on the host's
+  species and on AVX2: exit 0, the kernel's `status 0`, and a sixteen-byte arena a row. `[sbt]`
+  `dev/varka_emit_arena_check.sh`
 - `dev/varka_hsdis_build.sh`: build hsdis, the disassembler plugin that `--asm` and the assembly
   suite need, without a JDK build. Needs gcc and libcapstone-dev; clones the JDK's hsdis source
   when no `--src` is given. `[java]` (one `java -version` to check the plugin loads)

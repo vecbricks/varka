@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
@@ -54,12 +55,16 @@ import scala.jdk.javaapi.CollectionConverters;
 import org.apache.spark.SparkArithmeticException;
 import org.apache.spark.sql.catalyst.expressions.Add;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.BoundReference;
+import org.apache.spark.sql.catalyst.expressions.EvalMode$;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
 import org.apache.spark.sql.catalyst.expressions.GreaterThan;
 import org.apache.spark.sql.catalyst.expressions.IsNull;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
+import org.apache.spark.sql.catalyst.expressions.NumericEvalContext;
+import org.apache.spark.sql.catalyst.expressions.NumericEvalContext$;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaPredicate;
 import org.apache.spark.sql.catalyst.expressions.codegen.CompiledVarkaProjection;
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaConjunctSpec;
@@ -847,6 +852,11 @@ public final class VarkaDecimalPairSuite {
     check("a < b", new DecimalType(20, 2), new DecimalType(20, 4), DEEP);
     String reason = decline("a < b", new DecimalType(38, 10), new DecimalType(38, 2));
     assertTrue(reason.contains("363"), reason);
+  }
+
+  /** Runs {@code body} with precision loss allowed, the cut the digit form's types need. */
+  private static void withPrecisionLoss(Runnable body) {
+    withConf(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS().key(), "true", body);
   }
 
   /** Runs {@code body} with {@code spark.sql.ansi.enabled} set to {@code ansi}. */
@@ -1896,6 +1906,101 @@ public final class VarkaDecimalPairSuite {
   }
 
   /**
+   * Every type pair the digit form admits (`VARKA-363.md` 11.4.7): the scales differ, Spark cuts
+   * the sum at {@code k = j + 1} from the larger scale, and the coarser operand is the one of the
+   * smaller scale. The rule is the compiler's, read from the types alone; replicating it here
+   * picks the 10912 pairs the cut suite's sweep counts.
+   */
+  private static List<SplitType> digitTypes() {
+    NumericEvalContext context =
+        NumericEvalContext$.MODULE$.apply(EvalMode$.MODULE$.LEGACY(), true);
+    var out = new ArrayList<SplitType>();
+    for (int p1 = 1; p1 <= 38; p1++) {
+      for (int s1 = 0; s1 <= p1; s1++) {
+        var t1 = new DecimalType(p1, s1);
+        for (int p2 = 1; p2 <= 38; p2++) {
+          for (int s2 = 0; s2 <= p2; s2++) {
+            if (s1 == s2) {
+              continue;
+            }
+            var t2 = new DecimalType(p2, s2);
+            var result = (DecimalType) new Add(new BoundReference(0, t1, true),
+                new BoundReference(1, t2, true), context).dataType();
+            int big = Math.max(s1, s2);
+            if (result.scale() >= big) {
+              continue;
+            }
+            boolean leftIsA = s1 < s2;
+            var a = leftIsA ? t1 : t2;
+            var b = leftIsA ? t2 : t1;
+            int j = big - a.scale();
+            int k = big - result.scale();
+            if (k == j + 1) {
+              out.add(new SplitType(a, b, j, k));
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The value nearest {@code c} within {@code [-cMax, cMax]} for which {@code |a + c'| % 10} is
+   * 5, scanning {@code c - 10} to {@code c + 10} (`VARKA-363.md` 11.4.7, test (3)); null when
+   * none does, and the row is drawn uniformly instead.
+   */
+  private static BigInteger nearestTie(BigInteger a, BigInteger c, BigInteger cMax) {
+    BigInteger five = BigInteger.valueOf(5);
+    BigInteger best = null;
+    for (int d = -10; d <= 10; d++) {
+      BigInteger cand = c.add(BigInteger.valueOf(d));
+      if (cand.abs().compareTo(cMax) > 0
+          || !a.add(cand).abs().mod(BigInteger.TEN).equals(five)) {
+        continue;
+      }
+      if (best == null || cand.subtract(c).abs().compareTo(best.subtract(c).abs()) < 0) {
+        best = cand;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * The {@code count} draws of the digit form's test (3) for one type pair, in the three SQL rows
+   * that make every row's exact value {@code E = a * 10^j + b'}: {@code (a, b')} for {@code a +
+   * b}, {@code (a, -b')} for {@code a - b} and {@code (-a, b')} for {@code b - a}. A third of the
+   * rows tie the exact sum at the cut, its digit 5.
+   */
+  private static List<List<Row>> digitDraws(SplitType t, int count, long seed) {
+    var r = new Random(seed);
+    BigInteger topA = bound(t.coarse());
+    BigInteger topB = bound(t.fine());
+    BigInteger tenJ = BigInteger.TEN.pow(t.j());
+    BigInteger cMax = topB.divide(tenJ);
+    var sums = new ArrayList<Row>();
+    var diffs = new ArrayList<Row>();
+    var reverses = new ArrayList<Row>();
+    for (int d = 0; d < count; d++) {
+      BigInteger a;
+      BigInteger b;
+      if (d % 3 != 0) {
+        a = uniform(r, topA);
+        b = uniform(r, topB);
+      } else {
+        a = uniform(r, topA);
+        BigInteger c = uniform(r, cMax);
+        BigInteger cp = nearestTie(a, c, cMax);
+        b = cp == null ? uniform(r, topB) : cp.multiply(tenJ);
+      }
+      sums.add(new Row(a, b));
+      diffs.add(new Row(a, b.negate()));
+      reverses.add(new Row(a.negate(), b));
+    }
+    return List.of(sums, diffs, reverses);
+  }
+
+  /**
    * The split form over the cut at {@code k = 1, i = 7}: {@code DECIMAL(30, 2) + DECIMAL(38, 10)}
    * typed {@code DECIMAL(38, 9)}, the sheet's exact vectors, sums and differences alike
    * (`VARKA-363.md` 11.4.6). {@code 1 + (-15)} is the exact {@code 99999985} at scale 10, which
@@ -2012,19 +2117,16 @@ public final class VarkaDecimalPairSuite {
   }
 
   /**
-   * The split form's two remaining groups decline with the arm's own reasons
-   * (`VARKA-363.md` 11.4.6, test (5)): {@code DECIMAL(38, 9) + DECIMAL(38, 10)} has
-   * {@code k = j + 1}, the digit form's (11.4.7), and {@code DECIMAL(38, 0) + DECIMAL(38, 10)}
-   * rescaled to {@code DECIMAL(38, 6)} can pass 38 digits, the guarded form's (11.4.8).
+   * The split form's one remaining group declines with the arm's own reason
+   * (`VARKA-363.md` 11.4.8): {@code DECIMAL(38, 0) + DECIMAL(38, 10)} rescaled to
+   * {@code DECIMAL(38, 6)} can pass 38 digits, the guarded form's. The digit form's group fuses
+   * since part 363c2 and test (2) holds it.
    */
   @Test
-  @DisplayName("the digit form and the guarded split form decline with the split arm's own "
-      + "reasons")
+  @DisplayName("the guarded split form declines with the split arm's own reason")
   void splitFormsDecline() {
-    String digit = "a decimal sum cut past its coarser operand's scale is row 363's digit form";
     String guarded = "a decimal sum whose rescaled operand can pass 38 digits is row 363's "
         + "guarded split form";
-    assertEquals(digit, decline("a + b > 0", new DecimalType(38, 9), new DecimalType(38, 10)));
     assertEquals(guarded,
         decline("a + b > 0", new DecimalType(38, 0), new DecimalType(38, 10)));
   }
@@ -2102,6 +2204,271 @@ public final class VarkaDecimalPairSuite {
       checkStored("try_subtract(a, b)", coarse, fine, diffs, DEEP);
       checkStored("try_subtract(b, a)", coarse, fine, reverses, DEEP);
     });
+  }
+
+  /**
+   * The digit form over the cut at {@code k = 2, j = 1}: {@code DECIMAL(38, 9) + DECIMAL(38, 10)}
+   * typed {@code DECIMAL(38, 8)}, the sheet's exact vectors, sums and differences alike
+   * (`VARKA-363.md` 11.4.7). {@code 1 + (-60)} is the exact {@code -50} at scale 10, which
+   * rounds to {@code -1} at scale 8: the negative tie the select's {@code c_gt} arm takes.
+   */
+  @Test
+  @DisplayName("DECIMAL(38, 9) + DECIMAL(38, 10) cut to DECIMAL(38, 8) answers the digit form's "
+      + "vectors, the differences with the right operand negated")
+  void digitSumVectors() {
+    withPrecisionLoss(() -> {
+    var coarse = new DecimalType(38, 9);
+    var fine = new DecimalType(38, 10);
+    BigInteger nines = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    record Vector(BigInteger a, BigInteger b, String want) { }
+    var vectors = List.of(
+        new Vector(BigInteger.ONE, BigInteger.valueOf(49), "1"),
+        new Vector(BigInteger.ONE, BigInteger.valueOf(40), "1"),
+        new Vector(BigInteger.ONE.negate(), BigInteger.valueOf(-40), "-1"),
+        new Vector(BigInteger.ONE, BigInteger.valueOf(-60), "-1"),
+        new Vector(BigInteger.ZERO, BigInteger.valueOf(50), "1"),
+        new Vector(BigInteger.ZERO, BigInteger.valueOf(-50), "-1"),
+        new Vector(BigInteger.ZERO, BigInteger.valueOf(49), "0"),
+        new Vector(BigInteger.ONE.negate(), BigInteger.valueOf(50), "0"),
+        new Vector(BigInteger.valueOf(2), BigInteger.valueOf(-70), "-1"),
+        new Vector(BigInteger.ZERO, BigInteger.ZERO, "0"),
+        new Vector(nines, nines, "11000000000000000000000000000000000000"),
+        new Vector(nines.negate(), nines.negate(), "-11000000000000000000000000000000000000"),
+        new Vector(nines, nines.negate(), "9000000000000000000000000000000000000"));
+    var sums = new ArrayList<Row>();
+    var diffs = new ArrayList<Row>();
+    var reverses = new ArrayList<Row>();
+    for (Vector v : vectors) {
+      assertEquals(new BigInteger(v.want()), splitAnswer(v.a(), v.b(), 1, 2), v::toString);
+      sums.add(new Row(v.a(), v.b()));
+      diffs.add(new Row(v.a(), v.b().negate()));
+      reverses.add(new Row(v.a().negate(), v.b()));
+    }
+    // The nulls of either operand and of both: the digit form propagates them, as Spark does.
+    for (Row r : List.of(new Row(null, BigInteger.valueOf(15)),
+        new Row(BigInteger.ONE, null), new Row(null, null))) {
+      sums.add(r);
+      diffs.add(new Row(r.a(), r.b() == null ? null : r.b().negate()));
+      reverses.add(new Row(r.a() == null ? null : r.a().negate(), r.b()));
+    }
+    var first = new SplitType(coarse, fine, 1, 2);
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> {
+        digitCheck(first, "a + b", sums);
+        digitCheck(first, "a - b", diffs);
+        // With the finer operand first, b - a negates the coarser one.
+        digitCheck(first, "b - a", reverses);
+      });
+    }
+    inMode(false, () -> {
+      digitCheck(first, "try_add(a, b)", sums);
+      digitCheck(first, "try_subtract(a, b)", diffs);
+      digitCheck(first, "try_subtract(b, a)", reverses);
+    });
+    // Part 363c1's compiler suite asserted that DECIMAL(38, 10) + DECIMAL(38, 7) -- the coarser
+    // operand DECIMAL(38, 7), j = 3 -- declined naming row 363; the digit form admits it now,
+    // and VARKA-363.md 11.6 asks the assertion to become a check of the same shape. Under DEEP
+    // it declines over the emitter's C1 method budget (loopMasked0 is 8306 bytes), and a budget
+    // up to the class-file cap admits its kernel, which the draws hold to Spark's.
+    var j3coarse = new DecimalType(38, 7);
+    var j3fine = new DecimalType(38, 10);
+    List<Attribute> j3columns =
+        List.of(VarkaSqlResolve.column("a", j3coarse), VarkaSqlResolve.column("b", j3fine));
+    var j3entries = CollectionConverters.asScala(List.of(VarkaSqlResolve.named(
+        VarkaSqlResolve.parse("a + b", seq(j3columns)), "c"))).toSeq();
+    var j3declines = VarkaExpressionCompiler.declines(j3entries, seq(j3columns), DEEP);
+    assertEquals(1, j3declines.size(), j3declines.toString());
+    assertTrue(j3declines.get(j3declines.firstKey()).reason().contains("method budget"),
+        j3declines.toString());
+    VarkaEmitOptions admits = DEEP.toBuilder().methodByteBudget(65535).build();
+    List<List<Row>> j3draws = digitDraws(new SplitType(j3coarse, j3fine, 3, 4), 200, 3633);
+    checkStored("a + b", j3coarse, j3fine, j3draws.get(0), admits);
+    checkStored("a - b", j3coarse, j3fine, j3draws.get(1), admits);
+    });
+  }
+
+  /**
+   * 250 seeded draws of each of 20 digit-form type pairs, a third of them ties of the exact sum
+   * at the cut, held to Spark's {@code Decimal} as sums and differences in both operand orders,
+   * in the three modes, and one shape hash for the three modes: the digit form's check is dead
+   * (`VARKA-363.md` 11.4.7, test (3)). The 19 drawn pairs are the first the seeded draw meets
+   * whose kernels the emitter serves within its C1 method budget of 8000 bytes: a pair whose
+   * masked loop is over it declines in production, so its kernel has no answer to hold. The
+   * sheet's pair's forms are held at the class-file cap where this configuration's budget
+   * declines one ({@link #digitCheck}).
+   */
+  @Test
+  @DisplayName("250 seeded draws of 20 digit-form type pairs the emitter serves, their ties "
+      + "among them, answer as Spark's Decimal in the three modes with one shape hash")
+  void digitSumDraws() {
+    withPrecisionLoss(() -> {
+    List<SplitType> digit = digitTypes();
+    assertEquals(10912, digit.size(), "the digit form's type pairs");
+    SplitType first = new SplitType(new DecimalType(38, 9), new DecimalType(38, 10), 1, 2);
+    // The ordered sweep visits each unordered pair twice, as (t1, t2) and as (t2, t1); the
+    // draw takes one copy of each, so 20 pairs are 20 distinct pairs.
+    var pool = new ArrayList<>(new LinkedHashSet<>(digit));
+    assertTrue(pool.remove(first), "DECIMAL(38, 9) + DECIMAL(38, 10) is a digit pair");
+    var pairs = new ArrayList<SplitType>();
+    pairs.add(first);
+    var pick = new Random(3632);
+    while (pairs.size() < 20) {
+      assertTrue(!pool.isEmpty(), () -> "only " + pairs.size()
+          + " of the digit-form pairs the emitter serves were found");
+      SplitType t = pool.remove(pick.nextInt(pool.size()));
+      // A pair whose masked loop is over the emitter's C1 method budget (8000 bytes) declines
+      // in production, so its kernel has no answer to hold to Spark's: the draw keeps the
+      // pairs the emitter serves.
+      if (digitFuses(t)) {
+        pairs.add(t);
+      }
+    }
+    for (SplitType t : pairs) {
+      List<List<Row>> draws = digitDraws(t, 250, 3632);
+      for (boolean ansi : new boolean[] {true, false}) {
+        inMode(ansi, () -> {
+          digitCheck(t, "a + b", draws.get(0));
+          digitCheck(t, "a - b", draws.get(1));
+          digitCheck(t, "b - a", draws.get(2));
+        });
+      }
+      inMode(false, () -> {
+        digitCheck(t, "try_add(a, b)", draws.get(0));
+        digitCheck(t, "try_subtract(a, b)", draws.get(1));
+        digitCheck(t, "try_subtract(b, a)", draws.get(2));
+      });
+    }
+    // The check is dead, so ANSI, LEGACY and TRY compile one kernel for the same shape.
+    var hashes = new LinkedHashSet<String>();
+    inMode(true, () -> hashes.add(shapeHash("a + b", first.coarse(), first.fine())));
+    inMode(false, () -> hashes.add(shapeHash("a + b", first.coarse(), first.fine())));
+    hashes.add(shapeHash("try_add(a, b)", first.coarse(), first.fine()));
+    assertEquals(1, hashes.size(), hashes::toString);
+    });
+  }
+
+  /**
+   * The digit arm's two-lane refusal, by the compiler's own admission, as part 363a3's test (8):
+   * {@code splitSum}, {@code digitSum}'s only caller, asks {@code sink.declinesTwoLaneChecks()}
+   * first and declines with {@code TWO_LANE_WIDE_REASON} (the digit sum repeats the guard for a
+   * direct caller); with the admission off it fuses under {@code DEEP}.
+   */
+  @Test
+  @DisplayName("the digit form declines at two long lanes by the arm's own reason and fuses with "
+      + "the admission off")
+  void digitSumTwoLaneRefusal() {
+    withPrecisionLoss(() -> {
+    var coarse = new DecimalType(38, 9);
+    var fine = new DecimalType(38, 10);
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", coarse), VarkaSqlResolve.column("b", fine));
+    NamedExpression entry =
+        VarkaSqlResolve.named(VarkaSqlResolve.parse("a + b", seq(columns)), "c");
+    var entries = CollectionConverters.asScala(List.of(entry)).toSeq();
+    var declines = VarkaExpressionCompiler.declines(entries, seq(columns),
+        VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), true));
+    assertEquals(1, declines.size());
+    assertEquals(TWO_LANE_WIDE_REASON, declines.get(declines.firstKey()).reason());
+    assertTrue(VarkaExpressionCompiler.declines(entries, seq(columns), DEEP,
+        new VarkaAdmission(Set.of(), false)).isEmpty());
+    assertTrue(VarkaExpressionCompiler.compile(entries, seq(columns), DEEP).isPresent());
+    });
+  }
+
+  /**
+   * The digit form's chain is deeper than the long lane's cap of 16, so at {@code
+   * maxChainDepth(16)} the emitter refuses it with the cap's words (part 363a3's test 7,
+   * `VARKA-363.md` 11.3 decision 9).
+   */
+  @Test
+  @DisplayName("at maxChainDepth(16) the digit sum is declined by the long lane's cap")
+  void digitSumDeeperThanTheCapDeclines() {
+    withPrecisionLoss(() -> {
+    var coarse = new DecimalType(38, 9);
+    var fine = new DecimalType(38, 10);
+    // The chain's depth is the IR's, the same under every configuration; the byte budget is not:
+    // under maskFromWord=true the difference's masked loop is 8060 bytes, over DEEP's 8000, so
+    // the cap is measured at a budget up to the class-file cap, where the depth alone decides.
+    VarkaEmitOptions admits = DEEP.toBuilder().methodByteBudget(65535).build();
+    VarkaEmitOptions capped = admits.toBuilder()
+        .maxChainDepth(VarkaEmitBudget.MAX_CHAIN_DEPTH).build();
+    for (String sql : List.of("a + b > 0", "a - b < 0")) {
+      assertNotEquals("fused", decline(sql, coarse, fine, capped),
+          () -> sql + " is deeper than the 16-level cap");
+      List<Attribute> columns =
+          List.of(VarkaSqlResolve.column("a", coarse), VarkaSqlResolve.column("b", fine));
+      CompiledVarkaPredicate compiled = VarkaExpressionCompiler.compilePredicate(
+          VarkaSqlResolve.parse(sql, seq(columns)), seq(columns), admits,
+          VarkaAdmission.NO_HOST_REFUSAL)
+          .orElseThrow(() -> new AssertionError(
+              sql + " does not fuse under the class-file cap"));
+      IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+          () -> VarkaLoopEmitter.emit("org.apache.spark.sql.varka.execution.VarkaDigit",
+              compiled.fused().outputs(), compiled.fused().inputOrdinals().size(),
+              compiled.fused().numLiterals(), null, null, capped));
+      assertTrue(refused.getMessage().contains("chain deeper than MAX_CHAIN_DEPTH=16"),
+          refused::getMessage);
+    }
+    });
+  }
+
+  /** Whether every shape of a digit-form type pair fuses as an output under {@code DEEP}. */
+  private static boolean digitFuses(SplitType t) {
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", t.coarse()), VarkaSqlResolve.column("b", t.fine()));
+    for (String sql : List.of("a + b", "a - b", "b - a", "try_add(a, b)", "try_subtract(a, b)",
+        "try_subtract(b, a)")) {
+      NamedExpression entry =
+          VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, seq(columns)), "c");
+      if (VarkaExpressionCompiler.compile(
+          CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns), DEEP).isEmpty()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** The configuration's options with the byte budget raised to the class-file cap. */
+  private static VarkaEmitOptions classFileCap() {
+    return DEEP.toBuilder().methodByteBudget(65535).build();
+  }
+
+  /** Whether the digit-form output {@code sql} over {@code t} fuses under {@code options}. */
+  private static boolean digitFuses(SplitType t, String sql, VarkaEmitOptions options) {
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", t.coarse()), VarkaSqlResolve.column("b", t.fine()));
+    NamedExpression entry =
+        VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, seq(columns)), "c");
+    return VarkaExpressionCompiler.compile(
+        CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns), options)
+        .isPresent();
+  }
+
+  /**
+   * {@link #checkStored} over a digit-form pair's form, the pair named if it does not fuse. A
+   * form the configuration's C1 budget declines - under maskFromWord=true the difference's
+   * masked loop is 8060 bytes, over the budget of 8000 - is first asserted to be that decline,
+   * then checked under a budget up to the class-file cap, so every form's values are held at
+   * every configuration (VARKA-363.md 11.4.7).
+   */
+  private static void digitCheck(SplitType t, String sql, List<Row> rows) {
+    try {
+      boolean fused = digitFuses(t, sql, DEEP);
+      if (!fused) {
+        List<Attribute> columns = List.of(VarkaSqlResolve.column("a", t.coarse()),
+            VarkaSqlResolve.column("b", t.fine()));
+        var entry = VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, seq(columns)), "c");
+        var declines = VarkaExpressionCompiler.declines(
+            CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns), DEEP);
+        assertEquals(1, declines.size(), declines.toString());
+        String reason = declines.get(declines.firstKey()).reason();
+        assertTrue(reason.contains("method budget"),
+            () -> t + ", " + sql + " declines under this configuration: " + reason);
+      }
+      checkStored(sql, t.coarse(), t.fine(), rows, fused ? DEEP : classFileCap());
+    } catch (AssertionError e) {
+      fail(t + ": " + sql + ": " + e.getMessage(), e);
+    }
   }
 
   /** {@link #decline(String, DataType, DecimalType)} under {@code options}. */

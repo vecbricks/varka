@@ -29,7 +29,7 @@ import org.apache.spark.sql.DataFrame
 import org.apache.spark.sql.catalyst.expressions.Cast
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaCatalystGrammar,
   VarkaCoverageRows, VarkaFuzzTypes, VarkaJitEvidence, VarkaKernelWarmth, VarkaKernelWarmup,
-  VarkaShapeCache, VarkaTypeId}
+  VarkaMemoryViolation, VarkaShapeCache, VarkaTypeId}
 import org.apache.spark.sql.catalyst.plans.logical.Filter
 import org.apache.spark.sql.execution.VarkaSparkFuzz._
 import org.apache.spark.sql.internal.SQLConf
@@ -524,7 +524,7 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
         s"fixture.${a.name}")
     }
     // The count guards the loop: one that read no columns would pass it.
-    assert(wanted.size === 46, s"${wanted.map(_.name).mkString(" ")}: the columns the table " +
+    assert(wanted.size === 47, s"${wanted.map(_.name).mkString(" ")}: the columns the table " +
       "names changed; update the count with them")
   }
 
@@ -775,10 +775,14 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
   }
 
   /**
-   * The first composition of the planted seed whose answer the planted rollback changes through a
-   * forced output, the output whose force shows the change, and the kind of the change; shared by
-   * the tests below, each composition under its own options ([[optionsOf]]), as they replay
-   * it, and those options with it. The compositions are the
+   * Every composition of the planted seed whose answer the planted rollback changes through a
+   * forced output, in order, with the output whose force shows the change, the kind of the change
+   * and the composition's own options ([[optionsOf]]), as they replay it. A composition is kept
+   * only when its planted kind is the forced output's class and the unplanted run over the same
+   * force shows no change (the condition below, VARKA-762). [[plantedFirst]] gives the
+   * forced-output test the first; the warmed-arm and planted-label tests each draw from
+   * {@code plantedCandidates.take(attempts)} when a memory check or a label rerun cannot observe
+   * a candidate (VARKA-757). The compositions are the
    * coverage rows' alone (`drawRows`): a nested tree meets the planted rollback's branch without a
    * force (VARKA-298.md 9), and these tests are about the force. What is counted is the plant's
    * own change: per forced output, a planted kind whose class ([[kindClass]]) the same run
@@ -787,7 +791,7 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
    * unforced comparison, and such a composition cannot show that a force reveals it, so it is
    * skipped.
    */
-  private lazy val plantedFirst: Option[(Int, Int, String, Option[String])] =
+  private def plantedCandidates: Iterator[(Int, Int, String, Option[String])] =
     (0 until 300).iterator.flatMap { it =>
       val c = rectify(drawRows(rows, plantedSeed, it))
       val options = optionsOf(c)
@@ -806,7 +810,10 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
           }.nextOption()
         }
       }
-    }.nextOption()
+    }
+
+  private lazy val plantedFirst: Option[(Int, Int, String, Option[String])] =
+    plantedCandidates.nextOption()
 
   test("a forced output finds a rollback that truncates one input too far") {
     // A configuration that bakes no lane declines an entry without a force, so the plant can
@@ -823,32 +830,56 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
   test("the warmed arm finds a planted kernel fault after the handover, not before it") {
     // The planted rollback changes what the kernel computes and nothing the row path does, so
     // with the warm-up on the runs on the row path must pass and the first run with a kernel
-    // fail: the arm compares both sides of the switch, and keeps them apart.
+    // fail: the arm compares both sides of the switch, and keeps them apart. A composition the
+    // warm-up's memory check rejects is no phase result - it raises before the arm can read one -
+    // so, as the label test does, the arm draws the next candidate, bounded; a phase result that
+    // is not after the handover still fails (VARKA-757 owns the draw question).
     assume(VarkaKernelWarmup.canWarm(), "this JVM cannot warm kernels")
-    val (it, k, _, options) = plantedFirst
-      .getOrElse(fail(s"seed $plantedSeed: the planted rollback changed no answer in 300"))
-    val c = rectify(drawRows(rows, plantedSeed, it))
-    val later = laterData(c, new Random(plantedSeed), safe = true, wide = false,
-      own = new Random(~plantedSeed))
-    // Two seconds of deadline: the planted kernel's warm-up can wait one out, and a release hands
-    // the shape to the kernel as a verdict does.
-    def replay(planted: Boolean, counts: WarmedCounts): Option[String] = {
-      VarkaShapeCache.invalidateAll()
-      def run: Option[String] = withWarmupDeadline(2)(warmedDisagreement(c, later, counts))
-      if (planted) withPlantedRollback(Some(k))(run) else withForcedOutput(k)(run)
+    val attempts = sys.props.get("varka.sparkfuzz.plantAttempts").map(_.toInt).getOrElse(20)
+    var drawn = 0
+    var rejected = 0
+    val accepted = plantedCandidates.take(attempts).exists { case (it, k, _, options) =>
+      drawn += 1
+      val c = rectify(drawRows(rows, plantedSeed, it))
+      val later = laterData(c, new Random(plantedSeed), safe = true, wide = false,
+        own = new Random(~plantedSeed))
+      // Two seconds of deadline: the planted kernel's warm-up can wait one out, and a release
+      // hands the shape to the kernel as a verdict does.
+      def replay(planted: Boolean, counts: WarmedCounts): Option[String] = {
+        VarkaShapeCache.invalidateAll()
+        def run: Option[String] = withWarmupDeadline(2)(warmedDisagreement(c, later, counts))
+        if (planted) withPlantedRollback(Some(k))(run) else withForcedOutput(k)(run)
+      }
+      try {
+        // The same replay without the plant must agree, or what the planted one finds is not
+        // the plant's. Both run under the options the composition was selected with.
+        val baseline = withEmitOptions(options)(replay(planted = false, new WarmedCounts))
+        assert(baseline.isEmpty,
+          s"composition $it, output $k forced, without the plant: $baseline")
+        val counts = new WarmedCounts
+        val found = withEmitOptions(options)(replay(planted = true, counts))
+        info(s"composition $it, output $k forced" +
+          options.map(o => s", with $o").getOrElse("") + s": ${found.getOrElse("no disagreement")}")
+        // A shape that went to its kernel without a warm-up would pass the check below untested.
+        assert(counts.rowPathRuns > 0, "no run took the row path while the kernel warmed")
+        assert(found.exists(kind => kind.startsWith("after the handover to the kernel") ||
+          kind.startsWith("with one node on its kernel while another warms")), found)
+        true
+      } catch {
+        case _: VarkaMemoryViolation =>
+          rejected += 1
+          info(s"composition $it, output $k forced: the warm-up's memory check rejected it")
+          false
+      }
     }
-    // The same replay without the plant must agree, or what the planted one finds is not the
-    // plant's. Both run under the options the composition was selected with.
-    val baseline = withEmitOptions(options)(replay(planted = false, new WarmedCounts))
-    assert(baseline.isEmpty, s"composition $it, output $k forced, without the plant: $baseline")
-    val counts = new WarmedCounts
-    val found = withEmitOptions(options)(replay(planted = true, counts))
-    info(s"composition $it, output $k forced" + options.map(o => s", with $o").getOrElse("") +
-      s": ${found.getOrElse("no disagreement")}")
-    // A shape that went to its kernel without a warm-up would pass the check below untested.
-    assert(counts.rowPathRuns > 0, "no run took the row path while the kernel warmed")
-    assert(found.exists(kind => kind.startsWith("after the handover to the kernel") ||
-      kind.startsWith("with one node on its kernel while another warms")), found)
+    assert(accepted, s"seed $plantedSeed: no planted composition of $drawn ran the warm-up " +
+      s"arm ($rejected rejected by the memory check)")
+    // VARKA-757's composition is the one the memory check is known to reject here; a rise over
+    // a couple is a new finding, not a reason to keep drawing.
+    assert(rejected <= 2, s"$rejected of $drawn composition(s) rejected by the warm-up's " +
+      "memory check; VARKA-757 records the known one")
+    info(s"warmed arm: 1 accepted from $drawn composition(s), $rejected rejected by the " +
+      "memory check")
   }
 
   test("a reproducer with a pivot parses back to what was rendered") {
@@ -871,20 +902,53 @@ class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
 
   test("a planted Varka-only fault is labelled Varka's") {
     // The planted rollback changes the kernel's answers and nothing in Spark, so the row engine's
-    // answer is the oracle and Varka's own answer is the one that moved: the label says so.
-    val (it, k, _, options) = plantedFirst
-      .getOrElse(fail(s"seed $plantedSeed: the planted rollback changed no answer in 300"))
-    val c = rectify(drawRows(rows, plantedSeed, it)).copy(force = Some(k))
+    // answer is the oracle and Varka's own answer is the one that moved: the label says so. A
+    // composition whose label rerun (codegen-off Spark) finds no disagreement is a plant the
+    // rerun cannot observe - `unrepeated` - so the test draws the next composition, bounded, and
+    // counts it; a plant the rerun does observe must still be labelled Varka's (VARKA-757).
     val codegen = Seq(SQLConf.WHOLESTAGE_CODEGEN_ENABLED.key, SQLConf.CODEGEN_FACTORY_MODE.key)
     val before = codegen.map(spark.conf.getOption)
-    val text = withPlantedRollback() {
-      val found = withEmitOptions(options)(kindOf(c, partitions = false, Seq(k)))
-      assert(found.isDefined, s"composition $it, output $k: the plant no longer disagrees")
-      failureText(c, it, partitions = false, found.get, options, seedOf = plantedSeed,
-        tag = "planted")
+    val attempts = sys.props.get("varka.sparkfuzz.plantAttempts").map(_.toInt).getOrElse(20)
+    var drawn = 0
+    var labelled = 0
+    var unobservable = 0
+    val accepted = plantedCandidates.take(attempts).exists { case (it, k, _, options) =>
+      drawn += 1
+      val c = rectify(drawRows(rows, plantedSeed, it)).copy(force = Some(k))
+      val text = withPlantedRollback() {
+        val found = withEmitOptions(options)(kindOf(c, partitions = false, Seq(k)))
+        assert(found.isDefined, s"composition $it, output $k: the plant no longer disagrees")
+        failureText(c, it, partitions = false, found.get, options, seedOf = plantedSeed,
+          tag = "planted")
+      }
+      val varkaLabel =
+        if (text.startsWith("[varka] ")) {
+          Some("varka")
+        } else if (text.startsWith("[varka, spark paths differ too] ")) {
+          Some("varka, spark paths differ too")
+        } else {
+          None
+        }
+      varkaLabel match {
+        case Some(label) =>
+          labelled += 1
+          assert(text.contains(s"\n-- label: $label\n"), text)
+          true
+        case None if text.startsWith("[unrepeated] ") =>
+          unobservable += 1
+          false
+        case None =>
+          fail(s"a planted fault whose disagreement is observable is not labelled Varka's:\n$text")
+      }
     }
-    assert(text.startsWith("[varka] "), text)
-    assert(text.contains("\n-- label: varka\n"), text)
+    // The test's own one draw must be observable: at least one candidate labelled, and every
+    // drawn candidate accounted for as labelled or unobservable. VARKA-757's composition is the
+    // one the label rerun is known not to observe here; a rise over a couple is a new finding.
+    assert(accepted && labelled >= 1 && labelled + unobservable == drawn && unobservable <= 2,
+      s"seed $plantedSeed: $labelled labelled, $unobservable unobservable of $drawn drawn; " +
+        "no planted composition was observable under the label rerun")
+    info(s"planted label: $labelled labelled, $unobservable of $drawn composition(s) " +
+      "unobservable under the label rerun")
     // A leaked NO_CODEGEN on `spark` would make every later comparison of the suite interpreted.
     assert(codegen.map(spark.conf.getOption) == before, "the rerun's codegen settings leaked")
   }
