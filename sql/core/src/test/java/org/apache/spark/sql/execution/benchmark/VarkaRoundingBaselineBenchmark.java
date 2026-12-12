@@ -59,15 +59,15 @@ import org.apache.spark.sql.internal.SQLConf;
  * and {@code l} stays far from the long's edge. {@code rint}, {@code factorial} and
  * {@code width_bucket} compile the same code in both modes and run in the session's default one.
  *
- * <p>The sections over {@code xw} and {@code xwf} time {@code floor} and {@code ceil} on wide
- * data: values past {@code 2^51} at every batch, where row 344b's bounded AVX2 arm declines, so
- * that the arm's fallback is measured in both modes before 344b picks its default (added by the
- * owner's word, 1 November 2026). {@code rint} has no bounded arm, so it is timed over {@code x}
- * only. The sections over {@code xw} run under LEGACY only, since ANSI's {@code floor} and
- * {@code ceil} raise on an infinity or a value past the long range and would end the run. Under
- * LEGACY Spark compiles them as {@code (long) java.lang.Math.floor(c)}, the Java narrowing
- * conversion, so NaN answers 0, {@code +Infinity} and every value from {@code 2^63} up answer
- * {@code Long.MAX_VALUE}, and {@code -Infinity} and every value below {@code -2^63} answer
+ * <p>The sections over {@code xw} and {@code xwf} time {@code floor} and {@code ceil} on wide data:
+ * values past {@code 2^51} at every batch, which 344b's bounded MAGIC arm (an option) declines and
+ * its default whole-range {@code D2L} form converts, so they time that form on wide data in both
+ * modes (added by the owner's word, 1 November 2026). {@code rint} has no bounded arm, so it is
+ * timed over {@code x} only. The sections over {@code xw} run under LEGACY only, since ANSI's
+ * {@code floor} and {@code ceil} raise on an infinity or a value past the long range and would end
+ * the run. Under LEGACY Spark compiles them as {@code (long) java.lang.Math.floor(c)}, the Java
+ * narrowing conversion, so NaN answers 0, {@code +Infinity} and every value from {@code 2^63} up
+ * answer {@code Long.MAX_VALUE}, and {@code -Infinity} and every value below {@code -2^63} answer
  * {@code Long.MIN_VALUE}. The sections over {@code xwf} run under ANSI, Spark 4's default and the
  * mode of row 344's prediction 3, over values that are all inside the long range or NaN, so none
  * raises: {@code MathUtils.doubleToLong} raises only on a value that is not NaN and lies below
@@ -83,14 +83,13 @@ import org.apache.spark.sql.internal.SQLConf;
  * the results file notes each section that fuses. Listed: {@code rint(x)} and {@code floor(i)}
  * (344a1), {@code round(i, -2)} and {@code bround(i, -2)} (344a2), {@code truncate(l, -3)} in
  * both modes and {@code round(l, -3)} under ANSI (344a3), at both densities, and
- * {@code round(x, 2)},
- * {@code bround(x, 2)}, {@code truncate(x, 2)} and {@code round(x, 0)} (346b)
- * at both densities; {@code round(f, 1)} is unlisted until its narrowing lands.
+ * {@code round(x, 2)}, {@code bround(x, 2)}, {@code truncate(x, 2)} and {@code round(x, 0)}
+ * (346b), and {@code floor} and {@code ceil} over {@code x}, {@code xw} and {@code xwf} and
+ * {@code factorial(k)} (344b), at both densities; {@code round(f, 1)} is unlisted until its
+ * narrowing lands.
  * A row that fuses a section lists it, so that its fusion cannot turn a baseline section into a
  * fused one unnoticed. A listed section must also run every batch as a kernel
- * ({@link VarkaSqlBenchmarkBase#requireKernel}), except the sections over {@code xw} and
- * {@code xwf}, which time the bounded arm's fallback on purpose: the results file notes that
- * their varka on arm times the fallback.
+ * ({@link VarkaSqlBenchmarkBase#requireKernel}).
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -137,10 +136,10 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
    * ten null and which other rows answer null. The type is a name rather than a {@code DataType},
    * since {@code dev/varka_new_lane.py} reads a benchmark naming a lane's {@code DataTypes} member
    * as one that benchmarks the lane, which this row-path baseline does not. Last, whether the
-   * section times a fallback on purpose: the {@code floor} and {@code ceil} sections over
-   * {@code xw} and {@code xwf}, whose values a bounded arm declines at every batch, so the kernel
-   * check a fused section otherwise passes is not made on them
-   * ({@link VarkaSqlBenchmarkBase#requireBaseline(SparkSession, String, String, Fusion, boolean)}).
+   * section times a fallback on purpose, so that the kernel check a fused section otherwise
+   * passes is not made on it
+   * ({@link VarkaSqlBenchmarkBase#requireBaseline(SparkSession, String, String, Fusion, boolean)});
+   * none does since 344b's default form converts the wide columns.
    */
   record Section(String title, String query, Map<String, String> conf, boolean fuses,
       String resultType, boolean nullInputs, NullRule nulls, boolean timesFallback) {}
@@ -188,7 +187,8 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
    *       {@code -Infinity}, taking the place of the value at those rows, none among
    *       {@code xw_n}'s nulls. A wide row comes at every fourth id, so every run of four rows
    *       holds one and a 4096-row batch about a thousand: every batch declines under 344b's
-   *       bounded arm, against none over {@code x}, so the two columns time its two ends. A
+   *       bounded MAGIC arm, an option, against none over {@code x}, while the default form
+   *       converts both. A
    *       smaller share would not change that, since one wide row declines a batch, until it
    *       were so sparse as to leave most batches whole and the section a measure of the share
    *       chosen.</li>
@@ -200,8 +200,8 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
    *       leaves a factor of about 1.7 to {@code 2^63}, mostly past {@code 2^51} and many past
    *       {@code 2^52}; and one row in a thousand is NaN, none among {@code xwf_n}'s nulls. It
    *       holds no infinity and nothing past the long range. Its wide share is {@code xw}'s, at
-   *       the same ids, so every 4096-row batch holds about a thousand wide rows and declines under
-   *       344b's bounded arm, for the reason {@code xw}'s does, without the saturating values.</li>
+   *       the same ids, so every 4096-row batch holds about a thousand wide rows, which 344b's
+   *       MAGIC arm declines for the reason {@code xw}'s does, without the saturating values.</li>
    *   <li>{@code f} is {@code x / 1000} narrowed to a float: its zeros, signs and NaN rows are
    *       {@code x}'s, and its values, inside {@code 2^31 / 7000}, keep a fraction at scale 1 on
    *       most rows.</li>
@@ -285,8 +285,8 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
       out.add(new Section("DOUBLE rint(x)" + density, "SELECT rint(" + x + ")" + from,
           Map.of(), true, "DOUBLE", nullInputs, NullRule.INPUT, false));
       for (Form f : List.of(
-          new Form("DOUBLE floor(x)", "floor(" + x + ")", "BIGINT"),
-          new Form("DOUBLE ceil(x)", "ceil(" + x + ")", "BIGINT"),
+          new Form("DOUBLE floor(x)", "floor(" + x + ")", "BIGINT", true),
+          new Form("DOUBLE ceil(x)", "ceil(" + x + ")", "BIGINT", true),
           new Form("INT floor(i)", "floor(" + i + ")", "BIGINT", true),
           new Form("INT round(i, -2)", "round(" + i + ", -2)", "INT", true),
           new Form("INT bround(i, -2)", "bround(" + i + ", -2)", "INT", true),
@@ -301,7 +301,7 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
           "SELECT round(" + l + ", -3)" + from,
           ansi, true, "BIGINT", nullInputs, NullRule.INPUT, false));
       out.add(new Section("INT factorial(k)" + density, "SELECT factorial(" + k + ")" + from,
-          Map.of(), false, "BIGINT", nullInputs, NullRule.INPUT_OR_OUTSIDE_FACTORIAL, false));
+          Map.of(), true, "BIGINT", nullInputs, NullRule.INPUT_OR_OUTSIDE_FACTORIAL, false));
       out.add(new Section("DOUBLE width_bucket(x, lo, hi, 10)" + density,
           "SELECT width_bucket(" + x + ", " + BUCKET_BOUNDS + ")" + from,
           Map.of(), false, "BIGINT", nullInputs, NullRule.INPUT_OR_NAN, false));
@@ -309,13 +309,13 @@ public class VarkaRoundingBaselineBenchmark extends VarkaSqlBenchmarkBase {
           new Form("DOUBLE floor(xw)", "floor(" + xw + ")", "BIGINT"),
           new Form("DOUBLE ceil(xw)", "ceil(" + xw + ")", "BIGINT"))) {
         out.add(new Section(f.title() + ", LEGACY" + density, "SELECT " + f.expr() + from,
-            legacy, false, f.resultType(), nullInputs, NullRule.INPUT, true));
+            legacy, true, f.resultType(), nullInputs, NullRule.INPUT, false));
       }
       for (Form f : List.of(
           new Form("DOUBLE floor(xwf)", "floor(" + xwf + ")", "BIGINT"),
           new Form("DOUBLE ceil(xwf)", "ceil(" + xwf + ")", "BIGINT"))) {
         out.add(new Section(f.title() + ", ANSI" + density, "SELECT " + f.expr() + from,
-            ansi, false, f.resultType(), nullInputs, NullRule.INPUT, true));
+            ansi, true, f.resultType(), nullInputs, NullRule.INPUT, false));
       }
     }
     for (boolean nullInputs : new boolean[] {false, true}) {

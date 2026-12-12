@@ -8019,6 +8019,30 @@
     "note" : "the nearest integer, a tie to the even one, the sign kept on a zero, the canonical NaN for every NaN",
     "verified" : "proof: fp_round.smt2"
   }, {
+    "sql" : "floor(x)",
+    "executable" : "floor(x)",
+    "family" : "Rounding",
+    "form" : "projection",
+    "catalyst" : [ "Floor" ],
+    "casts" : [ ],
+    "operands" : [ "Floor:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "CASE WHEN x IS NOT NULL THEN (x >= -9.223372036854776E18 AND x <= 9.223372036854775E18) OR isnan(x) END",
+    "note" : "Spark's floor to a bigint: the 2^52 construction's integer, moved one down where it passed the operand, then Java's (long), which sends NaN to 0 and saturates an infinity; under ANSI the double-to-long window declines the rest",
+    "verified" : "exhaustive: VarkaEmitterRoundingSuite, floor and ceil of a double are Spark's to a bigint over the cells"
+  }, {
+    "sql" : "ceil(x)",
+    "executable" : "ceil(x)",
+    "family" : "Rounding",
+    "form" : "projection",
+    "catalyst" : [ "Ceil" ],
+    "casts" : [ ],
+    "operands" : [ "Ceil:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "CASE WHEN x IS NOT NULL THEN (x >= -9.223372036854776E18 AND x <= 9.223372036854775E18) OR isnan(x) END",
+    "note" : "floor's mirror: the correction moves one up where the integer fell short",
+    "verified" : "exhaustive: VarkaEmitterRoundingSuite, floor and ceil of a double are Spark's to a bigint over the cells"
+  }, {
     "sql" : "floor(l)",
     "executable" : "floor(l)",
     "family" : "Rounding",
@@ -8270,6 +8294,18 @@
     "domain" : "",
     "note" : "",
     "verified" : "differential"
+  }, {
+    "sql" : "factorial(i)",
+    "executable" : "factorial(i)",
+    "family" : "Rounding",
+    "form" : "projection",
+    "catalyst" : [ "Factorial" ],
+    "casts" : [ ],
+    "operands" : [ "Factorial:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.rounding.enabled" ],
+    "domain" : "",
+    "note" : "Spark's table of 21 factorials, a balanced tree of comparisons five levels deep; a value outside [0, 20] is null, a live lane clearing its validity as a NULL range guard does",
+    "verified" : "exhaustive: VarkaEmitterRoundingSuite, factorial is Spark's table for every int in and around its range"
   }, {
     "sql" : "round(l, -1)",
     "executable" : "round(l, -1)",

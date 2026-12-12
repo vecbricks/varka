@@ -618,9 +618,11 @@ public sealed interface VarkaEmitOption
       new Choice<>("decimalStore", Reason.MACHINE, DecimalStore.class, DecimalStore.REARRANGE,
           VarkaEmitOptions::decimalStore, Builder::decimalStore,
           new ChoiceTag("decimalStore="), Optional.of(WidenDecimal.class)),
-      // A machine choice of L2D's AVX2 forms (`VARKA-343.md` 2.3, VARKA-583), read by a long's
-      // ConvertLane below level 3 alone, so it runs over useAVX=2. Its tag keeps the default
-      // rendering empty.
+      // A machine choice of L2D's AVX2 forms (`VARKA-343.md` 2.3, VARKA-583) and of a floor's
+      // or a ceiling's MAGIC form (`VARKA-344.md` 2.3), read below level 3 alone, so it runs
+      // over useAVX=2. readOnlyBy names ConvertLane, the node the steering already reaches;
+      // a floor or ceiling to the long takes the arm through the option matrix's coverage-row
+      // corpus (VarkaRoundingLowering.takesMagic). Its tag keeps the default rendering empty.
       new Choice<>("wideConversionForm", Reason.MACHINE, WideConversionForm.class,
           WideConversionForm.XOR_SPLIT, VarkaEmitOptions::wideConversionForm,
           Builder::wideConversionForm, new ChoiceTag("wideConversionForm="),
