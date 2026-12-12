@@ -25,11 +25,14 @@ import scala.jdk.CollectionConverters._
 import scala.jdk.OptionConverters._
 import scala.util.Random
 
+import org.scalactic.source.Position
+import org.scalatest.Tag
+
 import org.apache.spark.sql.DataFrame
 import org.apache.spark.sql.catalyst.expressions.Cast
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaCatalystGrammar,
   VarkaCoverageRows, VarkaFuzzTypes, VarkaJitEvidence, VarkaKernelWarmth, VarkaKernelWarmup,
-  VarkaMemoryViolation, VarkaShapeCache, VarkaTypeId}
+  VarkaMemoryViolation, VarkaShapeCache, VarkaTestWatchdog, VarkaTypeId}
 import org.apache.spark.sql.catalyst.plans.logical.Filter
 import org.apache.spark.sql.execution.VarkaSparkFuzz._
 import org.apache.spark.sql.internal.SQLConf
@@ -67,11 +70,23 @@ import org.apache.spark.sql.internal.SQLConf
  */
 class VarkaSparkFuzzSuite extends VarkaSparkDifferential {
 
-  // The main test draws 200 compositions, which on a loaded four-core runner needs more than the
-  // ten-minute default: two runs cut it at 600 s mid-draw, while the same test takes 215 to 270 s
-  // on a fast runner, so twenty minutes is the floor. A longer run that raises the property, as
-  // the nightly's 5,000-draw step does, keeps the window it asks for (VARKA-744).
-  override protected def watchdogMinutes: Long = math.max(20L, super.watchdogMinutes)
+  // The main test draws 200 compositions, which takes 215 to 270 s on a fast four-core runner and
+  // 534 to 993 s across the sql shard's runs, a spread of 2x with the runner's speed: twenty
+  // minutes cut it on a slow one (VARKA-769). Forty leaves 2.4x over the slowest green run. Two
+  // caps govern a test and both move: this watchdog, and `SparkFunSuite`'s `failAfter`, which
+  // reads `spark.test.timeout` as a test is registered. A longer run that raises the properties,
+  // as the nightly's 5,000-draw step does, keeps the window it asks for (VARKA-744).
+  // A def, so that a test a parent registers during construction reads it too.
+  private def capMinutes: Long = 40L
+
+  override protected def watchdogMinutes: Long = math.max(capMinutes, super.watchdogMinutes)
+
+  override protected def test(testName: String, testTags: Tag*)(testBody: => Any)
+      (implicit pos: Position): Unit = {
+    VarkaTestWatchdog.withSparkTimeoutAtLeast(watchdogMinutes) {
+      super.test(testName, testTags: _*)(testBody)
+    }
+  }
 
   private lazy val rows: Seq[CoverageRow] =
     coverageRows(getWorkspaceFilePath("sql", "varka", "coverage.json").toFile)

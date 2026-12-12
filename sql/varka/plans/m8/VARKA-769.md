@@ -1,0 +1,90 @@
+# VARKA-769: the fuzz suite's headroom under the test timeout
+
+## 1. Where this came from
+
+Row 769 of `PLAN.md`: `VarkaSparkFuzzSuite`'s main test (200 compositions, seed 20261008) took 534
+to 993 s in the sql shard's runs and was cut by `SparkFunSuite`'s `failAfter(20 minutes)` on a slow
+runner, which failed master's own run `48995800251` ("Varka suites: sql 3 of 3") on 12 December
+2026. Row 744 had raised the suite's watchdog to twenty minutes, the same line again.
+
+## 2. The admission check, done
+
+The lead's view was that a fixed 20-minute cap meets a runtime that varies 2x with the runner,
+and that an own JVM adds no headroom. Read from the code:
+
+- `SparkFunSuite.test` (`core/.../SparkFunSuite.scala:42`) reads `spark.test.timeout` (default
+  20) *when a test is registered* and wraps the body in `failAfter` of that many minutes. A suite
+  cannot override it other than through that property.
+- `VarkaTestWatchdog.test` wraps the body in `VarkaWatchdog.guard(watchdogMinutes)`, which the
+  suite overrides (row 744). It interrupts at the cap and halts the JVM after a grace period.
+- `VarkaOwnJvm` only moves the suite to a JVM of its own; the caps are the same two properties,
+  and `dev/varka_scoped_suites.sh` runs own-JVM suites two at a time beside the two shared JVMs,
+  so the suite would still share four cores. Confirmed: it adds no headroom.
+- So both caps move together, and the choice is where. A scoped run that passes
+  `-Dspark.test.timeout=40 -Dvarka.test.watchdog.minutes=40` widens every suite's hang detection
+  from ten minutes to forty. The suite raising its own caps leaves the other suites' ten.
+
+Chosen: the suite raises both for itself, to 40 minutes. The mechanism has a precedent in
+`VarkaMethodSizeCensus` (raise the property around the registration, put it back). 40 is 2.4x the
+slowest green run (993 s) and 3x the 677 s of the green runs of #2130.
+
+## 3. The design
+
+### 3.1 The mechanism
+
+`VarkaSparkFuzzSuite` overrides `watchdogMinutes` to `max(40, super)` and overrides `test` to
+register each test under `VarkaTestWatchdog.withSparkTimeoutAtLeast(watchdogMinutes)`, a helper
+that raises `spark.test.timeout` to at least that many minutes for the registration and restores
+it, even on a throw. A larger value (the nightly's 170) is kept.
+
+### 3.2 What is deliberately unchanged
+
+The compositions, iterations and expected values; `SparkFunSuite` (core); the scoped script; the
+other suites' caps; the shard's job limit (150 minutes).
+
+### 3.3 Registered op counts
+
+None: no emitter change.
+
+## 4. Files
+
+| file | what |
+|---|---|
+| `sql/core/.../execution/VarkaSparkFuzzSuite.scala` | the 40-minute caps |
+| `sql/catalyst/.../varka/VarkaTestWatchdog.scala` | `withSparkTimeoutAtLeast` |
+| `sql/catalyst/.../varka/VarkaTestWatchdogSuite.scala` | a test of the helper |
+
+## 5. Tests, and what each is for
+
+- `VarkaTestWatchdogSuite`, "the Spark timeout is raised for a registration and put back": the
+  value inside, restored after, a larger prior value kept, restored on a throw. Catches a leak
+  into the next suite's registrations.
+- The main fuzz test under a pinned-core run (section 9) is the evidence that the cap holds.
+
+## 6. The measurement
+
+No benchmark. Timings of the one test, pinned to two cores (`taskset -c 0,1`) and unpinned, in
+section 9. Cost against `sql/varka/ci/step-budget.tsv`: none, since a cap adds no time to a run
+that finishes inside it.
+
+### 6.1 Predictions, registered before the run
+
+1. Pinned to two cores the test takes at least 2x the unpinned time, so more than 20 minutes,
+   and passes under the 40-minute caps.
+2. The step-budget cost is 0 s: no test is added, none lengthened.
+3. The job log's test line for the main test shows a time under 40 minutes.
+
+## 7. Risks
+
+1. The property is process-global: a suite registered concurrently in the same JVM would read the
+   raised value. ScalaTest registers a suite's tests in its constructor, one suite at a time per
+   JVM in the matrix runner; the helper's test shows the restore.
+2. A hang in this suite is now reported after 40 minutes, not 20: the shard's limit is 150.
+
+## 8. Sequencing
+
+One commit: the helper, the suite's override, its test and this plan.
+
+## 9. Outcome
+
+(Filled in after the runs.)

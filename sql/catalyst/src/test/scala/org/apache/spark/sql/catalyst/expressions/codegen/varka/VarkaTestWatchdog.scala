@@ -48,6 +48,26 @@ object VarkaTestWatchdog {
   def guard[T](suite: String, test: String, minutes: Long)(body: => T): T =
     VarkaWatchdog.guard(suite, test, minutes, () => body)
 
+  /** The property `SparkFunSuite.test` reads its `failAfter` cap from, in minutes. */
+  private val SparkTimeoutProperty = "spark.test.timeout"
+
+  /**
+   * Runs `registration` with `spark.test.timeout` at least `minutes`, then puts it back. A
+   * `SparkFunSuite` reads that property when a test is registered, not when it runs, and wraps
+   * the body in `failAfter` of that many minutes, so a suite whose tests outlast the default
+   * twenty raises it around each `test(...)` call, beside its [[VarkaTestWatchdog]] cap
+   * (VARKA-769). A larger value the run already carries, such as the nightly's 170, is kept.
+   */
+  def withSparkTimeoutAtLeast[T](minutes: Long)(registration: => T): T = {
+    val prior = Option(System.getProperty(SparkTimeoutProperty))
+    System.setProperty(SparkTimeoutProperty,
+      math.max(minutes, prior.fold(0L)(_.toLong)).toString)
+    try registration finally {
+      prior.fold(System.clearProperty(SparkTimeoutProperty))(
+        System.setProperty(SparkTimeoutProperty, _))
+    }
+  }
+
   /** [[VarkaWatchdog.guard]] with its clock and effects as parameters, for its tests. */
   private[varka] def guard[T](
       suite: String,
