@@ -92,18 +92,24 @@ public final class VarkaMathCompilerSuite {
       Stream.of("log(2.0D, x)", "log(y, x)", "pow(x, y)", "atan2(y, x)", "sin(i)", "exp(i)"))
       .toList();
 
+  /**
+   * {@code hypot}, which fuses only as its port, behind {@code mathPortHypot}: it is no entry of
+   * {@link #FUSED}, which fuses at the matrix base, and none of {@link #FUNCTIONS}, whose
+   * reason names the row that fuses it. Its tests are below, with the port's.
+   */
+  private static final String HYPOT = "hypot(x, y)";
+
   /** Each other function as SQL, with the name its reason gives and the row that fuses it. */
   private static final Map<String, String> FUNCTIONS = functions();
 
   private static Map<String, String> functions() {
-    var m = new LinkedHashMap<String, String>();
-    m.put("hypot(x, y)", "hypot is row 358's");
-    return Collections.unmodifiableMap(m);
+    return Collections.unmodifiableMap(new LinkedHashMap<String, String>());
   }
 
   /** Every function as SQL, the fused and the declined. */
   private static List<String> allFunctions() {
-    return Stream.concat(FUSED.stream(), FUNCTIONS.keySet().stream()).toList();
+    return Stream.concat(Stream.concat(FUSED.stream(), Stream.of(HYPOT)),
+        FUNCTIONS.keySet().stream()).toList();
   }
 
   /** The reason {@code sql} declines with, or empty where it fuses. */
@@ -129,8 +135,8 @@ public final class VarkaMathCompilerSuite {
   @Test
   @DisplayName("every math function not built declines naming the row that fuses it")
   void eachFunctionNamesItsRow() {
-    assertEquals(27, FUSED.size() + FUNCTIONS.size() - 3,
-        "the 27 functions, two int operands and a column base");
+    assertEquals(27, FUSED.size() + FUNCTIONS.size() + 1 - 3,
+        "the 27 functions with hypot, two int operands and a column base");
     var failures = new ArrayList<String>();
     for (var f : FUNCTIONS.entrySet()) {
       for (boolean contract : List.of(false, true)) {
@@ -347,6 +353,7 @@ public final class VarkaMathCompilerSuite {
         .withMathPortAsin(false)
         .withMathPortAcos(false)
         .withMathPortAtan(false)
+        .withMathPortHypot(false)
         .withLanesOverride(base.lanesOverride() == 1 || base.lanesOverride() == 2
             ? 0 : base.lanesOverride());
   }
@@ -573,5 +580,102 @@ public final class VarkaMathCompilerSuite {
         }
       }
     }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // hypot: no per-lane call, so the flag chooses between the port and a decline
+  // -------------------------------------------------------------------------------------------
+
+  /** The shapes the flag chooses the form of: alone, in arithmetic and with a literal. */
+  private static final List<String> HYPOT_SHAPES =
+      List.of("hypot(x, y)", "hypot(x, y) * 2.0D + 1.0D", "hypot(x, 3.0D)", "hypot(x + y, y)");
+
+  private static VarkaEmitOptions hypotOn() {
+    return portBase().withMathPortHypot(true);
+  }
+
+  /** The reason {@code sql} declines with under {@code options} and {@code admission}. */
+  private static String declineReason(String sql, VarkaEmitOptions options,
+      VarkaAdmission admission) {
+    Expression e = VarkaSqlResolve.parse(sql, COLUMNS);
+    var declines = VarkaExpressionCompiler.declines(CollectionConverters.asScala(
+        List.of(VarkaSqlResolve.named(e, "o"))).toSeq(), COLUMNS, options, admission);
+    assertTrue(declines.containsKey(0), sql + " fused under " + options.canonical());
+    return declines.get(0).reason();
+  }
+
+  @Test
+  @DisplayName("at the defaults hypot declines naming its flag, with the contract off and on, "
+      + "and it is the only math function that does")
+  void hypotDeclinesAtTheDefaults() {
+    for (boolean contract : List.of(false, true)) {
+      VarkaEmitOptions options = portBase().withMathUlpContract(contract);
+      assertFalse(options.mathPortHypot());
+      for (String sql : HYPOT_SHAPES) {
+        String why = declineReason(sql, options, VarkaAdmission.NO_HOST_REFUSAL);
+        assertTrue(why.contains("mathPortHypot is off (row 751)"), sql + ": " + why);
+      }
+    }
+    assertFalse(VarkaEmitOptions.DEFAULTS.mathPortHypot());
+  }
+
+  @Test
+  @DisplayName("under mathPortHypot hypot compiles to its port, with no call and no node of "
+      + "another function's port")
+  void hypotFlagBuildsThePort() {
+    assumeTrue(VarkaMathPort.hypotAnswersSparksCall(), "hypot's port is not exact here");
+    for (String sql : HYPOT_SHAPES) {
+      CompiledVarkaProjection p = compiled(sql, hypotOn(), VarkaAdmission.NO_HOST_REFUSAL)
+          .orElseThrow(() -> new AssertionError(sql + " did not fuse"));
+      assertTrue(holds(p.outputs(), VarkaMathCompilerSuite::portNode), sql + ": no port");
+      assertTrue(holds(p.outputs(), n -> n instanceof MathUnary m && m.fn() == MathFn.SQRT),
+          sql + ": no square root");
+      assertFalse(holds(p.outputs(), n -> n instanceof MathBinary), sql + ": a call");
+    }
+  }
+
+  @Test
+  @DisplayName("hypot's flag builds only hypot's port, and no other function's flag fuses hypot")
+  void hypotFlagIsItsOwn() {
+    assumeTrue(VarkaMathPort.hypotAnswersSparksCall(), "hypot's port is not exact here");
+    // Every other flag on, hypot's off: it still declines.
+    VarkaEmitOptions others = portBase().withMathPortSinh(true).withMathPortCosh(true)
+        .withMathPortTanh(true).withMathPortExp(true).withMathPortExpm1(true)
+        .withMathPortLog(true).withMathPortLog10(true).withMathPortLog1p(true)
+        .withMathPortPow(true).withMathPortAsin(true).withMathPortAcos(true)
+        .withMathPortAtan(true);
+    assertTrue(declineReason(HYPOT, others, VarkaAdmission.NO_HOST_REFUSAL)
+        .contains("mathPortHypot is off"));
+    // Hypot's flag on, the others off: they keep their calls.
+    for (MathFn fn : FLAGGED) {
+      for (String sql : shapes(fn)) {
+        assertCall(fn, sql, hypotOn(), VarkaAdmission.NO_HOST_REFUSAL);
+      }
+    }
+    assertCall(MathFn.POW, "pow(x, y)", hypotOn(), VarkaAdmission.NO_HOST_REFUSAL);
+  }
+
+  @Test
+  @DisplayName("on a host whose 64-bit masks fall back, at two baked long lanes or fewer, with cse "
+      + "off, or where the port does not fit the budgets, hypot declines under its flag")
+  void hypotDeclinesWhereThePortIsNotTaken() {
+    var twoLaneHost = new VarkaAdmission(Set.of(), true);
+    assertTrue(declineReason(HYPOT, hypotOn(), twoLaneHost).contains("two 64-bit lanes"));
+    for (int lanes : List.of(1, 2)) {
+      assertTrue(declineReason(HYPOT, hypotOn().withLanesOverride(lanes),
+          VarkaAdmission.NO_HOST_REFUSAL).contains("two 64-bit lanes"), "lanes " + lanes);
+    }
+    assertTrue(declineReason(HYPOT, hypotOn().withCse(false), VarkaAdmission.NO_HOST_REFUSAL)
+        .contains("needs cse"));
+    for (VarkaEmitOptions small : List.of(hypotOn().withMaxChainDepth(16),
+        hypotOn().withMethodByteBudget(0))) {
+      assertTrue(declineReason(HYPOT, small, VarkaAdmission.NO_HOST_REFUSAL)
+          .contains("does not fit the budgets"), small.canonical());
+    }
+    // Past two long lanes the flag builds the port.
+    assumeTrue(VarkaMathPort.hypotAnswersSparksCall(), "hypot's port is not exact here");
+    CompiledVarkaProjection four = compiled(HYPOT, hypotOn().withLanesOverride(4),
+        VarkaAdmission.NO_HOST_REFUSAL).orElseThrow(() -> new AssertionError("no hypot at four"));
+    assertTrue(holds(four.outputs(), VarkaMathCompilerSuite::portNode), "no port at four");
   }
 }

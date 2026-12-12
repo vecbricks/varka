@@ -221,6 +221,11 @@ public final class VarkaMathPortSuite {
     return String.format(Locale.ROOT, "%s (0x%016x)", v, Double.doubleToRawLongBits(v));
   }
 
+  /** The raw bits of {@code v}, as the constants test reads a value. */
+  private static long bits(double v) {
+    return Double.doubleToRawLongBits(v);
+  }
+
   // -------------------------------------------------------------------------------------------
   // Running a kernel
   // -------------------------------------------------------------------------------------------
@@ -1277,6 +1282,413 @@ public final class VarkaMathPortSuite {
   }
 
   // -------------------------------------------------------------------------------------------
+  // hypot, from e_hypot.c: the two-operand port with no per-lane call
+  // -------------------------------------------------------------------------------------------
+
+  /** hypot's operands, both double columns, read at the long lane by the port's bits. */
+  private static final ColumnRef HX = new ColumnRef(0, LaneType.DOUBLE);
+  private static final ColumnRef HY = new ColumnRef(1, LaneType.DOUBLE);
+
+  /** The port's six planted faults, one for each of {@code Hypot}'s. */
+  private static final List<VarkaMathPort.Fault> HYPOT_FAULTS = List.of(
+      VarkaMathPort.Fault.HYPOT_DROP_EARLY_RETURN, VarkaMathPort.Fault.HYPOT_REFRESHED_WORDS,
+      VarkaMathPort.Fault.HYPOT_DROP_T2, VarkaMathPort.Fault.HYPOT_DROP_Y2,
+      VarkaMathPort.Fault.HYPOT_HIGH_WORD_ORDER,
+      VarkaMathPort.Fault.HYPOT_DROP_INFINITY_OVER_NAN);
+
+  /** The values draw 3 picks both operands from: the C's thresholds, the zeros and non-finites. */
+  private static final double[] HYPOT_SPECIALS = {0.0, -0.0, 1.0, -1.0, Double.MIN_VALUE,
+      -Double.MIN_VALUE, Double.MIN_NORMAL, Math.nextDown(Double.MIN_NORMAL), Double.MAX_VALUE,
+      -Double.MAX_VALUE, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NaN,
+      Math.scalb(1.0, 500), Math.scalb(1.0, -500), Math.scalb(1.0, 60), Math.scalb(1.0, -60),
+      Math.scalb(1.0, 1023), Math.scalb(1.0, -1022), Math.scalb(1.0, 511), Math.scalb(1.0, -511)};
+
+  /**
+   * The base pairs of {@code vfdlibm}'s {@code hard-cases/hypot-coremath.txt}: the numeric facts
+   * of CORE-MATH's list of hypot's hard cases (commit 185b7dec, {@code src/binary64/hypot/
+   * hypot.wc}, MIT), each a sign-cleared pair, larger magnitude first. Run in both orders and
+   * every sign, as the file's 160 lines are.
+   */
+  private static final long[][] HYPOT_CORE_MATH = {
+      {0x001c8b5dbd5e4e60L, 0x000e76df526151ffL}, {0x001dc21e4607bbfdL, 0x000bc42a4026ad04L},
+      {0x058dc21e4607bbfdL, 0x05778854804d5a08L}, {0x3fe004b4cf2344aaL, 0x3e4bba8e00dcdea8L},
+      {0x3fe1732e04bf1488L, 0x3e40b590d18d9545L}, {0x3fe23810a4fe8244L, 0x3e4112d03efd5b11L},
+      {0x3fe4b1ed41047c17L, 0x3e42325be3d7708bL}, {0x3fe6861b3ab0bc67L, 0x3e42fbd51cf7b0bcL},
+      {0x3fe82e5c2faa9fdcL, 0x3e43ab7223afd2dbL}, {0x3fe85e5ab86aad3eL, 0x3e6d3456f627eaa7L},
+      {0x3fe9a4d68bfabb24L, 0x3e4441841c2157f4L}, {0x3fec74ed9638bc16L, 0x3e455683baa0be4fL},
+      {0x3fec8b5dbd5e4e60L, 0x3fdcedbea4c2a3feL}, {0x3fedc21e4607bbfdL, 0x3fd78854804d5a08L},
+      {0x3feebb047b11d3ccL, 0x3e462c8eb079b539L}, {0x44d2000000000001L, 0x4338000000000001L},
+      {0x44de3ffffffffffdL, 0x4335ffffffffffffL}, {0x7f5c8b5dbd5e4e60L, 0x7f4cedbea4c2a3feL},
+      {0x7fdc8b5dbd5e4e60L, 0x7fccedbea4c2a3feL}, {0x7fddc21e4607bbfdL, 0x7fc78854804d5a08L}};
+
+  /**
+   * The base pairs of {@code hard-cases/hypot-order.txt} ({@code PROOFS.md} L21): equal high
+   * words, where e_hypot.c as written gives other bits for the two orders and
+   * {@code StrictMath.hypot} the larger-first answer in both. The first is issue 173's.
+   */
+  private static final long[][] HYPOT_ORDER = {
+      {0x5f201b45bbc5eac3L, 0x5f201b45fffffffeL}, {0x249301acc6fd742aL, 0x249301ac29534f2dL},
+      {0x45af3c2129a79ebdL, 0x45af3c21f7227e8bL}, {0x4f55af446add5d68L, 0x4f55af44e1a8bed9L},
+      {0x6ad652b1ec2c2983L, 0x6ad652b1acaed420L}, {0x645e1c8bd1191f04L, 0x645e1c8b3f1bcc68L},
+      {0x7a31ae064147521bL, 0x7a31ae067b10b19eL}, {0x422ce00033c9e37eL, 0x422ce000743b2ed9L},
+      {0x0a524611716b630fL, 0x0a5246114bbef314L}, {0x1dda4f80b2825938L, 0x1dda4f805b98b61bL},
+      {0x13846f90bc1efa68L, 0x13846f90e295a3f4L}, {0x06628a43572f12a2L, 0x06628a4375087234L},
+      {0x604018a646b1e8b2L, 0x604018a6a3f51c42L}, {0x1f9540137ff2f0f1L, 0x1f95401329bdf887L},
+      {0x049f146b078736f6L, 0x049f146bc4fab51eL}, {0x58e1c4ba905d7a28L, 0x58e1c4baf9b921b9L},
+      {0x36a84888a64d0c40L, 0x36a84888abd4011eL}, {0x5356b2ca451be407L, 0x5356b2cad099fe19L},
+      {0x49c90e5c10be8b79L, 0x49c90e5c9fb45233L}, {0x20b000048fa68fdeL, 0x20b00004ffffffffL}};
+
+  /** hypot's root with its literal table, over {@link #HX} and {@link #HY}. */
+  private static Built hypotBuilt(VarkaMathPort.Fault fault) {
+    var table = new VarkaMathPort.Table();
+    var port = new VarkaMathPort(table);
+    return new Built(port.hypot(HX, HY, fault), table.values());
+  }
+
+  /**
+   * The three references of each pair, as raw bits: {@code StrictMath.hypot}, Spark's
+   * {@code Math.hypot} and the library's {@code VFdlibm.hypot} over {@code SPECIES}, the tail
+   * padded by zeros.
+   */
+  private static long[][] hypotReferences(long[] xs, long[] ys, int length) {
+    long[] strict = new long[length];
+    long[] spark = new long[length];
+    long[] library = new long[length];
+    int width = SPECIES.length();
+    double[] xv = new double[width];
+    double[] yv = new double[width];
+    double[] out = new double[width];
+    for (int base = 0; base < length; base += width) {
+      for (int j = 0; j < width; j++) {
+        boolean in = base + j < length;
+        xv[j] = in ? Double.longBitsToDouble(xs[base + j]) : 0.0;
+        yv[j] = in ? Double.longBitsToDouble(ys[base + j]) : 0.0;
+      }
+      VFdlibm.hypot(DoubleVector.fromArray(SPECIES, xv, 0), DoubleVector.fromArray(SPECIES, yv, 0))
+          .intoArray(out, 0);
+      for (int j = 0; j < width && base + j < length; j++) {
+        strict[base + j] = Double.doubleToRawLongBits(StrictMath.hypot(xv[j], yv[j]));
+        spark[base + j] = Double.doubleToRawLongBits(Math.hypot(xv[j], yv[j]));
+        library[base + j] = Double.doubleToRawLongBits(out[j]);
+      }
+    }
+    return new long[][] {strict, spark, library};
+  }
+
+  private static final String[] HYPOT_ORACLES = {"StrictMath.hypot", "Math.hypot",
+      "VFdlibm.hypot"};
+
+  /**
+   * Whether {@code got} is the answer {@code want} for the operands {@code x} and {@code y}:
+   * the same bits, except a lane of two NaNs, where fdlibm's {@code a+b} keeps either payload and
+   * which one varies with the tier (the library's contract and row 356's open lane). A NaN beside
+   * a finite value or an infinity is held to the bits.
+   */
+  private static boolean sameHypot(long x, long y, long want, long got) {
+    return want == got || (Double.isNaN(Double.longBitsToDouble(x))
+        && Double.isNaN(Double.longBitsToDouble(y))
+        && Double.isNaN(Double.longBitsToDouble(want))
+        && Double.isNaN(Double.longBitsToDouble(got))); // nan-compare: ok, the open two-NaN lane
+  }
+
+  /** Adds a line per oracle {@code got} differs from at row {@code i}, up to ten in all. */
+  private static void compareHypot(String where, long x, long y, long got, long[][] refs, int i,
+      List<String> failures) {
+    for (int o = 0; o < refs.length && failures.size() < 10; o++) {
+      if (!sameHypot(x, y, refs[o][i], got)) {
+        failures.add(where + ": hypot(" + hex(Double.longBitsToDouble(x)) + ", "
+            + hex(Double.longBitsToDouble(y)) + ") " + HYPOT_ORACLES[o] + " "
+            + hex(Double.longBitsToDouble(refs[o][i])) + ", kernel "
+            + hex(Double.longBitsToDouble(got)));
+      }
+    }
+  }
+
+  private static long hypotNumber(SplittableRandom rnd, int exponent) {
+    return Double.doubleToRawLongBits((rnd.nextBoolean() ? 1 : -1)
+        * Math.scalb(1.0 + rnd.nextDouble(), exponent));
+  }
+
+  /**
+   * Draw {@code d} of a pair: 0 uniform bits; 1 two normals within three binades of each other
+   * over every exponent, so that both scalings and the medium path are reached; 2 two normals
+   * whose exponents differ by 55 to 70, around line 63's ratio of 2^60; 3 the specials; 4 two
+   * values of one high word and random low words (L21's equal-high-word class, almost all of
+   * which no fault of the order changes), over every exponent including the subnormals.
+   */
+  private static void drawHypot(int d, SplittableRandom rnd, long[] xs, long[] ys, int i) {
+    switch (d) {
+      case 0 -> {
+        xs[i] = rnd.nextLong();
+        ys[i] = rnd.nextLong();
+      }
+      case 1 -> {
+        int e = rnd.nextInt(-1074, 1024);
+        xs[i] = hypotNumber(rnd, e);
+        ys[i] = hypotNumber(rnd, Math.max(-1074, Math.min(1023, e + rnd.nextInt(-3, 4))));
+      }
+      case 2 -> {
+        int e = rnd.nextInt(-950, 960);
+        xs[i] = hypotNumber(rnd, e);
+        ys[i] = hypotNumber(rnd, e - rnd.nextInt(55, 71));
+      }
+      case 3 -> {
+        xs[i] = Double.doubleToRawLongBits(HYPOT_SPECIALS[rnd.nextInt(HYPOT_SPECIALS.length)]);
+        ys[i] = Double.doubleToRawLongBits(HYPOT_SPECIALS[rnd.nextInt(HYPOT_SPECIALS.length)]);
+      }
+      case 4 -> {
+        long high = rnd.nextLong() & 0xffffffff00000000L;
+        long mask = rnd.nextBoolean() ? 0xffffffffL : 0xfL;
+        xs[i] = high | (rnd.nextLong() & mask);
+        ys[i] = high | (rnd.nextLong() & mask);
+      }
+      default -> throw new IllegalArgumentException("draw " + d);
+    }
+  }
+
+  private static final int HYPOT_DRAWS = 5;
+
+  /** The kernel's mismatches over the five draws, the first few listed; both operands drawn. */
+  private static long sampledHypotMismatches(Built built, List<String> firstFew) {
+    long mismatches = 0;
+    var rnd = new SplittableRandom(0x751L);
+    try (Kernel k = new Kernel(built, portBase()); Arena arena = Arena.ofConfined()) {
+      long[] xs = new long[BATCH];
+      long[] ys = new long[BATCH];
+      Col x = VarkaEmitterFixtures.makeLongInput(arena, BATCH, i -> false, i -> 0L, false);
+      Col y = VarkaEmitterFixtures.makeLongInput(arena, BATCH, i -> false, i -> 0L, false);
+      Output out = VarkaEmitterFixtures.makeLongOutput(arena, BATCH);
+      int perDraw = Math.max(1, SAMPLES / HYPOT_DRAWS / BATCH);
+      for (int d = 0; d < HYPOT_DRAWS; d++) {
+        for (int b = 0; b < perDraw; b++) {
+          for (int i = 0; i < BATCH; i++) {
+            drawHypot(d, rnd, xs, ys, i);
+            x.data().set(ValueLayout.JAVA_LONG, i * 8L, xs[i]);
+            y.data().set(ValueLayout.JAVA_LONG, i * 8L, ys[i]);
+          }
+          k.run(x, y, out, BATCH);
+          long[][] refs = hypotReferences(xs, ys, BATCH);
+          for (int i = 0; i < BATCH; i++) {
+            var lines = new ArrayList<String>();
+            compareHypot("draw " + d, xs[i], ys[i], out.data().get(ValueLayout.JAVA_LONG, i * 8L),
+                refs, i, lines);
+            if (!lines.isEmpty()) {
+              mismatches++;
+              if (firstFew.size() < 5) {
+                firstFew.add(lines.get(0));
+              }
+            }
+          }
+        }
+      }
+    }
+    return mismatches;
+  }
+
+  @Test
+  @DisplayName("hypot's port answers StrictMath.hypot's, Math.hypot's and vfdlibm's bits on every "
+      + "sampled pair")
+  void hypotSampledDifferential() {
+    var firstFew = new ArrayList<String>();
+    long n = sampledHypotMismatches(hypotBuilt(VarkaMathPort.Fault.NONE), firstFew);
+    assertEquals(0L, n, "hypot: " + n + " mismatches, " + firstFew);
+  }
+
+  /**
+   * The pairs at every threshold of e_hypot.c: each of its magnitudes (the ratio 2^60 against 1.0,
+   * the scalings at 2^500 and 2^-500, the subnormal bound and the largest finite) in both signs
+   * with 16 neighbours each way, paired in both orders with representative values; every pairing
+   * of the zeros, infinities, NaNs and subnormals; NaNs of several payloads; and the hard cases
+   * of CORE-MATH and of L21, in every sign and both orders.
+   */
+  static long[][] hypotFixedPairs() {
+    double[] thresholds = {1.0, Math.scalb(1.0, -60), Math.scalb(1.0, -61), Math.scalb(1.0, 500),
+        Math.scalb(1.0, -500), Double.MIN_NORMAL, Double.MIN_VALUE, Double.MAX_VALUE,
+        Math.scalb(1.0, 499), Math.scalb(1.0, -499)};
+    double[] reps = {0.0, -0.0, 1.0, -1.0, Math.scalb(1.0, -60), Math.scalb(1.0, -61),
+        Math.scalb(1.0, 500), Math.scalb(1.0, -500), Math.scalb(1.0, 560), Math.scalb(1.0, -560),
+        Double.MIN_VALUE, Double.MIN_NORMAL, Double.MAX_VALUE, Double.POSITIVE_INFINITY,
+        Double.NaN};
+    var pairs = new ArrayList<long[]>();
+    for (double t : thresholds) {
+      for (double signed : new double[] {t, -t}) {
+        long b = bits(signed);
+        for (int k = -16; k <= 16; k++) {
+          for (double r : reps) {
+            pairs.add(new long[] {b + k, bits(r)});
+            pairs.add(new long[] {bits(r), b + k});
+          }
+        }
+      }
+    }
+    double[] specials = {0.0, -0.0, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 1.0,
+        -1.0, Double.NaN, Double.MIN_VALUE, -Double.MIN_VALUE, Double.MIN_NORMAL};
+    for (double x : specials) {
+      for (double y : specials) {
+        pairs.add(new long[] {bits(x), bits(y)});
+      }
+    }
+    long[] nans = {0x7ff8000000000000L, 0xfff8000000000000L, 0x7ff8000000000001L,
+        0xfff0000000000001L, 0x7fffffffffffffffL};
+    for (long nan : nans) {
+      for (double other : new double[] {1.0, -1.0, 0.0, -0.0, Double.POSITIVE_INFINITY,
+          Double.NEGATIVE_INFINITY, Double.MIN_VALUE}) {
+        pairs.add(new long[] {nan, bits(other)});
+        pairs.add(new long[] {bits(other), nan});
+      }
+      for (long other : nans) {
+        pairs.add(new long[] {nan, other});
+      }
+    }
+    for (long[][] hard : new long[][][] {HYPOT_CORE_MATH, HYPOT_ORDER}) {
+      for (long[] p : hard) {
+        for (long signs : new long[] {0L, Long.MIN_VALUE}) {
+          for (long signs2 : new long[] {0L, Long.MIN_VALUE}) {
+            pairs.add(new long[] {p[0] | signs, p[1] | signs2});
+            pairs.add(new long[] {p[1] | signs2, p[0] | signs});
+          }
+        }
+      }
+    }
+    return pairs.toArray(long[][]::new);
+  }
+
+  @Test
+  @DisplayName("hypot's port answers the oracles' bits on its fixed pairs and the hard cases, "
+      + "over nulls, lengths, three widths")
+  void hypotFixedVectorsAnswerTheOracles() {
+    long[][] pairs = hypotFixedPairs();
+    int n = pairs.length;
+    long[] xs = new long[n];
+    long[] ys = new long[n];
+    for (int i = 0; i < n; i++) {
+      xs[i] = pairs[i][0];
+      ys[i] = pairs[i][1];
+    }
+    long[][] refs = hypotReferences(xs, ys, n);
+    var failures = new ArrayList<String>();
+    var variants = List.of(portBase().withLanesOverride(2), portBase().withLanesOverride(4),
+        portBase().withLanesOverride(8));
+    for (VarkaEmitOptions options : variants) {
+      String lanes = options.canonical();
+      try (Kernel k = new Kernel(hypotBuilt(VarkaMathPort.Fault.NONE), options)) {
+        for (int length : new int[] {1, 7, 33, n}) {
+          for (int p = 0; p < NULL_PATTERNS.size(); p++) {
+            IntPredicate xNull = NULL_PATTERNS.get(p);
+            IntPredicate yNull = NULL_PATTERNS.get((p + 1) % NULL_PATTERNS.size());
+            try (Arena arena = Arena.ofConfined()) {
+              Col x = VarkaEmitterFixtures.makeLongInput(arena, length, xNull, i -> xs[i], true);
+              Col y = VarkaEmitterFixtures.makeLongInput(arena, length, yNull, i -> ys[i], true);
+              Output out = VarkaEmitterFixtures.makeLongOutput(arena, length);
+              k.run(x, y, out, length);
+              for (int i = 0; i < length && failures.size() < 20; i++) {
+                String where = "options '" + lanes + "', length " + length + ", pattern " + p
+                    + ", row " + i;
+                boolean nullLane = xNull.test(i) || yNull.test(i);
+                if (valid(out, i) == nullLane) {
+                  failures.add(where + ": validity " + valid(out, i) + ", expected "
+                      + !nullLane);
+                } else if (!nullLane) {
+                  compareHypot(where, xs[i], ys[i],
+                      out.data().get(ValueLayout.JAVA_LONG, i * 8L), refs, i, failures);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    assertEquals(List.of(), failures);
+  }
+
+  @Test
+  @DisplayName("a null in either operand makes hypot null whatever the other operand is, an "
+      + "infinity, a NaN, a zero or a subnormal included")
+  void hypotNullAgainstEveryKindOfOperand() {
+    double[] others = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NaN, 0.0, -0.0,
+        Double.MIN_VALUE, 1.0, Double.MAX_VALUE};
+    int n = others.length * 2;
+    long[] xs = new long[n];
+    long[] ys = new long[n];
+    for (int i = 0; i < others.length; i++) {
+      xs[2 * i] = bits(others[i]);
+      ys[2 * i] = bits(1.0);
+      xs[2 * i + 1] = bits(1.0);
+      ys[2 * i + 1] = bits(others[i]);
+    }
+    try (Kernel k = new Kernel(hypotBuilt(VarkaMathPort.Fault.NONE), 0);
+         Arena arena = Arena.ofConfined()) {
+      // Row 2i has x as the value under test and y null on the odd columns of the pattern, and
+      // the other way round on the next run: each operand is null with each kind of the other.
+      for (boolean xNull : new boolean[] {true, false}) {
+        Col x = VarkaEmitterFixtures.makeLongInput(arena, n, i -> xNull, i -> xs[i], true);
+        Col y = VarkaEmitterFixtures.makeLongInput(arena, n, i -> !xNull, i -> ys[i], true);
+        Output out = VarkaEmitterFixtures.makeLongOutput(arena, n);
+        k.run(x, y, out, n);
+        for (int i = 0; i < n; i++) {
+          assertFalse(valid(out, i), "hypot(" + hex(Double.longBitsToDouble(xs[i])) + ", "
+              + hex(Double.longBitsToDouble(ys[i])) + ") with the " + (xNull ? "first" : "second")
+              + " operand null is valid");
+        }
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("hypot's port is deeper than a projection's cap and within a port's, and its "
+      + "root passes the compiler's budget")
+  void hypotDepthIsWithinThePortCap() {
+    var defaults = VarkaEmitOptions.DEFAULTS;
+    VarkaVectorIR root = hypotBuilt(VarkaMathPort.Fault.NONE).root();
+    int d = depth(root, new HashMap<>());
+    assertTrue(d > VarkaEmitBudget.MAX_CHAIN_DEPTH && d <= VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH,
+        "the hypot port's depth is " + d);
+    assertEquals(VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH,
+        VarkaEmitBudget.chainDepthCap(defaults, root));
+    assertTrue(VarkaLoopEmitter.fitsBudgets(List.of(root), 2, defaults),
+        "the hypot port's depth is " + d);
+  }
+
+  @Test
+  @DisplayName("hypot's port is Spark's bits on JDK 25 and on no other version")
+  void hypotAnswersSparksCallIsTheGate() {
+    assertTrue(VarkaMathPort.hypotAnswersSparksCall(25));
+    assertFalse(VarkaMathPort.hypotAnswersSparksCall(26));
+    assertFalse(VarkaMathPort.hypotAnswersSparksCall(21));
+  }
+
+  /** hypot's planted faults: each must make a wrong lane somewhere. */
+  private static void hypotPlantedFaultsAreCaught() {
+    long[][] pairs = hypotFixedPairs();
+    int n = pairs.length;
+    long[] xs = new long[n];
+    long[] ys = new long[n];
+    for (int i = 0; i < n; i++) {
+      xs[i] = pairs[i][0];
+      ys[i] = pairs[i][1];
+    }
+    long[][] refs = hypotReferences(xs, ys, n);
+    for (VarkaMathPort.Fault fault : HYPOT_FAULTS) {
+      long bad = 0;
+      try (Kernel k = new Kernel(hypotBuilt(fault), 0); Arena arena = Arena.ofConfined()) {
+        Col x = VarkaEmitterFixtures.makeLongInput(arena, n, i -> false, i -> xs[i], false);
+        Col y = VarkaEmitterFixtures.makeLongInput(arena, n, i -> false, i -> ys[i], false);
+        Output out = VarkaEmitterFixtures.makeLongOutput(arena, n);
+        k.run(x, y, out, n);
+        for (int i = 0; i < n; i++) {
+          if (!sameHypot(xs[i], ys[i], refs[0][i], out.data().get(ValueLayout.JAVA_LONG, i * 8L))) {
+            bad++;
+          }
+        }
+      }
+      if (bad == 0) {
+        bad = sampledHypotMismatches(hypotBuilt(fault), new ArrayList<>());
+      }
+      assertTrue(bad > 0, "hypot: " + fault + " went unseen");
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------
   // The planted faults
   // -------------------------------------------------------------------------------------------
 
@@ -1289,6 +1701,8 @@ public final class VarkaMathPortSuite {
       listed.addAll(fn.faults());
       plantedFaultsAreCaught(fn);
     }
+    hypotPlantedFaultsAreCaught();
+    listed.addAll(HYPOT_FAULTS);
     // Each fault is built into some port: one a port's list left out would go unseen. The two
     // guard faults are pow's, listed by VarkaPowPortSuite, whose binary port this suite's unary
     // Fn does not take.

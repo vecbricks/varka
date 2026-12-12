@@ -26,7 +26,7 @@ import scala.util.Try
 import com.fasterxml.jackson.databind.ObjectMapper
 
 import org.apache.spark.SparkFunSuite
-import org.apache.spark.sql.catalyst.expressions.{Add, AddMonths, Alias, And, Attribute, AttributeReference, Cast, Coalesce, DateAdd, Expression, ExtractANSIIntervalMonths, GreaterThan, Greatest, InheritAnalysisRules, InSet, LastDay, Literal, NamedExpression, Rand}
+import org.apache.spark.sql.catalyst.expressions.{Add, AddMonths, Alias, And, Attribute, AttributeReference, Cast, Coalesce, DateAdd, Expression, ExtractANSIIntervalMonths, GreaterThan, Greatest, Hypot, InheritAnalysisRules, InSet, LastDay, Literal, NamedExpression, Rand}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaPredicate,
   CompiledVarkaProjection, PartialVarkaProjection, VarkaConjunctSpec, VarkaDecline,
   VarkaExpressionCompiler, VarkaOutputSpec}
@@ -2714,6 +2714,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val stillDeclining = matchedOnlyToDecline.keys.toSeq.sorted.filter { name =>
       val expr = name match {
         case "ExtractANSIIntervalMonths" => ExtractANSIIntervalMonths(ym)
+        case "Hypot" => Hypot(x, x)
         case other => fail(s"no expression built for $other")
       }
       VarkaExpressionCompiler.compile(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT).isPresent
@@ -3051,7 +3052,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    */
   private val matchedOnlyToDecline = Map(
     "ExtractANSIIntervalMonths" ->
-      "the result is a ByteType, and Varka has neither a byte lane nor an Arrow vector for one")
+      "the result is a ByteType, and Varka has neither a byte lane nor an Arrow vector for one",
+    "Hypot" ->
+      "its fdlibm port is built only behind mathPortHypot, off until row 751's measurement")
 
   // --- how each row is verified (VARKA-490) ----------------------------------------------------
 
