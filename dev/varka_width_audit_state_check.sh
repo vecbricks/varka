@@ -68,6 +68,9 @@ fi
 
 cd "$ROOT"
 mkdir -p "$OUT"
+# Keep the census's bytes as they are: the runs below overwrite it, and `git restore` would
+# discard a developer's unstaged work rather than put back what was there.
+cp "$CENSUS" "$OUT/original.json"
 
 # The census is a property of the host it was taken on, so two treatments compared on another
 # CPU say nothing about the committed file: refuse to run off the census host.
@@ -81,7 +84,7 @@ if [ "$committed_cpu" != "$local_cpu" ]; then
 fi
 
 restore() {
-  git restore -- "$CENSUS"
+  cp "$OUT/original.json" "$CENSUS"
 }
 
 # Run one regeneration under the treatment named by the second argument and keep its census:

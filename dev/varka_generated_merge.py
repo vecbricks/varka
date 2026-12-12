@@ -456,37 +456,48 @@ def merge_tsv(base_text, ours_text, theirs_text, key_columns, owed):
     return "\n".join(head + rows) + "\n"
 
 
+# The treatment a census written before the `state` block was taken under.
+DEFAULT_STATE = {"phases": "both", "shards": 1}
+
+
 def audit_host_mix(base_text, ours_text, theirs_text, owed):
     """The width audit's refusals are the census of the CPU, the JDK and the treatment in its
     `host` and `state`. When one side moved either and the other changed or added shapes, the
     per-key merge would put the other side's shapes, taken under the old identity, under the
     new one: the audit is owed. Both sides moving it the same way is one identity; moving it
-    two ways is a conflict of that field itself, which the merge owes anyway."""
+    two ways is a conflict of that field itself, which the merge owes anyway.
+
+    Each field is judged alone. One side may move `state` while the other moves `host`, and
+    the merged census would then claim a host and a treatment neither side measured together,
+    so that mix owes too. A census from before the `state` block means [[DEFAULT_STATE]]."""
 
     def parts(text):
         doc = json.loads(text) if text.strip() else {}
-        return (canon(doc.get("host")), canon(doc.get("state")), canon(doc.get("widths")))
+        state = doc.get("state")
+        return (
+            canon(doc.get("host")),
+            canon(DEFAULT_STATE if state is None else state),
+            canon(doc.get("widths")),
+        )
 
     (bh, bs, bw), (oh, os_, ow), (th, ts, tw) = (
         parts(t) for t in (base_text, ours_text, theirs_text)
     )
 
     def moved(host, state):
-        return [
+        return {
             name
             for name, value, base in (("host", host, bh), ("state", state, bs))
             if value != base
-        ]
+        }
 
     ours, theirs = moved(oh, os_), moved(th, ts)
-    if ours and not theirs and tw != bw:
-        owed.add(
-            ", ".join(ours) + " (one side moved it, the other changed shapes under the old one)"
-        )
-    if theirs and not ours and ow != bw:
-        owed.add(
-            ", ".join(theirs) + " (one side moved it, the other changed shapes under the old one)"
-        )
+    for field in sorted(ours - theirs):
+        if tw != bw:
+            owed.add(field + " (one side moved it, the other changed shapes under the old one)")
+    for field in sorted(theirs - ours):
+        if ow != bw:
+            owed.add(field + " (one side moved it, the other changed shapes under the old one)")
 
 
 def merge_text(name, base_text, ours_text, theirs_text, owed):
@@ -942,9 +953,9 @@ def owed_command(keep=None):
 #     result is still written, as the best guess.
 #   * At most one side did: the other side's file was computed from the base's feeders, so it
 #     has the base's rows with the base's values, but where something outside the feeders moved
-#     them (the width audit's host, which `audit_host_mix` checks). The side that changed the
-#     feeders regenerated its file on its own code, which the merge keeps, so taking its value
-#     for every row it changed is exact.
+#     them (the width audit's host and state, which `audit_host_mix` checks). The side that
+#     changed the feeders regenerated its file on its own code, which the merge keeps, so taking
+#     its value for every row it changed is exact.
 # A row added in a coverage suite is a feeder change, so two branches that each add rows
 # through VarkaCoverageSuite owe all three files; only branches that change at most one side's
 # feeders merge them exactly.
@@ -1488,6 +1499,41 @@ def review_cases(expect, merged):
     }
     m, o = merged("width_audit.json", old_audit, ragged, both_state)
     expect(not o, f"27: the same state move on both sides was owed: {o}")
+    # 28. One side moves `state` and the other moves `host`: neither moved the other's field,
+    # but the merge would combine a host and a treatment neither side measured, so each field
+    # is owed, in both orders.
+    old_census = {
+        "host": {"cpu": "A"},
+        "state": {"phases": "both", "shards": 1},
+        "widths": {"128": {"s": []}},
+    }
+    state_moved = {
+        "host": {"cpu": "A"},
+        "state": {"phases": "ragged", "shards": 1},
+        "widths": {"128": {"s": ["x"]}},
+    }
+    host_moved = {
+        "host": {"cpu": "B"},
+        "state": {"phases": "both", "shards": 1},
+        "widths": {"128": {"s": [], "t": []}},
+    }
+    for a, b in ((state_moved, host_moved), (host_moved, state_moved)):
+        m, o = merged("width_audit.json", old_census, a, b)
+        expect(
+            any(p.startswith("host") for p in o) and any(p.startswith("state") for p in o),
+            f"28: a host move and a state move merged without owing both: {m} {o}",
+        )
+    # 29. A census from before the `state` block is the default `{both, 1}`, so adding that
+    # state beside the other side's shape is not a move.
+    no_state = {"host": {"cpu": "A"}, "widths": {"128": {"s": []}}}
+    with_default = {
+        "host": {"cpu": "A"},
+        "state": {"phases": "both", "shards": 1},
+        "widths": {"128": {"s": ["x"]}},
+    }
+    old_shape = {"host": {"cpu": "A"}, "widths": {"128": {"s": [], "t": []}}}
+    m, o = merged("width_audit.json", no_state, with_default, old_shape)
+    expect(not o, f"29: the default state beside another side's shape was owed: {o}")
     # 6. Rows whose keys happen to be sorted in a structure the writer does not sort.
     t, o = merged("types.tsv", "id\nA\nZ\n", "id\nA\nB\nZ\n", "id\nA\nC\nZ\n")
     expect(o == ["order after ('A',)"], f"6: coincidentally sorted rows were sorted: {o}")

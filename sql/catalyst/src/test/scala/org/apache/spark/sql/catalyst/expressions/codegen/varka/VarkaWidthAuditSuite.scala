@@ -897,11 +897,23 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
       assert(Files.exists(path), s"$path is missing; generate it with\n" +
         "  VARKA_AUDIT_REGEN=true build/sbt 'catalyst/testOnly *VarkaWidthAuditSuite'")
       val committed = new String(Files.readAllBytes(path), StandardCharsets.UTF_8)
-      val committedHost = new ObjectMapper().readTree(committed).get("host").get("cpu").asText()
+      val committedDoc = new ObjectMapper().readTree(committed)
+      val committedHost = committedDoc.get("host").get("cpu").asText()
       if (committedHost != cpuModel) {
         cancel(s"the committed census is $committedHost's and this is $cpuModel; the census " +
           "is a property of the CPU and the treatment, so it is compared only where and as " +
           "it was taken")
+      }
+      // A census written before the `state` block was taken under the defaults.
+      val committedState = Option(committedDoc.get("state"))
+      val committedPhases = committedState.flatMap(s => Option(s.get("phases")))
+        .map(_.asText()).getOrElse("both")
+      val committedShards = committedState.flatMap(s => Option(s.get("shards")))
+        .map(_.asInt()).getOrElse(1)
+      if (committedPhases != forcedPhases || committedShards != shards) {
+        cancel(s"the committed census was taken under phases=$committedPhases, " +
+          s"shards=$committedShards and this run is phases=$forcedPhases, shards=$shards; " +
+          "the census is a property of the treatment, so it is compared only at equal state")
       }
       val rendered = render()
       if (committed != rendered) {
