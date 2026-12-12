@@ -245,6 +245,8 @@ final class VarkaDecimalLowering {
    * grouped by the composite they belong to and keyed by the word's index. A key holds every
    * field of the composite but the word, so the words one lowering builds for it meet here.
    */
+  // WideMul's word is an enum, and its ordinal is the int index this map keys a pair's words by.
+  @SuppressWarnings("EnumOrdinal")
   private static void collectWords(VarkaVectorIR node,
       Map<List<Object>, Map<Integer, VarkaVectorIR>> composites, Set<VarkaVectorIR> seen) {
     if (!seen.add(node)) {

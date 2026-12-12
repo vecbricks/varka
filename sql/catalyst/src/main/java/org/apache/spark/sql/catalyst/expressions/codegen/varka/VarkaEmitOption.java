@@ -724,13 +724,13 @@ public sealed interface VarkaEmitOption
           VarkaEmitOptions::decimalIntLane, Builder::decimalIntLane,
           new FlagTag("decimalIntLane", true), Subject.DEFAULTS,
           Optional.of(DecimalColumn.class)),
-      // Machine choices (VARKA-357.md 12.1, VARKA-345.md 2.1): sinh's, cosh's, tanh's, asin's,
-      // acos's and atan's fdlibm ports as IR or their per-lane calls, Math's bits on JDK 25
-      // (tanh's on aarch64 only), whichever measures faster on the host; tanh's flag builds
-      // nothing elsewhere. One flag per port. The compiler reads each where it builds the
-      // MathUnary, so each is read by that node kind alone, and the option matrix runs it as a
-      // node the compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Their tags keep the
-      // default's rendering empty.
+      // Machine choices (VARKA-357.md 12.1, VARKA-358.md, VARKA-345.md 2.1): each built fdlibm
+      // port as IR or its per-lane call, the function's bits on JDK 25 (tanh's on aarch64 only),
+      // whichever measures faster on the host; tanh's flag builds nothing elsewhere. One flag
+      // per port. The compiler reads each where it builds the function's MathUnary, so each is
+      // read by that node kind alone, and the option matrix runs it as a node the compiler
+      // builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Their tags keep the default's rendering
+      // empty.
       new Flag("mathPortSinh", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortSinh, Builder::mathPortSinh,
           new FlagTag("portSinh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
@@ -740,6 +740,21 @@ public sealed interface VarkaEmitOption
       new Flag("mathPortTanh", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortTanh, Builder::mathPortTanh,
           new FlagTag("portTanh", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortExp", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortExp, Builder::mathPortExp,
+          new FlagTag("portExp", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortExpm1", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortExpm1, Builder::mathPortExpm1,
+          new FlagTag("portExpm1", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortLog", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortLog, Builder::mathPortLog,
+          new FlagTag("portLog", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortLog10", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortLog10, Builder::mathPortLog10,
+          new FlagTag("portLog10", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      new Flag("mathPortLog1p", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortLog1p, Builder::mathPortLog1p,
+          new FlagTag("portLog1p", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
       // pow's fdlibm port (VARKA-358.md 12): e_pow.c's common path as IR nodes, the lanes its
       // guard names finished by a per-lane StrictMath.pow, in place of the two-operand call,
       // StrictMath.pow's bits either way on JDK 25. The compiler reads it where it builds the
