@@ -281,6 +281,17 @@ public final class VarkaKernelPlan {
       + "than the row path there (VARKA-709)";
 
   /**
+   * The refusal of a {@code CAST(dt AS BIGINT)} whose day-time interval end field is HOUR, MINUTE
+   * or SECOND, which guards its dividend to {@code 2^52} microseconds before the constant
+   * division, at two long lanes (VARKA-729).
+   */
+  public static final String TWO_LANE_DAY_TIME_CAST_REASON = "a day-time interval cast to BIGINT "
+      + "with an end field of HOUR, MINUTE or SECOND, on an x86 host whose 64-bit species have "
+      + "two lanes or fewer: the fused form guards the dividend's range with a long-lane mask, "
+      + "which C2 does not lower there, so the kernel would run the Vector API's Java fallback, "
+      + "and that form ran slower than the row path there (VARKA-729)";
+
+  /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector
    * API's Java fallback: {@link #twoLaneMasksFallBack(VarkaHostIsa.Reading, int)} of the reading
    * and this JVM's preferred long species. The lane count is the running JVM's own,

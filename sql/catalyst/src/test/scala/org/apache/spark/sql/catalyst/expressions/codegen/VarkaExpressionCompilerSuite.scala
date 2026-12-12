@@ -3812,6 +3812,43 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
+  test("a day-time interval cast to BIGINT declines at a sub-day end field on a two-lane host") {
+    // A sub-day end field guards its dividend to 2^52 microseconds before the constant division,
+    // and that guard's long-lane mask runs the Vector API's Java fallback at two lanes, where
+    // the cast ran slower than the row path, 0.60x and 0.50x (VARKA-729). The DAY end divides
+    // exactly with no guard, which measured a win there (VARKA-709), and keeps fusing.
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    val dts = Seq(
+      DayTimeIntervalType(DayTimeIntervalType.DAY, DayTimeIntervalType.SECOND),
+      DayTimeIntervalType(DayTimeIntervalType.DAY, DayTimeIntervalType.HOUR),
+      DayTimeIntervalType(DayTimeIntervalType.DAY, DayTimeIntervalType.MINUTE),
+      DayTimeIntervalType(DayTimeIntervalType.HOUR),
+      DayTimeIntervalType(DayTimeIntervalType.MINUTE, DayTimeIntervalType.SECOND),
+      DayTimeIntervalType(DayTimeIntervalType.MINUTE),
+      DayTimeIntervalType(DayTimeIntervalType.SECOND))
+      .zipWithIndex.map { case (t, k) => AttributeReference("dtx" + k, t)() }
+    val dayEnd = AttributeReference("dt_day",
+      DayTimeIntervalType(DayTimeIntervalType.DAY))()
+    def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), (withLong ++ dts) :+ dayEnd,
+        VarkaEmitOptions.DEFAULTS, admission).asScala.values.map(_.reason).toSeq
+    for (a <- dts) {
+      val e = Cast(a, LongType)
+      assert(reasons(e, twoLane) === Seq(VarkaKernelPlan.TWO_LANE_DAY_TIME_CAST_REASON), e)
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+    // The narrower targets read the same quotient and add their own range guard, which the
+    // 128-bit baseline has not measured: they keep fusing at both widths.
+    for (target <- Seq(IntegerType, ShortType, ByteType)) {
+      val e = Cast(dts.head, target)
+      assert(reasons(e, twoLane).isEmpty, e)
+      assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
+    }
+    val day = Cast(dayEnd, LongType)
+    assert(reasons(day, twoLane).isEmpty)
+    assert(reasons(day, VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
+  }
+
   test("a two-lane admission refuses a checked bigint and a decimal boolean in one projection") {
     // The two refusals share the session's one setting but reach the projection compile by two
     // roads: the checked operation through the entry pass's decline sink (VARKA-104), the

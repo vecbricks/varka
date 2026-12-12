@@ -28,7 +28,8 @@ import java.util.Set;
  * (VARKA-104) and the day-time interval arithmetic (VARKA-612), the forms of VARKA-710 (a
  * day-time interval divided by a literal whose reciprocal's denominator is not a power of two,
  * {@code make_timestamp_ntz} over a date that is not a literal) and a {@code TIMESTAMP_NTZ} cast
- * to a {@code TIME} below microsecond precision (VARKA-709) - are refused on an x86 host whose
+ * to a {@code TIME} below microsecond precision (VARKA-709), and a day-time interval cast to
+ * {@code BIGINT} at a sub-day end field (VARKA-729) - are refused on an x86 host whose
  * 64-bit species
  * have two lanes or fewer (VARKA-503, {@link VarkaKernelPlan#admit}). Neither setting is an
  * emit option - neither changes how a tree is emitted, only which trees are built: the second
@@ -46,7 +47,8 @@ import java.util.Set;
  *        VARKA-612) and the forms of VARKA-710 (a day-time interval divided by a literal whose
  *        reciprocal's denominator is not a power of two, {@code make_timestamp_ntz} over a date
  *        that is not a literal) and a {@code TIMESTAMP_NTZ} cast to a {@code TIME} below
- *        microsecond precision (VARKA-709), are left to the row engine; the projection compile
+ *        microsecond precision (VARKA-709), and a day-time interval cast to {@code BIGINT} at a
+ *        sub-day end field (VARKA-729), are left to the row engine; the projection compile
  *        reads the
  *        checks through {@code DeclineSink.declinesTwoLaneChecks}, and the math compiler, which
  *        keeps the per-lane call of each ported function under its {@code mathPort*} flag
