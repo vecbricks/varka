@@ -33,13 +33,13 @@ input:         one Parquet table; ordinary x in [-10,10);
 control:       sum(x)
 cost:          median over rounds of (measured_ms - control_ms) * 1e6 / rows, ns/row
 passes:        every pass rebuilds the DataFrame, so AQE re-executes it
-engaged:       <yes | no | n/a> (the composition's projection/aggregate ran in the plugin)
+engaged:       <yes | no | n/a> (the plugin's own line names the function, not a row fallback)
 physical plan:
   <the composition query's plan lines that name a Project, Scan, Aggregate, Exchange,
    Comet or Transformer node>
 control plan:
   <the control query's same lines, so the two work shapes can be compared>
-timing trace (ms; control and measured alternate, one fresh query each):
+timing trace (ms; control and measured alternate order, one fresh query each):
   <fn>         control [<ms>, ...] measured [<ms>, ...] median <ns> ns/row
 # The answer is the non-null count and the sum of the finite results: the timed sum is
 # NaN by design, so this checksum is what the A/A pair compares.

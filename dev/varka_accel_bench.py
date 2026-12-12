@@ -30,7 +30,7 @@ import subprocess
 import sys
 import time
 
-ITERATIONS = 5
+ITERATIONS = 6
 WARMUPS = 3
 # The two stock runs must agree this closely for the machine's noise to be bounded; a
 # pair further apart fails the run rather than decorating the summary.
@@ -179,20 +179,50 @@ def _plan_lines(query):
     return text, lines[:24]
 
 
-def _engaged(engine, plan):
-    """Did the engine run this expression itself, not merely touch the plan?
+# The plan token each function prints, so engagement is read from the expression text.
+TOKENS = {
+    "sinh": ["SINH"],
+    "cosh": ["COSH"],
+    "tanh": ["TANH"],
+    "exp": ["EXP"],
+    "expm1": ["EXPM1"],
+    "composition": ["SINH", "COSH", "TANH"],
+}
+PLUGIN_NODES = {
+    "gluten": ("ProjectExecTransformer", "HashAggregateExecTransformer"),
+    "comet": ("CometProject", "CometHashAggregate"),
+}
 
-    A scan-only node does not show that the function was vectorized, so the marker is
-    the projection or the aggregate that carries it."""
+
+def _engaged(engine, plan, name):
+    """Did the engine run this function itself, or did a Spark row operator carry it?
+
+    A transformer aggregate alone is not proof: Gluten without a Velox `expm1` shows
+    `HashAggregateExecTransformer(sum)` over a plain `ProjectExec`, and the function was
+    computed by Spark. So a plugin node is believed only when its line names the
+    function, and a plain Project/Aggregate line naming it is a fallback. When no line
+    names it (Comet's aggregate prints no expressions), a plugin node carries it.
+    """
     if engine == "stock":
         return "n/a"
-    if engine == "gluten":
-        return (
-            "yes"
-            if ("ProjectExecTransformer" in plan or "HashAggregateExecTransformer" in plan)
-            else "no"
-        )
-    return "yes" if ("CometProject" in plan or "CometHashAggregate" in plan) else "no"
+    tokens = TOKENS[name]
+    lines = plan.splitlines()
+
+    def names(line):
+        upper = line.upper()
+        return any(token in upper for token in tokens)
+
+    def plugin(line):
+        return any(node in line for node in PLUGIN_NODES[engine])
+
+    if any(plugin(line) and names(line) for line in lines):
+        return "yes"
+    if any(
+        ("Project" in line or "HashAggregate" in line) and not plugin(line) and names(line)
+        for line in lines
+    ):
+        return "no"
+    return "yes" if any(plugin(line) for line in lines) else "no"
 
 
 def _answer(spark, data, f, name):
@@ -249,7 +279,7 @@ def measure(args):
     plugin, url, sha = PLUGINS[args.arm]
     engine = args.arm.replace("-aa", "")
     composition_plan = plans["composition"][1]
-    engaged_plan = _engaged(engine, plans["composition"][0])
+    engaged_plan = _engaged(engine, plans["composition"][0], "composition")
     lines = []
     lines.append("benchmark:     VarkaAcceleratorBenchmark")
     lines.append(f"arm:           {args.arm}")
@@ -299,7 +329,7 @@ def measure(args):
         control_best, measure_best, median_s, min_s, answer = measured[name]
         per_row = median_s / rows * 1e9
         min_pair = min_s / rows * 1e9
-        engaged = _engaged(engine, plans[name][0])
+        engaged = _engaged(engine, plans[name][0], name)
         lines.append(
             f"{name:<{width}}  {control_best * 1e3:>11.3f}  {measure_best * 1e3:>11.3f}  "
             f"{per_row:>10.3f}  {min_pair:>9.3f}  {engaged:>7}  {answer}"
@@ -388,7 +418,7 @@ def run_all(args):
         ]
         cmd = _submit(args.spark_home, os.path.abspath(__file__), ARM_CONFS[arm], jar, app_args)
         print("+ " + " ".join(cmd))
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
         if proc.returncode != 0:
             failed.append(arm)
             _error_file(out, arm, args, f"exit {proc.returncode}\n{proc.stderr or proc.stdout}")
@@ -406,6 +436,8 @@ def _error_file(out, arm, args, detail):
     with open(out, "w", encoding="utf-8", errors="replace") as handle:
         handle.write("benchmark:     VarkaAcceleratorBenchmark\n")
         handle.write(f"arm:           {arm}\n")
+        handle.write(f"cpu:           {args.cpu or 'unknown'}\n")
+        handle.write(f"datapath:      {args.datapath or 'not probed'}\n")
         handle.write(f"plugin-url:    {url}\n")
         handle.write(f"plugin-sha256: {sha}\n")
         handle.write(f"spark-url:     {args.spark_url or 'not recorded'}\n")
@@ -415,6 +447,36 @@ def _error_file(out, arm, args, detail):
         handle.write("error:\n")
         for line in detail.strip().splitlines():
             handle.write(f"  {line}\n")
+
+
+def selftest(args):
+    """Fixtures for the engagement rule: a plugin node alone must not claim the function."""
+    cases = [
+        ("gluten", "HashAggregateExecTransformer [sum(EXPM1(x))]", "expm1", "yes"),
+        (
+            "gluten",
+            "HashAggregateExecTransformer [sum(v)]\n+- ProjectExec [EXPM1(x) AS v]",
+            "expm1",
+            "no",
+        ),
+        ("gluten", "FileFileSourceScanExecTransformer\n+- ProjectExec [SINH(x)]", "sinh", "no"),
+        ("comet", "CometHashAggregate\n+- CometNativeScan", "sinh", "yes"),
+        ("comet", "CometHashAggregate\n+- Project [EXPM1(x)]", "expm1", "no"),
+        ("stock", "HashAggregate [sum(EXPM1(x))]", "expm1", "n/a"),
+    ]
+    for engine, plan, name, want in cases:
+        got = _engaged(engine, plan, name)
+        assert got == want, (engine, name, got, want)
+    print(f"selftest: {len(cases)} engagement cases passed")
+    return 0
+
+
+def _rounds(value):
+    """An even count of at least four, so control-first and measured-first balance."""
+    count = int(value)
+    if count < 4 or count % 2:
+        raise argparse.ArgumentTypeError("iterations must be an even number >= 4")
+    return count
 
 
 def _parser():
@@ -431,7 +493,7 @@ def _parser():
     one.add_argument("--data", required=True)
     one.add_argument("--arm", required=True, choices=ARMS)
     one.add_argument("--out", required=True)
-    one.add_argument("--iterations", type=int, default=ITERATIONS)
+    one.add_argument("--iterations", type=_rounds, default=ITERATIONS)
     one.add_argument("--cpu", default="")
     one.add_argument("--datapath", default="")
     one.add_argument("--spark-url", default="")
@@ -444,7 +506,7 @@ def _parser():
     every.add_argument("--out-dir", required=True)
     every.add_argument("--gluten-jar", required=True)
     every.add_argument("--comet-jar", required=True)
-    every.add_argument("--iterations", type=int, default=ITERATIONS)
+    every.add_argument("--iterations", type=_rounds, default=ITERATIONS)
     every.add_argument("--cpu", default="")
     every.add_argument("--datapath", default="")
     every.add_argument("--spark-url", default="")
@@ -453,6 +515,9 @@ def _parser():
         "--arm-file", default="VarkaAcceleratorBenchmark-spark421-{arm}-jdk17-results.txt"
     )
     every.set_defaults(func=run_all)
+
+    test = sub.add_parser("selftest", help="the engagement rule on fixture plans")
+    test.set_defaults(func=selftest)
 
     join = sub.add_parser("summarize", help="join the arms and row 764 into one table")
     join.add_argument("--out", required=True)

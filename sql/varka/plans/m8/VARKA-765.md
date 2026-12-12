@@ -107,7 +107,9 @@ There is no JVM test: the workflow is its own check.
 - **fresh query per pass**: each timed pass rebuilds the DataFrame, so AQE re-executes it.
 - **A/A pair**: two stock JVMs bound the noise, and a pair over 3 ns/row or a non-positive cost
   **fails the run**.
-- **`engaged` column**: a function left to Spark shows `no`, not a slow kernel.
+- **`engaged` column**: a plugin node is believed only when its line names the function; a plain
+  `Project`/`Aggregate` naming it is a fallback. The `selftest` subcommand holds both plans as
+  fixtures.
 - **answers and errors**: the A/A checksums must be identical; a failed arm records its error.
 - **placeholder**: a Varka cell with no named file is marked, never fabricated.
 
@@ -146,21 +148,23 @@ pool frees the dispatcher runs it on the two hosts, and the run commits the resu
 ## 9. Outcome
 
 **The first 9V45 run (48875552800) is invalid; its numbers are not used.** Every cost was negative
-and the stock A/A differed by 14 ns/row on `cosh`, though the provenance, sha256, `engaged`,
-identical `n=1806250` answers and CPU were right. Reproduced on the laptop: `sum(x)` stayed at 30
-to 52 ms across its passes while later queries fell to 12 to 20 ms. The decisive test was a Python
-UDF: 5.4 s on its first pass, about 60 ms after. **A DataFrame reused across `collect()` calls lets
-Spark 4.2 reuse AQE's materialized query stages, so every pass after the first does no row work.**
-The "min of five" was a minimum over stage-reuse overhead, and the control's first real execution
-was also the coldest.
+and the stock A/A differed on `cosh`, though the provenance, sha256, `engaged`, identical
+`n=1806250` answers and CPU were right. Reproduced on the laptop: the control stayed slow across
+its passes while later queries fell, and the decisive test was a Python UDF whose first pass took
+seconds and whose later passes took milliseconds. **A DataFrame reused across `collect()` calls
+lets Spark 4.2 reuse AQE's materialized query stages, so every pass after the first does no row
+work.** The minimum of the rounds was a minimum over stage-reuse overhead, and the control's first
+real execution was also the coldest.
 
-The fix rebuilds the DataFrame every pass, warms all queries three rounds, interleaves control and
-expression in alternating order, takes the median pairwise difference, masks NaN with `isnan`, records both plans and
-the per-pass trace, and fails the run when the A/A pair exceeds 3 ns/row or a cost is not positive.
-Validated at 2,000,000 rows on the laptop with five rounds: every cost positive, the answers
-identical, and the A/A pair under the bound. The 9V45 re-run through `stop-after=run` is what the
-table awaits; the first 9V45 run on this method (48880770910) measured on the right host with
-positive costs but failed the A/A bound on `cosh`, so its table is not used.
+The fix rebuilds the DataFrame every pass, warms all queries, interleaves control and expression
+in alternating order over an even count, takes the median pairwise difference, masks NaN with
+`isnan`, records both plans and the per-pass trace, and fails the run when the A/A pair exceeds
+3 ns/row or a cost is not positive. The laptop development validation at 2,000,000 rows, six
+rounds, is `sql/varka/plans/m8/results/VARKA-765-laptop-validation.txt`: every cost positive and
+the answers identical, but its A/A pair exceeded the bound on a loaded laptop, so it records the
+method and not a result. The 9V45 re-run through `stop-after=run` is what the table awaits; the
+first 9V45 run on this method (48880770910) measured on the right host with positive costs but
+failed the A/A bound on `cosh`, so its table is not used either.
 
 Done-when: each results file names CPU, JDK, Spark, plugin version, URL and sha256; the A/A pair
 bounds the noise; a failed arm records its exact error.

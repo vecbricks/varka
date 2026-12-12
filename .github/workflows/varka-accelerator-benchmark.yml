@@ -55,9 +55,9 @@ on:
         required: true
         default: '2000000'
       iterations:
-        description: 'Interleaved rounds per query; the median pairwise difference is taken'
+        description: 'Even interleaved rounds per query (>= 4); the median pairwise difference is taken'
         required: true
-        default: '5'
+        default: '6'
       create-commit:
         type: boolean
         description: 'Commit the results files to the dispatched branch'
@@ -204,6 +204,7 @@ jobs:
 
     # One fresh spark-submit per arm; a failed arm writes its error and !cancelled() keeps the evidence.
     - name: Run the four arms
+      id: arms
       if: ${{ inputs.stop-after == 'run' }}
       env:
         ROWS: ${{ inputs.rows }}
@@ -213,6 +214,9 @@ jobs:
         SLUG: ${{ steps.tag.outputs.slug }}
       run: |
         set -euo pipefail
+        # Same CPU means the same slug, so a stale committed file from an earlier run
+        # must go before the arms; otherwise the summary could bless last run's numbers.
+        rm -f "sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421-"*"-jdk17-${SLUG}-results.txt"
         SPARK="$HOME/accelerators/spark/spark-${SPARK_VERSION}-bin-hadoop3"
         GLUTEN_JAR="$(find "$HOME/accelerators/gluten" -name 'gluten-velox-bundle-*.jar' \
           ! -name '._*' -print -quit)"
@@ -236,7 +240,7 @@ jobs:
       # A gate that rejected this machine with expected-cpu set already failed the job;
       # skip here so the probe's message, not a missing-file traceback, is the evidence.
       if: >-
-        ${{ inputs.stop-after == 'run' && !cancelled()
+        ${{ inputs.stop-after == 'run' && !cancelled() && steps.arms.outcome != 'skipped'
         && (steps.probe.outcome == 'success' || inputs.expected-cpu == '') }}
       env:
         VARKA_RESULTS: ${{ inputs.varka-results }}
