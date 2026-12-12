@@ -284,6 +284,7 @@ public final class VarkaSameAnswer {
           case VarkaVectorIR.Fma _ -> new Step.Unfixed<>();
           // Java's % answers a computed NaN, whose bits the instruction fixes, as an FMA's.
           case VarkaVectorIR.FloatRemainder _ -> new Step.Unfixed<>();
+          case VarkaVectorIR.TableLookup _ -> new Step.Unfixed<>();
           case VarkaVectorIR.IfElse i ->
               new Step.Pick<>(row.holds(i.cond()) ? i.thenNode() : i.elseNode());
           case VarkaVectorIR.Greatest g -> new Step.FirstNaN<>(List.of(g.left(), g.right()));

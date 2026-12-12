@@ -148,6 +148,8 @@ public final class VarkaKernelPlan {
       boolean call = (node instanceof VarkaVectorIR.MathUnary m && m.fn().laneCall())
           || node instanceof VarkaVectorIR.MathBinary
           || node instanceof VarkaVectorIR.MathFinish;
+      call |= node instanceof VarkaVectorIR.TableLookup
+          && !VarkaTableLookup.gather(options, lanes);
       if (call && (lanes == 0 || lane.bits != Long.SIZE)) {
         return refused(new Refusal(Kind.MATH_CALL, NO_BAKED_LANES_FOR_A_CALL));
       }
@@ -873,6 +875,7 @@ public final class VarkaKernelPlan {
           VarkaVectorIR.ConstDivide _, VarkaVectorIR.BoundedDivide _, VarkaVectorIR.BitOp _,
           VarkaVectorIR.BitCount _, VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _,
           VarkaVectorIR.FloatRemainder _, VarkaVectorIR.MathBinary _, VarkaVectorIR.MathFinish _,
+          VarkaVectorIR.TableLookup _,
           VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
           VarkaVectorIR.CanonicalFloat _, VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _,
           VarkaVectorIR.WideMul _, VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,

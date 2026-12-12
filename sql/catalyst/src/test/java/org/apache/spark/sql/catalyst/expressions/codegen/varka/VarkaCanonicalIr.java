@@ -310,6 +310,7 @@ public final class VarkaCanonicalIr {
       case "bitCount" -> new BitCount(node());
       case "math" -> new MathUnary(MathFn.valueOf(parts[1]), node());
       case "fma" -> new Fma(node(), node(), node());
+      case "lookup" -> throw new IllegalArgumentException("a table lookup has no text form");
       case "frem" -> new FloatRemainder(node(), node());
       case "math2" -> new MathBinary(MathFn.valueOf(parts[1]), node(), node());
       case "finish" -> {

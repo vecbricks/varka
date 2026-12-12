@@ -83,6 +83,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Las
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
@@ -468,6 +469,17 @@ final class Slots {
    * other slot, so no other local moves.
    */
   int scratchSeg = -1;
+  /**
+   * The {@code int[]} a gathering {@link TableLookup} spills its index vector into: one a body,
+   * made in its prologue and shared by every lookup, and -1 where the body has none. Allocated
+   * after every other slot, so no other local moves.
+   */
+  int lookupSpill = -1;
+  /**
+   * The index vector a per-lane {@link TableLookup} reads its lanes from, one local shared by
+   * every lookup of the body; -1 where the body has none. After {@link #lookupSpill}.
+   */
+  int lookupIndex = -1;
   /** The dates whose materialized prefix this body has already stored for the lane group being
    * emitted; see the producer's side of {@code VarkaChronoLowering.emitChronoPrefixOnce}. */
   final Set<VarkaVectorIR> storedPrefixes = new HashSet<>();
@@ -1246,6 +1258,14 @@ final class Slots {
         && analysis.materialized.values().stream().anyMatch(m -> m.groups().contains(group))) {
       s.scratchSeg = slot++;
     }
+    // The lookups' locals, last, so that a kernel without a lookup keeps every number.
+    if (vectorWalk && !analysis.lookupTables.isEmpty()) {
+      if (analysis.lookupGathers()) {
+        s.lookupSpill = slot++;
+      } else {
+        s.lookupIndex = slot++;
+      }
+    }
     return s;
   }
 
@@ -1822,6 +1842,7 @@ final class Slots {
         case MathUnary x -> { }
         case Fma x -> { }
         case FloatRemainder x -> { }
+        case TableLookup x -> { }
         case MathBinary x -> { }
         // The finish ANDs the vector's word with the known-true word of its condition to pick
         // the lanes it calls, so the vector's word has to survive.
