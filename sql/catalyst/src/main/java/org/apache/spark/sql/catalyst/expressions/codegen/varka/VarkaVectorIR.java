@@ -2523,7 +2523,8 @@ public sealed interface VarkaVectorIR
     public VarkaNodeProps props() {
       // The spill, the gather and the clamp: a few lane calls, and a node that is valid where
       // its index is.
-      return new VarkaNodeProps(NEVER, false, STRICT, 4, getClass().getSimpleName(),
+      return new VarkaNodeProps(NEVER, false, STRICT, indexIsTotal() ? 2 : 4,
+          getClass().getSimpleName() + (indexIsTotal() ? "/total" : "/clamped"),
           FILLS_NOTHING, RESTRICTS_NOTHING, LongNarrowReader.NONE);
     }
   }

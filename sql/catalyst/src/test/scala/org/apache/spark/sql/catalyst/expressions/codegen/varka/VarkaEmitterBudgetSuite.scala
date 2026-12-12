@@ -385,6 +385,12 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
       (new MathUnary(MathFn.SIN, dc), 1, 0, VarkaMatrix.base.withLanesOverride(8)),
       (new Fma(dc, dc, dc), 1, 0, VarkaMatrix.base),
       (new FloatRemainder(dc, dc), 1, 0, VarkaMatrix.base),
+      // A lookup gathers at four lanes or more: the spill and the load, and a clamp of a guarded
+      // index (VARKA-772).
+      (VarkaVectorIR.TableLookup.of(new NarrowLane(new BitOp(BitOpKind.AND, lc,
+        new WordConst(1))), 1.0, 2.0), 1, 0, VarkaMatrix.base.withLanesOverride(4)),
+      (VarkaVectorIR.TableLookup.of(new GuardedRange(new NarrowLane(lc), 0, 1), 1.0, 2.0), 1, 0,
+        VarkaMatrix.base.withLanesOverride(4)),
       // A two-operand call extracts both operands' lanes and inserts the result's: 24 at eight.
       (new MathBinary(MathFn.POW, dc, dc1), 2, 0, VarkaMatrix.base.withLanesOverride(8)),
       // A finish weighs a call's lanes (the tests of each lane's bit are scalar ops): 24 at eight.

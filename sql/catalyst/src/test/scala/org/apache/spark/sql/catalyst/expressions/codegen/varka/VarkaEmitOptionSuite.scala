@@ -112,7 +112,8 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
       assert(reasonOf(name) === Reason.FAULT_INJECTOR, name)
     }
     for (name <- Seq("division", "useAVX", "decimalAbsLanewise", "decimalLoad",
-        "decimalCheckShuffleFree", "decimalIntLane", "decimalWideMulLow", "decimalSignWord")) {
+        "decimalCheckShuffleFree", "decimalIntLane", "decimalWideMulLow", "decimalSignWord",
+        "tableLookup")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
     }
     for (name <- Seq("checkIntOverflow", "guardDayProducers")) {
@@ -165,14 +166,15 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "mathPortAcos" -> classOf[VarkaVectorIR.MathUnary],
         "mathPortAtan" -> classOf[VarkaVectorIR.MathUnary],
         "decimalWideMulLow" -> classOf[VarkaVectorIR.WideMul],
-        "decimalSignWord" -> classOf[VarkaVectorIR.WideMul]))
+        "decimalSignWord" -> classOf[VarkaVectorIR.WideMul],
+        "tableLookup" -> classOf[VarkaVectorIR.TableLookup]))
     for (name <- Seq("decimalAbsLanewise", "decimalStore", "wideConversionForm",
         "roundToOddByShifts", "narrowConversionForm", "decimalLoad",
         "decimalCheckShuffleFree", "decimalIntLane", "mathPortSinh", "mathPortCosh",
         "mathPortTanh", "mathPortExp", "mathPortExpm1", "mathPortLog", "mathPortLog10",
         "mathPortLog1p", "mathPortPow", "mathPortAsin", "mathPortAcos", "mathPortAtan",
         "decimalWideMulLow",
-        "decimalSignWord")) {
+        "decimalSignWord", "tableLookup")) {
       assert(reasonOf(name) === Reason.MACHINE, name)
       assert(!VarkaEmitOption.drawnInGeneral(VarkaEmitOption.named(name)), name)
     }

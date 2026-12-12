@@ -310,7 +310,7 @@ public final class VarkaCanonicalIr {
       case "bitCount" -> new BitCount(node());
       case "math" -> new MathUnary(MathFn.valueOf(parts[1]), node());
       case "fma" -> new Fma(node(), node(), node());
-      case "lookup" -> throw new IllegalArgumentException("a table lookup has no text form");
+      case "lookup" -> new TableLookup(node(), table(next()));
       case "frem" -> new FloatRemainder(node(), node());
       case "math2" -> new MathBinary(MathFn.valueOf(parts[1]), node(), node());
       case "finish" -> {
@@ -410,6 +410,14 @@ public final class VarkaCanonicalIr {
   }
 
   /** {@code lo-hi,lo-hi,...}, either bound possibly negative. */
+  private static List<Long> table(String text) {
+    var bits = new ArrayList<Long>();
+    for (String entry : text.split(",")) {
+      bits.add(Long.parseUnsignedLong(entry, 16));
+    }
+    return bits;
+  }
+
   private static List<Integer> ranges(String text) {
     var bounds = new ArrayList<Integer>();
     for (String range : text.split(",")) {
