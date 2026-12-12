@@ -414,10 +414,11 @@ public final class VarkaWideningProductSuite {
     // holds the three modes).
     inMode(false, () -> checkStored("a * b", new DecimalType(20, 2), new DecimalType(20, 2),
         DEEP));
-    // VarkaDecimalCompiler.TWO_LANE_WIDE_REASON, a constant of a class this package cannot see.
-    String twoLane = "a decimal rescale, checked sum or product past 18 digits, on an x86 host "
-        + "whose 64-bit species have two lanes or fewer: a pair is loaded and stored by "
-        + "two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698)";
+    // VarkaDecimalCompiler.TWO_LANE_READ_REASON, a constant of a class this package cannot see.
+    String twoLane = "a DECIMAL operand of a projection entry, on an x86 host whose 64-bit "
+        + "species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so "
+        + "the decimal slots' load and check, and a lane pair's compares, would run the Vector "
+        + "API's Java fallback, slower than the row engine (VARKA-597)";
     var host = new VarkaAdmission(Set.of(), true);
     assertEquals(twoLane, outputDecline("a * b", t15, t15, host));
     assertEquals(twoLane, outputDecline("CAST(a * b < b AS INT)", t15, t15, host));

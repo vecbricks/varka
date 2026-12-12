@@ -154,9 +154,9 @@ public final class VarkaExpressionCompiler {
    * {@link #compilePartial(Seq, Seq, VarkaEmitOptions)} under the session's {@code admission}
    * ({@code VarkaSessionEmit.admission()}), which every production caller passes alike for the
    * reason it passes the options alike: the families switched off (VARKA-318), a node of which
-   * declines with the reason naming its switch, and whether a {@code BOOLEAN} entry over a
-   * decimal column is left to the row engine on a host whose 64-bit masks fall back
-   * ({@link VarkaKernelPlan#admit}, VARKA-596), as the predicate leaves a filter's condition
+   * declines with the reason naming its switch, and whether an entry that reads a decimal
+   * column is left to the row engine on a host whose 64-bit masks fall back (the decimal
+   * readers, VARKA-597), as the predicate leaves a filter's condition
    * there, and with it a checked {@code BIGINT} operation, whose overflow test is a 64-bit
    * vector mask (VARKA-104, {@code DeclineSink.declinesTwoLaneChecks}), and the checked day-time
    * interval arithmetic measured slower there (VARKA-612), the forms of VARKA-710 (a day-time
@@ -588,9 +588,9 @@ public final class VarkaExpressionCompiler {
     // and the measured day-time interval checks there through the sink (VARKA-104, VARKA-612),
     // with the forms of VARKA-710 (a day-time interval divided by a literal whose reciprocal's
     // denominator is not a power of two, make_timestamp_ntz over a date that is not a literal),
-    // a TIMESTAMP_NTZ cast to a TIME below microsecond precision (VARKA-709), and a boolean
-    // output over a decimal column through VarkaKernelPlan.admit (VARKA-596), as the
-    // predicate's admission refuses a condition.
+    // a TIMESTAMP_NTZ cast to a TIME below microsecond precision (VARKA-709), and an entry
+    // that reads a decimal column through the readers (VARKA-597), as the predicate's
+    // admission refuses a condition.
     private final VarkaAdmission admission;
     private final VarkaSlotTable inputs = new VarkaSlotTable();
     private final VarkaSlotTable literals = new VarkaSlotTable();
@@ -1389,9 +1389,9 @@ public final class VarkaExpressionCompiler {
    * Why {@code entry} cannot join the kernel {@code with} holds it in, or empty when it can: the
    * plan of the entry alone, then the plan of the kernel with it, whose narrow refusal says the
    * joining is what moved the kernel to the int lane. Where {@code twoLaneHost}, the entry's plan
-   * is also asked the host's refusal of a boolean output over a decimal column
-   * ({@link VarkaKernelPlan#admit}), which no kernel of its own escapes, since the refusal reads
-   * the entry's own tree.
+   * is also asked the host's refusal, which reaches the condition roots and the lane pair's
+   * output; an entry that reads a decimal column has already declined in the decimal readers
+   * (VARKA-597).
    */
   private static Optional<Admission> admission(VarkaVectorIR entry, List<VarkaVectorIR> with,
       VarkaEmitOptions options, boolean twoLaneHost) {
