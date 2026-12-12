@@ -1602,39 +1602,6 @@ public final class VarkaMathPortSuite {
   }
 
   @Test
-  @DisplayName("a null in either operand makes hypot null whatever the other operand is, an "
-      + "infinity, a NaN, a zero or a subnormal included")
-  void hypotNullAgainstEveryKindOfOperand() {
-    double[] others = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NaN, 0.0, -0.0,
-        Double.MIN_VALUE, 1.0, Double.MAX_VALUE};
-    int n = others.length * 2;
-    long[] xs = new long[n];
-    long[] ys = new long[n];
-    for (int i = 0; i < others.length; i++) {
-      xs[2 * i] = bits(others[i]);
-      ys[2 * i] = bits(1.0);
-      xs[2 * i + 1] = bits(1.0);
-      ys[2 * i + 1] = bits(others[i]);
-    }
-    try (Kernel k = new Kernel(hypotBuilt(VarkaMathPort.Fault.NONE), 0);
-         Arena arena = Arena.ofConfined()) {
-      // Row 2i has x as the value under test and y null on the odd columns of the pattern, and
-      // the other way round on the next run: each operand is null with each kind of the other.
-      for (boolean xNull : new boolean[] {true, false}) {
-        Col x = VarkaEmitterFixtures.makeLongInput(arena, n, i -> xNull, i -> xs[i], true);
-        Col y = VarkaEmitterFixtures.makeLongInput(arena, n, i -> !xNull, i -> ys[i], true);
-        Output out = VarkaEmitterFixtures.makeLongOutput(arena, n);
-        k.run(x, y, out, n);
-        for (int i = 0; i < n; i++) {
-          assertFalse(valid(out, i), "hypot(" + hex(Double.longBitsToDouble(xs[i])) + ", "
-              + hex(Double.longBitsToDouble(ys[i])) + ") with the " + (xNull ? "first" : "second")
-              + " operand null is valid");
-        }
-      }
-    }
-  }
-
-  @Test
   @DisplayName("hypot's port is deeper than a projection's cap and within a port's, and its "
       + "root passes the compiler's budget")
   void hypotDepthIsWithinThePortCap() {

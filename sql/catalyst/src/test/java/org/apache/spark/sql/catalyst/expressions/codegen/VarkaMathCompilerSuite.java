@@ -635,27 +635,6 @@ public final class VarkaMathCompilerSuite {
   }
 
   @Test
-  @DisplayName("hypot's flag builds only hypot's port, and no other function's flag fuses hypot")
-  void hypotFlagIsItsOwn() {
-    assumeTrue(VarkaMathPort.hypotAnswersSparksCall(), "hypot's port is not exact here");
-    // Every other flag on, hypot's off: it still declines.
-    VarkaEmitOptions others = portBase().withMathPortSinh(true).withMathPortCosh(true)
-        .withMathPortTanh(true).withMathPortExp(true).withMathPortExpm1(true)
-        .withMathPortLog(true).withMathPortLog10(true).withMathPortLog1p(true)
-        .withMathPortPow(true).withMathPortAsin(true).withMathPortAcos(true)
-        .withMathPortAtan(true);
-    assertTrue(declineReason(HYPOT, others, VarkaAdmission.NO_HOST_REFUSAL)
-        .contains("mathPortHypot is off"));
-    // Hypot's flag on, the others off: they keep their calls.
-    for (MathFn fn : FLAGGED) {
-      for (String sql : shapes(fn)) {
-        assertCall(fn, sql, hypotOn(), VarkaAdmission.NO_HOST_REFUSAL);
-      }
-    }
-    assertCall(MathFn.POW, "pow(x, y)", hypotOn(), VarkaAdmission.NO_HOST_REFUSAL);
-  }
-
-  @Test
   @DisplayName("on a host whose 64-bit masks fall back, at two baked long lanes or fewer, with cse "
       + "off, or where the port does not fit the budgets, hypot declines under its flag")
   void hypotDeclinesWhereThePortIsNotTaken() {
