@@ -44,11 +44,11 @@ Intel's own fits. An independent derivation would not reproduce the bits; the BS
 The owner's decision (12 December 2026): **keep both roads**, so Varka's exactness does not
 depend on what Spark's committers decide. The Spark proposal goes ahead as above, and the x86
 port is derived from the BSD source, never from HotSpot's GPLv2 stubs: rows 772 (a gather node),
-773 (`tanh` and `cbrt`) and 774 (`sin` and `cos`). If Spark adopts `StrictMath`, the ports still
-serve Spark's legacy setting that restores `Math`, and the fdlibm ports serve the default.
+773 (`tanh` and `cbrt`) and 774 (`sin` and `cos`). If Spark adopts `StrictMath`, the fdlibm ports
+serve the default, and if Spark also adds a legacy setting that restores `Math`, the ports serve it.
 
-The record in sections 2 to 7 was written before the decision, as its input. No port is
-approved; no code was written. Licensing discipline: this record describes structure only (kinds, sizes, ranges). It
+The record in sections 2 to 7 was written before the decision, as its input. No code was
+written; the port is rows 772 to 774 (section 1.1). Licensing discipline: this record describes structure only (kinds, sizes, ranges). It
 quotes no code, assembly, constant, coefficient or table entry from the stubs. Sources read:
 `src/hotspot/cpu/x86/stubGenerator_x86_64_{sin,cos,tan,tanh,cbrt}.cpp` and
 `stubGenerator_x86_64_constants.cpp` (the shared sin/cos table), JDK 25 tree.
@@ -268,7 +268,7 @@ None: this row writes no code.
 
 ## 5. Tests, and what each is for
 
-None: no code. A port, if the parked road reopens, must be compared bit for bit with the stub
+None: no code. A port (rows 773, 774) must be compared bit for bit with `Math`
 over billions of inputs per function (section 7).
 
 ## 6. The measurement
@@ -293,7 +293,8 @@ None. The counts in 3.3 are estimates from the source.
   (regenerating the 64-entry sin table, tan's 32 minimax sets, cbrt/tanh tables) is possible
   in principle, but matching the stub's coefficient rounding bit for bit is an inverse problem
   with no guarantee. So the exact route in practice requires copying or mechanically
-  translating the constants, which is the owner's licensing decision.
+  translating the constants, which is the owner's licensing decision. Amended (section 1.1):
+  Intel's BSD-licensed copy supplies the same constants and bits, so no GPL code is needed.
 
 ## 8. Sequencing
 
