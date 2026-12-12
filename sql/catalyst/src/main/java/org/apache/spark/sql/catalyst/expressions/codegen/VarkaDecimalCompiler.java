@@ -991,9 +991,8 @@ final class VarkaDecimalCompiler {
     if (sink.declinesTwoLaneChecks()) {
       return sink.decline(TWO_LANE_WIDE_REASON, e);
     }
-    if (s.form() == Split.Form.DIGIT) {          // part 363c2 replaces this decline
-      return sink.decline(
-          "a decimal sum cut past its coarser operand's scale is row 363's digit form", e);
+    if (s.form() == Split.Form.DIGIT) {
+      return digitSum(e, s, type, inputs, literals, sink);
     }
     if (s.form() == Split.Form.GUARDED) {        // part 363c3 replaces this decline
       return sink.decline("a decimal sum whose rescaled operand can pass 38 digits is "
@@ -1060,7 +1059,139 @@ final class VarkaDecimalCompiler {
         lo, hi, decimalOverflow(evalModeOf(e)), type));
   }
 
-  /** The pair sum {@code x + y} of {@link #splitSum}, the low words' carry in the high word. */
+  /**
+   * {@code a + b'} of two scales whose exact sum Spark cuts by {@code k = j + 1} digits, rounded
+   * by the digit form (`VARKA-363.md` 11.4.7): the cut removes every digit of {@code b'} below
+   * {@code a}'s scale and one digit of {@code a} too, so the split form does not apply. Four
+   * {@code HALF_UP} divisions of a magnitude plus a constant give the last digit of {@code |a|},
+   * the digit of {@code |b'|} at {@code 10^j} and whether {@code 10^j} divides {@code |b'|}; the
+   * halves and the exact halves of the sum are counted from them and the answer chosen by the
+   * sign of {@code Tt}. The type rule admits these pairs only where the answer fits
+   * {@code 10^38 - 1}, so the check is dead and one kernel serves the three modes.
+   */
+  private static Optional<Pair> digitSum(Expression e, Split s, DecimalType type,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      // 11.4.7's sheet asks the two-lane test first here; splitSum, digitSum's only caller,
+      // already returns this decline, so splitSum's text is authoritative and this arm keeps
+      // the sheet's order (a direct caller would rely on it).
+      return sink.decline(TWO_LANE_WIDE_REASON, e);
+    }
+    Expression left = e.children().apply(0);
+    Expression right = e.children().apply(1);
+    Optional<Pair> a = pair(s.leftIsA() ? left : right, inputs, literals, sink);
+    if (a.isEmpty()) {
+      return Optional.empty();
+    }
+    Optional<Pair> b = pair(s.leftIsA() ? right : left, inputs, literals, sink);
+    if (b.isEmpty()) {
+      return Optional.empty();
+    }
+    // E = a * 10^j + b' (11.4.7): a + b keeps both; a - b negates b; b - a, with a on
+    // the right of the Subtract, negates a. Each negation is exact: |v| <= 10^38 - 1.
+    boolean sub = e instanceof Subtract;
+    Pair av = sub && !s.leftIsA() ? negated(a.get(), sink) : a.get();
+    Pair bv = sub && s.leftIsA() ? negated(b.get(), sink) : b.get();
+    DecimalType bType = (DecimalType) (s.leftIsA() ? right : left).dataType();
+    VarkaVectorIR zero = sink.longSlot(0L);
+    var sa = new BitOp(BitOpKind.SHR, av.hi(), sink.longSlot(Long.SIZE - 1));
+    var sb = new BitOp(BitOpKind.SHR, bv.hi(), sink.longSlot(Long.SIZE - 1));
+    Pair ma = negatedWhere(av.lo(), av.hi(), sa, type, sink);
+    Pair mb = negatedWhere(bv.lo(), bv.hi(), sb, type, sink);
+    BigInteger five = BigInteger.valueOf(5);
+    BigInteger hj = five.multiply(BigInteger.TEN.pow(s.j() - 1));
+    BigInteger hj1 = five.multiply(BigInteger.TEN.pow(s.j()));
+    BigInteger bBound = BigInteger.TEN.pow(bType.precision()).subtract(BigInteger.ONE);
+    // The four HALF_UP divisions over a magnitude plus a constant, each normalised to its rung.
+    List<VarkaVectorIR> a5 = words(plusConstant(ma, five, type, sink));
+    var a1pLo = new ScaleDown(a5, 1,
+        BigInteger.TEN.pow(DecimalType.MAX_PRECISION()).add(BigInteger.valueOf(4)),
+        ScaleRound.HALF_UP, 0);
+    var a1pHi = new ScaleDown(a5, 1,
+        BigInteger.TEN.pow(DecimalType.MAX_PRECISION()).add(BigInteger.valueOf(4)),
+        ScaleRound.HALF_UP, 1);
+    List<VarkaVectorIR> mbh1 = words(plusConstant(mb, hj.subtract(BigInteger.ONE), type, sink));
+    var qc = new ScaleDown(mbh1, s.j(), bBound.add(hj), ScaleRound.HALF_UP, 0);
+    List<VarkaVectorIR> mbh = words(plusConstant(mb, hj, type, sink));
+    var q1 = new ScaleDown(mbh, s.j(), bBound.add(hj), ScaleRound.HALF_UP, 0);
+    List<VarkaVectorIR> mbj1 = words(plusConstant(mb, hj1, type, sink));
+    var b1pLo = new ScaleDown(mbj1, s.j() + 1, bBound.add(hj1),
+        ScaleRound.HALF_UP, 0);
+    var b1pHi = new ScaleDown(mbj1, s.j() + 1, bBound.add(hj1),
+        ScaleRound.HALF_UP, 1);
+    // a0, the last digit of |a|; d1, the digit of |b'| at 10^j; st, 1 where 10^j does not
+    // divide |b'|. Their words wrap where the text says so; each lands in 0..9 or 0..1.
+    VarkaVectorIR ten = sink.longSlot(10L);
+    var a0 = new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.SUB, Overflow.WRAP, ma.lo(),
+            new IntArith(IntOp.MUL, Overflow.WRAP, a1pLo, ten)), ten);
+    var d1 = new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.SUB, Overflow.WRAP, q1,
+            new IntArith(IntOp.MUL, Overflow.WRAP, b1pLo, ten)), sink.longSlot(9L));
+    var st = new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.SUB, Overflow.WRAP, qc, q1), sink.longSlot(1L));
+    // y = 2 (signed a0 + signed d1) + signed st, in [-37, 37]: the fraction folded to its sign,
+    // so x against a half point t / 2 is y against t.
+    var signedA0 = new IntArith(IntOp.SUB, Overflow.WRAP,
+        new BitOp(BitOpKind.XOR, a0, sa), sa);
+    var signedD1 = new IntArith(IntOp.SUB, Overflow.WRAP,
+        new BitOp(BitOpKind.XOR, d1, sb), sb);
+    var signedSt = new IntArith(IntOp.SUB, Overflow.WRAP,
+        new BitOp(BitOpKind.XOR, st, sb), sb);
+    var y = new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.MUL, Overflow.WRAP, sink.longSlot(2L),
+            new IntArith(IntOp.ADD, Overflow.WRAP, signedA0, signedD1)), signedSt);
+    VarkaVectorIR cGt = digitCounts(y, CompareOp.GT, sink);
+    VarkaVectorIR cGe = digitCounts(y, CompareOp.GE, sink);
+    // Ip, the two rounded digits' wholes; the correction -4 - 2 (sa + sb) takes the +1s out.
+    Pair ip = pairSum(negatedWhere(a1pLo, a1pHi, sa, type, sink),
+        negatedWhere(b1pLo, b1pHi, sb, type, sink), type);
+    var correction = new IntArith(IntOp.SUB, Overflow.WRAP, sink.longSlot(-4L),
+        new IntArith(IntOp.MUL, Overflow.WRAP, sink.longSlot(2L),
+            new IntArith(IntOp.ADD, Overflow.WRAP, sa, sb)));
+    Pair tt = pairSum(ip, signedOffset(cGt, correction, type, sink), type);
+    Pair tg = pairSum(ip, signedOffset(cGe, correction, type, sink), type);
+    // A tie rounds away from zero: c_ge where the value is not negative and c_gt where it is.
+    var neg = new Compare(CompareOp.LT, tt.hi(), zero);
+    return Optional.of(new Pair(new IfElse(neg, tt.lo(), tg.lo()),
+        new IfElse(neg, tt.hi(), tg.hi()), type));
+  }
+
+  /** {@code c + e}, the count and the correction, as the two words of the signed long. */
+  private static Pair signedOffset(VarkaVectorIR c, VarkaVectorIR e, DecimalType type,
+      DeclineSink sink) {
+    var v = new IntArith(IntOp.ADD, Overflow.WRAP, c, e);
+    return new Pair(v, new BitOp(BitOpKind.SHR, v, sink.longSlot(Long.SIZE - 1)), type);
+  }
+
+  /**
+   * The number of {@code ts} strictly below {@code y} ({@code GT}) or at or below it
+   * ({@code GE}), 0 to 4.
+   */
+  private static VarkaVectorIR digitCounts(VarkaVectorIR y, CompareOp op, DeclineSink sink) {
+    VarkaVectorIR sum = null;
+    for (long t : new long[] {-30L, -10L, 10L, 30L}) {
+      var one = new CondValue(new Compare(op, y, sink.longSlot(t)), LaneType.LONG);
+      sum = sum == null ? one : new IntArith(IntOp.ADD, Overflow.WRAP, sum, one);
+    }
+    return sum;
+  }
+
+  /** {@code m + c} of 11.4.7: a magnitude's words plus a constant's, the low word's carry up. */
+  private static Pair plusConstant(Pair m, BigInteger c, DecimalType type, DeclineSink sink) {
+    DecimalWords w = DecimalWords.of(c);
+    return pairSum(m, new Pair(sink.longSlot(w.lo()), sink.longSlot(w.hi()), type), type);
+  }
+
+  /** The two words of {@code p}, least significant first. */
+  private static List<VarkaVectorIR> words(Pair p) {
+    return List.of(p.lo(), p.hi());
+  }
+
+  /**
+   * The pair sum {@code x + y} of {@link #splitSum} and {@link #digitSum}, the low words' carry
+   * in the high word.
+   */
   private static Pair pairSum(Pair x, Pair y, DecimalType type) {
     VarkaVectorIR lo = new IntArith(IntOp.ADD, Overflow.WRAP, x.lo(), y.lo());
     return new Pair(lo, new IntArith(IntOp.ADD, Overflow.WRAP,
