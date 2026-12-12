@@ -159,10 +159,11 @@ import org.apache.spark.sql.types.DataTypes;
  * {@code -1}; {@code asin} and {@code acos} in {@code [-1, 1]}, at {@code +-1}, next to their
  * split thresholds and below their tiny cutoffs; {@code atan} in {@code [-10, 10)}, near its
  * {@code 7/16}, {@code 11/16}, {@code 19/16} and {@code 39/16} bounds, and with magnitudes to
- * {@code 10^300}. The hyperbolic functions keep the three classes the committed table measured,
- * which arm 5's dispatch reads too: {@code ordinary x in [-10, 10)}, the sparse and the dense
- * class, whose special value is one of eight kinds - a tiny {@code |x|} below {@code 2^-55}, one
- * from 22 to {@code 0x1p9}, one in the window from {@code exp}'s overflow word to
+ * {@code 10^300}. The hyperbolic functions keep the three classes the committed table measured
+ * (and add VARKA-770's narrow one below), which arm 5's dispatch reads too:
+ * {@code ordinary x in [-10, 10)}, the sparse and the dense class, whose special value is one of
+ * eight kinds - a tiny {@code |x|} below {@code 2^-55}, one from 22 to {@code 0x1p9}, one in the
+ * window from {@code exp}'s overflow word to
  * {@code 710.4758600739439} (where fdlibm halves the argument twice), one past it up to
  * {@code 1e300}, NaN of several payloads, {@code +inf}, {@code -inf} and a zero of either sign.
  * A special value in a new function's sparse or dense class is one of that function's own kinds,
@@ -380,7 +381,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   }
 
   /**
-   * The three classes, the same for every function. Package-visible:
+   * The three classes the hyperbolic functions' committed table measured (VARKA-770's narrow
+   * class is appended in {@link #inputs(Fn)}, not here). Package-visible:
    * {@code VarkaStackSweepBenchmark} sweeps the same classes.
    */
   static List<Inputs> inputs() {

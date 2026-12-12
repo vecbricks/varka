@@ -65,6 +65,7 @@ built: the owner wants real use cases (770b), not a synthetic sum.
 | file | what |
 |---|---|
 | `sql/catalyst/src/test/java/org/apache/spark/sql/VarkaHyperbolicPortBenchmark.java` | the narrow class |
+| `sql/varka/plans/figures/hyperbolic.py` | the class pattern knows the narrow class |
 | `sql/varka/plans/m8/PLAN.md` | row 770 rewritten; rows 775 and 776 filed |
 | `sql/varka/plans/m8/VARKA-770.md` | this plan |
 
@@ -89,9 +90,12 @@ every vector takes the slim body.
 
 ## 7. Risks
 
-A new class changes the number of cases a table prints; a reader of the accelerator summary
-(`dev/varka_accel_bench.py`) reads each table's first ordinary class by its heading, which the
-narrow class does not rename.
+A new class changes the number of cases a table prints. Two readers parse the results file by
+class name: the accelerator summary (`dev/varka_accel_bench.py`) reads each table's first
+ordinary class by its heading, which the narrow class does not rename; and the figure script
+`sql/varka/plans/figures/hyperbolic.py` (figures 75 and 78) matches a class by name, so its
+pattern now knows the narrow class and a later run cannot overwrite the every-row-special
+entry. Figure 78 does not draw the narrow class.
 
 ## 8. Sequencing
 
