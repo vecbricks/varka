@@ -23,7 +23,7 @@ class, at the host's own width, and the composite's arms are the form the row na
    `Add(Add(Sinh, Cosh), Tanh)` and the kernel's `IntArith(ADD)` pair compute, so the check is
    not weakened: no tolerance, raw bits, NaN payloads included.
 2. A dry run (`-Dvarka.bench.dryRun=true`, `-XX:MaxVectorSize=64` on the laptop, which has a
-   256-bit datapath and so runs at 256 bits; the result is in section 9) builds all thirteen
+   256-bit datapath and so runs at 256 bits; the result is in checks 3 and 4 and section 9) builds all thirteen
    kernel pairs and runs that check over every class of every function, the composite and the
    four hyperbolic classes included. Had the check rejected the composite (a differing bit on
    some class), the row's premise, that the fused kernel answers what three calls answer, would
@@ -125,4 +125,24 @@ follows #2105.
 
 ## 9. Outcome
 
-Filled in after the dry run and the review; the committed timings come from the lead's dispatch.
+Part 770a, built on `varka-770`. No timing is committed: the composite and narrow classes are
+timed by the lead's dispatch on a 512-bit host (section 6), and 6.1's predictions are scored
+then.
+
+- **The dry run** (laptop, `-XX:MaxVectorSize=64`, which gave 8 lanes, `-XX:-DontCompileHugeMethods`)
+  ran all thirteen functions' bit checks over every class: the composite and the narrow class
+  gave the same bits in each group, the per-lane call kernel and the raised-budget port kernel
+  both settled at C2, and arm 5 took the slim body on 2,048 of 2,048 vectors of the narrow class.
+  The Spark-to-`StrictMath` count of the composite is nonzero on x86 (3,742 of 16,384 rows on the
+  narrow class), as `tanh`'s is, since `Math.tanh` is Intel's stub there.
+- **Finding 1: no fused composite of the three ports exists at the emitter's defaults** (check 3).
+- **Finding 2, from the local smoke run (not committed, not a result):** the composite's port
+  kernel allocated about 101 MB in one pass over the ordinary class under
+  `-XX:-DontCompileHugeMethods`, where the single functions' kernels allocate nothing: the huge
+  method's vectors are boxed, so its time is not the time of a compiled fused kernel. The
+  dispatch's allocation note will say the same, and arm 4 of the composite should be read with it.
+- The review's findings: the Javadoc recipes lacked the flag (added); the accelerator summary's
+  heading match could read the composite's table as a single function's (`_varka_cell` now
+  matches `<fn>(x): vanilla Spark`, and the composite's title is "... as one expression");
+  `compositeDecline` empty if the defaults do not decline (the raised budget and its label now
+  apply only after a decline); section 9 placeholder (this).
