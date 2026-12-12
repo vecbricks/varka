@@ -12,8 +12,10 @@
 # ((measured - control) / rows per round), in ns/row. Both terms pay the scan and the
 # aggregate, and the fresh query per pass makes each round re-execute the work: a
 # DataFrame reused across collect() calls lets Spark 4.2 reuse AQE's materialized query
-# stages, after which the timed passes do no row work. The minimum pair is kept beside
-# the median as a second reading. The answer column is the A/A pair's checksum.
+# stages, after which the timed passes do no row work. The control_ms and measured_ms
+# columns are the round the median came from, so their own arithmetic reproduces
+# per_row_ns; the minimum pair is kept beside it as a second reading. The answer column is
+# the A/A pair's checksum.
 benchmark:     VarkaAcceleratorBenchmark
 arm:           <stock | stock-aa | gluten | comet>
 cpu:           <the CPU model from /proc/cpuinfo>
@@ -33,7 +35,7 @@ input:         one Parquet table; ordinary x in [-10,10);
 control:       sum(x)
 cost:          median over rounds of (measured_ms - control_ms) * 1e6 / rows, ns/row
 passes:        every pass rebuilds the DataFrame, so AQE re-executes it
-engaged:       <yes | no | n/a> (the plugin's own line names the function, not a row fallback)
+engaged:       <yes | no | n/a> (and the phrase that value earns: the plugin's own line names it, a plain Spark operator carries it, or stock Spark ran no plugin)
 physical plan:
   <the composition query's plan lines that name a Project, Scan, Aggregate, Exchange,
    Comet or Transformer node>

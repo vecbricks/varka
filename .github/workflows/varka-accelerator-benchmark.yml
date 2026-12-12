@@ -93,6 +93,11 @@ jobs:
       with:
         fetch-depth: 0
 
+    # The engagement rule's fixtures run here, before any download: they are the only
+    # test of the rule the summary's engaged column rests on.
+    - name: Self-test the benchmark tool
+      run: python3 dev/varka_accel_bench.py selftest
+
     # JDK 17 is both plugins' documented Spark 4.2 target and what the study loaded them
     # under; the datapath probe needs only jdk.incubator.vector, which 17 carries.
     - name: Install JDK 17
@@ -130,6 +135,13 @@ jobs:
         echo "cpu=$cpu" >> "$GITHUB_OUTPUT"
         echo "slug=runner-$slug" >> "$GITHUB_OUTPUT"
         echo "::notice::measuring on $cpu"
+        # Same CPU means the same slug, so a stale committed file from an earlier run must
+        # go before anything downloads: a run that fails in make-data or a download would
+        # otherwise upload last run's numbers, and its summary, as this run's evidence.
+        if [ "${{ inputs.stop-after }}" = run ]; then
+          rm -f "sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421-"*"-jdk17-${slug}-results.txt"
+          rm -f "sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-${slug}-results.txt"
+        fi
 
     - name: Restore the Spark distribution
       if: ${{ inputs.stop-after == 'run' }}
@@ -214,9 +226,6 @@ jobs:
         SLUG: ${{ steps.tag.outputs.slug }}
       run: |
         set -euo pipefail
-        # Same CPU means the same slug, so a stale committed file from an earlier run
-        # must go before the arms; otherwise the summary could bless last run's numbers.
-        rm -f "sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421-"*"-jdk17-${SLUG}-results.txt"
         SPARK="$HOME/accelerators/spark/spark-${SPARK_VERSION}-bin-hadoop3"
         GLUTEN_JAR="$(find "$HOME/accelerators/gluten" -name 'gluten-velox-bundle-*.jar' \
           ! -name '._*' -print -quit)"

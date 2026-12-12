@@ -265,10 +265,15 @@ def measure(args):
                 measure_s.append(_timed(_fresh(spark, args.data, f, name)))
         # Median of the interleaved pairwise differences: the alternating order bounds
         # drift and no single outlier pass sets the reading; the smallest pair is kept.
-        deltas = sorted(m - c for c, m in zip(control_s, measure_s))
+        # The control and measured columns are the round the median came from, so
+        # (measured_ms - control_ms) * 1e6 / rows is per_row_ns by construction; the pass
+        # minima would come from different rounds and would not reproduce it.
+        pairs = sorted(zip(control_s, measure_s), key=lambda pair: pair[1] - pair[0])
+        control_mid, measure_mid = pairs[len(pairs) // 2]
+        deltas = [m - c for c, m in pairs]
         measured[name] = (
-            min(control_s),
-            min(measure_s),
+            control_mid,
+            measure_mid,
             deltas[len(deltas) // 2],
             deltas[0],
             _answer(spark, args.data, f, name),
@@ -302,9 +307,12 @@ def measure(args):
     lines.append("control:       sum(x)")
     lines.append("cost:          median of (measured_ms - control_ms) * 1e6 / rows, ns/row")
     lines.append("passes:        every pass rebuilds the DataFrame, so AQE re-executes it")
-    lines.append(
-        f"engaged:       {engaged_plan} (the composition's projection/aggregate ran in the plugin)"
-    )
+    engaged_note = {
+        "yes": " (the plugin's own line names the function, not a row fallback)",
+        "no": " (a plain Spark Project or Aggregate carries it)",
+        "n/a": " (stock Spark; no plugin ran)",
+    }.get(engaged_plan, "")
+    lines.append(f"engaged:       {engaged_plan}{engaged_note}")
     lines.append("physical plan:")
     for line in composition_plan:
         lines.append(f"  {line}")
@@ -326,12 +334,12 @@ def measure(args):
         f"{'per_row_ns':>10}  {'min_pair':>9}  {'engaged':>7}  answer"
     )
     for name in names:
-        control_best, measure_best, median_s, min_s, answer = measured[name]
+        control_pair, measure_pair, median_s, min_s, answer = measured[name]
         per_row = median_s / rows * 1e9
         min_pair = min_s / rows * 1e9
         engaged = _engaged(engine, plans[name][0], name)
         lines.append(
-            f"{name:<{width}}  {control_best * 1e3:>11.3f}  {measure_best * 1e3:>11.3f}  "
+            f"{name:<{width}}  {control_pair * 1e3:>11.3f}  {measure_pair * 1e3:>11.3f}  "
             f"{per_row:>10.3f}  {min_pair:>9.3f}  {engaged:>7}  {answer}"
         )
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
@@ -529,8 +537,8 @@ def _parser():
 
 
 def _read_arm(path):
-    """(header dict, {function: per_row_ns}, {function: answer}) from one arm's file."""
-    header, cost, answer = {}, {}, {}
+    """(header, {function: per_row_ns}, {function: engaged}, {function: answer}) from one arm."""
+    header, cost, engaged, answer = {}, {}, {}, {}
     with open(path, encoding="utf-8", errors="replace") as handle:
         for line in handle:
             if line.startswith("function") or line.startswith("---"):
@@ -543,11 +551,12 @@ def _read_arm(path):
                 if len(fields) >= 6:
                     cost[fields[0]] = fields[3]
                     rest = fields[5].split(None, 1)
+                    engaged[fields[0]] = rest[0] if rest else ""
                     answer[fields[0]] = rest[1] if len(rest) > 1 else ""
             elif ":" in line and not line.startswith(" "):
                 key, _, value = line.partition(":")
                 header[key.strip()] = value.strip()
-    return header, cost, answer
+    return header, cost, engaged, answer
 
 
 def _varka_cell(path, name):
@@ -562,7 +571,7 @@ def _varka_cell(path, name):
     wanted = headings.get(name)
     if not wanted:
         return "Varka: no single-kernel reading (composition), not this workflow"
-    if not path or not os.path.exists(path):
+    if not path:
         return "Varka: from row 764's run, not this workflow"
     with open(path, encoding="utf-8", errors="replace") as handle:
         text = handle.read()
@@ -583,6 +592,10 @@ def _varka_cell(path, name):
 
 def summarize(args):
     arms = {arm: _read_arm(getattr(args, arm.replace("-", "_"))) for arm in ARMS}
+    # A named file that is not there is a dispatch error, not the unnamed placeholder: a
+    # typo would otherwise commit a summary with no Varka column and no complaint.
+    if args.varka and not os.path.exists(args.varka):
+        raise SystemExit(f"summarize: --varka names a file that does not exist: {args.varka}")
     stock = arms["stock"][0]
     names = FUNCTIONS + ["composition"]
     lines = []
@@ -615,6 +628,17 @@ def summarize(args):
             f"{name:<12}{cells['stock']:>10}{cells['stock-aa']:>10}"
             f"{cells['gluten']:>10}{cells['comet']:>10}  {varka}"
         )
+    # A plugin that left a function to Spark appears in its column with a Spark-computed
+    # cost; the per-arm files say so in their engaged column, and the summary is the table
+    # readers compare, so name those functions here too.
+    for arm in ("gluten", "comet"):
+        left = [
+            n
+            for n in names
+            if arms[arm][1].get(n, "error") != "error" and arms[arm][2].get(n, "") != "yes"
+        ]
+        if left:
+            lines.append(f"{arm} left to Spark (engaged: no): {', '.join(left)}")
     lines.append("")
     lines.append("A/A (stock vs stock-aa):")
     failed = []
@@ -626,8 +650,8 @@ def summarize(args):
         if max_delta > AA_LIMIT_NS:
             lines.append(f"  FAIL: exceeds the {AA_LIMIT_NS} ns/row bound")
             failed.append("A/A")
-    answered = all(arms["stock"][2].get(n) and arms["stock-aa"][2].get(n) for n in names)
-    same = all(arms["stock"][2].get(n) == arms["stock-aa"][2].get(n) for n in names)
+    answered = all(arms["stock"][3].get(n) and arms["stock-aa"][3].get(n) for n in names)
+    same = all(arms["stock"][3].get(n) == arms["stock-aa"][3].get(n) for n in names)
     if not answered:
         lines.append("  answers identical: no reading (an arm did not run)")
         failed.append("answers")

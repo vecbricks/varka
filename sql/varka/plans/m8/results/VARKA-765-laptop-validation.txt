@@ -1,6 +1,10 @@
 VARKA-765 laptop development validation, 12 December 2026.
 Not a measurement host: every cost positive, answers identical, A/A above the 3 ns/row bound.
 The dedicated host's run is the table; this file records the estimator and the defect fix.
+Gluten and Comet were not run on this host: their columns repeat the stock arm so the
+four-arm summary is exercised, and neither column is a plugin measurement.
+The arm tables' control_ms and measured_ms are the pass minima: this record predates the
+fix that makes them the round the median came from.
 
 benchmark:     VarkaAcceleratorBenchmark summary
 cpu:           AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
