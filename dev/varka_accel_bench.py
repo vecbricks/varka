@@ -464,9 +464,7 @@ def _varka_cell(path, name):
     wanted = headings.get(name)
     if not wanted:
         return "Varka: no single-kernel reading (composition), not this workflow"
-    # The colon and the table's first words keep the composite's title, which names all three
-    # functions, from matching a single function's heading.
-    section = text.split(wanted + ": vanilla Spark")
+    section = text.split(wanted)
     for part in section[1:]:
         table = part.split("every row special")[0]
         if ", ordinary" not in table:
