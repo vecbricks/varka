@@ -195,7 +195,6 @@ final class VarkaBodyEmitter {
       cb.labelBinding(live);
     }
     emitSpecies(cb, analysis, s);
-    emitLookupSpill(cb, analysis, s);
     emitLiterals(cb, analysis, s);
     emitGroupCalls(cb, dense, classDesc, analysis, groups, s);
   }
@@ -225,6 +224,7 @@ final class VarkaBodyEmitter {
         analysis, s);
     emitInputState(cb, dense, analysis, s);
     emitSpecies(cb, analysis, s);
+    emitLookupSpill(cb, analysis, s);
     emitLiterals(cb, analysis, s);
     emitDecimalZip(cb, analysis, s);
     if (s.guardAcc != null) {

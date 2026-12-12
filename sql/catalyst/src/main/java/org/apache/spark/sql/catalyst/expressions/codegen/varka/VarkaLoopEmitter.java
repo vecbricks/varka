@@ -1212,7 +1212,15 @@ public final class VarkaLoopEmitter {
               }
               cb.dup();
               cb.loadConstant(i);
-              cb.loadConstant(value);
+              if (Double.isNaN(value)) {
+                // A constant-pool double holds a NaN as the canonical one, so the bits go
+                // in as a long.
+                cb.loadConstant(bits.get(i));
+                cb.invokestatic(ConstantDescs.CD_Double, "longBitsToDouble",
+                    MethodTypeDesc.of(ConstantDescs.CD_double, ConstantDescs.CD_long));
+              } else {
+                cb.loadConstant(value);
+              }
               cb.dastore();
             }
             cb.putstatic(classDesc, e.getValue(), doubleArray);

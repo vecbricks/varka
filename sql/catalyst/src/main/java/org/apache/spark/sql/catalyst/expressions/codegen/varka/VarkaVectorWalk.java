@@ -1619,12 +1619,10 @@ final class VarkaVectorWalk {
     emitValue(cb, n.index(), dense, analysis, s, computed);
     line(cb, analysis, n);
     if (!n.indexIsTotal()) {
-      cb.getstatic(VECTOR_OPERATORS, "MAX", VO_BINARY);
       cb.loadConstant(0);
-      cb.invokevirtual(INT_VECTOR, "lanewise", LANEWISE_BINARY_I);
-      cb.getstatic(VECTOR_OPERATORS, "MIN", VO_BINARY);
+      cb.invokevirtual(INT_VECTOR, "max", Lane.INT.lanewiseVI);
       cb.loadConstant(n.table().size() - 1);
-      cb.invokevirtual(INT_VECTOR, "lanewise", LANEWISE_BINARY_I);
+      cb.invokevirtual(INT_VECTOR, "min", Lane.INT.lanewiseVI);
     }
     ClassDesc doubleArray = ConstantDescs.CD_double.arrayType();
     ClassDesc intArray = ConstantDescs.CD_int.arrayType();
