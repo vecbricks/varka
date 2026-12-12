@@ -20,9 +20,10 @@
 # they emit - fanned out (VARKA-507): one job builds the test classes, or takes them from the
 # pull request's Build of the same commit, and plans the bins, about a hundred jobs of eight
 # minutes' work each run one bin of (configuration, module, suites) runner JVMs, at most `slots`
-# at a time in each stage (38 on the fork, 16 on vecbricks/varka), and one job merges their runs
-# and reports, the declining check comparing every
-# configuration's fused batches with the defaults' (dev/varka_matrix_bins.py). A bin that frees a
+# at a time in each stage (38 on the fork, 16 on vecbricks/varka), one job merges their runs and
+# reports, the declining check comparing every configuration's fused batches with the defaults'
+# (dev/varka_matrix_bins.py), and one job at the end, `Option matrix: verdict`, turns the build's
+# and the bins' results into the run's one green or red check (VARKA-722). A bin that frees a
 # slot hands it to the next, so a slow runner holds back only its own bin. A pull request runs one
 # configuration in its varka-scoped jobs; this runs all of them on dispatch. See
 # dev/varka_matrix.sh. The bins run in two stages (VARKA-637 3.1): the suites the branch changed,
@@ -1008,6 +1009,86 @@ jobs:
           target/config-suite-seconds.tsv
         if-no-files-found: ignore
         retention-days: 30
+
+  # The run's one terminal verdict (VARKA-722). GitHub reports a run `queued` for as long as any
+  # job in it waits, so the run-level status says nothing while the bins' tail queues behind the
+  # runners: in run 48913779104 it was `queued` with 33 jobs done and 15 running, and in Build run
+  # 48912634266 the same with 21 done and 20 running. This job turns the jobs' own results into the
+  # check a reader reads: green when the build, every bin, the stage gate and the report passed,
+  # red when any of them failed or was cancelled, and named `Option matrix: verdict` so the pull
+  # request's checks show the answer rather than a run status inferred from the queue. It runs
+  # with `always()`, under the build job's admission condition, so a failed build still gets a
+  # verdict and a scheduled or upstream run stays skipped rather than turning green.
+  verdict:
+    name: "Option matrix: verdict"
+    needs: [build, first, gate, rest, report]
+    if: >-
+      always() && github.repository != 'apache/spark'
+      && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - name: Judge the run
+      env:
+        BUILD: ${{ needs.build.result }}
+        FIRST: ${{ needs.first.result }}
+        REST: ${{ needs.rest.result }}
+        GATE: ${{ needs.gate.outputs.tests }}
+        REPORT: ${{ needs.report.result }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        red=() why=()
+        # The verdict's own condition admits the build, so here it is success, failure or
+        # cancelled, never skipped: anything but success is red.
+        case "$BUILD" in
+          success) ;;
+          *) red+=(build); why+=("the build job ended $BUILD") ;;
+        esac
+        # A skipped stage waited for nothing that ran: an empty first or second list is green.
+        judge() {  # judge <name> <result>
+          local name=$1 result=$2
+          case "$result" in
+            success|skipped) ;;
+            *) red+=("$name"); why+=("$name ended $result") ;;
+          esac
+        }
+        judge first "$FIRST"
+        judge rest "$REST"
+        judge report "$REPORT"
+        if [ "$GATE" = failed ]; then
+          red+=(gate); why+=("the stage gate found a failed unit")
+        fi
+        # The failed jobs by name, so a red verdict says which bins failed. Every conclusion the
+        # verdict counts as red is named, not `failure` alone: a bin cut by its 90-minute timeout
+        # ends `cancelled` and must still be named. The verdict job itself is in progress here, so
+        # it never lists itself. Best effort: a lookup that fails changes neither result nor exit.
+        failed=""
+        red_jobs='.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled"
+          or .conclusion == "timed_out" or .conclusion == "startup_failure") | .name'
+        if [ -n "${GITHUB_RUN_ID:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+          failed=$(timeout 60 gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --paginate --jq "$red_jobs" 2>/dev/null | paste -sd, - || true)
+        fi
+        summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+        {
+          if [ "${#red[@]}" -eq 0 ]; then
+            echo "## Option matrix: green"
+            echo "The build, every bin, the stage gate and the report passed."
+          else
+            echo "## Option matrix: red"
+            printf '%s\n' "${why[@]}" | sed 's/^/- /'
+            [ -z "$failed" ] || echo "- failed jobs: $failed"
+          fi
+        } >> "$summary"
+        if [ "${#red[@]}" -gt 0 ]; then
+          message=$(printf '%s; ' "${why[@]}"); message=${message%; }
+          [ -z "$failed" ] || message="$message; failed jobs: $failed"
+          echo "::error title=Option matrix red::$message"
+          exit 1
+        fi
+        echo "::notice title=Option matrix green::the build, every bin, the gate and the report" \
+          "passed"
 
   report-failure:
     name: Report a failed run

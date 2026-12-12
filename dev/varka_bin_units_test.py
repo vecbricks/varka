@@ -682,6 +682,152 @@ class StageGate(unittest.TestCase):
         self.assertIn("/*-failed/units.txt", upload["with"]["path"])
 
 
+# A stub `gh api` that applies the `--jq` filter it is given to one page of jobs: a cancelled
+# bin and a green one, so the verdict's failed-jobs lookup is exercised, filter and all.
+GH_JOBS = (
+    '{"jobs":[{"conclusion":"cancelled","name":"Option matrix: b056"},'
+    '{"conclusion":"success","name":"Option matrix: b001"}]}'
+)
+GH_STUB = """#!/bin/bash
+[ "$1" = api ] || exit 1
+shift
+filter=
+while [ $# -gt 0 ]; do
+  case "$1" in --jq) filter=$2; shift 2;; *) shift;; esac
+done
+printf '%s\\n' 'GH_JOBS' | jq -r "$filter"
+""".replace("GH_JOBS", GH_JOBS)
+
+
+class Verdict(unittest.TestCase):
+    """The run's one terminal verdict (VARKA-722): the needs' results and the gate's answer
+    turned into green or red, so a reader never assembles one from the jobs."""
+
+    def run_verdict(self, path=None, extra_env=None, **results):
+        """Runs the verdict step's `run:` text with these needs results; returns (exit status,
+        the step summary, stdout). `path` and `extra_env` stand in for the runner's."""
+        doc = load_yaml(WORKFLOW)
+        script = next(
+            s["run"] for s in doc["jobs"]["verdict"]["steps"] if s.get("name") == "Judge the run"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp, "summary.md")
+            env = {
+                "PATH": path or os.environ["PATH"],
+                "GITHUB_STEP_SUMMARY": str(summary),
+                **(extra_env or {}),
+            }
+            for job, result in results.items():
+                env[job.upper()] = result
+            done = subprocess.run(
+                ["bash", "-e", "-c", script],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            return done.returncode, summary.read_text(encoding="utf-8"), done.stdout
+
+    def test_a_green_build_every_green_stage_and_the_report_are_green(self):
+        status, summary, stdout = self.run_verdict(
+            build="success", first="success", rest="success", report="success", gate="passed"
+        )
+        self.assertEqual(status, 0, stdout)
+        self.assertIn("## Option matrix: green", summary)
+        self.assertIn("Option matrix green", stdout)
+
+    def test_a_skipped_stage_waited_for_nothing_and_stays_green(self):
+        for results in (
+            {"first": "skipped", "rest": "success"},
+            {"first": "success", "rest": "skipped"},
+            # The plan's own zero-bin case: both lists empty is green, not red.
+            {"first": "skipped", "rest": "skipped"},
+        ):
+            status, summary, _ = self.run_verdict(
+                build="success", report="success", gate="", **results
+            )
+            self.assertEqual(status, 0, (results, summary))
+
+    def test_a_failed_or_cancelled_stage_is_red_and_named(self):
+        for job in ("first", "rest", "report"):
+            for result in ("failure", "cancelled"):
+                results = {
+                    "build": "success",
+                    "first": "success",
+                    "rest": "success",
+                    "report": "success",
+                    "gate": "",
+                }
+                results[job] = result
+                status, summary, _ = self.run_verdict(**results)
+                self.assertEqual(status, 1, (job, result))
+                self.assertIn("## Option matrix: red", summary)
+                self.assertIn(f"{job} ended {result}", summary)
+
+    def test_a_failed_build_is_red_even_with_every_later_job_skipped(self):
+        status, summary, _ = self.run_verdict(
+            build="failure", first="skipped", rest="skipped", report="skipped", gate=""
+        )
+        self.assertEqual(status, 1)
+        self.assertIn("the build job ended failure", summary)
+
+    def test_the_gate_finding_a_failed_unit_is_red(self):
+        status, summary, _ = self.run_verdict(
+            build="success", first="failure", rest="skipped", report="failure", gate="failed"
+        )
+        self.assertEqual(status, 1)
+        self.assertIn("the stage gate found a failed unit", summary)
+
+    def test_a_cancelled_bin_is_named_from_the_runs_jobs(self):
+        # The lookup that names the failed jobs ran with no test, so a broken filter could drop
+        # the names a red verdict exists to show. The stub `gh` applies the step's own filter.
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = Path(tmp, "bin")
+            bin_dir.mkdir()
+            gh = bin_dir / "gh"
+            gh.write_text(GH_STUB, encoding="utf-8")
+            gh.chmod(0o755)
+            status, summary, _ = self.run_verdict(
+                path=f"{bin_dir}:{os.environ['PATH']}",
+                extra_env={
+                    "GITHUB_RUN_ID": "1",
+                    "GITHUB_REPOSITORY": "MaxGekk/spark",
+                    "GH_TOKEN": "x",
+                },
+                build="success",
+                first="cancelled",
+                rest="skipped",
+                report="success",
+                gate="",
+            )
+        self.assertEqual(status, 1)
+        self.assertIn("failed jobs: Option matrix: b056", summary)
+        self.assertNotIn("b001", summary)
+
+    def test_the_derived_failure_readers_know_the_verdicts_name(self):
+        # The workflow's name, the ledger's REPORTING regex and the watcher's case are one
+        # coupling: a rename silent in one of them would misclassify a red run.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "varka_ci_ledger", ROOT / "dev/varka_ci_ledger.py"
+        )
+        ledger = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ledger)
+        name = load_yaml(WORKFLOW)["jobs"]["verdict"]["name"]
+        self.assertTrue(ledger.REPORTING.match(name), name)
+        watcher = (ROOT / "dev/varka_ops/watch-infra.sh").read_text(encoding="utf-8")
+        self.assertIn(f"*{name.rsplit(': ', 1)[-1]}*", watcher)
+
+    def test_the_job_is_admitted_where_the_build_is_and_carries_always(self):
+        jobs = load_yaml(WORKFLOW)["jobs"]
+        condition = jobs["verdict"]["if"].strip()
+        self.assertTrue(condition.startswith("always() && "), condition)
+        # The verdict must be admitted exactly where the build is, and no wider: a term added to
+        # the build's condition alone would leave the verdict running with the build skipped.
+        self.assertEqual(condition[len("always() && ") :], jobs["build"]["if"].strip())
+
+
 class SweepStep(unittest.TestCase):
     def test_a_junit_shard_runs_in_this_jvm_with_its_property_and_its_texts(self):
         status, args = run_sweep_step("VarkaEmitterNarrowArithSuite")
