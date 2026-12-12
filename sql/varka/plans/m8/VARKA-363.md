@@ -929,6 +929,63 @@ up to the class-file cap, and the cap test measures the depth at that cap, where
 the same in every configuration. Both bins pass locally (the differential test 1/1, the pair
 suite 57/57 at the defaults and under `maskFromWord=true`).
 
+### 10.9 Part 363c3, the guarded split sum (12 December 2026)
+
+Built on `varka-363c3` from master `67551a14917`. B0: `Optional<Pair> digitSum(` 1, `static Pair
+rescaleGuard` 1, `"row 363's guarded split form"` 1, `LONG_LANE_MAX_CHAIN_DEPTH` 4 in
+`VarkaEmitBudget.java`, `AUTO_CAP` 7, and `^  @Test` in `VarkaDecimalPairSuite` **57**, not the
+sheet's 58, so the suite ends at **61**; `VarkaDecimalCutSuite` keeps its 5.
+
+The compiler gains 11.4.8's form in `splitSum`: the `GUARDED` decline is deleted and `SPLIT` and
+`GUARDED` share the body, whose `A` for `GUARDED` is `pairTimesWord(rescaleGuard(av, i, sink),
+i, new DecimalType(38, s_a + i), sink)`. `i` is at most 6 there, so one `pairTimesWord`; the live
+check is 363c1's `guardedPair` over `outside38` in the eval mode's way. `Cut.ofSplit` is
+unchanged: it gave the form since 363c1, and its sweep still counts 200720 `SPLIT`, 10912 `DIGIT`
+and 22176 `GUARDED`.
+
+Tests: 363c1's test (5), `splitFormsDecline`, is deleted, and five tests are added: the vectors
+(2), 5000 seeded draws inside the guard (3), the two shape hashes (4), the two-lane refusal and
+the 16-level cap (5), and the sums' class sweep (6). The pair suite's 61 tests run in 199 s, the
+cut suite's 5 in 1.7 s, the coverage suite's 18 (1 canceled) and the proof files' 5.
+
+The sums' class sweep (`sum class sweep:`) records **159 classes, 0 at the cap, 10 over a size
+bound** under the default setting and **43 classes, 0 at the cap** with
+`allowPrecisionLoss=false`. The two class K keys over a pair rescaled by 19 digits or more
+decline by name under the false setting: the sum's text for `a + b` and the difference's for
+`a - b` and `b - a` (61600 ordered type pairs); the ten classes over a size bound are the digit
+form's widest pairs, whose masked loop is past the emitter's 8000-byte C1 budget, and the row
+engine answers them, as part 363c2's record says.
+
+Census, by the rule: no class declines at the cap under the default, so `+`, `-`, `try_add` and
+`try_subtract` change from `dec^` to `dec`, and the note names the class K pairs rescaled by 19
+digits or more that decline by name under `allowPrecisionLoss=false`. `+` and `-` move their need
+to `done`; `try_add` and `try_subtract` keep `semantics` for their `ym` and `dt` `TryEval` forms.
+
+Depths, measured through `dev/varka_emit.sh` (compiles at N, declines at N - 1): the coverage
+rows `d38s0 + d38s10`, `d38s10 - d38s0` and `try_add(d38s0, d38s10)` are **49 levels** each at
+the 256-bit and the 128-bit long vector. A CASE arm over each is **50** and the comparison under a
+false AND is **52**; both are trees of the int and long lanes, whose auto cap is 16, so they
+decline at the defaults, and `VarkaAnsiForm.DECLINED` gains the nine positions. `isa=avx2`
+(`-XX:UseAVX=2 -XX:MaxVectorSize=32`) fuses all three at 49 levels, and `maskFromWord=true`
+fuses them with `loopMasked0` 6186 bytes; `cse=false` declines them with `loopMasked0` 10619,
+10891 and 10613 bytes, over the 8000-byte budget; `maxChainDepth=32`, `chainCapLongBits=128` and
+`methodByteBudget=0` decline them.
+
+The regeneration moved `coverage.json`, `docs/sql-varka.md` (the three rows and the census's 178
+to 181 coverage rows, 75 to 78 at precision 19 to 38), `emitted_bytes.json`, `width_audit.json`
+and `results/VARKA-612-refused.txt` (78 to 81 of 635 to 655 value rows refused at two lanes). The
+differential fixture gains `d38s0` as the bigint's digits and nineteen zeros, so the guard is
+crossed either way on the edges; the harness's domains read `d38s0 BETWEEN -10^32 + 1 AND
+10^32 - 1 AND try_add(...) IS NOT NULL`.
+
+The declarations: 48 `matrix/skips.tsv` lines for the family: `isa=w128`, `isa=arm`,
+`chainCapLongBits=128`, `maxChainDepth=32`, `methodByteBudget=0` and `cse=false`, the harness's
+domain positions and the ANSI form's at the platforms included, with the measured numbers above.
+Three `cse=false` lines of part 363c1's split sum were measured passing under that configuration
+(its `loopMasked0` is 5188 bytes there, under 8000) and are deleted.
+
+Row 363's left is **363d**, the close.
+
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;

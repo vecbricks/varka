@@ -48,7 +48,8 @@
     "d38s38" : "decimal(38,38)",
     "d38s38b" : "decimal(38,38)",
     "d30s2" : "decimal(30,2)",
-    "d38s9" : "decimal(38,9)"
+    "d38s9" : "decimal(38,9)",
+    "d38s0" : "decimal(38,0)"
   },
   "expressions" : [ {
     "sql" : "date_add(d, 3)",
@@ -11420,6 +11421,42 @@
     "operands" : [ "Add:dec", "TryAdd:dec" ],
     "switches" : [ ],
     "domain" : "",
+    "note" : "TRY's store is the same; 49 levels (maxChainDepth measured: compiles at 49, declines at 48)",
+    "verified" : "differential"
+  }, {
+    "sql" : "d38s0 + d38s10",
+    "executable" : "d38s0 + d38s10",
+    "family" : "DECIMAL guarded split sum",
+    "form" : "projection",
+    "catalyst" : [ "Add" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec" ],
+    "switches" : [ ],
+    "domain" : "d38s0 BETWEEN -99999999999999999999999999999999 AND 99999999999999999999999999999999 AND if(d38s0 IS NULL OR d38s10 IS NULL, NULL, try_add(d38s0, d38s10) IS NOT NULL)",
+    "note" : "DECIMAL(38, 6): the split form behind the rescaled operand's guard, the cut `k = 4` and `i = 6`; 49 levels (maxChainDepth measured: compiles at 49, declines at 48, at the 128-bit long vector too), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers",
+    "verified" : "differential"
+  }, {
+    "sql" : "d38s10 - d38s0",
+    "executable" : "d38s10 - d38s0",
+    "family" : "DECIMAL guarded split sum",
+    "form" : "projection",
+    "catalyst" : [ "Subtract" ],
+    "casts" : [ ],
+    "operands" : [ "Subtract:dec" ],
+    "switches" : [ ],
+    "domain" : "d38s0 BETWEEN -99999999999999999999999999999999 AND 99999999999999999999999999999999 AND if(d38s0 IS NULL OR d38s10 IS NULL, NULL, try_subtract(d38s10, d38s0) IS NOT NULL)",
+    "note" : "the difference's two words, the operand of the smaller scale negated; 49 levels (maxChainDepth measured: compiles at 49, declines at 48)",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_add(d38s0, d38s10)",
+    "executable" : "try_add(d38s0, d38s10)",
+    "family" : "DECIMAL guarded split sum",
+    "form" : "projection",
+    "catalyst" : [ "Add", "TryAdd" ],
+    "casts" : [ ],
+    "operands" : [ "Add:dec", "TryAdd:dec" ],
+    "switches" : [ ],
+    "domain" : "d38s0 BETWEEN -99999999999999999999999999999999 AND 99999999999999999999999999999999 AND if(d38s0 IS NULL OR d38s10 IS NULL, NULL, try_add(d38s0, d38s10) IS NOT NULL)",
     "note" : "TRY's store is the same; 49 levels (maxChainDepth measured: compiles at 49, declines at 48)",
     "verified" : "differential"
   }, {

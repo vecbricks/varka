@@ -984,7 +984,9 @@ final class VarkaDecimalCompiler {
    * {@code T1} elsewhere. The answer's magnitude is below {@code (10^38 - 1) + 10^37 < 2^127},
    * so no word wraps (the claim's {@code 2 * 10^38 - 2} is its integer envelope, not a word's);
    * where the check is live the words are guarded against {@code 10^38 - 1} in the eval mode's
-   * way.
+   * way. Where {@code p_a + i > 38} ({@link Split.Form#GUARDED}) the operand rescaled into
+   * {@code A} is held below {@code 10^(38 - i) - 1} by {@link #rescaleGuard}, which declines the
+   * batch in every mode (`VARKA-363.md` 11.4.8).
    */
   private static Optional<Pair> splitSum(Expression e, Split s, DecimalType type,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
@@ -993,10 +995,6 @@ final class VarkaDecimalCompiler {
     }
     if (s.form() == Split.Form.DIGIT) {
       return digitSum(e, s, type, inputs, literals, sink);
-    }
-    if (s.form() == Split.Form.GUARDED) {        // part 363c3 replaces this decline
-      return sink.decline("a decimal sum whose rescaled operand can pass 38 digits is "
-          + "row 363's guarded split form", e);
     }
     Expression left = e.children().apply(0);
     Expression right = e.children().apply(1);
@@ -1032,9 +1030,14 @@ final class VarkaDecimalCompiler {
     VarkaVectorIR r1hi = new ScaleDown(betaWords, s.k(), bBound, ScaleRound.HALF_UP, 1);
     VarkaVectorIR r0lo = new ScaleDown(b1Words, s.k(), bBound, ScaleRound.HALF_UP, 0);
     VarkaVectorIR r0hi = new ScaleDown(b1Words, s.k(), bBound, ScaleRound.HALF_UP, 1);
-    // A = a * 10^i by one pairTimesWord where i <= 18 and two past it (i <= 36).
+    // A = a * 10^i by one pairTimesWord where i <= 18 and two past it (i <= 36). The guarded
+    // form's i is at most 6 and |a * 10^i| may pass 38 digits, so a is first held below
+    // 10^(38 - i) - 1, which declines the batch (VARKA-363.md 11.4.8).
     Pair scaled;
-    if (s.i() == 0) {
+    if (s.form() == Split.Form.GUARDED) {
+      scaled = pairTimesWord(rescaleGuard(av, s.i(), sink), s.i(),
+          new DecimalType(DecimalType.MAX_PRECISION(), aType.scale() + s.i()), sink);
+    } else if (s.i() == 0) {
       scaled = av;
     } else {
       int first = Math.min(s.i(), 18);
