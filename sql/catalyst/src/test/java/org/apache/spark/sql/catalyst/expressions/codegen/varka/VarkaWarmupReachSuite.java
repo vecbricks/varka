@@ -49,8 +49,14 @@ import org.junit.jupiter.api.Test;
  * configuration that changes only the bytes they would read that corpus again, so they run only
  * where the configuration changes what C2 is given: under a lane count the corpus gains the
  * matrix base's kernels at that count.
+ *
+ * <p>{@code watchdogMinutes = 20}: the corpus test emits and counts every kernel of the corpus in
+ * one test, and on a four-core runner beside a second JVM it took 420 to 599 s across six green
+ * PR Builds of 12 December 2026, against the JVM's ten-minute cap; two Builds crossed the cap and
+ * the watchdog halted the shared JVM, failing its other suites unrun. Twenty minutes is about
+ * twice the slowest green run, as row 744 gave the fuzz suite.
  */
-@VarkaSuite
+@VarkaSuite(watchdogMinutes = 20)
 public final class VarkaWarmupReachSuite {
 
   private static Map<String, String> corpus;
