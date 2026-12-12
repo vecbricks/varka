@@ -53,9 +53,11 @@ quotes no code, assembly, constant, coefficient or table entry from the stubs. S
 `src/hotspot/cpu/x86/stubGenerator_x86_64_{sin,cos,tan,tanh,cbrt}.cpp` and
 `stubGenerator_x86_64_constants.cpp` (the shared sin/cos table), JDK 25 tree.
 
-The Spark side is prepared outside this repository and not yet filed: the JIRA text in
-`~/varka-ops/spark-jira-strictmath-trig.md` and the apache/spark change on the local branch
-`strictmath-trig`.
+The Spark side was filed on 12 December 2026 as SPARK-62895
+(https://issues.apache.org/jira/browse/SPARK-62895), and the change opened as apache/spark#61435
+(https://github.com/apache/spark/pull/61435): `Sin`, `Cos`, `Tan`, `Cot`, `Sec`, `Csc`, `Tanh` and
+`Cbrt` call `StrictMath`, and an internal legacy setting,
+`spark.sql.legacy.useJavaMathForTrigonometricFunctions` (default `false`), restores `Math`.
 
 ## 2. The admission check, done
 
@@ -298,7 +300,8 @@ None. The counts in 3.3 are estimates from the source.
 
 ## 8. Sequencing
 
-Both roads (section 1.1). The Spark proposal is filed by the owner. The port is rows 772, 773 and
+Both roads (section 1.1). The Spark proposal is SPARK-62895, open as apache/spark#61435
+(section 1). The port is rows 772, 773 and
 774, in that order: the gather node first, then `tanh` and `cbrt`, then `sin` and `cos`; `tan` waits
 for row 772's gather throughput.
 
