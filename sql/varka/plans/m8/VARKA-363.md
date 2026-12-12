@@ -984,6 +984,10 @@ domain positions and the ANSI form's at the platforms included, with the measure
 Three `cse=false` lines of part 363c1's split sum were measured passing under that configuration
 (its `loopMasked0` is 5188 bytes there, under 8000) and are deleted.
 
+The plant 11.4.8 names was made once: with `rescaleGuard`'s `GuardedRange` in `Overflow.NULL`
+the vectors test fails on `10^32 + (-5 * 10^13)`, which must decline under LEGACY although
+Spark answers a value (three other guard tests fail too), and the guard is back to `FAIL`.
+
 Row 363's left is **363d**, the close.
 
 ## 11. The build plan for what is left (28 November 2026)
