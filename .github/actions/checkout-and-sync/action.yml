@@ -82,23 +82,86 @@ runs:
         # base rather than apache/spark's head.
         #
         # The upstream is named rather than derived: no event payload on a push to a
-        # personal fork carries the repository its pull request targets. When Varka's
-        # master cannot be fetched, the base falls back to the merge base with
-        # apache/spark's master, which measures the fork's whole divergence: every module
-        # runs, which is wasteful rather than wrong.
+        # personal fork carries the repository its pull request targets. A fetch that
+        # fails twice ends the run with the URL, the ref and git's own error: a base left
+        # silently empty narrows a scoped build to nothing rather than failing it. A
+        # commit that shares no history with Varka's master keeps the apache/spark
+        # fallback, said in a line below and in VARKA_DIFF_STATUS, since that base
+        # measures the fork's whole divergence: every module runs. A run of master has
+        # no change to measure and returns before any fetch (VARKA-731).
         varka_upstream="${VARKA_UPSTREAM_URL:-https://github.com/vecbricks/varka.git}"
+        apache_upstream=https://github.com/apache/spark.git
+        head="$(git rev-parse HEAD)"
+        if [ "${GITHUB_REF_NAME:-}" = master ] \
+            && [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then
+          echo "VARKA_DIFF_BASE=$head" >> "$GITHUB_ENV"
+          echo "VARKA_DIFF_HEAD=$head" >> "$GITHUB_ENV"
+          echo "VARKA_DIFF_STATUS=no-change" >> "$GITHUB_ENV"
+          echo "APACHE_SPARK_REF=$head" >> "$GITHUB_ENV"
+          echo "a run of master has no change to measure: its base is its head, $head"
+          exit 0
+        fi
+        fetch_error=""
+        # The retry is a plain second fetch: --depth=1 would mark master's tip a shallow
+        # boundary, and the build's later history walks would stop there.
+        fetch_master() {
+          local attempt
+          for attempt in 1 2; do
+            if fetch_error="$(git fetch --quiet "$1" master 2>&1)"; then
+              return 0
+            fi
+            if [ "$attempt" = 1 ]; then
+              echo "::warning::could not fetch master from $1; retrying"
+            fi
+          done
+          return 1
+        }
+        # git merge-base exits 1 when the commits share no history and above 1 on an error:
+        # the first is the fallback below, the second ends the step. Its stderr is left in
+        # the log, so the error it names is read above the line this step adds.
         base=""
-        if git fetch --quiet "$varka_upstream" master 2>/dev/null; then
-          base="$(git merge-base FETCH_HEAD HEAD 2>/dev/null || true)"
+        merge_status=0
+        fetched=false
+        if fetch_master "$varka_upstream"; then
+          fetched=true
+          base="$(git merge-base FETCH_HEAD HEAD)" || merge_status=$?
         fi
         if [ -n "$base" ]; then
-          echo "VARKA_DIFF_BASE=$base" >> $GITHUB_ENV
-          echo "VARKA_DIFF_HEAD=$(git rev-parse HEAD)" >> $GITHUB_ENV
+          echo "VARKA_DIFF_BASE=$base" >> "$GITHUB_ENV"
+          echo "VARKA_DIFF_HEAD=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "VARKA_DIFF_STATUS=merge-base" >> "$GITHUB_ENV"
           echo "change detection base: $base (merge base with $varka_upstream master)"
+        elif [ "$fetched" = false ]; then
+          echo "::error::could not fetch master from $varka_upstream after a retry:"
+          printf '%s\n' "$fetch_error" | sed 's/^/    /'
+          echo "::error::change detection needs this merge base; rerun the job"
+          echo "VARKA_DIFF_STATUS=fetch-failed" >> "$GITHUB_ENV"
+          exit 1
+        elif [ "$merge_status" != 1 ]; then
+          echo "::error::git merge-base with $varka_upstream master failed (exit $merge_status)"
+          echo "VARKA_DIFF_STATUS=merge-base-failed" >> "$GITHUB_ENV"
+          exit 1
         else
-          git fetch --quiet https://github.com/apache/spark.git master
-          base="$(git merge-base FETCH_HEAD HEAD)"
-          echo "no merge base with $varka_upstream master; change detection base:" \
-            "$base (merge base with apache/spark master)"
+          echo "::warning::no merge base with $varka_upstream master: no shared history"
+          if ! fetch_master "$apache_upstream"; then
+            echo "::error::could not fetch master from $apache_upstream after a retry:"
+            printf '%s\n' "$fetch_error" | sed 's/^/    /'
+            echo "VARKA_DIFF_STATUS=fetch-failed" >> "$GITHUB_ENV"
+            exit 1
+          fi
+          merge_status=0
+          base="$(git merge-base FETCH_HEAD HEAD)" || merge_status=$?
+          if [ "$merge_status" = 1 ]; then
+            echo "::error::no merge base with $apache_upstream master either"
+            echo "VARKA_DIFF_STATUS=merge-base-failed" >> "$GITHUB_ENV"
+            exit 1
+          elif [ "$merge_status" != 0 ]; then
+            echo "::error::git merge-base with $apache_upstream master failed (exit $merge_status)"
+            echo "VARKA_DIFF_STATUS=merge-base-failed" >> "$GITHUB_ENV"
+            exit 1
+          fi
+          echo "change detection base: $base (merge base with $apache_upstream master)"
+          echo "that base measures the fork's whole divergence: every module runs"
+          echo "VARKA_DIFF_STATUS=no-merge-base" >> "$GITHUB_ENV"
         fi
-        echo "APACHE_SPARK_REF=$base" >> $GITHUB_ENV
+        echo "APACHE_SPARK_REF=$base" >> "$GITHUB_ENV"
