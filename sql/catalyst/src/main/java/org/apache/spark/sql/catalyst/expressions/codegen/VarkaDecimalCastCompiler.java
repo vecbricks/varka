@@ -131,28 +131,6 @@ final class VarkaDecimalCastCompiler {
    */
   private static final long DIVIDEND_BOUND = ConstDivide.EXACT_DIVIDEND_BOUND;
 
-  /**
-   * Why a decimal cast, value or test, declines on an x86 host whose 64-bit species have two
-   * lanes or fewer ({@link DeclineSink#declinesTwoLaneChecks}, the session's setting of rows 104
-   * and 503).
-   * C2 lowers no mask and no two-vector rearrange at two 64-bit lanes: in the dense body of
-   * {@code CAST(x AS BIGINT)} over {@code DECIMAL(9, 2)} and {@code DECIMAL(16, 9)} at 128 bits
-   * the decimal slots' rearranges, the compares, blends and mask {@code or} are calls into the
-   * Vector API's Java fallback, which allocates ({@code VARKA-350.md} 10.3), the load row 596
-   * measured at 0.2X of the row path for a decimal compare written as a value.
-   */
-  static final String TWO_LANE_REASON = "a decimal cast on an x86 host whose 64-bit species have "
-      + "two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal "
-      + "load, the division's sign and the guards would run the Vector API's Java fallback";
-
-  /**
-   * Why a floating value's cast into a decimal declines at two long lanes on x86: it loads no
-   * decimal and divides nothing, so its own operations are named.
-   */
-  static final String FLOATING_TWO_LANE_REASON = "a floating value cast to a decimal on an x86 "
-      + "host whose 64-bit species have two lanes or fewer: C2 lowers no long-lane mask, so the "
-      + "rounding's sign blend and the band's compares would run the Vector API's Java fallback";
-
   static final String FLOATING_EXACT_REASON = "a decimal cast to DOUBLE past 15 digits or "
       + "to FLOAT past 7, at a scale of 1 or more: the unscaled value is not exact in the "
       + "target, so one division rounds twice; the exact arm is row 366 of m9/PLAN.md";
@@ -279,9 +257,6 @@ final class VarkaDecimalCastCompiler {
       return sink.decline("a cast of a decimal wider than " + MAX_PRECISION + " digits to an "
           + "integral type is row 364's", c);
     }
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_REASON, c);
-    }
     Overflow mode = VarkaNodeCompiler.overflowOf(c.evalMode());
     return operand(c, inputs, literals, sink).map(x -> {
       VarkaVectorIR t = truncated(x.unscaled(), x.type().precision(), x.type().scale(), sink);
@@ -306,9 +281,6 @@ final class VarkaDecimalCastCompiler {
     if (from.precision() > MAX_PRECISION) {
       return sink.decline("a cast of a decimal wider than " + MAX_PRECISION + " digits to a "
           + "floating type is row 364's", c);
-    }
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_REASON, c);
     }
     int exact = target == LaneType.DOUBLE ? EXACT_DOUBLE_PRECISION : EXACT_FLOAT_PRECISION;
     if (from.scale() > 0 && from.precision() > exact) {
@@ -338,9 +310,6 @@ final class VarkaDecimalCastCompiler {
       return sink.decline("a cast of a decimal wider than " + MAX_PRECISION + " digits to "
           + "BOOLEAN is row 364's", c);
     }
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_REASON, c);
-    }
     return operand(c, inputs, literals, sink).map(x ->
         new Not(new Compare(CompareOp.EQ, x.unscaled(), sink.longSlot(0L))));
   }
@@ -356,8 +325,12 @@ final class VarkaDecimalCastCompiler {
   static Optional<Scaled> intoDecimal(Cast c, DecimalType to, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
     DataType from = c.child().dataType();
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(isFloating(from) ? FLOATING_TWO_LANE_REASON : TWO_LANE_REASON, c);
+    // A source that is not a decimal reads no decimal column, so the readers' two-lane test
+    // is made here: an integral or floating source's guard and a boolean's select are
+    // long-lane masks too (VARKA-597).
+    if (!(from instanceof DecimalType)
+        && VarkaDecimalCompiler.declinesAtTwoLanes(c, sink)) {
+      return Optional.empty();
     }
     // LEGACY's null on overflow is TRY's: both are changePrecision with nullOnOverflow.
     Overflow mode = VarkaDecimalCompiler.decimalOverflow(c.evalMode());

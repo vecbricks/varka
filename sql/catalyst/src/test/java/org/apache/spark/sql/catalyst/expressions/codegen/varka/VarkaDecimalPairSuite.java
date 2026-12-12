@@ -1602,12 +1602,12 @@ public final class VarkaDecimalPairSuite {
 
   /**
    * The shortcut product's two-lane refusals, each by the call that makes it: the root's, by
-   * {@link VarkaKernelPlan#admit} over the stored product and the filter, and the arm's own, by
-   * the compiler's two-lane admission, which leaves the value under a value root.
+   * {@link VarkaKernelPlan#admit} over the stored product and the filter, and the value root's,
+   * by the operands' reader, which declines a DECIMAL operand at two long lanes.
    */
   @Test
   @DisplayName("a shortcut product declines at two long lanes by its root stored or filtered, "
-      + "and by its own arm as a value")
+      + "and by its operands' reader as a value")
   void shortcutProductTwoLaneRefusals() {
     var ta = new DecimalType(20, 2);
     var tb = new DecimalType(17, 2);
@@ -1636,7 +1636,7 @@ public final class VarkaDecimalPairSuite {
     var declines = VarkaExpressionCompiler.declines(entries, seq(columns), VarkaMatrixRuns.BASE,
         new VarkaAdmission(Set.of(), true));
     assertEquals(1, declines.size());
-    assertEquals(TWO_LANE_WIDE_REASON, declines.get(declines.firstKey()).reason());
+    assertEquals(TWO_LANE_READ_REASON, declines.get(declines.firstKey()).reason());
     assertTrue(VarkaExpressionCompiler.compile(entries, seq(columns), DEEP).isPresent());
   }
 
@@ -1798,13 +1798,13 @@ public final class VarkaDecimalPairSuite {
   }
 
   /**
-   * The cut arms' two-lane refusals, by the compiler's own admission: each arm asks
-   * {@code sink.declinesTwoLaneChecks()} first and declines with
-   * {@code VarkaDecimalCompiler.TWO_LANE_WIDE_REASON}; with the admission off each fuses
+   * The cut arms' two-lane refusals, by the compiler's own admission: their operands are read
+   * by the decimal pair's reader, which declines with
+   * {@code VarkaDecimalCompiler.TWO_LANE_READ_REASON}; with the admission off each fuses
    * (part 363a3's test 8).
    */
   @Test
-  @DisplayName("the cut product, sum and difference decline at two long lanes by the arm's own "
+  @DisplayName("the cut product, sum and difference decline at two long lanes by the reader's "
       + "reason, and fuse with the admission off")
   void cutShapesTwoLaneRefusals() {
     record Shape(String sql, DecimalType ta, DecimalType tb) { }
@@ -1821,7 +1821,7 @@ public final class VarkaDecimalPairSuite {
       var declines = VarkaExpressionCompiler.declines(entries, seq(columns),
           VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), true));
       assertEquals(1, declines.size(), s.sql());
-      assertEquals(TWO_LANE_WIDE_REASON, declines.get(declines.firstKey()).reason(), s.sql());
+      assertEquals(TWO_LANE_READ_REASON, declines.get(declines.firstKey()).reason(), s.sql());
       // DEEP pins the cap, the byte budget and CSE, so the arm is the only thing admission
       // decides: BASE would let the configuration or the 128-bit cap decline the shape first.
       assertTrue(VarkaExpressionCompiler.declines(entries, seq(columns), DEEP,
@@ -1839,6 +1839,16 @@ public final class VarkaDecimalPairSuite {
       + "digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded "
       + "and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, "
       + "VARKA-698)";
+
+  /**
+   * {@code VarkaDecimalCompiler.TWO_LANE_READ_REASON}, a constant of a class this package cannot
+   * see.
+   */
+  static final String TWO_LANE_READ_REASON = "a DECIMAL operand of a projection entry, on an "
+      + "x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or "
+      + "two-vector rearrange there, so the decimal slots' load and check, and a lane pair's "
+      + "compares, would run the Vector API's Java fallback, slower than the row engine "
+      + "(VARKA-597)";
 
   /**
    * One two-scale split type pair (`VARKA-363.md` 11.4.6): the coarser operand (the smaller
