@@ -21,7 +21,8 @@
 # What it measures: the SQL-level per-row cost of sinh, cosh, tanh, exp, expm1 and
 # sinh(x)+cosh(x)+tanh(x) on Spark 4.2.1 under stock Spark, Gluten 1.8.0 and Comet
 # 1.2.0, plus a stock-vs-stock A/A control. The cost is
-# (min over N of sum(f(x)) - min over N of sum(x)) / rows, so the scan and aggregate cancel.
+# the median of the interleaved (measured_ms - control_ms) * 1e6 / rows, so the scan
+# and aggregate bound away.
 #
 # Why 4.2.1: Varka is Spark 5.0-SNAPSHOT and neither plugin loads on 4.3.0. Varka's side
 # is a VARKA-764 kernel benchmark, named by the dispatcher or marked as a placeholder;
@@ -54,9 +55,9 @@ on:
         required: true
         default: '2000000'
       iterations:
-        description: 'Timed passes per query; the minimum is taken'
+        description: 'Even interleaved rounds per query (>= 4); the median pairwise difference is taken'
         required: true
-        default: '5'
+        default: '6'
       create-commit:
         type: boolean
         description: 'Commit the results files to the dispatched branch'
@@ -91,6 +92,11 @@ jobs:
       uses: actions/checkout@v6
       with:
         fetch-depth: 0
+
+    # The engagement rule's fixtures run here, before any download: they are the only
+    # test of the rule the summary's engaged column rests on.
+    - name: Self-test the benchmark tool
+      run: python3 dev/varka_accel_bench.py selftest
 
     # JDK 17 is both plugins' documented Spark 4.2 target and what the study loaded them
     # under; the datapath probe needs only jdk.incubator.vector, which 17 carries.
@@ -129,6 +135,13 @@ jobs:
         echo "cpu=$cpu" >> "$GITHUB_OUTPUT"
         echo "slug=runner-$slug" >> "$GITHUB_OUTPUT"
         echo "::notice::measuring on $cpu"
+        # Same CPU means the same slug, so a stale committed file from an earlier run must
+        # go before anything downloads: a run that fails in make-data or a download would
+        # otherwise upload last run's numbers, and its summary, as this run's evidence.
+        if [ "${{ inputs.stop-after }}" = run ]; then
+          rm -f "sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421-"*"-jdk17-${slug}-results.txt"
+          rm -f "sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-${slug}-results.txt"
+        fi
 
     - name: Restore the Spark distribution
       if: ${{ inputs.stop-after == 'run' }}
@@ -203,6 +216,7 @@ jobs:
 
     # One fresh spark-submit per arm; a failed arm writes its error and !cancelled() keeps the evidence.
     - name: Run the four arms
+      id: arms
       if: ${{ inputs.stop-after == 'run' }}
       env:
         ROWS: ${{ inputs.rows }}
@@ -214,7 +228,7 @@ jobs:
         set -euo pipefail
         SPARK="$HOME/accelerators/spark/spark-${SPARK_VERSION}-bin-hadoop3"
         GLUTEN_JAR="$(find "$HOME/accelerators/gluten" -name 'gluten-velox-bundle-*.jar' \
-          ! -name '._*' | head -1)"
+          ! -name '._*' -print -quit)"
         COMET_JAR="$HOME/accelerators/comet/comet-spark-spark4.2_2.13-${COMET_VERSION}.jar"
         if [ -z "$GLUTEN_JAR" ] || [ ! -f "$GLUTEN_JAR" ]; then
           echo "::error::the Gluten bundle was not found under ~/accelerators/gluten"
@@ -227,17 +241,29 @@ jobs:
         dev/varka_accel_bench.py run-all --spark-home "$SPARK" --data "$RUNNER_TEMP/math" \
           --out-dir sql/catalyst/benchmarks --gluten-jar "$GLUTEN_JAR" \
           --comet-jar "$COMET_JAR" --iterations "$ITERATIONS" --cpu "$CPU" \
-          --datapath "$DATAPATH" \
+          --datapath "$DATAPATH" --spark-url "$SPARK_URL" \
+          --spark-sha256 "$SPARK_SHA256" \
           --arm-file "VarkaAcceleratorBenchmark-spark421-{arm}-jdk17-${SLUG}-results.txt"
 
     - name: Summarize, with row 764's Varka column when named
-      if: ${{ inputs.stop-after == 'run' && !cancelled() }}
+      # A gate that rejected this machine with expected-cpu set already failed the job;
+      # skip here so the probe's message, not a missing-file traceback, is the evidence.
+      if: >-
+        ${{ inputs.stop-after == 'run' && !cancelled() && steps.arms.outcome != 'skipped'
+        && (steps.probe.outcome == 'success' || inputs.expected-cpu == '') }}
       env:
         VARKA_RESULTS: ${{ inputs.varka-results }}
         SLUG: ${{ steps.tag.outputs.slug }}
       run: |
         set -euo pipefail
         arms="sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421"
+        for arm in stock stock-aa gluten comet; do
+          f="${arms}-${arm}-jdk17-${SLUG}-results.txt"
+          if [ ! -f "$f" ]; then
+            echo "::error::missing $f; the gate or an arm did not reach its measurement"
+            exit 1
+          fi
+        done
         dev/varka_accel_bench.py summarize \
           --out "sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-${SLUG}-results.txt" \
           --stock "${arms}-stock-jdk17-${SLUG}-results.txt" \
@@ -246,24 +272,19 @@ jobs:
           --comet "${arms}-comet-jdk17-${SLUG}-results.txt" \
           --varka "$VARKA_RESULTS"
 
-    - name: Tar the results
-      if: ${{ inputs.stop-after == 'run' && !cancelled() }}
-      run: |
-        set -euo pipefail
-        mkdir -p target
-        tar -cvf target/varka-accelerator-results.tar \
-          sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421-*.txt \
-          sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-*.txt
-
     - name: Upload the results
       if: ${{ inputs.stop-after == 'run' && !cancelled() }}
       uses: actions/upload-artifact@v7
       with:
         name: varka-accelerator-results
-        path: target/varka-accelerator-results.tar
+        path: |
+          sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421-*.txt
+          sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-*.txt
 
     - name: Commit the results
-      if: ${{ inputs.stop-after == 'run' && inputs.create-commit && !cancelled() }}
+      # success(), not !cancelled(): a summary that failed the A/A or positive-cost check
+      # must not reach the branch, though its evidence is still uploaded above.
+      if: ${{ inputs.stop-after == 'run' && inputs.create-commit && success() }}
       run: |
         set -euo pipefail
         git config --local user.name "${{ github.actor }}"

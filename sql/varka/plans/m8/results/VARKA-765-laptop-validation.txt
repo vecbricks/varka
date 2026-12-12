@@ -1,0 +1,121 @@
+VARKA-765 laptop development validation, 12 December 2026.
+Not a measurement host: every cost positive, answers identical, A/A above the 3 ns/row bound.
+The dedicated host's run is the table; this file records the estimator and the defect fix.
+Gluten and Comet were not run on this host: their columns repeat the stock arm so the
+four-arm summary is exercised, and neither column is a plugin measurement.
+The arm tables' control_ms and measured_ms are the pass minima: this record predates the
+fix that makes them the round the median came from.
+
+benchmark:     VarkaAcceleratorBenchmark summary
+cpu:           AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+jdk:           17.0.21.1
+spark:         4.2.1
+rows:          2000000
+varka:         row 764's results file not named in this dispatch
+
+function         stock  stock-aa    gluten     comet  varka (row 764)
+sinh            21.563    19.594    21.563    21.563  Varka: from row 764's run, not this workflow
+cosh            17.418    16.990    17.418    17.418  Varka: from row 764's run, not this workflow
+tanh            12.459    13.601    12.459    12.459  Varka: from row 764's run, not this workflow
+exp              9.915    10.643     9.915     9.915  Varka: from row 764's run, not this workflow
+expm1            9.959    10.931     9.959     9.959  Varka: from row 764's run, not this workflow
+composition     36.209    30.278    36.209    36.209  Varka: no single-kernel reading (composition), not this workflow
+
+A/A (stock vs stock-aa):
+  largest per-function difference: 5.931 ns/row (composition)
+  FAIL: exceeds the 3.0 ns/row bound
+  answers identical: yes
+status:        FAIL - A/A
+
+benchmark:     VarkaAcceleratorBenchmark
+arm:           stock
+cpu:           AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+jdk:           17.0.21.1
+datapath:      laptop validation
+spark:         4.2.1
+spark-url:     https://archive.apache.org/dist/spark/spark-4.2.1/spark-4.2.1-bin-hadoop3.tgz
+spark-sha256:  8766fd9132079ddf3f0b54a51796d05bf442871c62a51374ca9e18d345bb2bd6
+plugin:        stock Spark
+plugin-url:    none
+plugin-sha256: none
+config:        local[2]; spark.sql.ansi.enabled=false
+rows:          2000000
+iterations:    6 (interleaved with 3 warm-up rounds)
+input:         one Parquet table; ordinary x in [-10,10);
+               one row in 64 special (NaN/overflow/inf); about one row in 10 null
+control:       sum(x)
+cost:          median of (measured_ms - control_ms) * 1e6 / rows, ns/row
+passes:        every pass rebuilds the DataFrame, so AQE re-executes it
+engaged:       n/a (the composition's projection/aggregate ran in the plugin)
+physical plan:
+  +- HashAggregate(keys=[], functions=[sum(((SINH(x#968) + COSH(x#968)) + TANH(x#968)))], output=[v#969])
+     +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=3874]
+        +- HashAggregate(keys=[], functions=[partial_sum(((SINH(x#968) + COSH(x#968)) + TANH(x#968)))], output=[sum#974])
+           +- FileScan parquet [x#968] Batched: true, DataFilters: [], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/tmp/acc765/small], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<x:double>
+control plan:
+  +- HashAggregate(keys=[], functions=[sum(x#975)], output=[v#976])
+     +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=3887]
+        +- HashAggregate(keys=[], functions=[partial_sum(x#975)], output=[sum#981])
+           +- FileScan parquet [x#975] Batched: true, DataFilters: [], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/tmp/acc765/small], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<x:double>
+timing trace (ms; control and measured alternate, one fresh query each):
+  sinh         control [124.5, 130.4, 93.2, 94.7, 89.1, 108.2] measured [173.8, 164.2, 134.7, 145.5, 132.3, 129.9] median 21.563 ns/row
+  cosh         control [73.8, 79.9, 71.8, 89.4, 79.3, 85.6] measured [108.6, 114.9, 112.1, 101.6, 111.6, 111.8] median 17.418 ns/row
+  tanh         control [92.7, 82.9, 77.8, 81.8, 78.8, 74.6] measured [114.4, 102.4, 99.6, 107.7, 103.7, 105.5] median 12.459 ns/row
+  exp          control [76.2, 79.7, 72.8, 76.7, 69.3, 66.6] measured [86.0, 106.9, 96.5, 78.6, 89.2, 80.2] median 9.915 ns/row
+  expm1        control [61.1, 77.2, 81.3, 68.9, 64.1, 85.9] measured [88.7, 96.3, 98.9, 95.6, 84.0, 89.3] median 9.959 ns/row
+  composition  control [71.9, 74.0, 71.5, 67.9, 79.6, 75.1] measured [134.4, 146.4, 151.9, 155.6, 142.9, 133.4] median 36.209 ns/row
+
+function      control_ms  measured_ms  per_row_ns   min_pair  engaged  answer
+sinh              89.135      129.935      21.563     10.874      n/a  n=1806250 finite=-8.715505828149617e-08
+cosh              71.772      101.597      17.418      6.120      n/a  n=1806250 finite=1954973527.7526941
+tanh              74.589       99.580      12.459      9.729      n/a  n=1806250 finite=-2.8285818132189888e-11
+exp               66.589       78.579       9.915      0.959      n/a  n=1806250 finite=1954973527.7514696
+expm1             61.100       84.025       9.959      1.718      n/a  n=1806250 finite=1953198527.75147
+composition       67.934      133.407      36.209     29.150      n/a  n=1806250 finite=1954973527.7528217
+
+benchmark:     VarkaAcceleratorBenchmark
+arm:           stock-aa
+cpu:           AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+jdk:           17.0.21.1
+datapath:      laptop validation
+spark:         4.2.1
+spark-url:     https://archive.apache.org/dist/spark/spark-4.2.1/spark-4.2.1-bin-hadoop3.tgz
+spark-sha256:  8766fd9132079ddf3f0b54a51796d05bf442871c62a51374ca9e18d345bb2bd6
+plugin:        stock Spark
+plugin-url:    none
+plugin-sha256: none
+config:        local[2]; spark.sql.ansi.enabled=false
+rows:          2000000
+iterations:    6 (interleaved with 3 warm-up rounds)
+input:         one Parquet table; ordinary x in [-10,10);
+               one row in 64 special (NaN/overflow/inf); about one row in 10 null
+control:       sum(x)
+cost:          median of (measured_ms - control_ms) * 1e6 / rows, ns/row
+passes:        every pass rebuilds the DataFrame, so AQE re-executes it
+engaged:       n/a (the composition's projection/aggregate ran in the plugin)
+physical plan:
+  +- HashAggregate(keys=[], functions=[sum(((SINH(x#968) + COSH(x#968)) + TANH(x#968)))], output=[v#969])
+     +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=3874]
+        +- HashAggregate(keys=[], functions=[partial_sum(((SINH(x#968) + COSH(x#968)) + TANH(x#968)))], output=[sum#974])
+           +- FileScan parquet [x#968] Batched: true, DataFilters: [], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/tmp/acc765/small], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<x:double>
+control plan:
+  +- HashAggregate(keys=[], functions=[sum(x#975)], output=[v#976])
+     +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=3887]
+        +- HashAggregate(keys=[], functions=[partial_sum(x#975)], output=[sum#981])
+           +- FileScan parquet [x#975] Batched: true, DataFilters: [], Format: Parquet, Location: InMemoryFileIndex(1 paths)[file:/tmp/acc765/small], PartitionFilters: [], PushedFilters: [], ReadSchema: struct<x:double>
+timing trace (ms; control and measured alternate, one fresh query each):
+  sinh         control [122.3, 98.3, 92.3, 101.9, 81.2, 114.3] measured [131.3, 118.8, 131.5, 189.6, 138.8, 134.8] median 19.594 ns/row
+  cosh         control [81.9, 79.2, 75.5, 107.4, 85.2, 77.6] measured [135.1, 105.4, 106.5, 110.7, 119.2, 115.3] median 16.990 ns/row
+  tanh         control [74.0, 89.7, 100.9, 75.7, 75.5, 85.9] measured [101.2, 107.7, 100.9, 107.6, 111.0, 106.4] median 13.601 ns/row
+  exp          control [71.8, 85.3, 76.9, 75.2, 79.9, 76.0] measured [86.2, 108.9, 105.6, 80.9, 85.7, 97.3] median 10.643 ns/row
+  expm1        control [75.8, 72.3, 69.6, 66.5, 71.9, 71.8] measured [93.5, 94.2, 96.0, 91.3, 92.9, 83.5] median 10.931 ns/row
+  composition  control [74.3, 68.0, 67.3, 65.3, 81.6, 63.9] measured [134.9, 121.7, 157.2, 116.9, 117.7, 153.7] median 30.278 ns/row
+
+function      control_ms  measured_ms  per_row_ns   min_pair  engaged  answer
+sinh              81.182      118.839      19.594      4.493      n/a  n=1806250 finite=-8.715505828149617e-08
+cosh              75.537      105.370      16.990      1.623      n/a  n=1806250 finite=1954973527.7526941
+tanh              73.997      100.924      13.601      0.024      n/a  n=1806250 finite=-2.8285818132189888e-11
+exp               71.787       80.948      10.643      2.885      n/a  n=1806250 finite=1954973527.7514696
+expm1             66.476       83.548      10.931      5.884      n/a  n=1806250 finite=1953198527.75147
+composition       63.889      116.936      30.278     18.032      n/a  n=1806250 finite=1954973527.7528217
+
