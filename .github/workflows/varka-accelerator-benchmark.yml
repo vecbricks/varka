@@ -21,7 +21,8 @@
 # What it measures: the SQL-level per-row cost of sinh, cosh, tanh, exp, expm1 and
 # sinh(x)+cosh(x)+tanh(x) on Spark 4.2.1 under stock Spark, Gluten 1.8.0 and Comet
 # 1.2.0, plus a stock-vs-stock A/A control. The cost is
-# (min over N of sum(f(x)) - min over N of sum(x)) / rows, so the scan and aggregate cancel.
+# the median of the interleaved (measured_ms - control_ms) * 1e6 / rows, so the scan
+# and aggregate bound away.
 #
 # Why 4.2.1: Varka is Spark 5.0-SNAPSHOT and neither plugin loads on 4.3.0. Varka's side
 # is a VARKA-764 kernel benchmark, named by the dispatcher or marked as a placeholder;
@@ -54,7 +55,7 @@ on:
         required: true
         default: '2000000'
       iterations:
-        description: 'Timed passes per query; the minimum is taken'
+        description: 'Interleaved rounds per query; the median pairwise difference is taken'
         required: true
         default: '5'
       create-commit:
@@ -232,13 +233,24 @@ jobs:
           --arm-file "VarkaAcceleratorBenchmark-spark421-{arm}-jdk17-${SLUG}-results.txt"
 
     - name: Summarize, with row 764's Varka column when named
-      if: ${{ inputs.stop-after == 'run' && !cancelled() }}
+      # A gate that rejected this machine with expected-cpu set already failed the job;
+      # skip here so the probe's message, not a missing-file traceback, is the evidence.
+      if: >-
+        ${{ inputs.stop-after == 'run' && !cancelled()
+        && (steps.probe.outcome == 'success' || inputs.expected-cpu == '') }}
       env:
         VARKA_RESULTS: ${{ inputs.varka-results }}
         SLUG: ${{ steps.tag.outputs.slug }}
       run: |
         set -euo pipefail
         arms="sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421"
+        for arm in stock stock-aa gluten comet; do
+          f="${arms}-${arm}-jdk17-${SLUG}-results.txt"
+          if [ ! -f "$f" ]; then
+            echo "::error::missing $f; the gate or an arm did not reach its measurement"
+            exit 1
+          fi
+        done
         dev/varka_accel_bench.py summarize \
           --out "sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-summary-${SLUG}-results.txt" \
           --stock "${arms}-stock-jdk17-${SLUG}-results.txt" \

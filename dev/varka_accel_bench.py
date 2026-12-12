@@ -224,11 +224,17 @@ def measure(args):
     traces = {}
     for name in names:
         control_s, measure_s = [], []
-        for _ in range(args.iterations):
-            control_s.append(_timed(_fresh(spark, args.data, f, "control")))
-            measure_s.append(_timed(_fresh(spark, args.data, f, name)))
-        # Median of the interleaved pairwise differences: drift cancels and no single
-        # outlier pass sets the reading; the smallest pair is kept as a second reading.
+        for round_no in range(args.iterations):
+            # Alternate the order: a frequency or thermal trend then enters the pair in
+            # both directions, bounding the drift instead of folding it into the cost.
+            if round_no % 2:
+                measure_s.append(_timed(_fresh(spark, args.data, f, name)))
+                control_s.append(_timed(_fresh(spark, args.data, f, "control")))
+            else:
+                control_s.append(_timed(_fresh(spark, args.data, f, "control")))
+                measure_s.append(_timed(_fresh(spark, args.data, f, name)))
+        # Median of the interleaved pairwise differences: the alternating order bounds
+        # drift and no single outlier pass sets the reading; the smallest pair is kept.
         deltas = sorted(m - c for c, m in zip(control_s, measure_s))
         measured[name] = (
             min(control_s),
@@ -264,7 +270,7 @@ def measure(args):
         "               one row in 64 special (NaN/overflow/inf); about one row in 10 null"
     )
     lines.append("control:       sum(x)")
-    lines.append("cost:          (min sum(f(x)) - min sum(x)) / rows, ns/row")
+    lines.append("cost:          median of (measured_ms - control_ms) * 1e6 / rows, ns/row")
     lines.append("passes:        every pass rebuilds the DataFrame, so AQE re-executes it")
     lines.append(
         f"engaged:       {engaged_plan} (the composition's projection/aggregate ran in the plugin)"
@@ -299,7 +305,7 @@ def measure(args):
             f"{per_row:>10.3f}  {min_pair:>9.3f}  {engaged:>7}  {answer}"
         )
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    with open(args.out, "w", encoding="ascii") as handle:
+    with open(args.out, "w", encoding="utf-8", errors="replace") as handle:
         handle.write("\n".join(lines) + "\n")
     print(f"wrote {args.out}")
     spark.stop()
@@ -359,7 +365,7 @@ def run_all(args):
         jar = getattr(args, ARM_JARS[arm]) if ARM_JARS[arm] else None
         if jar is not None and not os.path.isfile(jar):
             failed.append(arm)
-            _error_file(out, arm, f"jar not found: {jar!r}")
+            _error_file(out, arm, args, f"jar not found: {jar!r}")
             continue
         app_args = [
             "measure",
@@ -385,7 +391,7 @@ def run_all(args):
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
             failed.append(arm)
-            _error_file(out, arm, f"exit {proc.returncode}\n{proc.stderr or proc.stdout}")
+            _error_file(out, arm, args, f"exit {proc.returncode}\n{proc.stderr or proc.stdout}")
         else:
             print(proc.stdout[-2000:])
     if failed:
@@ -394,7 +400,7 @@ def run_all(args):
     return 0
 
 
-def _error_file(out, arm, detail):
+def _error_file(out, arm, args, detail):
     """An arm that cannot run records its exact error, never a number."""
     _, url, sha = PLUGINS[arm]
     with open(out, "w", encoding="utf-8", errors="replace") as handle:
@@ -402,6 +408,8 @@ def _error_file(out, arm, detail):
         handle.write(f"arm:           {arm}\n")
         handle.write(f"plugin-url:    {url}\n")
         handle.write(f"plugin-sha256: {sha}\n")
+        handle.write(f"spark-url:     {args.spark_url or 'not recorded'}\n")
+        handle.write(f"spark-sha256:  {args.spark_sha256 or 'not recorded'}\n")
         handle.write(f"config:        {CONFIGS[arm]}\n")
         handle.write("status:        ERROR\n")
         handle.write("error:\n")
@@ -458,7 +466,7 @@ def _parser():
 def _read_arm(path):
     """(header dict, {function: per_row_ns}, {function: answer}) from one arm's file."""
     header, cost, answer = {}, {}, {}
-    with open(path, encoding="ascii") as handle:
+    with open(path, encoding="utf-8", errors="replace") as handle:
         for line in handle:
             if line.startswith("function") or line.startswith("---"):
                 continue
@@ -491,7 +499,7 @@ def _varka_cell(path, name):
         return "Varka: no single-kernel reading (composition), not this workflow"
     if not path or not os.path.exists(path):
         return "Varka: from row 764's run, not this workflow"
-    with open(path, encoding="ascii") as handle:
+    with open(path, encoding="utf-8", errors="replace") as handle:
         text = handle.read()
     if wanted not in text:
         return f"Varka: the named benchmark does not measure {name}, not this workflow"
@@ -562,6 +570,12 @@ def summarize(args):
         lines.append(f"  answers identical: {'yes' if same else 'NO - investigate'}")
         if not same:
             failed.append("answers")
+    broken = [
+        f"{arm}:{n}" for arm in ARMS for n in names if arms[arm][1].get(n, "error") == "error"
+    ]
+    if broken:
+        lines.append("  FAIL: arm did not run or wrote no reading: " + ", ".join(broken))
+        failed.append("arm error")
     non_positive = []
     for arm in ARMS:
         for name in names:
@@ -574,7 +588,7 @@ def summarize(args):
         lines.append("  FAIL: non-positive per-row cost: " + ", ".join(non_positive))
         failed.append("cost")
     lines.append(f"status:        {'PASS' if not failed else 'FAIL - ' + ', '.join(failed)}")
-    with open(args.out, "w", encoding="ascii") as handle:
+    with open(args.out, "w", encoding="utf-8", errors="replace") as handle:
         handle.write("\n".join(lines) + "\n")
     print(f"wrote {args.out}")
     return 2 if failed else 0

@@ -41,7 +41,7 @@ Every measured query is `sum(f(x))`; the control is `sum(x)`, timed in the same 
 rebuilds the DataFrame**, because a reused DataFrame lets Spark 4.2 reuse AQE's materialized query
 stages and the later passes do no row work (section 9). The cost is the median of the interleaved
 pairwise differences, `(measured_ms - control_ms) * 1e6 / rows` (`min_pair` kept beside it),
-so the scan and aggregate cancel and no outlier pass sets the reading. Functions: `sinh`, `cosh`, `tanh`, `exp`, `expm1` and
+so the scan and aggregate bound away and no outlier pass sets the reading. Functions: `sinh`, `cosh`, `tanh`, `exp`, `expm1` and
 `sinh(x)+cosh(x)+tanh(x)`.
 
 | class | share | value |
@@ -155,11 +155,12 @@ The "min of five" was a minimum over stage-reuse overhead, and the control's fir
 was also the coldest.
 
 The fix rebuilds the DataFrame every pass, warms all queries three rounds, interleaves control and
-expression, takes the median pairwise difference, masks NaN with `isnan`, records both plans and
+expression in alternating order, takes the median pairwise difference, masks NaN with `isnan`, records both plans and
 the per-pass trace, and fails the run when the A/A pair exceeds 3 ns/row or a cost is not positive.
-Validated at 2,000,000 rows with five rounds: `sinh` 12.4, `cosh` 11.9, `tanh` 12.4, `exp` 5.2,
-`expm1` 10.0 and composition 33.2 ns/row, all positive; A/A largest difference 2.9 ns/row. The
-9V45 re-run through `stop-after=run` is what the table awaits.
+Validated at 2,000,000 rows on the laptop with five rounds: every cost positive, the answers
+identical, and the A/A pair under the bound. The 9V45 re-run through `stop-after=run` is what the
+table awaits; the first 9V45 run on this method (48880770910) measured on the right host with
+positive costs but failed the A/A bound on `cosh`, so its table is not used.
 
 Done-when: each results file names CPU, JDK, Spark, plugin version, URL and sha256; the A/A pair
 bounds the noise; a failed arm records its exact error.
