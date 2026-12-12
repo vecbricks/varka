@@ -134,3 +134,19 @@ independent dynamic tests in parallel. That first needs the process-wide
 reach recorder (VarkaTestReach, VarkaTestUse) made thread-safe, or the option
 matrix's per-test reach record would be corrupted; it is a task of its own,
 not a change to the coverage.
+
+**Correction, 12 December 2026, from the third review (on the merge of master
+`ab5fa436e11`).** Sections 3 and 7 say the projection key carries no origins.
+That held one tree's projection for another whose answer differs: a
+projection's ANSI error quotes the query context of the tree it was generated
+from, `sameError` compares messages whole, and the row path generates its own
+projection, so a tree that differs only in origin would have been held to the
+first tree's context and reported as a false finding, and the store would have
+written that message under the second tree's `answerKey`. `projectionKey` now
+prints the tree with `VarkaHarnessStore.describe(bound, false)`, origins kept
+and ids left out. `compilePartial`'s key, `describeForCache`, is unchanged:
+its two readers, the residual count and `VarkaDomains`' per-batch verdicts,
+read the kernel's structure and its batch statuses, never an error's message. A projection costs 23-31 ms to generate against
+1,454-1,764 ms for `compilePartial` (section 6), so the measured saving is
+almost all the partial cache and the domains memo, which this leaves alone;
+the suite's time on the next Build is the check.

@@ -285,14 +285,16 @@ public final class VarkaExpressionHarness {
 
   /**
    * The key {@link #sparkProjections} keeps {@code bound} under: the tree as
-   * {@link VarkaHarnessStore#describeForCache} prints it - its nodes, literals, data types and
-   * input ordinals, with neither expression ids nor origins - and every SQL setting the code
-   * generator reads. Two fixtures of one schema bind the same tree to the same ordinals, so they
-   * name one projection; two rows whose printed trees agree in class and arguments but disagree in
-   * an evaluation mode, as {@code i + 1} and {@code try_add(i, 1)} do, name two.
+   * {@link VarkaHarnessStore#describe} prints it without expression ids - its nodes, literals,
+   * data types, input ordinals and origins - and every SQL setting the code generator reads. The
+   * origin stays in the key because a projection's ANSI error quotes the query context its tree
+   * was planned with, and {@link #sameError} compares messages whole: a projection shared by two
+   * trees that differ only in origin would raise the first tree's context for the second. Two rows
+   * whose printed trees agree in class and arguments but disagree in an evaluation mode, as
+   * {@code i + 1} and {@code try_add(i, 1)} do, name two projections.
    */
   private static String projectionKey(List<Expression> bound) {
-    return settingsKey() + "\t" + VarkaHarnessStore.describeForCache(bound);
+    return settingsKey() + "\t" + VarkaHarnessStore.describe(bound, false);
   }
 
   /** How many SQLConf instances {@link #settingsKey} remembers; the run clones one a test. */
