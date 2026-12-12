@@ -719,6 +719,8 @@ class Verdict(unittest.TestCase):
         for results in (
             {"first": "skipped", "rest": "success"},
             {"first": "success", "rest": "skipped"},
+            # The plan's own zero-bin case: both lists empty is green, not red.
+            {"first": "skipped", "rest": "skipped"},
         ):
             status, summary, _ = self.run_verdict(
                 build="success", report="success", gate="", **results
@@ -756,10 +758,12 @@ class Verdict(unittest.TestCase):
         self.assertIn("the stage gate found a failed unit", summary)
 
     def test_the_job_is_admitted_where_the_build_is_and_carries_always(self):
-        condition = load_yaml(WORKFLOW)["jobs"]["verdict"]["if"]
-        self.assertIn("always()", condition)
-        self.assertIn("github.repository != 'apache/spark'", condition)
-        self.assertIn("github.event_name == 'workflow_dispatch'", condition)
+        jobs = load_yaml(WORKFLOW)["jobs"]
+        condition = jobs["verdict"]["if"].strip()
+        self.assertTrue(condition.startswith("always() && "), condition)
+        # The verdict must be admitted exactly where the build is, and no wider: a term added to
+        # the build's condition alone would leave the verdict running with the build skipped.
+        self.assertEqual(condition[len("always() && ") :], jobs["build"]["if"].strip())
 
 
 class SweepStep(unittest.TestCase):

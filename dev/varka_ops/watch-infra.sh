@@ -53,7 +53,7 @@ while :; do
       all=1; names=""; classified=0
       while IFS='|' read -r jid jn; do
         [ -n "$jid" ] || continue
-        case "$jn" in *report*) continue;; esac   # a matrix report fails because a bin failed
+        case "$jn" in *report*|"Option matrix: verdict") continue;; esac   # a derived failure
         infra_job "$jid" || all=0; names="$names; $jn"; classified=$((classified + 1))
       done <<< "$jobs"
       # no classified job (only a report failed, or the jobs could not be read) is no infra proof

@@ -65,9 +65,16 @@ The workflow can give one check that names the answer, which is what this change
   `cancelled`, when the gate found a failed unit, or when the report failed; skipped stages are
   neutral, so a green first stage with an empty second stage is green;
 - it names the run's failed jobs from the Actions API (best effort - a lookup failure changes
-  neither the verdict nor the exit status) so a red check says which bins failed;
+  neither the verdict nor the exit status) so a red check says which bins failed, naming every
+  conclusion the verdict counts as red, `cancelled` and `timed_out` among them, since a bin cut
+  by its 90-minute timeout ends `cancelled`;
 - it writes the verdict to the step summary and annotates it, and exits 1 on red, so the run's
   conclusion and the check agree.
+
+The two readers that classify a run's failed jobs are taught the job is derived, not a test:
+`dev/varka_ops/watch-infra.sh` skips it as it skips the report, so a bin's runner fault still
+classifies as infrastructure and the automatic rerun still fires; `dev/varka_ci_ledger.py` lists
+it in `REPORTING`, so its failure becomes no step line and does not displace the report's line.
 
 The condition repeats the build job's `github.repository != 'apache/spark'` and
 `github.event_name == 'workflow_dispatch'`, so on a schedule or on upstream the job is skipped as
@@ -76,8 +83,9 @@ every other job is and does not turn a skipped run green or red.
 ### 3.2 What is deliberately unchanged
 
 The `report` job keeps its declining check; the `gate` keeps its stage decision; `first` and `rest`
-keep their matrices. The `dev/varka_ops/` readers (`matrix-link.sh`, `watch-any-ready.sh`) are
-another lane's; this change gives them a check to read rather than editing them.
+keep their matrices. The `dev/varka_ops/` readiness and push readers (`matrix-link.sh`,
+`watch-any-ready.sh`) are unchanged; only the two tools that would otherwise misclassify the new
+job's failure are taught it.
 
 ### 3.3 Registered op counts
 
@@ -89,6 +97,8 @@ Not an emitter change; no kernel or op counts move.
 |---|---|
 | `.github/workflows/varka-option-matrix.yml` | the `verdict` job and the header paragraph that says why |
 | `dev/varka_bin_units_test.py` | the verdict step's test: the needs results to green or red |
+| `dev/varka_ops/watch-infra.sh` | the verdict's failure is derived, as the report's is |
+| `dev/varka_ci_ledger.py` | the verdict is a reporting job, not a step line |
 | `sql/varka/plans/m8/PLAN.md` | row 722's state and outcome |
 | `sql/varka/plans/m8/VARKA-722.md` | this plan |
 
@@ -96,9 +106,12 @@ Not an emitter change; no kernel or op counts move.
 
 `dev/varka_bin_units_test.py` runs the workflow's verdict step text with each needs combination:
 all green; a failed first stage; a failed build with every later job skipped; a failed report; a
-gate that found a failed unit; and a skipped first stage with a green second. The failure they
-would catch that no other test would: a verdict that calls a cancelled or failed bin green, or a
-run of zero bins red.
+gate that found a failed unit; either stage skipped and both stages skipped (the zero-bin plan,
+green); and it holds the verdict's admission condition to the build's, not merely to its own
+terms. The failure they would catch that no other test would: a verdict that calls a cancelled or
+failed bin green, a run of zero bins red, or an admission condition that drifts wider than the
+build's. `dev/varka_ci_ledger.py`'s selftest holds the verdict in `REPORTING`, so its failure
+does not become a step line.
 
 ## 6. The measurement
 

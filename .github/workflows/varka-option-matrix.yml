@@ -1058,13 +1058,16 @@ jobs:
         if [ "$GATE" = failed ]; then
           red+=(gate); why+=("the stage gate found a failed unit")
         fi
-        # The failed jobs by name, so a red verdict says which bins failed. Best effort: a lookup
-        # that fails changes neither the verdict nor the exit status.
+        # The failed jobs by name, so a red verdict says which bins failed. Every conclusion the
+        # verdict counts as red is named, not `failure` alone: a bin cut by its 90-minute timeout
+        # ends `cancelled` and must still be named. The verdict job itself is in progress here, so
+        # it never lists itself. Best effort: a lookup that fails changes neither result nor exit.
         failed=""
+        red_jobs='.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled"
+          or .conclusion == "timed_out" or .conclusion == "startup_failure") | .name'
         if [ -n "${GITHUB_RUN_ID:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
           failed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
-            --paginate --jq '.jobs[] | select(.conclusion == "failure") | .name' 2>/dev/null \
-            | paste -sd, - || true)
+            --paginate --jq "$red_jobs" 2>/dev/null | paste -sd, - || true)
         fi
         summary=${GITHUB_STEP_SUMMARY:-/dev/null}
         {
