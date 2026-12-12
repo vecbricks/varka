@@ -61,10 +61,11 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaWidthAuditPr
  *    what a per-lane rate never does. The other two kinds of line C2 prints are recorded but not
  *    asserted on; see `isRefusal`;
  *  - **a census, pinned:** `sql/varka/width_audit.json` records every width's refusals for
- *    the host it was taken on. The census is a property of the CPU and the JDK, so the check
- *    against the committed file runs only on that CPU model and is cancelled, with the reason,
- *    elsewhere; a new host's census is a regeneration on that host, and the file says whose
- *    it is. `VarkaCoverageSuite` renders the 128-bit column of the coverage table from it.
+ *    the host and the treatment it was taken on. The census is a property of the CPU, the JDK
+ *    and the batches C2 compiles the shapes in, so the check against the committed file runs
+ *    only on that CPU model and is cancelled, with the reason, elsewhere; a new host's census
+ *    is a regeneration on that host, and the file says whose it is and which treatment it ran.
+ *    `VarkaCoverageSuite` renders the 128-bit column of the coverage table from it.
  *
  * {{{
  *   VARKA_AUDIT_REGEN=true build/sbt 'catalyst/testOnly *VarkaWidthAuditSuite'
@@ -149,8 +150,10 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
     flags.add(s"-XX:CompileCommand=PrintIntrinsics,$CLASS_PREFIX*::*")
     probe.maxVectorSizeBytes.foreach(b => flags.add(s"-XX:MaxVectorSize=$b"))
     // A forced probe under `ragged` runs its second phase alone: a batch no lane count divides
-    // reaches the loop body and the epilogue together, so the refusals it prints are the union
-    // both phases would print, which is all the census keeps for a forced width (VARKA-695).
+    // reaches the loop body and the epilogue together. Its lines are not the two phases' union
+    // in general - a call site C2 visits only when it compiles the loop body on the aligned
+    // first batch prints nowhere in ragged (VARKA-732) - so the census records the phases it
+    // ran in its `state` block, and two censuses compare only at equal state.
     if (probe.maxVectorSizeBytes.isDefined && forcedPhases == "ragged") {
       flags.add("-Dvarka.audit.phases=ragged")
     }
@@ -351,10 +354,12 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   /**
    * Which phases a forced probe runs: `-Dvarka.widthAudit.forcedPhases`, `both` or `ragged`.
-   * Under `ragged` each forced probe runs only its batch no lane count divides, whose refusals
-   * are the loop body's and the epilogue's together; the preferred and preferred-again probes
-   * always run both, since the preferred-width invariant tells their epilogue's refusals from
-   * their loop body's (VARKA-695).
+   * Under `ragged` each forced probe runs only its batch no lane count divides, which reaches
+   * the loop body and the epilogue together; the preferred and preferred-again probes always run
+   * both, since the preferred-width invariant tells their epilogue's refusals from their loop
+   * body's. A ragged forced census is not the two batches' union in general: C2 can print a line
+   * only when it compiles the loop body on the aligned first batch, so the census records the
+   * phases it ran and compares only at equal state (VARKA-732).
    */
   private val forcedPhases: String = {
     val key = "varka.widthAudit.forcedPhases"
@@ -572,11 +577,16 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
    * A census's verdict lines per shape: what the file pins and what two runs must agree on. A
    * shape the emitter declined has one line of its own, its reason, and no refusal lines; the
    * two kinds share the map because the table renders a row's width from its shape's entry.
+   *
+   * The refusal lines are sorted. C2 prints a method's refusals in the order it visits the call
+   * sites, so a shape whose body is compiled under a different batch order prints the same lines
+   * in a different order (VARKA-732); the census keeps the set, and the order here is the only
+   * order two runs can be compared in.
    */
   private def verdicts(census: Census): Map[String, Seq[String]] = {
     val names = census.refusals.keySet ++ census.declined.keySet
     names.map { name =>
-      name -> (census.refusals.getOrElse(name, Seq.empty).filter(isRefusal) ++
+      name -> (census.refusals.getOrElse(name, Seq.empty).filter(isRefusal).sorted ++
         census.declined.get(name).map(declinedLine))
     }.toMap
   }
@@ -833,23 +843,31 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
         "(VARKA-503), so a predicate row with a conjunct over a column read on the long or " +
         "the double lane reads declined at that width, its reason naming that conjunct where " +
         "the row's other conjuncts fused. A predicate row that fuses in part for another " +
-        "reason records its fused kernel. The census is a " +
-        "property of the CPU and the JDK, so the host is part of the record." +
-        (if (forcedPhases == "ragged") {
+        "reason records its fused kernel. The census is a property of the CPU, the JDK and " +
+        "the treatment it was taken under, so the host and the state are part of the record." +
+        ((if (forcedPhases == "ragged") {
           " At the host's preferred width each shape runs a batch every lane count divides and " +
             "then one none divides, so its epilogue's refusals are told from its loop body's; " +
-            "at a forced width it runs only the second batch, whose refusals are the loop " +
-            "body's and the epilogue's together, so no width's column leaves out the epilogue."
+            "at a forced width it runs only the second batch, so a line C2 prints only when it " +
+            "compiles the loop body on the aligned first batch is not recorded: a ragged forced " +
+            "width can hold fewer lines than the same width's two batches."
         } else {
           " Each shape runs a batch every lane count divides and then one none divides, so " +
             "every width's column includes the epilogue's refusals."
-        })),
+        }) + " Two censuses compare only when their state blocks match.")),
       "host" -> ordered(
         "cpu" -> cpuModel,
         "arch" -> System.getProperty("os.arch"),
         "jdk" -> System.getProperty("java.runtime.version"),
         "preferred_bits" -> atPreferred.preferredBits,
         "use_avx" -> atPreferred.useAVX),
+      // The treatment the census was taken under, beside the host it was taken on. A shape's
+      // refusals are not a function of the CPU and the JDK alone: which lines C2 prints depends
+      // on the batches and JVM layout it compiles the shape in (VARKA-732), so two censuses are
+      // comparable only when this block matches. The check under `dev/` reads it.
+      "state" -> ordered(
+        "phases" -> forcedPhases,
+        "shards" -> shards),
       "widths" -> ordered(widths: _*))
     new ObjectMapper().writerWithDefaultPrettyPrinter().writeValueAsString(doc) + "\n"
   }
@@ -879,22 +897,40 @@ class VarkaWidthAuditSuite extends SparkFunSuite with VarkaTestWatchdog {
       assert(Files.exists(path), s"$path is missing; generate it with\n" +
         "  VARKA_AUDIT_REGEN=true build/sbt 'catalyst/testOnly *VarkaWidthAuditSuite'")
       val committed = new String(Files.readAllBytes(path), StandardCharsets.UTF_8)
-      val committedHost = new ObjectMapper().readTree(committed).get("host").get("cpu").asText()
+      val committedDoc = new ObjectMapper().readTree(committed)
+      val committedHost = committedDoc.get("host").get("cpu").asText()
       if (committedHost != cpuModel) {
         cancel(s"the committed census is $committedHost's and this is $cpuModel; the census " +
-          "is a property of the CPU, so it is compared only where it was taken")
+          "is a property of the CPU and the treatment, so it is compared only where and as " +
+          "it was taken")
+      }
+      // A census written before the `state` block was taken under the defaults.
+      val committedState = Option(committedDoc.get("state"))
+      val committedPhases = committedState.flatMap(s => Option(s.get("phases")))
+        .map(_.asText()).getOrElse("both")
+      val committedShards = committedState.flatMap(s => Option(s.get("shards")))
+        .map(_.asInt()).getOrElse(1)
+      if (committedPhases != forcedPhases || committedShards != shards) {
+        cancel(s"the committed census was taken under phases=$committedPhases, " +
+          s"shards=$committedShards and this run is phases=$forcedPhases, shards=$shards; " +
+          "the census is a property of the treatment, so it is compared only at equal state")
       }
       val rendered = render()
       if (committed != rendered) {
         val before = new ObjectMapper().readTree(committed).get("widths")
         val after = new ObjectMapper().readTree(rendered).get("widths")
         val moved = Seq.newBuilder[String]
-        after.fieldNames().asScala.foreach { bits =>
+        // Both sides of the comparison: a shape or a width the committed file still pins but
+        // this host no longer renders is a move too, not only one the render adds.
+        val bitsNames = after.fieldNames().asScala.toSet ++ before.fieldNames().asScala
+        bitsNames.toSeq.sorted.foreach { bits =>
           val b = Option(before.get(bits))
-          val a = after.get(bits)
-          a.fieldNames().asScala.foreach { shape =>
+          val a = Option(after.get(bits))
+          val shapeNames = a.map(_.fieldNames().asScala.toSet).getOrElse(Set.empty[String]) ++
+            b.map(_.fieldNames().asScala.toSet).getOrElse(Set.empty[String])
+          shapeNames.toSeq.sorted.foreach { shape =>
             val was = b.flatMap(n => Option(n.get(shape))).map(_.toString).getOrElse("(absent)")
-            val now = a.get(shape).toString
+            val now = a.flatMap(n => Option(n.get(shape))).map(_.toString).getOrElse("(absent)")
             if (was != now) moved += s"$bits bits: $shape: $was -> $now"
           }
         }

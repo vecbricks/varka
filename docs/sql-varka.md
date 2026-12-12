@@ -526,7 +526,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `date_sub(d, 5)` | `calendar` |  |  | vector |
 | `d + CAST(i AS INTERVAL DAY)` | `calendar`, `interval` | `i BETWEEN -106751991 AND 106751991` | the day-interval spelling of a column offset; past the bound the cast itself throws in every mode, so the batch declines and the row engine raises | vector |
 | `datediff(d2, d)` | `calendar` | `unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896` | an int day count; Spark raises DATETIME_OVERFLOW where it leaves INT, in every mode (SPARK-60910), so the answer rests on the column bound and a batch past it declines | vector |
-| `d2 - d` | `calendar` | `CAST(unix_date(d2) AS BIGINT) - unix_date(d) BETWEEN -106751991 AND 106751991` | a day-time interval in microseconds, not datediff's day count; Spark raises where the int day count overflows or its product overflows a long, in every mode, so the batch declines and the row engine raises. The legacy CalendarInterval result is not fused | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `d2 - d` | `calendar` | `CAST(unix_date(d2) AS BIGINT) - unix_date(d) BETWEEN -106751991 AND 106751991` | a day-time interval in microseconds, not datediff's day count; Spark raises where the int day count overflows or its product overflows a long, in every mode, so the batch declines and the row engine raises. The legacy CalendarInterval result is not fused | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `unix_date(d)` | `calendar` |  |  | vector |
 | `date_from_unix_date(unix_date(d))` | `calendar` |  |  | vector |
 
@@ -583,15 +583,15 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 |---|---|---|---|---|
 | `dt + dt2` | `interval` | `if(dt IS NULL OR dt2 IS NULL, NULL, try_add(dt, dt2) IS NOT NULL)` | a sum past the long raises in every mode, so its batch declines and the row engine raises | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `dt - dt2` | `interval` | `if(dt IS NULL OR dt2 IS NULL, NULL, try_subtract(dt, dt2) IS NOT NULL)` | the difference, exact in every mode as the sum is | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
-| `-dt` | `interval` | `dt <> INTERVAL '-106751991 04:00:54.775808' DAY TO SECOND` | negateExact raises on the least interval alone | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `-dt` | `interval` | `dt <> INTERVAL '-106751991 04:00:54.775808' DAY TO SECOND` | negateExact raises on the least interval alone | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `abs(dt)` | `interval` | `dt <> INTERVAL '-106751991 04:00:54.775808' DAY TO SECOND` | the checked negation under a blend; Spark raises on the least interval in every mode, with ARITHMETIC_OVERFLOW rather than the interval condition | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `dt + INTERVAL '1' DAY` | `interval` | `if(dt IS NULL, NULL, try_add(dt, INTERVAL '1' DAY) IS NOT NULL)` | the literal, cast to the column's unit and folded, takes a slot in the long lane's table | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `dt * 3` | `interval` | `if(dt IS NULL, NULL, try_multiply(dt, 3) IS NOT NULL)` | multiplyExact in every mode, a bare ArithmeticException on overflow: the operand is guarded to the longs whose product fits, exactly, and the multiply wraps; a column factor declines | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `-2 * dt` | `interval` | `if(dt IS NULL, NULL, try_multiply(-2, dt) IS NOT NULL)` | the factor on the left is the same node; a negative factor swaps the guard's ends, which are not symmetric | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `dt / 24` | `interval` |  | LongMath.divide HALF_UP by a divisor of a day: the floor quotient by a day and its remainder in [0, D), biased by half the divisor (one less for a negative value and an even divisor), give the quotient by 24 exactly over every long; a divisor that does not divide a day declines | not emitted: a day-time interval divided by a literal whose reciprocal in lowest terms has a denominator that is not a power of two, on an x86 host whose 64-bit species have two lanes or fewer: the fused quotient divides by a long constant twice, and that form ran slower than the row path there (VARKA-710) |
-| `dt * 1.5` | `interval` | `if(dt IS NULL, NULL, try_multiply(dt, 3) IS NOT NULL)` | Spark's Decimal product, HALF_UP(3x / 2): the operand guarded to the longs whose product by 3 fits, then the day split by 2; the guard declines some lanes Spark answers, which the row engine then does | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `dt * 1.5` | `interval` | `if(dt IS NULL, NULL, try_multiply(dt, 3) IS NOT NULL)` | Spark's Decimal product, HALF_UP(3x / 2): the operand guarded to the longs whose product by 3 fits, then the day split by 2; the guard declines some lanes Spark answers, which the row engine then does | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `dt / 1.5` | `interval` | `if(dt IS NULL, NULL, try_multiply(dt, 2) IS NOT NULL)` | HALF_UP(2x / 3), the quotient by a decimal at least one in magnitude, which cannot raise; a divisor under one declines (VARKA-414) | not emitted: a day-time interval divided by a literal whose reciprocal in lowest terms has a denominator that is not a power of two, on an x86 host whose 64-bit species have two lanes or fewer: the fused quotient divides by a long constant twice, and that form ran slower than the row path there (VARKA-710) |
-| `extract(DAY FROM dt)` | `interval` |  | Java's truncating division by a day, exact over every long and never raising; inside `d + dt` over a stored `INTERVAL DAY` column it declines (`m10/SCOPE.md` item 126), inside `d - dt` it fuses as an int offset | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `extract(DAY FROM dt)` | `interval` |  | Java's truncating division by a day, exact over every long and never raising; inside `d + dt` over a stored `INTERVAL DAY` column it declines (`m10/SCOPE.md` item 126), inside `d - dt` it fuses as an int offset | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 
 #### Integer arithmetic
 
@@ -634,7 +634,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `l + l2` | `intArithmetic` | `if(l IS NULL OR l2 IS NULL, NULL, try_add(l, l2) IS NOT NULL)` | checked under ANSI at 64 bits; the legacy mode wraps as Spark does | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `l - l2` | `intArithmetic` | `if(l IS NULL OR l2 IS NULL, NULL, try_subtract(l, l2) IS NOT NULL)` | checked subtraction at 64 bits | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `l + 1` | `intArithmetic` | `l < 9223372036854775807` | a literal does not bound a bigint column, so the check stays | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
-| `CAST(i AS BIGINT) * 1000L` | `intArithmetic` |  | a widened int times a literal cannot leave the long, so the multiply fuses with no check; `l * 3` over a bigint column declines | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `CAST(i AS BIGINT) * 1000L` | `intArithmetic` |  | a widened int times a literal cannot leave the long, so the multiply fuses with no check; `l * 3` over a bigint column declines | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `-l` | `intArithmetic` | `l > -9223372036854775808` | negation raises on Long.MinValue only | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `abs(l)` | `intArithmetic` | `l > -9223372036854775808` | `abs(Long.MinValue)` is out of range, and wraps back to itself in the legacy mode | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `try_add(l, l2)` | `intArithmetic` |  | an overflowing lane is null, so the kernel declines nothing | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
@@ -652,23 +652,23 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `shiftright(i, i)` | `intArithmetic` |  | a column count, masked the same way | vector |
 | `i >>> 28` | `intArithmetic` |  |  | vector |
 | `bit_count(i)` | `intArithmetic` |  | the bits of the value widened to a bigint, so a negative int counts its 32 high bits as well | vector |
-| `l & l2` | `intArithmetic` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `l \| 5000000000` | `intArithmetic` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `l ^ l2` | `intArithmetic` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `~l` | `intArithmetic` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `l << 3` | `intArithmetic` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `shiftleft(l, i)` | `intArithmetic` |  | a column count is widened to the long lane and masked to its low six bits as Java's `<<` does, so a count of 64 or -1 is as in the row engine | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `shiftright(l, i ^ 5)` | `intArithmetic` |  | the count may be any int expression | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `l >> 40` | `intArithmetic` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `shiftrightunsigned(l, 63)` | `intArithmetic` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `bit_count(l)` | `intArithmetic` |  | a count computed in the long lane and narrowed to the int Spark types it as | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `bit_count(l) + 1` | `intArithmetic` |  | the narrowed count feeding int arithmetic; the sum cannot overflow, the count being at most 64 | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `bitmap_bucket_number(l)` | `intArithmetic` |  |  | per-lane: compare to mask, blend, mask cast, mask broadcast, other, mask logic, load or store, mask test |
-| `bitmap_bit_position(l)` | `intArithmetic` |  |  | per-lane: compare to mask, blend, mask cast, mask broadcast, other, mask logic, load or store, mask test |
+| `l & l2` | `intArithmetic` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `l \| 5000000000` | `intArithmetic` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `l ^ l2` | `intArithmetic` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `~l` | `intArithmetic` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `l << 3` | `intArithmetic` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `shiftleft(l, i)` | `intArithmetic` |  | a column count is widened to the long lane and masked to its low six bits as Java's `<<` does, so a count of 64 or -1 is as in the row engine | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `shiftright(l, i ^ 5)` | `intArithmetic` |  | the count may be any int expression | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `l >> 40` | `intArithmetic` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `shiftrightunsigned(l, 63)` | `intArithmetic` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `bit_count(l)` | `intArithmetic` |  | a count computed in the long lane and narrowed to the int Spark types it as | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `bit_count(l) + 1` | `intArithmetic` |  | the narrowed count feeding int arithmetic; the sum cannot overflow, the count being at most 64 | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `bitmap_bucket_number(l)` | `intArithmetic` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `bitmap_bit_position(l)` | `intArithmetic` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `bit_get(i, 3)` | `intArithmetic` |  | a TINYINT result, the bit shifted down, masked and narrowed; a literal position past the width declines, since Spark raises on every row with a valid target | vector |
 | `bit_get(i, i)` | `intArithmetic` | `i BETWEEN 0 AND 31` | a position column is guarded by the width, which declines the batch Spark raises BIT_POSITION_RANGE on | vector |
-| `getbit(l, 63)` | `intArithmetic` |  | the alias, at the long lane | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `bit_get(l, i)` | `intArithmetic` | `i BETWEEN 0 AND 63` | the guarded position widened to the long lane | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
+| `getbit(l, 63)` | `intArithmetic` |  | the alias, at the long lane | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `bit_get(l, i)` | `intArithmetic` | `i BETWEEN 0 AND 63` | the guarded position widened to the long lane | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `bit_count(b)` | `intArithmetic` |  | 1 or 0, and null where the boolean is: the condition's value | vector |
 
 #### Choice and nulls
@@ -816,20 +816,20 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
 | `IF(b, d, d2)` | `condition` |  | the int lane | vector |
-| `IF(b, l, l2)` | `condition` |  | the leaf is lifted to the long lane of the values | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `CASE WHEN b THEN l ELSE l2 END` | `condition` |  | likewise, per branch | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `IF(b, l, l2)` | `condition` |  | the leaf is lifted to the long lane of the values | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CASE WHEN b THEN l ELSE l2 END` | `condition` |  | likewise, per branch | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 
 #### Boolean outputs
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
 | `d2 > d` | `predicate` |  | a date comparison as a column, on the int lane; `d < d2` as an output | vector |
-| `l2 > l` | `predicate` |  | the long lane's comparison as a column | per-lane: compare to mask, mask cast, mask broadcast, other, mask logic, load or store, mask test |
+| `l2 > l` | `predicate` |  | the long lane's comparison as a column | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `y2 > y1` | `predicate` |  | the byte lane's, at the narrow lane where every value is narrow | vector |
 | `NOT b2` | `predicate` |  | a boolean column negated: the pair swapped and written as two bitmaps | vector |
 | `b AND b2` | `predicate` |  | a connective: false where either is false, even beside an unknown | vector |
 | `(d < d2) OR b` | `predicate` |  | a comparison beside a boolean column on the lane they share | vector |
-| `l2 <=> l` | `predicate` |  | null-safe equality is never unknown, so its validity is all ones | per-lane: compare to mask, mask cast, mask broadcast, other, mask logic, load or store, mask test |
+| `l2 <=> l` | `predicate` |  | null-safe equality is never unknown, so its validity is all ones | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `CASE WHEN b THEN b2 END` | `predicate` |  | no ELSE: a null constant where b is not true, so the kernel is masked-only | vector |
 
 #### TINYINT columns
@@ -938,54 +938,54 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `CAST(i AS BIGINT)` | `intArithmetic` |  | a sign extension, exact in every mode | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `CAST(time_to_millis(t) AS INT)` | `time`, `intArithmetic` | `time_to_millis(t) BETWEEN -2147483648 AND 2147483647` | a bigint narrowed to an int: under ANSI a value past the int range declines and the row engine raises CAST_OVERFLOW, and the legacy mode keeps the low 32 bits, as Spark does; a day's milliseconds always fit | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `greatest(i, l)` | `intArithmetic` |  | type coercion widens the int, and the pick is the long lane's | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `CASE WHEN i < l THEN i ELSE l END` | `predicate`, `condition`, `intArithmetic` |  | the widened int in a condition and in a branch of a long-valued conditional | per-lane: compare to mask, blend, mask cast, mask broadcast, other, mask logic, load or store, mask test |
+| `CAST(i AS BIGINT)` | `intArithmetic` |  | a sign extension, exact in every mode | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(time_to_millis(t) AS INT)` | `time`, `intArithmetic` | `time_to_millis(t) BETWEEN -2147483648 AND 2147483647` | a bigint narrowed to an int: under ANSI a value past the int range declines and the row engine raises CAST_OVERFLOW, and the legacy mode keeps the low 32 bits, as Spark does; a day's milliseconds always fit | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `greatest(i, l)` | `intArithmetic` |  | type coercion widens the int, and the pick is the long lane's | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CASE WHEN i < l THEN i ELSE l END` | `predicate`, `condition`, `intArithmetic` |  | the widened int in a condition and in a branch of a long-valued conditional | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
 
 #### Integral casts
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
 | `CAST(y1 AS SMALLINT)` | `integralCast` |  | a sign extension at the int lane, no instruction; every byte value in the exhaustive suite | vector |
-| `CAST(y1 AS BIGINT)` | `integralCast` |  | the byte column loaded at the long width, widened in the int species and converted with I2L; exhaustive | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `CAST(s1 AS BIGINT)` | `integralCast` |  | the short twin; exhaustive | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `CAST(y1 AS BIGINT)` | `integralCast` |  | the byte column loaded at the long width, widened in the int species and converted with I2L; exhaustive | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(s1 AS BIGINT)` | `integralCast` |  | the short twin; exhaustive | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(s1 AS TINYINT)` | `integralCast` | `s1 BETWEEN -128 AND 127` | the low byte under the legacy mode; under ANSI a value past the byte range declines and the row engine raises CAST_OVERFLOW; exhaustive | vector |
 | `CAST(i AS TINYINT)` | `integralCast` | `i BETWEEN -128 AND 127` | the int narrowed at its store; checked under ANSI; the wrap and the range compare proven in casts.smt2 | vector |
 | `CAST(i AS SMALLINT)` | `integralCast` | `i BETWEEN -32768 AND 32767` | the short twin; casts.smt2 | vector |
-| `CAST(l AS TINYINT)` | `integralCast` | `l BETWEEN -128 AND 127` | the bigint narrowed at its store, L2I and the byte store; checked under ANSI; casts.smt2 | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `CAST(l AS SMALLINT)` | `integralCast` | `l BETWEEN -32768 AND 32767` | the short twin; casts.smt2 | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `CAST(l AS TINYINT)` | `integralCast` | `l BETWEEN -128 AND 127` | the bigint narrowed at its store, L2I and the byte store; checked under ANSI; casts.smt2 | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(l AS SMALLINT)` | `integralCast` | `l BETWEEN -32768 AND 32767` | the short twin; casts.smt2 | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(b AS TINYINT)` | `integralCast` |  | 1 where true, 0 where false, null where null, in the byte lane under the native arm; every leaf state in the exhaustive suite | vector |
 | `CAST(b AS SMALLINT)` | `integralCast` |  | the short twin; exhaustive | vector |
 | `CAST(b AS INT)` | `integralCast` |  | the int lane; exhaustive | vector |
-| `CAST(b AS BIGINT)` | `integralCast` |  | the long lane; exhaustive | per-lane: masked operation, mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `CAST(b AS BIGINT)` | `integralCast` |  | the long lane; exhaustive | per-lane: mask broadcast, compare to mask, mask test, masked operation, mask logic, load or store, other |
 | `try_cast(s1 AS TINYINT)` | `integralCast` |  | a nulling range guard: null where the short does not fit the byte, no declined batch; exhaustive | vector |
 | `try_cast(i AS TINYINT)` | `integralCast` |  | the int's nulling guard over the byte range; differential | vector |
 | `try_cast(i AS SMALLINT)` | `integralCast` |  | the short twin; differential | vector |
-| `try_cast(l AS TINYINT)` | `integralCast` |  | the bigint's nulling guard, L2I and the byte store; differential | per-lane: compare to mask, mask logic, mask cast, mask broadcast, other, load or store, mask test |
-| `try_cast(l AS SMALLINT)` | `integralCast` |  | the short twin; differential | per-lane: compare to mask, mask logic, mask cast, mask broadcast, other, load or store, mask test |
-| `try_cast(l AS INT)` | `intArithmetic` |  | the bigint's nulling guard over the int range; differential | per-lane: compare to mask, mask logic, mask cast, mask broadcast, other, load or store, mask test |
-| `greatest(y1, l)` | `intArithmetic`, `integralCast` |  | type coercion widens the byte, loaded at the long width, to meet the bigint; differential | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `try_cast(l AS TINYINT)` | `integralCast` |  | the bigint's nulling guard, L2I and the byte store; differential | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
+| `try_cast(l AS SMALLINT)` | `integralCast` |  | the short twin; differential | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
+| `try_cast(l AS INT)` | `intArithmetic` |  | the bigint's nulling guard over the int range; differential | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
+| `greatest(y1, l)` | `intArithmetic`, `integralCast` |  | type coercion widens the byte, loaded at the long width, to meet the bigint; differential | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(i + 1 AS TINYINT)` | `intArithmetic`, `integralCast` | `i BETWEEN -129 AND 126` | a computed int narrowed, the add checked under ANSI as any int add is; differential | vector |
 | `CAST(i < 5 AS TINYINT)` | `predicate`, `integralCast` |  | a comparison's value at the int lane, narrowed: a 0 or a 1 needs no wrap; differential | vector |
-| `CAST(dt AS BIGINT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND` | the whole seconds of a DAY TO SECOND interval: a truncating division by 10^6 under a guard of 2^52 microseconds, past which the row engine divides; the DAY end is exact over every long | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `CAST(dt AS BIGINT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND` | the whole seconds of a DAY TO SECOND interval: a truncating division by 10^6 under a guard of 2^52 microseconds, past which the row engine divides; the DAY end is exact over every long | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(y1 AS INTERVAL YEAR)` | `interval` |  | the byte widened and times twelve, which cannot overflow; differential | vector |
-| `CAST(y1 AS INTERVAL MINUTE)` | `time` |  | the byte widened to the long lane, times a minute's microseconds; differential | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `CAST(y1 AS INTERVAL MINUTE)` | `time` |  | the byte widened to the long lane, times a minute's microseconds; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(s1 AS INTERVAL MONTH)` | none |  | the short widened, the count unchanged; differential | vector |
-| `CAST(s1 AS INTERVAL DAY)` | `time` |  | the short widened to the long lane, times a day's microseconds, which cannot overflow; differential | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `CAST(i AS INTERVAL HOUR)` | `time` |  | the int widened, times an hour's microseconds, exact for every int; differential | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `CAST(i AS INTERVAL DAY)` | `time` | `i BETWEEN -106751991 AND 106751991` | guarded at Long.MaxValue / 86400000000 days, past which the row engine raises CAST_OVERFLOW; differential | per-lane: mask logic, mask broadcast, mask test, other, compare to mask, load or store |
-| `CAST(l AS INTERVAL MONTH)` | `interval` | `l BETWEEN -2147483648 AND 2147483647` | the bigint guarded to the int range and narrowed; differential | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `CAST(l AS INTERVAL YEAR)` | `interval` | `l BETWEEN -178956970 AND 178956970` | guarded at Int.MaxValue / 12, narrowed, times twelve; differential | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `CAST(l AS INTERVAL SECOND)` | `time` | `l BETWEEN -9223372036854 AND 9223372036854` | guarded at Long.MaxValue / 1000000, times a second's microseconds; differential | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `try_cast(l AS INTERVAL DAY)` | `time` |  | the same guard nulling the lane; differential | per-lane: compare to mask, mask logic, mask cast, mask broadcast, other, load or store, mask test |
+| `CAST(s1 AS INTERVAL DAY)` | `time` |  | the short widened to the long lane, times a day's microseconds, which cannot overflow; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(i AS INTERVAL HOUR)` | `time` |  | the int widened, times an hour's microseconds, exact for every int; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(i AS INTERVAL DAY)` | `time` | `i BETWEEN -106751991 AND 106751991` | guarded at Long.MaxValue / 86400000000 days, past which the row engine raises CAST_OVERFLOW; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(l AS INTERVAL MONTH)` | `interval` | `l BETWEEN -2147483648 AND 2147483647` | the bigint guarded to the int range and narrowed; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(l AS INTERVAL YEAR)` | `interval` | `l BETWEEN -178956970 AND 178956970` | guarded at Int.MaxValue / 12, narrowed, times twelve; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(l AS INTERVAL SECOND)` | `time` | `l BETWEEN -9223372036854 AND 9223372036854` | guarded at Long.MaxValue / 1000000, times a second's microseconds; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `try_cast(l AS INTERVAL DAY)` | `time` |  | the same guard nulling the lane; differential | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(ym AS INT)` | none |  | a YEAR TO MONTH interval's months, the count unchanged; differential | vector |
-| `CAST(ymy AS BIGINT)` | `interval` |  | the whole years, widened; differential | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `CAST(ymy AS BIGINT)` | `interval` |  | the whole years, widened; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(ymy AS SMALLINT)` | `interval` | `CAST(ymy AS INT) BETWEEN -32768 AND 32767` | the whole years under the short's range guard; differential | vector |
 | `CAST(ym AS TINYINT)` | `interval` | `CAST(ym AS INT) BETWEEN -128 AND 127` | the months under the byte's range guard; differential | vector |
-| `CAST(dt AS INT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND AND CAST(dt AS BIGINT) BETWEEN -2147483648 AND 2147483647` | the whole seconds under the int's range guard, beside the 2^52 microsecond guard of the division; differential | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `CAST(dt AS SMALLINT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND AND CAST(dt AS BIGINT) BETWEEN -32768 AND 32767` | the whole seconds under the short's range guard; differential | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `try_cast(dt AS TINYINT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND` | the whole seconds, null past the byte's range; the division's 2^52 guard still declines; differential | per-lane: compare to mask, mask logic, mask cast, mask broadcast, mask test, other, load or store |
+| `CAST(dt AS INT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND AND CAST(dt AS BIGINT) BETWEEN -2147483648 AND 2147483647` | the whole seconds under the int's range guard, beside the 2^52 microsecond guard of the division; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(dt AS SMALLINT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND AND CAST(dt AS BIGINT) BETWEEN -32768 AND 32767` | the whole seconds under the short's range guard; differential | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `try_cast(dt AS TINYINT)` | `time` | `dt BETWEEN INTERVAL '-52124 23:53:47.370495' DAY TO SECOND AND INTERVAL '52124 23:53:47.370495' DAY TO SECOND` | the whole seconds, null past the byte's range; the division's 2^52 guard still declines; differential | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 
 #### Integral cast predicates
 
@@ -1013,23 +1013,23 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `greatest(l, l2)` | `intArithmetic` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `least(l, 5000000000)` | `intArithmetic` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `CASE WHEN l < l2 THEN l ELSE l2 END` | `predicate`, `condition` |  |  | per-lane: compare to mask, blend, mask cast, mask broadcast, other, mask logic, load or store, mask test |
-| `if(l IS NULL, l2, l)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask logic, blend, other, load or store, compare to mask, mask test |
-| `if(y1 IS NULL, l, l2)` | `predicate`, `condition` |  | a byte column read for its validity alone, which joins the bigint kernel: the word is a bit per row at every lane (VARKA-480) | per-lane: mask broadcast, mask logic, blend, other, load or store, compare to mask, mask test |
-| `if(s1 IS NULL, l, l2)` | `predicate`, `condition` |  | the short twin | per-lane: mask broadcast, mask logic, blend, other, load or store, compare to mask, mask test |
-| `greatest(t, t2)` | `intArithmetic` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `CASE WHEN dt > INTERVAL '0' SECOND THEN dt ELSE dt2 END` | `predicate`, `condition` |  |  | per-lane: compare to mask, blend, mask cast, mask broadcast, other, mask logic, load or store, mask test |
-| `coalesce(l, l2)` | `condition` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `least(t, t2)` | `intArithmetic` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `CASE WHEN t < t2 THEN t ELSE t2 END` | `predicate`, `condition` |  |  | per-lane: compare to mask, blend, mask cast, mask broadcast, other, mask logic, load or store, mask test |
-| `if(t < t2, t, t2)` | `predicate`, `condition` |  |  | per-lane: compare to mask, blend, mask cast, mask broadcast, other, mask logic, load or store, mask test |
-| `coalesce(t, t2)` | `condition` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `greatest(dt, dt2)` | `intArithmetic` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `least(dt, dt2)` | `intArithmetic` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `if(dt < dt2, dt, dt2)` | `predicate`, `condition` |  |  | per-lane: compare to mask, blend, mask cast, mask broadcast, other, mask logic, load or store, mask test |
-| `coalesce(dt, dt2)` | `condition` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `greatest(l, l2)` | `intArithmetic` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `least(l, 5000000000)` | `intArithmetic` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CASE WHEN l < l2 THEN l ELSE l2 END` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `if(l IS NULL, l2, l)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `if(y1 IS NULL, l, l2)` | `predicate`, `condition` |  | a byte column read for its validity alone, which joins the bigint kernel: the word is a bit per row at every lane (VARKA-480) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `if(s1 IS NULL, l, l2)` | `predicate`, `condition` |  | the short twin | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `greatest(t, t2)` | `intArithmetic` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CASE WHEN dt > INTERVAL '0' SECOND THEN dt ELSE dt2 END` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `coalesce(l, l2)` | `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `least(t, t2)` | `intArithmetic` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CASE WHEN t < t2 THEN t ELSE t2 END` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `if(t < t2, t, t2)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `coalesce(t, t2)` | `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `greatest(dt, dt2)` | `intArithmetic` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `least(dt, dt2)` | `intArithmetic` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `if(dt < dt2, dt, dt2)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `coalesce(dt, dt2)` | `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 
 #### Choice and nulls on every type
 
@@ -1060,25 +1060,25 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `CASE WHEN d < d2 THEN ym END` | `predicate`, `condition` |  |  | vector |
 | `nullif(ym, INTERVAL '1-2' YEAR TO MONTH)` | `predicate`, `condition` |  |  | vector |
 | `nvl2(d, ym, INTERVAL '0-1' YEAR TO MONTH)` | `predicate`, `condition` |  |  | vector |
-| `CASE WHEN l < l2 THEN l END` | `predicate`, `condition` |  | the missing ELSE is the null of the long lane | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `if(d < d2, l, NULL)` | `predicate`, `condition` |  | a date condition lifted to the long lane beside the null | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `nullif(l, l2)` | `predicate`, `condition` |  |  | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `nullifzero(l)` | `predicate`, `condition`, `intArithmetic` |  |  | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `zeroifnull(l)` | `condition`, `intArithmetic` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `nvl2(l2, l, l2)` | `predicate`, `condition` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `greatest(l, -9223372036854775808L)` | `intArithmetic` |  | the bigint minimum beside a null | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `least(l, 9223372036854775807L)` | `intArithmetic` |  | the bigint maximum beside a null | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `greatest(l, NULL, -9223372036854775808L)` | `intArithmetic` |  | the null leaf of the long lane beside the bigint minimum | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `CASE WHEN t < t2 THEN t END` | `predicate`, `condition` |  |  | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `nullif(t, t2)` | `predicate`, `condition` |  |  | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `nvl2(t2, t, t2)` | `predicate`, `condition` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `greatest(t, TIME '00:00:00')` | `intArithmetic` |  | the first TIME beside a null | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `least(t, TIME '23:59:59.999999')` | `intArithmetic` |  | the last TIME beside a null | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `least(t, NULL)` | `intArithmetic` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `CASE WHEN dt < dt2 THEN dt END` | `predicate`, `condition` |  |  | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `nullif(dt, dt2)` | `predicate`, `condition` |  |  | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `nvl2(dt2, dt, dt2)` | `predicate`, `condition` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `greatest(dt, NULL)` | `intArithmetic` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `CASE WHEN l < l2 THEN l END` | `predicate`, `condition` |  | the missing ELSE is the null of the long lane | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `if(d < d2, l, NULL)` | `predicate`, `condition` |  | a date condition lifted to the long lane beside the null | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `nullif(l, l2)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `nullifzero(l)` | `predicate`, `condition`, `intArithmetic` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `zeroifnull(l)` | `condition`, `intArithmetic` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `nvl2(l2, l, l2)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `greatest(l, -9223372036854775808L)` | `intArithmetic` |  | the bigint minimum beside a null | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `least(l, 9223372036854775807L)` | `intArithmetic` |  | the bigint maximum beside a null | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `greatest(l, NULL, -9223372036854775808L)` | `intArithmetic` |  | the null leaf of the long lane beside the bigint minimum | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CASE WHEN t < t2 THEN t END` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `nullif(t, t2)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `nvl2(t2, t, t2)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `greatest(t, TIME '00:00:00')` | `intArithmetic` |  | the first TIME beside a null | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `least(t, TIME '23:59:59.999999')` | `intArithmetic` |  | the last TIME beside a null | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `least(t, NULL)` | `intArithmetic` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CASE WHEN dt < dt2 THEN dt END` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `nullif(dt, dt2)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `nvl2(dt2, dt, dt2)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `greatest(dt, NULL)` | `intArithmetic` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 
 #### BETWEEN on every type
 
@@ -1113,75 +1113,75 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `greatest(ntz, ntz2)` | `intArithmetic` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `least(ntz, ntz2)` | `intArithmetic` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END` | `predicate`, `condition` |  |  | per-lane: compare to mask, blend, mask cast, mask broadcast, other, mask logic, load or store, mask test |
-| `if(ntz IS NULL, ntz2, ntz)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask logic, blend, other, load or store, compare to mask, mask test |
-| `coalesce(ntz, ntz2)` | `condition` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `CAST(d AS TIMESTAMP_NTZ)` | `intArithmetic` | `unix_date(d) BETWEEN -106751991 AND 106751991` | Spark multiplies with multiplyExact in every mode, so a day past the bound raises under LEGACY and ANSI and is null under TRY, on the row engine the guard sends its batch to | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `CAST(ntz AS DATE)` | `intArithmetic` |  | cannot fail: every quotient is a day an int holds | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `greatest(ntz, ntz2)` | `intArithmetic` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `least(ntz, ntz2)` | `intArithmetic` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CASE WHEN ntz < ntz2 THEN ntz ELSE ntz2 END` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `if(ntz IS NULL, ntz2, ntz)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `coalesce(ntz, ntz2)` | `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(d AS TIMESTAMP_NTZ)` | `intArithmetic` | `unix_date(d) BETWEEN -106751991 AND 106751991` | Spark multiplies with multiplyExact in every mode, so a day past the bound raises under LEGACY and ANSI and is null under TRY, on the row engine the guard sends its batch to | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(ntz AS DATE)` | `intArithmetic` |  | cannot fail: every quotient is a day an int holds | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 
 #### TIMESTAMP_NTZ arithmetic
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `ntz - ntz2` | `time` | `if(ntz IS NULL OR ntz2 IS NULL, NULL, try_subtract(ntz, ntz2) IS NOT NULL)` | a day-time interval in microseconds; a difference past the long raises in every mode | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `ntz2 - d` | `time`, `intArithmetic` | `unix_date(d) BETWEEN -106751991 AND 106751991 AND if(ntz2 IS NULL OR d IS NULL, NULL, try_subtract(ntz2, d) IS NOT NULL)` | type coercion casts the date to TIMESTAMP_NTZ, its midnight, under the cast's day guard, then subtracts it | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `ntz + dt` | `time` | `if(ntz IS NULL OR dt IS NULL, NULL, try_add(ntz, dt) IS NOT NULL)` | a value past the long raises in every mode | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `ntz - dt` | `interval`, `time` | `dt <> INTERVAL '-106751991 04:00:54.775808' DAY TO SECOND AND if(ntz IS NULL OR dt IS NULL, NULL, try_subtract(ntz, dt) IS NOT NULL)` | the interval's negation is folded into a checked subtraction; Spark negates with negateExact in every mode, so the least interval, which it raises on, is guarded | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `ntz + INTERVAL '1' DAY` | `time` | `if(ntz IS NULL, NULL, try_add(ntz, INTERVAL '1' DAY) IS NOT NULL)` | a literal interval takes a slot in the long lane's table | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `timestampadd(MICROSECOND, l, ntz)` | `time` | `if(ntz IS NULL OR l IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '0.000001' SECOND, l)) IS NOT NULL)` |  | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `timestampadd(SECOND, i, ntz)` | `time`, `intArithmetic` | `if(ntz IS NULL OR i IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '1' SECOND, i)) IS NOT NULL)` |  | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `timestampadd(HOUR, i, ntz)` | `time`, `intArithmetic` | `if(ntz IS NULL OR i IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '1' HOUR, i)) IS NOT NULL)` |  | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `timestampadd(HOUR, l, ntz)` | `time` | `l BETWEEN -2562047788 AND 2562047788 AND if(ntz IS NULL OR l IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '1' HOUR, l)) IS NOT NULL)` |  | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `timestampadd(DAY, i, ntz)` | `time`, `intArithmetic` | `i BETWEEN -106751991 AND 106751991 AND if(ntz IS NULL OR i IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '1' DAY, i)) IS NOT NULL)` |  | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `timestampadd(DAY, l, ntz)` | `time` | `l BETWEEN -106751991 AND 106751991 AND if(ntz IS NULL OR l IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '1' DAY, l)) IS NOT NULL)` |  | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `timestampadd(WEEK, i, ntz)` | `time`, `intArithmetic` | `i BETWEEN -15250284 AND 15250284 AND if(ntz IS NULL OR i IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '7' DAY, i)) IS NOT NULL)` |  | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `timestampadd(WEEK, l, ntz)` | `time` | `l BETWEEN -15250284 AND 15250284 AND if(ntz IS NULL OR l IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '7' DAY, l)) IS NOT NULL)` |  | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `ntz + ym` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND ym BETWEEN INTERVAL '-2048-0' YEAR TO MONTH AND INTERVAL '2047-0' YEAR TO MONTH` | the date moved by add_months and the time of day kept | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `ntz - ym` | `calendar`, `interval` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND ym BETWEEN INTERVAL '-2047-0' YEAR TO MONTH AND INTERVAL '2048-0' YEAR TO MONTH` | the negated count under the range, so the bounds change sides | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `ntz + INTERVAL '1' MONTH` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `timestampadd(MONTH, i, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND i BETWEEN -24576 AND 24564` |  | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `timestampadd(MONTH, l, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND l BETWEEN -24576 AND 24564` |  | per-lane: mask logic, compare to mask, mask broadcast, mask test, other, load or store |
-| `timestampadd(QUARTER, i, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND i BETWEEN -8192 AND 8188` |  | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `timestampadd(QUARTER, l, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND l BETWEEN -8192 AND 8188` |  | per-lane: mask logic, compare to mask, mask broadcast, mask test, other, load or store |
-| `timestampadd(YEAR, i, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND i BETWEEN -2048 AND 2047` |  | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `timestampadd(YEAR, l, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND l BETWEEN -2048 AND 2047` |  | per-lane: mask logic, compare to mask, mask broadcast, mask test, other, load or store |
-| `time_bucket(INTERVAL '15' MINUTE, ntz)` | `time` | `ntz >= TIMESTAMP_NTZ '1970-01-01 00:00:00' - INTERVAL '106751991 04:00:00.000000' DAY TO SECOND` | a width that divides a day takes the remainder through the time of day, exact over every long | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `time_bucket(INTERVAL '1' DAY, ntz, TIMESTAMP_NTZ '1970-01-01 06:00:00')` | `time` | `ntz >= CAST(date_from_unix_date(-106751991) AS TIMESTAMP_NTZ) + INTERVAL '6' HOUR AND ntz < CAST(date_from_unix_date(106751990) AS TIMESTAMP_NTZ) + INTERVAL '6' HOUR` | a width of whole days through the day, an origin's start checked, the next bucket's guarded | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `time_bucket(INTERVAL '30' DAY, ntz)` | `time` | `ntz >= CAST(date_from_unix_date(-106751970) AS TIMESTAMP_NTZ) AND ntz < CAST(date_from_unix_date(106751970) AS TIMESTAMP_NTZ)` | the day's floor division by the days | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `time_bucket(INTERVAL '7' HOUR, ntz)` | `time` | `ntz - TIMESTAMP_NTZ '1970-01-01 00:00:00' BETWEEN INTERVAL '-52124 16:53:47.370496' DAY TO SECOND AND INTERVAL '52124 16:53:47.370496' DAY TO SECOND` | any other width by one division, the difference from the origin held to the window that division is exact over | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `ntz - ntz2` | `time` | `if(ntz IS NULL OR ntz2 IS NULL, NULL, try_subtract(ntz, ntz2) IS NOT NULL)` | a day-time interval in microseconds; a difference past the long raises in every mode | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `ntz2 - d` | `time`, `intArithmetic` | `unix_date(d) BETWEEN -106751991 AND 106751991 AND if(ntz2 IS NULL OR d IS NULL, NULL, try_subtract(ntz2, d) IS NOT NULL)` | type coercion casts the date to TIMESTAMP_NTZ, its midnight, under the cast's day guard, then subtracts it | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `ntz + dt` | `time` | `if(ntz IS NULL OR dt IS NULL, NULL, try_add(ntz, dt) IS NOT NULL)` | a value past the long raises in every mode | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `ntz - dt` | `interval`, `time` | `dt <> INTERVAL '-106751991 04:00:54.775808' DAY TO SECOND AND if(ntz IS NULL OR dt IS NULL, NULL, try_subtract(ntz, dt) IS NOT NULL)` | the interval's negation is folded into a checked subtraction; Spark negates with negateExact in every mode, so the least interval, which it raises on, is guarded | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `ntz + INTERVAL '1' DAY` | `time` | `if(ntz IS NULL, NULL, try_add(ntz, INTERVAL '1' DAY) IS NOT NULL)` | a literal interval takes a slot in the long lane's table | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `timestampadd(MICROSECOND, l, ntz)` | `time` | `if(ntz IS NULL OR l IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '0.000001' SECOND, l)) IS NOT NULL)` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `timestampadd(SECOND, i, ntz)` | `time`, `intArithmetic` | `if(ntz IS NULL OR i IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '1' SECOND, i)) IS NOT NULL)` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `timestampadd(HOUR, i, ntz)` | `time`, `intArithmetic` | `if(ntz IS NULL OR i IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '1' HOUR, i)) IS NOT NULL)` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `timestampadd(HOUR, l, ntz)` | `time` | `l BETWEEN -2562047788 AND 2562047788 AND if(ntz IS NULL OR l IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '1' HOUR, l)) IS NOT NULL)` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `timestampadd(DAY, i, ntz)` | `time`, `intArithmetic` | `i BETWEEN -106751991 AND 106751991 AND if(ntz IS NULL OR i IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '1' DAY, i)) IS NOT NULL)` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `timestampadd(DAY, l, ntz)` | `time` | `l BETWEEN -106751991 AND 106751991 AND if(ntz IS NULL OR l IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '1' DAY, l)) IS NOT NULL)` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `timestampadd(WEEK, i, ntz)` | `time`, `intArithmetic` | `i BETWEEN -15250284 AND 15250284 AND if(ntz IS NULL OR i IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '7' DAY, i)) IS NOT NULL)` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `timestampadd(WEEK, l, ntz)` | `time` | `l BETWEEN -15250284 AND 15250284 AND if(ntz IS NULL OR l IS NULL, NULL, try_add(ntz, try_multiply(INTERVAL '7' DAY, l)) IS NOT NULL)` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `ntz + ym` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND ym BETWEEN INTERVAL '-2048-0' YEAR TO MONTH AND INTERVAL '2047-0' YEAR TO MONTH` | the date moved by add_months and the time of day kept | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `ntz - ym` | `calendar`, `interval` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND ym BETWEEN INTERVAL '-2047-0' YEAR TO MONTH AND INTERVAL '2048-0' YEAR TO MONTH` | the negated count under the range, so the bounds change sides | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `ntz + INTERVAL '1' MONTH` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `timestampadd(MONTH, i, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND i BETWEEN -24576 AND 24564` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `timestampadd(MONTH, l, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND l BETWEEN -24576 AND 24564` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `timestampadd(QUARTER, i, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND i BETWEEN -8192 AND 8188` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `timestampadd(QUARTER, l, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND l BETWEEN -8192 AND 8188` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `timestampadd(YEAR, i, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND i BETWEEN -2048 AND 2047` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `timestampadd(YEAR, l, ntz)` | `calendar` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND l BETWEEN -2048 AND 2047` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_bucket(INTERVAL '15' MINUTE, ntz)` | `time` | `ntz >= TIMESTAMP_NTZ '1970-01-01 00:00:00' - INTERVAL '106751991 04:00:00.000000' DAY TO SECOND` | a width that divides a day takes the remainder through the time of day, exact over every long | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_bucket(INTERVAL '1' DAY, ntz, TIMESTAMP_NTZ '1970-01-01 06:00:00')` | `time` | `ntz >= CAST(date_from_unix_date(-106751991) AS TIMESTAMP_NTZ) + INTERVAL '6' HOUR AND ntz < CAST(date_from_unix_date(106751990) AS TIMESTAMP_NTZ) + INTERVAL '6' HOUR` | a width of whole days through the day, an origin's start checked, the next bucket's guarded | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_bucket(INTERVAL '30' DAY, ntz)` | `time` | `ntz >= CAST(date_from_unix_date(-106751970) AS TIMESTAMP_NTZ) AND ntz < CAST(date_from_unix_date(106751970) AS TIMESTAMP_NTZ)` | the day's floor division by the days | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_bucket(INTERVAL '7' HOUR, ntz)` | `time` | `ntz - TIMESTAMP_NTZ '1970-01-01 00:00:00' BETWEEN INTERVAL '-52124 16:53:47.370496' DAY TO SECOND AND INTERVAL '52124 16:53:47.370496' DAY TO SECOND` | any other width by one division, the difference from the origin held to the window that division is exact over | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 
 #### TIMESTAMP_NTZ fields
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `year(ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` | the date of the count, held to the calendar lowering's range | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `month(ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `day(ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `quarter(ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `dayofyear(ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `weekofyear(ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` | the Thursday shift needs the guard's floor to leave room | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `extract(YEAROFWEEK FROM ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `last_day(ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `trunc(ntz, 'YEAR')` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` | a year back is the room the guard's floor leaves | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `trunc(ntz, 'MONTH')` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `trunc(ntz, 'QUARTER')` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `dayofweek(ntz)` | `calendar`, `intArithmetic` |  | exact over every day, so no guard | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `weekday(ntz)` | `calendar`, `intArithmetic` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `extract(DAYOFWEEK_ISO FROM ntz)` | `calendar`, `intArithmetic` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `next_day(ntz, 'MONDAY')` | `calendar`, `intArithmetic` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `trunc(ntz, 'WEEK')` | `calendar`, `intArithmetic` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `add_months(ntz, i)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND i BETWEEN -24576 AND 24564` | the guarded date moved by a column month count | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `hour(ntz)` | `time` |  | the microsecond of the day divided; never guarded | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `minute(ntz)` | `time` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `second(ntz)` | `time` |  | the whole second, an int; the fraction of `extract(SECOND ...)` is a decimal | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `CAST(ntz AS TIME(6))` | `time` |  | the nanosecond of the day, a multiple of a thousand | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `year(ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` | the date of the count, held to the calendar lowering's range | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `month(ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `day(ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `quarter(ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `dayofyear(ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `weekofyear(ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` | the Thursday shift needs the guard's floor to leave room | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `extract(YEAROFWEEK FROM ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `last_day(ntz)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `trunc(ntz, 'YEAR')` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` | a year back is the room the guard's floor leaves | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `trunc(ntz, 'MONTH')` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `trunc(ntz, 'QUARTER')` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643` |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `dayofweek(ntz)` | `calendar`, `intArithmetic` |  | exact over every day, so no guard | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `weekday(ntz)` | `calendar`, `intArithmetic` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `extract(DAYOFWEEK_ISO FROM ntz)` | `calendar`, `intArithmetic` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `next_day(ntz, 'MONDAY')` | `calendar`, `intArithmetic` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `trunc(ntz, 'WEEK')` | `calendar`, `intArithmetic` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `add_months(ntz, i)` | `calendar`, `intArithmetic` | `unix_date(CAST(ntz AS DATE)) BETWEEN -5394207 AND 11382643 AND i BETWEEN -24576 AND 24564` | the guarded date moved by a column month count | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `hour(ntz)` | `time` |  | the microsecond of the day divided; never guarded | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `minute(ntz)` | `time` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `second(ntz)` | `time` |  | the whole second, an int; the fraction of `extract(SECOND ...)` is a decimal | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(ntz AS TIME(6))` | `time` |  | the nanosecond of the day, a multiple of a thousand | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(ntz AS TIME(3))` | `time` |  | truncated to milliseconds: a quotient and a product | not emitted: a TIMESTAMP_NTZ cast to a TIME below microsecond precision, on an x86 host whose 64-bit species have two lanes or fewer: the fused form divides by a long constant to truncate, and that form ran slower than the row path there (VARKA-709) |
 | `CAST(ntz AS TIME(0))` | `time` |  |  | not emitted: a TIMESTAMP_NTZ cast to a TIME below microsecond precision, on an x86 host whose 64-bit species have two lanes or fewer: the fused form divides by a long constant to truncate, and that form ran slower than the row path there (VARKA-709) |
 | `make_timestamp_ntz(d, t)` | `time` | `unix_date(d) BETWEEN -106751991 AND 106751991 AND if(d IS NULL OR t IS NULL, NULL, try_make_timestamp_ntz(d, t) IS NOT NULL)` | the date guarded to the days whose midnight is a long, as the cast of a date is | not emitted: make_timestamp_ntz over a date that is not a literal, on an x86 host whose 64-bit species have two lanes or fewer: the fused form guards the date's range on the long lane, and that form ran slower than the row path there (VARKA-710) |
-| `make_timestamp_ntz(DATE'2021-06-01', t)` | `time` | `if(t IS NULL, NULL, try_make_timestamp_ntz(DATE'2021-06-01', t) IS NOT NULL)` | a literal date is checked when the kernel is compiled and takes a slot, so every date shares one kernel | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `CAST(t AS TIMESTAMP_NTZ)` | `time` | `if(t IS NULL, NULL, try_make_timestamp_ntz(current_date(), t) IS NOT NULL)` | the query's current date at the time of day: the optimizer rewrites the cast to make_timestamp_ntz of the date literal | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `make_timestamp_ntz(DATE'2021-06-01', t)` | `time` | `if(t IS NULL, NULL, try_make_timestamp_ntz(DATE'2021-06-01', t) IS NOT NULL)` | a literal date is checked when the kernel is compiled and takes a slot, so every date shares one kernel | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(t AS TIMESTAMP_NTZ)` | `time` | `if(t IS NULL, NULL, try_make_timestamp_ntz(current_date(), t) IS NOT NULL)` | the query's current date at the time of day: the optimizer rewrites the cast to make_timestamp_ntz of the date literal | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 
 #### TIMESTAMP_NTZ fields in a condition
 
@@ -1196,14 +1196,14 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `nvl(x, x2)` | `condition` |  | rewritten to coalesce(x, x2) | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `ifnull(x, x2)` | `condition` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `nvl2(x, x2, x)` | `predicate`, `condition` |  | rewritten to if(x IS NOT NULL, x2, x) | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `nullif(x, x2)` | `predicate`, `condition` |  | rewritten to if(x = x2, NULL, x): NaN equals NaN and -0.0 equals 0.0, and the null is the lane's zero with its validity clear, so the kernel is masked-only | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, other, load or store, mask test |
-| `CASE WHEN x < x2 THEN x END` | `predicate`, `condition` |  | the missing ELSE is the null of the floating lane | per-lane: compare to mask, mask cast, mask logic, mask broadcast, blend, other, load or store, mask test |
-| `if(x IS NULL, x2, NULL)` | `predicate`, `condition` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `nullifzero(x)` | `predicate`, `condition`, `floatingCast` |  | rewritten to if(x = 0, NULL, x): -0.0 is zero, NaN is not | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, other, load or store, mask test |
-| `zeroifnull(x)` | `condition`, `floatingCast` |  | rewritten to coalesce(x, 0) | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `nvl(x, x2)` | `condition` |  | rewritten to coalesce(x, x2) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `ifnull(x, x2)` | `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `nvl2(x, x2, x)` | `predicate`, `condition` |  | rewritten to if(x IS NOT NULL, x2, x) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `nullif(x, x2)` | `predicate`, `condition` |  | rewritten to if(x = x2, NULL, x): NaN equals NaN and -0.0 equals 0.0, and the null is the lane's zero with its validity clear, so the kernel is masked-only | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CASE WHEN x < x2 THEN x END` | `predicate`, `condition` |  | the missing ELSE is the null of the floating lane | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `if(x IS NULL, x2, NULL)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `nullifzero(x)` | `predicate`, `condition`, `floatingCast` |  | rewritten to if(x = 0, NULL, x): -0.0 is zero, NaN is not | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `zeroifnull(x)` | `condition`, `floatingCast` |  | rewritten to coalesce(x, 0) | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `nvl(f, f2)` | `condition` |  | rewritten to coalesce(f, f2) | vector |
 | `ifnull(f, f2)` | `condition` |  |  | vector |
 | `nvl2(f, f2, f)` | `predicate`, `condition` |  | rewritten to if(f IS NOT NULL, f2, f) | vector |
@@ -1225,11 +1225,11 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `nvl(ntz, ntz2)` | `condition` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `ifnull(ntz, ntz2)` | `condition` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `nvl2(ntz, ntz2, ntz)` | `predicate`, `condition` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `nullif(ntz, ntz2)` | `predicate`, `condition` |  | the long lane's null: the NTZ is its microseconds | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `CASE WHEN ntz < ntz2 THEN ntz END` | `predicate`, `condition` |  |  | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
+| `nvl(ntz, ntz2)` | `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `ifnull(ntz, ntz2)` | `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `nvl2(ntz, ntz2, ntz)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `nullif(ntz, ntz2)` | `predicate`, `condition` |  | the long lane's null: the NTZ is its microseconds | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CASE WHEN ntz < ntz2 THEN ntz END` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
 
 #### Null family predicates on TIMESTAMP_NTZ columns
 
@@ -1312,12 +1312,12 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `greatest(x, x2)` | `intArithmetic` |  | Spark's order, the first of two equal operands kept | per-lane: compare to mask, mask cast, mask logic, mask broadcast, blend, other, load or store, mask test |
-| `least(x, x2)` | `intArithmetic` |  |  | per-lane: compare to mask, mask cast, mask logic, mask broadcast, blend, other, load or store, mask test |
-| `nanvl(x, x2)` | `condition` |  | an IF over isnan, null where the first operand is | per-lane: compare to mask, mask broadcast, mask logic, blend, mask cast, other, load or store, mask test |
-| `CASE WHEN x < x2 THEN x ELSE x2 END` | `predicate`, `condition` |  |  | per-lane: compare to mask, mask cast, mask logic, mask broadcast, blend, other, load or store, mask test |
-| `if(x IS NULL, x2, x)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask logic, blend, other, load or store, compare to mask, mask test |
-| `coalesce(x, x2)` | `condition` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `greatest(x, x2)` | `intArithmetic` |  | Spark's order, the first of two equal operands kept | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `least(x, x2)` | `intArithmetic` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `nanvl(x, x2)` | `condition` |  | an IF over isnan, null where the first operand is | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CASE WHEN x < x2 THEN x ELSE x2 END` | `predicate`, `condition` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `if(x IS NULL, x2, x)` | `predicate`, `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `coalesce(x, x2)` | `condition` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 
 #### FLOAT columns
 
@@ -1360,26 +1360,26 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `x + x2` | `floatingArithmetic` |  | the IEEE sum in every mode: an infinity or a NaN is an answer | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `x - x2` | `floatingArithmetic` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `x * x2` | `floatingArithmetic` |  | no multiply and add is contracted into an FMA | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `x / x2` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D END` | a zero divisor of either sign raises under ANSI, so the batch declines and the row engine raises; the legacy mode and try_divide answer null | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `x / 3.0D` | `floatingArithmetic` |  | a non-zero literal divisor has no zero test | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `1.5D - x` | `floatingArithmetic` |  | a literal on the left | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `try_divide(x, x2)` | `floatingArithmetic` |  | the legacy division: null on a zero divisor in every mode | per-lane: compare to mask, mask cast, mask broadcast, other, mask logic, load or store, mask test |
-| `try_add(x, x2)` | `floatingArithmetic` |  | the same sum: a floating sum has no overflow | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `try_multiply(x, x2)` | `floatingArithmetic` |  | the same product | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `x + x2` | `floatingArithmetic` |  | the IEEE sum in every mode: an infinity or a NaN is an answer | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `x - x2` | `floatingArithmetic` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `x * x2` | `floatingArithmetic` |  | no multiply and add is contracted into an FMA | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `x / x2` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D END` | a zero divisor of either sign raises under ANSI, so the batch declines and the row engine raises; the legacy mode and try_divide answer null | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `x / 3.0D` | `floatingArithmetic` |  | a non-zero literal divisor has no zero test | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `1.5D - x` | `floatingArithmetic` |  | a literal on the left | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `try_divide(x, x2)` | `floatingArithmetic` |  | the legacy division: null on a zero divisor in every mode | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
+| `try_add(x, x2)` | `floatingArithmetic` |  | the same sum: a floating sum has no overflow | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `try_multiply(x, x2)` | `floatingArithmetic` |  | the same product | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `try_subtract(f, f2)` | `floatingArithmetic` |  | the same difference | vector |
-| `try_subtract(x, x2)` | `floatingArithmetic` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `try_subtract(x, x2)` | `floatingArithmetic` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `try_add(f, f2)` | `floatingArithmetic` |  |  | vector |
 | `try_multiply(f, f2)` | `floatingArithmetic` |  |  | vector |
-| `(x + x2) * x2 - x` | `floatingArithmetic` |  | the floating baseline's chain | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `-x` | `floatingArithmetic` |  | the sign bit flipped, a NaN's payload kept | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `abs(x)` | `floatingArithmetic` |  | the sign bit cleared, a NaN's payload kept | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `sqrt(x)` | `floatingArithmetic` |  | IEEE's correctly rounded square root, Math.sqrt's bits | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `signum(x)` | `floatingArithmetic` |  | both zeros and NaN answer themselves, as Math.signum does | per-lane: compare to mask, mask cast, mask logic, mask broadcast, blend, other, load or store, mask test |
-| `degrees(x)` | `floatingArithmetic` |  | one multiply by Math.toDegrees(1.0), which is the JDK's own formula | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `radians(x)` | `floatingArithmetic` |  | one multiply by Math.toRadians(1.0) | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `(x + x2) * x2 - x` | `floatingArithmetic` |  | the floating baseline's chain | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `-x` | `floatingArithmetic` |  | the sign bit flipped, a NaN's payload kept | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `abs(x)` | `floatingArithmetic` |  | the sign bit cleared, a NaN's payload kept | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `sqrt(x)` | `floatingArithmetic` |  | IEEE's correctly rounded square root, Math.sqrt's bits | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `signum(x)` | `floatingArithmetic` |  | both zeros and NaN answer themselves, as Math.signum does | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `degrees(x)` | `floatingArithmetic` |  | one multiply by Math.toDegrees(1.0), which is the JDK's own formula | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `radians(x)` | `floatingArithmetic` |  | one multiply by Math.toRadians(1.0) | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `f + f2` | `floatingArithmetic` |  | the float sum, rounded once | vector |
 | `f - f2` | `floatingArithmetic` |  |  | vector |
 | `f * f2` | `floatingArithmetic` |  |  | vector |
@@ -1391,44 +1391,44 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `y1 / i` | `floatingArithmetic`, `floatingCast` | `CASE WHEN y1 IS NOT NULL THEN i <> 0 END` | both operands cast to double, then the double division; a zero divisor of the cast raises under ANSI and is null under the legacy mode | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `s1 / i` | `floatingArithmetic`, `floatingCast` | `CASE WHEN s1 IS NOT NULL THEN i <> 0 END` | a short over an int, each converted exactly | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `x / i` | `floatingArithmetic`, `floatingCast` | `CASE WHEN x IS NOT NULL THEN i <> 0 END` | the int divisor cast beside the double dividend | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `f / f2` | `floatingArithmetic`, `floatingCast` | `CASE WHEN f IS NOT NULL THEN f2 <> 0.0F END` | both floats widened exactly: Spark divides floats as doubles | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `try_divide(i, y1)` | `floatingArithmetic`, `floatingCast` |  | the legacy division over the casts: null on a zero divisor | per-lane: compare to mask, mask cast, mask broadcast, other, mask logic, mask test, load or store |
-| `sqrt(i)` | `floatingArithmetic`, `floatingCast` |  | the int converted exactly, then the square root | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `signum(i)` | `floatingArithmetic`, `floatingCast` |  |  | per-lane: compare to mask, mask cast, mask logic, mask broadcast, blend, other, mask test, load or store |
-| `degrees(i)` | `floatingArithmetic`, `floatingCast` |  |  | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `sqrt(f)` | `floatingArithmetic`, `floatingCast` |  | the float widened exactly, then the double square root | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `signum(f)` | `floatingArithmetic`, `floatingCast` |  | a float NaN widened keeps its payload, which signum returns | per-lane: compare to mask, mask cast, mask logic, mask broadcast, blend, other, mask test, load or store |
-| `radians(s1)` | `floatingArithmetic`, `floatingCast` |  |  | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `signum(ym)` | `floatingArithmetic` |  | the months' sign as a double: (m > 0) - (m < 0) on the int lane, then I2D, so a zero is +0.0 and a null null | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `signum(dt)` | `floatingArithmetic` |  | the microseconds' sign on the long lane, narrowed to the int lane, then I2D: no conversion from a long | per-lane: compare to mask, masked operation, mask cast, mask broadcast, other, mask logic, load or store, mask test |
+| `y1 / i` | `floatingArithmetic`, `floatingCast` | `CASE WHEN y1 IS NOT NULL THEN i <> 0 END` | both operands cast to double, then the double division; a zero divisor of the cast raises under ANSI and is null under the legacy mode | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `s1 / i` | `floatingArithmetic`, `floatingCast` | `CASE WHEN s1 IS NOT NULL THEN i <> 0 END` | a short over an int, each converted exactly | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `x / i` | `floatingArithmetic`, `floatingCast` | `CASE WHEN x IS NOT NULL THEN i <> 0 END` | the int divisor cast beside the double dividend | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `f / f2` | `floatingArithmetic`, `floatingCast` | `CASE WHEN f IS NOT NULL THEN f2 <> 0.0F END` | both floats widened exactly: Spark divides floats as doubles | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `try_divide(i, y1)` | `floatingArithmetic`, `floatingCast` |  | the legacy division over the casts: null on a zero divisor | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
+| `sqrt(i)` | `floatingArithmetic`, `floatingCast` |  | the int converted exactly, then the square root | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `signum(i)` | `floatingArithmetic`, `floatingCast` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `degrees(i)` | `floatingArithmetic`, `floatingCast` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `sqrt(f)` | `floatingArithmetic`, `floatingCast` |  | the float widened exactly, then the double square root | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `signum(f)` | `floatingArithmetic`, `floatingCast` |  | a float NaN widened keeps its payload, which signum returns | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `radians(s1)` | `floatingArithmetic`, `floatingCast` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `signum(ym)` | `floatingArithmetic` |  | the months' sign as a double: (m > 0) - (m < 0) on the int lane, then I2D, so a zero is +0.0 and a null null | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `signum(dt)` | `floatingArithmetic` |  | the microseconds' sign on the long lane, narrowed to the int lane, then I2D: no conversion from a long | per-lane: mask broadcast, mask cast, compare to mask, mask test, masked operation, mask logic, load or store, other |
 
 #### Floating remainder
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `x % 2.5D` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN 2.5D <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(2.5D) >= 9007199254740992.0D) END` | a non-zero literal divisor has no zero test | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
-| `x % x2` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
-| `mod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | the same remainder | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
-| `try_mod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 = 0.0D OR NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | null on a zero divisor in every mode | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
-| `pmod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | MathUtils.pmod: a negative remainder plus the divisor, then its remainder again | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
+| `x % 2.5D` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN 2.5D <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(2.5D) >= 9007199254740992.0D) END` | a non-zero literal divisor has no zero test | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `x % x2` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | Java's %: exact, with the dividend's sign; a zero divisor raises under ANSI | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `mod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | the same remainder | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `try_mod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 = 0.0D OR NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | null on a zero divisor in every mode | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `pmod(x, x2)` | `floatingArithmetic` | `CASE WHEN x IS NOT NULL THEN x2 <> 0.0D AND NOT (abs(x) < double('Infinity') AND abs(x) / abs(x2) >= 9007199254740992.0D) END` | MathUtils.pmod: a negative remainder plus the divisor, then its remainder again | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
 
 #### Rounding
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `rint(x)` | `rounding` |  | the nearest integer, a tie to the even one, the sign kept on a zero, the canonical NaN for every NaN | per-lane: compare to mask, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `floor(l)` | `rounding` |  | the identity over a bigint, in every mode | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `ceil(l)` | `rounding` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `ceiling(l)` | `rounding` |  | ceil by another name | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `floor(i)` | `rounding` |  | FLOOR(CAST(i AS DOUBLE)): the int widened to a bigint, exact in every mode, with no conversion to a double | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `ceil(i)` | `rounding` |  |  | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `rint(x)` | `rounding` |  | the nearest integer, a tie to the even one, the sign kept on a zero, the canonical NaN for every NaN | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `floor(l)` | `rounding` |  | the identity over a bigint, in every mode | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `ceil(l)` | `rounding` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `ceiling(l)` | `rounding` |  | ceil by another name | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `floor(i)` | `rounding` |  | FLOOR(CAST(i AS DOUBLE)): the int widened to a bigint, exact in every mode, with no conversion to a double | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `ceil(i)` | `rounding` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `round(i, 0)` | `rounding` |  | a scale of 0 or more is the identity | vector |
-| `round(l, 0)` | `rounding` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `bround(l, 0)` | `rounding` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `truncate(l, 0)` | `rounding` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `round(l, 0)` | `rounding` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `bround(l, 0)` | `rounding` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `truncate(l, 0)` | `rounding` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `round(i, -1)` | `rounding` | `i BETWEEN -2147483644 AND 2147483644` | HALF_UP to a multiple of ten; under ANSI a value whose rounding leaves the int raises, so its batch declines | vector |
 | `round(i, -2)` | `rounding` |  | no int overflows at this scale, so ANSI has no guard | vector |
 | `bround(i, -1)` | `rounding` | `i BETWEEN -2147483645 AND 2147483645` | HALF_EVEN: a tie goes to the even multiple | vector |
@@ -1441,47 +1441,47 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `round(s1, -1)` | `rounding` | `s1 BETWEEN -32764 AND 32764` | computed at the int lane and wrapped to the short | vector |
 | `bround(s1, -2)` | `rounding` | `s1 BETWEEN -32749 AND 32749` |  | vector |
 | `truncate(s1, -2)` | `rounding` |  |  | vector |
-| `round(l, -1)` | `rounding` | `l BETWEEN -9007199254740991 AND 9007199254740991` | the long lane's pre-shift: (\|x\| >>> 1) / 5, stepping away from zero past the half; the guard is the pre-shift's \|x\| < 2^53 (inclusive at 2^53 - 1) inside ANSI's window, and a value past it declines to the row engine | per-lane: compare to mask, mask logic, masked operation, mask broadcast, mask test, mask cast, other, load or store |
-| `bround(l, -1)` | `rounding` | `l BETWEEN -9007199254740991 AND 9007199254740991` | HALF_EVEN on the magnitude with one compare for the tie, under the same pre-shift guard | per-lane: compare to mask, mask logic, masked operation, mask broadcast, mask test, mask cast, other, load or store |
-| `truncate(l, -2)` | `rounding` | `l BETWEEN -18014398509481983 AND 18014398509481983` | DOWN needs no ANSI tail, but the pre-shift's dividend must stay under 2^52, so a batch past its window declines | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `round(l, -12)` | `rounding` |  | from this scale the pre-shift keeps every long's dividend under 2^52, so the whole long range answers | per-lane: compare to mask, masked operation, mask cast, mask broadcast, other, mask logic, load or store, mask test |
-| `bround(l, -19)` | `rounding` | `l BETWEEN -5000000000000000000 AND 5000000000000000000` | 10^19 is not a long: the quotient is 0, the remainder the operand, and the rounded value wraps; under ANSI a magnitude past the half raises | per-lane: compare to mask, mask logic, masked operation, mask broadcast, mask test, mask cast, other, load or store |
+| `round(l, -1)` | `rounding` | `l BETWEEN -9007199254740991 AND 9007199254740991` | the long lane's pre-shift: (\|x\| >>> 1) / 5, stepping away from zero past the half; the guard is the pre-shift's \|x\| < 2^53 (inclusive at 2^53 - 1) inside ANSI's window, and a value past it declines to the row engine | per-lane: mask broadcast, mask cast, compare to mask, mask test, masked operation, mask logic, load or store, other |
+| `bround(l, -1)` | `rounding` | `l BETWEEN -9007199254740991 AND 9007199254740991` | HALF_EVEN on the magnitude with one compare for the tie, under the same pre-shift guard | per-lane: mask broadcast, mask cast, compare to mask, mask test, masked operation, mask logic, load or store, other |
+| `truncate(l, -2)` | `rounding` | `l BETWEEN -18014398509481983 AND 18014398509481983` | DOWN needs no ANSI tail, but the pre-shift's dividend must stay under 2^52, so a batch past its window declines | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `round(l, -12)` | `rounding` |  | from this scale the pre-shift keeps every long's dividend under 2^52, so the whole long range answers | per-lane: mask broadcast, mask cast, compare to mask, mask test, masked operation, mask logic, load or store, other |
+| `bround(l, -19)` | `rounding` | `l BETWEEN -5000000000000000000 AND 5000000000000000000` | 10^19 is not a long: the quotient is 0, the remainder the operand, and the rounded value wraps; under ANSI a magnitude past the half raises | per-lane: mask broadcast, mask cast, compare to mask, mask test, masked operation, mask logic, load or store, other |
 
 #### Math functions
 
 | Expression | Switches | Domain | Notes | Form | 128-bit lanes |
 |---|---|---|---|---|---|
-| `sin(x)` | `math` |  | exact: a per-lane Math.sin call, the host's answer as Spark's | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `cos(x)` | `math` |  | exact: a per-lane Math.cos call | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `tan(x)` | `math` |  | exact: a per-lane Math.tan call | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `asin(x)` | `math` |  | exact: a per-lane Math.asin call, as Spark's code makes; under mathPortAsin, e_asin.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `acos(x)` | `math` |  | exact: a per-lane Math.acos call, as Spark's code makes; under mathPortAcos, e_acos.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `atan(x)` | `math` |  | exact: a per-lane Math.atan call, as Spark's code makes; under mathPortAtan, s_atan.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `atan2(x, x2)` | `math` |  | Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make a -0.0 operand +0.0 before the call | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `sec(x)` | `math` |  | 1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine is an infinity and no null | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `csc(x)` | `math` |  | 1 / Math.sin(x): csc(0.0) is +inf and csc(-0.0) -inf | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `cot(x)` | `math` |  | 1 / Math.tan(x) | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `sin(x) * 2.0D + cos(x2)` | `floatingArithmetic`, `math` |  | the arithmetic around the calls in the kernel | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `sin(i)` | `floatingCast`, `math` |  | the int converted exactly, then the call | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `exp(x)` | `math` |  | exact: a per-lane StrictMath.exp call, as Spark's code makes; under mathPortExp, e_exp.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `expm1(x)` | `math` |  | exact: a per-lane StrictMath.expm1 call; under mathPortExpm1, s_expm1.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `cbrt(x)` | `math` |  | exact: a per-lane Math.cbrt call, the host's answer as Spark's | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `sinh(x)` | `math` |  | exact: a per-lane Math.sinh call, as Spark's code makes; under mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `cosh(x)` | `math` |  | exact: a per-lane Math.cosh call, as Spark's code makes; under mathPortCosh, e_cosh.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `tanh(x)` | `math` |  | exact: a per-lane Math.tanh call, the host's answer as Spark's; under mathPortTanh on aarch64, s_tanh.c's sequence as IR nodes, the same bits | exact: per-lane Math call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `asinh(x)` | `math` |  | Spark's five branches as blends over StrictMath.log, log1p and sqrt, the sign the operand's | exact: per-lane StrictMath call | per-lane: compare to mask, mask logic, blend, mask cast, mask broadcast, other, load or store, mask test |
-| `acosh(x)` | `math` |  | Spark's five branches as blends; NaN below 1.0, as Spark answers | exact: per-lane StrictMath call | per-lane: compare to mask, blend, mask cast, mask broadcast, other, mask logic, load or store, mask test |
-| `atanh(x)` | `math` |  | 0.5 * (StrictMath.log1p(x) - StrictMath.log1p(-x)) as Spark writes it, with no domain null | exact: per-lane StrictMath call | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `ln(x)` | `math` |  | exact: a per-lane StrictMath.log call, null at x <= 0.0 by Java's <=, so at -0.0 and not at NaN; under mathPortLog, e_log.c's sequence as IR nodes under the same null, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `log(x)` | `math` |  | the one-argument log as parsed: ln's call and null, with no divide; once the optimizer folds e, the divide by StrictMath.log(e) that Spark's code then makes; under mathPortLog the log arithmetic is e_log.c's, under the same null | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `log10(x)` | `math` |  | exact: a per-lane StrictMath.log10 call, null at x <= 0.0; under mathPortLog10, e_log10.c's sequence as IR nodes under the same null, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `log1p(x)` | `math` |  | exact: a per-lane StrictMath.log1p call, null at x <= -1.0; under mathPortLog1p, s_log1p.c's sequence as IR nodes under the same null, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `log2(x)` | `math` |  | ln(x) / StrictMath.log(2) as Spark writes it, the divisor folded; under mathPortLog ln's arithmetic is e_log.c's, the divisor still the folded double | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `log(2.0D, x)` | `math` |  | a constant base: StrictMath.log(2.0) folded as the divisor; under mathPortLog x's logarithm is e_log.c's, under its null | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `log(x2, x)` | `math` |  | StrictMath.log(x) / StrictMath.log(x2), null where either is at or below 0.0; under mathPortLog both logarithms are e_log.c's, under the same nulls | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `exp(x) * 2.0D + 1.0D` | `floatingArithmetic`, `math` |  | the arithmetic around the call in the kernel; under mathPortExp the call is e_exp.c's sequence | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `pow(x, x2)` | `math` |  | exact: a per-lane StrictMath.pow call, as Spark's code makes, fdlibm's weak branch included; under mathPortPow, e_pow.c's common path as IR nodes and its other lanes by a per-lane StrictMath.pow, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `IF(x2 IS NULL, 0.0D, pow(x, x2))` | `predicate`, `condition`, `math` |  | a choice over the call, which reads the call's validity, both operands' AND, inside the kernel | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, mask logic, blend, other, load or store, compare to mask, mask test |
+| `sin(x)` | `math` |  | exact: a per-lane Math.sin call, the host's answer as Spark's | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `cos(x)` | `math` |  | exact: a per-lane Math.cos call | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `tan(x)` | `math` |  | exact: a per-lane Math.tan call | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `asin(x)` | `math` |  | exact: a per-lane Math.asin call, as Spark's code makes; under mathPortAsin, e_asin.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `acos(x)` | `math` |  | exact: a per-lane Math.acos call, as Spark's code makes; under mathPortAcos, e_acos.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `atan(x)` | `math` |  | exact: a per-lane Math.atan call, as Spark's code makes; under mathPortAtan, s_atan.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `atan2(x, x2)` | `math` |  | Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make a -0.0 operand +0.0 before the call | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `sec(x)` | `math` |  | 1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine is an infinity and no null | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `csc(x)` | `math` |  | 1 / Math.sin(x): csc(0.0) is +inf and csc(-0.0) -inf | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `cot(x)` | `math` |  | 1 / Math.tan(x) | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `sin(x) * 2.0D + cos(x2)` | `floatingArithmetic`, `math` |  | the arithmetic around the calls in the kernel | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `sin(i)` | `floatingCast`, `math` |  | the int converted exactly, then the call | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `exp(x)` | `math` |  | exact: a per-lane StrictMath.exp call, as Spark's code makes; under mathPortExp, e_exp.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `expm1(x)` | `math` |  | exact: a per-lane StrictMath.expm1 call; under mathPortExpm1, s_expm1.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `cbrt(x)` | `math` |  | exact: a per-lane Math.cbrt call, the host's answer as Spark's | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `sinh(x)` | `math` |  | exact: a per-lane Math.sinh call, as Spark's code makes; under mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `cosh(x)` | `math` |  | exact: a per-lane Math.cosh call, as Spark's code makes; under mathPortCosh, e_cosh.c's sequence as IR nodes, the same bits on JDK 25 | exact: per-lane Math call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `tanh(x)` | `math` |  | exact: a per-lane Math.tanh call, the host's answer as Spark's; under mathPortTanh on aarch64, s_tanh.c's sequence as IR nodes, the same bits | exact: per-lane Math call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `asinh(x)` | `math` |  | Spark's five branches as blends over StrictMath.log, log1p and sqrt, the sign the operand's | exact: per-lane StrictMath call | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `acosh(x)` | `math` |  | Spark's five branches as blends; NaN below 1.0, as Spark answers | exact: per-lane StrictMath call | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `atanh(x)` | `math` |  | 0.5 * (StrictMath.log1p(x) - StrictMath.log1p(-x)) as Spark writes it, with no domain null | exact: per-lane StrictMath call | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `ln(x)` | `math` |  | exact: a per-lane StrictMath.log call, null at x <= 0.0 by Java's <=, so at -0.0 and not at NaN; under mathPortLog, e_log.c's sequence as IR nodes under the same null, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `log(x)` | `math` |  | the one-argument log as parsed: ln's call and null, with no divide; once the optimizer folds e, the divide by StrictMath.log(e) that Spark's code then makes; under mathPortLog the log arithmetic is e_log.c's, under the same null | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `log10(x)` | `math` |  | exact: a per-lane StrictMath.log10 call, null at x <= 0.0; under mathPortLog10, e_log10.c's sequence as IR nodes under the same null, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `log1p(x)` | `math` |  | exact: a per-lane StrictMath.log1p call, null at x <= -1.0; under mathPortLog1p, s_log1p.c's sequence as IR nodes under the same null, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `log2(x)` | `math` |  | ln(x) / StrictMath.log(2) as Spark writes it, the divisor folded; under mathPortLog ln's arithmetic is e_log.c's, the divisor still the folded double | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `log(2.0D, x)` | `math` |  | a constant base: StrictMath.log(2.0) folded as the divisor; under mathPortLog x's logarithm is e_log.c's, under its null | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `log(x2, x)` | `math` |  | StrictMath.log(x) / StrictMath.log(x2), null where either is at or below 0.0; under mathPortLog both logarithms are e_log.c's, under the same nulls | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `exp(x) * 2.0D + 1.0D` | `floatingArithmetic`, `math` |  | the arithmetic around the call in the kernel; under mathPortExp the call is e_exp.c's sequence | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `pow(x, x2)` | `math` |  | exact: a per-lane StrictMath.pow call, as Spark's code makes, fdlibm's weak branch included; under mathPortPow, e_pow.c's common path as IR nodes and its other lanes by a per-lane StrictMath.pow, the same bits on JDK 25 | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `IF(x2 IS NULL, 0.0D, pow(x, x2))` | `predicate`, `condition`, `math` |  | a choice over the call, which reads the call's validity, both operands' AND, inside the kernel | exact: per-lane StrictMath call; port arm: fdlibm emitted as IR | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 
 #### Math functions as conditions
 
@@ -1494,50 +1494,50 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
 | `hash(i)` | `hash` |  | Murmur3's hashInt, its seed 42 | vector |
-| `xxhash64(i)` | `hash` |  | XXH64's hashInt: the int widened to the long lane, its low 32 bits hashed | per-lane: blend, mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `hash(l)` | `hash` |  | Murmur3's hashLong: the low int, then the high one, in the int lane of the long kernel | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `xxhash64(l)` | `hash` |  | XXH64's hashLong | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `xxhash64(i)` | `hash` |  | XXH64's hashInt: the int widened to the long lane, its low 32 bits hashed | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `hash(l)` | `hash` |  | Murmur3's hashLong: the low int, then the high one, in the int lane of the long kernel | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `xxhash64(l)` | `hash` |  | XXH64's hashLong | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `hash(b)` | `integralCast`, `hash` |  | a boolean is the int 1 or 0 | vector |
-| `xxhash64(b)` | `integralCast`, `hash` |  |  | per-lane: blend, mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `xxhash64(b)` | `integralCast`, `hash` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `hash(y1)` | `hash` |  | a tinyint is sign-extended to an int | vector |
-| `xxhash64(y1)` | `hash` |  |  | per-lane: blend, mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `xxhash64(y1)` | `hash` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `hash(s1)` | `hash` |  | a smallint is sign-extended to an int | vector |
-| `xxhash64(s1)` | `hash` |  |  | per-lane: blend, mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `xxhash64(s1)` | `hash` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `hash(d)` | `hash` |  | a date is its day count | vector |
-| `xxhash64(d)` | `hash` |  |  | per-lane: blend, mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `xxhash64(d)` | `hash` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `hash(ym)` | `hash` |  | a year-month interval is its month count | vector |
-| `xxhash64(ym)` | `hash` |  |  | per-lane: blend, mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `hash(dt)` | `hash` |  | a day-time interval is its microseconds | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `xxhash64(dt)` | `hash` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `hash(t)` | `hash` |  | a time is its nanoseconds of the day | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `xxhash64(t)` | `hash` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `hash(ntz)` | `hash` |  | a TIMESTAMP_NTZ is its microseconds | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `xxhash64(ntz)` | `hash` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `hash(x)` | `floatingArithmetic`, `hash` |  | the bits of the canonical double: -0.0 hashes as 0.0 and every NaN as the one NaN, Spark's genHashDouble | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `xxhash64(x)` | `floatingArithmetic`, `hash` |  |  | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
+| `xxhash64(ym)` | `hash` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `hash(dt)` | `hash` |  | a day-time interval is its microseconds | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `xxhash64(dt)` | `hash` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `hash(t)` | `hash` |  | a time is its nanoseconds of the day | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `xxhash64(t)` | `hash` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `hash(ntz)` | `hash` |  | a TIMESTAMP_NTZ is its microseconds | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `xxhash64(ntz)` | `hash` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `hash(x)` | `floatingArithmetic`, `hash` |  | the bits of the canonical double: -0.0 hashes as 0.0 and every NaN as the one NaN, Spark's genHashDouble | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `xxhash64(x)` | `floatingArithmetic`, `hash` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `hash(f)` | `floatingArithmetic`, `hash` |  | the bits of the canonical float, Spark's genHashFloat | vector |
-| `xxhash64(f)` | `floatingArithmetic`, `hash` |  |  | per-lane: blend, mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `xxhash64(f)` | `floatingArithmetic`, `hash` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `hash(d9)` | `hash` |  | a decimal of precision 18 or less is its unscaled long | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 | `xxhash64(d18)` | `hash` |  |  | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 | `hash(coalesce(if(d9 > d9b, d9, d9b), d9))` | `predicate`, `condition`, `hash` |  | a computed decimal child, compiled in one call of the decimal compiler | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
-| `hash(i, l)` | `hash` |  | each child's step takes the previous step's value as its seed | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `xxhash64(l, i)` | `hash` |  |  | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `hash(i, l, x, f)` | `floatingArithmetic`, `hash` |  | four children over both widths and both floating lanes | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `xxhash64(f, i, x, l)` | `floatingArithmetic`, `hash` |  |  | per-lane: compare to mask, mask cast, blend, mask broadcast, other, mask logic, load or store, mask test |
+| `hash(i, l)` | `hash` |  | each child's step takes the previous step's value as its seed | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `xxhash64(l, i)` | `hash` |  |  | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `hash(i, l, x, f)` | `floatingArithmetic`, `hash` |  | four children over both widths and both floating lanes | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `xxhash64(f, i, x, l)` | `floatingArithmetic`, `hash` |  |  | per-lane: mask broadcast, mask cast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `hash(y1, s1, i)` | `hash` |  | narrow children beside an int one, all in the int lane | vector |
 | `hash(b, i)` | `integralCast`, `hash` |  | a boolean child beside an int one | vector |
 | `hash(i, 7)` | `hash` |  | a literal child is hashed as its type is | vector |
 | `hash(i, true)` | `hash` |  | a boolean literal is the int 1, a slot and not a cast | vector |
-| `xxhash64(i ^ 5, l & 255)` | `intArithmetic`, `hash` |  | a child is any expression the chain compiles | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `xxhash64(i ^ 5, l & 255)` | `intArithmetic`, `hash` |  | a child is any expression the chain compiles | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 
 #### Shortest decimal
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `round(x, 0)` | `rounding` |  | HALF_UP of the shortest decimal; at scale 0 nothing declines, and a zero is +0.0 | per-lane: compare to mask, blend, mask broadcast, other, mask logic, load or store, mask test |
-| `round(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_UP: 2.675 gives 2.68, as the shortest decimal does | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
-| `bround(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_EVEN of the shortest decimal | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
-| `truncate(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | DOWN of the shortest decimal | per-lane: compare to mask, blend, mask logic, mask broadcast, mask test, other, load or store |
+| `round(x, 0)` | `rounding` |  | HALF_UP of the shortest decimal; at scale 0 nothing declines, and a zero is +0.0 | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `round(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_UP: 2.675 gives 2.68, as the shortest decimal does | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `bround(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | HALF_EVEN of the shortest decimal | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `truncate(x, 2)` | `rounding` | `NOT (abs(x) >= 8.796093022208E12D AND abs(x) < 1.0E14D AND abs(x) <> rint(abs(x)))` | DOWN of the shortest decimal | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(CAST(x AS DECIMAL(10, 2)) AS BIGINT)` | `decimalCast` | `isnan(x) OR abs(x) < 1.0E8D OR abs(x) > 1.7976931348623157E308D` | the shortest decimal's HALF_UP integer at scale 2 as the unscaled value, behind the operand's nulling guard, which answers NaN and the infinities null in every mode, and the precision check, which nulls an overflow under the legacy mode and TRY and declines it under ANSI | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 | `CAST(CAST(f AS DECIMAL(9, 1)) AS BIGINT)` | `decimalCast` | `isnan(f) OR abs(f) < 1.0E8D OR abs(f) > 1.7976931348623157E308D` | the float widened first, as Spark's (double) f is | not emitted: a DECIMAL operand of a projection entry, on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, and a lane pair's compares, would run the Vector API's Java fallback, slower than the row engine (VARKA-597) |
 
@@ -1545,7 +1545,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `CAST(x AS BOOLEAN)` | `predicate` |  | x != 0: a NaN is true and both zeros false, as a BOOLEAN output | per-lane: compare to mask, mask cast, mask logic, mask broadcast, other, load or store, mask test |
+| `CAST(x AS BOOLEAN)` | `predicate` |  | x != 0: a NaN is true and both zeros false, as a BOOLEAN output | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(f AS BOOLEAN)` | `predicate` |  |  | vector |
 
 #### Floating casts to BOOLEAN as conditions
@@ -1562,32 +1562,32 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `CAST(i AS FLOAT)` | `floatingCast` |  | rounded once to nearest, ties to even, as the JVM converts | vector |
 | `try_cast(i AS FLOAT)` | `floatingCast` |  | the same rounding: a cast to a floating type never fails | vector |
 | `CAST(CAST(y1 AS INT) * CAST(y2 AS INT) AS FLOAT)` | `intArithmetic`, `floatingCast` |  | a product of two widened bytes | vector |
-| `CAST(i AS DOUBLE)` | `floatingCast` |  | exact: an int's 32 bits fit the double's 53 | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `CAST(y1 AS FLOAT)` | `floatingCast` |  | the byte widened at its load, then converted, exact | per-lane: mask cast |
+| `CAST(i AS DOUBLE)` | `floatingCast` |  | exact: an int's 32 bits fit the double's 53 | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(y1 AS FLOAT)` | `floatingCast` |  | the byte widened at its load, then converted, exact | vector |
 | `CAST(s1 AS FLOAT)` | `floatingCast` |  | the short twin | vector |
-| `CAST(y1 AS DOUBLE)` | `floatingCast` |  | the byte loaded as a bigint kernel loads it, into the low half of the int species, then converted | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `CAST(s1 AS DOUBLE)` | `floatingCast` |  | the short twin | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `CAST(f AS DOUBLE)` | `floatingCast` |  | exact, a NaN's payload and both zeros kept | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `CAST(x AS FLOAT)` | `floatingCast` |  | rounded once; past the float range an infinity, never an error | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `CAST(b AS DOUBLE)` | `floatingCast` |  | 1.0 or 0.0, and null where the boolean is | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `CAST(y1 AS DOUBLE)` | `floatingCast` |  | the byte loaded as a bigint kernel loads it, into the low half of the int species, then converted | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(s1 AS DOUBLE)` | `floatingCast` |  | the short twin | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(f AS DOUBLE)` | `floatingCast` |  | exact, a NaN's payload and both zeros kept | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(x AS FLOAT)` | `floatingCast` |  | rounded once; past the float range an infinity, never an error | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(b AS DOUBLE)` | `floatingCast` |  | 1.0 or 0.0, and null where the boolean is | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(b AS FLOAT)` | `floatingCast` |  |  | vector |
-| `CAST(i > 3 AS DOUBLE)` | `predicate`, `floatingCast` |  | a condition as its one or zero, then converted | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `CAST(l > 5 AS DOUBLE)` | `predicate`, `intArithmetic`, `floatingCast` |  | a long one or zero, narrowed to the int lane, then I2D | per-lane: compare to mask, masked operation, mask cast, mask broadcast, other, mask logic, load or store, mask test |
-| `CAST(l > 5 AS FLOAT)` | `predicate`, `intArithmetic`, `floatingCast` |  | the float twin: a float value in a kernel of the long lane | per-lane: compare to mask, masked operation, mask cast, mask broadcast, other, mask logic, load or store, mask test |
-| `x + i` | `floatingArithmetic`, `floatingCast` |  | type coercion casts the int to a double beside the double column | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `f * i` | `floatingArithmetic`, `floatingCast` |  | the int cast to a float beside the float column, at one lane count | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `f + x` | `floatingArithmetic`, `floatingCast` |  | the float widened exactly to meet the double | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `i / 2.0D` | `floatingArithmetic`, `floatingCast` |  | an int division is a double division over its cast | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `CAST(CAST(l AS INT) AS FLOAT)` | `intArithmetic`, `floatingCast` | `l BETWEEN -2147483648 AND 2147483647` | the bigint narrowed to INT, checked under ANSI, then I2F, a float value in a long kernel | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `CAST(i > 3 AS DOUBLE)` | `predicate`, `floatingCast` |  | a condition as its one or zero, then converted | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(l > 5 AS DOUBLE)` | `predicate`, `intArithmetic`, `floatingCast` |  | a long one or zero, narrowed to the int lane, then I2D | per-lane: mask broadcast, mask cast, compare to mask, mask test, masked operation, mask logic, load or store, other |
+| `CAST(l > 5 AS FLOAT)` | `predicate`, `intArithmetic`, `floatingCast` |  | the float twin: a float value in a kernel of the long lane | per-lane: mask broadcast, mask cast, compare to mask, mask test, masked operation, mask logic, load or store, other |
+| `x + i` | `floatingArithmetic`, `floatingCast` |  | type coercion casts the int to a double beside the double column | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `f * i` | `floatingArithmetic`, `floatingCast` |  | the int cast to a float beside the float column, at one lane count | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `f + x` | `floatingArithmetic`, `floatingCast` |  | the float widened exactly to meet the double | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `i / 2.0D` | `floatingArithmetic`, `floatingCast` |  | an int division is a double division over its cast | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(CAST(l AS INT) AS FLOAT)` | `intArithmetic`, `floatingCast` | `l BETWEEN -2147483648 AND 2147483647` | the bigint narrowed to INT, checked under ANSI, then I2F, a float value in a long kernel | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(l AS DOUBLE)` | `floatingCast` |  | the long split into exact halves at emit level 2, one convertShape at level 3; declined at an unknown level | not emitted: a BIGINT conversion to DOUBLE at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `CAST(l AS FLOAT)` | `floatingCast` |  | rounded to odd without a mask at emit level 2, one convertShape at level 3; declined at an unknown level | not emitted: a BIGINT conversion to FLOAT at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `CASE WHEN f > 1.5F THEN i END` | `predicate`, `condition` |  | the float condition crossed to the int values' lane | vector |
-| `IF(i > 3, x, x2)` | `predicate`, `condition` |  | the int condition crossed up to the double values by its word | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `CASE WHEN x > 1.5D THEN i END` | `predicate`, `condition` |  | a 64-bit mask's word read by the int species | per-lane: compare to mask, mask cast, mask broadcast, other, mask logic, load or store, mask test |
-| `IF(l > 5, f, f2)` | `predicate`, `condition`, `intArithmetic` |  | the long condition crossed down to the float values by its word | per-lane: compare to mask, mask cast, mask broadcast, other, mask logic, load or store, mask test |
-| `IF(b, x, x2)` | `condition` |  | the boolean column relabelled to the double values' lane | per-lane: blend, mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `IF(i > 3, x, x2)` | `predicate`, `condition` |  | the int condition crossed up to the double values by its word | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
+| `CASE WHEN x > 1.5D THEN i END` | `predicate`, `condition` |  | a 64-bit mask's word read by the int species | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
+| `IF(l > 5, f, f2)` | `predicate`, `condition`, `intArithmetic` |  | the long condition crossed down to the float values by its word | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
+| `IF(b, x, x2)` | `condition` |  | the boolean column relabelled to the double values' lane | per-lane: mask broadcast, blend, compare to mask, mask test, mask logic, load or store, other |
 | `CASE WHEN b THEN f ELSE f2 END` | `condition` |  | the float twin | vector |
-| `IF(NOT (x > 1.5D OR f > 1.5F), i, 7)` | `predicate`, `condition` |  | NOT and OR at the double lane, then down | per-lane: compare to mask, mask broadcast, mask logic, mask cast, other, load or store, mask test |
+| `IF(NOT (x > 1.5D OR f > 1.5F), i, 7)` | `predicate`, `condition` |  | NOT and OR at the double lane, then down | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `CASE WHEN f > 1.5F AND i > 3 THEN i END` | `predicate`, `condition` |  | a mixed AND at the int lane, as a guard | vector |
 | `CAST((f > 1.5F AND i > 3) AS INT)` | `predicate`, `integralCast` |  | the mixed AND as its one or zero | vector |
 
@@ -1595,18 +1595,18 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `CAST(x AS INT)` | `floatingCast` | `x BETWEEN -2.0E9 AND 2.0E9` | truncated toward zero; a value past the int range declines its batch, as Spark raises | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `try_cast(x AS INT)` | `floatingCast` |  | the same conversion, null past the int range and at a NaN | per-lane: compare to mask, mask logic, mask broadcast, mask cast, other, load or store, mask test |
+| `CAST(x AS INT)` | `floatingCast` | `x BETWEEN -2.0E9 AND 2.0E9` | truncated toward zero; a value past the int range declines its batch, as Spark raises | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `try_cast(x AS INT)` | `floatingCast` |  | the same conversion, null past the int range and at a NaN | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(f AS INT)` | `floatingCast` | `f BETWEEN -2.0E9F AND 2.0E9F` | the float twin | vector |
 | `try_cast(f AS INT)` | `floatingCast` |  | null at the float values past 2147483520 and below -2^31 | vector |
-| `try_cast(x AS SMALLINT)` | `floatingCast` |  | the int conversion wrapped, under the short range's guard | per-lane: compare to mask, mask logic, mask broadcast, mask cast, other, load or store, mask test |
+| `try_cast(x AS SMALLINT)` | `floatingCast` |  | the int conversion wrapped, under the short range's guard | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `try_cast(f AS SMALLINT)` | `floatingCast` |  | the short twin over a float, in a kernel of the int lane | vector |
 | `try_cast(f AS TINYINT)` | `floatingCast` |  | the byte twin over a float, in a kernel of the int lane | vector |
-| `CAST(x AS TINYINT)` | `floatingCast` | `x BETWEEN -100.0D AND 100.0D` | the int conversion stored as a byte from a double kernel | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `CAST(x AS BIGINT)` | `floatingCast` | `x BETWEEN -9.0E18 AND 9.0E18` | the integer assembled from the bits at emit level 2; a value past the long range declines its batch | per-lane: compare to mask, mask logic, mask broadcast, mask cast, mask test, other, load or store |
-| `try_cast(x AS BIGINT)` | `floatingCast` |  | null past the long range and at a NaN; 2^63 saturates as Spark reads Long.MaxValue | per-lane: compare to mask, mask logic, mask broadcast, mask cast, other, load or store, mask test |
-| `CAST(f AS BIGINT)` | `floatingCast` | `f BETWEEN -9.0E18F AND 9.0E18F` | the float widened exactly, then the same | per-lane: mask logic, mask broadcast, mask test, other, compare to mask, load or store |
-| `try_cast(f AS BIGINT)` | `floatingCast` |  | the float twin | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
+| `CAST(x AS TINYINT)` | `floatingCast` | `x BETWEEN -100.0D AND 100.0D` | the int conversion stored as a byte from a double kernel | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(x AS BIGINT)` | `floatingCast` | `x BETWEEN -9.0E18 AND 9.0E18` | the integer assembled from the bits at emit level 2; a value past the long range declines its batch | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
+| `try_cast(x AS BIGINT)` | `floatingCast` |  | null past the long range and at a NaN; 2^63 saturates as Spark reads Long.MaxValue | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
+| `CAST(f AS BIGINT)` | `floatingCast` | `f BETWEEN -9.0E18F AND 9.0E18F` | the float widened exactly, then the same | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `try_cast(f AS BIGINT)` | `floatingCast` |  | the float twin | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 
 #### Floating casts as conditions
 
@@ -1881,27 +1881,27 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `t - t2` | `time` |  | a day-time interval, the nanosecond difference divided by a thousand | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `time_diff('HOUR', t, t2)` | `time` |  | the unit is a literal; a column of units would need a kernel per distinct value | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `time_diff('microsecond', t2, t)` | `time` |  | units are read case-insensitively, as DateTimeUtils reads them | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `time_trunc('MINUTE', t)` | `time` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `time_trunc('MILLISECOND', t2)` | `time` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `hour(t)` | `time` |  | an int computed in the 64-bit lane and narrowed at the kernel's store; under another expression it narrows where it is | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `hour(t) + 1` | `time`, `intArithmetic` | `hour(t) < 2147483647` | the extract narrowed inside the tree, under an int add checked under ANSI; the check cannot fire, since an hour is at most 23 | per-lane: mask logic, mask broadcast, mask test, other, load or store, compare to mask |
-| `minute(t2)` | `time` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `second(t)` | `time` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `time_to_millis(t)` | `time` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `time_to_micros(t2)` | `time` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `time_from_millis(time_to_millis(t2))` | `time` | `time_to_millis(t2) BETWEEN 0 AND 86399999` | the count is guarded to the day's worth of its unit, where the multiply is exact; a count outside declines the batch and the row engine raises Spark's error, as for t + dt - so the count here is one that is inside the day by construction | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `time_from_micros(time_to_micros(t))` | `time` | `time_to_micros(t) BETWEEN 0 AND 86399999999` | the same guard over the microsecond count | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `t + INTERVAL '0 00:00:00' DAY TO SECOND` | `time` | `time_to_micros(t) + 0 BETWEEN 0 AND 86399999999` | a zero interval on purpose: this fixture reaches both ends of the day, so any other constant crosses midnight on some row, where Spark raises an error rather than a value. The sum is still guarded to the day - the domain adds the interval's microseconds, 0 here, to the time's; the crossing case, and a column interval, are VarkaTimeArithmeticSuite's | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `t - t2` | `time` |  | a day-time interval, the nanosecond difference divided by a thousand | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_diff('HOUR', t, t2)` | `time` |  | the unit is a literal; a column of units would need a kernel per distinct value | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_diff('microsecond', t2, t)` | `time` |  | units are read case-insensitively, as DateTimeUtils reads them | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_trunc('MINUTE', t)` | `time` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_trunc('MILLISECOND', t2)` | `time` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `hour(t)` | `time` |  | an int computed in the 64-bit lane and narrowed at the kernel's store; under another expression it narrows where it is | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `hour(t) + 1` | `time`, `intArithmetic` | `hour(t) < 2147483647` | the extract narrowed inside the tree, under an int add checked under ANSI; the check cannot fire, since an hour is at most 23 | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `minute(t2)` | `time` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `second(t)` | `time` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_to_millis(t)` | `time` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_to_micros(t2)` | `time` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_from_millis(time_to_millis(t2))` | `time` | `time_to_millis(t2) BETWEEN 0 AND 86399999` | the count is guarded to the day's worth of its unit, where the multiply is exact; a count outside declines the batch and the row engine raises Spark's error, as for t + dt - so the count here is one that is inside the day by construction | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_from_micros(time_to_micros(t))` | `time` | `time_to_micros(t) BETWEEN 0 AND 86399999999` | the same guard over the microsecond count | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `t + INTERVAL '0 00:00:00' DAY TO SECOND` | `time` | `time_to_micros(t) + 0 BETWEEN 0 AND 86399999999` | a zero interval on purpose: this fixture reaches both ends of the day, so any other constant crosses midnight on some row, where Spark raises an error rather than a value. The sum is still guarded to the day - the domain adds the interval's microseconds, 0 here, to the time's; the crossing case, and a column interval, are VarkaTimeArithmeticSuite's | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 
 #### TIME decimal outputs
 
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
-| `time_to_seconds(t)` | `time` |  | a DECIMAL(14, 6), (n + 500) / 1000: the exact quotient by 10^9 rounded half up to six digits, written as the low word and its sign extension | per-lane: compare to mask, mask cast, other, blend, mask broadcast, mask logic, load or store, mask test |
-| `extract(SECOND FROM t)` | `time` |  | a DECIMAL(8, 6), s * 10^6 + (n % 10^9) / 1000; Spark rounds a Double back to six digits, which lands on the same value for every (s, g) | per-lane: compare to mask, mask cast, other, blend, mask broadcast, mask logic, load or store, mask test |
+| `time_to_seconds(t)` | `time` |  | a DECIMAL(14, 6), (n + 500) / 1000: the exact quotient by 10^9 rounded half up to six digits, written as the low word and its sign extension | per-lane: mask broadcast, mask cast, blend, compare to mask, other, mask test, mask logic, load or store |
+| `extract(SECOND FROM t)` | `time` |  | a DECIMAL(8, 6), s * 10^6 + (n % 10^9) / 1000; Spark rounds a Double back to six digits, which lands on the same value for every (s, g) | per-lane: mask broadcast, mask cast, blend, compare to mask, other, mask test, mask logic, load or store |
 
 <!-- END generated coverage table -->
 
