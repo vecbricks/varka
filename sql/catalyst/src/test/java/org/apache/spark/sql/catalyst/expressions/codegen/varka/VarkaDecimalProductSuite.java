@@ -562,12 +562,12 @@ public final class VarkaDecimalProductSuite {
 
   /**
    * The checked product's two-lane refusals, each by the call that makes it: the root's, by
-   * {@link VarkaKernelPlan#admit} over the stored product and the filter, and the arm's own, by
-   * the compiler's two-lane admission, which leaves the value under a value root.
+   * {@link VarkaKernelPlan#admit} over the stored product and the filter, and the value root's,
+   * by the operands' reader, which declines a DECIMAL operand at two long lanes.
    */
   @Test
   @DisplayName("a checked product declines at two long lanes by its root stored or filtered, and "
-      + "by its own arm as a value")
+      + "by its operands' reader as a value")
   void checkedProductTwoLaneRefusals() {
     var ta = new DecimalType(20, 2);
     var tb = new DecimalType(20, 2);
@@ -592,10 +592,11 @@ public final class VarkaDecimalProductSuite {
     refused = VarkaKernelPlan.admit(List.of(root), VarkaMatrixRuns.BASE, true);
     assertEquals(VarkaKernelPlan.TWO_LANE_CONDITION_REASON, refused.orElseThrow().reason());
     assertTrue(VarkaKernelPlan.admit(List.of(root), VarkaMatrixRuns.BASE, false).isEmpty());
-    // VarkaDecimalCompiler.TWO_LANE_WIDE_REASON, a constant of a class this package cannot see.
-    String twoLane = "a decimal rescale, checked sum or product past 18 digits, on an x86 host "
-        + "whose 64-bit species have two lanes or fewer: a pair is loaded and stored by "
-        + "two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698)";
+    // VarkaDecimalCompiler.TWO_LANE_READ_REASON, a constant of a class this package cannot see.
+    String twoLane = "a DECIMAL operand of a projection entry, on an x86 host whose 64-bit "
+        + "species have two lanes or fewer: C2 lowers no mask or two-vector rearrange there, so "
+        + "the decimal slots' load and check, and a lane pair's compares, would run the Vector "
+        + "API's Java fallback, slower than the row engine (VARKA-597)";
     var declines = VarkaExpressionCompiler.declines(entries, seq(columns), VarkaMatrixRuns.BASE,
         new VarkaAdmission(Set.of(), true));
     assertEquals(1, declines.size());
