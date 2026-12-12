@@ -395,6 +395,25 @@ public final class VarkaAnsiForm {
     // the checked product's does.
     out.put("d38s10 * d38s10b\t" + COALESCE_TAIL, "the wide cut product fuses, and its live "
         + "10^38 guard declines the extremes batch under ANSI (VARKA-363b2)");
+    // The guarded split form is 49 levels; a CASE arm is 50 and the comparison beside a BIGINT
+    // 52, and either is a tree of the int and long lanes, which the auto cap holds to 16, so
+    // both decline at the defaults ("exceeds the emitter's fused budget"). The COALESCE's
+    // stand-in is a typed null the optimizer drops, so the expression runs alone, all long and
+    // served on the rows inside the guard; the extremes fixture's d38s0 is a bigint's digits and
+    // nineteen zeros, past 10^32 - 1, so its batch declines in every mode (part 363c3).
+    String guardedDepth = "the guarded split sum is 49 levels, a CASE arm 50 and the comparison "
+        + "beside a BIGINT 52, and either is a tree of the int and long lanes, held to the auto "
+        + "cap of 16, so the shape declines at the defaults (\"exceeds the emitter's fused "
+        + "budget\", measured; part 363c3)";
+    String guardedGuard = "the guarded split sum runs alone here (the stand-in is a typed null "
+        + "the optimizer drops), and its 10^32 - 1 rescale guard declines the extremes batch in "
+        + "every mode: d38s0 is a bigint's digits and nineteen zeros, past that bound (part "
+        + "363c3)";
+    for (String sql : List.of("d38s0 + d38s10", "d38s10 - d38s0", "try_add(d38s0, d38s10)")) {
+      out.put(sql + "\t" + CASE_ARM, guardedDepth);
+      out.put(sql + "\t" + FALSE_AND, guardedDepth);
+      out.put(sql + "\t" + COALESCE_TAIL, guardedGuard);
+    }
     return Map.copyOf(out);
   }
 

@@ -169,6 +169,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // Spark cutting every digit of the finer operand below the coarser's scale and one of its
     // own.
     val d38s9 = AttributeReference("d38s9", DecimalType(38, 9))()
+    // Part 363c3's guarded split form: a DECIMAL(38, 0) beside DECIMAL(38, 10) gives
+    // DECIMAL(38, 6), its rescaled operand held to at most 10^32 - 1 by a guard.
+    val d38s0 = AttributeReference("d38s0", DecimalType(38, 0))()
   }
 
   // The InSet row's eleven elements at d18's scale: three the differential fixtures hold, a
@@ -181,7 +184,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     d9s4, d16s9, d8, d19, d20, d38, d38b, d3810, CutColumns.d19s8, CutColumns.d19s8b,
     CutColumns.d3810b, CutColumns.d38s10, CutColumns.d38s10b, CutColumns.d20s10,
     CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b, CutColumns.d30s2,
-    CutColumns.d38s9)
+    CutColumns.d38s9, CutColumns.d38s0)
 
   // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
   // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
@@ -744,6 +747,35 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "negated; 50 levels (maxChainDepth measured: compiles at 50, declines at 49)"),
       Row("try_add(d38s9, d38s10)", "TRY's store is the same; 49 levels (maxChainDepth "
         + "measured: compiles at 49, declines at 48)"))))
+
+  /**
+   * Part 363c3's guarded split form (`VARKA-363.md` 11.4.8): a sum or difference of two scales
+   * whose operand of the smaller scale, rescaled up by `i` digits, can pass 38 digits, held
+   * to at most `10^(38 - i) - 1` by a guard that declines the batch in every mode.
+   * DECIMAL(38, 0) + DECIMAL(38, 10) is DECIMAL(38, 6) with `j = 10`, `k = 4` and `i = 6`, so
+   * the guard is `|d38s0| <= 10^32 - 1`; inside it the rounded sum can still pass
+   * `10^38 - 1`, which nulls under LEGACY and TRY and declines the batch under ANSI, so each
+   * row names a TRY domain inside the guard. In a method, so the suite's constructor stays
+   * within the JVM's 64 KB method limit; inserted after the digit form's family.
+   */
+  private def guardedFamilies: Seq[Family] = {
+    val guard = "9" * 32
+    Seq(Family("DECIMAL guarded split sum", predicates = false, Seq(
+      Row("d38s0 + d38s10", "DECIMAL(38, 6): the split form behind the rescaled operand's "
+        + "guard, the cut `k = 4` and `i = 6`; 49 levels (maxChainDepth measured: compiles at "
+        + "49, declines at 48, at the 128-bit long vector too), against the 128-bit long lane's "
+        + "cap of 16, so at two long lanes it declines and the row engine answers",
+        domain = Some(s"d38s0 BETWEEN -$guard AND $guard AND "
+          + tryDomain("try_add(d38s0, d38s10)", "d38s0", "d38s10"))),
+      Row("d38s10 - d38s0", "the difference's two words, the operand of the smaller scale "
+        + "negated; 49 levels (maxChainDepth measured: compiles at 49, declines at 48)",
+        domain = Some(s"d38s0 BETWEEN -$guard AND $guard AND "
+          + tryDomain("try_subtract(d38s10, d38s0)", "d38s0", "d38s10"))),
+      Row("try_add(d38s0, d38s10)", "TRY's store is the same; 49 levels (maxChainDepth "
+        + "measured: compiles at 49, declines at 48)",
+        domain = Some(s"d38s0 BETWEEN -$guard AND $guard AND "
+          + tryDomain("try_add(d38s0, d38s10)", "d38s0", "d38s10"))))))
+  }
 
   private val families: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
@@ -2259,7 +2291,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("DECIMAL full multiply values", predicates = false,
       Seq(Row("d19 * d18b", "DECIMAL(38, 4): both words of the pair product in Arrow's "
         + "sixteen-byte slot")) ++ checkedMultiplyRows)
-    ) ++ cutFamilies ++ wideCutFamilies ++ splitFamilies ++ digitFamilies ++ Seq(
+    ) ++ cutFamilies ++ wideCutFamilies ++ splitFamilies ++ digitFamilies ++ guardedFamilies ++ Seq(
 
     // Decimal +, - and * whose result stays within 18 digits (VARKA-349), under a comparison:
     // a sum or difference is one long add or subtract of the operands rescaled to the result's

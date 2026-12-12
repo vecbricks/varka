@@ -34,6 +34,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -108,6 +109,7 @@ public final class VarkaDecimalPairSuite {
   }
 
   private static final String CAPPED_RESCALE_PAST_18 = cappedRescalePast18("sum");
+  private static final String CAPPED_RESCALE_PAST_18_DIFF = cappedRescalePast18("difference");
 
   /** The options of a kernel test of a wide decimal shape. A tree deeper than the long
    *  lane's cap of 16 (VARKA-360.md 11.3 decision 5); more than MAX_FUSED_NODES = 64
@@ -857,6 +859,11 @@ public final class VarkaDecimalPairSuite {
   /** Runs {@code body} with precision loss allowed, the cut the digit form's types need. */
   private static void withPrecisionLoss(Runnable body) {
     withConf(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS().key(), "true", body);
+  }
+
+  /** Runs {@code body} with {@code spark.sql.decimalOperations.allowPrecisionLoss} as given. */
+  private static void withPrecisionLoss(boolean allow, Runnable body) {
+    withConf(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS().key(), Boolean.toString(allow), body);
   }
 
   /** Runs {@code body} with {@code spark.sql.ansi.enabled} set to {@code ansi}. */
@@ -1886,8 +1893,16 @@ public final class VarkaDecimalPairSuite {
    * finer operand at the cut, half of them on each side of the quotient.
    */
   private static List<List<Row>> splitDraws(SplitType t, int count, long seed) {
+    return splitDraws(t, count, seed, bound(t.coarse()));
+  }
+
+  /**
+   * {@link #splitDraws} whose coarser operand stays within {@code topA}, the guarded form's
+   * bound {@code 10^(38 - i) - 1}: inside it the guard does not fire, so every draw has a
+   * kernel answer to hold to Spark's (`VARKA-363.md` 11.4.8).
+   */
+  private static List<List<Row>> splitDraws(SplitType t, int count, long seed, BigInteger topA) {
     var r = new Random(seed);
-    BigInteger topA = bound(t.coarse());
     BigInteger topB = bound(t.fine());
     BigInteger tenK = BigInteger.TEN.pow(t.k());
     BigInteger half = BigInteger.valueOf(5).multiply(BigInteger.TEN.pow(t.k() - 1));
@@ -2124,21 +2139,6 @@ public final class VarkaDecimalPairSuite {
         + "check: its overflow nulls or fails rows its operands do not, so its null test, "
         + "coalesce or pick is left to the row engine (VARKA-363)",
         decline("coalesce(a + b, a) IS NOT NULL", coarse, fine));
-  }
-
-  /**
-   * The split form's one remaining group declines with the arm's own reason
-   * (`VARKA-363.md` 11.4.8): {@code DECIMAL(38, 0) + DECIMAL(38, 10)} rescaled to
-   * {@code DECIMAL(38, 6)} can pass 38 digits, the guarded form's. The digit form's group fuses
-   * since part 363c2 and test (2) holds it.
-   */
-  @Test
-  @DisplayName("the guarded split form declines with the split arm's own reason")
-  void splitFormsDecline() {
-    String guarded = "a decimal sum whose rescaled operand can pass 38 digits is row 363's "
-        + "guarded split form";
-    assertEquals(guarded,
-        decline("a + b > 0", new DecimalType(38, 0), new DecimalType(38, 10)));
   }
 
   /**
@@ -2420,6 +2420,396 @@ public final class VarkaDecimalPairSuite {
           refused::getMessage);
     }
     });
+  }
+
+  /**
+   * The guarded split form's vectors (`VARKA-363.md` 11.4.8): {@code DECIMAL(38, 0) +
+   * DECIMAL(38, 10)} typed {@code DECIMAL(38, 6)} has {@code j = 10}, {@code k = 4} and
+   * {@code i = 6}, so its guard is {@code |a| <= 10^32 - 1}. At the guard's edge the answer is
+   * Spark's; past it, and where the rounded sum leaves 38 digits inside it, the batch declines
+   * or the check nulls as the mode says.
+   */
+  @Test
+  @DisplayName("DECIMAL(38, 0) + DECIMAL(38, 10) cut to DECIMAL(38, 6) answers the guarded "
+      + "split form's vectors, overflows inside its guard and declines past it in every mode")
+  void guardedSplitSumVectors() {
+    withPrecisionLoss(() -> {
+    var coarse = new DecimalType(38, 0);
+    var fine = new DecimalType(38, 10);
+    BigInteger top = BigInteger.TEN.pow(32);
+    BigInteger guardTop = top.subtract(BigInteger.ONE);
+    BigInteger nines = BigInteger.TEN.pow(38).subtract(BigInteger.ONE);
+    // The guard's edge itself: (10^32 - 1) + 0 is the rescaled operand with six zeros.
+    assertEquals(guardTop.multiply(BigInteger.TEN.pow(6)),
+        splitAnswer(guardTop, BigInteger.ZERO, 10, 4), "(10^32 - 1) + 0");
+    assertEquals(BigInteger.valueOf(1000002), splitAnswer(BigInteger.ONE,
+        BigInteger.valueOf(15000), 10, 4), "1 + 15000");
+    assertEquals(BigInteger.valueOf(999999), splitAnswer(BigInteger.ONE,
+        BigInteger.valueOf(-15000), 10, 4), "1 + (-15000)");
+    assertEquals(BigInteger.valueOf(1000001), splitAnswer(BigInteger.ONE,
+        BigInteger.valueOf(14999), 10, 4), "1 + 14999");
+    List<Row> given = List.of(
+        // At the edge: a value in every mode.
+        new Row(guardTop, BigInteger.ZERO),
+        // Inside the guard, the rounded sum passes 10^38 - 1: null in LEGACY and TRY, the
+        // batch declined in ANSI.
+        new Row(guardTop, nines),
+        new Row(guardTop.negate(), nines.negate()),
+        // Past the guard, where Spark still answers a value; the batch declines in every mode.
+        new Row(top, BigInteger.valueOf(-5).multiply(BigInteger.TEN.pow(13))),
+        // Past the guard and over Spark's bound too.
+        new Row(top, BigInteger.ZERO),
+        new Row(BigInteger.ONE, BigInteger.valueOf(15000)),
+        new Row(BigInteger.ONE, BigInteger.valueOf(-15000)),
+        new Row(BigInteger.ONE, BigInteger.valueOf(14999)));
+    Predicate<Row> pastGuard = r -> r.a() != null && r.a().abs().compareTo(guardTop) > 0;
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> storedOrDeclined("a + b", coarse, fine, ansi, DEEP, given, pastGuard));
+    }
+    inMode(false, () ->
+        storedOrDeclined("try_add(a, b)", coarse, fine, false, DEEP, given, pastGuard));
+    });
+  }
+
+  /**
+   * 5000 seeded draws of the guarded pair inside its guard, a third of them ties of the finer
+   * operand at the cut, held to Spark's {@code Decimal} as sums and differences in both operand
+   * orders, in the three modes (`VARKA-363.md` 11.4.8).
+   */
+  @Test
+  @DisplayName("5000 seeded draws inside the guarded form's guard, a third ties, answer as "
+      + "Spark's Decimal in the three modes")
+  void guardedSumDraws() {
+    withPrecisionLoss(() -> {
+    var coarse = new DecimalType(38, 0);
+    var fine = new DecimalType(38, 10);
+    SplitType t = new SplitType(coarse, fine, 10, 4);
+    BigInteger guardTop = BigInteger.TEN.pow(32).subtract(BigInteger.ONE);
+    List<List<Row>> draws = splitDraws(t, 5000, 3633, guardTop);
+    for (boolean ansi : new boolean[] {true, false}) {
+      inMode(ansi, () -> {
+        storedOrDeclined("a + b", coarse, fine, ansi, DEEP, draws.get(0));
+        storedOrDeclined("a - b", coarse, fine, ansi, DEEP, draws.get(1));
+        storedOrDeclined("b - a", coarse, fine, ansi, DEEP, draws.get(2));
+      });
+    }
+    inMode(false, () -> {
+      storedOrDeclined("try_add(a, b)", coarse, fine, false, DEEP, draws.get(0));
+      storedOrDeclined("try_subtract(a, b)", coarse, fine, false, DEEP, draws.get(1));
+      storedOrDeclined("try_subtract(b, a)", coarse, fine, false, DEEP, draws.get(2));
+    });
+    });
+  }
+
+  /**
+   * The guarded form's live check compiles to one kernel for LEGACY and TRY, which null an
+   * overflow, and to another for ANSI, which declines its batch (`VARKA-363.md` 11.4.8).
+   */
+  @Test
+  @DisplayName("the guarded split form compiles to one kernel for LEGACY and TRY and another "
+      + "for ANSI")
+  void guardedSumKernelsByMode() {
+    withPrecisionLoss(() -> {
+    var coarse = new DecimalType(38, 0);
+    var fine = new DecimalType(38, 10);
+    var hashes = new ArrayList<String>();
+    inMode(false, () -> hashes.add(shapeHash("a + b", coarse, fine)));
+    inMode(false, () -> hashes.add(shapeHash("try_add(a, b)", coarse, fine)));
+    inMode(true, () -> hashes.add(shapeHash("a + b", coarse, fine)));
+    assertEquals(hashes.get(0), hashes.get(1), hashes::toString);
+    assertNotEquals(hashes.get(0), hashes.get(2), hashes::toString);
+    });
+  }
+
+  /**
+   * The guarded arm's two-lane refusal, by the compiler's own admission, and the long lane's cap
+   * at {@code maxChainDepth(16)}, as part 363c2's digit form (`VARKA-363.md` 11.4.8).
+   */
+  @Test
+  @DisplayName("the guarded split form declines at two long lanes by the arm's own reason and, "
+      + "at maxChainDepth(16), by the cap's")
+  void guardedSumRefusals() {
+    withPrecisionLoss(() -> {
+    var coarse = new DecimalType(38, 0);
+    var fine = new DecimalType(38, 10);
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", coarse), VarkaSqlResolve.column("b", fine));
+    NamedExpression entry =
+        VarkaSqlResolve.named(VarkaSqlResolve.parse("a + b", seq(columns)), "c");
+    var entries = CollectionConverters.asScala(List.of(entry)).toSeq();
+    var declines = VarkaExpressionCompiler.declines(entries, seq(columns),
+        VarkaMatrixRuns.BASE, new VarkaAdmission(Set.of(), true));
+    assertEquals(1, declines.size());
+    assertEquals(TWO_LANE_WIDE_REASON, declines.get(declines.firstKey()).reason());
+    assertTrue(VarkaExpressionCompiler.declines(entries, seq(columns), DEEP,
+        new VarkaAdmission(Set.of(), false)).isEmpty());
+    assertTrue(VarkaExpressionCompiler.compile(entries, seq(columns), DEEP).isPresent());
+    // The chain's depth is the IR's, the same under every configuration; the byte budget is not,
+    // so the cap is measured at a budget up to the class-file cap, where the depth alone decides.
+    VarkaEmitOptions admits = DEEP.toBuilder().methodByteBudget(65535).build();
+    VarkaEmitOptions capped = admits.toBuilder()
+        .maxChainDepth(VarkaEmitBudget.MAX_CHAIN_DEPTH).build();
+    for (String sql : List.of("a + b > 0", "a - b < 0")) {
+      assertNotEquals("fused", decline(sql, coarse, fine, capped),
+          () -> sql + " is deeper than the 16-level cap");
+      CompiledVarkaPredicate compiled = VarkaExpressionCompiler.compilePredicate(
+          VarkaSqlResolve.parse(sql, seq(columns)), seq(columns), admits,
+          VarkaAdmission.NO_HOST_REFUSAL)
+          .orElseThrow(() -> new AssertionError(
+              sql + " does not fuse under the class-file cap"));
+      IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+          () -> VarkaLoopEmitter.emit("org.apache.spark.sql.varka.execution.VarkaGuarded",
+              compiled.fused().outputs(), compiled.fused().inputOrdinals().size(),
+              compiled.fused().numLiterals(), null, null, capped));
+      assertTrue(refused.getMessage().contains("chain deeper than MAX_CHAIN_DEPTH=16"),
+          refused::getMessage);
+    }
+    });
+  }
+
+  /**
+   * A sum class's key (`VARKA-363.md` 363c3 test (6)): the result's class (U, K, or a class C,
+   * whose {@code width} is the split's form or a single scale), and the parts that make the
+   * class one form: the operands' widths, the rescale kind on an operand of one scale, whether a
+   * class K result is over a pair rescaled past 18 digits, and a split's cut and check.
+   */
+  private record SumClass(String form, String width, String rescale, boolean over, int k,
+      boolean live) { }
+
+  /** The two letters {@code L} (precision 18 or less) or {@code P} of {@code t1} then t2. */
+  private static String widths(DecimalType t1, DecimalType t2) {
+    return (t1.precision() <= 18 ? "L" : "P") + (t2.precision() <= 18 ? "L" : "P");
+  }
+
+  /**
+   * The class of {@code t1 + t2} whose result is {@code result}, by the sheet's key, or null
+   * where the result is within 18 digits (row 349's long sum, not a pair).
+   */
+  private static SumClass sumClass(DecimalType t1, DecimalType t2, DecimalType result) {
+    int p1 = t1.precision();
+    int s1 = t1.scale();
+    int p2 = t2.precision();
+    int s2 = t2.scale();
+    int s = Math.max(s1, s2);
+    int exact = Math.max(p1 - s1, p2 - s2) + s + 1;
+    String width = widths(t1, t2);
+    String rescale = "none";
+    DecimalType a = null;
+    DecimalType b = null;
+    int rescaleDigits = 0;
+    if (s1 != s2) {
+      boolean leftIsA = s1 < s2;
+      a = leftIsA ? t1 : t2;
+      b = leftIsA ? t2 : t1;
+      rescaleDigits = s - a.scale();
+      rescale = (a.precision() <= 18 ? "L" : "P")
+          + (rescaleDigits <= 9 ? "1" : rescaleDigits <= 18 ? "2" : "W");
+    }
+    if (result.precision() <= 18) {
+      return null;
+    }
+    if (exact <= 38) {
+      return new SumClass("U", width, rescale, false, 0, false);
+    }
+    if (result.scale() == s) {
+      return new SumClass("K", width, rescale,
+          a != null && a.precision() + rescaleDigits > 38, 0, false);
+    }
+    if (s1 == s2) {
+      return new SumClass("C", width, "one scale", false, 0, false);
+    }
+    // The cut at two scales, as Cut.ofSplit builds it (11.4.6 to 11.4.8).
+    int j = s - a.scale();
+    int cutDigits = s - result.scale();
+    int i = j - cutDigits;
+    if (cutDigits == j + 1) {
+      return new SumClass("C", "DIGIT", null, false, cutDigits, false);
+    }
+    BigInteger ten = BigInteger.TEN.pow(cutDigits);
+    BigInteger top = BigInteger.TEN.pow(a.precision()).subtract(BigInteger.ONE)
+        .multiply(BigInteger.TEN.pow(i))
+        .add(BigInteger.TEN.pow(b.precision()).subtract(BigInteger.ONE)
+            .add(ten.shiftRight(1)).divide(ten));
+    boolean live = top.compareTo(BigInteger.TEN.pow(38).subtract(BigInteger.ONE)) > 0;
+    return new SumClass("C", a.precision() + i <= 38 ? "SPLIT" : "GUARDED", null, false,
+        cutDigits, live);
+  }
+
+  /** Why {@code sql} does not compile as a projection's one output under {@code AUTO_CAP}. */
+  private static String sumOutputDecline(String sql, DecimalType t1, DecimalType t2) {
+    List<Attribute> columns =
+        List.of(VarkaSqlResolve.column("a", t1), VarkaSqlResolve.column("b", t2));
+    NamedExpression entry =
+        VarkaSqlResolve.named(VarkaSqlResolve.parse(sql, seq(columns)), "c");
+    var declines = VarkaExpressionCompiler.declines(
+        CollectionConverters.asScala(List.of(entry)).toSeq(), seq(columns), AUTO_CAP,
+        VarkaAdmission.NO_HOST_REFUSAL);
+    return declines.isEmpty() ? null : declines.get(declines.firstKey()).reason();
+  }
+
+  /** Why {@code condition} does not compile as a predicate under {@code AUTO_CAP}. */
+  private static String sumConditionDecline(String sql, DecimalType t1, DecimalType t2,
+      DecimalType result) {
+    // As part 363b2's test 8: compare with the first operand only where the comparison's common
+    // type is the sum's own and `a` needs at most a rescale; otherwise with a column `c` of the
+    // sum's type, so that no operand is cast to another scale.
+    boolean byFirst = t1.scale() <= result.scale()
+        && (t1.precision() <= 18 || result.scale() - t1.scale() <= 18)
+        && comparisonType(result, t1).equals(result);
+    List<Attribute> columns = byFirst
+        ? List.of(VarkaSqlResolve.column("a", t1), VarkaSqlResolve.column("b", t2))
+        : List.of(VarkaSqlResolve.column("a", t1), VarkaSqlResolve.column("b", t2),
+            VarkaSqlResolve.column("c", result));
+    Expression e = VarkaSqlResolve.parse(sql + (byFirst ? " < a" : " < c"), seq(columns));
+    for (VarkaConjunctSpec spec : VarkaExpressionCompiler.explainPredicate(e, seq(columns),
+        AUTO_CAP, VarkaAdmission.NO_HOST_REFUSAL)) {
+      if (spec.decline().isPresent()) {
+        return spec.decline().get().reason();
+      }
+    }
+    return null;
+  }
+
+  /** The comparison's common type for a value of {@code result} and a column of {@code t}. */
+  private static DecimalType comparisonType(DecimalType result, DecimalType t) {
+    int scale = Math.max(result.scale(), t.scale());
+    int range = Math.max(result.precision() - result.scale(), t.precision() - t.scale());
+    int precision = scale + range;
+    if (precision <= 38) {
+      return new DecimalType(precision, scale);
+    }
+    return new DecimalType(38, Math.max(0, scale - (precision - 38)));
+  }
+
+  /**
+   * Whether {@code reason} is the auto cap's. {@code AUTO_CAP} pins the method byte budget to
+   * its default and sharing on, so under it the compiler's fused-budget reason is the chain
+   * cap's; the emitter's own words are read where it throws (part 363a3's test 7).
+   */
+  private static boolean atTheCap(String reason) {
+    return reason.contains("exceeds the emitter's fused budget")
+        || reason.contains("chain deeper than MAX_CHAIN_DEPTH=");
+  }
+
+  /** Whether {@code reason} is the emitter's method byte budget, a size bound on one shape. */
+  private static boolean overASizeBound(String reason) {
+    return reason.contains("over the method budget");
+  }
+
+  /**
+   * The sums' class sweep (`VARKA-363.md` 363c3 test (6)): every class of two decimal types'
+   * sum, the first pair in the order {@code p1, s1, p2, s2}, compiled as {@code a + b},
+   * {@code a - b} and {@code b - a}, each stored and under {@code < a}, at the session's auto
+   * cap ({@link #AUTO_CAP}), once under the default setting and once with
+   * {@code allowPrecisionLoss=false}, each setting's SQL analysed under its own rule. The two
+   * classes a false setting keys over a pair rescaled by 19 digits or more decline by name
+   * (row 360's cap, D2); a shape the emitter's method byte budget declines answers from the row
+   * engine, as part 363b2's test 8 allows; every other decline must be the auto cap's, and the
+   * line names the classes at it.
+   */
+  @Test
+  @DisplayName("every sum class compiles in its six shapes, or declines only at the auto cap, "
+      + "in both settings")
+  void sumClassSweep() {
+    for (boolean allow : new boolean[] {true, false}) {
+      var first = new LinkedHashMap<SumClass, DecimalType[]>();
+      withPrecisionLoss(allow, () -> {
+        for (int p1 = 1; p1 <= 38; p1++) {
+          for (int s1 = 0; s1 <= p1; s1++) {
+            var t1 = new DecimalType(p1, s1);
+            for (int p2 = 1; p2 <= 38; p2++) {
+              for (int s2 = 0; s2 <= p2; s2++) {
+                var t2 = new DecimalType(p2, s2);
+                var result = sumType(t1, t2, allow);
+                SumClass c = sumClass(t1, t2, result);
+                if (c != null) {
+                  first.putIfAbsent(c, new DecimalType[] {t1, t2});
+                }
+              }
+            }
+          }
+        }
+      });
+      assertEquals(allow ? 159 : 43, first.size(),
+          () -> "the sum classes under allowPrecisionLoss=" + allow);
+      long named = first.keySet().stream()
+          .filter(c -> c.form().equals("K") && "PW".equals(c.rescale())).count();
+      assertEquals(allow ? 0 : 2, named,
+          () -> "the classes declined by name under allowPrecisionLoss=" + allow);
+      withPrecisionLoss(allow, () -> {
+        int atCap = 0;
+        int overSize = 0;
+        var failed = new ArrayList<String>();
+        for (var e : first.entrySet()) {
+          SumClass c = e.getKey();
+          DecimalType t1 = e.getValue()[0];
+          DecimalType t2 = e.getValue()[1];
+          DecimalType result = sumType(t1, t2, allow);
+          boolean classAtCap = false;
+          boolean classOverSize = false;
+          for (String sql : List.of("a + b", "a - b", "b - a")) {
+            for (boolean condition : new boolean[] {false, true}) {
+              String reason = condition
+                  ? sumConditionDecline(sql, t1, t2, result)
+                  : sumOutputDecline(sql, t1, t2);
+              if (reason == null) {
+                continue;
+              }
+              if (atTheCap(reason)) {
+                classAtCap = true;
+              } else if (overASizeBound(reason)) {
+                // The emitter's method byte budget, as part 363b2's test 8 allows: the pair
+                // answers from the row engine, and it is no class of the cap's.
+                classOverSize = true;
+              } else if (!allow && c.form().equals("K") && "PW".equals(c.rescale())
+                  && (reason.equals(CAPPED_RESCALE_PAST_18)
+                      || reason.equals(CAPPED_RESCALE_PAST_18_DIFF))) {
+                // The two classes declined by name under allowPrecisionLoss=false (D2): a pair
+                // rescaled by 19 digits or more, which no pairTimesWord covers.
+              } else {
+                failed.add(c + " over " + t1.simpleString() + ", " + t2.simpleString() + " as "
+                    + (condition ? sql + " under a comparison" : sql) + " by " + reason);
+              }
+            }
+          }
+          if (classAtCap) {
+            atCap++;
+          }
+          if (classOverSize) {
+            overSize++;
+          }
+        }
+        assertTrue(failed.isEmpty(), () -> "these sum classes have a decline the sweep does not "
+            + "accept, a reason other than the cap's: " + String.join("; ", failed));
+        assertEquals(0, atCap, () -> "classes at the cap under allowPrecisionLoss=" + allow);
+        // The count is the defaults': ten digit-form pairs past the 8000-byte method budget.
+        // Under maskFromWord=true the masked loops are larger (the difference's is 8060 bytes,
+        // see digitCheck) and more classes pass the budget, 19 in the option matrix of #2132,
+        // so there the count is held only from below; every other check above still holds.
+        int defaultsOverSize = allow ? 10 : 0;
+        if (VarkaMatrixRuns.BASE.maskFromWord()) {
+          int counted = overSize;
+          assertTrue(counted >= defaultsOverSize, () -> "classes over a size bound under "
+              + "allowPrecisionLoss=" + allow + " and maskFromWord: " + counted);
+        } else {
+          assertEquals(defaultsOverSize, overSize,
+              () -> "classes over a size bound under allowPrecisionLoss=" + allow);
+        }
+        System.out.println("sum class sweep: " + first.size() + " classes, " + atCap
+            + " at the cap" + (overSize == 0 ? "" : ", " + overSize + " over a size bound"));
+      });
+    }
+  }
+
+  /** Spark's own eval context for a decimal sum under {@code allow}. */
+  private static NumericEvalContext sumContext(boolean allow) {
+    return NumericEvalContext$.MODULE$.apply(EvalMode$.MODULE$.LEGACY(), allow);
+  }
+
+  /** The result type Spark's own rule gives {@code t1 + t2} under {@code allow}. */
+  private static DecimalType sumType(DecimalType t1, DecimalType t2, boolean allow) {
+    return (DecimalType) new Add(new BoundReference(0, t1, true),
+        new BoundReference(1, t2, true), sumContext(allow)).dataType();
   }
 
   /** Whether every shape of a digit-form type pair fuses as an output under {@code DEEP}. */
