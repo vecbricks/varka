@@ -213,3 +213,26 @@ matrix's per-test reach through a process-wide recorder, which concurrent
 tests would corrupt. Running the suite in parallel and cutting the variance
 of the 793-2122 s spread were left as follow-ups: the median is the number
 weighted in suite-times.tsv.
+
+10. The PR Build's measurement
+-------------------------------
+PR #2130, fork Build 48924002806, job "Varka suites: sql 1 of 3"
+(03:21:22 to 03:53:25 UTC, 32m03s), artifact varka-scoped-junit-sql-1of3:
+VarkaCoverageHarnessSuite 1644.130 s, 3250 tests, 0 failed. Per factory:
+ansiForm 699.6 s, nullTestConditions 319.9 s, partitions 275.4 s,
+everyRow 214.0 s, domains 67.9 s, booleanOutputs 52.0 s, plain 9.0 s.
+The d38s10 domains test is 26.509 s (133.97 in the newest master run,
+178.19 in the slow one); d38s38 * d38s38b ansiForm 132.438 s and its
+everyRow 52.142 s are at the slow run's level (128.63/184.56 and
+50.26/72.11).
+
+The draw behaves like the slow master run on the generated-code factories
+and is 15.4% below it in total (1942.672 -> 1644.130). The domains factory
+falls 2.5x from the newest run and 3.4x from the slow one. The rest is the
+four-core runner's compilation and JIT of the generated code, which the
+reuses did not move. The median target of 1200 s is not met: ansiForm alone
+is 699.6 s (42.6% of the suite) and its per-test cost is unchanged, so the
+remaining lever is to execute the suite's independent dynamic tests in
+parallel, which first needs the process-wide reach recorder (VarkaTestReach
+and VarkaTestUse) made thread-safe; that is a separate task, not a change to
+the coverage.

@@ -116,6 +116,18 @@ suite's time.
 
 ## 9. Outcome
 
-The local measurement in section 6; the CI number is the PR Build's. No case,
-count or coverage row changed. Nothing is left for later but the measured CI
-result and, if it misses 1,200 s, the stated reason.
+The local measurement is section 6: 208.59 s -> 107.055 s (1.95x) at
+3,250/3,250 tests, 0 failed. The PR Build's sql shard (fork run 48924002806,
+`sql 1 of 3`) measured the suite at 1644.130 s, 0 failed, on a draw with the
+slow master run's generated-code costs: domains 67.9 s against 172.5/231.6,
+the d38s10 domains test 26.509 s against 133.97/178.19, and 15.4% below the
+slow run's 1942.672 s. Predictions 1 and 3 hold; prediction 2's target does
+not. No case, count or coverage row changed.
+
+What is left is the rest of the suite's time: ansiForm is 699.6 s of the
+1644.130 s and its per-test cost is unchanged, and the other generated-code
+factories behave alike, so the remaining lever is to run the suite's
+independent dynamic tests in parallel. That first needs the process-wide
+reach recorder (VarkaTestReach, VarkaTestUse) made thread-safe, or the option
+matrix's per-test reach record would be corrupted; it is a task of its own,
+not a change to the coverage.
