@@ -30,14 +30,23 @@ class, at the host's own width, and the composite's arms are the form the row na
    be false and the class would not be timed.
 
 3. **The first dry run rejected the premise as written.** The three ports in one kernel are a
-   9,016-byte loop and a 9,049-byte epilogue at the emitter's defaults (`loopMasked0` and
-   `epilogueMasked0`), over `HugeMethodLimit`'s 8,000 bytes, so `VarkaLoopEmitter.emit` declines
-   with "output [0] cannot be regrouped smaller": at the shipping options no fused composite of
-   the three ports exists, and HotSpot would never compile one. A byte budget of 0, the form with
-   no budget, is capped at 64 ops and fails earlier ("more than MAX_FUSED_NODES=64 distinct
-   ops"). The design below answers it without hiding it: the decline's text is printed in the
-   table, and arm 4 is the same tree emitted under a byte budget raised to 60,000, timed only
-   when the JVM carries `-XX:-DontCompileHugeMethods` (the settle declines the arm otherwise).
+   9,016-byte `loopMasked0` and a 9,049-byte `epilogueMasked0` at the emitter's defaults, over
+   `HugeMethodLimit`'s 8,000 bytes, so `VarkaLoopEmitter.emit` declines with "output [0] cannot
+   be regrouped smaller": at the shipping options no fused composite of the three ports exists,
+   and HotSpot would never compile one. A byte budget of 0 is capped at 64 ops and fails
+   earlier ("more than MAX_FUSED_NODES=64 distinct ops"). Max's decision of 13 December 2026:
+   the composite keeps arms 1 to 3, and arm 4 is built only if a future default lets the
+   emitter accept it; the tables print the emitter's own reason meanwhile (3.1).
+4. **The sizes** (laptop, 8 lanes, `loopMasked0` bytes, `cse` on, which is the default; with
+   `cse` off none of these fits the class file, `loopDense0` 1.5 to 5.1 million bytes): sinh
+   4,642, cosh 5,507, tanh 2,826 alone, 12,975 summed; sinh + cosh 6,267, which fits; sinh +
+   cosh + tanh 9,016, so CSE already saves 3,959 bytes and 267 of 702 nodes. sinh and cosh share
+   225 nodes, among them the 131-node `expm1Core(ax)` result and, most likely, the 107-node
+   `exp(blend(belowFilter, ax, 0.5*ax))` result; tanh shares only literals, `|x|` and two
+   compares, since its core runs over `blend(2|x|, -2|x|)`. A cosh that builds `expm1Core(ax)`
+   plus expm1's tiny form only (the wrapper's early returns never hold below 22, where `t` is
+   read) measured 5,507 to 4,758 alone and 9,016 to 8,267 in the composite (`epilogueMasked0`
+   9,049 to 8,302), in a probe whose bit-exactness was not checked.
 
 ## 3. The design
 
@@ -50,10 +59,11 @@ class, at the host's own width, and the composite's arms are the form the row na
   one loop with a direct call each, as every other library loop.
 - Arm 3: one kernel of `MathUnary(SINH|COSH|TANH, x)` summed by two `IntArith(ADD, WRAP)`.
 - Arm 4: one kernel of `VarkaMathPort`'s `sinh`, `cosh` and `tanh` over one table, summed the
-  same way, emitted under `methodByteBudget` 60,000 (check 3), labelled "(raised method byte
-  budget)"; the emitter's refusal at the defaults is printed above the table. `portDecline` for the composite is the first non-empty line of its three parts, so
-  on x86 the composite's port row carries the same "not a form the compiler selects" note as
-  `tanh`'s.
+  same way, emitted at the defaults. The emitter declines it (check 3), so the composite's
+  tables carry a note with the emitter's reason, computed at run time, in place of the arm; if
+  a default ever builds the kernel it is timed as arm 4 with no edit to the class.
+  `portDecline` for the composite is the first non-empty line of its three parts, so on x86 its
+  tables carry the same "not a form the compiler selects" note as `tanh`'s.
 - No arm 5 for the composite (the row asks for arms 1 to 4).
 - The narrow class, `x` in `(-1, 1)`, seed `0x770`, is appended after the three classes for the
   three functions and the composite by `inputs(Fn)`. `inputs()`, which
@@ -70,6 +80,14 @@ file. The haversine class is 770b.
 ### 3.3 Registered op counts
 
 Not applicable: no emitter or IR change.
+
+### 3.4 What the composite's fused arm waits on
+
+The fused-versus-three-calls question stays open until the composite fits the 8,000-byte
+budget, which needs (a) the exact cosh cut, row 775 (composite 9,016 to 8,267 bytes, still
+over), and (b) a way to emit one output over the budget across methods, row 776, which no
+earlier row planned. The row 770 remainder is 770b, the haversine class after #2105, and the
+composite's fused arm after rows 775 and 776.
 
 ## 4. Files
 
@@ -91,19 +109,16 @@ differ from the sum would fail the run's own check, which is the failure a suite
 The class `VarkaHyperbolicPortBenchmark`, sections `sinh+cosh+tanh`, `sinh`, `cosh` and `tanh`
 (the three gain the narrow class), dispatched through `benchmark.yml` on a native 512-bit
 EPYC (and at `-XX:MaxVectorSize=16` for the 128-bit file), with
-`-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*` and
-`-XX:-DontCompileHugeMethods`, which only the composite's arm 4 needs (a method over 8,000 bytes
-is the only one it changes; without it the arm is left out with a line saying so). The control for the composite is
+`-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*` only; the composite's arm 4 is
+not built, so no run needs `-XX:-DontCompileHugeMethods`. The control for the composite is
 arm 2, three library calls, and arm 3, three per-lane calls. Results are committed only from
 that run (`measurements.md`), not from this part.
 
 ### 6.1 Predictions, registered before the run
 
-1. On the composite at 512 bits the port (arm 4) beats three vfdlibm calls (arm 2) on the
-   ordinary and narrow classes by 1.1x or more, because the kernel is one pass over `x` and the
-   `exp` of `cosh` and `sinh` is one body to the compiler's common-subexpression pass.
-2. The composite's ratio of arm 4 to arm 2 is no worse than the best single function's ratio of
-   the same arms on the same class.
+1. On the composite at 512 bits the per-lane call kernel (arm 3) is slower than three vfdlibm
+   calls (arm 2) on every class, because it makes three `Math` calls a lane and arm 2 none.
+2. No prediction on a fused arm 4: it is not built (3.4).
 3. The narrow class leaves arm 5's win over arm 4 unchanged or larger than on `[-10, 10)`,
    because every vector takes the slim body.
 
@@ -129,20 +144,16 @@ Part 770a, built on `varka-770`. No timing is committed: the composite and narro
 timed by the lead's dispatch on a 512-bit host (section 6), and 6.1's predictions are scored
 then.
 
-- **The dry run** (laptop, `-XX:MaxVectorSize=64`, which gave 8 lanes, `-XX:-DontCompileHugeMethods`)
-  ran all thirteen functions' bit checks over every class: the composite and the narrow class
-  gave the same bits in each group, the per-lane call kernel and the raised-budget port kernel
-  both settled at C2, and arm 5 took the slim body on 2,048 of 2,048 vectors of the narrow class.
-  The Spark-to-`StrictMath` count of the composite is nonzero on x86 (3,742 of 16,384 rows on the
-  narrow class), as `tanh`'s is, since `Math.tanh` is Intel's stub there.
-- **Finding 1: no fused composite of the three ports exists at the emitter's defaults** (check 3).
-- **Finding 2, from the local smoke run (not committed, not a result):** the composite's port
-  kernel allocated about 101 MB in one pass over the ordinary class under
-  `-XX:-DontCompileHugeMethods`, where the single functions' kernels allocate nothing: the huge
-  method's vectors are boxed, so its time is not the time of a compiled fused kernel. The
-  dispatch's allocation note will say the same, and arm 4 of the composite should be read with it.
-- The review's findings: the Javadoc recipes lacked the flag (added); the accelerator summary's
-  heading match could read the composite's table as a single function's (`_varka_cell` now
-  matches `<fn>(x): vanilla Spark`, and the composite's title is "... as one expression");
-  `compositeDecline` empty if the defaults do not decline (the raised budget and its label now
-  apply only after a decline); section 9 placeholder (this).
+- **The dry run** (laptop, `-XX:MaxVectorSize=64`, 8 lanes) ran all thirteen functions' bit
+  checks over every class, 52 class lines: the composite's arms 1 to 3 and the narrow class give
+  the same bits in each group, and arm 5 took the slim body on 2,048 of 2,048 vectors of the
+  narrow class. The Spark-to-`StrictMath` count of the composite is nonzero on x86 (3,742 of
+  16,384 rows on the narrow class), as `tanh`'s is, since `Math.tanh` is Intel's stub there.
+- **The composite has no arm 4** at the defaults (checks 3 and 4); 3.4 says what it waits on,
+  rows 775 and 776. An earlier form of this part built it under a byte budget of 60,000 and
+  `-XX:-DontCompileHugeMethods`; a smoke run showed that kernel allocating about 101 MB a pass
+  (boxed vectors), and Max dropped the arm.
+- The review's findings: the Javadoc recipes lacked the flag (moot now); the accelerator
+  summary's heading match could read the composite's table as a single function's
+  (`_varka_cell` now matches `<fn>(x): vanilla Spark`, and the composite's title is "... as one
+  expression"); `compositeDecline` could be empty (the note now prints only on a decline).

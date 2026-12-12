@@ -128,10 +128,12 @@ import org.apache.spark.sql.types.DataTypes;
  * </ul>
  *
  * <p>VARKA-770 adds two input classes. The composite {@code sinh(x) + cosh(x) + tanh(x)} is a
- * thirteenth function in arms 1 to 4: Spark's {@link Add} of the three expressions, vfdlibm's
- * three entries summed a vector at a time, the per-lane calls summed in one kernel, and the
- * three ports summed in one kernel; it has no arm 5, and its classes are the hyperbolic three
- * plus the narrow one. The narrow class, {@code x} in {@code (-1, 1)}, follows the hyperbolic
+ * thirteenth function in arms 1 to 3: Spark's {@link Add} of the three expressions, vfdlibm's
+ * three entries summed a vector at a time, and the per-lane calls summed in one kernel. Arm 4,
+ * the three ports summed in one kernel, is built only if the emitter accepts it; at its
+ * defaults it declines (over HotSpot's 8000-byte method limit), and the tables then carry the
+ * emitter's reason in place of the arm. It has no arm 5, and its classes are the hyperbolic
+ * three plus the narrow one. The narrow class, {@code x} in {@code (-1, 1)}, follows the hyperbolic
  * functions' and the composite's three classes, so the rows of those do not move. Each arm of
  * the composite is held to the same references as a single function's, the sum's references
  * being the three calls added in Spark's order.
@@ -224,7 +226,6 @@ import org.apache.spark.sql.types.DataTypes;
  * <pre>
  *   build/sbt "project catalyst" \
  *     'set Test/javaOptions += "-XX:MaxVectorSize=64"' \
- *     'set Test/javaOptions += "-XX:-DontCompileHugeMethods"' \
  *     'set Test/javaOptions += "-Dvarka.bench.dryRun=true"' \
  *     "Test/runMain org.apache.spark.sql.VarkaHyperbolicPortBenchmark"
  * </pre>
@@ -234,21 +235,17 @@ import org.apache.spark.sql.types.DataTypes;
  * <pre>
  *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
  *     -f class=VarkaHyperbolicPortBenchmark -f expected-cpu="&lt;the rented host's model&gt;" \
- *     -f extra-java-options="-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::* \
- *     -XX:-DontCompileHugeMethods"
+ *     -f extra-java-options="-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
  *   gh workflow run benchmark.yml -R vecbricks/varka -f pr=&lt;n&gt; -f jdk=25 \
  *     -f class=VarkaHyperbolicPortBenchmark -f expected-cpu="&lt;the rented host's model&gt;" \
  *     -f extra-java-options="-XX:MaxVectorSize=16 \
- *     -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::* -XX:-DontCompileHugeMethods"
+ *     -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
  * </pre>
- * {@code -XX:-DontCompileHugeMethods} is for the composite's arm 4 alone, a kernel over HotSpot's
- * 8000-byte limit; without it that arm is left out of the composite's tables, with a note. And,
- * for {@code tanh}'s Arm default, the same with {@code -f runner=ubuntu-24.04-arm} and
+ * and, for {@code tanh}'s Arm default, the same with {@code -f runner=ubuntu-24.04-arm} and
  * {@code -f expected-cpu="Neoverse-N2"}; and on a machine directly:
  * <pre>
  *   build/sbt "project catalyst" \
  *     'set Test/javaOptions += "-XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"' \
- *     'set Test/javaOptions += "-XX:-DontCompileHugeMethods"' \
  *     "Test/runMain org.apache.spark.sql.VarkaHyperbolicPortBenchmark"
  * </pre>
  */
@@ -387,10 +384,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
   private int nextId = 0;
 
-  /** The method byte budget of the composite's port kernel: the class-file cap, less a margin. */
-  private static final int RAISED_BYTE_BUDGET = 60_000;
-
-  /** The emitter's refusal of the composite's port kernel at its defaults; empty if none. */
+  /** The emitter's refusal of the composite's port kernel at its defaults; empty if built. */
   private String compositeDecline = "";
 
   // ---------------------------------------------------------------------------------------
@@ -1438,24 +1432,20 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     int id = nextId++;
     claimCaseId(id);
     String name = "org.apache.spark.sql.varka.execution.VarkaHyperbolicBench" + id;
-    var options = VarkaEmitOptions.DEFAULTS;
-    if (inline && fn.composite()) {
+    byte[] bytes;
+    try {
+      bytes = VarkaLoopEmitter.emit(name, List.of(root), fn.binary() ? 2 : 1, lits.length,
+          null, null, VarkaEmitOptions.DEFAULTS);
+    } catch (VarkaEmitDeclined d) {
+      if (!(inline && fn.composite())) {
+        throw d;
+      }
       // The three ports in one kernel are over HotSpot's 8000-byte HugeMethodLimit, so the
-      // emitter at its defaults declines them (VARKA-770 9). Say so, then emit the same tree
-      // under a raised byte budget (not 0, which caps a tree at 64 ops): that kernel loads, but
-      // HotSpot compiles it only under -XX:-DontCompileHugeMethods, so the settle below
-      // decides whether arm 4 is timed.
-      try {
-        VarkaLoopEmitter.emit(name, List.of(root), 1, lits.length, null, null, options);
-      } catch (VarkaEmitDeclined d) {
-        compositeDecline = d.getMessage();
-      }
-      if (!compositeDecline.isEmpty()) {
-        options = options.withMethodByteBudget(RAISED_BYTE_BUDGET);
-      }
+      // emitter declines them (VARKA-770 2): the composite has no arm 4 until some default
+      // builds it, and the tables say why, with the emitter's own words.
+      compositeDecline = d.getMessage();
+      return null;
     }
-    byte[] bytes = VarkaLoopEmitter.emit(name, List.of(root), fn.binary() ? 2 : 1, lits.length,
-        null, null, options);
     return new Kernel(fn, inline, defineKernel(loader, name, bytes), lits, bytes);
   }
 
@@ -1625,8 +1615,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         + ": vanilla Spark "
         + allocated(() -> sparkDrive(projection, b.row(), in, b.spark()))
         + " B, vfdlibm " + allocated(() -> library(fn, b)) + " B, per-lane call kernel "
-        + allocated(call::driveChecked) + " B, port kernel " + allocated(port::driveChecked)
-        + " B";
+        + allocated(call::driveChecked) + " B, port kernel "
+        + (port == null ? "not built" : allocated(port::driveChecked) + " B");
     return shape == null ? line
         : line + ", shape-dispatched port " + allocated(shape::driveChecked) + " B";
   }
@@ -1668,7 +1658,9 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       int lanes = lanes(pairs.get(0)[0]);
       for (Kernel[] pair : pairs) {
         for (Kernel k : pair) {
-          require(lanes(k) == lanes, "the kernels run at different lane counts");
+          if (k != null) {
+            require(lanes(k) == lanes, "the kernels run at different lane counts");
+          }
         }
       }
       reportCaseIds();
@@ -1688,7 +1680,9 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       var witness = VarkaTierWitness.get();
       for (Kernel[] pair : pairs) {
         for (Kernel k : pair) {
-          witness.watch(k.kernel().getClass().getName());
+          if (k != null) {
+            witness.watch(k.kernel().getClass().getName());
+          }
         }
       }
       if (dryRun()) {
@@ -1699,7 +1693,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
           String name = fn.lower();
           List<Inputs> fnClasses = inputs(fn);
           var call = new KernelDrive(pair[0], b);
-          var port = new KernelDrive(pair[1], b);
+          var port = pair[1] == null ? null : new KernelDrive(pair[1], b);
           ShapeDrive shape = shapes.get(f);
           System.out.println("dry run, " + formLine(fn, sparks.get(f), lanes, shape != null));
           String decline = portDecline(fn, lanes);
@@ -1707,18 +1701,18 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
             System.out.println("dry run, " + decline);
           }
           if (fn.composite() && !compositeDecline.isEmpty()) {
-            System.out.println("dry run, composite(arm 4): the emitter at its defaults declines "
-                + "the three ports in one kernel: " + compositeDecline);
+            System.out.println("dry run, composite(arm 4): the compiler declines the three "
+                + "ports in one kernel at its defaults: " + compositeDecline);
           }
           // Settle both kernels before the check: a port has answered wrong bits while its
           // class compiled by OSR (VARKA-716), and only settled code is held to StrictMath.
           b.fill(fnClasses.get(0));
           SettleResult callResult = settle(call, passes);
-          SettleResult portResult = settle(port, passes);
+          SettleResult portResult = settlePort(port, passes);
           System.out.println("dry run, tier of the " + name + " kernel, " + pair[0].form()
               + ": " + callResult.text());
-          System.out.println("dry run, tier of the " + name + " kernel, " + pair[1].form()
-              + ": " + portResult.text());
+          System.out.println("dry run, tier of the " + name + " kernel, the port inline: "
+              + portResult.text());
           if (!portResult.settled()) {
             System.out.println("dry run, " + name + ": arm 4 (the port inline) declined: "
                 + portResult.text());
@@ -1783,18 +1777,17 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
             note(decline);
           }
           if (pair[0].fn().composite() && !compositeDecline.isEmpty()) {
-            note("composite(arm 4): the emitter at its defaults declines the three ports in one "
-                + "kernel: " + compositeDecline + "; the arm is the same tree emitted under a "
-                + "raised method byte budget, which HotSpot compiles only under "
-                + "-XX:-DontCompileHugeMethods, and is left out with a line saying so when the "
-                + "kernel does not settle");
+            note("composite(arm 4): the compiler declines the three ports in one kernel at its "
+                + "defaults, so this table has no arm 4; the emitter's reason: "
+                + compositeDecline);
           }
           if (pair[0].fn().composite()) {
             note("composite: arm 2 is three library calls a vector, each reading the vector and "
                 + "writing its own result, summed in Spark's order; arm 4 is one kernel over the "
                 + "same expression, one pass over x that can share |x|, the range words and the "
-                + "exp across the three. Whether the fused kernel is ahead of three calls is "
-                + "arm 4 against arm 2 in each table (VARKA-770)");
+                + "exp across the three, when the emitter builds it. Whether the fused kernel is "
+                + "ahead of three calls is arm 4 against arm 2 in each table, and open while "
+                + "there is no arm 4 (VARKA-770)");
           }
           for (Inputs in : classes) {
             runClass(pair, projection, shape, b, in);
@@ -1833,13 +1826,6 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         + lanes + " doubles a vector (" + lanes * 64 + "-bit)";
   }
 
-  /** Arm 4's case label; the composite's names the byte budget its kernel is built under. */
-  private String portLabel(Fn fn) {
-    return fn.composite() && !compositeDecline.isEmpty()
-        ? "Varka kernel, the port inline (raised method byte budget)"
-        : "Varka kernel, the port inline";
-  }
-
   /** What arm 2 calls: one entry a vector, or the composite's three. */
   private static String libraryForm(Fn fn) {
     return fn.composite() ? "VFdlibm.sinh, VFdlibm.cosh and VFdlibm.tanh, three calls per vector"
@@ -1852,7 +1838,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     Fn fn = pair[0].fn();
     String name = fn.lower();
     var call = new KernelDrive(pair[0], b);
-    var port = new KernelDrive(pair[1], b);
+    var port = pair[1] == null ? null : new KernelDrive(pair[1], b);
     int passes = numRows / BUFFER_ROWS;
     b.fill(in);
     // Settle before timing: a rate printed for code C2 has not compiled is noise. The check
@@ -1861,7 +1847,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     // harness's own and must settle; the port may be declined by a host fact, and then its arm
     // is left out with a line saying so rather than a number that reads as equal.
     SettleResult callResult = settle(call, passes);
-    SettleResult portResult = settle(port, passes);
+    SettleResult portResult = settlePort(port, passes);
     require(callResult.settled(), name + ", " + in.label()
         + ": the per-lane call arm did not settle: " + callResult.text());
     if (!portResult.settled()) {
@@ -1889,7 +1875,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       timer.stopTiming();
     });
     if (portResult.settled()) {
-      benchmark.addTimerCase(portLabel(fn), timer -> {
+      benchmark.addTimerCase("Varka kernel, the port inline", timer -> {
         timer.startTiming();
         for (int p = 0; p < passes; p++) {
           port.drive();
@@ -1921,6 +1907,13 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
           + " of " + BUFFER_ROWS / SPECIES.length() + " vectors took the slim body, the rest "
           + "the fallback");
     }
+  }
+
+  /** The port's settle, or the verdict that stands for a kernel the emitter declined. */
+  private SettleResult settlePort(KernelDrive port, int passes) {
+    return port == null
+        ? new SettleResult(false, "the emitter declines it at its defaults: " + compositeDecline)
+        : settle(port, passes);
   }
 
   /** A settle's verdict and the note that says how it ended. */
