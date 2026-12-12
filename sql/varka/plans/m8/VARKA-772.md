@@ -86,7 +86,9 @@ until then the emitter suites assert the call counts through the IR (5).
 | `varka/VarkaEmitOptions.java`, `VarkaEmitOption.java` | the option |
 | `varka/Analysis.java`, `Slots.java`, `VarkaBodyEmitter.java`, `VarkaVectorWalk.java`, `VarkaLoopEmitter.java` | tables, locals, prologue, the lowerings, `<clinit>` |
 | `varka/VarkaKernelPlan.java`, `VarkaRangeAnalysis.java`, `VarkaSameAnswer.java`, `VarkaChronoCompiler.java` | the node's rows in each switch |
-| test tree: the registries (`VarkaReference`, `VarkaIrGrammar`, `VarkaSmtNodes`, ...), `VarkaTableLookupSuite`, `VarkaTableLookupBenchmark` (+ its suite) | tests and benchmark |
+| `sql/varka/matrix/option-classes.tsv` | the option's row (global: no compiler arm builds the node yet) |
+| test tree: the registries (`VarkaReference`, `VarkaIrGrammar`, `VarkaSmtNodes`, ...), `VarkaTableLookupSuite` | tests (772a) |
+| `VarkaTableLookupBenchmark` (+ its suite) and its results | the benchmark (772b) |
 
 ## 5. Tests, and what each is for
 
@@ -121,7 +123,14 @@ EPYC 7763 has AVX2, so its rows are 128 and 256 bits; the 512-bit rows need an A
 
 ## 8. Sequencing
 
-One part, 772a: the plan (first commit), the node, its lowerings, tests, then the benchmark.
+Two parts, because the node, the option, the registries and the tests are 918 counted lines
+and the benchmark would pass the 1000 cap (`dev/varka_msg_check.py size`).
+
+* **772a** (built on `varka-772`): the plan, the node, the option, the two lowerings, the
+  registries and `VarkaTableLookupSuite`. Row 772 stays **Started**: its Done-when needs 772b.
+* **772b**: `VarkaTableLookupBenchmark` and its small-scale suite (2, 3, 4 and 20 lookups a lane,
+  each form, 128/256/512 bits), then the committed EPYC results, section 6's predictions scored
+  and `gatherPays` set from them (section 9). Waits on 772a.
 
 ## 9. Outcome
 
