@@ -87,4 +87,22 @@ One commit: the helper, the suite's override, its test and this plan.
 
 ## 9. Outcome
 
-(Filled in after the runs.)
+Laptop, JDK 25, the main test alone (`sql/testOnly *VarkaSparkFuzzSuite -- -z "random compositions
+agree with the row engine"`), 200 compositions, nothing dropped:
+
+| run | time | result |
+|---|---|---|
+| unpinned, 24 cores | 62 s | pass |
+| `taskset -c 0` (2.1x slower) | 129 s | pass |
+| `taskset -c 0`, the fix, external `spark.test.timeout=1` and `varka.test.watchdog.minutes=1` | 129 s | pass: the suite's own 40 minutes win over the lower properties |
+| the same, the suite as on master | 129 s | FAIL: "The code passed to failAfter did not complete within 1 minute." (`VarkaSparkFuzzSuite.scala:213`, the signature of the CI failure) |
+
+The laptop is too fast for a pinned run to pass 20 minutes (it would need 19x), so the 2x slower
+runner is shown by the pair at a 1-minute cap, which is the same mechanism at a scale the laptop
+reaches: the fix passes 129 s where master's suite fails at the external cap. The CI job log's
+own line for the test is still to read on the first Build after the merge.
+
+6.1 scored: 1 not reproduced as stated (2.1x slower, but 129 s, far under 20 minutes; the pair
+above replaces it); 2 held (no test added to a step beyond one sub-second unit test, and the
+step budget's "Run the Varka suites of sql" row, 947 s median, moves by nothing measurable);
+3 open until a Build runs it.
