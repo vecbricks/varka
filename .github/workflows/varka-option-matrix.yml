@@ -1066,7 +1066,8 @@ jobs:
         red_jobs='.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled"
           or .conclusion == "timed_out" or .conclusion == "startup_failure") | .name'
         if [ -n "${GITHUB_RUN_ID:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
-          failed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+          failed=$(timeout 60 gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
             --paginate --jq "$red_jobs" 2>/dev/null | paste -sd, - || true)
         fi
         summary=${GITHUB_STEP_SUMMARY:-/dev/null}

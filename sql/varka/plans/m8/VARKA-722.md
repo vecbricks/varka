@@ -73,7 +73,8 @@ The workflow can give one check that names the answer, which is what this change
 
 The two readers that classify a run's failed jobs are taught the job is derived, not a test:
 `dev/varka_ops/watch-infra.sh` skips it as it skips the report, so a bin's runner fault still
-classifies as infrastructure and the automatic rerun still fires; `dev/varka_ci_ledger.py` lists
+classifies as infrastructure and the automatic rerun still fires, and it now lists a job
+cancelled by its own 90-minute timeout, which a slow bin ends as; `dev/varka_ci_ledger.py` lists
 it in `REPORTING`, so its failure becomes no step line and does not displace the report's line.
 
 The condition repeats the build job's `github.repository != 'apache/spark'` and
@@ -110,8 +111,10 @@ gate that found a failed unit; either stage skipped and both stages skipped (the
 green); and it holds the verdict's admission condition to the build's, not merely to its own
 terms. The failure they would catch that no other test would: a verdict that calls a cancelled or
 failed bin green, a run of zero bins red, or an admission condition that drifts wider than the
-build's. `dev/varka_ci_ledger.py`'s selftest holds the verdict in `REPORTING`, so its failure
-does not become a step line.
+build's. A stub `gh` runs the failed-jobs lookup and asserts a cancelled bin is named, and a test
+holds the workflow's job name to the ledger's `REPORTING` and the watcher's case.
+`dev/varka_ci_ledger.py`'s selftest holds the verdict in `REPORTING`, so its failure does not
+become a step line.
 
 ## 6. The measurement
 
@@ -136,8 +139,9 @@ Two runs of the matrix on the fork, both with `configs=defaults`:
 
 1. A stage result the verdict does not model (a matrix job cancelled while the verdict still
    runs) is classified red, which is the safe direction; the test drives each value.
-2. The Actions API lookup in the verdict job could slow it; it is bounded by the job timeout and
-   best effort, and the test runs the step without the API.
+2. The Actions API lookup in the verdict job could stall; it runs under `timeout 60` and every
+   failure is swallowed, so it cannot set the verdict. The test runs the lookup against a stub
+   `gh` so a broken filter or pipeline fails the suite rather than silently dropping the names.
 
 ## 8. Sequencing
 

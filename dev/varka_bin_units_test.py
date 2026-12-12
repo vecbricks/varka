@@ -682,20 +682,41 @@ class StageGate(unittest.TestCase):
         self.assertIn("/*-failed/units.txt", upload["with"]["path"])
 
 
+# A stub `gh api` that applies the `--jq` filter it is given to one page of jobs: a cancelled
+# bin and a green one, so the verdict's failed-jobs lookup is exercised, filter and all.
+GH_JOBS = (
+    '{"jobs":[{"conclusion":"cancelled","name":"Option matrix: b056"},'
+    '{"conclusion":"success","name":"Option matrix: b001"}]}'
+)
+GH_STUB = """#!/bin/bash
+[ "$1" = api ] || exit 1
+shift
+filter=
+while [ $# -gt 0 ]; do
+  case "$1" in --jq) filter=$2; shift 2;; *) shift;; esac
+done
+printf '%s\\n' 'GH_JOBS' | jq -r "$filter"
+""".replace("GH_JOBS", GH_JOBS)
+
+
 class Verdict(unittest.TestCase):
     """The run's one terminal verdict (VARKA-722): the needs' results and the gate's answer
     turned into green or red, so a reader never assembles one from the jobs."""
 
-    def run_verdict(self, **results):
+    def run_verdict(self, path=None, extra_env=None, **results):
         """Runs the verdict step's `run:` text with these needs results; returns (exit status,
-        the step summary, stdout)."""
+        the step summary, stdout). `path` and `extra_env` stand in for the runner's."""
         doc = load_yaml(WORKFLOW)
         script = next(
             s["run"] for s in doc["jobs"]["verdict"]["steps"] if s.get("name") == "Judge the run"
         )
         with tempfile.TemporaryDirectory() as tmp:
             summary = Path(tmp, "summary.md")
-            env = {"PATH": os.environ["PATH"], "GITHUB_STEP_SUMMARY": str(summary)}
+            env = {
+                "PATH": path or os.environ["PATH"],
+                "GITHUB_STEP_SUMMARY": str(summary),
+                **(extra_env or {}),
+            }
             for job, result in results.items():
                 env[job.upper()] = result
             done = subprocess.run(
@@ -756,6 +777,47 @@ class Verdict(unittest.TestCase):
         )
         self.assertEqual(status, 1)
         self.assertIn("the stage gate found a failed unit", summary)
+
+    def test_a_cancelled_bin_is_named_from_the_runs_jobs(self):
+        # The lookup that names the failed jobs ran with no test, so a broken filter could drop
+        # the names a red verdict exists to show. The stub `gh` applies the step's own filter.
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = Path(tmp, "bin")
+            bin_dir.mkdir()
+            gh = bin_dir / "gh"
+            gh.write_text(GH_STUB, encoding="utf-8")
+            gh.chmod(0o755)
+            status, summary, _ = self.run_verdict(
+                path=f"{bin_dir}:{os.environ['PATH']}",
+                extra_env={
+                    "GITHUB_RUN_ID": "1",
+                    "GITHUB_REPOSITORY": "MaxGekk/spark",
+                    "GH_TOKEN": "x",
+                },
+                build="success",
+                first="cancelled",
+                rest="skipped",
+                report="success",
+                gate="",
+            )
+        self.assertEqual(status, 1)
+        self.assertIn("failed jobs: Option matrix: b056", summary)
+        self.assertNotIn("b001", summary)
+
+    def test_the_derived_failure_readers_know_the_verdicts_name(self):
+        # The workflow's name, the ledger's REPORTING regex and the watcher's case are one
+        # coupling: a rename silent in one of them would misclassify a red run.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "varka_ci_ledger", ROOT / "dev/varka_ci_ledger.py"
+        )
+        ledger = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ledger)
+        name = load_yaml(WORKFLOW)["jobs"]["verdict"]["name"]
+        self.assertTrue(ledger.REPORTING.match(name), name)
+        watcher = (ROOT / "dev/varka_ops/watch-infra.sh").read_text(encoding="utf-8")
+        self.assertIn(f"*{name.rsplit(': ', 1)[-1]}*", watcher)
 
     def test_the_job_is_admitted_where_the_build_is_and_carries_always(self):
         jobs = load_yaml(WORKFLOW)["jobs"]
