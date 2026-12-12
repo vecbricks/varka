@@ -256,7 +256,9 @@ public final class VarkaExpressionHarness {
     return found;
   }
 
-  /** How many partial projections {@link #partialOf} keeps: as many as the generated ones. */
+  /** How many partial projections {@link #partialOf} keeps. */
+  private static final int PARTIALS_LIMIT = 4096;
+
   private static final Map<String, Optional<PartialVarkaProjection>> PARTIALS =
       new ConcurrentHashMap<>();
 
@@ -269,11 +271,12 @@ public final class VarkaExpressionHarness {
   static Optional<PartialVarkaProjection> partialOf(Seq<NamedExpression> projectList,
       Seq<Attribute> columns, VarkaEmitOptions options) {
     String key = VarkaHarnessStore.columns(columns) + "\t" + options + "\t"
+        + VarkaHarnessStore.settings(SQLConf.get(), false) + "\t"
         + VarkaHarnessStore.describeForCache(projectList);
     Optional<PartialVarkaProjection> found = PARTIALS.get(key);
     if (found == null) {
       found = VarkaExpressionCompiler.compilePartial(projectList, columns, options);
-      if (PARTIALS.size() >= SPARK_PROJECTIONS_LIMIT) {
+      if (PARTIALS.size() >= PARTIALS_LIMIT) {
         PARTIALS.clear();
       }
       PARTIALS.put(key, found);
@@ -290,16 +293,48 @@ public final class VarkaExpressionHarness {
    * an evaluation mode, as {@code i + 1} and {@code try_add(i, 1)} do, name two.
    */
   private static String projectionKey(List<Expression> bound) {
-    return VarkaHarnessStore.settings(SQLConf.get(), false) + "\t"
-        + VarkaHarnessStore.describeForCache(bound);
+    return settingsKey() + "\t" + VarkaHarnessStore.describeForCache(bound);
+  }
+
+  /** How many SQLConf instances {@link #settingsKey} remembers; the run clones one a test. */
+  private static final int SETTINGS_LIMIT = 4096;
+
+  /**
+   * The settings {@link #projectionKey} names, rendered once per conf: the suite clones a conf per
+   * test, and rendering every entry of it on every check would be paid on every cache hit. A weak
+   * key, so a conf the suite drops is not kept alive by the cache.
+   */
+  private static final Map<SQLConf, String> SETTINGS =
+      java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+  private static String settingsKey() {
+    SQLConf conf = SQLConf.get();
+    synchronized (SETTINGS) {
+      String cached = SETTINGS.get(conf);
+      if (cached == null) {
+        if (SETTINGS.size() >= SETTINGS_LIMIT) {
+          SETTINGS.clear();
+        }
+        cached = VarkaHarnessStore.settings(conf, false);
+        SETTINGS.put(conf, cached);
+      }
+      return cached;
+    }
   }
 
   /** {@link #spark}'s evaluation: both of Spark's projections, row by row. */
   private static List<Expected> evaluate(String context, List<Expression> bound,
       List<InternalRow> rows, DataType[] types, Outcome outcome) {
     SparkProjections projections = sparkProjections(bound);
-    List<Expected> interpreted = project(projections.interpreted(), rows);
-    List<Expected> generated = project(projections.generated(), rows);
+    // The projections are stateful and one instance is shared by every check that names the tree;
+    // a test JVM may run suites in parallel (Spark's Test / parallelExecution), so one thread
+    // applies a projection at a time.
+    List<Expected> interpreted;
+    List<Expected> generated;
+    synchronized (projections) {
+      interpreted = project(projections.interpreted(), rows);
+      generated = project(projections.generated(), rows);
+    }
     var out = new ArrayList<Expected>(rows.size());
     for (int i = 0; i < rows.size(); i++) {
       int row = i;

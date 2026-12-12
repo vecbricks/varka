@@ -659,6 +659,12 @@ public final class VarkaHarnessStore {
     return sb.toString();
   }
 
+  private static String describeString(@Nullable Object o, boolean ids, boolean origins) {
+    var sb = new StringBuilder();
+    describe(o, sb, ids, origins);
+    return sb.toString();
+  }
+
   private static void describe(@Nullable Object o, StringBuilder sb, boolean ids, boolean origins) {
     switch (o) {
       case null -> sb.append("null");
@@ -683,7 +689,7 @@ public final class VarkaHarnessStore {
           }
           sb.append("+tags:");
           describe(sorted.entrySet().stream().map(x -> x.getKey() + "="
-              + describe(x.getValue(), ids)).toList(), sb, ids, origins);
+              + describeString(x.getValue(), ids, origins)).toList(), sb, ids, origins);
         }
         java.util.Set<Expression> arguments =
             java.util.Collections.newSetFromMap(new IdentityHashMap<>());

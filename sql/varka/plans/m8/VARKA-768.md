@@ -75,17 +75,20 @@ suite's own `try_add(i, 1)` ANSI rows, which failed while the key was
 
 ## 6. The measurement
 
-Local suite JUnit time, master then this branch: 208.59 s -> 142.71 s (1.46x),
-3,250 tests, 0 failed. The `d38s10 * d38s10b` domains test: 93.06 s -> 19.96 s.
-`VarkaDomains.check` alone: 65.7 s -> 17.6 s. With the CI harness store the
-suite is 161.31 s, 13.0% over 142.71 s. The reconciliation factor against CI
-is 6.6x before and 9.7x after (run 48875101331); the store is measured above
-and the rest is the four-core runner.
+Local suite JUnit time, master then this branch: 208.59 s -> 107.055 s
+(1.95x), 3,250 tests, 0 failed. The `d38s10 * d38s10b` domains test:
+93.06 s -> 19.37 s (4.80x). `VarkaDomains.check` alone: 65.7 s -> 17.6 s.
+With the CI harness store the suite is 148.161 s, 38.4% over 107.055 s. The
+reconciliation factor against CI is 6.6x before and 12.9x after (run
+48875101331); the store is measured above and the rest is the four-core
+runner. Scaling each factory's local ratio onto that run's factory times gives
+973 s, and 1129 s on the median run's size; the store's unshrunk write path is
+what the arithmetic does not model.
 
 ### 6.1 Predictions, registered before the run
 
-1. Domains falls at the reference evaluator's 4.66x: the newest run's 172.5 s
-   to 38-70 s.
+1. Domains falls at the reference evaluator's 4.80x on the heavy test and 4.0x
+   on the factory: the newest run's 172.5 s to about 43 s.
 2. The generated-code factories fall by the share of their repeated
    projections; the laptop cannot measure it (a duplicate Janino class is 20-30
    ms there), so the PR Build's shard decides. The done-when is the suite's

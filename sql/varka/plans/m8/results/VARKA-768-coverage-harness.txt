@@ -74,15 +74,16 @@ Before the change (master c4994e0f4c4): suite 208.59 s, 3250 tests, 0 failed.
   everyRow 13.5 s, booleanOutputs 4.7 s, domains+plain 102.5 s
   (of which the d38s10 domains test alone is 93.06 s).
 
-After the change: suite 142.71 s, 3250 tests, 0 failed.
-  ansiForm 44.3 s, partitions 26.5 s, nullTestConditions 28.5 s,
-  everyRow 10.2 s, booleanOutputs 4.0 s, domains 25.9 s, plain 3.3 s
-  (the d38s10 domains test is 19.96 s).
+After the change: suite 107.055 s, 3250 tests, 0 failed.
+  ansiForm 29.8 s, partitions 16.3 s, nullTestConditions 26.2 s,
+  everyRow 5.9 s, booleanOutputs 2.6 s, domains 23.6 s, plain 2.8 s
+  (the d38s10 domains test is 19.37 s).
 
-The same suite with the CI harness store on (-Dvarka.harness.store): 161.31 s,
+The same suite with the CI harness store on (-Dvarka.harness.store): 148.161 s,
 0 failed; the WRITE store reported 29,054 entries, 16,746 plans planned and
-27,557 answers computed. The store costs 13.0% on the laptop (18.60 s of
-142.71 s), so it is not what separates the laptop from the four-core runner.
+27,557 answers computed. The store costs 41.11 s, 38.4% of the 107.055 s
+suite: its write work did not shrink with the suite's, so it is the remaining
+share of the CI number this change does not move.
 
 Test counts are identical before and after, 3250 of 3250, and coverage.json's
 1001 rows are untouched.
@@ -118,11 +119,19 @@ guard and every ancestor guard walk, not the kernel.
 ------------------------------------
 Before the change: laptop 208.59 s against CI 1383.904 s (run 48875101331) is
 6.6x, and against the slow run's 1942.672 s 9.3x. After the change the same
-comparison is 9.7x and 13.6x at 142.71 s. Per factory after/before-newest:
-ansiForm 11.3x, everyRow 14.2x, booleanOutputs 12.2x, partitions 9.7x,
-nullTestConditions 8.9x, domains 6.7x. The 13.0% harness store is measured
+comparison is 12.9x and 18.1x at 107.055 s. Per factory, CI newest over laptop
+after: ansiForm 16.8x, everyRow 24.6x, booleanOutputs 18.8x, partitions 15.8x,
+nullTestConditions 9.7x, domains 7.3x. The store's 38.4% share is measured
 above; the rest is the four-core GitHub runner's compilation and contention,
 the spread the five master runs already show (793 to 2122 s, 2.7x).
+
+Scaling each factory's local before/after ratio onto the newest run's own
+factory times gives 404 s ansiForm, 157 s partitions, 277 s nullTestConditions,
+63 s everyRow, 27 s booleanOutputs, 43 s domains and 2 s plain: 973 s, and the
+median run's 1.16x size gives 1129 s, both under 1200 s. The arithmetic
+assumes the cut is CPU-proportional; the store's write path (38.4% locally,
+not reduced) is the part it does not model, so the PR Build's shard is the
+measurement.
 
 7. The change
 -------------
@@ -134,7 +143,7 @@ a. VarkaGuardSpecs (sql/catalyst/src/test/.../varka/VarkaGuardSpecs.java).
    the memo. The semantics are unchanged: each answer is a function of the
    immutable node, the row's values and the row's refused set, which is
    complete before the walks read it. The d38s10 domains test, 93.06 s on the
-   laptop, is 19.96 s (4.66x); VarkaDomains.check alone, 65.7 s, is 17.6 s
+   laptop, is 19.37 s (4.80x); VarkaDomains.check alone, 65.7 s, is 17.6 s
    (3.7x). On the newest CI run domains is 172.5 s, of which the test is
    133.97 s, so the factory's predicted CI time is 38-70 s.
 
@@ -149,8 +158,9 @@ b. VarkaExpressionHarness (sql/core/src/test/.../VarkaExpressionHarness.java).
    booleanOutputs' 3 fixtures x 2 consumers generate once instead of six or
    three times. compilePartial's result is cached the same way and reused by
    VarkaDomains.kernel. The cache is bounded at 4096 and cleared on overflow;
-   it is keyed by the settings, so an ANSI or batch-size change names another
-   entry. The suite's results are identical: 3250 tests, 0 failed, with and
+   it is keyed by every SQL setting the generator reads (the rows per Arrow
+   batch, which no projection reads, are deliberately left out), so an ANSI
+   change names another entry. The suite's results are identical: 3250 tests, 0 failed, with and
    without the store.
 
    The first key written, bound.toString(), collided: Spark's TryAdd plans to
@@ -160,11 +170,14 @@ b. VarkaExpressionHarness (sql/core/src/test/.../VarkaExpressionHarness.java).
    evaluation mode and was used instead; the failure is the reason the key is
    not the tree's printed SQL.
 
-c. The local net of (a) and (b) is 208.59 s -> 142.71 s (1.46x). The
-   generated-code factories move little on the laptop, where a Janino compile
-   is 20-30 ms and the duplicate class costs almost nothing; they are kept
-   because on the runner the same duplicate costs tens of times more, which
-   only the PR Build can measure.
+c. The local net of (a) and (b) is 208.59 s -> 107.055 s (1.95x), the d38s10
+   domains test 93.06 s -> 19.37 s (4.80x). The generated-code factories move
+   because a repeated tree no longer renders its key on every check and no
+   longer generates its projection: everyRow 13.5 -> 5.9 s, partitions
+   26.7 -> 16.3 s, ansiForm 37.0 -> 29.8 s. The key's setting map is rendered
+   once per cloned conf (weakly keyed) and a shared projection's application
+   is serialized, since Spark's Test / parallelExecution may run two suites of
+   one project in one JVM.
 
 8. The cap lines, verbatim
 --------------------------
@@ -188,7 +201,9 @@ varka.test.watchdog.minutes, a per-test cap, not a suite budget.
 9. The done-when, and what was not done
 ---------------------------------------
 The task's done-when is the suite's median CI time under 1200 s, or a stated
-reason it cannot be. The five-run median before this change is 1383.9 s. No
+reason it cannot be. The five-run median before this change is 1383.9 s; the
+local-ratio arithmetic in section 6 gives 973 s for the newest run and 1129 s
+for the median, and the PR Build's shard is the measurement. No
 case was removed, merged, skipped or weakened; no case's expected answer
 changed. The suite still emits 3250 dynamic/plain tests and reads the same
 1001 coverage rows. Sharding the suite into child JVMs was not done: the
