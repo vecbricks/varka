@@ -267,16 +267,22 @@ git -C "$root" fetch -q "$remote" master
 # the match would read as a failure.
 plans="$(git -C "$root" ls-tree --name-only "$remote/master" sql/varka/plans/ \
   | grep -E '/m[0-9]+$' | sed -E 's|.*/m||' | sort -n)"
-milestone=""
+milestone=""; held=""
 for k in $plans; do
   # The row is a file when the milestone keeps its table one file a row (VARKA-646), a table
-  # line otherwise; both are read from the ref, not the working tree.
-  if git -C "$root" cat-file -e "$remote/master:sql/varka/plans/m$k/rows/$n.md" 2>/dev/null \
-      || git -C "$root" show "$remote/master:sql/varka/plans/m$k/PLAN.md" 2>/dev/null \
-      | grep "^| $n |" > /dev/null; then
-    milestone="$k"
-  fi
+  # line otherwise; both are read from the ref, not the working tree. A row that milestone
+  # marks "Moved" (to a later one, or "Moved back" to an earlier one) is only a record of the
+  # move: the live row is taken from the highest milestone that does not mark it so.
+  line="$(git -C "$root" show "$remote/master:sql/varka/plans/m$k/rows/$n.md" 2>/dev/null)" \
+    || line="$(git -C "$root" show "$remote/master:sql/varka/plans/m$k/PLAN.md" 2>/dev/null \
+      | grep "^| $n |" || true)"
+  [ -n "$line" ] || continue
+  held="$k"
+  # The first bold marker is the row's state (as dev/varka_issues.py reads it).
+  marker="$(sed -E 's/^[^*]*\*\*([^*]*)\*\*.*/\1/' <<< "$line")"
+  case "$marker" in Moved*) ;; *) milestone="$k" ;; esac
 done
+[ -n "$milestone" ] || milestone="$held"
 if [ -z "$milestone" ]; then
   for k in $plans; do
     git -C "$root" cat-file -e "$remote/master:sql/varka/plans/m$k/PLAN.md" 2>/dev/null \

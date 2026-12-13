@@ -262,7 +262,9 @@ def cross(root, base, finish):
     if finish:
         if not os.path.isfile(saved):
             raise SystemExit("nothing to finish: no saved row edits")
-        return apply_saved(root, saved)
+        return apply_saved(root, saved, finish=True)
+    if os.path.isfile(saved):
+        raise SystemExit("saved row edits of an unfinished cross exist: run cross --finish")
     if git(root, "status", "--porcelain").stdout.strip():
         raise SystemExit("the working tree is not clean; commit first")
     mb = git(root, "merge-base", "HEAD", base).stdout.strip()
@@ -315,10 +317,17 @@ def read_row(path):
         return f.read().rstrip("\n")
 
 
-def apply_saved(root, saved):
+def apply_saved(root, saved, finish=False):
+    """Write the saved row edits as row files. With `finish` the author has resolved the merge
+    and the rows by hand, so a row that matches neither side is taken as resolved."""
+    if (
+        os.path.exists(os.path.join(git_dir(root), "MERGE_HEAD"))
+        or git(root, "diff", "--name-only", "--diff-filter=U").stdout.strip()
+    ):
+        raise SystemExit("the merge is not finished: resolve and commit it, then cross --finish")
     with open(saved, encoding="utf-8") as f:
         changes = json.load(f)
-    conflicts, wrote = [], 0
+    conflicts, touched, wrote = [], [], 0
     for path, edits in changes.items():
         directory = rows_dir(os.path.join(root, path))
         if not os.path.isdir(directory):
@@ -326,7 +335,7 @@ def apply_saved(root, saved):
         for n, (was, now) in edits.items():
             target = os.path.join(directory, f"{n}.md")
             cur = read_row(target)
-            if cur == now:
+            if cur == now or (finish and cur != was):
                 continue
             if cur == was:
                 if now is None:
@@ -334,6 +343,7 @@ def apply_saved(root, saved):
                 else:
                     with open(target, "w", encoding="utf-8") as f:
                         f.write(now + "\n")
+                touched.append(target)
                 wrote += 1
             else:
                 conflicts.append((rel(target, root), was, cur, now))
@@ -342,7 +352,7 @@ def apply_saved(root, saved):
         for label, line in (("base", was), ("master", cur), ("branch", now)):
             print(f"  {label}: {line}")
     if wrote:
-        git(root, "add", "-A")
+        git(root, "add", "-A", "--", *touched)
         git(root, "commit", "-q", "-m", "[VARKA] Write this branch's row edits as row files")
     if not conflicts:
         os.remove(saved)
@@ -496,6 +506,18 @@ def selftest():
             "cross: a conflicting row stays as master has it",
             is_row(30, "master edit") and is_row(77, "master added"),
         )
+        try:
+            cross(root, "master", False)
+            again = True
+        except SystemExit:
+            again = False
+        case("cross: a second run while edits are saved is refused", not again)
+        _write(root, f"{R}/30.md", _row(30, "both edit") + "\n")
+        _commit(root, "resolved by hand")
+        case(
+            "cross --finish takes a hand-resolved row as resolved",
+            cross(root, "master", True) == 0 and is_row(30, "both edit"),
+        )
         feature("f3", two(10, 20)[:1])
         case(
             "cross: a base that has not moved is left alone",
@@ -509,6 +531,12 @@ def selftest():
             "cross: a conflict outside the table stops it, edits saved",
             cross(root, "master", False) == 1,
         )
+        try:
+            cross(root, "master", True)
+            early = True
+        except SystemExit:
+            early = False
+        case("cross --finish refuses while the merge is open", not early)
         merged = _read(root, P)
         _write(root, P, re.sub(r"<<<<<<<.*?>>>>>>>[^\n]*\n", "line 3 both\n", merged, flags=re.S))
         _commit(root, "resolved")
