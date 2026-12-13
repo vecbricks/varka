@@ -79,4 +79,7 @@ None.
 
 ## 9. Outcome
 
-Filled in at the end of the build.
+Built on `varka-723`: `PROOF_FILES` and `PROOF_FILES_SUITE` in `dev/varka_matrix_scope.py` and one
+case in `SuitesSelfTest`. Prediction 1 held: the self-test (11 cases) passes, and with the rule
+replaced by a pattern that matches nothing, on a copy, the new case fails. `dev/varka_ops/pre-pr.sh`'s
+`pick_suites` is unchanged and still names no suite for a proof-only diff.
