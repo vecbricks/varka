@@ -405,7 +405,7 @@ public final class VarkaDecimalArithmeticSuite {
       var context = NumericEvalContext$.MODULE$.apply(EvalMode$.MODULE$.LEGACY(), loss);
       var real = new Multiply(new BoundReference(0, wide, true),
           new BoundReference(1, wide, true), context);
-      assertEquals(loss ? 6 : 20, real.dataType().scale());
+      assertEquals(loss ? 6 : 20, ((DecimalType) real.dataType()).scale());
       String reason = declineOf(new EqualTo(real, real), columns);
       assertFalse(reason.contains("where Spark's rule gives"), () -> loss + ": " + reason);
     }
