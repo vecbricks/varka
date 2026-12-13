@@ -563,6 +563,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `d - ym` | `calendar`, `interval` | `unix_date(d) BETWEEN -719162 AND 2932896 AND ym BETWEEN INTERVAL '-2047-0' YEAR TO MONTH AND INTERVAL '2048-0' YEAR TO MONTH` | the negated count under the range, so the bounds change sides | vector |
 | `make_ym_interval(year(d), month(d))` | `calendar`, `interval` | `unix_date(d) BETWEEN -719162 AND 2932896` | the operands must be bounded - over a bare int column the checked multiply inside it keeps its overflow test and declines | vector |
 | `make_ym_interval(year(d), month(d)) * 2` | `calendar`, `interval` | `unix_date(d) BETWEEN -719162 AND 2932896` | a checked multiply, so bounded operands again: `ym * 2` over a stored interval column declines | vector |
+| `try_abs(ym)` | `interval` |  | NULL on the one count whose negation overflows, where `abs(ym)` declines the batch | vector |
+| `try_negative(ym)` | `interval` |  | NULL on the least count in every mode | vector |
 | `abs(ym)` | `interval` | `ym > INTERVAL '-178956970-8' YEAR TO MONTH` | interval arithmetic is exact in every mode: the one count whose negation overflows declines | vector |
 | `ym - ymm` | `interval` | `CAST(ym AS BIGINT) - CAST(ymm AS BIGINT) BETWEEN -2147483648 AND 2147483647` | exact in every mode: a difference outside the month count's int declines | vector |
 | `ym + ym` | `interval` | `CAST(ym AS BIGINT) + CAST(ym AS BIGINT) BETWEEN -2147483648 AND 2147483647` | the sum, exact in every mode as the difference is | vector |
@@ -584,6 +586,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `dt + dt2` | `interval` | `if(dt IS NULL OR dt2 IS NULL, NULL, try_add(dt, dt2) IS NOT NULL)` | a sum past the long raises in every mode, so its batch declines and the row engine raises | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `dt - dt2` | `interval` | `if(dt IS NULL OR dt2 IS NULL, NULL, try_subtract(dt, dt2) IS NOT NULL)` | the difference, exact in every mode as the sum is | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `-dt` | `interval` | `dt <> INTERVAL '-106751991 04:00:54.775808' DAY TO SECOND` | negateExact raises on the least interval alone | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `try_abs(dt)` | `interval` |  | NULL on the least interval, where `abs(dt)` declines the batch | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
+| `try_negative(dt)` | `interval` |  | NULL on the least interval | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `abs(dt)` | `interval` | `dt <> INTERVAL '-106751991 04:00:54.775808' DAY TO SECOND` | the checked negation under a blend; Spark raises on the least interval in every mode, with ARITHMETIC_OVERFLOW rather than the interval condition | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `dt + INTERVAL '1' DAY` | `interval` | `if(dt IS NULL, NULL, try_add(dt, INTERVAL '1' DAY) IS NOT NULL)` | the literal, cast to the column's unit and folded, takes a slot in the long lane's table | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `dt * 3` | `interval` | `if(dt IS NULL, NULL, try_multiply(dt, 3) IS NOT NULL)` | multiplyExact in every mode, a bare ArithmeticException on overflow: the operand is guarded to the longs whose product fits, exactly, and the multiply wraps; a column factor declines | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
@@ -601,6 +605,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `i - 1` | `intArithmetic` | `i > -2147483648` | checked under ANSI | vector |
 | `year(d) * 2` | `calendar`, `intArithmetic` | `unix_date(d) BETWEEN -719162 AND 2932896` | a multiply is checked, and only bounded operands take the check off: `i * 2` over a bare int column declines | vector |
 | `-i` | `intArithmetic` | `i > -2147483648` | checked under ANSI | vector |
+| `try_abs(i)` | `intArithmetic` |  | NULL on `Int.MinValue`, the one input whose absolute value overflows, in every mode; the kernel declines nothing | vector |
+| `try_negative(i)` | `intArithmetic` |  | NULL on `Int.MinValue` in every mode | vector |
 | `abs(i)` | `intArithmetic` | `i > -2147483648` | `abs(Int.MinValue)` is out of range, and wraps back to itself in the legacy mode | vector |
 | `try_add(i, 1)` | `intArithmetic` |  | an overflowing lane is null, so the kernel declines nothing | vector |
 | `try_subtract(i, 1)` | `intArithmetic` |  | an overflowing lane is null | vector |
@@ -614,6 +620,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `y1 - y2` | `intArithmetic` | `CAST(y1 AS INT) - CAST(y2 AS INT) BETWEEN -128 AND 127` | checked subtraction at the byte's width | vector |
 | `y1 * y2` | `intArithmetic` | `CAST(y1 AS INT) * CAST(y2 AS INT) BETWEEN -128 AND 127` | a byte multiply wraps natively and is widened to int for its check | vector |
 | `-y1` | `intArithmetic` | `y1 > -128` | negation raises on -128 only | vector |
+| `try_abs(y1)` | `intArithmetic` |  | NULL on -128, the lane's minimum, in every mode | vector |
+| `try_negative(y1)` | `intArithmetic` |  | NULL on -128 in every mode | vector |
 | `abs(y1)` | `intArithmetic` | `y1 > -128` | `abs(-128Y)` is out of range, and wraps back to -128 in the legacy mode | vector |
 | `try_add(y1, y2)` | `intArithmetic` |  | an overflowing lane is null, so the kernel declines nothing | vector |
 | `try_subtract(y1, y2)` | `intArithmetic` |  | an overflowing lane is null | vector |
@@ -622,6 +630,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `s1 - s2` | `intArithmetic` | `CAST(s1 AS INT) - CAST(s2 AS INT) BETWEEN -32768 AND 32767` | checked subtraction at the short's width | vector |
 | `s1 * s2` | `intArithmetic` | `CAST(s1 AS INT) * CAST(s2 AS INT) BETWEEN -32768 AND 32767` | a short multiply wraps natively and is widened to int for its check | vector |
 | `-s1` | `intArithmetic` | `s1 > -32768` | negation raises on -32768 only | vector |
+| `try_abs(s1)` | `intArithmetic` |  | NULL on -32768 in every mode | vector |
+| `try_negative(s1)` | `intArithmetic` |  | NULL on -32768 in every mode | vector |
 | `abs(s1)` | `intArithmetic` | `s1 > -32768` | `abs(-32768S)` is out of range, and wraps back in the legacy mode | vector |
 | `try_add(s1, s2)` | `intArithmetic` |  | an overflowing lane is null | vector |
 | `try_subtract(s1, s2)` | `intArithmetic` |  | an overflowing lane is null | vector |
@@ -636,6 +646,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `l + 1` | `intArithmetic` | `l < 9223372036854775807` | a literal does not bound a bigint column, so the check stays | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `CAST(i AS BIGINT) * 1000L` | `intArithmetic` |  | a widened int times a literal cannot leave the long, so the multiply fuses with no check; `l * 3` over a bigint column declines | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
 | `-l` | `intArithmetic` | `l > -9223372036854775808` | negation raises on Long.MinValue only | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
+| `try_abs(l)` | `intArithmetic` |  | NULL on `Long.MinValue` in every mode | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
+| `try_negative(l)` | `intArithmetic` |  | NULL on `Long.MinValue` in every mode | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `abs(l)` | `intArithmetic` | `l > -9223372036854775808` | `abs(Long.MinValue)` is out of range, and wraps back to itself in the legacy mode | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `try_add(l, l2)` | `intArithmetic` |  | an overflowing lane is null, so the kernel declines nothing | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
 | `try_subtract(l, l2)` | `intArithmetic` |  | an overflowing lane is null | not emitted: a checked operation on a 64-bit lane, on an x86 host whose 64-bit species have two lanes or fewer: its overflow test is a long-lane mask, which C2 does not lower there, so the kernel would run the Vector API's Java fallback |
@@ -1376,6 +1388,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `(x + x2) * x2 - x` | `floatingArithmetic` |  | the floating baseline's chain | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `-x` | `floatingArithmetic` |  | the sign bit flipped, a NaN's payload kept | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `abs(x)` | `floatingArithmetic` |  | the sign bit cleared, a NaN's payload kept | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `try_abs(x)` | `floatingArithmetic` |  | a double cannot overflow, so `try_abs` is `abs` | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `try_negative(x)` | `floatingArithmetic` |  | a double cannot overflow, so `try_negative` is `-x` | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `sqrt(x)` | `floatingArithmetic` |  | IEEE's correctly rounded square root, Math.sqrt's bits | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `signum(x)` | `floatingArithmetic` |  | both zeros and NaN answer themselves, as Math.signum does | per-lane: compare to mask, mask cast, mask logic, mask broadcast, blend, other, load or store, mask test |
 | `degrees(x)` | `floatingArithmetic` |  | one multiply by Math.toDegrees(1.0), which is the JDK's own formula | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
@@ -1386,6 +1400,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `f * 2.5F` | `floatingArithmetic` |  |  | vector |
 | `-f` | `floatingArithmetic` |  |  | vector |
 | `abs(f)` | `floatingArithmetic` |  |  | vector |
+| `try_abs(f)` | `floatingArithmetic` |  |  | vector |
+| `try_negative(f)` | `floatingArithmetic` |  |  | vector |
 
 #### Floating arithmetic over other types
 
@@ -1925,19 +1941,19 @@ operands (a row counts once for each type it reads):
 
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 130 | 0 | 0 | 11 | 0 | 2 | 117 |
+| `bigint` | 132 | 0 | 0 | 11 | 0 | 2 | 119 |
 | `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
-| `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
+| `byte` | 65 | 0 | 0 | 1 | 0 | 10 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
 | `dec` | 189 | 1 | 50 | 72 | 1 | 0 | 65 |
-| `double` | 139 | 0 | 0 | 1 | 12 | 0 | 126 |
-| `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
-| `float` | 74 | 0 | 0 | 0 | 0 | 0 | 74 |
-| `int` | 211 | 14 | 0 | 7 | 6 | 1 | 183 |
+| `double` | 141 | 0 | 0 | 1 | 12 | 0 | 128 |
+| `dt` | 50 | 2 | 0 | 11 | 0 | 0 | 37 |
+| `float` | 76 | 0 | 0 | 0 | 0 | 0 | 76 |
+| `int` | 213 | 14 | 0 | 7 | 6 | 1 | 185 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
-| `short` | 61 | 0 | 0 | 1 | 0 | 8 | 52 |
+| `short` | 63 | 0 | 0 | 1 | 0 | 10 | 52 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
-| `ym` | 46 | 7 | 0 | 2 | 0 | 2 | 35 |
+| `ym` | 48 | 7 | 0 | 2 | 0 | 2 | 37 |
 
 <!-- END generated verification counts -->
 

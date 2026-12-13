@@ -40,8 +40,9 @@ double, dec, ym and dt with nothing fused for the integral and interval types.
 `VarkaNodeCompiler` gets arms `AbsOrNull` and `NegateOrNull` per lane (int, long, narrow) and
 `VarkaIntervalCompiler` the ym and dt ones. Each builds the operand as the matching `Abs` or
 `UnaryMinus` arm does, wraps it in `nullOnMinimum` and puts a `WRAP` `IntNeg` over it. The result
-is nullable whatever the operand. A calendar-interval `NegateOrNull` and a string argument stay
-declined (not in the census).
+is nullable whatever the operand. `try_negative` also builds `NegateOrNull` over a calendar interval, outside the census's types:
+left declined. A string argument is `Abs(Cast(..., TRY))`, which needs no claim. `dec` is fused in
+part (`dec^`) as `abs` and `negative` are; row 777 takes it up.
 
 ### 3.2 What is deliberately unchanged
 

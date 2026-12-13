@@ -435,6 +435,30 @@
     "note" : "a checked multiply, so bounded operands again: `ym * 2` over a stored interval column declines",
     "verified" : "differential"
   }, {
+    "sql" : "try_abs(ym)",
+    "executable" : "try_abs(ym)",
+    "family" : "Months and year-month intervals",
+    "form" : "projection",
+    "catalyst" : [ "AbsOrNull", "TryAbs" ],
+    "casts" : [ ],
+    "operands" : [ "AbsOrNull:ym", "TryAbs:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "NULL on the one count whose negation overflows, where `abs(ym)` declines the batch",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_negative(ym)",
+    "executable" : "try_negative(ym)",
+    "family" : "Months and year-month intervals",
+    "form" : "projection",
+    "catalyst" : [ "NegateOrNull", "TryNegative" ],
+    "casts" : [ ],
+    "operands" : [ "NegateOrNull:ym", "TryNegative:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "NULL on the least count in every mode",
+    "verified" : "differential"
+  }, {
     "sql" : "abs(ym)",
     "executable" : "abs(ym)",
     "family" : "Months and year-month intervals",
@@ -627,6 +651,30 @@
     "note" : "negateExact raises on the least interval alone",
     "verified" : "differential"
   }, {
+    "sql" : "try_abs(dt)",
+    "executable" : "try_abs(dt)",
+    "family" : "Day-time interval arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "AbsOrNull", "TryAbs" ],
+    "casts" : [ ],
+    "operands" : [ "AbsOrNull:dt", "TryAbs:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "NULL on the least interval, where `abs(dt)` declines the batch",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_negative(dt)",
+    "executable" : "try_negative(dt)",
+    "family" : "Day-time interval arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "NegateOrNull", "TryNegative" ],
+    "casts" : [ ],
+    "operands" : [ "NegateOrNull:dt", "TryNegative:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "NULL on the least interval",
+    "verified" : "differential"
+  }, {
     "sql" : "abs(dt)",
     "executable" : "abs(dt)",
     "family" : "Day-time interval arithmetic",
@@ -771,6 +819,30 @@
     "note" : "checked under ANSI",
     "verified" : "refinement: -a"
   }, {
+    "sql" : "try_abs(i)",
+    "executable" : "try_abs(i)",
+    "family" : "Integer arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "AbsOrNull", "TryAbs" ],
+    "casts" : [ ],
+    "operands" : [ "AbsOrNull:int", "TryAbs:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "",
+    "note" : "NULL on `Int.MinValue`, the one input whose absolute value overflows, in every mode; the kernel declines nothing",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_negative(i)",
+    "executable" : "try_negative(i)",
+    "family" : "Integer arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "NegateOrNull", "TryNegative" ],
+    "casts" : [ ],
+    "operands" : [ "NegateOrNull:int", "TryNegative:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "",
+    "note" : "NULL on `Int.MinValue` in every mode",
+    "verified" : "differential"
+  }, {
     "sql" : "abs(i)",
     "executable" : "abs(i)",
     "family" : "Integer arithmetic",
@@ -867,6 +939,30 @@
     "note" : "negation raises on -128 only",
     "verified" : "owed: row 490"
   }, {
+    "sql" : "try_abs(y1)",
+    "executable" : "try_abs(y1)",
+    "family" : "Narrow arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "AbsOrNull", "TryAbs" ],
+    "casts" : [ ],
+    "operands" : [ "AbsOrNull:byte", "TryAbs:byte" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "",
+    "note" : "NULL on -128, the lane's minimum, in every mode",
+    "verified" : "owed: row 490"
+  }, {
+    "sql" : "try_negative(y1)",
+    "executable" : "try_negative(y1)",
+    "family" : "Narrow arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "NegateOrNull", "TryNegative" ],
+    "casts" : [ ],
+    "operands" : [ "NegateOrNull:byte", "TryNegative:byte" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "",
+    "note" : "NULL on -128 in every mode",
+    "verified" : "owed: row 490"
+  }, {
     "sql" : "abs(y1)",
     "executable" : "abs(y1)",
     "family" : "Narrow arithmetic",
@@ -961,6 +1057,30 @@
     "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
     "domain" : "s1 > -32768",
     "note" : "negation raises on -32768 only",
+    "verified" : "owed: row 490"
+  }, {
+    "sql" : "try_abs(s1)",
+    "executable" : "try_abs(s1)",
+    "family" : "Narrow arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "AbsOrNull", "TryAbs" ],
+    "casts" : [ ],
+    "operands" : [ "AbsOrNull:short", "TryAbs:short" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "",
+    "note" : "NULL on -32768 in every mode",
+    "verified" : "owed: row 490"
+  }, {
+    "sql" : "try_negative(s1)",
+    "executable" : "try_negative(s1)",
+    "family" : "Narrow arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "NegateOrNull", "TryNegative" ],
+    "casts" : [ ],
+    "operands" : [ "NegateOrNull:short", "TryNegative:short" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "",
+    "note" : "NULL on -32768 in every mode",
     "verified" : "owed: row 490"
   }, {
     "sql" : "abs(s1)",
@@ -1069,6 +1189,30 @@
     "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
     "domain" : "l > -9223372036854775808",
     "note" : "negation raises on Long.MinValue only",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_abs(l)",
+    "executable" : "try_abs(l)",
+    "family" : "Bigint arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "AbsOrNull", "TryAbs" ],
+    "casts" : [ ],
+    "operands" : [ "AbsOrNull:bigint", "TryAbs:bigint" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "",
+    "note" : "NULL on `Long.MinValue` in every mode",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_negative(l)",
+    "executable" : "try_negative(l)",
+    "family" : "Bigint arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "NegateOrNull", "TryNegative" ],
+    "casts" : [ ],
+    "operands" : [ "NegateOrNull:bigint", "TryNegative:bigint" ],
+    "switches" : [ "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "",
+    "note" : "NULL on `Long.MinValue` in every mode",
     "verified" : "differential"
   }, {
     "sql" : "abs(l)",
@@ -7671,6 +7815,30 @@
     "note" : "the sign bit cleared, a NaN's payload kept",
     "verified" : "differential"
   }, {
+    "sql" : "try_abs(x)",
+    "executable" : "try_abs(x)",
+    "family" : "Floating arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "Abs", "TryAbs" ],
+    "casts" : [ ],
+    "operands" : [ "Abs:double", "TryAbs:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "",
+    "note" : "a double cannot overflow, so `try_abs` is `abs`",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_negative(x)",
+    "executable" : "try_negative(x)",
+    "family" : "Floating arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TryNegative", "UnaryMinus" ],
+    "casts" : [ ],
+    "operands" : [ "TryNegative:double", "UnaryMinus:double" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "",
+    "note" : "a double cannot overflow, so `try_negative` is `-x`",
+    "verified" : "differential"
+  }, {
     "sql" : "sqrt(x)",
     "executable" : "sqrt(x)",
     "family" : "Floating arithmetic",
@@ -7786,6 +7954,30 @@
     "catalyst" : [ "Abs" ],
     "casts" : [ ],
     "operands" : [ "Abs:float" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "",
+    "note" : "",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_abs(f)",
+    "executable" : "try_abs(f)",
+    "family" : "Floating arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "Abs", "TryAbs" ],
+    "casts" : [ ],
+    "operands" : [ "Abs:float", "TryAbs:float" ],
+    "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
+    "domain" : "",
+    "note" : "",
+    "verified" : "differential"
+  }, {
+    "sql" : "try_negative(f)",
+    "executable" : "try_negative(f)",
+    "family" : "Floating arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TryNegative", "UnaryMinus" ],
+    "casts" : [ ],
+    "operands" : [ "TryNegative:float", "UnaryMinus:float" ],
     "switches" : [ "spark.sql.codegen.varka.family.floatingArithmetic.enabled" ],
     "domain" : "",
     "note" : "",
@@ -12131,5 +12323,5 @@
     "note" : "a DECIMAL(8, 6), s * 10^6 + (n % 10^9) / 1000; Spark rounds a Double back to six digits, which lands on the same value for every (s, g)",
     "verified" : "exhaustive: VarkaTimeFractionSuite, the fraction agrees with Spark's double round trip on every (s, g) of TIME(0) "
   } ],
-  "catalyst_classes_admitted" : [ "Abs", "Acos", "Acosh", "Add", "AddMonths", "And", "Asin", "Asinh", "Atan", "Atan2", "Atanh", "BRound", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "Cos", "Cosh", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalMonths", "ExtractANSIIntervalYears", "Floor", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "If", "In", "InSet", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDate", "MakeYMInterval", "Minute", "Month", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NextDay", "Not", "Or", "Pmod", "Pow", "Quarter", "Remainder", "Rint", "Round", "Sec", "Second", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sinh", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "Tanh", "TimeBucket", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "ToDegrees", "ToRadians", "TruncDate", "Truncate", "UnaryMinus", "UnixDate", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
+  "catalyst_classes_admitted" : [ "Abs", "AbsOrNull", "Acos", "Acosh", "Add", "AddMonths", "And", "Asin", "Asinh", "Atan", "Atan2", "Atanh", "BRound", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "Cos", "Cosh", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalMonths", "ExtractANSIIntervalYears", "Floor", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "If", "In", "InSet", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDate", "MakeYMInterval", "Minute", "Month", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NegateOrNull", "NextDay", "Not", "Or", "Pmod", "Pow", "Quarter", "Remainder", "Rint", "Round", "Sec", "Second", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sinh", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "Tanh", "TimeBucket", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "ToDegrees", "ToRadians", "TruncDate", "Truncate", "UnaryMinus", "UnixDate", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
 }
