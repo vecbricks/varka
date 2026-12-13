@@ -481,9 +481,9 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           + projection.getClass().getSimpleName() + "); arm 2 Varka kernel, atan2 the per-lane "
           + "call (mathPortAtan2 off, the default), sin and cos per-lane calls; arm 3 Varka "
           + "kernel, atan2 the fdlibm port inline (mathPortAtan2 on), sin and cos per-lane "
-          + "calls; " + lanes + " lanes (" + lanes * 64 + "-bit), " + call.fused().numLiterals()
+          + "calls; " + lanes + " lanes (" + lanes * 64 + "-bit), " + call.fused().literals().size()
           + " int and " + call.fused().longLiterals().size() + " long literals in arm 2, "
-          + port.fused().numLiterals() + " and " + port.fused().longLiterals().size()
+          + port.fused().literals().size() + " and " + port.fused().longLiterals().size()
           + " in arm 3";
       if (dryRun()) {
         System.out.println("dry run, " + form);
