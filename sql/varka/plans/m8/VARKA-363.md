@@ -997,6 +997,66 @@ Spark answers a value (three other guard tests fail too), and the guard is back 
 
 Row 363's left is **363d**, the close.
 
+### 10.10 Part 363d, the measurement and the close (14 December 2026)
+
+Built on `varka-363d`. The part adds no code: its files are the class's two runner files, their
+two provenance notes and this record. The six sections of this row (`x19s8 * y19s8`, `x38 * y38`
+and `x38 + y38` as values, each at both null densities) held the row path on both arms in the
+reading of 27 November 2026 (10.2); every part that fuses them is on master (363a3, 363b2, 363c1
+to 363c3). `VarkaDecimalBaselineBenchmark` was run again by `benchmark.yml` on master
+`28f44991315`, both runs on an AMD EPYC 7763 by their provenance files and successful: run
+49143563942 at 256 bits (`extra-java-options=<none>`) and run 49143586614 with
+`-XX:MaxVectorSize=16`. The six sections are spliced into
+`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-results.txt` and its `-128bit` companion with
+`dev/varka_bench_sections.py splice`, so every section another row measured keeps the number its
+own part committed; the 256-bit file's preamble gains the six lines that name them as fusing whole
+on the varka on arm, and each provenance file gains a `spliced:` note. The run's own other 174
+sections are not committed. The `(38, 10)` chain is not spliced: its committed reading
+(`1267.1` and `1253.7` ns a row at 256 bits) already ties, as the new run's does. The earlier
+reading is the table of 10.2, so before and after are both readable without git. The class's
+`requireBaseline` check pins each section's fusion class before it is timed, so the green 256-bit
+run asserts that the six plan whole there and the green 128-bit run that they decline to the row
+path.
+
+**The reading.** Best time (ms), Spark's row path / varka on, with the ratio the file prints:
+
+| section | 256 bits, no nulls | 256 bits, one in ten null | 128 bits, no nulls | 128 bits, one in ten null |
+|---|---|---|---|---|
+| `x19s8 * y19s8` as a value | 1107 / 37 (29.9x) | 959 / 41 (23.2x) | 1101 / 1109 (0.99x) | 957 / 984 (0.97x) |
+| `x38 * y38` as a value | 1424 / 72 (19.7x) | 1233 / 91 (13.6x) | 1394 / 1408 (0.99x) | 1217 / 1208 (1.01x) |
+| `x38 + y38` as a value | 1153 / 33 (34.6x) | 1019 / 42 (24.5x) | 1158 / 1167 (0.99x) | 1021 / 1013 (1.01x) |
+
+The decision rule holds: every section reads faster than the row path at 256 bits, 13.6x to
+34.6x; the rows are 18.5, 36.2 and 16.7 ns a row without nulls against 553.5, 711.8 and 576.6 for
+the row path. At 128 bits every section ties, 0.97x to 1.01x, which is the design and not a
+measurement: at two long lanes on x86 every arm of this row declines (11.3 decision 8) and both
+arms time the row engine. The `(38, 10)` arithmetic chain `(x + y) * z - x` times 1255.1 ns a row
+on the row path and 1269.4 with varka on at 256 bits in this run (990.9 and 1008.7 with nulls), so
+it stays on the row path: its three cuts sit in one tree, each alone 36 levels or more by the
+model (11.3 decision 9), so the tree is past the cap, and the run's preamble lists no `(38, 10)`
+chain among the sections that fuse whole.
+
+**The predictions, scored.** Predictions 1 to 3 are scored or decided above (the spike, loop 7,
+and 11.3); 4 to 6 here.
+
+| # | prediction | reading | verdict |
+|---|---|---|---|
+| 4 | at 256 bits the 128-bit dividend shapes 10 to 30 times faster than the row path, the 256-bit ones 3 to 15, the `(38, 10)` chain 3 to 10 | run 49143563942: the 128-bit dividend shapes 29.9x and 23.2x (product) and 34.6x and 24.5x (sum); `x38 * y38` 19.7x and 13.6x; the chain 1.0x | **held in part**: three of the four 128-bit cells are inside 10 to 30 and the sum without nulls is 34.6x, 4.6 over; the 256-bit product is 13.6x with nulls, inside, and 19.7x without, 4.7 over, so both misses are faster than predicted; the chain **missed**, 1.01x slower (1269.4 against 1255.1 ns), because it stays on the row path as above |
+| 5 | at 128 bits on x86 the projections still beat the row path by 2 to 5 times for a 128-bit dividend; the 256-bit ones are measured and may decline | run 49143586614: all six sections 0.97x to 1.01x | **missed as written**: no section beats the row path, since each declines at two long lanes (11.3 decision 8), the same outcome as rows 360 and 362; the clause that the 256-bit ones may decline held, and so did the 128-bit dividend's, which is the same refusal |
+| 6 | no existing shape's bytes move; the `option_arms` digests move with `decimalScaleDownAdd` | no run: `emitted_bytes.json` on this branch against the parent of the first caller commit, `d5ec235a9cb` (compared entry by entry): no decimal coverage row of that file moves, the 32 rows that moved are the math functions of other rows, and 53 `option_arms` digests moved | **held**: the coverage rows' bytes are untouched; the digest moves are the predicted ones, but the file holds other rows' options too, so none of the 53 is attributed to this row alone |
+
+**Corrections to the sheet.** Part 363b3 is built (10.5, 9 December 2026), so the note that it is
+"January 2027's, not a gate" no longer applies: 363b3 is done, and the row is marked without it
+as a left part. The sheet's reading "512 bits on the laptop" for prediction 1 is not taken:
+benchmarks run on the EPYC 7763 runners only now (`.agents/measurements.md`), and the 256-bit
+dividend's first reading is the kernel's own, the rows above. 11.8 item 5 (every speed) is
+settled by them.
+
+**Row 363's state.** The measurement is committed at both widths with predictions 4 to 6 scored,
+so section 9's measurement clause holds and row 363 opens **Done** in `PLAN.md`; this section holds
+the reading and the scores, the row the state. The pull request's Build and option matrix are the
+last of section 9's clauses and gate the merge, not this record.
+
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
 this section and they differ, this section holds. Code facts were read on master `6dafb8bd2f6`;
@@ -2261,6 +2321,7 @@ tree, each alone 36 levels or more by the model, so the tree is past the cap, an
 so. *[E1 rework, 28 November 2026.]* Part 363b3 does not count as left when the row is marked:
 the note adds "part 363b3, the four-word carry network's proof, is January 2027's, by the
 owner's decision E1 of 28 November 2026; not a gate".
+*[14 December 2026: 363d is built (10.10); 363b3 is done (10.5), so the note is not added.]*
 
 ### 11.7 Declines, census cells and benchmark sections, by part
 
