@@ -525,8 +525,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `date_add(d, i)` | `calendar` |  | a column offset with no bound: the day sum wraps as Spark's own `+` does, and only a calendar node reading such a sum needs the range guard | vector |
 | `date_sub(d, 5)` | `calendar` |  |  | vector |
 | `d + CAST(i AS INTERVAL DAY)` | `calendar`, `interval` | `i BETWEEN -106751991 AND 106751991` | the day-interval spelling of a column offset; past the bound the cast itself throws in every mode, so the batch declines and the row engine raises | vector |
-| `date_add(d, CAST(l AS INT))` | `calendar`, `intArithmetic` | `l BETWEEN -2147483648 AND 2147483647` | a bigint offset, cast to int as the legacy type coercion does and as a query may write it: under ANSI a value outside the int raises, so the batch declines; elsewhere the cast wraps | not audited |
-| `date_sub(d, CAST(l AS INT))` | `calendar`, `intArithmetic` | `l BETWEEN -2147483648 AND 2147483647` | the subtraction of the same narrowed offset | not audited |
+| `date_add(d, CAST(l AS INT))` | `calendar`, `intArithmetic` | `l BETWEEN -2147483648 AND 2147483647` | a bigint offset, cast to int as the legacy type coercion does and as a query may write it: under ANSI a value outside the int raises, so the batch declines; elsewhere the cast wraps | per-lane: compare to mask, mask logic, mask broadcast, mask test, load or store, other |
+| `date_sub(d, CAST(l AS INT))` | `calendar`, `intArithmetic` | `l BETWEEN -2147483648 AND 2147483647` | the subtraction of the same narrowed offset | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
 | `datediff(d2, d)` | `calendar` | `unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896` | an int day count; Spark raises DATETIME_OVERFLOW where it leaves INT, in every mode (SPARK-60910), so the answer rests on the column bound and a batch past it declines | vector |
 | `d2 - d` | `calendar` | `CAST(unix_date(d2) AS BIGINT) - unix_date(d) BETWEEN -106751991 AND 106751991` | a day-time interval in microseconds, not datediff's day count; Spark raises where the int day count overflows or its product overflows a long, in every mode, so the batch declines and the row engine raises. The legacy CalendarInterval result is not fused | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
 | `unix_date(d)` | `calendar` |  |  | vector |
@@ -578,7 +578,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `ym / -7` | `interval` |  | a negative divisor flips the direction the rounding moves, which a sign slip would show only here | vector |
 | `extract(YEAR FROM ym)` | `interval` |  | a division by twelve over a month count nothing bounds, so the calendar's range-narrowed magic cannot serve it; a multiply-high through 64-bit lanes does | vector |
 | `extract(YEAR FROM ym) - 1` | `interval`, `intArithmetic` | `extract(YEAR FROM ym) > -2147483648` | the quotient feeding further int arithmetic, checked under ANSI; the check cannot fire, since the quotient is within +/-178956970 | vector |
-| `extract(MONTH FROM ym)` | `interval` |  | `(months % 12).toByte`: the count less its truncating quotient by twelve times twelve, narrowed to the byte lane; a negative count keeps a negative remainder | not audited |
+| `extract(MONTH FROM ym)` | `interval` |  | `(months % 12).toByte`: the count less its truncating quotient by twelve times twelve, narrowed to the byte lane; a negative count keeps a negative remainder | vector |
 
 #### Day-time interval arithmetic
 
@@ -595,9 +595,9 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `dt * 1.5` | `interval` | `if(dt IS NULL, NULL, try_multiply(dt, 3) IS NOT NULL)` | Spark's Decimal product, HALF_UP(3x / 2): the operand guarded to the longs whose product by 3 fits, then the day split by 2; the guard declines some lanes Spark answers, which the row engine then does | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
 | `dt / 1.5` | `interval` | `if(dt IS NULL, NULL, try_multiply(dt, 2) IS NOT NULL)` | HALF_UP(2x / 3), the quotient by a decimal at least one in magnitude, which cannot raise; a divisor under one declines (VARKA-414) | not emitted: a day-time interval divided by a literal whose reciprocal in lowest terms has a denominator that is not a power of two, on an x86 host whose 64-bit species have two lanes or fewer: the fused quotient divides by a long constant twice, and that form ran slower than the row path there (VARKA-710) |
 | `extract(DAY FROM dt)` | `interval` |  | Java's truncating division by a day, exact over every long and never raising; inside `d + dt` over a stored `INTERVAL DAY` column it declines (`m10/SCOPE.md` item 126), inside `d - dt` it fuses as an int offset | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `extract(HOUR FROM dt)` | `interval` |  | `((micros % DAY) / HOUR).toByte`: Java's remainder, which keeps a negative interval's sign, and a truncating quotient, narrowed to the byte lane | not audited |
-| `extract(MINUTE FROM dt)` | `interval` |  | `((micros % HOUR) / MINUTE).toByte`, the same form one unit down | not audited |
-| `extract(SECOND FROM dt)` | `interval` |  | `micros % MINUTE`, the unscaled value of its DECIMAL(8, 6) | not audited |
+| `extract(HOUR FROM dt)` | `interval` |  | `((micros % DAY) / HOUR).toByte`: Java's remainder, which keeps a negative interval's sign, and a truncating quotient, narrowed to the byte lane | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `extract(MINUTE FROM dt)` | `interval` |  | `((micros % HOUR) / MINUTE).toByte`, the same form one unit down | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
+| `extract(SECOND FROM dt)` | `interval` |  | `micros % MINUTE`, the unscaled value of its DECIMAL(8, 6) | not emitted: exceeds the emitter's fused budget |
 
 #### Integer arithmetic
 
@@ -801,7 +801,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 |---|---|---|---|---|
 | `b` | none |  | a boolean column as a filter: unknown selects nothing | vector |
 | `NOT b` | `predicate` |  | the pair swapped, no code | vector |
-| `!b` | `predicate` |  | the symbol's spelling of NOT: the same expression class | not audited |
+| `!b` | `predicate` |  | the symbol's spelling of NOT: the same expression class | vector |
 | `b AND d < d2` | `predicate` |  | beside a comparison, on the one lane they share | vector |
 | `b OR i = 5` | `predicate` |  | an unknown column beside a comparison | vector |
 | `b AND l < l2` | `predicate` |  | the boolean leaf takes the comparison's long lane | not emitted: the conjunct (l < l2), the rest fused: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
@@ -1281,8 +1281,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `nullifzero(d16s9) < d9s4` | `predicate`, `condition` |  | compared at DECIMAL(16, 9): d9s4 times 10^5 | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `zeroifnull(d9) = 0.00` | `predicate`, `condition` |  | rewritten to coalesce(d9, 0) at DECIMAL(12, 2), where the int zero widens as DECIMAL(10, 0) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `zeroifnull(d18) >= d18b` | `predicate`, `condition` |  | DECIMAL(18, 2): sixteen integral digits hold the zero's ten | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
-| `zeroifnull(d38) = d38b` | `predicate`, `condition` |  | DECIMAL(38, 2), past 18 digits: the coalesce over the lane pair | not audited |
-| `zeroifnull(d16s9) < d16s9` | `predicate`, `condition` |  | DECIMAL(19, 9), where the zero's ten integral digits pass 18 digits: the pair coalesce too | not audited |
+| `zeroifnull(d38) = d38b` | `predicate`, `condition` |  | DECIMAL(38, 2), past 18 digits: the coalesce over the lane pair | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `zeroifnull(d16s9) < d16s9` | `predicate`, `condition` |  | DECIMAL(19, 9), where the zero's ten integral digits pass 18 digits: the pair coalesce too | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `CASE WHEN d9 < d9b THEN d9 END IS NULL` | `predicate`, `condition` |  | the missing ELSE is the decimal null | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `CASE WHEN d9 < d9b THEN d9s4 END > d9` | `predicate`, `condition` |  | the choice at DECIMAL(9, 4), compared at DECIMAL(11, 4) | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `if(d9 IS NULL, d9b, NULL) = d9b` | `predicate`, `condition` |  |  | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
@@ -1906,14 +1906,14 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `time_to_micros(t2)` | `time` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `time_from_millis(time_to_millis(t2))` | `time` | `time_to_millis(t2) BETWEEN 0 AND 86399999` | the count is guarded to the day's worth of its unit, where the multiply is exact; a count outside declines the batch and the row engine raises Spark's error, as for t + dt - so the count here is one that is inside the day by construction | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
 | `time_from_micros(time_to_micros(t))` | `time` | `time_to_micros(t) BETWEEN 0 AND 86399999999` | the same guard over the microsecond count | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
-| `time_from_millis(l)` | `time` | `l BETWEEN 0 AND 86399999` | a bigint column as the count, under the same guard | not audited |
-| `time_from_micros(l)` | `time` | `l BETWEEN 0 AND 86399999999` | the microsecond form over a bigint column | not audited |
-| `time_from_millis(i)` | `time` | `i BETWEEN 0 AND 86399999` | an int column, widened to the long lane before the guard | not audited |
-| `time_from_micros(i)` | `time` | `i >= 0` | an int column is under a day's microseconds, so only the lower end of the guard can decline | not audited |
-| `time_from_millis(s1)` | `time` | `s1 >= 0` | a short column, widened as the int one is | not audited |
-| `time_from_micros(y1)` | `time` | `y1 >= 0` | a byte column, widened as the int one is | not audited |
-| `time_from_millis(y1)` | `time` | `y1 >= 0` | the byte column's millisecond form | not audited |
-| `time_from_micros(s1)` | `time` | `s1 >= 0` | the short column's microsecond form | not audited |
+| `time_from_millis(l)` | `time` | `l BETWEEN 0 AND 86399999` | a bigint column as the count, under the same guard | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `time_from_micros(l)` | `time` | `l BETWEEN 0 AND 86399999999` | the microsecond form over a bigint column | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `time_from_millis(i)` | `time` | `i BETWEEN 0 AND 86399999` | an int column, widened to the long lane before the guard | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `time_from_micros(i)` | `time` | `i >= 0` | an int column is under a day's microseconds, so only the lower end of the guard can decline | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `time_from_millis(s1)` | `time` | `s1 >= 0` | a short column, widened as the int one is | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `time_from_micros(y1)` | `time` | `y1 >= 0` | a byte column, widened as the int one is | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `time_from_millis(y1)` | `time` | `y1 >= 0` | the byte column's millisecond form | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `time_from_micros(s1)` | `time` | `s1 >= 0` | the short column's microsecond form | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
 | `t + INTERVAL '0 00:00:00' DAY TO SECOND` | `time` | `time_to_micros(t) + 0 BETWEEN 0 AND 86399999999` | a zero interval on purpose: this fixture reaches both ends of the day, so any other constant crosses midnight on some row, where Spark raises an error rather than a value. The sum is still guarded to the day - the domain adds the interval's microseconds, 0 here, to the time's; the crossing case, and a column interval, are VarkaTimeArithmeticSuite's | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
 
 #### TIME decimal outputs
