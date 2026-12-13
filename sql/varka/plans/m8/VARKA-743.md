@@ -98,11 +98,11 @@ types a cut product.
 
 ## 9. Outcome
 
-Built on `varka-743` in three commits: the plan, the two tests with `wideCutOver`'s new `type`
+Built on `varka-743` in commits: the plan, the two tests with `wideCutOver`'s new `type`
 parameter ignored (red), and the check and the bound (green). Prediction 1 held: on the red commit
 `mistypedCutProductDeclines` failed with the DECIMAL(30, 6) product `fused` (the defect: a
 mistyped product built at its declared type) and `wideCutGuardFollowsTheType` failed at p = 30
-(the guard stayed set at `10^30`'s neighbour of `10^38 - 1`); on the green commit both pass, with
+(the guard was clear at `10^30`, still comparing with `10^38 - 1`); on the green commit both pass, with
 `VarkaDecimalCutSuite`, `VarkaDecimalProductFormSuite`, `VarkaDecimalProductSuite`,
 `VarkaDecimalPairSuite` and `VarkaDecimalArithmeticSuite` (99 tests, 0 failed). No behaviour change
 for a well-typed product: its type is the 38-digit one, whose bound is the constant the guard had,
