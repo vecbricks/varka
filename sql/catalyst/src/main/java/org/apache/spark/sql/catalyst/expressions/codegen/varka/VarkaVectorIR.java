@@ -321,7 +321,7 @@ public sealed interface VarkaVectorIR
     return holdsReinterpret(root, new HashSet<>());
   }
 
-  /** Whether {@code root}'s tree holds a {@link MathFinish}, built by {@code pow}'s port only. */
+  /** Whether {@code root}'s tree holds a binary {@link MathFinish}, {@code pow}'s port's. */
   static boolean holdsFinish(VarkaVectorIR root) {
     return holdsFinish(root, new HashSet<>());
   }
@@ -330,7 +330,7 @@ public sealed interface VarkaVectorIR
     if (!seen.add(node)) {
       return false;
     }
-    if (node instanceof MathFinish) {
+    if (node instanceof MathFinish finish && finish.fn().binary()) {
       return true;
     }
     for (VarkaVectorIR child : childrenOf(node)) {
@@ -2502,13 +2502,23 @@ public sealed interface VarkaVectorIR
    * not say: every reader of the IR (the reference evaluator, the range analysis, the SMT walk)
    * then sees that meaning. {@code fn} takes two operands; {@code vector}, {@code left} and
    * {@code right} are {@code DOUBLE}; {@code rare} is read at the {@code DOUBLE} lane.
+   *
+   * <p>A one-operand {@code fn} finishes with {@code fn(left[k])}, the call {@link MathUnary}
+   * makes, and holds its one operand in both {@code left} and {@code right}
+   * ({@link #unary}), so every reader of the node sees the same four children. This is the
+   * shape dispatch of a port (VARKA-760): {@code vector} is the port's ordinary body, computed
+   * in every lane, and {@code rare} the lanes it is not valid on, which the call answers.
    */
   record MathFinish(MathFn fn, Cond rare, VarkaVectorIR vector, VarkaVectorIR left,
       VarkaVectorIR right, int hash) implements VarkaVectorIR {
     @Override public String toString() { return VarkaVectorIR.boundedToString(this); }
     public MathFinish {
-      if (!fn.binary()) {
-        throw VarkaErrors.illegalArgument(fn + " takes one operand, a MathUnary's");
+      if (!fn.binary() && !left.equals(right)) {
+        throw VarkaErrors.illegalArgument(fn + " takes one operand: a finish holds it as both "
+            + "its left and its right");
+      }
+      if (!fn.laneCall()) {
+        throw VarkaErrors.illegalArgument(fn + " is a lanewise operator, which no call finishes");
       }
       if (vector.laneType() != LaneType.DOUBLE || left.laneType() != LaneType.DOUBLE
           || right.laneType() != LaneType.DOUBLE) {
@@ -2521,6 +2531,12 @@ public sealed interface VarkaVectorIR
             "a finish's condition is read at the DOUBLE lane, not " + rare.laneType());
       }
       hash = hashOf(fn, rare, vector, left, right);
+    }
+
+    /** A finish by the one-operand {@code fn}: its operand is both left and right. */
+    public static MathFinish unary(MathFn fn, Cond rare, VarkaVectorIR vector,
+        VarkaVectorIR operand) {
+      return new MathFinish(fn, rare, vector, operand, operand);
     }
 
     public MathFinish(MathFn fn, Cond rare, VarkaVectorIR vector, VarkaVectorIR left,

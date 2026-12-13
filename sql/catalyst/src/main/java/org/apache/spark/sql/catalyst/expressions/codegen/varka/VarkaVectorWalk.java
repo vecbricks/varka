@@ -1685,7 +1685,8 @@ final class VarkaVectorWalk {
 
   /**
    * {@code MathFinish}: {@code [] -> [r]}, the vector {@code r} whose lane {@code k} is the scalar
-   * {@code fn(left.lane(k), right.lane(k))} where the finish's condition is known true and the
+   * {@code fn(left.lane(k), right.lane(k))}, or {@code fn(left.lane(k))} for a one-operand
+   * {@code fn}, where the finish's condition is known true and the
    * vector is valid, and the vector's own lane elsewhere. The operands go to scratch locals, so
    * the vector rides on the stack as the accumulator the calls rebuild, and every lane index is a
    * constant (a finish at a variable index boxes in the library). The calling lanes are one
@@ -1700,8 +1701,10 @@ final class VarkaVectorWalk {
     emitCond(cb, n.rare(), dense, analysis, s, computed);
     emitValue(cb, n.left(), dense, analysis, s, computed);
     cb.astore(tmp[1]);                                          // []
-    emitValue(cb, n.right(), dense, analysis, s, computed);
-    cb.astore(tmp[2]);                                          // []
+    if (n.fn().binary()) {
+      emitValue(cb, n.right(), dense, analysis, s, computed);
+      cb.astore(tmp[2]);                                        // []
+    }
     emitValue(cb, n.vector(), dense, analysis, s, computed);    // [acc]
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
@@ -1738,10 +1741,14 @@ final class VarkaVectorWalk {
       cb.aload(tmp[1]);
       cb.loadConstant(k);
       cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [acc, x]
-      cb.aload(tmp[2]);
-      cb.loadConstant(k);
-      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [acc, x, y]
-      cb.invokestatic(owner, n.fn().method(), DOUBLE_FN2);      // [acc, r]
+      if (n.fn().binary()) {
+        cb.aload(tmp[2]);
+        cb.loadConstant(k);
+        cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);     // [acc, x, y]
+        cb.invokestatic(owner, n.fn().method(), DOUBLE_FN2);    // [acc, r]
+      } else {
+        cb.invokestatic(owner, n.fn().method(), DOUBLE_FN);     // [acc, r]
+      }
       cb.loadConstant(k);                                       // [acc, r, k]
       cb.dup_x2();                                              // [acc, k, r, k]
       cb.pop();                                                 // [acc, k, r]

@@ -97,8 +97,8 @@ final class VarkaSmtNodes {
       entry(FloatRemainder.class, "a floating remainder: the prelude has no double as a value"),
       entry(MathBinary.class, "a floating function of two operands: the prelude has no double as a "
           + "value"),
-      entry(MathFinish.class, "a floating function finished per lane by a call of two operands: "
-          + "the prelude has no double as a value"),
+      entry(MathFinish.class, "a floating function finished per lane by a call of one or two "
+          + "operands: the prelude has no double as a value"),
       entry(RoundToIntegral.class, "a rounding of the double lane: the prelude has no double"),
       entry(RoundToScale.class, "a rounding of the double lane: the prelude has no double"),
       entry(CanonicalFloat.class, "a floating canonicalisation: the prelude has no float"),

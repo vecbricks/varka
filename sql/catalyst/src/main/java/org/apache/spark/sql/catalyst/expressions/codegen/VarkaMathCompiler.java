@@ -278,8 +278,29 @@ final class VarkaMathCompiler {
   private static VarkaVectorIR mathValue(MathFn fn, VarkaVectorIR v, int numInputs,
       DeclineSink sink) {
     return portAllowed(fn,
-        () -> new VarkaMathPort(new VarkaMathPort.Table()).of(fn, v), numInputs, sink)
-        ? new VarkaMathPort(sink::longSlot).of(fn, v) : new MathUnary(fn, v);
+        () -> portOf(new VarkaMathPort(new VarkaMathPort.Table()), fn, v, sink.options()),
+        numInputs, sink)
+        ? portOf(new VarkaMathPort(sink::longSlot), fn, v, sink.options())
+        : new MathUnary(fn, v);
+  }
+
+  /**
+   * The port of {@code fn} over {@code v}: its shape-dispatched form (VARKA-760) where
+   * {@link #dispatches} says so, otherwise {@link VarkaMathPort#of}'s blended one.
+   */
+  private static VarkaVectorIR portOf(VarkaMathPort port, MathFn fn, VarkaVectorIR v,
+      VarkaEmitOptions options) {
+    return dispatches(fn, options) ? port.sinhDispatched(v) : port.of(fn, v);
+  }
+
+  /**
+   * Whether {@code fn} is built as its dispatched form: {@code sinh} under
+   * {@code mathPortDispatch}, where the width bakes the double lane count the finish's calls are
+   * unrolled over. An unbaked width keeps the blended port, which makes no call.
+   */
+  private static boolean dispatches(MathFn fn, VarkaEmitOptions options) {
+    return fn == MathFn.SINH && options.mathPortDispatch()
+        && VarkaMathPort.bakesCallLanes(options);
   }
 
   /**
@@ -366,7 +387,7 @@ final class VarkaMathCompiler {
   /** Whether the port flag of {@code fn} is on in {@code options}. */
   private static boolean flagged(MathFn fn, VarkaEmitOptions options) {
     return switch (fn) {
-      case SINH -> options.mathPortSinh();
+      case SINH -> options.mathPortSinh() || dispatches(fn, options);
       case COSH -> options.mathPortCosh();
       case TANH -> options.mathPortTanh();
       case ASIN -> options.mathPortAsin();
