@@ -156,8 +156,7 @@ The row compares two options; it does not choose.
 **Recommendation: (a).** Its only loss is a table in one place for a reader on GitHub, and the
 issue mirror (one issue a row, with the row's text and state) and `table` give it back; (b) keeps
 the stale-table cost the row sets out to remove, needs the lead's hand after each merge batch, and
-its refusal in the push check is a new rule. read by suites; the plan table is read by tools that can read files. The question for the owner:
-**(a) or (b)?**
+its refusal in the push check is a new rule. The question for the owner: **(a) or (b)?**
 
 **Decision, 13 December 2026, the owner's answer: (a).** No committed table; `dev/varka_plan_rows.py
 table` prints it on demand. Part 1 is built to that (the render commit and the push check's refusal
@@ -288,9 +287,12 @@ Two pull requests, as the row says, plus the owner's answer before the first:
    `AGENTS.md` and `plans/README.md` made true. 830 counted lines (prediction 1); lands when few
    pull requests are open, which the lead times, and announced to every open branch with
    `dev/varka_plan_rows.py cross` as the one command to run before its next merge of master.
-3. After the move: the old-table branch of the readers goes in a later cleanup, once every branch
-   has crossed.
 
 ## 9. Outcome
 
-Not yet measured. This plan is written before any code.
+Part 1 built (13 December 2026) on master `ce5f0f235e6`. The plan lint, the quote check and the
+mirror's dry run give the same output on the current tables and on a clone after `split m8 m9`
+(the mirror's lines compared sorted), and the lint's output equals the one captured before. The
+mirror differs from `before-issues.txt` in three rows by design: 646 (its states changed in this
+branch) and 694 and 695 (taken from milestone 8, where they are Done, not from milestone 9's
+`Moved` line, by the fix of section 2). Part 2, the move, is not done.
