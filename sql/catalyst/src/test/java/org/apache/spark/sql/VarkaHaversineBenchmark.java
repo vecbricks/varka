@@ -26,15 +26,20 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import scala.collection.immutable.Seq;
 
+import io.github.vecbricks.vfdlibm.VFdlibm;
+import jdk.incubator.vector.DoubleVector;
+import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
 
 import org.apache.spark.sql.catalyst.expressions.Add;
@@ -101,6 +106,16 @@ import org.apache.spark.sql.types.DataTypes;
  *       with a note. At two lanes on x86 (as under {@code -XX:MaxVectorSize=16}) a session
  *       would keep the call, but the options do not say so, so the arm is built and timed, and
  *       a note says its row measures the port's own cost.</li>
+ *   <li>{@code the ceiling arms} (VARKA-785), each bounding a fix before it is built: the two
+ *       Varka kernels again at a 256-bit species ({@code lanesOverride} 4, where the host's own
+ *       is wider); {@code scalar strip prototype}, per strip of 512 rows the vector parts write
+ *       the arguments of {@code sin}, {@code cos} and {@code atan2} to scratch and tight
+ *       scalar {@code Math} loops run over them; {@code vfdlibm atan2 vector} in place of the
+ *       per-lane {@code atan2}; {@code scalar loop, StrictMath} (stock Spark's form on the
+ *       other class); {@code scalar loop, Math} (the same loop on stock's own functions, with
+ *       no row, to separate the loop from the projection's row writes); and {@code Vector API
+ *       lanewise}, {@code SIN}, {@code COS} and {@code ATAN2} throughout. The last five are
+ *       written in this class, not by the emitter, over the preferred species.</li>
  * </ul>
  *
  * <p><b>The inputs</b>, two classes over {@link #BUFFER_ROWS} rows, seeded: {@code world}, a
@@ -110,9 +125,11 @@ import org.apache.spark.sql.types.DataTypes;
  * about 1e-8 or less.
  *
  * <p><b>Before timing</b>, each class is run through all arms and every row's raw bits must be
- * those of vanilla Spark, with the kernel's validity all set; any difference fails the run (a
+ * those of vanilla Spark, with the kernel's validity all set; any difference fails the run, for
+ * the kernels and the scalar strip and {@code Math} loop (the others print their count of
+ * differing rows and the largest distance in ulps, and are labelled where they differ). A
  * kernel is checked only once it has settled, as {@code VarkaHyperbolicPortBenchmark} does, since
- * a port has answered wrong bits while its class compiled by OSR, VARKA-716). Setup also fails
+ * a port has answered wrong bits while its class compiled by OSR (VARKA-716). Setup also fails
  * unless the per-lane arm's kernel holds the {@code atan2} call and the port arm's does not.
  *
  * <p>A dry run ({@code -Dvarka.bench.dryRun=true}) builds every arm, settles each kernel on each
@@ -124,6 +141,14 @@ import org.apache.spark.sql.types.DataTypes;
  *     -f expected-cpu="AMD EPYC 7763"
  *   gh workflow run benchmark.yml -f class=VarkaHaversineBenchmark -f jdk=25 \
  *     -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:MaxVectorSize=16"
+ * </pre>
+ * and, for VARKA-785's arms, add the flag that inlines vfdlibm's bodies (without it the library
+ * arm's vectors are heap objects) to each, the 9V45 once with {@code -XX:MaxVectorSize=64} and
+ * once with {@code =32} (the 256-bit species of a 512-bit host), and on Arm {@code -f
+ * runner=ubuntu-24.04-arm}:
+ * <pre>
+ *   -f extra-java-options="-XX:MaxVectorSize=32 \
+ *     -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
  * </pre>
  * and on the laptop:
  * <pre>
@@ -411,18 +436,301 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
         + t.kernelLevels());
   }
 
+  // ---------------------------------------------------------------------------------------
+  // The hand-written arms (VARKA-785): ceilings, built in the benchmark, not in the emitter
+  // ---------------------------------------------------------------------------------------
+
+  /** The species the hand-written arms run at: the JVM's preferred one, the kernels' default. */
+  private static final VectorSpecies<Double> SP = DoubleVector.SPECIES_PREFERRED;
+  private static final int L = SP.length();
+
   /**
-   * Runs the arms once over {@code inputs} and fails on any row whose raw bits differ from
-   * vanilla Spark's, or where a kernel left the row invalid. An unsettled kernel is not
-   * compared: it is the arm the caller leaves out.
+   * Rows a strip of the scalar-strip arm holds: four {@code double[]} of this length are 16 KB,
+   * inside a 32 KB L1 beside the streams that feed it (VARKA-784 names the size; 1024 would leave
+   * 32 KB of scratch alone).
    */
-  private static void checkBits(UnsafeProjection projection, Buffers b, Inputs inputs,
-      KernelDrive call, KernelDrive port, boolean portSettled) {
+  static final int STRIP = 512;
+
+  private static final DoubleVector TWO = DoubleVector.broadcast(SP, 2.0);
+  private static final DoubleVector ONE = DoubleVector.broadcast(SP, 1.0);
+  private static final DoubleVector TWICE_R = DoubleVector.broadcast(SP, TWICE_RADIUS_KM);
+
+  /** A pass of a hand-written arm over the columns of one class, writing every row's answer. */
+  private interface HandBody {
+    void run(double[][] cols, double[] out);
+  }
+
+  /**
+   * A hand-written arm: its timed label, the static method that holds its loops (whose tier the
+   * settle reports), its pass, its output and whether bit equality with vanilla Spark is
+   * required (the run fails on a difference) or only reported, with the reason it may differ.
+   */
+  private record Hand(String label, String method, HandBody body, double[] out,
+      boolean required, String caveat) {}
+
+  /** What differs between an arm's answers and vanilla Spark's: rows, and the worst distance. */
+  private record Exact(int rows, int differing, long maxUlps, int firstRow) {
+    String line(String what) {
+      return differing == 0 ? what + ": bits equal on all " + rows + " rows"
+          : String.format(Locale.ROOT, "%s: %d of %d rows differ from vanilla Spark's bits, the "
+              + "largest by %s (first at row %d)", what, differing, rows,
+              maxUlps == Long.MAX_VALUE ? "a NaN against a number" : maxUlps + " ulps", firstRow);
+    }
+  }
+
+  /** The distance in units in the last place between two doubles; MAX for a NaN's difference. */
+  static long ulps(double a, double b) {
+    // Raw bits are the claim counted, a NaN of other bits included.
+    if (Double.doubleToRawLongBits(a) == Double.doubleToRawLongBits(b)) { // nan-compare: ok
+      return 0;
+    }
+    if (Double.isNaN(a) || Double.isNaN(b)) {
+      return Long.MAX_VALUE;
+    }
+    try {
+      return Math.absExact(Math.subtractExact(ordered(a), ordered(b)));
+    } catch (ArithmeticException e) {
+      return Long.MAX_VALUE;
+    }
+  }
+
+  /** The doubles' bit patterns as integers that grow with the value, -0.0 beside +0.0. */
+  private static long ordered(double d) {
+    long bits = Double.doubleToRawLongBits(d);
+    return bits < 0 ? Long.MIN_VALUE - bits : bits;
+  }
+
+  static Exact compare(double[] spark, double[] got) {
+    int differing = 0;
+    int first = -1;
+    long max = 0;
+    for (int i = 0; i < spark.length; i++) {
+      long u = ulps(spark[i], got[i]);
+      long want = Double.doubleToRawLongBits(spark[i]);
+      if (want != Double.doubleToRawLongBits(got[i])) { // nan-compare: ok
+        differing++;
+        max = Math.max(max, u);
+        first = first < 0 ? i : first;
+      }
+    }
+    return new Exact(spark.length, differing, max, first);
+  }
+
+  /** {@code Math.sin} in every lane, a lane at a time through {@code tmp}: the per-lane call. */
+  private static DoubleVector sinLanes(DoubleVector v, double[] tmp) {
+    v.intoArray(tmp, 0);
+    for (int j = 0; j < L; j++) {
+      tmp[j] = Math.sin(tmp[j]);
+    }
+    return DoubleVector.fromArray(SP, tmp, 0);
+  }
+
+  private static DoubleVector cosLanes(DoubleVector v, double[] tmp) {
+    v.intoArray(tmp, 0);
+    for (int j = 0; j < L; j++) {
+      tmp[j] = Math.cos(tmp[j]);
+    }
+    return DoubleVector.fromArray(SP, tmp, 0);
+  }
+
+  /** {@code a} of the query from its four trigonometric values, the order the tree has. */
+  private static DoubleVector halfChordSquare(DoubleVector s1, DoubleVector c1, DoubleVector c2,
+      DoubleVector s2) {
+    return s1.mul(s1).add(c1.mul(c2).mul(s2).mul(s2));
+  }
+
+  /**
+   * Arm (a), the scalar strip (VARKA-784's idea): per strip of {@link #STRIP} rows the vector parts
+   * of the kernel write the arguments of {@code sin}, {@code cos} and {@code atan2} to scratch
+   * with vector stores, a tight scalar loop of {@code Math} calls runs over each, and the next
+   * vector part loads the results. The {@code cos} arguments are the input columns, read in
+   * place. The same functions on the same values as stock Spark, so the same bits.
+   */
+  static void stripPass(double[][] c, double[] out) {
+    double[] a = new double[STRIP];
+    double[] b = new double[STRIP];
+    double[] k1 = new double[STRIP];
+    double[] k2 = new double[STRIP];
+    for (int base = 0; base < BUFFER_ROWS; base += STRIP) {
+      for (int i = 0; i < STRIP; i += L) {
+        int at = base + i;
+        DoubleVector.fromArray(SP, c[2], at).sub(DoubleVector.fromArray(SP, c[0], at))
+            .div(TWO).intoArray(a, i);
+        DoubleVector.fromArray(SP, c[3], at).sub(DoubleVector.fromArray(SP, c[1], at))
+            .div(TWO).intoArray(b, i);
+      }
+      for (int i = 0; i < STRIP; i++) {
+        a[i] = Math.sin(a[i]);
+      }
+      for (int i = 0; i < STRIP; i++) {
+        b[i] = Math.sin(b[i]);
+      }
+      for (int i = 0; i < STRIP; i++) {
+        k1[i] = Math.cos(c[0][base + i]);
+      }
+      for (int i = 0; i < STRIP; i++) {
+        k2[i] = Math.cos(c[2][base + i]);
+      }
+      for (int i = 0; i < STRIP; i += L) {
+        DoubleVector av = halfChordSquare(DoubleVector.fromArray(SP, a, i),
+            DoubleVector.fromArray(SP, k1, i), DoubleVector.fromArray(SP, k2, i),
+            DoubleVector.fromArray(SP, b, i));
+        av.sqrt().intoArray(a, i);
+        ONE.sub(av).sqrt().add(0.0).intoArray(b, i);
+      }
+      for (int i = 0; i < STRIP; i++) {
+        k1[i] = Math.atan2(a[i], b[i]);
+      }
+      for (int i = 0; i < STRIP; i += L) {
+        TWICE_R.mul(DoubleVector.fromArray(SP, k1, i)).intoArray(out, base + i);
+      }
+    }
+  }
+
+  /**
+   * Arm (b): the whole query as vectors, {@code sin} and {@code cos} a lane at a time as the
+   * kernel does, {@code atan2} vfdlibm's vector port. It answers {@code StrictMath.atan2}'s bits.
+   */
+  static void vfdlibmPass(double[][] c, double[] out) {
+    double[] tmp = new double[L];
+    for (int at = 0; at < BUFFER_ROWS; at += L) {
+      DoubleVector lat1 = DoubleVector.fromArray(SP, c[0], at);
+      DoubleVector lat2 = DoubleVector.fromArray(SP, c[2], at);
+      DoubleVector s1 = sinLanes(lat2.sub(lat1).div(TWO), tmp);
+      DoubleVector s2 = sinLanes(DoubleVector.fromArray(SP, c[3], at)
+          .sub(DoubleVector.fromArray(SP, c[1], at)).div(TWO), tmp);
+      DoubleVector av = halfChordSquare(s1, cosLanes(lat1, tmp), cosLanes(lat2, tmp), s2);
+      DoubleVector r = VFdlibm.atan2(av.sqrt(), ONE.sub(av).sqrt().add(0.0));
+      TWICE_R.mul(r).intoArray(out, at);
+    }
+  }
+
+  /**
+   * Arm (d): the Vector API's own {@code SIN}, {@code COS} and {@code ATAN2} throughout, the
+   * counterpart of an engine that does not keep Spark's bits. Not bit-exact to {@code Math}.
+   */
+  static void lanewisePass(double[][] c, double[] out) {
+    for (int at = 0; at < BUFFER_ROWS; at += L) {
+      DoubleVector lat1 = DoubleVector.fromArray(SP, c[0], at);
+      DoubleVector lat2 = DoubleVector.fromArray(SP, c[2], at);
+      DoubleVector s1 = lat2.sub(lat1).div(TWO).lanewise(VectorOperators.SIN);
+      DoubleVector s2 = DoubleVector.fromArray(SP, c[3], at)
+          .sub(DoubleVector.fromArray(SP, c[1], at)).div(TWO).lanewise(VectorOperators.SIN);
+      DoubleVector av = halfChordSquare(s1, lat1.lanewise(VectorOperators.COS),
+          lat2.lanewise(VectorOperators.COS), s2);
+      DoubleVector r = av.sqrt().lanewise(VectorOperators.ATAN2, ONE.sub(av).sqrt().add(0.0));
+      TWICE_R.mul(r).intoArray(out, at);
+    }
+  }
+
+  /** Arm (c)'s control: stock Spark's form as a plain loop of {@code Math} calls, no row. */
+  static void scalarMathPass(double[][] c, double[] out) {
+    for (int i = 0; i < BUFFER_ROWS; i++) {
+      double s1 = Math.sin((c[2][i] - c[0][i]) / 2.0);
+      double s2 = Math.sin((c[3][i] - c[1][i]) / 2.0);
+      double a = s1 * s1 + Math.cos(c[0][i]) * Math.cos(c[2][i]) * s2 * s2;
+      out[i] = TWICE_RADIUS_KM * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a) + 0.0);
+    }
+  }
+
+  /** Arm (c): the same loop on {@code StrictMath}, what stock Spark would be if it adopted it. */
+  static void scalarStrictPass(double[][] c, double[] out) {
+    for (int i = 0; i < BUFFER_ROWS; i++) {
+      double s1 = StrictMath.sin((c[2][i] - c[0][i]) / 2.0);
+      double s2 = StrictMath.sin((c[3][i] - c[1][i]) / 2.0);
+      double a = s1 * s1 + StrictMath.cos(c[0][i]) * StrictMath.cos(c[2][i]) * s2 * s2;
+      out[i] = TWICE_RADIUS_KM
+          * StrictMath.atan2(StrictMath.sqrt(a), StrictMath.sqrt(1.0 - a) + 0.0);
+    }
+  }
+
+  private static List<Hand> hands() {
+    return List.of(
+        new Hand("scalar strip prototype, Math.sin/cos/atan2 in " + STRIP + "-row strips",
+            "stripPass", VarkaHaversineBenchmark::stripPass, new double[BUFFER_ROWS], true, ""),
+        new Hand("vfdlibm atan2 vector, sin and cos per-lane calls", "vfdlibmPass",
+            VarkaHaversineBenchmark::vfdlibmPass, new double[BUFFER_ROWS], false,
+            "bit-exact to StrictMath.atan2; a difference means Math.atan2 is not StrictMath's "
+                + "on this host"),
+        new Hand("scalar loop, StrictMath", "scalarStrictPass",
+            VarkaHaversineBenchmark::scalarStrictPass, new double[BUFFER_ROWS], false,
+            "StrictMath's bits are not Math's where they differ"),
+        new Hand("scalar loop, Math, no row (control)", "scalarMathPass",
+            VarkaHaversineBenchmark::scalarMathPass, new double[BUFFER_ROWS], true, ""),
+        new Hand("Vector API lanewise SIN/COS/ATAN2, not bit-exact", "lanewisePass",
+            VarkaHaversineBenchmark::lanewisePass, new double[BUFFER_ROWS], false,
+            "not bit-exact: the Vector API's own sin, cos and atan2"));
+  }
+
+  /** The highest tier of {@code method} in this class's code list now, -1 if unreadable. */
+  private static int tierOf(String method) {
+    try {
+      int level = 0;
+      for (var e : VarkaTierWitness.parse(VarkaTierWitness.readCodeList(),
+          VarkaHaversineBenchmark.class.getName())) {
+        if (e.inUse() && e.method().equals(method)) {
+          level = Math.max(level, e.level());
+        }
+      }
+      return level;
+    } catch (IllegalStateException e) {
+      return -1;
+    }
+  }
+
+  /**
+   * Drives a hand arm until two drives take the same time (the tier witness has no loop of a
+   * hand arm to name, so the settle is on drive times, C2 idle after each), and says the tier
+   * its method reads at: 4 is C2's code; less may be OSR or inlining into the pass's caller.
+   */
+  private static SettleResult settleHand(Hand h, Inputs in, int passes) {
+    var s = new Settle(VarkaHaversineBenchmark.class, Set.of(), Map.of(), () -> {
+      for (int p = 0; p < passes; p++) {
+        h.body().run(in.cols(), h.out());
+      }
+    }, new Settle.Bounds(MIN_WARM_DRIVES, STEADY_FRACTION, WARM_WAIT_MILLIS), false);
+    TierState t = Settle.drive(s);
+    return new SettleResult(t.settled(), (t.settled() ? "settled" : "not settled" + t.why())
+        + " after " + t.drives() + " drives, " + h.method() + " at tier " + tierOf(h.method())
+        + (tierOf(h.method()) == 4 ? "" : " (NOT C2's code: OSR, inlined or still C1)"));
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // The checks
+  // ---------------------------------------------------------------------------------------
+
+  /** A kernel arm, its drive, whether the compile took it and, once settled, how it ended. */
+  private record Slot(String label, String what, KernelDrive drive, boolean taken) {}
+
+  private record Settled(Slot slot, SettleResult result) {}
+
+  /**
+   * Runs the arms once over {@code inputs}: a kernel that settled must give vanilla Spark's raw
+   * bits on every row, with its validity set, or the run fails; a required hand arm likewise; a
+   * reported one says how many rows differ and by how many ulps. Every arm prints its line. An
+   * unsettled kernel is not compared: it is the arm the caller leaves out.
+   */
+  private void checkBits(UnsafeProjection projection, Buffers b, Inputs inputs,
+      List<Settled> kernels, List<Hand> hands, Set<Hand> handsSettled) {
     b.fill(inputs);
     sparkDrive(projection, b, inputs);
-    check(b, inputs, call, "the per-lane atan2 kernel");
-    if (portSettled) {
-      check(b, inputs, port, "the atan2 port kernel");
+    for (Settled k : kernels) {
+      if (k.result().settled()) {
+        check(b, inputs, k.slot().drive(), k.slot().what());
+        note("exactness, " + inputs.label() + ", " + k.slot().what() + ": bits equal on all "
+            + BUFFER_ROWS + " rows");
+      }
+    }
+    for (Hand h : hands) {
+      if (!handsSettled.contains(h)) {
+        continue;
+      }
+      h.body().run(inputs.cols(), h.out());
+      Exact x = compare(b.spark(), h.out());
+      String line = x.line(h.label()) + (h.caveat().isEmpty() || x.differing() == 0 ? ""
+          : " (" + h.caveat() + ")");
+      require(!h.required() || x.differing() == 0, inputs.label() + ": " + line);
+      note("exactness, " + inputs.label() + ", " + line);
     }
   }
 
@@ -460,17 +768,41 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       require(holds(call.fused().outputs().get(0), MathFn.SIN)
           && holds(call.fused().outputs().get(0), MathFn.COS),
           "the kernel holds no sin or cos call: they are what this query's table is about");
-      reportCaseIds();
       int lanes = lanes(call);
       require(!portTaken || lanes(port) == lanes, "the two kernels run at different lane counts");
+      // Arm (e): the same two kernels at a 256-bit species, where the host's own is wider.
+      boolean narrow = lanes > 4;
+      Arm call256 = narrow ? arm("the per-lane atan2 call, 256-bit",
+          VarkaEmitOptions.DEFAULTS.withLanesOverride(4), loader) : null;
+      Arm port256 = narrow ? arm("the atan2 port, 256-bit",
+          VarkaEmitOptions.DEFAULTS.withMathPortAtan2(true).withLanesOverride(4), loader) : null;
+      boolean port256Taken = narrow && !holds(port256.fused().outputs().get(0), MathFn.ATAN2);
+      require(!narrow || lanes(call256) == 4 && (!port256Taken || lanes(port256) == 4),
+          "a 256-bit arm does not run at four lanes");
+      reportCaseIds();
       UnsafeProjection projection = sparkProjection();
       List<Inputs> classes = inputs();
       Buffers b = Buffers.of(arena);
       var witness = VarkaTierWitness.get();
       witness.watch(call.kernel().getClass().getName());
       witness.watch(port.kernel().getClass().getName());
-      var callDrive = new KernelDrive(call, b);
-      var portDrive = new KernelDrive(port, b);
+      witness.watch(VarkaHaversineBenchmark.class.getName());
+      var slots = new ArrayList<Slot>();
+      slots.add(new Slot("Varka kernel, atan2 the per-lane call", "the per-lane atan2 kernel",
+          new KernelDrive(call, b), true));
+      slots.add(new Slot("Varka kernel, atan2 the fdlibm port", "the atan2 port kernel",
+          new KernelDrive(port, b), portTaken));
+      if (narrow) {
+        witness.watch(call256.kernel().getClass().getName());
+        witness.watch(port256.kernel().getClass().getName());
+        slots.add(new Slot("Varka kernel, atan2 the per-lane call, 256-bit species",
+            "the per-lane atan2 kernel at 256 bits", new KernelDrive(call256, b), true));
+        slots.add(new Slot("Varka kernel, atan2 the fdlibm port, 256-bit species",
+            "the atan2 port kernel at 256 bits", new KernelDrive(port256, b), port256Taken));
+      }
+      // The hand-written arms run at the preferred species, the kernels' own width.
+      boolean handsRun = SP.vectorBitSize() == lanes * 64 && STRIP % L == 0;
+      List<Hand> hands = handsRun ? hands() : List.of();
       int passes = numRows / BUFFER_ROWS;
       String decline = portTaken && lanes <= 2 && VarkaHostIsa.isX86(System.getProperty("os.arch"))
           ? "arm 3 is not a form a session selects on this host: x86 at " + lanes + " doubles a "
@@ -484,25 +816,19 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           + "calls; " + lanes + " lanes (" + lanes * 64 + "-bit), " + call.fused().literals().size()
           + " int and " + call.fused().longLiterals().size() + " long literals in arm 2, "
           + port.fused().literals().size() + " and " + port.fused().longLiterals().size()
-          + " in arm 3";
+          + " in arm 3; ceiling arms (VARKA-785): "
+          + (narrow ? "the two kernels again at a 256-bit species (lanesOverride 4), "
+              : "no 256-bit arm, the host's species is " + lanes * 64 + "-bit, ")
+          + (handsRun ? hands.stream().map(Hand::label).collect(Collectors.joining(", "))
+              : "no hand-written arm: the preferred species is " + SP.vectorBitSize()
+                  + "-bit, not the kernels' " + lanes * 64) + "; vfdlibm jar " + vfdlibmJar();
       if (dryRun()) {
         System.out.println("dry run, " + form);
         if (!decline.isEmpty()) {
           System.out.println("dry run, " + decline);
         }
         for (Inputs in : classes) {
-          b.fill(in);
-          SettleResult callResult = settle(callDrive, passes);
-          SettleResult portResult = portTaken ? settle(portDrive, passes)
-              : new SettleResult(false, "the compiler kept the atan2 call");
-          System.out.println("dry run, tier, " + in.label() + ": per-lane call "
-              + callResult.text() + "; port " + portResult.text());
-          require(callResult.settled(), "the per-lane call arm did not settle");
-          checkBits(projection, b, in, callDrive, portDrive, portResult.settled());
-          System.out.println("dry run, " + in.label() + ": " + BUFFER_ROWS + " rows give "
-              + "vanilla Spark's bits in each kernel; vanilla Spark's first answer "
-              + b.spark()[0] + " km, " + (portResult.settled() ? "port arm checked"
-              : "port arm not taken"));
+          runClass(projection, b, in, slots, hands, passes, null);
         }
         System.out.println("dry run, " + lanes + " lanes");
         return;
@@ -514,8 +840,8 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           sparkDrive(projection, b, in);
         }
       }
-      section("haversine(lat1, lon1, lat2, lon2): vanilla Spark, and Varka's kernel with atan2 "
-          + "as the call and as the port", () -> {
+      section("haversine(lat1, lon1, lat2, lon2): vanilla Spark, Varka's kernel with atan2 as "
+          + "the call and as the port, and the ceiling arms of VARKA-785", () -> {
             note(form);
             if (!decline.isEmpty()) {
               note(decline);
@@ -525,7 +851,7 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
                   + "than 25, or two 64-bit lanes on x86)");
             }
             for (Inputs in : classes) {
-              runClass(projection, b, in, callDrive, portDrive, portTaken, passes);
+              runClass(projection, b, in, slots, hands, passes, this);
             }
           });
     } finally {
@@ -534,19 +860,58 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
     }
   }
 
-  /** One class: the settles, the bit check, the arms timed and the tier notes. */
-  private void runClass(UnsafeProjection projection, Buffers b, Inputs in, KernelDrive call,
-      KernelDrive port, boolean portTaken, int passes) {
+  /** The vfdlibm jar's file name, for the note: which build the vector atan2 arm ran. */
+  private static String vfdlibmJar() {
+    var source = VFdlibm.class.getProtectionDomain().getCodeSource();
+    String path = source == null ? "" : source.getLocation().getPath();
+    return path.substring(path.lastIndexOf('/') + 1);
+  }
+
+  /**
+   * One class: the settles, the bit check, the arms timed and the tier notes. {@code timed} is
+   * null in a dry run, which settles and checks but times nothing.
+   */
+  private void runClass(UnsafeProjection projection, Buffers b, Inputs in, List<Slot> slots,
+      List<Hand> hands, int passes, VarkaHaversineBenchmark timed) {
     b.fill(in);
-    SettleResult callResult = settle(call, passes);
-    SettleResult portResult = portTaken ? settle(port, passes)
-        : new SettleResult(false, "the compiler kept the atan2 call");
-    require(callResult.settled(), in.label() + ": the per-lane call arm did not settle: "
-        + callResult.text());
-    if (portTaken && !portResult.settled()) {
-      note(in.label() + ": arm 3 (the port inline) declined: " + portResult.text());
+    var kernels = new ArrayList<Settled>();
+    for (Slot s : slots) {
+      kernels.add(new Settled(s, s.taken() ? settle(s.drive(), passes)
+          : new SettleResult(false, "the compiler kept the atan2 call")));
     }
-    checkBits(projection, b, in, call, port, portResult.settled());
+    var handsSettled = new LinkedHashSet<Hand>();
+    var handNotes = new ArrayList<String>();
+    for (Hand h : hands) {
+      SettleResult r = settleHand(h, in, passes);
+      handNotes.add(h.label() + " " + r.text());
+      if (r.settled()) {
+        handsSettled.add(h);
+      }
+    }
+    Settled first = kernels.get(0);
+    require(first.result().settled(), in.label() + ": the per-lane call arm did not settle: "
+        + first.result().text());
+    for (Settled k : kernels) {
+      if (k.slot().taken() && !k.result().settled()) {
+        note(in.label() + ": " + k.slot().label() + " declined: " + k.result().text());
+      }
+    }
+    for (Hand h : hands) {
+      if (!handsSettled.contains(h)) {
+        note(in.label() + ": " + h.label() + " did not settle and is left out");
+      }
+    }
+    checkBits(projection, b, in, kernels, hands, handsSettled);
+    var tierNotes = new ArrayList<String>();
+    kernels.forEach(k -> tierNotes.add(k.slot().label() + " " + k.result().text()));
+    tierNotes.addAll(handNotes);
+    String tiers = String.join("; ", tierNotes);
+    if (timed == null) {
+      System.out.println("dry run, tier, " + in.label() + ": " + tiers);
+      System.out.println("dry run, " + in.label() + ": " + BUFFER_ROWS + " rows checked; vanilla "
+          + "Spark's first answer " + b.spark()[0] + " km");
+      return;
+    }
     var benchmark = benchmark(in.label() + ", " + passes + " passes over " + BUFFER_ROWS
         + " rows", (long) passes * BUFFER_ROWS).timed().build();
     benchmark.addCase("vanilla Spark, stock codegen", iteration -> {
@@ -554,26 +919,31 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
         sparkDrive(projection, b, in);
       }
     });
-    benchmark.addTimerCase("Varka kernel, atan2 the per-lane call", timer -> {
-      timer.startTiming();
-      for (int p = 0; p < passes; p++) {
-        call.drive();
+    for (Settled k : kernels) {
+      if (k.result().settled()) {
+        KernelDrive d = k.slot().drive();
+        benchmark.addTimerCase(k.slot().label(), timer -> {
+          timer.startTiming();
+          for (int p = 0; p < passes; p++) {
+            d.drive();
+          }
+          timer.stopTiming();
+        });
       }
-      timer.stopTiming();
-    });
-    if (portResult.settled()) {
-      benchmark.addTimerCase("Varka kernel, atan2 the fdlibm port", timer -> {
+    }
+    for (Hand h : handsSettled) {
+      benchmark.addTimerCase(h.label(), timer -> {
         timer.startTiming();
         for (int p = 0; p < passes; p++) {
-          port.drive();
+          h.body().run(in.cols(), h.out());
         }
         timer.stopTiming();
       });
     }
     runCases(benchmark);
-    note("every row of " + in.label() + " answers vanilla Spark's raw bits in each kernel "
-        + "timed, checked before timing; vanilla Spark's first row " + b.spark()[0] + " km");
-    note("tier, " + in.label() + ": per-lane call " + callResult.text() + "; port "
-        + portResult.text());
+    note("every row of " + in.label() + " answers vanilla Spark's raw bits in each kernel and "
+        + "each required hand arm timed, checked before timing; the exactness lines above "
+        + "count the rows of the others; vanilla Spark's first row " + b.spark()[0] + " km");
+    note("tier, " + in.label() + ": " + tiers);
   }
 }
