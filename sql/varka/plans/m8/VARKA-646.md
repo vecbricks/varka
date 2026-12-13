@@ -143,15 +143,11 @@ The row compares two options; it does not choose.
   nothing conflicts. Cost: a reader browsing the plan on GitHub does not see the table in one
   place; the tools of section 2 and the issue mirror must change (a list of eight), and the pages
   outside the repository must read the table through the command.
-- **(b) A committed table that only a render-only commit refreshes.** The table stays in
-  `PLAN.md` as a view. The rows still live in files; a row edit does not touch `PLAN.md`; a render
-  commit (as row 653's docs blocks are, `m9/VARKA-653.md` 4.3) rewrites the table from the files.
-  Cost: the rendering is one file that every row edit makes stale, so a pull request that includes
-  the render would conflict with every other that does, and the push check must refuse the render
-  in any other pull request; the render commit must then reach master by itself, which on a
-  fork without a token (`m10/VARKA-546.md`) is a hand step by the lead after each batch of
-  merges, and meanwhile the table on GitHub is stale. Benefit: the page keeps its table, and
-  no reader but the row editors changes.
+- **(b) A committed table that only a render-only commit refreshes.** Rows live in files and the
+  table in `PLAN.md` is a view rewritten by a render commit (as row 653's docs blocks are). Cost:
+  every row edit makes the view stale, a pull request that includes the render conflicts with
+  every other that does, the push check must refuse the render elsewhere, and the render reaches
+  master by a hand step of the lead after each batch of merges. Benefit: the page keeps its table.
 
 **Recommendation: (a).** Its only loss is a table in one place for a reader on GitHub, and the
 issue mirror (one issue a row, with the row's text and state) and `table` give it back; (b) keeps
@@ -194,12 +190,10 @@ the branch both changed one row.
 
 ### 3.6 What is deliberately unchanged
 
-The table's cells, the row text, the `m8` and `m9` `PLAN.md` sections other than the table, and
-the plan lint's checks (only where its input lines come from changes); the mirror's rules except
-the one fix of section 2; the order of the table (its rendering is by number, which the move
-makes of the 22 out-of-order places a one-time reordering of the rendering, not of any row);
-`m10/SCOPE.md`; the calibration tool, which is the model and is not merged into this one; rows
-642 and 653, which own the option files and the generated files (`m9/PLAN.md` 2.6).
+The cells and text of every row, the prose of `PLAN.md` outside the table, the plan lint's checks
+(only where its lines come from changes), the mirror's rules but the fix of section 2, the order of
+a rendering (by number), `m10/SCOPE.md`, the calibration tool (the model, not merged in), and rows
+642 and 653.
 
 ## 4. Files
 
@@ -246,8 +240,7 @@ moves.
 
 ## 6. The measurement
 
-None: no emitter, JIT or benchmark is touched. The measures are section 2's counts and the size of
-the move, and the done-when of the row.
+None: no emitter, JIT or benchmark is touched; the measures are section 2's counts.
 
 ### 6.1 Predictions, registered before the run
 
