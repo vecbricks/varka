@@ -10451,6 +10451,30 @@
     "note" : "a compare with zero, a negation and a blend; the lanewise ABS is the decimalAbsLanewise option",
     "verified" : "rendered: decimal_refinement.smt2"
   }, {
+    "sql" : "try_abs(d9) >= d9b",
+    "executable" : "try_abs(d9) >= d9b",
+    "family" : "DECIMAL columns",
+    "form" : "predicate",
+    "catalyst" : [ "Abs", "GreaterThanOrEqual", "TryAbs" ],
+    "casts" : [ ],
+    "operands" : [ "Abs:dec", "GreaterThanOrEqual:dec", "TryAbs:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "a decimal cannot overflow here, so `try_abs` is `abs`",
+    "verified" : "owed: row 777"
+  }, {
+    "sql" : "try_negative(d9) < d9b",
+    "executable" : "try_negative(d9) < d9b",
+    "family" : "DECIMAL columns",
+    "form" : "predicate",
+    "catalyst" : [ "LessThan", "TryNegative", "UnaryMinus" ],
+    "casts" : [ ],
+    "operands" : [ "LessThan:dec", "TryNegative:dec", "UnaryMinus:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "a decimal cannot overflow here, so it is `-d9`",
+    "verified" : "owed: row 777"
+  }, {
     "sql" : "greatest(d9, d9s4) > d9b",
     "executable" : "greatest(d9, d9s4) > d9b",
     "family" : "DECIMAL columns",

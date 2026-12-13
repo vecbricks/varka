@@ -289,18 +289,18 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | Type | Lanes | Entries | Fused | In part | Left, by need | Declined | Coverage rows |
 | :--- | :--- | ---: | ---: | ---: | :--- | ---: | :--- |
 | `BooleanType` (`bool`) | bitmap | 41 | 31 | 3 | plumbing 4, semantics 3 | 0 | 44 |
-| `ByteType` (`byte`) | BYTE, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 63 |
-| `ShortType` (`short`) | SHORT, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 61 |
-| `IntegerType` (`int`) | INT | 94 | 69 | 3 | plumbing 4, semantics 18 | 0 | 143 |
-| `LongType` (`bigint`) | LONG | 89 | 64 | 3 | plumbing 5, semantics 17 | 0 | 118 |
-| `FloatType` (`float`) | FLOAT | 68 | 42 | 3 | plumbing 5, semantics 18 | 0 | 73 |
-| `DoubleType` (`double`) | DOUBLE | 104 | 77 | 3 | plumbing 4, semantics 19, ulp 1 | 0 | 124 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 178: 103 to precision 18, 75 at precision 19 to 38 |
+| `ByteType` (`byte`) | BYTE, INT | 79 | 56 | 3 | plumbing 4, semantics 16 | 0 | 65 |
+| `ShortType` (`short`) | SHORT, INT | 79 | 56 | 3 | plumbing 4, semantics 16 | 0 | 63 |
+| `IntegerType` (`int`) | INT | 94 | 71 | 3 | plumbing 4, semantics 16 | 0 | 145 |
+| `LongType` (`bigint`) | LONG | 89 | 66 | 3 | plumbing 5, semantics 15 | 0 | 120 |
+| `FloatType` (`float`) | FLOAT | 68 | 44 | 3 | plumbing 5, semantics 16 | 0 | 75 |
+| `DoubleType` (`double`) | DOUBLE | 104 | 79 | 3 | plumbing 4, semantics 17, ulp 1 | 0 | 126 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 42 | plumbing 3, semantics 19 | 3 | 180: 105 to precision 18, 75 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 52 | 0 | plumbing 1, semantics 1 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 49 | 36 | 3 | plumbing 1, semantics 9 | 0 | 49 |
-| `YearMonthIntervalType` (`ym`) | INT | 56 | 42 | 2 | plumbing 3, semantics 9 | 1 | 43 |
-| `DayTimeIntervalType` (`dt`) | LONG | 59 | 41 | 2 | plumbing 5, semantics 11 | 0 | 41 |
+| `YearMonthIntervalType` (`ym`) | INT | 56 | 44 | 2 | plumbing 3, semantics 7 | 1 | 45 |
+| `DayTimeIntervalType` (`dt`) | LONG | 59 | 43 | 2 | plumbing 5, semantics 9 | 0 | 43 |
 
 #### By family
 
@@ -310,7 +310,7 @@ One row per section of Spark's function registry, and per family of the operator
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
 | conditional | 11 | 1 | 11 | 10 | float, dec | 329, 331, 338, 341, 348, 359 |
 | predicate | 16 | 6 | 15 | 8 | bool, dec | 27, 329, 331, 336, 338, 341, 347, 348, 359, 497 |
-| math | 63 | 34 | 50 | 10 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 333, 341, 342, 344, 346, 348, 349, 351, 358, 359, 360, 361, 362, 363, 367, 577, 621, 622, 663 |
+| math | 63 | 34 | 52 | 12 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 333, 341, 342, 344, 346, 348, 349, 351, 358, 359, 360, 361, 362, 363, 367, 577, 621, 622, 663, 779 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
 | datetime | 41 | 28 | 37 | 0 | byte, short, int, bigint, float, double, dec, time, dt | 103, 329, 340, 343, 351 |
 | hash | 2 | 0 | 2 | 2 | dec | 337, 359, 368 |
@@ -1670,6 +1670,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `d9 < 10000000.0125` | `predicate` |  | at DECIMAL(12, 4): the column times 100 against 100000000125, kept end to end since the literal does not fit d9's type | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `-d9 < d9b` | `predicate` |  | a negation, which cannot overflow: an unscaled value within 18 digits is never the long lane's minimum | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `abs(d9) >= d9b` | `predicate` |  | a compare with zero, a negation and a blend; the lanewise ABS is the decimalAbsLanewise option | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `try_abs(d9) >= d9b` | `predicate` |  | a decimal cannot overflow here, so `try_abs` is `abs` | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
+| `try_negative(d9) < d9b` | `predicate` |  | a decimal cannot overflow here, so it is `-d9` | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `greatest(d9, d9s4) > d9b` | `predicate`, `intArithmetic` |  | the null-skipping pick at DECIMAL(11, 4), each branch carrying its rescale | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `coalesce(d9, d9b) IS NULL` | `predicate`, `condition` |  | null where every operand is: the validity of each leaf, ORed, and every leaf's slots checked | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
 | `(-d18) IS NOT NULL` | `predicate` |  | a negation is null where its operand is | not emitted: a filter's condition in a kernel driven at a 64-bit lane (BIGINT, DOUBLE, TIMESTAMP_NTZ, TIME, day-time interval, DECIMAL), on an x86 host whose 64-bit species have two lanes or fewer: C2 lowers no mask there, and the selection would run the Vector API's Java fallback |
@@ -1945,7 +1947,7 @@ operands (a row counts once for each type it reads):
 | `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
 | `byte` | 65 | 0 | 0 | 1 | 0 | 10 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 189 | 1 | 50 | 72 | 1 | 0 | 65 |
+| `dec` | 191 | 1 | 50 | 72 | 1 | 2 | 65 |
 | `double` | 141 | 0 | 0 | 1 | 12 | 0 | 128 |
 | `dt` | 50 | 2 | 0 | 11 | 0 | 0 | 37 |
 | `float` | 76 | 0 | 0 | 0 | 0 | 0 | 76 |
