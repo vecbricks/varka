@@ -1732,14 +1732,12 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
-  test("`extract(MONTH FROM ym)` declines on its output type, not on its division") {
-    // `(months % 12).toByte`: the remainder is one multiply and one subtract from the quotient
-    // above, so nothing about the arithmetic blocks it. The `ByteType` result does - Varka has
-    // no byte lane and no Arrow vector to store one into - and the reason says so, because a
-    // reader who saw "declined" here would otherwise conclude the division was the problem and
-    // that VARKA-89 had not landed.
-    assert(declineReason(ExtractANSIIntervalMonths(ymm), withIntervals) ===
-      "extract(MONTH FROM ym) returns a byte, which has no lane")
+  test("`extract(MONTH FROM ym)` fuses with a byte result") {
+    // `(months % 12).toByte`: the count less its truncating quotient by twelve times twelve,
+    // narrowed to the byte lane at the store (VARKA-778).
+    val fused = VarkaExpressionCompiler.compile(
+      Seq(out(ExtractANSIIntervalMonths(ymm))), withIntervals).get
+    assert(fused.outputTypes.asScala.toSeq === Seq(ByteType))
   }
 
   test("`ym * num` takes the int lane and names the types that are not one") {
