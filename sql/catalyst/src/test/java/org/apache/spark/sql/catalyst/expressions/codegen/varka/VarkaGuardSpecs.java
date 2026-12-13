@@ -660,13 +660,28 @@ public final class VarkaGuardSpecs {
         }
         yield outside(values.value(g.child()), b);
       }
+      // A floor or a ceiling to the long refuses a batch under wideConversionForm=MAGIC, where
+      // the emission adds the bounded arm's window |x| < 2^51 to the operand. The emission
+      // blends a NaN to 0.0 before the window, so a NaN lane is inside it, as 0.0 is
+      // (VarkaRoundingLowering, VARKA-344 2.4).
+      case RoundToIntegral n -> {
+        if (reason != Analysis.Refusal.VALUE_RANGE || n.result() != LaneType.LONG) {
+          throw new IllegalArgumentException("no guard spec for " + reason + " on " + node);
+        }
+        BigInteger v = values.value(n.child());
+        if (v == null) {
+          yield false;
+        }
+        double d = Double.longBitsToDouble(v.longValue());
+        yield !Double.isNaN(d) && (d <= -0x1.0p51 || d >= 0x1.0p51);
+      }
       // No guard is placed on any other node; reaching one means the emitter placed a guard this
       // class does not know, which is the case to add.
       case ColumnRef _, DecimalColumn _, VarkaVectorIR.DecimalWord _, LiteralSlot _, DateDiff _,
           IfElse _, Greatest _, Least _,
           DayOfWeek _, WeekDay _, DayOfWeekIso _, NextDay _, ThursdayOf _, Chrono _, ConstDivide _,
           BoundedDivide _, BitOp _, BitCount _, MathUnary _, Fma _, FloatRemainder _, MathBinary _,
-          MathFinish _, RoundToIntegral _, RoundToScale _, Cond _, CondValue _,
+          MathFinish _, RoundToScale _, Cond _, CondValue _,
           VarkaVectorIR.NullValue _, BoolOutput _, WidenLane _, NarrowLane _,
           ReinterpretLane _,
           WidenDecimal _, VarkaVectorIR.InterleaveDecimal _, CanonicalFloat _, CanonicalBits _,

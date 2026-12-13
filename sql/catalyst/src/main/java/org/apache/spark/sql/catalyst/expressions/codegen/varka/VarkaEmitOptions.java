@@ -681,6 +681,16 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        faster on the EPYC runners; the compiler keeps the call where the port would box, not
  *        fit the budgets, or not be Spark's bits ({@code VARKA-345.md} 2.1,
  *        {@code VARKA-357.md} 12.3.4).
+ * @param mathPortAtan2 whether the compiler builds {@code atan2} as its fdlibm port,
+ *        {@code VarkaMathPort.atan2}: {@code e_atan2.c}'s quadrant logic and its {@code atan} as
+ *        ordinary IR nodes inline in the kernel, rather than a per-lane {@code Math.atan2} call
+ *        over the operands plus {@code 0.0}. Both are {@code Math.atan2}'s bits wherever the
+ *        compiler builds the port, JDK 25, where {@code Math.atan2} is fdlibm on every
+ *        architecture. Read by the compiler when it builds the node, never by the emitter, so
+ *        the two forms are two trees and key apart by construction. False, the default, the
+ *        call, until the port measures faster on the EPYC runners; the compiler keeps the call
+ *        where the port would box, not fit the budgets, or not be Spark's bits
+ *        ({@code VARKA-345.md} 2.1, {@code VARKA-357.md} 12.3.4).
  * @param mathPortHypot whether the compiler fuses {@code hypot}, as its fdlibm port,
  *        {@code VarkaMathPort.hypot}: {@code e_hypot.c}'s sequence as ordinary IR nodes inline in
  *        the kernel, over the lane {@code SQRT}. {@code hypot} has no per-lane call arm, so the
@@ -787,6 +797,7 @@ public record VarkaEmitOptions(
     boolean mathPortAsin,
     boolean mathPortAcos,
     boolean mathPortAtan,
+    boolean mathPortAtan2,
     boolean mathPortHypot,
     DecimalWideMulLow decimalWideMulLow,
     DecimalSignWord decimalSignWord) {
@@ -1086,7 +1097,7 @@ public record VarkaEmitOptions(
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
           false, false, false, false, false,
           false, false, false, false, false,
-          false, false, false, false, false,
+          false, false, false, false, false, false,
           DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR);
 
   public VarkaEmitOptions {
@@ -1253,6 +1264,7 @@ public record VarkaEmitOptions(
       b.mathPortAsin = mathPortAsin;
       b.mathPortAcos = mathPortAcos;
       b.mathPortAtan = mathPortAtan;
+      b.mathPortAtan2 = mathPortAtan2;
       b.mathPortHypot = mathPortHypot;
       b.decimalWideMulLow = decimalWideMulLow;
       b.decimalSignWord = decimalSignWord;
@@ -1338,6 +1350,7 @@ public record VarkaEmitOptions(
     private boolean mathPortAsin;
     private boolean mathPortAcos;
     private boolean mathPortAtan;
+    private boolean mathPortAtan2;
     private boolean mathPortHypot;
     private DecimalWideMulLow decimalWideMulLow;
     private DecimalSignWord decimalSignWord;
@@ -1730,6 +1743,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder mathPortAtan2(boolean port) {
+      this.mathPortAtan2 = port;
+      return this;
+    }
+
     public Builder mathPortHypot(boolean port) {
       this.mathPortHypot = port;
       return this;
@@ -1765,7 +1783,7 @@ public record VarkaEmitOptions(
           floatingFault, intervalFault, maxChainDepth, uncountedMainLoop, chainCapLongBits,
           decimalLoad, decimalCheckShuffleFree, decimalIntLane, mathPortSinh, mathPortCosh,
           mathPortTanh, mathPortExp, mathPortExpm1, mathPortLog, mathPortLog10, mathPortLog1p,
-          mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortHypot,
+          mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2, mathPortHypot,
           decimalWideMulLow,
           decimalSignWord);
     }
@@ -1838,6 +1856,10 @@ public record VarkaEmitOptions(
 
   public VarkaEmitOptions withMathPortAtan(boolean port) {
     return toBuilder().mathPortAtan(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortAtan2(boolean port) {
+    return toBuilder().mathPortAtan2(port).build();
   }
 
   public VarkaEmitOptions withMathPortHypot(boolean port) {
