@@ -25,6 +25,9 @@ import java.lang.constant.MethodTypeDesc;
 import java.util.Objects;
 import java.util.Set;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.WideConversionForm;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundMode;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.RoundToIntegral;
 
 /**
@@ -65,7 +68,40 @@ final class VarkaRoundingLowering {
   private static final MethodTypeDesc BLEND_SCALAR =
       MethodTypeDesc.of(DOUBLE_VECTOR, ConstantDescs.CD_double, VECTOR_MASK);
 
+  /** {@code Double.MIN_VALUE}'s bits, which are the long 1: the MAGIC arm's correction step. */
+  private static final double ONE_BIT = Double.longBitsToDouble(1L);
+
+  /** The MAGIC arm's window, {@code |x| < 2^51}: {@code M = 0x1.8p52} is exact in it. */
+  private static final double MAGIC_LO = Math.nextUp(-0x1.0p51);
+  private static final double MAGIC_HI = Math.nextDown(0x1.0p51);
+
   private VarkaRoundingLowering() {
+  }
+
+  /**
+   * Whether {@code n} takes the bounded MAGIC arm: a {@code FLOOR} or a {@code CEIL} to the long
+   * lane, on a level whose {@code D2L} the Vector API answers as its Java loop (AVX2), with
+   * {@code wideConversionForm = MAGIC}. The form reads the operand's bits directly and is exact
+   * only for {@code |x| < 2^51}, so its emission adds the window guard
+   * {@link #emitFloorOrCeil} carries. Slots, the refusal registration and the emission all ask
+   * this one predicate.
+   */
+  static boolean takesMagic(Analysis analysis, RoundToIntegral n) {
+    return takesMagic(analysis.options, n);
+  }
+
+  /** {@link #takesMagic(Analysis, RoundToIntegral)} from the options the budget weighs with. */
+  static boolean takesMagic(VarkaEmitOptions options, RoundToIntegral n) {
+    return n.result() == LaneType.LONG && options.convertsFallBack()
+        && options.wideConversionForm() == WideConversionForm.MAGIC;
+  }
+
+  /**
+   * How many scratch locals {@code n} parks: the operand for {@code RINT}, and the operand, the
+   * rounded integer and the correction's mask for a {@code FLOOR} or a {@code CEIL}.
+   */
+  static int scratch(RoundToIntegral n) {
+    return n.result() == LaneType.LONG ? 3 : 1;
   }
 
   /**
@@ -85,6 +121,16 @@ final class VarkaRoundingLowering {
       return c.child().laneType().isFloating();
     }
     return !(child instanceof RoundToIntegral r && r.mode() == VarkaVectorIR.RoundMode.RINT);
+  }
+
+  /** The node's emission: {@code rint}'s construction, or a floor or a ceiling to the long. */
+  static void emit(CodeBuilder cb, RoundToIntegral n, boolean dense, Analysis analysis, Slots s,
+      Set<VarkaVectorIR> computed) {
+    if (n.result() == LaneType.DOUBLE) {
+      emitRint(cb, n, dense, analysis, s, computed);
+    } else {
+      emitFloorOrCeil(cb, n, dense, analysis, s, computed);
+    }
   }
 
   /**
@@ -127,6 +173,134 @@ final class VarkaRoundingLowering {
       cb.invokevirtual(DOUBLE_VECTOR, "compare", Lane.DOUBLE.compareVV); // [r, NaN, x != x]
       cb.invokevirtual(DOUBLE_VECTOR, "blend", BLEND_SCALAR);   // [r, a NaN canonical]
     }
+  }
+
+  /**
+   * Spark's {@code floor} or {@code ceil} to {@code BIGINT}: the nearest integer {@code r}
+   * ({@code rint(x)}, its sign kept by the construction above), moved one away from zero where it
+   * passed the operand - {@code r - 1} where {@code r > x} for the floor, {@code r + 1} where
+   * {@code r < x} for the ceiling - and then Java's {@code (long)}. The correction is exact: at
+   * {@code |x| >= 2^52} the keep arm gives an integral {@code x}, so the compare is equal and the
+   * conversion saturates an infinity and sends a NaN to 0, Java's cast.
+   *
+   * <p><b>The MAGIC arm.</b> Where {@link #takesMagic} holds, the integer comes from the bits
+   * instead: with {@code t = x + M} and {@code M = 0x1.8p52}, for {@code |x| < 2^51} the sum lies
+   * in {@code [2^52, 2^53)} where doubles are spaced 1, so {@code t} is {@code M + rint(x)}
+   * exactly and {@code bits(t) - bits(M)} is that integer as a long. The correction picks the bit
+   * pattern 0 or 1 as a double ({@code 0.0} and {@code Double.MIN_VALUE}, reinterpreted), so no
+   * mask crosses between the kinds. The emission first blends a NaN operand to {@code 0.0} -
+   * Spark's answer over the guard's {@code nanvl} - and declines a batch with a live lane outside
+   * {@code |x| < 2^51}, which the option's reference arm owns.
+   */
+  static void emitFloorOrCeil(CodeBuilder cb, RoundToIntegral n, boolean dense, Analysis analysis,
+      Slots s, Set<VarkaVectorIR> computed) {
+    int[] tmp = Objects.requireNonNull(s.roundTmp.get(n), "the node's scratch locals");
+    int x = tmp[0];
+    int r = tmp[1];
+    int mask = tmp[2];
+    emitValue(cb, n.child(), dense, analysis, s, computed);
+    line(cb, analysis, n);
+    boolean magic = takesMagic(analysis, n);
+    cb.astore(x);
+    if (magic) {
+      // Recompute xn from the parked x: x.blend(0.0, x != x).
+      cb.aload(x);
+      cb.loadConstant(0.0);
+      cb.aload(x);
+      cb.getstatic(VECTOR_OPERATORS, "NE", VO_COMPARISON);
+      cb.aload(x);
+      cb.invokevirtual(DOUBLE_VECTOR, "compare", Lane.DOUBLE.compareVV);
+      cb.invokevirtual(DOUBLE_VECTOR, "blend", BLEND_SCALAR);
+      cb.astore(x);
+      // The window guard on xn: a lane below lo or above hi declines the batch. The compares
+      // are false for NaN, which xn has none of.
+      cb.aload(x);
+      cb.getstatic(VECTOR_OPERATORS, "LT", VO_COMPARISON);
+      cb.loadConstant(MAGIC_LO);
+      cb.invokevirtual(DOUBLE_VECTOR, "compare", Lane.DOUBLE.compareVI);
+      cb.aload(x);
+      cb.getstatic(VECTOR_OPERATORS, "GT", VO_COMPARISON);
+      cb.loadConstant(MAGIC_HI);
+      cb.invokevirtual(DOUBLE_VECTOR, "compare", Lane.DOUBLE.compareVI);
+      cb.invokevirtual(VECTOR_MASK, "or", MASK_BINARY);
+      VarkaVectorWalk.emitGuardCollect(cb, n, dense ? null : s.wordRef.get(n.child()), dense,
+          analysis, s);
+      // t = x + M; n = bits(t) - bits(M); r = t - M.
+      cb.aload(x);
+      cb.loadConstant(VarkaConversionLowering.MAGIC);
+      cb.invokevirtual(DOUBLE_VECTOR, "add", LANEWISE_VD);
+      cb.dup();
+      cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
+      cb.loadConstant(VarkaConversionLowering.MAGIC_BITS);
+      cb.invokevirtual(LONG_VECTOR, "sub", Lane.LONG.lanewiseVI);
+      cb.swap();
+      cb.loadConstant(VarkaConversionLowering.MAGIC);
+      cb.invokevirtual(DOUBLE_VECTOR, "sub", LANEWISE_VD);    // [n, r]
+      cb.astore(r);
+      emitCorrection(cb, n.mode(), x, r, mask, analysis);       // [n, step]
+      cb.invokevirtual(LONG_VECTOR, n.mode() == RoundMode.FLOOR ? "sub" : "add",
+          Lane.LONG.lanewiseVV);
+      return;
+    }
+    // r = rint(x), sign kept: the RINT construction without its canonical NaN blend, since a
+    // NaN's answer here is the conversion's 0.
+    cb.aload(x);
+    emitAbs(cb);
+    cb.dup();
+    cb.getstatic(VECTOR_OPERATORS, "LT", VO_COMPARISON);
+    cb.loadConstant(TWO_52);
+    cb.invokevirtual(DOUBLE_VECTOR, "compare", Lane.DOUBLE.compareVI);
+    cb.swap();
+    emitRoundToNearest(cb);
+    cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
+    cb.aload(x);
+    cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
+    cb.loadConstant(Long.MIN_VALUE);
+    cb.invokevirtual(LONG_VECTOR, "and", Lane.LONG.lanewiseVI);
+    cb.invokevirtual(LONG_VECTOR, "or", Lane.LONG.lanewiseVV);
+    cb.invokevirtual(VECTOR, "reinterpretAsDoubles", REINTERPRET_D); // [a<C, rint(x)]
+    // r = x.blend(rint(x), |x| < 2^52): the keep arm is the operand itself.
+    cb.astore(r);
+    cb.astore(mask);
+    cb.aload(x);
+    cb.aload(r);
+    cb.aload(mask);
+    cb.invokevirtual(DOUBLE_VECTOR, "blend", Lane.DOUBLE.blend);
+    cb.astore(r);
+    // The correction on the doubles: r.blend(r -+ 1.0, r > x | r < x), then the conversion.
+    cb.aload(r);
+    cb.aload(r);
+    cb.loadConstant(1.0);
+    cb.invokevirtual(DOUBLE_VECTOR, n.mode() == RoundMode.FLOOR ? "sub" : "add", LANEWISE_VD);
+    cb.aload(r);
+    cb.getstatic(VECTOR_OPERATORS, n.mode() == RoundMode.FLOOR ? "GT" : "LT", VO_COMPARISON);
+    cb.aload(x);
+    cb.invokevirtual(DOUBLE_VECTOR, "compare", Lane.DOUBLE.compareVV);
+    cb.invokevirtual(DOUBLE_VECTOR, "blend", Lane.DOUBLE.blend);   // [r']
+    VarkaVectorWalk.emitShapeConversion(cb, Lane.DOUBLE, Lane.LONG, analysis);
+  }
+
+  /**
+   * The MAGIC arm's correction step: {@code 0} or {@code 1} as a long, with the mask built on
+   * the double lane ({@code r > x} for a floor, {@code r < x} for a ceiling) and the bit pattern
+   * {@code 0.0} or {@code Double.MIN_VALUE} reinterpreted, so no mask crosses between the kinds.
+   * The value {@code n} is left on the stack; the step is pushed above it.
+   */
+  private static void emitCorrection(CodeBuilder cb, RoundMode mode, int x, int r, int mask,
+      Analysis analysis) {
+    cb.aload(r);
+    cb.getstatic(VECTOR_OPERATORS, mode == RoundMode.FLOOR ? "GT" : "LT", VO_COMPARISON);
+    cb.aload(x);
+    cb.invokevirtual(DOUBLE_VECTOR, "compare", Lane.DOUBLE.compareVV);
+    cb.astore(mask);
+    cb.getstatic(Lane.DOUBLE.vector, Lane.DOUBLE.speciesField(analysis.lanesOf(Lane.DOUBLE)),
+        VECTOR_SPECIES);
+    cb.loadConstant(0.0);
+    cb.invokestatic(DOUBLE_VECTOR, "broadcast", Lane.DOUBLE.broadcast);
+    cb.loadConstant(ONE_BIT);
+    cb.aload(mask);
+    cb.invokevirtual(DOUBLE_VECTOR, "blend", BLEND_SCALAR);
+    cb.invokevirtual(VECTOR, "reinterpretAsLongs", REINTERPRET_L);
   }
 
   /**
