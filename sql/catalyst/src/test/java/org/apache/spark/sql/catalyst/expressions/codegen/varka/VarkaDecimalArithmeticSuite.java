@@ -378,32 +378,43 @@ public final class VarkaDecimalArithmeticSuite {
   }
 
   @Test
-  @DisplayName("a hand-built cut product typed DECIMAL(30, 6) or DECIMAL(38, 7) where Spark's rule "
-      + "gives DECIMAL(38, 6) or DECIMAL(38, 20) declines as mistyped, a well-typed one does not")
+  @DisplayName("a hand-built cut product typed other than DECIMAL(38, 6) or DECIMAL(38, 20) "
+      + "declines as mistyped, naming its own setting's rule; a well-typed one does not")
   void mistypedCutProductDeclines() {
     var wide = new DecimalType(38, 10);
     List<Attribute> columns = List.of(VarkaSqlResolve.column("a", wide),
         VarkaSqlResolve.column("b", wide));
-    var context = NumericEvalContext$.MODULE$.apply(EvalMode$.MODULE$.LEGACY(), true);
     // The cut of two DECIMAL(38, 10) is (38, 6) with precision loss and (38, 20) without; the
-    // compiler reads the types and never the setting, so a spy typed otherwise reaches the check.
-    for (DecimalType typed : List.of(new DecimalType(30, 6), new DecimalType(38, 7),
-        new DecimalType(38, 21))) {
+    // compiler reads the types and never the setting, so a spy typed otherwise reaches the check,
+    // and the message names the rule of the node's own setting.
+    record Case(boolean loss, DecimalType typed, String rule) { }
+    for (Case c : List.of(new Case(true, new DecimalType(30, 6), "decimal(38,6)"),
+        new Case(true, new DecimalType(38, 7), "decimal(38,6)"),
+        new Case(false, new DecimalType(38, 21), "decimal(38,20)"),
+        new Case(false, new DecimalType(37, 20), "decimal(38,20)"))) {
+      var context = NumericEvalContext$.MODULE$.apply(EvalMode$.MODULE$.LEGACY(), c.loss());
       Multiply m = Mockito.spy(new Multiply(new BoundReference(0, wide, true),
           new BoundReference(1, wide, true), context));
-      Mockito.doReturn(typed).when(m).dataType();
-      List<VarkaConjunctSpec> specs = VarkaExpressionCompiler.explainPredicate(
-          new EqualTo(m, m), seq(columns), VarkaMatrixRuns.BASE, VarkaAdmission.NO_HOST_REFUSAL);
-      String reason = specs.get(0).decline().map(d -> d.reason()).orElse("fused");
-      assertTrue(reason.contains("typed " + typed.simpleString() + " where Spark's rule gives "
-          + "decimal(38,"), () -> typed + " declined: " + reason);
+      Mockito.doReturn(c.typed()).when(m).dataType();
+      String reason = declineOf(new EqualTo(m, m), columns);
+      assertTrue(reason.contains("typed " + c.typed().simpleString() + " where Spark's rule gives "
+          + c.rule() + ":"), () -> c + " declined: " + reason);
     }
-    Multiply real = new Multiply(new BoundReference(0, wide, true),
-        new BoundReference(1, wide, true), context);
-    String reason = VarkaExpressionCompiler.explainPredicate(new EqualTo(real, real),
-        seq(columns), VarkaMatrixRuns.BASE, VarkaAdmission.NO_HOST_REFUSAL).get(0).decline()
-        .map(d -> d.reason()).orElse("fused");
-    assertFalse(reason.contains("where Spark's rule gives"), () -> "declined: " + reason);
+    // A well-typed product is not mistyped under either setting, at either scale.
+    for (boolean loss : new boolean[] {true, false}) {
+      var context = NumericEvalContext$.MODULE$.apply(EvalMode$.MODULE$.LEGACY(), loss);
+      var real = new Multiply(new BoundReference(0, wide, true),
+          new BoundReference(1, wide, true), context);
+      assertEquals(loss ? 6 : 20, real.dataType().scale());
+      String reason = declineOf(new EqualTo(real, real), columns);
+      assertFalse(reason.contains("where Spark's rule gives"), () -> loss + ": " + reason);
+    }
+  }
+
+  /** The decline reason of the one conjunct {@code e}, or "fused". */
+  private static String declineOf(Expression e, List<Attribute> columns) {
+    return VarkaExpressionCompiler.explainPredicate(e, seq(columns), VarkaMatrixRuns.BASE,
+        VarkaAdmission.NO_HOST_REFUSAL).get(0).decline().map(d -> d.reason()).orElse("fused");
   }
 
   @Test

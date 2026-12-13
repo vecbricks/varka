@@ -1695,7 +1695,8 @@ final class VarkaDecimalCompiler {
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     DecimalType t1 = (DecimalType) m.left().dataType();
     DecimalType t2 = (DecimalType) m.right().dataType();
-    Optional<String> mistyped = mistyped(m, "product", cutType(t1, t2, type), type);
+    Optional<String> mistyped = mistyped(m, "product",
+        cutType(t1, t2, type, m.evalContext().allowDecimalPrecisionLoss()), type);
     if (mistyped.isPresent()) {
       return sink.decline(mistyped.get(), m);
     }
@@ -1742,21 +1743,26 @@ final class VarkaDecimalCompiler {
    * The type Spark gives {@code t1 * t2} where the operands' digits pass 38 and the scale is cut:
    * 38 digits, at the scale {@code max(38 - (p - S), min(S, 6))} of the precision-loss rule for
    * the exact {@code (p, S)}, or {@code min(S, 38)} where the setting is off. The compiler reads
-   * the types and never the setting, so either is right: the one {@code type}'s scale matches is
-   * returned, the precision-loss one when neither is, for the message.
+   * the types and never the setting, so either scale is right: the one {@code type}'s scale
+   * matches is returned, and the node's own setting names the rule when neither does, for the
+   * message alone.
    */
-  private static ResultType cutType(DecimalType t1, DecimalType t2, DecimalType type) {
+  private static ResultType cutType(DecimalType t1, DecimalType t2, DecimalType type,
+      boolean allowPrecisionLoss) {
     ResultType exact = ResultType.ofProduct(t1, t2);
     int max = DecimalType.MAX_PRECISION();
     int lossy = Math.max(max - (exact.precision() - exact.scale()), Math.min(exact.scale(), 6));
     int strict = Math.min(exact.scale(), max);
-    return new ResultType(max, type.scale() == strict ? strict : lossy);
+    int scale = type.scale() == lossy || type.scale() == strict ? type.scale()
+        : allowPrecisionLoss ? lossy : strict;
+    return new ResultType(max, scale);
   }
 
   /**
    * The guard of {@link #wideCutProduct}'s check: a long that is 0 exactly where the quotient's
    * four words, read unsigned, are at most {@code type}'s bound {@code 10^p - 1} ({@code 10^38 - 1}
-   * for the 38 digits Spark gives every cut product), as {@code q3 | (q2 | outside)}.
+   * for the 38 digits Spark gives every cut product, the only type {@link #wideCutProduct} passes
+   * once it has declined a mistyped one), as {@code q3 | (q2 | outside)}.
    * {@code outside} compares word 1 against the bound's high word and, where it is equal, word 0
    * against the bound's low word; words 2 and 3 are nonzero past {@code 2^128}. Reading the low
    * pair alone would pass a wrapped quotient (`VARKA-363.md` 11.4.5, arrow-rs's defect).

@@ -42,18 +42,21 @@ today reaches `Cut.ofProduct(...).orElseThrow()` and builds at the declared type
 
 `wideCutProduct` computes the two types Spark gives the product (precision 38 and the two
 scales above) and, before reading an operand, declines through `mistyped(m, "product", rule,
-type)` where the node's scale is neither; the rule it names is the one of the node's own
-setting if the scale matches it, else the loss-allowed one.
+type)` where the node's type is neither; the rule it names is the one the node's scale matches,
+else the one of the node's own `allowPrecisionLoss`, read for the message alone.
 
 ### 3.2 The bound
 
 `wideCutOver` takes the product's `DecimalType` and compares with `DecimalWords.bound(
 type.precision())`; `wideCutProduct` passes its `type`.
 
-### 3.2 What is deliberately unchanged
+### 3.3 What is deliberately unchanged
 
-`Cut.checked` already compares against the result type's digits; `cutProduct`, `cutSum` and the
-split sum are other forms.
+`Cut.checked` already compares against the result type's digits. `cutProduct`, `cutSum` and the
+split sum are other forms; `cutProduct` and `cutSum` have no mistyped check either (the review
+found it), which this row does not cover. Past the mistyped check `wideCutOver`'s type is always
+the 38-digit one, so its precision parameter is generality, pinned at 30 by a test of the
+function alone.
 
 ## 4. Files
 
@@ -95,4 +98,15 @@ types a cut product.
 
 ## 9. Outcome
 
-Filled in at the end of the build.
+Built on `varka-743` in three commits: the plan, the two tests with `wideCutOver`'s new `type`
+parameter ignored (red), and the check and the bound (green). Prediction 1 held: on the red commit
+`mistypedCutProductDeclines` failed with the DECIMAL(30, 6) product `fused` (the defect: a
+mistyped product built at its declared type) and `wideCutGuardFollowsTheType` failed at p = 30
+(the guard stayed set at `10^30`'s neighbour of `10^38 - 1`); on the green commit both pass, with
+`VarkaDecimalCutSuite`, `VarkaDecimalProductFormSuite`, `VarkaDecimalProductSuite`,
+`VarkaDecimalPairSuite` and `VarkaDecimalArithmeticSuite` (99 tests, 0 failed). No behaviour change
+for a well-typed product: its type is the 38-digit one, whose bound is the constant the guard had,
+and the cut census of `VarkaDecimalCutSuite` (every ordered pair of the 779 types under both
+settings) still passes, so no well-typed scale is declined. The review's fix round adds the node's
+own setting to the message, a strict-setting case and well-typed controls under both settings.
+Left for later: `cutProduct` and `cutSum` have no mistyped check (section 3.3).
