@@ -1,0 +1,26 @@
+================================================================================================
+haversine(lat1, lon1, lat2, lon2): vanilla Spark, and Varka's kernel with atan2 as the call and as the port
+================================================================================================
+
+haversine(form): arm 1 vanilla Spark, stock codegen (SpecificUnsafeProjection); arm 2 Varka kernel, atan2 the per-lane call (mathPortAtan2 off, the default), sin and cos per-lane calls; arm 3 Varka kernel, atan2 the fdlibm port inline (mathPortAtan2 on), sin and cos per-lane calls; 4 lanes (256-bit), 0 int and 4 long literals in arm 2, 0 and 45 in arm 3
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+world, any two points, 512 passes over 8192 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                378            387          16         11.1          90.1       1.0X
+Varka kernel, atan2 the per-lane call                       444            447           2          9.4         105.9       0.9X
+Varka kernel, atan2 the fdlibm port                         399            400           1         10.5          95.2       0.9X
+
+every row of world, any two points answers vanilla Spark's raw bits in each kernel timed, checked before timing; vanilla Spark's first row 14400.416238185226 km
+tier, world, any two points: per-lane call settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=3}; port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, runDense=4}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1020-azure
+AMD EPYC 7763 64-Core Processor
+nearby, two points within 1 km, 512 passes over 8192 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                         343            343           0         12.2          81.7       1.0X
+Varka kernel, atan2 the per-lane call                                418            419           0         10.0          99.8       0.8X
+Varka kernel, atan2 the fdlibm port                                  399            400           0         10.5          95.2       0.9X
+
+every row of nearby, two points within 1 km answers vanilla Spark's raw bits in each kernel timed, checked before timing; vanilla Spark's first row 0.04903566013909282 km
+tier, nearby, two points within 1 km: per-lane call settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=3}; port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, runDense=4}
+
