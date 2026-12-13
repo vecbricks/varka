@@ -2494,8 +2494,9 @@ public sealed interface VarkaVectorIR
   /**
    * A {@code DOUBLE} vector whose rare lanes a per-lane call finishes: a lane where
    * {@code vector} is null is null; a valid lane of {@code vector} where {@code rare} is known
-   * true is {@code fn(left[k], right[k])}, the call {@link MathBinary} makes; every other lane
-   * is {@code vector}'s. Its validity is the vector's, so no precondition ties {@code rare}'s
+   * true is {@code fn(left[k], right[k])}, the call {@link MathBinary} makes, or {@code
+   * fn(left[k])}, the call {@link MathUnary} makes, for a one-operand {@code fn}; every other
+   * lane is {@code vector}'s. Its validity is the vector's, so no precondition ties {@code rare}'s
    * operands to {@code left} and {@code right}: the lowering ANDs the known-true word with the
    * vector's, and a lane whose vector is null is never called. The node exists so that the call
    * is made only on the rare lanes, which an {@link IfElse} over a {@link MathBinary} arm would
@@ -2503,8 +2504,7 @@ public sealed interface VarkaVectorIR
    * then sees that meaning. {@code fn} takes two operands; {@code vector}, {@code left} and
    * {@code right} are {@code DOUBLE}; {@code rare} is read at the {@code DOUBLE} lane.
    *
-   * <p>A one-operand {@code fn} finishes with {@code fn(left[k])}, the call {@link MathUnary}
-   * makes, and holds its one operand in both {@code left} and {@code right}
+   * <p>A one-operand {@code fn} holds its one operand in both {@code left} and {@code right}
    * ({@link #unary}), so every reader of the node sees the same four children. This is the
    * shape dispatch of a port (VARKA-760): {@code vector} is the port's ordinary body, computed
    * in every lane, and {@code rare} the lanes it is not valid on, which the call answers.

@@ -17,6 +17,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -162,8 +163,9 @@ public final class VarkaMathDispatchSuite {
   /** The words at and around the dispatch's thresholds: 22, 2^-28, zero, the infinities, NaN. */
   private static long[] boundaries() {
     var list = new ArrayList<Long>();
-    double[] centers = {22.0, 2.0 * 11.0, 1.0, 0x1p-28, 0.0, 710.4758600739439, 709.0,
-        Double.MIN_NORMAL, Double.MIN_VALUE, Double.MAX_VALUE, Double.POSITIVE_INFINITY};
+    double[] centers = {22.0, 1.0, Math.nextDown(1.0), 0x1p-28, Math.nextDown(0x1p-28), 0.0,
+        710.4758600739439, 709.0, Double.MIN_NORMAL, Double.MIN_VALUE, Double.MAX_VALUE,
+        Double.POSITIVE_INFINITY};
     for (double c : centers) {
       long bits = Double.doubleToRawLongBits(c);
       for (long d = -3; d <= 3; d++) {
@@ -313,6 +315,24 @@ public final class VarkaMathDispatchSuite {
     assertTrue(!holdsCall(root), "a call below the finish");
     assertTrue(VarkaLoopEmitter.fitsBudgets(List.of(root), 1, portBase()),
         "the dispatched sinh does not fit the budgets");
+  }
+
+  @Test
+  @DisplayName("a finish of a one-operand call holds its operand twice, takes only a call, and "
+      + "keeps the port's chain cap")
+  void oneOperandFinishInvariants() {
+    VarkaVectorIR finish = dispatched().root();
+    var other = new ColumnRef(1, LaneType.DOUBLE);
+    MathFinish f = (MathFinish) finish;
+    assertThrows(RuntimeException.class,
+        () -> new MathFinish(MathFn.SINH, f.rare(), f.vector(), X, other));
+    assertThrows(RuntimeException.class,
+        () -> MathFinish.unary(MathFn.SQRT, f.rare(), f.vector(), X));
+    // The binary finish's 128-level cap is pow's alone: sinh's tree keeps the port cap.
+    assertEquals(VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH,
+        VarkaEmitBudget.chainDepthCap(portBase(), finish));
+    // Rebuilding a node over its own children is the node, the operand still held twice.
+    assertEquals(finish, VarkaVectorIR.withChildren(finish, VarkaVectorIR.childrenOf(finish)));
   }
 
   @Test

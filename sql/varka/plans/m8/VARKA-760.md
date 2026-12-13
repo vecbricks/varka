@@ -131,7 +131,7 @@ leave them.
 
 ## 6. The measurement
 
-`VarkaHyperbolicPortBenchmark`'s arm 5 is replaced, in part 760a's follow-up commit, by the
+`VarkaHyperbolicPortBenchmark`'s arm 5 is replaced, in part 760b, by the
 compiler's own kernel under `mathPortDispatch=true` (the preview's hand-written body is kept as
 arm 6 so the measured gap between the preview and the emitted code is on the page), on an
 AMD EPYC 9V45 at `-XX:MaxVectorSize=64`, class `VarkaHyperbolicPortBenchmark`, the section and

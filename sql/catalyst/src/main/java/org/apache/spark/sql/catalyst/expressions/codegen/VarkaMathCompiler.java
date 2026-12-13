@@ -243,7 +243,9 @@ final class VarkaMathCompiler {
    * tree, so it keys apart from the call by construction. The call stays in four cases.
    *
    * <ul>
-   *   <li>Where the function's flag is off.</li>
+   *   <li>Where the function's flag is off. {@code sinh}'s is also on under
+   *   {@code mathPortDispatch}, which builds it as its shape-dispatched form
+   *   ({@link VarkaMathPort#sinhDispatched}).</li>
    *   <li>Where the port is not Spark's bits on this JVM
    *   ({@link VarkaMathPort#answersSparksCall(MathFn)}): a JDK feature version other than 25,
    *   or {@code tanh} on any host but aarch64, where {@code Math.tanh} is an Intel stub.
@@ -384,7 +386,10 @@ final class VarkaMathCompiler {
     return e instanceof Literal l && l.value() instanceof Double value ? value : null;
   }
 
-  /** Whether the port flag of {@code fn} is on in {@code options}. */
+  /**
+   * Whether the port flag of {@code fn} is on in {@code options}: {@code sinh}'s also where
+   * {@code mathPortDispatch} builds it as its dispatched form ({@link #dispatches}).
+   */
   private static boolean flagged(MathFn fn, VarkaEmitOptions options) {
     return switch (fn) {
       case SINH -> options.mathPortSinh() || dispatches(fn, options);

@@ -1838,7 +1838,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("cbrt(x)", "exact: a per-lane Math.cbrt call, the host's answer as Spark's",
         math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.CBRT)))),
       Row("sinh(x)", "exact: a per-lane Math.sinh call, as Spark's code makes; under "
-        + "mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25",
+        + "mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25; under "
+        + "mathPortDispatch, its |x| < 22 body with Math.sinh finishing only the other lanes",
         math = Some(MathCell(exactForms(2), portArm = true,
           operator = Some(VarkaMathBinding.Operator.SINH)))),
       Row("cosh(x)", "exact: a per-lane Math.cosh call, as Spark's code makes; under "
