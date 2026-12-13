@@ -122,6 +122,10 @@ import org.apache.spark.sql.types.DataTypes;
  *       selection also pays an entire {@code exp} the ordinary lanes never use (VARKA-759).</li>
  * </ul>
  *
+ * <p>VARKA-770 adds a narrow class, {@code x} in {@code (-1, 1)}, after the three classes of
+ * {@code sinh}, {@code cosh} and {@code tanh}, so a shape dispatch's win is read where every
+ * vector holds ordinary lanes only; those three functions' existing rows and names do not move.
+ *
  * <p>{@code pow} is the two-operand form: {@link Pow} over two columns and
  * {@code MathBinary(POW, x, y)} as the call. Its port arm is
  * {@link VarkaMathPort#pow(VarkaVectorIR, VarkaVectorIR)}, which finishes the lanes its guard
@@ -155,10 +159,11 @@ import org.apache.spark.sql.types.DataTypes;
  * {@code -1}; {@code asin} and {@code acos} in {@code [-1, 1]}, at {@code +-1}, next to their
  * split thresholds and below their tiny cutoffs; {@code atan} in {@code [-10, 10)}, near its
  * {@code 7/16}, {@code 11/16}, {@code 19/16} and {@code 39/16} bounds, and with magnitudes to
- * {@code 10^300}. The hyperbolic functions keep the three classes the committed table measured,
- * which arm 5's dispatch reads too: {@code ordinary x in [-10, 10)}, the sparse and the dense
- * class, whose special value is one of eight kinds - a tiny {@code |x|} below {@code 2^-55}, one
- * from 22 to {@code 0x1p9}, one in the window from {@code exp}'s overflow word to
+ * {@code 10^300}. The hyperbolic functions keep the three classes the committed table measured
+ * (and add VARKA-770's narrow one below), which arm 5's dispatch reads too:
+ * {@code ordinary x in [-10, 10)}, the sparse and the dense class, whose special value is one of
+ * eight kinds - a tiny {@code |x|} below {@code 2^-55}, one from 22 to {@code 0x1p9}, one in the
+ * window from {@code exp}'s overflow word to
  * {@code 710.4758600739439} (where fdlibm halves the argument twice), one past it up to
  * {@code 1e300}, NaN of several payloads, {@code +inf}, {@code -inf} and a zero of either sign.
  * A special value in a new function's sparse or dense class is one of that function's own kinds,
@@ -376,7 +381,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   }
 
   /**
-   * The three classes, the same for every function. Package-visible:
+   * The three classes the hyperbolic functions' committed table measured (VARKA-770's narrow
+   * class is appended in {@link #inputs(Fn)}, not here). Package-visible:
    * {@code VarkaStackSweepBenchmark} sweeps the same classes.
    */
   static List<Inputs> inputs() {
@@ -397,6 +403,19 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     return List.of(new Inputs("ordinary x in [-10, 10)", ordinary),
         new Inputs("one row in " + SPARSE + " special", sparse),
         new Inputs("every row special", dense));
+  }
+
+  /**
+   * The narrow class of VARKA-770, {@code |x| < 1}: every vector sits inside the ordinary range
+   * of the hyperbolic functions, so a shape dispatch (row 760) takes its slim body on all of
+   * them, and the class tells whether a dispatch's win on {@code [-10, 10)} holds where the
+   * vectors never mix paths. Appended after the three classes the committed table measured, so
+   * their rows and names do not move; it is not in {@link #inputs()}, which
+   * {@code VarkaStackSweepBenchmark} reads.
+   */
+  private static Inputs narrow() {
+    return rows("narrow x in (-1, 1)", new SplittableRandom(0x770L),
+        g -> g.nextDouble(-1.0, 1.0));
   }
 
   // ---------------------------------------------------------------------------------------
@@ -666,12 +685,14 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
   /**
    * The classes of {@code fn}: the hyperbolic functions keep the three the committed table
-   * measured; every other function gets its ordinary and threshold classes, then the sparse and
-   * dense classes over its own special values.
+   * measured, then the narrow class of VARKA-770; every other function gets its ordinary and
+   * threshold classes, then the sparse and dense classes over its own special values.
    */
   static List<Inputs> inputs(Fn fn) {
     if (fn == Fn.SINH || fn == Fn.COSH || fn == Fn.TANH) {
-      return inputs();
+      var classes = new ArrayList<>(inputs());
+      classes.add(narrow());
+      return classes;
     }
     var rnd = new SplittableRandom(0x764L + fn.ordinal());
     if (fn == Fn.POW) {
