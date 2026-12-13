@@ -597,7 +597,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `extract(DAY FROM dt)` | `interval` |  | Java's truncating division by a day, exact over every long and never raising; inside `d + dt` over a stored `INTERVAL DAY` column it declines (`m10/SCOPE.md` item 126), inside `d - dt` it fuses as an int offset | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `extract(HOUR FROM dt)` | `interval` |  | `((micros % DAY) / HOUR).toByte`: Java's remainder, which keeps a negative interval's sign, and a truncating quotient, narrowed to the byte lane | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `extract(MINUTE FROM dt)` | `interval` |  | `((micros % HOUR) / MINUTE).toByte`, the same form one unit down | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
-| `extract(SECOND FROM dt)` | `interval` |  | `micros % MINUTE`, the unscaled value of its DECIMAL(8, 6) | not emitted: exceeds the emitter's fused budget |
+| `extract(SECOND FROM dt)` | `interval` |  | `micros % MINUTE`, the unscaled value of its DECIMAL(8, 6) | per-lane: compare to mask, mask cast, other, blend, mask broadcast, mask logic, load or store, mask test |
 
 #### Integer arithmetic
 
