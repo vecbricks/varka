@@ -308,7 +308,7 @@ final class VarkaVectorWalk {
       case MathBinary n -> emitMathBinary(cb, n, dense, analysis, s, computed);
       case MathFinish n -> emitMathFinish(cb, n, dense, analysis, s, computed);
       case RoundToIntegral n ->
-          VarkaRoundingLowering.emitRint(cb, n, dense, analysis, s, computed);
+          VarkaRoundingLowering.emit(cb, n, dense, analysis, s, computed);
       case RoundToScale n ->
           VarkaScaleRoundingLowering.emit(cb, n, dense, analysis, s, computed);
       case CanonicalFloat n -> emitCanonicalFloat(cb, n, dense, analysis, s, computed);
@@ -2128,6 +2128,7 @@ final class VarkaVectorWalk {
    */
   private static Lane guardLane(VarkaVectorIR node, Analysis analysis) {
     return analysis.laneOf(node instanceof ConvertLane c ? c.child()
+        : node instanceof RoundToIntegral r ? r.child()
         : node instanceof RoundToScale r ? r.child() : node);
   }
 
