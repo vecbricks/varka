@@ -132,27 +132,18 @@ name is its number and renders as a pipe line) or reads the issue mirror.
 
 ### 3.3 The owner's choice: (a) no committed table, or (b) a committed table
 
-The row compares two options; it does not choose.
-
-- **(a) No committed table** (the calibration table's and row 653's choice). Every tool reads the
-  row files, the table is printed on demand. Nothing rewrites a shared file when a row changes, so
-  nothing conflicts. Cost: a reader browsing the plan on GitHub does not see the table in one
-  place; the tools of section 2 and the issue mirror must change (a list of eight), and the pages
-  outside the repository must read the table through the command.
-- **(b) A committed table that only a render-only commit refreshes.** Rows live in files and the
-  table in `PLAN.md` is a view rewritten by a render commit (as row 653's docs blocks are). Cost:
-  every row edit makes the view stale, a pull request that includes the render conflicts with
-  every other that does, the push check must refuse the render elsewhere, and the render reaches
-  master by a hand step of the lead after each batch of merges. Benefit: the page keeps its table.
-
-**Recommendation: (a).** Its only loss is a table in one place for a reader on GitHub, and the
-issue mirror (one issue a row, with the row's text and state) and `table` give it back; (b) keeps
-the stale-table cost the row sets out to remove, needs the lead's hand after each merge batch, and
-its refusal in the push check is a new rule. The question for the owner: **(a) or (b)?**
+The row compares two options. **(a)** commits no table (the calibration table's and row 653's
+choice): every tool reads the row files and the table is printed on demand, so nothing rewrites a
+shared file and nothing conflicts; the cost is that a reader on GitHub sees no table in one place
+(the issue mirror and `table` give it back) and the tools of section 2 change. **(b)** keeps the
+table in `PLAN.md` as a view that a render-only commit refreshes: every row edit makes it stale, a
+pull request that includes the render conflicts with every other that does, the push check must
+refuse the render elsewhere, and the render reaches master by a hand step of the lead.
+Recommendation: (a).
 
 **Decision, 13 December 2026, the owner's answer: (a).** No committed table; `dev/varka_plan_rows.py
 table` prints it on demand. Part 1 is built to that (the render commit and the push check's refusal
-of (b) are not built); the question text above is kept as asked.
+of (b) are not built).
 
 ### 3.4 The move (part 2)
 
