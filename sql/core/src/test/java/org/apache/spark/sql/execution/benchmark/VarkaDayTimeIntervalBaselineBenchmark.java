@@ -65,10 +65,9 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * and the other projections but the blend control are {@code NONE}, as are the casts. The
  * extracts of the hour and of all four fields together are {@code WHOLE} too: the
  * hour narrows a day-time remainder to the byte lane, and each field has no check. The filter
- * {@code extract(HOUR FROM dt) >= 12} is {@code NONE} at both densities: its byte hour is a
- * narrow value under a bigint kernel, which has no lowering, so only the {@code IS NOT NULL}
- * Spark infers of the column would fuse, and a filter fusing nothing else stays whole on the row
- * path (VARKA-598), so both arms time the row path. Each
+ * {@code extract(HOUR FROM dt) >= 12} is {@code NONE} at both densities: its condition is not
+ * lowered, so only the {@code IS NOT NULL} Spark infers of the column would fuse, and a filter
+ * fusing nothing else stays whole on the row path (VARKA-598), so both arms time the row path. Each
  * {@code WHOLE} control is also checked to run every batch as a kernel
  * ({@link VarkaSqlBenchmarkBase#requireKernel}, which the fuse check makes on every {@code WHOLE}
  * section), so that a batch handed back to the row path fails the run rather than time the row
