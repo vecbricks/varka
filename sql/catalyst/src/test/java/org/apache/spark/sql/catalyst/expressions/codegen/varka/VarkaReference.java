@@ -652,6 +652,18 @@ public final class VarkaReference {
       }
       // StrictMath's rint, never the lowering's construction, so the reference stays independent
       // of the code it checks, and the canonical NaN for a NaN, as Spark's MathUtils.rint.
+      case RoundToIntegral n when n.result() == LaneType.LONG -> {
+        var c = longValue(n.child(), row, isNull, lits);
+        if (c.isEmpty()) {
+          yield c;
+        }
+        double v = Double.longBitsToDouble(c.getAsLong());
+        // Spark's floor and ceil to BIGINT: the integral double, then Java's (long), which is 0
+        // for a NaN and saturates the infinities. The ANSI guard over the operand is a separate
+        // node, so a lane the row engine raises on is a batch the kernel declines, not a value.
+        yield OptionalLong.of((long) (n.mode() == VarkaVectorIR.RoundMode.FLOOR
+            ? StrictMath.floor(v) : StrictMath.ceil(v)));
+      }
       case RoundToIntegral n -> {
         var c = longValue(n.child(), row, isNull, lits);
         if (c.isEmpty()) {

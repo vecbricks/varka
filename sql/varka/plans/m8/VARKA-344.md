@@ -663,8 +663,9 @@ long, an integral rounding past its type); on the `MAGIC` arm, a lane with `|x| 
 a `BIGINT` rounding at `k <= 11` with a lane at or past `2^(52 + k)`; at the forced 128-bit
 species on x86, the floating forms' recorded refusals; until 343a, `floor(f)`, and `rint(i)` or
 `rint(f)`, which arrive under a cast to double; until 332's narrow load in a `BIGINT` kernel,
-`floor` and `ceil` over `SMALLINT` and `TINYINT`; until 343b, `floor` and `ceil` over a double
-and `factorial`; until 342 and 343, `width_bucket`.
+`floor` and `ceil` over `SMALLINT` and `TINYINT`; until 342 and 343, `width_bucket`. The
+whole-range `floor`, `ceil` and `factorial` are served; `factorial`'s GATHER arm waits for its
+census cell and a gather node (10, 344b).
 
 ## 8. Open points for the lead
 
@@ -844,3 +845,57 @@ own that must decline. `VarkaCoverageSuite` gains five `BIGINT` rows (the long l
 holds the three forms to fusing.
 
 *Left.* 344b, 344c; with 344a1, the `rint(-NaN)` probe and the measurement.
+
+### 344b, built 11 December 2026
+
+*Built.* `floor`, `ceil` and `ceiling` over a `DOUBLE`, the answer a `BIGINT`, as
+`RoundToIntegral(FLOOR | CEIL, x, LONG)`: the `2^52` `RINT` construction's integer, moved one
+away from zero where it passed the operand, then Java's `(long)`, so a NaN is 0 and an infinity
+saturates. The IR's `RoundToIntegral` gains a `result` lane and the two modes; the constructor
+refuses `RINT` to the long and `FLOOR` or `CEIL` to the double. ANSI is `GuardedRange.floating` of
+`nanvl(x, 0.0)` in `[-2^63, nextDown(2^63)]` in `FAIL` mode, the NaN blended in as `0.0`; the
+AVX2 MAGIC arm is the bounded form of 2.3 under `wideConversionForm = MAGIC`, with the
+`|x| < 2^51` window guard and the NaN blend emitted by the lowering, and weighed as its own arm.
+`factorial` is `GuardedRange(i, 0, 20, NULL)`, the operand widened to the long lane, the table of
+21 factorials as a balanced tree of `IfElse` over `i < mid` five levels deep, and one multiply by
+a `CondValue` of `i >= i` so the guard's cleared validity reaches the answer: a null or
+out-of-range lane stays null, which the tree's own ELSE arm would otherwise answer. The reference
+evaluates the new node by `(long) StrictMath.floor` or `ceil`, and `factorial` needs no reference
+node of its own, since it compiles from existing ones.
+
+*Differs from the text.* The three host forms are two: the whole-range form converts with
+`convertShape(D2L)` - one instruction at emit level 3 and an aarch64 host, the Vector API's Java
+loop below it - and the bounded MAGIC arm. 343b2b's exponent assembly for `D2L` below level 3,
+which 2.3 and 0.13 name as the AVX2 default, is not merged: `VARKA-343.md` A.4.3 records it built
+by 343b2m in January 2027 after its proof 343b2p, and until then `D2L` takes the assembly under
+every arm. So the AVX2 default is the Java-loop conversion, correct and slower, not the assembly.
+`factorial`'s GATHER arm is owed with the census cell that would choose its per-host default
+(2.6): the IR has no gather node, and the first step, the gather's census cell, has not run. The
+TREE arm is the one served, and the option arm is recorded under `m10/SCOPE.md` item 140's gap.
+
+*Tested.* `VarkaEmitterRoundingSuite#floorAndCeilMatchSpark`: the cells of 3.1, every binary
+exponent from -1074 to 1023 with its neighbours and half-integers, every tie below `2^52` and its
+neighbours, and a seeded draw, about 25,000 values, held to Java's `(long)` of `Math.floor` and
+`ceil` and to Spark's own expression, in LEGACY and ANSI, on the default arm and on the MAGIC arm
+(`useAVX = 2`, `wideConversionForm = MAGIC`); each window's outside is declined in a chunk of
+its own, and a masked chunk with every fourth row null holds the null lanes and answers the
+rest. `#factorialMatchesSpark`: the ints in and around `[0, 20]`, a seeded draw over every int and
+nulls, held to Spark's `Factorial`. `VarkaCoverageSuite` gains `floor(x)`, `ceil(x)` and `factorial(i)`, the first two
+`Exhausted` by the sweep and the third by the table's test. A filter row `floor(x) > 3` is not
+in the table: the predicate partitions run over the extremes' `x`, whose infinity and
+`Double.MaxValue` ANSI's floor raises on, so every batch of that filter declines and the row
+has no answered partition; the value rows carry the function, and `VarkaAnsiForm` needs no new
+declaration, since `floor(x)` and `ceil(x)` are served on the right side of a false AND (the
+stale-entry check held against them, so they are not listed). `emitted_bytes.json` gains the new shapes and moves the `option_arms` over them; no
+existing shape's bytes move. `dev/varka_emit.sh` fuses all three shapes at the defaults and under
+`useAVX=2`, `cse=false` and `maskFromWord=true`, and under `useAVX=2,wideConversionForm=MAGIC`,
+whose dense loop is 554 bytes against the default's 750. The structural heights are 5 for
+`floor(x)` and `ceil(x)` under ANSI (1 under LEGACY) and 9 for `factorial(i)`, under the long
+lane's cap of 64 and the tree's of 16. The review's findings are fixed: `option-classes.tsv`
+names `VarkaRoundingLowering` as a reader of `useAVX` and `wideConversionForm`; the correction
+step broadcasts 0.0 through `DoubleVector.broadcast`, which the warm-up already calls, rather
+than the unwarmed `DoubleVector.zero`; the MAGIC refusal takes no `guardTmp`, since its mask
+rides `roundTmp`; and `ROUNDING.covers()` names the new forms.
+
+*Left.* 344c; `factorial`'s GATHER arm with its census cell; with 344a1, the `rint(-NaN)` probe
+on the runners and the measurement against the baseline.

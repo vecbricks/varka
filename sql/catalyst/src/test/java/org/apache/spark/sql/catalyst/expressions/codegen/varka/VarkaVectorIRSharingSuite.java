@@ -365,6 +365,12 @@ public final class VarkaVectorIRSharingSuite {
       return new VarkaVectorIR.CanonicalBits(
           VarkaVectorIR.CanonicalFloat.of(new ColumnRef(0, LaneType.FLOAT)));
     }
+    // A rounding's mode and result must agree with its double child, a pair the reflective
+    // build below cannot reach: its lane and enum indices run in step.
+    if (type == VarkaVectorIR.RoundToIntegral.class) {
+      return new VarkaVectorIR.RoundToIntegral(VarkaVectorIR.RoundMode.FLOOR,
+          new ColumnRef(0, LaneType.DOUBLE), LaneType.LONG);
+    }
     RecordComponent[] components = type.getRecordComponents();
     Class<?>[] signature =
         Arrays.stream(components).map(RecordComponent::getType).toArray(n -> new Class<?>[n]);
