@@ -295,7 +295,7 @@ public final class VarkaIntervalCompiler {
       // met anywhere else, as the operand of a non-decimal operator, it declines by name.
       case ExtractANSIIntervalSeconds x -> () -> sink.decline("extract(SECOND FROM interval) "
           + "returns a decimal, which fuses as a projection's output and as a decimal operand; "
-          + "its casts to other types are rows 350 and 366", x);
+          + "its cast to a floating type is row 366", x);
       case MultiplyYMInterval m -> () -> multiply(m, inputs, literals, sink);
       case DivideYMInterval m -> () -> divide(m, inputs, literals, sink);
       default -> null;
