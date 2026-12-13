@@ -191,6 +191,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     else s"CASE WHEN x IS NOT NULL THEN $y <> 0.0D AND $band END"
   }
 
+  /** The doubles Spark's ANSI floor and ceil to a bigint pass: `[-2^63, 2^63 - 1024]`, with a
+   *  NaN inside, which `MathUtils.doubleToLong` sends to 0. */
+  private val roundingDomain: String = {
+    val lo = -Math.scalb(1.0, 63)
+    val hi = Math.nextDown(Math.scalb(1.0, 63))
+    s"CASE WHEN x IS NOT NULL THEN (x >= $lo AND x <= $hi) OR isnan(x) END"
+  }
+
   /**
    * One documented expression. `sql` is both what the table prints and what the check
    * compiles, except where `built` overrides it with the tree the optimizer hands Varka: an
@@ -1743,6 +1751,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("Rounding", predicates = false, Seq(
       Row("rint(x)", "the nearest integer, a tie to the even one, the sign kept on a zero, "
         + "the canonical NaN for every NaN"),
+      Row("floor(x)", "Spark's floor to a bigint: the 2^52 construction's integer, moved one "
+        + "down where it passed the operand, then Java's (long), which sends NaN to 0 and "
+        + "saturates an infinity; under ANSI the double-to-long window declines the rest",
+        domain = Some(roundingDomain)),
+      Row("ceil(x)", "floor's mirror: the correction moves one up where the integer fell short",
+        domain = Some(roundingDomain)),
       Row("floor(l)", "the identity over a bigint, in every mode"),
       Row("ceil(l)"),
       Row("ceiling(l)", "ceil by another name"),
@@ -1769,7 +1783,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("round(s1, -1)", "computed at the int lane and wrapped to the short",
         domain = Some("s1 BETWEEN -32764 AND 32764")),
       Row("bround(s1, -2)", "", domain = Some("s1 BETWEEN -32749 AND 32749")),
-      Row("truncate(s1, -2)")) ++ longRoundingRows),
+      Row("truncate(s1, -2)"),
+      Row("factorial(i)", "Spark's table of 21 factorials, a balanced tree of comparisons five "
+        + "levels deep; a value outside [0, 20] is null, a live lane clearing its validity as "
+        + "a NULL range guard does")) ++ longRoundingRows),
     // The math functions (VARKA-345, VARKA-356, VARKA-357, VARKA-358), exact by default: each
     // lane is passed to the scalar method Spark's generated code calls, so the bits are that
     // method's on this host - Math's for sin, cos, tan, asin, acos, atan, cbrt, sinh, cosh and
@@ -3214,6 +3231,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // rint's 2^52 construction equals fp.roundToIntegral RNE for every double, both zeros, both
     // infinities and NaN included (VARKA-344); floor and ceil over l and i stay differential.
     "rint(x)" -> Proved("fp_round.smt2"),
+    // 344b's floor and ceiling to a bigint: the cells, every binary exponent, the ties and a
+    // seeded draw against Java's (long), in both modes and on the MAGIC arm; factorial's table
+    // over every int in and around [0, 20].
+    "floor(x)" -> Exhausted("VarkaEmitterRoundingSuite",
+      "floor and ceil of a double are Spark's to a bigint over the cells"),
+    "ceil(x)" -> Exhausted("VarkaEmitterRoundingSuite",
+      "floor and ceil of a double are Spark's to a bigint over the cells"),
+    "factorial(i)" -> Exhausted("VarkaEmitterRoundingSuite",
+      "factorial is Spark's table for every int in and around its range"),
     // 346a's literal divisor drops the zero test, which that test alone covers; 346c's double
     // cast row is swept by the cast suite over every target. The float cast row widens exactly
     // first, and only the differential query suite in sql/core runs that composition: no

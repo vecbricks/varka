@@ -291,10 +291,10 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `BooleanType` (`bool`) | bitmap | 41 | 31 | 3 | plumbing 4, semantics 3 | 0 | 44 |
 | `ByteType` (`byte`) | BYTE, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 63 |
 | `ShortType` (`short`) | SHORT, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 61 |
-| `IntegerType` (`int`) | INT | 94 | 69 | 3 | plumbing 4, semantics 18 | 0 | 142 |
+| `IntegerType` (`int`) | INT | 94 | 69 | 3 | plumbing 4, semantics 18 | 0 | 143 |
 | `LongType` (`bigint`) | LONG | 89 | 64 | 3 | plumbing 5, semantics 17 | 0 | 118 |
 | `FloatType` (`float`) | FLOAT | 68 | 42 | 3 | plumbing 5, semantics 18 | 0 | 73 |
-| `DoubleType` (`double`) | DOUBLE | 104 | 77 | 3 | plumbing 4, semantics 19, ulp 1 | 0 | 122 |
+| `DoubleType` (`double`) | DOUBLE | 104 | 77 | 3 | plumbing 4, semantics 19, ulp 1 | 0 | 124 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 178: 103 to precision 18, 75 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 52 | 0 | plumbing 1, semantics 1 | 0 | 81 |
@@ -1420,6 +1420,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | Expression | Switches | Domain | Notes | 128-bit lanes |
 |---|---|---|---|---|
 | `rint(x)` | `rounding` |  | the nearest integer, a tie to the even one, the sign kept on a zero, the canonical NaN for every NaN | per-lane: compare to mask, blend, mask broadcast, other, mask logic, load or store, mask test |
+| `floor(x)` | `rounding` | `CASE WHEN x IS NOT NULL THEN (x >= -9.223372036854776E18 AND x <= 9.223372036854775E18) OR isnan(x) END` | Spark's floor to a bigint: the 2^52 construction's integer, moved one down where it passed the operand, then Java's (long), which sends NaN to 0 and saturates an infinity; under ANSI the double-to-long window declines the rest | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
+| `ceil(x)` | `rounding` | `CASE WHEN x IS NOT NULL THEN (x >= -9.223372036854776E18 AND x <= 9.223372036854775E18) OR isnan(x) END` | floor's mirror: the correction moves one up where the integer fell short | per-lane: compare to mask, mask cast, mask logic, blend, mask broadcast, mask test, other, load or store |
 | `floor(l)` | `rounding` |  | the identity over a bigint, in every mode | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `ceil(l)` | `rounding` |  |  | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
 | `ceiling(l)` | `rounding` |  | ceil by another name | per-lane: mask broadcast, other, mask logic, load or store, compare to mask, mask test |
@@ -1441,6 +1443,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `round(s1, -1)` | `rounding` | `s1 BETWEEN -32764 AND 32764` | computed at the int lane and wrapped to the short | vector |
 | `bround(s1, -2)` | `rounding` | `s1 BETWEEN -32749 AND 32749` |  | vector |
 | `truncate(s1, -2)` | `rounding` |  |  | vector |
+| `factorial(i)` | `rounding` |  | Spark's table of 21 factorials, a balanced tree of comparisons five levels deep; a value outside [0, 20] is null, a live lane clearing its validity as a NULL range guard does | per-lane: compare to mask, mask cast, blend, masked operation, mask broadcast, other, mask logic, mask test, load or store |
 | `round(l, -1)` | `rounding` | `l BETWEEN -9007199254740991 AND 9007199254740991` | the long lane's pre-shift: (\|x\| >>> 1) / 5, stepping away from zero past the half; the guard is the pre-shift's \|x\| < 2^53 (inclusive at 2^53 - 1) inside ANSI's window, and a value past it declines to the row engine | per-lane: compare to mask, mask logic, masked operation, mask broadcast, mask test, mask cast, other, load or store |
 | `bround(l, -1)` | `rounding` | `l BETWEEN -9007199254740991 AND 9007199254740991` | HALF_EVEN on the magnitude with one compare for the tie, under the same pre-shift guard | per-lane: compare to mask, mask logic, masked operation, mask broadcast, mask test, mask cast, other, load or store |
 | `truncate(l, -2)` | `rounding` | `l BETWEEN -18014398509481983 AND 18014398509481983` | DOWN needs no ANSI tail, but the pre-shift's dividend must stay under 2^52, so a batch past its window declines | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
@@ -1563,7 +1566,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `try_cast(i AS FLOAT)` | `floatingCast` |  | the same rounding: a cast to a floating type never fails | vector |
 | `CAST(CAST(y1 AS INT) * CAST(y2 AS INT) AS FLOAT)` | `intArithmetic`, `floatingCast` |  | a product of two widened bytes | vector |
 | `CAST(i AS DOUBLE)` | `floatingCast` |  | exact: an int's 32 bits fit the double's 53 | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
-| `CAST(y1 AS FLOAT)` | `floatingCast` |  | the byte widened at its load, then converted, exact | per-lane: mask cast |
+| `CAST(y1 AS FLOAT)` | `floatingCast` |  | the byte widened at its load, then converted, exact | vector |
 | `CAST(s1 AS FLOAT)` | `floatingCast` |  | the short twin | vector |
 | `CAST(y1 AS DOUBLE)` | `floatingCast` |  | the byte loaded as a bigint kernel loads it, into the low half of the int species, then converted | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
 | `CAST(s1 AS DOUBLE)` | `floatingCast` |  | the short twin | per-lane: mask broadcast, other, mask logic, mask test, compare to mask, load or store |
@@ -1927,10 +1930,10 @@ operands (a row counts once for each type it reads):
 | `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
 | `dec` | 189 | 1 | 50 | 72 | 1 | 0 | 65 |
-| `double` | 137 | 0 | 0 | 1 | 10 | 0 | 126 |
+| `double` | 139 | 0 | 0 | 1 | 12 | 0 | 126 |
 | `dt` | 48 | 2 | 0 | 11 | 0 | 0 | 35 |
 | `float` | 74 | 0 | 0 | 0 | 0 | 0 | 74 |
-| `int` | 210 | 14 | 0 | 7 | 5 | 1 | 183 |
+| `int` | 211 | 14 | 0 | 7 | 6 | 1 | 183 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 61 | 0 | 0 | 1 | 0 | 8 | 52 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
@@ -2828,7 +2831,7 @@ coverage table, and regenerated by the same command:
 | `spark.sql.codegen.varka.family.floatingCast.enabled` | `true` | The floating casts family: the casts to float from tinyint, smallint, int, bigint and boolean, to double from tinyint, smallint, int, bigint and boolean, and between float and double; bigint to either at the default emit level, and the casts from a floating type to an integral one, are left to the row engine: a session naming a level fuses the bigint ones (level 3 in one instruction, below it by exact AVX2 forms), as does one asking for the host's on a CPU whose features are read: aarch64, or x86 with AVX512DQ or a long species of 256 bits or more. |
 | `spark.sql.codegen.varka.family.integralCast.enabled` | `true` | The integral cast family: the casts among tinyint, smallint, int, bigint and boolean that the int arithmetic family does not hold: the narrowings to tinyint and smallint (wrapping, or checked under ANSI), a tinyint or smallint widened to smallint or bigint, a number cast to boolean and a boolean cast to a number. |
 | `spark.sql.codegen.varka.family.decimalCast.enabled` | `true` | The decimal cast family: the casts of a decimal of precision 18 or less to tinyint, smallint, int, bigint, boolean, double (to precision 15, or at scale 0) and float (to precision 7, or at scale 0), and into such a decimal from another, from an integral type and from boolean, rounding half up where the scale drops (checked under ANSI, null on overflow under LEGACY and TRY); the widening rescale between two decimals that type coercion puts under a comparison is not the family's, its cast of an integral operand into a decimal is. |
-| `spark.sql.codegen.varka.family.rounding.enabled` | `true` | The rounding family: rint over a double; floor, ceil and ceiling over bigint and int operands; and round, bround and truncate over tinyint, smallint and int at a constant scale, and over bigint at a scale of zero or more. |
+| `spark.sql.codegen.varka.family.rounding.enabled` | `true` | The rounding family: rint over a double; floor, ceil and ceiling over double, bigint and int operands; factorial over an int; and round, bround and truncate over tinyint, smallint and int at a constant scale, and over bigint at every constant scale. |
 | `spark.sql.codegen.varka.family.math.enabled` | `true` | The math family: the math functions over double operands (sin, cos, tan, asin, acos, atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln, log, log10, log1p, log2, pow, hypot and cbrt), each bit for bit Spark's unless spark.sql.codegen.varka.math.ulpContract.enabled is true; all fuse but hypot, which declines naming the row of the plan that fuses it. |
 | `spark.sql.codegen.varka.family.hash.enabled` | `true` | The hash family: hash and xxhash64 over boolean, tinyint, smallint, int, bigint, float, double, date, timestamp_ntz, time, the interval types and a decimal of precision 18 or less, Spark's seed folded through the children and a null child skipped; a float or double child is canonicalised by the floating arithmetic family and a boolean child cast to int by the integral cast family, whose switches it asks too. |
 
