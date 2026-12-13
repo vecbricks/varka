@@ -125,8 +125,10 @@ def current_plan(plans_dir=PLANS_DIR):
 
 def rows_of_plans(plans):
     """The rows of every plan's task table, given as (plan name, milestone, rows) with the highest
-    milestone first, each task number taken from the highest plan that has it: a row moved to a
-    later milestone is that milestone's, and its earlier "Moved" marker is the record of the move.
+    milestone first, each task number taken from the highest plan that has it as a live row: a row
+    moved to a later milestone is that milestone's, and its earlier "Moved" marker is the record of
+    the move; a row moved back is the earlier milestone's, and the later plan's "Moved back" marker
+    is the record. A number every plan holds as a "Moved" row is the highest plan's.
 
     >>> rows = rows_of_plans([
     ...     ("P7.md", 7, [Row(214, "Port the time family", "item 81", "small")]),
@@ -134,15 +136,21 @@ def rows_of_plans(plans):
     ...                   Row(236, "Plan the size. **Planned** (x)", "o", "s")])])
     >>> [(r.number, r.plan, r.milestone, classify(r.text).kind) for r in rows]
     [(214, 'P7.md', 7, 'open'), (236, 'P6.md', 6, 'open')]
+    >>> rows = rows_of_plans([
+    ...     ("P9.md", 9, [Row(646, "**Moved back to milestone 8** (x). Files", "o", "s")]),
+    ...     ("P8.md", 8, [Row(646, "**Started** (x). Files", "o", "s")])])
+    >>> [(r.number, r.plan, r.milestone, classify(r.text).kind) for r in rows]
+    [(646, 'P8.md', 8, 'open')]
     """
-    taken, rows = set(), []
+    found = {}
     for plan_name, milestone, plan_rows in plans:
         for row in plan_rows:
-            if row.number in taken:
-                continue
-            taken.add(row.number)
             row.plan, row.milestone = plan_name, milestone
-            rows.append(row)
+            found.setdefault(row.number, []).append(row)
+    rows = []
+    for candidates in found.values():
+        live = [r for r in candidates if not BOLD_MOVED.match(classify(r.text).marker)]
+        rows.append((live or candidates)[0])
     return rows
 
 
@@ -213,6 +221,7 @@ def parse_rows(text):
 
 
 BOLD = re.compile(r"\*\*([^*]+)\*\*")
+BOLD_MOVED = re.compile(r"moved\b", re.IGNORECASE)
 
 
 def classify(text):
