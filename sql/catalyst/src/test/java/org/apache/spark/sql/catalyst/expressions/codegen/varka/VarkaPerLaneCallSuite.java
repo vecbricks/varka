@@ -17,6 +17,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.classfile.ClassFile;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ColumnRef;
@@ -87,13 +89,14 @@ public final class VarkaPerLaneCallSuite {
   }
 
   @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
   @DisplayName("a one-operand per-lane call reads each lane from the untouched source vector")
   void unaryCallReadsEveryLaneFromTheSource() {
     for (int lanes : new int[] {2, 4, 8}) {
       byte[] bytes = VarkaEmitterFixtures.emit(List.of(new MathUnary(MathFn.TANH, X)), 1, 0,
           VarkaMatrixRuns.BASE.withLanesOverride(lanes)).bytes();
       var methods = methodsCalling(bytes, "tanh");
-      assertTrue(!methods.isEmpty(), "no method calls tanh at " + lanes + " lanes");
+      assertFalse(methods.isEmpty(), "no method calls tanh at " + lanes + " lanes");
       for (var code : methods) {
         int calls = 0;
         for (int i = 0; i < code.size(); i++) {
@@ -107,6 +110,9 @@ public final class VarkaPerLaneCallSuite {
           assertEquals(Opcode.POP, code.get(i - 3).opcode(), lanes + " lanes, call " + calls);
           assertTrue(code.get(i - 2) instanceof ConstantInstruction, lanes + " lanes");
           assertTrue(isLaneRead(code.get(i - 1)), lanes + " lanes, call " + calls);
+          // The result goes into the result vector: [call, <index>, dup_x2, pop, withLane].
+          assertEquals("withLane", ((InvokeInstruction) code.get(i + 4)).name().stringValue(),
+              lanes + " lanes, call " + calls);
         }
         assertEquals(0, calls % lanes, "one call per lane at " + lanes + " lanes");
       }
@@ -114,6 +120,7 @@ public final class VarkaPerLaneCallSuite {
   }
 
   @Test
+  @Tag(VarkaSuite.PINS_DEFAULTS)
   @DisplayName("a two-operand per-lane call reads both operands of each lane from their own "
       + "untouched locals")
   void binaryCallReadsEveryLaneFromTheSources() {
@@ -121,7 +128,7 @@ public final class VarkaPerLaneCallSuite {
       byte[] bytes = VarkaEmitterFixtures.emit(List.of(new MathBinary(MathFn.ATAN2, X, Y)), 2, 0,
           VarkaMatrixRuns.BASE.withLanesOverride(lanes)).bytes();
       var methods = methodsCalling(bytes, "atan2");
-      assertTrue(!methods.isEmpty(), "no method calls atan2 at " + lanes + " lanes");
+      assertFalse(methods.isEmpty(), "no method calls atan2 at " + lanes + " lanes");
       for (var code : methods) {
         Set<Integer> xSlots = new HashSet<>();
         Set<Integer> ySlots = new HashSet<>();
@@ -136,8 +143,11 @@ public final class VarkaPerLaneCallSuite {
               lanes + " lanes, call " + calls);
           assertTrue(code.get(i - 3) instanceof LoadInstruction
               && code.get(i - 6) instanceof LoadInstruction, lanes + " lanes, call " + calls);
-          xSlots.add(((LoadInstruction) code.get(i - 6)).slot());
-          ySlots.add(((LoadInstruction) code.get(i - 3)).slot());
+          int x = ((LoadInstruction) code.get(i - 6)).slot();
+          int y = ((LoadInstruction) code.get(i - 3)).slot();
+          assertTrue(x != y, "the two operands are two locals, " + x + " both, at call " + calls);
+          xSlots.add(x);
+          ySlots.add(y);
         }
         assertEquals(0, calls % lanes, "one call per lane at " + lanes + " lanes");
         // A call's operands are two locals, the same at every lane of the node.
