@@ -68,9 +68,7 @@ by name; each is listed with what it needs.
 | `dev/varka_catalogue_move.sh` | `holds_row`: `grep -qE "^\| *$n *\|"` on a milestone's `PLAN.md` decides whether a `VARKA-<n>.md` belongs to a row | `[ -f rows/$n.md ]` as well as the grep |
 | `dev/varka_quote_check.py`, `dev/varka_bench_diff.py --requote` | their `DOC_GLOBS` are `plans/m*/*.md`: the quotes of a row are checked against the results files | `plans/m*/rows/*.md` added to both, or every number in a row stops being checked at the move |
 | `dev/varka_precommit.sh` | runs the plan lint only when a staged file matches `^sql/varka/plans/.*/PLAN\.md$` | the pattern gains `plans/m[0-9]+/rows/[0-9]+\.md` |
-| `dev/varka_msg_check.py size` | counts `.md` lines | nothing; row files count as plan text, which is why 830 above |
 | `sql/varka/AGENTS.md` ("Starting a row" 1), `plans/README.md`, `.agents/plans.md`, `.agents/tools.md`, `ISSUES.md`, `.github/ISSUE_TEMPLATE/varka-take-a-task.md` | prose: `grep -n '^| <n> | ' sql/varka/plans/m*/PLAN.md` is the first instruction an agent reads | a command that works on both layouts, `dev/varka_plan_rows.py row <n>`; the tools index bullet (`dev/varka_tools_lint.py` fails without one) |
-| `dev/varka_regen_generated.sh`, `dev/varka_regen_inputs.py`, `dev/varka_push_check.py`, `dev/varka_census.py`, the benchmark scripts | name `PLAN.md` in a test or a comment | nothing |
 | outside the repository: `~/varka-ops/pages/` generators and helper scripts that read or edit the table | not read for this plan | the lead names them; they read the table through `dev/varka_plan_rows.py table` |
 
 Captured on master before any change, as the oracle of "the same output before and after": the
@@ -262,11 +260,10 @@ None: no emitter, JIT or benchmark is touched; the measures are section 2's coun
 
 ## 8. Sequencing
 
-Two pull requests, as the row says, plus the owner's answer before the first:
+Two pull requests plus the owner's answer before the first:
 
-0. **This plan**, with the two row states (m8 `**Started**`, m9 `**Moved back to milestone 8**`)
-   and the mirror fix: plan and a small tool fix, in one pull request, merged only when it is
-   whole (risk 3).
+0. **This plan**, with the two row states and the mirror fix, in one pull request merged only
+   when whole (risk 3).
 1. **Part 1, the tools** (after the owner's choice in 3.3): `dev/varka_plan_rows.py`, the readers
    of section 2 working on both layouts, the docs and the tools index. Estimated 650 to 800
    counted lines, mostly the tool and its self-test. Nothing in the repository changes layout, so
