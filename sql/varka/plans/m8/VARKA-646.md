@@ -159,11 +159,10 @@ of (b) are not built); the question text above is kept as asked.
 ### 3.4 The move (part 2)
 
 `dev/varka_plan_rows.py split m8 m9` reads each `PLAN.md`'s table, writes `rows/<n>.md` (the
-table line verbatim, newline added), replaces the table with the sentence and marker of 3.2, and
-then reads both back: the printed table must equal the old one in number order (the old table
-sorted by number), byte for byte, and each tool of section 2 must give the output captured before.
-It lands when few pull requests are open, because it rewrites every row once and so conflicts
-once with every open branch that edits or adds a row: the helper below is for those.
+table line verbatim), replaces the table with the sentence and marker of 3.2, and reads both back:
+the printed table must equal the old one sorted by number, byte for byte, and each tool of
+section 2 must give the output captured before. It lands when few pull requests are open, since
+it conflicts once with every open branch that edits or adds a row: `cross` (3.5) is for those.
 
 ### 3.5 The helper for an open branch
 
@@ -226,9 +225,8 @@ The tool's `--self-test` builds temporary git repositories and checks:
    missing marker and a marker with no `rows/`.
 5. **The mirror fix.** The `rows_of_plans` doctest: a row `Moved back` in the higher plan and live
    in the lower is taken from the lower; a row moved on stays the higher's.
-6. **Replay of master**, by hand at the move (part 2): each of section 2's 55 merges replayed on
-   the converted trees, the count of conflicts in a plan file printed and kept in
-   `~/varka-ops/scratch/646/`.
+6. **Replay of master**, by hand at the move (part 2): section 2's 55 merges replayed on the
+   converted trees, the count kept in `~/varka-ops/scratch/646/`.
 
 Both layouts give the same output from the plan lint, the mirror and the quote check: run on the
 current tables and again after `split m8 m9` in a scratch copy of the tree (13 December 2026, all
@@ -260,7 +258,7 @@ None: no emitter, JIT or benchmark is touched; the measures are section 2's coun
    built and tested first and the move is timed for few open pull requests.
 3. The issue mirror closes row 646's issue when the plan commit merges, unless the second commit
    (the mirror fix) merges with it. The two are one branch; do not merge the plan commit alone.
-4. A merged row file whose number does not match its name or holds two lines is a silent loss in a
+4. A row file whose number does not match its name, or holding two lines, is a silent loss in a
    reader that takes the first line: `check` runs in the pre-commit hook.
 
 ## 8. Sequencing
