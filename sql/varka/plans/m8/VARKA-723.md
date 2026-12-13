@@ -79,7 +79,16 @@ None.
 
 ## 9. Outcome
 
-Built on `varka-723`: `PROOF_FILES` and `PROOF_FILES_SUITE` in `dev/varka_matrix_scope.py` and one
-case in `SuitesSelfTest`. Prediction 1 held: the self-test (11 cases) passes, and with the rule
+Correction to 2 and 3.1, from the review: `VarkaProofFilesSuite` compares only the files
+`VarkaProofFiles.render()` returns (top-level `*.smt2`), not the proofs' `README.md` or `spec/`,
+which `VarkaStandardExamplesSuite`, `VarkaStandardDeltasSuite` and `VarkaCoverageSuite` read; and
+the suite is Scala under `src/test/scala` while the renderer is Java under `src/test/java`. The
+rule is therefore `sql/varka/proofs/<name>.smt2` and `VarkaProofFiles.java`, not the whole
+directory. `VarkaProofFiles` is also called by five suites (`VarkaChronoSuite`,
+`VarkaDivisorProofSuite`, `VarkaEmitterDivisionSuite`, `VarkaEmitterYmDivideSuite`,
+`VarkaSmtTermSuite`), so a renderer change names them with `VarkaProofFilesSuite`
+(`PROOF_FILES_USERS`); the sibling renderers fall back to the whole plan. Built on `varka-723`:
+`PROOF_FILES`, `PROOF_FILES_SUITE` and `PROOF_FILES_USERS` in `dev/varka_matrix_scope.py` and two
+cases in `SuitesSelfTest`. Prediction 1 held: the self-test (11 cases) passes, and with the rule
 replaced by a pattern that matches nothing, on a copy, the new case fails. `dev/varka_ops/pre-pr.sh`'s
 `pick_suites` is unchanged and still names no suite for a proof-only diff.
