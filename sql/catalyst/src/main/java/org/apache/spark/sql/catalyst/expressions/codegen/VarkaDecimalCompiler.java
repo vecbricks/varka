@@ -1730,7 +1730,7 @@ final class VarkaDecimalCompiler {
     }
     VarkaVectorIR q2 = new ScaleDown(p, cut.k(), cut.bound(), ScaleRound.HALF_UP, 2);
     VarkaVectorIR q3 = new ScaleDown(p, cut.k(), cut.bound(), ScaleRound.HALF_UP, 3);
-    VarkaVectorIR over = wideCutOver(q0, q1, q2, q3, sink);
+    VarkaVectorIR over = wideCutOver(q0, q1, q2, q3, type, sink);
     return Optional.of(guardedPair(over, r.lo(), r.hi(), decimalOverflow(m.evalMode()), type));
   }
 
@@ -1742,7 +1742,7 @@ final class VarkaDecimalCompiler {
    * pair alone would pass a wrapped quotient (`VARKA-363.md` 11.4.5, arrow-rs's defect).
    */
   static VarkaVectorIR wideCutOver(VarkaVectorIR q0, VarkaVectorIR q1, VarkaVectorIR q2,
-      VarkaVectorIR q3, DeclineSink sink) {
+      VarkaVectorIR q3, DecimalType type, DeclineSink sink) {
     DecimalWords top = DecimalWords.bound(DecimalType.MAX_PRECISION());
     VarkaVectorIR high = sink.longSlot(top.hi());
     VarkaVectorIR low = sink.longSlot(top.lo());

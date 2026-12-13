@@ -18,6 +18,7 @@
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.foreign.Arena;
@@ -374,6 +375,35 @@ public final class VarkaDecimalArithmeticSuite {
     String reason = specs.get(0).decline().map(d -> d.reason()).orElse("fused");
     assertTrue(reason.contains("typed decimal(10,0) where Spark's rule gives decimal(41,0)"),
         () -> "declined: " + reason);
+  }
+
+  @Test
+  @DisplayName("a hand-built cut product typed DECIMAL(30, 6) or DECIMAL(38, 7) where Spark's rule "
+      + "gives DECIMAL(38, 6) or DECIMAL(38, 20) declines as mistyped, a well-typed one does not")
+  void mistypedCutProductDeclines() {
+    var wide = new DecimalType(38, 10);
+    List<Attribute> columns = List.of(VarkaSqlResolve.column("a", wide),
+        VarkaSqlResolve.column("b", wide));
+    var context = NumericEvalContext$.MODULE$.apply(EvalMode$.MODULE$.LEGACY(), true);
+    // The cut of two DECIMAL(38, 10) is (38, 6) with precision loss and (38, 20) without; the
+    // compiler reads the types and never the setting, so a spy typed otherwise reaches the check.
+    for (DecimalType typed : List.of(new DecimalType(30, 6), new DecimalType(38, 7),
+        new DecimalType(38, 21))) {
+      Multiply m = Mockito.spy(new Multiply(new BoundReference(0, wide, true),
+          new BoundReference(1, wide, true), context));
+      Mockito.doReturn(typed).when(m).dataType();
+      List<VarkaConjunctSpec> specs = VarkaExpressionCompiler.explainPredicate(
+          new EqualTo(m, m), seq(columns), VarkaMatrixRuns.BASE, VarkaAdmission.NO_HOST_REFUSAL);
+      String reason = specs.get(0).decline().map(d -> d.reason()).orElse("fused");
+      assertTrue(reason.contains("typed " + typed.simpleString() + " where Spark's rule gives "
+          + "decimal(38,"), () -> typed + " declined: " + reason);
+    }
+    Multiply real = new Multiply(new BoundReference(0, wide, true),
+        new BoundReference(1, wide, true), context);
+    String reason = VarkaExpressionCompiler.explainPredicate(new EqualTo(real, real),
+        seq(columns), VarkaMatrixRuns.BASE, VarkaAdmission.NO_HOST_REFUSAL).get(0).decline()
+        .map(d -> d.reason()).orElse("fused");
+    assertFalse(reason.contains("where Spark's rule gives"), () -> "declined: " + reason);
   }
 
   @Test
