@@ -56,18 +56,17 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
  * sets {@code VarkaTableLookup.gatherPays} (row 774), and it times both forms at the host's
  * preferred width so that the rule reads a result, not a guess.
  *
- * <p>A kernel does {@code n} lookups a lane, for {@code n} of 2, 3, 4 and 20 (the counts of the
- * Intel libm functions the table-driven ports will do: {@code sin} and {@code cos} read a few
- * tables, a {@code pow} or a {@code log} one or two, and a long polynomial table scheme many), one
- * section a count. Lookup {@code j} reads its own table, of 64, 128, 256 or 32 entries in turn (a
- * few dozen to a few hundred, the size of those libraries' tables), at the index in bit field
- * {@code (j * 13) mod 57} of the row's {@code long}, masked to the table; the answer is the sum of
- * the {@code n} entries, so every lookup is live and none is hoisted. The kernel is the same
- * IR in both forms: only the emit option {@code tableLookup} differs, forced to {@code GATHER}
- * or {@code LANES}, with the lane count baked to the host's preferred one, which the per-lane
- * form needs. A scalar Java loop over the same tables is the third arm, for scale.
+ * <p>A kernel does {@code n} lookups a lane, for {@code n} of 2, 3, 4 and 20, one section a
+ * count. Lookup {@code j} reads its own table, of 64, 128, 256 or 32 entries in turn (a few dozen
+ * to a few hundred, the size of the Intel libm's tables; 32 each at 20 lookups, since the class
+ * initialiser holds about 1000 entries), at the index in bit field {@code (j * 13) mod 57} of the
+ * row's {@code long}, masked to the table. The answer is the sum of the {@code n} entries added
+ * pairwise, so every lookup is live and none is hoisted. The kernel is the same IR in both forms:
+ * only the emit option {@code tableLookup} differs, forced to {@code GATHER} or {@code LANES},
+ * with the lane count baked to the host's preferred one, which the per-lane form needs. A scalar
+ * Java loop over the same tables is the third arm, for scale.
  *
- * <p>The inputs are two classes of one {@link #BUFFER_ROWS}-row buffer, 256 KB, re-driven
+ * <p>The inputs are two classes of one {@link #BUFFER_ROWS}-row buffer, 128 KB, re-driven
  * {@link #numRows} rows an iteration: {@code uniform}, every row a seeded random word, so the
  * indices spread over the tables; and {@code clustered}, where each run of {@link #RUN} rows
  * shares one word, so the lanes of a vector read the same entries and a table read stays on one
@@ -109,6 +108,9 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
   /** The entries of lookup {@code j}'s table: {@code TABLE_SIZES[j % 4]}, powers of two. */
   static final int[] TABLE_SIZES = {64, 128, 256, 32};
 
+  /** The entries of each table in the kernel of 20 lookups. */
+  static final int WIDE_TABLE = 32;
+
   /** The rows a kernel call takes, Spark's {@code COLUMN_BATCH_SIZE}. */
   static final int CHUNK = 4096;
 
@@ -134,15 +136,22 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
    */
   record Shape(int lookups, VarkaVectorIR root, double[][] tables, int[] shifts) {
 
-    /** The kernel's answer for the row {@code word}: the lookups summed in the IR's order. */
+    /** The kernel's answer for the row {@code word}: the lookups summed pairwise, as the IR. */
     double expected(long word) {
-      double sum = 0.0;
+      double[] level = new double[lookups];
       for (int j = 0; j < lookups; j++) {
         double[] t = tables[j];
-        double entry = t[(int) ((word >>> shifts[j]) & (t.length - 1))];
-        sum = j == 0 ? entry : sum + entry;
+        level[j] = t[(int) ((word >>> shifts[j]) & (t.length - 1))];
       }
-      return sum;
+      for (int n = lookups; n > 1; n = (n + 1) / 2) {
+        for (int i = 0; i < n / 2; i++) {
+          level[i] = level[2 * i] + level[2 * i + 1];
+        }
+        if (n % 2 == 1) {
+          level[n / 2] = level[n - 1];
+        }
+      }
+      return level[0];
     }
 
     /** What a section's note says about the tables. */
@@ -155,14 +164,24 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
     }
   }
 
+  /**
+   * The entries of lookup {@code j}'s table in a kernel of {@code lookups}: {@link #TABLE_SIZES}
+   * in turn, or {@link #WIDE_TABLE} each in the kernel of many lookups, whose class initialiser
+   * has to fit the 8000-byte budget HotSpot compiles a method under (about seven bytes an entry,
+   * so about 1000 entries a class, which 20 tables of 128 or more would pass).
+   */
+  static int tableSize(int lookups, int j) {
+    return lookups > TABLE_SIZES.length ? WIDE_TABLE : TABLE_SIZES[j % TABLE_SIZES.length];
+  }
+
   /** The kernel of {@code lookups} lookups; tables are seeded, so equal on every run. */
   static Shape shape(int lookups) {
     var rnd = new SplittableRandom(0x772L);
     double[][] tables = new double[lookups][];
     int[] shifts = new int[lookups];
-    VarkaVectorIR root = null;
+    var level = new ArrayList<VarkaVectorIR>();
     for (int j = 0; j < lookups; j++) {
-      double[] t = new double[TABLE_SIZES[j % TABLE_SIZES.length]];
+      double[] t = new double[tableSize(lookups, j)];
       for (int i = 0; i < t.length; i++) {
         t[i] = rnd.nextDouble(-1.0, 1.0);
       }
@@ -172,10 +191,20 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
       VarkaVectorIR field = shifts[j] == 0 ? BITS
           : new BitOp(BitOpKind.USHR, BITS, new WordConst(shifts[j]));
       var index = new NarrowLane(new BitOp(BitOpKind.AND, field, new WordConst(t.length - 1)));
-      var lookup = TableLookup.of(index, t);
-      root = root == null ? lookup : new IntArith(IntOp.ADD, Overflow.WRAP, root, lookup);
+      level.add(TableLookup.of(index, t));
     }
-    return new Shape(lookups, root, tables, shifts);
+    // A pairwise tree, not a chain: 20 chained lookups are deeper than the chain-depth limit.
+    while (level.size() > 1) {
+      var next = new ArrayList<VarkaVectorIR>();
+      for (int i = 0; i + 1 < level.size(); i += 2) {
+        next.add(new IntArith(IntOp.ADD, Overflow.WRAP, level.get(i), level.get(i + 1)));
+      }
+      if (level.size() % 2 == 1) {
+        next.add(level.get(level.size() - 1));
+      }
+      level = next;
+    }
+    return new Shape(lookups, level.get(0), tables, shifts);
   }
 
   /** The emit options of one form at {@code lanes} 64-bit lanes, over {@code base}. */
@@ -221,6 +250,8 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
     private final int[] nulls = new int[1];
     private final long[] dst = new long[1];
     private final long[] dstValidity = new long[1];
+    private final int[] noIntLits = new int[0];
+    private final long[] noLongLits = new long[0];
 
     Drive(VarkaFusedKernel kernel, MemorySegment in, MemorySegment out, MemorySegment validity,
         int rows) {
@@ -239,7 +270,7 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
         src[0] = in.address() + off * 8L;
         dst[0] = out.address() + off * 8L;
         dstValidity[0] = validity.address() + off / 8;
-        status |= kernel.run(src, srcValidity, nulls, dst, dstValidity, new int[0], new long[0],
+        status |= kernel.run(src, srcValidity, nulls, dst, dstValidity, noIntLits, noLongLits,
             Math.min(CHUNK, rows - off), scratch);
       }
       return status;
@@ -404,7 +435,7 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
   }
 
   /** The settle and the bit check of both forms over one class; returns the settle notes. */
-  private static String[] prove(Shape shape, Arm gather, Arm load, Buffers b, Inputs in,
+  private static String prove(Shape shape, Arm gather, Arm load, Buffers b, Inputs in,
       int passes) {
     var gatherSettle = settle(gather.drive(), passes);
     var loadSettle = settle(load.drive(), passes);
@@ -427,14 +458,14 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
     }
     require(gatherSettle.settled() && loadSettle.settled(), what + ": a kernel did not settle: "
         + tiers);
-    return new String[] {tiers};
+    return tiers;
   }
 
   /** One class of one section: the check, the three arms timed, and the notes. */
   private void runClass(Shape shape, Arm gather, Arm load, Buffers b, Inputs in, int passes,
       int lanes) {
     b.fill(in);
-    String[] notes = prove(shape, gather, load, b, in, passes);
+    String tiers = prove(shape, gather, load, b, in, passes);
     var benchmark = benchmark(shape.lookups() + " lookups a lane, " + in.label() + ", " + passes
         + " passes over " + BUFFER_ROWS + " rows", (long) passes * BUFFER_ROWS).timed().build();
     for (Arm arm : List.of(gather, load)) {
@@ -458,6 +489,6 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
     note("allocated in one pass, " + in.label() + ": GATHER "
         + allocated(gather.drive()::driveChecked) + " B, LANES "
         + allocated(load.drive()::driveChecked) + " B");
-    note(notes[0]);
+    note(tiers);
   }
 }

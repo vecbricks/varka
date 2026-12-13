@@ -17,6 +17,7 @@
 package org.apache.spark.sql;
 
 import java.lang.foreign.Arena;
+import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -63,13 +64,14 @@ public final class VarkaTableLookupBenchmarkSuite {
   private static int differing(VarkaTableLookupBenchmark.Shape shape,
       VarkaTableLookupBenchmark.Shape reference, TableLookupForm form, int lanes,
       VarkaTableLookupBenchmark.Inputs in, String name) {
-    var loader = new VarkaGeneratedClassLoader(getClass0().getClassLoader());
+    var loader = new VarkaGeneratedClassLoader(
+        VarkaTableLookupBenchmarkSuite.class.getClassLoader());
     try (Arena arena = Arena.ofConfined()) {
       var in64 = arena.allocate(ROWS * 8L, 64);
       var out = arena.allocate(ROWS * 8L, 64);
       var validity = arena.allocate(ROWS / 8 + 8, 64);
       for (int i = 0; i < ROWS; i++) {
-        in64.set(java.lang.foreign.ValueLayout.JAVA_LONG, i * 8L, in.words()[i]);
+        in64.set(ValueLayout.JAVA_LONG, i * 8L, in.words()[i]);
       }
       byte[] bytes = VarkaTableLookupBenchmark.emit(name, shape, VarkaTableLookupBenchmark
           .options(VarkaMatrixRuns.BASE, form, lanes));
@@ -80,10 +82,6 @@ public final class VarkaTableLookupBenchmarkSuite {
     } finally {
       loader.release();
     }
-  }
-
-  private static Class<?> getClass0() {
-    return VarkaTableLookupBenchmarkSuite.class;
   }
 
   @Test
