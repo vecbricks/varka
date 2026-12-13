@@ -64,7 +64,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
  * pairwise, so every lookup is live and none is hoisted. The kernel is the same IR in both forms:
  * only the emit option {@code tableLookup} differs, forced to {@code GATHER} or {@code LANES},
  * with the lane count baked to the host's preferred one, which the per-lane form needs. A scalar
- * Java loop over the same tables is the third arm, for scale.
+ * Java loop over the same tables is the third arm, for scale. The 32-entry tables of the 20-lookup
+ * kernel sit in L1, where a real {@code tan}'s larger tables may not: that section reads the
+ * gather's cost at many lookups, not a cache miss.
  *
  * <p>The inputs are two classes of one {@link #BUFFER_ROWS}-row buffer, 128 KB, re-driven
  * {@link #numRows} rows an iteration: {@code uniform}, every row a seeded random word, so the
@@ -138,7 +140,11 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
 
     /** The kernel's answer for the row {@code word}: the lookups summed pairwise, as the IR. */
     double expected(long word) {
-      double[] level = new double[lookups];
+      return expected(word, new double[lookups]);
+    }
+
+    /** As {@link #expected(long)}, over {@code level}, {@code lookups} doubles of scratch. */
+    double expected(long word, double[] level) {
       for (int j = 0; j < lookups; j++) {
         double[] t = tables[j];
         level[j] = t[(int) ((word >>> shifts[j]) & (t.length - 1))];
@@ -329,10 +335,10 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
   }
 
   /** The scalar arm: the Java table read over the buffer, the sum the kernel computes. */
-  private static void scalar(Shape shape, Buffers b) {
+  private static void scalar(Shape shape, double[] scratch, Buffers b) {
     for (int i = 0; i < BUFFER_ROWS; i++) {
       b.out().set(ValueLayout.JAVA_DOUBLE, i * 8L,
-          shape.expected(b.in().get(ValueLayout.JAVA_LONG, i * 8L)));
+          shape.expected(b.in().get(ValueLayout.JAVA_LONG, i * 8L), scratch));
     }
   }
 
@@ -403,7 +409,7 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
             }
           } else {
             for (Inputs in : classes) {
-              runClass(shape, gather, load, b, in, passes, lanes);
+              runClass(shape, gather, load, b, in, passes);
             }
           }
         };
@@ -462,8 +468,7 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
   }
 
   /** One class of one section: the check, the three arms timed, and the notes. */
-  private void runClass(Shape shape, Arm gather, Arm load, Buffers b, Inputs in, int passes,
-      int lanes) {
+  private void runClass(Shape shape, Arm gather, Arm load, Buffers b, Inputs in, int passes) {
     b.fill(in);
     String tiers = prove(shape, gather, load, b, in, passes);
     var benchmark = benchmark(shape.lookups() + " lookups a lane, " + in.label() + ", " + passes
@@ -477,9 +482,10 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
         timer.stopTiming();
       });
     }
+    double[] scratch = new double[shape.lookups()];
     benchmark.addCase("scalar Java loop, the table read", iteration -> {
       for (int p = 0; p < passes; p++) {
-        scalar(shape, b);
+        scalar(shape, scratch, b);
       }
     });
     runCases(benchmark);

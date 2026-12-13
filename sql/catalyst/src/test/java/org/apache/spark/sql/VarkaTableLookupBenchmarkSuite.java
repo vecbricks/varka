@@ -18,6 +18,7 @@ package org.apache.spark.sql;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.ValueLayout;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -77,6 +78,10 @@ public final class VarkaTableLookupBenchmarkSuite {
           .options(VarkaMatrixRuns.BASE, form, lanes));
       var drive = new VarkaTableLookupBenchmark.Drive(
           VarkaBenchmarkBase.defineKernel(loader, name, bytes), in64, out, validity, ROWS);
+      // The option is a request: the class must hold the lowering that was asked for.
+      assertEquals(form == TableLookupForm.GATHER,
+          new String(bytes, StandardCharsets.ISO_8859_1).contains("fromArray"),
+          name + " lowered to the other form");
       assertEquals(0, drive.drive(), name + " declined a batch");
       return VarkaTableLookupBenchmark.differing(reference, in.words(), out);
     } finally {
