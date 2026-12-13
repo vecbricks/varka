@@ -295,7 +295,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `LongType` (`bigint`) | LONG | 89 | 66 | 3 | plumbing 5, semantics 15 | 0 | 120 |
 | `FloatType` (`float`) | FLOAT | 68 | 44 | 3 | plumbing 5, semantics 16 | 0 | 75 |
 | `DoubleType` (`double`) | DOUBLE | 104 | 79 | 3 | plumbing 4, semantics 17, ulp 1 | 0 | 126 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 42 | plumbing 3, semantics 19 | 3 | 180: 105 to precision 18, 75 at precision 19 to 38 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 8 | 38 | plumbing 3, semantics 19 | 3 | 183: 105 to precision 18, 78 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
 | `TimestampNTZType` (`ntz`) | LONG | 54 | 52 | 0 | plumbing 1, semantics 1 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 49 | 36 | 3 | plumbing 1, semantics 9 | 0 | 49 |
@@ -310,7 +310,7 @@ One row per section of Spark's function registry, and per family of the operator
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
 | conditional | 11 | 1 | 11 | 10 | float, dec | 329, 331, 338, 341, 348, 359 |
 | predicate | 16 | 6 | 15 | 8 | bool, dec | 27, 329, 331, 336, 338, 341, 347, 348, 359, 497 |
-| math | 63 | 34 | 52 | 12 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 333, 341, 342, 344, 346, 348, 349, 351, 358, 359, 360, 361, 362, 363, 367, 577, 621, 622, 663, 779 |
+| math | 63 | 36 | 52 | 8 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 333, 341, 342, 344, 346, 348, 349, 351, 358, 359, 360, 361, 362, 363, 367, 577, 621, 622, 663, 779 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
 | datetime | 41 | 28 | 37 | 0 | byte, short, int, bigint, float, double, dec, time, dt | 103, 329, 340, 343, 351 |
 | hash | 2 | 0 | 2 | 2 | dec | 337, 359, 368 |
@@ -1838,6 +1838,14 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `d38s10 - d38s9` | none |  | the difference's two words, the operand of the smaller scale negated; 50 levels (maxChainDepth measured: compiles at 50, declines at 49) | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 | `try_add(d38s9, d38s10)` | none |  | TRY's store is the same; 49 levels (maxChainDepth measured: compiles at 49, declines at 48) | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
 
+#### DECIMAL guarded split sum
+
+| Expression | Switches | Domain | Notes | 128-bit lanes |
+|---|---|---|---|---|
+| `d38s0 + d38s10` | none | `d38s0 BETWEEN -99999999999999999999999999999999 AND 99999999999999999999999999999999 AND if(d38s0 IS NULL OR d38s10 IS NULL, NULL, try_add(d38s0, d38s10) IS NOT NULL)` | DECIMAL(38, 6): the split form behind the rescaled operand's guard, the cut `k = 4` and `i = 6`; 49 levels (maxChainDepth measured: compiles at 49, declines at 48, at the 128-bit long vector too), against the 128-bit long lane's cap of 16, so at two long lanes it declines and the row engine answers | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `d38s10 - d38s0` | none | `d38s0 BETWEEN -99999999999999999999999999999999 AND 99999999999999999999999999999999 AND if(d38s0 IS NULL OR d38s10 IS NULL, NULL, try_subtract(d38s10, d38s0) IS NOT NULL)` | the difference's two words, the operand of the smaller scale negated; 49 levels (maxChainDepth measured: compiles at 49, declines at 48) | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+| `try_add(d38s0, d38s10)` | none | `d38s0 BETWEEN -99999999999999999999999999999999 AND 99999999999999999999999999999999 AND if(d38s0 IS NULL OR d38s10 IS NULL, NULL, try_add(d38s0, d38s10) IS NOT NULL)` | TRY's store is the same; 49 levels (maxChainDepth measured: compiles at 49, declines at 48) | not emitted: a decimal rescale, checked sum or product past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a pair is loaded and stored by two-vector rearranges, which C2 does not lower there (VARKA-597, VARKA-698) |
+
 #### DECIMAL arithmetic
 
 | Predicate | Switches | Domain | Notes | 128-bit lanes |
@@ -1947,7 +1955,7 @@ operands (a row counts once for each type it reads):
 | `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
 | `byte` | 65 | 0 | 0 | 1 | 0 | 10 | 54 |
 | `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 191 | 1 | 50 | 72 | 1 | 2 | 65 |
+| `dec` | 194 | 1 | 50 | 72 | 1 | 2 | 68 |
 | `double` | 141 | 0 | 0 | 1 | 12 | 0 | 128 |
 | `dt` | 50 | 2 | 0 | 11 | 0 | 0 | 37 |
 | `float` | 76 | 0 | 0 | 0 | 0 | 0 | 76 |

@@ -1061,7 +1061,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   }
 
   test("a decimal output above precision 18 is the lane pair's, and a form it lacks declines " +
-      "naming its row at plan time") {
+      "with its reason at plan time") {
     val conf = SQLConf.get.clone()
     conf.setConfString(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS.key, "true")
     SQLConf.withExistingConf(conf) {
@@ -1078,17 +1078,30 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
     // Part 363a3: a one-scale sum cut by one digit is the lane pair's too, a value now. Two
     // scales are the split form's and the digit form's where the coarser operand's rescale
-    // stays within 38 digits (parts 363c1 and 363c2); where it can pass them the guarded group
-    // still declines naming row 363 (VARKA-363.md 11.4.8, part 363c3).
+    // stays within 38 digits (parts 363c1 and 363c2), and the guarded split form's where it
+    // can pass them (VARKA-363.md 11.4.8, part 363c3), so cut + zeroScale is a value too.
     val cut = AttributeReference("cut", DecimalType(38, 10))()
-    val deep = VarkaEmitOptions.DEFAULTS.withMaxChainDepth(64)
-    val cutStored = VarkaExpressionCompiler.compile(Seq(out(Add(cut, cut))),
-      childOutput :+ cut, deep).toScala
-    assert(cutStored.exists(_.outputs.asScala.forall(
-      _.isInstanceOf[VarkaVectorIR.InterleaveDecimal])), cutStored)
     val zeroScale = AttributeReference("zeroScale", DecimalType(38, 0))()
-    val reason = declineReason(Add(cut, zeroScale), childOutput ++ Seq(cut, zeroScale))
-    assert(reason.contains("row 363"), reason)
+    val deep = VarkaEmitOptions.DEFAULTS.withMaxChainDepth(64)
+    for (sum <- Seq(Add(cut, cut), Add(cut, zeroScale))) {
+      val stored = VarkaExpressionCompiler.compile(Seq(out(sum)),
+        childOutput ++ Seq(cut, zeroScale), deep).toScala
+      assert(stored.exists(_.outputs.asScala.forall(
+        _.isInstanceOf[VarkaVectorIR.InterleaveDecimal])), s"$sum: $stored")
+    }
+    }
+    // The one sum form the pair still lacks: under allowPrecisionLoss=false Spark keeps the
+    // scale, and an operand rescaled by more than 18 digits has no pairTimesWord, so the sum
+    // declines at plan time with the reason that no row of this milestone owns it
+    // (VARKA-363.md 11.4.8, the sweep's class K).
+    val keep = SQLConf.get.clone()
+    keep.setConfString(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS.key, "false")
+    SQLConf.withExistingConf(keep) {
+      val whole = AttributeReference("whole", DecimalType(38, 0))()
+      val fine = AttributeReference("fine", DecimalType(38, 20))()
+      val reason = declineReason(Add(whole, fine), childOutput ++ Seq(whole, fine))
+      assert(reason.contains("rescaled by more than 18 digits is no row's in this milestone"),
+        reason)
     }
   }
 
