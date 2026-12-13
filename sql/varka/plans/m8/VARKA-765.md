@@ -168,3 +168,96 @@ failed the A/A bound on `cosh`, so its table is not used either.
 
 Done-when: each results file names CPU, JDK, Spark, plugin version, URL and sha256; the A/A pair
 bounds the noise; a failed arm records its exact error.
+
+## 10. Part 765b: the haversine query and an exactness count
+
+**What it adds.** Two things on top of 765a's arms: the haversine distance
+`2 * R * atan2(sqrt(a), sqrt(1 - a))`, `a = s1*s1 + cos(lat1)*cos(lat2)*s2*s2`,
+`s1 = sin((lat2-lat1)/2)`, `s2 = sin((lon2-lon1)/2)`, `R = 6371.0` km (row 770b's
+`VarkaHaversineBenchmark`), measured in every arm; and, per arm and expression, how many rows
+come back with bits other than stock Spark's and by how many ulps.
+
+**Why.** The haversine query mixes `sin`, `cos`, `sqrt` and `atan2`, so it asks the question
+the five hyperbolic functions cannot: does Velox or Comet take the whole expression natively, or
+does one function (`atan2` is the likely one) send the project back to Spark? And a speed
+comparison between engines that return different bits is a comparison of different answers. Varka
+returns vanilla Spark's bits by default; the exactness column says what the other two engines
+give up, in rows and ulps, beside the cost.
+
+### 10.1 The input classes
+
+`make-data` writes three tables under one root: `x` (765a's table, now with an `id` column that
+the timed queries never read, since Parquet prunes it), `world` and `near`, each `id` plus the
+DOUBLE columns `lat1, lon1, lat2, lon2` in radians. `world` is any two points (latitude in
+[-90, 90), longitude in [-180, 180) degrees); `near` is a point (latitude in [-80, 80)) and a
+second at a random bearing and a distance in [0, 1) km from it, the same ranges and formulas as
+row 770b's classes. The draws are Spark's seeded `rand` (seeds 770 to 777) over two fixed
+partitions, so a rerun writes the same table; they are not the numbers of that class's
+`SplittableRandom`, so the classes agree in distribution, not row for row. The table is written
+once per run, in the same step as `x`.
+
+### 10.2 The measurement
+
+`haversine-world` and `haversine-near` are two more queries in the same loop: `sum(haversine)`
+against a control that reads the same four columns, `sum(lat1+lon1+lat2+lon2)`. The control is
+not `sum(x)`: four columns cost more to scan than one, and the control must pay what the
+measured query pays so only the expression's work remains. The `engaged` column uses the rule
+of 765a with one change: every function the query is made of must be native. A function named
+only by a plain Spark `Project` or `HashAggregate` makes the whole query a fallback, since that
+project then runs in Spark; a plugin line naming it, such as the partial aggregate, counts even
+when the final aggregate Spark keeps after the exchange names it as well. Each arm's file also
+records `haversine native: atan2=... sin=... cos=... sqrt=...`, each function looked up alone in
+the plan, and the haversine plan.
+
+**The plan is read after one execution.** 765a read the plan of a query it had not run. Under
+AQE a plugin's columnar rules apply as the stages are created, so the unexecuted plan prints
+Spark's row operators and `engaged` reads `no` for Gluten even when it ran natively (the laptop
+run for this part showed it: the hyperbolic plans were `HashAggregate` over `FileScan`). The
+tool now runs the query once, reads the final adaptive plan and drops the initial plan that
+Spark prints after it.
+
+### 10.3 The exactness method
+
+After the timed passes each arm writes, per expression, `(id, v)` to Parquet: the row's value,
+not its aggregate. The last step of `run-all` is one stock `spark-submit` (`exactness`) that
+reads every arm's values beside the stock arm's, joins on `id` (full outer, so a lost row
+counts), and counts the rows where the two differ:
+
+- the raw bits differ: `java_method('java.lang.Double', 'doubleToRawLongBits', v)`, since Spark
+  SQL has no bit cast and this call does not canonicalize a NaN;
+- NaN equals NaN whatever its payload, a null matches only a null, and a missing row differs;
+- the largest distance in ulps, over rows where both values are numbers: the bits mapped to a line
+  that is monotone in the double (a negative's bits are counted down from the sign bit, so
+  `-0.0` and `+0.0` meet at zero) and the difference taken as a `decimal(25,0)`, which does not
+  round; a differing row with a NaN, a null or a missing side has no distance and is counted in
+  `non_numeric`.
+
+Why in Spark and not in the arms: the arms run different JVMs, so a diff needs both outputs on
+disk, and a Spark join is the one tool all three share. Why through Parquet: it keeps a double's
+bits (a NaN is the one value Parquet may canonicalize, and NaN equals NaN here). The stock
+`stock-aa` arm must show 0 differing rows on every expression, or the summary fails
+(`exactness A/A`): two stock JVMs agree bit for bit, so a difference there is a defect of the
+method, not a finding. Gluten and Comet differing is the result, not a failure.
+
+### 10.4 Varka's cells
+
+The summary's Varka cell for each haversine row is a committed `VarkaHaversineBenchmark`
+reading when the dispatcher names the file (`varka-haversine-results`), `call <ns> / port <ns>`:
+the per-lane `atan2` call and the fdlibm port, in ns per row; blank writes `Varka: from row 770b's
+VarkaHaversineBenchmark, not this workflow`. Varka's exactness is stated, not measured here: 0
+differing rows by construction, because `VarkaHaversineBenchmark` fails its own run on any row
+whose raw bits differ from vanilla Spark's before it times anything. The same caveats as 765a
+hold: Varka is Spark 5.0-SNAPSHOT on another JDK and host, so the cell compares kernel cost per
+row, not an identical measurement.
+
+### 10.5 Dispatch
+
+Workflow `varka-accelerator-benchmark.yml`, `stop-after=run`, `expected-cpu="AMD EPYC 7763"`,
+`rows=2000000`, `iterations=6`, `varka-haversine-results` the committed
+`VarkaHaversineBenchmark` file when row 770b has one, and `create-commit` as for 765a.
+
+### 10.6 Laptop validation
+
+`results/VARKA-765b-laptop-validation.txt` records a 200,000-row run of the four arms on the
+laptop: that the arms engage, that the A/A pair shows 0 differing rows, and which functions fall
+back. It checks the workflow's logic, not timing; no timing from it is evidence.
