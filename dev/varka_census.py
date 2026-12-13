@@ -110,6 +110,10 @@ DECLINED = "owner's decision, 14 October 2026"
 STRING = "STRING input or output: owner's decision, 14 October 2026"
 LTZ = "TIMESTAMP with local time zone: owner's decision, 14 October 2026"
 FOLDED = "a constant per query: folded to a literal before Varka sees it"
+OPTIMIZER_ONLY = (
+    "no query reaches Varka with it: the optimizer removes or adds it before Varka sees a plan;"
+    " the owner's decision, 13 December 2026"
+)
 RANDOM = "nondeterministic: seeded per partition, its answer depends on row order"
 
 SECTION_EXCLUSIONS = {
@@ -145,6 +149,7 @@ NAME_EXCLUSIONS = {
     "hex": STRING,
     "unhex": STRING,
     "conv": STRING,
+    "positive": OPTIMIZER_ONLY,
     "e": FOLDED,
     "pi": FOLDED,
     # predicate

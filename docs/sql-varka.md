@@ -288,19 +288,19 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 
 | Type | Lanes | Entries | Fused | In part | Left, by need | Declined | Coverage rows |
 | :--- | :--- | ---: | ---: | ---: | :--- | ---: | :--- |
-| `BooleanType` (`bool`) | bitmap | 41 | 31 | 3 | plumbing 4, semantics 3 | 0 | 44 |
-| `ByteType` (`byte`) | BYTE, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 63 |
-| `ShortType` (`short`) | SHORT, INT | 79 | 54 | 3 | plumbing 4, semantics 18 | 0 | 61 |
-| `IntegerType` (`int`) | INT | 94 | 69 | 3 | plumbing 4, semantics 18 | 0 | 143 |
-| `LongType` (`bigint`) | LONG | 89 | 64 | 3 | plumbing 5, semantics 17 | 0 | 118 |
-| `FloatType` (`float`) | FLOAT | 68 | 42 | 3 | plumbing 5, semantics 18 | 0 | 73 |
-| `DoubleType` (`double`) | DOUBLE | 104 | 77 | 3 | plumbing 4, semantics 19, ulp 1 | 0 | 124 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 68 | 4 | 40 | plumbing 3, semantics 21 | 3 | 178: 103 to precision 18, 75 at precision 19 to 38 |
-| `DateType` (`date`) | INT | 63 | 51 | 1 | plumbing 1, semantics 10 | 0 | 109 |
-| `TimestampNTZType` (`ntz`) | LONG | 54 | 52 | 0 | plumbing 1, semantics 1 | 0 | 81 |
-| `TimeType` (`time`) | LONG | 49 | 36 | 3 | plumbing 1, semantics 9 | 0 | 49 |
-| `YearMonthIntervalType` (`ym`) | INT | 56 | 42 | 2 | plumbing 3, semantics 9 | 1 | 43 |
-| `DayTimeIntervalType` (`dt`) | LONG | 59 | 41 | 2 | plumbing 5, semantics 11 | 0 | 41 |
+| `BooleanType` (`bool`) | bitmap | 40 | 31 | 3 | plumbing 3, semantics 3 | 0 | 44 |
+| `ByteType` (`byte`) | BYTE, INT | 77 | 54 | 3 | plumbing 2, semantics 18 | 0 | 63 |
+| `ShortType` (`short`) | SHORT, INT | 77 | 54 | 3 | plumbing 2, semantics 18 | 0 | 61 |
+| `IntegerType` (`int`) | INT | 92 | 69 | 3 | plumbing 2, semantics 18 | 0 | 143 |
+| `LongType` (`bigint`) | LONG | 87 | 64 | 3 | plumbing 3, semantics 17 | 0 | 118 |
+| `FloatType` (`float`) | FLOAT | 64 | 42 | 3 | plumbing 1, semantics 18 | 0 | 73 |
+| `DoubleType` (`double`) | DOUBLE | 100 | 77 | 3 | semantics 19, ulp 1 | 0 | 124 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 66 | 4 | 40 | plumbing 1, semantics 21 | 3 | 178: 103 to precision 18, 75 at precision 19 to 38 |
+| `DateType` (`date`) | INT | 62 | 51 | 1 | semantics 10 | 0 | 109 |
+| `TimestampNTZType` (`ntz`) | LONG | 53 | 52 | 0 | semantics 1 | 0 | 81 |
+| `TimeType` (`time`) | LONG | 48 | 36 | 3 | semantics 9 | 0 | 49 |
+| `YearMonthIntervalType` (`ym`) | INT | 54 | 42 | 2 | plumbing 1, semantics 9 | 1 | 43 |
+| `DayTimeIntervalType` (`dt`) | LONG | 57 | 41 | 2 | plumbing 3, semantics 11 | 0 | 41 |
 
 #### By family
 
@@ -310,7 +310,7 @@ One row per section of Spark's function registry, and per family of the operator
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
 | conditional | 11 | 1 | 11 | 10 | float, dec | 329, 331, 338, 341, 348, 359 |
 | predicate | 16 | 6 | 15 | 8 | bool, dec | 27, 329, 331, 336, 338, 341, 347, 348, 359, 497 |
-| math | 63 | 34 | 50 | 10 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 333, 341, 342, 344, 346, 348, 349, 351, 358, 359, 360, 361, 362, 363, 367, 577, 621, 622, 663 |
+| math | 62 | 34 | 50 | 10 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 358, 359, 360, 361, 362, 363, 367, 577, 621, 663 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
 | datetime | 41 | 28 | 37 | 0 | byte, short, int, bigint, float, double, dec, time, dt | 103, 329, 340, 343, 351 |
 | hash | 2 | 0 | 2 | 2 | dec | 337, 359, 368 |
@@ -320,7 +320,7 @@ One row per section of Spark's function registry, and per family of the operator
 | predicate, no registry entry | 1 | 0 | 1 | 0 | bool, dec | 329, 341, 348, 359, 497 |
 | datetime, no registry entry | 9 | 8 | 8 | 0 | date | 39 |
 | interval, no registry entry | 10 | 2 | 5 | 0 | byte, short, int, bigint, float, double, dec, ym, dt | 89, 103, 157, 329, 342, 361, 363 |
-| internals, no registry entry | 4 | 0 | 0 | 0 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt | 330, 333, 337, 342 |
+| internals, no registry entry | 1 | 0 | 0 | 0 | bool, byte, short, int, bigint, float, double, dec, date, ntz, time, ym, dt | 330, 342 |
 
 #### Math functions
 
