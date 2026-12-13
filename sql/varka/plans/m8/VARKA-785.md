@@ -2,11 +2,12 @@
 
 ## 1. Where this came from
 
-Row 785 of `m8/PLAN.md`, filed on 13 December 2026 from part 770b's haversine runs (#2163): on
+Row 785 (VARKA-785) of `m8/PLAN.md`, held on plan branch `varka-783-784-plan` and not yet on
+master, filed on 13 December 2026 from part 770b's haversine runs (#2163): on
 x86 Varka's kernel loses to stock Spark on the query (EPYC 7763 world class 89.7 ns stock, 103.1
 per-lane `atan2`, 94.6 `atan2` port; EPYC 9V45 58.6, 85.8, 68.1; Arm 62.3, 63.8, 53.8), and the
 query's cost sits in four `sin`/`cos` calls and one `atan2` that stay per-lane. Before any fix is
-built (row 784's scalar strip, a vector `sin`/`cos` port, a wider or narrower species), arms in
+built (VARKA-784's scalar strip, a vector `sin`/`cos` port, a wider or narrower species), arms in
 the benchmark say how far each could go.
 
 ## 2. The admission check, done
@@ -78,7 +79,7 @@ without timing.
 ### 6.1 Predictions, registered before the run
 
 1. The scalar strip beats the per-lane call arm on x86 by more than the port arm does, since
-   its calls run in tight loops; it is the ceiling of row 784.
+   its calls run in tight loops; it is the ceiling of VARKA-784.
 2. Vector API `lanewise` is the fastest arm on x86 and is not bit-exact.
 3. On the 9V45, `=32` narrows the gap to stock, since a 512-bit mask on `atan2`'s per-lane
    fallback costs more than the wide arithmetic saves.
