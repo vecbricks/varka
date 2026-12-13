@@ -965,7 +965,8 @@ public final class VarkaMathPortSuite {
    * Every threshold of e_cosh.c in both signs with its 64 neighbours each way: {@code 2^-55}
    * (line 65), {@code 2^-54}, {@code 0.5*ln2}'s word {@code 0x3fd62e43} (line 62) and the one
    * below it, {@code 22} (line 70), the filter's {@code 709.78} (line 76), the overflow window's
-   * {@code 710.4758600739439} (line 80) and {@code 1.5 ln2}; {@code 1.0} and the special values
+   * {@code 710.4758600739439} (line 80), {@code 1.5 ln2} and {@code 56 ln2}'s word (where expm1's
+   * early returns begin, which cosh's {@code t} must not read); {@code 1.0} and the special values
    * are in {@code fixedVectors} already.
    */
   static long[] coshFixedVectors() {
@@ -973,7 +974,8 @@ public final class VarkaMathPortSuite {
     return fixedVectors(fromHi(VarkaMathPort.HX_TINY_55), fromHi(VarkaMathPort.HX_TINY_EXPM1),
         fromHi(VarkaMathPort.HX_COSH_SMALL), fromHi(VarkaMathPort.HX_HALF_LN2),
         fromHi(VarkaMathPort.HX_22), fromHi(VarkaMathPort.HX_FILTER),
-        Double.longBitsToDouble(VarkaMathPort.OVERFLOW_WINDOW_BITS), 1.5 * ln2);
+        Double.longBitsToDouble(VarkaMathPort.OVERFLOW_WINDOW_BITS), 1.5 * ln2,
+        fromHi(VarkaMathPort.HX_56_LN2));
   }
 
   /**
@@ -1118,6 +1120,37 @@ public final class VarkaMathPortSuite {
     int d = max + 1;
     memo.put(node, d);
     return d;
+  }
+
+  private static void collect(VarkaVectorIR node, java.util.Set<VarkaVectorIR> seen) {
+    if (seen.add(node)) {
+      for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
+        collect(child, seen);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName("sinh's and cosh's trees hold one expm1Core node, shared under CSE")
+  void sinhAndCoshShareTheExpm1Core() {
+    var port = new VarkaMathPort(new VarkaMathPort.Table());
+    var ax = VarkaMathPort.fromBits(port.absBits(VarkaMathPort.bits(X)));
+    VarkaVectorIR core = port.expm1Core(ax, VarkaMathPort.Fault.NONE);
+    var sinhNodes = new java.util.HashSet<VarkaVectorIR>();
+    var coshNodes = new java.util.HashSet<VarkaVectorIR>();
+    var coreNodes = new java.util.HashSet<VarkaVectorIR>();
+    collect(port.sinh(X), sinhNodes);
+    collect(port.cosh(X), coshNodes);
+    collect(core, coreNodes);
+    assertTrue(sinhNodes.containsAll(coreNodes), "sinh holds the core");
+    assertTrue(coshNodes.containsAll(coreNodes), "cosh holds the core, not the whole expm1");
+    var both = new java.util.HashSet<>(sinhNodes);
+    both.addAll(coshNodes);
+    // The shared nodes are counted once: the union is smaller than the two trees by at least
+    // the core's nodes.
+    assertTrue(both.size() <= sinhNodes.size() + coshNodes.size() - coreNodes.size(),
+        "union " + both.size() + " of " + sinhNodes.size() + " and " + coshNodes.size()
+            + " with a core of " + coreNodes.size());
   }
 
   @Test
