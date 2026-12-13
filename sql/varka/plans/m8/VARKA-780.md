@@ -94,6 +94,8 @@ Full: 84 configurations in 253 bins of 342,910 s. Core: 25 configurations in 197
 Prediction 1 holds: 33.7% of the bins' seconds (30.0% of the units'), so 10.1 to 11.4 of 33.8
 runner-hours. Prediction 2 holds, so the row's quarter is not met by the cover whole; the first
 19 configurations of the cover by branch see 238 of the 244 catches, and a quarter needs 20.
+The owner decided on 13 December 2026 to keep the whole cover (every recorded catch covered) and
+set the row's bound to a third; trimming is decided later from a month of master's full runs.
 `dev/varka_matrix_yield.py report` on the study's cache gives the results file's counts (59,621
 bins, 9,833 runner-hours, 236 whole matrices at a median 33.8, the covers of 25 and 24); it
 differs only in which of two configurations tied at seven failures is the 25th of the top-25 list,
