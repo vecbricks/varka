@@ -32,7 +32,9 @@ Declined, and it is not covered: `DECIMAL(38, 0) + DECIMAL(38, 10)`, typed DECIM
 rescaled operand can pass 38 digits. `VarkaDecimalCompiler.splitSum` declines it with "a decimal
 sum whose rescaled operand can pass 38 digits is row 363's guarded split form", and
 `VarkaDecimalPairSuite.splitFormsDecline` holds that. The form is part 363c3 (PR #2132, open),
-so `+` and `-` do not fuse at every scale yet and the claim stays `dec^`. The row's premise that
+so `+` and `-` do not fuse at every scale yet and the claim stays `dec^`. (A sum whose scale is kept,
+`d38 + d9s4`, also rescales an operand and fuses behind 360c2's `rescaleGuard`; only the cut
+form of two scales is guarded by 363c3.) The row's premise that
 `+` and `-` tie to 360 alone is short by row 363: class C of 360's own table names it.
 
 Two further limits stay as notes, not blockers: at two long lanes (128-bit vectors) every pair
@@ -49,9 +51,11 @@ moves, so no count moves.
 
 ### 3.2 What is deliberately unchanged
 
-The 22 other entries, and every claim of `dec^`. 363c3 owns the flip of `+` and `-`: when it
-merges, a builder reruns this check (one coverage row for the guarded form at two scales) and
-moves the claims.
+The 22 other entries of the row's 24, and every claim of `dec^`. `try_add` and `try_subtract`
+(not among the 24: they miss `ym` and `dt` too) share the compiler path and the note's text, so
+their notes follow `+` and `-`. `VARKA-363.md` gives the flip of `+`, `-`, `try_add` and
+`try_subtract` to 363c3's own census edit; row 777 verifies it afterwards (one coverage row for
+the guarded form at two scales).
 
 ### 3.3 Registered op counts
 
@@ -68,7 +72,7 @@ None; no emitter change.
 ## 5. Tests, and what each is for
 
 No test is added: the coverage rows and `splitFormsDecline` above are the evidence. They were
-rerun for this part (section 9).
+rerun for this part on master `379acc25095` plus #2158 (section 9).
 
 ## 6. The measurement
 
@@ -83,6 +87,11 @@ None.
 One commit for the plan, one for the notes and the regenerated files.
 
 ## 9. Outcome
+
+Rerun on 13 December 2026: `VarkaCoverageSuite` "every documented expression compiles to a fused
+kernel" and "every predicate row compiles as a projection entry" (2 passed),
+`VarkaCoverageCompositionFuzzSuite` "every coverage row" (2 passed, 20 in the family run) and
+`VarkaDecimalPairSuite` whole (57 passed, `splitFormsDecline` among them).
 
 Census before and after: 184 in-scope entries, 95 fused for every admitted type, 155 for at
 least one; the lane-pair band 40 of 68 entries and the long band 44 of 68. Unchanged: `+` and
