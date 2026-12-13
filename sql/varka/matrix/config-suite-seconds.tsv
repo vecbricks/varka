@@ -4,6 +4,7 @@
 # read) and 44485292430 (19 November 2026, head e5d70012bdc on master, with no reach record,
 # so every configuration ran every test) on MaxGekk/spark; the mean of the two where both
 # have the pair, the one value where one has it
+# VarkaDecimalPairSuite: every configuration set to the suite's median, 199.6 s, over the configurations of bin b017 of option matrix run 49065180137 (13 December 2026, pull request #2132), since 363c2 and 363c3 took the suite from about 10 s to about 200 s
 arrowBatchSize=1	VarkaAutoRegistrationSuite	8.4	2
 arrowBatchSize=1	VarkaBigintArithmeticBaselineQueriesSuite	9.9	2
 arrowBatchSize=1	VarkaBooleanOutputQueriesSuite	8.8	2
@@ -267,7 +268,7 @@ callSiteBudget=0	VarkaDecimalLoadOneLaneSuite	4.8	2
 callSiteBudget=0	VarkaDecimalLoadSuite	7.3	2
 callSiteBudget=0	VarkaDecimalLongConformanceSuite	7.3	2
 callSiteBudget=0	VarkaDecimalPairSpikeSuite	0.4	2
-callSiteBudget=0	VarkaDecimalPairSuite	9.3	2
+callSiteBudget=0	VarkaDecimalPairSuite	199.6	2
 callSiteBudget=0	VarkaDecimalReadPathSuite	10.1	1
 callSiteBudget=0	VarkaDecimalRemainderSpikeSuite	1.2	2
 callSiteBudget=0	VarkaDecimalScaleSuite	6.8	2
@@ -460,7 +461,7 @@ checkIntOverflow=false	VarkaDecimalLoadOneLaneSuite	5.3	2
 checkIntOverflow=false	VarkaDecimalLoadSuite	9.1	2
 checkIntOverflow=false	VarkaDecimalLongConformanceSuite	8.3	2
 checkIntOverflow=false	VarkaDecimalPairSpikeSuite	0.4	2
-checkIntOverflow=false	VarkaDecimalPairSuite	10.0	2
+checkIntOverflow=false	VarkaDecimalPairSuite	199.6	2
 checkIntOverflow=false	VarkaDecimalReadPathSuite	20.6	1
 checkIntOverflow=false	VarkaDecimalRemainderSpikeSuite	1.3	2
 checkIntOverflow=false	VarkaDecimalScaleSuite	4.9	2
@@ -653,7 +654,7 @@ cse=false	VarkaDecimalLoadOneLaneSuite	4.2	2
 cse=false	VarkaDecimalLoadSuite	6.3	2
 cse=false	VarkaDecimalLongConformanceSuite	6.6	2
 cse=false	VarkaDecimalPairSpikeSuite	0.5	2
-cse=false	VarkaDecimalPairSuite	8.4	2
+cse=false	VarkaDecimalPairSuite	199.6	2
 cse=false	VarkaDecimalReadPathSuite	13.8	1
 cse=false	VarkaDecimalRemainderSpikeSuite	1.3	2
 cse=false	VarkaDecimalScaleSuite	7.4	2
@@ -846,7 +847,7 @@ decimalStore=SELECT_FROM	VarkaDecimalLoadOneLaneSuite	5.7	2
 decimalStore=SELECT_FROM	VarkaDecimalLoadSuite	9.6	2
 decimalStore=SELECT_FROM	VarkaDecimalLongConformanceSuite	8.6	2
 decimalStore=SELECT_FROM	VarkaDecimalPairSpikeSuite	0.5	2
-decimalStore=SELECT_FROM	VarkaDecimalPairSuite	11.0	2
+decimalStore=SELECT_FROM	VarkaDecimalPairSuite	199.6	2
 decimalStore=SELECT_FROM	VarkaDecimalReadPathSuite	13.2	1
 decimalStore=SELECT_FROM	VarkaDecimalRemainderSpikeSuite	1.5	2
 decimalStore=SELECT_FROM	VarkaDecimalScaleSuite	5.9	2
@@ -1039,7 +1040,7 @@ defaults	VarkaDecimalLoadOneLaneSuite	3.7	2
 defaults	VarkaDecimalLoadSuite	6.3	2
 defaults	VarkaDecimalLongConformanceSuite	6.3	2
 defaults	VarkaDecimalPairSpikeSuite	0.4	2
-defaults	VarkaDecimalPairSuite	8.3	2
+defaults	VarkaDecimalPairSuite	199.6	2
 defaults	VarkaDecimalReadPathSuite	12.9	2
 defaults	VarkaDecimalRemainderSpikeSuite	1.8	2
 defaults	VarkaDecimalScaleSuite	2.7	2
@@ -1232,7 +1233,7 @@ denseValidityOnce=false	VarkaDecimalLoadOneLaneSuite	4.9	2
 denseValidityOnce=false	VarkaDecimalLoadSuite	10.4	2
 denseValidityOnce=false	VarkaDecimalLongConformanceSuite	9.6	2
 denseValidityOnce=false	VarkaDecimalPairSpikeSuite	0.4	2
-denseValidityOnce=false	VarkaDecimalPairSuite	9.9	2
+denseValidityOnce=false	VarkaDecimalPairSuite	199.6	2
 denseValidityOnce=false	VarkaDecimalReadPathSuite	27.8	1
 denseValidityOnce=false	VarkaDecimalRemainderSpikeSuite	0.8	2
 denseValidityOnce=false	VarkaDecimalScaleSuite	6.1	2
@@ -1425,7 +1426,7 @@ denseValidityOnce=false_validityByBitmap=false_validityOrFirst=false	VarkaDecima
 denseValidityOnce=false_validityByBitmap=false_validityOrFirst=false	VarkaDecimalLoadSuite	7.8	2
 denseValidityOnce=false_validityByBitmap=false_validityOrFirst=false	VarkaDecimalLongConformanceSuite	8.7	2
 denseValidityOnce=false_validityByBitmap=false_validityOrFirst=false	VarkaDecimalPairSpikeSuite	0.3	2
-denseValidityOnce=false_validityByBitmap=false_validityOrFirst=false	VarkaDecimalPairSuite	11.0	2
+denseValidityOnce=false_validityByBitmap=false_validityOrFirst=false	VarkaDecimalPairSuite	199.6	2
 denseValidityOnce=false_validityByBitmap=false_validityOrFirst=false	VarkaDecimalReadPathSuite	21.6	2
 denseValidityOnce=false_validityByBitmap=false_validityOrFirst=false	VarkaDecimalRemainderSpikeSuite	0.8	2
 denseValidityOnce=false_validityByBitmap=false_validityOrFirst=false	VarkaDecimalScaleSuite	4.0	2
@@ -1618,7 +1619,7 @@ division=DOUBLE_DIV	VarkaDecimalLoadOneLaneSuite	6.0	2
 division=DOUBLE_DIV	VarkaDecimalLoadSuite	9.4	2
 division=DOUBLE_DIV	VarkaDecimalLongConformanceSuite	7.8	2
 division=DOUBLE_DIV	VarkaDecimalPairSpikeSuite	0.5	2
-division=DOUBLE_DIV	VarkaDecimalPairSuite	11.3	2
+division=DOUBLE_DIV	VarkaDecimalPairSuite	199.6	2
 division=DOUBLE_DIV	VarkaDecimalReadPathSuite	22.5	1
 division=DOUBLE_DIV	VarkaDecimalRemainderSpikeSuite	1.2	2
 division=DOUBLE_DIV	VarkaDecimalScaleSuite	4.8	2
@@ -1811,7 +1812,7 @@ division=DOUBLE_RECIP	VarkaDecimalLoadOneLaneSuite	6.2	2
 division=DOUBLE_RECIP	VarkaDecimalLoadSuite	10.2	2
 division=DOUBLE_RECIP	VarkaDecimalLongConformanceSuite	9.2	2
 division=DOUBLE_RECIP	VarkaDecimalPairSpikeSuite	0.4	2
-division=DOUBLE_RECIP	VarkaDecimalPairSuite	11.1	2
+division=DOUBLE_RECIP	VarkaDecimalPairSuite	199.6	2
 division=DOUBLE_RECIP	VarkaDecimalReadPathSuite	11.8	1
 division=DOUBLE_RECIP	VarkaDecimalRemainderSpikeSuite	1.4	2
 division=DOUBLE_RECIP	VarkaDecimalScaleSuite	5.7	2
@@ -2004,7 +2005,7 @@ driverOutputTable=false	VarkaDecimalLoadOneLaneSuite	5.3	2
 driverOutputTable=false	VarkaDecimalLoadSuite	8.9	2
 driverOutputTable=false	VarkaDecimalLongConformanceSuite	8.2	2
 driverOutputTable=false	VarkaDecimalPairSpikeSuite	0.3	2
-driverOutputTable=false	VarkaDecimalPairSuite	10.2	2
+driverOutputTable=false	VarkaDecimalPairSuite	199.6	2
 driverOutputTable=false	VarkaDecimalReadPathSuite	17.4	1
 driverOutputTable=false	VarkaDecimalRemainderSpikeSuite	0.8	2
 driverOutputTable=false	VarkaDecimalScaleSuite	4.3	2
@@ -2197,7 +2198,7 @@ elideChronoMonth=false	VarkaDecimalLoadOneLaneSuite	4.8	2
 elideChronoMonth=false	VarkaDecimalLoadSuite	10.3	2
 elideChronoMonth=false	VarkaDecimalLongConformanceSuite	7.8	2
 elideChronoMonth=false	VarkaDecimalPairSpikeSuite	0.3	2
-elideChronoMonth=false	VarkaDecimalPairSuite	10.9	2
+elideChronoMonth=false	VarkaDecimalPairSuite	199.6	2
 elideChronoMonth=false	VarkaDecimalReadPathSuite	21.1	1
 elideChronoMonth=false	VarkaDecimalRemainderSpikeSuite	0.6	2
 elideChronoMonth=false	VarkaDecimalScaleSuite	3.5	2
@@ -2390,7 +2391,7 @@ elideUnreadLocals=false	VarkaDecimalLoadOneLaneSuite	6.5	2
 elideUnreadLocals=false	VarkaDecimalLoadSuite	10.1	2
 elideUnreadLocals=false	VarkaDecimalLongConformanceSuite	9.2	2
 elideUnreadLocals=false	VarkaDecimalPairSpikeSuite	0.2	2
-elideUnreadLocals=false	VarkaDecimalPairSuite	11.2	2
+elideUnreadLocals=false	VarkaDecimalPairSuite	199.6	2
 elideUnreadLocals=false	VarkaDecimalReadPathSuite	7.6	1
 elideUnreadLocals=false	VarkaDecimalRemainderSpikeSuite	1.1	2
 elideUnreadLocals=false	VarkaDecimalScaleSuite	4.6	2
@@ -2583,7 +2584,7 @@ exactGrouping=false	VarkaDecimalLoadOneLaneSuite	4.5	2
 exactGrouping=false	VarkaDecimalLoadSuite	7.1	2
 exactGrouping=false	VarkaDecimalLongConformanceSuite	7.5	2
 exactGrouping=false	VarkaDecimalPairSpikeSuite	0.2	2
-exactGrouping=false	VarkaDecimalPairSuite	9.1	2
+exactGrouping=false	VarkaDecimalPairSuite	199.6	2
 exactGrouping=false	VarkaDecimalReadPathSuite	7.0	1
 exactGrouping=false	VarkaDecimalRemainderSpikeSuite	0.7	2
 exactGrouping=false	VarkaDecimalScaleSuite	3.7	2
@@ -2776,7 +2777,7 @@ exactRefusalStatus=true	VarkaDecimalLoadOneLaneSuite	6.6	2
 exactRefusalStatus=true	VarkaDecimalLoadSuite	10.5	2
 exactRefusalStatus=true	VarkaDecimalLongConformanceSuite	8.9	2
 exactRefusalStatus=true	VarkaDecimalPairSpikeSuite	0.3	2
-exactRefusalStatus=true	VarkaDecimalPairSuite	11.2	2
+exactRefusalStatus=true	VarkaDecimalPairSuite	199.6	2
 exactRefusalStatus=true	VarkaDecimalReadPathSuite	12.9	2
 exactRefusalStatus=true	VarkaDecimalRemainderSpikeSuite	0.8	2
 exactRefusalStatus=true	VarkaDecimalScaleSuite	5.2	2
@@ -2969,7 +2970,7 @@ floorMod7=DIGIT_SUM	VarkaDecimalLoadOneLaneSuite	5.8	2
 floorMod7=DIGIT_SUM	VarkaDecimalLoadSuite	8.1	2
 floorMod7=DIGIT_SUM	VarkaDecimalLongConformanceSuite	9.9	2
 floorMod7=DIGIT_SUM	VarkaDecimalPairSpikeSuite	0.6	2
-floorMod7=DIGIT_SUM	VarkaDecimalPairSuite	12.1	2
+floorMod7=DIGIT_SUM	VarkaDecimalPairSuite	199.6	2
 floorMod7=DIGIT_SUM	VarkaDecimalReadPathSuite	9.9	1
 floorMod7=DIGIT_SUM	VarkaDecimalRemainderSpikeSuite	1.8	2
 floorMod7=DIGIT_SUM	VarkaDecimalScaleSuite	7.5	2
@@ -3162,7 +3163,7 @@ floorMod7=DIV	VarkaDecimalLoadOneLaneSuite	6.1	2
 floorMod7=DIV	VarkaDecimalLoadSuite	10.1	2
 floorMod7=DIV	VarkaDecimalLongConformanceSuite	9.0	2
 floorMod7=DIV	VarkaDecimalPairSpikeSuite	0.3	2
-floorMod7=DIV	VarkaDecimalPairSuite	11.2	2
+floorMod7=DIV	VarkaDecimalPairSuite	199.6	2
 floorMod7=DIV	VarkaDecimalReadPathSuite	15.5	1
 floorMod7=DIV	VarkaDecimalRemainderSpikeSuite	1.1	2
 floorMod7=DIV	VarkaDecimalScaleSuite	5.4	2
@@ -3355,7 +3356,7 @@ fusedCeiling=200	VarkaDecimalLoadOneLaneSuite	6.3	2
 fusedCeiling=200	VarkaDecimalLoadSuite	10.0	2
 fusedCeiling=200	VarkaDecimalLongConformanceSuite	9.4	2
 fusedCeiling=200	VarkaDecimalPairSpikeSuite	0.2	2
-fusedCeiling=200	VarkaDecimalPairSuite	10.6	2
+fusedCeiling=200	VarkaDecimalPairSuite	199.6	2
 fusedCeiling=200	VarkaDecimalReadPathSuite	15.1	2
 fusedCeiling=200	VarkaDecimalRemainderSpikeSuite	0.6	2
 fusedCeiling=200	VarkaDecimalScaleSuite	4.2	2
@@ -3548,7 +3549,7 @@ fusedCeiling=800	VarkaDecimalLoadOneLaneSuite	6.1	2
 fusedCeiling=800	VarkaDecimalLoadSuite	9.8	2
 fusedCeiling=800	VarkaDecimalLongConformanceSuite	8.4	2
 fusedCeiling=800	VarkaDecimalPairSpikeSuite	0.4	2
-fusedCeiling=800	VarkaDecimalPairSuite	11.0	2
+fusedCeiling=800	VarkaDecimalPairSuite	199.6	2
 fusedCeiling=800	VarkaDecimalReadPathSuite	13.6	2
 fusedCeiling=800	VarkaDecimalRemainderSpikeSuite	1.1	2
 fusedCeiling=800	VarkaDecimalScaleSuite	5.9	2
@@ -3741,7 +3742,7 @@ groupBudget=64	VarkaDecimalLoadOneLaneSuite	6.4	2
 groupBudget=64	VarkaDecimalLoadSuite	10.1	2
 groupBudget=64	VarkaDecimalLongConformanceSuite	9.4	2
 groupBudget=64	VarkaDecimalPairSpikeSuite	0.3	2
-groupBudget=64	VarkaDecimalPairSuite	11.5	2
+groupBudget=64	VarkaDecimalPairSuite	199.6	2
 groupBudget=64	VarkaDecimalReadPathSuite	11.3	1
 groupBudget=64	VarkaDecimalRemainderSpikeSuite	0.7	2
 groupBudget=64	VarkaDecimalScaleSuite	4.5	2
@@ -3934,7 +3935,7 @@ groupBudget=800	VarkaDecimalLoadOneLaneSuite	5.2	2
 groupBudget=800	VarkaDecimalLoadSuite	8.8	2
 groupBudget=800	VarkaDecimalLongConformanceSuite	8.3	2
 groupBudget=800	VarkaDecimalPairSpikeSuite	0.3	2
-groupBudget=800	VarkaDecimalPairSuite	11.6	2
+groupBudget=800	VarkaDecimalPairSuite	199.6	2
 groupBudget=800	VarkaDecimalReadPathSuite	35.4	1
 groupBudget=800	VarkaDecimalRemainderSpikeSuite	1.2	2
 groupBudget=800	VarkaDecimalScaleSuite	5.0	2
@@ -4127,7 +4128,7 @@ groupBudgetUnderPrediction=true	VarkaDecimalLoadOneLaneSuite	4.2	2
 groupBudgetUnderPrediction=true	VarkaDecimalLoadSuite	6.5	2
 groupBudgetUnderPrediction=true	VarkaDecimalLongConformanceSuite	7.0	2
 groupBudgetUnderPrediction=true	VarkaDecimalPairSpikeSuite	0.2	2
-groupBudgetUnderPrediction=true	VarkaDecimalPairSuite	8.6	2
+groupBudgetUnderPrediction=true	VarkaDecimalPairSuite	199.6	2
 groupBudgetUnderPrediction=true	VarkaDecimalReadPathSuite	19.8	1
 groupBudgetUnderPrediction=true	VarkaDecimalRemainderSpikeSuite	0.9	2
 groupBudgetUnderPrediction=true	VarkaDecimalScaleSuite	3.8	2
@@ -4320,7 +4321,7 @@ groupLocalSlots=false	VarkaDecimalLoadOneLaneSuite	6.9	2
 groupLocalSlots=false	VarkaDecimalLoadSuite	11.9	2
 groupLocalSlots=false	VarkaDecimalLongConformanceSuite	9.5	2
 groupLocalSlots=false	VarkaDecimalPairSpikeSuite	0.3	2
-groupLocalSlots=false	VarkaDecimalPairSuite	12.7	2
+groupLocalSlots=false	VarkaDecimalPairSuite	199.6	2
 groupLocalSlots=false	VarkaDecimalReadPathSuite	10.9	1
 groupLocalSlots=false	VarkaDecimalRemainderSpikeSuite	1.1	2
 groupLocalSlots=false	VarkaDecimalScaleSuite	5.3	2
@@ -4513,7 +4514,7 @@ guardDayProducers=false	VarkaDecimalLoadOneLaneSuite	5.8	2
 guardDayProducers=false	VarkaDecimalLoadSuite	9.7	2
 guardDayProducers=false	VarkaDecimalLongConformanceSuite	9.1	2
 guardDayProducers=false	VarkaDecimalPairSpikeSuite	0.3	2
-guardDayProducers=false	VarkaDecimalPairSuite	10.8	2
+guardDayProducers=false	VarkaDecimalPairSuite	199.6	2
 guardDayProducers=false	VarkaDecimalReadPathSuite	10.1	1
 guardDayProducers=false	VarkaDecimalRemainderSpikeSuite	1.3	2
 guardDayProducers=false	VarkaDecimalScaleSuite	5.7	2
@@ -4706,7 +4707,7 @@ guardUnderArm=false	VarkaDecimalLoadOneLaneSuite	3.8	2
 guardUnderArm=false	VarkaDecimalLoadSuite	6.3	2
 guardUnderArm=false	VarkaDecimalLongConformanceSuite	6.9	2
 guardUnderArm=false	VarkaDecimalPairSpikeSuite	0.6	2
-guardUnderArm=false	VarkaDecimalPairSuite	8.6	2
+guardUnderArm=false	VarkaDecimalPairSuite	199.6	2
 guardUnderArm=false	VarkaDecimalReadPathSuite	11.0	1
 guardUnderArm=false	VarkaDecimalRemainderSpikeSuite	1.8	2
 guardUnderArm=false	VarkaDecimalScaleSuite	6.9	2
@@ -4899,7 +4900,7 @@ heavyGroupOutputs=0	VarkaDecimalLoadOneLaneSuite	6.4	2
 heavyGroupOutputs=0	VarkaDecimalLoadSuite	9.9	2
 heavyGroupOutputs=0	VarkaDecimalLongConformanceSuite	8.7	2
 heavyGroupOutputs=0	VarkaDecimalPairSpikeSuite	0.4	2
-heavyGroupOutputs=0	VarkaDecimalPairSuite	11.3	2
+heavyGroupOutputs=0	VarkaDecimalPairSuite	199.6	2
 heavyGroupOutputs=0	VarkaDecimalReadPathSuite	24.2	1
 heavyGroupOutputs=0	VarkaDecimalRemainderSpikeSuite	1.6	2
 heavyGroupOutputs=0	VarkaDecimalScaleSuite	8.4	2
@@ -5092,7 +5093,7 @@ isa=arm	VarkaDecimalLoadOneLaneSuite	3.8	2
 isa=arm	VarkaDecimalLoadSuite	6.8	2
 isa=arm	VarkaDecimalLongConformanceSuite	6.2	2
 isa=arm	VarkaDecimalPairSpikeSuite	0.2	2
-isa=arm	VarkaDecimalPairSuite	7.9	2
+isa=arm	VarkaDecimalPairSuite	199.6	2
 isa=arm	VarkaDecimalReadPathSuite	12.4	2
 isa=arm	VarkaDecimalRemainderSpikeSuite	1.0	2
 isa=arm	VarkaDecimalScaleSuite	2.8	2
@@ -5285,7 +5286,7 @@ isa=avx2	VarkaDecimalLoadOneLaneSuite	4.4	2
 isa=avx2	VarkaDecimalLoadSuite	7.3	2
 isa=avx2	VarkaDecimalLongConformanceSuite	7.3	2
 isa=avx2	VarkaDecimalPairSpikeSuite	0.4	2
-isa=avx2	VarkaDecimalPairSuite	8.8	2
+isa=avx2	VarkaDecimalPairSuite	199.6	2
 isa=avx2	VarkaDecimalReadPathSuite	14.8	2
 isa=avx2	VarkaDecimalRemainderSpikeSuite	1.4	2
 isa=avx2	VarkaDecimalScaleSuite	6.2	2
@@ -5478,7 +5479,7 @@ isa=w128	VarkaDecimalLoadOneLaneSuite	4.8	2
 isa=w128	VarkaDecimalLoadSuite	7.8	2
 isa=w128	VarkaDecimalLongConformanceSuite	7.4	2
 isa=w128	VarkaDecimalPairSpikeSuite	0.6	2
-isa=w128	VarkaDecimalPairSuite	8.6	2
+isa=w128	VarkaDecimalPairSuite	199.6	2
 isa=w128	VarkaDecimalReadPathSuite	14.6	2
 isa=w128	VarkaDecimalRemainderSpikeSuite	3.0	2
 isa=w128	VarkaDecimalScaleSuite	6.9	2
@@ -5671,7 +5672,7 @@ julianMap=false	VarkaDecimalLoadOneLaneSuite	5.3	2
 julianMap=false	VarkaDecimalLoadSuite	9.4	2
 julianMap=false	VarkaDecimalLongConformanceSuite	8.1	2
 julianMap=false	VarkaDecimalPairSpikeSuite	0.3	2
-julianMap=false	VarkaDecimalPairSuite	10.4	2
+julianMap=false	VarkaDecimalPairSuite	199.6	2
 julianMap=false	VarkaDecimalReadPathSuite	12.2	1
 julianMap=false	VarkaDecimalRemainderSpikeSuite	1.1	2
 julianMap=false	VarkaDecimalScaleSuite	6.5	2
@@ -5864,7 +5865,7 @@ lanesOverride=16	VarkaDecimalLoadOneLaneSuite	4.4	2
 lanesOverride=16	VarkaDecimalLoadSuite	6.3	2
 lanesOverride=16	VarkaDecimalLongConformanceSuite	6.9	2
 lanesOverride=16	VarkaDecimalPairSpikeSuite	0.3	2
-lanesOverride=16	VarkaDecimalPairSuite	8.6	2
+lanesOverride=16	VarkaDecimalPairSuite	199.6	2
 lanesOverride=16	VarkaDecimalReadPathSuite	17.4	2
 lanesOverride=16	VarkaDecimalRemainderSpikeSuite	0.9	2
 lanesOverride=16	VarkaDecimalScaleSuite	4.3	2
@@ -6057,7 +6058,7 @@ lanesOverride=4	VarkaDecimalLoadOneLaneSuite	4.5	2
 lanesOverride=4	VarkaDecimalLoadSuite	6.8	2
 lanesOverride=4	VarkaDecimalLongConformanceSuite	7.1	2
 lanesOverride=4	VarkaDecimalPairSpikeSuite	0.2	2
-lanesOverride=4	VarkaDecimalPairSuite	9.0	2
+lanesOverride=4	VarkaDecimalPairSuite	199.6	2
 lanesOverride=4	VarkaDecimalReadPathSuite	16.1	2
 lanesOverride=4	VarkaDecimalRemainderSpikeSuite	0.9	2
 lanesOverride=4	VarkaDecimalScaleSuite	4.8	2
@@ -6250,7 +6251,7 @@ lanesOverride=4_narrowGroupStore=COMBINED	VarkaDecimalLoadOneLaneSuite	6.9	1
 lanesOverride=4_narrowGroupStore=COMBINED	VarkaDecimalLoadSuite	11.5	1
 lanesOverride=4_narrowGroupStore=COMBINED	VarkaDecimalLongConformanceSuite	10.2	1
 lanesOverride=4_narrowGroupStore=COMBINED	VarkaDecimalPairSpikeSuite	0.3	1
-lanesOverride=4_narrowGroupStore=COMBINED	VarkaDecimalPairSuite	12.9	1
+lanesOverride=4_narrowGroupStore=COMBINED	VarkaDecimalPairSuite	199.6	1
 lanesOverride=4_narrowGroupStore=COMBINED	VarkaDecimalReadPathSuite	19.1	1
 lanesOverride=4_narrowGroupStore=COMBINED	VarkaDecimalRemainderSpikeSuite	0.9	1
 lanesOverride=4_narrowGroupStore=COMBINED	VarkaDecimalScaleSuite	4.3	1
@@ -6443,7 +6444,7 @@ materializeChronoPrefix=false	VarkaDecimalLoadOneLaneSuite	4.7	2
 materializeChronoPrefix=false	VarkaDecimalLoadSuite	7.1	2
 materializeChronoPrefix=false	VarkaDecimalLongConformanceSuite	6.5	2
 materializeChronoPrefix=false	VarkaDecimalPairSpikeSuite	0.3	2
-materializeChronoPrefix=false	VarkaDecimalPairSuite	8.8	2
+materializeChronoPrefix=false	VarkaDecimalPairSuite	199.6	2
 materializeChronoPrefix=false	VarkaDecimalReadPathSuite	15.2	2
 materializeChronoPrefix=false	VarkaDecimalRemainderSpikeSuite	0.7	2
 materializeChronoPrefix=false	VarkaDecimalScaleSuite	4.3	2
@@ -6636,7 +6637,7 @@ methodByteBudget=0	VarkaDecimalLoadOneLaneSuite	4.4	2
 methodByteBudget=0	VarkaDecimalLoadSuite	7.0	2
 methodByteBudget=0	VarkaDecimalLongConformanceSuite	7.2	2
 methodByteBudget=0	VarkaDecimalPairSpikeSuite	0.2	2
-methodByteBudget=0	VarkaDecimalPairSuite	8.6	2
+methodByteBudget=0	VarkaDecimalPairSuite	199.6	2
 methodByteBudget=0	VarkaDecimalReadPathSuite	15.6	1
 methodByteBudget=0	VarkaDecimalRemainderSpikeSuite	0.7	2
 methodByteBudget=0	VarkaDecimalScaleSuite	4.7	2
@@ -6829,7 +6830,7 @@ mulHiDivide=false	VarkaDecimalLoadOneLaneSuite	5.8	2
 mulHiDivide=false	VarkaDecimalLoadSuite	9.1	2
 mulHiDivide=false	VarkaDecimalLongConformanceSuite	8.9	2
 mulHiDivide=false	VarkaDecimalPairSpikeSuite	0.2	2
-mulHiDivide=false	VarkaDecimalPairSuite	10.4	2
+mulHiDivide=false	VarkaDecimalPairSuite	199.6	2
 mulHiDivide=false	VarkaDecimalReadPathSuite	12.5	1
 mulHiDivide=false	VarkaDecimalRemainderSpikeSuite	0.8	2
 mulHiDivide=false	VarkaDecimalScaleSuite	4.3	2
@@ -7022,7 +7023,7 @@ narrowHalfSpecies=true	VarkaDecimalLoadOneLaneSuite	5.8	2
 narrowHalfSpecies=true	VarkaDecimalLoadSuite	9.0	2
 narrowHalfSpecies=true	VarkaDecimalLongConformanceSuite	8.5	2
 narrowHalfSpecies=true	VarkaDecimalPairSpikeSuite	0.3	2
-narrowHalfSpecies=true	VarkaDecimalPairSuite	11.2	2
+narrowHalfSpecies=true	VarkaDecimalPairSuite	199.6	2
 narrowHalfSpecies=true	VarkaDecimalReadPathSuite	9.8	1
 narrowHalfSpecies=true	VarkaDecimalRemainderSpikeSuite	1.1	2
 narrowHalfSpecies=true	VarkaDecimalScaleSuite	6.3	2
@@ -7215,7 +7216,7 @@ narrowLanes=false	VarkaDecimalLoadOneLaneSuite	5.0	2
 narrowLanes=false	VarkaDecimalLoadSuite	9.6	2
 narrowLanes=false	VarkaDecimalLongConformanceSuite	8.4	2
 narrowLanes=false	VarkaDecimalPairSpikeSuite	0.4	2
-narrowLanes=false	VarkaDecimalPairSuite	10.9	2
+narrowLanes=false	VarkaDecimalPairSuite	199.6	2
 narrowLanes=false	VarkaDecimalReadPathSuite	11.5	1
 narrowLanes=false	VarkaDecimalRemainderSpikeSuite	1.4	2
 narrowLanes=false	VarkaDecimalScaleSuite	5.5	2
@@ -7408,7 +7409,7 @@ neriSchneiderMonth=false	VarkaDecimalLoadOneLaneSuite	4.3	2
 neriSchneiderMonth=false	VarkaDecimalLoadSuite	7.2	2
 neriSchneiderMonth=false	VarkaDecimalLongConformanceSuite	6.8	2
 neriSchneiderMonth=false	VarkaDecimalPairSpikeSuite	0.2	2
-neriSchneiderMonth=false	VarkaDecimalPairSuite	8.4	2
+neriSchneiderMonth=false	VarkaDecimalPairSuite	199.6	2
 neriSchneiderMonth=false	VarkaDecimalReadPathSuite	19.6	1
 neriSchneiderMonth=false	VarkaDecimalRemainderSpikeSuite	0.6	2
 neriSchneiderMonth=false	VarkaDecimalScaleSuite	3.7	2
@@ -7601,7 +7602,7 @@ planSize=false	VarkaDecimalLoadOneLaneSuite	6.2	2
 planSize=false	VarkaDecimalLoadSuite	9.9	2
 planSize=false	VarkaDecimalLongConformanceSuite	8.2	2
 planSize=false	VarkaDecimalPairSpikeSuite	0.3	2
-planSize=false	VarkaDecimalPairSuite	11.2	2
+planSize=false	VarkaDecimalPairSuite	199.6	2
 planSize=false	VarkaDecimalReadPathSuite	9.9	1
 planSize=false	VarkaDecimalRemainderSpikeSuite	1.1	2
 planSize=false	VarkaDecimalScaleSuite	5.2	2
@@ -7794,7 +7795,7 @@ predictGrouping=false	VarkaDecimalLoadOneLaneSuite	4.5	2
 predictGrouping=false	VarkaDecimalLoadSuite	7.1	2
 predictGrouping=false	VarkaDecimalLongConformanceSuite	7.2	2
 predictGrouping=false	VarkaDecimalPairSpikeSuite	0.4	2
-predictGrouping=false	VarkaDecimalPairSuite	7.4	2
+predictGrouping=false	VarkaDecimalPairSuite	199.6	2
 predictGrouping=false	VarkaDecimalReadPathSuite	16.8	1
 predictGrouping=false	VarkaDecimalRemainderSpikeSuite	1.2	2
 predictGrouping=false	VarkaDecimalScaleSuite	4.8	2
@@ -7987,7 +7988,7 @@ rangeSets=false	VarkaDecimalLoadOneLaneSuite	4.6	2
 rangeSets=false	VarkaDecimalLoadSuite	7.8	2
 rangeSets=false	VarkaDecimalLongConformanceSuite	7.2	2
 rangeSets=false	VarkaDecimalPairSpikeSuite	0.3	2
-rangeSets=false	VarkaDecimalPairSuite	10.2	2
+rangeSets=false	VarkaDecimalPairSuite	199.6	2
 rangeSets=false	VarkaDecimalReadPathSuite	13.8	2
 rangeSets=false	VarkaDecimalRemainderSpikeSuite	0.8	2
 rangeSets=false	VarkaDecimalScaleSuite	5.8	2
@@ -8180,7 +8181,7 @@ severalKernels=false	VarkaDecimalLoadOneLaneSuite	4.8	2
 severalKernels=false	VarkaDecimalLoadSuite	7.0	2
 severalKernels=false	VarkaDecimalLongConformanceSuite	7.5	2
 severalKernels=false	VarkaDecimalPairSpikeSuite	0.3	2
-severalKernels=false	VarkaDecimalPairSuite	8.9	2
+severalKernels=false	VarkaDecimalPairSuite	199.6	2
 severalKernels=false	VarkaDecimalReadPathSuite	16.7	2
 severalKernels=false	VarkaDecimalRemainderSpikeSuite	1.1	2
 severalKernels=false	VarkaDecimalScaleSuite	5.1	2
@@ -8373,7 +8374,7 @@ shareChronoPrefix=false	VarkaDecimalLoadOneLaneSuite	4.9	2
 shareChronoPrefix=false	VarkaDecimalLoadSuite	7.2	2
 shareChronoPrefix=false	VarkaDecimalLongConformanceSuite	6.9	2
 shareChronoPrefix=false	VarkaDecimalPairSpikeSuite	0.5	2
-shareChronoPrefix=false	VarkaDecimalPairSuite	8.4	2
+shareChronoPrefix=false	VarkaDecimalPairSuite	199.6	2
 shareChronoPrefix=false	VarkaDecimalReadPathSuite	11.3	1
 shareChronoPrefix=false	VarkaDecimalRemainderSpikeSuite	1.5	2
 shareChronoPrefix=false	VarkaDecimalScaleSuite	6.9	2
@@ -8566,7 +8567,7 @@ shareWholeNodes=false	VarkaDecimalLoadOneLaneSuite	6.0	2
 shareWholeNodes=false	VarkaDecimalLoadSuite	9.2	2
 shareWholeNodes=false	VarkaDecimalLongConformanceSuite	8.0	2
 shareWholeNodes=false	VarkaDecimalPairSpikeSuite	0.6	2
-shareWholeNodes=false	VarkaDecimalPairSuite	10.7	2
+shareWholeNodes=false	VarkaDecimalPairSuite	199.6	2
 shareWholeNodes=false	VarkaDecimalReadPathSuite	15.0	1
 shareWholeNodes=false	VarkaDecimalRemainderSpikeSuite	1.4	2
 shareWholeNodes=false	VarkaDecimalScaleSuite	7.3	2
@@ -8759,7 +8760,7 @@ splitConditions=false	VarkaDecimalLoadOneLaneSuite	5.5	2
 splitConditions=false	VarkaDecimalLoadSuite	9.1	2
 splitConditions=false	VarkaDecimalLongConformanceSuite	8.4	2
 splitConditions=false	VarkaDecimalPairSpikeSuite	0.4	2
-splitConditions=false	VarkaDecimalPairSuite	10.5	2
+splitConditions=false	VarkaDecimalPairSuite	199.6	2
 splitConditions=false	VarkaDecimalReadPathSuite	15.1	2
 splitConditions=false	VarkaDecimalRemainderSpikeSuite	1.0	2
 splitConditions=false	VarkaDecimalScaleSuite	6.4	2
@@ -8952,7 +8953,7 @@ splitDriver=false	VarkaDecimalLoadOneLaneSuite	6.1	2
 splitDriver=false	VarkaDecimalLoadSuite	10.2	2
 splitDriver=false	VarkaDecimalLongConformanceSuite	9.6	2
 splitDriver=false	VarkaDecimalPairSpikeSuite	0.3	2
-splitDriver=false	VarkaDecimalPairSuite	10.8	2
+splitDriver=false	VarkaDecimalPairSuite	199.6	2
 splitDriver=false	VarkaDecimalReadPathSuite	7.9	2
 splitDriver=false	VarkaDecimalRemainderSpikeSuite	0.7	2
 splitDriver=false	VarkaDecimalScaleSuite	3.5	2
@@ -9145,7 +9146,7 @@ truncDate=RECOMPOSE	VarkaDecimalLoadOneLaneSuite	7.2	2
 truncDate=RECOMPOSE	VarkaDecimalLoadSuite	11.8	2
 truncDate=RECOMPOSE	VarkaDecimalLongConformanceSuite	9.3	2
 truncDate=RECOMPOSE	VarkaDecimalPairSpikeSuite	0.6	2
-truncDate=RECOMPOSE	VarkaDecimalPairSuite	12.9	2
+truncDate=RECOMPOSE	VarkaDecimalPairSuite	199.6	2
 truncDate=RECOMPOSE	VarkaDecimalReadPathSuite	16.8	1
 truncDate=RECOMPOSE	VarkaDecimalRemainderSpikeSuite	2.0	2
 truncDate=RECOMPOSE	VarkaDecimalScaleSuite	7.2	2
@@ -9338,7 +9339,7 @@ useAVX=2	VarkaDecimalLoadOneLaneSuite	5.0	2
 useAVX=2	VarkaDecimalLoadSuite	7.4	2
 useAVX=2	VarkaDecimalLongConformanceSuite	7.1	2
 useAVX=2	VarkaDecimalPairSpikeSuite	0.4	2
-useAVX=2	VarkaDecimalPairSuite	9.6	2
+useAVX=2	VarkaDecimalPairSuite	199.6	2
 useAVX=2	VarkaDecimalReadPathSuite	9.5	1
 useAVX=2	VarkaDecimalRemainderSpikeSuite	1.0	2
 useAVX=2	VarkaDecimalScaleSuite	5.3	2
@@ -9531,7 +9532,7 @@ useAVX=2_roundToOddByShifts=true	VarkaDecimalLoadOneLaneSuite	5.2	2
 useAVX=2_roundToOddByShifts=true	VarkaDecimalLoadSuite	9.6	2
 useAVX=2_roundToOddByShifts=true	VarkaDecimalLongConformanceSuite	8.9	2
 useAVX=2_roundToOddByShifts=true	VarkaDecimalPairSpikeSuite	0.4	2
-useAVX=2_roundToOddByShifts=true	VarkaDecimalPairSuite	10.6	2
+useAVX=2_roundToOddByShifts=true	VarkaDecimalPairSuite	199.6	2
 useAVX=2_roundToOddByShifts=true	VarkaDecimalReadPathSuite	17.4	1
 useAVX=2_roundToOddByShifts=true	VarkaDecimalRemainderSpikeSuite	1.4	2
 useAVX=2_roundToOddByShifts=true	VarkaDecimalScaleSuite	6.6	2
@@ -9724,7 +9725,7 @@ useAVX=2_wideConversionForm=MAGIC	VarkaDecimalLoadOneLaneSuite	5.6	2
 useAVX=2_wideConversionForm=MAGIC	VarkaDecimalLoadSuite	9.1	2
 useAVX=2_wideConversionForm=MAGIC	VarkaDecimalLongConformanceSuite	8.3	2
 useAVX=2_wideConversionForm=MAGIC	VarkaDecimalPairSpikeSuite	0.7	2
-useAVX=2_wideConversionForm=MAGIC	VarkaDecimalPairSuite	10.5	2
+useAVX=2_wideConversionForm=MAGIC	VarkaDecimalPairSuite	199.6	2
 useAVX=2_wideConversionForm=MAGIC	VarkaDecimalReadPathSuite	15.8	1
 useAVX=2_wideConversionForm=MAGIC	VarkaDecimalRemainderSpikeSuite	1.8	2
 useAVX=2_wideConversionForm=MAGIC	VarkaDecimalScaleSuite	7.7	2
@@ -9917,7 +9918,7 @@ useAVX=2_wideConversionForm=SPLIT	VarkaDecimalLoadOneLaneSuite	5.3	2
 useAVX=2_wideConversionForm=SPLIT	VarkaDecimalLoadSuite	8.6	2
 useAVX=2_wideConversionForm=SPLIT	VarkaDecimalLongConformanceSuite	8.1	2
 useAVX=2_wideConversionForm=SPLIT	VarkaDecimalPairSpikeSuite	0.3	2
-useAVX=2_wideConversionForm=SPLIT	VarkaDecimalPairSuite	9.8	2
+useAVX=2_wideConversionForm=SPLIT	VarkaDecimalPairSuite	199.6	2
 useAVX=2_wideConversionForm=SPLIT	VarkaDecimalReadPathSuite	16.8	1
 useAVX=2_wideConversionForm=SPLIT	VarkaDecimalRemainderSpikeSuite	0.9	2
 useAVX=2_wideConversionForm=SPLIT	VarkaDecimalScaleSuite	4.3	2
@@ -10110,7 +10111,7 @@ useAVX=3	VarkaDecimalLoadOneLaneSuite	5.3	2
 useAVX=3	VarkaDecimalLoadSuite	8.7	2
 useAVX=3	VarkaDecimalLongConformanceSuite	8.0	2
 useAVX=3	VarkaDecimalPairSpikeSuite	0.2	2
-useAVX=3	VarkaDecimalPairSuite	9.7	2
+useAVX=3	VarkaDecimalPairSuite	199.6	2
 useAVX=3	VarkaDecimalReadPathSuite	18.4	1
 useAVX=3	VarkaDecimalRemainderSpikeSuite	0.6	2
 useAVX=3	VarkaDecimalScaleSuite	5.2	2
@@ -10303,7 +10304,7 @@ validityByBitmap=false	VarkaDecimalLoadOneLaneSuite	5.6	2
 validityByBitmap=false	VarkaDecimalLoadSuite	8.6	2
 validityByBitmap=false	VarkaDecimalLongConformanceSuite	8.8	2
 validityByBitmap=false	VarkaDecimalPairSpikeSuite	0.4	2
-validityByBitmap=false	VarkaDecimalPairSuite	10.4	2
+validityByBitmap=false	VarkaDecimalPairSuite	199.6	2
 validityByBitmap=false	VarkaDecimalReadPathSuite	18.8	1
 validityByBitmap=false	VarkaDecimalRemainderSpikeSuite	1.1	2
 validityByBitmap=false	VarkaDecimalScaleSuite	5.0	2
@@ -10496,7 +10497,7 @@ validityByWidth=false	VarkaDecimalLoadOneLaneSuite	6.5	2
 validityByWidth=false	VarkaDecimalLoadSuite	7.8	2
 validityByWidth=false	VarkaDecimalLongConformanceSuite	8.1	2
 validityByWidth=false	VarkaDecimalPairSpikeSuite	0.4	2
-validityByWidth=false	VarkaDecimalPairSuite	10.8	2
+validityByWidth=false	VarkaDecimalPairSuite	199.6	2
 validityByWidth=false	VarkaDecimalReadPathSuite	19.2	1
 validityByWidth=false	VarkaDecimalRemainderSpikeSuite	1.2	2
 validityByWidth=false	VarkaDecimalScaleSuite	5.4	2
@@ -10689,7 +10690,7 @@ validityByWord=true	VarkaDecimalLoadOneLaneSuite	4.9	2
 validityByWord=true	VarkaDecimalLoadSuite	7.2	2
 validityByWord=true	VarkaDecimalLongConformanceSuite	7.9	2
 validityByWord=true	VarkaDecimalPairSpikeSuite	0.5	2
-validityByWord=true	VarkaDecimalPairSuite	9.9	2
+validityByWord=true	VarkaDecimalPairSuite	199.6	2
 validityByWord=true	VarkaDecimalReadPathSuite	18.6	1
 validityByWord=true	VarkaDecimalRemainderSpikeSuite	1.4	2
 validityByWord=true	VarkaDecimalScaleSuite	6.7	2
