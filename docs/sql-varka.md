@@ -295,7 +295,7 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `LongType` (`bigint`) | LONG | 87 | 67 | 3 | semantics 17 | 0 | 122 |
 | `FloatType` (`float`) | FLOAT | 64 | 42 | 3 | plumbing 1, semantics 18 | 0 | 73 |
 | `DoubleType` (`double`) | DOUBLE | 100 | 77 | 3 | semantics 19, ulp 1 | 0 | 124 |
-| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 66 | 4 | 40 | plumbing 1, semantics 21 | 3 | 180: 104 to precision 18, 76 at precision 19 to 38 |
+| `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 66 | 8 | 36 | plumbing 1, semantics 21 | 3 | 183: 104 to precision 18, 79 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 62 | 51 | 1 | semantics 10 | 0 | 111 |
 | `TimestampNTZType` (`ntz`) | LONG | 53 | 52 | 0 | semantics 1 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 48 | 36 | 3 | semantics 9 | 0 | 49 |
@@ -308,9 +308,9 @@ One row per section of Spark's function registry, and per family of the operator
 
 | Family | Entries | Every type | Some type | In part | Types owed | Rows |
 | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
-| conditional | 11 | 1 | 11 | 10 | float, dec | 329, 331, 338, 341, 348, 359 |
-| predicate | 16 | 6 | 15 | 8 | bool, dec | 27, 329, 331, 336, 338, 341, 347, 348, 359, 497 |
-| math | 63 | 36 | 50 | 6 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 333, 341, 342, 344, 346, 348, 349, 351, 358, 359, 360, 361, 362, 363, 367, 577, 621, 622, 663 |
+| conditional | 11 | 1 | 11 | 10 | float, dec | 329, 331, 338, 341, 348, 359, 778 |
+| predicate | 16 | 7 | 16 | 8 | bool, dec | 329, 331, 336, 338, 341, 347, 348, 359, 497 |
+| math | 62 | 36 | 50 | 6 | bool, byte, short, int, bigint, float, double, dec, time, ym, dt | 30, 95, 103, 104, 329, 330, 341, 342, 344, 346, 348, 349, 351, 358, 359, 360, 361, 362, 363, 367, 577, 621, 663 |
 | bitwise | 13 | 13 | 13 | 0 |  |  |
 | datetime | 41 | 33 | 37 | 0 | byte, short, int, bigint, float, double, dec, time, dt | 103, 340, 343, 351 |
 | hash | 2 | 0 | 2 | 2 | dec | 337, 359, 368 |
@@ -525,8 +525,8 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `date_add(d, i)` | `calendar` |  | a column offset with no bound: the day sum wraps as Spark's own `+` does, and only a calendar node reading such a sum needs the range guard | vector |
 | `date_sub(d, 5)` | `calendar` |  |  | vector |
 | `d + CAST(i AS INTERVAL DAY)` | `calendar`, `interval` | `i BETWEEN -106751991 AND 106751991` | the day-interval spelling of a column offset; past the bound the cast itself throws in every mode, so the batch declines and the row engine raises | vector |
-| `date_add(d, CAST(l AS INT))` | `calendar`, `intArithmetic` | `l BETWEEN -2147483648 AND 2147483647` | a bigint offset, cast to int as the legacy type coercion does and as a query may write it: under ANSI a value outside the int raises, so the batch declines; elsewhere the cast wraps | per-lane: compare to mask, mask logic, mask broadcast, mask test, load or store, other |
-| `date_sub(d, CAST(l AS INT))` | `calendar`, `intArithmetic` | `l BETWEEN -2147483648 AND 2147483647` | the subtraction of the same narrowed offset | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `date_add(d, CAST(l AS INT))` | `calendar`, `intArithmetic` | `l BETWEEN -2147483648 AND 2147483647` | a bigint offset, cast to int as the legacy type coercion does and as a query may write it: under ANSI a value outside the int raises, so the batch declines; elsewhere the cast wraps | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `date_sub(d, CAST(l AS INT))` | `calendar`, `intArithmetic` | `l BETWEEN -2147483648 AND 2147483647` | the subtraction of the same narrowed offset | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `datediff(d2, d)` | `calendar` | `unix_date(d) BETWEEN -719162 AND 2932896 AND unix_date(d2) BETWEEN -719162 AND 2932896` | an int day count; Spark raises DATETIME_OVERFLOW where it leaves INT, in every mode (SPARK-60910), so the answer rests on the column bound and a batch past it declines | vector |
 | `d2 - d` | `calendar` | `CAST(unix_date(d2) AS BIGINT) - unix_date(d) BETWEEN -106751991 AND 106751991` | a day-time interval in microseconds, not datediff's day count; Spark raises where the int day count overflows or its product overflows a long, in every mode, so the batch declines and the row engine raises. The legacy CalendarInterval result is not fused | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `unix_date(d)` | `calendar` |  |  | vector |
@@ -595,6 +595,9 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `dt * 1.5` | `interval` | `if(dt IS NULL, NULL, try_multiply(dt, 3) IS NOT NULL)` | Spark's Decimal product, HALF_UP(3x / 2): the operand guarded to the longs whose product by 3 fits, then the day split by 2; the guard declines some lanes Spark answers, which the row engine then does | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `dt / 1.5` | `interval` | `if(dt IS NULL, NULL, try_multiply(dt, 2) IS NOT NULL)` | HALF_UP(2x / 3), the quotient by a decimal at least one in magnitude, which cannot raise; a divisor under one declines (VARKA-414) | not emitted: a day-time interval divided by a literal whose reciprocal in lowest terms has a denominator that is not a power of two, on an x86 host whose 64-bit species have two lanes or fewer: the fused quotient divides by a long constant twice, and that form ran slower than the row path there (VARKA-710) |
 | `extract(DAY FROM dt)` | `interval` |  | Java's truncating division by a day, exact over every long and never raising; inside `d + dt` over a stored `INTERVAL DAY` column it declines (`m10/SCOPE.md` item 126), inside `d - dt` it fuses as an int offset | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `extract(HOUR FROM dt)` | `interval` |  | `((micros % DAY) / HOUR).toByte`: Java's remainder, which keeps a negative interval's sign, and a truncating quotient, narrowed to the byte lane | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `extract(MINUTE FROM dt)` | `interval` |  | `((micros % HOUR) / MINUTE).toByte`, the same form one unit down | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `extract(SECOND FROM dt)` | `interval` |  | `micros % MINUTE`, the unscaled value of its DECIMAL(8, 6) | per-lane: mask broadcast, mask cast, blend, compare to mask, other, mask test, mask logic, load or store |
 
 #### Integer arithmetic
 
@@ -1911,6 +1914,14 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `time_to_micros(t2)` | `time` |  |  | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `time_from_millis(time_to_millis(t2))` | `time` | `time_to_millis(t2) BETWEEN 0 AND 86399999` | the count is guarded to the day's worth of its unit, where the multiply is exact; a count outside declines the batch and the row engine raises Spark's error, as for t + dt - so the count here is one that is inside the day by construction | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `time_from_micros(time_to_micros(t))` | `time` | `time_to_micros(t) BETWEEN 0 AND 86399999999` | the same guard over the microsecond count | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_from_millis(l)` | `time` | `l BETWEEN 0 AND 86399999` | a bigint column as the count, under the same guard | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_from_micros(l)` | `time` | `l BETWEEN 0 AND 86399999999` | the microsecond form over a bigint column | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_from_millis(i)` | `time` | `i BETWEEN 0 AND 86399999` | an int column, widened to the long lane before the guard | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_from_micros(i)` | `time` | `i >= 0` | an int column is under a day's microseconds, so only the lower end of the guard can decline | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_from_millis(s1)` | `time` | `s1 >= 0` | a short column, widened as the int one is | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_from_micros(y1)` | `time` | `y1 >= 0` | a byte column, widened as the int one is | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_from_millis(y1)` | `time` | `y1 >= 0` | the byte column's millisecond form | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
+| `time_from_micros(s1)` | `time` | `s1 >= 0` | the short column's microsecond form | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `t + INTERVAL '0 00:00:00' DAY TO SECOND` | `time` | `time_to_micros(t) + 0 BETWEEN 0 AND 86399999999` | a zero interval on purpose: this fixture reaches both ends of the day, so any other constant crosses midnight on some row, where Spark raises an error rather than a value. The sum is still guarded to the day - the domain adds the interval's microseconds, 0 here, to the time's; the crossing case, and a column interval, are VarkaTimeArithmeticSuite's | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 
 #### TIME decimal outputs
@@ -1939,11 +1950,11 @@ operands (a row counts once for each type it reads):
 
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 130 | 0 | 0 | 11 | 0 | 2 | 117 |
-| `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
-| `byte` | 63 | 0 | 0 | 1 | 0 | 8 | 54 |
-| `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 192 | 1 | 50 | 72 | 1 | 0 | 68 |
+| `bigint` | 134 | 0 | 0 | 11 | 0 | 2 | 121 |
+| `bool` | 44 | 0 | 0 | 1 | 14 | 0 | 29 |
+| `byte` | 65 | 0 | 0 | 1 | 0 | 8 | 56 |
+| `date` | 132 | 17 | 0 | 0 | 1 | 0 | 114 |
+| `dec` | 194 | 1 | 50 | 72 | 1 | 0 | 70 |
 | `double` | 139 | 0 | 0 | 1 | 12 | 0 | 126 |
 | `dt` | 51 | 2 | 0 | 11 | 0 | 0 | 38 |
 | `float` | 74 | 0 | 0 | 0 | 0 | 0 | 74 |
