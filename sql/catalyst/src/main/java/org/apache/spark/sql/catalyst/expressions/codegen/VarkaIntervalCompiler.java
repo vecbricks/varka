@@ -302,9 +302,10 @@ public final class VarkaIntervalCompiler {
   static Optional<VarkaVectorIR> secondsOf(
       Expression child, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     return dayTimeOperand(child, "the interval", inputs, literals, sink).map(micros -> {
-      VarkaVectorIR h = hourRemainder(dayRemainder(micros, sink), sink);
-      return new IntArith(IntOp.SUB, Overflow.WRAP, h, new IntArith(IntOp.MUL, Overflow.WRAP,
-          new ConstDivide(h, MICROS_PER_MINUTE, MICROS_PER_HOUR),
+      // A minute divides a day, so the remainder of the day's remainder is the whole one.
+      VarkaVectorIR r = dayRemainder(micros, sink);
+      return new IntArith(IntOp.SUB, Overflow.WRAP, r, new IntArith(IntOp.MUL, Overflow.WRAP,
+          new ConstDivide(r, MICROS_PER_MINUTE, MICROS_PER_DAY),
           sink.longSlot(MICROS_PER_MINUTE)));
     });
   }
