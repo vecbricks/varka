@@ -1,8 +1,8 @@
 # VARKA-646: Each row of the task table in its own file, and the table printed from them
 
 *Planned on 13 December 2026 on master `ce5f0f235e6`, by a builder, after the owner moved the row
-back from milestone 9 into milestone 8 the same day. Nothing is built: section 3.3 holds one
-choice that is the owner's, and the build waits for it.*
+back from milestone 9 into milestone 8 the same day. Nothing was built at the first commit: section 3.3 held one
+choice that is the owner's; he chose (a) on 13 December 2026 and part 1 is built from the next commit.*
 
 ## 1. Where this came from
 
@@ -168,6 +168,10 @@ calibration table and row 653's JSON views; b: row 653's docs blocks) because th
 read by suites; the plan table is read by tools that can read files. The question for the owner:
 **(a) or (b)?** If (b), section 5's tests and the push check's refusal are added to part 1, and
 part 2 is unchanged.
+
+**Decision, 13 December 2026, the owner's answer: (a).** No committed table; `dev/varka_plan_rows.py
+table` prints it on demand. Part 1 is built to that (the render commit and the push check's refusal
+of (b) are not built); the question text above is kept as asked.
 
 ### 3.4 The move (part 2)
 
