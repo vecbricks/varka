@@ -104,4 +104,24 @@ its coverage row and census claim. 4. Generated files.
 
 ## 9. Outcome
 
-Filled in when the work lands.
+Census after (`python3 dev/varka_census.py --summary`): 180 entries in scope (154 classes), by need
+done 105, plumbing 13, semantics 61, ulp 1; 877 pairs, 631 fused; entries fused for every admitted
+type 105, for at least one type 160 (before: 184, 95 done, 903 pairs, 617 fused, 155).
+
+* Fused: `extract_dt_hours`, `extract_dt_minutes`, `extract_dt_seconds` (the unscaled long of the
+  `DECIMAL(8, 6)`), `extract_ym_months`, `time_from_micros` and `time_from_millis` over byte,
+  short, int and bigint columns, the bigint offset of `date_add`, `date_sub` and `dateadd` (a
+  bigint column cast to int; `NarrowLane` of a long column fills the day-offset position), and `!`
+  (a coverage row `!b`; the class `Not` was fused already).
+* `zeroifnull` over `dec`: the "declines at scale 9 and up" claim was stale. `DECIMAL(38, 2)` and
+  `DECIMAL(19, 9)` fuse through the lane pair's coalesce (rows added, claim stays `dec^`); the
+  entry stays in part, and its `float` pair stays unfused (ANSI declines it, row 578). A column
+  whose widened type, with the zero's ten integral digits, passes 38 digits needs the precision
+  adjustment, a rounding, which is not plumbing; no row reads one and it was not measured here.
+* `time` (a narrowing to TIME, row 340's) stays unfused. The other `plumbing` entries are the
+  `dec^` ones, whose decimal pairs wait on rows 359 to 363.
+* The ANSI form's declined list gained the guarded rows at "the right side of a false AND" and the
+  byte hour and minute beside a byte column ("a narrow value under a bigint kernel has no
+  lowering", as `coalesce(y2, CAST(l AS TINYINT))` declines already).
+* The pinned decline of `extract(MONTH FROM ym)` became a fusion test; `matchedOnlyToDecline`
+  is empty.
