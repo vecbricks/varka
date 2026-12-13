@@ -27,3 +27,11 @@
 # a compiled Java class's API by loading it in this JVM - which needs the module too, or the
 # `sql/varka/engine` compile fails with NoClassDefFoundError on jdk.incubator.vector.
 -J--add-modules=jdk.incubator.vector
+
+# sbt-pom-reader's MavenHelper.getServerRealm probes the repository of the server named in the Maven
+# settings with an HttpURLConnection that sets no timeout, while the project loads. A connection that
+# stalls mid-read then hangs the load forever (on 13 December 2026 one held a laptop's build for an
+# hour). These bound every such JDK URL connection in the sbt JVM; a real repository answers well
+# within them.
+-J-Dsun.net.client.defaultConnectTimeout=20000
+-J-Dsun.net.client.defaultReadTimeout=60000
