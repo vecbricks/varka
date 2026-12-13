@@ -35,6 +35,7 @@ import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalDays;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalHours;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalMinutes;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalMonths;
+import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalSeconds;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalYears;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.MakeYMInterval;
@@ -288,6 +289,13 @@ public final class VarkaIntervalCompiler {
               .map(micros -> (VarkaVectorIR) new NarrowLane(new ConstDivide(
                   hourRemainder(dayRemainder(micros, sink), sink), MICROS_PER_MINUTE,
                   MICROS_PER_HOUR), LaneType.BYTE));
+      // `extract(SECOND FROM dt)` is a DECIMAL(8, 6): it lowers as a projection's output and as a
+      // decimal operand, through `VarkaDecimalCompiler.value` and `secondsOf`, which never pass
+      // through this chain. The family claims it so that its switch and the claim record agree;
+      // met anywhere else, as the operand of a non-decimal operator, it declines by name.
+      case ExtractANSIIntervalSeconds x -> () -> sink.decline("extract(SECOND FROM interval) "
+          + "returns a decimal, which fuses as a projection's output and as a decimal operand; "
+          + "its casts to other types are rows 350 and 366", x);
       case MultiplyYMInterval m -> () -> multiply(m, inputs, literals, sink);
       case DivideYMInterval m -> () -> divide(m, inputs, literals, sink);
       default -> null;

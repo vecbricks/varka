@@ -44,7 +44,8 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * it, and the projected blend {@code CASE WHEN dt > dt2 THEN dt ELSE dt2 END}, {@code WHOLE} on
  * every host. The fused sections are {@code WHOLE} in the list below: {@code dt + dt2 - dt},
  * {@code abs(dt)}, {@code dt * 3}, {@code dt * 1.5}, {@code dt / 24},
- * {@code dt / 1.5}, {@code dt / 2} and {@code extract(DAY FROM dt)}; the committed results files
+ * {@code dt / 1.5}, {@code dt / 2}, {@code extract(DAY FROM dt)}, {@code extract(HOUR FROM dt)}
+ * and the four fields together; the committed results files
  * name the head they were run on.
  *
  * <p>Each section has two arms, named so the labels survive the row landing:
@@ -61,11 +62,11 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * is {@code NONE} when no Varka node plans it and {@code WHOLE} when no row operator evaluates
  * any of it. The projections row 103 fuses are {@code WHOLE} where the host admits them, the
  * checked three of them, {@code dt / 24} and {@code dt / 1.5} on a four-lane host only (below),
- * and the other projections but the blend control are {@code NONE}. So are the four extracts
- * together: only the DAY field would fuse (the other three are row 103's later step), and a
- * projection that fuses in part with more residual entries than fused ones stays whole on the
- * row path under every consumer (VARKA-613), so both arms time the row path. So is the filter
- * {@code extract(HOUR FROM dt) >= 12} at both densities: of it only the {@code IS NOT NULL}
+ * and the other projections but the blend control are {@code NONE}, as are the casts. The
+ * extracts of the hour and of all four fields together are {@code WHOLE} too: the
+ * hour narrows a day-time remainder to the byte lane, and each field has no check. The filter
+ * {@code extract(HOUR FROM dt) >= 12} is {@code NONE} at both densities: its byte hour is a
+ * narrow value under a bigint kernel, which has no lowering, so only the {@code IS NOT NULL}
  * Spark infers of the column would fuse, and a filter fusing nothing else stays whole on the row
  * path (VARKA-598), so both arms time the row path. Each
  * {@code WHOLE} control is also checked to run every batch as a kernel
@@ -211,11 +212,11 @@ public class VarkaDayTimeIntervalBaselineBenchmark extends VarkaSqlBenchmarkBase
       out.add(new Section("extract(DAY FROM dt)" + density,
           "SELECT extract(DAY FROM " + dt + ") AS a" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("extract(HOUR FROM dt)" + density,
-          "SELECT extract(HOUR FROM " + dt + ") AS a" + from, Map.of(), Fusion.NONE));
+          "SELECT extract(HOUR FROM " + dt + ") AS a" + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("extract DAY, HOUR, MINUTE and SECOND together" + density,
           "SELECT extract(DAY FROM " + dt + ") AS a, extract(HOUR FROM " + dt + ") AS b, "
               + "extract(MINUTE FROM " + dt + ") AS c, extract(SECOND FROM " + dt + ") AS d"
-              + from, Map.of(), Fusion.NONE));
+              + from, Map.of(), Fusion.WHOLE));
       out.add(new Section("make_dt_interval(i, i2, i3)" + density,
           "SELECT make_dt_interval(" + i + ", i2, i3) AS a" + from, Map.of(), Fusion.NONE));
       out.add(new Section("make_dt_interval(i, i2, i3, s), DECIMAL(18, 6) seconds" + density,
