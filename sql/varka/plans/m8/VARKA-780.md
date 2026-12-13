@@ -25,72 +25,76 @@ about the pieces the row names:
 
 ### 3.1 The mechanism
 
-- `dev/varka_matrix_yield.py` collects the runs from the Actions API into a cache directory,
-  reads it, prints the results file's report and the cover, and lists the configurations whose
-  full-matrix bins caught nothing in 60 days (`stale`), never dropping one.
-- `sql/varka/matrix/core-configs.tsv` holds the cover, one configuration a line, `defaults` first
-  because the report job compares every configuration with its run.
+- `dev/varka_matrix_yield.py`: `collect` reads the runs from the Actions API into a cache,
+  `report` prints the results file's body, `cover` the cover (and `--check` against the committed
+  list), `stale` the configurations no failed test of a whole matrix named in 60 days: listed
+  for review, never dropped.
+- `sql/varka/matrix/core-configs.tsv`: the cover, with `defaults` first because the report job
+  compares every configuration with its run.
 - `dev/varka_matrix_bins.py plan --configs LIST` plans only the configurations named, the
-  defaults and the platforms by name, packing the bins from them.
-- `dev/varka_matrix_scope.py --select` decides the list: an explicit `configs` input wins;
-  otherwise the new input `matrix` (`auto`, `core`, `full`; default `auto`) picks the core list
-  for a pull request's run (`pr` set, or a ref but master) and every configuration for master's.
-  A list is split at `;` or line breaks when it has any, else at commas.
-- The workflow's plan step calls `--select` and passes the list to the planner; a head whose
-  planner lacks `--configs` falls back to row 720's filter after the plan.
+  defaults and platforms by name, packing the bins from them.
+- `dev/varka_matrix_scope.py --select` picks the list: an explicit `configs` input wins; else the
+  new input `matrix` (`auto`, `core`, `full`; default `auto`) gives the core list for a pull
+  request's run (`pr` set, or a ref but master) and every configuration for master's. A list is
+  split at `;` or line breaks if it has any, else at commas.
+- The plan step calls `--select` and gives the list to the planner; a head whose planner lacks
+  `--configs` falls back to row 720's filter after the plan.
+
+A diff that changes the option table plans every configuration, since a new option has no line in
+the core list (the review's finding).
 
 ### 3.2 What is deliberately unchanged
 
-The plan and the stage gate (rows 637, 718), the `scope` input and its default, the changed-suite
-first stage, the reach record, and the full matrix: master's dispatch plans every configuration
-as before. The weekly schedule is untouched (see section 7).
+The plan and the stage gate (rows 637, 718), the `scope` input and its default, the reach record,
+master's full matrix, and the workflow's schedule (section 7).
 
 ## 4. Files
 
-| file | what |
-|---|---|
-| `dev/varka_matrix_yield.py` | collect, report, cover, stale |
-| `dev/varka_matrix_bins.py`, `dev/varka_matrix_scope.py` | `plan --configs`, `--select`, the list's separator |
-| `.github/workflows/varka-option-matrix.yml` | the `matrix` input, the plan step |
-| `sql/varka/matrix/core-configs.tsv` | the cover |
-| `dev/varka_bin_units_test.py` | the workflow's inputs and the list's shape |
+The scripts of 3.1, the workflow's `matrix` input and plan step, `core-configs.tsv`, and
+`dev/varka_bin_units_test.py`.
 
 ## 5. Tests, and what each is for
 
-- `varka_matrix_bins.py --selftest`: a list plans only the configurations named, the defaults
-  dropped unless named, and the bins are packed from them (fewer bins than the full plan).
-- `varka_matrix_scope.py --selftest`: the core list for a pull request and none for master, the
-  explicit list winning, a missing or empty core list planning everything with a warning, and a
-  combined configuration kept whole in a `;` list.
-- `varka_bin_units_test.py`: the workflow declares `matrix`, a pull request's run is `PR_RUN`,
-  the plan step calls `--select`, the core list keeps the platforms, `useAVX=3` and `maskFromWord`.
-- `varka_matrix_yield.py --selftest`: planted runs and failures give the numbers and cover the
-  report prints, the same cover in any input order, and a configuration silent for 60 days listed.
+The selftests of `varka_matrix_bins.py` (a list packs its bins from the configurations named, not
+left short), `varka_matrix_scope.py` (the core list for a pull request and none for master, an
+explicit list winning, a missing list planning everything with a warning, a `;` list, a diff that
+changes the option table), `varka_matrix_yield.py` (planted runs give the report's counts and a
+cover that does not depend on input order, a silent configuration is listed, `collect` reads a
+fake API once), and `varka_bin_units_test.py` (the workflow's `matrix` input and plan step).
 
 ## 6. The measurement
 
-Predicted cost of a core matrix, from the planner on the committed weights and the current suites
-and configurations: section 9.
+The planner on the committed weights, this tree's suites and the matrix's 80 configurations plus
+three platforms, `--stages one`: section 9.
 
 ### 6.1 Predictions, registered before the run
 
 1. The core matrix plans about 30% of the full matrix's seconds: 25 of 84 configurations, each
-   about 1.2% (a platform 1.4%), so about 10 of a whole matrix's 33.8 runner-hours.
-2. That misses the row's quarter by about five points; the quarter holds only at 20 or fewer
-   configurations, so the cover cannot reach it whole.
+   about 1.2% of the work, so about 10 of a whole matrix's 33.8 runner-hours.
+2. That misses the row's quarter: it holds only at 20 or fewer configurations.
 
 ## 7. Risks
 
-1. The weekly schedule: the row says the full matrix runs on master on its Sunday schedule, but
-   the workflow's build job admits only `workflow_dispatch` until row 522. Not changed here.
-2. A configuration outside the cover can still fail only on master; the row's last clause covers it.
-3. A renamed option leaves a stale name in the core list; the plan step warns of it.
+1. The row says the full matrix runs on master on its Sunday schedule, but the build job admits
+   only `workflow_dispatch` until row 522. Not changed here.
+2. A configuration outside the cover can still fail only on master; the row's last clause names
+   each such catch. A renamed option leaves a stale name in the list, which the plan warns of.
 
 ## 8. Sequencing
 
-The plan; the planner, the selector, the list and the workflow; the study script and its report;
-the row and this file's outcome.
+The plan; the planner, selector, list and workflow; the study script; the row.
 
 ## 9. Outcome
 
-Filled in with the last commit.
+Planned seconds of the committed weights, `--stages one`, lane 480 s unless fit raised it:
+
+Full: 84 configurations in 253 bins of 342,910 s. Core: 25 configurations in 197 bins of
+115,629 s, 33.7%.
+
+Prediction 1 holds: 33.7% of the bins' seconds (30.0% of the units'), so 10.1 to 11.4 of 33.8
+runner-hours. Prediction 2 holds, so the row's quarter is not met by the cover whole; the first
+19 configurations of the cover by branch see 238 of the 244 catches, and a quarter needs 20.
+`dev/varka_matrix_yield.py report` on the study's cache gives the results file's counts (59,621
+bins, 9,833 runner-hours, 236 whole matrices at a median 33.8, the covers of 25 and 24); it
+differs only in which of two configurations tied at seven failures is the 25th of the top-25 list,
+as ties now go by name.
