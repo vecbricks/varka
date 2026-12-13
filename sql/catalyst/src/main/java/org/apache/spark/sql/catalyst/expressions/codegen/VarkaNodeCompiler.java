@@ -67,6 +67,7 @@ import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Multiply;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
+import org.apache.spark.sql.catalyst.expressions.NegateOrNull;
 import org.apache.spark.sql.catalyst.expressions.Murmur3Hash;
 import org.apache.spark.sql.catalyst.expressions.NaNvl;
 import org.apache.spark.sql.catalyst.expressions.Pmod;
@@ -83,7 +84,6 @@ import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.ToDegrees;
 import org.apache.spark.sql.catalyst.expressions.ToRadians;
 import org.apache.spark.sql.catalyst.expressions.Truncate;
-import org.apache.spark.sql.catalyst.expressions.NegateOrNull;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.XxHash64;
 import org.apache.spark.sql.catalyst.expressions.objects.StaticInvoke;
@@ -1448,9 +1448,11 @@ final class VarkaNodeCompiler {
    * operand's own reason: the lane's one overflowing value, its minimum, is nulled by a range
    * guard over {@code [minimum + 1, maximum]}, and a wrapping {@link IntNeg} over the guarded
    * value never meets it. The guard is the IR's own null-on-range node, the one {@code try_cast}
-   * to a narrower range uses, so no node, reference arm or cost row is new. Where the range
-   * lattice rules the minimum out on the int or long lane the guard comes off, as the checked
-   * forms' check does; a narrow lane's range is unknown, so it always keeps it. A 64-bit guard
+   * to a narrower range uses, so no node or reference arm is new. The guard's
+   * {@code GuardedRange/NULL/<lane>} has no price in the emit cost table yet, so a group
+   * holding one is sized by the weights. Where the range lattice rules the minimum out on the
+   * int or long lane the guard comes off, as the checked forms' check does; a narrow lane's
+   * range is unknown, so it always keeps it. A 64-bit guard
    * declines on a host the session counts as two-lane, as every checked 64-bit form does.
    * Shared with the interval family, whose year-month count is an int and whose day-time count
    * a long.

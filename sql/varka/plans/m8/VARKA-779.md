@@ -39,9 +39,10 @@ double, dec, ym and dt with nothing fused for the integral and interval types.
 
 `VarkaNodeCompiler` gets arms `AbsOrNull` and `NegateOrNull` per lane (int, long, narrow) and
 `VarkaIntervalCompiler` the ym and dt ones. Each builds the operand as the matching `Abs` or
-`UnaryMinus` arm does, wraps it in `nullOnMinimum` and puts a `WRAP` `IntNeg` over it. The result
-is nullable whatever the operand. `try_negative` also builds `NegateOrNull` over a calendar interval, outside the census's types:
-left declined. A string argument is `Abs(Cast(..., TRY))`, which needs no claim. `dec` is fused in
+`UnaryMinus` arm does, passes it to `VarkaNodeCompiler.tryNegation`, which guards it and
+puts a `WRAP` `IntNeg` over it. The result
+is nullable whatever the operand. `try_negative` also builds `NegateOrNull` over a calendar
+interval, outside the census's types: left declined. A string argument is `Abs(Cast(..., TRY))`, which needs no claim. `dec` is fused in
 part (`dec^`) as `abs` and `negative` are; row 777 takes it up.
 
 ### 3.2 What is deliberately unchanged
@@ -59,7 +60,7 @@ None pinned: the guard is the existing `GuardedRange/NULL` node.
 |---|---|
 | `VarkaNodeCompiler.java`, `VarkaIntervalCompiler.java` | the arms and the guard helper |
 | `VarkaCoverageSuite.scala` | rows per type |
-| `VarkaExpressionCompilerSuite.scala` and an emitter suite | tests |
+| `VarkaExpressionCompilerSuite.scala`, `VarkaDifferentialHarnessSuite.java` | tests |
 | `census_curated.txt`, generated files | the claims |
 
 ## 5. Tests, and what each is for
@@ -87,4 +88,16 @@ Plan; compiler arms and tests; coverage rows and census claims; regenerated file
 
 ## 9. Outcome
 
-Filled in when the work lands.
+Built as planned: `AbsOrNull` and `NegateOrNull` over byte, short, int, bigint, ym and dt lower to
+`IntNeg(WRAP, GuardedRange(x, MIN + 1, MAX, NULL))` (with the `abs` flag for `try_abs`), and float
+and double go through plain `Abs` and `UnaryMinus`. Both entries are fused for the eight
+non-decimal types (16 pairs, 617 to 633 fused entry-type pairs in the census); `dec` stays fused
+in part (`dec^`), row 777's. The narrow-lane guard emitted without a new arm, so risk 1 did not
+occur. Bigint and day-time forms decline on a two-lane host, as every checked 64-bit form does.
+
+Tests: a compiler-suite test of the IR for every lane and of the two-lane decline, and a case in
+`VarkaDifferentialHarnessSuite` holding both functions to the row engine over each type's
+minimum, the value beside it, minus one, zero, one, the maximum and a NULL, in both ANSI modes;
+the coverage rows run the same through the coverage harness. Left for later: a price for
+`GuardedRange/NULL/<lane>` in the emit cost table (the planner sizes those groups by weights), and
+no emitter-suite case of its own, since the harness and the coverage rows reach the same emission.
