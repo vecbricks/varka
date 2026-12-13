@@ -534,7 +534,7 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
   }
 
   /** {@code a} of the query from its four trigonometric values, the order the tree has. */
-  private static DoubleVector aOf(DoubleVector s1, DoubleVector c1, DoubleVector c2,
+  private static DoubleVector halfChordSquare(DoubleVector s1, DoubleVector c1, DoubleVector c2,
       DoubleVector s2) {
     return s1.mul(s1).add(c1.mul(c2).mul(s2).mul(s2));
   }
@@ -572,8 +572,9 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
         k2[i] = Math.cos(c[2][base + i]);
       }
       for (int i = 0; i < STRIP; i += L) {
-        DoubleVector av = aOf(DoubleVector.fromArray(SP, a, i), DoubleVector.fromArray(SP, k1, i),
-            DoubleVector.fromArray(SP, k2, i), DoubleVector.fromArray(SP, b, i));
+        DoubleVector av = halfChordSquare(DoubleVector.fromArray(SP, a, i),
+            DoubleVector.fromArray(SP, k1, i), DoubleVector.fromArray(SP, k2, i),
+            DoubleVector.fromArray(SP, b, i));
         av.sqrt().intoArray(a, i);
         ONE.sub(av).sqrt().add(0.0).intoArray(b, i);
       }
@@ -598,7 +599,7 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       DoubleVector s1 = sinLanes(lat2.sub(lat1).div(TWO), tmp);
       DoubleVector s2 = sinLanes(DoubleVector.fromArray(SP, c[3], at)
           .sub(DoubleVector.fromArray(SP, c[1], at)).div(TWO), tmp);
-      DoubleVector av = aOf(s1, cosLanes(lat1, tmp), cosLanes(lat2, tmp), s2);
+      DoubleVector av = halfChordSquare(s1, cosLanes(lat1, tmp), cosLanes(lat2, tmp), s2);
       DoubleVector r = VFdlibm.atan2(av.sqrt(), ONE.sub(av).sqrt().add(0.0));
       TWICE_R.mul(r).intoArray(out, at);
     }
@@ -615,7 +616,7 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       DoubleVector s1 = lat2.sub(lat1).div(TWO).lanewise(VectorOperators.SIN);
       DoubleVector s2 = DoubleVector.fromArray(SP, c[3], at)
           .sub(DoubleVector.fromArray(SP, c[1], at)).div(TWO).lanewise(VectorOperators.SIN);
-      DoubleVector av = aOf(s1, lat1.lanewise(VectorOperators.COS),
+      DoubleVector av = halfChordSquare(s1, lat1.lanewise(VectorOperators.COS),
           lat2.lanewise(VectorOperators.COS), s2);
       DoubleVector r = av.sqrt().lanewise(VectorOperators.ATAN2, ONE.sub(av).sqrt().add(0.0));
       TWICE_R.mul(r).intoArray(out, at);
