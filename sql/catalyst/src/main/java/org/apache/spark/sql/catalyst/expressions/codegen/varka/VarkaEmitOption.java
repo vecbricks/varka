@@ -620,9 +620,11 @@ public sealed interface VarkaEmitOption
       new Choice<>("decimalStore", Reason.MACHINE, DecimalStore.class, DecimalStore.REARRANGE,
           VarkaEmitOptions::decimalStore, Builder::decimalStore,
           new ChoiceTag("decimalStore="), Optional.of(WidenDecimal.class)),
-      // A machine choice of L2D's AVX2 forms (`VARKA-343.md` 2.3, VARKA-583), read by a long's
-      // ConvertLane below level 3 alone, so it runs over useAVX=2. Its tag keeps the default
-      // rendering empty.
+      // A machine choice of L2D's AVX2 forms (`VARKA-343.md` 2.3, VARKA-583) and of a floor's
+      // or a ceiling's MAGIC form (`VARKA-344.md` 2.3), read below level 3 alone, so it runs
+      // over useAVX=2. readOnlyBy names ConvertLane, the node the steering already reaches;
+      // a floor or ceiling to the long takes the arm through the option matrix's coverage-row
+      // corpus (VarkaRoundingLowering.takesMagic). Its tag keeps the default rendering empty.
       new Choice<>("wideConversionForm", Reason.MACHINE, WideConversionForm.class,
           WideConversionForm.XOR_SPLIT, VarkaEmitOptions::wideConversionForm,
           Builder::wideConversionForm, new ChoiceTag("wideConversionForm="),
@@ -788,6 +790,15 @@ public sealed interface VarkaEmitOption
       new Flag("mathPortAtan", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortAtan, Builder::mathPortAtan,
           new FlagTag("portAtan", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
+      // atan2's fdlibm port (VARKA-345.md 2.1, VARKA-750): e_atan2.c's quadrants and its atan as
+      // IR nodes in place of the two-operand Math.atan2 call over each operand plus 0.0,
+      // Math.atan2's bits either way on JDK 25. The compiler reads it where it builds the
+      // function's MathBinary, so that node kind alone reads it, and the option matrix runs it
+      // as a node the compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the
+      // default's rendering empty.
+      new Flag("mathPortAtan2", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortAtan2, Builder::mathPortAtan2,
+          new FlagTag("portAtan2", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
       // A machine choice (`VARKA-361.md` 2.1, 361b): a WideMul's low word from its limb
       // products, one vpmuludq each on x86, or one long multiply, one evpmullq with AVX-512DQ
       // and C2's emulation without it; the runner's reading of the spike picks. Its tag keeps
