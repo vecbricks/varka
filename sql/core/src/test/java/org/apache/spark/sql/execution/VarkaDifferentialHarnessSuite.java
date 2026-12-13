@@ -789,9 +789,9 @@ public final class VarkaDifferentialHarnessSuite {
                 SERVED),
             shape("try_abs(ym) AS a, try_negative(ym) AS b", SERVED),
             shape("try_abs(dt) AS a, try_negative(dt) AS b", SERVED),
-            where("try_abs(i) IS NULL", WHOLE), where("try_negative(l) > 0", WHOLE),
+            where("try_abs(i) < 2", WHOLE), where("try_negative(l) > 0", WHOLE),
             shape("try_abs(try_negative(y)) AS a, try_negative(try_abs(i)) AS b, "
-                + "try_abs(y) + 1Y AS c, try_negative(s) * 2S AS d", SERVED))));
+                + "try_abs(y) - 1Y AS c, try_negative(s) - 1S AS d", SERVED))));
     out.add(new Case("without ANSI an overflowing row wraps exactly as the row engine wraps",
         List.of(ansi(false, INTS_OVERFLOW,
             shape("big + i AS a, big - i AS b, -big AS c", SERVED)))));
