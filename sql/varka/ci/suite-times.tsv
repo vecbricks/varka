@@ -45,7 +45,7 @@ VarkaDecimalLoadSuite	13.7
 VarkaDecimalLongConformanceSuite	10.0
 VarkaDecimalOutputSuite	8.4
 VarkaDecimalPairSpikeSuite	0.6
-VarkaDecimalPairSuite	79.0
+VarkaDecimalPairSuite	199.6
 VarkaDecimalProductFormSuite	0.3
 VarkaDecimalProductSuite	595.8
 VarkaDecimalReadPathSuite	25.9
