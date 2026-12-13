@@ -31,7 +31,8 @@
 # sbt-pom-reader's MavenHelper.getServerRealm probes the repository of the server named in the Maven
 # settings with an HttpURLConnection that sets no timeout, while the project loads. A connection that
 # stalls mid-read then hangs the load forever (on 13 December 2026 one held a laptop's build for an
-# hour). These bound every such JDK URL connection in the sbt JVM; a real repository answers well
-# within them.
--J-Dsun.net.client.defaultConnectTimeout=20000
--J-Dsun.net.client.defaultReadTimeout=60000
+# hour). These bound every such JDK URL connection in the sbt JVM. The probe runs twice for every
+# project built from a pom, so the bounds are short; the read timeout limits a silence between
+# bytes, not a download's length, and a healthy repository is never silent that long.
+-J-Dsun.net.client.defaultConnectTimeout=10000
+-J-Dsun.net.client.defaultReadTimeout=15000
