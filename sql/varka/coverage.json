@@ -8571,7 +8571,7 @@
     "operands" : [ "Sinh:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane Math.sinh call, as Spark's code makes; under mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25",
+    "note" : "exact: a per-lane Math.sinh call, as Spark's code makes; under mathPortSinh, e_sinh.c's sequence as IR nodes, the same bits on JDK 25; under mathPortDispatch, its |x| < 22 body with Math.sinh finishing only the other lanes",
     "verified" : "differential",
     "math_form" : "exact: per-lane Math call; port arm: fdlibm emitted as IR"
   }, {
