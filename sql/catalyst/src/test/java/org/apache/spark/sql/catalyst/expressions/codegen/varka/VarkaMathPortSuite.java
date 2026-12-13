@@ -33,9 +33,11 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.function.BiFunction;
 import java.util.function.DoubleUnaryOperator;
@@ -1122,7 +1124,7 @@ public final class VarkaMathPortSuite {
     return d;
   }
 
-  private static void collect(VarkaVectorIR node, java.util.Set<VarkaVectorIR> seen) {
+  private static void collect(VarkaVectorIR node, Set<VarkaVectorIR> seen) {
     if (seen.add(node)) {
       for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
         collect(child, seen);
@@ -1136,15 +1138,18 @@ public final class VarkaMathPortSuite {
     var port = new VarkaMathPort(new VarkaMathPort.Table());
     var ax = VarkaMathPort.fromBits(port.absBits(VarkaMathPort.bits(X)));
     VarkaVectorIR core = port.expm1Core(ax, VarkaMathPort.Fault.NONE);
-    var sinhNodes = new java.util.HashSet<VarkaVectorIR>();
-    var coshNodes = new java.util.HashSet<VarkaVectorIR>();
-    var coreNodes = new java.util.HashSet<VarkaVectorIR>();
+    var sinhNodes = new HashSet<VarkaVectorIR>();
+    var coshNodes = new HashSet<VarkaVectorIR>();
+    var coreNodes = new HashSet<VarkaVectorIR>();
     collect(port.sinh(X), sinhNodes);
     collect(port.cosh(X), coshNodes);
     collect(core, coreNodes);
     assertTrue(sinhNodes.containsAll(coreNodes), "sinh holds the core");
-    assertTrue(coshNodes.containsAll(coreNodes), "cosh holds the core, not the whole expm1");
-    var both = new java.util.HashSet<>(sinhNodes);
+    assertTrue(coshNodes.containsAll(coreNodes), "cosh holds the core");
+    // The whole expm1 holds the core as a subtree, so only its own root tells it from the core
+    // under the tiny return, which is all cosh reads.
+    assertFalse(coshNodes.contains(port.expm1(ax)), "cosh holds the whole expm1");
+    var both = new HashSet<>(sinhNodes);
     both.addAll(coshNodes);
     // The shared nodes are counted once: the union is smaller than the two trees by at least
     // the core's nodes.
