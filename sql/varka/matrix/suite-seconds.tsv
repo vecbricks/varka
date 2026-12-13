@@ -4,6 +4,9 @@
 # VarkaDecimalProductSuite and VarkaDecimalCutSuite: the medians over the configurations of
 # option matrix run 7546268773 (9 December 2026, pull request #2032) that ran each whole, read
 # with dev/varka_matrix_bins.py times
+# VarkaDecimalPairSuite: the median over the configurations of bin b017 of option matrix run
+# 49065180137 (13 December 2026, pull request #2132), read with dev/varka_matrix_bins.py times;
+# 363c2's digit-form draws and 363c3's sum-class sweep took it from 10.9 s to 199.6 s
 VarkaAllocationSamplerSuite	0.5
 VarkaAutoRegistrationSuite	7.8
 VarkaAvx2SelectSuite	48.9
@@ -37,7 +40,7 @@ VarkaDecimalLoadOneLaneSuite	5.3
 VarkaDecimalLoadSuite	8.4
 VarkaDecimalLongConformanceSuite	8.5
 VarkaDecimalPairSpikeSuite	0.3
-VarkaDecimalPairSuite	10.9
+VarkaDecimalPairSuite	199.6
 VarkaDecimalProductSuite	592.5
 VarkaDecimalReadPathSuite	15.3
 VarkaDecimalRemainderSpikeSuite	0.9
