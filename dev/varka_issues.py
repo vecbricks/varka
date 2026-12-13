@@ -63,6 +63,8 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
+import varka_plan_rows
+
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLANS_DIR = os.path.join(REPO_ROOT, "sql", "varka", "plans")
 GOOD_FIRST_FILE = os.path.join(REPO_ROOT, "dev", "varka_good_first_tasks.txt")
@@ -802,10 +804,13 @@ def main():
         plans = all_plans()
     plans_read = []
     for plan_path, milestone in plans:
-        with open(plan_path, encoding="utf-8") as handle:
-            plans_read.append(
-                (os.path.relpath(plan_path, PLANS_DIR), milestone, parse_rows(handle.read()))
+        plans_read.append(
+            (
+                os.path.relpath(plan_path, PLANS_DIR),
+                milestone,
+                parse_rows(varka_plan_rows.expanded_text(plan_path)),
             )
+        )
     if not any(plan_rows for _, _, plan_rows in plans_read):
         sys.exit("no plan has a task table")
     if not plans_read[0][2]:

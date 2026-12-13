@@ -269,7 +269,10 @@ plans="$(git -C "$root" ls-tree --name-only "$remote/master" sql/varka/plans/ \
   | grep -E '/m[0-9]+$' | sed -E 's|.*/m||' | sort -n)"
 milestone=""
 for k in $plans; do
-  if git -C "$root" show "$remote/master:sql/varka/plans/m$k/PLAN.md" 2>/dev/null \
+  # The row is a file when the milestone keeps its table one file a row (VARKA-646), a table
+  # line otherwise; both are read from the ref, not the working tree.
+  if git -C "$root" cat-file -e "$remote/master:sql/varka/plans/m$k/rows/$n.md" 2>/dev/null \
+      || git -C "$root" show "$remote/master:sql/varka/plans/m$k/PLAN.md" 2>/dev/null \
       | grep "^| $n |" > /dev/null; then
     milestone="$k"
   fi

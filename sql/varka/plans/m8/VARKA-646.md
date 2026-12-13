@@ -52,14 +52,12 @@ merges); the PLAN.md check above is the done-when's replay in the large, and sec
 two cases the row names. The five pull requests the owner named were not replayed one by one: the
 replay covers every branch merge of the window instead, which includes theirs.
 
-**Cost of the move, counted.** The row's "about 530 counted lines" was for 264 rows. Done on a
-throwaway branch (one file `rows/<n>.md` holding the row's own table line, the table replaced in
-`PLAN.md` by a single marker line, m8 and m9 together), `python3 dev/varka_msg_check.py size
---base origin/master` says 830 counted lines of 830 changed (350 and 62 rows removed and as many
-added, plus the marker lines). Under the cap of 1000, with room for about eight days of new rows
-at two lines a row; section 8 splits m9 into its own pull request when the room is short. A row
-file that carried its own table header (three lines) would be 1,400 lines and two pull requests
-on its own, which is why a row file is the bare line (3.1).
+**Cost of the move, counted.** The row's "about 530 counted lines" was for 264 rows. On a throwaway
+branch (one file `rows/<n>.md` of the row's own table line, the table replaced by a marker, m8 and
+m9 together) `python3 dev/varka_msg_check.py size --base origin/master` says 830 counted lines of
+830 changed, with room for about eight days of new rows at two lines a row; section 8 splits m9
+into its own pull request when the room is short. A row file with its own table header (three
+lines) would be 1,400 lines, which is why a row file is the bare line (3.1).
 
 **What reads the table.** Found by `git grep -l "PLAN.md" dev/ .github/ sql/varka/` and read, not
 by name; each is listed with what it needs.
@@ -74,8 +72,7 @@ by name; each is listed with what it needs.
 | `dev/varka_precommit.sh` | runs the plan lint only when a staged file matches `^sql/varka/plans/.*/PLAN\.md$` | the pattern gains `plans/m[0-9]+/rows/[0-9]+\.md` |
 | `dev/varka_msg_check.py size` | counts `.md` lines | nothing; row files count as plan text, which is why 830 above |
 | `sql/varka/AGENTS.md` ("Starting a row" 1), `plans/README.md`, `.agents/plans.md`, `.agents/tools.md`, `ISSUES.md`, `.github/ISSUE_TEMPLATE/varka-take-a-task.md` | prose: `grep -n '^| <n> | ' sql/varka/plans/m*/PLAN.md` is the first instruction an agent reads | a command that works on both layouts, `dev/varka_plan_rows.py row <n>`; the tools index bullet (`dev/varka_tools_lint.py` fails without one) |
-| `dev/varka_regen_generated.sh`, `dev/varka_regen_inputs.py`, `dev/varka_push_check.py` | name `m8/PLAN.md` only as an example of a changed file in their tests | nothing |
-| `dev/varka_census.py`, `dev/varka_pit.sh`, the benchmark scripts and the Java sources | cite `PLAN.md` in comments | nothing |
+| `dev/varka_regen_generated.sh`, `dev/varka_regen_inputs.py`, `dev/varka_push_check.py`, `dev/varka_census.py`, the benchmark scripts | name `PLAN.md` in a test or a comment | nothing |
 | outside the repository: `~/varka-ops/pages/` generators and helper scripts that read or edit the table | not read for this plan | the lead names them; they read the table through `dev/varka_plan_rows.py table` |
 
 Captured on master before any change, as the oracle of "the same output before and after": the
@@ -156,18 +153,11 @@ The row compares two options; it does not choose.
   merges, and meanwhile the table on GitHub is stale. Benefit: the page keeps its table, and
   no reader but the row editors changes.
 
-A shared reader (3.2) serves both: (b) adds the render commit's command and the push check's
-refusal, and keeps the table's lines in `PLAN.md`, which the lint and mirror would read from the
-files regardless.
-
 **Recommendation: (a).** Its only loss is a table in one place for a reader on GitHub, and the
 issue mirror (one issue a row, with the row's text and state) and `table` give it back; (b) keeps
 the stale-table cost the row sets out to remove, needs the lead's hand after each merge batch, and
-its refusal in the push check is a new rule. The repository has both precedents (a: the
-calibration table and row 653's JSON views; b: row 653's docs blocks) because those blocks are
-read by suites; the plan table is read by tools that can read files. The question for the owner:
-**(a) or (b)?** If (b), section 5's tests and the push check's refusal are added to part 1, and
-part 2 is unchanged.
+its refusal in the push check is a new rule. read by suites; the plan table is read by tools that can read files. The question for the owner:
+**(a) or (b)?**
 
 **Decision, 13 December 2026, the owner's answer: (a).** No committed table; `dev/varka_plan_rows.py
 table` prints it on demand. Part 1 is built to that (the render commit and the push check's refusal
@@ -228,33 +218,32 @@ makes of the 22 out-of-order places a one-time reordering of the rendering, not 
 
 ## 5. Tests, and what each is for
 
-The tool's `--self-test` builds temporary repositories (the way `dev/varka_msg_check.py` and
-`dev/varka_push_check.py` do) and checks:
+The tool's `--self-test` builds temporary git repositories and checks:
 
-1. **Round trip.** A table with rows out of order, a `|` in a row's text and a row ending in a
-   backtick splits to files and prints back as the same table in number order, byte for byte. A
-   failure here is a row altered by the move.
-2. **The two layouts agree.** The lint and the mirror's parse of a plan give the same rows from
-   the table and from the files (the done-when's "the same output before and after").
-3. **The conflict the row names, replayed.** Two branches that each add a row after the same last
-   row merge with master in either order under `git merge-tree` with no conflict, on the file
-   layout; the same two branches conflict on the table layout (the control: the test fails if the
-   old layout does not conflict).
-4. **Neighbouring rows.** Branches editing rows 604 and 578 (neighbours in the old table, 604
-   written first) merge clean on files and conflict on the table.
-5. **`cross`.** A branch that edited one row and added one, in the old layout, crosses a master
-   that moved the table (and edited another row), with no conflict and the right row files; a
-   branch and a master that both changed one row stop with the three lines; a branch that added
-   a number master now has is refused.
-6. **`check` refuses** each malformed case of 3.2 (two lines, a wrong number, a stray file, a
-   marker with no directory).
-7. **The mirror fix.** `rows_of_plans` doctest: a row `Moved back` in the higher plan and live in
-   the lower is taken from the lower; a row moved on stays the higher's.
-8. **Replay of master.** At the move (part 2), each merge of section 2's 55 is replayed from its
-   parents on the converted trees, and the count of conflicts in a plan file is printed; it is
-   run by hand and its output kept in `~/varka-ops/scratch/646/`.
+1. **Round trip.** A table out of order, with a `|` in a row's text, splits to files and prints
+   back as the same table in number order, byte for byte; the expanded plan holds it at the
+   marker. A failure is a row altered by the move.
+2. **The conflicts the row names, replayed.** Two branches that each add a row after the same
+   last row, and two that edit rows 604 and 578, merge under `git merge-tree` with no conflict on
+   the file layout and conflict on the table layout (the control: the case fails if the old layout
+   does not conflict).
+3. **`cross`.** A branch that edited one row, added one and edited prose crosses a master that
+   moved the table and edited other rows, clean, with the right row files; a row both changed and
+   a number both added stop with the three lines; a base that has not moved is left alone; a
+   conflict outside the table stops it and `cross --finish` writes the saved rows.
+4. **`check` refuses** two lines, a wrong number, three cells, a stray file, a leading zero, a
+   missing marker and a marker with no `rows/`.
+5. **The mirror fix.** The `rows_of_plans` doctest: a row `Moved back` in the higher plan and live
+   in the lower is taken from the lower; a row moved on stays the higher's.
+6. **Replay of master**, by hand at the move (part 2): each of section 2's 55 merges replayed on
+   the converted trees, the count of conflicts in a plan file printed and kept in
+   `~/varka-ops/scratch/646/`.
 
-Pinned fixtures: none move; the plan lint and the mirror have no golden file.
+Both layouts give the same output from the plan lint, the mirror and the quote check: run on the
+current tables and again after `split m8 m9` in a scratch copy of the tree (13 December 2026, all
+three equal; the mirror's lines in number order, and the quote check needing its allowlist read
+under `PLAN.md` for a row file, which `dev/varka_quote_check.py` now does). No pinned fixture
+moves.
 
 ## 6. The measurement
 
@@ -282,9 +271,7 @@ the move, and the done-when of the row.
 3. The issue mirror closes row 646's issue when the plan commit merges, unless the second commit
    (the mirror fix) merges with it. The two are one branch; do not merge the plan commit alone.
 4. A merged row file whose number does not match its name or holds two lines is a silent loss in a
-   reader that takes the first line: `check` runs in the pre-commit hook and in the docs job.
-5. (b), if chosen, keeps a table that is stale between render commits; a reader may mistake it
-   for the truth. The render commit then has to say so in a line above the table.
+   reader that takes the first line: `check` runs in the pre-commit hook.
 
 ## 8. Sequencing
 
@@ -301,8 +288,8 @@ Two pull requests, as the row says, plus the owner's answer before the first:
    `AGENTS.md` and `plans/README.md` made true. 830 counted lines (prediction 1); lands when few
    pull requests are open, which the lead times, and announced to every open branch with
    `dev/varka_plan_rows.py cross` as the one command to run before its next merge of master.
-3. After the move: remove the old-table branch of the readers in a later cleanup (not before every
-   branch has crossed), and add the output comparison of 6.1 prediction 3 to Outcome.
+3. After the move: the old-table branch of the readers goes in a later cleanup, once every branch
+   has crossed.
 
 ## 9. Outcome
 

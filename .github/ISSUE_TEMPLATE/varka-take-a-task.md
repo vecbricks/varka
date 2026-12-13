@@ -5,7 +5,7 @@ title: "[VARKA-<n>] <the row's title>"
 ---
 
 <!-- sql/varka/plans/README.md names the milestone in flight; its task table is section 3 of
-     that milestone's PLAN.md. Every open row is also an issue labelled "task": if the row you
+     that milestone's PLAN.md, or the files under its rows/ (dev/varka_plan_rows.py table). Every open row is also an issue labelled "task": if the row you
      want has one, say so there instead of opening this. CONTRIBUTING.md has the rest. -->
 
 ### The row
