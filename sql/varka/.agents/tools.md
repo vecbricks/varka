@@ -263,7 +263,10 @@ an idle machine and refuse a busy one.
   in? About 35 seconds. A host with no baseline needs `--record` once. `[java]`
   `dev/varka_bench_canary.sh`
 - `dev/varka_accel_bench.py`: the SQL-level per-row math cost of stock Spark, Gluten and Comet,
-  and the join with VARKA-764's kernel reading; one fresh spark-submit per arm. `[java]`
+  and the join with VARKA-764's kernel reading; one fresh spark-submit per arm. It also times
+  the haversine query on two coordinate classes and counts, per arm and expression, the rows
+  whose bits differ from stock's (`run-all` needs `--values-dir`, `summarize` needs
+  `--exactness`; `exactness` is the diff step). `[java]`
   `dev/varka_accel_bench.py run-all --help`
 - `dev/varka_canary/`: the Java probes and the per-host baselines that
   `dev/varka_bench_canary.sh` and `dev/varka_datapath.sh` run and read. `[data]`

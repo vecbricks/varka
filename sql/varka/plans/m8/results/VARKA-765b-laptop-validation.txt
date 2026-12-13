@@ -26,15 +26,15 @@ rows:          200000
 varka:         row 764's results file not named in this dispatch
 varka haversine: no VarkaHaversineBenchmark file named in this dispatch
 
-function             stock  stock-aa    gluten     comet  varka (row 764)
-sinh                54.759     3.883    42.841    39.846  Varka: from row 764's run, not this workflow
-cosh                32.709    29.553    65.194     6.122  Varka: from row 764's run, not this workflow
-tanh               -19.185    19.259    22.298    24.364  Varka: from row 764's run, not this workflow
-exp                 18.087    20.387    57.637    -8.805  Varka: from row 764's run, not this workflow
-expm1               -3.956     4.854    68.420    12.639  Varka: from row 764's run, not this workflow
-composition         38.849    52.976    32.253    30.737  Varka: no single-kernel reading (composition), not this workflow
-haversine-world     34.050    65.423    66.636   108.325  Varka: from row 770b's VarkaHaversineBenchmark, not this workflow
-haversine-near      67.711    89.755    65.287   128.688  Varka: from row 770b's VarkaHaversineBenchmark, not this workflow
+function             stock  stock-aa    gluten     comet  varka (rows 764, 770b)
+sinh                68.348    33.312    73.579    34.170  Varka: from row 764's run, not this workflow
+cosh                24.033     8.902    43.622     4.812  Varka: from row 764's run, not this workflow
+tanh                22.584    28.948    14.066    18.932  Varka: from row 764's run, not this workflow
+exp                 44.996    11.810    93.514    59.483  Varka: from row 764's run, not this workflow
+expm1               28.166    24.099    46.767    -4.540  Varka: from row 764's run, not this workflow
+composition         37.017    37.748    52.642   108.419  Varka: no single-kernel reading (composition), not this workflow
+haversine-world     81.141    43.144   124.946   118.079  Varka: from row 770b's VarkaHaversineBenchmark, not this workflow
+haversine-near      99.457    58.369   125.907   161.593  Varka: from row 770b's VarkaHaversineBenchmark, not this workflow
 
 exactness against the stock arm: rows whose raw bits differ / largest ulps
 function                 stock-aa          gluten           comet
@@ -50,10 +50,10 @@ varka: 0 differing rows by construction; VarkaHaversineBenchmark fails its run o
   row whose raw bits differ from vanilla Spark's (checked, not measured here)
 
 A/A (stock vs stock-aa):
-  largest per-function difference: 50.876 ns/row (sinh)
-  FAIL: exceeds the 3.0 ns/row bound
+  largest per-function difference: 41.088 ns/row (haversine-near)
+  FAIL: exceeds the bound (3.0 ns/row; haversine 5% of the stock reading if more): sinh, cosh, tanh, exp, expm1, haversine-world, haversine-near
   answers identical: yes
-  FAIL: non-positive per-row cost: stock:tanh, stock:expm1, comet:exp
+  FAIL: non-positive per-row cost: comet:expm1
 status:        FAIL - A/A, cost
 
 --- the arms' haversine lines ---

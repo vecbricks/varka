@@ -29,6 +29,7 @@ import argparse
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,10 @@ WARMUPS = 3
 # The two stock runs must agree this closely for the machine's noise to be bounded; a
 # pair further apart fails the run rather than decorating the summary.
 AA_LIMIT_NS = 3.0
+# The haversine queries cost tens of ns/row, so the same few percent of run-to-run noise is
+# more than 3 ns there: their bound is this share of the dearer stock reading, or 3 ns/row
+# when that is larger.
+AA_LIMIT_SHARE = 0.05
 
 # The functions the workflow times; the composition is the three in one expression.
 FUNCTIONS = ["sinh", "cosh", "tanh", "exp", "expm1"]
@@ -289,7 +294,7 @@ PLUGIN_NODES = {
 }
 
 
-def _engaged(engine, plan, name):
+def _engaged(engine, plan, name, strict=False):
     """Did the engine run this function itself, or did a Spark row operator carry it?
 
     A transformer aggregate alone is not proof: Gluten without a Velox `expm1` shows
@@ -324,6 +329,9 @@ def _engaged(engine, plan, name):
             state[token] = "no"
     if "no" in state.values():
         return "no"
+    if strict and not state:
+        # No line names the function: a plugin node elsewhere says nothing about it.
+        return "unknown"
     return "yes" if state or any(plugin(line) for line in lines) else "no"
 
 
@@ -390,7 +398,7 @@ def measure(args):
     engaged_plan = _engaged(engine, plans["composition"][0], "composition")
     # Which of the haversine query's four functions the plugin took natively: each token
     # is looked up alone in the world class's plan; the near class's plan has the same shape.
-    parts = {p: _engaged(engine, plans["haversine-world"][0], p) for p in HAVERSINE_PARTS}
+    parts = {p: _engaged(engine, plans["haversine-world"][0], p, True) for p in HAVERSINE_PARTS}
     lines = []
     lines.append("benchmark:     VarkaAcceleratorBenchmark")
     lines.append(f"arm:           {args.arm}")
@@ -424,7 +432,8 @@ def measure(args):
     lines.append(
         "haversine native: "
         + " ".join(f"{p}={parts[p]}" for p in HAVERSINE_PARTS)
-        + " (per function: yes = the plugin's own line names it, no = a Spark operator does)"
+        + " (per function: yes = the plugin's own line names it, no = a Spark operator does, "
+        "unknown = no line names it)"
     )
     lines.append("physical plan:")
     for line in composition_plan:
@@ -463,7 +472,13 @@ def measure(args):
         handle.write("\n".join(lines) + "\n")
     print(f"wrote {args.out}")
     if args.values_dir:
-        _write_values(spark, args.data, f, args.values_dir, names)
+        try:
+            _write_values(spark, args.data, f, args.values_dir, names)
+        except Exception as error:
+            # The timings are written; losing the values only costs this arm's exactness
+            # reading, which then reads "no values" rather than discarding the timing.
+            shutil.rmtree(args.values_dir, ignore_errors=True)
+            print(f"values not written: {error}", file=sys.stderr)
     spark.stop()
 
 
@@ -528,6 +543,8 @@ def run_all(args):
     failed = []
     for arm in ARMS:
         out = os.path.join(args.out_dir, args.arm_file.format(arm=arm))
+        # A rerun or a crashed arm must not leave values for the diff to read as current.
+        shutil.rmtree(os.path.join(args.values_dir, arm), ignore_errors=True)
         jar = getattr(args, ARM_JARS[arm]) if ARM_JARS[arm] else None
         if jar is not None and not os.path.isfile(jar):
             failed.append(arm)
@@ -625,8 +642,8 @@ def _exact_row(spark, root, name, arm):
     gap = f.abs(ordered(ba).cast("decimal(25,0)") - ordered(bb).cast("decimal(25,0)"))
     row = both.agg(
         f.count(f.lit(1)).alias("rows"),
-        f.sum(f.when(same, 0).otherwise(1)).alias("differing"),
-        f.sum(f.when(~same & ~numeric, 1).otherwise(0)).alias("non_numeric"),
+        f.coalesce(f.sum(f.when(same, 0).otherwise(1)), f.lit(0)).alias("differing"),
+        f.coalesce(f.sum(f.when(~same & ~numeric, 1).otherwise(0)), f.lit(0)).alias("non_numeric"),
         f.max(f.when(numeric, gap)).alias("max_ulps"),
     ).collect()[0]
     ulps = row["max_ulps"]
@@ -715,6 +732,10 @@ def selftest(args):
         assert got == want, (engine, name, got, want)
     # SIN( must not read SINH(: the plugin names sinh, not sin.
     assert _engaged("comet", "CometProject [SINH(d)]\nProject [SIN(d)]", "sin") == "no"
+    assert _engaged("comet", "CometProject [SINH(d)]", "sin", True) == "unknown"
+    assert _engaged("comet", "CometProject [SIN(d)]", "sin", True) == "yes"
+    assert _aa_limit("haversine-world", "100.0", "103.0") == 5.15
+    assert _aa_limit("sinh", "100.0", "103.0") == AA_LIMIT_NS
     table = (
         "nearby, two points within 1 km, 256 passes over 16384 rows:  Best Time(ms)\n"
         "---------------------------------\n"
@@ -733,7 +754,7 @@ def selftest(args):
     assert near == "call 20.0 / port 11.1", near
     assert world == "call 25.0 / port absent", world
     assert "not this workflow" in _varka_haversine_cell("", "haversine-world")
-    print(f"selftest: {len(cases) + 4} cases passed")
+    print(f"selftest: {len(cases) + 8} cases passed")
     return 0
 
 
@@ -910,6 +931,16 @@ def _read_exactness(path):
     return table
 
 
+def _aa_limit(name, stock, stock_aa):
+    """3 ns/row, or for the haversine queries 5% of the dearer reading when that is more."""
+    if name not in HAVERSINE:
+        return AA_LIMIT_NS
+    try:
+        return max(AA_LIMIT_NS, AA_LIMIT_SHARE * max(float(stock), float(stock_aa)))
+    except ValueError:
+        return AA_LIMIT_NS
+
+
 def summarize(args):
     arms = {arm: _read_arm(getattr(args, arm.replace("-", "_"))) for arm in ARMS}
     # A named file that is not there is a dispatch error, not the unnamed placeholder: a
@@ -939,11 +970,13 @@ def summarize(args):
     )
     lines.append("")
     header = (
-        f"{'function':<16}{'stock':>10}{'stock-aa':>10}{'gluten':>10}{'comet':>10}  varka (row 764)"
+        f"{'function':<16}{'stock':>10}{'stock-aa':>10}{'gluten':>10}{'comet':>10}"
+        "  varka (rows 764, 770b)"
     )
     lines.append(header)
     max_delta = None
     max_name = ""
+    over = []
     for name in names:
         cells = {arm: arms[arm][1].get(name, "error") for arm in ARMS}
         try:
@@ -952,6 +985,8 @@ def summarize(args):
             delta = None
         if delta is not None and (max_delta is None or delta > max_delta):
             max_delta, max_name = delta, name
+        if delta is not None and delta > _aa_limit(name, cells["stock"], cells["stock-aa"]):
+            over.append(name)
         if name in HAVERSINE:
             varka = _varka_haversine_cell(args.varka_haversine, name)
         else:
@@ -992,8 +1027,11 @@ def summarize(args):
         failed.append("A/A")
     else:
         lines.append(f"  largest per-function difference: {max_delta:.3f} ns/row ({max_name})")
-        if max_delta > AA_LIMIT_NS:
-            lines.append(f"  FAIL: exceeds the {AA_LIMIT_NS} ns/row bound")
+        if over:
+            lines.append(
+                f"  FAIL: exceeds the bound ({AA_LIMIT_NS} ns/row; haversine "
+                f"{AA_LIMIT_SHARE:.0%} of the stock reading if more): {', '.join(over)}"
+            )
             failed.append("A/A")
     answered = all(arms["stock"][3].get(n) and arms["stock-aa"][3].get(n) for n in names)
     same = all(arms["stock"][3].get(n) == arms["stock-aa"][3].get(n) for n in names)

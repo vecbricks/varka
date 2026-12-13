@@ -216,6 +216,12 @@ run for this part showed it: the hyperbolic plans were `HashAggregate` over `Fil
 tool now runs the query once, reads the final adaptive plan and drops the initial plan that
 Spark prints after it.
 
+**The A/A bound for haversine.** 765a's bound is 3 ns/row. The haversine queries cost tens of
+ns/row, where a few percent of ordinary noise is already more than 3 ns, so their bound is 5% of
+the dearer stock reading, or 3 ns/row if that is larger; the five hyperbolic functions and the
+composition keep 3 ns/row. A value-write failure after the timing keeps the arm's timings and
+leaves the arm with "no values", which the exactness table reads as no reading.
+
 ### 10.3 The exactness method
 
 After the timed passes each arm writes, per expression, `(id, v)` to Parquet: the row's value,
