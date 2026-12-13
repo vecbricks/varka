@@ -13,10 +13,10 @@ neighbouring rows from two edits of one row. Each conflict costs a master merge,
 re-push and usually a restarted option matrix, about 34 runner-hours. On 13 December 2026 alone
 it happened to #2125, #2126, #2132, #2130 and #2150, among others.
 
-The repository made this move once before. `dev/varka_calibration.py` keeps
-`sql/varka/skills/calibration/` one file an entry and prints the table instead of committing it.
-Row 653 (`m9/VARKA-653.md`, planned, not built) takes the same road for the generated JSON files:
-git-ignored views of committed records. This row takes that as its model.
+The repository made this move once before: `dev/varka_calibration.py` keeps
+`sql/varka/skills/calibration/` one file an entry and prints the table instead of committing it;
+row 653 (`m9/VARKA-653.md`) takes the same road for the generated JSON files. This row takes that
+as its model.
 
 ## 2. The admission check, done
 
@@ -225,11 +225,8 @@ The tool's `--self-test` builds temporary git repositories and checks:
 6. **Replay of master**, by hand at the move (part 2): section 2's 55 merges replayed on the
    converted trees, the count kept in `~/varka-ops/scratch/646/`.
 
-Both layouts give the same output from the plan lint, the mirror and the quote check: run on the
-current tables and again after `split m8 m9` in a scratch copy of the tree (13 December 2026, all
-three equal; the mirror's lines in number order, and the quote check needing its allowlist read
-under `PLAN.md` for a row file, which `dev/varka_quote_check.py` now does). No pinned fixture
-moves.
+Both layouts give the same output from the plan lint, the mirror and the quote check (section 9);
+no pinned fixture moves.
 
 ## 6. The measurement
 
