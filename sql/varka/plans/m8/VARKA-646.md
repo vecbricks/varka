@@ -182,8 +182,7 @@ clean tree:
    lines (a real conflict); a removed row deletes its file. Commit ("write this branch's row edits
    as row files").
 
-No hand resolution in the case that matters; the cases that need one are those where master and
-the branch both changed one row.
+The cases that need hand resolution are those where master and the branch both changed one row.
 
 ### 3.6 What is deliberately unchanged
 
@@ -246,7 +245,7 @@ None: no emitter, JIT or benchmark is touched; the measures are section 2's coun
 2. Of the 55 merges of section 2 with row edits on both sides, 51 merge clean on the file layout
    and 4 do not.
 3. Every tool of section 2 gives the output captured before the move (`before-*.txt`), apart from
-   the line numbers in a lint finding, which name a row file after it.
+   the line numbers in a lint finding.
 
 ## 7. Risks
 
