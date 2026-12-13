@@ -53,7 +53,16 @@ state the bound `D` they are over (`ConstDivide`, truncating). The hour and the 
 the byte lane, the seconds are the unscaled long of a `DECIMAL(8, 6)`. `getMonths` is
 `(m % 12).toByte`: `m - trunc(m / 12) * 12` on the int lane, narrowed to the byte lane.
 
-### 3.3 The rest
+### 3.3 What stays unfused, by the lead's correction
+
+`zeroifnull`'s float pair (ANSI declines it: row 578's finding) and the plumbing entry `time`
+(a narrowing to TIME, row 340's) are left as they are.
+
+The reason text also names what it supersedes: the 30 October answer covers only
+`known_fp_normalized` and `normalize_nan_and_zero`; `positive`'s reason is the owner's decision 1 of
+27 November 2026 (`VARKA-622.md` 2); `known_not_null` had no decision.
+
+### 3.4 The rest
 
 * `time_from_*` over byte, short and int: the operand is widened to the long lane before the
   existing guard; the guard and the multiply are unchanged.
