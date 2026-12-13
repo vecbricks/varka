@@ -25,7 +25,8 @@ Two modes, both called by `.github/workflows/varka-option-matrix.yml`:
 prints the suites the diff from `BASE` to `HEAD` adds or changes, one per line, the list the
 workflow's "Find the changed suites" step hands to the planner's first stage. A change to the
 option table or the matrix's own classes names `VarkaMatrixSuite`, as `dev/varka_ops/pre-pr.sh`'s
-`pick_suites` does; a diff that fails names nothing, so no suite runs first.
+`pick_suites` does, and one to the proof-file renderer or to `sql/varka/proofs/` names
+`VarkaProofFilesSuite`; a diff that fails names nothing, so no suite runs first.
 
   dev/varka_matrix_scope.py PLAN.json --scope changed|full
 
@@ -61,6 +62,10 @@ SUITE = re.compile(r"^sql/(?:catalyst|core)/src/test/.*/([^/]+Suite)\.(?:scala|j
 # A change to the option table or the matrix's own classes runs the suite that checks them.
 OPTIONS = re.compile(r"codegen/varka/VarkaEmitOptions?\.java$|codegen/varka/VarkaMatrix")
 OPTIONS_SUITE = "VarkaMatrixSuite"
+# The proof-file renderer and the proofs it writes are checked by one suite, which is not named
+# after either, so the file-name rule above never finds it.
+PROOF_FILES = re.compile(r"codegen/varka/VarkaProofFiles\.java$|^sql/varka/proofs/")
+PROOF_FILES_SUITE = "VarkaProofFilesSuite"
 
 
 def changed_paths(base, head, cwd=None):
@@ -91,6 +96,8 @@ def suites(paths):
             out.add(m.group(1))
         if OPTIONS.search(path):
             out.add(OPTIONS_SUITE)
+        if PROOF_FILES.search(path):
+            out.add(PROOF_FILES_SUITE)
     return sorted(out)
 
 
@@ -258,6 +265,25 @@ class SuitesSelfTest(unittest.TestCase):
         self.assertEqual(self.scope(head), [OPTIONS_SUITE])
         later = self.commit({self.cat + "VarkaMatrixRunsHelper.java": "a"})
         self.assertEqual(self.scope(later), [OPTIONS_SUITE])
+
+    def test_a_proof_change_adds_the_proof_files_suite_once(self):
+        head = self.commit(
+            {
+                self.cat + "VarkaProofFiles.java": "a",
+                "sql/varka/proofs/decimal_scale.smt2": "a",
+                "sql/varka/proofs/README.md": "a",
+            }
+        )
+        self.assertEqual(self.scope(head), [PROOF_FILES_SUITE])
+        # A suite of the same diff stays listed beside it, and a look-alike path names nothing.
+        later = self.commit(
+            {
+                self.cat + "OldSuite.scala": "c",
+                "sql/varka/proofs_notes/a.txt": "a",
+                self.main + "VarkaProofFilesHelper.java": "a",
+            }
+        )
+        self.assertEqual(suites(changed_paths(head, later, cwd=self.repo)), ["OldSuite"])
 
     def test_a_failed_diff_lists_no_suite(self):
         self.assertIsNone(changed_paths("0" * 40, "HEAD", cwd=self.repo))
