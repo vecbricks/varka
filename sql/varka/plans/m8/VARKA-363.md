@@ -10,6 +10,7 @@ Sections 0 to 10 are the plan of 30 October 2026 and the record of what was buil
 *[E1 rework, 28 November 2026: by the owner's decision E1 (a), part 363b3, the four-word carry
 network's proof, is January 2027's, full strength, and no gate before then; nothing waits on
 it, and every other part is Sonnet-class (11.6, 11.9).]*
+*[14 December 2026: section 10.10 is added and 363b3 is done (10.5); 11.6 and 11.8 carry notes.]*
 
 ## 0. What exists now (admission check)
 
@@ -1000,7 +1001,8 @@ Row 363's left is **363d**, the close.
 ### 10.10 Part 363d, the measurement and the close (14 December 2026)
 
 Built on `varka-363d`. The part adds no code: its files are the class's two runner files, their
-two provenance notes and this record. The six sections of this row (`x19s8 * y19s8`, `x38 * y38`
+two provenance notes, this record and row 363's state in `PLAN.md`; section 10.10 is added to the
+record, and 11.6, 11.8 and the file's header carry a bracketed note each. The six sections of this row (`x19s8 * y19s8`, `x38 * y38`
 and `x38 + y38` as values, each at both null densities) held the row path on both arms in the
 reading of 27 November 2026 (10.2); every part that fuses them is on master (363a3, 363b2, 363c1
 to 363c3). `VarkaDecimalBaselineBenchmark` was run again by `benchmark.yml` on master
@@ -1012,7 +1014,8 @@ to 363c3). `VarkaDecimalBaselineBenchmark` was run again by `benchmark.yml` on m
 own part committed; the 256-bit file's preamble gains the six lines that name them as fusing whole
 on the varka on arm, and each provenance file gains a `spliced:` note. The run's own other 174
 sections are not committed. The `(38, 10)` chain is not spliced: its committed reading
-(`1267.1` and `1253.7` ns a row at 256 bits) already ties, as the new run's does. The earlier
+(1267.1 ns a row on the row path and 1253.7 with varka on at 256 bits, 1012.0 and 1008.1 with
+nulls) already ties, and the new run's chain ties too, 2510 and 2539 ms best time. The earlier
 reading is the table of 10.2, so before and after are both readable without git. The class's
 `requireBaseline` check pins each section's fusion class before it is timed, so the green 256-bit
 run asserts that the six plan whole there and the green 128-bit run that they decline to the row
@@ -1030,9 +1033,9 @@ The decision rule holds: every section reads faster than the row path at 256 bit
 34.6x; the rows are 18.5, 36.2 and 16.7 ns a row without nulls against 553.5, 711.8 and 576.6 for
 the row path. At 128 bits every section ties, 0.97x to 1.01x, which is the design and not a
 measurement: at two long lanes on x86 every arm of this row declines (11.3 decision 8) and both
-arms time the row engine. The `(38, 10)` arithmetic chain `(x + y) * z - x` times 1255.1 ns a row
-on the row path and 1269.4 with varka on at 256 bits in this run (990.9 and 1008.7 with nulls), so
-it stays on the row path: its three cuts sit in one tree, each alone 36 levels or more by the
+arms time the row engine. The `(38, 10)` arithmetic chain `(x + y) * z - x` reads 1267.1 ns a row
+on the row path and 1253.7 with varka on at 256 bits in the committed file (1.01x), so it stays on
+the row path: its three cuts sit in one tree, each alone 36 levels or more by the
 model (11.3 decision 9), so the tree is past the cap, and the run's preamble lists no `(38, 10)`
 chain among the sections that fuse whole.
 
@@ -1041,16 +1044,16 @@ and 11.3); 4 to 6 here.
 
 | # | prediction | reading | verdict |
 |---|---|---|---|
-| 4 | at 256 bits the 128-bit dividend shapes 10 to 30 times faster than the row path, the 256-bit ones 3 to 15, the `(38, 10)` chain 3 to 10 | run 49143563942: the 128-bit dividend shapes 29.9x and 23.2x (product) and 34.6x and 24.5x (sum); `x38 * y38` 19.7x and 13.6x; the chain 1.0x | **held in part**: three of the four 128-bit cells are inside 10 to 30 and the sum without nulls is 34.6x, 4.6 over; the 256-bit product is 13.6x with nulls, inside, and 19.7x without, 4.7 over, so both misses are faster than predicted; the chain **missed**, 1.01x slower (1269.4 against 1255.1 ns), because it stays on the row path as above |
+| 4 | at 256 bits the 128-bit dividend shapes 10 to 30 times faster than the row path, the 256-bit ones 3 to 15, the `(38, 10)` chain 3 to 10 | run 49143563942: the 128-bit dividend shapes 29.9x and 23.2x (product) and 34.6x and 24.5x (sum); `x38 * y38` 19.7x and 13.6x; the chain 1.01x (committed file: 1267.1 and 1253.7 ns) | **held in part**: three of the four 128-bit cells are inside 10 to 30 and the sum without nulls is 34.6x, 4.6 over; the 256-bit product is 13.6x with nulls, inside, and 19.7x without, 4.7 over, so both misses are faster than predicted; the chain **missed**, 1.01x, because it stays on the row path as above |
 | 5 | at 128 bits on x86 the projections still beat the row path by 2 to 5 times for a 128-bit dividend; the 256-bit ones are measured and may decline | run 49143586614: all six sections 0.97x to 1.01x | **missed as written**: no section beats the row path, since each declines at two long lanes (11.3 decision 8), the same outcome as rows 360 and 362; the clause that the 256-bit ones may decline held, and so did the 128-bit dividend's, which is the same refusal |
-| 6 | no existing shape's bytes move; the `option_arms` digests move with `decimalScaleDownAdd` | no run: `emitted_bytes.json` on this branch against the parent of the first caller commit, `d5ec235a9cb` (compared entry by entry): no decimal coverage row of that file moves, the 32 rows that moved are the math functions of other rows, and 53 `option_arms` digests moved | **held**: the coverage rows' bytes are untouched; the digest moves are the predicted ones, but the file holds other rows' options too, so none of the 53 is attributed to this row alone |
+| 6 | no existing shape's bytes move; the `option_arms` digests move with `decimalScaleDownAdd` | no run: `emitted_bytes.json` on this branch against the parent of the first caller commit, `d5ec235a9cb` (compared entry by entry): no decimal coverage row of that file moves, the 32 rows that moved are the math functions of other rows, and 53 `option_arms` digests moved | **held for the bytes**: no decimal coverage row moves; the digest clause is not separable, since the 53 moved `option_arms` entries come from every merge since, other rows' options included, and none is attributed to this row |
 
 **Corrections to the sheet.** Part 363b3 is built (10.5, 9 December 2026), so the note that it is
 "January 2027's, not a gate" no longer applies: 363b3 is done, and the row is marked without it
 as a left part. The sheet's reading "512 bits on the laptop" for prediction 1 is not taken:
 benchmarks run on the EPYC 7763 runners only now (`.agents/measurements.md`), and the 256-bit
 dividend's first reading is the kernel's own, the rows above. 11.8 item 5 (every speed) is
-settled by them.
+settled by them; the item itself is unchanged.
 
 **Row 363's state.** The measurement is committed at both widths with predictions 4 to 6 scored,
 so section 9's measurement clause holds and row 363 opens **Done** in `PLAN.md`; this section holds
