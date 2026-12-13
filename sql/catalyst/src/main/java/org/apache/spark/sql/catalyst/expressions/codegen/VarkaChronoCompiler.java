@@ -623,7 +623,9 @@ final class VarkaChronoCompiler {
     // A bigint column cast to int, the offset a bigint operand becomes where the coercion
     // allows the cast, or that the query writes: the cast's own lowering, which the offset
     // position admits for a column read alone (`NarrowLane.props`).
+    // A try_cast is left out: its guard nulls a lane, which a day offset does not carry.
     if (days instanceof Cast c && c.dataType().equals(DataTypes.IntegerType)
+        && VarkaNodeCompiler.overflowOf(c.evalMode()) != Overflow.NULL
         && c.child() instanceof BoundReference br && br.dataType().equals(DataTypes.LongType)) {
       return VarkaNodeCompiler.compileNode(days, inputs, literals, sink).flatMap(v ->
           VarkaNodeCompiler.admitted(VarkaOperandPosition.DAY_OFFSET, v, days,
