@@ -106,6 +106,16 @@ import org.apache.spark.sql.types.DataTypes;
  *       with a note. At two lanes on x86 (as under {@code -XX:MaxVectorSize=16}) a session
  *       would keep the call, but the options do not say so, so the arm is built and timed, and
  *       a note says its row measures the port's own cost.</li>
+ *   <li>{@code the ceiling arms} (row 785), each bounding a fix before it is built: the two
+ *       Varka kernels again at a 256-bit species ({@code lanesOverride} 4, where the host's own
+ *       is wider); {@code scalar strip prototype}, per strip of 512 rows the vector parts write
+ *       the arguments of {@code sin}, {@code cos} and {@code atan2} to scratch and tight
+ *       scalar {@code Math} loops run over them; {@code vfdlibm atan2 vector} in place of the
+ *       per-lane {@code atan2}; {@code scalar loop, StrictMath} (stock Spark's form on the
+ *       other class); {@code scalar loop, Math} (the same loop on stock's own functions, with
+ *       no row, to separate the loop from the projection's row writes); and {@code Vector API
+ *       lanewise}, {@code SIN}, {@code COS} and {@code ATAN2} throughout. They are built in
+ *       this class, not by the emitter, over the preferred species.</li>
  * </ul>
  *
  * <p><b>The inputs</b>, two classes over {@link #BUFFER_ROWS} rows, seeded: {@code world}, a
@@ -115,7 +125,9 @@ import org.apache.spark.sql.types.DataTypes;
  * about 1e-8 or less.
  *
  * <p><b>Before timing</b>, each class is run through all arms and every row's raw bits must be
- * those of vanilla Spark, with the kernel's validity all set; any difference fails the run (a
+ * those of vanilla Spark, with the kernel's validity all set; any difference fails the run, for
+ * the kernels and the scalar strip and {@code Math} loop (the others print their count of
+ * differing rows and the largest distance in ulps, and are labelled where they differ) (a
  * kernel is checked only once it has settled, as {@code VarkaHyperbolicPortBenchmark} does, since
  * a port has answered wrong bits while its class compiled by OSR, VARKA-716). Setup also fails
  * unless the per-lane arm's kernel holds the {@code atan2} call and the port arm's does not.
@@ -129,6 +141,14 @@ import org.apache.spark.sql.types.DataTypes;
  *     -f expected-cpu="AMD EPYC 7763"
  *   gh workflow run benchmark.yml -f class=VarkaHaversineBenchmark -f jdk=25 \
  *     -f expected-cpu="AMD EPYC 7763" -f extra-java-options="-XX:MaxVectorSize=16"
+ * </pre>
+ * and, for row 785's arms, add the flag that inlines vfdlibm's bodies (without it the library
+ * arm's vectors are heap objects) to each, the 9V45 once with {@code -XX:MaxVectorSize=64} and
+ * once with {@code =32} (the 256-bit species of a 512-bit host), and on Arm {@code -f
+ * runner=ubuntu-24.04-arm}:
+ * <pre>
+ *   -f extra-java-options="-XX:MaxVectorSize=32 \
+ *     -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*"
  * </pre>
  * and on the laptop:
  * <pre>
@@ -628,7 +648,7 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
                 + "on this host"),
         new Hand("scalar loop, StrictMath", "scalarStrictPass",
             VarkaHaversineBenchmark::scalarStrictPass, new double[BUFFER_ROWS], false,
-            "StrictMath is not Math's bits on x86"),
+            "StrictMath's bits are not Math's where they differ"),
         new Hand("scalar loop, Math, no row (control)", "scalarMathPass",
             VarkaHaversineBenchmark::scalarMathPass, new double[BUFFER_ROWS], true, ""),
         new Hand("Vector API lanewise SIN/COS/ATAN2, not bit-exact", "lanewisePass",
