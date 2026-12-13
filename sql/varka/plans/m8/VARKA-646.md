@@ -92,19 +92,14 @@ the marker: of the plans that hold a number, `rows_of_plans` takes the highest w
 `sql/varka/plans/m<n>/rows/<number>.md` holds one line: the row exactly as it stands in the table,
 `| <number> | <what it is> | <where it came from> | <size> |`, and a newline. A file's name is its
 row's number, so a number appears once by construction (a rename cannot make two rows). Reasons for
-the bare line rather than a Markdown list of four fields (the calibration entries' form):
-
-- "text unchanged" becomes a byte comparison, and a reader that splits a line today splits it the
-  same way tomorrow (lint's right-to-left split and the mirror's backtick-aware split both see
-  the lines they see now).
-- A row's text is one long line today. Wrapping it would put thousands of changed lines in the
-  move and would make every edit rewrap; a field list does not help a merge, since a row's text
-  is one field.
-- 830 counted lines against 1,400 (section 2).
+the bare line rather than a Markdown list of four fields: "text unchanged" becomes a byte
+comparison, and a reader that splits a line today splits it the same way tomorrow; wrapping a
+row's one long line would put thousands of changed lines in the move and rewrap on every edit; and
+the move is 830 counted lines against 1,400 (section 2).
 
 Two pull requests that edit one row's line conflict, which is the real conflict the row names.
-A pull request that edits row 604 changes `rows/604.md`; one that edits 578 changes
-`rows/578.md`; two that add a row add two files. `m10/SCOPE.md` and the plan files are untouched.
+A pull request that edits row 604 changes `rows/604.md`, one that edits 578 changes
+`rows/578.md`, and two that add a row add two files.
 
 ### 3.2 One reader, in `dev/varka_plan_rows.py`
 
