@@ -2,7 +2,8 @@
 # some of its tests, the share its reach record let through, as dev/varka_matrix_bins.py times
 # --part-runs computes them, in option matrix run 49155204905 (14 December 2026, head
 # cdb9682322c, pull request #2154) on MaxGekk/spark, and in run 49112443904 (13 December 2026,
-# pull request #2132) for the pairs the first has none of
+# pull request #2132) for the pairs the first has none of; the older pairs of 14 November are
+# not kept, so the file covers only the part runs these two runs measured
 callSiteBudget=0	VarkaDayTimeArithmeticSuite	2.0	0.167
 callSiteBudget=0	VarkaDifferentialHarnessSuite	0.5	0.122
 callSiteBudget=0	VarkaDifferentialSuite	1.3	0.027

@@ -1,6 +1,9 @@
 # suite	seconds: its median over the configurations that ran all of it in option matrix run
 # 49155204905 (14 December 2026, head cdb9682322c, pull request #2154, with the reach record its
-# plan read) on MaxGekk/spark, as dev/varka_matrix_bins.py times computes it
+# plan read) on MaxGekk/spark, as dev/varka_matrix_bins.py times computes it. The run's head was
+# a pull request's, not master's. The median hides a suite that is fast under half of the
+# configurations and slow under the rest (VarkaIrFuzzSuite, VarkaWarmupReachSuite): config-suite-
+# seconds.tsv holds each pair, and this weight is the fallback for a configuration it lacks
 VarkaAllocationSamplerSuite	0.5
 VarkaAutoRegistrationSuite	7.9
 VarkaAvx2SelectSuite	51.2
