@@ -46,18 +46,16 @@ whose subject is not "Merge pull request") made since 10 December 2026, `git mer
 
 So 51 of 55 merges (93 percent) would have had nothing to resolve had each row been a file; the
 four that remain are the real conflicts the row names, two edits of one row or of one paragraph.
-The script is `~/varka-ops/scratch/646/replay.py` (it reads the merge list on its standard input,
-`git log --since=2026-12-10 --merges --format='%h %s' origin/master`, minus the pull request
-merges); the PLAN.md check above is the done-when's replay in the large, and section 5 pins the
-two cases the row names. The five pull requests the owner named were not replayed one by one: the
-replay covers every branch merge of the window instead, which includes theirs.
+The script is `~/varka-ops/scratch/646/replay.py` (it reads the merge list of `git log
+--since=2026-12-10 --merges --format='%h %s' origin/master`, minus the pull request merges). It
+covers every branch merge of the window, the five pull requests the owner named included.
 
-**Cost of the move, counted.** The row's "about 530 counted lines" was for 264 rows. On a throwaway
-branch (one file `rows/<n>.md` of the row's own table line, the table replaced by a marker, m8 and
-m9 together) `python3 dev/varka_msg_check.py size --base origin/master` says 830 counted lines of
-830 changed, with room for about eight days of new rows at two lines a row; section 8 splits m9
-into its own pull request when the room is short. A row file with its own table header (three
-lines) would be 1,400 lines, which is why a row file is the bare line (3.1).
+**Cost of the move, counted.** The row's "about 530 counted lines" was for 264 rows. On a
+throwaway branch (one file `rows/<n>.md` of the row's own table line, the table replaced by a
+marker, m8 and m9 together) `python3 dev/varka_msg_check.py size --base origin/master` says 830
+counted lines, room for about eight days of new rows at two lines a row; section 8 splits m9 into
+its own pull request when the room is short. A row file with its own table header would be 1,400
+lines, which is why a row file is the bare line (3.1).
 
 **What reads the table.** Found by `git grep -l "PLAN.md" dev/ .github/ sql/varka/` and read, not
 by name; each is listed with what it needs.
