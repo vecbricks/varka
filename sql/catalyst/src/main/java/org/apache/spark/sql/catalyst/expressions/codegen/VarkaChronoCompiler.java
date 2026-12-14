@@ -620,6 +620,17 @@ final class VarkaChronoCompiler {
       return VarkaNodeCompiler.inFamily(VarkaFamily.INTERVAL,
           () -> Optional.of(dayIntervalColumn(interval.get(), inputs, sink)), days, sink);
     }
+    // A bigint column cast to int, the offset a bigint operand becomes where the coercion
+    // allows the cast, or that the query writes: the cast's own lowering, which the offset
+    // position admits for a column read alone (`NarrowLane.props`).
+    // A try_cast is left out: its guard nulls a lane, which a day offset does not carry.
+    if (days instanceof Cast c && c.dataType().equals(DataTypes.IntegerType)
+        && VarkaNodeCompiler.overflowOf(c.evalMode()) != Overflow.NULL
+        && c.child() instanceof BoundReference br && br.dataType().equals(DataTypes.LongType)) {
+      return VarkaNodeCompiler.compileNode(days, inputs, literals, sink).flatMap(v ->
+          VarkaNodeCompiler.admitted(VarkaOperandPosition.DAY_OFFSET, v, days,
+              "a bigint day offset that does not narrow as a bare column", sink));
+    }
     if (days instanceof ExtractANSIIntervalDays e) {
       // A stored INTERVAL DAY column is int64 microseconds, which no int32 lane can read;
       // this is scoped to the int-cast form.

@@ -80,6 +80,7 @@ import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DayTimeIntervalType;
 import org.apache.spark.sql.types.Decimal;
 import org.apache.spark.sql.types.DecimalType;
+import org.apache.spark.sql.types.IntegralType;
 import org.apache.spark.sql.types.TimeType;
 import org.apache.spark.unsafe.types.UTF8String;
 
@@ -1217,7 +1218,15 @@ final class VarkaTimeCompiler {
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
-    Optional<VarkaVectorIR> n = longOperand(count, inputs, literals, sink);
+    // A byte, short or int count is widened to the long lane first: a sign extension, so the
+    // guard and the multiply see the value Spark's `timeFrom*(Long)` receives.
+    Optional<VarkaVectorIR> n = count.dataType() instanceof IntegralType
+        && !count.dataType().equals(DataTypes.LongType)
+        ? (count instanceof BoundReference br && br.dataType().equals(DataTypes.IntegerType)
+            ? Optional.<VarkaVectorIR>of(VarkaNodeCompiler.columnRef(br, inputs, LaneType.INT))
+            : VarkaNodeCompiler.compileNode(count, inputs, literals, sink))
+            .map(c -> c.laneType() == LaneType.LONG ? c : new WidenLane(c, LaneType.LONG))
+        : longOperand(count, inputs, literals, sink);
     if (n.isEmpty()) {
       return n;
     }
