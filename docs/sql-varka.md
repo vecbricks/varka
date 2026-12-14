@@ -293,13 +293,13 @@ A form is *fused* where the compiler fuses it at emit level 2, the level an x86 
 | `ShortType` (`short`) | SHORT, INT | 77 | 58 | 3 | semantics 16 | 0 | 65 |
 | `IntegerType` (`int`) | INT | 92 | 73 | 3 | semantics 16 | 0 | 147 |
 | `LongType` (`bigint`) | LONG | 87 | 69 | 3 | semantics 15 | 0 | 124 |
-| `FloatType` (`float`) | FLOAT | 64 | 44 | 3 | plumbing 1, semantics 16 | 0 | 75 |
-| `DoubleType` (`double`) | DOUBLE | 100 | 79 | 3 | semantics 17, ulp 1 | 0 | 126 |
+| `FloatType` (`float`) | FLOAT | 64 | 45 | 3 | plumbing 1, semantics 15 | 0 | 76 |
+| `DoubleType` (`double`) | DOUBLE | 100 | 80 | 3 | semantics 16, ulp 1 | 0 | 127 |
 | `DecimalType` (`dec`) | LONG, words per value: 1 to precision 18, 2 to precision 38 | 66 | 8 | 38 | plumbing 1, semantics 19 | 3 | 185: 106 to precision 18, 79 at precision 19 to 38 |
 | `DateType` (`date`) | INT | 62 | 51 | 1 | semantics 10 | 0 | 111 |
 | `TimestampNTZType` (`ntz`) | LONG | 53 | 52 | 0 | semantics 1 | 0 | 81 |
 | `TimeType` (`time`) | LONG | 48 | 36 | 3 | semantics 9 | 0 | 49 |
-| `YearMonthIntervalType` (`ym`) | INT | 54 | 45 | 2 | semantics 7 | 1 | 46 |
+| `YearMonthIntervalType` (`ym`) | INT | 54 | 45 | 2 | semantics 7 | 1 | 49 |
 | `DayTimeIntervalType` (`dt`) | LONG | 57 | 46 | 2 | semantics 9 | 0 | 46 |
 
 #### By family
@@ -1971,19 +1971,19 @@ operands (a row counts once for each type it reads):
 
 | Type | Rows | refinement | rendered | proof | exhaustive | owed | differential |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `bigint` | 132 | 0 | 0 | 11 | 0 | 2 | 119 |
-| `bool` | 43 | 0 | 0 | 1 | 13 | 0 | 29 |
-| `byte` | 65 | 0 | 0 | 1 | 0 | 10 | 54 |
-| `date` | 130 | 17 | 0 | 0 | 1 | 0 | 112 |
-| `dec` | 194 | 1 | 50 | 72 | 1 | 2 | 68 |
+| `bigint` | 136 | 0 | 0 | 11 | 0 | 2 | 123 |
+| `bool` | 44 | 0 | 0 | 1 | 14 | 0 | 29 |
+| `byte` | 67 | 0 | 0 | 1 | 0 | 10 | 56 |
+| `date` | 132 | 17 | 0 | 0 | 1 | 0 | 114 |
+| `dec` | 196 | 1 | 50 | 72 | 1 | 2 | 70 |
 | `double` | 143 | 0 | 0 | 1 | 12 | 0 | 130 |
-| `dt` | 50 | 2 | 0 | 11 | 0 | 0 | 37 |
+| `dt` | 53 | 2 | 0 | 11 | 0 | 0 | 40 |
 | `float` | 77 | 0 | 0 | 0 | 0 | 0 | 77 |
-| `int` | 213 | 14 | 0 | 7 | 6 | 1 | 185 |
+| `int` | 219 | 14 | 0 | 7 | 6 | 1 | 191 |
 | `ntz` | 81 | 0 | 0 | 11 | 0 | 0 | 70 |
 | `short` | 65 | 0 | 0 | 1 | 0 | 10 | 54 |
 | `time` | 50 | 6 | 0 | 1 | 1 | 2 | 40 |
-| `ym` | 49 | 7 | 0 | 2 | 0 | 2 | 38 |
+| `ym` | 52 | 7 | 0 | 2 | 0 | 2 | 41 |
 
 <!-- END generated verification counts -->
 
