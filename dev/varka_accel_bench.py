@@ -579,6 +579,10 @@ def run_all(args):
             _error_file(out, arm, args, f"exit {proc.returncode}\n{proc.stderr or proc.stdout}")
         else:
             print(proc.stdout[-2000:])
+            # An exit 0 can still carry "values not written": keep that line visible.
+            for line in proc.stderr.splitlines():
+                if line.startswith("values not written"):
+                    print(f"{arm}: {line}", file=sys.stderr)
     # The diff runs on stock Spark whichever arms ran: an arm with no values reads "error".
     exact = _submit(
         args.spark_home,
@@ -913,7 +917,9 @@ def _varka_haversine_cell(path, name):
         for line in block.splitlines():
             for key, label in HAVERSINE_VARKA_CASES:
                 fields = line.split()
-                if line.startswith(label) and len(fields) >= 7:
+                # The first match is the default row: a later `, 256-bit species` row
+                # starts with the same label and must not replace it.
+                if line.startswith(label) and len(fields) >= 7 and key not in found:
                     found[key] = fields[-2]
     if not found:
         return f"Varka: the named file has no {title} table, not this workflow"
@@ -1046,6 +1052,16 @@ def summarize(args):
     if drift:
         lines.append("  FAIL: exactness A/A is not 0 differing rows: " + ", ".join(drift))
         failed.append("exactness A/A")
+    unread = [
+        f"{arm}:{n}"
+        for arm in ARMS
+        if arm not in ("stock", "stock-aa")
+        for n in names
+        if arms[arm][1].get(n, "error") != "error" and (n, arm) not in exact
+    ]
+    if unread:
+        lines.append("  FAIL: no exactness reading for a timed arm: " + ", ".join(unread))
+        failed.append("exactness")
     broken = [
         f"{arm}:{n}" for arm in ARMS for n in names if arms[arm][1].get(n, "error") == "error"
     ]
