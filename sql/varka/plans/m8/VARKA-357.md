@@ -1689,7 +1689,7 @@ slower on `every row special`.
 
 **Verdict of rows 747 to 749** (14 December 2026). Read from the two 256-bit EPYC 7763 runs
 of the twelve-function probe (49312186096, committed as `...-runner-epyc7763-twelve-results.txt`,
-and 49329214971, as `...-twelve-2-results.txt`; both `cpu: AMD EPYC 7763`), `Best Time(ms)` over
+and 49329214971, as `...-twelve-2-results.txt`; both `cpu: AMD EPYC 7763`, both of commit `12a01001343`, the harness before this part added its `atan2` arm, whose kernels for the other functions this part leaves as they were), `Best Time(ms)` over
 4,194,304 rows, the per-lane call against the port, run 1 then run 2:
 
 - `asin`: call/port 33/17 = 1.941 then 33/18 = 1.833 on `ordinary`; 33/17 = 1.941 then 40/18 =

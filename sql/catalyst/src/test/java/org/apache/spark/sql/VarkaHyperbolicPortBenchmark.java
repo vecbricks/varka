@@ -45,9 +45,9 @@ import jdk.incubator.vector.VectorSpecies;
 import org.apache.spark.sql.catalyst.expressions.Acos;
 import org.apache.spark.sql.catalyst.expressions.Asin;
 import org.apache.spark.sql.catalyst.expressions.Atan;
+import org.apache.spark.sql.catalyst.expressions.Atan2;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Cosh;
-import org.apache.spark.sql.catalyst.expressions.Atan2;
 import org.apache.spark.sql.catalyst.expressions.Exp;
 import org.apache.spark.sql.catalyst.expressions.Expm1;
 import org.apache.spark.sql.catalyst.expressions.Expression;
@@ -89,15 +89,17 @@ import org.apache.spark.sql.types.DataTypes;
  * dataset and one expression, the forms a reader compares. The functions are
  * {@link VarkaMathPort}'s twelve - {@code exp}, {@code expm1}, {@code log}, {@code log10},
  * {@code log1p}, {@code pow}, {@code sinh}, {@code cosh}, {@code tanh}, {@code asin},
- * {@code acos} and {@code atan} - and the class keeps the name its committed results files
- * carry. The arms are the comparison's, not a measurement's: this class prints no ratio to a
+ * {@code acos} and {@code atan}, with {@code atan2} the thirteenth - and the class keeps the
+ * name its committed results files carry. The arms are the comparison's, not a
+ * measurement's: this class prints no ratio to a
  * file, and the numbers come from the native 512-bit host VARKA-752 rents.
  *
  * <ul>
  *   <li>{@code vanilla Spark, stock codegen}: the function's Catalyst expression - {@link Sinh},
  *       {@link Cosh}, {@link Tanh}, {@link Exp}, {@link Expm1}, {@link Log}, {@link Log10},
- *       {@link Log1p}, {@link Asin}, {@link Acos}, {@link Atan} or {@link Pow} - compiled by
- *       Spark's own {@link UnsafeProjection} over one {@code DOUBLE} column (two for {@code pow})
+ *       {@link Log1p}, {@link Asin}, {@link Acos}, {@link Atan}, {@link Atan2} or {@link Pow} -
+ *       compiled by Spark's own {@link UnsafeProjection} over one {@code DOUBLE} column (two
+ *       for {@code pow})
  *       and driven a row at a time. It is the first case of every table, so the {@code Relative}
  *       column reads against it. The log family's inputs stay in its domain, where Spark's
  *       generated null test never fires, so the arms compare values only.</li>
@@ -1467,10 +1469,15 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     var y = new ColumnRef(1, LaneType.DOUBLE);
     VarkaVectorIR root;
     // atan2's operands are the first and second columns plus 0.0 (y and x), as the compiler
-    // builds Spark's Math.atan2(y + 0.0, x + 0.0).
-    var zero = table.slot(0L, LaneType.DOUBLE);
-    var yPlus = new IntArith(IntOp.ADD, Overflow.WRAP, x, zero); // column 0 is atan2's y
-    var xPlus = new IntArith(IntOp.ADD, Overflow.WRAP, y, zero); // column 1 is atan2's x
+    // builds Spark's Math.atan2(y + 0.0, x + 0.0). Only atan2 takes the zero slot, so every other
+    // function's literal table is what it was.
+    VarkaVectorIR yPlus = null;
+    VarkaVectorIR xPlus = null;
+    if (fn == Fn.ATAN2) {
+      var zero = table.slot(0L, LaneType.DOUBLE);
+      yPlus = new IntArith(IntOp.ADD, Overflow.WRAP, x, zero); // column 0 is atan2's y
+      xPlus = new IntArith(IntOp.ADD, Overflow.WRAP, y, zero); // column 1 is atan2's x
+    }
     if (inline) {
       var port = new VarkaMathPort(table);
       root = switch (fn) {

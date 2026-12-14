@@ -189,7 +189,7 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "decimalCheckShuffleFree=true", "decimalIntLane=true", "decimalWideMulLow=MULVL",
         "decimalSignWord=NEG_LSHR", "decimalSignWord=BLEND"))
     // And the built ports, whose call node is every such row's (VARKA-357 357b2, 357b5;
-    // VARKA-358, VARKA-345 2.1); off by default but asin, acos and atan (VARKA-357.md 12.9),
+    // VARKA-358, VARKA-345 2.1); off by default but asin, acos and atan (VARKA-357.md 12.6),
     // their tags keeping the defaults' rendering empty.
     assert(VarkaMatrixRuns.configurations().asScala.filter(_.startsWith("mathPort")) ===
       Seq("mathPortSinh=true", "mathPortCosh=true", "mathPortTanh=true", "mathPortExp=true",
