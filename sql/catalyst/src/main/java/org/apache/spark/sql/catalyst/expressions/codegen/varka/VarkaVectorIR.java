@@ -1403,6 +1403,17 @@ public sealed interface VarkaVectorIR
           && g.lo() >= VarkaChrono.MONTH_ARITH_MIN_MONTHS
           && g.hi() <= VarkaChrono.MONTH_ARITH_MAX_MONTHS
           ? Set.of(VarkaOperandPosition.MONTH_COUNT) : FILLS_NOTHING;
+      // A bigint column cast to int, `date_add(d, CAST(l AS INT))`, is a day offset: the cast
+      // is Spark's own, a wrap under LEGACY or a range guard under ANSI, and the sum is an int
+      // add that wraps as Spark's does, so the narrowed column is any int32 a column would be.
+      boolean nulling = child instanceof GuardedRange g && g.mode() == Overflow.NULL;
+      VarkaVectorIR read = child instanceof GuardedRange g ? g.child() : child;
+      if (target == LaneType.INT && !nulling && read instanceof ColumnRef c
+          && c.laneType() == LaneType.LONG) {
+        var withDays = new HashSet<>(fills);
+        withDays.add(VarkaOperandPosition.DAY_OFFSET);
+        fills = Set.copyOf(withDays);
+      }
       return new VarkaNodeProps(NEVER, false, STRICT, 1, getClass().getSimpleName(), fills,
           RESTRICTS_NOTHING, LongNarrowReader.VALUE);
     }

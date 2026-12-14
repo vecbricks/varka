@@ -17,7 +17,9 @@ origin/master:dev/varka_task_new.sh > <scratch>/task_new.sh && bash <scratch>/ta
 
 ## Starting a row
 
-1. Find the row: `grep -n '^| <n> | ' sql/varka/plans/m*/PLAN.md`. `plans/README.md` names the
+1. Find the row: `dev/varka_plan_rows.py row <n>` (the table is one file a row,
+   `plans/m<k>/rows/<n>.md`, once a milestone has moved it; until then it is a table in
+   `PLAN.md`, and the command reads both). `plans/README.md` names the
    milestone in flight; a row of the next milestone's plan is not built before the owner's word.
 2. Read the row whole: its state in bold, the rows it waits on, and its **Done when**. If a row
    it needs is not Done, stop and report. An expression's row: step 0 of
