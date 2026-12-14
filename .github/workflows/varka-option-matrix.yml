@@ -54,9 +54,9 @@ on:
         options: [two, one]
         default: two
       scope:
-        description: "changed: a pull request's matrix runs the changed suites' bins only, first of all; full: every bin. A changed run with no changed suites falls back to full."
+        description: "changed: a pull request's matrix runs the changed suites' bins only, first of all; full: every bin. A changed run with no changed suites falls back to full. auto: the diff picks, full for main code, the build or the matrix's tooling, none (no bin) for documentation and other tooling alone, changed otherwise."
         type: choice
-        options: [changed, full]
+        options: [changed, full, auto]
         default: full
       configs:
         description: "change nothing but the configurations these set: a comma-separated list of
@@ -339,6 +339,10 @@ jobs:
           if ./dev/varka_matrix_scope.py "$base" "$HEAD_SHA" --suites > target/varka-bins/changed
           then
             echo "== changed suites since $base: $(paste -sd, target/varka-bins/changed)"
+            # The scope `auto` resolves to. A planner from before `--kind` fails it: full.
+            ./dev/varka_matrix_scope.py "$base" "$HEAD_SHA" --kind > target/varka-bins/kind \
+              || echo full > target/varka-bins/kind
+            echo "== the diff's scope: $(cat target/varka-bins/kind)"
           else
             echo "::warning::The changed suites were not listed, so none runs first."
             : > target/varka-bins/changed
@@ -395,8 +399,15 @@ jobs:
         # (VARKA-718): the full sweep is master's, on the schedule or a batch. The decision reads
         # the planner's own first list, not the changed files: the planner drops a suite it does
         # not run, and a run of zero bins would be green and cover nothing.
+        # `auto` takes the diff's scope, which the changed-suites step wrote; with no merge base or
+        # a failed listing there is none, and the run is full.
+        resolved=${SCOPE:-full}
+        if [ "$resolved" = auto ]; then
+          resolved=$(cat target/varka-bins/kind 2>/dev/null || true)
+          resolved=${resolved:-full}
+        fi
         scope=$(python3 dev/varka_matrix_scope.py target/varka-bins/plan.json \
-          --scope "${SCOPE:-full}")
+          --scope "$resolved")
         case "$scope" in
           "") ;;
           *"no changed-suite bin"*) echo "::warning::$scope"; echo "$scope" \
@@ -880,10 +891,14 @@ jobs:
         include: ${{ fromJSON(needs.build.outputs.rest) }}
     steps: *bin-steps
 
+  # A run of no bin, a `scope=auto` diff of documentation and tooling alone, has nothing to report:
+  # the job is skipped, which the verdict counts green.
   report:
     name: "Option matrix: report"
     needs: [build, first, gate, rest]
-    if: always() && needs.build.result == 'success'
+    if: >-
+      always() && needs.build.result == 'success'
+      && (needs.build.outputs.first != '[]' || needs.build.outputs.rest != '[]')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
