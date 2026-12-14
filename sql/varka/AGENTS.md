@@ -123,11 +123,11 @@ Each line names when to read a file; the file holds the rules for that case.
 - Before merging, or when master's run is red: read `.agents/master-green.md`.
 - Before reading a red CI run of a Varka branch: read `.agents/ci-triage.md`.
 - To show that a change made no kernel slower, or to run a before/after benchmark:
-  `skills/benchmarking.md`, "Start here", point 4 (the pair run and its pass line). The owner's
-  standing rule: a builder dispatches `benchmark.yml` on `vecbricks/varka` itself when a task
-  needs numbers, since the laptop gives none that count. The pair run reads a pull request; a
-  builder whose task does not let it open one ends with the class and the command in its report,
-  and the lead opens the pull request and dispatches.
+  `skills/benchmarking.md`, "Start here", point 4 (the pair run and its pass line). The numbers
+  come from `benchmark.yml` on `vecbricks/varka`, never the laptop, and the pair run reads an open
+  pull request. One rule: if your task lets you open the pull request, open it and dispatch the
+  pair yourself, without asking; if it does not, end your report with the classes and the
+  dispatch command, and the lead opens the pull request and dispatches.
 - Before reviewing a branch, your own or another's: read `.agents/review.md`.
 - Before you look for, run or add a `dev/varka*` tool: read `.agents/tools.md`, the index of
   them all. The scripts that gate, push and watch a pull request are in `dev/varka_ops/`; read
