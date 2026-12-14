@@ -6,7 +6,8 @@ Row 777 (filed 13 December 2026 from the census gap read on master `685273a9b52`
 in-scope entries 95 are fused for every type they admit, and 24 of those short are short only of
 `dec`. Each of the 24 records `dec^` (fused in part) and ties its pair band (precision 19 to 38)
 to rows 359, 360, 362, 363 or 337b. The census counts such an entry as unfused; the band's
-coverage is 40 of 68 entries over a lane pair, 44 of 68 up to 18 digits. This file holds the
+coverage is 40 of 68 entries over a lane pair, 46 of 68 up to 18
+digits. This file holds the
 parts of the row; part 777a is `+` and `-` (settled by 363c3's own census edit, below) and part 777b is `*` and `try_multiply`.
 
 ## 2. Part 777a: `+` and `-`, settled by row 363
@@ -25,7 +26,7 @@ four notes are dropped in favour of master's.
 
 Row 363 is Done (#2186, `VARKA-363.md` 10.10) and row 362 was already. Coverage rows that read a
 decimal column above 18 digits at more than one scale and fuse exist for both families
-(`VarkaCoverageSuite`): scale 2 and 4 (`d19 * d18b`, `d19 * d9`, `d9 * d9b`, `d18 * d18b`),
+(`VarkaCoverageSuite`): scale 2 and 4 (`d19 * d18b`, `d19 * d9`, `d19 * d19`),
 scale 8 and its cut (`d19s8 * d19s8b`), scale 10 (`d38s10 * d38s10b`, `d20s10 * d20s10b`),
 scale 38 (`d38s38 * d38s38b`) and the checked form C (`d38 * d38b`, `d20 * l`, `d18 * d38`),
 with `try_multiply` beside them. So the rows the row asks for are there, and none is added.
@@ -78,7 +79,9 @@ One commit for the plan and the notes, one for the regenerated files.
 
 Rerun on 14 December 2026 on master plus this branch: `VarkaDecimalProductSuite` and
 `VarkaDecimalPairSuite` (counts in the pull request), with the sweep lines above. Census before
-and after, unchanged: 184 in-scope entries, 97 fused for every admitted type, 157 for at least
-one; the lane-pair band 40 of 68 entries, the long band 46 of 68. `+`, `-`, `try_add` and
-`try_subtract` are `dec` by 363c3; `*` and `try_multiply` keep `dec^` for the 4 classes at the
-cap.
+and after, unchanged by this row: on master at merge 180 in-scope entries (row 778 moved four
+out), 107 fused for every admitted type, 162 for at least one; the lane-pair band 40 of 66 entries
+and the long band 46 of 66. `+`, `-`, `try_add` and `try_subtract` are `dec` by 363c3; `*` and
+`try_multiply` (not among the 24) keep `dec^` for the 4 classes at the cap, each declining in one
+shape only. No row owns lifting the cap: it is 11.3 decision 9's design, so this row names the
+sweep (row 741's count) as the blocker and files no part.
