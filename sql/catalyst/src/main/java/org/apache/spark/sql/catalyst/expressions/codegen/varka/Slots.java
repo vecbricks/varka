@@ -230,6 +230,8 @@ final class Slots {
   final Map<VarkaVectorIR, int[]> canonTmp = new HashMap<>();
   /** The scratch locals of a {@link MathFinish}: its calling lanes, then its two operands. */
   final Map<VarkaVectorIR, int[]> finishTmp = new HashMap<>();
+  /** The two operand locals of a {@link MathBinary}, so both are read untouched at every lane. */
+  final Map<VarkaVectorIR, int[]> binaryTmp = new HashMap<>();
   /** Per DayOfWeek/WeekDay/NextDay: {@code emitFloorMod7}'s own original-value and fold
    * temporaries. NextDay needs no third slot for the date it reuses after the mod - its
    * emitValue arm keeps that copy on the operand stack instead (dup/swap). */
@@ -1129,6 +1131,11 @@ final class Slots {
           if (node instanceof MathFinish) {
             s.finishTmp.put(node, new int[] {slot, slot + 2, slot + 3});
             slot += 4;
+          }
+          // A two-operand call keeps both operands, so every lane reads them as they came and no
+          // call's argument waits on the previous call's result.
+          if (node instanceof MathBinary) {
+            s.binaryTmp.put(node, new int[] {slot++, slot++});
           }
           // The multiply-high form reads its dividend three times - two halves and the sign
           // bit - so it parks the vector in one slot rather than juggling the stack.

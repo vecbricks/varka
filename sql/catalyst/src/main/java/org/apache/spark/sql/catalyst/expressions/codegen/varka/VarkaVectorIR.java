@@ -1938,9 +1938,10 @@ public sealed interface VarkaVectorIR
 
   /**
    * {@code -child} over one lane, Spark's {@code UnaryMinus}. Only
-   * {@link Overflow#WRAP} and {@link Overflow#FAIL} occur: Spark has no {@code try_negative},
-   * so a negation never nulls a valid lane, and the emitter rejects {@link Overflow#NULL}
-   * here rather than emitting a form nothing can produce.
+   * {@link Overflow#WRAP} and {@link Overflow#FAIL} occur: {@code try_negative} and
+   * {@code try_abs} null the lane's minimum through a {@link GuardedRange} under a
+   * {@link Overflow#WRAP} node, so a negation never nulls a valid lane, and the emitter rejects
+   * {@link Overflow#NULL} here rather than emitting a form nothing can produce.
    *
    * <p>The one overflowing input is the node's lane's most negative value, whose negation is
    * itself: {@link Integer#MIN_VALUE} at the int lane, {@link Long#MIN_VALUE} at the long one,

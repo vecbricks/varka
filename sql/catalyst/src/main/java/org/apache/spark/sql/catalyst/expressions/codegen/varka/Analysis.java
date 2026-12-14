@@ -1824,8 +1824,8 @@ final class Analysis {
         }
       }
       case IntNeg n -> {
-        // Spark has no try_negative, so NULL never reaches here; refused rather than
-        // emitted as a form nothing can produce (VarkaVectorIR.IntNeg).
+        // try_negative guards its operand instead, so NULL never reaches here; refused rather
+        // than emitted as a form nothing can produce (VarkaVectorIR.IntNeg).
         if (n.mode() == Overflow.NULL) {
           throw VarkaErrors.illegalArgument("IntNeg has no NULL mode: " + node);
         }
