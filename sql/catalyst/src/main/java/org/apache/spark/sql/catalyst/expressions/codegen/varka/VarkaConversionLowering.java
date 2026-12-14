@@ -28,7 +28,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 
 /**
- * The AVX2 forms of {@code F2L} and {@code D2L} (`VARKA-343.md` 2.3), for a level below 3
+ * The AVX2 forms of {@code L2D}, {@code L2F}, {@code F2L} and {@code D2L} (`VARKA-343.md`
+ * 2.3), for a level below 3
  * ({@link VarkaEmitOptions#convertsFallBack()}): C2 on x86 lowers those conversions only with
  * AVX512DQ, so without it {@code convertShape} runs as the Vector API's Java loop. Each form is
  * 64-bit integer operations, reinterpretations and IEEE double arithmetic, and gives Java's

@@ -1438,7 +1438,7 @@ public sealed interface VarkaVectorIR
    * without AVX512DQ runs as the Vector API's Java loop, take their AVX2 forms below emit level 3
    * ({@code VarkaConversionLowering}), and the kernel plan refuses them at the unknown level.
    * {@code F2I} and {@code D2I} are admitted at every level, and {@code F2L} and {@code D2L} at
-   * level 3 until their AVX2 form is built (row 343).
+   * every level but the unknown one (row 343).
    */
   record ConvertLane(VarkaVectorIR child, LaneType target, boolean portK, int hash)
       implements VarkaVectorIR {
