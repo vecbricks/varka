@@ -192,6 +192,8 @@ public final class VarkaReference {
           "a finish of " + n.fn() + " takes DOUBLE operands only, which are no int-lane value");
       case RoundToIntegral n -> throw VarkaErrors.illegalArgument(
           "a rounding takes a double child, which is no int-lane value: " + n);
+      case TableLookup n -> throw VarkaErrors.illegalArgument(
+          "a table lookup answers a double, which is no int-lane value: " + n);
       case FloatRemainder n -> throw VarkaErrors.illegalArgument(
           "a floating remainder answers a double, which is no int-lane value: " + n);
       case RoundToScale n -> throw VarkaErrors.illegalArgument(
@@ -632,6 +634,13 @@ public final class VarkaReference {
       }
       case Fma n -> doubleFma(n, row, isNull, lits);
       case FloatRemainder n -> doubleRemainder(n, row, isNull, lits);
+      case TableLookup n -> {
+        // The entry's bits at the index, null where the index is. An index outside the table is
+        // a bug of the test's own tree: the node's constructor admits only an index the table
+        // holds, or one a guard declines the batch on.
+        var i = longValue(n.index(), row, isNull, lits);
+        yield i.isEmpty() ? i : OptionalLong.of(n.table().get(Math.toIntExact(i.getAsLong())));
+      }
       case MathBinary n -> {
         var l = longValue(n.left(), row, isNull, lits);
         if (l.isEmpty()) {
