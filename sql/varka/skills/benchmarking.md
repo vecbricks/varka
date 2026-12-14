@@ -75,8 +75,9 @@ a dispatch of `benchmark.yml`" below. Design: `plans/m8/VARKA-591.md`, `plans/m8
   marks rows, and the tool always exits 0. A class with a band file is read against the band.
 
 **4. Show that a kernel got no slower.** Find the class that times the kernel: each class's
-committed numbers are `sql/*/benchmarks/<Class>-jdk25-results.txt`, so
-`grep -il '<operator or type>' sql/*/benchmarks/Varka*-jdk25-results.txt` names the candidates
+committed numbers are `sql/*/benchmarks/<Class>-jdk25*results.txt` (the
+`-runner-epyc7763*` files are its CI numbers, which are the ones that count), so
+`grep -il '<operator or type>' sql/*/benchmarks/Varka*-jdk25*results.txt` names the candidates
 by file name; read their rows for your shape (more in "Before pricing a shape, look for the
 benchmark that already priced it" below). Then, on the change's pull request (a builder that may
 not open one ends with the class and this command in its report, as `sql/varka/AGENTS.md` says):
