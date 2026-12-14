@@ -26,7 +26,7 @@ import scala.util.Try
 import com.fasterxml.jackson.databind.ObjectMapper
 
 import org.apache.spark.SparkFunSuite
-import org.apache.spark.sql.catalyst.expressions.{Add, AddMonths, Alias, And, Attribute, AttributeReference, Cast, Coalesce, DateAdd, Expression, ExtractANSIIntervalMonths, GreaterThan, Greatest, InheritAnalysisRules, InSet, LastDay, Literal, NamedExpression, Rand}
+import org.apache.spark.sql.catalyst.expressions.{Add, AddMonths, Alias, And, Attribute, AttributeReference, Cast, Coalesce, DateAdd, Expression, GreaterThan, Greatest, InheritAnalysisRules, InSet, LastDay, Length, Literal, NamedExpression, Rand}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaPredicate,
   CompiledVarkaProjection, PartialVarkaProjection, VarkaConjunctSpec, VarkaDecline,
   VarkaExpressionCompiler, VarkaOutputSpec}
@@ -35,7 +35,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{Forwar
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
 import org.apache.spark.sql.catalyst.util.DateTimeConstants.{MICROS_PER_DAY, MICROS_PER_HOUR, MICROS_PER_MINUTE, MICROS_PER_SECOND, NANOS_PER_DAY, NANOS_PER_MICROS, NANOS_PER_MILLIS}
 import org.apache.spark.sql.internal.SQLConf
-import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DateType, DayTimeIntervalType, Decimal, DecimalType, DoubleType, FloatType, IntegerType, LongType, ShortType, TimestampNTZType, TimeType, YearMonthIntervalType}
+import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DateType, DayTimeIntervalType, Decimal, DecimalType, DoubleType, FloatType, IntegerType, LongType, ShortType, StringType, TimestampNTZType, TimeType, YearMonthIntervalType}
 import org.apache.spark.util.Utils
 
 /**
@@ -794,6 +794,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("d + CAST(i AS INTERVAL DAY)", "the day-interval spelling of a column offset; past the "
         + "bound the cast itself throws in every mode, so the batch declines and the row engine "
         + "raises", domain = Some(s"i BETWEEN -$dayLimit AND $dayLimit")),
+      Row("date_add(d, CAST(l AS INT))", "a bigint offset, cast to int as the legacy type "
+        + "coercion does and as a query may write it: under ANSI a value outside the int "
+        + "raises, so the batch declines; elsewhere the cast wraps",
+        domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue}")),
+      Row("date_sub(d, CAST(l AS INT))", "the subtraction of the same narrowed offset",
+        domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue}")),
       Row("datediff(d2, d)", "an int day count; Spark raises DATETIME_OVERFLOW where it " +
         "leaves INT, in every mode (SPARK-60910), so the answer rests on the column " +
         "bound and a batch past it declines", domain = Some(pairBound)),
@@ -887,7 +893,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           + "range-narrowed magic cannot serve it; a multiply-high through 64-bit lanes does"),
       Row("extract(YEAR FROM ym) - 1", "the quotient feeding further int arithmetic, checked "
         + "under ANSI; the check cannot fire, since the quotient is within +/-178956970",
-        domain = Some(s"extract(YEAR FROM ym) > ${Int.MinValue}")))),
+        domain = Some(s"extract(YEAR FROM ym) > ${Int.MinValue}")),
+      Row("extract(MONTH FROM ym)", "`(months % 12).toByte`: the count less its truncating "
+        + "quotient by twelve times twelve, narrowed to the byte lane; a negative count keeps "
+        + "a negative remainder"))),
 
     // The day-time interval algebra (VARKA-103 2.1): a count of microseconds on the long lane.
     // Spark computes the sum, the difference and the negation with `IntervalMathUtils`'s exact
@@ -928,7 +937,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(tryDomain("try_multiply(dt, 2)", "dt"))),
       Row("extract(DAY FROM dt)", "Java's truncating division by a day, exact over every long "
         + "and never raising; inside `d + dt` over a stored `INTERVAL DAY` column it declines "
-        + "(`m10/SCOPE.md` item 126), inside `d - dt` it fuses as an int offset"))),
+        + "(`m10/SCOPE.md` item 126), inside `d - dt` it fuses as an int offset"),
+      Row("extract(HOUR FROM dt)", "`((micros % DAY) / HOUR).toByte`: Java's remainder, which "
+        + "keeps a negative interval's sign, and a truncating quotient, narrowed to the byte "
+        + "lane"),
+      Row("extract(MINUTE FROM dt)", "`((micros % HOUR) / MINUTE).toByte`, the same form one "
+        + "unit down"),
+      Row("extract(SECOND FROM dt)", "`micros % MINUTE`, the unscaled value of its "
+        + "DECIMAL(8, 6)"))),
 
     Family("Integer arithmetic", predicates = false, Seq(
       Row("i + 1", "checked under ANSI; the legacy mode wraps as Spark does and declines nothing",
@@ -1125,6 +1141,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("Boolean columns", predicates = true, Seq(
       Row("b", "a boolean column as a filter: unknown selects nothing"),
       Row("NOT b", "the pair swapped, no code"),
+      Row("!b", "the symbol's spelling of NOT: the same expression class"),
       Row("b AND d < d2", "beside a comparison, on the one lane they share"),
       Row("b OR i = 5", "an unknown column beside a comparison"),
       Row("b AND l < l2", "the boolean leaf takes the comparison's long lane"),
@@ -1710,6 +1727,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "zero widens as DECIMAL(10, 0)", Some(optimized("zeroifnull(d9) = 0.00"))),
       Row("zeroifnull(d18) >= d18b", "DECIMAL(18, 2): sixteen integral digits hold the zero's "
         + "ten", Some(optimized("zeroifnull(d18) >= d18b"))),
+      Row("zeroifnull(d38) = d38b", "DECIMAL(38, 2), past 18 digits: the coalesce over the lane "
+        + "pair", Some(optimized("zeroifnull(d38) = d38b"))),
+      Row("zeroifnull(d16s9) < d16s9", "DECIMAL(19, 9), where the zero's ten integral digits "
+        + "pass 18 digits: the pair coalesce too", Some(optimized("zeroifnull(d16s9) < d16s9"))),
       Row("CASE WHEN d9 < d9b THEN d9 END IS NULL", "the missing ELSE is the decimal null"),
       Row("CASE WHEN d9 < d9b THEN d9s4 END > d9", "the choice at DECIMAL(9, 4), compared at "
         + "DECIMAL(11, 4)"),
@@ -2472,6 +2493,21 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           s"time_to_millis(t2) BETWEEN 0 AND ${dayOf(NANOS_PER_MILLIS)}")),
       Row("time_from_micros(time_to_micros(t))", "the same guard over the microsecond count",
         domain = Some(s"time_to_micros(t) BETWEEN 0 AND ${dayOf(NANOS_PER_MICROS)}")),
+      Row("time_from_millis(l)", "a bigint column as the count, under the same guard",
+        domain = Some(s"l BETWEEN 0 AND ${dayOf(NANOS_PER_MILLIS)}")),
+      Row("time_from_micros(l)", "the microsecond form over a bigint column",
+        domain = Some(s"l BETWEEN 0 AND ${dayOf(NANOS_PER_MICROS)}")),
+      Row("time_from_millis(i)", "an int column, widened to the long lane before the guard",
+        domain = Some(s"i BETWEEN 0 AND ${dayOf(NANOS_PER_MILLIS)}")),
+      Row("time_from_micros(i)", "an int column is under a day's microseconds, so only the "
+        + "lower end of the guard can decline", domain = Some("i >= 0")),
+      Row("time_from_millis(s1)", "a short column, widened as the int one is",
+        domain = Some("s1 >= 0")),
+      Row("time_from_micros(y1)", "a byte column, widened as the int one is",
+        domain = Some("y1 >= 0")),
+      Row("time_from_millis(y1)", "the byte column's millisecond form", domain = Some("y1 >= 0")),
+      Row("time_from_micros(s1)", "the short column's microsecond form",
+        domain = Some("s1 >= 0")),
       Row("t + INTERVAL '0 00:00:00' DAY TO SECOND",
         "a zero interval on purpose: this fixture reaches both ends of the day, so any other " +
           "constant crosses midnight on some row, where Spark raises an error rather than a " +
@@ -2796,7 +2832,6 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // in the table, and leaving it here would hide it from every reader of the generated docs.
     val stillDeclining = matchedOnlyToDecline.keys.toSeq.sorted.filter { name =>
       val expr = name match {
-        case "ExtractANSIIntervalMonths" => ExtractANSIIntervalMonths(ym)
         case other => fail(s"no expression built for $other")
       }
       VarkaExpressionCompiler.compile(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT).isPresent
@@ -2851,24 +2886,24 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val values = Family("Planted values", predicates = false, Seq(Row("i + 1"),
       Row("rand(1)", built = Some(Rand(Literal(1L))))))
     // A predicate is fused only when each of its conjuncts is. The condition is deterministic,
-    // so the compiler splits it: `coalesce(i, 0) > 0` fuses, and the month of a year-month
-    // interval, a TINYINT no kernel computes (matchedOnlyToDecline), stays residual. The fused
+    // so the compiler splits it: `coalesce(i, 0) > 0` fuses, and the length of a string, which
+    // no kernel computes (STRING is outside the type set), stays residual. The fused
     // conjunct is never NULL, so the order rule keeps it ahead of the residual one. A check that
     // took one fused conjunct for the whole predicate would pass this row.
-    val months = GreaterThan(ExtractANSIIntervalMonths(ym), Literal(0.toByte))
-    val split = And(GreaterThan(Coalesce(Seq(i, Literal(0))), Literal(0)), months)
+    val length = GreaterThan(Length(Cast(i, StringType)), Literal(0))
+    val split = And(GreaterThan(Coalesce(Seq(i, Literal(0))), Literal(0)), length)
     val specs = VarkaExpressionCompiler.explainPredicate(split, columns,
       VarkaMatrixRuns.CREDIT, VarkaAdmission.NO_HOST_REFUSAL).asScala
     assert(specs.map(_.fused) == Seq(true, false), "the planted predicate no longer splits: " +
       specs.map(s => s"${s.fused} ${s.decline.toScala.map(_.reason)}").mkString("; "))
     val predicates = Family("Planted predicates", predicates = true, Seq(Row("i > 0"),
-      Row("coalesce(i, 0) > 0 AND extract(MONTH FROM ym) > 0", built = Some(split))))
+      Row("coalesce(i, 0) > 0 AND length(CAST(i AS STRING)) > 0", built = Some(split))))
     val declined = declinedRows(Seq(values, predicates))
     // `split` drops trailing empty strings, so the reason is the text after the arrow.
     val arrow = "  ->  "
     assert(declined.map(r => r.substring(0, r.indexOf(arrow).max(0))) ==
       Seq("Planted values: rand(1)",
-        "Planted predicates: coalesce(i, 0) > 0 AND extract(MONTH FROM ym) > 0"),
+        "Planted predicates: coalesce(i, 0) > 0 AND length(CAST(i AS STRING)) > 0"),
       declined)
     def namesReason(r: String): Boolean =
       r.indexOf(arrow) >= 0 && r.substring(r.indexOf(arrow) + arrow.length).trim.nonEmpty
@@ -3116,8 +3151,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * `Literal` is a constant inside another row, `RuntimeReplaceable` is a trait the compiler
    * unwraps, and `KnownFloatingPointNormalized` and `NormalizeNaNAndZero` are the tag and the
    * normaliser the optimizer puts over a join, window or aggregate key, which no projection or
-   * filter holds, so no coverage row can (`VARKA-337.md` 0 item 4; the census keeps them
-   * uncounted, by the owner's option (a) of 8 point 5).
+   * filter holds, so no coverage row can (`VARKA-337.md` 0 item 4; the census leaves them out
+   * by the owner's decision of 13 December 2026).
    */
   private val infrastructure = Set(
     "Alias", "Attribute", "BinaryArithmetic", "BoundReference", "Literal", "RuntimeReplaceable",
@@ -3132,9 +3167,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * The value is what blocks it. The test below keeps the list honest: anything here that
    * starts fusing fails, so this cannot become a place to park work that has since landed.
    */
-  private val matchedOnlyToDecline = Map(
-    "ExtractANSIIntervalMonths" ->
-      "the result is a ByteType, and Varka has neither a byte lane nor an Arrow vector for one")
+  private val matchedOnlyToDecline = Map.empty[String, String]
 
   // --- how each row is verified (VARKA-490) ----------------------------------------------------
 
