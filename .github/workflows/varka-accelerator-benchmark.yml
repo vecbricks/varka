@@ -18,8 +18,9 @@
 #
 # Row 765 of sql/varka/plans/m8/PLAN.md; the design is sql/varka/plans/m8/VARKA-765.md.
 #
-# What it measures: the SQL-level per-row cost of sinh, cosh, tanh, exp, expm1 and
-# sinh(x)+cosh(x)+tanh(x) on Spark 4.2.1 under stock Spark, Gluten 1.8.0 and Comet
+# What it measures: the SQL-level per-row cost of sinh, cosh, tanh, exp, expm1,
+# sinh(x)+cosh(x)+tanh(x) and the haversine distance (two input classes; part 765b) on
+# Spark 4.2.1 under stock Spark, Gluten 1.8.0 and Comet
 # 1.2.0, plus a stock-vs-stock A/A control. The cost is
 # the median of the interleaved (measured_ms - control_ms) * 1e6 / rows, so the scan
 # and aggregate bound away.
@@ -27,6 +28,8 @@
 # Why 4.2.1: Varka is Spark 5.0-SNAPSHOT and neither plugin loads on 4.3.0. Varka's side
 # is a VARKA-764 kernel benchmark, named by the dispatcher or marked as a placeholder;
 # no Varka number is invented, and every download is checked against its recorded sha256.
+# Part 765b also counts, per arm and expression, the rows whose result bits differ from
+# stock's (the exactness step, inside Spark).
 name: Varka accelerator benchmark
 
 on:
@@ -48,6 +51,11 @@ on:
       varka-results:
         type: string
         description: 'A committed VarkaHyperbolicPortBenchmark results file, e.g. sql/catalyst/benchmarks/VarkaHyperbolicPortBenchmark-jdk25-runner-epyc7763-results.txt (rows 752 and 753). VARKA-764''s own run lands separately. Blank writes the "from row 764''s run, not this workflow" placeholder.'
+        required: false
+        default: ''
+      varka-haversine-results:
+        type: string
+        description: 'A committed VarkaHaversineBenchmark results file (row 770b), e.g. sql/catalyst/benchmarks/VarkaHaversineBenchmark-jdk25-runner-epyc7763-results.txt. Blank writes a marked placeholder; no number is invented.'
         required: false
         default: ''
       rows:
@@ -202,7 +210,7 @@ jobs:
         curl -fsSL -o "$JAR" "$COMET_URL"
         echo "$COMET_SHA256  $JAR" | sha256sum -c -
 
-    - name: Write the 2,000,000-row Parquet table
+    - name: Write the Parquet tables (x, and the two haversine classes)
       if: ${{ inputs.stop-after == 'run' }}
       env:
         ROWS: ${{ inputs.rows }}
@@ -240,12 +248,14 @@ jobs:
         fi
         dev/varka_accel_bench.py run-all --spark-home "$SPARK" --data "$RUNNER_TEMP/math" \
           --out-dir sql/catalyst/benchmarks --gluten-jar "$GLUTEN_JAR" \
+          --values-dir "$RUNNER_TEMP/values" \
+          --exactness-file "VarkaAcceleratorBenchmark-spark421-exactness-jdk17-${SLUG}-results.txt" \
           --comet-jar "$COMET_JAR" --iterations "$ITERATIONS" --cpu "$CPU" \
           --datapath "$DATAPATH" --spark-url "$SPARK_URL" \
           --spark-sha256 "$SPARK_SHA256" \
           --arm-file "VarkaAcceleratorBenchmark-spark421-{arm}-jdk17-${SLUG}-results.txt"
 
-    - name: Summarize, with row 764's Varka column when named
+    - name: Summarize, with Varka's columns when named
       # A gate that rejected this machine with expected-cpu set already failed the job;
       # skip here so the probe's message, not a missing-file traceback, is the evidence.
       if: >-
@@ -253,11 +263,12 @@ jobs:
         && (steps.probe.outcome == 'success' || inputs.expected-cpu == '') }}
       env:
         VARKA_RESULTS: ${{ inputs.varka-results }}
+        VARKA_HAVERSINE: ${{ inputs.varka-haversine-results }}
         SLUG: ${{ steps.tag.outputs.slug }}
       run: |
         set -euo pipefail
         arms="sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-spark421"
-        for arm in stock stock-aa gluten comet; do
+        for arm in stock stock-aa gluten comet exactness; do
           f="${arms}-${arm}-jdk17-${SLUG}-results.txt"
           if [ ! -f "$f" ]; then
             echo "::error::missing $f; the gate or an arm did not reach its measurement"
@@ -270,7 +281,8 @@ jobs:
           --stock-aa "${arms}-stock-aa-jdk17-${SLUG}-results.txt" \
           --gluten "${arms}-gluten-jdk17-${SLUG}-results.txt" \
           --comet "${arms}-comet-jdk17-${SLUG}-results.txt" \
-          --varka "$VARKA_RESULTS"
+          --exactness "${arms}-exactness-jdk17-${SLUG}-results.txt" \
+          --varka "$VARKA_RESULTS" --varka-haversine "$VARKA_HAVERSINE"
 
     - name: Upload the results
       if: ${{ inputs.stop-after == 'run' && !cancelled() }}

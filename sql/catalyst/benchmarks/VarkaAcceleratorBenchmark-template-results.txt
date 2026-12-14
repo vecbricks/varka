@@ -16,6 +16,14 @@
 # columns are the round the median came from, so their own arithmetic reproduces
 # per_row_ns; the minimum pair is kept beside it as a second reading. The answer column is
 # the A/A pair's checksum.
+#
+# Part 765b adds the haversine query (haversine-world and haversine-near, two seeded tables
+# of DOUBLE radians) and, beside the four arm files and the summary, one exactness file:
+#   VarkaAcceleratorBenchmark-spark421-exactness-jdk17-<slug>-results.txt
+# with one line per expression and arm, from a stock Spark that joins each arm's per-row
+# results to the stock arm's on id: `rows`, `differing` (raw bits differ; NaN equals NaN; a
+# null matches only a null), `non_numeric` (differing rows with no ulp distance) and
+# `max_ulps`. The stock-aa lines must read 0 differing or the summary fails.
 benchmark:     VarkaAcceleratorBenchmark
 arm:           <stock | stock-aa | gluten | comet>
 cpu:           <the CPU model from /proc/cpuinfo>
@@ -32,13 +40,18 @@ rows:          <rows in the one Parquet table>
 iterations:    <timed passes per query> (interleaved with <n> warm-up rounds)
 input:         one Parquet table; ordinary x in [-10,10);
                one row in 64 special (NaN/overflow/inf); about one row in 10 null
-control:       sum(x)
+               haversine: two seeded tables of DOUBLE radians, world (any two
+               points) and near (two points within 1 km); R = 6371.0 km
+control:       sum(x); haversine's control is sum(lat1+lon1+lat2+lon2)
 cost:          median over rounds of (measured_ms - control_ms) * 1e6 / rows, ns/row
 passes:        every pass rebuilds the DataFrame, so AQE re-executes it
 engaged:       <yes | no | n/a> (and the phrase that value earns: the plugin's own line names it, a plain Spark operator carries it, or stock Spark ran no plugin)
+haversine native: atan2=<yes|no|n/a> sin=<..> cos=<..> sqrt=<..> (per function: yes = the plugin's own line names it, no = a Spark operator does)
 physical plan:
   <the composition query's plan lines that name a Project, Scan, Aggregate, Exchange,
    Comet or Transformer node>
+haversine plan:
+  <the haversine-world query's plan lines, read after one execution>
 control plan:
   <the control query's same lines, so the two work shapes can be compared>
 timing trace (ms; control and measured alternate order, one fresh query each):
@@ -47,4 +60,5 @@ timing trace (ms; control and measured alternate order, one fresh query each):
 # NaN by design, so this checksum is what the A/A pair compares.
 function       control_ms  measured_ms per_row_ns min_pair engaged  answer
 <fn>                <ms>         <ms>       <ns>     <ns>   <yes>  n=<count> finite=<sum>
+# <fn> is sinh, cosh, tanh, exp, expm1, composition, haversine-world or haversine-near.
 

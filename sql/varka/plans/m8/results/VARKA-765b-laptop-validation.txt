@@ -1,0 +1,63 @@
+VARKA-765b laptop development validation, 13 December 2026.
+A 200,000-row run of all four arms (stock, stock-aa, Gluten 1.8.0, Comet 1.2.0) on Spark 4.2.1
+under JDK 17, from the study's local distributions, through `run-all` and `summarize`. It checks
+the workflow's logic: that each arm engages, that the exactness step runs and the A/A pair shows
+0 differing rows. It is not a timing: at 200,000 rows on a loaded laptop the costs are noise
+(several are negative and the A/A pair is far above its bound, so the summary below ends
+FAIL - A/A, cost, as it must), and no number in the cost table is evidence.
+
+What this run shows, by the files it wrote:
+- Gluten and Comet both engage for all eight queries; each takes atan2, sin, cos and sqrt
+  natively in the haversine query (the `haversine native:` line), the plan being
+  ProjectExecTransformer for Gluten and CometHashAggregate (partial) over CometNativeScan for
+  Comet.
+- The stock-aa arm differs from stock on 0 rows of every expression, with every ulp distance 0.
+- Gluten and Comet differ from stock on the counts below and give the same counts as each
+  other on every expression.
+- Reading the plan before the query had run printed Spark's row operators for Gluten (engaged
+  read "no" though Gluten ran); the tool now reads the plan after one execution.
+
+--- the summary ---
+benchmark:     VarkaAcceleratorBenchmark summary
+cpu:           AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M
+jdk:           17.0.21.1
+spark:         4.2.1
+rows:          200000
+varka:         row 764's results file not named in this dispatch
+varka haversine: no VarkaHaversineBenchmark file named in this dispatch
+
+function             stock  stock-aa    gluten     comet  varka (rows 764, 770b)
+sinh                68.348    33.312    73.579    34.170  Varka: from row 764's run, not this workflow
+cosh                24.033     8.902    43.622     4.812  Varka: from row 764's run, not this workflow
+tanh                22.584    28.948    14.066    18.932  Varka: from row 764's run, not this workflow
+exp                 44.996    11.810    93.514    59.483  Varka: from row 764's run, not this workflow
+expm1               28.166    24.099    46.767    -4.540  Varka: from row 764's run, not this workflow
+composition         37.017    37.748    52.642   108.419  Varka: no single-kernel reading (composition), not this workflow
+haversine-world     81.141    43.144   124.946   118.079  Varka: from row 770b's VarkaHaversineBenchmark, not this workflow
+haversine-near      99.457    58.369   125.907   161.593  Varka: from row 770b's VarkaHaversineBenchmark, not this workflow
+
+exactness against the stock arm: rows whose raw bits differ / largest ulps
+function                 stock-aa          gluten           comet
+sinh                        0 / 0         200 / 1         200 / 1
+cosh                        0 / 0       17000 / 1       17000 / 1
+tanh                        0 / 0         200 / 2         200 / 2
+exp                         0 / 0       18550 / 1       18550 / 1
+expm1                       0 / 0         100 / 1         100 / 1
+composition                 0 / 0     9650 / 8192     9650 / 8192
+haversine-world             0 / 0       29792 / 8       29792 / 8
+haversine-near              0 / 0       43237 / 3       43237 / 3
+varka: 0 differing rows by construction; VarkaHaversineBenchmark fails its run on any
+  row whose raw bits differ from vanilla Spark's (checked, not measured here)
+
+A/A (stock vs stock-aa):
+  largest per-function difference: 41.088 ns/row (haversine-near)
+  FAIL: exceeds the bound (3.0 ns/row; haversine 5% of the stock reading if more): sinh, cosh, tanh, exp, expm1, haversine-world, haversine-near
+  answers identical: yes
+  FAIL: non-positive per-row cost: comet:expm1
+status:        FAIL - A/A, cost
+
+--- the arms' haversine lines ---
+arm:           gluten
+haversine native: atan2=yes sin=yes cos=yes sqrt=yes (per function: yes = the plugin's own line name
+arm:           comet
+haversine native: atan2=yes sin=yes cos=yes sqrt=yes (per function: yes = the plugin's own line name
