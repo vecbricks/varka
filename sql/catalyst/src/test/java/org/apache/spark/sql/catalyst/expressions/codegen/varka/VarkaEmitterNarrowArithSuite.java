@@ -112,8 +112,8 @@ public final class VarkaEmitterNarrowArithSuite {
     }
 
     /**
-     * The flag `abs` and the negation take. Spark has no `try_negate` and no `try_abs`, so only
-     * `ANSI` checks them; `LEGACY` and `TRY` wrap.
+     * The flag `abs` and the negation take. `try_negative` and `try_abs` guard their operand
+     * instead, so only `ANSI` checks them; `LEGACY` and `TRY` wrap.
      */
     boolean checked() {
       return evalMode == EvalMode.ANSI();
