@@ -26,7 +26,7 @@ import org.apache.spark.{SparkArithmeticException, SparkFunSuite}
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.analysis.BinaryArithmeticWithDatetimeResolver
 import org.apache.spark.sql.catalyst.analysis.FunctionRegistry
-import org.apache.spark.sql.catalyst.expressions.{Abs, Add, AddMonths, Alias, And, Attribute, AttributeReference, BoundReference, BRound, CaseWhen, Cast, Ceil, Coalesce, CollationAwareMurmur3Hash, Concat, CurrentTime, DateAdd, DateAddYMInterval, DateDiff, DateFromUnixDate, DateSub, DayOfMonth, DayOfWeek, DayOfYear, Divide, DivideDTInterval, DivideYMInterval, EqualNullSafe, EqualTo, EvalMode, Expression, Extract, ExtractANSIIntervalDays, ExtractANSIIntervalMonths, ExtractANSIIntervalYears, Floor, GreaterThan, GreaterThanOrEqual, Greatest, HoursOfTime, If, In, InheritAnalysisRules, InSet, IsNotNull, IsNull, KnownFloatingPointNormalized, LastDay, LeafExpression, Least, LessThan, LessThanOrEqual, Literal, MakeDate, MakeTime, MakeTimestampNTZ, MakeYMInterval, MinutesOfTime, Month, Multiply, MultiplyDTInterval, MultiplyYMInterval, Murmur3Hash, NamedExpression, NextDay, Not, NumericEvalContext, Nvl, Nvl2, Or, Quarter, Rand, Remainder, Rint, Round, RuntimeReplaceable, SecondsOfTime, SecondsOfTimeWithFraction, Subtract, SubtractDates, SubtractTimes, SubtractTimestamps, TimeAddInterval, TimeDiff, TimeExpression, TimeFromMicros, TimeFromMillis, TimeFromSeconds, TimestampAddInterval, TimeToMicros, TimeToMillis, TimeToSeconds, TimeTrunc, ToTime, Truncate, TruncDate, UnaryMinus, UnixDate, Upper, WeekDay, WeekOfYear, XxHash64, Year, YearOfWeek}
+import org.apache.spark.sql.catalyst.expressions.{Abs, AbsOrNull, Add, AddMonths, Alias, And, Attribute, AttributeReference, BoundReference, BRound, CaseWhen, Cast, Ceil, Coalesce, CollationAwareMurmur3Hash, Concat, CurrentTime, DateAdd, DateAddYMInterval, DateDiff, DateFromUnixDate, DateSub, DayOfMonth, DayOfWeek, DayOfYear, Divide, DivideDTInterval, DivideYMInterval, EqualNullSafe, EqualTo, EvalMode, Expression, Extract, ExtractANSIIntervalDays, ExtractANSIIntervalMonths, ExtractANSIIntervalYears, Floor, GreaterThan, GreaterThanOrEqual, Greatest, HoursOfTime, If, In, InheritAnalysisRules, InSet, IsNotNull, IsNull, KnownFloatingPointNormalized, LastDay, LeafExpression, Least, LessThan, LessThanOrEqual, Literal, MakeDate, MakeTime, MakeTimestampNTZ, MakeYMInterval, MinutesOfTime, Month, Multiply, MultiplyDTInterval, MultiplyYMInterval, Murmur3Hash, NamedExpression, NegateOrNull, NextDay, Not, NumericEvalContext, Nvl, Nvl2, Or, Quarter, Rand, Remainder, Rint, Round, RuntimeReplaceable, SecondsOfTime, SecondsOfTimeWithFraction, Subtract, SubtractDates, SubtractTimes, SubtractTimestamps, TimeAddInterval, TimeDiff, TimeExpression, TimeFromMicros, TimeFromMillis, TimeFromSeconds, TimestampAddInterval, TimeToMicros, TimeToMillis, TimeToSeconds, TimeTrunc, ToTime, Truncate, TruncDate, TryAbs, TryNegative, UnaryMinus, UnixDate, Upper, WeekDay, WeekOfYear, XxHash64, Year, YearOfWeek}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{ForwardedOutput, FusedOutput, KernelOutput}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, VarkaDerivedKind, VarkaEmitOptions, VarkaEmitterHashSuite, VarkaEmitterTestSupport, VarkaLoopEmitter, VarkaMatrix, VarkaShapeCache, VarkaVectorIR}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily, VarkaHostIsa, VarkaKernelPlan, VarkaKernelWarmup, VarkaShapeKey}
@@ -3725,6 +3725,53 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     // A widened int never reaches Long.MinValue.
     assert(longOutputs(UnaryMinus(Cast(i, LongType), failOnError = true)) === Seq(
       new IntNeg(Overflow.WRAP, new WidenLane(new ColumnRef(0)))))
+  }
+
+  test("try_abs and try_negative null the lane's minimum under a wrapping node") {
+    // `AbsOrNull` and `NegateOrNull` are NULL on the one value whose negation overflows
+    // (VARKA-779): a NULL range guard over everything above it, and the plain operation over the
+    // guarded value, which wraps and never meets the minimum. Every lane has its own minimum.
+    def compiled(e: Expression, attrs: Seq[Attribute]): VarkaVectorIR =
+      VarkaExpressionCompiler.compile(Seq(out(e)), attrs).get.outputs.asScala.head
+    def assertGuarded(node: VarkaVectorIR, abs: Boolean, above: Long): Unit = node match {
+      case n: IntNeg =>
+        assert(n.mode === Overflow.WRAP && n.abs === abs, node)
+        n.child match {
+          case g: GuardedRange =>
+            assert(g.mode === Overflow.NULL && g.lo === above && g.hi === -above, node)
+          case other => fail(s"expected a NULL guard under $node, found $other")
+        }
+      case other => fail(s"expected a negation, found $other")
+    }
+    val cases: Seq[(Attribute, Seq[Attribute], Long)] = Seq(
+      (by, withLong, Byte.MinValue + 1L), (sh, withLong, Short.MinValue + 1L),
+      (i, withLong, Int.MinValue + 1L), (l, withLong, Long.MinValue + 1L),
+      (ymm, withIntervals, Int.MinValue + 1L), (dt, withLong, Long.MinValue + 1L))
+    for ((c, attrs, above) <- cases) {
+      assertGuarded(compiled(AbsOrNull(c), attrs), abs = true, above)
+      assertGuarded(compiled(NegateOrNull(c), attrs), abs = false, above)
+    }
+    // The SQL functions are RuntimeReplaceable, and compile as what they are replaced with.
+    assertGuarded(compiled(new TryAbs(i), withLong), abs = true, Int.MinValue + 1L)
+    assertGuarded(compiled(new TryNegative(l), withLong), abs = false, Long.MinValue + 1L)
+    // A bounded operand takes the guard off, as it takes the ANSI check off `-x`: a year is far
+    // from `Int.MinValue`.
+    compiled(NegateOrNull(Year(d)), childOutput) match {
+      case n: IntNeg => assert(n.mode === Overflow.WRAP && !n.child.isInstanceOf[GuardedRange], n)
+      case other => fail(s"expected a negation, found $other")
+    }
+    // The 64-bit guard declines on a two-lane host as every checked 64-bit form does; the narrow
+    // and int lanes' guards do not.
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    def reasons(e: Expression): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), withLong, VarkaEmitOptions.DEFAULTS,
+        twoLane).asScala.values.map(_.reason).toSeq
+    for (e <- Seq(AbsOrNull(l), NegateOrNull(l), AbsOrNull(dt), NegateOrNull(dt))) {
+      assert(reasons(e) === Seq(VarkaKernelPlan.TWO_LANE_CHECK_REASON), e)
+    }
+    for (e <- Seq(AbsOrNull(by), NegateOrNull(sh), AbsOrNull(i))) {
+      assert(reasons(e).isEmpty, e)
+    }
   }
 
   test("a checked bigint operation declines on a two-lane host, its wrapping forms fuse there") {

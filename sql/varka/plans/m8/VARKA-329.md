@@ -409,7 +409,7 @@ Spark's rule at the type's width `w` (8 or 16), per node (0, item 8): the exact 
 | WIDENED, `+ - *` | int op (int wraparound mod 2^32 is harmless to the result mod 2^w, so an unreduced operand under the deferral rule of 4.2 is fine), wrap by `I2B`/`I2S` at the store, or by a shift pair at an interior node whose consumer is not wrap-compatible (4.2) | int op then `GuardedRange(r, lo, hi)`: the batch declines and the row engine raises | int op, a range compare, the mask clears the output's validity |
 | NATIVE `+`, `-` | the byte op wraps natively | `ADD` and `SADD` compared `!=` (`SUB` with `SSUB`); a lane that differs is an overflow: declines the batch | the same mask clears validity |
 | NATIVE `*` | the byte (short) `MUL` wraps natively | widen (byte to short, short to int), multiply exactly, range compare, narrow | the same compare to validity |
-| `-x` | `(byte)(-x)`: the lane wraps | declines the batch where `x == MIN` (`GuardedRange(x, MIN+1, MAX)` before the negate) | none: Spark has no `try_negative` |
+| `-x` | `(byte)(-x)`: the lane wraps | declines the batch where `x == MIN` (`GuardedRange(x, MIN+1, MAX)` before the negate) | none here; `try_negative` guards its operand instead (VARKA-779) |
 | `abs(x)` | `(byte) Math.abs(x)`; `abs(-128Y)` is `-128Y` | `x < 0 ? negateExact(x) : x`: declines where `x == MIN` | none |
 
 The column states the same thing once for both arms: the meaning does not depend on the option.

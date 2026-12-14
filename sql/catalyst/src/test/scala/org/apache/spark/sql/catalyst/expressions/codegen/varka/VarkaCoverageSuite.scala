@@ -848,6 +848,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("make_ym_interval(year(d), month(d)) * 2",
         "a checked multiply, so bounded operands again: `ym * 2` over a stored interval "
           + "column declines", domain = Some(dayBound)),
+      Row("try_abs(ym)", "NULL on the one count whose negation overflows, where `abs(ym)` "
+        + "declines the batch"),
+      Row("try_negative(ym)", "NULL on the least count in every mode"),
       Row("abs(ym)", "interval arithmetic is exact in every mode: the one count whose negation "
         + "overflows declines", domain = Some(s"ym > ${ymLiteral(Int.MinValue)}")),
       Row("ym - ymm", "exact in every mode: a difference outside the month count's int declines",
@@ -897,6 +900,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(tryDomain("try_subtract(dt, dt2)", "dt", "dt2"))),
       Row("-dt", "negateExact raises on the least interval alone",
         domain = Some(s"dt <> $leastInterval")),
+      Row("try_abs(dt)", "NULL on the least interval, where `abs(dt)` declines the batch"),
+      Row("try_negative(dt)", "NULL on the least interval"),
       Row("abs(dt)", "the checked negation under a blend; Spark raises on the least interval in "
         + "every mode, with ARITHMETIC_OVERFLOW rather than the interval condition",
         domain = Some(s"dt <> $leastInterval")),
@@ -933,6 +938,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "a multiply is checked, and only bounded operands take the check off: `i * 2` over "
           + "a bare int column declines", domain = Some(dayBound)),
       Row("-i", "checked under ANSI", domain = Some(s"i > ${Int.MinValue}")),
+      Row("try_abs(i)", "NULL on `Int.MinValue`, the one input whose absolute value overflows, "
+        + "in every mode; the kernel declines nothing"),
+      Row("try_negative(i)", "NULL on `Int.MinValue` in every mode"),
       Row("abs(i)", "`abs(Int.MinValue)` is out of range, and wraps back to itself in the legacy "
         + "mode", domain = Some(s"i > ${Int.MinValue}")),
       Row("try_add(i, 1)", "an overflowing lane is null, so the kernel declines nothing"),
@@ -949,6 +957,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("y1 * y2", "a byte multiply wraps natively and is widened to int for its check",
         domain = Some("CAST(y1 AS INT) * CAST(y2 AS INT) BETWEEN -128 AND 127")),
       Row("-y1", "negation raises on -128 only", domain = Some("y1 > -128")),
+      Row("try_abs(y1)", "NULL on -128, the lane's minimum, in every mode"),
+      Row("try_negative(y1)", "NULL on -128 in every mode"),
       Row("abs(y1)", "`abs(-128Y)` is out of range, and wraps back to -128 in the legacy mode",
         domain = Some("y1 > -128")),
       Row("try_add(y1, y2)", "an overflowing lane is null, so the kernel declines nothing"),
@@ -961,6 +971,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("s1 * s2", "a short multiply wraps natively and is widened to int for its check",
         domain = Some("CAST(s1 AS INT) * CAST(s2 AS INT) BETWEEN -32768 AND 32767")),
       Row("-s1", "negation raises on -32768 only", domain = Some("s1 > -32768")),
+      Row("try_abs(s1)", "NULL on -32768 in every mode"),
+      Row("try_negative(s1)", "NULL on -32768 in every mode"),
       Row("abs(s1)", "`abs(-32768S)` is out of range, and wraps back in the legacy mode",
         domain = Some("s1 > -32768")),
       Row("try_add(s1, s2)", "an overflowing lane is null"),
@@ -982,6 +994,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(i AS BIGINT) * 1000L", "a widened int times a literal cannot leave the long, "
         + "so the multiply fuses with no check; `l * 3` over a bigint column declines"),
       Row("-l", "negation raises on Long.MinValue only", domain = Some(s"l > ${Long.MinValue}")),
+      Row("try_abs(l)", "NULL on `Long.MinValue` in every mode"),
+      Row("try_negative(l)", "NULL on `Long.MinValue` in every mode"),
       Row("abs(l)", "`abs(Long.MinValue)` is out of range, and wraps back to itself in the legacy "
         + "mode", domain = Some(s"l > ${Long.MinValue}")),
       Row("try_add(l, l2)", "an overflowing lane is null, so the kernel declines nothing"),
@@ -1737,6 +1751,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("(x + x2) * x2 - x", "the floating baseline's chain"),
       Row("-x", "the sign bit flipped, a NaN's payload kept"),
       Row("abs(x)", "the sign bit cleared, a NaN's payload kept"),
+      Row("try_abs(x)", "a double cannot overflow, so `try_abs` is `abs`"),
+      Row("try_negative(x)", "a double cannot overflow, so `try_negative` is `-x`"),
       Row("sqrt(x)", "IEEE's correctly rounded square root, Math.sqrt's bits"),
       Row("signum(x)", "both zeros and NaN answer themselves, as Math.signum does"),
       Row("degrees(x)", "one multiply by Math.toDegrees(1.0), which is the JDK's own formula"),
@@ -1746,7 +1762,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("f * f2"),
       Row("f * 2.5F"),
       Row("-f"),
-      Row("abs(f)"))),
+      Row("abs(f)"),
+      Row("try_abs(f)"),
+      Row("try_negative(f)"))),
     // The same forms over another type (VARKA-342 3.9): Spark's division and math functions take
     // DOUBLE only, so type coercion casts any other numeric operand to double, which the floating
     // casts family lowers exactly (VARKA-343); a BIGINT operand is not listed, since L2D declines
@@ -2126,6 +2144,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "never the long lane's minimum"),
       Row("abs(d9) >= d9b", "a compare with zero, a negation and a blend; the lanewise ABS is "
         + "the decimalAbsLanewise option"),
+      Row("try_abs(d9) >= d9b", "a decimal cannot overflow here, so `try_abs` is `abs`"),
+      Row("try_negative(d9) < d9b", "a decimal cannot overflow here, so it is `-d9`"),
       Row("greatest(d9, d9s4) > d9b", "the null-skipping pick at DECIMAL(11, 4), each branch "
         + "carrying its rescale"),
       Row("coalesce(d9, d9b) IS NULL", "null where every operand is: the validity of each leaf, "
@@ -3242,6 +3262,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "abs(ym)" -> Refined("abs(ym)"),
     "ym - ymm" -> Refined("a - b"),
     // `make_ym_interval(year(d), month(d)) * 2`: no refinement states make_ym_interval.
+    // The decimal forms of `try_abs` and `try_negative` are `abs` and `-`, rendered with them by
+    // row 777.
+    "try_abs(d9) >= d9b" -> Owed(777),
+    "try_negative(d9) < d9b" -> Owed(777),
     "CAST(ymy AS INT)" -> Owed(490),
     "CAST(ym AS INTERVAL YEAR)" -> Owed(490),
     "CAST(i AS INTERVAL YEAR)" -> Exhausted("VarkaEmitterIntervalCastSuite",
