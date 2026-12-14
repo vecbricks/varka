@@ -26,7 +26,7 @@ import scala.util.Try
 import com.fasterxml.jackson.databind.ObjectMapper
 
 import org.apache.spark.SparkFunSuite
-import org.apache.spark.sql.catalyst.expressions.{Add, AddMonths, Alias, And, Attribute, AttributeReference, Cast, Coalesce, DateAdd, Expression, GreaterThan, Greatest, InheritAnalysisRules, InSet, LastDay, Length, Literal, NamedExpression, Rand}
+import org.apache.spark.sql.catalyst.expressions.{Add, AddMonths, Alias, And, Attribute, AttributeReference, Cast, Coalesce, DateAdd, Expression, GreaterThan, Greatest, Hypot, InheritAnalysisRules, InSet, LastDay, Length, Literal, NamedExpression, Rand}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaPredicate,
   CompiledVarkaProjection, PartialVarkaProjection, VarkaConjunctSpec, VarkaDecline,
   VarkaExpressionCompiler, VarkaOutputSpec}
@@ -2822,6 +2822,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // in the table, and leaving it here would hide it from every reader of the generated docs.
     val stillDeclining = matchedOnlyToDecline.keys.toSeq.sorted.filter { name =>
       val expr = name match {
+        case "Hypot" => Hypot(x, x)
         case other => fail(s"no expression built for $other")
       }
       VarkaExpressionCompiler.compile(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT).isPresent
@@ -3157,7 +3158,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * The value is what blocks it. The test below keeps the list honest: anything here that
    * starts fusing fails, so this cannot become a place to park work that has since landed.
    */
-  private val matchedOnlyToDecline = Map.empty[String, String]
+  private val matchedOnlyToDecline = Map(
+    "Hypot" ->
+      "its fdlibm port is built only behind mathPortHypot, off until row 751's measurement")
 
   // --- how each row is verified (VARKA-490) ----------------------------------------------------
 
