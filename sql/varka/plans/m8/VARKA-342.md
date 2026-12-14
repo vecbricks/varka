@@ -1646,6 +1646,30 @@ domain note, and rebuilt on master without row 343's 343b2b. The quotients' decl
 342q. `dt * x` keeps declining on master's text, which names 343b2b; the suite's day-time
 test at level 3 builds the IR only.
 
+### 342q as built (14 December 2026)
+
+Branch `varka-342q`, stacked on `varka-342-intervals`, the year-month quotient only. `ym / x` and
+`ym / f` fuse: `floatingScaled` is the body of `floatingProduct` over an `IntOp`, and
+`floatingQuotient` hands it `DIV`, whose `FAIL` mode declines a batch with a zero divisor of
+either sign, so the row engine raises `INTERVAL_DIVIDED_BY_ZERO` with the query's context. Two
+coverage rows (`ym / x`, `ym / f`), the census claim `ym_div_num` over `float` and `double`, the
+`INTERVAL_DIVIDED_BY_ZERO` line of `expected_errors.tsv`, and the session test of the zero, the
+past-the-int and the fitting divisor in both modes. `dt / x` and `dt / f` wait for 343b2b, as
+`dt * x` does: the day-time quotient rounds to the long, whose conversion below emit level 3 is
+343b2b's, so `floatingDecline` keeps declining it with a reason that names 343b2b, and the
+benchmark's `dt / x` sections stay as they are. Left for the part that builds `dt * x` after
+343b2b merges: the `dt / x` arm (`floatingQuotient` with `LaneType.LONG`), its two coverage rows
+and the `dt_div_num` claim, the level-2 session test, and the benchmark's `WHOLE` sections.
+
+Two corrections to the sheet, found by the harness suites. The coverage domains of `ym / x` and
+`ym / f` carry `AND NOT isnan(x)`: Spark orders NaN above every number, so `x >= 1.5D` admits a
+NaN divisor, whose batch the guard declines. And a quotient past the int is not Guava's bare
+error: `IntervalMathUtils.divide` wraps it as `INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION`
+(only a NaN quotient is bare), so `expected_errors.tsv` names that condition for the family too
+and `VarkaAnsiForm`'s Guava rule accepts `IntervalMathUtils` as the frame past the math classes.
+What ran: the compiler, coverage, composition-fuzz, floating-lane, harness-parity, harness,
+differential and baseline-queries suites, all passing.
+
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 
 On part `varka-342d-interval-scaling`, cut from `varka-342c-census` (`c7b2d46faaa`) with

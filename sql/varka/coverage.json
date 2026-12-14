@@ -8284,6 +8284,30 @@
     "note" : "a literal factor, every odd month count a tie",
     "verified" : "differential"
   }, {
+    "sql" : "ym / x",
+    "executable" : "ym / x",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "DivideYMInterval" ],
+    "casts" : [ ],
+    "operands" : [ "DivideYMInterval:double", "DivideYMInterval:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "(x >= 1.5D OR x <= -1.5D) AND NOT isnan(x)",
+    "note" : "the double quotient, rounded to the months by HALF_UP; a zero divisor of either sign declines its batch",
+    "verified" : "differential"
+  }, {
+    "sql" : "ym / f",
+    "executable" : "ym / f",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "DivideYMInterval" ],
+    "casts" : [ ],
+    "operands" : [ "DivideYMInterval:float", "DivideYMInterval:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "(f >= 1.5F OR f <= -1.5F) AND NOT isnan(f)",
+    "note" : "the float divisor widened exactly, then the same",
+    "verified" : "differential"
+  }, {
     "sql" : "x % 2.5D",
     "executable" : "x % 2.5D",
     "family" : "Floating remainder",
