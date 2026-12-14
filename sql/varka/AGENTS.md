@@ -51,7 +51,10 @@ The cases it refuses are in `plans/README.md`, "A task's plan file".
    `git ls-remote fork 'varka-<n>*'`, `dev/varka_worktree.sh list` and
    `gh pr list -R vecbricks/varka --search "VARKA-<n> in:title"`. Read each hit for the part's id:
    a part in an open pull request or on a branch someone else holds is theirs, unless the lead
-   named that branch to you: stop and report; ask before taking it.
+   named that branch to you: stop and report; ask before taking it. The branch need not carry the
+   name the part's sheet gives it (342d was built on `varka-342-intervals`, not the sheet's
+   `varka-342d-ym-product`), so read the pull requests' titles and bodies, not branch names alone.
+   A part found held this way is the task's answer: report the holder; it is not a failure.
    Take a part marked for a Sonnet-class model whose waits are merged; a part marked "the lead"
    or "full strength" is not taken without the owner's word.
 4. Run `dev/varka_task_new.sh <n> --part <part-id> --dry-run` (origin/master's copy), then
@@ -122,7 +125,9 @@ Each line names when to read a file; the file holds the rules for that case.
 - To show that a change made no kernel slower, or to run a before/after benchmark:
   `skills/benchmarking.md`, "Start here", point 4 (the pair run and its pass line). The owner's
   standing rule: a builder dispatches `benchmark.yml` on `vecbricks/varka` itself when a task
-  needs numbers, since the laptop gives none that count.
+  needs numbers, since the laptop gives none that count. The pair run reads a pull request; a
+  builder whose task does not let it open one ends with the class and the command in its report,
+  and the lead opens the pull request and dispatches.
 - Before reviewing a branch, your own or another's: read `.agents/review.md`.
 - Before you look for, run or add a `dev/varka*` tool: read `.agents/tools.md`, the index of
   them all. The scripts that gate, push and watch a pull request are in `dev/varka_ops/`; read
