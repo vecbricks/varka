@@ -78,6 +78,7 @@ DOC_GLOBS = [
     "sql/varka/.agents/*.md",
     "sql/varka/plans/*.md",
     "sql/varka/plans/m*/*.md",
+    "sql/varka/plans/m*/rows/*.md",
     "sql/varka/skills/*.md",
     "sql/varka/skills/calibration/*.md",
 ]
@@ -423,15 +424,18 @@ def main():
     for doc in docs:
         with open(os.path.join(top, doc), encoding="utf-8") as f:
             lines = f.read().splitlines()
+        # A row file of a milestone whose table is one file a row (VARKA-646) is allowed by its
+        # plan: the allowlist names `m<k>/PLAN.md`, where the row was before it moved.
+        key = re.sub(r"/rows/\d+\.md$", "/PLAN.md", doc)
         rows = []
         for i, n, where, fallback, uncited in check_doc(lines, found, result_files):
             fallbacks += fallback
-            if where is None and (doc, n) in allowed:
+            if where is None and (key, n) in allowed:
                 where = "allowed"
             elif where is None:
                 where = "ORPHAN"
                 orphans += 1
-                new_orphans.append((doc, n))
+                new_orphans.append((key, n))
                 if uncited:
                     where = "UNCITED"
             ctx = lines[i - 1].strip()

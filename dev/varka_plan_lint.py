@@ -52,6 +52,9 @@ The checks, one per line of the row:
     the milestone can tell finished rows from part done ones and from rows that
     left it; a started row says in its text what is left.
 
+The table is read through dev/varka_plan_rows.py: a milestone whose table is one file a row
+(`m<n>/rows/<n>.md`, VARKA-646) is checked from those files, a finding naming the row file.
+
 The default file is `sql/varka/plans/m8/PLAN.md`, the plan of the milestone in flight
 (`sql/varka/plans/README.md` names it, and a milestone's close moves `DEFAULT_PLAN`); the
 other milestone plans are read for the row numbers a citation may name, and are checked when
@@ -64,6 +67,8 @@ import os
 import re
 import subprocess
 import sys
+
+import varka_plan_rows
 
 TOP = subprocess.run(
     ["git", "rev-parse", "--show-toplevel"], check=True, capture_output=True, text=True
@@ -119,24 +124,6 @@ def plan_files():
     )
 
 
-def task_table(text):
-    """The task table's lines with their 1-based line numbers: (line number, line).
-
-    The plan has other tables whose first column is a number - the waves of section 4 - so
-    the region is bounded by its header, `| task |`, to the first line after it that is not
-    a table row."""
-    lines = text.splitlines()
-    for i, line in enumerate(lines):
-        if line.startswith("| task |"):
-            rows = []
-            for j in range(i + 1, len(lines)):
-                if not lines[j].startswith("|"):
-                    break
-                rows.append((j + 1, lines[j]))
-            return rows
-    return []
-
-
 def cells(line):
     """A table line's four cells, or None. The last three separators are counted from the
     right, since a row's text may hold a `|` of its own; a cell may be empty."""
@@ -152,7 +139,8 @@ def cells(line):
 
 
 def table_rows(region):
-    """The numbered rows of the task table: id -> [(line, text, provenance, size)]."""
+    """The numbered rows of the task table: id -> [(where, text, provenance, size)], where
+    `where` is `file:line`, the plan or the row file."""
     rows = {}
     for number, line in region:
         parts = cells(line)
@@ -217,7 +205,7 @@ def main():
     plans = args.files or [DEFAULT_PLAN]
     all_rows = set()
     for plan in plan_files():
-        region = task_table(open(os.path.join(TOP, plan), encoding="utf-8").read())
+        region = varka_plan_rows.table_region(os.path.join(TOP, plan), TOP)
         all_rows |= set(table_rows(region))
     findings = []
     unchecked = 0
@@ -228,37 +216,34 @@ def main():
         if not os.path.isfile(path):
             findings.append(f"{plan}: no such file")
             continue
-        text = open(path, encoding="utf-8").read()
-        region = task_table(text)
+        region = varka_plan_rows.table_region(path, TOP)
         rows = table_rows(region)
         for line, cells in malformed_rows(region):
-            findings.append(f"{plan}:{line}: a numbered row has {cells} cells, not 4")
+            findings.append(f"{line}: a numbered row has {cells} cells, not 4")
         for rid, entries in rows.items():
             for line, _, _, _ in entries[1:]:
                 findings.append(
-                    f"{plan}:{line}: row {rid} is already in the table "
-                    f"(first at line {entries[0][0]})"
+                    f"{line}: row {rid} is already in the table (first at {entries[0][0]})"
                 )
         for rid, entries in rows.items():
             for line, body, provenance, _ in entries:
                 if plan == DEFAULT_PLAN and rid in work and not STATE.match(body):
                     findings.append(
-                        f"{plan}:{line}: row {rid} has merged work ({work[rid][0]!r}) and does "
+                        f"{line}: row {rid} has merged work ({work[rid][0]!r}) and does "
                         f"not open with its state, **Done**, **Done in part**, **Started**, "
                         f"**Withdrawn** or **Moved to milestone <n>**"
                     )
                 if not provenance.strip():
-                    findings.append(f"{plan}:{line}: row {rid} has an empty provenance cell")
+                    findings.append(f"{line}: row {rid} has an empty provenance cell")
                 cited = body + " " + provenance
                 for token in PATH_WITH_DIR.findall(cited) + PLAN_MD.findall(cited):
                     if resolve(token, plan, files) is None:
-                        findings.append(f"{plan}:{line}: row {rid} cites {token}, not in the tree")
+                        findings.append(f"{line}: row {rid} cites {token}, not in the tree")
                 for name, number in SECTION.findall(cited):
                     target = resolve(name, plan, files)
                     if target is not None and number not in headings(os.path.join(TOP, target)):
                         findings.append(
-                            f"{plan}:{line}: row {rid} cites {name} {number}, "
-                            f"which has no such section"
+                            f"{line}: row {rid} cites {name} {number}, which has no such section"
                         )
                 # "output 0 row 1" is a row of data, not a row of a plan.
                 prose = re.sub(r"\boutput \d+ rows? \d+", "", cited)
@@ -269,7 +254,7 @@ def main():
                         n = int(re.match(r"\d+", cited_id).group(0))
                         if n not in all_rows:
                             findings.append(
-                                f"{plan}:{line}: row {rid} cites row {cited_id}, "
+                                f"{line}: row {rid} cites row {cited_id}, "
                                 f"which no milestone's table has"
                             )
                 runs = RUN_CITE.findall(cited)
@@ -282,14 +267,13 @@ def main():
                     if head is None:
                         if args.require_gh:
                             findings.append(
-                                f"{plan}:{line}: row {rid} cites run {runs[0]} and its head "
-                                f"cannot be read"
+                                f"{line}: row {rid} cites run {runs[0]} and its head cannot be read"
                             )
                         else:
                             unchecked += 1
                     elif not head.startswith(shas[0]):
                         findings.append(
-                            f"{plan}:{line}: row {rid} cites run {runs[0]} as head {shas[0]}, "
+                            f"{line}: row {rid} cites run {runs[0]} as head {shas[0]}, "
                             f"but the run's head is {head[:11]}"
                         )
     for finding in findings:

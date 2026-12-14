@@ -61,7 +61,8 @@ holds_row() { # plan file, task file name
   n="${n%.md}"
   # A row may have a second plan file, VARKA-<n>-<what>.md (VARKA-657-PARTS.md): it is its row's.
   n="${n%%-*}"
-  [ -f "$1" ] && grep -qE "^\| *$n *\|" "$1"
+  # The table is one file a row under rows/ once a milestone has moved it (VARKA-646).
+  [ -f "$(dirname "$1")/rows/$n.md" ] || { [ -f "$1" ] && grep -qE "^\| *$n *\|" "$1"; }
 }
 MOVED_PLANS=()
 for f in "$plans/m$from"/VARKA-*.md "$plans/m$to"/VARKA-*.md; do
