@@ -100,6 +100,30 @@
     "note" : "the day-interval spelling of a column offset; past the bound the cast itself throws in every mode, so the batch declines and the row engine raises",
     "verified" : "refinement: d + CAST(i AS INTERVAL DAY)"
   }, {
+    "sql" : "date_add(d, CAST(l AS INT))",
+    "executable" : "date_add(d, CAST(l AS INT))",
+    "family" : "Day arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "DateAdd" ],
+    "casts" : [ "bigint>int:ansi" ],
+    "operands" : [ "Cast:bigint", "DateAdd:date", "DateAdd:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled", "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "l BETWEEN -2147483648 AND 2147483647",
+    "note" : "a bigint offset, cast to int as the legacy type coercion does and as a query may write it: under ANSI a value outside the int raises, so the batch declines; elsewhere the cast wraps",
+    "verified" : "differential"
+  }, {
+    "sql" : "date_sub(d, CAST(l AS INT))",
+    "executable" : "date_sub(d, CAST(l AS INT))",
+    "family" : "Day arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "Cast", "DateSub" ],
+    "casts" : [ "bigint>int:ansi" ],
+    "operands" : [ "Cast:bigint", "DateSub:date", "DateSub:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.calendar.enabled", "spark.sql.codegen.varka.family.intArithmetic.enabled" ],
+    "domain" : "l BETWEEN -2147483648 AND 2147483647",
+    "note" : "the subtraction of the same narrowed offset",
+    "verified" : "differential"
+  }, {
     "sql" : "datediff(d2, d)",
     "executable" : "datediff(d2, d)",
     "family" : "Day arithmetic",
@@ -616,6 +640,18 @@
     "note" : "the quotient feeding further int arithmetic, checked under ANSI; the check cannot fire, since the quotient is within +/-178956970",
     "verified" : "refinement: extract(YEAR FROM ym); a - b"
   }, {
+    "sql" : "extract(MONTH FROM ym)",
+    "executable" : "extract(MONTH FROM ym)",
+    "family" : "Months and year-month intervals",
+    "form" : "projection",
+    "catalyst" : [ "Extract", "ExtractANSIIntervalMonths" ],
+    "casts" : [ ],
+    "operands" : [ "Extract:ym", "ExtractANSIIntervalMonths:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "`(months % 12).toByte`: the count less its truncating quotient by twelve times twelve, narrowed to the byte lane; a negative count keeps a negative remainder",
+    "verified" : "differential"
+  }, {
     "sql" : "dt + dt2",
     "executable" : "dt + dt2",
     "family" : "Day-time interval arithmetic",
@@ -771,6 +807,42 @@
     "domain" : "",
     "note" : "Java's truncating division by a day, exact over every long and never raising; inside `d + dt` over a stored `INTERVAL DAY` column it declines (`m10/SCOPE.md` item 126), inside `d - dt` it fuses as an int offset",
     "verified" : "proof: long_divide.smt2"
+  }, {
+    "sql" : "extract(HOUR FROM dt)",
+    "executable" : "extract(HOUR FROM dt)",
+    "family" : "Day-time interval arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "Extract", "ExtractANSIIntervalHours" ],
+    "casts" : [ ],
+    "operands" : [ "Extract:dt", "ExtractANSIIntervalHours:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "`((micros % DAY) / HOUR).toByte`: Java's remainder, which keeps a negative interval's sign, and a truncating quotient, narrowed to the byte lane",
+    "verified" : "differential"
+  }, {
+    "sql" : "extract(MINUTE FROM dt)",
+    "executable" : "extract(MINUTE FROM dt)",
+    "family" : "Day-time interval arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "Extract", "ExtractANSIIntervalMinutes" ],
+    "casts" : [ ],
+    "operands" : [ "Extract:dt", "ExtractANSIIntervalMinutes:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "`((micros % HOUR) / MINUTE).toByte`, the same form one unit down",
+    "verified" : "differential"
+  }, {
+    "sql" : "extract(SECOND FROM dt)",
+    "executable" : "extract(SECOND FROM dt)",
+    "family" : "Day-time interval arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "Extract", "ExtractANSIIntervalSeconds" ],
+    "casts" : [ ],
+    "operands" : [ "Extract:dt", "ExtractANSIIntervalSeconds:dt" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "",
+    "note" : "`micros % MINUTE`, the unscaled value of its DECIMAL(8, 6)",
+    "verified" : "differential"
   }, {
     "sql" : "i + 1",
     "executable" : "i + 1",
@@ -2823,6 +2895,18 @@
     "domain" : "",
     "note" : "the pair swapped, no code",
     "verified" : "exhaustive: VarkaEmitterBoolSuite, every And/Or/Not tree over three boolean columns"
+  }, {
+    "sql" : "!b",
+    "executable" : "!b",
+    "family" : "Boolean columns",
+    "form" : "predicate",
+    "catalyst" : [ "Not" ],
+    "casts" : [ ],
+    "operands" : [ "Not:bool" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "the symbol's spelling of NOT: the same expression class",
+    "verified" : "exhaustive: VarkaEmitterBoolSuite, boolean comparisons, null-safe equality, choice and constants over every leaf state"
   }, {
     "sql" : "b AND d < d2",
     "executable" : "b AND d < d2",
@@ -6890,6 +6974,30 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.condition.enabled" ],
     "domain" : "",
     "note" : "DECIMAL(18, 2): sixteen integral digits hold the zero's ten",
+    "verified" : "differential"
+  }, {
+    "sql" : "zeroifnull(d38) = d38b",
+    "executable" : "zeroifnull(d38) = d38b",
+    "family" : "Null family on DECIMAL columns",
+    "form" : "predicate",
+    "catalyst" : [ "Coalesce", "EqualTo", "Nvl", "ZeroIfNull" ],
+    "casts" : [ ],
+    "operands" : [ "Coalesce:dec", "EqualTo:dec", "Nvl:dec", "Nvl:int", "ZeroIfNull:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.condition.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(38, 2), past 18 digits: the coalesce over the lane pair",
+    "verified" : "differential"
+  }, {
+    "sql" : "zeroifnull(d16s9) < d16s9",
+    "executable" : "zeroifnull(d16s9) < d16s9",
+    "family" : "Null family on DECIMAL columns",
+    "form" : "predicate",
+    "catalyst" : [ "Cast", "Coalesce", "LessThan", "Nvl", "ZeroIfNull" ],
+    "casts" : [ "dec>dec:ansi" ],
+    "operands" : [ "Cast:dec", "Coalesce:dec", "LessThan:dec", "Nvl:dec", "Nvl:int", "ZeroIfNull:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled", "spark.sql.codegen.varka.family.condition.enabled" ],
+    "domain" : "",
+    "note" : "DECIMAL(19, 9), where the zero's ten integral digits pass 18 digits: the pair coalesce too",
     "verified" : "differential"
   }, {
     "sql" : "CASE WHEN d9 < d9b THEN d9 END IS NULL",
@@ -12348,6 +12456,102 @@
     "note" : "the same guard over the microsecond count",
     "verified" : "differential"
   }, {
+    "sql" : "time_from_millis(l)",
+    "executable" : "time_from_millis(l)",
+    "family" : "Time arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeFromMillis" ],
+    "casts" : [ ],
+    "operands" : [ "TimeFromMillis:bigint" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "l BETWEEN 0 AND 86399999",
+    "note" : "a bigint column as the count, under the same guard",
+    "verified" : "differential"
+  }, {
+    "sql" : "time_from_micros(l)",
+    "executable" : "time_from_micros(l)",
+    "family" : "Time arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeFromMicros" ],
+    "casts" : [ ],
+    "operands" : [ "TimeFromMicros:bigint" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "l BETWEEN 0 AND 86399999999",
+    "note" : "the microsecond form over a bigint column",
+    "verified" : "differential"
+  }, {
+    "sql" : "time_from_millis(i)",
+    "executable" : "time_from_millis(i)",
+    "family" : "Time arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeFromMillis" ],
+    "casts" : [ ],
+    "operands" : [ "TimeFromMillis:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "i BETWEEN 0 AND 86399999",
+    "note" : "an int column, widened to the long lane before the guard",
+    "verified" : "differential"
+  }, {
+    "sql" : "time_from_micros(i)",
+    "executable" : "time_from_micros(i)",
+    "family" : "Time arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeFromMicros" ],
+    "casts" : [ ],
+    "operands" : [ "TimeFromMicros:int" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "i >= 0",
+    "note" : "an int column is under a day's microseconds, so only the lower end of the guard can decline",
+    "verified" : "differential"
+  }, {
+    "sql" : "time_from_millis(s1)",
+    "executable" : "time_from_millis(s1)",
+    "family" : "Time arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeFromMillis" ],
+    "casts" : [ ],
+    "operands" : [ "TimeFromMillis:short" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "s1 >= 0",
+    "note" : "a short column, widened as the int one is",
+    "verified" : "differential"
+  }, {
+    "sql" : "time_from_micros(y1)",
+    "executable" : "time_from_micros(y1)",
+    "family" : "Time arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeFromMicros" ],
+    "casts" : [ ],
+    "operands" : [ "TimeFromMicros:byte" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "y1 >= 0",
+    "note" : "a byte column, widened as the int one is",
+    "verified" : "differential"
+  }, {
+    "sql" : "time_from_millis(y1)",
+    "executable" : "time_from_millis(y1)",
+    "family" : "Time arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeFromMillis" ],
+    "casts" : [ ],
+    "operands" : [ "TimeFromMillis:byte" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "y1 >= 0",
+    "note" : "the byte column's millisecond form",
+    "verified" : "differential"
+  }, {
+    "sql" : "time_from_micros(s1)",
+    "executable" : "time_from_micros(s1)",
+    "family" : "Time arithmetic",
+    "form" : "projection",
+    "catalyst" : [ "TimeFromMicros" ],
+    "casts" : [ ],
+    "operands" : [ "TimeFromMicros:short" ],
+    "switches" : [ "spark.sql.codegen.varka.family.time.enabled" ],
+    "domain" : "s1 >= 0",
+    "note" : "the short column's microsecond form",
+    "verified" : "differential"
+  }, {
     "sql" : "t + INTERVAL '0 00:00:00' DAY TO SECOND",
     "executable" : "t + INTERVAL '0 00:00:00' DAY TO SECOND",
     "family" : "Time arithmetic",
@@ -12384,5 +12588,5 @@
     "note" : "a DECIMAL(8, 6), s * 10^6 + (n % 10^9) / 1000; Spark rounds a Double back to six digits, which lands on the same value for every (s, g)",
     "verified" : "exhaustive: VarkaTimeFractionSuite, the fraction agrees with Spark's double round trip on every (s, g) of TIME(0) "
   } ],
-  "catalyst_classes_admitted" : [ "Abs", "AbsOrNull", "Acos", "Acosh", "Add", "AddMonths", "And", "Asin", "Asinh", "Atan", "Atan2", "Atanh", "BRound", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "Cos", "Cosh", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalMonths", "ExtractANSIIntervalYears", "Floor", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "If", "In", "InSet", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDate", "MakeYMInterval", "Minute", "Month", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NegateOrNull", "NextDay", "Not", "Or", "Pmod", "Pow", "Quarter", "Remainder", "Rint", "Round", "Sec", "Second", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sinh", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "Tanh", "TimeBucket", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "ToDegrees", "ToRadians", "TruncDate", "Truncate", "UnaryMinus", "UnixDate", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
+  "catalyst_classes_admitted" : [ "Abs", "AbsOrNull", "Acos", "Acosh", "Add", "AddMonths", "And", "Asin", "Asinh", "Atan", "Atan2", "Atanh", "BRound", "BitwiseAnd", "BitwiseCount", "BitwiseGet", "BitwiseNot", "BitwiseOr", "BitwiseXor", "CaseWhen", "Cast", "Cbrt", "Ceil", "Coalesce", "Cos", "Cosh", "Cot", "Csc", "DateAdd", "DateAddYMInterval", "DateDiff", "DateFromUnixDate", "DateSub", "DayOfMonth", "DayOfWeek", "DayOfYear", "Divide", "DivideDTInterval", "DivideYMInterval", "EqualNullSafe", "EqualTo", "EulerNumber", "Exp", "Expm1", "ExtractANSIIntervalDays", "ExtractANSIIntervalHours", "ExtractANSIIntervalMinutes", "ExtractANSIIntervalMonths", "ExtractANSIIntervalSeconds", "ExtractANSIIntervalYears", "Floor", "GreaterThan", "GreaterThanOrEqual", "Greatest", "Hour", "If", "In", "InSet", "IsNaN", "IsNotNull", "IsNull", "LastDay", "Least", "LessThan", "LessThanOrEqual", "Log", "Log10", "Log1p", "Log2", "Logarithm", "MakeDate", "MakeYMInterval", "Minute", "Month", "Multiply", "MultiplyDTInterval", "MultiplyYMInterval", "Murmur3Hash", "NaNvl", "NegateOrNull", "NextDay", "Not", "Or", "Pmod", "Pow", "Quarter", "Remainder", "Rint", "Round", "Sec", "Second", "ShiftLeft", "ShiftRight", "ShiftRightUnsigned", "Signum", "Sin", "Sinh", "Sqrt", "Subtract", "SubtractDates", "SubtractTimestamps", "Tan", "Tanh", "TimeBucket", "TimestampAdd", "TimestampAddInterval", "TimestampAddYMInterval", "ToDegrees", "ToRadians", "TruncDate", "Truncate", "UnaryMinus", "UnixDate", "WeekDay", "WeekOfYear", "XxHash64", "Year", "YearOfWeek" ]
 }
