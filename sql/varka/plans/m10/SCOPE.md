@@ -6434,6 +6434,46 @@ has a proof file of one pass and a bound on the pass count for binary64 and bina
 `VarkaFloatingBaselineBenchmark` times a section whose operands lie past the band; and
 the census reason of the four forms no longer names the band.
 
+### Item 142. Moved from milestone 8 on 14 December 2026
+
+The owner decided on 14 December 2026 which open rows of milestone 8 leave it (`m8/PLAN.md` 12.5):
+the 15 rows below, whole and unbuilt except where a branch is named, text and task numbers
+unchanged, on the precedent of item 140. Nine were filed on 12 and 13 December, after the close
+path, and no item of 1.1 names them: 773, 774, 776, 781, 782, 783, 786, 787 and 788. Rows 540, 543,
+574, 640 and row 618's leftover are the five of the close path's decision 5 of 27 November 2026
+that the owner reversed: 128-bit performance or tooling arms that no item of 1.1 needs, as 597a,
+600b and 601b were moved. Row 623 moves with its `factorial` arm. Each row stays in
+`m8/PLAN.md` with a note at its head, and the branches named are local, unmerged and kept.
+
+| task | what it is | where its design is | why it left milestone 8 |
+| ---: | :--- | :--- | :--- |
+| 540 | The scalar form of a 128-bit decimal where the lane pair is slow: an emit option `decimal128Form` whose `auto` default resolves per host | `m8/VARKA-540.md` | a 128-bit performance arm that no item of 1.1 needs, as 597a, 600b and 601b; `varka-540b-decimal128-scalar-compare-r` (8 commits, 22 November 2026; older: `varka-540b-decimal128-scalar-compare` 4, `varka-540-decimal128-scalar` 1) is kept |
+| 543 | No floating-lane filter slower than the row path at two lanes on x86: the `DOUBLE` and `FLOAT` filter measurement and the widened two-lane refusal | `m8/VARKA-543.md` | a 128-bit performance arm that no item of 1.1 needs; `varka-543-floating-filter-two-lanes-r` (7 commits, 23 November 2026; older: `varka-543-floating-filter-two-lanes` 3) is kept |
+| 574 | Every skipped Varka test names its reason in the JUnit report: the `VarkaSuiteRunner` rewrite and a check in `dev/varka_matrix.sh`'s report | `m8/VARKA-574.md` | tooling that no item of 1.1 needs; `varka-574-skip-reasons-junit` (5 commits, 23 November 2026) is kept |
+| 618 | Row 618's leftover only: the matrix dispatch of step 3, whose JUnit shows the warm-up suite's six forked tests running under a lane count on both runner classes (the probe's width flags and `assumeOneSpecies` merged, `varka-618-work`) | `m8/VARKA-618.md` | tooling that no item of 1.1 needs; the older `varka-618-warmup-lane-count-r` (3 commits, 23 November 2026) is kept, its work since merged in other form |
+| 623 | The `factorial` arm of row 623, which is item 140's line of row 344 (a table of 21 entries, null outside it); the row's census line stays done | `m8/VARKA-623.md` 6; item 140 above | the row's done-when is that arm, which 12.5 decision 1 already moved; `varka-623-factorial` (1 commit, 5 December 2026) is kept |
+| 640 | The wide `BIGINT` to `FLOAT` conversion benchmark across hosts: the mixed rung, the 128-bit form and the default per width | `m8/VARKA-640.md` 5; `results/VARKA-640-wide-conversion-runs.txt` | a 128-bit and AVX2 performance arm that no item of 1.1 needs, as 600b; sixteen runs are committed; `varka-640-mixed-rung` (1 commit, 23 November 2026) is kept |
+| 773 | Exact x86 ports of `tanh` and `cbrt` from Intel's BSD-licensed source (bionic `s_tanh.S`, `s_cbrt.S`) | `m8/VARKA-771.md` 3.1, 3.3 | filed 12 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; waits on row 772, whose part 772a (#2152) is open; no branch |
+| 774 | Exact x86 ports of `sin` and `cos` (so `sec` and `csc`) from bionic's `s_sin.S` and `s_cos.S`, and the haversine class's committed run | `m8/VARKA-771.md` 3.1, 3.3 | filed 12 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; waits on rows 772 and 773, and its haversine part on row 770b (#2163); no branch |
+| 776 | One output whose method is over the 8,000-byte budget emitted as a chain of methods cut at shared nodes | `m8/VARKA-770.md` 3.4; `m6/VARKA-87.md` 2.2 | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; it starts only when a real query's kernel declines with "cannot be regrouped smaller", the named candidate being the haversine query once row 774's ports are inline; no branch |
+| 781 | Close the gaps that let a kernel box its vectors unseen: the 2-lane rule asserted, the budget flag guarded, no vector-typed emitted method, the width audit's int mask, the forced 2-lane gather declined | `results/VARKA-781-vector-boxing.md` | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; its part (5) waits on row 772a (#2152); no branch |
+| 782 | A side post: the haversine distance fused step by step, against stock Spark's codegen | `m8/VARKA-355.md` 3.3 | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; waits on part 770b (#2163) and its committed EPYC runs, and on row 774; no branch |
+| 783 | Decline a kernel that would be slower than the row engine on the host: a per-host term for per-lane calls in the cost model of row 335 | the row | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; it comes after row 789 and needs a sweep on each runner model; no branch |
+| 786 | How long a query runs before its kernel is fast, and what the warm-up buys: first compiled batch and total time of short queries, warm-up on and off, against stock Spark | the row | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; a measurement of the warm-up of row 395; no branch |
+| 787 | Two independent vectors per loop iteration in the port kernels, after measuring whether they are latency-bound | the row | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; it measures first and builds only if the kernels are latency-bound; no branch |
+| 788 | The shape dispatch for `exp`, `expm1`, `asin`, `acos`, `atan` and `atan2` | the row | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; waits on rows 760 and 761 and on 760b's EPYC run showing the gain on `sinh`; no branch |
+
+Leftovers of rows marked done the same day come here too, since none is in its row's done-when:
+
+* **Row 597's twelve 128-bit runner ratios.** `m8/VARKA-597.md` 11.5 step 10: the twelve
+  sections of the rule's table read between 0.9X and 1.1X in the 128-bit runner file after the
+  splice, from a dispatch on the EPYC 7763. 597b merged as #2104; the split sum's three rows went
+  with row 363, which is done; 597a's 36 sections stay in item 140.
+* **Row 651's runner files.** `VarkaFilterBenchmark`'s default-width runner file, both runner
+  files of `VarkaNarrowingBenchmark` and of `VarkaFilterNarrowingBenchmark`, and the 128-bit
+  runner file of `VarkaLongLaneThroughputBenchmark`, which `dev/varka_bench_gate.py` refuses
+  until it can model an arm that declines at two long lanes (`m8/VARKA-651.md` 11).
+
 ## 5. Ordering
 
 The survey supports an order this time rather than an argument. Item 8 leads
