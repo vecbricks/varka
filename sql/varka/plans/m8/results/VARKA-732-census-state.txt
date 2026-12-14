@@ -1,0 +1,129 @@
+# The width audit's census state, and what a census line depends on (VARKA-732)
+#
+# Date: 11 to 12 December 2026. The laptop: AMD Ryzen AI 9 HX PRO 370, 24 threads, JDK 25.0.5.1,
+# UseAVX 3 (preferred width 512 bits), the host of sql/varka/width_audit.json. The head is
+# origin/master 7f08caeb383 plus the branch varka-732. Single readings, not benchmarks.
+
+## 1. The two treatments, and the diff
+
+# The probe run alone on a coverage.json that holds `CAST(y1 AS FLOAT)` and one row before it,
+# with the suite's child JVM flags (`-Xbatch`, the PrintIntrinsics directive scoped to the
+# emitted classes, `-XX:MaxVectorSize=16`), under each treatment:
+#
+#   both:   -Dvarka.audit.phases absent, both phases
+#   ragged: -Dvarka.audit.phases=ragged
+#
+# Under `both` the line prints inside the shape's first (aligned, 256-row) phase, before
+# VARKA_AUDIT_EPILOGUE_PHASE; under `ragged`, which runs the 255-row phase alone, it prints
+# nowhere:
+#
+#   128 bits, CAST(y1 AS FLOAT):
+#     both:   "not supported: arity=1 op=cast#513/4 vlen1=2 etype2=byte ismask=0"   1 line
+#     ragged: (the line is absent)                                                   0 lines
+#
+# The same treatment run three times gives byte-identical counts (the cast#513 line once and
+# the cast#465 line 71 times under `both`; 0 and 68 under `ragged`), so the divergence is a
+# treatment's and not a flaky line.
+#
+# In the full census the two treatments, with the fix's sorted lines, differ on one shape and
+# one line. The check's saved censuses (`target/varka-width-audit-state/a1-defaults.json` and
+# `b1-ragged.json`) read:
+#
+#   state: {"phases": "both", "shards": 1}   vs   {"phases": "ragged", "shards": 1}
+#   128 bits: 1 shape moves
+#     CAST(y1 AS FLOAT)
+#       defaults: ["not supported: arity=1 op=cast#513/4 vlen1=2 etype2=byte ismask=0"]
+#       ragged:   []
+#   256 bits: nothing moves
+#   512 bits: nothing moves
+#
+# Before the fix the same comparison moved two shapes: the CAST line above, and `d2 - d`, whose
+# same eleven lines C2 printed in a different order under each treatment (row 695 recorded the
+# swap of `op=test/2` and `vlen=2 etype=long`). The census kept C2's print order, so the order
+# was a second, non-semantic difference between the texts; sorting the lines removes it, and
+# only the missing CAST line remains, which the `state` block labels.
+
+## 2. What the line depends on: the experiments
+
+# The probe is `VarkaWidthAuditProbe.main`, run with the suite's child JVM flags on a
+# coverage.json built from the committed one by keeping only the named rows (its top-level
+# `columns` object stays, so the rows resolve). Each run is a JVM of its own; the shapes run in
+# the file's order and each shape's class is named by its index after the filter.
+
+### 2.1 One shape alone: the line needs the aligned first batch
+
+# `CAST(y1 AS FLOAT)` alone, 128 bits:
+#
+#   both,   3 runs: cast#513 printed 1 time, cast#465 71 times each run (identical)
+#   ragged, 1 run:  cast#513 printed 0 times, cast#465 68 times
+#
+# So the line is not a property of the shape's class alone: it appears only when the loop body
+# is compiled with the aligned 256-row phase run first. The 255-row phase compiles the same
+# method and prints other refusals (cast#465), but not this one. A JVM-state effect, inside one
+# shape.
+
+### 2.2 One earlier shape suppresses it: C2's compile state crosses shapes
+
+# `CAST(y1 AS FLOAT)` preceded by one row, 128 bits, both phases:
+#
+#   preceding row                         cast#513
+#   d2 - d (index 5)                      printed
+#   rows 0..20                            printed
+#   index 34 (ym + ym)                    printed
+#   index 36 (CAST(i AS INTERVAL MONTH))  printed
+#   index 38 (CAST(ymm AS INT))           printed
+#   index 40 (CAST(ym AS INTERVAL YEAR))  absent
+#   index 42 (ym / -7)                    absent
+#   index 44 (extract(YEAR FROM ym) - 1)  absent
+#   all even indices 0..770 (a shard)     absent
+#
+# Three unrelated interval shapes each suppress it, and three other shapes do not. The shapes
+# suppress it in a chain too: rows 22..32 print it, 34..38 print it, 22..44 do not, 34..44 do.
+# `-XX:+PrintCompilation` shows why it is a compile: in the suppressing run the shape's
+# tier-4 `runDense`, `runMasked` and both epilogues are made not entrant by an uncommon trap
+# and recompiled, where alone the bodies compile without that trap; the emitted `loopDense0`
+# reaches tier 4 in both runs. C2's inlining and intrinsification of the loop body is decided
+# from the profiles and uncommon traps its earlier compilations left, so a preceding shape
+# changes which call sites it visits - and a refusal is printed only for a call site it visits.
+
+### 2.3 What it is not
+
+# * Not a hash-order effect: the suite's maps are insertion-ordered, and three runs of one
+#   treatment are byte-identical (2.1).
+# * Not a Varka cache: `VarkaLoopEmitter.emit` emits one shape per call and holds no map
+#   between calls, the probe holds no state between shapes, and each shape has its own class.
+# * Not a flaky line: the same treatment repeated prints the same counts, and the defaults
+#   control of row 695 and the two defaults runs of section 3 agree.
+
+## 3. The check
+
+# `dev/varka_width_audit_state_check.sh` runs `VARKA_AUDIT_REGEN=true` regenerations under the
+# defaults and under `-Dvarka.widthAudit.forcedPhases=ragged`, in the order defaults, ragged,
+# ragged, defaults, and restores the tracked census after each. It checks that each treatment's
+# two censuses agree at its state, that every shape's `not supported` lines are sorted, and that
+# the two treatments record different `state` blocks; the moved verdicts are printed as a
+# labelled state difference and are not compared. Exit 0 means every check held.
+#
+# Its output on this branch:
+#   varka-width-audit-state: state of the defaults run: {'phases': 'both', 'shards': 1}
+#   varka-width-audit-state: state of the ragged run:   {'phases': 'ragged', 'shards': 1}
+#   varka-width-audit-state: 1 shape/width verdict(s) move between the two states; they are
+#     labelled by the state block, not compared:
+#     128 bits, CAST(y1 AS FLOAT):
+#       defaults: ['not supported: arity=1 op=cast#513/4 vlen1=2 etype2=byte ismask=0']
+#       ragged:   []
+#   varka-width-audit-state: passed
+#
+# The defaults runs agree with each other and with the committed census's verdicts; the ragged
+# runs agree with each other. Before this branch the check stops at the missing `state` block
+# and at `d2 - d`'s unsorted lines.
+#
+# The committed census was regenerated on the same host (defaults, one JVM per width). Against
+# the file it replaces, every width's and every shape's verdicts are the same set; the moves are
+# the sorted line order (341 added and 337 removed lines, almost all the same lines in another
+# order), the description, and the new state block:
+#
+#   state: {"phases": "both", "shards": 1}
+#
+# The switches' defaults are not changed here: `forcedPhases = both` and `shards = 1` still, and
+# the reading that may set them now compares censuses at the state each was taken under.
