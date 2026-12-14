@@ -15,18 +15,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Measure what a fused double math function costs a row, at the SQL surface, on three
-# Spark 4.2.1 arms - stock, Gluten 1.8.0, Comet 1.2.0 - and one stock/stock A/A control.
-# Row 765 of sql/varka/plans/m8/PLAN.md; design in sql/varka/plans/m8/VARKA-765.md.
-# Usage: dev/varka_accel_bench.py {make-data,run-all,summarize} --help
+# Measure what a fused double math function costs a row, at the SQL surface, on stock
+# Spark 4.2.1, Gluten 1.8.0 and Comet 1.2.0, plus a stock/stock A/A control (VARKA-765;
+# design in sql/varka/plans/m8/VARKA-765.md). Usage: --help.
 #
-# `make-data` and `measure` run under the downloaded Spark's spark-submit, because Gluten
-# and Comet are chosen before the JVM starts. `run-all` launches one spark-submit per arm,
-# so no plugin leaks into another. `summarize` joins the arms with VARKA-764's benchmark
-# when named, and writes a marked placeholder otherwise.
-#
-# The cost is (min over N of sum(f(x)) - min over N of sum(x)) / rows, in ns/row; the scan
-# and the aggregate are in both terms, so they cancel and the function's own cost remains.
+# `run-all` launches one spark-submit per arm, so no plugin leaks into another; `measure`
+# runs under that Spark. The cost is the median interleaved (sum(f(x)) - sum(x)) / rows.
 
 import argparse
 import os
@@ -36,15 +30,17 @@ import subprocess
 import sys
 import time
 
-ITERATIONS = 5
+ITERATIONS = 6
+WARMUPS = 3
+# The two stock runs must agree this closely for the machine's noise to be bounded; a
+# pair further apart fails the run rather than decorating the summary.
+AA_LIMIT_NS = 3.0
 
-# The functions the workflow times; the composition is the three hyperbolics in one
-# expression, the shape a fused kernel sees when a query adds them.
+# The functions the workflow times; the composition is the three in one expression.
 FUNCTIONS = ["sinh", "cosh", "tanh", "exp", "expm1"]
 ARMS = ["stock", "stock-aa", "gluten", "comet"]
 
-# An arm's plugin metadata is written into its results file, so a reader never has to
-# trust the workflow's log for the version, the URL or the checksum the run verified.
+# Each arm's plugin metadata goes into its results file, not the workflow's log.
 PLUGINS = {
     "stock": ("stock Spark", "none", "none"),
     "stock-aa": ("stock Spark", "none", "none"),
@@ -61,7 +57,7 @@ PLUGINS = {
     ),
 }
 
-PLAN_KEYS = ("Project", "Scan", "Aggregate", "Comet", "Transformer")
+PLAN_KEYS = ("Project", "Scan", "Aggregate", "Comet", "Transformer", "Exchange")
 
 # The configuration each arm ran under, written into its results file so a reader can
 # repeat it without reading the workflow. ANSI is off on every arm, so a difference is
@@ -161,52 +157,84 @@ def _expr(f, name):
     return table[name]
 
 
-def _timed(frame):
+def _fresh(spark, data, f, name):
+    """A new DataFrame per pass: Spark 4.2 reuses a QueryExecution's AQE-materialized
+    query stages across collect() calls, so a reused query does no row work after its
+    first execution (a Python UDF drops from seconds to tens of milliseconds)."""
+    frame = spark.read.parquet(data)
+    if name == "control":
+        return frame.agg(f.sum(f.col("x")).alias("v"))
+    return frame.agg(f.sum(_expr(f, name)).alias("v"))
+
+
+def _timed(query):
     start = time.perf_counter()
-    answer = frame.collect()[0][0]
-    return time.perf_counter() - start, answer
+    query.collect()
+    return time.perf_counter() - start
 
 
-def _plan_lines(frame):
-    text = frame._jdf.queryExecution().executedPlan().toString()
+def _plan_lines(query):
+    text = query._jdf.queryExecution().executedPlan().toString()
     lines = [line.rstrip() for line in text.splitlines() if any(k in line for k in PLAN_KEYS)]
     return text, lines[:24]
 
 
-def _engaged(engine, plan):
-    """Did the engine run this expression itself, not merely touch the plan?
+# The plan token each function prints, so engagement is read from the expression text.
+TOKENS = {
+    "sinh": ["SINH"],
+    "cosh": ["COSH"],
+    "tanh": ["TANH"],
+    "exp": ["EXP"],
+    "expm1": ["EXPM1"],
+    "composition": ["SINH", "COSH", "TANH"],
+}
+PLUGIN_NODES = {
+    "gluten": ("ProjectExecTransformer", "HashAggregateExecTransformer"),
+    "comet": ("CometProject", "CometHashAggregate"),
+}
 
-    A scan-only node does not show that the function was vectorized, so the marker is
-    the projection or the aggregate that carries it."""
+
+def _engaged(engine, plan, name):
+    """Did the engine run this function itself, or did a Spark row operator carry it?
+
+    A transformer aggregate alone is not proof: Gluten without a Velox `expm1` shows
+    `HashAggregateExecTransformer(sum)` over a plain `ProjectExec`, and the function was
+    computed by Spark. So a plugin node is believed only when its line names the
+    function, and a plain Project/Aggregate line naming it is a fallback. When no line
+    names it (Comet's aggregate prints no expressions), a plugin node carries it.
+    """
     if engine == "stock":
         return "n/a"
-    if engine == "gluten":
-        return (
-            "yes"
-            if ("ProjectExecTransformer" in plan or "HashAggregateExecTransformer" in plan)
-            else "no"
-        )
-    return "yes" if ("CometProject" in plan or "CometHashAggregate" in plan) else "no"
+    tokens = TOKENS[name]
+    lines = plan.splitlines()
+
+    def names(line):
+        upper = line.upper()
+        return any(token in upper for token in tokens)
+
+    def plugin(line):
+        return any(node in line for node in PLUGIN_NODES[engine])
+
+    if any(plugin(line) and names(line) for line in lines):
+        return "yes"
+    if any(
+        ("Project" in line or "HashAggregate" in line) and not plugin(line) and names(line)
+        for line in lines
+    ):
+        return "no"
+    return "yes" if any(plugin(line) for line in lines) else "no"
 
 
-def _min_time(frame, iterations):
-    best = None
-    for _ in range(iterations):
-        elapsed, answer = _timed(frame)
-        best = elapsed if best is None else min(best, elapsed)
-    return best, answer
-
-
-def _answer(frame, f, value):
-    """The A/A checksum: the non-null count and the sum of the finite results.
-
-    The timed sum is NaN for every function, so this masks NaN and both infinities.
-    """
+def _answer(spark, data, f, name):
+    """The A/A checksum: non-null count and sum of the finite results. The mask tests
+    isnan, since Spark's `=` treats NaN as equal to NaN."""
+    value = _expr(f, name)
     finite = (
-        f.when(value != value, f.lit(0.0))
+        f.when(f.isnan(value), f.lit(0.0))
         .when(f.abs(value) == f.lit(float("inf")), f.lit(0.0))
         .otherwise(value)
     )
+    frame = spark.read.parquet(data)
     row = frame.agg(f.count(value).alias("n"), f.sum(finite).alias("finite")).collect()[0]
     return f"n={row['n']} finite={row['finite']!r}"
 
@@ -214,31 +242,49 @@ def _answer(frame, f, value):
 def measure(args):
     spark = _session(f"varka-accel-{args.arm}")
     _, f = _spark()
-    frame = spark.read.parquet(args.data)
-    rows = frame.count()
-    control = frame.agg(f.sum(f.col("x")).alias("v"))
-
-    # Two warm-ups so the aggregate and the generated projection are compiled before the
-    # timed passes; the minimum over the passes is what is written.
-    _timed(control)
-    _timed(control)
-    control_s, _ = _min_time(control, args.iterations)
-
+    rows = spark.read.parquet(args.data).count()
     names = FUNCTIONS + ["composition"]
-    measured = {}
-    plans = {}
-    for name in names:
-        value = _expr(f, name)
-        query = frame.agg(f.sum(value).alias("v"))
-        _timed(query)
-        best, _ = _min_time(query, args.iterations)
-        measured[name] = (best, _answer(frame, f, value))
-        plans[name] = _plan_lines(query)
 
+    # Every warm-up pass does the real work, so timing starts from a steady code cache.
+    for _ in range(WARMUPS):
+        for name in ["control"] + names:
+            _timed(_fresh(spark, args.data, f, name))
+
+    measured = {}
+    traces = {}
+    for name in names:
+        control_s, measure_s = [], []
+        for round_no in range(args.iterations):
+            # Alternate the order: a frequency or thermal trend then enters the pair in
+            # both directions, bounding the drift instead of folding it into the cost.
+            if round_no % 2:
+                measure_s.append(_timed(_fresh(spark, args.data, f, name)))
+                control_s.append(_timed(_fresh(spark, args.data, f, "control")))
+            else:
+                control_s.append(_timed(_fresh(spark, args.data, f, "control")))
+                measure_s.append(_timed(_fresh(spark, args.data, f, name)))
+        # Median of the interleaved pairwise differences: the alternating order bounds
+        # drift and no single outlier pass sets the reading; the smallest pair is kept.
+        # The control and measured columns are the round the median came from, so
+        # (measured_ms - control_ms) * 1e6 / rows is per_row_ns by construction; the pass
+        # minima would come from different rounds and would not reproduce it.
+        pairs = sorted(zip(control_s, measure_s), key=lambda pair: pair[1] - pair[0])
+        control_mid, measure_mid = pairs[len(pairs) // 2]
+        deltas = [m - c for c, m in pairs]
+        measured[name] = (
+            control_mid,
+            measure_mid,
+            deltas[len(deltas) // 2],
+            deltas[0],
+            _answer(spark, args.data, f, name),
+        )
+        traces[name] = (control_s, measure_s, deltas)
+
+    plans = {name: _plan_lines(_fresh(spark, args.data, f, name)) for name in names}
     plugin, url, sha = PLUGINS[args.arm]
     engine = args.arm.replace("-aa", "")
     composition_plan = plans["composition"][1]
-    engaged_plan = _engaged(engine, plans["composition"][0])
+    engaged_plan = _engaged(engine, plans["composition"][0], "composition")
     lines = []
     lines.append("benchmark:     VarkaAcceleratorBenchmark")
     lines.append(f"arm:           {args.arm}")
@@ -246,40 +292,58 @@ def measure(args):
     lines.append(f"jdk:           {_java_version(spark)}")
     lines.append(f"datapath:      {args.datapath or 'not probed'}")
     lines.append(f"spark:         {spark.version}")
+    lines.append(f"spark-url:     {args.spark_url or 'not recorded'}")
+    lines.append(f"spark-sha256:  {args.spark_sha256 or 'not recorded'}")
     lines.append(f"plugin:        {plugin}")
     lines.append(f"plugin-url:    {url}")
     lines.append(f"plugin-sha256: {sha}")
     lines.append(f"config:        {CONFIGS[args.arm]}")
     lines.append(f"rows:          {rows}")
-    lines.append(f"iterations:    {args.iterations}")
+    lines.append(f"iterations:    {args.iterations} (interleaved with {WARMUPS} warm-up rounds)")
     lines.append("input:         one Parquet table; ordinary x in [-10,10);")
     lines.append(
         "               one row in 64 special (NaN/overflow/inf); about one row in 10 null"
     )
     lines.append("control:       sum(x)")
-    lines.append("cost:          (min sum(f(x)) - min sum(x)) / rows, ns/row")
-    lines.append(
-        f"engaged:       {engaged_plan} (the composition's projection/aggregate ran in the plugin)"
-    )
+    lines.append("cost:          median of (measured_ms - control_ms) * 1e6 / rows, ns/row")
+    lines.append("passes:        every pass rebuilds the DataFrame, so AQE re-executes it")
+    engaged_note = {
+        "yes": " (the plugin's own line names the function, not a row fallback)",
+        "no": " (a plain Spark Project or Aggregate carries it)",
+        "n/a": " (stock Spark; no plugin ran)",
+    }.get(engaged_plan, "")
+    lines.append(f"engaged:       {engaged_plan}{engaged_note}")
     lines.append("physical plan:")
     for line in composition_plan:
         lines.append(f"  {line}")
+    lines.append("control plan:")
+    for line in _plan_lines(_fresh(spark, args.data, f, "control"))[1][:8]:
+        lines.append(f"  {line}")
+    lines.append("timing trace (ms; control and measured alternate, one fresh query each):")
+    for name in names:
+        control_s, measure_s, deltas = traces[name]
+        lines.append(
+            f"  {name:<12} control {[round(t * 1e3, 1) for t in control_s]}"
+            f" measured {[round(t * 1e3, 1) for t in measure_s]}"
+            f" median {deltas[len(deltas) // 2] / rows * 1e9:.3f} ns/row"
+        )
     lines.append("")
     width = max(len(n) for n in names)
     lines.append(
         f"{'function':<{width}}  {'control_ms':>11}  {'measured_ms':>11}  "
-        f"{'per_row_ns':>10}  {'engaged':>7}  answer"
+        f"{'per_row_ns':>10}  {'min_pair':>9}  {'engaged':>7}  answer"
     )
     for name in names:
-        elapsed, answer = measured[name]
-        per_row = (elapsed - control_s) / rows * 1e9
-        engaged = _engaged(engine, plans[name][0])
+        control_pair, measure_pair, median_s, min_s, answer = measured[name]
+        per_row = median_s / rows * 1e9
+        min_pair = min_s / rows * 1e9
+        engaged = _engaged(engine, plans[name][0], name)
         lines.append(
-            f"{name:<{width}}  {control_s * 1e3:>11.3f}  {elapsed * 1e3:>11.3f}  "
-            f"{per_row:>10.3f}  {engaged:>7}  {answer}"
+            f"{name:<{width}}  {control_pair * 1e3:>11.3f}  {measure_pair * 1e3:>11.3f}  "
+            f"{per_row:>10.3f}  {min_pair:>9.3f}  {engaged:>7}  {answer}"
         )
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    with open(args.out, "w", encoding="ascii") as handle:
+    with open(args.out, "w", encoding="utf-8", errors="replace") as handle:
         handle.write("\n".join(lines) + "\n")
     print(f"wrote {args.out}")
     spark.stop()
@@ -339,7 +403,7 @@ def run_all(args):
         jar = getattr(args, ARM_JARS[arm]) if ARM_JARS[arm] else None
         if jar is not None and not os.path.isfile(jar):
             failed.append(arm)
-            _error_file(out, arm, f"jar not found: {jar!r}")
+            _error_file(out, arm, args, f"jar not found: {jar!r}")
             continue
         app_args = [
             "measure",
@@ -355,13 +419,17 @@ def run_all(args):
             args.cpu,
             "--datapath",
             args.datapath,
+            "--spark-url",
+            args.spark_url,
+            "--spark-sha256",
+            args.spark_sha256,
         ]
         cmd = _submit(args.spark_home, os.path.abspath(__file__), ARM_CONFS[arm], jar, app_args)
         print("+ " + " ".join(cmd))
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
         if proc.returncode != 0:
             failed.append(arm)
-            _error_file(out, arm, f"exit {proc.returncode}\n{proc.stderr or proc.stdout}")
+            _error_file(out, arm, args, f"exit {proc.returncode}\n{proc.stderr or proc.stdout}")
         else:
             print(proc.stdout[-2000:])
     if failed:
@@ -370,19 +438,53 @@ def run_all(args):
     return 0
 
 
-def _error_file(out, arm, detail):
+def _error_file(out, arm, args, detail):
     """An arm that cannot run records its exact error, never a number."""
     _, url, sha = PLUGINS[arm]
-    with open(out, "w", encoding="ascii") as handle:
+    with open(out, "w", encoding="utf-8", errors="replace") as handle:
         handle.write("benchmark:     VarkaAcceleratorBenchmark\n")
         handle.write(f"arm:           {arm}\n")
+        handle.write(f"cpu:           {args.cpu or 'unknown'}\n")
+        handle.write(f"datapath:      {args.datapath or 'not probed'}\n")
         handle.write(f"plugin-url:    {url}\n")
         handle.write(f"plugin-sha256: {sha}\n")
+        handle.write(f"spark-url:     {args.spark_url or 'not recorded'}\n")
+        handle.write(f"spark-sha256:  {args.spark_sha256 or 'not recorded'}\n")
         handle.write(f"config:        {CONFIGS[arm]}\n")
         handle.write("status:        ERROR\n")
         handle.write("error:\n")
         for line in detail.strip().splitlines():
             handle.write(f"  {line}\n")
+
+
+def selftest(args):
+    """Fixtures for the engagement rule: a plugin node alone must not claim the function."""
+    cases = [
+        ("gluten", "HashAggregateExecTransformer [sum(EXPM1(x))]", "expm1", "yes"),
+        (
+            "gluten",
+            "HashAggregateExecTransformer [sum(v)]\n+- ProjectExec [EXPM1(x) AS v]",
+            "expm1",
+            "no",
+        ),
+        ("gluten", "FileFileSourceScanExecTransformer\n+- ProjectExec [SINH(x)]", "sinh", "no"),
+        ("comet", "CometHashAggregate\n+- CometNativeScan", "sinh", "yes"),
+        ("comet", "CometHashAggregate\n+- Project [EXPM1(x)]", "expm1", "no"),
+        ("stock", "HashAggregate [sum(EXPM1(x))]", "expm1", "n/a"),
+    ]
+    for engine, plan, name, want in cases:
+        got = _engaged(engine, plan, name)
+        assert got == want, (engine, name, got, want)
+    print(f"selftest: {len(cases)} engagement cases passed")
+    return 0
+
+
+def _rounds(value):
+    """An even count of at least four, so control-first and measured-first balance."""
+    count = int(value)
+    if count < 4 or count % 2:
+        raise argparse.ArgumentTypeError("iterations must be an even number >= 4")
+    return count
 
 
 def _parser():
@@ -399,9 +501,11 @@ def _parser():
     one.add_argument("--data", required=True)
     one.add_argument("--arm", required=True, choices=ARMS)
     one.add_argument("--out", required=True)
-    one.add_argument("--iterations", type=int, default=ITERATIONS)
+    one.add_argument("--iterations", type=_rounds, default=ITERATIONS)
     one.add_argument("--cpu", default="")
     one.add_argument("--datapath", default="")
+    one.add_argument("--spark-url", default="")
+    one.add_argument("--spark-sha256", default="")
     one.set_defaults(func=measure)
 
     every = sub.add_parser("run-all", help="one fresh spark-submit per arm")
@@ -410,13 +514,18 @@ def _parser():
     every.add_argument("--out-dir", required=True)
     every.add_argument("--gluten-jar", required=True)
     every.add_argument("--comet-jar", required=True)
-    every.add_argument("--iterations", type=int, default=ITERATIONS)
+    every.add_argument("--iterations", type=_rounds, default=ITERATIONS)
     every.add_argument("--cpu", default="")
     every.add_argument("--datapath", default="")
+    every.add_argument("--spark-url", default="")
+    every.add_argument("--spark-sha256", default="")
     every.add_argument(
         "--arm-file", default="VarkaAcceleratorBenchmark-spark421-{arm}-jdk17-results.txt"
     )
     every.set_defaults(func=run_all)
+
+    test = sub.add_parser("selftest", help="the engagement rule on fixture plans")
+    test.set_defaults(func=selftest)
 
     join = sub.add_parser("summarize", help="join the arms and row 764 into one table")
     join.add_argument("--out", required=True)
@@ -428,30 +537,30 @@ def _parser():
 
 
 def _read_arm(path):
-    """(header dict, {function: per_row_ns}, {function: answer}) from one arm's file."""
-    header, cost, answer = {}, {}, {}
-    with open(path, encoding="ascii") as handle:
+    """(header, {function: per_row_ns}, {function: engaged}, {function: answer}) from one arm."""
+    header, cost, engaged, answer = {}, {}, {}, {}
+    with open(path, encoding="utf-8", errors="replace") as handle:
         for line in handle:
             if line.startswith("function") or line.startswith("---"):
                 continue
             match = re.match(r"^(sinh|cosh|tanh|exp|expm1|composition)\s", line)
             if match:
-                # maxsplit=5 keeps the answer column, which may hold a space, whole.
+                # maxsplit=5 leaves "engaged answer" in the last field.
                 fields = line.split(None, 5)
                 # A truncated row is a missing reading, not a crash for the whole summary.
                 if len(fields) >= 6:
                     cost[fields[0]] = fields[3]
-                    answer[fields[0]] = fields[5]
+                    rest = fields[5].split(None, 1)
+                    engaged[fields[0]] = rest[0] if rest else ""
+                    answer[fields[0]] = rest[1] if len(rest) > 1 else ""
             elif ":" in line and not line.startswith(" "):
                 key, _, value = line.partition(":")
                 header[key.strip()] = value.strip()
-    return header, cost, answer
+    return header, cost, engaged, answer
 
 
 def _varka_cell(path, name):
     """The ordinary class's port-inline Per Row(ns) from row 764's benchmark, if present."""
-    if not path or not os.path.exists(path):
-        return "Varka: from row 764's run, not this workflow"
     headings = {
         "sinh": "sinh(x)",
         "cosh": "cosh(x)",
@@ -459,11 +568,15 @@ def _varka_cell(path, name):
         "exp": "exp(x)",
         "expm1": "expm1(x)",
     }
-    with open(path, encoding="ascii") as handle:
-        text = handle.read()
     wanted = headings.get(name)
     if not wanted:
         return "Varka: no single-kernel reading (composition), not this workflow"
+    if not path:
+        return "Varka: from row 764's run, not this workflow"
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        text = handle.read()
+    if wanted not in text:
+        return f"Varka: the named benchmark does not measure {name}, not this workflow"
     section = text.split(wanted)
     for part in section[1:]:
         table = part.split("every row special")[0]
@@ -479,6 +592,10 @@ def _varka_cell(path, name):
 
 def summarize(args):
     arms = {arm: _read_arm(getattr(args, arm.replace("-", "_"))) for arm in ARMS}
+    # A named file that is not there is a dispatch error, not the unnamed placeholder: a
+    # typo would otherwise commit a summary with no Varka column and no complaint.
+    if args.varka and not os.path.exists(args.varka):
+        raise SystemExit(f"summarize: --varka names a file that does not exist: {args.varka}")
     stock = arms["stock"][0]
     names = FUNCTIONS + ["composition"]
     lines = []
@@ -511,22 +628,59 @@ def summarize(args):
             f"{name:<12}{cells['stock']:>10}{cells['stock-aa']:>10}"
             f"{cells['gluten']:>10}{cells['comet']:>10}  {varka}"
         )
+    # A plugin that left a function to Spark appears in its column with a Spark-computed
+    # cost; the per-arm files say so in their engaged column, and the summary is the table
+    # readers compare, so name those functions here too.
+    for arm in ("gluten", "comet"):
+        left = [
+            n
+            for n in names
+            if arms[arm][1].get(n, "error") != "error" and arms[arm][2].get(n, "") != "yes"
+        ]
+        if left:
+            lines.append(f"{arm} left to Spark (engaged: no): {', '.join(left)}")
     lines.append("")
     lines.append("A/A (stock vs stock-aa):")
+    failed = []
     if max_delta is None:
         lines.append("  largest per-function difference: no reading (an arm did not run)")
+        failed.append("A/A")
     else:
         lines.append(f"  largest per-function difference: {max_delta:.3f} ns/row ({max_name})")
-    answered = all(arms["stock"][2].get(n) and arms["stock-aa"][2].get(n) for n in names)
-    same = all(arms["stock"][2].get(n) == arms["stock-aa"][2].get(n) for n in names)
+        if max_delta > AA_LIMIT_NS:
+            lines.append(f"  FAIL: exceeds the {AA_LIMIT_NS} ns/row bound")
+            failed.append("A/A")
+    answered = all(arms["stock"][3].get(n) and arms["stock-aa"][3].get(n) for n in names)
+    same = all(arms["stock"][3].get(n) == arms["stock-aa"][3].get(n) for n in names)
     if not answered:
         lines.append("  answers identical: no reading (an arm did not run)")
+        failed.append("answers")
     else:
         lines.append(f"  answers identical: {'yes' if same else 'NO - investigate'}")
-    lines.append("  a difference between the two stock columns bounds this machine's noise")
-    with open(args.out, "w", encoding="ascii") as handle:
+        if not same:
+            failed.append("answers")
+    broken = [
+        f"{arm}:{n}" for arm in ARMS for n in names if arms[arm][1].get(n, "error") == "error"
+    ]
+    if broken:
+        lines.append("  FAIL: arm did not run or wrote no reading: " + ", ".join(broken))
+        failed.append("arm error")
+    non_positive = []
+    for arm in ARMS:
+        for name in names:
+            try:
+                if float(arms[arm][1].get(name, "error")) <= 0:
+                    non_positive.append(f"{arm}:{name}")
+            except ValueError:
+                pass
+    if non_positive:
+        lines.append("  FAIL: non-positive per-row cost: " + ", ".join(non_positive))
+        failed.append("cost")
+    lines.append(f"status:        {'PASS' if not failed else 'FAIL - ' + ', '.join(failed)}")
+    with open(args.out, "w", encoding="utf-8", errors="replace") as handle:
         handle.write("\n".join(lines) + "\n")
     print(f"wrote {args.out}")
+    return 2 if failed else 0
 
 
 def main(argv):
