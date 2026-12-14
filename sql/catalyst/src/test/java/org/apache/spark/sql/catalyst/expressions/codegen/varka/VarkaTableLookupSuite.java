@@ -84,6 +84,24 @@ public final class VarkaTableLookupSuite {
     return VarkaMatrixRuns.BASE.withTableLookup(form).withLanesOverride(lanes);
   }
 
+  /**
+   * Whether {@code options} can emit {@code form}. The per-lane loads are unrolled over a baked
+   * lane count, which {@code validityByWidth} off leaves unbaked, so the emit refuses a kernel
+   * forced to them there, by design and as it does a per-lane math call; the refusal is
+   * asserted here, and the caller checks the form only where it is emitted. The gather and AUTO
+   * (which takes the gather where no lane count is baked) are emitted at every width.
+   */
+  private static boolean emits(TableLookupForm form, VarkaEmitOptions options) {
+    if (form != TableLookupForm.LANES || Lane.emitLanes(options, Lane.DOUBLE) != 0) {
+      return true;
+    }
+    var e = assertThrows(IllegalArgumentException.class, () -> VarkaEmitterFixtures.emit(
+        List.of(TableLookup.of(masked(15), table(16))), 1, 0, options));
+    assertTrue(e.getMessage().contains(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_LOOKUP),
+        e.getMessage());
+    return false;
+  }
+
   /** The lane counts of 64-bit species this host has: 2, 4 and 8 up to its widest vector. */
   private static List<Integer> lanes() {
     var out = new ArrayList<Integer>();
@@ -151,6 +169,9 @@ public final class VarkaTableLookupSuite {
     Long[] want = expected(t, values, i -> false, v -> (int) (v & 15));
     for (int lanes : lanes()) {
       for (var form : TableLookupForm.values()) {
+        if (!emits(form, options(form, lanes))) {
+          continue;
+        }
         var got = run(root, options(form, lanes), values, i -> false);
         assertEquals(0, got.status(), form + " at " + lanes + " lanes");
         assertArrayEquals(want, got.bits(), form + " at " + lanes + " lanes");
@@ -165,9 +186,12 @@ public final class VarkaTableLookupSuite {
     int lanes = lanes().get(0);
     var gather = VarkaEmitterFixtures.emit(List.of(root), 1, 0, options(TableLookupForm.GATHER,
         lanes));
+    assertTrue(contains(gather.bytes(), "fromArray"));
+    if (!emits(TableLookupForm.LANES, options(TableLookupForm.LANES, lanes))) {
+      return;
+    }
     var loads = VarkaEmitterFixtures.emit(List.of(root), 1, 0, options(TableLookupForm.LANES,
         lanes));
-    assertTrue(contains(gather.bytes(), "fromArray"));
     assertFalse(contains(loads.bytes(), "fromArray"));
     assertTrue(contains(loads.bytes(), "withLane"));
   }
@@ -192,6 +216,9 @@ public final class VarkaTableLookupSuite {
     Long[] want = expected(t, values, isNull, v -> (int) v);
     for (int lanes : lanes()) {
       for (var form : TableLookupForm.values()) {
+        if (!emits(form, options(form, lanes))) {
+          continue;
+        }
         var got = run(root, options(form, lanes), values, isNull);
         assertEquals(0, got.status(), form + " at " + lanes + " lanes");
         assertArrayEquals(want, got.bits(), form + " at " + lanes + " lanes");
@@ -207,6 +234,9 @@ public final class VarkaTableLookupSuite {
     values[13] = 10;
     for (int lanes : lanes()) {
       for (var form : TableLookupForm.values()) {
+        if (!emits(form, options(form, lanes))) {
+          continue;
+        }
         assertEquals(VarkaFusedKernel.STATUS_VALUE_RANGE,
             run(root, options(form, lanes), values, i -> false).status(),
             form + " at " + lanes + " lanes");
@@ -261,6 +291,9 @@ public final class VarkaTableLookupSuite {
     long[] values = rows(16, 37, 5L);
     Long[] want = expected(t, values, i -> false, v -> (int) (v & 15));
     for (var form : TableLookupForm.values()) {
+      if (!emits(form, options(form, lanes().get(0)))) {
+        continue;
+      }
       var got = run(TableLookup.of(masked(15), wrong), options(form, lanes().get(0)), values,
           i -> false);
       assertFalse(java.util.Arrays.equals(want, got.bits()), form + " read the wrong table");
@@ -280,8 +313,13 @@ public final class VarkaTableLookupSuite {
     var a = TableLookup.of(guarded(size), big);
     var b = TableLookup.of(guarded(size), other);
     var sum = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD, Overflow.WRAP, a, b);
+    // A methodByteBudget of 0 is the unmeasured form, which declines only what the class-file
+    // cap does, and two tables of this size fit that cap: the decline is the budget's, so the
+    // test pins it.
+    var measured = options(TableLookupForm.GATHER, lanes().get(0))
+        .withMethodByteBudget(VarkaEmitBudget.HUGE_METHOD_LIMIT);
     assertThrows(VarkaEmitDeclined.class, () -> VarkaEmitterFixtures.emit(List.of(sum), 1, 0,
-        options(TableLookupForm.GATHER, lanes().get(0))));
+        measured));
     double[] small = table(100);
     var two = new VarkaVectorIR.IntArith(VarkaVectorIR.IntOp.ADD, Overflow.WRAP,
         TableLookup.of(guarded(100), small), TableLookup.of(guarded(90), table(90)));
