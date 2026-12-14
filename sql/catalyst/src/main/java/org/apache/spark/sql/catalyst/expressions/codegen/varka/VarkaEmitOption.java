@@ -797,6 +797,15 @@ public sealed interface VarkaEmitOption
       new Flag("mathPortAtan2", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortAtan2, Builder::mathPortAtan2,
           new FlagTag("portAtan2", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
+      // hypot's fdlibm port (VARKA-345.md 2.1, VARKA-751): e_hypot.c's sequence as IR nodes,
+      // which is hypot's only form, since it has no per-lane call: off, hypot stays the row path's.
+      // The compiler reads it where it decides whether to fuse the function, in the family that
+      // builds the two-operand call nodes, so the option matrix runs it as a node the compiler
+      // builds (VarkaMatrixRuns.COMPILED_NODE_KINDS), a MathBinary. Its tag keeps the default's
+      // rendering empty.
+      new Flag("mathPortHypot", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortHypot, Builder::mathPortHypot,
+          new FlagTag("portHypot", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
       // A machine choice (`VARKA-361.md` 2.1, 361b): a WideMul's low word from its limb
       // products, one vpmuludq each on x86, or one long multiply, one evpmullq with AVX-512DQ
       // and C2's emulation without it; the runner's reading of the spike picks. Its tag keeps
