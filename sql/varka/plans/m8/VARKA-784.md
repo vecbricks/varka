@@ -1,0 +1,204 @@
+# VARKA-784: hoist per-lane library calls out of the vector loop into a scalar strip
+
+## 1. Where this came from
+
+Row 784 of `m8/PLAN.md`, filed 13 December 2026 from part 770b's haversine runs and the lead's
+diagnosis of them (`m8/results/VARKA-789-chained-lane-calls.md`). Row 789 (merged as #2182)
+removed the chain between a vector's calls: each lane is read from the untouched source vector.
+What is left is the cost around each call: an extract, an insert, a spill and a `vzeroupper` per
+lane, inside a loop whose other vectors are live across every call. Row 785's ceiling arm
+`scalar strip prototype` (`VarkaHaversineBenchmark`, `stripPass`) shows the form's reach: it ran
+at 51.5 ns a row against stock Spark's 89.8 on the EPYC 7763 and 29.9 against 59.1 on the 9V45,
+bits equal (`VarkaHaversineBenchmark-jdk25-runner-*-ceilings-results.txt`).
+
+## 2. The admission check, done
+
+The prototype is the check, and it is committed: per strip of 512 rows the vector parts write the
+arguments of `sin`, `cos` and `atan2` to `double[]`, tight scalar loops of `Math` calls run over
+them, and the next vector part loads the results. It would have rejected the row had it read at
+or above the `scalar loop, Math` arm. The emitted form is what 3 below builds; the prototype's
+`STRIP` of 512 is a hand-picked size, and 3.3 derives the emitter's from the plane count.
+
+What the emitter has today (read from `origin/master`, `ee7180d9a8c`):
+
+- `VarkaVectorWalk.emitMathUnary` calls `emitMathLaneCall` for a `MathFn` with `laneCall()`;
+  `emitMathBinary` is the two-operand form, with its operands in `Slots.binaryTmp`; both unroll
+  over the baked lane count (`VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL`) and honour
+  `FloatingFault.MATH_OTHER_CLASS`. `MathFinish` is a third site and keeps its own form.
+- The main loop is `VarkaBodyEmitter.emitVectorLoop`: one `for (i < loopBound)` over
+  `emitLaneGroup`, which is the whole lane group's walk and stores. The epilogue runs the same
+  body once, masked, over the rows past `loopBound`.
+- The scratch is `VarkaFusedKernel.scratchBytesPerRow()` times the batch's length, from the
+  evaluator's task allocator or, off a task, `VarkaScratch.forRows`; a body maps it once as one
+  segment (`emitScratch`) and a plane of it is `dataBytes` bytes, addressed
+  `byteOffset + plane * dataBytes` (`VarkaChronoLowering.emitScratchOffset`). Today only a
+  materialized calendar prefix (`Analysis.materialized`, `SCRATCH_VECTORS` planes a prefix) uses it.
+
+## 3. The design
+
+### 3.1 The mechanism: loop fission by call depth
+
+Behind the new emit option `stripCalls` (default `false`), a dense loop body that holds per-lane
+calls runs its rows in chunks of `CH`, and per chunk, in stages:
+
+1. A call's **level** is 1 plus the highest level of a call below it (`sin(x)` 1,
+   `atan2(sqrt(sin(x)), ...)` 2). For each level `L`, one *argument loop* walks the chunk's lane
+   groups and, for each call of level `L` the body reaches, walks its operand(s) and stores the
+   vector to the call's plane (`intoMemorySegment` at `byteOffset + plane * dataBytes`). A call of a
+   lower level met inside an operand is a load of its result (below), so a chain of calls needs
+   one stage a level.
+2. Then, for each call of that level, one *scalar loop* over the chunk's rows:
+   `seg.set(D, off, fn(seg.get(D, off)))` for a unary call, `fn(get(a), get(b))` written to `a`'s
+   plane for a binary one; a plain `int` row index, `off = base + (long) row * 8`, no lane
+   extract, no insert, no vector live across it. The same `Math` (or, under the planted fault,
+   `StrictMath`) method on the same value, so the bits are the lane form's.
+3. The *final loop* is the existing `emitLaneGroup` over the chunk, in which a call node is
+   `fromMemorySegment` of its plane: the call's operand is not walked at all in the dense body,
+   since the dense body keeps no validity word and the operand's vector is not read.
+
+Every call is made on every lane, a padding lane's too, as the lane form does (the call is pure
+and the answer of a lane the validity word discards is not read).
+
+### 3.2 Where the pieces live
+
+- **Analysis** (`Analysis.java`): `stripCalls`, a `LinkedHashMap<VarkaVectorIR, StripCall>` of the
+  kernel's `MathUnary` and `MathBinary` calls with `laneCall()`, in topological order, each with
+  its level and its first plane (a binary call has two, the result written over the first). It is
+  empty unless the option is on and the kernel is baked-lane, 64-bit lane, not `mixed()` and
+  `narrowGroups() == 1`. `scratchBytesPerRow()` adds `planes * lane.byteStride` after the
+  materialized prefixes' planes, and `hasScratch()` is true for either, so the kernel's runtime
+  scratch contract (`VarkaFusedKernel`, the evaluator, the warm-up) needs no new path: the size is
+  the one method.
+- **Slots** (`Slots.java`): for a dense LOOP body whose outputs reach a strip call, `strip` is
+  true and three locals are allocated last (`stripStart`, `stripEnd`, `stripRow`), with
+  `scratchSeg` allocated for the body as the materialized prefix's is; nothing is allocated for
+  any other body, so with the option off no kernel's local numbering moves.
+- **VarkaBodyEmitter** (`emitVectorLoop`): the chunk loop of 3.1 replaces the plain loop when
+  `s.strip`. The per-group prologue and walk-state resets of `emitLaneGroup` are factored into
+  `beginLaneGroup`, which the argument loop calls too, so each stage starts with fresh `computed`,
+  shared-node locals and arm conditions (a node shared by two stages is walked again in each; C2
+  drops the dead copies). `emitScratch` maps `materialized.size() * SCRATCH_VECTORS + planes`
+  planes.
+- **VarkaVectorWalk**: `emitMathUnary` and `emitMathBinary` emit the load of the result plane when
+  `s.strip` and the node is a strip call; otherwise, as today, the lane form.
+- **Option**: `stripCalls` in `VarkaEmitOptions` (six places) and `VarkaEmitOption.TABLE`
+  (`Reason.REFERENCE`, the lane form being the reference the strip is checked against; `FlagTag`),
+  test-only, no SQL configuration and no line in `docs/sql-varka.md` (`ADDING_AN_OPTION.md` step 7).
+
+### 3.3 The chunk and the scratch layout
+
+A plane is `dataBytes` bytes, as the materialized prefixes' are, so a short batch costs
+`planes * length * 8` bytes and never `CH`-sized planes it cannot fill. `CH` is baked at emit:
+the largest power of two with `planes * 8 * CH` at most 16 KiB (half of a 32 KiB L1, the
+prototype's 16 KB), at least 64 and at least the lane count; haversine's six planes give 256. A
+chunk touches `planes * CH * 8` bytes of the planes, the rest of a plane is untouched until the
+next chunk, so the working set is the chunk's whatever the batch's length.
+
+### 3.4 What is deliberately unchanged
+
+Each is its own part or is left, and the lane form stays for it:
+
+- **The masked body** (a batch with a null in a referenced column): a call's validity word is its
+  operand's, written by the walk into a per-group local, and a later stage reading a word stored
+  in an earlier stage's loop is stale (the verifier's complaint at the top of `emitVectorLoop`).
+  784b carries each call's word across stages or recomputes it. In 784a the masked body keeps row
+  789's lane form.
+- **The epilogue** (the rows past `loopBound`, under one mask): lane form. Its rows are fewer
+  than one lane group.
+- **`MathFinish`**: its calls are conditional on a mask and its vector is the accumulator; lane
+  form, with its own row (the condition's lanes are few).
+- **Kernels with `mixed()` lanes or `narrowGroups() > 1`**: the loop steps differently; lane form.
+- **The default**: `stripCalls` stays `false`, so no committed shape hash, byte count or audit
+  line moves (`ADDING_AN_OPTION.md`, "What the default must satisfy"). 784c flips it after the
+  EPYC runs.
+- **The cost model** (row 335) and its per-lane-call term: row 783 refits it with the strip
+  (784d); the strip changes no price in 784a.
+
+### 3.5 Registered op counts
+
+Asserted in the new suite from the emitted bytes, not counted by hand: with the option on, a
+dense loop method holds no `Vector.lane` or `Vector.withLane` invocation for a strip call, one
+`intoMemorySegment` a call operand and one `fromMemorySegment` a call result, and one
+`Math` invocation a call; with it off the bytes are the committed ones.
+
+## 4. Files
+
+| file | what |
+|---|---|
+| `VarkaEmitOptions.java` | `stripCalls` component, builder, `withStripCalls` |
+| `VarkaEmitOption.java` | the table entry, with its reason |
+| `Analysis.java` | the strip calls, levels, planes; `scratchBytesPerRow`, `hasScratch` |
+| `Slots.java` | `strip`, the three locals, `scratchSeg` for a strip body |
+| `VarkaBodyEmitter.java` | the chunk loop, `beginLaneGroup`, the scratch segment's size |
+| `VarkaVectorWalk.java` | the result load in `emitMathUnary`, `emitMathBinary` |
+| `VarkaStripCallsSuite.java` (test) | the new suite of 5 |
+| `VarkaEmitOptionSuite.scala`, `VarkaMatrixSuite.scala`, `VarkaMatrixRuns.java` | the reason line, `C2_OPTIONS`, `changesC2` |
+| `sql/varka/matrix/option-classes.tsv` | the option's row |
+
+Size, in counted lines (`dev/varka_msg_check.py size`): the plan 160, the option 45, the emitter
+and analysis 260, the suite 190, the lists 15: about 670 for 784a, under 1000.
+
+## 5. Tests, and what each is for
+
+- `VarkaStripCallsSuite` (JUnit 5, `@VarkaSuite`, both lane counts, 2 and 4 and 8 where the
+  JVM's species allows), the oracle being `Math`/`StrictMath` per row and the lane form:
+  1. bits equal to the lane form's, per row, over unary (`sin`, `tanh`), binary (`atan2`, `pow`)
+     and a nested chain (`atan2(sqrt(sin(x)), cos(y))`), at lengths below, at and above `CH` and
+     with a remainder, so a chunk boundary and a partial chunk are crossed;
+  2. a call shared by two outputs, and a call shared by two stages (the same operand under two
+     levels), whose walk state must be fresh in each stage;
+  3. a kernel that also holds a materialized calendar prefix, so the strip's planes follow the
+     prefix's;
+  4. the structure: with the option on the dense loop method holds none of `lane`, `withLane`
+     for a strip call; a masked batch (one null) and a `MathFinish` kernel run in lane form and
+     answer the same;
+  5. `scratchBytesPerRow()` is the planes' bytes plus the prefixes', and a kernel run through
+     `VarkaScratch.forRows` on a short batch (1 row, below the lane count) answers the same.
+- The planted fault: the existing math suites' `MATH_OTHER_CLASS` plant, run under the option,
+  must still fail where the classes differ (the strip calls the other class).
+- Under the option, by `dev/varka_matrix.sh --config stripCalls=true`: `VarkaMathExactSuite`,
+  the emitter and IR fuzz suites, `VarkaEmittedBytesSuite`, the option suites, and every suite
+  that names `mathPort`, `VarkaMath` or `Math.` (the list in 784a's commit message). At the
+  defaults the same suites run in the gate.
+
+## 6. The measurement
+
+784c: `VarkaHaversineBenchmark` gains the arm `Varka kernel, stripCalls` beside its lane-form arms
+(both named by what they are, so the labels outlive the default), dispatched on the EPYC 7763 and
+the 9V45 (`skills/benchmarking.md`), bits checked by the benchmark's own exactness line. The
+control rows are the `scalar loop, Math` and the `scalar strip prototype` arms of row 785. No
+number is taken on the laptop.
+
+### 6.1 Predictions, registered before the run
+
+1. The default haversine kernel under `stripCalls` reads at or under stock Spark's time a row on
+   both hosts, between 0.8 and 1.1 times the prototype's rate: the kernel's strip differs from the
+   prototype in one thing, the chunk loop's own validity-free stores.
+2. `VarkaHyperbolicPortBenchmark`'s per-lane `tanh` row, one call a row, moves toward `Math`'s
+   own loop (its committed ratio is 2.06 and 1.85 times, row 789's file), by half or more.
+3. No allocation a pass: the benchmark's allocation line reads 0 B, as the lane form's.
+
+## 7. Risks
+
+1. A stage reading walk state an earlier stage set (a shared node's local, an arm condition, a
+   guard accumulator) reads a stale or unset local: the verifier fails the class, which test 2
+   of the suite and the fuzzer's option draw show at once.
+2. The strip's planes overrun the scratch: `scratchBytesPerRow` and `emitScratch` disagree. Test 5
+   and the sanitizer's checked mapping (the matrix passes `-Dvarka.sanitizeMemory=true`) show it.
+3. An option changing the loop nest changes what C2 compiles, so it joins `C2_OPTIONS`; the
+   JIT-measuring suites then run it only under it.
+
+## 8. Sequencing
+
+- **784a** (`varka-784`, from master): the option and the strip behind it, dense LOOP bodies, the
+  suite; default off; no generated file moves except what the option's table entry moves
+  (`emitted_bytes.json` `option_arms` only if the entry is `Subject`-limited; expected none).
+- **784b** (after 784a): the masked body, which carries each call's validity word across the
+  stages; `MathFinish` if its calls prove frequent in the kernels the benchmarks hold.
+- **784c** (after 784b, a Sonnet-class part with the EPYC dispatches): the benchmark arm, the two
+  committed runs, and the default flip in its last commit with the regenerated generated files.
+- **784d** (after 784c): row 783's fit refitted with the strip form; the row's done-when lists it.
+
+## 9. Outcome
+
+Filled in as the parts land. 784a: built on `varka-784`.
