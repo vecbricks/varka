@@ -309,7 +309,8 @@ public final class VarkaDecimalCutSuite {
     for (int word = 0; word < 4; word++) {
       q[word] = new ScaleDown(magnitude, k, bound, ScaleRound.HALF_UP, word);
     }
-    VarkaVectorIR over = VarkaDecimalCompiler.wideCutOver(q[0], q[1], q[2], q[3], sink);
+    VarkaVectorIR over = VarkaDecimalCompiler.wideCutOver(q[0], q[1], q[2], q[3],
+        new DecimalType(38, 6), sink);
     long[] lits = sink.longLiteralValues().stream().mapToLong(Long::longValue).toArray();
     BigInteger half = BigInteger.TEN.pow(13).multiply(BigInteger.valueOf(5));
     BigInteger n = BigInteger.TEN.pow(52).subtract(half);
@@ -319,6 +320,32 @@ public final class VarkaDecimalCutSuite {
     assertTrue(guard(over, wrapped, lits),
         "2^128 * 10^14 must set the guard through the quotient's word 2");
     assertFalse(guard(over, MAX38, lits), "10^38 - 1 rounds below the bound and is not set");
+  }
+
+  /**
+   * The wide cut's guard takes its bound from the product's type: at {@code DECIMAL(p, s)} it is
+   * clear at {@code 10^p - 1}, set at {@code 10^p} (the first value past the type), and set at
+   * {@code 2^128}, which only the quotient's upper words see. At 38 digits it is the bound the
+   * guard always had.
+   */
+  @Test
+  @DisplayName("the wide cut's guard is clear at 10^p - 1 and set at 10^p of the product's "
+      + "type, p = 38 and p = 30")
+  void wideCutGuardFollowsTheType() {
+    for (int p : new int[] {38, 30}) {
+      DeclineSink sink = sink();
+      var q = new VarkaVectorIR[4];
+      for (int word = 0; word < 4; word++) {
+        q[word] = new ColumnRef(word, LaneType.LONG);
+      }
+      VarkaVectorIR over = VarkaDecimalCompiler.wideCutOver(q[0], q[1], q[2], q[3],
+          new DecimalType(p, 6), sink);
+      long[] lits = sink.longLiteralValues().stream().mapToLong(Long::longValue).toArray();
+      BigInteger bound = BigInteger.TEN.pow(p);
+      assertFalse(guard(over, bound.subtract(BigInteger.ONE), lits), "10^" + p + " - 1");
+      assertTrue(guard(over, bound, lits), "10^" + p);
+      assertTrue(guard(over, BigInteger.ONE.shiftLeft(128), lits), "2^128 at p = " + p);
+    }
   }
 
   /** Whether the guard word {@code over} is nonzero over the 256-bit magnitude {@code m}. */
