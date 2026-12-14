@@ -248,6 +248,20 @@ public final class VarkaStripCallsSuite {
   }
 
   @Test
+  @DisplayName("a kernel with a condition keeps the per-lane form, whatever the option")
+  void conditionsKeepTheLaneForm() {
+    var root = new VarkaVectorIR.IfElse(
+        new VarkaVectorIR.Compare(VarkaVectorIR.CompareOp.GT, X, Y), SIN_X, Y);
+    var loaded = VarkaEmitterFixtures.load(
+        VarkaEmitterFixtures.emit(List.of(root), 2, 0, options(4, true)));
+    try {
+      assertEquals(0, loaded.kernel().scratchBytesPerRow());
+    } finally {
+      loaded.loader().release();
+    }
+  }
+
+  @Test
   @DisplayName("a kernel with strip calls asks for eight bytes a row for each plane and none "
       + "without the option")
   void scratchIsThePlanes() {

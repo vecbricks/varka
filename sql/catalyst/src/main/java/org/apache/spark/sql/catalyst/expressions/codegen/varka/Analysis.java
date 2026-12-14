@@ -1330,8 +1330,11 @@ final class Analysis {
       return stripCache;
     }
     Map<VarkaVectorIR, StripCall> calls = new java.util.LinkedHashMap<>();
+    // Not in a kernel with a condition: a stage walks a call's operand alone, so a guard under an
+    // arm would meet the arm's condition unstored, and an arm condition holding a call would read
+    // a plane its scalar loop has not filled (VARKA-784.md 3.4).
     if (options.stripCalls() && lanes != 0 && lane.bits == Long.SIZE && !mixed()
-        && narrowGroups() == 1) {
+        && narrowGroups() == 1 && topoOrder.stream().noneMatch(n -> n instanceof Cond)) {
       Map<VarkaVectorIR, Integer> deepest = new HashMap<>();
       int plane = 0;
       for (VarkaVectorIR node : topoOrder) {

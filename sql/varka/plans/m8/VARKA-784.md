@@ -107,6 +107,14 @@ Each is its own part or is left, and the lane form stays for it:
   than one lane group.
 - **`MathFinish`**: its calls are conditional on a mask and its vector is the accumulator; lane
   form, with its own row (the condition's lanes are few).
+- **Kernels with a condition** (`IfElse`, a `Cond` root or operand): a stage walks a call's
+  operand alone, so a guard under an arm would meet its arm's condition unstored, and an arm
+  condition holding a call would read a plane not yet filled (the review's two findings);
+  lane form. 784b walks the conditions each stage needs.
+- **The planes' stride and the budget**: planes are `dataBytes` apart as the prefixes' are, so
+  scratch grows with the batch while one chunk is touched, and a plane stride at a 4 KiB
+  multiple may alias; the stages' re-walks are not priced in `VarkaEmitBudget`. Both are 784c's
+  to measure against the committed runs before the default flips.
 - **Kernels with `mixed()` lanes or `narrowGroups() > 1`**: the loop steps differently, and a
   kernel with both a call and a calendar prefix is one of them; lane form.
 - **The default**: `stripCalls` stays `false`, so no committed shape hash, byte count or audit
