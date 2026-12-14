@@ -81,7 +81,7 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * math library within a contracted bound (2.5). The family claims each class so that
  * {@code floatingDecline} lets it through, and a function not yet built declines naming the row
  * that fuses it - 356 the trigonometric functions, 357 the hyperbolic ones, 358 the exponential,
- * logarithmic, power and root ones ({@code VARKA-356.md} 2.1).
+ * logarithmic, power and root ones, 751 {@code hypot} ({@code VARKA-356.md} 2.1).
  *
  * <p>Fused: {@code sin}, {@code cos}, {@code tan}, {@code asin}, {@code acos} and {@code atan},
  * each a {@link MathUnary} whose lanes call the method Spark's code calls (for the inverse
@@ -96,6 +96,9 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * <p>{@code atan2} (row 356) fuses as Spark writes it, a two-operand call of {@code Math.atan2}
  * over each operand plus {@code 0.0} ({@link VarkaMathDomain#atan2}), and under
  * {@code mathPortAtan2} its fdlibm port ({@link #atan2}).
+ *
+ * <p>{@code hypot} (row 751) has no per-lane call arm: it fuses only as its fdlibm port, under
+ * {@code mathPortHypot} ({@link #hypot}), and declines naming the reason otherwise.
  *
  * <p>Row 358's functions but {@code hypot} fuse the same way: {@code pow} as a two-operand call
  * ({@link MathBinary}) of {@code StrictMath.pow}, the method Spark's code names, fdlibm's weak
@@ -159,7 +162,7 @@ final class VarkaMathCompiler {
       Map.entry(Log1p.class, new Owner("log1p", 358)),
       Map.entry(Log2.class, new Owner("log2", 358)),
       Map.entry(Pow.class, new Owner("pow", 358)),
-      Map.entry(Hypot.class, new Owner("hypot", 358)),
+      Map.entry(Hypot.class, new Owner("hypot", 751)),
       Map.entry(Cbrt.class, new Owner("cbrt", 358)));
 
   /**
@@ -214,6 +217,7 @@ final class VarkaMathCompiler {
           .map(v -> quotient(v, VarkaNodeCompiler.doubleSlot(StrictMath.log(2), sink)));
       case Logarithm f -> () -> logarithm(f, inputs, literals, sink);
       case Atan2 f -> () -> atan2(f, inputs, literals, sink);
+      case Hypot f -> () -> hypot(f, inputs, literals, sink);
       case Pow f -> () -> portOrCall2(MathFn.POW, f.left(), f.right(), inputs, literals, sink);
       default -> ownerOf(e).<VarkaFamilyArm>map(owner -> () -> sink.decline(owner.reason(), e))
           .orElse(null);
@@ -389,6 +393,60 @@ final class VarkaMathCompiler {
    */
   private static boolean bakesTwoLongLanes(VarkaEmitOptions options) {
     return options.lanesOverride() != 0 && options.lanesOverride() <= 2;
+  }
+
+  /**
+   * {@code hypot(x, y)}: its fdlibm port, {@link VarkaMathPort#hypot}, {@code e_hypot.c}'s
+   * sequence as IR nodes inline in the kernel ({@code VARKA-751.md}), or a decline. Unlike
+   * {@code pow} and the inverse trigonometric functions there is no per-lane call to keep:
+   * the row path is the only other form, so every case that keeps a call elsewhere declines
+   * the shape here, each with its reason.
+   *
+   * <ul>
+   *   <li>Where {@code mathPortHypot} is off, which is the default until the port measures
+   *   faster than the row path on the EPYC runners.</li>
+   *   <li>Where the port is not Spark's bits on this JVM
+   *   ({@link VarkaMathPort#hypotAnswersSparksCall()}), a JDK feature version other than 25,
+   *   where {@code Math.hypot} is {@code StrictMath.hypot}; it reads the running JVM.</li>
+   *   <li>Where the port's blends would box: the session's host runs every 64-bit mask as the
+   *   Vector API's Java fallback ({@code DeclineSink.twoLaneMasksFallBack}, VARKA-636), or the
+   *   options bake two 64-bit lanes or fewer ({@code lanesOverride} 1 or 2).</li>
+   *   <li>Where {@code cse} is off, a reference form that expands the port's shared words at
+   *   each use, into methods past the byte budget HotSpot compiles, or where the port with its
+   *   operands does not fit the budgets by itself: an explicit {@code maxChainDepth} below its
+   *   depth with the operands', or {@code methodByteBudget} 0. The check builds the port over a
+   *   table of its own, so a port not taken leaves no literal in the kernel's.</li>
+   * </ul>
+   */
+  private static Optional<VarkaVectorIR> hypot(Hypot f, VarkaSlotTable inputs,
+      VarkaSlotTable literals, DeclineSink sink) {
+    VarkaEmitOptions options = sink.options();
+    if (!options.mathPortHypot()) {
+      return sink.decline("hypot fuses only as its port, and mathPortHypot is off (row 751)", f);
+    }
+    if (!VarkaMathPort.hypotAnswersSparksCall()) {
+      return sink.decline("hypot's port is Spark's bits on JDK 25 only", f);
+    }
+    if (sink.twoLaneMasksFallBack() || bakesTwoLongLanes(options)) {
+      return sink.decline("hypot's port would box its blends at two 64-bit lanes", f);
+    }
+    if (!options.cse()) {
+      return sink.decline("hypot's port needs cse: its shared words would be expanded at each "
+          + "use", f);
+    }
+    Optional<VarkaVectorIR> left = operand(f.left(), inputs, literals, sink);
+    if (left.isEmpty()) {
+      return left;
+    }
+    Optional<VarkaVectorIR> right = operand(f.right(), inputs, literals, sink);
+    if (right.isEmpty()) {
+      return right;
+    }
+    if (!VarkaLoopEmitter.fitsBudgets(List.of(new VarkaMathPort(new VarkaMathPort.Table())
+        .hypot(left.get(), right.get())), inputs.size(), options)) {
+      return sink.decline("hypot's port does not fit the budgets", f);
+    }
+    return Optional.of(new VarkaMathPort(sink::longSlot).hypot(left.get(), right.get()));
   }
 
   /**
