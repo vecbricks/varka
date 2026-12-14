@@ -1,0 +1,243 @@
+Row 768: where VarkaCoverageHarnessSuite's time goes, and the cut made to it.
+12 December 2026. All clock times are JUnit <testsuite time> unless a line says otherwise.
+
+1. What the suite is, from its own file
+---------------------------------------
+VarkaCoverageHarnessSuite (sql/core/src/test/java/org/apache/spark/sql/execution/)
+runs every row of sql/varka/coverage.json below a session. It reads 1001 rows:
+652 projection and 349 predicate, 187 with a domain. Its dynamic tests are one
+per row and form: everyRow (1001), ansiForm (1001), partitions (349),
+nullTestConditions (349), booleanOutputs (349), domains (187), beside 14 plain
+tests. The suite starts no child process and is not @VarkaSuite(ownJvm = true),
+so VarkaChildProcess's budget does not apply to it (see section 8).
+
+2. The five master runs, and the median
+---------------------------------------
+Run (MaxGekk/spark, Build "Varka master after each merge", JDK 25), harness
+JUnit time and test count, artifact varka-scoped-junit-sql-1of3:
+
+  48239788722   792.981 s   3185 tests
+  48408414444  1234.139 s   3185
+  48526092553  2121.904 s   3200
+  48707261878  1605.218 s   3200
+  48875101331  1383.904 s   3244
+
+Sorted: 793, 1234, 1384, 1605, 2122. Median 1383.9 s; the weighted mean of the
+three current runs (48875101331, 48707261878, 48526092553) is the committed
+weight 1703.7 s (sql/varka/ci/suite-times.tsv, refreshed by #2123). The two
+older runs predate six coverage rows (3185 tests), which is why the median is
+read from all five and the weight from the three.
+
+3. Per-factory breakdown of the two measured runs
+-------------------------------------------------
+Classified by the dynamic test's display name (JUnit <testcase name>).
+
+run 48875101331, total 1383.904 s, 3244 tests
+  ansiForm              501.9 s   998 tests   36.3%
+  partitions            257.6 s   349         18.6%
+  nullTestConditions    255.0 s   349         18.4%
+  domains               172.5 s   187         12.5%
+  everyRow              144.9 s   998         10.5%
+  booleanOutputs         48.8 s   349          3.5%
+  plain tests             2.1 s    14          0.2%
+
+run 48876257796 (the slow PR Build), total 1942.672 s, 3244 tests
+  ansiForm              700.0 s  36.0%
+  partitions            375.4 s  19.3%
+  nullTestConditions    353.5 s  18.2%
+  domains               231.6 s  11.9%
+  everyRow              208.0 s  10.7%
+  booleanOutputs         70.6 s   3.6%
+  plain tests             2.5 s   0.1%
+
+The long tail, run 48875101331: 48 tests (1.5% of the cases) hold 606.0 s,
+43.8% of the suite; the heaviest are
+
+  133.97  DECIMAL cut product over 256 bits: d38s10 * d38s10b (domains)
+  128.63  DECIMAL cut product over 256 bits: d38s38 * d38s38b (ansiForm)
+   50.26  DECIMAL cut product over 256 bits: d38s38 * d38s38b (everyRow)
+   36.76  DECIMAL rescale down: d19s8 * d19s8b < d19s8 (partitions)
+   35.20  DECIMAL cut product over 256 bits: d20s10 * d20s10b (ansiForm)
+   20.72  DECIMAL rescale down: try_add(d3810, d3810b) >= ... (partitions)
+   20.68  DECIMAL rescale down: d3810 + d3810b > ... (partitions)
+
+1339 cases run in under 0.1 s and 1406 in 0.1-0.5 s.
+
+4. The laptop, measured
+-----------------------
+Laptop: AMD Ryzen (256-bit datapath), OpenJDK 25.0.5.1, the worktree's
+build/sbt 'sql/testOnly *VarkaCoverageHarnessSuite', JUnit XML in
+sql/core/target/test-reports/.
+
+Before the change (master c4994e0f4c4): suite 208.59 s, 3250 tests, 0 failed.
+  ansiForm 37.0 s, partitions 26.7 s, nullTestConditions 24.1 s,
+  everyRow 13.5 s, booleanOutputs 4.7 s, domains+plain 102.5 s
+  (of which the d38s10 domains test alone is 93.06 s).
+
+After the change, three runs of the final code: 107.055 s, 142.71 s and
+158.596 s (median 142.71 s), 3250 tests, 0 failed each. The runs' spread is
+the machine's load, not a factory's; the d38s10 domains test is 16.83-19.96 s
+in them against 93.06 s before (median 19.37 s). In the 107.055 s run:
+ansiForm 29.8 s, partitions 16.3 s, nullTestConditions 26.2 s, everyRow
+5.9 s, booleanOutputs 2.6 s, domains 23.6 s, plain 2.8 s; the 142.71 s run
+reads ansiForm 44.3, partitions 26.5, nullTestConditions 28.5, everyRow 10.2,
+booleanOutputs 4.0, domains 25.9, plain 3.3.
+
+The same suite with the CI harness store on (-Dvarka.harness.store): 148.161 s,
+0 failed; the WRITE store reported 29,054 entries, 16,746 plans planned and
+27,557 answers computed. The store costs 41.11 s, 38.4% of the 107.055 s
+suite: its write work did not shrink with the suite's, so it is the remaining
+share of the CI number this change does not move.
+
+Test counts are identical before and after, 3250 of 3250, and coverage.json's
+1001 rows are untouched.
+
+5. Where a heavy case spends its time (a probe, before the change)
+------------------------------------------------------------------
+A throwaway JUnit probe (not committed) timed the stages of single rows.
+
+  d38s38 * d38s38b, ANSI, one fixture:
+    Spark interpreted projection, first call      7-9 ms
+    Spark generated projection, first call       23-31 ms
+    both, second and third calls                  0-2 ms
+    VarkaExpressionCompiler.compilePartial     1454-1764 ms
+    Varka evaluator, first batch                 395-666 ms
+    Varka evaluator, second batch                  7-8 ms
+    VarkaAnsiForm.check (4 positions)         2368-2656 ms
+
+  d38s10 * d38s10b:
+    compilePartial                                69-70 ms
+    VarkaDomains.check (before memoization)      65,681 ms
+    VarkaDomains.check (after memoization)       17,561-17,794 ms
+
+A JFR recording of the same probe, the 65.7 s VarkaDomains.check, hot methods:
+DirectMethodHandle$Holder.invokeStatic 34.79%, Objects.checkIndex 16.82%,
+VarkaVectorIR.childrenOf 9.79%, VarkaVectorIR.laneType 5.66%, the IR type
+switch 4.52% + 1.38%, OptionalLong.of 4.51%, VarkaGuardSpecs.overflowedBelow
+4.32%, HashMap.getNode 3.37%, VarkaGuardSpecs.overflows 2.84%,
+VarkaGuardSpecs.refusedBelow 2.12%, VarkaReference.longValue 1.87%. The cost is
+the reference evaluator walking the same deep decimal graph again for every
+guard and every ancestor guard walk, not the kernel.
+
+6. Reconciliation: laptop against CI
+------------------------------------
+Before the change: laptop 208.59 s against CI 1383.904 s (run 48875101331) is
+6.6x, and against the slow run's 1942.672 s 9.3x. After the change the same
+comparison is 9.7x (median run) to 12.9x (best run) and 13.6x to 18.1x. Per factory, CI newest over laptop
+after: ansiForm 16.8x, everyRow 24.6x, booleanOutputs 18.8x, partitions 15.8x,
+nullTestConditions 9.7x, domains 7.3x. The store's 38.4% share is measured
+above; the rest is the four-core GitHub runner's compilation and contention,
+the spread the five master runs already show (793 to 2122 s, 2.7x).
+
+Scaling each factory's local before/after ratio onto the newest run's own
+factory times gives 404 s ansiForm, 157 s partitions, 277 s nullTestConditions,
+63 s everyRow, 27 s booleanOutputs, 43 s domains and 2 s plain: 973 s, and the
+median run's 1.16x size gives 1129 s, both under 1200 s. The arithmetic
+assumes the cut is CPU-proportional; the store's write path (38.4% locally,
+not reduced) is the part it does not model, so the PR Build's shard is the
+measurement.
+
+7. The change
+-------------
+a. VarkaGuardSpecs (sql/catalyst/src/test/.../varka/VarkaGuardSpecs.java).
+   Values, one row's reference view, now memoizes its pure answers by node
+   identity for that row: the node's value, a condition's truth, whether a
+   node overflows, whether a FAIL node below a node overflowed, and whether a
+   guard below a node refused. rowVerdict routes the two below-walks through
+   the memo. The semantics are unchanged: each answer is a function of the
+   immutable node, the row's values and the row's refused set, which is
+   complete before the walks read it. The d38s10 domains test, 93.06 s on the
+   laptop, is 19.37 s (4.80x); VarkaDomains.check alone, 65.7 s, is 17.6 s
+   (3.7x). On the newest CI run domains is 172.5 s, of which the test is
+   133.97 s, so the factory's predicted CI time is 38-70 s.
+
+b. VarkaExpressionHarness (sql/core/src/test/.../VarkaExpressionHarness.java).
+   Spark's two projections of a bound expression list - the interpreted one
+   and GenerateUnsafeProjection's generated one - are cached per run under a
+   key of the tree printed by VarkaHarnessStore.describeForCache (the tree's
+   class names and product arguments, including an Add's evaluation mode, with
+   no expression ids and no origins) and the SQL settings. Two fixtures of one
+   schema bind the same tree to the same ordinals, so everyRow's 3 fixtures x
+   2 consumers, partitions' 3 fixtures, nullTestConditions' 3 fixtures, and
+   booleanOutputs' 3 fixtures x 2 consumers generate once instead of six or
+   three times. compilePartial's result is cached the same way and reused by
+   VarkaDomains.kernel. The cache is bounded at 4096 and cleared on overflow;
+   it is keyed by every SQL setting the generator reads (the rows per Arrow
+   batch, which no projection reads, are deliberately left out), so an ANSI
+   change names another entry. The suite's results are identical: 3250 tests, 0 failed, with and
+   without the store.
+
+   The first key written, bound.toString(), collided: Spark's TryAdd plans to
+   Add(..., TRY) and i + 1 to Add(..., ANSI), and both print as i + 1,
+   so try_add(i, 1)'s ansiForm reused i + 1's projection and expected the
+   ANSI raise. 16 ansiForm tests failed. describeForCache prints the
+   evaluation mode and was used instead; the failure is the reason the key is
+   not the tree's printed SQL.
+
+c. The local net of (a) and (b) is 208.59 s -> 142.71 s at the median of the
+   three final runs (1.46x; best 107.055 s, 1.95x), and the d38s10 domains
+   test 93.06 s -> 19.37 s (4.80x). The generated-code factories move with the
+   machine's load between runs; the cache removes a repeated tree's generation
+   and renders the settings half of its key once per cloned conf (weakly
+   keyed; the tree itself is still printed per check). A shared projection's
+   application is serialized and re-initialized per check, since Spark's
+   Test / parallelExecution may run two suites of one project in one JVM and
+   a projection is a partition's.
+
+8. The cap lines, verbatim
+--------------------------
+The declaration gate (dev/varka_ops/decl-gate.sh):
+  "# 5. The cap, PRE_PR_DECL_TIMEOUT whole seconds (default 900) over the whole check, build
+  #    included. When it is reached the script stops and says on stdout and in the log how many
+  #    configurations it did not check; it never passes silently. It also appends to the gate's own
+  #    log with --log."
+  CAP=${PRE_PR_DECL_TIMEOUT:-900}
+
+VarkaChildProcess, the budget of a child a suite starts:
+  static final long MARGIN_SECONDS = 60;
+  public static long budgetSeconds(long capMinutes, int childrenPerTest) {
+    return Math.max(1L, (capMinutes * 60 - MARGIN_SECONDS) / childrenPerTest);
+  }
+The harness is not ownJvm and starts no child, so neither budget is charged;
+at the watchdog's ten-minute default VarkaChildProcess.budgetSeconds(10, 1)
+would be 540 s. The suite's own cap is the watchdog's, spark.test.timeout /
+varka.test.watchdog.minutes, a per-test cap, not a suite budget.
+
+9. The done-when, and what was not done
+---------------------------------------
+The task's done-when is the suite's median CI time under 1200 s, or a stated
+reason it cannot be. The five-run median before this change is 1383.9 s; the
+local-ratio arithmetic in section 6 gives 973 s for the newest run and 1129 s
+for the median, and the PR Build's shard is the measurement. No
+case was removed, merged, skipped or weakened; no case's expected answer
+changed. The suite still emits 3250 dynamic/plain tests and reads the same
+1001 coverage rows. Sharding the suite into child JVMs was not done: the
+declaration gate's 900 s cap is spent on the whole check, the CI job already
+runs two JVM lanes on four cores, and the suite's dynamic tests record the
+matrix's per-test reach through a process-wide recorder, which concurrent
+tests would corrupt. Running the suite in parallel and cutting the variance
+of the 793-2122 s spread were left as follow-ups: the median is the number
+weighted in suite-times.tsv.
+
+10. The PR Build's measurement
+-------------------------------
+PR #2130, fork Build 48924002806, job "Varka suites: sql 1 of 3"
+(03:21:22 to 03:53:25 UTC, 32m03s), artifact varka-scoped-junit-sql-1of3:
+VarkaCoverageHarnessSuite 1644.130 s, 3250 tests, 0 failed. Per factory:
+ansiForm 699.6 s, nullTestConditions 319.9 s, partitions 275.4 s,
+everyRow 214.0 s, domains 67.9 s, booleanOutputs 52.0 s, plain 9.0 s.
+The d38s10 domains test is 26.509 s (133.97 in the newest master run,
+178.19 in the slow one); d38s38 * d38s38b ansiForm 132.438 s and its
+everyRow 52.142 s are at the slow run's level (128.63/184.56 and
+50.26/72.11).
+
+The draw behaves like the slow master run on the generated-code factories
+and is 15.4% below it in total (1942.672 -> 1644.130). The domains factory
+falls 2.5x from the newest run and 3.4x from the slow one. The rest is the
+four-core runner's compilation and JIT of the generated code, which the
+reuses did not move. The median target of 1200 s is not met: ansiForm alone
+is 699.6 s (42.6% of the suite) and its per-test cost is unchanged, so the
+remaining lever is to execute the suite's independent dynamic tests in
+parallel, which first needs the process-wide reach recorder (VarkaTestReach
+and VarkaTestUse) made thread-safe; that is a separate task, not a change to
+the coverage.

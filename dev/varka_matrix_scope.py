@@ -25,7 +25,10 @@ Two modes, both called by `.github/workflows/varka-option-matrix.yml`:
 prints the suites the diff from `BASE` to `HEAD` adds or changes, one per line, the list the
 workflow's "Find the changed suites" step hands to the planner's first stage. A change to the
 option table or the matrix's own classes names `VarkaMatrixSuite`, as `dev/varka_ops/pre-pr.sh`'s
-`pick_suites` does; a diff that fails names nothing, so no suite runs first.
+`pick_suites` does. A change to the proof renderer `VarkaProofFiles.java` names
+`VarkaProofFilesSuite` and the suites that call it, and one to a top-level
+`sql/varka/proofs/*.smt2` names `VarkaProofFilesSuite` (the local gate's picker does neither). A
+diff that fails names nothing, so no suite runs first.
 
   dev/varka_matrix_scope.py PLAN.json --scope changed|full
 
@@ -61,6 +64,23 @@ SUITE = re.compile(r"^sql/(?:catalyst|core)/src/test/.*/([^/]+Suite)\.(?:scala|j
 # A change to the option table or the matrix's own classes runs the suite that checks them.
 OPTIONS = re.compile(r"codegen/varka/VarkaEmitOptions?\.java$|codegen/varka/VarkaMatrix")
 OPTIONS_SUITE = "VarkaMatrixSuite"
+# The proof renderer and the proofs it writes are checked by one suite that is not named after
+# either, so the file-name rule above never finds it. Only `VarkaProofFiles.java` and the
+# top-level `*.smt2` files are named: the sibling renderers (`VarkaDecimalCastProofFile`,
+# `VarkaRefinementFile`, ...), `README.md` and `spec/` are read by other suites too, and a diff of
+# them still falls back to the whole plan, the safe default.
+PROOF_FILES = re.compile(r"codegen/varka/VarkaProofFiles\.java$|^sql/varka/proofs/[^/]+\.smt2$")
+PROOF_FILES_SUITE = "VarkaProofFilesSuite"
+# Other suites call `VarkaProofFiles`'s divisor lists and word laws, so a change to the renderer
+# runs them with it.
+PROOF_FILES_USERS = (
+    "VarkaChronoSuite",
+    "VarkaDivisorProofSuite",
+    "VarkaEmitterDivisionSuite",
+    "VarkaEmitterYmDivideSuite",
+    "VarkaSmtTermSuite",
+)
+RENDERER = re.compile(r"codegen/varka/VarkaProofFiles\.java$")
 
 
 def changed_paths(base, head, cwd=None):
@@ -91,6 +111,10 @@ def suites(paths):
             out.add(m.group(1))
         if OPTIONS.search(path):
             out.add(OPTIONS_SUITE)
+        if PROOF_FILES.search(path):
+            out.add(PROOF_FILES_SUITE)
+        if RENDERER.search(path):
+            out.update(PROOF_FILES_USERS)
     return sorted(out)
 
 
@@ -258,6 +282,33 @@ class SuitesSelfTest(unittest.TestCase):
         self.assertEqual(self.scope(head), [OPTIONS_SUITE])
         later = self.commit({self.cat + "VarkaMatrixRunsHelper.java": "a"})
         self.assertEqual(self.scope(later), [OPTIONS_SUITE])
+
+    def test_a_proof_change_adds_the_proof_files_suite_once(self):
+        head = self.commit(
+            {"sql/varka/proofs/decimal_scale.smt2": "a", "sql/varka/proofs/casts.smt2": "a"}
+        )
+        self.assertEqual(self.scope(head), [PROOF_FILES_SUITE])
+        # The renderer names the suites that call it too, once each.
+        later = self.commit({self.cat + "VarkaProofFiles.java": "a"})
+        self.assertEqual(
+            suites(changed_paths(head, later, cwd=self.repo)),
+            sorted([PROOF_FILES_SUITE, *PROOF_FILES_USERS]),
+        )
+
+    def test_a_proof_look_alike_names_nothing(self):
+        # The proofs' README and spec, a sibling renderer, a look-alike directory and a helper
+        # named for the renderer are read by other suites or by none: the run falls back.
+        head = self.commit(
+            {
+                "sql/varka/proofs/README.md": "a",
+                "sql/varka/proofs/spec/STANDARD.md": "a",
+                "sql/varka/proofs/spec/other.smt2": "a",
+                "sql/varka/proofs_notes/a.smt2": "a",
+                self.cat + "VarkaRefinementFile.java": "a",
+                self.main + "VarkaProofFilesHelper.java": "a",
+            }
+        )
+        self.assertEqual(self.scope(head), [])
 
     def test_a_failed_diff_lists_no_suite(self):
         self.assertIsNone(changed_paths("0" * 40, "HEAD", cwd=self.repo))
