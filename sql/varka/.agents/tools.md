@@ -189,9 +189,13 @@ fanned-out run in CI.
   (bins) of about the same length; its docstring defines unit, bin and lane. `[no JVM]`
   Subcommands `plan`, `times`, `select`, `replay`; `dev/varka_matrix_bins.py --selftest`
 - `dev/varka_matrix_scope.py`: the suites a branch adds or changes, which the matrix's first
-  stage runs under every configuration, and the scope a `scope=auto` run takes from the diff
-  (`full`, `changed`, or `none`: no bin for documentation and tooling alone). `[no JVM]`
+  stage runs under every configuration, the configuration list a run plans (the core matrix for a
+  pull request), and the scope a `scope=auto` run takes from the diff (`full`, `changed`, or
+  `none`: no bin for documentation and tooling alone). `[no JVM]`
   `dev/varka_matrix_scope.py BASE HEAD --suites`, `dev/varka_matrix_scope.py BASE HEAD --kind`
+- `dev/varka_matrix_yield.py`: what the option matrix caught, from the Actions API: the cover of
+  configurations behind the core matrix, and the ones silent for 60 days. `[no JVM]` needs
+  GitHub. `dev/varka_matrix_yield.py collect|report|cover|stale CACHE`
 - `dev/varka_matrix_shards.py`: split the weekly matrix's configurations over its jobs by
   measured time. `[no JVM]` `dev/varka_matrix_shards.py split I/N WEIGHTS < configurations`
 - `dev/varka_suite_shards.py`: spread suites over N JVMs or N CI jobs, longest first, by a
@@ -269,7 +273,10 @@ an idle machine and refuse a busy one.
   in? About 35 seconds. A host with no baseline needs `--record` once. `[java]`
   `dev/varka_bench_canary.sh`
 - `dev/varka_accel_bench.py`: the SQL-level per-row math cost of stock Spark, Gluten and Comet,
-  and the join with VARKA-764's kernel reading; one fresh spark-submit per arm. `[java]`
+  and the join with VARKA-764's kernel reading; one fresh spark-submit per arm. It also times
+  the haversine query on two coordinate classes and counts, per arm and expression, the rows
+  whose bits differ from stock's (`run-all` needs `--values-dir`, `summarize` needs
+  `--exactness`; `exactness` is the diff step). `[java]`
   `dev/varka_accel_bench.py run-all --help`
 - `dev/varka_canary/`: the Java probes and the per-host baselines that
   `dev/varka_bench_canary.sh` and `dev/varka_datapath.sh` run and read. `[data]`

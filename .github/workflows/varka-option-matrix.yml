@@ -25,7 +25,8 @@
 # (dev/varka_matrix_bins.py), and one job at the end, `Option matrix: verdict`, turns the build's
 # and the bins' results into the run's one green or red check (VARKA-722). A bin that frees a
 # slot hands it to the next, so a slow runner holds back only its own bin. A pull request runs one
-# configuration in its varka-scoped jobs; this runs all of them on dispatch. See
+# configuration in its varka-scoped jobs; this runs all of them on dispatch on master, and a pull
+# request's run only the core matrix, the cover of what failed on pull requests (VARKA-780). See
 # dev/varka_matrix.sh. The bins run in two stages (VARKA-637 3.1): the suites the branch changed,
 # under every configuration, then every other unit, so a red first stage ends the run early and a
 # green run runs every unit a single stage would.
@@ -58,10 +59,18 @@ on:
         type: choice
         options: [changed, full, auto]
         default: full
+      matrix:
+        description: "core: the configurations of sql/varka/matrix/core-configs.tsv, the cover of
+          what failed on pull requests; full: every configuration; auto: core on a pull request's
+          run (`pr` set, or a branch but master), full on master. A non-blank `configs` wins"
+        type: choice
+        options: [auto, core, full]
+        default: auto
       configs:
-        description: "change nothing but the configurations these set: a comma-separated list of
-          the matrix's configurations (for example defaults,cse=false,useAVX=3). Blank runs every
-          configuration the planner planned"
+        description: "change nothing but the configurations these set: a list of the matrix's
+          configurations (for example defaults,cse=false,useAVX=3), `;` between them when one
+          is combined (useAVX=2,wideConversionForm=MAGIC). Blank runs the configurations
+          `matrix` names"
         required: false
         default: ''
       pr:
@@ -364,6 +373,10 @@ jobs:
         STAGES: ${{ inputs.stages }}
         SCOPE: ${{ inputs.scope }}
         CONFIGS: ${{ inputs.configs }}
+        MATRIX: ${{ inputs.matrix }}
+        # A run that tests a pull request's code: `pr` on vecbricks/varka, a branch but master on
+        # the fork. Only master's dispatches run every configuration unasked.
+        PR_RUN: ${{ inputs.pr != '' || github.ref_name != 'master' }}
       run: |
         set -o pipefail
         for module in sql catalyst; do
@@ -373,6 +386,18 @@ jobs:
         [ -s target/varka-matrix/reach.tsv ] && reach=(--reach target/varka-matrix/reach.tsv)
         mkdir -p target/varka-ran-by
         help=$(python3 dev/varka_matrix_bins.py plan --help 2>/dev/null || true)
+        # The configurations to plan (VARKA-780): the explicit list, else the core matrix of a
+        # pull request's run, else none named, which is every configuration. A head whose
+        # planner cannot take the list leaves it to the filter after the plan, below.
+        selected=$(python3 dev/varka_matrix_scope.py --select \
+          sql/varka/matrix/core-configs.tsv "${MATRIX:-auto}" "${PR_RUN:-false}" "${CONFIGS:-}" \
+          target/varka-bins/changed) \
+          || selected=""
+        planner_configs=()
+        if [ -n "$selected" ] && [[ "$help" == *--configs* ]]; then
+          planner_configs=(--configs "$selected")
+          selected=""
+        fi
         if [[ "$help" != *--stages* ]]; then
           echo "::warning::The head's planner predates the two stages, so all bins run in one."
           python3 dev/varka_matrix_bins.py plan \
@@ -391,7 +416,7 @@ jobs:
             --suites sql=target/varka-bins/sql --suites catalyst=target/varka-bins/catalyst \
             --platforms "${reach[@]}" --stages "${STAGES:-two}" \
             --changed-suites target/varka-bins/changed \
-            --ran-by target/varka-ran-by/reach.tsv \
+            --ran-by target/varka-ran-by/reach.tsv "${planner_configs[@]}" \
             > target/varka-bins/plan.json 2> target/varka-bins/plan.txt \
             || { cat target/varka-bins/plan.txt; exit 1; }
         fi
@@ -419,9 +444,9 @@ jobs:
         # configurations named, and a bin left with none is dropped. Blank keeps every
         # configuration, which is the default, and a list that would empty the plan keeps it.
         # A `none` plan is already empty: there is nothing for the names to narrow.
-        if [ -n "${CONFIGS:-}" ] && [ "$resolved" != none ]; then
+        if [ -n "$selected" ] && [ "$resolved" != none ]; then
           configs=$(python3 dev/varka_matrix_scope.py target/varka-bins/plan.json \
-            --configs "${CONFIGS}")
+            --configs "$selected")
           case "$configs" in
             "") ;;
             *"the whole plan runs"*) echo "::warning::$configs"; echo "$configs" \
