@@ -430,8 +430,8 @@ class VarkaEmitterArithmeticSuite extends VarkaEmitterTestBase {
       }
       assert(refused.getMessage.contains("checked multiply"), s"$mode: ${refused.getMessage}")
     }
-    // Negation has only the two modes: Spark has no `try_negative`, and the emitter refuses a
-    // NULL one rather than lowering a form nothing can produce - pinned here, because a
+    // Negation has only the two modes: `try_negative` guards its operand, and the emitter
+    // refuses a NULL one rather than lowering a form nothing can produce - pinned here, because a
     // silently accepted one would negate and answer Int.MinValue where the oracle says null.
     checkMatrix(Seq[VarkaVectorIR](new IntNeg(Overflow.WRAP, a)), 1, Array.empty[Int],
       caseLengths, Seq(Seq(nullPatterns(0)._2), Seq(nullPatterns(1)._2), Seq(nullPatterns(3)._2)),

@@ -51,7 +51,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaWidthAuditSh
  * Its refusals print after [[EPILOGUE_PHASE]], which C2 reaches by recompiling the methods whose
  * remainder branch the first phase left cold (VARKA-550). A forced probe may run that phase
  * alone, `-Dvarka.audit.phases=ragged`: a batch no lane count divides reaches the loop body and
- * the epilogue together, which is the union its census keeps.
+ * the epilogue together. That batch's lines are not always the two batches' union, since C2 can
+ * print a call site's refusal only when it compiles the loop body on the aligned first batch
+ * (VARKA-732); the census records which phases ran, and two censuses compare only at equal state.
  */
 object VarkaWidthAuditProbe {
 
@@ -264,8 +266,9 @@ object VarkaWidthAuditProbe {
   /**
    * Whether this probe runs its ragged phase alone: `-Dvarka.audit.phases=ragged`, which the
    * suite sets on a forced probe's command line; absent, or `both`, runs both phases. A batch no
-   * lane count divides reaches the loop body and the epilogue together, so a ragged-only probe's
-   * refusals are the union of the two phases' (VARKA-695).
+   * lane count divides reaches the loop body and the epilogue together, but its refusals are not
+   * always the two phases' union: a call site C2 visits only when it compiles the loop body on the
+   * aligned first batch prints nowhere here (VARKA-732).
    */
   private def onlyRaggedPhase: Boolean = sys.props.get("varka.audit.phases") match {
     case None | Some("both") => false

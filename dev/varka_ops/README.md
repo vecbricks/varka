@@ -19,7 +19,9 @@ arguments.
    catalyst's or the engine's main code or a build file; sql for `sql/core/src`) and `testOnly`,
    once, under the defaults, of the suites it adds or changes and of those the push check's R1
    and R2 choose, and, when it changes the coverage rows, of the per-row tests of
-   `VarkaCoverageCompositionFuzzSuite` (the full gate runs those too, as its step 4c).
+   `VarkaCoverageCompositionFuzzSuite` (the full gate runs those too, as its step 4c). Then
+   `dev/varka_ops/decl-gate.sh` runs the touched declarations' assertions, inside a cap
+   (below).
    Plain sbt runs them without the matrix runner's memory sanitizer and
    both-bodies check, which CI's runs keep. It regenerates nothing: when the branch changes an
    input of the generated files, it names `dev/varka_regen_generated.sh --all` as the command to
@@ -112,6 +114,22 @@ ran its matrix with it. A line both sides carry is master's to keep true: rerunn
 line of the suites that read `coverage.json` on each coverage change would be hundreds of runs.
 A deleted line whose option the sources no longer declare went with the option and is not rerun.
 
+**The declaration check.** The smoke gate then runs `dev/varka_ops/decl-gate.sh`: a branch
+that changes `sql/varka/matrix/skips.tsv`, `sql/varka/coverage.json`, a decimal or math
+compiler, or one of their suites is checked for the three ways a declaration drifts - a stale
+skip line, a baseline `Fusion` class the plan no longer has, an undeclared decline - before
+CI's Build or option matrix reddens after 40 minutes. It selects the suites the diff touches
+from three mechanical sources: the option matrix's changed-scope list
+(`dev/varka_matrix_scope.py`), the suites the changed skip lines name, and the suites that
+reference a changed test declaration file (a benchmark's `Fusion` class,
+`VarkaAnsiForm.DECLINED`, `VarkaDomains.FILTER_DECLINED`). Each suite runs through
+`dev/varka_matrix.sh` under exactly the configurations whose `skips.tsv` lines name it, and
+once under the defaults, where the baseline class and the strict decline checks run; a
+platform configuration (`isa=arm`, `isa=w128`) is named and not rerun. `PRE_PR_DECL_TIMEOUT`
+bounds the whole check (900 s by default): when it is reached the gate prints
+`declarations unchecked for N configuration(s)` on stdout, never passing silently. A branch
+that touches none of those pays seconds, and `PRE_PR_DECL=0` turns the check off.
+
 **The tree-equal path.** `PRE_PR_TREE_EQUAL=<sha>` serves a stacked branch whose parent
 squash-merged after a rehearsed merge of the two had passed the full gate. When HEAD, after the
 gate's merge of master, has exactly the tree of `<sha>`, `<sha>` passed the full gate in this
@@ -148,6 +166,7 @@ the `dev/varka_ops` they run from is not the gated worktree's and differs from i
 | `PRE_PR_FULL`, `PRE_PR_SWEEP` | 0, empty | the full gate, sweeping after a merge-only change too; `all`: the full gate, every arm |
 | `PRE_PR_DRY`, `PRE_PR_DRY_SINCE` | 0, empty | print the plan only; decide from that commit |
 | `PRE_PR_TREE_EQUAL` | empty | a stamped commit whose tree HEAD may equal: stamp without running |
+| `PRE_PR_DECL`, `PRE_PR_DECL_TIMEOUT`, `PRE_PR_DECL_J` | 1, 900, 2 | the declaration check: on; whole seconds it may take; its matrix jobs |
 | `SKIP` | empty | PR numbers `watch-any-ready.sh` ignores |
 | `VARKA_OPS_WATCHERS` | `watch-ready.sh watch-failed.sh` | watchers `ops-status.sh` looks for |
 

@@ -39,6 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.CaseWhen;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalSeconds;
 import org.apache.spark.sql.catalyst.expressions.Greatest;
 import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.Least;
@@ -70,6 +71,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Not;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NullSafeEqual;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Or;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
@@ -216,6 +218,31 @@ final class VarkaDecimalCompiler {
   }
 
   /**
+   * Why a decimal operand of a projection entry declines at two long lanes on x86: the readers
+   * below make the one test that every decimal value passes (VARKA-597).
+   */
+  static final String TWO_LANE_READ_REASON = "a DECIMAL operand of a projection entry, on an "
+      + "x86 host whose 64-bit species have two lanes or fewer: "
+      + "C2 lowers no mask or two-vector rearrange there, so the decimal slots' load and check, "
+      + "and a lane pair's compares, "
+      + "would run the Vector API's Java fallback, slower than the row engine (VARKA-597)";
+
+  /**
+   * Whether a decimal operand declines here: on an x86 host whose 64-bit species have two
+   * lanes or fewer every decimal is loaded by two two-vector rearranges and a check of each
+   * slot, none of which C2 lowers there, and each fused decimal value of the 128-bit baseline
+   * ran at 0.18 to 0.40 of the row path (VARKA-597.md 11.2). Only a projection's sink carries
+   * the setting: a filter's condition is refused at its root (VarkaKernelPlan.hostRefusal).
+   */
+  static boolean declinesAtTwoLanes(Expression at, DeclineSink sink) {
+    if (!sink.declinesTwoLaneChecks()) {
+      return false;
+    }
+    sink.decline(TWO_LANE_READ_REASON, at);
+    return true;
+  }
+
+  /**
    * The value of the decimal expression {@code e}, or empty with the reason noted. A constant
    * ({@code foldable}: a literal under coercion's cast, or any tree over literals alone) folds
    * first, so it takes one slot already at its type's scale.
@@ -247,6 +274,11 @@ final class VarkaDecimalCompiler {
       case StaticInvoke si when VarkaTimeCompiler.isDecimalProducer(si) ->
           VarkaNodeCompiler.inFamily(VarkaFamily.TIME,
               () -> VarkaTimeCompiler.decimalProducer(si, inputs, literals, sink), si, sink);
+      // `extract(SECOND FROM dt)`: the stored microseconds' remainder by a minute, which is the
+      // unscaled value of its DECIMAL(8, 6) and is inside the precision for every long.
+      case ExtractANSIIntervalSeconds x -> VarkaNodeCompiler.inFamily(VarkaFamily.INTERVAL,
+          () -> VarkaIntervalCompiler.secondsOf(x.child(), inputs, literals, sink)
+              .map(n -> new Scaled(n, (DecimalType) x.dataType())), x, sink);
       // Neither can fail or leave the precision, |-u| = |u| (VARKA-348 0.5), so both wrap: the
       // one overflowing long, Long.MIN_VALUE, is outside every decimal's bound.
       case UnaryMinus m -> value(m.child(), inputs, literals, sink)
@@ -350,11 +382,13 @@ final class VarkaDecimalCompiler {
       Expression at = child instanceof RuntimeReplaceable r ? r.replacement() : child;
       if (at.dataType() instanceof DecimalType t && t.precision() > MAX_PRECISION) {
         // An uncapped sum, one capped with its scale kept, a widening product, a shortcut
-        // product, a checked product, a one-digit cut and a product cut from 256 bits are a
-        // Pair's (widePair, cappedKeepingScale, wideningProduct, pairProduct, checkedProduct,
-        // cutPair, wideCutPair), so over any only the wide form above is owed.
+        // product, a checked product, a one-digit cut, a product cut from 256 bits and a sum
+        // rounded by the split form are a Pair's (widePair, cappedKeepingScale, wideningProduct,
+        // pairProduct, checkedProduct, cutPair, wideCutPair, splitSum), so over any only the
+        // wide form above is owed.
         Optional<String> below = uncappedSum(at) || cappedKeepingScale(at) || pairWidening(at)
             || pairShortcut(at) || pairChecked(at) || cutPair(at) || wideCutPair(at)
+            || splitOf(at).isPresent()
             ? Optional.empty()
             : at instanceof Add || at instanceof Subtract || at instanceof Multiply
             ? Optional.of(wideReason(at, t)) : wideArithmeticBelow(at);
@@ -503,6 +537,30 @@ final class VarkaDecimalCompiler {
           .add(digits(t2).multiply(BigInteger.TEN.pow(s - t2.scale()))), s, result);
     }
 
+    /** t1 + t2 or t1 - t2 typed result, of two scales and cut: its split, else empty. */
+    static Optional<Split> ofSplit(DecimalType t1, DecimalType t2, DecimalType result) {
+      int big = Math.max(t1.scale(), t2.scale());
+      if (t1.scale() == t2.scale() || result.scale() >= big) {
+        return Optional.empty();
+      }
+      boolean leftIsA = t1.scale() < t2.scale();
+      DecimalType a = leftIsA ? t1 : t2;
+      DecimalType b = leftIsA ? t2 : t1;
+      int j = big - a.scale();
+      int k = big - result.scale();
+      int i = j - k;
+      if (k == j + 1) {
+        // Every such pair has a coarser operand of 38 digits and a dead check (11.4.7).
+        return Optional.of(new Split(Split.Form.DIGIT, k, j, i, leftIsA, false));
+      }
+      BigInteger ten = BigInteger.TEN.pow(k);
+      BigInteger top = digits(a).multiply(BigInteger.TEN.pow(i))
+          .add(digits(b).add(ten.shiftRight(1)).divide(ten));
+      Split.Form form = a.precision() + i <= DecimalType.MAX_PRECISION()
+          ? Split.Form.SPLIT : Split.Form.GUARDED;
+      return Optional.of(new Split(form, k, j, i, leftIsA, top.compareTo(digits(result)) > 0));
+    }
+
     private static BigInteger digits(DecimalType t) {
       return BigInteger.TEN.pow(t.precision()).subtract(BigInteger.ONE);
     }
@@ -516,6 +574,16 @@ final class VarkaDecimalCompiler {
       BigInteger rounded = bound.add(ten.shiftRight(1)).divide(ten);
       return Optional.of(new Cut(k, bound, rounded.compareTo(digits(result)) > 0));
     }
+  }
+
+  /**
+   * A class C sum or difference of two scales (VARKA-363.md 11.4.6 to 11.4.8): a, the
+   * operand of the smaller scale, is rescaled up by j digits, Spark cuts k, and the
+   * result's scale is a's plus i = j - k (-1 for the digit form). Part 363c2 reads j, whose
+   * digit form has k = j + 1.
+   */
+  record Split(Form form, int k, int j, int i, boolean leftIsA, boolean checked) {
+    enum Form { SPLIT, DIGIT, GUARDED }
   }
 
   /**
@@ -544,6 +612,17 @@ final class VarkaDecimalCompiler {
     };
     return cut.isPresent() && !cut.get().checked()
         && cut.get().bound().bitLength() <= 2 * Long.SIZE;
+  }
+
+  /** e's split where e is an Add or a Subtract of two decimals (Cut.ofSplit), else empty. */
+  private static Optional<Split> splitOf(Expression e) {
+    if ((e instanceof Add || e instanceof Subtract)
+        && e.dataType() instanceof DecimalType type
+        && e.children().apply(0).dataType() instanceof DecimalType t1
+        && e.children().apply(1).dataType() instanceof DecimalType t2) {
+      return Cut.ofSplit(t1, t2, type);
+    }
+    return Optional.empty();
   }
 
   /**
@@ -841,7 +920,8 @@ final class VarkaDecimalCompiler {
    * ({@link #pairProduct}) or one past that with its scale kept ({@link #checkedProduct}),
    * a product cut by one digit within 128 bits or a sum or difference of one scale cut by one
    * digit ({@link #cutProduct}, {@link #cutSum}), a product cut wider than that over 256 bits
-   * ({@link #wideCutProduct}), and, over any of these whose validity is its
+   * ({@link #wideCutProduct}), a sum or difference of two scales rounded by the split form
+   * ({@link #splitSum}), and, over any of these whose validity is its
    * operands', the forms of 2.5 that cannot fail:
    * {@code -x} and {@code abs(x)} by the words' borrow ({@link #negated}), and the choices and
    * picks word by word under one condition ({@link #pairChoice}, {@link #pairPick}). A pick over
@@ -888,6 +968,10 @@ final class VarkaDecimalCompiler {
           cutSum(a, IntOp.ADD, a.left(), a.right(), type, inputs, literals, sink);
       case Subtract a when cutPair(a) ->
           cutSum(a, IntOp.SUB, a.left(), a.right(), type, inputs, literals, sink);
+      case Add a when splitOf(a).isPresent() ->
+          splitSum(a, splitOf(a).get(), type, inputs, literals, sink);
+      case Subtract a when splitOf(a).isPresent() ->
+          splitSum(a, splitOf(a).get(), type, inputs, literals, sink);
       case Add a -> widePair(a, IntOp.ADD, a.left(), a.right(), type, inputs, literals, sink);
       case Subtract a -> widePair(a, IntOp.SUB, a.left(), a.right(), type, inputs, literals, sink);
       case Multiply m when cutPair(m) -> cutProduct(m, type, inputs, literals, sink);
@@ -920,6 +1004,237 @@ final class VarkaDecimalCompiler {
               inputs, literals, sink), l, sink);
       default -> sink.decline(wideReason(e, type), e);
     };
+  }
+
+  /**
+   * {@code a + b'} ({@code x + y}, {@code x - y}) of two scales whose exact sum Spark cuts by
+   * {@code k <= j} digits, rounded by the split form (`VARKA-363.md` 11.4.6), a {@link Split}:
+   * {@code a} is rescaled up by {@code i = j - k} digits into {@code A}, and {@code b'}'s
+   * magnitude is rounded twice, {@code T1 = A + sgn(b') HALF_UP(|b'| / 10^k)} and one less in
+   * the magnitude, {@code T0}; the answer is {@code T0} where the sign test {@code w} holds and
+   * {@code T1} elsewhere. The answer's magnitude is below {@code (10^38 - 1) + 10^37 < 2^127},
+   * so no word wraps (the claim's {@code 2 * 10^38 - 2} is its integer envelope, not a word's);
+   * where the check is live the words are guarded against {@code 10^38 - 1} in the eval mode's
+   * way. Where {@code p_a + i > 38} ({@link Split.Form#GUARDED}) the operand rescaled into
+   * {@code A} is held to at most {@code 10^(38 - i) - 1} by {@link #rescaleGuard}, which
+   * declines the batch in every mode (`VARKA-363.md` 11.4.8).
+   */
+  private static Optional<Pair> splitSum(Expression e, Split s, DecimalType type,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      return sink.decline(TWO_LANE_WIDE_REASON, e);
+    }
+    if (s.form() == Split.Form.DIGIT) {
+      return digitSum(e, s, type, inputs, literals, sink);
+    }
+    Expression left = e.children().apply(0);
+    Expression right = e.children().apply(1);
+    Optional<Pair> a = pair(s.leftIsA() ? left : right, inputs, literals, sink);
+    if (a.isEmpty()) {
+      return Optional.empty();
+    }
+    Optional<Pair> b = pair(s.leftIsA() ? right : left, inputs, literals, sink);
+    if (b.isEmpty()) {
+      return Optional.empty();
+    }
+    // E = a * 10^j + b' (11.4.6): a + b keeps both; a - b negates b; b - a, with a on
+    // the right of the Subtract, negates a. Each negation is exact: |v| <= 10^38 - 1.
+    boolean sub = e instanceof Subtract;
+    Pair av = sub && !s.leftIsA() ? negated(a.get(), sink) : a.get();
+    Pair bv = sub && s.leftIsA() ? negated(b.get(), sink) : b.get();
+    DecimalType aType = (DecimalType) (s.leftIsA() ? left : right).dataType();
+    DecimalType bType = (DecimalType) (s.leftIsA() ? right : left).dataType();
+    VarkaVectorIR zero = sink.longSlot(0L);
+    VarkaVectorIR sb = new BitOp(BitOpKind.SHR, bv.hi(), sink.longSlot(Long.SIZE - 1));
+    Pair beta = negatedWhere(bv.lo(), bv.hi(), sb, type, sink);
+    Cond betaZero = new And(new Compare(CompareOp.EQ, beta.lo(), zero),
+        new Compare(CompareOp.EQ, beta.hi(), zero));
+    VarkaVectorIR nz = new CondValue(new Not(betaZero), LaneType.LONG);
+    // b1 = beta - [beta != 0], one less in the magnitude; the borrow of a low word of 0.
+    VarkaVectorIR b1lo = new IntArith(IntOp.SUB, Overflow.WRAP, beta.lo(), nz);
+    VarkaVectorIR b1hi = new IntArith(IntOp.SUB, Overflow.WRAP, beta.hi(),
+        borrow(beta.lo(), nz));
+    BigInteger bBound = BigInteger.TEN.pow(bType.precision()).subtract(BigInteger.ONE);
+    List<VarkaVectorIR> betaWords = List.of(beta.lo(), beta.hi());
+    List<VarkaVectorIR> b1Words = List.of(b1lo, b1hi);
+    VarkaVectorIR r1lo = new ScaleDown(betaWords, s.k(), bBound, ScaleRound.HALF_UP, 0);
+    VarkaVectorIR r1hi = new ScaleDown(betaWords, s.k(), bBound, ScaleRound.HALF_UP, 1);
+    VarkaVectorIR r0lo = new ScaleDown(b1Words, s.k(), bBound, ScaleRound.HALF_UP, 0);
+    VarkaVectorIR r0hi = new ScaleDown(b1Words, s.k(), bBound, ScaleRound.HALF_UP, 1);
+    // A = a * 10^i by one pairTimesWord where i <= 18 and two past it (i <= 36). The guarded
+    // form's i is at most 6 and |a * 10^i| may pass 38 digits, so a is first held to at
+    // most 10^(38 - i) - 1, which declines the batch (VARKA-363.md 11.4.8).
+    Pair scaled;
+    if (s.form() == Split.Form.GUARDED) {
+      scaled = pairTimesWord(rescaleGuard(av, s.i(), sink), s.i(),
+          new DecimalType(DecimalType.MAX_PRECISION(), aType.scale() + s.i()), sink);
+    } else if (s.i() == 0) {
+      scaled = av;
+    } else {
+      int first = Math.min(s.i(), 18);
+      Pair once = pairTimesWord(av, first, new DecimalType(aType.precision() + first,
+          aType.scale() + first), sink);
+      scaled = s.i() <= 18 ? once : pairTimesWord(once, s.i() - 18,
+          new DecimalType(aType.precision() + s.i(), aType.scale() + s.i()), sink);
+    }
+    Pair t1 = pairSum(scaled, negatedWhere(r1lo, r1hi, sb, type, sink), type);
+    Pair t0 = pairSum(scaled, negatedWhere(r0lo, r0hi, sb, type, sink), type);
+    // w = T1 <= 0 where b' >= 0 and T1 >= 0 where b' < 0: sign(T1) ^ sb == -1, or T1 = 0.
+    VarkaVectorIR t1Sign = new BitOp(BitOpKind.SHR, t1.hi(), sink.longSlot(Long.SIZE - 1));
+    Cond w = new Or(new Compare(CompareOp.EQ, new BitOp(BitOpKind.XOR, t1Sign, sb),
+        sink.longSlot(-1)), new And(new Compare(CompareOp.EQ, t1.lo(), zero),
+            new Compare(CompareOp.EQ, t1.hi(), zero)));
+    VarkaVectorIR lo = new IfElse(w, t0.lo(), t1.lo());
+    VarkaVectorIR hi = new IfElse(w, t0.hi(), t1.hi());
+    if (!s.checked()) {
+      return Optional.of(new Pair(lo, hi, type));
+    }
+    return Optional.of(guardedPair(new CondValue(outside38(lo, hi, sink), LaneType.LONG),
+        lo, hi, decimalOverflow(evalModeOf(e)), type));
+  }
+
+  /**
+   * {@code a + b'} of two scales whose exact sum Spark cuts by {@code k = j + 1} digits, rounded
+   * by the digit form (`VARKA-363.md` 11.4.7): the cut removes every digit of {@code b'} below
+   * {@code a}'s scale and one digit of {@code a} too, so the split form does not apply. Four
+   * {@code HALF_UP} divisions of a magnitude plus a constant give the last digit of {@code |a|},
+   * the digit of {@code |b'|} at {@code 10^j} and whether {@code 10^j} divides {@code |b'|}; the
+   * halves and the exact halves of the sum are counted from them and the answer chosen by the
+   * sign of {@code Tt}. The type rule admits these pairs only where the answer fits
+   * {@code 10^38 - 1}, so the check is dead and one kernel serves the three modes.
+   */
+  private static Optional<Pair> digitSum(Expression e, Split s, DecimalType type,
+      VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    if (sink.declinesTwoLaneChecks()) {
+      // 11.4.7's sheet asks the two-lane test first here; splitSum, digitSum's only caller,
+      // already returns this decline, so splitSum's text is authoritative and this arm keeps
+      // the sheet's order (a direct caller would rely on it).
+      return sink.decline(TWO_LANE_WIDE_REASON, e);
+    }
+    Expression left = e.children().apply(0);
+    Expression right = e.children().apply(1);
+    Optional<Pair> a = pair(s.leftIsA() ? left : right, inputs, literals, sink);
+    if (a.isEmpty()) {
+      return Optional.empty();
+    }
+    Optional<Pair> b = pair(s.leftIsA() ? right : left, inputs, literals, sink);
+    if (b.isEmpty()) {
+      return Optional.empty();
+    }
+    // E = a * 10^j + b' (11.4.7): a + b keeps both; a - b negates b; b - a, with a on
+    // the right of the Subtract, negates a. Each negation is exact: |v| <= 10^38 - 1.
+    boolean sub = e instanceof Subtract;
+    Pair av = sub && !s.leftIsA() ? negated(a.get(), sink) : a.get();
+    Pair bv = sub && s.leftIsA() ? negated(b.get(), sink) : b.get();
+    DecimalType bType = (DecimalType) (s.leftIsA() ? right : left).dataType();
+    VarkaVectorIR zero = sink.longSlot(0L);
+    var sa = new BitOp(BitOpKind.SHR, av.hi(), sink.longSlot(Long.SIZE - 1));
+    var sb = new BitOp(BitOpKind.SHR, bv.hi(), sink.longSlot(Long.SIZE - 1));
+    Pair ma = negatedWhere(av.lo(), av.hi(), sa, type, sink);
+    Pair mb = negatedWhere(bv.lo(), bv.hi(), sb, type, sink);
+    BigInteger five = BigInteger.valueOf(5);
+    BigInteger hj = five.multiply(BigInteger.TEN.pow(s.j() - 1));
+    BigInteger hj1 = five.multiply(BigInteger.TEN.pow(s.j()));
+    BigInteger bBound = BigInteger.TEN.pow(bType.precision()).subtract(BigInteger.ONE);
+    // The four HALF_UP divisions over a magnitude plus a constant, each normalised to its rung.
+    List<VarkaVectorIR> a5 = words(plusConstant(ma, five, type, sink));
+    var a1pLo = new ScaleDown(a5, 1,
+        BigInteger.TEN.pow(DecimalType.MAX_PRECISION()).add(BigInteger.valueOf(4)),
+        ScaleRound.HALF_UP, 0);
+    var a1pHi = new ScaleDown(a5, 1,
+        BigInteger.TEN.pow(DecimalType.MAX_PRECISION()).add(BigInteger.valueOf(4)),
+        ScaleRound.HALF_UP, 1);
+    List<VarkaVectorIR> mbh1 = words(plusConstant(mb, hj.subtract(BigInteger.ONE), type, sink));
+    var qc = new ScaleDown(mbh1, s.j(), bBound.add(hj), ScaleRound.HALF_UP, 0);
+    List<VarkaVectorIR> mbh = words(plusConstant(mb, hj, type, sink));
+    var q1 = new ScaleDown(mbh, s.j(), bBound.add(hj), ScaleRound.HALF_UP, 0);
+    List<VarkaVectorIR> mbj1 = words(plusConstant(mb, hj1, type, sink));
+    var b1pLo = new ScaleDown(mbj1, s.j() + 1, bBound.add(hj1),
+        ScaleRound.HALF_UP, 0);
+    var b1pHi = new ScaleDown(mbj1, s.j() + 1, bBound.add(hj1),
+        ScaleRound.HALF_UP, 1);
+    // a0, the last digit of |a|; d1, the digit of |b'| at 10^j; st, 1 where 10^j does not
+    // divide |b'|. Their words wrap where the text says so; each lands in 0..9 or 0..1.
+    VarkaVectorIR ten = sink.longSlot(10L);
+    var a0 = new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.SUB, Overflow.WRAP, ma.lo(),
+            new IntArith(IntOp.MUL, Overflow.WRAP, a1pLo, ten)), ten);
+    var d1 = new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.SUB, Overflow.WRAP, q1,
+            new IntArith(IntOp.MUL, Overflow.WRAP, b1pLo, ten)), sink.longSlot(9L));
+    var st = new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.SUB, Overflow.WRAP, qc, q1), sink.longSlot(1L));
+    // y = 2 (signed a0 + signed d1) + signed st, in [-37, 37]: the fraction folded to its sign,
+    // so x against a half point t / 2 is y against t.
+    var signedA0 = new IntArith(IntOp.SUB, Overflow.WRAP,
+        new BitOp(BitOpKind.XOR, a0, sa), sa);
+    var signedD1 = new IntArith(IntOp.SUB, Overflow.WRAP,
+        new BitOp(BitOpKind.XOR, d1, sb), sb);
+    var signedSt = new IntArith(IntOp.SUB, Overflow.WRAP,
+        new BitOp(BitOpKind.XOR, st, sb), sb);
+    var y = new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.MUL, Overflow.WRAP, sink.longSlot(2L),
+            new IntArith(IntOp.ADD, Overflow.WRAP, signedA0, signedD1)), signedSt);
+    VarkaVectorIR cGt = digitCounts(y, CompareOp.GT, sink);
+    VarkaVectorIR cGe = digitCounts(y, CompareOp.GE, sink);
+    // Ip, the two rounded digits' wholes; the correction -4 - 2 (sa + sb) takes the +1s out.
+    Pair ip = pairSum(negatedWhere(a1pLo, a1pHi, sa, type, sink),
+        negatedWhere(b1pLo, b1pHi, sb, type, sink), type);
+    var correction = new IntArith(IntOp.SUB, Overflow.WRAP, sink.longSlot(-4L),
+        new IntArith(IntOp.MUL, Overflow.WRAP, sink.longSlot(2L),
+            new IntArith(IntOp.ADD, Overflow.WRAP, sa, sb)));
+    Pair tt = pairSum(ip, signedOffset(cGt, correction, type, sink), type);
+    Pair tg = pairSum(ip, signedOffset(cGe, correction, type, sink), type);
+    // A tie rounds away from zero: c_ge where the value is not negative and c_gt where it is.
+    var neg = new Compare(CompareOp.LT, tt.hi(), zero);
+    return Optional.of(new Pair(new IfElse(neg, tt.lo(), tg.lo()),
+        new IfElse(neg, tt.hi(), tg.hi()), type));
+  }
+
+  /** {@code c + e}, the count and the correction, as the two words of the signed long. */
+  private static Pair signedOffset(VarkaVectorIR c, VarkaVectorIR e, DecimalType type,
+      DeclineSink sink) {
+    var v = new IntArith(IntOp.ADD, Overflow.WRAP, c, e);
+    return new Pair(v, new BitOp(BitOpKind.SHR, v, sink.longSlot(Long.SIZE - 1)), type);
+  }
+
+  /**
+   * The number of {@code ts} strictly below {@code y} ({@code GT}) or at or below it
+   * ({@code GE}), 0 to 4.
+   */
+  private static VarkaVectorIR digitCounts(VarkaVectorIR y, CompareOp op, DeclineSink sink) {
+    VarkaVectorIR sum = null;
+    for (long t : new long[] {-30L, -10L, 10L, 30L}) {
+      var one = new CondValue(new Compare(op, y, sink.longSlot(t)), LaneType.LONG);
+      sum = sum == null ? one : new IntArith(IntOp.ADD, Overflow.WRAP, sum, one);
+    }
+    return sum;
+  }
+
+  /** {@code m + c} of 11.4.7: a magnitude's words plus a constant's, the low word's carry up. */
+  private static Pair plusConstant(Pair m, BigInteger c, DecimalType type, DeclineSink sink) {
+    DecimalWords w = DecimalWords.of(c);
+    return pairSum(m, new Pair(sink.longSlot(w.lo()), sink.longSlot(w.hi()), type), type);
+  }
+
+  /** The two words of {@code p}, least significant first. */
+  private static List<VarkaVectorIR> words(Pair p) {
+    return List.of(p.lo(), p.hi());
+  }
+
+  /**
+   * The pair sum {@code x + y} of {@link #splitSum} and {@link #digitSum}, the low words' carry
+   * in the high word.
+   */
+  private static Pair pairSum(Pair x, Pair y, DecimalType type) {
+    VarkaVectorIR lo = new IntArith(IntOp.ADD, Overflow.WRAP, x.lo(), y.lo());
+    return new Pair(lo, new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.ADD, Overflow.WRAP, x.hi(), y.hi()), carry(x.lo(), lo)), type);
+  }
+
+  /** {@code -v} of a pair, exact where {@code |v| <= 10^38 - 1} (`VARKA-363.md` 11.4.6). */
+  private static Pair negated(Pair v, DeclineSink sink) {
+    return negatedWhere(v.lo(), v.hi(), sink.longSlot(-1), v.type(), sink);
   }
 
   /**
@@ -1139,13 +1454,13 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> bigintPair(Cast c, DecimalType type, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
+    if (declinesAtTwoLanes(c, sink)) {
+      return Optional.empty();
+    }
     // Every long has at most 19 digits (Long.MIN_VALUE's), so 19 integral digits hold them all.
     if (type.precision() - type.scale() < 19) {
       return sink.decline("a BIGINT cast into a decimal with fewer than 19 integral digits can "
           + "overflow, which takes row 350's guard", c);
-    }
-    if (type.scale() > 0 && sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, c);
     }
     Optional<VarkaVectorIR> l = VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
     if (l.isEmpty()) {
@@ -1213,8 +1528,10 @@ final class VarkaDecimalCompiler {
   }
 
   /**
-   * Why a form that rescales a decimal into a pair, or checks or multiplies one past 18 digits,
-   * declines at two long lanes on x86 (`VARKA-360.md` 11.3 decision 4).
+   * Why a split sum, whose rescale into a pair can outgrow a word, declines at two long lanes on
+   * x86 (`VARKA-360.md` 11.3 decision 4). Two arms use it after row 597's readers took the wide
+   * rescales and checked products, {@code splitSum} and {@code digitSum}; part 363c3 owns what
+   * remains of the split sum's use.
    */
   static final String TWO_LANE_WIDE_REASON = "a decimal rescale, checked sum or product "
       + "past 18 digits, on an x86 host whose 64-bit species have two lanes or fewer: a "
@@ -1236,9 +1553,6 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> wideningProduct(Multiply m, DecimalType type,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, m);
-    }
     DecimalType t1 = (DecimalType) m.left().dataType();
     DecimalType t2 = (DecimalType) m.right().dataType();
     ResultType rule = ResultType.ofProduct(t1, t2);
@@ -1274,6 +1588,11 @@ final class VarkaDecimalCompiler {
       VarkaSlotTable literals, DeclineSink sink) {
     if (!(e instanceof Cast c && DataTypes.LongType.equals(c.child().dataType()) && isWide(e))) {
       return value(e, inputs, literals, sink).map(Scaled::unscaled);
+    }
+    // The BIGINT under its cast is compiled here, not by bigintPair, so the readers' two-lane
+    // test is made here (VARKA-597).
+    if (declinesAtTwoLanes(c, sink)) {
+      return Optional.empty();
     }
     Optional<VarkaVectorIR> l = VarkaNodeCompiler.compileNode(c.child(), inputs, literals, sink);
     if (l.isPresent() && l.get().laneType() != LaneType.LONG) {
@@ -1315,9 +1634,6 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> pairProduct(Multiply m, DecimalType type, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, m);
-    }
     DecimalType t1 = (DecimalType) m.left().dataType();
     DecimalType t2 = (DecimalType) m.right().dataType();
     ResultType rule = ResultType.ofProduct(t1, t2);
@@ -1362,9 +1678,6 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> cutProduct(Multiply m, DecimalType type, VarkaSlotTable inputs,
       VarkaSlotTable literals, DeclineSink sink) {
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, m);
-    }
     Cut cut = Cut.ofProduct((DecimalType) m.left().dataType(), (DecimalType) m.right().dataType(),
         type).orElseThrow();
     return productWords(m, type, inputs, literals, sink).map(p -> rounded(p.lo(), p.hi(),
@@ -1389,9 +1702,6 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> wideCutProduct(Multiply m, DecimalType type,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, m);
-    }
     DecimalType t1 = (DecimalType) m.left().dataType();
     DecimalType t2 = (DecimalType) m.right().dataType();
     Cut cut = Cut.ofProduct(t1, t2, type).orElseThrow();
@@ -1464,9 +1774,6 @@ final class VarkaDecimalCompiler {
   private static Optional<Pair> cutSum(Expression whole, IntOp op, Expression left,
       Expression right, DecimalType type, VarkaSlotTable inputs, VarkaSlotTable literals,
       DeclineSink sink) {
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, whole);
-    }
     Cut cut = Cut.ofSum((DecimalType) left.dataType(), (DecimalType) right.dataType(), type)
         .orElseThrow();
     Optional<Pair> a = pair(left, inputs, literals, sink);
@@ -1540,9 +1847,6 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> checkedProduct(Multiply m, DecimalType type,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, m);
-    }
     DecimalType t1 = (DecimalType) m.left().dataType();
     DecimalType t2 = (DecimalType) m.right().dataType();
     ResultType rule = ResultType.ofProduct(t1, t2);
@@ -1785,9 +2089,6 @@ final class VarkaDecimalCompiler {
     if (!capped) {
       return Optional.of(new Pair(lo, hi, type));
     }
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, whole);
-    }
     // LEGACY's null on overflow is TRY's; ANSI declines the batch and the row engine raises.
     return Optional.of(guardedPair(new CondValue(outside38(lo, hi, sink), LaneType.LONG),
         lo, hi, decimalOverflow(evalModeOf(whole)), type));
@@ -1855,12 +2156,14 @@ final class VarkaDecimalCompiler {
             whole);
       }
     }
-    if (sink.declinesTwoLaneChecks()) {
-      return sink.decline(TWO_LANE_WIDE_REASON, whole);
-    }
     if (bigintCast != null) {
       // A BIGINT under coercion's cast into the pair, which keeps every long: the long itself,
       // rescaled, compiled as bigintPair compiles it. Class K reads a rescale past 18 digits.
+      // The BIGINT is compiled here, not by bigintPair, so the readers' two-lane test is made
+      // here (VARKA-597).
+      if (declinesAtTwoLanes(bigintCast, sink)) {
+        return Optional.empty();
+      }
       Optional<VarkaVectorIR> l = VarkaNodeCompiler.compileNode(bigintCast.child(), inputs,
           literals, sink);
       if (l.isEmpty()) {
@@ -1909,6 +2212,9 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Pair> columnPair(BoundReference br, DecimalType type,
       VarkaSlotTable inputs, DeclineSink sink) {
+    if (declinesAtTwoLanes(br, sink)) {
+      return Optional.empty();
+    }
     boolean twoLongWords = VarkaTypes.read(type).orElse(null)
         instanceof VarkaTypes.Read.Lanes(LaneType lane, int words, _)
         && lane == LaneType.LONG && words == 2;
@@ -2109,7 +2415,8 @@ final class VarkaDecimalCompiler {
    * exactly, reach {@link #pair} by the default arm. A capped sum with its scale kept
    * ({@link #cappedKeepingScale}) builds too, its check the pair's; its validity is not its
    * leaves', so {@link #valid} declines the consumers that read it, and so does a product cut
-   * from 256 bits with a live check ({@link #wideCutPair}). Everything else declines naming its
+   * from 256 bits with a live check ({@link #wideCutPair}) and a sum rounded by the split form
+   * with a live check ({@link #splitSum}). Everything else declines naming its
    * row: a lowering cast can overflow.
    */
   private static Optional<DecimalType> wideProbe(Expression e, VarkaSlotTable inputs,
@@ -2179,7 +2486,8 @@ final class VarkaDecimalCompiler {
    * and {@code least}, which are null only where every child is. A capped sum with its scale kept
    * ({@link #cappedKeepingScale}) declines: its own overflow nulls or fails rows its leaves do
    * not, so every consumer that reads its validity - a null test, a {@code coalesce} or a pick -
-   * is left to the row engine. Every condition here is total.
+   * is left to the row engine, and so does a sum rounded by the split form with a live check
+   * ({@link #splitSum}). Every condition here is total.
    */
   static Optional<Cond> valid(Expression e, VarkaSlotTable inputs, VarkaSlotTable literals,
       DeclineSink sink) {
@@ -2259,8 +2567,8 @@ final class VarkaDecimalCompiler {
       // A sum, difference or product within 18 digits never overflows its type, so in every mode
       // it is null exactly where an operand is (VARKA-349), and nor does a sum or difference
       // within 38 digits (widePair); one capped at 38 can, and declines below, and so can a
-      // product checked against 38 digits (checkedProduct) and a product cut from 256 bits with
-      // a live check (wideCutProduct).
+      // product checked against 38 digits (checkedProduct), a product cut from 256 bits with
+      // a live check (wideCutProduct) and a sum rounded by the split form with one (splitSum).
       case RuntimeReplaceable r -> valid(r.replacement(), inputs, literals, sink);
       case Expression a when cappedKeepingScale(a) -> sink.decline("the validity of a decimal "
           + "sum Spark caps at 38 digits: its overflow nulls or fails rows its operands do "
@@ -2274,6 +2582,10 @@ final class VarkaDecimalCompiler {
           sink.decline("the validity of a decimal product cut from 256 bits with a live check: "
               + "its overflow nulls or fails rows its operands do not, so its null test, "
               + "coalesce or pick is left to the row engine (VARKA-363)", m);
+      case Expression a when splitOf(a).map(Split::checked).orElse(false) ->
+          sink.decline("the validity of a decimal sum cut by its finer operand's rounding with "
+              + "a live check: its overflow nulls or fails rows its operands do not, so its "
+              + "null test, coalesce or pick is left to the row engine (VARKA-363)", a);
       case Add a -> allValid(List.of(a.left(), a.right()), inputs, literals, sink);
       case Subtract a -> allValid(List.of(a.left(), a.right()), inputs, literals, sink);
       case Multiply m -> allValid(List.of(m.left(), m.right()), inputs, literals, sink);
@@ -2480,6 +2792,9 @@ final class VarkaDecimalCompiler {
    */
   private static Optional<Scaled> column(BoundReference br, DecimalType type,
       VarkaSlotTable inputs, DeclineSink sink) {
+    if (declinesAtTwoLanes(br, sink)) {
+      return Optional.empty();
+    }
     boolean oneLongWord = VarkaTypes.read(type).orElse(null)
         instanceof VarkaTypes.Read.Lanes(LaneType lane, int words, _)
         && lane == LaneType.LONG && words == 1;

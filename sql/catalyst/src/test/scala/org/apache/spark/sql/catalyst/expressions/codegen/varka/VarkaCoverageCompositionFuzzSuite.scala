@@ -615,11 +615,22 @@ class VarkaCoverageCompositionFuzzSuite
     // int node names INT_OVERFLOW too. A status with a reason outside the forced set is re-read
     // here, where each reason's own mask reports alone, to tell a fired guard from a mere one.
     // A planted kernel keeps its own bytes: re-emitting the plan's would hide the fault.
+    // The exact-status re-read is this check's diagnostic, not a kernel a plan serves, so it is
+    // emitted at the class-file cap rather than at the production budget. Held to the budget, the
+    // diagnostic's per-reason status masks can push a group method past it; the size loop then
+    // splits that group, and under an unrolled driver each split adds a call, so the diagnostic's
+    // driver can cross the budget itself without the production kernel crossing it. Seed 20260925
+    // iteration 9's wide composition reads 7,969 bytes for the production driver and 8,021 for
+    // the diagnostic's. At the cap no group is split for byte size, though a wide group over the
+    // call-site budget is still halved, as VarkaEmitCostCorpus meets the emitter; the status read
+    // is the union of each body's reasons, which no grouping changes. A fused kernel over the
+    // budget still fails: its own emission above is the production budget's.
     lazy val exactBytes = if (kernelBytes.isDefined) {
       bytes
     } else {
       VarkaLoopEmitter.emit(className + "Exact", plan.outputs, numInputs, plan.numLiterals,
-        null, null, opts.withExactRefusalStatus(true))
+        null, null, opts.withExactRefusalStatus(true)
+          .withMethodByteBudget(VarkaEmitBudget.METHOD_CODE_CAP))
     }
     val length = if (poisoned) PoisonedLength else Seq(1, 7, 64, 100, 257, 1000)(rnd.nextInt(6))
     val patterns: Seq[Int => Boolean] = if (poisoned) {

@@ -709,12 +709,14 @@ fi
 # A row is the only record of why a change exists, and nothing else checks what it cites
 # (VARKA-473): a run whose head is another commit, a results file never committed, a section
 # that moved, a repeated row number. The run-head check needs `gh`; the docs job runs it whole.
-if printf '%s\n' "${files[@]}" | grep -qE '^sql/varka/plans/.*/PLAN\.md$' \
-    && [ -x dev/varka_plan_lint.py ]; then
+rows_re='^sql/varka/plans/(.*/PLAN\.md|m[0-9]+/rows/[0-9]+\.md)$'
+if printf '%s\n' "${files[@]}" | grep -qE "$rows_re" && [ -x dev/varka_plan_lint.py ]; then
   out="$(dev/varka_plan_lint.py --check --offline 2>&1)"; rc=$?
-  if [ "$rc" -ne 0 ]; then
-    echo "$out" | sed 's/^/plan lint: /'
-    findings=$((findings + rc))
+  # The row files and the marker agree (VARKA-646); a no-op before a milestone moves its table.
+  out2="$(python3 dev/varka_plan_rows.py check 2>&1)"; rc2=$?
+  if [ "$rc" -ne 0 ] || [ "$rc2" -ne 0 ]; then
+    { echo "$out"; echo "$out2"; } | sed 's/^/plan lint: /'
+    findings=$((findings + rc + rc2))
   fi
 fi
 

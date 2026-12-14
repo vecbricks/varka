@@ -1,0 +1,16 @@
+VARKA-363c1: the split form's proof run on the laptop (10 December 2026)
+
+Part 363c1 adds the split claim of VARKA-363.md 11.4.6 to decimal_scale.smt2: one check for each
+k from 1 to 32 and the plant "always T1" at k = 1 as a sat witness, 33 checks rendered by
+VarkaProofFiles. The file grew from 4549 to 4582 checks. Run on branch varka-363c1-work at
+master 43d51638e07, with the pinned solvers in ~/.cache/varka-solvers (z3 5.1.0, cvc5 1.4.1
+--incremental), the laptop shared with other agents' JVMs, so the times are an upper bound on an
+idle machine.
+
+$ dev/varka_prove.sh --solver both sql/varka/proofs/decimal_scale.smt2
+z3    decimal_scale.smt2           4582 checks   27.20 s  holds
+cvc5  decimal_scale.smt2           4582 checks   54.65 s  holds
+varka_prove: every proof holds under z3 cvc5
+
+The 33 new checks alone, rendered by the same text into a scratch file and run by hand, were
+Z3 0.15 s and cvc5 0.42 s; every claim is unsat and the plant sat under both.

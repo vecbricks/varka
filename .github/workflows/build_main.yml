@@ -24,6 +24,16 @@ on:
     branches:
     - '**'
 
+# The head that matters is the one that will be merged, and the merge names it with
+# `--match-head-commit <sha>`, so this branch's older run is dead once a newer push lands: a
+# newer run of the same ref cancels the older. Another branch is another group and is not
+# cancelled. A fork's push to master runs no job (the job's `if` below); its run still enters
+# master's group, which cancels only an older master run of the same fork. On apache/spark each
+# run keeps its own group, as `build_and_test.yml` does, so its branch builds never cancel.
+concurrency:
+  group: build-${{ github.repository == 'apache/spark' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   call-build-and-test:
     permissions:

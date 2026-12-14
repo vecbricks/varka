@@ -1,0 +1,131 @@
+================================================================================================
+sinh(x): vanilla Spark, vfdlibm 0.3.2, and Varka's call and port
+================================================================================================
+
+pow: mathPortPow is in this checkout; its four arms are VARKA-358's to add here
+8 doubles a vector (512-bit) for the Varka kernels and vfdlibm alike; vfdlibm from vfdlibm-0.3.2.jar, its bodies inlined by -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*
+sinh(form): arm 1 vanilla Spark, stock codegen (SpecificUnsafeProjection); arm 2 vfdlibm 0.3.2 VFdlibm.sinh, one call per vector; arm 3 Varka kernel, the per-lane call; arm 4 Varka kernel, the port inline; 8 doubles a vector (512-bit)
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+sinh, ordinary x in [-10, 10), 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                          75             77           2         56.2          17.8       1.0X
+vfdlibm 0.3.2 VFdlibm.sinh, one call per vector                       11             12           0        376.4           2.7       6.7X
+Varka kernel, the per-lane call                                      126            131           8         33.3          30.1       0.6X
+Varka kernel, the port inline                                         19             19           1        223.1           4.5       4.0X
+
+Math.sinh (vanilla Spark's per-row call) and StrictMath differ on 0 of 16384 rows, ordinary x in [-10, 10) (0 is the reading on JDK 25)
+allocated in one pass, sinh, ordinary x in [-10, 10): vanilla Spark 0 B, vfdlibm 0 B, per-lane call kernel 640 B, port kernel 0 B
+tier of the sinh kernels, ordinary x in [-10, 10): per-lane call settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=3}; port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, runDense=4}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+sinh, one row in 64 special, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                        70             72           1         60.1          16.6       1.0X
+vfdlibm 0.3.2 VFdlibm.sinh, one call per vector                     11             12           1        375.6           2.7       6.2X
+Varka kernel, the per-lane call                                    124            128           4         33.7          29.7       0.6X
+Varka kernel, the port inline                                       21             21           1        204.5           4.9       3.4X
+
+Math.sinh (vanilla Spark's per-row call) and StrictMath differ on 0 of 16384 rows, one row in 64 special (0 is the reading on JDK 25)
+allocated in one pass, sinh, one row in 64 special: vanilla Spark 0 B, vfdlibm 0 B, per-lane call kernel 640 B, port kernel 0 B
+tier of the sinh kernels, one row in 64 special: per-lane call settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=3}; port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, runDense=4}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+sinh, every row special, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                    57             58           0         73.4          13.6       1.0X
+vfdlibm 0.3.2 VFdlibm.sinh, one call per vector                 31             32           3        135.6           7.4       1.8X
+Varka kernel, the per-lane call                                 29             31           2        145.3           6.9       2.0X
+Varka kernel, the port inline                                   32             32           1        131.1           7.6       1.8X
+
+Math.sinh (vanilla Spark's per-row call) and StrictMath differ on 0 of 16384 rows, every row special (0 is the reading on JDK 25)
+allocated in one pass, sinh, every row special: vanilla Spark 0 B, vfdlibm 0 B, per-lane call kernel 640 B, port kernel 0 B
+tier of the sinh kernels, every row special: per-lane call settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=3}; port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, runDense=4}
+
+================================================================================================
+cosh(x): vanilla Spark, vfdlibm 0.3.2, and Varka's call and port
+================================================================================================
+
+8 doubles a vector (512-bit) for the Varka kernels and vfdlibm alike; vfdlibm from vfdlibm-0.3.2.jar, its bodies inlined by -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*
+cosh(form): arm 1 vanilla Spark, stock codegen (SpecificUnsafeProjection); arm 2 vfdlibm 0.3.2 VFdlibm.cosh, one call per vector; arm 3 Varka kernel, the per-lane call; arm 4 Varka kernel, the port inline; 8 doubles a vector (512-bit)
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+cosh, ordinary x in [-10, 10), 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                          73             78           2         57.3          17.5       1.0X
+vfdlibm 0.3.2 VFdlibm.cosh, one call per vector                        7              7           0        624.5           1.6      10.9X
+Varka kernel, the per-lane call                                      110            113           2         38.3          26.1       0.7X
+Varka kernel, the port inline                                         21             23           0        197.4           5.1       3.4X
+
+Math.cosh (vanilla Spark's per-row call) and StrictMath differ on 0 of 16384 rows, ordinary x in [-10, 10) (0 is the reading on JDK 25)
+allocated in one pass, cosh, ordinary x in [-10, 10): vanilla Spark 0 B, vfdlibm 0 B, per-lane call kernel 0 B, port kernel 0 B
+tier of the cosh kernels, ordinary x in [-10, 10): per-lane call settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}; port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+cosh, one row in 64 special, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                        74             77           2         56.7          17.6       1.0X
+vfdlibm 0.3.2 VFdlibm.cosh, one call per vector                      8              8           0        550.3           1.8       9.7X
+Varka kernel, the per-lane call                                    107            109           1         39.1          25.6       0.7X
+Varka kernel, the port inline                                       22             23           2        189.2           5.3       3.3X
+
+Math.cosh (vanilla Spark's per-row call) and StrictMath differ on 0 of 16384 rows, one row in 64 special (0 is the reading on JDK 25)
+allocated in one pass, cosh, one row in 64 special: vanilla Spark 0 B, vfdlibm 0 B, per-lane call kernel 0 B, port kernel 0 B
+tier of the cosh kernels, one row in 64 special: per-lane call settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}; port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+cosh, every row special, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                    44             46           1         95.0          10.5       1.0X
+vfdlibm 0.3.2 VFdlibm.cosh, one call per vector                 34             35           1        125.0           8.0       1.3X
+Varka kernel, the per-lane call                                 25             26           1        166.5           6.0       1.8X
+Varka kernel, the port inline                                   32             33           2        133.0           7.5       1.4X
+
+Math.cosh (vanilla Spark's per-row call) and StrictMath differ on 0 of 16384 rows, every row special (0 is the reading on JDK 25)
+allocated in one pass, cosh, every row special: vanilla Spark 0 B, vfdlibm 0 B, per-lane call kernel 0 B, port kernel 0 B
+tier of the cosh kernels, every row special: per-lane call settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}; port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+
+================================================================================================
+tanh(x): vanilla Spark, vfdlibm 0.3.2, and Varka's call and port
+================================================================================================
+
+8 doubles a vector (512-bit) for the Varka kernels and vfdlibm alike; vfdlibm from vfdlibm-0.3.2.jar, its bodies inlined by -XX:CompileCommand=inline,io.github.vecbricks.vfdlibm.*::*
+tanh(form): arm 1 vanilla Spark, stock codegen (SpecificUnsafeProjection); arm 2 vfdlibm 0.3.2 VFdlibm.tanh, one call per vector; arm 3 Varka kernel, the per-lane call; arm 4 Varka kernel, the port inline; 8 doubles a vector (512-bit)
+tanh(form): arm 4 is not a form the compiler selects on this host: the port does not answer Spark's bits on JDK 25 amd64, so its row measures the port's own cost (VARKA-357.md 12.3.4 item 2)
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+tanh, ordinary x in [-10, 10), 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                          48             49           1         87.6          11.4       1.0X
+vfdlibm 0.3.2 VFdlibm.tanh, one call per vector                       13             14           0        318.7           3.1       3.6X
+Varka kernel, the per-lane call                                       88             93           1         47.4          21.1       0.5X
+Varka kernel, the port inline                                         10             11           0        407.7           2.5       4.7X
+
+Math.tanh (vanilla Spark's per-row call) and StrictMath differ on 926 of 16384 rows, ordinary x in [-10, 10) (0 is the reading on JDK 25 on aarch64; on x86 Math.tanh is Intel's stub, and a nonzero count is expected)
+allocated in one pass, tanh, ordinary x in [-10, 10): vanilla Spark 0 B, vfdlibm 0 B, per-lane call kernel 0 B, port kernel 0 B
+tier of the tanh kernels, ordinary x in [-10, 10): per-lane call settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}; port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+tanh, one row in 64 special, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+---------------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                        46             48           1         91.3          11.0       1.0X
+vfdlibm 0.3.2 VFdlibm.tanh, one call per vector                     14             14           0        295.3           3.4       3.2X
+Varka kernel, the per-lane call                                     87             89           1         48.4          20.7       0.5X
+Varka kernel, the port inline                                       12             12           0        341.7           2.9       3.7X
+
+Math.tanh (vanilla Spark's per-row call) and StrictMath differ on 909 of 16384 rows, one row in 64 special (0 is the reading on JDK 25 on aarch64; on x86 Math.tanh is Intel's stub, and a nonzero count is expected)
+allocated in one pass, tanh, one row in 64 special: vanilla Spark 0 B, vfdlibm 0 B, per-lane call kernel 0 B, port kernel 0 B
+tier of the tanh kernels, one row in 64 special: per-lane call settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}; port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 9V45 96-Core Processor
+tanh, every row special, 256 passes over 16384 rows:  Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+-----------------------------------------------------------------------------------------------------------------------------------
+vanilla Spark, stock codegen                                    35             36           1        118.3           8.5       1.0X
+vfdlibm 0.3.2 VFdlibm.tanh, one call per vector                 32             33           0        129.1           7.7       1.1X
+Varka kernel, the per-lane call                                 17             18           0        242.6           4.1       2.1X
+Varka kernel, the port inline                                   30             31           1        138.0           7.2       1.2X
+
+Math.tanh (vanilla Spark's per-row call) and StrictMath differ on 0 of 16384 rows, every row special (0 is the reading on JDK 25 on aarch64; on x86 Math.tanh is Intel's stub, and a nonzero count is expected)
+allocated in one pass, tanh, every row special: vanilla Spark 0 B, vfdlibm 0 B, per-lane call kernel 0 B, port kernel 0 B
+tier of the tanh kernels, every row special: per-lane call settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}; port settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+

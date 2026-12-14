@@ -1,0 +1,163 @@
+# VARKA-780: the option matrix's yield over 30 days (13 November to 13 December 2026)
+#
+# Method. Every run of the option matrix workflow on vecbricks/varka ("Varka option matrix") and
+# MaxGekk/spark (varka-option-matrix.yml) created in the window was listed; for each completed run,
+# every job named "Option matrix: bNNN" (a bin: one runner job that runs its share of the plan's
+# units, a unit being one configuration's suites in one JVM) was recorded with its conclusion and
+# duration; for each failed bin its artifact was downloaded and read: the failed units' records
+# (the configuration, e.g. "exit 1: cse=false" is a unit under cse=false that exited 1), any
+# straggler record, and every "*** FAILED ***" test name. A run that was still running, or whose API
+# reads failed after retries, is not in the counts.
+#
+# Terms. A failed bin is classified: "test failure" (a named test failed), "known: maskFromWord"
+# (only the two maskFromWord tests #2138 later fixed), "no test named" (a watchdog stop, JVM crash
+# or setup failure), "infra: no artifact" (the runner was lost). A catch is one failed test name:
+# counted per run (a test failing in one run), and per branch (a test failing on one pull request's
+# branch, however many runs). The greedy cover picks, most new catches first, configurations until
+# every catch that has a recorded configuration is seen by at least one of them; catches with no
+# configuration recorded (artifact missing the unit records) cannot be covered and are counted apart.
+# Durations: a bin's completed_at minus started_at. A cancelled bin's times include queue wait, so
+# runner-hours count only bins that ran (success or failure).
+#
+# The collection and reading were scripts of the lead's (collect.sh, analyze.py); row 780 commits
+# them as dev/varka_matrix_yield.py.
+
+bin jobs that ran (success or failure): 59621 of 72694; 9833 runner-hours
+per run, bin jobs that ran: median 159, max 295
+per run, runner-hours of bin jobs that ran: median 21.1
+per run with at least 150 bins run (a whole matrix): 236 runs, median 33.8 runner-hours
+
+runs 452, bin jobs 72694 (all conclusions), conclusions {'success': 59045, 'failure': 576, 'cancelled': 13073}; runner-hours above count only bins that ran
+
+failed bins by kind:
+   512  test failure
+    32  no test named (watchdog, JVM crash, setup)
+    29  known: maskFromWord
+     3  infra: no artifact (runner lost / setup)
+
+runs with at least one real test failure: 123 of 452
+
+configurations in bins with real test failures (top 25):
+   36  exit 1: cse=false
+   26  exit 1: validityByWidth=false
+   18  exit 1: isa=w128
+   17  exit 1: isa=arm
+   15  exit 1: useAVX=2,wideConversionForm=MAGIC
+   15  exit 1: chainCapLongBits=128
+   14  exit 1: methodByteBudget=0
+   13  exit 1: useAVX=2,roundToOddByShifts=true
+   12  exit 1: lanesOverride=16
+   12  exit 1: useAVX=2,wideConversionForm=SPLIT
+   12  exit 1: useAVX=2,narrowConversionForm=WINDOWED
+   12  exit 1: useAVX=2,narrowConversionForm=SCALAR
+   12  exit 1: useAVX=2
+   11  exit 1: useAVX=3
+   10  exit 1: groupBudget=64
+    9  exit 1: maskFromWord=true
+    9  exit 1: groupBudget=800
+    9  exit 1: driverOutputTable=false
+    9  exit 1: checkIntOverflow=false
+    9  exit 1: maxChainDepth=32
+    8  exit 1: lanesOverride=4,narrowGroupStore=COMBINED
+    8  exit 1: validityByWord=true
+    7  exit 1: isa=avx2
+    7  exit 1: neriSchneiderMonth=false
+    7  exit 1: floorMod7=DIV
+
+most frequent failing tests (top 15):
+   64  malformed slots beside an array, the known limit: Varka on, a residual cast beside a fused
+   64  malformed slots: Varka on, a cast nothing fuses beside, the cache read as rows: the decima
+   64  malformed slots: Varka on, a residual cast beside a fused output, the kernel serving: the 
+   64  malformed slots: Varka on, columnar out, a residual cast beside a fused output, the kernel
+   64  malformed slots: Varka on, the cast in a filter left beside a fused conjunct, the fallback
+   64  malformed slots: Varka on, the cast in a filter left beside a fused conjunct, the kernel s
+   64  Varka on, a cast nothing fuses beside, the cache read as rows: the decimal-to-INT casts fo
+   64  Varka on, the cast in a filter left beside a fused conjunct, the fallback: the decimal-to-
+   64  Varka on, the cast in a filter left beside a fused conjunct, the kernel serving the batch:
+   62  day_count_wraps: a day added past the int32 day count wraps to the other end
+   58  every coverage row over a date column answers Spark's over days past the bound
+   55  NUMERIC_VALUE_OUT_OF_RANGE.WITH_SUGGESTION reaches the user as the row engine raises it, f
+   51  every coverage row is drawn or left out by a filter that names the row owing it
+   30  the cast to DOUBLE, in LEGACY, ANSI and TRY
+   27  DECIMAL split sum: d30s2 + d38s10 matches the row engine under both consumers
+
+distinct catches (run, test): 425
+catches with no configuration recorded: 100
+greedy cover: 25 configurations catch every one:
+  +150  cse=false
+  + 47  validityByWidth=false
+  + 33  isa=arm
+  + 20  division=DOUBLE_DIV
+  + 19  chainCapLongBits=128
+  + 12  useAVX=2,wideConversionForm=MAGIC
+  +  8  maskFromWord=true
+  +  5  methodByteBudget=0
+  +  4  checkIntOverflow=false
+  +  4  groupBudget=64
+  +  3  maxChainDepth=32
+  +  3  isa=w128
+  +  2  severalKernels=false
+  +  2  decimalLoad=SELECT_FROM
+  +  2  driverOutputTable=false
+  +  2  validityByWord=true
+  +  1  mathPortSinh=true
+  +  1  useAVX=3
+  +  1  guardDayProducers=false
+  +  1  shareChronoPrefix=false
+  +  1  splitDriver=false
+  +  1  materializeChronoPrefix=false
+  +  1  planSize=false
+  +  1  narrowLanes=false
+  +  1  arrowBatchSize=1
+
+catches only one configuration saw:
+  108  cse=false
+   30  validityByWidth=false
+   18  chainCapLongBits=128
+    8  maskFromWord=true
+    5  methodByteBudget=0
+    4  useAVX=2,wideConversionForm=MAGIC
+    4  checkIntOverflow=false
+    3  isa=w128
+    3  maxChainDepth=32
+    2  driverOutputTable=false
+    2  validityByWord=true
+    2  decimalLoad=SELECT_FROM
+    2  severalKernels=false
+    1  arrowBatchSize=1
+    1  splitDriver=false
+    1  shareChronoPrefix=false
+    1  narrowLanes=false
+    1  planSize=false
+    1  mathPortSinh=true
+    1  materializeChronoPrefix=false
+    1  useAVX=3
+    1  guardDayProducers=false
+
+distinct catches by (branch, test): 244 across 44 branches
+greedy cover by branch: 24 configurations:
+  +109  cse=false
+  + 28  validityByWidth=false
+  + 28  isa=arm
+  + 20  division=DOUBLE_DIV
+  + 14  chainCapLongBits=128
+  +  8  maskFromWord=true
+  +  8  useAVX=2,wideConversionForm=MAGIC
+  +  5  methodByteBudget=0
+  +  4  checkIntOverflow=false
+  +  3  maxChainDepth=32
+  +  2  decimalLoad=SELECT_FROM
+  +  2  severalKernels=false
+  +  2  validityByWord=true
+  +  1  shareChronoPrefix=false
+  +  1  narrowLanes=false
+  +  1  arrowBatchSize=1
+  +  1  mathPortSinh=true
+  +  1  useAVX=3
+  +  1  isa=w128
+  +  1  groupBudget=64
+  +  1  materializeChronoPrefix=false
+  +  1  driverOutputTable=false
+  +  1  splitDriver=false
+  +  1  guardDayProducers=false
+configurations that ever caught something: 70

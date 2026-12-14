@@ -66,7 +66,7 @@ import org.apache.spark.sql.internal.SQLConf;
  *        it inside {@link #admission()} beside {@code VarkaColumnarToRowExec.emitOptions}.
  * @param declineTwoLaneConditions whether a filter's condition in a kernel driven at a 64-bit
  *        lane, as one over a column of any type read on the long or the {@code DOUBLE} lane
- *        is, and a projection's {@code BOOLEAN} output over a decimal column (VARKA-596), are
+ *        is, and a projection entry that reads a decimal column (VARKA-597), are
  *        left to the row engine, as an x86 host whose 64-bit species have two lanes or
  *        fewer needs
  *        ({@code spark.sql.codegen.varka.declineTwoLaneConditions}, VARKA-503; unset, the host's

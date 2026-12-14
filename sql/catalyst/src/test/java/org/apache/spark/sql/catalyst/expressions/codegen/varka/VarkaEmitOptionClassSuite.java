@@ -39,6 +39,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFn;
+
 /**
  * Holds {@code sql/varka/matrix/option-classes.tsv} to the option registry and to the emitter's
  * source (VARKA-721): one row per option of {@link VarkaEmitOption#TABLE}, each marked
@@ -146,8 +148,13 @@ public final class VarkaEmitOptionClassSuite {
     return filesContaining(sources, "." + token);
   }
 
-  /** The main-source files containing the literal {@code text}, a file name each. */
+  /**
+   * The main-source files containing {@code text}, a file name each. A text bounded by Java
+   * identifier characters must match as a whole token; otherwise it keeps substring matching
+   * ({@link #tokenPattern}).
+   */
   private static Set<String> filesContaining(Path[] sources, String text) {
+    Pattern token = tokenPattern(text);
     var out = new TreeSet<String>();
     for (Path p : sources) {
       String source;
@@ -156,11 +163,41 @@ public final class VarkaEmitOptionClassSuite {
       } catch (IOException e) {
         throw new UncheckedIOException(e);
       }
-      if (source.contains(text)) {
+      if (token.matcher(source).find()) {
         out.add(p.getFileName().toString());
       }
     }
     return out;
+  }
+
+  /**
+   * Whether {@code source} contains {@code text} as a whole token: a Java identifier character
+   * at either end of the text must not continue into another, so the construct selector
+   * {@code MathFn.ATAN} does not match the builder of {@code MathFn.ATAN2} (VARKA-758). A text
+   * whose first or last character is not an identifier character keeps plain-substring
+   * matching, which the {@code .accessor()} read tokens rely on.
+   */
+  private static boolean containsToken(String source, String text) {
+    return tokenPattern(text).matcher(source).find();
+  }
+
+  /**
+   * The pattern {@link #containsToken} matches with, or a pattern matching nothing when
+   * {@code text} is empty, which a malformed table cell can produce.
+   */
+  private static Pattern tokenPattern(String text) {
+    if (text.isEmpty()) {
+      return Pattern.compile("(?!)");
+    }
+    String lead = isWordChar(text.charAt(0)) ? "(?<![\\w$])" : "";
+    String trail = isWordChar(text.charAt(text.length() - 1)) ? "(?![\\w$])" : "";
+    return Pattern.compile(lead + Pattern.quote(text) + trail);
+  }
+
+  /** Whether {@code c} can continue a Java identifier, so a token boundary is needed. */
+  private static boolean isWordChar(char c) {
+    return c == '_' || c == '$' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z')
+        || (c >= 'a' && c <= 'z');
   }
 
   /** The file names of the rows' readers for the table test, for readable failures. */
@@ -415,5 +452,79 @@ public final class VarkaEmitOptionClassSuite {
             row.name() + ": " + node + " is not mentioned where the option is read");
       }
     }
+  }
+
+  /**
+   * The construct selectors of the table's {@code !MathFn.<name>} form select a function's node,
+   * and must select that function alone. Every {@code MathFn} whose name is a prefix of another
+   * is named: the shorter name must not select the longer one's builder, and each name must
+   * still select its own (VARKA-758).
+   */
+  @Test
+  @DisplayName("a MathFn selector selects its own function and no function whose name it prefixes")
+  void constructSelectorsMatchWholeTokens() {
+    List<List<String>> prefixed = List.of(
+        List.of("MathFn.SIN", "MathFn.SINH"),
+        List.of("MathFn.COS", "MathFn.COSH"),
+        List.of("MathFn.TAN", "MathFn.TANH"),
+        List.of("MathFn.ATAN", "MathFn.ATAN2"),
+        List.of("MathFn.EXP", "MathFn.EXPM1"),
+        List.of("MathFn.LOG", "MathFn.LOG10"),
+        List.of("MathFn.LOG", "MathFn.LOG1P"));
+    Set<String> named = new TreeSet<>();
+    for (List<String> pair : prefixed) {
+      named.add(pair.get(0) + " -> " + pair.get(1));
+    }
+    Set<String> derived = new TreeSet<>();
+    for (MathFn shorter : MathFn.values()) {
+      for (MathFn longer : MathFn.values()) {
+        if (shorter != longer && longer.name().startsWith(shorter.name())) {
+          derived.add("MathFn." + shorter.name() + " -> MathFn." + longer.name());
+        }
+      }
+    }
+    assertEquals(named, derived,
+        "every MathFn whose name is a prefix of another must be named in this test");
+    for (List<String> pair : prefixed) {
+      String shorter = pair.get(0);
+      String longer = pair.get(1);
+      assertTrue(containsToken("new MathUnary(" + shorter + ", x)", shorter),
+          shorter + " must select its own construct");
+      assertFalse(containsToken("new MathBinary(" + longer + ", y, x)", shorter),
+          shorter + " must not select " + longer);
+      assertTrue(containsToken("new MathBinary(" + longer + ", y, x)", longer),
+          longer + " must select its own construct");
+    }
+  }
+
+  /**
+   * A read token starts at a {@code .} and ends at a {@code )}, so {@link #containsToken} must
+   * keep substring matching for it: {@code .mathPortSinh()} occurs inside
+   * {@code opts.mathPortSinh()} and still stops at the longer {@code mathPortSinh2()}.
+   */
+  @Test
+  @DisplayName("a read token keeps substring matching at non-identifier ends")
+  void readTokensKeepSubstringMatching() {
+    assertTrue(containsToken("opts.mathPortSinh()", ".mathPortSinh()"),
+        "an accessor read token matches inside a longer expression");
+    assertFalse(containsToken("x.mathPortSinh2()", ".mathPortSinh()"),
+        "an accessor read token must not match a longer accessor's name");
+  }
+
+  /**
+   * The engine's {@code atan} and {@code atan2} builders are two branches of two files: the
+   * call is {@code VarkaMathCompiler}'s, the {@code ATAN2} node is {@code VarkaMathDomain}'s, and
+   * the domain file holds no {@code MathFn.ATAN}. A substring match made the {@code mathPortAtan}
+   * row's {@code !MathFn.ATAN} selector select the domain file too (VARKA-758).
+   */
+  @Test
+  @DisplayName("the ATAN selector takes the atan call's builder and not the ATAN2 domain's")
+  void atanSelectorDoesNotMatchTheAtan2Builder() {
+    Path[] sources = mainSources().toArray(Path[]::new);
+    Set<String> builders = filesContaining(sources, "MathFn.ATAN");
+    assertTrue(builders.contains("VarkaMathCompiler.java"),
+        "the atan call's builder is not selected: " + builders);
+    assertFalse(builders.contains("VarkaMathDomain.java"),
+        "VarkaMathDomain builds MathFn.ATAN2 and must not be selected by MathFn.ATAN: " + builders);
   }
 }

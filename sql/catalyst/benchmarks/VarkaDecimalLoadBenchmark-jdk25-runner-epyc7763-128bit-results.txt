@@ -1,0 +1,218 @@
+================================================================================================
+the decimal load, apart from its compute
+================================================================================================
+
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+the decimal load over 8192 rows - every arm in L2:                        Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+DECIMAL slots, REARRANGE, load only                                                1666           1672           6         10.1          99.3       1.0X
+DECIMAL slots, REARRANGE, 1 add                                                    1531           1536           5         11.0          91.2       1.1X
+DECIMAL slots, REARRANGE, 4 adds                                                   1526           1534           7         11.0          91.0       1.1X
+DECIMAL slots, REARRANGE, 16 adds                                                  1544           1552           6         10.9          92.1       1.1X
+DECIMAL slots, COMPRESS, load only                                                 2047           2072          37          8.2         122.0       0.8X
+DECIMAL slots, COMPRESS, 1 add                                                     2040           2051           8          8.2         121.6       0.8X
+DECIMAL slots, COMPRESS, 4 adds                                                    2055           2064           7          8.2         122.5       0.8X
+DECIMAL slots, COMPRESS, 16 adds                                                   2049           2055           6          8.2         122.1       0.8X
+DECIMAL slots, SELECT_FROM, load only                                               713            720           5         23.5          42.5       2.3X
+DECIMAL slots, SELECT_FROM, 1 add                                                   709            710           2         23.7          42.3       2.4X
+DECIMAL slots, SELECT_FROM, 4 adds                                                  698            701           2         24.0          41.6       2.4X
+DECIMAL slots, SELECT_FROM, 16 adds                                                 711            714           2         23.6          42.4       2.3X
+DECIMAL slots, REARRANGE with the shuffle-free check, load only                    1501           1510           8         11.2          89.5       1.1X
+DECIMAL slots, REARRANGE with the shuffle-free check, 1 add                        1484           1490           7         11.3          88.5       1.1X
+DECIMAL slots, REARRANGE with the shuffle-free check, 4 adds                       1524           1531           8         11.0          90.8       1.1X
+DECIMAL slots, REARRANGE with the shuffle-free check, 16 adds                      1516           1520           4         11.1          90.3       1.1X
+DECIMAL slots, COMPRESS with the shuffle-free check, load only                     1675           1676           1         10.0          99.8       1.0X
+DECIMAL slots, COMPRESS with the shuffle-free check, 1 add                         1682           1689           5         10.0         100.2       1.0X
+DECIMAL slots, COMPRESS with the shuffle-free check, 4 adds                        1668           1674           5         10.1          99.4       1.0X
+DECIMAL slots, COMPRESS with the shuffle-free check, 16 adds                       1669           1673           5         10.1          99.5       1.0X
+DECIMAL slots, SELECT_FROM with the shuffle-free check, load only                  1030           1033           4         16.3          61.4       1.6X
+DECIMAL slots, SELECT_FROM with the shuffle-free check, 1 add                      1087           1090           2         15.4          64.8       1.5X
+DECIMAL slots, SELECT_FROM with the shuffle-free check, 4 adds                     1042           1050          11         16.1          62.1       1.6X
+DECIMAL slots, SELECT_FROM with the shuffle-free check, 16 adds                    1050           1055           4         16.0          62.6       1.6X
+BIGINT column (the cache layout's kernel), load only                                  3              3           0       6096.9           0.2     605.6X
+DECIMAL slots on the int lane (the int arm), load only                             1542           1552           9         10.9          91.9       1.1X
+BIGINT column (the cache layout's kernel), 1 add                                      3              3           0       6142.5           0.2     610.1X
+DECIMAL slots on the int lane (the int arm), 1 add                                 1548           1553           5         10.8          92.2       1.1X
+BIGINT column (the cache layout's kernel), 4 adds                                     3              3           0       5062.0           0.2     502.8X
+DECIMAL slots on the int lane (the int arm), 4 adds                                1545           1551           5         10.9          92.1       1.1X
+BIGINT column (the cache layout's kernel), 16 adds                                   13             13           0       1274.3           0.8     126.6X
+DECIMAL slots on the int lane (the int arm), 16 adds                               1563           1568           5         10.7          93.1       1.1X
+scalar pre-pass: the slots de-interleaved and checked into a long column             10             10           0       1730.1           0.6     171.8X
+
+tier at 8192 rows, DECIMAL slots, REARRANGE, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=3, runDense=3}
+tier at 8192 rows, DECIMAL slots, REARRANGE, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=3}
+tier at 8192 rows, DECIMAL slots, REARRANGE, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, REARRANGE, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, COMPRESS, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, COMPRESS, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, COMPRESS, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, COMPRESS, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, SELECT_FROM, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, SELECT_FROM, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+tier at 8192 rows, DECIMAL slots, SELECT_FROM, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+tier at 8192 rows, DECIMAL slots, SELECT_FROM, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+tier at 8192 rows, DECIMAL slots, REARRANGE with the shuffle-free check, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, REARRANGE with the shuffle-free check, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, REARRANGE with the shuffle-free check, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, REARRANGE with the shuffle-free check, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, COMPRESS with the shuffle-free check, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, COMPRESS with the shuffle-free check, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, COMPRESS with the shuffle-free check, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, COMPRESS with the shuffle-free check, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, SELECT_FROM with the shuffle-free check, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, SELECT_FROM with the shuffle-free check, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, SELECT_FROM with the shuffle-free check, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots, SELECT_FROM with the shuffle-free check, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, BIGINT column (the cache layout's kernel), load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots on the int lane (the int arm), load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, BIGINT column (the cache layout's kernel), 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots on the int lane (the int arm), 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=3, runDense=3}
+tier at 8192 rows, BIGINT column (the cache layout's kernel), 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots on the int lane (the int arm), 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, BIGINT column (the cache layout's kernel), 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, DECIMAL slots on the int lane (the int arm), 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8192 rows, scalar pre-pass: the slots de-interleaved and checked into a long column: settled after 8 drives, deinterleave C2 true
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+the decimal load over 262144 rows - every arm in L3:                      Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+DECIMAL slots, REARRANGE, load only                                                1614           1627          22         10.4          96.2       1.0X
+DECIMAL slots, REARRANGE, 1 add                                                    1610           1616           8         10.4          96.0       1.0X
+DECIMAL slots, REARRANGE, 4 adds                                                   1605           1608           2         10.5          95.7       1.0X
+DECIMAL slots, REARRANGE, 16 adds                                                  1609           1615           5         10.4          95.9       1.0X
+DECIMAL slots, COMPRESS, load only                                                 2216           2228           7          7.6         132.1       0.7X
+DECIMAL slots, COMPRESS, 1 add                                                     2227           2235          11          7.5         132.7       0.7X
+DECIMAL slots, COMPRESS, 4 adds                                                    2227           2243          24          7.5         132.7       0.7X
+DECIMAL slots, COMPRESS, 16 adds                                                   2220           2232          10          7.6         132.3       0.7X
+DECIMAL slots, SELECT_FROM, load only                                               704            706           3         23.8          42.0       2.3X
+DECIMAL slots, SELECT_FROM, 1 add                                                   701            704           2         23.9          41.8       2.3X
+DECIMAL slots, SELECT_FROM, 4 adds                                                  696            699           3         24.1          41.5       2.3X
+DECIMAL slots, SELECT_FROM, 16 adds                                                 704            705           2         23.8          41.9       2.3X
+DECIMAL slots, REARRANGE with the shuffle-free check, load only                    1493           1500           6         11.2          89.0       1.1X
+DECIMAL slots, REARRANGE with the shuffle-free check, 1 add                        1478           1491          15         11.3          88.1       1.1X
+DECIMAL slots, REARRANGE with the shuffle-free check, 4 adds                       1511           1516           5         11.1          90.1       1.1X
+DECIMAL slots, REARRANGE with the shuffle-free check, 16 adds                      1508           1513           3         11.1          89.9       1.1X
+DECIMAL slots, COMPRESS with the shuffle-free check, load only                     1750           1756           6          9.6         104.3       0.9X
+DECIMAL slots, COMPRESS with the shuffle-free check, 1 add                         1783           1790           6          9.4         106.3       0.9X
+DECIMAL slots, COMPRESS with the shuffle-free check, 4 adds                        1784           1788           5          9.4         106.3       0.9X
+DECIMAL slots, COMPRESS with the shuffle-free check, 16 adds                       1767           1773           8          9.5         105.3       0.9X
+DECIMAL slots, SELECT_FROM with the shuffle-free check, load only                  1052           1057           5         15.9          62.7       1.5X
+DECIMAL slots, SELECT_FROM with the shuffle-free check, 1 add                      1044           1046           2         16.1          62.2       1.5X
+DECIMAL slots, SELECT_FROM with the shuffle-free check, 4 adds                     1025           1030           4         16.4          61.1       1.6X
+DECIMAL slots, SELECT_FROM with the shuffle-free check, 16 adds                    1069           1072           5         15.7          63.7       1.5X
+BIGINT column (the cache layout's kernel), load only                                  4              4           0       4670.4           0.2     449.2X
+DECIMAL slots on the int lane (the int arm), load only                             1548           1554           6         10.8          92.3       1.0X
+BIGINT column (the cache layout's kernel), 1 add                                      4              4           0       4659.0           0.2     448.1X
+DECIMAL slots on the int lane (the int arm), 1 add                                 1548           1552           5         10.8          92.3       1.0X
+BIGINT column (the cache layout's kernel), 4 adds                                     4              4           0       4180.3           0.2     402.0X
+DECIMAL slots on the int lane (the int arm), 4 adds                                1548           1554           4         10.8          92.3       1.0X
+BIGINT column (the cache layout's kernel), 16 adds                                   13             13           0       1250.9           0.8     120.3X
+DECIMAL slots on the int lane (the int arm), 16 adds                               1552           1561          11         10.8          92.5       1.0X
+scalar pre-pass: the slots de-interleaved and checked into a long column             10             10           0       1725.6           0.6     166.0X
+
+tier at 262144 rows, DECIMAL slots, REARRANGE, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=2, runDense=4}
+tier at 262144 rows, DECIMAL slots, REARRANGE, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+tier at 262144 rows, DECIMAL slots, REARRANGE, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, REARRANGE, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, COMPRESS, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, COMPRESS, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, COMPRESS, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, COMPRESS, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, SELECT_FROM, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, SELECT_FROM, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+tier at 262144 rows, DECIMAL slots, SELECT_FROM, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+tier at 262144 rows, DECIMAL slots, SELECT_FROM, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+tier at 262144 rows, DECIMAL slots, REARRANGE with the shuffle-free check, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, REARRANGE with the shuffle-free check, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, REARRANGE with the shuffle-free check, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, REARRANGE with the shuffle-free check, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, COMPRESS with the shuffle-free check, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, COMPRESS with the shuffle-free check, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, COMPRESS with the shuffle-free check, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, COMPRESS with the shuffle-free check, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, SELECT_FROM with the shuffle-free check, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, SELECT_FROM with the shuffle-free check, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, SELECT_FROM with the shuffle-free check, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots, SELECT_FROM with the shuffle-free check, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, BIGINT column (the cache layout's kernel), load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots on the int lane (the int arm), load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, BIGINT column (the cache layout's kernel), 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots on the int lane (the int arm), 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, BIGINT column (the cache layout's kernel), 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots on the int lane (the int arm), 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, BIGINT column (the cache layout's kernel), 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, DECIMAL slots on the int lane (the int arm), 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 262144 rows, scalar pre-pass: the slots de-interleaved and checked into a long column: settled after 8 drives, deinterleave C2 true
+OpenJDK 64-Bit Server VM 25.0.5.1+2-LTS on Linux 7.0.0-1024-azure
+AMD EPYC 7763 64-Core Processor
+the decimal load over 8388608 rows - every arm past L3:                   Best Time(ms)   Avg Time(ms)   Stdev(ms)    Rate(M/s)   Per Row(ns)   Relative
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+DECIMAL slots, REARRANGE, load only                                                1622           1635          10         10.3          96.7       1.0X
+DECIMAL slots, REARRANGE, 1 add                                                    1615           1620           6         10.4          96.2       1.0X
+DECIMAL slots, REARRANGE, 4 adds                                                   1602           1612           6         10.5          95.5       1.0X
+DECIMAL slots, REARRANGE, 16 adds                                                  1605           1610           5         10.5          95.6       1.0X
+DECIMAL slots, COMPRESS, load only                                                 2216           2222           7          7.6         132.1       0.7X
+DECIMAL slots, COMPRESS, 1 add                                                     2210           2215           4          7.6         131.7       0.7X
+DECIMAL slots, COMPRESS, 4 adds                                                    2228           2242          25          7.5         132.8       0.7X
+DECIMAL slots, COMPRESS, 16 adds                                                   2222           2232          14          7.6         132.4       0.7X
+DECIMAL slots, SELECT_FROM, load only                                               705            709           4         23.8          42.0       2.3X
+DECIMAL slots, SELECT_FROM, 1 add                                                   702            709           7         23.9          41.9       2.3X
+DECIMAL slots, SELECT_FROM, 4 adds                                                  696            700           5         24.1          41.5       2.3X
+DECIMAL slots, SELECT_FROM, 16 adds                                                 702            706           5         23.9          41.8       2.3X
+DECIMAL slots, REARRANGE with the shuffle-free check, load only                    1492           1497           6         11.2          88.9       1.1X
+DECIMAL slots, REARRANGE with the shuffle-free check, 1 add                        1477           1481           4         11.4          88.0       1.1X
+DECIMAL slots, REARRANGE with the shuffle-free check, 4 adds                       1502           1511           9         11.2          89.5       1.1X
+DECIMAL slots, REARRANGE with the shuffle-free check, 16 adds                      1507           1514          12         11.1          89.8       1.1X
+DECIMAL slots, COMPRESS with the shuffle-free check, load only                     1760           1766           6          9.5         104.9       0.9X
+DECIMAL slots, COMPRESS with the shuffle-free check, 1 add                         1782           1791           7          9.4         106.2       0.9X
+DECIMAL slots, COMPRESS with the shuffle-free check, 4 adds                        1777           1781           3          9.4         105.9       0.9X
+DECIMAL slots, COMPRESS with the shuffle-free check, 16 adds                       1772           1776           3          9.5         105.6       0.9X
+DECIMAL slots, SELECT_FROM with the shuffle-free check, load only                  1052           1055           3         15.9          62.7       1.5X
+DECIMAL slots, SELECT_FROM with the shuffle-free check, 1 add                      1042           1044           2         16.1          62.1       1.6X
+DECIMAL slots, SELECT_FROM with the shuffle-free check, 4 adds                     1025           1027           2         16.4          61.1       1.6X
+DECIMAL slots, SELECT_FROM with the shuffle-free check, 16 adds                    1070           1079          10         15.7          63.8       1.5X
+BIGINT column (the cache layout's kernel), load only                                 10             10           0       1764.0           0.6     170.6X
+DECIMAL slots on the int lane (the int arm), load only                             1544           1552           5         10.9          92.0       1.1X
+BIGINT column (the cache layout's kernel), 1 add                                     10             10           0       1758.2           0.6     170.0X
+DECIMAL slots on the int lane (the int arm), 1 add                                 1544           1552           5         10.9          92.0       1.1X
+BIGINT column (the cache layout's kernel), 4 adds                                    10             11           0       1651.1           0.6     159.7X
+DECIMAL slots on the int lane (the int arm), 4 adds                                1546           1554           8         10.9          92.1       1.0X
+BIGINT column (the cache layout's kernel), 16 adds                                   15             16           0       1107.1           0.9     107.1X
+DECIMAL slots on the int lane (the int arm), 16 adds                               1549           1553           4         10.8          92.4       1.0X
+scalar pre-pass: the slots de-interleaved and checked into a long column             17             17           0       1008.3           1.0      97.5X
+
+tier at 8388608 rows, DECIMAL slots, REARRANGE, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=2, runDense=4}
+tier at 8388608 rows, DECIMAL slots, REARRANGE, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+tier at 8388608 rows, DECIMAL slots, REARRANGE, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, REARRANGE, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, COMPRESS, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, COMPRESS, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, COMPRESS, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, COMPRESS, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, SELECT_FROM, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, SELECT_FROM, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+tier at 8388608 rows, DECIMAL slots, SELECT_FROM, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+tier at 8388608 rows, DECIMAL slots, SELECT_FROM, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=3}
+tier at 8388608 rows, DECIMAL slots, REARRANGE with the shuffle-free check, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, REARRANGE with the shuffle-free check, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, REARRANGE with the shuffle-free check, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, REARRANGE with the shuffle-free check, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, COMPRESS with the shuffle-free check, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, COMPRESS with the shuffle-free check, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, COMPRESS with the shuffle-free check, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, COMPRESS with the shuffle-free check, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, SELECT_FROM with the shuffle-free check, load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, SELECT_FROM with the shuffle-free check, 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, SELECT_FROM with the shuffle-free check, 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots, SELECT_FROM with the shuffle-free check, 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, BIGINT column (the cache layout's kernel), load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots on the int lane (the int arm), load only: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, BIGINT column (the cache layout's kernel), 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots on the int lane (the int arm), 1 add: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, BIGINT column (the cache layout's kernel), 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots on the int lane (the int arm), 4 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, BIGINT column (the cache layout's kernel), 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=3, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, DECIMAL slots on the int lane (the int arm), 16 adds: settled after 8 drives, loops C2 {loopDense0=true}, kernel code {epilogueDense0=4, loopDense0=4, run=4, runDense=4}
+tier at 8388608 rows, scalar pre-pass: the slots de-interleaved and checked into a long column: settled after 8 drives, deinterleave C2 true
+

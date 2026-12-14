@@ -1,0 +1,121 @@
+# VARKA-358 pow allocation: StrictMath.pow allocates, not the MathBinary emitter
+29 November 2026, laptop (AMD Ryzen AI 9 HX PRO 370, 512-bit preferred species Double512Vector,
+OpenJDK 25.0.5.1+2-1-26.04.1-Ubuntu), branch varka-358a2a-mathbinary at f36157ccbc3 (#1833,
+part 358a2a) plus the test change of this commit.
+
+Finding. Part 358a2a's builder saw the allocation window fail for pow at about 96 bytes a row
+(VARKA-358.md section 9, item 5). The bytes are allocated inside the JDK's StrictMath.pow, the
+method Spark's Pow calls (mathExpressions.scala: java.lang.StrictMath.pow in doGenCode), and
+vanilla Spark's own generated code allocates them too. MathBinary's emitter shape allocates
+nothing: the same kernel calling Math.pow (the planted MATH_OTHER_CLASS fault) passes the window.
+No emitter change removes the bytes, so there is no fix in 358a2a's scope.
+
+1. The window over pow's kernel (VarkaMathExactSuite, the helper of this commit run on pow at
+   VarkaMatrixRuns.BASE), 2000 warmed batches of 1024 rows, two columns:
+     pow: 196224000 bytes over 2000 batches of 1024 rows, 95.8125 a row   (FAILED)
+   95.8125 a row = 98112 bytes a batch = 1022 x 96.
+
+2. VarkaJitEvidence (JFR) over that window. The kernel compiled cleanly at tier 4 (loopDense0 osr
+   and normal, runDense, epilogueDense0), with no compile failures and no deoptimizations. The
+   only vector classes inlined were Double512Vector and its mask, so the species was not polluted.
+   Allocation samples by class: [D = 13260462496 bytes, Double512Vector = 4190880 (0.03%, the
+   warm-up's tiers). By site, nearly all of it is three allocation lines of the JDK routine:
+     FdLibm$Pow.compute:2248 (JIT compiled) < VarkaFusedTest2.loopDense0 = 4660439392
+     FdLibm$Pow.compute:2250 (JIT compiled) < VarkaFusedTest2.loopDense0 = 3902027296
+     FdLibm$Pow.compute:2252 (JIT compiled) < VarkaFusedTest2.loopDense0 = 3849209672
+   Inlining refused: FdLibm$Pow.compute "hot method too big" / "callee is too large", so it is a
+   real call. No vector is boxed around it: Double512Vector shows only in the warm-up.
+
+3. The same kernel with the planted Math.pow (the x86 stub), with the same MathBinary bytecode
+   and only the owner class changed: passes the window (under the sampler's allowance).
+
+4. Plain scalar Java, no Varka (the program below; java -XX:-UseOnStackReplacement PowAlloc.java):
+     StrictMath.pow     95.813 bytes/call
+     Math.pow           0.000 bytes/call
+     StrictMath.exp     0.000 bytes/call
+     StrictMath.atan2   0.000 bytes/call
+     StrictMath.hypot   0.000 bytes/call
+   The same 95.813 with -XX:CompileCommand=inline,jdk.internal.math.FdLibm$Pow::compute (the
+   routine forced inline) and with -XX:-DoEscapeAnalysis. So C2's escape analysis removes none
+   of these arrays, inlined or not, and the bytes come from the JDK method on every path. Three
+   sites at 96 bytes a call fits three 2-element double[] (32 bytes each); that split is
+   inferred from the sizes and the JFR sites, not read from the JDK source. Two of the 1024
+   inputs a batch take a path without them (1022 x 96 a batch, in both the kernel and the loop).
+
+Before and after. Before: the pow window fails at 95.8125 bytes a row. After: unchanged for
+StrictMath.pow (no emitter shape avoids it). The emitter's two-operand shape: 0 bytes a row
+(under the allowance), now held by a test.
+
+What the commit changes (test only). VarkaMathExactSuite's window becomes a helper over any Fn's
+column count, and a second window, "a warmed two-operand call kernel allocates nothing a batch",
+runs the MathBinary kernel through the planted Math.pow on x86. It holds the emitter's shape
+(two vectors kept in registers around a call) and not the called method. Ran:
+VarkaMathExactSuite and VarkaMathCompilerSuite, 15 passed, 0 failed.
+
+Options for the lead (pow's 96 bytes a row are Spark's own cost too):
+ a. Accept and record. Cost parity with vanilla Spark: the same method, the same bytes; the bits
+    stay exact. 358r's time sections show what it costs (young-GC pressure, about 96 MB per
+    million rows). Pro: nothing to build. Con: the fused kernel is not allocation-free for pow.
+ b. A pow port in VarkaMathPort (IR expansion, as exp/expm1/log/log10), or the vfdlibm pow,
+    bit-exact to StrictMath.pow. Pro: no call and no allocation, and it vectorises. Con: a row of
+    its own (fdlibm pow's nineteen special cases and the 2^-20 hard pairs), past 358a2.
+ c. Report upstream to OpenJDK that StrictMath.pow allocates per call on JDK 25 (behaviour fact:
+    about 96 bytes, three sites, not removed by C2). Pro: fixes Spark and Varka at once.
+    Con: out of our hands, and only for a future JDK.
+ d. Call Math.pow. Rejected: on x86 its stub's bits differ from StrictMath.pow's (VARKA-356.md
+    item 0.3, and otherClassIsCaught fails it by design).
+
+358f3 (9 December 2026, branch varka-358f3-flag). The port's window, the same instrument and
+batches, with column 0 at 1.5 + i * 0.001 and column 1 at 3.25 + i * 0.001: every row is an
+admitted lane of L19, so the finish's per-lane StrictMath.pow is never called and the kernel
+allocates nothing a batch, 0 bytes a row under the allowance. The before, 95.8125 a row, is
+unchanged for the call arm.
+
+The planted check. The sheet's window with column 1 at the constant 2.0, every lane finished,
+does not fail: StrictMath.pow's y == 2 fast path allocates nothing, and its y == 0.5 path too (a
+scalar probe prints 0.000 bytes a call at each, 96.000 at 3.0 and at x = -2, y = 3). The window
+used instead finishes every lane through L19's overflow bound: column 0 at 2.05 + i * 0.0004
+(x in [2.05, 2.4592], so z = y log2(x) is at least 1024) and column 1 at 1024.0. It fails at
+196608000 bytes over 2000 batches of 1024 rows, 96.0 a row, so the finish's call is what
+allocates and the port's common path is the "after".
+
+---- program (PowAlloc.java) ----
+import java.lang.management.ManagementFactory;
+public class PowAlloc {
+  interface F { double f(double a, double b); }
+  static double loop(F f, double[] x, double[] y) {
+    double s = 0;
+    for (int i = 0; i < x.length; i++) s += f.f(x[i], y[i]);
+    return s;
+  }
+  public static void main(String[] a) {
+    var mx = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+    int n = 1024;
+    double[] x = new double[n], y = new double[n];
+    for (int i = 0; i < n; i++) { x[i] = 1.0 + i * 0.001; y[i] = 1.0 + (i + 1) * 0.001; }
+    String[] names = {"StrictMath.pow", "Math.pow", "StrictMath.exp", "StrictMath.atan2",
+        "StrictMath.hypot"};
+    F[] fs = {StrictMath::pow, Math::pow, (p, q) -> StrictMath.exp(p), StrictMath::atan2,
+        StrictMath::hypot};
+    double sink = 0;
+    for (int k = 0; k < fs.length; k++) {
+      for (int w = 0; w < 30000; w++) sink += loop(fs[k], x, y);
+      long t = Thread.currentThread().threadId();
+      long b0 = mx.getThreadAllocatedBytes(t);
+      int reps = 2000;
+      for (int r = 0; r < reps; r++) sink += loop(fs[k], x, y);
+      long b1 = mx.getThreadAllocatedBytes(t);
+      System.out.printf("%-18s %.3f bytes/call%n", names[k],
+          (b1 - b0) / (double) ((long) n * reps));
+    }
+    System.out.println(sink);
+  }
+}
+
+Option matrix, b001 (10 December 2026). The same window, run under isa=w128
+(-XX:MaxVectorSize=16 on JDK 25, the two-lane long species) on the branch of PR #2040 before the
+fix: the port the compiler does not build there allocated 3,792,896,000 bytes over 2,000 batches
+of 1,024 rows, 1852.0 a row. The compiler declines that port by twoLaneMasksFallBack (VARKA-636)
+and keeps the per-lane call, 95.8125 bytes a row, the "before" above; the window now assumes the
+host fact away. The CI run that opened the pull request printed 2032.0 a row, the same shape under
+another sampler.

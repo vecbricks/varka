@@ -287,7 +287,7 @@ public final class VarkaLoopEmitter {
   }
 
   /**
-   * As above, with {@code sharedWords} - the nodes one product's two words share by construction
+   * As above, with {@code sharedWords} - the nodes one composite's words share by construction
    * ({@link VarkaDecimalLowering#lowerAllAndShared}) - which the bodies share whatever
    * {@link VarkaEmitOptions#cse}.
    */

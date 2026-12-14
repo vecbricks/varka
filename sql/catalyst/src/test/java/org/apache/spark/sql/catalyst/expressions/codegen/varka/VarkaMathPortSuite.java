@@ -64,10 +64,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 /**
  * The {@code PORT} form's frame and its ports (`VARKA-345.md` 2.2, 2.3, 3.2): the word helpers
  * of {@link VarkaMathPort} against their definitions on the raw bits, and each port's expansion,
- * {@code exp}'s, {@code expm1}'s, {@code log}'s, {@code log10}'s, {@code log1p}'s, {@code sinh}'s,
- * {@code cosh}'s and {@code tanh}'s, emitted as a kernel, against its {@code StrictMath} method
- * and against the vector fdlibm library's {@code VFdlibm} method and blended arm on the same
- * inputs, bit for bit.
+ * {@code exp}'s, {@code expm1}'s, {@code log}'s, {@code log10}'s, {@code log1p}'s, {@code asin}'s,
+ * {@code acos}'s, {@code atan}'s, {@code sinh}'s, {@code cosh}'s and {@code tanh}'s, emitted as a
+ * kernel, against its {@code StrictMath} method and against the vector fdlibm library's
+ * {@code VFdlibm} method and blended arm on the same inputs, bit for bit. {@code atan2} is the
+ * two-operand port here too: over the row's {@code y + 0.0} and {@code x + 0.0}, against
+ * {@code Math.atan2} and the library's blended {@code Atan2} arm.
  *
  * <p>The library is {@code io.github.vecbricks:vfdlibm}, a test-scope dependency: the
  * reference and the oracle, never a kernel's run-time call. The sampled draws are 2.3's four over
@@ -76,7 +78,21 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
  * patterns, lengths and three widths. Each of the library's planted faults, built into the
  * expansion, fails the differential.
  */
-@VarkaSuite(ownJvm = true)
+/*
+ * {@code watchdogMinutes = 20} gives each test 20 minutes (1,200 s), and the child JVM 19
+ * minutes for the whole suite (1,140 s) when this class runs in a shared one. The eleven ports'
+ * sampled differential, one test, measures 132.6 s here at two lanes
+ * ({@code -XX:MaxVectorSize=16}) and 160.9 s on a four-lane AMD EPYC 7763 runner, where the
+ * 128-bit platform's two-lane Vector API fallback multiplies the cost: the runner's
+ * {@code isa=w128} unit was still in the test at the 10-minute cap and the watchdog halted the
+ * JVM at 645 s (run 48815141155). The runner's whole suite takes 244.1 s at {@code isa=avx2},
+ * 4.2 to 5.1 times this laptop's 47.5 to 58.2 s at the same width, so the same suite at 128 bits
+ * is about 720 to 880 s and the differential about 560 to 680 s: the 20-minute cap leaves the
+ * differential about 76 to 116% headroom and the 19-minute child the whole suite at least 29%,
+ * while a hang still hits a cap. The draws and the planted faults are unchanged, so the
+ * differential's pass/fail power is too.
+ */
+@VarkaSuite(ownJvm = true, watchdogMinutes = 20)
 public final class VarkaMathPortSuite {
 
   private static final int SAMPLES = Integer.getInteger("varka.math.samples", 1 << 24);
@@ -164,6 +180,26 @@ public final class VarkaMathPortSuite {
       List.of(VarkaMathPort.Fault.DROP_CORRECTION, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
           VarkaMathPort.Fault.THRESHOLD_MOVED, VarkaMathPort.Fault.FOLD_SHORT_PATH));
 
+  private static final Fn ASIN = new Fn("asin", (p, f) -> p.asin(X, f), StrictMath::asin,
+      VFdlibm::asin, blendedArm("Asin", "asin"), asinFixedVectors(), -1.0, 1.0,
+      List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.DROP_PIO2_LO,
+          VarkaMathPort.Fault.SKIP_LOW_CLEAR));
+
+  // vfdlibm's Acos plants a fourth fault, tinyMoved (line 79's bound); each Varka port plants
+  // three, as tanh leaves its fourth out (VARKA-357.md 12.3.1), so the fixed vectors hold the
+  // tiny bound and the three faults here cover the correction, the split and the low clear.
+  private static final Fn ACOS = new Fn("acos", (p, f) -> p.acos(X, f), StrictMath::acos,
+      VFdlibm::acos, blendedArm("Acos", "acos"), acosFixedVectors(), -1.0, 1.0,
+      List.of(VarkaMathPort.Fault.DROP_PIO2_LO, VarkaMathPort.Fault.HALF_MOVED,
+          VarkaMathPort.Fault.SKIP_LOW_CLEAR));
+
+  // vfdlibm's Atan plants dropLo, splitMoved and hiOneUlpOff; the port's SPLIT_MOVED is the C's
+  // 19/16 bound moved to 2.0, and its other two are DROP_ATAN_LO and ATAN_HI_ONE_ULP_OFF.
+  private static final Fn ATAN = new Fn("atan", (p, f) -> p.atan(X, f), StrictMath::atan,
+      VFdlibm::atan, blendedArm("Atan", "atan"), atanFixedVectors(), -1e6, 1e6,
+      List.of(VarkaMathPort.Fault.DROP_ATAN_LO, VarkaMathPort.Fault.SPLIT_MOVED,
+          VarkaMathPort.Fault.ATAN_HI_ONE_ULP_OFF));
+
   private static final Fn SINH = new Fn("sinh", (p, f) -> p.sinh(X, f), StrictMath::sinh,
       VFdlibm::sinh, blendedArm("Sinh", "sinh"), sinhFixedVectors(), -711, 711,
       List.of(VarkaMathPort.Fault.SPLIT_MOVED, VarkaMathPort.Fault.CONSTANT_OFF_BY_ONE_ULP,
@@ -181,10 +217,34 @@ public final class VarkaMathPortSuite {
           VarkaMathPort.Fault.THRESHOLD_MOVED));
 
   private static final List<Fn> FUNCTIONS =
-      List.of(EXP, EXPM1, LOG, LOG10, LOG1P, SINH, COSH, TANH);
+      List.of(EXP, EXPM1, LOG, LOG10, LOG1P, ASIN, ACOS, ATAN, SINH, COSH, TANH);
+
+  /** atan2's operands, the first the C's {@code y} and the second its {@code x}. */
+  private static final ColumnRef AY = new ColumnRef(0, LaneType.DOUBLE);
+  private static final ColumnRef AX = new ColumnRef(1, LaneType.DOUBLE);
+
+  /** The two-operand port's planted faults, e_atan2.c's four branches among them. */
+  private static final List<VarkaMathPort.Fault> ATAN2_FAULTS = List.of(
+      VarkaMathPort.Fault.ATAN2_QUADRANT_SWAPPED, VarkaMathPort.Fault.ATAN2_DROP_PI_LO,
+      VarkaMathPort.Fault.ATAN2_SWAP_ARGUMENT);
+
+  /**
+   * The values draw 3 picks both operands from, so that the axes, both zeros, the infinities,
+   * the diagonals' magnitudes and the subnormals are drawn far more often than uniformly.
+   */
+  private static final double[] ATAN2_SPECIALS = {0.0, -0.0, 1.0, -1.0, 2.0, -2.0,
+      Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NaN, Double.MAX_VALUE,
+      -Double.MAX_VALUE, Double.MIN_NORMAL, -Double.MIN_NORMAL, Double.MIN_VALUE,
+      -Double.MIN_VALUE, Math.scalb(1.0, 60), -Math.scalb(1.0, 60), Math.scalb(1.0, 61),
+      Math.scalb(1.0, 66), Math.scalb(1.0, -60)};
 
   private static String hex(double v) {
     return String.format(Locale.ROOT, "%s (0x%016x)", v, Double.doubleToRawLongBits(v));
+  }
+
+  /** The raw bits of {@code v}, as the constants test reads a value. */
+  private static long bits(double v) {
+    return Double.doubleToRawLongBits(v);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -276,6 +336,40 @@ public final class VarkaMathPortSuite {
     words.put(VarkaMathPort.LOG10_2HI, 0x3FD34413_509F6000L);
     words.put(VarkaMathPort.LOG10_2LO, 0x3D59FEF3_11F12B36L);
     words.put(VarkaMathPort.TWO_THIRDS, 0x3FE55555_55555555L);
+    words.put(VarkaMathPort.PIO2_HI, 0x3FF921FB_54442D18L);
+    words.put(VarkaMathPort.PIO2_LO, 0x3C91A626_33145C07L);
+    words.put(VarkaMathPort.PIO4_HI, 0x3FE921FB_54442D18L);
+    words.put(VarkaMathPort.PI, 0x400921FB_54442D18L);
+    words.put(VarkaMathPort.PS0, 0x3FC55555_55555555L);
+    words.put(VarkaMathPort.PS1, 0xBFD4D612_03EB6F7DL);
+    words.put(VarkaMathPort.PS2, 0x3FC9C155_0E884455L);
+    words.put(VarkaMathPort.PS3, 0xBFA48228_B5688F3BL);
+    words.put(VarkaMathPort.PS4, 0x3F49EFE0_7501B288L);
+    words.put(VarkaMathPort.PS5, 0x3F023DE1_0DFDF709L);
+    words.put(VarkaMathPort.QS1, 0xC0033A27_1C8A2D4BL);
+    words.put(VarkaMathPort.QS2, 0x40002AE5_9C598AC8L);
+    words.put(VarkaMathPort.QS3, 0xBFE6066C_1B8D0159L);
+    words.put(VarkaMathPort.QS4, 0x3FB3B8C5_B12E9282L);
+    // s_atan.c's atanhi[], atanlo[] and aT[].
+    words.put(VarkaMathPort.ATANHI_0, 0x3FDDAC67_0561BB4FL);
+    words.put(VarkaMathPort.ATANHI_1, 0x3FE921FB_54442D18L);
+    words.put(VarkaMathPort.ATANHI_2, 0x3FEF730B_D281F69BL);
+    words.put(VarkaMathPort.ATANHI_3, 0x3FF921FB_54442D18L);
+    words.put(VarkaMathPort.ATANLO_0, 0x3C7A2B7F_222F65E2L);
+    words.put(VarkaMathPort.ATANLO_1, 0x3C81A626_33145C07L);
+    words.put(VarkaMathPort.ATANLO_2, 0x3C700788_7AF0CBBDL);
+    words.put(VarkaMathPort.ATANLO_3, 0x3C91A626_33145C07L);
+    words.put(VarkaMathPort.AT0, 0x3FD55555_5555550DL);
+    words.put(VarkaMathPort.AT1, 0xBFC99999_9998EBC4L);
+    words.put(VarkaMathPort.AT2, 0x3FC24924_920083FFL);
+    words.put(VarkaMathPort.AT3, 0xBFBC71C6_FE231671L);
+    words.put(VarkaMathPort.AT4, 0x3FB745CD_C54C206EL);
+    words.put(VarkaMathPort.AT5, 0xBFB3B0F2_AF749A6DL);
+    words.put(VarkaMathPort.AT6, 0x3FB10D66_A0D03D51L);
+    words.put(VarkaMathPort.AT7, 0xBFADDE2D_52DEFD9AL);
+    words.put(VarkaMathPort.AT8, 0x3FA97B4B_24760DEBL);
+    words.put(VarkaMathPort.AT9, 0xBFA2B444_2C6A6C2FL);
+    words.put(VarkaMathPort.AT10, 0x3F90AD3A_E322DA11L);
     for (var e : words.entrySet()) {
       assertEquals(e.getValue(), Double.doubleToRawLongBits(e.getKey()), hex(e.getKey()));
     }
@@ -291,6 +385,43 @@ public final class VarkaMathPortSuite {
         (int) (Double.doubleToRawLongBits(Math.scalb(1.0, -55)) >>> 32));
     assertEquals(0x3fd62e43, VarkaMathPort.HX_COSH_SMALL);
     assertEquals(VarkaMathPort.HX_HALF_LN2 + 1, VarkaMathPort.HX_COSH_SMALL);
+    // asin's three thresholds: 0.5, 2^-27 and 0.975's own word (e_asin.c lines 85, 86 and 101).
+    assertEquals(VarkaMathPort.HX_HALF, (int) (Double.doubleToRawLongBits(0.5) >>> 32));
+    assertEquals(VarkaMathPort.HX_ASIN_TINY,
+        (int) (Double.doubleToRawLongBits(Math.scalb(1.0, -27)) >>> 32));
+    assertEquals(VarkaMathPort.HX_ASIN_SPLIT,
+        (int) (Double.doubleToRawLongBits(0.975) >>> 32));
+    // acos's tiny bound: 2^-57's own word (e_acos.c line 79); its 0.5 and 1.0 are asin's.
+    assertEquals(VarkaMathPort.HX_ACOS_TINY,
+        (int) (Double.doubleToRawLongBits(Math.scalb(1.0, -57)) >>> 32));
+    // atan's bounds: 2^66 and 2^-29 (s_atan.c lines 97 and 104), and 7/16, 11/16, 19/16 and
+    // 39/16, the four reductions' edges (lines 103, 111, 110 and 117).
+    assertEquals(VarkaMathPort.HX_ATAN_BIG,
+        (int) (Double.doubleToRawLongBits(Math.scalb(1.0, 66)) >>> 32));
+    assertEquals(VarkaMathPort.HX_ATAN_TINY,
+        (int) (Double.doubleToRawLongBits(Math.scalb(1.0, -29)) >>> 32));
+    assertEquals(VarkaMathPort.HX_ATAN_NO_REDUCTION,
+        (int) (Double.doubleToRawLongBits(7.0 / 16.0) >>> 32));
+    assertEquals(VarkaMathPort.HX_ATAN_ID0,
+        (int) (Double.doubleToRawLongBits(11.0 / 16.0) >>> 32));
+    assertEquals(VarkaMathPort.HX_ATAN_ID1,
+        (int) (Double.doubleToRawLongBits(19.0 / 16.0) >>> 32));
+    assertEquals(VarkaMathPort.HX_ATAN_ID2,
+        (int) (Double.doubleToRawLongBits(39.0 / 16.0) >>> 32));
+    // e_atan2.c's constants and the expressions it returns, evaluated as the C evaluates them.
+    assertEquals(0x3CA1A626_33145C07L, bits(VarkaMathPort.ATAN2_PI_LO));
+    assertEquals(0x400921FB_54442D18L, bits(VarkaMathPort.ATAN2_PI_P));
+    assertEquals(0xC00921FB_54442D18L, bits(VarkaMathPort.ATAN2_N_PI));
+    assertEquals(0x3FF921FB_54442D18L, bits(VarkaMathPort.ATAN2_PI_O_2_P));
+    assertEquals(0xBFF921FB_54442D18L, bits(VarkaMathPort.ATAN2_N_PI_O_2));
+    assertEquals(0x3FE921FB_54442D18L, bits(VarkaMathPort.ATAN2_PI_O_4_P));
+    assertEquals(0xBFE921FB_54442D18L, bits(VarkaMathPort.ATAN2_N_PI_O_4));
+    assertEquals(0x4002D97C_7F3321D2L, bits(VarkaMathPort.ATAN2_THREE_PI_O_4_P));
+    assertEquals(0xC002D97C_7F3321D2L, bits(VarkaMathPort.ATAN2_N_THREE_PI_O_4));
+    assertEquals(0x3FF921FB_54442D18L, bits(VarkaMathPort.ATAN2_Z_HIGH));
+    assertEquals(0x7FF00000_00000000L, VarkaMathPort.ATAN2_INF_BITS);
+    assertEquals(60L, VarkaMathPort.ATAN2_K_MAX);
+    assertEquals(bits(1.0e-300), bits(VarkaMathPort.TINY));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -778,6 +909,43 @@ public final class VarkaMathPortSuite {
   }
 
   /**
+   * Every threshold of e_asin.c in both signs with its 64 neighbours each way: {@code 2^-27}
+   * (line 86), {@code 0.5} (line 85), {@code 0.975} (line 101) and {@code 1.0} (line 80), the
+   * split's moved word {@code 0x3FFF3333} and {@code 0.975} itself, which is the split's own
+   * lane; {@code +-1} and the special values are in {@code fixedVectors} already.
+   */
+  static long[] asinFixedVectors() {
+    return fixedVectors(fromHi(VarkaMathPort.HX_ASIN_TINY), fromHi(VarkaMathPort.HX_HALF),
+        fromHi(VarkaMathPort.HX_ASIN_SPLIT), fromHi(VarkaMathPort.HX_ONE),
+        fromHi(0x3FFF3333), 0.975, -0.975);
+  }
+
+  /**
+   * Every threshold of e_acos.c in both signs with its 64 neighbours each way: {@code 2^-57}'s
+   * word {@code 0x3c600000} (line 79), {@code 0.5} (line 78) and {@code 1.0} (line 71), the
+   * half-moved fault's word {@code 0x3fe80000}; {@code +-1} and the special values are in
+   * {@code fixedVectors} already.
+   */
+  static long[] acosFixedVectors() {
+    return fixedVectors(fromHi(VarkaMathPort.HX_ACOS_TINY), fromHi(VarkaMathPort.HX_HALF),
+        fromHi(VarkaMathPort.HX_ONE), fromHi(0x3fe80000));
+  }
+
+  /**
+   * Every threshold of s_atan.c in both signs with its 64 neighbours each way: {@code 2^66}
+   * (line 97), {@code 2^-29} (line 104), and the four reductions' edges {@code 7/16},
+   * {@code 11/16}, {@code 19/16} and {@code 39/16} (lines 103, 111, 110 and 117), with the
+   * split-moved fault's word {@code 0x40000000}; {@code +-1} and the special values are in
+   * {@code fixedVectors} already.
+   */
+  static long[] atanFixedVectors() {
+    return fixedVectors(fromHi(VarkaMathPort.HX_ATAN_BIG), fromHi(VarkaMathPort.HX_ATAN_TINY),
+        fromHi(VarkaMathPort.HX_ATAN_NO_REDUCTION), fromHi(VarkaMathPort.HX_ATAN_ID0),
+        fromHi(VarkaMathPort.HX_ATAN_ID1), fromHi(VarkaMathPort.HX_ATAN_ID2),
+        fromHi(0x40000000));
+  }
+
+  /**
    * Every threshold of e_sinh.c in both signs with its 64 neighbours each way: {@code 2^-28}
    * (line 62), {@code 22} (line 61), the faults' {@code 32} and {@code 2} (words
    * {@code 0x40400000} and {@code 0x40000000}), the filter's {@code 709.78} (line 70), the
@@ -974,10 +1142,13 @@ public final class VarkaMathPortSuite {
   }
 
   @Test
-  @DisplayName("each port is Spark's bits on JDK 25 and on no other version, tanh's on aarch64")
+  @DisplayName("each port is Spark's bits on JDK 25 and on no other version, tanh's on aarch64; "
+      + "pow's and atan2's gates are checked here too")
   void answersSparksCallIsTheGate() {
     // Planted JDKs and architectures only: no other test names a JDK number or an architecture.
-    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH)) {
+    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS, MathFn.ATAN,
+        MathFn.ATAN2, MathFn.POW, MathFn.EXP, MathFn.EXPM1, MathFn.LOG, MathFn.LOG10,
+        MathFn.LOG1P)) {
       assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "amd64"), fn + " on 25, amd64");
       assertTrue(VarkaMathPort.answersSparksCall(fn, 25, "aarch64"), fn + " on 25, aarch64");
       assertFalse(VarkaMathPort.answersSparksCall(fn, 26, "amd64"), fn + " on 26, amd64");
@@ -989,6 +1160,31 @@ public final class VarkaMathPortSuite {
     assertTrue(VarkaMathPort.answersSparksCall(MathFn.TANH, 25, "aarch64"));
     assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 26, "amd64"));
     assertFalse(VarkaMathPort.answersSparksCall(MathFn.TANH, 21, "aarch64"));
+  }
+
+  @Test
+  @DisplayName("of(fn, x) builds the port of the function it names and no other's")
+  void ofDispatchesToTheFunctionsOwnPort() {
+    // A wrong case in of()'s switch would otherwise ship silently: the suites that emit the
+    // ports call the named methods directly, so only a dispatch check ties the switch to them.
+    for (MathFn fn : List.of(MathFn.SINH, MathFn.COSH, MathFn.ASIN, MathFn.ACOS, MathFn.ATAN,
+        MathFn.EXP, MathFn.EXPM1, MathFn.LOG, MathFn.LOG10, MathFn.LOG1P)) {
+      VarkaVectorIR direct = switch (fn) {
+        case SINH -> new VarkaMathPort(new VarkaMathPort.Table()).sinh(X);
+        case COSH -> new VarkaMathPort(new VarkaMathPort.Table()).cosh(X);
+        case ASIN -> new VarkaMathPort(new VarkaMathPort.Table()).asin(X);
+        case ACOS -> new VarkaMathPort(new VarkaMathPort.Table()).acos(X);
+        case ATAN -> new VarkaMathPort(new VarkaMathPort.Table()).atan(X);
+        case EXP -> new VarkaMathPort(new VarkaMathPort.Table()).exp(X);
+        case EXPM1 -> new VarkaMathPort(new VarkaMathPort.Table()).expm1(X);
+        case LOG -> new VarkaMathPort(new VarkaMathPort.Table()).log(X);
+        case LOG10 -> new VarkaMathPort(new VarkaMathPort.Table()).log10(X);
+        case LOG1P -> new VarkaMathPort(new VarkaMathPort.Table()).log1p(X);
+        default -> fail(fn + " has no one-operand port");
+      };
+      assertEquals(direct, new VarkaMathPort(new VarkaMathPort.Table()).of(fn, X),
+          fn + ": of() built another function's port");
+    }
   }
 
   @Test
@@ -1122,6 +1318,334 @@ public final class VarkaMathPortSuite {
   }
 
   // -------------------------------------------------------------------------------------------
+  // atan2, from e_atan2.c: the two-operand port
+  // -------------------------------------------------------------------------------------------
+
+  /** The atan2 port's root with its literal table, over {@link #AY} and {@link #AX} plus 0.0. */
+  private static Built atan2Built(VarkaMathPort.Fault fault) {
+    var table = new VarkaMathPort.Table();
+    var port = new VarkaMathPort(table);
+    VarkaVectorIR y = VarkaMathPort.add(AY, port.lit(0.0));
+    VarkaVectorIR x = VarkaMathPort.add(AX, port.lit(0.0));
+    return new Built(port.atan2(y, x, fault), table.values());
+  }
+
+  /** vfdlibm's blended atan2, reached by reflection: its class is package-private. */
+  private static Method atan2BlendedArm() {
+    try {
+      Method m = Class.forName("io.github.vecbricks.vfdlibm.Atan2")
+          .getDeclaredMethod("atan2Blended", DoubleVector.class, DoubleVector.class,
+              VectorMask.class);
+      m.setAccessible(true);
+      return m;
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static final Method ATAN2_BLENDED = atan2BlendedArm();
+
+  /**
+   * The two references of each lane's pair, as raw bits, over Spark's {@code + 0.0} operands:
+   * {@code Math.atan2(y + 0.0, x + 0.0)} and vfdlibm's blended {@code Atan2} arm.
+   */
+  private static long[][] atan2References(long[] ys, long[] xs, int length) {
+    long[] strict = new long[length];
+    long[] blended = new long[length];
+    int width = SPECIES.length();
+    double[] yv = new double[width];
+    double[] xv = new double[width];
+    double[] out = new double[width];
+    for (int base = 0; base < length; base += width) {
+      for (int j = 0; j < width; j++) {
+        boolean in = base + j < length;
+        yv[j] = in ? Double.longBitsToDouble(ys[base + j]) + 0.0 : 0.0;
+        xv[j] = in ? Double.longBitsToDouble(xs[base + j]) + 0.0 : 0.0;
+      }
+      DoubleVector y = DoubleVector.fromArray(SPECIES, yv, 0);
+      DoubleVector x = DoubleVector.fromArray(SPECIES, xv, 0);
+      try {
+        ((DoubleVector) ATAN2_BLENDED.invoke(null, y, x, null)).intoArray(out, 0);
+      } catch (ReflectiveOperationException e) {
+        throw new IllegalStateException(e);
+      }
+      for (int j = 0; j < width && base + j < length; j++) {
+        strict[base + j] = Double.doubleToRawLongBits(Math.atan2(yv[j], xv[j]));
+        blended[base + j] = Double.doubleToRawLongBits(out[j]);
+      }
+    }
+    return new long[][] {strict, blended};
+  }
+
+  /** The two oracles' names, in the order {@link #atan2References} returns them. */
+  private static final String[] ATAN2_ORACLES = {"Math.atan2", "vfdlibm's Atan2"};
+
+  /**
+   * Adds a line per oracle {@code got} differs from at row {@code i}, up to ten in all. Two NaNs
+   * of different bits are one answer (row 356's open two-NaN lane): {@code x+y} on a scalar and
+   * on a vector may keep either payload.
+   */
+  private static void compareAtan2(String where, long y, long x, long got, long[][] refs, int i,
+      List<String> failures) {
+    for (int o = 0; o < refs.length && failures.size() < 10; o++) {
+      if (refs[o][i] == got
+          || (Double.isNaN(Double.longBitsToDouble(refs[o][i]))
+              && Double.isNaN(Double.longBitsToDouble(got)))) { // nan-compare: ok, open two-NaN
+        continue;
+      }
+      failures.add(where + ": atan2(" + hex(Double.longBitsToDouble(y)) + ", "
+          + hex(Double.longBitsToDouble(x)) + ") " + ATAN2_ORACLES[o] + " "
+          + hex(Double.longBitsToDouble(refs[o][i])) + ", kernel "
+          + hex(Double.longBitsToDouble(got)));
+    }
+  }
+
+  /** Draw {@code d} of a pair: uniform bits; both finite in [-2, 2]; magnitudes; specials. */
+  private static void drawAtan2(int d, SplittableRandom rnd, long[] ys, long[] xs, int i) {
+    switch (d) {
+      case 0 -> {
+        ys[i] = rnd.nextLong();
+        xs[i] = rnd.nextLong();
+      }
+      case 1 -> {
+        ys[i] = Double.doubleToRawLongBits(rnd.nextDouble(-2.0, 2.0));
+        xs[i] = Double.doubleToRawLongBits(rnd.nextDouble(-2.0, 2.0));
+      }
+      case 2 -> {
+        ys[i] = Double.doubleToRawLongBits((rnd.nextBoolean() ? 1 : -1)
+            * Math.scalb(1.0 + rnd.nextDouble(), rnd.nextInt(-1074, 1025)));
+        xs[i] = Double.doubleToRawLongBits((rnd.nextBoolean() ? 1 : -1)
+            * Math.scalb(1.0 + rnd.nextDouble(), rnd.nextInt(-1074, 1025)));
+      }
+      case 3 -> {
+        ys[i] = Double.doubleToRawLongBits(
+            ATAN2_SPECIALS[rnd.nextInt(ATAN2_SPECIALS.length)]);
+        xs[i] = Double.doubleToRawLongBits(
+            ATAN2_SPECIALS[rnd.nextInt(ATAN2_SPECIALS.length)]);
+      }
+      default -> throw new IllegalArgumentException("draw " + d);
+    }
+  }
+
+  /** The kernel's mismatches over the four draws, the first few listed; both operands drawn. */
+  private static long sampledAtan2Mismatches(Built built, List<String> firstFew) {
+    long mismatches = 0;
+    var rnd = new SplittableRandom(0x345b2L);
+    try (Kernel k = new Kernel(built, portBase()); Arena arena = Arena.ofConfined()) {
+      long[] ys = new long[BATCH];
+      long[] xs = new long[BATCH];
+      Col y = VarkaEmitterFixtures.makeLongInput(arena, BATCH, i -> false, i -> 0L, false);
+      Col x = VarkaEmitterFixtures.makeLongInput(arena, BATCH, i -> false, i -> 0L, false);
+      Output out = VarkaEmitterFixtures.makeLongOutput(arena, BATCH);
+      int perDraw = Math.max(1, SAMPLES / 4 / BATCH);
+      for (int d = 0; d < 4; d++) {
+        for (int b = 0; b < perDraw; b++) {
+          for (int i = 0; i < BATCH; i++) {
+            drawAtan2(d, rnd, ys, xs, i);
+            y.data().set(ValueLayout.JAVA_LONG, i * 8L, ys[i]);
+            x.data().set(ValueLayout.JAVA_LONG, i * 8L, xs[i]);
+          }
+          k.run(y, x, out, BATCH);
+          long[][] refs = atan2References(ys, xs, BATCH);
+          for (int i = 0; i < BATCH; i++) {
+            long got = out.data().get(ValueLayout.JAVA_LONG, i * 8L);
+            var lines = new ArrayList<String>();
+            compareAtan2("draw " + d, ys[i], xs[i], got, refs, i, lines);
+            if (!lines.isEmpty()) {
+              mismatches++;
+              if (firstFew.size() < 5) {
+                firstFew.add(lines.get(0));
+              }
+            }
+          }
+        }
+      }
+    }
+    return mismatches;
+  }
+
+  @Test
+  @DisplayName("atan2's port answers Math.atan2's and vfdlibm's bits on every sampled pair")
+  void atan2SampledDifferential() {
+    var firstFew = new ArrayList<String>();
+    long n = sampledAtan2Mismatches(atan2Built(VarkaMathPort.Fault.NONE), firstFew);
+    assertEquals(0L, n, "atan2: " + n + " mismatches, " + firstFew);
+  }
+
+  /**
+   * The pairs at every threshold: each of the C's magnitudes and the axes in both signs with 64
+   * neighbours each way, paired with representative values of the other operand, and every
+   * pairing of the zeros, the infinities and the diagonals, with NaNs of several payloads.
+   */
+  static long[][] atan2FixedPairs() {
+    double[] thresholds = {0.0, 1.0, Math.scalb(1.0, 60), Math.scalb(1.0, 61),
+        Math.scalb(1.0, 66), Double.MAX_VALUE, Double.MIN_NORMAL, Double.MIN_VALUE,
+        Double.POSITIVE_INFINITY};
+    double[] reps = {1.0, -1.0, 0.5, -0.5, Math.scalb(1.0, 62), Math.scalb(1.0, -62),
+        Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 0.0, -0.0, Double.MAX_VALUE,
+        Double.MIN_VALUE};
+    var pairs = new ArrayList<long[]>();
+    for (double t : thresholds) {
+      for (double signed : new double[] {t, -t}) {
+        long b = bits(signed);
+        for (int k = -64; k <= 64; k++) {
+          long tb = b + k;
+          for (double r : reps) {
+            pairs.add(new long[] {tb, bits(r)});
+            pairs.add(new long[] {bits(r), tb});
+          }
+        }
+      }
+    }
+    double[] specials = {0.0, -0.0, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 1.0, -1.0,
+        Double.NaN, Double.MIN_VALUE, -Double.MIN_VALUE};
+    for (double y : specials) {
+      for (double x : specials) {
+        pairs.add(new long[] {bits(y), bits(x)});
+      }
+    }
+    long[] nans = {0x7ff8000000000000L, 0xfff8000000000000L, 0x7ff8000000000001L,
+        0xfff0000000000001L, 0x7fffffffffffffffL};
+    for (long nan : nans) {
+      for (double other : new double[] {1.0, -1.0, 0.0, -0.0, Double.POSITIVE_INFINITY,
+          Double.NEGATIVE_INFINITY}) {
+        pairs.add(new long[] {nan, bits(other)});
+        pairs.add(new long[] {bits(other), nan});
+        pairs.add(new long[] {nan, nan});
+      }
+    }
+    return pairs.toArray(long[][]::new);
+  }
+
+  @Test
+  @DisplayName("atan2's port answers the oracles' bits on its fixed pairs, over nulls, lengths, "
+      + "three widths")
+  void atan2FixedVectorsAnswerTheOracles() {
+    long[][] pairs = atan2FixedPairs();
+    int n = pairs.length;
+    long[] ys = new long[n];
+    long[] xs = new long[n];
+    for (int i = 0; i < n; i++) {
+      ys[i] = pairs[i][0];
+      xs[i] = pairs[i][1];
+    }
+    long[][] refs = atan2References(ys, xs, n);
+    var failures = new ArrayList<String>();
+    var variants = List.of(portBase().withLanesOverride(2), portBase().withLanesOverride(4),
+        portBase().withLanesOverride(8));
+    for (VarkaEmitOptions options : variants) {
+      String lanes = options.canonical();
+      try (Kernel k = new Kernel(atan2Built(VarkaMathPort.Fault.NONE), options)) {
+        for (int length : new int[] {1, 7, 33, n}) {
+          for (int p = 0; p < NULL_PATTERNS.size(); p++) {
+            IntPredicate yNull = NULL_PATTERNS.get(p);
+            IntPredicate xNull = NULL_PATTERNS.get((p + 1) % NULL_PATTERNS.size());
+            try (Arena arena = Arena.ofConfined()) {
+              Col y = VarkaEmitterFixtures.makeLongInput(arena, length, yNull, i -> ys[i], true);
+              Col x = VarkaEmitterFixtures.makeLongInput(arena, length, xNull, i -> xs[i], true);
+              Output out = VarkaEmitterFixtures.makeLongOutput(arena, length);
+              k.run(y, x, out, length);
+              for (int i = 0; i < length && failures.size() < 20; i++) {
+                String where = "options '" + lanes + "', length " + length + ", pattern " + p
+                    + ", row " + i;
+                boolean nullLane = yNull.test(i) || xNull.test(i);
+                if (valid(out, i) == nullLane) {
+                  failures.add(where + ": validity " + valid(out, i) + ", expected "
+                      + !nullLane);
+                } else if (!nullLane) {
+                  compareAtan2(where, ys[i], xs[i],
+                      out.data().get(ValueLayout.JAVA_LONG, i * 8L), refs, i, failures);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    assertEquals(List.of(), failures);
+  }
+
+  @Test
+  @DisplayName("atan2's port is deeper than a projection's cap and within a port's, and its "
+      + "root passes the compiler's budget")
+  void atan2DepthIsWithinThePortCap() {
+    var defaults = VarkaEmitOptions.DEFAULTS;
+    VarkaVectorIR root = atan2Built(VarkaMathPort.Fault.NONE).root();
+    int d = depth(root, new HashMap<>());
+    assertTrue(d > VarkaEmitBudget.MAX_CHAIN_DEPTH && d <= VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH,
+        "the atan2 port's depth is " + d);
+    assertEquals(VarkaEmitBudget.PORT_MAX_CHAIN_DEPTH,
+        VarkaEmitBudget.chainDepthCap(defaults, root));
+    assertTrue(VarkaLoopEmitter.fitsBudgets(List.of(root), 2, defaults),
+        "the atan2 port's depth is " + d);
+  }
+
+  @Test
+  @DisplayName("the reference evaluator answers Math.atan2's bits on atan2's tree and null for "
+      + "a null operand")
+  void atan2ReferenceEvaluatesThePort() {
+    Built built = atan2Built(VarkaMathPort.Fault.NONE);
+    long[][] pairs = atan2FixedPairs();
+    var failures = new ArrayList<String>();
+    for (int i = 0; i < pairs.length && failures.size() < 10; i++) {
+      long[] row = {pairs[i][0], pairs[i][1]};
+      var got = VarkaReference.mixedValue(built.root(), row,
+          new boolean[] {false, false}, new int[0], built.lits());
+      long want = bits(Math.atan2(Double.longBitsToDouble(pairs[i][0]) + 0.0,
+          Double.longBitsToDouble(pairs[i][1]) + 0.0));
+      boolean same = got.isPresent() && (got.getAsLong() == want
+          || (Double.isNaN(Double.longBitsToDouble(got.getAsLong()))
+              && Double.isNaN(Double.longBitsToDouble(want))));
+      if (!same) {
+        failures.add("atan2(" + hex(Double.longBitsToDouble(pairs[i][0])) + ", "
+            + hex(Double.longBitsToDouble(pairs[i][1])) + "): want "
+            + hex(Double.longBitsToDouble(want)) + ", reference " + got);
+      }
+    }
+    assertEquals(List.of(), failures);
+    for (boolean[] nulls : new boolean[][] {{true, false}, {false, true}, {true, true}}) {
+      var none = VarkaReference.mixedValue(built.root(), new long[] {0L, 0L}, nulls, new int[0],
+          built.lits());
+      assertTrue(none.isEmpty(), "atan2 of " + java.util.Arrays.toString(nulls) + " is null, not "
+          + none);
+    }
+  }
+
+  /** atan2's planted faults: each must make a wrong lane somewhere. */
+  private static void atan2PlantedFaultsAreCaught() {
+    long[][] pairs = atan2FixedPairs();
+    int n = pairs.length;
+    long[] ys = new long[n];
+    long[] xs = new long[n];
+    for (int i = 0; i < n; i++) {
+      ys[i] = pairs[i][0];
+      xs[i] = pairs[i][1];
+    }
+    long[][] refs = atan2References(ys, xs, n);
+    for (VarkaMathPort.Fault fault : ATAN2_FAULTS) {
+      long bad = 0;
+      try (Kernel k = new Kernel(atan2Built(fault), 0); Arena arena = Arena.ofConfined()) {
+        Col y = VarkaEmitterFixtures.makeLongInput(arena, n, i -> false, i -> ys[i], false);
+        Col x = VarkaEmitterFixtures.makeLongInput(arena, n, i -> false, i -> xs[i], false);
+        Output out = VarkaEmitterFixtures.makeLongOutput(arena, n);
+        k.run(y, x, out, n);
+        for (int i = 0; i < n; i++) {
+          long got = out.data().get(ValueLayout.JAVA_LONG, i * 8L);
+          if (refs[0][i] != got
+              && !(Double.isNaN(Double.longBitsToDouble(refs[0][i]))
+                  && Double.isNaN(Double.longBitsToDouble(got)))) { // nan-compare: ok, open two-NaN
+            bad++;
+          }
+        }
+      }
+      if (bad == 0) {
+        bad = sampledAtan2Mismatches(atan2Built(fault), new ArrayList<>());
+      }
+      assertTrue(bad > 0, "atan2: " + fault + " went unseen");
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------
   // The planted faults
   // -------------------------------------------------------------------------------------------
 
@@ -1134,6 +1658,8 @@ public final class VarkaMathPortSuite {
       listed.addAll(fn.faults());
       plantedFaultsAreCaught(fn);
     }
+    atan2PlantedFaultsAreCaught();
+    listed.addAll(ATAN2_FAULTS);
     // Each fault is built into some port: one a port's list left out would go unseen. The two
     // guard faults are pow's, listed by VarkaPowPortSuite, whose binary port this suite's unary
     // Fn does not take.

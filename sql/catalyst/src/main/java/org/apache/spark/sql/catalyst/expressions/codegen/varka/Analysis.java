@@ -297,10 +297,10 @@ final class Analysis {
    */
   final Map<List<Object>, Map<VarkaVectorIR, Integer>> bodyUses = new HashMap<>();
   /**
-   * The nodes the lowering builds as one network shared between the two words of a widening
-   * product ({@link VarkaDecimalLowering#lowerAllAndShared}): the bodies share them whatever
-   * {@link VarkaEmitOptions#cse}, since they are one computation of the product rather than
-   * independent subtrees.
+   * The nodes the lowering builds as one network shared between the words of a composite
+   * ({@link VarkaDecimalLowering#lowerAllAndShared}): the bodies share them whatever
+   * {@link VarkaEmitOptions#cse}, since they are one computation of the product or quotient
+   * rather than independent subtrees.
    */
   Set<VarkaVectorIR> sharedWords = Set.of();
   /**
@@ -1016,6 +1016,15 @@ final class Analysis {
             refuse(node, Refusal.VALUE_RANGE);
           }
         }
+        // A floor or a ceiling to the long lane takes the bounded MAGIC arm under
+        // wideConversionForm, exact over |x| < 2^51 alone, so a lane outside it declines the
+        // batch as the bounded L2D's does (VarkaRoundingLowering, VARKA-344 2.4). The default
+        // and the ANSI guard are the node's own, and neither is an emission-level refusal.
+        case RoundToIntegral n -> {
+          if (VarkaRoundingLowering.takesMagic(this, n)) {
+            refuse(node, Refusal.VALUE_RANGE);
+          }
+        }
         case ReinterpretLane n -> { }
         case NarrowLane n -> { }
         case WidenDecimal n -> { }
@@ -1050,7 +1059,6 @@ final class Analysis {
         case FloatRemainder n -> refuse(node, Refusal.REMAINDER_BAND);
         case MathBinary n -> { }
         case MathFinish n -> { }
-        case RoundToIntegral n -> { }
         case RoundToScale n -> {
           if (VarkaScaleRoundingLowering.hasBand(n)) {
             refuse(node, Refusal.ROUNDING_BAND);
@@ -1802,8 +1810,8 @@ final class Analysis {
         }
       }
       case IntNeg n -> {
-        // Spark has no try_negative, so NULL never reaches here; refused rather than
-        // emitted as a form nothing can produce (VarkaVectorIR.IntNeg).
+        // try_negative guards its operand instead, so NULL never reaches here; refused rather
+        // than emitted as a form nothing can produce (VarkaVectorIR.IntNeg).
         if (n.mode() == Overflow.NULL) {
           throw VarkaErrors.illegalArgument("IntNeg has no NULL mode: " + node);
         }

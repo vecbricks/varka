@@ -163,12 +163,13 @@ Size: small, as the row says.
 ## 6. Out of this row
 
 - `VarkaNarrowEmitBenchmark`: brought in by the owner's answer to question 1, and built here.
-- `VarkaNarrowLaneBenchmark` and `VarkaDecimalPairSpikeBenchmark`. *Corrected 14 November 2026
-  (the row's review):* this entry first said they "call `awaitC2Idle` alone and read no
-  levels", which their code contradicts - each drives until its own `levelInUse` reads level 4,
-  the code-list condition this row rejects. `VarkaDecimalRemainderSpikeBenchmark`, written
-  after this plan, has the same loop and was not named at all. All three keep their own loops
-  until a row of their own.
+- `VarkaNarrowLaneBenchmark`, `VarkaDecimalPairSpikeBenchmark` and
+  `VarkaDecimalRemainderSpikeBenchmark`: out of this row, and moved to `Settle.drive` by row 614.
+  *Corrected 14 November 2026 (the row's review), and again when row 614 landed:* this entry first
+  said the first two "call `awaitC2Idle` alone and read no levels", which was false for all three -
+  each drove until its own `levelInUse` read level 4, the code-list condition this row rejects -
+  and it did not name the third, the remainder spike, which was written after this plan and had
+  the same loop. All three now settle through the shared helper (VARKA-614).
 
 ## 7. Questions for the owner
 

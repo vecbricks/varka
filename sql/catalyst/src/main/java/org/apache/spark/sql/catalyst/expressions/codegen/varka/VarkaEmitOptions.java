@@ -616,6 +616,81 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        {@code StrictMath.tanh}'s bits in every lane, and {@code Math.tanh}'s only where the
  *        JVM's {@code Math.tanh} is fdlibm, JDK 25 on aarch64: on x86 it is an Intel stub, so
  *        the compiler keeps the call there whatever the flag.
+ * @param mathPortExp whether the compiler builds {@code exp} as its fdlibm port,
+ *        {@code VarkaMathPort.exp}: {@code e_exp.c}'s sequence as ordinary IR nodes inline in
+ *        the kernel, rather than a per-lane {@code StrictMath.exp} call. Both are
+ *        {@code StrictMath.exp}'s bits on JDK 25, and the port is closed on any other feature
+ *        version ({@code VarkaMathPort.answersSparksCall}); read by the compiler when it builds
+ *        the node, never by the emitter. False, the default, the call, until the port measures
+ *        faster on the EPYC runners; the compiler keeps the call where the port would box, not
+ *        fit the budgets, or not be Spark's bits ({@code VARKA-357.md} 12.3.4).
+ * @param mathPortExpm1 the same for {@code expm1}: {@code VarkaMathPort.expm1}, {@code s_expm1.c}'s
+ *        sequence as IR nodes, in place of the per-lane {@code StrictMath.expm1} call.
+ * @param mathPortLog the same for the {@code StrictMath.log} call: {@code VarkaMathPort.log},
+ *        {@code e_log.c}'s sequence as IR nodes, under the log family's domain null. It applies
+ *        where {@code logOf} builds the {@code LOG} node, so to {@code ln}, to {@code log2}, to
+ *        {@code log(b, x)} and to {@code log(x)} parsed as {@code Logarithm}; the inverse
+ *        hyperbolics' logarithms are built elsewhere and are not ported. The port substitutes
+ *        the arithmetic, never the null rule.
+ * @param mathPortLog10 the same for {@code log10}: {@code VarkaMathPort.log10},
+ *        {@code e_log10.c}'s sequence as IR nodes, under the domain null.
+ * @param mathPortLog1p the same for {@code log1p}: {@code VarkaMathPort.log1p},
+ *        {@code s_log1p.c}'s sequence as IR nodes, under the domain null.
+ * @param mathPortPow whether the compiler builds {@code pow} as its fdlibm port,
+ *        {@code VarkaMathPort.pow}: {@code e_pow.c}'s common path as ordinary IR nodes inline in
+ *        the kernel, with the lanes L19's guard names finished by a per-lane
+ *        {@code StrictMath.pow} call ({@code VarkaVectorIR.MathFinish}), rather than a per-lane
+ *        {@code StrictMath.pow} call over every lane. Both are {@code StrictMath.pow}'s bits
+ *        wherever the compiler builds the port, JDK 25, where the method is fdlibm on every
+ *        architecture. Read by the compiler when it builds the node, never by the emitter, so the
+ *        two forms are two trees and key apart by construction. False, the default, the call,
+ *        until the port measures faster on the EPYC runners; the compiler keeps the call where
+ *        the port would box, not fit the budgets, not be Spark's bits, or be known to finish
+ *        every lane from an operand literal ({@code VARKA-358.md} 12.3.5). One flag per built
+ *        port, not a set of functions (the owner, 22 November 2026).
+ * @param mathPortAsin whether the compiler builds {@code asin} as its fdlibm port,
+ *        {@code VarkaMathPort.asin}: {@code e_asin.c}'s sequence as ordinary IR nodes inline in
+ *        the kernel, the three ranges below 1 through one polynomial pass and the
+ *        {@code |x| >= 1} lanes answered in the vector too, rather than a per-lane
+ *        {@code Math.asin} call. Both are {@code Math.asin}'s bits wherever the compiler builds
+ *        the port, JDK 25, where {@code Math.asin} is fdlibm on every architecture. Read by the
+ *        compiler when it builds the node, never by the emitter, so the two forms are two trees
+ *        and key apart by construction. False, the default, the call, until the port measures
+ *        faster on the EPYC runners; the compiler keeps the call where the port would box, not
+ *        fit the budgets, or not be Spark's bits ({@code VARKA-345.md} 2.1,
+ *        {@code VARKA-357.md} 12.3.4).
+ * @param mathPortAcos whether the compiler builds {@code acos} as its fdlibm port,
+ *        {@code VarkaMathPort.acos}: {@code e_acos.c}'s sequence as ordinary IR nodes inline in
+ *        the kernel, the three ranges below 1 through one polynomial pass and the
+ *        {@code |x| >= 1} lanes answered in the vector too, rather than a per-lane
+ *        {@code Math.acos} call. Both are {@code Math.acos}'s bits wherever the compiler builds
+ *        the port, JDK 25, where {@code Math.acos} is fdlibm on every architecture. Read by the
+ *        compiler when it builds the node, never by the emitter, so the two forms are two trees
+ *        and key apart by construction. False, the default, the call, until the port measures
+ *        faster on the EPYC runners; the compiler keeps the call where the port would box, not
+ *        fit the budgets, or not be Spark's bits ({@code VARKA-345.md} 2.1,
+ *        {@code VARKA-357.md} 12.3.4).
+ * @param mathPortAtan whether the compiler builds {@code atan} as its fdlibm port,
+ *        {@code VarkaMathPort.atan}: {@code s_atan.c}'s sequence as ordinary IR nodes inline in
+ *        the kernel, the four ranges above 7/16 through one polynomial pass and the
+ *        {@code |x| >= 2^66} lanes answered in the vector too, rather than a per-lane
+ *        {@code Math.atan} call. Both are {@code Math.atan}'s bits wherever the compiler builds
+ *        the port, JDK 25, where {@code Math.atan} is fdlibm on every architecture. Read by the
+ *        compiler when it builds the node, never by the emitter, so the two forms are two trees
+ *        and key apart by construction. False, the default, the call, until the port measures
+ *        faster on the EPYC runners; the compiler keeps the call where the port would box, not
+ *        fit the budgets, or not be Spark's bits ({@code VARKA-345.md} 2.1,
+ *        {@code VARKA-357.md} 12.3.4).
+ * @param mathPortAtan2 whether the compiler builds {@code atan2} as its fdlibm port,
+ *        {@code VarkaMathPort.atan2}: {@code e_atan2.c}'s quadrant logic and its {@code atan} as
+ *        ordinary IR nodes inline in the kernel, rather than a per-lane {@code Math.atan2} call
+ *        over the operands plus {@code 0.0}. Both are {@code Math.atan2}'s bits wherever the
+ *        compiler builds the port, JDK 25, where {@code Math.atan2} is fdlibm on every
+ *        architecture. Read by the compiler when it builds the node, never by the emitter, so
+ *        the two forms are two trees and key apart by construction. False, the default, the
+ *        call, until the port measures faster on the EPYC runners; the compiler keeps the call
+ *        where the port would box, not fit the budgets, or not be Spark's bits
+ *        ({@code VARKA-345.md} 2.1, {@code VARKA-357.md} 12.3.4).
  * @param decimalWideMulLow how a {@code WideMul}'s low word is lowered ({@code VARKA-361.md}
  *        2.1): {@link DecimalWideMulLow#LIMBS}, the default, from the limb network's own
  *        products, {@code (u << 32) | (p0 & M)}, every multiply a {@code vpmuludq} on x86;
@@ -704,6 +779,16 @@ public record VarkaEmitOptions(
     boolean mathPortSinh,
     boolean mathPortCosh,
     boolean mathPortTanh,
+    boolean mathPortExp,
+    boolean mathPortExpm1,
+    boolean mathPortLog,
+    boolean mathPortLog10,
+    boolean mathPortLog1p,
+    boolean mathPortPow,
+    boolean mathPortAsin,
+    boolean mathPortAcos,
+    boolean mathPortAtan,
+    boolean mathPortAtan2,
     DecimalWideMulLow decimalWideMulLow,
     DecimalSignWord decimalSignWord) {
 
@@ -1003,7 +1088,10 @@ public record VarkaEmitOptions(
           false, false, false, DecimalStore.REARRANGE, WideConversionForm.XOR_SPLIT, false,
           NarrowConversionForm.ROUND_TO_ODD, false, NarrowGroupStore.MASKED, FloatingFault.NONE,
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
-          false, false, false, false, false, DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR);
+          false, false, false, false, false,
+          false, false, false, false, false,
+          false, false, false, false, false,
+          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR);
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {
@@ -1160,6 +1248,16 @@ public record VarkaEmitOptions(
       b.mathPortSinh = mathPortSinh;
       b.mathPortCosh = mathPortCosh;
       b.mathPortTanh = mathPortTanh;
+      b.mathPortExp = mathPortExp;
+      b.mathPortExpm1 = mathPortExpm1;
+      b.mathPortLog = mathPortLog;
+      b.mathPortLog10 = mathPortLog10;
+      b.mathPortLog1p = mathPortLog1p;
+      b.mathPortPow = mathPortPow;
+      b.mathPortAsin = mathPortAsin;
+      b.mathPortAcos = mathPortAcos;
+      b.mathPortAtan = mathPortAtan;
+      b.mathPortAtan2 = mathPortAtan2;
       b.decimalWideMulLow = decimalWideMulLow;
       b.decimalSignWord = decimalSignWord;
     return b;
@@ -1235,6 +1333,16 @@ public record VarkaEmitOptions(
     private boolean mathPortSinh;
     private boolean mathPortCosh;
     private boolean mathPortTanh;
+    private boolean mathPortExp;
+    private boolean mathPortExpm1;
+    private boolean mathPortLog;
+    private boolean mathPortLog10;
+    private boolean mathPortLog1p;
+    private boolean mathPortPow;
+    private boolean mathPortAsin;
+    private boolean mathPortAcos;
+    private boolean mathPortAtan;
+    private boolean mathPortAtan2;
     private DecimalWideMulLow decimalWideMulLow;
     private DecimalSignWord decimalSignWord;
 
@@ -1581,6 +1689,56 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder mathPortExp(boolean port) {
+      this.mathPortExp = port;
+      return this;
+    }
+
+    public Builder mathPortExpm1(boolean port) {
+      this.mathPortExpm1 = port;
+      return this;
+    }
+
+    public Builder mathPortLog(boolean port) {
+      this.mathPortLog = port;
+      return this;
+    }
+
+    public Builder mathPortLog10(boolean port) {
+      this.mathPortLog10 = port;
+      return this;
+    }
+
+    public Builder mathPortLog1p(boolean port) {
+      this.mathPortLog1p = port;
+      return this;
+    }
+
+    public Builder mathPortPow(boolean port) {
+      this.mathPortPow = port;
+      return this;
+    }
+
+    public Builder mathPortAsin(boolean port) {
+      this.mathPortAsin = port;
+      return this;
+    }
+
+    public Builder mathPortAcos(boolean port) {
+      this.mathPortAcos = port;
+      return this;
+    }
+
+    public Builder mathPortAtan(boolean port) {
+      this.mathPortAtan = port;
+      return this;
+    }
+
+    public Builder mathPortAtan2(boolean port) {
+      this.mathPortAtan2 = port;
+      return this;
+    }
+
     public Builder decimalWideMulLow(DecimalWideMulLow form) {
       this.decimalWideMulLow = form;
       return this;
@@ -1610,7 +1768,10 @@ public record VarkaEmitOptions(
           narrowGroupStore,
           floatingFault, intervalFault, maxChainDepth, uncountedMainLoop, chainCapLongBits,
           decimalLoad, decimalCheckShuffleFree, decimalIntLane, mathPortSinh, mathPortCosh,
-          mathPortTanh, decimalWideMulLow, decimalSignWord);
+          mathPortTanh, mathPortExp, mathPortExpm1, mathPortLog, mathPortLog10, mathPortLog1p,
+          mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2,
+          decimalWideMulLow,
+          decimalSignWord);
     }
   }
 
@@ -1645,6 +1806,46 @@ public record VarkaEmitOptions(
 
   public VarkaEmitOptions withMathPortTanh(boolean port) {
     return toBuilder().mathPortTanh(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortExp(boolean port) {
+    return toBuilder().mathPortExp(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortExpm1(boolean port) {
+    return toBuilder().mathPortExpm1(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortLog(boolean port) {
+    return toBuilder().mathPortLog(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortLog10(boolean port) {
+    return toBuilder().mathPortLog10(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortLog1p(boolean port) {
+    return toBuilder().mathPortLog1p(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortPow(boolean port) {
+    return toBuilder().mathPortPow(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortAsin(boolean port) {
+    return toBuilder().mathPortAsin(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortAcos(boolean port) {
+    return toBuilder().mathPortAcos(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortAtan(boolean port) {
+    return toBuilder().mathPortAtan(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortAtan2(boolean port) {
+    return toBuilder().mathPortAtan2(port).build();
   }
 
   public VarkaEmitOptions withChainCapLongBits(int bits) {

@@ -26,10 +26,10 @@ import org.apache.spark.{SparkArithmeticException, SparkFunSuite}
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.analysis.BinaryArithmeticWithDatetimeResolver
 import org.apache.spark.sql.catalyst.analysis.FunctionRegistry
-import org.apache.spark.sql.catalyst.expressions.{Abs, Add, AddMonths, Alias, And, Attribute, AttributeReference, BoundReference, BRound, CaseWhen, Cast, Ceil, Coalesce, CollationAwareMurmur3Hash, Concat, CurrentTime, DateAdd, DateAddYMInterval, DateDiff, DateFromUnixDate, DateSub, DayOfMonth, DayOfWeek, DayOfYear, Divide, DivideDTInterval, DivideYMInterval, EqualNullSafe, EqualTo, EvalMode, Expression, Extract, ExtractANSIIntervalDays, ExtractANSIIntervalMonths, ExtractANSIIntervalYears, Floor, GreaterThan, GreaterThanOrEqual, Greatest, HoursOfTime, If, In, InheritAnalysisRules, InSet, IsNotNull, IsNull, KnownFloatingPointNormalized, LastDay, LeafExpression, Least, LessThan, LessThanOrEqual, Literal, MakeDate, MakeTime, MakeTimestampNTZ, MakeYMInterval, MinutesOfTime, Month, Multiply, MultiplyDTInterval, MultiplyYMInterval, Murmur3Hash, NamedExpression, NextDay, Not, NumericEvalContext, Nvl, Nvl2, Or, Quarter, Rand, Remainder, Rint, Round, RuntimeReplaceable, SecondsOfTime, SecondsOfTimeWithFraction, Subtract, SubtractDates, SubtractTimes, SubtractTimestamps, TimeAddInterval, TimeDiff, TimeExpression, TimeFromMicros, TimeFromMillis, TimeFromSeconds, TimestampAddInterval, TimeToMicros, TimeToMillis, TimeToSeconds, TimeTrunc, ToTime, Truncate, TruncDate, UnaryMinus, UnixDate, Upper, WeekDay, WeekOfYear, XxHash64, Year, YearOfWeek}
+import org.apache.spark.sql.catalyst.expressions.{Abs, AbsOrNull, Add, AddMonths, Alias, And, Attribute, AttributeReference, BoundReference, BRound, CaseWhen, Cast, Ceil, Coalesce, CollationAwareMurmur3Hash, Concat, CurrentTime, DateAdd, DateAddYMInterval, DateDiff, DateFromUnixDate, DateSub, DayOfMonth, DayOfWeek, DayOfYear, Divide, DivideDTInterval, DivideYMInterval, EqualNullSafe, EqualTo, EvalMode, Expression, Extract, ExtractANSIIntervalDays, ExtractANSIIntervalMonths, ExtractANSIIntervalYears, Floor, GreaterThan, GreaterThanOrEqual, Greatest, HoursOfTime, If, In, InheritAnalysisRules, InSet, IsNotNull, IsNull, KnownFloatingPointNormalized, LastDay, LeafExpression, Least, LessThan, LessThanOrEqual, Literal, MakeDate, MakeTime, MakeTimestampNTZ, MakeYMInterval, MinutesOfTime, Month, Multiply, MultiplyDTInterval, MultiplyYMInterval, Murmur3Hash, NamedExpression, NegateOrNull, NextDay, Not, NumericEvalContext, Nvl, Nvl2, Or, Quarter, Rand, Remainder, Rint, Round, RuntimeReplaceable, SecondsOfTime, SecondsOfTimeWithFraction, Subtract, SubtractDates, SubtractTimes, SubtractTimestamps, TimeAddInterval, TimeDiff, TimeExpression, TimeFromMicros, TimeFromMillis, TimeFromSeconds, TimestampAddInterval, TimeToMicros, TimeToMillis, TimeToSeconds, TimeTrunc, ToTime, Truncate, TruncDate, TryAbs, TryNegative, UnaryMinus, UnixDate, Upper, WeekDay, WeekOfYear, XxHash64, Year, YearOfWeek}
 import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{ForwardedOutput, FusedOutput, KernelOutput}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaChrono, VarkaDerivedKind, VarkaEmitOptions, VarkaEmitterHashSuite, VarkaEmitterTestSupport, VarkaLoopEmitter, VarkaMatrix, VarkaShapeCache, VarkaVectorIR}
-import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily, VarkaKernelPlan, VarkaKernelWarmup, VarkaShapeKey}
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.{VarkaAdmission, VarkaFamily, VarkaHostIsa, VarkaKernelPlan, VarkaKernelWarmup, VarkaShapeKey}
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMethodNames.isStage
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaTestWatchdog
@@ -1061,7 +1061,10 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   }
 
   test("a decimal output above precision 18 is the lane pair's, and a form it lacks declines " +
-      "naming its row at plan time") {
+      "with its reason at plan time") {
+    val conf = SQLConf.get.clone()
+    conf.setConfString(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS.key, "true")
+    SQLConf.withExistingConf(conf) {
     // A wide output is the value's two words (VarkaDecimalCompiler.output, VARKA-359), a sum
     // within 38 digits among them (VARKA-360), and one Spark caps at 38 digits with its scale
     // kept behind its check (360c1); one whose scale the cap cuts is row 363's, so the
@@ -1073,17 +1076,33 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       assert(stored.exists(_.outputs.asScala.forall(
         _.isInstanceOf[VarkaVectorIR.InterleaveDecimal])), stored)
     }
-    // Part 363a3: a one-scale sum cut by one digit is the lane pair's too, a value now; a cut
-    // of two scales is the form this row still lacks and declines naming row 363.
+    // Part 363a3: a one-scale sum cut by one digit is the lane pair's too, a value now. Two
+    // scales are the split form's and the digit form's where the coarser operand's rescale
+    // stays within 38 digits (parts 363c1 and 363c2), and the guarded split form's where it
+    // can pass them (VARKA-363.md 11.4.8, part 363c3), so cut + zeroScale is a value too.
     val cut = AttributeReference("cut", DecimalType(38, 10))()
+    val zeroScale = AttributeReference("zeroScale", DecimalType(38, 0))()
     val deep = VarkaEmitOptions.DEFAULTS.withMaxChainDepth(64)
-    val cutStored = VarkaExpressionCompiler.compile(Seq(out(Add(cut, cut))),
-      childOutput :+ cut, deep).toScala
-    assert(cutStored.exists(_.outputs.asScala.forall(
-      _.isInstanceOf[VarkaVectorIR.InterleaveDecimal])), cutStored)
-    val fine = AttributeReference("fine", DecimalType(38, 7))()
-    val reason = declineReason(Add(cut, fine), childOutput ++ Seq(cut, fine))
-    assert(reason.contains("row 363"), reason)
+    for (sum <- Seq(Add(cut, cut), Add(cut, zeroScale))) {
+      val stored = VarkaExpressionCompiler.compile(Seq(out(sum)),
+        childOutput ++ Seq(cut, zeroScale), deep).toScala
+      assert(stored.exists(_.outputs.asScala.forall(
+        _.isInstanceOf[VarkaVectorIR.InterleaveDecimal])), s"$sum: $stored")
+    }
+    }
+    // The one sum form the pair still lacks: under allowPrecisionLoss=false Spark keeps the
+    // scale, and an operand rescaled by more than 18 digits has no pairTimesWord, so the sum
+    // declines at plan time with the reason that no row of this milestone owns it
+    // (VARKA-363.md 11.4.8, the sweep's class K).
+    val keep = SQLConf.get.clone()
+    keep.setConfString(SQLConf.DECIMAL_OPERATIONS_ALLOW_PREC_LOSS.key, "false")
+    SQLConf.withExistingConf(keep) {
+      val whole = AttributeReference("whole", DecimalType(38, 0))()
+      val fine = AttributeReference("fine", DecimalType(38, 20))()
+      val reason = declineReason(Add(whole, fine), childOutput ++ Seq(whole, fine))
+      assert(reason.contains("rescaled by more than 18 digits is no row's in this milestone"),
+        reason)
+    }
   }
 
   test("a decimal output fuses beside a long-lane output, and beside an int one apart") {
@@ -1254,8 +1273,10 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
         assert(reason.contains("row 344c"), reason)
       }
     }
+    // A bare double fuses through 344b's floor and ceiling to the long lane.
     for (e <- bothOver(dbl)) {
-      assert(declineReason(e, output).contains("floor or ceil over double (row 344b)"))
+      assert(VarkaExpressionCompiler.compile(Seq(out(e)), output).isPresent,
+        s"$e did not fuse (344b)")
     }
   }
 
@@ -1281,11 +1302,11 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val dbl = AttributeReference("dbl", DoubleType)()
     val i = AttributeReference("i", IntegerType)()
     val output = childOutput ++ Seq(l, dbl, i)
+    // A BIGINT at a negative scale fuses through the long lane's pre-shift (VARKA-344, part
+    // 344a3), at every mode and at a scale past 10^19 where the quotient is 0.
     for (e <- Seq(Round(l, Literal(-1), false), BRound(l, Literal(-19), true),
         Truncate(l, Literal(-3), false))) {
-      val reason = declineReason(e, output)
-      assert(reason.contains("bigint at a negative scale"), reason)
-      assert(reason.contains("344a3"), reason)
+      assert(fuses(e, output), e.toString)
     }
     // A double at a scale outside [0, 22] and a float at any scale decline by name (VARKA-346).
     assert(declineReason(Round(dbl, Literal(-1), false), output).contains("a negative scale"))
@@ -1724,14 +1745,12 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     }
   }
 
-  test("`extract(MONTH FROM ym)` declines on its output type, not on its division") {
-    // `(months % 12).toByte`: the remainder is one multiply and one subtract from the quotient
-    // above, so nothing about the arithmetic blocks it. The `ByteType` result does - Varka has
-    // no byte lane and no Arrow vector to store one into - and the reason says so, because a
-    // reader who saw "declined" here would otherwise conclude the division was the problem and
-    // that VARKA-89 had not landed.
-    assert(declineReason(ExtractANSIIntervalMonths(ymm), withIntervals) ===
-      "extract(MONTH FROM ym) returns a byte, which has no lane")
+  test("`extract(MONTH FROM ym)` fuses with a byte result") {
+    // `(months % 12).toByte`: the count less its truncating quotient by twelve times twelve,
+    // narrowed to the byte lane at the store (VARKA-778).
+    val fused = VarkaExpressionCompiler.compile(
+      Seq(out(ExtractANSIIntervalMonths(ymm))), withIntervals).get
+    assert(fused.outputTypes.asScala.toSeq === Seq(ByteType))
   }
 
   test("`ym * num` takes the int lane and names the types that are not one") {
@@ -3706,6 +3725,53 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       new IntNeg(Overflow.WRAP, new WidenLane(new ColumnRef(0)))))
   }
 
+  test("try_abs and try_negative null the lane's minimum under a wrapping node") {
+    // `AbsOrNull` and `NegateOrNull` are NULL on the one value whose negation overflows
+    // (VARKA-779): a NULL range guard over everything above it, and the plain operation over the
+    // guarded value, which wraps and never meets the minimum. Every lane has its own minimum.
+    def compiled(e: Expression, attrs: Seq[Attribute]): VarkaVectorIR =
+      VarkaExpressionCompiler.compile(Seq(out(e)), attrs).get.outputs.asScala.head
+    def assertGuarded(node: VarkaVectorIR, abs: Boolean, above: Long): Unit = node match {
+      case n: IntNeg =>
+        assert(n.mode === Overflow.WRAP && n.abs === abs, node)
+        n.child match {
+          case g: GuardedRange =>
+            assert(g.mode === Overflow.NULL && g.lo === above && g.hi === -above, node)
+          case other => fail(s"expected a NULL guard under $node, found $other")
+        }
+      case other => fail(s"expected a negation, found $other")
+    }
+    val cases: Seq[(Attribute, Seq[Attribute], Long)] = Seq(
+      (by, withLong, Byte.MinValue + 1L), (sh, withLong, Short.MinValue + 1L),
+      (i, withLong, Int.MinValue + 1L), (l, withLong, Long.MinValue + 1L),
+      (ymm, withIntervals, Int.MinValue + 1L), (dt, withLong, Long.MinValue + 1L))
+    for ((c, attrs, above) <- cases) {
+      assertGuarded(compiled(AbsOrNull(c), attrs), abs = true, above)
+      assertGuarded(compiled(NegateOrNull(c), attrs), abs = false, above)
+    }
+    // The SQL functions are RuntimeReplaceable, and compile as what they are replaced with.
+    assertGuarded(compiled(new TryAbs(i), withLong), abs = true, Int.MinValue + 1L)
+    assertGuarded(compiled(new TryNegative(l), withLong), abs = false, Long.MinValue + 1L)
+    // A bounded operand takes the guard off, as it takes the ANSI check off `-x`: a year is far
+    // from `Int.MinValue`.
+    compiled(NegateOrNull(Year(d)), childOutput) match {
+      case n: IntNeg => assert(n.mode === Overflow.WRAP && !n.child.isInstanceOf[GuardedRange], n)
+      case other => fail(s"expected a negation, found $other")
+    }
+    // The 64-bit guard declines on a two-lane host as every checked 64-bit form does; the narrow
+    // and int lanes' guards do not.
+    val twoLane = new VarkaAdmission(java.util.Set.of(), true)
+    def reasons(e: Expression): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), withLong, VarkaEmitOptions.DEFAULTS,
+        twoLane).asScala.values.map(_.reason).toSeq
+    for (e <- Seq(AbsOrNull(l), NegateOrNull(l), AbsOrNull(dt), NegateOrNull(dt))) {
+      assert(reasons(e) === Seq(VarkaKernelPlan.TWO_LANE_CHECK_REASON), e)
+    }
+    for (e <- Seq(AbsOrNull(by), NegateOrNull(sh), AbsOrNull(i))) {
+      assert(reasons(e).isEmpty, e)
+    }
+  }
+
   test("a checked bigint operation declines on a two-lane host, its wrapping forms fuse there") {
     // The overflow test is a long-lane mask, which C2 does not lower at two 64-bit lanes, so on
     // such a host (the setting row 503 keys its filter refusal on) the checked forms stay on the
@@ -3809,7 +3875,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
   test("a two-lane admission refuses a checked bigint and a decimal boolean in one projection") {
     // The two refusals share the session's one setting but reach the projection compile by two
     // roads: the checked operation through the entry pass's decline sink (VARKA-104), the
-    // decimal comparison as a value through the kernel plan's admission (VARKA-596). A LEGACY
+    // decimal comparison as a value through the decimal readers' own test (VARKA-597). A LEGACY
     // sum beside them makes neither mask and stays fused.
     val p = AttributeReference("p", DecimalType(10, 2))()
     val p2 = AttributeReference("p2", DecimalType(10, 2))()
@@ -3819,7 +3885,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     val twoLane = VarkaExpressionCompiler.declines(list, columns, VarkaEmitOptions.DEFAULTS,
       new VarkaAdmission(java.util.Set.of(), true)).asScala.map { case (k, d) =>
         k.intValue -> d.reason }.toMap
-    assert(twoLane === Map(0 -> VarkaKernelPlan.TWO_LANE_DECIMAL_VALUE_REASON,
+    assert(twoLane === Map(0 -> VarkaDecimalCompiler.TWO_LANE_READ_REASON,
       1 -> VarkaKernelPlan.TWO_LANE_CHECK_REASON))
     val partial = VarkaExpressionCompiler.compilePartial(list, columns,
       VarkaEmitOptions.DEFAULTS, new VarkaAdmission(java.util.Set.of(), true)).get
@@ -3840,9 +3906,58 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
         VarkaExpressionCompiler.declines(Seq(out(e)), columns, VarkaEmitOptions.DEFAULTS,
           admission).asScala.values.map(_.reason).toSeq
       assert(reasons(new VarkaAdmission(java.util.Set.of(), true)) ===
-        Seq(VarkaDecimalCastCompiler.TWO_LANE_REASON), e)
+        Seq(VarkaDecimalCompiler.TWO_LANE_READ_REASON), e)
       assert(reasons(VarkaAdmission.NO_HOST_REFUSAL).isEmpty, e)
     }
+  }
+
+  test("a value that reads a decimal column declines on a two-lane host, and fuses elsewhere") {
+    // VARKA-597. Catches: a reader that forgets the test (the pair's lines fail alone when
+    // columnPair does), a decline that reaches a filter, and a host test other than "x86 at
+    // two long lanes or fewer" (the Arm line).
+    val p = AttributeReference("p", DecimalType(10, 2))()
+    val p2 = AttributeReference("p2", DecimalType(10, 2))()
+    val w = AttributeReference("w", DecimalType(38, 10))()
+    val w2 = AttributeReference("w2", DecimalType(38, 10))()
+    val columns = withLong ++ Seq(p, p2, w, w2)
+    def reasons(e: Expression, admission: VarkaAdmission): Seq[String] =
+      VarkaExpressionCompiler.declines(Seq(out(e)), columns, VarkaEmitOptions.DEFAULTS,
+        admission).asScala.values.map(_.reason).toSeq
+    val x86 = new VarkaHostIsa.Reading("amd64", "avx, avx2", null, 128)
+    val arm = new VarkaHostIsa.Reading("aarch64", "fp, asimd", null, 128)
+    def host(reading: VarkaHostIsa.Reading, lanes: Int): VarkaAdmission =
+      new VarkaAdmission(java.util.Set.of(),
+        VarkaKernelPlan.twoLaneMasksFallBack(reading, lanes))
+    val longLane = Seq[Expression](Add(p, p2), Subtract(p, p2), UnaryMinus(p), Abs(p),
+      If(LessThan(p, p2), p, p2), Cast(p, DecimalType(18, 4)), LessThan(p, p2),
+      Cast(LessThan(p, p2), IntegerType), If(LessThan(p, p2), l, l2), IsNull(p),
+      If(IsNotNull(p), l, l2))
+    val pair = Seq[Expression](LessThan(w, w2), Cast(LessThan(w, w2), IntegerType),
+      UnaryMinus(w), If(LessThan(w, w2), l, l2), IsNull(w))
+    // A BIGINT under coercion's cast into the pair is compiled directly by the product's and the
+    // sum's operand paths, not by bigintPair, so it needs the readers' test too.
+    val bigintOperands = Seq[Expression](
+      Multiply(Cast(l, DecimalType(20, 0)), Cast(l2, DecimalType(20, 0))),
+      Add(Cast(l, DecimalType(20, 0)), Cast(l2, DecimalType(20, 0))))
+    for (e <- longLane ++ pair ++ bigintOperands) {
+      withClue(e) {
+        assert(reasons(e, host(x86, 2)) === Seq(VarkaDecimalCompiler.TWO_LANE_READ_REASON))
+        assert(reasons(e, host(x86, 1)) === Seq(VarkaDecimalCompiler.TWO_LANE_READ_REASON))
+        assert(reasons(e, host(x86, 4)).isEmpty)
+        assert(reasons(e, host(arm, 2)).isEmpty)
+        assert(reasons(e, VarkaAdmission.NO_HOST_REFUSAL).isEmpty)
+      }
+    }
+    // No decimal is read: the long lane's own values fuse on every host.
+    for (e <- Seq[Expression](Add(l, l2, EvalMode.LEGACY), If(LessThan(l, l2), l, l2),
+        LessThan(l, l2), Cast(LessThan(l, l2), IntegerType))) {
+      withClue(e)(assert(reasons(e, host(x86, 2)).isEmpty))
+    }
+    // A filter keeps the root's reason: a predicate's sink does not carry the setting.
+    val filter = VarkaExpressionCompiler.explainAndCompilePredicate(LessThan(p, p2), columns,
+      VarkaEmitOptions.DEFAULTS, host(x86, 2)).specs.asScala.toSeq
+    assert(filter.nonEmpty && filter.forall(s =>
+      !s.fused && s.decline.get.reason == VarkaKernelPlan.TWO_LANE_CONDITION_REASON))
   }
 
   test("a bigint IN beside a date comparison fuses both conjuncts at the long lane") {

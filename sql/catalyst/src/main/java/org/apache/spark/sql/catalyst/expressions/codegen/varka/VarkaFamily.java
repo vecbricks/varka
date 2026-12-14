@@ -106,9 +106,10 @@ public enum VarkaFamily {
       + " that type coercion puts under a comparison is not the family's, its cast of an integral"
       + " operand into a decimal is"),
   /** {@code VarkaRoundingCompiler}. */
-  ROUNDING("rounding", "rounding", "rint over a double; floor, ceil and ceiling over bigint"
-      + " and int operands; and round, bround and truncate over tinyint, smallint and int at a"
-      + " constant scale, and over bigint at a scale of zero or more"),
+  ROUNDING("rounding", "rounding", "rint over a double; floor, ceil and ceiling over double,"
+      + " bigint and int operands; factorial over an int; and round, bround and truncate over"
+      + " tinyint, smallint and int at a constant scale, and over bigint at every constant"
+      + " scale"),
   /** {@code VarkaMathCompiler}. */
   MATH("math", "math", "the math functions over double operands (sin, cos, tan, asin, acos,"
       + " atan, atan2, sec, csc, cot, sinh, cosh, tanh, asinh, acosh, atanh, exp, expm1, ln,"

@@ -774,6 +774,18 @@ public final class VarkaCoverageHarnessSuite {
   }
 
   @Test
+  @DisplayName("the declared filter refusals name guarded value rows whose filter form the check "
+      + "reads")
+  void filterDeclinedListIsRead() {
+    // A key for a row the table lacks, an unguarded row, or a predicate row (whose condition is
+    // the filter itself, not a value row's comparison) could never go stale.
+    var unread = VarkaDomains.FILTER_DECLINED.keySet().stream()
+        .filter(sql -> guardedRows().stream().noneMatch(r -> r.sql().equals(sql)
+            && !r.form().equals("predicate"))).toList();
+    assertTrue(unread.isEmpty(), "declared filter refusals no guarded value row reads: " + unread);
+  }
+
+  @Test
   @DisplayName("date_add(d, i) carries no guard: at the int extremes its day wraps as the row "
       + "engine's does")
   void dateAddCarriesNoGuard() {

@@ -130,7 +130,8 @@ MESSAGE_WIDTH = 140
 
 FAILED = ("failure", "timed_out", "startup_failure")
 # The jobs that report on a run rather than test it: their failures are the others' lines.
-REPORTING = re.compile(r"^(Report test results|Report a failed run)$")
+# `Option matrix: verdict` (VARKA-722) is one too: it fails because a bin or the report did.
+REPORTING = re.compile(r"^(Report test results|Report a failed run|Option matrix: verdict)$")
 # A matrix bin or an old shard of the matrix, and the step that runs its units.
 MATRIX_JOB = re.compile(r"^Option matrix: (b\d+|shard (\d+) of \d+)$")
 MATRIX_STEP = re.compile(r"^Run this (bin's units|shard's configurations)$")
@@ -875,6 +876,12 @@ class SelfTest(unittest.TestCase):
             ),
         )
         self.assertTrue(ln["test"].startswith("TIMESTAMP_NTZ columns choosing values: CAST("))
+
+    def test_the_matrix_verdict_is_not_a_failure_line(self):
+        # VARKA-722: the verdict job fails because a bin or the report did, and either already
+        # has its line; its own failure must not become a step line.
+        self.assertTrue(REPORTING.match("Option matrix: verdict"))
+        self.assertTrue(REPORTING.match("Report a failed run"))
 
     def test_a_spark_test_failure_is_named_by_the_report_check_run(self):
         # Build run 40031251245: Kafka's real-time-mode aggregation test timed out, and the UI
