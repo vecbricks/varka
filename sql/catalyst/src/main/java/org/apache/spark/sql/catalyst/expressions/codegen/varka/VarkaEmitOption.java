@@ -813,7 +813,14 @@ public sealed interface VarkaEmitOption
       // lanes, so it can never be the default. Its tag keeps the default's rendering empty.
       new Choice<>("decimalSignWord", Reason.MACHINE, DecimalSignWord.class,
           DecimalSignWord.ASHR, VarkaEmitOptions::decimalSignWord, Builder::decimalSignWord,
-          new ChoiceTag("decimalSignWord="), Optional.of(WideMul.class)));
+          new ChoiceTag("decimalSignWord="), Optional.of(WideMul.class)),
+      // The scalar strip of a per-lane library call (VARKA-784.md 3.1): a dense loop body runs
+      // its rows in chunks, each call's operands go to scratch and a scalar loop calls the
+      // function, against the unrolled lane form kept as the reference. Every answer is the same,
+      // so the fuzzer and the matrix draw it. Its tag keeps the default's rendering empty.
+      new Flag("stripCalls", Reason.REFERENCE, false,
+          VarkaEmitOptions::stripCalls, Builder::stripCalls,
+          new FlagTag("stripCalls", true)));
 
   /** The option with this name. */
   static VarkaEmitOption named(String name) {

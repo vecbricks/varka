@@ -107,7 +107,8 @@ Each is its own part or is left, and the lane form stays for it:
   than one lane group.
 - **`MathFinish`**: its calls are conditional on a mask and its vector is the accumulator; lane
   form, with its own row (the condition's lanes are few).
-- **Kernels with `mixed()` lanes or `narrowGroups() > 1`**: the loop steps differently; lane form.
+- **Kernels with `mixed()` lanes or `narrowGroups() > 1`**: the loop steps differently, and a
+  kernel with both a call and a calendar prefix is one of them; lane form.
 - **The default**: `stripCalls` stays `false`, so no committed shape hash, byte count or audit
   line moves (`ADDING_AN_OPTION.md`, "What the default must satisfy"). 784c flips it after the
   EPYC runs.
@@ -140,20 +141,22 @@ and analysis 260, the suite 190, the lists 15: about 670 for 784a, under 1000.
 
 ## 5. Tests, and what each is for
 
-- `VarkaStripCallsSuite` (JUnit 5, `@VarkaSuite`, both lane counts, 2 and 4 and 8 where the
-  JVM's species allows), the oracle being `Math`/`StrictMath` per row and the lane form:
-  1. bits equal to the lane form's, per row, over unary (`sin`, `tanh`), binary (`atan2`, `pow`)
-     and a nested chain (`atan2(sqrt(sin(x)), cos(y))`), at lengths below, at and above `CH` and
-     with a remainder, so a chunk boundary and a partial chunk are crossed;
-  2. a call shared by two outputs, and a call shared by two stages (the same operand under two
-     levels), whose walk state must be fresh in each stage;
-  3. a kernel that also holds a materialized calendar prefix, so the strip's planes follow the
-     prefix's;
-  4. the structure: with the option on the dense loop method holds none of `lane`, `withLane`
-     for a strip call; a masked batch (one null) and a `MathFinish` kernel run in lane form and
-     answer the same;
-  5. `scratchBytesPerRow()` is the planes' bytes plus the prefixes', and a kernel run through
-     `VarkaScratch.forRows` on a short batch (1 row, below the lane count) answers the same.
+- `VarkaStripCallsSuite` (JUnit 5, `@VarkaSuite(ownJvm = true)`, 2, 4 and 8 lanes), the oracle
+  being the scalar `Math` method per row, evaluated by the suite on the shape's own tree:
+  1. bits and validity equal at lengths on both sides of every chunk size the shapes have (512
+     to 2048 rows), with a remainder past `loopBound`, over `tanh(x)`, `atan2(x, y)`,
+     `sin(cos(x))`, `atan2(sin(x), cos(y))` and two outputs sharing `sin(x)`, each with no nulls
+     (the dense body) and with every fifth row null in each column (the masked body, in lane
+     form), which also crosses a chunk boundary and a partial chunk;
+  2. the structure: with the option on the dense loop method holds one library call a call node
+     and no `lane` or `withLane`, and stores each operand with `intoMemorySegment`; the masked
+     loop keeps one call a lane; without the option the dense loop holds `withLane`;
+  3. `scratchBytesPerRow()` is 8 a plane (the shapes' planes: 1, 2, 2, 4 and 2) under the option
+     and 0 without, and every batch of length 1 runs through `VarkaScratch.forRows`.
+  A kernel that holds both a strip call and a materialized calendar prefix does not exist today:
+  a call is a `DOUBLE` operand and a prefix is `INT`, so the kernel is `mixed()` and takes the
+  lane form. 3.2 lays the strip's planes after the prefixes' all the same, and the first row to
+  build such a kernel owes the test. `MathFinish` kernels are the masked body's in 784b.
 - The planted fault: the existing math suites' `MATH_OTHER_CLASS` plant, run under the option,
   must still fail where the classes differ (the strip calls the other class).
 - Under the option, by `dev/varka_matrix.sh --config stripCalls=true`: `VarkaMathExactSuite`,

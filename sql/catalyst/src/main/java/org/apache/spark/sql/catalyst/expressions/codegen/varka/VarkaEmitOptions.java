@@ -709,6 +709,13 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        words included; form C builds its own sign words, which row 362's {@code decimalWideSign}
  *        owns. The compiler's own sign extension is not under it, since the compiler reads no
  *        emit option.
+ * @param stripCalls whether a dense loop body that holds per-lane library calls
+ *        ({@link VarkaVectorIR.MathFn#laneCall}) runs its rows in chunks and, per chunk, writes
+ *        each call's operand vector to scratch, runs a scalar loop of the call over the rows, and
+ *        loads the results back as vectors, so the vector loop carries no lane extraction or
+ *        insertion ({@code VARKA-784.md} 3.1). False, the default, keeps the unrolled
+ *        per-lane form of {@code VarkaVectorWalk.emitMathLaneCall}; the bits are the same. Test
+ *        only: no session configuration sets it.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -790,7 +797,8 @@ public record VarkaEmitOptions(
     boolean mathPortAtan,
     boolean mathPortAtan2,
     DecimalWideMulLow decimalWideMulLow,
-    DecimalSignWord decimalSignWord) {
+    DecimalSignWord decimalSignWord,
+    boolean stripCalls) {
 
   /**
    * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -1088,7 +1096,7 @@ public record VarkaEmitOptions(
           false, false, false, false, false,
           false, false, false, false, false,
           false, false, false, false, false,
-          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR);
+          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, false);
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {
@@ -1257,6 +1265,7 @@ public record VarkaEmitOptions(
       b.mathPortAtan2 = mathPortAtan2;
       b.decimalWideMulLow = decimalWideMulLow;
       b.decimalSignWord = decimalSignWord;
+      b.stripCalls = stripCalls;
     return b;
   }
 
@@ -1342,6 +1351,7 @@ public record VarkaEmitOptions(
     private boolean mathPortAtan2;
     private DecimalWideMulLow decimalWideMulLow;
     private DecimalSignWord decimalSignWord;
+    private boolean stripCalls;
 
     private Builder() {
     }
@@ -1746,6 +1756,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder stripCalls(boolean strip) {
+      this.stripCalls = strip;
+      return this;
+    }
+
     public VarkaEmitOptions build() {
       return new VarkaEmitOptions(
           groupBudget, fusedCeiling, cse, shareChronoPrefix, denseValidityOnce,
@@ -1768,7 +1783,7 @@ public record VarkaEmitOptions(
           mathPortTanh, mathPortExp, mathPortExpm1, mathPortLog, mathPortLog10, mathPortLog1p,
           mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2,
           decimalWideMulLow,
-          decimalSignWord);
+          decimalSignWord, stripCalls);
     }
   }
 
@@ -2116,6 +2131,11 @@ public record VarkaEmitOptions(
   /** The form of every partial product's sign word ({@link #decimalSignWord}). */
   public VarkaEmitOptions withDecimalSignWord(DecimalSignWord form) {
     return toBuilder().decimalSignWord(form).build();
+  }
+
+  /** Whether per-lane calls run as a scalar strip ({@link #stripCalls}). */
+  public VarkaEmitOptions withStripCalls(boolean strip) {
+    return toBuilder().stripCalls(strip).build();
   }
 
   public boolean isDefault() {

@@ -1562,6 +1562,12 @@ final class VarkaVectorWalk {
    */
   private static void emitMathUnary(CodeBuilder cb, MathUnary n, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    if (s.strip && analysis.stripPlan().containsKey(n)) {
+      // The scalar strip's result, which an earlier stage of the chunk wrote to the call's plane.
+      line(cb, analysis, n);
+      VarkaStripEmitter.emitResultLoad(cb, analysis.stripPlan().get(n), analysis, s);
+      return;
+    }
     emitValue(cb, n.child(), dense, analysis, s, computed);
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
@@ -1654,6 +1660,11 @@ final class VarkaVectorWalk {
    */
   private static void emitMathBinary(CodeBuilder cb, MathBinary n, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    if (s.strip && analysis.stripPlan().containsKey(n)) {
+      line(cb, analysis, n);
+      VarkaStripEmitter.emitResultLoad(cb, analysis.stripPlan().get(n), analysis, s);
+      return;
+    }
     int[] tmp = Objects.requireNonNull(s.binaryTmp.get(n), "the call's operand locals");
     emitValue(cb, n.left(), dense, analysis, s, computed);
     cb.astore(tmp[0]);
@@ -1757,7 +1768,7 @@ final class VarkaVectorWalk {
   }
 
   /** The other of {@code java.lang.Math} and {@code StrictMath}, for the planted fault. */
-  private static String otherClass(String owner) {
+  static String otherClass(String owner) {
     return owner.equals("java/lang/Math") ? "java/lang/StrictMath" : "java/lang/Math";
   }
 
