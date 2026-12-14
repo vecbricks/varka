@@ -103,6 +103,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Rei
  * the C's constant with {@code x}'s sign or {@code x+x}. {@link #atan2} follows e_atan2.c: the
  * general path is {@link #atan} over {@code |y/x|}, the two {@code k} shortcuts and the four
  * quadrants blended over it, and the zero, infinite and NaN arguments answered in the vector.
+ * {@link #hypot} follows e_hypot.c over
+ * {@code vfdlibm}'s {@code Hypot}: the arguments ordered by magnitude, the scalings by words held
+ * apart from the values, one square root, and the infinite and NaN lanes answered in the vector.
  * {@link #pow} follows
  * {@code vfdlibm}'s {@code Pow.pow}: e_pow.c's common
  * path in the vector, and every other lane finished per lane by the call ({@link MathFinish});
@@ -210,7 +213,16 @@ public final class VarkaMathPort {
     /** {@code Atan2.quadrantSwapped}: the case 1 and case 2 arms, lines 117-119, exchanged. */
     ATAN2_QUADRANT_SWAPPED,
     /** {@code Atan2.swapArgument}: {@code atan(|x/y|)} in place of {@code atan(|y/x|)}. */
-    ATAN2_SWAP_ARGUMENT
+    ATAN2_SWAP_ARGUMENT,
+    /**
+     * {@code Hypot}'s planted faults, here {@code HYPOT_}-prefixed: {@code dropEarlyReturn}
+     * (line 63's {@code a+b} dropped), {@code refreshedWords} (lines 80-84's words read again
+     * from the scaled values), {@code dropT2} (line 99's {@code t2*(a+t1)} dropped),
+     * {@code dropY2} (line 108's {@code t1*y2} dropped), {@code highWordOrder} (line 60 as
+     * written, by the high words alone) and {@code dropInfinityOverNan} (line 69 dropped).
+     */
+    HYPOT_DROP_EARLY_RETURN, HYPOT_REFRESHED_WORDS, HYPOT_DROP_T2, HYPOT_DROP_Y2,
+    HYPOT_HIGH_WORD_ORDER, HYPOT_DROP_INFINITY_OVER_NAN
   }
 
   /** fdlibm's {@code __LO} word of a long lane, its low 32 bits. */
@@ -1844,6 +1856,178 @@ public final class VarkaMathPort {
   }
 
   // -------------------------------------------------------------------------------------------
+  // hypot, from e_hypot.c
+  // -------------------------------------------------------------------------------------------
+
+  // The words of e_hypot.c, each as the C's int constant; the port holds them in long lanes.
+  // VarkaMathPortSuite's differential reaches each of them: a wrong word moves a threshold.
+  /** Line 63: {@code ha-hb > 0x3c00000}, a ratio above {@code 2^60}. */
+  static final int HYPOT_RATIO_WORD = 0x3c00000;
+  /** Line 65: {@code ha > 0x5f300000}, {@code a > 2^500}. */
+  static final int HYPOT_HA_BIG = 0x5f300000;
+  /** Line 66: {@code ha >= 0x7ff00000}, an infinity or a NaN. */
+  static final int HYPOT_HA_INF = 0x7ff00000;
+  /** Lines 68 and 69: an argument's bits, sign cleared, of an infinity. */
+  static final long HYPOT_INF_BITS = 0x7ff00000_00000000L;
+  /** Line 77: {@code hb < 0x20b00000}, {@code b < 2^-500}. */
+  static final int HYPOT_HB_SMALL = 0x20b00000;
+  /** Line 78: {@code hb <= 0x000fffff}, a subnormal {@code b} or zero. */
+  static final int HYPOT_HB_SUBNORMAL = 0x000fffff;
+  /** Lines 73 and 86-87: the words' scaling by {@code 2^-600} and {@code 2^600}. */
+  static final int HYPOT_SCALE_WORD = 0x25800000;
+  /** Line 106: {@code ha+0x00100000}, the word of {@code 2a}'s split. */
+  static final int HYPOT_TWICE_WORD = 0x00100000;
+  /** Line 81: {@code __HI(t1) = 0x7fd00000}, {@code t1 = 2^1022}. */
+  static final double HYPOT_TWO1022 = Double.longBitsToDouble(fromHiBits(0x7fd00000));
+  /** The high word of {@code 1.0}, which line 112 adds {@code k<<20} to. */
+  static final int HYPOT_ONE_WORD = 0x3ff00000;
+
+  /** {@code StrictMath.hypot(x, y)} in every lane of the double nodes {@code x} and {@code y}. */
+  public VarkaVectorIR hypot(VarkaVectorIR x, VarkaVectorIR y) {
+    return hypot(x, y, Fault.NONE);
+  }
+
+  /**
+   * The expansion, node for node {@code vfdlibm}'s {@code Hypot.hypot}, with its line references
+   * to e_hypot.c and its lemmas in {@code vfdlibm}'s {@code PROOFS.md}: every branch is computed
+   * in every lane and a blend keeps each lane's, from the last of the C's returns to the first,
+   * so the first that matches wins (L13); the lanes of an infinity or a NaN are answered in the
+   * vector (L22) and no lane is finished by a call. The words are long lanes, as in
+   * {@link #pow}: {@code ha} and {@code hb} are the high words of the larger and the smaller
+   * magnitude, held apart from the values as the C holds them, so that the {@code 2^1022}
+   * scaling of lines 80-84, which multiplies {@code a} and {@code b} and leaves the words as
+   * they were, is read stale by lines 97, 103 and 106 (L16). The arguments are ordered by their
+   * sign-cleared bits compared as longs, not by line 60's high words alone (L21): where the high
+   * words are equal the larger comes first, as {@code StrictMath.hypot} does. The one square
+   * root is a {@link MathFn#SQRT} of the radicand of each lane's form (lines 99 and 108).
+   *
+   * <p>A null operand answers null. The arms below read both operands through the ordering, so a
+   * null in one can leave a blend's arm valid (the other operand's value, an infinity or a
+   * zero, taken as the larger): the root is gated once, by a condition that holds on every
+   * valid lane of both operands and is unknown on a null one, with the sum {@code x + y}, null
+   * there, as its {@code otherwise}.
+   */
+  VarkaVectorIR hypot(VarkaVectorIR x, VarkaVectorIR y, Fault fault) {
+    if (x.laneType() != LaneType.DOUBLE || y.laneType() != LaneType.DOUBLE) {
+      throw VarkaErrors.illegalArgument("hypot takes DOUBLE operands, not " + x.laneType()
+          + " and " + y.laneType());
+    }
+    VarkaVectorIR xAbs = absBits(bits(x));
+    VarkaVectorIR yAbs = absBits(bits(y));
+    // Lines 58-62: a is the larger of |x| and |y| by their sign-cleared bits, b the other; a
+    // lane of equal magnitudes keeps a = x, b = y. Clearing the sign is __HI(a) = ha.
+    Cond swap = fault == Fault.HYPOT_HIGH_WORD_ORDER
+        ? new Compare(CompareOp.GT, highWord(yAbs), highWord(xAbs))
+        : new Compare(CompareOp.GT, yAbs, xAbs);
+    VarkaVectorIR aBits = blend(swap, yAbs, xAbs);
+    VarkaVectorIR bBits = blend(swap, xAbs, yAbs);
+    VarkaVectorIR a1 = fromBits(aBits);
+    VarkaVectorIR b1 = fromBits(bBits);
+    VarkaVectorIR ha = highWord(aBits);
+    VarkaVectorIR hb = highWord(bBits);
+    // Line 63: ha-hb > 0x3c00000 returns a+b.
+    Cond ratio = new Compare(CompareOp.GT, sub(ha, hb), lit((long) HYPOT_RATIO_WORD));
+    // Lines 65 and 73-75: ha > 0x5f300000 takes both words down by 0x25800000, k = 600. The
+    // words stay signed: a long holds the C's int, and hb - 0x25800000 may be negative, which
+    // the compares below read signed as the C does.
+    Cond big = new Compare(CompareOp.GT, ha, lit((long) HYPOT_HA_BIG));
+    VarkaVectorIR scale = lit((long) HYPOT_SCALE_WORD);
+    VarkaVectorIR ha2 = blend(big, sub(ha, scale), ha);
+    VarkaVectorIR hb2 = blend(big, sub(hb, scale), hb);
+    VarkaVectorIR k = blend(big, lit(600L), lit(0L));
+    VarkaVectorIR a2Bits = blend(big, withHighWord(aBits, ha2), aBits);
+    VarkaVectorIR b2Bits = blend(big, withHighWord(bBits, hb2), bBits);
+    VarkaVectorIR a2 = fromBits(a2Bits);
+    // Lines 77-90, on hb after line 73: hb < 0x20b00000, then hb <= 0x000fffff (a subnormal b,
+    // times 2^1022, k -= 1022, the words left stale) or not (both words up by 0x25800000, 2^600,
+    // k -= 600).
+    Cond low = new Compare(CompareOp.LT, hb2, lit((long) HYPOT_HB_SMALL));
+    Cond subnormal = new VarkaVectorIR.And(low,
+        new Compare(CompareOp.LE, hb2, lit((long) HYPOT_HB_SUBNORMAL)));
+    Cond small = new VarkaVectorIR.And(low, new Not(subnormal));
+    // Line 79, inside the subnormal branch: (hb|__LO(b))==0, b's bits being zero, returns a.
+    Cond zeroB = new VarkaVectorIR.And(subnormal, new Compare(CompareOp.EQ, b2Bits, lit(0L)));
+    VarkaVectorIR ha3 = blend(small, add(ha2, scale), ha2);
+    VarkaVectorIR hb3 = blend(small, add(hb2, scale), hb2);
+    k = blend(subnormal, sub(k, lit(1022L)), k);
+    k = blend(small, sub(k, lit(600L)), k);
+    // Lines 89-90: __HI(a) = ha; __HI(b) = hb. Lines 82-83: b *= t1; a *= t1, t1 = 2^1022.
+    VarkaVectorIR twoPow1022 = lit(HYPOT_TWO1022);
+    VarkaVectorIR a = blend(subnormal, mul(a2, twoPow1022),
+        fromBits(blend(small, withHighWord(a2Bits, ha3), a2Bits)));
+    VarkaVectorIR b = blend(subnormal, mul(fromBits(b2Bits), twoPow1022),
+        fromBits(blend(small, withHighWord(b2Bits, hb3), b2Bits)));
+    VarkaVectorIR ha3High = shl32(ha3);
+    VarkaVectorIR hb3High = shl32(hb3);
+    if (fault == Fault.HYPOT_REFRESHED_WORDS) {
+      // The fault: ha and hb read again from the values as they now are, their low words zero.
+      ha3 = highWord(bits(a));
+      ha3High = new BitOp(BitOpKind.AND, bits(a), lit(~LOW_WORD));
+      hb3High = new BitOp(BitOpKind.AND, bits(b), lit(~LOW_WORD));
+    }
+    // Line 94: w = a-b; line 95: w > b picks the form.
+    VarkaVectorIR w = sub(a, b);
+    Cond above = new Compare(CompareOp.IEEE_LT, b, w);
+    // Lines 96-99: t1 = 0, __HI(t1) = ha; t2 = a-t1; sqrt(t1*t1-(b*(-b)-t2*(a+t1))).
+    VarkaVectorIR t1 = fromBits(ha3High);
+    VarkaVectorIR t2 = sub(a, t1);
+    VarkaVectorIR bb = mul(b, new IntNeg(Overflow.WRAP, b));
+    VarkaVectorIR r1 = sub(mul(t1, t1),
+        fault == Fault.HYPOT_DROP_T2 ? bb : sub(bb, mul(t2, add(a, t1))));
+    // Lines 101-108: a = a+a; y1 = 0, __HI(y1) = hb; y2 = b-y1; t1 = 0, __HI(t1) =
+    // ha+0x00100000; t2 = a-t1; sqrt(t1*y1-(w*(-w)-(t1*y2+t2*b))).
+    VarkaVectorIR twoA = add(a, a);
+    VarkaVectorIR y1 = fromBits(hb3High);
+    VarkaVectorIR y2 = sub(b, y1);
+    VarkaVectorIR t1b = fromBits(shl32(add(ha3, lit((long) HYPOT_TWICE_WORD))));
+    VarkaVectorIR t2b = sub(twoA, t1b);
+    VarkaVectorIR inner = fault == Fault.HYPOT_DROP_Y2
+        ? mul(t2b, b) : add(mul(t1b, y2), mul(t2b, b));
+    VarkaVectorIR r2 = sub(mul(t1b, y1), sub(mul(w, new IntNeg(Overflow.WRAP, w)), inner));
+    // Lines 99 and 108: one square root, of the radicand of each lane's form.
+    VarkaVectorIR root = new MathUnary(MathFn.SQRT, blend(above, r1, r2));
+    // Lines 110-114: if (k!=0) t1 = 1.0 with k<<20 added to its high word; return t1*w.
+    VarkaVectorIR twoK = fromBits(shl32(add(new BitOp(BitOpKind.SHL, k, lit(20L)),
+        lit((long) HYPOT_ONE_WORD))));
+    VarkaVectorIR result = blend(new Not(new Compare(CompareOp.EQ, k, lit(0L))),
+        mul(twoK, root), root);
+    // The returns before the medium path, from the last to the first, so that the first that
+    // matches wins (L13): line 79's a, then lines 66-70's w, then line 63's a+b of the unscaled a
+    // and b.
+    result = blend(zeroB, a2, result);
+    // Lines 66-70: where ha >= 0x7ff00000 (an infinity or a NaN in either argument), w = a+b;
+    // then w = a where a is an infinity, then w = b where b is one. a and b are the unscaled a1
+    // and b1, since lines 66-70 come before line 73's scaling (L22). The sum is line 63's too.
+    VarkaVectorIR sum = add(a1, b1);
+    VarkaVectorIR special = blend(new Compare(CompareOp.EQ, aBits, lit(HYPOT_INF_BITS)), a1, sum);
+    if (fault != Fault.HYPOT_DROP_INFINITY_OVER_NAN) {
+      special = blend(new Compare(CompareOp.EQ, bBits, lit(HYPOT_INF_BITS)), b1, special);
+    }
+    result = blend(hiAtLeast(aBits, HYPOT_HA_INF), special, result);
+    if (fault != Fault.HYPOT_DROP_EARLY_RETURN) {
+      result = blend(ratio, sum, result);
+    }
+    // A null operand: x == x or its negation holds on every valid lane, NaN included, and is
+    // unknown on a null one, where the lane takes x + y, null there.
+    return blend(new VarkaVectorIR.And(known(x), known(y)), result, add(x, y));
+  }
+
+  /** {@code __HI(bits)} of a sign-cleared long lane: its high word, a non-negative long. */
+  private VarkaVectorIR highWord(VarkaVectorIR absBits) {
+    return new BitOp(BitOpKind.USHR, absBits, lit(32L));
+  }
+
+  /** {@code h << 32}: the long whose high word is {@code h}'s low 32 bits and low word zero. */
+  private VarkaVectorIR shl32(VarkaVectorIR h) {
+    return new BitOp(BitOpKind.SHL, h, lit(32L));
+  }
+
+  /** {@code __HI(v) = h} on the bits: the high word replaced by {@code h}'s low 32 bits. */
+  private VarkaVectorIR withHighWord(VarkaVectorIR bits, VarkaVectorIR h) {
+    return new BitOp(BitOpKind.OR, shl32(h), new BitOp(BitOpKind.AND, bits, lit(LOW_WORD)));
+  }
+
+  // -------------------------------------------------------------------------------------------
   // atan2, from e_atan2.c
   // -------------------------------------------------------------------------------------------
 
@@ -2059,6 +2243,21 @@ public final class VarkaMathPort {
    */
   public static boolean bakesCallLanes(VarkaEmitOptions options) {
     return Lane.emitLanes(options, Lane.DOUBLE) != 0;
+  }
+
+  /**
+   * Whether the port of {@code hypot} answers the bits of the method Spark's code calls,
+   * {@code Math.hypot}, on a JVM of feature version {@code jdk}: on JDK 25, where {@code
+   * Math.hypot} is {@code StrictMath.hypot}, fdlibm's, on every architecture. There is no
+   * {@link MathFn} for it, since there is no per-lane call to substitute the port for.
+   */
+  static boolean hypotAnswersSparksCall(int jdk) {
+    return jdk == PORTS_EXACT_ON_JDK;
+  }
+
+  /** {@link #hypotAnswersSparksCall(int)} for the running JVM. */
+  public static boolean hypotAnswersSparksCall() {
+    return hypotAnswersSparksCall(Runtime.version().feature());
   }
 
   /** {@link #answersSparksCall(MathFn, int, String)} for the running JVM. */
