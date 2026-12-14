@@ -98,8 +98,9 @@ import org.apache.spark.sql.types.DataTypes;
  *   <li>{@code vanilla Spark, stock codegen}: Spark's own {@link UnsafeProjection} of the
  *       Catalyst tree, one row at a time.</li>
  *   <li>{@code Varka kernel, atan2 the per-lane call}: the tree compiled by
- *       {@link VarkaExpressionCompiler} under {@link VarkaEmitOptions#DEFAULTS}, in which
- *       {@code mathPortAtan2} is off, so {@code atan2} is a {@code Math.atan2} call a lane.</li>
+ *       {@link VarkaExpressionCompiler} under {@code DEFAULTS.withMathPortAtan2(false)}, so
+ *       {@code atan2} is a {@code Math.atan2} call a lane (the flag is on at the
+ *       defaults).</li>
  *   <li>{@code Varka kernel, atan2 the fdlibm port}: the same tree under
  *       {@code DEFAULTS.withMathPortAtan2(true)}: {@code atan2} is vector work inline in the
  *       kernel. Where the compile keeps the call (a JDK other than 25), the arm is left out
@@ -758,10 +759,11 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
   public void runBenchmarkSuite(String[] mainArgs) {
     var loader = new VarkaGeneratedClassLoader(getClass().getClassLoader());
     try (Arena arena = Arena.ofConfined()) {
-      Arm call = arm("the per-lane atan2 call", VarkaEmitOptions.DEFAULTS, loader);
+      Arm call = arm("the per-lane atan2 call",
+          VarkaEmitOptions.DEFAULTS.withMathPortAtan2(false), loader);
       Arm port = arm("the atan2 port", VarkaEmitOptions.DEFAULTS.withMathPortAtan2(true), loader);
       require(holds(call.fused().outputs().get(0), MathFn.ATAN2),
-          "the default kernel holds no atan2 call");
+          "the mathPortAtan2-off kernel holds no atan2 call");
       // The compiler keeps the call where the port is not Spark's bits or would box; then the
       // port arm is the call again, and is left out rather than timed under its name.
       boolean portTaken = !holds(port.fused().outputs().get(0), MathFn.ATAN2);
@@ -773,7 +775,8 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       // Arm (e): the same two kernels at a 256-bit species, where the host's own is wider.
       boolean narrow = lanes > 4;
       Arm call256 = narrow ? arm("the per-lane atan2 call, 256-bit",
-          VarkaEmitOptions.DEFAULTS.withLanesOverride(4), loader) : null;
+          VarkaEmitOptions.DEFAULTS.withMathPortAtan2(false).withLanesOverride(4), loader)
+          : null;
       Arm port256 = narrow ? arm("the atan2 port, 256-bit",
           VarkaEmitOptions.DEFAULTS.withMathPortAtan2(true).withLanesOverride(4), loader) : null;
       boolean port256Taken = narrow && !holds(port256.fused().outputs().get(0), MathFn.ATAN2);
@@ -811,7 +814,7 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           : "";
       String form = "haversine(form): arm 1 vanilla Spark, stock codegen ("
           + projection.getClass().getSimpleName() + "); arm 2 Varka kernel, atan2 the per-lane "
-          + "call (mathPortAtan2 off, the default), sin and cos per-lane calls; arm 3 Varka "
+          + "call (mathPortAtan2 off), sin and cos per-lane calls; arm 3 Varka "
           + "kernel, atan2 the fdlibm port inline (mathPortAtan2 on), sin and cos per-lane "
           + "calls; " + lanes + " lanes (" + lanes * 64 + "-bit), " + call.fused().literals().size()
           + " int and " + call.fused().longLiterals().size() + " long literals in arm 2, "

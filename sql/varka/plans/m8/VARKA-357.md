@@ -1604,9 +1604,9 @@ call arm (`Varka kernel, the port inline` against `Varka kernel, the per-lane ca
 2. **`tanh`, decided on the Arm runner (Neoverse N2, 128 bits)**, by the same three conditions
    over its two Arm runs, since aarch64 is the only host where the flag builds anything. Its
    x86 runs decide nothing for the default.
-3. **`asin`, `acos` and `atan` (rows 747 to 749), decided on the EPYC 7763 at 256 bits** by the
-   same three conditions, over two runs of `VarkaHyperbolicPortBenchmark`'s twelve-function
-   tables, read from `Best Time(ms)` (the sweep of 715b covers none of them, so the probe is the
+3. **`asin`, `acos`, `atan` and `atan2` (rows 747 to 750), decided on the EPYC 7763 at 256
+   bits** by the same three conditions, over two runs of `VarkaHyperbolicPortBenchmark`'s
+   twelve-function tables (thirteen with `atan2`'s), read from `Best Time(ms)` (the sweep of 715b covers none of them, so the probe is the
    rule's input, as for `tanh`). The table `threshold` classes decide nothing.
 4. **A width or a host where the rule was not run** takes the default the code gives it: a
    flag that turned on is on wherever the gate and item 3 of 12.3.4 let the port be built, and
