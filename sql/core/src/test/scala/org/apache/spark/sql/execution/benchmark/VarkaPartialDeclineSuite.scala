@@ -28,11 +28,11 @@ import org.apache.spark.sql.util.QueryExecutionListener
 
 /**
  * The decline of a projection that fuses in part (VARKA-613), over the day-time baseline's table
- * and the probe's four shapes: (a) `extract(DAY)` fused beside three extracts of the same column
- * on the row path, (b) the same with the three over another column, (c) three fused arithmetic
- * entries beside a residual extract of their column, and (d) the same three beside a residual
- * over other columns. The shapes whose residual entries outnumber their fused ones, a and b,
- * plan Spark's own projection, the plan of the session without Varka, under a row consumer and
+ * and the probe's four shapes: (a) `extract(DAY)` fused beside three residual casts of the same
+ * column on the row path, (b) the same with the three over another column, (c) three fused
+ * arithmetic entries beside a residual cast of their column, and (d) the same three beside a
+ * residual over other columns. The shapes whose residual entries outnumber their fused ones, a and
+ * b, plan Spark's own projection, the plan of the session without Varka, under a row consumer and
  * under a columnar one, a `noop` write; c and d keep their kernel, as a `VarkaColumnarToRowExec`
  * under the first and a `VarkaProjectExec` under the second. A projection that fuses whole is
  * unchanged. So the suite fails a rule that fires on an all-fused projection, or keeps a shape it
@@ -51,11 +51,11 @@ class VarkaPartialDeclineSuite extends QueryTest with VarkaSharedSessions {
       }
 
   /**
-   * Beside two cheap residual extracts, one fused entry of three operators: the entries
+   * Beside two cheap residual casts, one fused entry of three operators: the entries
    * outnumber, two to one, but weigh less, 2 to 3, so the rule keeps it.
    */
-  private val heavyFusedOneEntry = "SELECT abs(-dt * 3) AS a, extract(HOUR FROM dt) AS b, " +
-    "extract(MINUTE FROM dt) AS c FROM " + VarkaDayTimeIntervalBaselineBenchmark.VIEW
+  private val heavyFusedOneEntry = "SELECT abs(-dt * 3) AS a, CAST(dt AS INTERVAL HOUR) AS b, " +
+    "CAST(dt AS INTERVAL MINUTE) AS c FROM " + VarkaDayTimeIntervalBaselineBenchmark.VIEW
 
   private val allFused = "SELECT extract(DAY FROM dt) AS a, -dt AS b FROM " +
     VarkaDayTimeIntervalBaselineBenchmark.VIEW

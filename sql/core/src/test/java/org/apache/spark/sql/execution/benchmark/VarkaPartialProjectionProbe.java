@@ -34,10 +34,11 @@ import org.apache.spark.sql.util.QueryExecutionListener;
  * The cost of a projection that fuses in part under a columnar consumer, a {@code noop} write
  * (VARKA-613), over the day-time baseline's table at each null density, each query timed on both
  * sessions. Four shapes tell the candidate decline rules apart: (a) the baseline's blend,
- * {@code extract(DAY)} fused beside {@code HOUR}, {@code MINUTE} and {@code SECOND} of the same
- * column on the row path; (b) the same with the three residual extracts over the other column
- * {@code dt2}; (c) three fused arithmetic entries, {@code -dt}, {@code abs(dt)} and {@code dt *
- * 3}, beside the residual {@code extract(HOUR FROM dt)} of their column; and (d) the same three
+ * {@code extract(DAY)} fused beside {@code CAST(dt AS INTERVAL HOUR)}, {@code MINUTE} and
+ * {@code DAY} of the same column, residual casts that truncate, on the row path; (b) the same
+ * with the three residual casts over the other column {@code dt2}; (c) three fused arithmetic
+ * entries, {@code -dt}, {@code abs(dt)} and {@code dt * 3}, beside the residual
+ * {@code CAST(dt AS INTERVAL HOUR)} of their column; and (d) the same three
  * beside {@code make_dt_interval(i, i2, i3)}, which reads none of their columns. The control is
  * {@code extract(DAY FROM dt)} alone, which fuses whole. Each query's plan on the Varka session
  * is written to the results file with the Varka node's line per entry, so the output shows each
@@ -60,14 +61,15 @@ public class VarkaPartialProjectionProbe extends VarkaSqlBenchmarkBase {
         new String[] {"control, extract(DAY FROM dt) alone" + nulls,
             "SELECT extract(DAY FROM " + dt + ") AS a" + from},
         new String[] {"a. the blend" + nulls,
-            "SELECT extract(DAY FROM " + dt + ") AS a, extract(HOUR FROM " + dt + ") AS b, "
-                + "extract(MINUTE FROM " + dt + ") AS c, extract(SECOND FROM " + dt + ") AS d"
+            "SELECT extract(DAY FROM " + dt + ") AS a, CAST(" + dt + " AS INTERVAL HOUR) AS b, "
+                + "CAST(" + dt + " AS INTERVAL MINUTE) AS c, "
+                + "CAST(" + dt + " AS INTERVAL DAY) AS d"
                 + from},
         new String[] {"b. other inputs" + nulls,
-            "SELECT extract(DAY FROM " + dt + ") AS a, extract(HOUR FROM dt2) AS b, "
-                + "extract(MINUTE FROM dt2) AS c, extract(SECOND FROM dt2) AS d" + from},
+            "SELECT extract(DAY FROM " + dt + ") AS a, CAST(dt2 AS INTERVAL HOUR) AS b, "
+                + "CAST(dt2 AS INTERVAL MINUTE) AS c, CAST(dt2 AS INTERVAL DAY) AS d" + from},
         new String[] {"c. heavy, shared" + nulls,
-            "SELECT " + arithmetic + "extract(HOUR FROM " + dt + ") AS d" + from},
+            "SELECT " + arithmetic + "CAST(" + dt + " AS INTERVAL HOUR) AS d" + from},
         new String[] {"d. heavy, other" + nulls,
             "SELECT " + arithmetic + "make_dt_interval(" + i + ", i2, i3) AS d" + from});
   }

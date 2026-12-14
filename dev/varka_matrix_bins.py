@@ -372,6 +372,7 @@ def units(
     part_seconds=None,
     part_alone=(),
     keep=None,
+    only=None,
 ):
     """Every (configuration, module, suites, seconds) JVM the matrix runs, the defaults first. A
     suite's whole run under a configuration takes its measured seconds there (`config_seconds`,
@@ -381,7 +382,9 @@ def units(
     defaults is not run under it, and one it runs some tests of weighs as `part_weight` says
     (PART_WEIGHTS): by default that share of its whole run, a tenth at least, for its set-up. With
     `keep`, only the (configuration, module, suite) triples it holds true for are run
-    (`stage_plan`)."""
+    (`stage_plan`). With `only`, a set of names, only the configurations it holds are run, the
+    defaults and the platforms among them, so the bins are packed from the units that run and none
+    is left short (VARKA-780)."""
     fill = statistics.median(config_weights.values()) if config_weights else 1.0
     config_seconds = config_seconds or {}
     tail = slow_tail(config_seconds)
@@ -389,6 +392,8 @@ def units(
     apart = set(part_alone) if part_weight == "alone" else set()
     out = []
     for config in [DEFAULTS] + list(configurations) + list(platforms):
+        if only is not None and config not in only:
+            continue
         platform = config in platforms
         factor = 1.0 if config == DEFAULTS or platform else config_weights.get(config, fill)
         directory = run_dir(config)
@@ -471,6 +476,7 @@ def plan(
     keep=None,
     start=0,
     whole=False,
+    only=None,
 ):
     """The job matrix. The platform configurations named in `platforms` (keys of PLATFORMS) are
     packed apart from the others, one group of bins for each runner and ahead of the matrix's own
@@ -491,6 +497,7 @@ def plan(
         part_seconds,
         part_alone,
         keep,
+        only,
     )
     # The platforms' bins come first, so that they start at once and hold their slots while the
     # matrix's own bins fill the rest.
@@ -1326,6 +1333,28 @@ class SelfTest(unittest.TestCase):
         expected = sorted((c, s) for c in ["defaults"] + configs for s in "ABCDE")
         self.assertEqual(met, expected)
         self.assertTrue(all(b["seconds"] <= 700 for b in out), out)
+
+    def test_only_the_configurations_named_run_and_their_bins_are_packed_full(self):
+        suites = [("sql", [("A", False), ("B", False)])]
+        weights = {"A": 100.0, "B": 100.0}
+        configs = ["x=1", "y=2", "z=3", "w=4"]
+        every = plan(configs, suites, weights, {}, {}, 450.0, platforms=("isa=w128",))
+        kept = {"x=1", "z=3", "isa=w128"}
+        got = plan(configs, suites, weights, {}, {}, 450.0, platforms=("isa=w128",), only=kept)
+        names = {line.split("|")[0] for b in got["include"] for line in b["units"].split("\n")}
+        # The defaults are dropped like any configuration the list does not name.
+        self.assertEqual(names, kept)
+        # Repacked, not filtered: fewer bins than the every-configuration plan, and each of the
+        # matrix's own bins holds the units of more than one configuration.
+        own = [b for b in got["include"] if "isa=" not in b["units"]]
+        self.assertEqual(len(own), 1)
+        self.assertLess(len(got["include"]), len(every["include"]))
+        # Naming the defaults keeps them; a name no one plans changes nothing.
+        more = plan(configs, suites, weights, {}, {}, 450.0, only={"defaults", "x=1", "nope=1"})
+        self.assertEqual(
+            {line.split("|")[0] for b in more["include"] for line in b["units"].split("\n")},
+            {"defaults", "x=1"},
+        )
 
     def test_the_platforms_run_every_suite_in_bins_of_their_own_with_their_flags(self):
         suites = [("sql", [("A", False), ("C", True)]), ("catalyst", [("D", False)])]
@@ -2395,6 +2424,13 @@ def main(argv):
         + ", ".join(PLATFORMS)
         + ") in bins of their own",
     )
+    p.add_argument(
+        "--configs",
+        default="",
+        help="plan only these configurations, `;` or line break between them (a comma inside a"
+        " name stays), the defaults and the platforms by name: the bins are packed from what"
+        " runs (VARKA-780). Blank plans every one",
+    )
     p.add_argument("--part-weight", choices=PART_WEIGHTS, default=PART_WEIGHT)
     p.add_argument(
         "--stages",
@@ -2487,6 +2523,25 @@ def main(argv):
         part_seconds=read_part_seconds(PART_SECONDS) if args.part_weight == "part-seconds" else {},
         part_alone=read_names(PART_ALONE) if args.part_weight == "alone" else (),
     )
+    # The list's one reading is the scope script's, a sibling in dev/.
+    from varka_matrix_scope import config_list
+
+    only = config_list(args.configs)
+    if only:
+        known = {DEFAULTS, *configurations} | (set(PLATFORMS) if args.platforms else set())
+        for name in sorted(only - known):
+            print(
+                f"::warning::plan: --configs names {name}, which is not planned",
+                file=sys.stderr,
+            )
+        if only & known:
+            planned["only"] = only & known
+            print(
+                f"plan: only {len(planned['only'])} of {len(known)} configurations are planned",
+                file=sys.stderr,
+            )
+        else:
+            print("plan: --configs names none that is planned; every one is", file=sys.stderr)
 
     def cut():
         if args.stages is None:

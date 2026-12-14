@@ -39,6 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.CaseWhen;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalSeconds;
 import org.apache.spark.sql.catalyst.expressions.Greatest;
 import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.Least;
@@ -273,6 +274,11 @@ final class VarkaDecimalCompiler {
       case StaticInvoke si when VarkaTimeCompiler.isDecimalProducer(si) ->
           VarkaNodeCompiler.inFamily(VarkaFamily.TIME,
               () -> VarkaTimeCompiler.decimalProducer(si, inputs, literals, sink), si, sink);
+      // `extract(SECOND FROM dt)`: the stored microseconds' remainder by a minute, which is the
+      // unscaled value of its DECIMAL(8, 6) and is inside the precision for every long.
+      case ExtractANSIIntervalSeconds x -> VarkaNodeCompiler.inFamily(VarkaFamily.INTERVAL,
+          () -> VarkaIntervalCompiler.secondsOf(x.child(), inputs, literals, sink)
+              .map(n -> new Scaled(n, (DecimalType) x.dataType())), x, sink);
       // Neither can fail or leave the precision, |-u| = |u| (VARKA-348 0.5), so both wrap: the
       // one overflowing long, Long.MIN_VALUE, is outside every decimal's bound.
       case UnaryMinus m -> value(m.child(), inputs, literals, sink)
@@ -1689,7 +1695,7 @@ final class VarkaDecimalCompiler {
    *
    * <p>Where the check is live ({@link Cut#checked}) the quotient's magnitude is tested at its
    * full width before the sign returns and before a word is dropped: word 0 and word 1 against
-   * {@code 10^38 - 1} unsigned, and words 2 and 3 against zero. Reading the low pair alone would
+   * the type's bound unsigned, and words 2 and 3 against zero. Reading the low pair alone would
    * pass a wrapped quotient, arrow-rs's defect ({@code READING_ARROW_RS.md} 3). The guard is
    * {@link #decimalOverflow}'s, null under LEGACY and TRY and a declined batch under ANSI; a dead
    * check emits nothing and is one kernel in three modes.
@@ -1698,6 +1704,11 @@ final class VarkaDecimalCompiler {
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
     DecimalType t1 = (DecimalType) m.left().dataType();
     DecimalType t2 = (DecimalType) m.right().dataType();
+    Optional<String> mistyped = mistyped(m, "product",
+        cutType(t1, t2, type, m.evalContext().allowDecimalPrecisionLoss()), type);
+    if (mistyped.isPresent()) {
+      return sink.decline(mistyped.get(), m);
+    }
     Cut cut = Cut.ofProduct(t1, t2, type).orElseThrow();
     Optional<Pair> x = pair(m.left(), inputs, literals, sink);
     if (x.isEmpty()) {
@@ -1733,20 +1744,41 @@ final class VarkaDecimalCompiler {
     }
     VarkaVectorIR q2 = new ScaleDown(p, cut.k(), cut.bound(), ScaleRound.HALF_UP, 2);
     VarkaVectorIR q3 = new ScaleDown(p, cut.k(), cut.bound(), ScaleRound.HALF_UP, 3);
-    VarkaVectorIR over = wideCutOver(q0, q1, q2, q3, sink);
+    VarkaVectorIR over = wideCutOver(q0, q1, q2, q3, type, sink);
     return Optional.of(guardedPair(over, r.lo(), r.hi(), decimalOverflow(m.evalMode()), type));
   }
 
   /**
+   * The type Spark gives {@code t1 * t2} where the operands' digits pass 38 and the scale is cut:
+   * 38 digits, at the scale {@code max(38 - (p - S), min(S, 6))} of the precision-loss rule for
+   * the exact {@code (p, S)}, or {@code min(S, 38)} where the setting is off. The compiler reads
+   * the types and never the setting, so either scale is right: the one {@code type}'s scale
+   * matches is returned, and the node's own setting names the rule when neither does, for the
+   * message alone.
+   */
+  private static ResultType cutType(DecimalType t1, DecimalType t2, DecimalType type,
+      boolean allowPrecisionLoss) {
+    ResultType exact = ResultType.ofProduct(t1, t2);
+    int max = DecimalType.MAX_PRECISION();
+    int lossy = Math.max(max - (exact.precision() - exact.scale()), Math.min(exact.scale(), 6));
+    int strict = Math.min(exact.scale(), max);
+    int scale = type.scale() == lossy || type.scale() == strict ? type.scale()
+        : allowPrecisionLoss ? lossy : strict;
+    return new ResultType(max, scale);
+  }
+
+  /**
    * The guard of {@link #wideCutProduct}'s check: a long that is 0 exactly where the quotient's
-   * four words, read unsigned, are at most {@code 10^38 - 1}, as {@code q3 | (q2 | outside)}.
+   * four words, read unsigned, are at most {@code type}'s bound {@code 10^p - 1} ({@code 10^38 - 1}
+   * for the 38 digits Spark gives every cut product, the only type {@link #wideCutProduct} passes
+   * once it has declined a mistyped one), as {@code q3 | (q2 | outside)}.
    * {@code outside} compares word 1 against the bound's high word and, where it is equal, word 0
    * against the bound's low word; words 2 and 3 are nonzero past {@code 2^128}. Reading the low
    * pair alone would pass a wrapped quotient (`VARKA-363.md` 11.4.5, arrow-rs's defect).
    */
   static VarkaVectorIR wideCutOver(VarkaVectorIR q0, VarkaVectorIR q1, VarkaVectorIR q2,
-      VarkaVectorIR q3, DeclineSink sink) {
-    DecimalWords top = DecimalWords.bound(DecimalType.MAX_PRECISION());
+      VarkaVectorIR q3, DecimalType type, DeclineSink sink) {
+    DecimalWords top = DecimalWords.bound(type.precision());
     VarkaVectorIR high = sink.longSlot(top.hi());
     VarkaVectorIR low = sink.longSlot(top.lo());
     Cond outside = new Or(new Compare(CompareOp.UGT, q1, high),
