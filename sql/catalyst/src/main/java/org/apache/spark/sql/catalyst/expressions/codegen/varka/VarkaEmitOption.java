@@ -794,9 +794,9 @@ public sealed interface VarkaEmitOption
       // function's MathBinary, so that node kind alone reads it, and the option matrix runs it
       // as a node the compiler builds (VarkaMatrixRuns.COMPILED_NODE_KINDS). Its tag keeps the
       // default's rendering empty.
-      new Flag("mathPortAtan2", Reason.MACHINE, false,
+      new Flag("mathPortAtan2", Reason.MACHINE, true,
           VarkaEmitOptions::mathPortAtan2, Builder::mathPortAtan2,
-          new FlagTag("portAtan2", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
+          new FlagTag("noPortAtan2", false), Subject.DEFAULTS, Optional.of(MathBinary.class)),
       // hypot's fdlibm port (VARKA-345.md 2.1, VARKA-751): e_hypot.c's sequence as IR nodes,
       // which is hypot's only form, since it has no per-lane call: off, hypot stays the row path's.
       // The compiler reads it where it decides whether to fuse the function, in the family that

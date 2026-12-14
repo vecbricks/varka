@@ -656,7 +656,7 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        the port, JDK 25, where {@code Math.asin} is fdlibm on every architecture. Read by the
  *        compiler when it builds the node, never by the emitter, so the two forms are two trees
  *        and key apart by construction. True, the default, the port, as {@code VARKA-357.md}
- *        12.6 computes from the EPYC 7763 runs (its verdict of rows 747 to 749); the compiler
+ *        12.6 computes from the EPYC 7763 runs (its verdict of rows 747 to 750); the compiler
  *        keeps the call where the port would box, not fit the budgets, or not be Spark's bits
  *        ({@code VARKA-345.md} 2.1, {@code VARKA-357.md} 12.3.4).
  * @param mathPortAcos whether the compiler builds {@code acos} as its fdlibm port,
@@ -667,7 +667,7 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        the port, JDK 25, where {@code Math.acos} is fdlibm on every architecture. Read by the
  *        compiler when it builds the node, never by the emitter, so the two forms are two trees
  *        and key apart by construction. True, the default, the port, as {@code VARKA-357.md}
- *        12.6 computes from the EPYC 7763 runs (its verdict of rows 747 to 749); the compiler
+ *        12.6 computes from the EPYC 7763 runs (its verdict of rows 747 to 750); the compiler
  *        keeps the call where the port would box, not fit the budgets, or not be Spark's bits
  *        ({@code VARKA-345.md} 2.1, {@code VARKA-357.md} 12.3.4).
  * @param mathPortAtan whether the compiler builds {@code atan} as its fdlibm port,
@@ -678,7 +678,7 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        the port, JDK 25, where {@code Math.atan} is fdlibm on every architecture. Read by the
  *        compiler when it builds the node, never by the emitter, so the two forms are two trees
  *        and key apart by construction. True, the default, the port, as {@code VARKA-357.md}
- *        12.6 computes from the EPYC 7763 runs (its verdict of rows 747 to 749); the compiler
+ *        12.6 computes from the EPYC 7763 runs (its verdict of rows 747 to 750); the compiler
  *        keeps the call where the port would box, not fit the budgets, or not be Spark's bits
  *        ({@code VARKA-345.md} 2.1, {@code VARKA-357.md} 12.3.4).
  * @param mathPortAtan2 whether the compiler builds {@code atan2} as its fdlibm port,
@@ -687,10 +687,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        over the operands plus {@code 0.0}. Both are {@code Math.atan2}'s bits wherever the
  *        compiler builds the port, JDK 25, where {@code Math.atan2} is fdlibm on every
  *        architecture. Read by the compiler when it builds the node, never by the emitter, so
- *        the two forms are two trees and key apart by construction. False, the default, the
- *        call, until the port measures faster on the EPYC runners; the compiler keeps the call
- *        where the port would box, not fit the budgets, or not be Spark's bits
- *        ({@code VARKA-345.md} 2.1, {@code VARKA-357.md} 12.3.4).
+ *        the two forms are two trees and key apart by construction. True, the default, the port,
+ *        as {@code VARKA-357.md} 12.6 computes from the EPYC 7763 runs (its verdict of rows 747
+ *        to 750); the compiler keeps the call where the port would box, not fit the budgets, or
+ *        not be Spark's bits ({@code VARKA-345.md} 2.1, {@code VARKA-357.md} 12.3.4).
  * @param mathPortHypot whether the compiler fuses {@code hypot}, as its fdlibm port,
  *        {@code VarkaMathPort.hypot}: {@code e_hypot.c}'s sequence as ordinary IR nodes inline in
  *        the kernel, over the lane {@code SQRT}. {@code hypot} has no per-lane call arm, so the
@@ -1097,7 +1097,7 @@ public record VarkaEmitOptions(
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
           false, false, false, false, false,
           false, false, false, false, false,
-          false, true, true, true, false, false,
+          false, true, true, true, true, false,
           DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR);
 
   public VarkaEmitOptions {

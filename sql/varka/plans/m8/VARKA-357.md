@@ -1704,10 +1704,21 @@ Each function clears all three conditions in both runs (at least 1.3 on the firs
 1.3 on the third), so the rule turns `mathPortAsin`, `mathPortAcos` and `mathPortAtan` on, and
 their defaults are now true. Where the compiler keeps the call whatever the flag (two long lanes
 on x86, a host where `answersSparksCall` is false) the flag changes nothing, by item 4. The
-`threshold` class (`atan` 1.568 then 1.289) is no rule condition. `atan2` (row 750) has no
-committed runner result: the harness had no `atan2` arm, so its flag stays off until the arm
-this part adds (`VarkaHyperbolicPortBenchmark`, Fn.ATAN2, dry-run on the laptop for its bit
-check only) is run on the 7763.
+`threshold` class (`atan` 1.568 then 1.289) is no rule condition.
+
+**Verdict of row 750** (14 December 2026). `atan2` was read from two 256-bit EPYC 7763 runs of
+the thirteen-function probe on PR #2198's head `4f48fdf6ae2` (49360061538, committed as
+`...-runner-epyc7763-atan2-results.txt`, and 49360090240, as `...-atan2-2-results.txt`; both
+`cpu: AMD EPYC 7763`; two earlier dispatches drew other CPUs and failed the probe). Best times in
+ms over 4,194,304 rows, call/port, run 1 then run 2:
+
+- `ordinary`: 114/43 = 2.651 then 113/43 = 2.628.
+- `one pair in 64 special`: 118/43 = 2.744 then 118/44 = 2.682.
+- `every pair special`, port/call: 58/74 = 0.784 then 56/74 = 0.757.
+
+All three conditions hold in both runs, so the rule turns `mathPortAtan2` on and its default is
+now true. The `y/x` ratio class (2.372 then 2.279) is no rule condition. The bit-check notes read
+0 differing rows and the arms allocate 320 B a pass each.
 
 ### 12.7 Tests and proofs
 
@@ -1889,7 +1900,9 @@ otherwise than its sheet.
   `VarkaMathBaselineBenchmark` and the hyperbolic probe. Otherwise than its sheet: the branch
   name is `varka-357b7-work`, not the sheet's `varka-357b7-tanh-default`, and both runs were
   dispatched together rather than one after the other.
-- Rows 747 to 749 (14 December 2026, built on `varka-747-750-defaults`): two 256-bit EPYC 7763
-  runs of the twelve-function probe committed; by 12.6 item 3 all three flags turn on (verdict
-  above); `emitted_bytes.json` regenerated. Row 750's `atan2` arm was added to the harness;
-  its runs, and so its default, wait for a pushed branch to dispatch from.
+- Rows 747 to 750 (14 December 2026, built on `varka-747-750-defaults`): two 256-bit EPYC 7763
+  runs of the twelve-function probe (49312186096, 49329214971) and two of the thirteen-function
+  probe for `atan2` (49360061538, 49360090240) committed; by 12.6 item 3 all four flags turn on
+  (verdicts above); `emitted_bytes.json` and the coverage files regenerated. `atan2`'s call/port
+  best times, run 1 then run 2: 2.651 and 2.628 on `ordinary`, 2.744 and 2.682 on `one pair in
+  64 special`, port/call 0.784 and 0.757 on `every pair special`.

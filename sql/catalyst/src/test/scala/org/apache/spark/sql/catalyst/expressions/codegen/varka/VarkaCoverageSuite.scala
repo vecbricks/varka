@@ -1887,9 +1887,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         math = Some(MathCell(exactForms(1), portArm = true,
           operator = Some(VarkaMathBinding.Operator.ATAN)))),
       Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
-        + "a -0.0 operand +0.0 before the call; under mathPortAtan2, e_atan2.c's quadrants and "
-        + "its atan as IR nodes, the same bits on JDK 25",
-        math = Some(MathCell(exactForms(2), portArm = true,
+        + "a -0.0 operand +0.0 before the call; by default (mathPortAtan2, VARKA-357 12.6) "
+        + "e_atan2.c's quadrants and its atan as IR nodes, the same bits on JDK 25, the "
+        + "per-lane call where the port would box or not fit or mathPortAtan2 is off",
+        math = Some(MathCell(exactForms(1), portArm = true,
           operator = Some(VarkaMathBinding.Operator.ATAN2)))),
 
       Row("sec(x)", "1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine "

@@ -72,7 +72,7 @@ acosh|double|double|double|done|357|exact: Spark's branches as blends over per-l
 asin|double|double|double|done|356|exact: e_asin.c's sequence as IR nodes by default, a per-lane Math.asin call where the port does not fit (VARKA-356, VARKA-747)
 asinh|double|double|double|done|357|exact: Spark's branches as blends over per-lane StrictMath.log and log1p calls and sqrt (VARKA-357)
 atan|double|double|double|done|356|exact: s_atan.c's sequence as IR nodes by default, a per-lane Math.atan call where the port does not fit (VARKA-356, VARKA-747)
-atan2|double|double|double|done|356|exact: a per-lane Math.atan2 call over y + 0.0 and x + 0.0, as Spark writes it (VARKA-356)
+atan2|double|double|double|done|356|exact: e_atan2.c's quadrants and atan as IR nodes by default over y + 0.0 and x + 0.0, a per-lane Math.atan2 call where the port does not fit (VARKA-356, VARKA-750)
 atanh|double|double|double|done|357|exact: 0.5 * (log1p(x) - log1p(-x)) over per-lane StrictMath.log1p calls, as Spark writes it (VARKA-357)
 bround|NUM|same|byte,short,int,bigint|semantics|344,346,351,363|HALF_EVEN; integral and decimal are semantics, double as round (346), which declines a non-integral value in `[L_s, K_s)`; bigint fused at every scale: a non-negative scale is the operand and a negative one the long lane's pre-shift inside its guard (344a3)
 cbrt|double|double|double|done|358|exact: a per-lane Math.cbrt call (VARKA-358)

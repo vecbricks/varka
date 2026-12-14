@@ -936,7 +936,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     }
     if (fn == Fn.ATAN2) {
       return "atan2(form): arm 4 is VarkaMathPort.atan2 over y + 0.0 and x + 0.0, as the "
-          + "compiler builds it under mathPortAtan2, which is off by default until row 750's "
+          + "compiler builds it under mathPortAtan2, which is on by default by row 750's "
           + "decision; arm 3 is the same sums under MathBinary(ATAN2)";
     }
     if (!VarkaMathPort.answersSparksCall(mathFn(fn))) {
