@@ -1630,7 +1630,7 @@ The *Switches* column names the family switches that keep the row off Varka, eac
 | `try_cast(x AS SMALLINT)` | `floatingCast` |  | the int conversion wrapped, under the short range's guard | per-lane: mask broadcast, mask cast, compare to mask, mask test, mask logic, load or store, other |
 | `try_cast(f AS SMALLINT)` | `floatingCast` |  | the short twin over a float, in a kernel of the int lane | vector |
 | `try_cast(f AS TINYINT)` | `floatingCast` |  | the byte twin over a float, in a kernel of the int lane | vector |
-| `CAST(x AS TINYINT)` | `floatingCast` | `x BETWEEN -100.0D AND 100.0D` | the int conversion stored as a byte from a double kernel | per-lane: compare to mask, mask logic, mask broadcast, mask test, other, load or store |
+| `CAST(x AS TINYINT)` | `floatingCast` | `x BETWEEN -100.0D AND 100.0D` | the int conversion stored as a byte from a double kernel | per-lane: mask broadcast, compare to mask, mask test, mask logic, load or store, other |
 | `CAST(x AS BIGINT)` | `floatingCast` | `x BETWEEN -9.0E18 AND 9.0E18` | the integer assembled from the bits at emit level 2; a value past the long range declines its batch | not emitted: a DOUBLE conversion to BIGINT at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `try_cast(x AS BIGINT)` | `floatingCast` |  | null past the long range and at a NaN; 2^63 saturates as Spark reads Long.MaxValue | not emitted: a DOUBLE conversion to BIGINT at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
 | `CAST(f AS BIGINT)` | `floatingCast` | `f BETWEEN -9.0E18F AND 9.0E18F` | the float widened exactly, then the same | not emitted: a FLOAT conversion to BIGINT at an unknown emit level, which may be a host's without AVX512DQ (row 343) |
