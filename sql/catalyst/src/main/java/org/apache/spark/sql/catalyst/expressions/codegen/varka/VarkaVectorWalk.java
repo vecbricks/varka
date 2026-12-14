@@ -1901,7 +1901,7 @@ final class VarkaVectorWalk {
     }
     if (n.abs() && n.laneType() == VarkaVectorIR.LaneType.LONG) {
       // A long abs is a decimal's, which wraps, or a bigint's (VARKA-104), checked under ANSI
-      // by the negation's compare above. Spark has no try_abs, so NULL never reaches here.
+      // by the negation's compare above. try_abs guards its operand, so NULL never reaches here.
       if (n.mode() == Overflow.NULL) {
         throw VarkaErrors.illegalArgument("a long abs is wrapping or checked: " + n);
       }
@@ -2058,7 +2058,7 @@ final class VarkaVectorWalk {
     //
     // The two sibling impossibilities are refused earlier, not by a throw at this same site: a
     // NULL IntNeg never reaches emission at all, because analyze() throws on it while walking
-    // every root (Spark has no try_negative, so this can only mean a bug upstream); a checked
+    // every root (try_negative guards its operand, so this can only mean a bug upstream); a checked
     // int MUL is declined by the compiler and, failing that, throws inside emitIntArith itself
     // before this method would ever see it. A checked narrow MUL is the exception: it is
     // driven at the int lane on either arm and arrives here through emitNarrowOverflowMask

@@ -25,6 +25,7 @@ import java.util.function.Supplier;
 import javax.annotation.Nullable;
 
 import org.apache.spark.sql.catalyst.expressions.Abs;
+import org.apache.spark.sql.catalyst.expressions.AbsOrNull;
 import org.apache.spark.sql.catalyst.expressions.Add;
 import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.Cast;
@@ -41,6 +42,7 @@ import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.MakeYMInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
+import org.apache.spark.sql.catalyst.expressions.NegateOrNull;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
@@ -221,6 +223,20 @@ public final class VarkaIntervalCompiler {
           () -> negate(n.child(), inputs, literals, sink);
       case Abs n when n.dataType() instanceof YearMonthIntervalType ->
           () -> absolute(n.child(), inputs, literals, sink);
+      // `try_abs` and `try_negative` over an interval (VARKA-779): `AbsOrNull` and `NegateOrNull`,
+      // NULL on the one count whose negation overflows rather than the checked form's raise.
+      case AbsOrNull n when n.dataType() instanceof YearMonthIntervalType ->
+          () -> VarkaNodeCompiler.tryNegation(n, intervalOperand(
+              n.child(), "the absolute interval", inputs, literals, sink), true, literals, sink);
+      case NegateOrNull n when n.dataType() instanceof YearMonthIntervalType ->
+          () -> VarkaNodeCompiler.tryNegation(n, intervalOperand(
+              n.child(), "the negated interval", inputs, literals, sink), false, literals, sink);
+      case AbsOrNull n when n.dataType() instanceof DayTimeIntervalType ->
+          () -> VarkaNodeCompiler.tryNegation(n, dayTimeOperand(
+              n.child(), "the absolute interval", inputs, literals, sink), true, literals, sink);
+      case NegateOrNull n when n.dataType() instanceof DayTimeIntervalType ->
+          () -> VarkaNodeCompiler.tryNegation(n, dayTimeOperand(
+              n.child(), "the negated interval", inputs, literals, sink), false, literals, sink);
       // The day-time interval algebra, the year-month arms' twins on the long lane, a count of
       // microseconds (VARKA-103 2.1). Spark computes `dt + dt`, `dt - dt` and `-dt` with
       // `IntervalMathUtils.addExact`, `subtractExact` and `negateExact` in every evaluation
