@@ -102,11 +102,11 @@ public final class VarkaStripCallsSuite {
     };
   }
 
-  private static double xAt(int i) {
+  private static double inputX(int i) {
     return (i % 17 - 8) * 0.3141592653589793 + i * 1e-3;
   }
 
-  private static double yAt(int i) {
+  private static double inputY(int i) {
     return (i % 13 - 6) * 0.7 - i * 1e-4;
   }
 
@@ -119,7 +119,7 @@ public final class VarkaStripCallsSuite {
         int column = c;
         cols[c] = VarkaEmitterFixtures.makeLongInput(arena, length,
             i -> isNull.test(i + column),
-            i -> Double.doubleToRawLongBits(column == 0 ? xAt(i) : yAt(i)), false);
+            i -> Double.doubleToRawLongBits(column == 0 ? inputX(i) : inputY(i)), false);
       }
       int outs = shape.roots().size();
       Output[] outputs = new Output[outs];
@@ -175,8 +175,8 @@ public final class VarkaStripCallsSuite {
                   assertEquals(expectValid, valid[o][i], where + ": validity");
                   if (expectValid) {
                     assertEquals(
-                        Double.doubleToRawLongBits(reference(shape.roots().get(o), xAt(i),
-                            yAt(i))),
+                        Double.doubleToRawLongBits(reference(shape.roots().get(o), inputX(i),
+                            inputY(i))),
                         bits[o][i], where + ": bits of output " + o);
                   }
                 }
