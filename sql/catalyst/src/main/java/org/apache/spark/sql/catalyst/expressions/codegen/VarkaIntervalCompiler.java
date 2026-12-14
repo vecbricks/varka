@@ -33,7 +33,10 @@ import org.apache.spark.sql.catalyst.expressions.DivideDTInterval;
 import org.apache.spark.sql.catalyst.expressions.DivideYMInterval;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalDays;
+import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalHours;
+import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalMinutes;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalMonths;
+import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalSeconds;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalYears;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.MakeYMInterval;
@@ -281,16 +284,79 @@ public final class VarkaIntervalCompiler {
       case ExtractANSIIntervalYears x ->
           () -> intervalOperand(x.child(), "the interval", inputs, literals, sink)
               .map(child -> (VarkaVectorIR) new ConstDivide(child, 12));
-      // `(months % 12).toByte`. The remainder is one multiply and one subtract away from the
-      // quotient above, so the division is not what blocks this: the result is a `ByteType`, and
-      // Varka has neither a byte lane nor an Arrow vector to store one into. It declines until a
-      // narrowing store exists, which is its own question (m5/PLAN.md 2.20).
+      // `(months % 12).toByte`: Java's remainder, which keeps the dividend's sign, is the count
+      // less its truncating quotient by 12 times 12, inside [-11, 11], so the narrowing to the
+      // byte lane is exact. The same `ConstDivide` as the years above, exact at every int32.
       case ExtractANSIIntervalMonths x ->
-          () -> sink.decline("extract(MONTH FROM ym) returns a byte, which has no lane", x);
+          () -> intervalOperand(x.child(), "the interval", inputs, literals, sink)
+              .map(months -> (VarkaVectorIR) new NarrowLane(new IntArith(IntOp.SUB,
+                  Overflow.WRAP, months, new IntArith(IntOp.MUL, Overflow.WRAP,
+                      new ConstDivide(months, 12), twelve(literals))), LaneType.BYTE));
+      // `getHours` and `getMinutes`: `((micros % DAY) / HOUR).toByte` and
+      // `((micros % HOUR) / MINUTE).toByte`, Java's truncating division and remainder, which
+      // keep the dividend's sign. Both divide a remainder of the day, so every dividend is under
+      // a day's microseconds in magnitude (VARKA-778 3.2).
+      case ExtractANSIIntervalHours x ->
+          () -> dayTimeOperand(x.child(), "the interval", inputs, literals, sink)
+              .map(micros -> (VarkaVectorIR) new NarrowLane(new ConstDivide(
+                  dayRemainder(micros, sink), MICROS_PER_HOUR, MICROS_PER_DAY), LaneType.BYTE));
+      case ExtractANSIIntervalMinutes x ->
+          () -> dayTimeOperand(x.child(), "the interval", inputs, literals, sink)
+              .map(micros -> (VarkaVectorIR) new NarrowLane(new ConstDivide(
+                  hourRemainder(dayRemainder(micros, sink), sink), MICROS_PER_MINUTE,
+                  MICROS_PER_HOUR), LaneType.BYTE));
+      // `extract(SECOND FROM dt)` is a DECIMAL(8, 6): it lowers as a projection's output and as a
+      // decimal operand, through `VarkaDecimalCompiler.value` and `secondsOf`, which never pass
+      // through this chain. The family claims it so that its switch and the claim record agree;
+      // met anywhere else, as the operand of a non-decimal operator, it declines by name.
+      case ExtractANSIIntervalSeconds x -> () -> sink.decline("extract(SECOND FROM interval) "
+          + "returns a decimal, which fuses as a projection's output and as a decimal operand; "
+          + "its cast to a floating type is row 366", x);
       case MultiplyYMInterval m -> () -> multiply(m, inputs, literals, sink);
       case DivideYMInterval m -> () -> divide(m, inputs, literals, sink);
       default -> null;
     };
+  }
+
+  /**
+   * The unscaled value of {@code extract(SECOND FROM dt)}, a {@code DECIMAL(8, 6)}: Java's
+   * {@code micros % MICROS_PER_MINUTE}, which keeps the dividend's sign and lies strictly
+   * inside a minute, so within the precision.
+   */
+  static Optional<VarkaVectorIR> secondsOf(
+      Expression child, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return dayTimeOperand(child, "the interval", inputs, literals, sink).map(micros -> {
+      // A minute divides a day, so the remainder of the day's remainder is the whole one.
+      VarkaVectorIR r = dayRemainder(micros, sink);
+      return new IntArith(IntOp.SUB, Overflow.WRAP, r, new IntArith(IntOp.MUL, Overflow.WRAP,
+          new ConstDivide(r, MICROS_PER_MINUTE, MICROS_PER_DAY),
+          sink.longSlot(MICROS_PER_MINUTE)));
+    });
+  }
+
+  private static final long MICROS_PER_DAY = DateTimeConstants.MICROS_PER_DAY;
+  private static final long MICROS_PER_HOUR = DateTimeConstants.MICROS_PER_HOUR;
+  private static final long MICROS_PER_MINUTE = DateTimeConstants.MICROS_PER_MINUTE;
+
+  /**
+   * Java's {@code micros % MICROS_PER_DAY} over every long: the count less its truncating
+   * quotient by a day times a day. The product is at most the count in magnitude, so it does
+   * not wrap, and the result is under a day in magnitude with the count's sign.
+   */
+  private static VarkaVectorIR dayRemainder(VarkaVectorIR micros, DeclineSink sink) {
+    return new IntArith(IntOp.SUB, Overflow.WRAP, micros, new IntArith(IntOp.MUL, Overflow.WRAP,
+        VarkaNodeCompiler.truncDivLong(micros, MICROS_PER_DAY, sink),
+        sink.longSlot(MICROS_PER_DAY)));
+  }
+
+  /**
+   * {@code r % MICROS_PER_HOUR} for a remainder of the day {@code r}: the same subtraction, the
+   * quotient a {@code ConstDivide} over the day's bound. {@code (m % DAY) % HOUR == m % HOUR},
+   * since an hour divides a day, and both keep the sign.
+   */
+  private static VarkaVectorIR hourRemainder(VarkaVectorIR r, DeclineSink sink) {
+    return new IntArith(IntOp.SUB, Overflow.WRAP, r, new IntArith(IntOp.MUL, Overflow.WRAP,
+        new ConstDivide(r, MICROS_PER_HOUR, MICROS_PER_DAY), sink.longSlot(MICROS_PER_HOUR)));
   }
 
   /**

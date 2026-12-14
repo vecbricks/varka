@@ -39,6 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.CaseWhen;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalSeconds;
 import org.apache.spark.sql.catalyst.expressions.Greatest;
 import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.Least;
@@ -273,6 +274,11 @@ final class VarkaDecimalCompiler {
       case StaticInvoke si when VarkaTimeCompiler.isDecimalProducer(si) ->
           VarkaNodeCompiler.inFamily(VarkaFamily.TIME,
               () -> VarkaTimeCompiler.decimalProducer(si, inputs, literals, sink), si, sink);
+      // `extract(SECOND FROM dt)`: the stored microseconds' remainder by a minute, which is the
+      // unscaled value of its DECIMAL(8, 6) and is inside the precision for every long.
+      case ExtractANSIIntervalSeconds x -> VarkaNodeCompiler.inFamily(VarkaFamily.INTERVAL,
+          () -> VarkaIntervalCompiler.secondsOf(x.child(), inputs, literals, sink)
+              .map(n -> new Scaled(n, (DecimalType) x.dataType())), x, sink);
       // Neither can fail or leave the precision, |-u| = |u| (VARKA-348 0.5), so both wrap: the
       // one overflowing long, Long.MIN_VALUE, is outside every decimal's bound.
       case UnaryMinus m -> value(m.child(), inputs, literals, sink)

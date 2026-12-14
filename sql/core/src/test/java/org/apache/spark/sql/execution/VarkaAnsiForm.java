@@ -309,9 +309,22 @@ public final class VarkaAnsiForm {
         "CAST(i AS INTERVAL DAY)", "CAST(l AS INTERVAL MONTH)", "CAST(l AS INTERVAL YEAR)",
         "CAST(l AS INTERVAL SECOND)", "CAST(ymy AS SMALLINT)", "CAST(ym AS TINYINT)",
         "CAST(dt AS INT)", "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)",
+        "date_add(d, CAST(l AS INT))", "date_sub(d, CAST(l AS INT))",
+        "time_from_millis(l)", "time_from_micros(l)", "time_from_millis(i)",
+        "time_from_millis(s1)", "time_from_micros(y1)", "time_from_millis(y1)",
+        "time_from_micros(s1)",
         "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
         "time_bucket(INTERVAL '7' HOUR, ntz)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
+    }
+    // A byte computed on the long lane (the hour and the minute of a day-time interval) beside a
+    // byte column: the choice's lanes differ, which has no lowering, as `coalesce(y2, CAST(l AS
+    // TINYINT))` declines the same way; a CASE arm of the minute's depth also passes the budget.
+    String narrowUnderLong = "a narrow value under a bigint kernel has no lowering, or the tree "
+        + "passes the emitter's fused budget, so the batch is not served";
+    out.put("extract(HOUR FROM dt)\t" + COALESCE_TAIL, narrowUnderLong);
+    for (String position : List.of(CASE_ARM, COALESCE_TAIL)) {
+      out.put("extract(MINUTE FROM dt)\t" + position, narrowUnderLong);
     }
     // A BIGINT rounding at a negative scale carries the long lane's pre-shift guard,
     // |x| < 2^(52 + k) below k = 12, or at -19 ANSI's window, which on the right side of an AND
