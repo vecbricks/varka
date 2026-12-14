@@ -1107,7 +1107,7 @@ public record VarkaEmitOptions(
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
           false, false, false, false, false,
           false, false, false, false, false,
-          false, false, false, false, false, false,
+          false, false, false, false, false, false, false,
           DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR);
 
   public VarkaEmitOptions {
@@ -1762,6 +1762,9 @@ public record VarkaEmitOptions(
 
     public Builder mathPortHypot(boolean port) {
       this.mathPortHypot = port;
+      return this;
+    }
+
     public Builder mathPortDispatch(boolean dispatch) {
       this.mathPortDispatch = dispatch;
       return this;
@@ -1798,10 +1801,7 @@ public record VarkaEmitOptions(
           decimalLoad, decimalCheckShuffleFree, decimalIntLane, mathPortSinh, mathPortCosh,
           mathPortTanh, mathPortExp, mathPortExpm1, mathPortLog, mathPortLog10, mathPortLog1p,
           mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2, mathPortHypot,
-          decimalWideMulLow,
-          mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2,
-          mathPortDispatch, decimalWideMulLow,
-          decimalSignWord);
+          mathPortDispatch, decimalWideMulLow, decimalSignWord);
     }
   }
 
@@ -1880,6 +1880,8 @@ public record VarkaEmitOptions(
 
   public VarkaEmitOptions withMathPortHypot(boolean port) {
     return toBuilder().mathPortHypot(port).build();
+  }
+
   public VarkaEmitOptions withMathPortDispatch(boolean dispatch) {
     return toBuilder().mathPortDispatch(dispatch).build();
   }
