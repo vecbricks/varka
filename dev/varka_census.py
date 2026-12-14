@@ -109,7 +109,7 @@ DECLINED = "owner's decision, 14 October 2026"
 
 STRING = "STRING input or output: owner's decision, 14 October 2026"
 LTZ = "TIMESTAMP with local time zone: owner's decision, 14 October 2026"
-UNIX_TS = LTZ + "; its NTZ half is row 667's (milestone 9, not started)"
+UNIX_TS = LTZ + "; its NTZ half is row 667's (milestone 9)"
 FOLDED = "a constant per query: folded to a literal before Varka sees it"
 OPTIMIZER_ONLY = (
     "no query reaches Varka with it: the optimizer removes or adds it before Varka sees a plan;"

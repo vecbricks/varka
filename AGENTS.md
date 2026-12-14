@@ -15,8 +15,9 @@ expression compiler. Read `sql/varka/AGENTS.md` next.
 - A task's worktree starts at `origin/master` (`dev/varka_task_new.sh`). Never `git stash`.
 - A title is `[VARKA-<n>] <what the change achieves>` (`[VARKA] ...` for a change no row owns),
   80 characters at most. There is no JIRA ticket and no `[SPARK-xxxx]` title.
-- A Varka pull request's red Build or option matrix: `sql/varka/AGENTS.md`, "A red option
-  matrix", not `.agents/pr-ci-failures.md` (Spark's runbook, for apache/spark PRs).
+- A Varka pull request's red Build or option matrix: `sql/varka/.agents/ci-triage.md`, and for a
+  matrix `sql/varka/AGENTS.md`, "A red option matrix"; not `.agents/pr-ci-failures.md` (Spark's
+  runbook, for apache/spark PRs).
 - Push and open a pull request with the scripts in `dev/varka_ops/`, never by hand: read
   `dev/varka_ops/AGENTS.md` first.
 

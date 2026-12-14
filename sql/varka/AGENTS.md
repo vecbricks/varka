@@ -49,8 +49,9 @@ The cases it refuses are in `plans/README.md`, "A task's plan file".
 2. Check what master already holds: `git log origin/master --oneline --grep '\[VARKA-<n>\]'`.
 3. Check that no branch is in flight for the part: `git branch --list 'varka-<n>*'`,
    `git ls-remote fork 'varka-<n>*'`, `dev/varka_worktree.sh list` and
-   `gh pr list -R vecbricks/varka --search "VARKA-<n> in:title"`. A part in an open pull request
-   or on someone's branch is theirs: stop and report; ask before taking it.
+   `gh pr list -R vecbricks/varka --search "VARKA-<n> in:title"`. Read each hit for the part's id:
+   a part in an open pull request or on a branch someone else holds is theirs, unless the lead
+   named that branch to you: stop and report; ask before taking it.
    Take a part marked for a Sonnet-class model whose waits are merged; a part marked "the lead"
    or "full strength" is not taken without the owner's word.
 4. Run `dev/varka_task_new.sh <n> --part <part-id> --dry-run` (origin/master's copy), then

@@ -62,8 +62,10 @@ Do this before any edit. The function's name is `<f>` below; the commands start 
 - no row owns the function. New work gets a row first, and the owner files it.
 
 A task that names a function, not a row, is not a row you were given: when the rule stops you,
-the finished answer is `<f>: out, row <n>, milestone <m>`, and you end there. Otherwise the row is
-yours when you were given it. Start it with
+the finished answer is the stop's reason with the row and milestone when there are any (for
+example `unix_seconds: out, row 667, milestone 9`), and you end there. A function that is not
+stopped and has an owning row is that row's: ask the owner whether to start it.
+Otherwise the row is yours when you were given it. Start it with
 `dev/varka_task_new.sh <n> "<title>"` (no JVM): it makes the worktree `../varka-<n>` on branch
 `varka-<n>` and the plan file `sql/varka/plans/m<k>/VARKA-<n>.md`, and refuses when that branch or
 file exists. The first commit is the plan.

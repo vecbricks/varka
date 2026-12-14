@@ -273,9 +273,9 @@ timestamp_seconds	SecondsToTimestamp	datetimeExpressions	out	TIMESTAMP with loca
 timestamp_millis	MillisToTimestamp	datetimeExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026								
 timestamp_micros	MicrosToTimestamp	datetimeExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026								
 timestamp_nanos	NanosToTimestamp	datetimeExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026								
-unix_seconds	UnixSeconds	datetimeExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026; its NTZ half is row 667's (milestone 9, not started)								
-unix_millis	UnixMillis	datetimeExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026; its NTZ half is row 667's (milestone 9, not started)								
-unix_micros	UnixMicros	datetimeExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026; its NTZ half is row 667's (milestone 9, not started)								
+unix_seconds	UnixSeconds	datetimeExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026; its NTZ half is row 667's (milestone 9)								
+unix_millis	UnixMillis	datetimeExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026; its NTZ half is row 667's (milestone 9)								
+unix_micros	UnixMicros	datetimeExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026; its NTZ half is row 667's (milestone 9)								
 unix_nanos	UnixNanos	datetimeExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026								
 convert_timezone	ConvertTimezone	datetimeExpressions	out	TIMESTAMP with local time zone: owner's decision, 14 October 2026								
 time_bucket	TimeBucketExpressionBuilder	datetimeExpressions	in	declined ym: owner's decision, 14 October 2026	ntz,dt	ntz	ntz,dt	ntz	done	339	the bucket's remainder by the time of day, the day or one bounded division; a year-month width is out of milestone 8 by the owner's answer of 27 October 2026 (VARKA-339.md 8, row 664 of m9/PLAN.md)	
