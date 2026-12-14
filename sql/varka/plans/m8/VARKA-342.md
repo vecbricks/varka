@@ -17,6 +17,17 @@ round 2" or "fix round 2". Reworked the same day after the owner's decision E2 (
 `VARKA-343.md`'s part 343L: each changed place says "after E2 (c)". No part of this row is
 full strength.*
 
+### Sheet refresh, 14 December 2026
+
+The built code was found on four local branches. `varka-342-interval-scaling` (10 December) is
+the most complete line: its seven 342 commits are `varka-342de-r`'s (`44dcedceb07`,
+`952426cb850`, `7c79e9ab581`, `d250fd3eb78`, `688414d4e10`) and `varka-342e-daytime-scaling` and
+`varka-342d-interval-scaling` are older copies. It is stacked on B, `varka-343b2b-avx2`
+(`aac47654`, `343b2b`), which is not merged: master has 343b2a2 (#2060) only, and its own text
+for `dt * x` still waits on 343b2b. So 342d (`ym * x`, which needs 343b2a2 alone) is built on
+`varka-342-intervals` from `origin/master`; 342e (`91ab1db4c4f`, the day-time product, 52 lines)
+waits for 343b2b to merge, and 342q is built on no branch.
+
 ### A.1 What this row is, and which done-when clause holds it
 
 Row 342 of `m8/PLAN.md` is floating arithmetic and the exact functions. The close path
@@ -1504,7 +1515,7 @@ floating lane to an integral one and the floating guard, which 2.4 waits for.
 - **The compiler.** `ym * x` and `ym * f` (and `x * ym`, which the analyzer builds as the same
   node) fuse: `floatingDecline` admits `MultiplyYMInterval`, and `VarkaIntervalCompiler.multiply`
   hands a floating factor to the builder. `dt * x` keeps declining on this part, naming 343b2b's
-  conversion below level 3 (5.7 builds it). The two quotients keep declining, with their own
+  conversion below level 3 (part 342e builds it). The two quotients keep declining, with their own
   reason (decision 8). Three coverage rows join "Floating arithmetic over other types": `ym * x`
   and `ym * f` over a domain that keeps the product inside the int, and `ym * 0.5D`, where every
   odd count is a tie. `VarkaFloatingArithmeticBaselineBenchmark`'s `ym * x` sections are `WHOLE`.
@@ -1562,7 +1573,8 @@ floating lane to an integral one and the floating guard, which 2.4 waits for.
 7. **The fuzz sequences are a stacked part although both parts fit the cap together** (750 and
    183 counted lines, and 33 for 5.5's part): the brief asks for the FMA node as its own small part, so that row 346a can
    stack on it without the fuzz change.
-8. **The two quotients by a floating factor stay declined** (5.6). `IntervalMathUtils.divide`
+8. **The two quotients by a floating factor stay declined** (5.6; overtaken, the sync is on
+   master and part 342q fuses them, A.1). `IntervalMathUtils.divide`
    raises `INTERVAL_DIVIDED_BY_ZERO` and the overflow with `origin.context`, which a declined
    batch's fallback, compiled on the executor, reads empty until the sync that brings SPARK-61352
    (`VARKA-414.md` 9 and 10). The owner kept `ym / -1` declined on 10 November 2026 for exactly
@@ -1619,8 +1631,20 @@ committed with its predictions scored.
 (Written when the work lands.)
 
 *Added 28 November 2026 from branch `varka-342de-r` (`688414d4e10`), unchanged: the
-record of the interval forms as built there (5.6, 5.7, decisions 8 to 10), not merged.
-Decision 8 is overtaken: SPARK-61352 is on master since #1773 (A.1).*
+record of the interval forms as built there (5.6, decisions 8 to 10; 5.7, the day-time product,
+is not in this part), not merged. Decision 8 is overtaken: SPARK-61352 is on master since #1773
+(A.1).*
+
+### 342d as built (14 December 2026)
+
+Branch `varka-342-intervals`, the year-month product only: 5.6's lowering, `scaledHalfUp`, and
+its compiler arm, the three coverage rows `ym * x`, `ym * f` and `ym * 0.5D`, the census claim
+`ym_times_num` over `float` and `double`, `VarkaEmitterIntervalScaleSuite` and the session tests.
+Taken from `varka-342-interval-scaling` (`51ba791722f`, `41dd4d2577a`, `3d2093594`, `c82cdd00e`,
+`d2d64c32b`), whose code commits equal `varka-342de-r`'s plus the literal month product's
+domain note, and rebuilt on master without row 343's 343b2b. The quotients' decline now names part
+342q. `dt * x` keeps declining on master's text, which names 343b2b; the suite's day-time
+test at level 3 builds the IR only.
 
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 
@@ -1645,7 +1669,7 @@ floating lane to an integral one and the floating guard, which 2.4 waits for.
 - **The compiler.** `ym * x` and `ym * f` (and `x * ym`, which the analyzer builds as the same
   node) fuse: `floatingDecline` admits `MultiplyYMInterval`, and `VarkaIntervalCompiler.multiply`
   hands a floating factor to the builder. `dt * x` keeps declining on this part, naming 343b2b's
-  conversion below level 3 (5.7 builds it). The two quotients keep declining, with their own
+  conversion below level 3 (part 342e builds it). The two quotients keep declining, with their own
   reason (decision 8). Three coverage rows join "Floating arithmetic over other types": `ym * x`
   and `ym * f` over a domain that keeps the product inside the int, and `ym * 0.5D`, where every
   odd count is a tie. `VarkaFloatingArithmeticBaselineBenchmark`'s `ym * x` sections are `WHOLE`.
@@ -1692,7 +1716,8 @@ one call at level 3 and by 343b2b's exact AVX2 forms below it.
   emitter suite holds the forms at level 3 and under both whole-range AVX2 arms.
 - **`dt / x` stays declined**, by decision 8.
 
-8. **The two quotients by a floating factor stay declined** (5.6). `IntervalMathUtils.divide`
+8. **The two quotients by a floating factor stay declined** (5.6; overtaken, the sync is on
+   master and part 342q fuses them, A.1). `IntervalMathUtils.divide`
    raises `INTERVAL_DIVIDED_BY_ZERO` and the overflow with `origin.context`, which a declined
    batch's fallback, compiled on the executor, reads empty until the sync that brings SPARK-61352
    (`VARKA-414.md` 9 and 10). The owner kept `ym / -1` declined on 10 November 2026 for exactly

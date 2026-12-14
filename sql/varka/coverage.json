@@ -8140,6 +8140,42 @@
     "note" : "the microseconds' sign on the long lane, narrowed to the int lane, then I2D: no conversion from a long",
     "verified" : "differential"
   }, {
+    "sql" : "ym * x",
+    "executable" : "ym * x",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "MultiplyYMInterval" ],
+    "casts" : [ ],
+    "operands" : [ "MultiplyYMInterval:double", "MultiplyYMInterval:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "x BETWEEN -0.5D AND 0.5D",
+    "note" : "the double product, guarded to the doubles whose HALF_UP fits the int, truncated by D2I and stepped away from zero at a half; outside the guard, NaN and the infinities among it, the batch declines, as Spark raises",
+    "verified" : "differential"
+  }, {
+    "sql" : "ym * f",
+    "executable" : "ym * f",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "MultiplyYMInterval" ],
+    "casts" : [ ],
+    "operands" : [ "MultiplyYMInterval:float", "MultiplyYMInterval:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "f BETWEEN -0.5F AND 0.5F",
+    "note" : "the float factor widened exactly, then the same rounding",
+    "verified" : "differential"
+  }, {
+    "sql" : "ym * 0.5D",
+    "executable" : "ym * 0.5D",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "MultiplyYMInterval" ],
+    "casts" : [ ],
+    "operands" : [ "MultiplyYMInterval:double", "MultiplyYMInterval:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "ym BETWEEN INTERVAL '-178956970-8' YEAR TO MONTH AND INTERVAL '178956970-7' YEAR TO MONTH",
+    "note" : "a literal factor, every odd month count a tie",
+    "verified" : "differential"
+  }, {
     "sql" : "x % 2.5D",
     "executable" : "x % 2.5D",
     "family" : "Floating remainder",

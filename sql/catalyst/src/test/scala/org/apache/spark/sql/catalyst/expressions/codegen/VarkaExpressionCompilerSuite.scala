@@ -1675,8 +1675,7 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(declineReason(DivideYMInterval(ymm, Literal(2L)), withIntervals) ===
       "interval divisor of type bigint takes LongMath.divide, which the int lane does not " +
         "lower")
-    // A floating divisor raises with the expression's origin, which the fallback reads empty
-    // until the upstream fix is synced (VARKA-414).
+    // A floating divisor is part 342q's.
     assert(declineReason(DivideYMInterval(ymm, Literal(2.5d)), withIntervals) ===
       quotientByFloatingReason)
     assert(declineReason(DivideYMInterval(ymm, Literal(BigDecimal("2.5"))), withIntervals) ===
@@ -1800,9 +1799,8 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       quotientByFloatingReason)
   }
 
-  private val quotientByFloatingReason = "an interval quotient by a floating factor, whose " +
-    "declined batch would raise without its SQL context until the sync that brings " +
-    "SPARK-61352 (VARKA-414)"
+  private val quotientByFloatingReason =
+    "an interval quotient by a floating factor (row 342, part 342q)"
 
   test("a literal day shift fuses at the bound and declines one day past it") {
     assert(fuses(Year(DateAdd(d, Literal(shiftHi)))))
