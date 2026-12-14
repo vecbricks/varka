@@ -1820,7 +1820,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some("f BETWEEN -0.5F AND 0.5F")),
       Row("ym * 0.5D", "a literal factor, every odd month count a tie",
         domain = Some(s"ym BETWEEN ${ymLiteral(Int.MinValue)} AND " +
-          s"${ymLiteral(Int.MaxValue)}"))))) ++
+          s"${ymLiteral(Int.MaxValue)}")),
+      Row("dt * x", "the long count's double product, guarded to the doubles whose HALF_UP fits "
+        + "the long, truncated by D2L and stepped away from zero at a half",
+        domain = Some("x BETWEEN -0.5D AND 0.5D")),
+      Row("dt * f", "the float factor widened exactly, then the same",
+        domain = Some("f BETWEEN -0.5F AND 0.5F"))))) ++
       remainderFamilies ++ Seq(
     // The rounding functions (VARKA-344): rint is the 2^52 construction, exact in every mode;
     // floor and ceil of a bigint are the operand and of an int its widening to a bigint, exact

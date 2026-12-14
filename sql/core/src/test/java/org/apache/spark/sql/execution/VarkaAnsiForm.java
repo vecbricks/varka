@@ -361,14 +361,14 @@ public final class VarkaAnsiForm {
       out.put(sql + "\t" + COALESCE_TAIL, narrowUnderDouble);
       out.put(sql + "\t" + FALSE_AND, narrowUnderDouble);
     }
-    // A year-month interval times a floating factor is a month count under a DOUBLE kernel's
-    // drive, and its guard (the double product's HALF_UP range, NaN outside) declines the
+    // An interval times a floating factor is a month or microsecond count under a DOUBLE
+    // kernel's drive, and its guard (the double product's HALF_UP range, NaN outside) declines the
     // extremes batch with VALUE_RANGE from a lane the untaken position's own test rejected
     // (VARKA-342.md A.5, scaledHalfUp).
     String ymProductGuard = "the product's HALF_UP guard declines the extremes batch with "
         + "VALUE_RANGE from the fixture's NaN and infinite lanes, which the position's own "
         + "condition rejected (VARKA-342.md A.5)";
-    for (String sql : List.of("ym * x", "ym * f")) {
+    for (String sql : List.of("ym * x", "ym * f", "dt * x", "dt * f")) {
       out.put(sql + "\t" + CASE_ARM, ymProductGuard);
       out.put(sql + "\t" + COALESCE_TAIL, ymProductGuard);
       out.put(sql + "\t" + FALSE_AND, ymProductGuard);

@@ -1646,6 +1646,15 @@ domain note, and rebuilt on master without row 343's 343b2b. The quotients' decl
 342q. `dt * x` keeps declining on master's text, which names 343b2b; the suite's day-time
 test at level 3 builds the IR only.
 
+### 342e as built (14 December 2026)
+
+Branch `varka-342e-dt-product`, stacked on 342d and 343b2b: `dt * x`, `x * dt` and `dt * f` fuse
+at every named emit level by `floatingProduct` over the long lane, and decline at the unknown
+level (343L's known limit). `dayTimeMultiply` hands a floating factor to `floatingProduct`;
+`floatingDecline` admits `MultiplyDTInterval`; `VarkaEmitterIntervalScaleSuite` gains
+`dayTimeAtAvx2`; two coverage rows (`dt * x`, `dt * f`) and the census claim
+`dt_times_num` over `float` and `double`. The quotients stay declined (342q).
+
 ### 5.6 Step 4's second piece, the interval forms (20 November 2026)
 
 On part `varka-342d-interval-scaling`, cut from `varka-342c-census` (`c7b2d46faaa`) with
