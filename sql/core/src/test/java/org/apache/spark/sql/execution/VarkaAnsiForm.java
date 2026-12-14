@@ -365,13 +365,13 @@ public final class VarkaAnsiForm {
     // kernel's drive, and its guard (the double product's HALF_UP range, NaN outside) declines the
     // extremes batch with VALUE_RANGE from a lane the untaken position's own test rejected
     // (VARKA-342.md A.5, scaledHalfUp).
-    String ymProductGuard = "the product's HALF_UP guard declines the extremes batch with "
-        + "VALUE_RANGE from the fixture's NaN and infinite lanes, which the position's own "
-        + "condition rejected (VARKA-342.md A.5)";
+    String intervalProductGuard = "the product's HALF_UP guard declines the extremes batch with "
+        + "VALUE_RANGE from the fixture's NaN, infinite and extreme-count lanes, which the "
+        + "position's own condition rejected (VARKA-342.md A.5)";
     for (String sql : List.of("ym * x", "ym * f", "dt * x", "dt * f")) {
-      out.put(sql + "\t" + CASE_ARM, ymProductGuard);
-      out.put(sql + "\t" + COALESCE_TAIL, ymProductGuard);
-      out.put(sql + "\t" + FALSE_AND, ymProductGuard);
+      out.put(sql + "\t" + CASE_ARM, intervalProductGuard);
+      out.put(sql + "\t" + COALESCE_TAIL, intervalProductGuard);
+      out.put(sql + "\t" + FALSE_AND, intervalProductGuard);
     }
     // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
     // the TINYINT bit of a bigint, as a COALESCE argument beside a narrow column: a narrow

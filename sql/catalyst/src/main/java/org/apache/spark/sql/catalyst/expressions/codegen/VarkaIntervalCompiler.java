@@ -873,14 +873,15 @@ public final class VarkaIntervalCompiler {
   }
 
   /**
-   * {@code dt * k} and {@code k * dt} for an integral or decimal literal {@code k}, both of which
-   * the analyzer builds as {@code MultiplyDTInterval(dt, k)} (VARKA-103 2.2, 2.4). An integral
-   * {@code k} is Spark's {@code Math.multiplyExact(micros, k)} in every mode, raising a bare
-   * {@code ArithmeticException} on overflow: the product overflows exactly where the operand
-   * leaves {@link #dayTimeProductBounds}, so the operand is range-guarded and the multiply wraps,
-   * a lane outside the guard declining the batch so that the row engine raises. {@code k = 1} is
-   * the operand, and {@code k = 0} a wrapping multiply that cannot overflow and keeps the
-   * operand's nulls. A decimal {@code k} is {@link #dayTimeByRatio} over its value as a fraction.
+   * {@code dt * k} and {@code k * dt} for a literal {@code k} (or a floating {@code k}, below),
+   * both of which the analyzer builds as {@code MultiplyDTInterval(dt, k)} (VARKA-103 2.2, 2.4).
+   * An integral {@code k} is Spark's {@code Math.multiplyExact(micros, k)} in every mode,
+   * raising a bare {@code ArithmeticException} on overflow: the product overflows exactly where
+   * the operand leaves {@link #dayTimeProductBounds}, so the operand is range-guarded and the
+   * multiply wraps, a lane outside the guard declining the batch so that the row engine raises.
+   * {@code k = 1} is the operand, and {@code k = 0} a wrapping multiply that cannot overflow and
+   * keeps the operand's nulls. A decimal {@code k} is {@link #dayTimeByRatio} over its value as
+   * a fraction.
    * A column factor needs the checked long multiply of row 104 and declines. A {@code FLOAT} or
    * {@code DOUBLE} factor is {@link #floatingProduct}'s.
    */
