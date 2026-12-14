@@ -189,7 +189,9 @@ fanned-out run in CI.
   (bins) of about the same length; its docstring defines unit, bin and lane. `[no JVM]`
   Subcommands `plan`, `times`, `select`, `replay`; `dev/varka_matrix_bins.py --selftest`
 - `dev/varka_matrix_scope.py`: the suites a branch adds or changes, which the matrix's first
-  stage runs under every configuration. `[no JVM]` `dev/varka_matrix_scope.py BASE HEAD --suites`
+  stage runs under every configuration, and the scope a `scope=auto` run takes from the diff
+  (`full`, `changed`, or `none`: no bin for documentation and tooling alone). `[no JVM]`
+  `dev/varka_matrix_scope.py BASE HEAD --suites`, `dev/varka_matrix_scope.py BASE HEAD --kind`
 - `dev/varka_matrix_shards.py`: split the weekly matrix's configurations over its jobs by
   measured time. `[no JVM]` `dev/varka_matrix_shards.py split I/N WEIGHTS < configurations`
 - `dev/varka_suite_shards.py`: spread suites over N JVMs or N CI jobs, longest first, by a
