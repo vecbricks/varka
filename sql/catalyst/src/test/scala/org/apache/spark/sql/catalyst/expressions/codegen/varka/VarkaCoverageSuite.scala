@@ -269,6 +269,16 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     s"INTERVAL '${if (months < 0) "-" else ""}${magnitude / 12}-${magnitude % 12}' YEAR TO MONTH"
   }
 
+  /**
+   * The rows whose double product of the months and {@code factor} rounds HALF_UP into the int:
+   * the domain is each row's own product, not the factor alone, so a batch of one row holding a
+   * small month count and a large factor is inside it, as the guard answers it. NaN, which the
+   * comparison leaves false, and the infinities are outside.
+   */
+  private def ymProductDomain(factor: String): String =
+    s"CAST(ym AS INT) * $factor > ${Int.MinValue}.0D - 0.5D AND " +
+      s"CAST(ym AS INT) * $factor < ${Int.MaxValue}.0D + 0.5D"
+
   private val dayLimit = VarkaChrono.INTERVAL_DAY_LIMIT_DAYS
   private val minMonths = VarkaChrono.MONTH_ARITH_MIN_MONTHS
   private val maxMonths = VarkaChrono.MONTH_ARITH_MAX_MONTHS
@@ -1815,9 +1825,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("ym * x", "the double product, guarded to the doubles whose HALF_UP fits the int, "
         + "truncated by D2I and stepped away from zero at a half; outside the guard, NaN and the "
         + "infinities among it, the batch declines, as Spark raises",
-        domain = Some("x BETWEEN -0.5D AND 0.5D")),
+        domain = Some(ymProductDomain("x"))),
       Row("ym * f", "the float factor widened exactly, then the same rounding",
-        domain = Some("f BETWEEN -0.5F AND 0.5F")),
+        domain = Some(ymProductDomain("CAST(f AS DOUBLE)"))),
       Row("ym * 0.5D", "a literal factor, every odd month count a tie",
         domain = Some(s"ym BETWEEN ${ymLiteral(Int.MinValue)} AND " +
           s"${ymLiteral(Int.MaxValue)}"))))) ++
