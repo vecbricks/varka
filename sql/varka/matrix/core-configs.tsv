@@ -1,0 +1,31 @@
+# The core matrix (VARKA-780): the configurations a pull request's option matrix runs, one a line,
+# `#` starting a comment. `dev/varka_matrix_scope.py --select` reads it and the plan step hands it
+# to `dev/varka_matrix_bins.py plan --configs`. Master runs every configuration. The list is the
+# greedy cover of the 30 days to 13 December 2026 (244 catches on 44 branches,
+# `plans/m8/results/VARKA-780-matrix-yield.txt`); `dev/varka_matrix_yield.py cover --check` holds it
+# to a recomputed cover. `defaults` is no catch: the report job compares each run with it.
+defaults
+cse=false
+validityByWidth=false
+isa=arm
+division=DOUBLE_DIV
+chainCapLongBits=128
+maskFromWord=true # #2138 fixed the two tests it caught; it stays (row 780)
+useAVX=2,wideConversionForm=MAGIC # the one #1898's defect showed under
+methodByteBudget=0
+checkIntOverflow=false
+maxChainDepth=32
+decimalLoad=SELECT_FROM
+severalKernels=false
+validityByWord=true
+shareChronoPrefix=false
+narrowLanes=false
+arrowBatchSize=1
+mathPortSinh=true
+useAVX=3
+isa=w128
+groupBudget=64
+materializeChronoPrefix=false
+driverOutputTable=false
+splitDriver=false
+guardDayProducers=false
