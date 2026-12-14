@@ -309,9 +309,22 @@ public final class VarkaAnsiForm {
         "CAST(i AS INTERVAL DAY)", "CAST(l AS INTERVAL MONTH)", "CAST(l AS INTERVAL YEAR)",
         "CAST(l AS INTERVAL SECOND)", "CAST(ymy AS SMALLINT)", "CAST(ym AS TINYINT)",
         "CAST(dt AS INT)", "CAST(dt AS SMALLINT)", "try_cast(dt AS TINYINT)",
+        "date_add(d, CAST(l AS INT))", "date_sub(d, CAST(l AS INT))",
+        "time_from_millis(l)", "time_from_micros(l)", "time_from_millis(i)",
+        "time_from_millis(s1)", "time_from_micros(y1)", "time_from_millis(y1)",
+        "time_from_micros(s1)",
         "CAST(CAST(d9 AS DECIMAL(7, 2)) AS FLOAT)",
         "time_bucket(INTERVAL '7' HOUR, ntz)")) {
       out.put(sql + "\t" + FALSE_AND, unqualified);
+    }
+    // A byte computed on the long lane (the hour and the minute of a day-time interval) beside a
+    // byte column: the choice's lanes differ, which has no lowering, as `coalesce(y2, CAST(l AS
+    // TINYINT))` declines the same way; a CASE arm of the minute's depth also passes the budget.
+    String narrowUnderLong = "a narrow value under a bigint kernel has no lowering, or the tree "
+        + "passes the emitter's fused budget, so the batch is not served";
+    out.put("extract(HOUR FROM dt)\t" + COALESCE_TAIL, narrowUnderLong);
+    for (String position : List.of(CASE_ARM, COALESCE_TAIL)) {
+      out.put("extract(MINUTE FROM dt)\t" + position, narrowUnderLong);
     }
     // A BIGINT rounding at a negative scale carries the long lane's pre-shift guard,
     // |x| < 2^(52 + k) below k = 12, or at -19 ANSI's window, which on the right side of an AND
@@ -395,6 +408,25 @@ public final class VarkaAnsiForm {
     // the checked product's does.
     out.put("d38s10 * d38s10b\t" + COALESCE_TAIL, "the wide cut product fuses, and its live "
         + "10^38 guard declines the extremes batch under ANSI (VARKA-363b2)");
+    // The guarded split form is 49 levels; a CASE arm is 50 and the comparison beside a BIGINT
+    // 52, and either is a tree of the int and long lanes, which the auto cap holds to 16, so
+    // both decline at the defaults ("exceeds the emitter's fused budget"). The COALESCE's
+    // stand-in is a typed null the optimizer drops, so the expression runs alone, all long and
+    // served on the rows inside the guard; the extremes fixture's d38s0 is a bigint's digits and
+    // nineteen zeros, past 10^32 - 1, so its batch declines in every mode (part 363c3).
+    String guardedDepth = "the guarded split sum is 49 levels, a CASE arm 50 and the comparison "
+        + "beside a BIGINT 52, and either is a tree of the int and long lanes, held to the auto "
+        + "cap of 16, so the shape declines at the defaults (\"exceeds the emitter's fused "
+        + "budget\", measured; part 363c3)";
+    String guardedGuard = "the guarded split sum runs alone here (the stand-in is a typed null "
+        + "the optimizer drops), and its 10^32 - 1 rescale guard declines the extremes batch in "
+        + "every mode: d38s0 is a bigint's digits and nineteen zeros, past that bound (part "
+        + "363c3)";
+    for (String sql : List.of("d38s0 + d38s10", "d38s10 - d38s0", "try_add(d38s0, d38s10)")) {
+      out.put(sql + "\t" + CASE_ARM, guardedDepth);
+      out.put(sql + "\t" + FALSE_AND, guardedDepth);
+      out.put(sql + "\t" + COALESCE_TAIL, guardedGuard);
+    }
     return Map.copyOf(out);
   }
 
