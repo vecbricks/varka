@@ -48,6 +48,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.NarrowLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.types.DoubleExactNumeric$;
+import org.apache.spark.sql.types.FloatExactNumeric$;
 
 /**
  * The conversions from a floating lane to an integral one (VARKA-343, `VARKA-343.md` 2.4):
