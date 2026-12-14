@@ -27,6 +27,7 @@ on:
       - master
     paths:
       - 'sql/varka/plans/m*/PLAN.md'
+      - 'sql/varka/plans/m*/rows/*.md'
       - 'dev/varka_issues.py'
       - 'dev/varka_good_first_tasks.txt'
   workflow_dispatch:
