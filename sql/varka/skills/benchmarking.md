@@ -74,8 +74,12 @@ a dispatch of `benchmark.yml`" below. Design: `plans/m8/VARKA-591.md`, `plans/m8
 * *Which rows of a diff do I read?* `dev/varka_bench_diff.py --threshold`, default 3: it only
   marks rows, and the tool always exits 0. A class with a band file is read against the band.
 
-**4. Show that a kernel got no slower.** Find the class that times the kernel ("Before pricing a
-shape, look for the benchmark that already priced it"), open the pull request, then:
+**4. Show that a kernel got no slower.** Find the class that times the kernel: each class's
+committed numbers are `sql/*/benchmarks/<Class>-jdk25-results.txt`, so
+`grep -il '<operator or type>' sql/*/benchmarks/Varka*-jdk25-results.txt` names the candidates
+by file name; read their rows for your shape (more in "Before pricing a shape, look for the
+benchmark that already priced it" below). Then, on the change's pull request (a builder that may
+not open one ends with the class and this command in its report, as `sql/varka/AGENTS.md` says):
 
     gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f pair=true \
       -f class=<Class> -f rounds=5
