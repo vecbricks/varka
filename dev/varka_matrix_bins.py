@@ -344,9 +344,13 @@ def reach_share(reach, config, suite):
 def slow_tail(config_seconds):
     """{suite: seconds}: the 90th percentile (nearest rank) of a suite's listed pairs, their
     maximum if there are fewer than 10. It weighs a configuration the file does not list for the
-    suite, which may be one of the slow ones."""
+    suite, which may be one of the slow ones. The defaults' and the platforms' pairs are left out,
+    as `times` leaves the platforms out of its median: neither is an emit configuration."""
+    left_out = {run_dir(c) for c in (DEFAULTS, *PLATFORMS)}
     by_suite = {}
-    for (_, suite), seconds in config_seconds.items():
+    for (directory, suite), seconds in config_seconds.items():
+        if directory in left_out:
+            continue
         by_suite.setdefault(suite, []).append(seconds)
     out = {}
     for suite, values in by_suite.items():
@@ -371,11 +375,13 @@ def units(
 ):
     """Every (configuration, module, suites, seconds) JVM the matrix runs, the defaults first. A
     suite's whole run under a configuration takes its measured seconds there (`config_seconds`,
-    keyed by the configuration's run directory) or else its weight times the configuration's
-    factor. A suite whose tests a configuration's record leaves all to the defaults is not run
-    under it, and one it runs some tests of weighs as `part_weight` says (PART_WEIGHTS): by
-    default that share of its whole run, a tenth at least, for its set-up. With `keep`, only the
-    (configuration, module, suite) triples it holds true for are run (`stage_plan`)."""
+    keyed by the configuration's run directory), else the slow tail of its measured seconds under
+    other configurations (`slow_tail`; not for the defaults or a platform), else its weight times
+    the configuration's factor. A suite whose tests a configuration's record leaves all to the
+    defaults is not run under it, and one it runs some tests of weighs as `part_weight` says
+    (PART_WEIGHTS): by default that share of its whole run, a tenth at least, for its set-up. With
+    `keep`, only the (configuration, module, suite) triples it holds true for are run
+    (`stage_plan`)."""
     fill = statistics.median(config_weights.values()) if config_weights else 1.0
     config_seconds = config_seconds or {}
     tail = slow_tail(config_seconds)
@@ -1560,9 +1566,7 @@ class SelfTest(unittest.TestCase):
         # Listed pairs 50, 60, ..., 400: an unlisted configuration gets at least the 90th.
         many = {(f"d{i}=1", "A"): 50.0 + 10 * i for i in range(36)}
         got = units(["new=1"], suites[:1], lambda s: 20.0, {}, 480.0, None, many)
-        self.assertGreaterEqual(
-            {(u[0], u[2][0]): u[3] - JVM_START for u in got}[("new=1", "A")], 365.0
-        )
+        self.assertEqual({(u[0], u[2][0]): u[3] - JVM_START for u in got}[("new=1", "A")], 370.0)
 
     def test_a_measured_configuration_still_runs_only_its_share(self):
         with tempfile.TemporaryDirectory() as root:
