@@ -124,6 +124,32 @@ public final class VarkaDifferentialHarnessSuite {
       "DATE'1999-12-31', 7, 2147483644", "DATE'2024-02-29', 0, 0",
       "DATE'2024-03-01', NULL, 2147483647", "NULL, 5, NULL");
 
+  /**
+   * `varka_try_extremes` (VARKA-779): one column of each type `try_abs` and `try_negative` fuse
+   * over, holding the type's minimum, the value beside it, minus one, zero, one, the maximum and
+   * a NULL, row by row, so each row is one value of every column.
+   */
+  private static final Source TRY_EXTREMES = VarkaHarnessCases.source("""
+      SELECT rid, CAST(y AS TINYINT) AS y, CAST(s AS SMALLINT) AS s, CAST(i AS INT) AS i,
+             CAST(l AS BIGINT) AS l, CAST(m AS INTERVAL MONTH) AS ym, dt
+      FROM VALUES
+        (0, -128,  -32768,  -2147483648, -9223372036854775808, -2147483648,
+         INTERVAL '-106751991 04:00:54.775808' DAY TO SECOND),
+        (1, -127,  -32767,  -2147483647, -9223372036854775807, -2147483647,
+         INTERVAL '-106751991 04:00:54.775807' DAY TO SECOND),
+        (2, -1,    -1,      -1,          -1,                   -1,
+         INTERVAL '-0 00:00:00.000001' DAY TO SECOND),
+        (3, 0,     0,       0,           0,                    0,
+         INTERVAL '0 00:00:00' DAY TO SECOND),
+        (4, 1,     1,       1,           1,                    1,
+         INTERVAL '0 00:00:00.000001' DAY TO SECOND),
+        (5, 127,   32767,   2147483647,  9223372036854775807,  2147483647,
+         INTERVAL '106751991 04:00:54.775807' DAY TO SECOND),
+        (6, NULL,  NULL,    NULL,        NULL,                 NULL,
+         CAST(NULL AS INTERVAL DAY TO SECOND))
+      AS v(rid, y, s, i, l, m, dt)
+      """);
+
   /** `varka_ints_safe`: the same shape with every value small, so no checked operation fires. */
   private static final Source INTS_SAFE = table("d, i, big", null,
       "DATE'2024-01-01', 1, 10", "DATE'2024-06-15', -3, -20", "DATE'1999-12-31', 7, 30",
@@ -753,6 +779,19 @@ public final class VarkaDifferentialHarnessSuite {
     out.add(new Case("try_add gives NULL for the row that would have raised, and the batch runs "
         + "on", bothModes(INTS_OVERFLOW,
             shape("try_add(big, i) AS a, try_subtract(big, i) AS b", SERVED))));
+    // try_abs and try_negative (VARKA-779) null the type's minimum in both modes and never raise,
+    // at every lane width: byte and short, int and year-month, long and day-time.
+    out.add(new Case("try_abs and try_negative null the minimum value, and only it, in both "
+        + "ANSI modes", bothModes(TRY_EXTREMES,
+            shape("try_abs(y) AS a, try_negative(y) AS b, try_abs(s) AS c, try_negative(s) AS d",
+                SERVED),
+            shape("try_abs(i) AS a, try_negative(i) AS b", SERVED),
+            shape("try_abs(l) AS a, try_negative(l) AS b", SERVED),
+            shape("try_abs(ym) AS a, try_negative(ym) AS b", SERVED),
+            shape("try_abs(dt) AS a, try_negative(dt) AS b", SERVED),
+            where("try_abs(i) < 2", WHOLE), where("try_negative(l) > 0", WHOLE),
+            shape("try_abs(try_negative(y)) AS a, try_negative(try_abs(i)) AS b, "
+                + "try_abs(y) - 1Y AS c, try_negative(s) - 1S AS d", SERVED))));
     out.add(new Case("without ANSI an overflowing row wraps exactly as the row engine wraps",
         List.of(ansi(false, INTS_OVERFLOW,
             shape("big + i AS a, big - i AS b, -big AS c", SERVED)))));
