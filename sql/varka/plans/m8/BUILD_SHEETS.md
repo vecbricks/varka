@@ -20,7 +20,9 @@ row"), its plain sbt runs still under the heavy lock (`sql/varka/AGENTS.md`).
 2. Work in the worktree the lead names. If none is named, first stop if
    `git branch --list 'varka-<n>'` (the exact name) prints a branch, since someone has started the
    row; then `git fetch -q origin master && git worktree add --no-track -b varka-<n> ../varka-<n>
-   origin/master`. Do not run `dev/varka_task_new.sh`: the row's plan file exists. Stop if `git show origin/master:sql/varka/plans/m8/BUILD_SHEETS.md` fails: the sheets have not
+   origin/master`. Do not run `dev/varka_task_new.sh <n> "<title>"`: the row's plan file exists. For a
+   part, `dev/varka_task_new.sh <n> --part <part-id>` makes this worktree
+   (`sql/varka/AGENTS.md`, "A row that already has a plan"). Stop if `git show origin/master:sql/varka/plans/m8/BUILD_SHEETS.md` fails: the sheets have not
    merged yet.
 3. Install the hooks once in the worktree: `dev/varka_precommit.sh --install-hook`.
 4. Run the sheet's step B0 (the premise re-check) before any edit. A grep that does not print

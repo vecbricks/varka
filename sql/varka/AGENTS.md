@@ -47,15 +47,19 @@ The cases it refuses are in `plans/README.md`, "A task's plan file".
    and the order they merge in, and its outcome (section 9) says which have landed.
    Its state table can be stale: steps 2 and 3 decide which parts are open.
 2. Check what master already holds: `git log origin/master --oneline --grep '\[VARKA-<n>\]'`.
-3. Check that no branch is in flight for the part: `git branch --list 'varka-<n>*'` and
-   `dev/varka_worktree.sh list`. A branch someone else holds is theirs; ask before taking it.
+3. Check that no branch is in flight for the part: `git branch --list 'varka-<n>*'`,
+   `git ls-remote fork 'varka-<n>*'`, `dev/varka_worktree.sh list` and
+   `gh pr list -R vecbricks/varka --search "VARKA-<n> in:title"`. A part in an open pull request
+   or on someone's branch is theirs: stop and report; ask before taking it.
    Take a part marked for a Sonnet-class model whose waits are merged; a part marked "the lead"
    or "full strength" is not taken without the owner's word.
 4. Run `dev/varka_task_new.sh <n> --part <part-id> --dry-run` (origin/master's copy), then
    without `--dry-run`: a worktree on the branch the part's sheet names, from `origin/master`,
    hooks installed. It refuses a held branch, or a sheet waiting on an unmerged part (`--help`).
 5. Continue the plan file that exists; do not start a second one. From here, steps 5 to 7 of
-   "Starting a row" apply.
+   "Starting a row" apply. A sheet that says "Follow `BUILD_SHEETS.md`" stops at a local commit
+   and leaves review and the pull request to the lead; any other sheet ends in your own pull
+   request.
 
 ## A red option matrix
 
@@ -114,6 +118,10 @@ Each line names when to read a file; the file holds the rules for that case.
 - Before citing or adding a paper under `papers/`: read `.agents/papers.md`.
 - Before merging, or when master's run is red: read `.agents/master-green.md`.
 - Before reading a red CI run of a Varka branch: read `.agents/ci-triage.md`.
+- To show that a change made no kernel slower, or to run a before/after benchmark:
+  `skills/benchmarking.md`, "Start here", point 4 (the pair run and its pass line). The owner's
+  standing rule: a builder dispatches `benchmark.yml` on `vecbricks/varka` itself when a task
+  needs numbers, since the laptop gives none that count.
 - Before reviewing a branch, your own or another's: read `.agents/review.md`.
 - Before you look for, run or add a `dev/varka*` tool: read `.agents/tools.md`, the index of
   them all. The scripts that gate, push and watch a pull request are in `dev/varka_ops/`; read

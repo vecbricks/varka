@@ -61,7 +61,9 @@ Do this before any edit. The function's name is `<f>` below; the commands start 
   permission: a later row may already plan to change it;
 - no row owns the function. New work gets a row first, and the owner files it.
 
-Otherwise the row is yours when you were given it. Start it with
+A task that names a function, not a row, is not a row you were given: when the rule stops you,
+the finished answer is `<f>: out, row <n>, milestone <m>`, and you end there. Otherwise the row is
+yours when you were given it. Start it with
 `dev/varka_task_new.sh <n> "<title>"` (no JVM): it makes the worktree `../varka-<n>` on branch
 `varka-<n>` and the plan file `sql/varka/plans/m<k>/VARKA-<n>.md`, and refuses when that branch or
 file exists. The first commit is the plan.
