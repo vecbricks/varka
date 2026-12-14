@@ -8,7 +8,8 @@ in-scope entries 95 are fused for every type they admit, and 24 of those short a
 to rows 359, 360, 362, 363 or 337b. The census counts such an entry as unfused; the band's
 coverage is 40 of 68 entries over a lane pair, 46 of 68 up to 18
 digits. This file holds the
-parts of the row; part 777a is `+` and `-` (settled by 363c3's own census edit, below) and part 777b is `*` and `try_multiply`.
+parts of the row; part 777a is `+` and `-` (settled by 363c3's own census edit, below) and
+part 777b is `*` and `try_multiply`.
 
 ## 2. Part 777a: `+` and `-`, settled by row 363
 
