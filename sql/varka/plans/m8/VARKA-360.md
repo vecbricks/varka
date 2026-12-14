@@ -1,6 +1,6 @@
 # VARKA-360: 128-bit decimal add and subtract, and the widening casts
 
-**Row 360 is Done (9 December 2026): every part has merged, and none is left to start.** The
+**Row 360 is Done (9 December 2026): every part that is to be built has merged; 360e is not built (10.8).** The
 parts and their pull requests are in the row's status line of `m8/PLAN.md`; a builder re-checks
 with `git log origin/master --oneline --grep '\[VARKA-360\]'`. The sections below are the
 plan as it was built. The table of 11.1 is of master `6dafb8bd2f6`.
