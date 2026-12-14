@@ -368,10 +368,14 @@ public final class VarkaAnsiForm {
     String ymProductGuard = "the product's HALF_UP guard declines the extremes batch with "
         + "VALUE_RANGE from the fixture's NaN and infinite lanes, which the position's own "
         + "condition rejected (VARKA-342.md A.5)";
+    String ymQuotientGuard = "the quotient's zero-divisor test and HALF_UP guard decline the "
+        + "extremes batch from the fixture's zero, NaN and infinite lanes, which the position's "
+        + "own condition rejected (VARKA-342.md A.5)";
     for (String sql : List.of("ym * x", "ym * f", "ym / x", "ym / f")) {
-      out.put(sql + "\t" + CASE_ARM, ymProductGuard);
-      out.put(sql + "\t" + COALESCE_TAIL, ymProductGuard);
-      out.put(sql + "\t" + FALSE_AND, ymProductGuard);
+      String why = sql.contains("/") ? ymQuotientGuard : ymProductGuard;
+      out.put(sql + "\t" + CASE_ARM, why);
+      out.put(sql + "\t" + COALESCE_TAIL, why);
+      out.put(sql + "\t" + FALSE_AND, why);
     }
     // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
     // the TINYINT bit of a bigint, as a COALESCE argument beside a narrow column: a narrow

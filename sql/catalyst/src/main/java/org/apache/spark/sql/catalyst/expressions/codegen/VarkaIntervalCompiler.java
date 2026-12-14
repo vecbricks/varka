@@ -555,8 +555,9 @@ public final class VarkaIntervalCompiler {
    * ({@code TreeNode} is not serializable, so a deserialized node's {@code origin} is read again
    * from {@code CurrentOrigin}), and the raise loses Spark's {@code == SQL ==} block. Declined,
    * a projection with nothing else to fuse stays Spark's whole-stage code, whose error keeps it
-   * (`VARKA-414.md` 9). A column, a fractional or a decimal divisor, and a {@code Long} literal
-   * (which takes {@code LongMath.divide}), decline.
+   * (`VARKA-414.md` 9). A {@code FLOAT} or {@code DOUBLE} divisor, column or literal, is
+   * {@link #floatingQuotient}'s. A column, a decimal divisor, and a {@code Long} literal (which
+   * takes {@code LongMath.divide}), decline.
    *
    * <p>HALF_UP stays on the int lane for {@code |d| >= 2}, with no widening and no guard. With
    * {@code q = m / d} truncated and {@code r = m - q * d} (so {@code |r| < |d|}, and {@code r}

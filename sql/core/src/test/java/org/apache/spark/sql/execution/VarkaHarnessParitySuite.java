@@ -304,6 +304,12 @@ public final class VarkaHarnessParitySuite {
     }
     // ym / x's NaN quotient, which IntervalMathUtils hands to Guava bare; a quotient past the
     // int is Spark's INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION, a condition.
+    assertEquals(Optional.of("INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION"),
+        VarkaAnsiForm.condition(() -> {
+          new DivideYMInterval(Literal.create(Integer.MAX_VALUE, YearMonthIntervalType.apply()),
+              Literal.create(1e-30, DataTypes.DoubleType)).eval(null);
+          return List.of();
+        }));
     assertEquals(Optional.of(name), VarkaAnsiForm.condition(() -> {
       new DivideYMInterval(Literal.create(1_000_000, YearMonthIntervalType.apply()),
           Literal.create(Double.NaN, DataTypes.DoubleType)).eval(null);
