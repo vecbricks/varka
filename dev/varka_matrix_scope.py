@@ -25,7 +25,10 @@ Two modes, both called by `.github/workflows/varka-option-matrix.yml`:
 prints the suites the diff from `BASE` to `HEAD` adds or changes, one per line, the list the
 workflow's "Find the changed suites" step hands to the planner's first stage. A change to the
 option table or the matrix's own classes names `VarkaMatrixSuite`, as `dev/varka_ops/pre-pr.sh`'s
-`pick_suites` does; a diff that fails names nothing, so no suite runs first.
+`pick_suites` does. A change to the proof renderer `VarkaProofFiles.java` names
+`VarkaProofFilesSuite` and the suites that call it, and one to a top-level
+`sql/varka/proofs/*.smt2` names `VarkaProofFilesSuite` (the local gate's picker does neither). A
+diff that fails names nothing, so no suite runs first.
 
   dev/varka_matrix_scope.py PLAN.json --scope changed|full
 
@@ -42,6 +45,22 @@ of zero bins would be green and cover nothing.
 default, an empty list, keeps every configuration as the planner wrote it; a filter that would
 leave no bin at all keeps the whole plan, since a run of zero bins would be green and cover
 nothing.
+
+A list holding a `;` or a line break is split there instead of at the commas (VARKA-780): a
+combined configuration such as `useAVX=2,wideConversionForm=MAGIC` has a comma in its name, so a
+list that names one separates its entries with `;`.
+
+  dev/varka_matrix_scope.py --select FILE MATRIX PR_RUN CONFIGS [CHANGED]
+
+(VARKA-780) prints the configuration list a run plans, `;` between its names, or nothing for
+every configuration. A non-blank CONFIGS is the caller's own list and wins. Otherwise MATRIX
+`full` runs every configuration, `core` the configurations FILE lists (the core matrix,
+`sql/varka/matrix/core-configs.tsv`, one name a line, `#` comments), and `auto` the core when
+PR_RUN is `true`, a run that tests a pull request's code, and every configuration on master, or
+when the file CHANGED (the changed suites, one a line) names `VarkaMatrixSuite`, which a change
+to the option table does. The list is `;`-ended, so that one combined name stays whole. A
+core list that cannot be read, or holds no name, runs every configuration, with a warning on
+stderr: a run of fewer configurations than asked must never be silent.
 
   dev/varka_matrix_scope.py --selftest
 """
@@ -61,6 +80,23 @@ SUITE = re.compile(r"^sql/(?:catalyst|core)/src/test/.*/([^/]+Suite)\.(?:scala|j
 # A change to the option table or the matrix's own classes runs the suite that checks them.
 OPTIONS = re.compile(r"codegen/varka/VarkaEmitOptions?\.java$|codegen/varka/VarkaMatrix")
 OPTIONS_SUITE = "VarkaMatrixSuite"
+# The proof renderer and the proofs it writes are checked by one suite that is not named after
+# either, so the file-name rule above never finds it. Only `VarkaProofFiles.java` and the
+# top-level `*.smt2` files are named: the sibling renderers (`VarkaDecimalCastProofFile`,
+# `VarkaRefinementFile`, ...), `README.md` and `spec/` are read by other suites too, and a diff of
+# them still falls back to the whole plan, the safe default.
+PROOF_FILES = re.compile(r"codegen/varka/VarkaProofFiles\.java$|^sql/varka/proofs/[^/]+\.smt2$")
+PROOF_FILES_SUITE = "VarkaProofFilesSuite"
+# Other suites call `VarkaProofFiles`'s divisor lists and word laws, so a change to the renderer
+# runs them with it.
+PROOF_FILES_USERS = (
+    "VarkaChronoSuite",
+    "VarkaDivisorProofSuite",
+    "VarkaEmitterDivisionSuite",
+    "VarkaEmitterYmDivideSuite",
+    "VarkaSmtTermSuite",
+)
+RENDERER = re.compile(r"codegen/varka/VarkaProofFiles\.java$")
 
 
 def changed_paths(base, head, cwd=None):
@@ -91,6 +127,10 @@ def suites(paths):
             out.add(m.group(1))
         if OPTIONS.search(path):
             out.add(OPTIONS_SUITE)
+        if PROOF_FILES.search(path):
+            out.add(PROOF_FILES_SUITE)
+        if RENDERER.search(path):
+            out.update(PROOF_FILES_USERS)
     return sorted(out)
 
 
@@ -111,6 +151,38 @@ def apply(path, scope):
         f.write("\n")
     os.replace(tmp, path)
     return ("scope changed: the %d changed-suite bin(s) run; the rest are master's" % n, True)
+
+
+def config_list(text):
+    """The names in a configuration list, as a set. A list with a `;` or a line break in it is
+    split there, since a combined configuration (`useAVX=2,wideConversionForm=MAGIC`) holds a
+    comma; a list with neither is split at its commas, as row 720 wrote it."""
+    parts = re.split(r"[;\n]", text) if re.search(r"[;\n]", text) else text.split(",")
+    return {c.strip() for c in parts if c.strip()}
+
+
+def select_configs(core_file, matrix, pr_run, configs, changed=()):
+    """The configuration list a run plans, as `config_list` names it: `configs` as given, else
+    the core list when `matrix` is `core`, or `auto` on a pull request's run, else none (every
+    configuration). An `auto` run whose diff changes the option table (`changed` names the
+    matrix suite) plans every configuration: the core list has no line for a new option. Returns
+    the names and the note, or None for no note."""
+    if config_list(configs):
+        return sorted(config_list(configs)), None
+    if matrix == "full" or (matrix != "core" and not pr_run):
+        return [], None
+    if matrix == "auto" and OPTIONS_SUITE in changed:
+        return [], "the diff changes the option table, so every configuration runs"
+    try:
+        with open(core_file, encoding="utf-8") as f:
+            names = [line.split("#", 1)[0].strip() for line in f if line.split("#", 1)[0].strip()]
+    except OSError as err:
+        names, why = [], "cannot be read (%s)" % err.strerror
+    else:
+        why = "names no configuration"
+    if not names:
+        return [], "the core list %s %s, so every configuration runs" % (core_file, why)
+    return names, None
 
 
 def filter_configs(path, names):
@@ -151,6 +223,46 @@ def filter_configs(path, names):
     )
 
 
+class SelectSelfTest(unittest.TestCase):
+    """The `--select` mode: which configurations a run plans (VARKA-780)."""
+
+    def select(self, matrix, pr_run, configs="", core="defaults # the report's base\ncse=false\n"):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "core.txt")
+            if core is not None:
+                Path(path).write_text(core, encoding="utf-8")
+            return select_configs(path, matrix, pr_run, configs)
+
+    def test_a_pull_requests_auto_run_plans_the_core_list_and_master_the_full_matrix(self):
+        self.assertEqual(self.select("auto", True), (["defaults", "cse=false"], None))
+        self.assertEqual(self.select("auto", False), ([], None))
+
+    def test_full_and_core_are_asked_for_whatever_the_run_tests(self):
+        self.assertEqual(self.select("full", True), ([], None))
+        self.assertEqual(self.select("core", False), (["defaults", "cse=false"], None))
+
+    def test_an_explicit_list_wins_over_the_core(self):
+        names, _ = self.select("auto", True, "defaults;useAVX=2,wideConversionForm=MAGIC")
+        self.assertEqual(names, ["defaults", "useAVX=2,wideConversionForm=MAGIC"])
+
+    def test_a_diff_that_changes_the_option_table_plans_every_configuration(self):
+        with tempfile.TemporaryDirectory() as d:
+            core = os.path.join(d, "core.tsv")
+            Path(core).write_text("cse=false\n", encoding="utf-8")
+            args = [core, "auto", True, ""]
+            self.assertEqual(select_configs(*args, [OPTIONS_SUITE])[0], [])
+            self.assertEqual(select_configs(*args, ["OtherSuite"])[0], ["cse=false"])
+            self.assertEqual(
+                select_configs(core, "core", True, "", [OPTIONS_SUITE])[0], ["cse=false"]
+            )
+
+    def test_a_core_list_that_is_missing_or_empty_plans_everything_and_says_so(self):
+        for core in (None, "# nothing\n\n"):
+            names, warning = self.select("auto", True, core=core)
+            self.assertEqual(names, [])
+            self.assertIn("so every configuration runs", warning)
+
+
 class ConfigsSelfTest(unittest.TestCase):
     """The `--configs` mode, on a scratch plan, as the plan step calls it."""
 
@@ -176,6 +288,14 @@ class ConfigsSelfTest(unittest.TestCase):
         self.assertEqual(after["first"][0]["units"], "cse=false|catalyst|ASuite")
         self.assertEqual(after["rest"], [])
         self.assertIn("2 unit(s) of other configurations dropped", line)
+
+    def test_a_combined_configuration_is_one_name_in_a_semicolon_list(self):
+        self.assertEqual(
+            config_list("defaults;useAVX=2,wideConversionForm=MAGIC\ncse=false"),
+            {"defaults", "useAVX=2,wideConversionForm=MAGIC", "cse=false"},
+        )
+        self.assertEqual(config_list("defaults, cse=false,"), {"defaults", "cse=false"})
+        self.assertEqual(config_list(""), set())
 
     def test_no_configuration_named_leaves_the_plan_alone(self):
         line, changed, after = self.plan_of(set())
@@ -259,6 +379,33 @@ class SuitesSelfTest(unittest.TestCase):
         later = self.commit({self.cat + "VarkaMatrixRunsHelper.java": "a"})
         self.assertEqual(self.scope(later), [OPTIONS_SUITE])
 
+    def test_a_proof_change_adds_the_proof_files_suite_once(self):
+        head = self.commit(
+            {"sql/varka/proofs/decimal_scale.smt2": "a", "sql/varka/proofs/casts.smt2": "a"}
+        )
+        self.assertEqual(self.scope(head), [PROOF_FILES_SUITE])
+        # The renderer names the suites that call it too, once each.
+        later = self.commit({self.cat + "VarkaProofFiles.java": "a"})
+        self.assertEqual(
+            suites(changed_paths(head, later, cwd=self.repo)),
+            sorted([PROOF_FILES_SUITE, *PROOF_FILES_USERS]),
+        )
+
+    def test_a_proof_look_alike_names_nothing(self):
+        # The proofs' README and spec, a sibling renderer, a look-alike directory and a helper
+        # named for the renderer are read by other suites or by none: the run falls back.
+        head = self.commit(
+            {
+                "sql/varka/proofs/README.md": "a",
+                "sql/varka/proofs/spec/STANDARD.md": "a",
+                "sql/varka/proofs/spec/other.smt2": "a",
+                "sql/varka/proofs_notes/a.smt2": "a",
+                self.cat + "VarkaRefinementFile.java": "a",
+                self.main + "VarkaProofFilesHelper.java": "a",
+            }
+        )
+        self.assertEqual(self.scope(head), [])
+
     def test_a_failed_diff_lists_no_suite(self):
         self.assertIsNone(changed_paths("0" * 40, "HEAD", cwd=self.repo))
         self.assertEqual(main(["0" * 40, "HEAD", "--suites"], cwd=self.repo), 0)
@@ -305,13 +452,34 @@ def main(argv, cwd=None):
         return 0
     if argv[:1] == ["--selftest"]:
         result = unittest.main(
-            argv=[sys.argv[0], "SuitesSelfTest", "ConfigsSelfTest", "ScopeSelfTest"],
+            argv=[
+                sys.argv[0],
+                "SuitesSelfTest",
+                "ConfigsSelfTest",
+                "SelectSelfTest",
+                "ScopeSelfTest",
+            ],
             exit=False,
             verbosity=0,
         ).result
         ok = result.wasSuccessful()
         print("varka_matrix_scope selftest: " + ("ok" if ok else "FAILED"))
         return 0 if ok else 1
+    if argv[:1] == ["--select"]:
+        if len(argv) not in (5, 6):
+            print(
+                "usage: dev/varka_matrix_scope.py --select FILE MATRIX PR_RUN CONFIGS",
+                file=sys.stderr,
+            )
+            return 2
+        changed = ()
+        if len(argv) == 6 and os.path.isfile(argv[5]):
+            changed = Path(argv[5]).read_text(encoding="utf-8").split()
+        names, warning = select_configs(argv[1], argv[2], argv[3] == "true", argv[4], changed)
+        if warning:
+            print("::warning::" + warning, file=sys.stderr)
+        print("".join(n + ";" for n in names))
+        return 0
     if "--suites" in argv:
         parser = argparse.ArgumentParser()
         parser.add_argument("base")
@@ -328,7 +496,7 @@ def main(argv, cwd=None):
     configs = set()
     if "--configs" in args:
         i = args.index("--configs")
-        configs = {c.strip() for c in args[i + 1].split(",") if c.strip()}
+        configs = config_list(args[i + 1])
         del args[i : i + 2]
         if len(args) != 1:
             print("usage: dev/varka_matrix_scope.py PLAN.json --configs a,b", file=sys.stderr)

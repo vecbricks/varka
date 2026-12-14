@@ -97,6 +97,11 @@ entry is there, in its comment; the rules below are those reasons, with the case
 | `pairGroups` in `VarkaEmittedBytesSuite.scala` | it reads the part of the emission one of the three groups reads (the validity layout; division and lanes; grouping and size) | it reads one node's form or another part: the pairs audit is opt-in, its record is `plans/m8/results/VARKA-pairs-audit.txt`, and no group is opened for one option; the fuzzer's draws combine options |
 | `sql/varka/matrix/skips.tsv` | a red matrix run shows a test that fails under its configuration by design: the test's subject is what the configuration turns off or outgrows (the lines of `guardDayProducers=false`, a priced check, and of `driverOutputTable=false`'s budget tests) | before the matrix has run it: the values of a `MACHINE` or `REFERENCE` option answer alike, so a failure under one is a bug until its message shows otherwise |
 
+A pull request's matrix runs only the core configurations (`sql/varka/matrix/core-configs.tsv`),
+except that a diff changing the option table runs them all, so a new option's configuration runs
+before it merges. Recompute the core list when an option is added: `dev/varka_matrix_yield.py
+cover CACHE --check sql/varka/matrix/core-configs.tsv`.
+
 An option that `VarkaMatrixRuns.configurations()` leaves out (one with `readOnlyBy` whose node
 the matrix does not run, such as `decimalAbsLanewise`; `dev/varka_matrix.sh --list` shows) gets
 no configuration, so `C2_OPTIONS`, `FULL` and `skips.tsv` never read it. By these rules

@@ -106,6 +106,10 @@ One suite or one test goes through sbt as the root `AGENTS.md` says. These are t
   stops; `dev/varka_gate.sh --only wide,narrow` runs a subset.
 - `dev/varka_scoped_suites.sh`: one module's Varka suites under the defaults, as CI's
   varka-scoped job runs them. `[sbt]` `dev/varka_scoped_suites.sh catalyst`
+- `dev/varka_width_audit_state_check.sh`: run the width audit's census under the default
+  treatment and the ragged one, in both orders, and check that one state's census is
+  reproducible while the two states are labelled rather than compared (VARKA-732). `[sbt]`
+  `dev/varka_width_audit_state_check.sh`
 - `dev/varka_new_tests.py`: list, rerun and base-check the Varka tests a branch adds. `[sbt]`
   for `fails-on-base`, which builds the base; `rerun` starts JVMs on a build that exists; `list`
   reads the diff only. `dev/varka_new_tests.py list catalyst --base origin/master`
@@ -185,7 +189,11 @@ fanned-out run in CI.
   (bins) of about the same length; its docstring defines unit, bin and lane. `[no JVM]`
   Subcommands `plan`, `times`, `select`, `replay`; `dev/varka_matrix_bins.py --selftest`
 - `dev/varka_matrix_scope.py`: the suites a branch adds or changes, which the matrix's first
-  stage runs under every configuration. `[no JVM]` `dev/varka_matrix_scope.py BASE HEAD --suites`
+  stage runs under every configuration, and the configuration list a run plans (the core
+  matrix for a pull request). `[no JVM]` `dev/varka_matrix_scope.py BASE HEAD --suites`
+- `dev/varka_matrix_yield.py`: what the option matrix caught, from the Actions API: the cover of
+  configurations behind the core matrix, and the ones silent for 60 days. `[no JVM]` needs
+  GitHub. `dev/varka_matrix_yield.py collect|report|cover|stale CACHE`
 - `dev/varka_matrix_shards.py`: split the weekly matrix's configurations over its jobs by
   measured time. `[no JVM]` `dev/varka_matrix_shards.py split I/N WEIGHTS < configurations`
 - `dev/varka_suite_shards.py`: spread suites over N JVMs or N CI jobs, longest first, by a
@@ -263,7 +271,10 @@ an idle machine and refuse a busy one.
   in? About 35 seconds. A host with no baseline needs `--record` once. `[java]`
   `dev/varka_bench_canary.sh`
 - `dev/varka_accel_bench.py`: the SQL-level per-row math cost of stock Spark, Gluten and Comet,
-  and the join with VARKA-764's kernel reading; one fresh spark-submit per arm. `[java]`
+  and the join with VARKA-764's kernel reading; one fresh spark-submit per arm. It also times
+  the haversine query on two coordinate classes and counts, per arm and expression, the rows
+  whose bits differ from stock's (`run-all` needs `--values-dir`, `summarize` needs
+  `--exactness`; `exactness` is the diff step). `[java]`
   `dev/varka_accel_bench.py run-all --help`
 - `dev/varka_canary/`: the Java probes and the per-host baselines that
   `dev/varka_bench_canary.sh` and `dev/varka_datapath.sh` run and read. `[data]`
@@ -336,6 +347,11 @@ their logs.
 - `dev/varka_plan_lint.py`: do a milestone plan's rows hold against the tree: provenance, cited
   files, sections, row numbers, run heads. The default file is `sql/varka/plans/m8/PLAN.md`.
   `[no JVM]` (uses `gh` unless `--offline`) `dev/varka_plan_lint.py --offline`
+- `dev/varka_plan_rows.py`: a milestone's task table kept one file a row (`m<n>/rows/<n>.md`), so
+  pull requests that edit neighbouring rows do not conflict; prints the table, one row, checks the
+  files, makes the move (`split`) and carries an open branch's row edits across it (`cross`).
+  Every reader of the table takes its lines from it. `[no JVM]` `dev/varka_plan_rows.py row 646`
+  (`--self-test` runs its cases)
 - `dev/varka_tools_lint.py`: check this index against the entries under `dev/`, and that every
   tracked `dev/varka*.py` answers `--help`, after each subcommand its `--help` names too. `[no JVM]`
   `dev/varka_tools_lint.py` (`--self-test` runs its cases)
