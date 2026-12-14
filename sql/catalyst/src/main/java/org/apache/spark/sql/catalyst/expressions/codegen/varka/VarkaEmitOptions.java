@@ -519,8 +519,8 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        its words into Arrow's sixteen-byte decimal slots (VARKA-157 2.2): see
  *        {@link DecimalStore}. No other root reads it, so every shape without a decimal output
  *        emits the same bytes under either value.
- * @param wideConversionForm the form of {@code L2D} where {@link #convertsFallBack()} holds:
- *        see {@link WideConversionForm}. No other shape reads it.
+ * @param wideConversionForm the form of {@code L2D}, and of {@code D2L} and {@code F2L}, where
+ *        {@link #convertsFallBack()} holds: see {@link WideConversionForm}.
  * @param roundToOddByShifts how {@code L2F}'s form where {@link #convertsFallBack()} holds takes
  *        its sign and picks its arm ({@code VarkaConversionLowering}, VARKA-583). False, the
  *        default, by a logical shift and a negation for the sign and a subtraction, a shift and
@@ -889,7 +889,10 @@ public record VarkaEmitOptions(
    * XOR into a magic number whose ulp is {@code 2^32}, the second by an arithmetic shift, which
    * AVX2 has no 64-bit instruction for, and a multiply. {@link #MAGIC} is exact for
    * {@code |v| <= 2^51} under a guard that declines a batch past it. The two the default does
-   * not take are arms kept to be measured against it.
+   * not take are arms kept to be measured against it. The option also picks {@code D2L}'s and
+   * {@code F2L}'s form: the integer assembled from the bits under {@link #SPLIT} and
+   * {@link #XOR_SPLIT}, whole-range, and the truncated magic under {@link #MAGIC}, behind the
+   * same window (`VARKA-343.md` 2.3).
    */
   public enum WideConversionForm { SPLIT, MAGIC, XOR_SPLIT }
 

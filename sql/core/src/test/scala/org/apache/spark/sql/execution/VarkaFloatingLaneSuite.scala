@@ -267,6 +267,16 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     }
   }
 
+  /** One query on every fixture: no Varka node, and the row engine's answer. */
+  private def checkDeclined(query: String): Unit = names.foreach { fixture =>
+    val q = query.replace("$t", fixture)
+    val actual = varkaSpark.sql(q)
+    withClue(s"$fixture: $q") {
+      assertNotFused(actual.queryExecution.executedPlan)
+      checkAnswer(actual, expectedSql(q, actual))
+    }
+  }
+
   // -----------------------------------------------------------------------------------------
   // The nodes that move bits. A literal is its bits in the table of its width, reinterpreted
   // where the kernel broadcasts it, so `-0.0D` keeps its sign and the NaN literal stays NaN.
@@ -813,6 +823,11 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     assert(castDecline(IsNotNull(y), FloatType, base).isEmpty)
   }
 
+  // The divisors are literals: the fixtures' zero divisors raise under ANSI on both sides. The
+  // cast from a floating type is TRY's, since the fixtures' NaNs raise under ANSI; to BIGINT it
+  // waits for emit level 3, which these sessions leave unknown (VARKA-343).
+  private val declined = Seq("try_cast(x1 AS BIGINT)")
+
   test("SELECT try_cast(f1 AS INT) fuses and answers as the row engine does") {
     // F2I fuses at every level, its NaN and its values past the int nulled (VARKA-343).
     checkFused("SELECT try_cast(f1 AS INT) AS v FROM $t")
@@ -824,6 +839,12 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
       // A non-zero literal divisor has no zero test, so no mode changes the answer; the two
       // modes of the zero test are VarkaFloatRemainderQuerySuite's.
       checkFusedArith(s"SELECT $expr AS v FROM $$t", ansi = false)
+    }
+  }
+
+  declined.foreach { expr =>
+    test(s"SELECT $expr declines and answers as the row engine does") {
+      checkDeclined(s"SELECT $expr AS v FROM $$t")
     }
   }
 

@@ -1131,8 +1131,9 @@ final class Slots {
               && VarkaDivisionLowering.takesMulHiDivide(analysis, n)) {
             s.constDivideTmp.put(node, new int[] {slot++});
           }
-          // A conversion's AVX2 form parks its long and the values it reads more than once; only a
-          // conversion from the long lane below level 3 takes any, so no other numbering moves.
+          // A conversion's AVX2 form parks its long and the values it reads more than once; only
+          // a conversion to or from the long lane below level 3 takes any, so no other numbering
+          // moves.
           if (node instanceof ConvertLane n && VarkaConversionLowering.scratch(analysis, n) > 0) {
             int[] tmp = new int[VarkaConversionLowering.scratch(analysis, n)];
             for (int k = 0; k < tmp.length; k++) {

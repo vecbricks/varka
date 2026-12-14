@@ -2562,7 +2562,8 @@ public final class VarkaIrGrammar {
    * floating one, into an integral lane from a floating one), a wrapping {@code +}, {@code -} or
    * {@code *}, a pick, or a conditional over a comparison at the same lane or at another one,
    * crossed. No division and no checked mode; a conversion to an integral lane wraps, and one to
-   * the long lane is admitted at level 3 alone, below which its draw declines (VARKA-343).
+   * the long lane is admitted at every named level, and its draw declines at the unknown one
+   * (VARKA-343).
    */
   static final class FloatingCastShapes {
     private final Random rnd;

@@ -1200,8 +1200,8 @@ final class VarkaVectorWalk {
    * emitted at and emits nothing, and any other pair is a lowering this emitter has not built.
    * {@code L2F} and {@code L2D} come here at level 3 alone, where x86 has AVX512DQ, the level an
    * aarch64 host resolves to as well; below it they take {@link VarkaConversionLowering}'s
-   * forms. {@code F2L} and {@code D2L} have the same rule on x86, and the kernel plan admits
-   * them at every level, by the Vector API's Java loop below level 3; {@code F2I} and
+   * forms. {@code F2L} and {@code D2L} have the same rule on x86: here at level 3, and below it
+   * the assembly or the truncated magic of {@link VarkaConversionLowering}; {@code F2I} and
    * {@code D2I} are intrinsic from AVX2 up, NaN to 0 and saturating as Java's cast.
    * The one form of the conversion: a long kernel's narrowing store converts through it too
    * ({@code VarkaBodyEmitter.emitNarrowStore}), into the low half of the int species.
@@ -1218,11 +1218,11 @@ final class VarkaVectorWalk {
         : from == Lane.LONG && to == Lane.FLOAT ? "L2F"
         : from == Lane.LONG && to == Lane.DOUBLE ? "L2D"
         : from == Lane.DOUBLE && to == Lane.LONG ? "D2L"
-        : from == Lane.FLOAT && to == Lane.LONG ? "F2L"
         : from == Lane.FLOAT && to == Lane.DOUBLE ? "F2D"
         : from == Lane.DOUBLE && to == Lane.FLOAT ? "D2F"
         : from == Lane.FLOAT && to == Lane.INT ? "F2I"
         : from == Lane.DOUBLE && to == Lane.INT ? "D2I"
+        : from == Lane.FLOAT && to == Lane.LONG ? "F2L"
         : null;
     if (op == null) {
       throw VarkaErrors.illegalArgument(
@@ -2207,6 +2207,16 @@ final class VarkaVectorWalk {
   }
 
   /**
+   * {@link #emitRangeGuard} over the floating value on the stack, of {@code node}'s guard lane,
+   * against the values {@code [lo, hi]}: the bounded {@code D2L}'s window, NaN outside it.
+   */
+  static void emitValueRangeGuard(CodeBuilder cb, VarkaVectorIR node, Integer word,
+      int guardTmp, boolean dense, Analysis analysis, Slots s, double lo, double hi) {
+    emitFloatingRangeMask(cb, guardTmp, guardLane(node, analysis), lo, hi);
+    emitGuardCollect(cb, node, word, dense, analysis, s);
+  }
+
+  /**
    * {@link #emitRangeMask} at a floating lane: the lanes not inside {@code [lo, hi]}, as the
    * complement of {@code v >= lo & v <= hi} under IEEE, so that a NaN, which compares false to
    * either bound, is outside, where {@code v < lo | v > hi} would let it through. The bounds are
@@ -2217,12 +2227,17 @@ final class VarkaVectorWalk {
    */
   private static void emitFloatingRangeMask(CodeBuilder cb, GuardedRange node, int guardTmp,
       Lane lane) {
+    emitFloatingRangeMask(cb, guardTmp, lane, node.loValue(), node.hiValue());
+  }
+
+  private static void emitFloatingRangeMask(CodeBuilder cb, int guardTmp, Lane lane, double lo,
+      double hi) {
     cb.dup();
     cb.astore(guardTmp);
     for (int k = 0; k < 2; k++) {
       cb.aload(guardTmp);
       cb.getstatic(VECTOR_OPERATORS, k == 0 ? "GE" : "LE", VO_COMPARISON);
-      double bound = k == 0 ? node.loValue() : node.hiValue();
+      double bound = k == 0 ? lo : hi;
       if (lane.laneType == VarkaVectorIR.LaneType.FLOAT) {
         cb.loadConstant((float) bound);
       } else {

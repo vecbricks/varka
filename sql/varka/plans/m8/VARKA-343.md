@@ -3059,13 +3059,6 @@ to an integral one in the three modes, with `GuardedRange`'s floating bounds. Ro
 5. **The branch is `varka-343-conversions`**, the brief's name, and the stacked part
    `varka-343b2b-avx2`.
 
-- **Rebased onto master `8b323869c4c` (9 December 2026, branch A
-  `varka-343b2a2-avx2`)**: `VarkaEmitterFloatToIntegralSuite` passes with its seven tests,
-  and `try_cast(f AS SMALLINT)` joins the coverage family, whose rows are the branch's seven,
-  it and the four BIGINT rows. The LONG-conversion refusal and its level test travel with
-  343b2b, the AVX2 form that makes them true. The 343b2b and 342 commits stack on this
-  branch. The part is 986 counted lines.
-
 ### 343b2b as built (20 November 2026, branch `varka-343b2b-avx2`, stacked on 343b2a)
 
 `D2L` and `F2L` fuse at every named emit level: one `convertShape` at level 3, below it the AVX2
@@ -3104,6 +3097,68 @@ conversion on the runners. The unknown level still declines them, as it declines
   --asm`) to confirm both forms are `ymm` code with no call; and 2.3's measurement on the EPYC
   runners, the assembly against the truncated magic by 4.4's rule.
 
+- **Rebased onto master `8b323869c4c` (9 December 2026, branch B `varka-343b2b-avx2`, on A
+  `varka-343b2a2-avx2`)**: `VarkaEmitterFloatToIntegralSuite` and
+  `VarkaEmitterFloatingCastSuite` pass, the former with its level test; the branch is the
+  older `varka-343b2a` and `varka-343b2b`, not A.5's `-r2` code: the family "Floating casts
+  to integral types" held seven rows, and the census owed `CAST(x AS BIGINT)`,
+  `try_cast(x AS BIGINT)`, `CAST(f AS BIGINT)`, `try_cast(f AS BIGINT)` and
+  `try_cast(f AS SMALLINT)`, which it now holds. The 28 November rework (E3(a)) would move
+  this part's truncated-magic arm to 343b2m and 343b2p in January, so the owner can decide at
+  the close whether to re-cut it. The 343b2b part is 739 counted lines.
+
+### Review findings deferred to 343b2m
+
+From `/code-review high` on branch A (`varka-343b2a2-avx2`, head `4c06fa61570`), moved here
+because A's fix round would have pushed its 986 counted lines over the 1,000 cap and the
+coverage suite's 64 KB method split cannot be reverted:
+
+1. `VarkaFamily.java:91`: the `FLOATING_CAST` description still says the floating-to-integral
+   casts are left to the row engine; correct it and regenerate the docs block.
+2. `VarkaFloatingCastCompiler.java:89` (`admits`), `VarkaVectorIR.java:1426` (`ConvertLane`) and
+   `VarkaIrGrammar.java:2587` (`FloatingCastShapes`): they claim a BIGINT target and F2L/D2L are
+   level-3-only; the branch admits them at every level, one `convertShape` at 3 and the Java
+   loop below.
+3. `VarkaIrGrammar.java:2587`: the draw `nextInt(isFloating ? 7 : 6)` drops the integral lanes'
+   own source conversion and duplicates the floating default; use `isFloating ? 6 : 7`.
+4. `Analysis.java:1625`: the lane-rule comment says "only a column"; the double case also admits
+   an int value narrowed at its store (`VarkaKernelPlan.narrowsAnIntAtRoot`).
+5. `VarkaCoverageSuite.scala:1908`: the BIGINT rows name 343b2b's bit assembly; the branch
+   emits one `convertShape`, the Java loop below level 3.
+
+From the B's review on branch B (`varka-343b2b-avx2`, head `af68df77aab`):
+
+6. `VarkaWidthAuditSuite.scala:744`: the new `filterNot` on
+   `VarkaMatrixRuns.isUnknownLevelDecline` hides every unknown-level decline rather than listing
+   the expected ones; list them explicitly.
+7. `VarkaGuardSpecs.java:657`: the `ConvertLane` guard model reads the `GuardedRange` beneath the
+   node, which a D2L/F2L `MAGIC` node under LEGACY lacks and under ANSI/TRY reads as the outer
+   +/-2^63; model the conversion's own +/-2^51 window.
+8. `VarkaNodeCompiler.java:465`: the interval product/quotient message names the
+   floating-to-integral conversions as the missing piece, which have landed; name the interval
+   lowering instead (row 342).
+
+From the A fix's review (`varka-343b2a2-avx2`, heads `282bb744678` and `81b62bb9700`):
+
+9. `VarkaKernelPlan.java:770`: `conversionRefusal` admits F2L/D2L at level 2 and at the unknown
+   level, where `emitShapeConversion` runs `convertShape`'s scalar Java loop - the fallback the
+   plan refuses for L2F/L2D at the unknown level. Decide whether fusing the Java-loop D2L there
+   is intended and say so in this file's A.2, or decline it until 343b2b's own form.
+10. `docs/sql-varka.md:1601`: the BIGINT cast row claims the bit assembly "at emit level 2", which
+    is 343b2b's form, and an unconditional decline; at level 2 the value is the Java loop, and
+    the decline is ANSI's alone (LEGACY saturates, TRY nulls).
+11. `VarkaEmitterFloatToIntegralSuite.java:318` (this branch's copy): `ansiDeclines` covers INT
+    and LONG only; add BYTE and SHORT so a bound wrong on a narrow target fails end to end.
+12. `VarkaCoverageDifferentialSuite.scala:160`: a raising row skips `assertKernelsRan`; a kernel
+    that ran and declined is visible only in `numFallbackBatchesDeclined`, since
+    `numVarkaBatches` counts the served path alone and stays 0 on a decline. That metric is the
+    assertion the skip leaves for 343b2m.
+13. `VarkaEmitterFloatToIntegralSuite.java:47` (A's copy): the class javadoc still claims the
+    TRY and ANSI-decline cases, which now run in this branch's copy; narrow A's copy when it is
+    next touched. Answered, not deferred: A's `VarkaCoverageDifferentialSuite` still runs
+    `CAST(x AS INT)` - the family's sample row - over the mixed and dense fixtures under ANSI,
+    where a FAIL-to-WRAP regression makes Varka answer where the row engine raises, and the
+    outcome comparison fails it.
 
 ### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
 

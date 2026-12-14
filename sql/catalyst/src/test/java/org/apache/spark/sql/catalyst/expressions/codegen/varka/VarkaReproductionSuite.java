@@ -274,6 +274,11 @@ public final class VarkaReproductionSuite {
         }
         Object[] changed = values.clone();
         changed[i] = choice;
+        if (changed.length == 4 && node instanceof VarkaVectorIR.ConvertLane) {
+          // The record's `hash` is derived from its other components; a variant that changes
+          // one of them must carry the hash those components imply, as the constructor does.
+          changed[3] = VarkaVectorIR.hashOf(changed[0], changed[1], changed[2]);
+        }
         try {
           out.add((VarkaVectorIR) canonical.newInstance(changed));
         } catch (InvocationTargetException e) {
