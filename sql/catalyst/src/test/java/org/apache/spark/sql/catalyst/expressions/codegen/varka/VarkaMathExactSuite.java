@@ -96,10 +96,12 @@ import org.apache.spark.sql.types.DataTypes;
  * <p>The log family's domain null is checked as a null: a lane Spark's code nulls must come back
  * null, and a lane it answers must come back valid with Spark's bits.
  *
- * <p>{@code asin}, {@code acos}, {@code atan}, {@code sinh}, {@code cosh}, {@code tanh} and
+ * <p>{@code asin}, {@code acos}, {@code atan}, {@code atan2}, {@code sinh}, {@code cosh},
+ * {@code tanh} and
  * {@code pow} have a
  * second exact form, their fdlibm ports, which the compiler builds under {@code mathPortAsin},
- * {@code mathPortAcos}, {@code mathPortAtan}, {@code mathPortSinh}, {@code mathPortCosh},
+ * {@code mathPortAcos}, {@code mathPortAtan}, {@code mathPortAtan2}, {@code mathPortSinh},
+ * {@code mathPortCosh},
  * {@code mathPortTanh} and
  * {@code mathPortPow} where the port is Spark's bits on this JVM
  * ({@link VarkaMathPort#answersSparksCall(MathFn)}): the port's tests compile the SQL under the
@@ -349,7 +351,7 @@ public final class VarkaMathExactSuite {
   private static final List<Fn> FUNCTIONS = functions(FloatingFault.NONE);
 
   // -------------------------------------------------------------------------------------------
-  // the one-operand ports and pow's, as the compiler builds them
+  // the one-operand ports, pow's and atan2's, as the compiler builds them
   // -------------------------------------------------------------------------------------------
 
   /**
@@ -369,7 +371,8 @@ public final class VarkaMathExactSuite {
         .withMathPortAsin(true)
         .withMathPortLog(true)
         .withMathPortAcos(true)
-        .withMathPortAtan(true);
+        .withMathPortAtan(true)
+        .withMathPortAtan2(true);
   }
 
   /**
@@ -417,9 +420,10 @@ public final class VarkaMathExactSuite {
   }
 
   /**
-   * {@code asin}, {@code acos} and {@code atan} alone, {@code sinh}, {@code cosh} and
-   * {@code tanh} alone and under arithmetic, {@code ln} with the port under the log family's
-   * domain null, and {@code pow}'s first three cells, each as its port, against the method
+   * {@code asin}, {@code acos} and {@code atan} alone, {@code atan2} over two columns,
+   * {@code sinh}, {@code cosh} and {@code tanh} alone and under arithmetic, {@code ln} with the
+   * port under the log family's domain null, and {@code pow}'s first three cells, each as its
+   * port, against the method
    * Spark's code calls; only the cells
    * whose function's port is Spark's bits on this JVM (the gate), since the compiler builds the
    * call elsewhere: on x86 {@code tanh}'s is not, and its cell is absent. {@code pow(x, 3.0D)}
@@ -436,6 +440,15 @@ public final class VarkaMathExactSuite {
     }
     if (VarkaMathPort.answersSparksCall(MathFn.ATAN)) {
       cells.add(compiledPort("atan(x)", MathFn.ATAN, (c, b) -> Math.atan(c), 1, Domain.PLAIN));
+    }
+    if (VarkaMathPort.answersSparksCall(MathFn.ATAN2)
+        && VarkaMathPort.bakesCallLanes(portOptions().withLanesOverride(0))) {
+      // The two-operand call and the port are unrolled over a baked double lane count: under an
+      // arm that bakes none (the matrix's validityByWidth=false) the compiler declines the
+      // shape, and no atan2 cell is built. The guard reads the count compiledPort compiles at,
+      // the host's, not the arm's.
+      cells.add(compiledPort("atan2(x, y)", MathFn.ATAN2,
+          (c, b) -> Math.atan2(c + 0.0, b + 0.0), 2, Domain.PLAIN));
     }
     if (VarkaMathPort.answersSparksCall(MathFn.SINH)) {
       cells.add(compiledPort("sinh(x)", MathFn.SINH, (c, b) -> Math.sinh(c)));
@@ -485,13 +498,15 @@ public final class VarkaMathExactSuite {
     if (!valid) {
       return at + ": want " + hex(want) + ", got null";
     }
-    if ((f.root() instanceof MathBinary || f.root() instanceof MathFinish)
+    if ((f.root() instanceof MathBinary || f.root() instanceof MathFinish
+        || VarkaVectorIR.holdsReinterpret(f.root()))
         && VarkaSameAnswer.sameAnswer(f.root(), Double.doubleToRawLongBits(want), got,
             operands(f.root(), want, x, b))) {
       // Two NaN operands: fdlibm's pow answers a sum of the two, and a method of that form
       // answered x's payload in the kernel and y's in this scalar call on one JVM (VARKA-358),
       // so Spark's own answer is either NaN: the open NaN of VarkaSameAnswer's row level. The
-      // port's finish is the same call on the lanes L19 rejects, the two NaN operands among them.
+      // port's finish is the same call on the lanes L19 rejects, the two NaN operands among them;
+      // atan2's port answers the same sum for a NaN in either operand, found through its blends.
       return null;
     }
     return Double.doubleToRawLongBits(want) == got ? null
@@ -500,7 +515,8 @@ public final class VarkaMathExactSuite {
 
   /**
    * The row {@link VarkaSameAnswer}'s rule reads: Spark's answer {@code want} at {@code root},
-   * the two columns' values below it, and no condition.
+   * the two columns' values below it, and the conditions a two-NaN answer is picked by - the pow
+   * port's finish, and the branch atan2's port answers {@code x + y} on.
    */
   private static VarkaSameAnswer.IrRow operands(VarkaVectorIR root, double want, double x,
       double b) {
@@ -513,6 +529,10 @@ public final class VarkaMathExactSuite {
         if (node instanceof IntArith sum && sum.op() == IntOp.ADD && sum.left().equals(B)) {
           return OptionalLong.of(Double.doubleToRawLongBits(b + 0.0));
         }
+        // The branch atan2's port answers x + y on: its value on the two-NaN row is the answer.
+        if (root instanceof VarkaVectorIR.IfElse i && node.equals(i.thenNode())) {
+          return OptionalLong.of(Double.doubleToRawLongBits(want));
+        }
         return node.equals(root) ? OptionalLong.of(Double.doubleToRawLongBits(want))
             : node.equals(X) ? OptionalLong.of(Double.doubleToRawLongBits(x))
             : node.equals(B) ? OptionalLong.of(Double.doubleToRawLongBits(b))
@@ -520,8 +540,12 @@ public final class VarkaMathExactSuite {
       }
 
       @Override public boolean holds(VarkaVectorIR.Cond cond) {
-        // Only the pow port's finish reads this: its rare set is L19's guard, which rejects a
-        // lane whose x is a NaN, so the row the two-NaN rule reads is exactly a finished lane.
+        // The pow port's finish: its rare set is L19's guard, which rejects a lane whose x is a
+        // NaN, so the row the two-NaN rule reads is exactly a finished lane. atan2's port: its
+        // root blend holds the C's x + y behind the NaN test, both operands' NaN-ness read.
+        if (root instanceof VarkaVectorIR.IfElse i && i.cond().equals(cond)) {
+          return Double.isNaN(x) && Double.isNaN(b);  // nan-compare: ok, inputs
+        }
         return root instanceof MathFinish finish && finish.rare().equals(cond)
             && Double.isNaN(x) && Double.isNaN(b);  // nan-compare: ok, inputs
       }

@@ -26,6 +26,7 @@ import java.util.function.Supplier;
 import javax.annotation.Nullable;
 
 import org.apache.spark.sql.catalyst.expressions.Abs;
+import org.apache.spark.sql.catalyst.expressions.AbsOrNull;
 import org.apache.spark.sql.catalyst.expressions.Add;
 import org.apache.spark.sql.catalyst.expressions.BinaryArithmetic;
 import org.apache.spark.sql.catalyst.expressions.BitmapExpressionUtils;
@@ -66,6 +67,7 @@ import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.Multiply;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
+import org.apache.spark.sql.catalyst.expressions.NegateOrNull;
 import org.apache.spark.sql.catalyst.expressions.Murmur3Hash;
 import org.apache.spark.sql.catalyst.expressions.NaNvl;
 import org.apache.spark.sql.catalyst.expressions.Pmod;
@@ -673,9 +675,10 @@ final class VarkaNodeCompiler {
           () -> compileNode(c.child(), inputs, literals, sink)
               .map(x -> (VarkaVectorIR) new WidenLane(x, LaneType.INT));
       case UnaryMinus n when isInt(n) ->
-          // Spark has no try_negative, so the mode is only ever WRAP or FAIL here. Negation
-          // overflows on exactly one value, `Int.MinValue`, so any bound at all rules it out and
-          // the check comes off - the same reasoning the binary arms use, on a narrower fact.
+          // `try_negative` is a guard under a WRAP node, so the mode is only WRAP or FAIL here.
+          // Negation overflows on exactly one value, `Int.MinValue`, so any bound at all rules
+          // it out and the check comes off - the same reasoning the binary arms use, on a
+          // narrower fact.
           () -> intOperand(n.child(), inputs, literals, sink).map(x -> {
             boolean checked = n.failOnError() && !boundedByIntMax(x, literals, sink);
             return (VarkaVectorIR) new IntNeg(checked ? Overflow.FAIL : Overflow.WRAP, x);
@@ -683,16 +686,15 @@ final class VarkaNodeCompiler {
       // `abs` over an int is the negation's node with its `abs` flag, on the same terms: Spark's
       // `x < 0 ? negateExact(x) : x` under ANSI and `Math.abs` otherwise, whose
       // `abs(Int.MinValue)` is `Int.MinValue`. The one overflowing input is the minimum, so any
-      // bound on the operand takes the ANSI check off. Spark has no try_abs (FunctionRegistry
-      // holds no such name; SPARK-62149 proposes try_abs and try_negative), so the mode is
-      // WRAP or FAIL.
+      // bound on the operand takes the ANSI check off. `try_abs` is a guard
+      // under a WRAP node, so the mode is WRAP or FAIL.
       case Abs a when isInt(a) -> () -> intOperand(a.child(), inputs, literals, sink).map(x -> {
         boolean checked = a.failOnError() && !boundedByIntMax(x, literals, sink);
         return (VarkaVectorIR) new IntNeg(checked ? Overflow.FAIL : Overflow.WRAP, x, true);
       });
       // The long negation and `abs` (VARKA-104): the one overflowing input is `Long.MinValue`,
-      // checked under ANSI unless the long lattice rules it out. Spark has no try_negative or
-      // try_abs, so the mode is WRAP or FAIL; `abs` is `x < 0 ? negateExact(x) : x` under ANSI
+      // checked under ANSI unless the long lattice rules it out. The `try_` forms guard the
+      // operand, so the mode is WRAP or FAIL; `abs` is `x < 0 ? negateExact(x) : x` under ANSI
       // and `Math.abs` otherwise, whose `abs(Long.MinValue)` is `Long.MinValue`.
       case UnaryMinus n when isLong(n) -> () -> longOperand(n.child(), inputs, literals, sink)
           .flatMap(x -> twoLaneChecked(new IntNeg(
@@ -701,8 +703,8 @@ final class VarkaNodeCompiler {
           .flatMap(x -> twoLaneChecked(new IntNeg(
               longNegationMode(a.failOnError(), x, literals, sink), x, true), a, sink));
       // A narrow negation is the same node at its own width (VARKA-330): `-(-128Y)` is the byte
-      // that the negation cannot represent, so the check is on the lane's minimum. Spark has no
-      // try_negative here either, so the mode is WRAP or FAIL; ANSI always keeps the check,
+      // that the negation cannot represent, so the check is on the lane's minimum. The `try_` forms
+      // guard the operand here too, so the mode is WRAP or FAIL; ANSI always keeps the check,
       // since a narrow column's range contains the minimum that overflows.
       case UnaryMinus n when isNarrow(n) -> () -> narrowOperand(
           n.child(), VarkaTypes.lane(n.dataType()).orElseThrow(), inputs, literals, sink)
@@ -711,11 +713,29 @@ final class VarkaNodeCompiler {
       // `abs` over a narrow lane is the negation's node with its `abs` flag: Spark's
       // `x < 0 ? negateExact(x) : x`, whose legacy form is `(byte) Math.abs(x)` - `abs(-128Y)`
       // is `-128Y` there. Its one overflowing input is the negation's, the lane's minimum, so
-      // under ANSI the check is the negation's too. There is no try_abs in Spark.
+      // under ANSI the check is the negation's too. `try_abs` guards the operand.
       case Abs a when isNarrow(a) -> () -> narrowOperand(
           a.child(), VarkaTypes.lane(a.dataType()).orElseThrow(), inputs, literals, sink)
           .map(x -> (VarkaVectorIR) new IntNeg(
               a.failOnError() ? Overflow.FAIL : Overflow.WRAP, x, true));
+      // `try_abs` and `try_negative` over an integral value (VARKA-779): Spark's `AbsOrNull` and
+      // `NegateOrNull`, which are NULL on the lane's minimum, the one input whose negation
+      // overflows, and the plain operation elsewhere, in every evaluation mode. The operand is
+      // guarded to null that one value and the node over it wraps, which it never does then.
+      case AbsOrNull a when isInt(a) -> () -> tryNegation(
+          a, intOperand(a.child(), inputs, literals, sink), true, literals, sink);
+      case NegateOrNull n when isInt(n) -> () -> tryNegation(
+          n, intOperand(n.child(), inputs, literals, sink), false, literals, sink);
+      case AbsOrNull a when isLong(a) -> () -> tryNegation(
+          a, longOperand(a.child(), inputs, literals, sink), true, literals, sink);
+      case NegateOrNull n when isLong(n) -> () -> tryNegation(
+          n, longOperand(n.child(), inputs, literals, sink), false, literals, sink);
+      case AbsOrNull a when isNarrow(a) -> () -> tryNegation(a, narrowOperand(
+          a.child(), VarkaTypes.lane(a.dataType()).orElseThrow(), inputs, literals, sink),
+          true, literals, sink);
+      case NegateOrNull n when isNarrow(n) -> () -> tryNegation(n, narrowOperand(
+          n.child(), VarkaTypes.lane(n.dataType()).orElseThrow(), inputs, literals, sink),
+          false, literals, sink);
       // The bitwise family (VARKA-335): one lane-wise operation at the operand's width, which
       // neither overflows nor nulls a valid lane, so the evaluation mode does not reach it.
       // The same three operations at a narrow type (VARKA-329, row 335b): `tinyint & tinyint` is a
@@ -1421,6 +1441,45 @@ final class VarkaNodeCompiler {
       columns.forEach(sink::dayColumnBound);
     }
     return bounded;
+  }
+
+  /**
+   * {@code try_abs} or {@code try_negative} (VARKA-779) of {@code operand}, or empty with the
+   * operand's own reason: the lane's one overflowing value, its minimum, is nulled by a range
+   * guard over {@code [minimum + 1, maximum]}, and a wrapping {@link IntNeg} over the guarded
+   * value never meets it. The guard is the IR's own null-on-range node, the one {@code try_cast}
+   * to a narrower range uses, so no node or reference arm is new. The guard's
+   * {@code GuardedRange/NULL/<lane>} has no price in the emit cost table yet, so a group
+   * holding one is sized by the weights. Where the range lattice rules the minimum out on the
+   * int or long lane the guard comes off, as the checked forms' check does; a narrow lane's
+   * range is unknown, so it always keeps it. A 64-bit guard
+   * declines on a host the session counts as two-lane, as every checked 64-bit form does.
+   * Shared with the interval family, whose year-month count is an int and whose day-time count
+   * a long.
+   */
+  static Optional<VarkaVectorIR> tryNegation(Expression whole, Optional<VarkaVectorIR> operand,
+      boolean abs, VarkaSlotTable literals, DeclineSink sink) {
+    if (operand.isEmpty()) {
+      return operand;
+    }
+    VarkaVectorIR x = operand.get();
+    LaneType lane = x.laneType();
+    boolean needsGuard = lane.isNarrow()
+        || !cannotOverflow(new IntNeg(Overflow.WRAP, x), literals, sink);
+    if (needsGuard) {
+      if (lane == LaneType.LONG && sink.declinesTwoLaneChecks()) {
+        return sink.decline(VarkaKernelPlan.TWO_LANE_CHECK_REASON, whole);
+      }
+      long minimum = switch (lane) {
+        case BYTE -> Byte.MIN_VALUE;
+        case SHORT -> Short.MIN_VALUE;
+        case INT -> Integer.MIN_VALUE;
+        case LONG -> Long.MIN_VALUE;
+        default -> throw VarkaErrors.illegalArgument("a floating lane has no minimum to null");
+      };
+      x = new GuardedRange(x, minimum + 1, -(minimum + 1), Overflow.NULL);
+    }
+    return Optional.of(new IntNeg(Overflow.WRAP, x, abs));
   }
 
   /**

@@ -142,9 +142,8 @@ class VarkaDayTimeIntervalBaselineQueriesSuite extends QueryTest with VarkaShare
       def fused(list: Seq[VarkaDayTimeIntervalBaselineBenchmark.Section]): Seq[(String, String)] =
         list.filter(_.fusion != VarkaSqlBenchmarkBase.Fusion.NONE)
           .map(s => (s.title, s.fusion.toString))
-      // The projections row 103 fuses. The four extracts together are not among them: only the
-      // DAY field would fuse, and a projection whose residual entries outnumber its fused ones
-      // is left to Spark under every consumer (VARKA-613). The three checked arms hold a
+      // The projections row 103 fuses, and the extracts of row 778: the hour, and the four
+      // fields together, which fuse whole. The three checked arms hold a
       // check on the long lane, which the refusal below leaves to the row path (VARKA-612), and
       // dt / 24 and dt / 1.5, which divide by a long constant twice, are left there too
       // (VARKA-710). The others fuse at both widths: the extract has no check, the range guard
@@ -153,7 +152,8 @@ class VarkaDayTimeIntervalBaselineQueriesSuite extends QueryTest with VarkaShare
       val checked = Seq("dt + dt2 - dt", "abs(dt)", "dt * 3")
       val declined = checked ++ Seq("dt / 24", "dt / 1.5")
       val projections = checked ++
-        Seq("dt * 1.5", "dt / 24", "dt / 1.5", "dt / 2", "extract(DAY FROM dt)")
+        Seq("dt * 1.5", "dt / 24", "dt / 1.5", "dt / 2", "extract(DAY FROM dt)",
+          "extract(HOUR FROM dt)", "extract DAY, HOUR, MINUTE and SECOND together")
       def density(d: String): Seq[(String, String)] = projections.map(p => (s"$p, $d", "WHOLE"))
       def refusedDensity(d: String): Seq[(String, String)] =
         density(d).filterNot { case (title, _) => declined.exists(c => title == s"$c, $d") }

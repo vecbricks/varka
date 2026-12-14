@@ -106,6 +106,10 @@ One suite or one test goes through sbt as the root `AGENTS.md` says. These are t
   stops; `dev/varka_gate.sh --only wide,narrow` runs a subset.
 - `dev/varka_scoped_suites.sh`: one module's Varka suites under the defaults, as CI's
   varka-scoped job runs them. `[sbt]` `dev/varka_scoped_suites.sh catalyst`
+- `dev/varka_width_audit_state_check.sh`: run the width audit's census under the default
+  treatment and the ragged one, in both orders, and check that one state's census is
+  reproducible while the two states are labelled rather than compared (VARKA-732). `[sbt]`
+  `dev/varka_width_audit_state_check.sh`
 - `dev/varka_new_tests.py`: list, rerun and base-check the Varka tests a branch adds. `[sbt]`
   for `fails-on-base`, which builds the base; `rerun` starts JVMs on a build that exists; `list`
   reads the diff only. `dev/varka_new_tests.py list catalyst --base origin/master`
@@ -339,6 +343,11 @@ their logs.
 - `dev/varka_plan_lint.py`: do a milestone plan's rows hold against the tree: provenance, cited
   files, sections, row numbers, run heads. The default file is `sql/varka/plans/m8/PLAN.md`.
   `[no JVM]` (uses `gh` unless `--offline`) `dev/varka_plan_lint.py --offline`
+- `dev/varka_plan_rows.py`: a milestone's task table kept one file a row (`m<n>/rows/<n>.md`), so
+  pull requests that edit neighbouring rows do not conflict; prints the table, one row, checks the
+  files, makes the move (`split`) and carries an open branch's row edits across it (`cross`).
+  Every reader of the table takes its lines from it. `[no JVM]` `dev/varka_plan_rows.py row 646`
+  (`--self-test` runs its cases)
 - `dev/varka_tools_lint.py`: check this index against the entries under `dev/`, and that every
   tracked `dev/varka*.py` answers `--help`, after each subcommand its `--help` names too. `[no JVM]`
   `dev/varka_tools_lint.py` (`--self-test` runs its cases)
@@ -360,6 +369,11 @@ their logs.
 
 Workflow steps call these; a person runs them to read a run or to test the step.
 
+- `dev/varka_action_check.py`: run the checkout-and-sync action's base step over local git
+  fixtures, offline: a reachable master, an unreachable one that must fail the run by name, a
+  commit with no shared history, an unreachable apache/spark, a `git merge-base` that errors,
+  and a run of master that must need no fetch. `[no JVM]`
+  `dev/varka_action_check.py`
 - `dev/varka_scope.py`: classify a change by its files as `spark`, `scoped`, `docs` or `none`,
   for the Build's precondition. `[no JVM]` `git diff --name-only BASE HEAD | dev/varka_scope.py`
 - `dev/varka_ci_admit.py`: the Build's `admit` job: let a full-matrix Build start only while

@@ -39,6 +39,7 @@ import org.apache.spark.sql.catalyst.expressions.CaseWhen;
 import org.apache.spark.sql.catalyst.expressions.Cast;
 import org.apache.spark.sql.catalyst.expressions.Coalesce;
 import org.apache.spark.sql.catalyst.expressions.Expression;
+import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalSeconds;
 import org.apache.spark.sql.catalyst.expressions.Greatest;
 import org.apache.spark.sql.catalyst.expressions.If;
 import org.apache.spark.sql.catalyst.expressions.Least;
@@ -273,6 +274,11 @@ final class VarkaDecimalCompiler {
       case StaticInvoke si when VarkaTimeCompiler.isDecimalProducer(si) ->
           VarkaNodeCompiler.inFamily(VarkaFamily.TIME,
               () -> VarkaTimeCompiler.decimalProducer(si, inputs, literals, sink), si, sink);
+      // `extract(SECOND FROM dt)`: the stored microseconds' remainder by a minute, which is the
+      // unscaled value of its DECIMAL(8, 6) and is inside the precision for every long.
+      case ExtractANSIIntervalSeconds x -> VarkaNodeCompiler.inFamily(VarkaFamily.INTERVAL,
+          () -> VarkaIntervalCompiler.secondsOf(x.child(), inputs, literals, sink)
+              .map(n -> new Scaled(n, (DecimalType) x.dataType())), x, sink);
       // Neither can fail or leave the precision, |-u| = |u| (VARKA-348 0.5), so both wrap: the
       // one overflowing long, Long.MIN_VALUE, is outside every decimal's bound.
       case UnaryMinus m -> value(m.child(), inputs, literals, sink)
@@ -1009,7 +1015,9 @@ final class VarkaDecimalCompiler {
    * {@code T1} elsewhere. The answer's magnitude is below {@code (10^38 - 1) + 10^37 < 2^127},
    * so no word wraps (the claim's {@code 2 * 10^38 - 2} is its integer envelope, not a word's);
    * where the check is live the words are guarded against {@code 10^38 - 1} in the eval mode's
-   * way.
+   * way. Where {@code p_a + i > 38} ({@link Split.Form#GUARDED}) the operand rescaled into
+   * {@code A} is held to at most {@code 10^(38 - i) - 1} by {@link #rescaleGuard}, which
+   * declines the batch in every mode (`VARKA-363.md` 11.4.8).
    */
   private static Optional<Pair> splitSum(Expression e, Split s, DecimalType type,
       VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
@@ -1018,10 +1026,6 @@ final class VarkaDecimalCompiler {
     }
     if (s.form() == Split.Form.DIGIT) {
       return digitSum(e, s, type, inputs, literals, sink);
-    }
-    if (s.form() == Split.Form.GUARDED) {        // part 363c3 replaces this decline
-      return sink.decline("a decimal sum whose rescaled operand can pass 38 digits is "
-          + "row 363's guarded split form", e);
     }
     Expression left = e.children().apply(0);
     Expression right = e.children().apply(1);
@@ -1057,9 +1061,14 @@ final class VarkaDecimalCompiler {
     VarkaVectorIR r1hi = new ScaleDown(betaWords, s.k(), bBound, ScaleRound.HALF_UP, 1);
     VarkaVectorIR r0lo = new ScaleDown(b1Words, s.k(), bBound, ScaleRound.HALF_UP, 0);
     VarkaVectorIR r0hi = new ScaleDown(b1Words, s.k(), bBound, ScaleRound.HALF_UP, 1);
-    // A = a * 10^i by one pairTimesWord where i <= 18 and two past it (i <= 36).
+    // A = a * 10^i by one pairTimesWord where i <= 18 and two past it (i <= 36). The guarded
+    // form's i is at most 6 and |a * 10^i| may pass 38 digits, so a is first held to at
+    // most 10^(38 - i) - 1, which declines the batch (VARKA-363.md 11.4.8).
     Pair scaled;
-    if (s.i() == 0) {
+    if (s.form() == Split.Form.GUARDED) {
+      scaled = pairTimesWord(rescaleGuard(av, s.i(), sink), s.i(),
+          new DecimalType(DecimalType.MAX_PRECISION(), aType.scale() + s.i()), sink);
+    } else if (s.i() == 0) {
       scaled = av;
     } else {
       int first = Math.min(s.i(), 18);

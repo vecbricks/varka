@@ -318,7 +318,9 @@ public final class VarkaCanonicalIr {
         VarkaVectorIR left = node();
         yield new MathFinish(MathFn.valueOf(parts[1]), rare, vector, left, node());
       }
-      case "round" -> new RoundToIntegral(RoundMode.valueOf(parts[1]), node());
+      case "round" -> new RoundToIntegral(RoundMode.valueOf(parts[1]), node(),
+          parts.length > 2 && parts[2].equals("long")
+              ? VarkaVectorIR.LaneType.LONG : VarkaVectorIR.LaneType.DOUBLE);
       // An unscaled answer renders its precision after the name: UNSCALED10.
       case "roundScale" -> parts[3].startsWith(ScaleOut.UNSCALED.name())
           ? new RoundToScale(ScaleMode.valueOf(parts[1]), Integer.parseInt(parts[2]), node(),

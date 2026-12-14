@@ -229,6 +229,8 @@ final class Slots {
   final Map<VarkaVectorIR, int[]> canonTmp = new HashMap<>();
   /** The scratch locals of a {@link MathFinish}: its calling lanes, then its two operands. */
   final Map<VarkaVectorIR, int[]> finishTmp = new HashMap<>();
+  /** The two operand locals of a {@link MathBinary}, so both are read untouched at every lane. */
+  final Map<VarkaVectorIR, int[]> binaryTmp = new HashMap<>();
   /** Per DayOfWeek/WeekDay/NextDay: {@code emitFloorMod7}'s own original-value and fold
    * temporaries. NextDay needs no third slot for the date it reuses after the mod - its
    * emitValue arm keeps that copy on the operand stack instead (dup/swap). */
@@ -1088,8 +1090,12 @@ final class Slots {
               && VarkaDivisionLowering.takesMagicDivide(analysis, n)) {
             s.constDivideTmp.put(node, new int[] {slot++, slot++, slot++, slot++});
           }
-          if (node instanceof RoundToIntegral) {
-            s.roundTmp.put(node, new int[] {slot++});
+          if (node instanceof RoundToIntegral n) {
+            int[] tmp = new int[VarkaRoundingLowering.scratch(n)];
+            for (int k = 0; k < tmp.length; k++) {
+              tmp[k] = slot++;
+            }
+            s.roundTmp.put(node, tmp);
           }
           if (node instanceof FloatRemainder) {
             int[] tmp = new int[VarkaFloatRemainderLowering.SCRATCH];
@@ -1113,6 +1119,11 @@ final class Slots {
           if (node instanceof MathFinish) {
             s.finishTmp.put(node, new int[] {slot, slot + 2, slot + 3});
             slot += 4;
+          }
+          // A two-operand call keeps both operands, so every lane reads them as they came and no
+          // call's argument waits on the previous call's result.
+          if (node instanceof MathBinary) {
+            s.binaryTmp.put(node, new int[] {slot++, slot++});
           }
           // The multiply-high form reads its dividend three times - two halves and the sign
           // bit - so it parks the vector in one slot rather than juggling the stack.
@@ -1141,7 +1152,11 @@ final class Slots {
           // Only a reason that parks its value takes one (see Analysis.Refusal): MakeDate guards
           // out of makeDateTmp, and allocating one for it would shift every later local and
           // move the pinned bytes.
-          if (guardScratch(analysis, node, families, mode == BodyMode.LOOP)) {
+          // A floor or a ceiling to the long refuses its MAGIC window's lanes from the mask its
+          // own roundTmp already holds, so it takes no guardTmp; allocating one would shift
+          // every later local of that emission for a slot nothing reads.
+          if (guardScratch(analysis, node, families, mode == BodyMode.LOOP)
+              && !(node instanceof RoundToIntegral)) {
             s.guardTmp.put(node, slot++);
           }
           // A NULL range guard registers no refusal, so guardScratch does not see it, and parks

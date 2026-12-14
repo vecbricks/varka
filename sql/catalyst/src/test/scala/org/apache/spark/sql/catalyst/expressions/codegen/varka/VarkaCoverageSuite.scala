@@ -26,7 +26,7 @@ import scala.util.Try
 import com.fasterxml.jackson.databind.ObjectMapper
 
 import org.apache.spark.SparkFunSuite
-import org.apache.spark.sql.catalyst.expressions.{Add, AddMonths, Alias, And, Attribute, AttributeReference, Cast, Coalesce, DateAdd, Expression, ExtractANSIIntervalMonths, GreaterThan, Greatest, InheritAnalysisRules, InSet, LastDay, Literal, NamedExpression, Rand}
+import org.apache.spark.sql.catalyst.expressions.{Add, AddMonths, Alias, And, Attribute, AttributeReference, Cast, Coalesce, DateAdd, Expression, GreaterThan, Greatest, InheritAnalysisRules, InSet, LastDay, Length, Literal, NamedExpression, Rand}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CompiledVarkaPredicate,
   CompiledVarkaProjection, PartialVarkaProjection, VarkaConjunctSpec, VarkaDecline,
   VarkaExpressionCompiler, VarkaOutputSpec}
@@ -35,7 +35,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.VarkaOutputSpec.{Forwar
 import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
 import org.apache.spark.sql.catalyst.util.DateTimeConstants.{MICROS_PER_DAY, MICROS_PER_HOUR, MICROS_PER_MINUTE, MICROS_PER_SECOND, NANOS_PER_DAY, NANOS_PER_MICROS, NANOS_PER_MILLIS}
 import org.apache.spark.sql.internal.SQLConf
-import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DateType, DayTimeIntervalType, Decimal, DecimalType, DoubleType, FloatType, IntegerType, LongType, ShortType, TimestampNTZType, TimeType, YearMonthIntervalType}
+import org.apache.spark.sql.types.{BooleanType, ByteType, DataType, DateType, DayTimeIntervalType, Decimal, DecimalType, DoubleType, FloatType, IntegerType, LongType, ShortType, StringType, TimestampNTZType, TimeType, YearMonthIntervalType}
 import org.apache.spark.util.Utils
 
 /**
@@ -169,6 +169,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // Spark cutting every digit of the finer operand below the coarser's scale and one of its
     // own.
     val d38s9 = AttributeReference("d38s9", DecimalType(38, 9))()
+    // Part 363c3's guarded split form: a DECIMAL(38, 0) beside DECIMAL(38, 10) gives
+    // DECIMAL(38, 6), its rescaled operand held to at most 10^32 - 1 by a guard.
+    val d38s0 = AttributeReference("d38s0", DecimalType(38, 0))()
   }
 
   // The InSet row's eleven elements at d18's scale: three the differential fixtures hold, a
@@ -181,7 +184,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     d9s4, d16s9, d8, d19, d20, d38, d38b, d3810, CutColumns.d19s8, CutColumns.d19s8b,
     CutColumns.d3810b, CutColumns.d38s10, CutColumns.d38s10b, CutColumns.d20s10,
     CutColumns.d20s10b, CutColumns.d38s38, CutColumns.d38s38b, CutColumns.d30s2,
-    CutColumns.d38s9)
+    CutColumns.d38s9, CutColumns.d38s0)
 
   // Where a floating remainder fuses: a non-zero divisor, and a quotient below 2^53 where the
   // dividend is finite; `try_mod` answers a zero divisor too, null in every mode.
@@ -189,6 +192,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val band = s"NOT (abs(x) < double('Infinity') AND abs(x) / abs($y) >= 9007199254740992.0D)"
     if (zeroAnswers) s"CASE WHEN x IS NOT NULL THEN $y = 0.0D OR $band END"
     else s"CASE WHEN x IS NOT NULL THEN $y <> 0.0D AND $band END"
+  }
+
+  /** The doubles Spark's ANSI floor and ceil to a bigint pass: `[-2^63, 2^63 - 1024]`, with a
+   *  NaN inside, which `MathUtils.doubleToLong` sends to 0. */
+  private val roundingDomain: String = {
+    val lo = -Math.scalb(1.0, 63)
+    val hi = Math.nextDown(Math.scalb(1.0, 63))
+    s"CASE WHEN x IS NOT NULL THEN (x >= $lo AND x <= $hi) OR isnan(x) END"
   }
 
   /**
@@ -745,6 +756,35 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_add(d38s9, d38s10)", "TRY's store is the same; 49 levels (maxChainDepth "
         + "measured: compiles at 49, declines at 48)"))))
 
+  /**
+   * Part 363c3's guarded split form (`VARKA-363.md` 11.4.8): a sum or difference of two scales
+   * whose operand of the smaller scale, rescaled up by `i` digits, can pass 38 digits, held
+   * to at most `10^(38 - i) - 1` by a guard that declines the batch in every mode.
+   * DECIMAL(38, 0) + DECIMAL(38, 10) is DECIMAL(38, 6) with `j = 10`, `k = 4` and `i = 6`, so
+   * the guard is `|d38s0| <= 10^32 - 1`; inside it the rounded sum can still pass
+   * `10^38 - 1`, which nulls under LEGACY and TRY and declines the batch under ANSI, so each
+   * row names a TRY domain inside the guard. In a method, so the suite's constructor stays
+   * within the JVM's 64 KB method limit; inserted after the digit form's family.
+   */
+  private def guardedFamilies: Seq[Family] = {
+    val guard = "9" * 32
+    Seq(Family("DECIMAL guarded split sum", predicates = false, Seq(
+      Row("d38s0 + d38s10", "DECIMAL(38, 6): the split form behind the rescaled operand's "
+        + "guard, the cut `k = 4` and `i = 6`; 49 levels (maxChainDepth measured: compiles at "
+        + "49, declines at 48, at the 128-bit long vector too), against the 128-bit long lane's "
+        + "cap of 16, so at two long lanes it declines and the row engine answers",
+        domain = Some(s"d38s0 BETWEEN -$guard AND $guard AND "
+          + tryDomain("try_add(d38s0, d38s10)", "d38s0", "d38s10"))),
+      Row("d38s10 - d38s0", "the difference's two words, the operand of the smaller scale "
+        + "negated; 49 levels (maxChainDepth measured: compiles at 49, declines at 48)",
+        domain = Some(s"d38s0 BETWEEN -$guard AND $guard AND "
+          + tryDomain("try_subtract(d38s10, d38s0)", "d38s0", "d38s10"))),
+      Row("try_add(d38s0, d38s10)", "TRY's store is the same; 49 levels (maxChainDepth "
+        + "measured: compiles at 49, declines at 48)",
+        domain = Some(s"d38s0 BETWEEN -$guard AND $guard AND "
+          + tryDomain("try_add(d38s0, d38s10)", "d38s0", "d38s10"))))))
+  }
+
   private val families: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
       Row("date_add(d, 3)"),
@@ -754,6 +794,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("d + CAST(i AS INTERVAL DAY)", "the day-interval spelling of a column offset; past the "
         + "bound the cast itself throws in every mode, so the batch declines and the row engine "
         + "raises", domain = Some(s"i BETWEEN -$dayLimit AND $dayLimit")),
+      Row("date_add(d, CAST(l AS INT))", "a bigint offset, cast to int as the legacy type "
+        + "coercion does and as a query may write it: under ANSI a value outside the int "
+        + "raises, so the batch declines; elsewhere the cast wraps",
+        domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue}")),
+      Row("date_sub(d, CAST(l AS INT))", "the subtraction of the same narrowed offset",
+        domain = Some(s"l BETWEEN ${Int.MinValue} AND ${Int.MaxValue}")),
       Row("datediff(d2, d)", "an int day count; Spark raises DATETIME_OVERFLOW where it " +
         "leaves INT, in every mode (SPARK-60910), so the answer rests on the column " +
         "bound and a batch past it declines", domain = Some(pairBound)),
@@ -808,6 +854,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("make_ym_interval(year(d), month(d)) * 2",
         "a checked multiply, so bounded operands again: `ym * 2` over a stored interval "
           + "column declines", domain = Some(dayBound)),
+      Row("try_abs(ym)", "NULL on the one count whose negation overflows, where `abs(ym)` "
+        + "declines the batch"),
+      Row("try_negative(ym)", "NULL on the least count in every mode"),
       Row("abs(ym)", "interval arithmetic is exact in every mode: the one count whose negation "
         + "overflows declines", domain = Some(s"ym > ${ymLiteral(Int.MinValue)}")),
       Row("ym - ymm", "exact in every mode: a difference outside the month count's int declines",
@@ -844,7 +893,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           + "range-narrowed magic cannot serve it; a multiply-high through 64-bit lanes does"),
       Row("extract(YEAR FROM ym) - 1", "the quotient feeding further int arithmetic, checked "
         + "under ANSI; the check cannot fire, since the quotient is within +/-178956970",
-        domain = Some(s"extract(YEAR FROM ym) > ${Int.MinValue}")))),
+        domain = Some(s"extract(YEAR FROM ym) > ${Int.MinValue}")),
+      Row("extract(MONTH FROM ym)", "`(months % 12).toByte`: the count less its truncating "
+        + "quotient by twelve times twelve, narrowed to the byte lane; a negative count keeps "
+        + "a negative remainder"))),
 
     // The day-time interval algebra (VARKA-103 2.1): a count of microseconds on the long lane.
     // Spark computes the sum, the difference and the negation with `IntervalMathUtils`'s exact
@@ -857,6 +909,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(tryDomain("try_subtract(dt, dt2)", "dt", "dt2"))),
       Row("-dt", "negateExact raises on the least interval alone",
         domain = Some(s"dt <> $leastInterval")),
+      Row("try_abs(dt)", "NULL on the least interval, where `abs(dt)` declines the batch"),
+      Row("try_negative(dt)", "NULL on the least interval"),
       Row("abs(dt)", "the checked negation under a blend; Spark raises on the least interval in "
         + "every mode, with ARITHMETIC_OVERFLOW rather than the interval condition",
         domain = Some(s"dt <> $leastInterval")),
@@ -883,7 +937,14 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(tryDomain("try_multiply(dt, 2)", "dt"))),
       Row("extract(DAY FROM dt)", "Java's truncating division by a day, exact over every long "
         + "and never raising; inside `d + dt` over a stored `INTERVAL DAY` column it declines "
-        + "(`m10/SCOPE.md` item 126), inside `d - dt` it fuses as an int offset"))),
+        + "(`m10/SCOPE.md` item 126), inside `d - dt` it fuses as an int offset"),
+      Row("extract(HOUR FROM dt)", "`((micros % DAY) / HOUR).toByte`: Java's remainder, which "
+        + "keeps a negative interval's sign, and a truncating quotient, narrowed to the byte "
+        + "lane"),
+      Row("extract(MINUTE FROM dt)", "`((micros % HOUR) / MINUTE).toByte`, the same form one "
+        + "unit down"),
+      Row("extract(SECOND FROM dt)", "`micros % MINUTE`, the unscaled value of its "
+        + "DECIMAL(8, 6)"))),
 
     Family("Integer arithmetic", predicates = false, Seq(
       Row("i + 1", "checked under ANSI; the legacy mode wraps as Spark does and declines nothing",
@@ -893,6 +954,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         "a multiply is checked, and only bounded operands take the check off: `i * 2` over "
           + "a bare int column declines", domain = Some(dayBound)),
       Row("-i", "checked under ANSI", domain = Some(s"i > ${Int.MinValue}")),
+      Row("try_abs(i)", "NULL on `Int.MinValue`, the one input whose absolute value overflows, "
+        + "in every mode; the kernel declines nothing"),
+      Row("try_negative(i)", "NULL on `Int.MinValue` in every mode"),
       Row("abs(i)", "`abs(Int.MinValue)` is out of range, and wraps back to itself in the legacy "
         + "mode", domain = Some(s"i > ${Int.MinValue}")),
       Row("try_add(i, 1)", "an overflowing lane is null, so the kernel declines nothing"),
@@ -909,6 +973,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("y1 * y2", "a byte multiply wraps natively and is widened to int for its check",
         domain = Some("CAST(y1 AS INT) * CAST(y2 AS INT) BETWEEN -128 AND 127")),
       Row("-y1", "negation raises on -128 only", domain = Some("y1 > -128")),
+      Row("try_abs(y1)", "NULL on -128, the lane's minimum, in every mode"),
+      Row("try_negative(y1)", "NULL on -128 in every mode"),
       Row("abs(y1)", "`abs(-128Y)` is out of range, and wraps back to -128 in the legacy mode",
         domain = Some("y1 > -128")),
       Row("try_add(y1, y2)", "an overflowing lane is null, so the kernel declines nothing"),
@@ -921,6 +987,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("s1 * s2", "a short multiply wraps natively and is widened to int for its check",
         domain = Some("CAST(s1 AS INT) * CAST(s2 AS INT) BETWEEN -32768 AND 32767")),
       Row("-s1", "negation raises on -32768 only", domain = Some("s1 > -32768")),
+      Row("try_abs(s1)", "NULL on -32768 in every mode"),
+      Row("try_negative(s1)", "NULL on -32768 in every mode"),
       Row("abs(s1)", "`abs(-32768S)` is out of range, and wraps back in the legacy mode",
         domain = Some("s1 > -32768")),
       Row("try_add(s1, s2)", "an overflowing lane is null"),
@@ -942,6 +1010,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("CAST(i AS BIGINT) * 1000L", "a widened int times a literal cannot leave the long, "
         + "so the multiply fuses with no check; `l * 3` over a bigint column declines"),
       Row("-l", "negation raises on Long.MinValue only", domain = Some(s"l > ${Long.MinValue}")),
+      Row("try_abs(l)", "NULL on `Long.MinValue` in every mode"),
+      Row("try_negative(l)", "NULL on `Long.MinValue` in every mode"),
       Row("abs(l)", "`abs(Long.MinValue)` is out of range, and wraps back to itself in the legacy "
         + "mode", domain = Some(s"l > ${Long.MinValue}")),
       Row("try_add(l, l2)", "an overflowing lane is null, so the kernel declines nothing"),
@@ -1071,6 +1141,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("Boolean columns", predicates = true, Seq(
       Row("b", "a boolean column as a filter: unknown selects nothing"),
       Row("NOT b", "the pair swapped, no code"),
+      Row("!b", "the symbol's spelling of NOT: the same expression class"),
       Row("b AND d < d2", "beside a comparison, on the one lane they share"),
       Row("b OR i = 5", "an unknown column beside a comparison"),
       Row("b AND l < l2", "the boolean leaf takes the comparison's long lane"),
@@ -1656,6 +1727,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "zero widens as DECIMAL(10, 0)", Some(optimized("zeroifnull(d9) = 0.00"))),
       Row("zeroifnull(d18) >= d18b", "DECIMAL(18, 2): sixteen integral digits hold the zero's "
         + "ten", Some(optimized("zeroifnull(d18) >= d18b"))),
+      Row("zeroifnull(d38) = d38b", "DECIMAL(38, 2), past 18 digits: the coalesce over the lane "
+        + "pair", Some(optimized("zeroifnull(d38) = d38b"))),
+      Row("zeroifnull(d16s9) < d16s9", "DECIMAL(19, 9), where the zero's ten integral digits "
+        + "pass 18 digits: the pair coalesce too", Some(optimized("zeroifnull(d16s9) < d16s9"))),
       Row("CASE WHEN d9 < d9b THEN d9 END IS NULL", "the missing ELSE is the decimal null"),
       Row("CASE WHEN d9 < d9b THEN d9s4 END > d9", "the choice at DECIMAL(9, 4), compared at "
         + "DECIMAL(11, 4)"),
@@ -1697,6 +1772,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("(x + x2) * x2 - x", "the floating baseline's chain"),
       Row("-x", "the sign bit flipped, a NaN's payload kept"),
       Row("abs(x)", "the sign bit cleared, a NaN's payload kept"),
+      Row("try_abs(x)", "a double cannot overflow, so `try_abs` is `abs`"),
+      Row("try_negative(x)", "a double cannot overflow, so `try_negative` is `-x`"),
       Row("sqrt(x)", "IEEE's correctly rounded square root, Math.sqrt's bits"),
       Row("signum(x)", "both zeros and NaN answer themselves, as Math.signum does"),
       Row("degrees(x)", "one multiply by Math.toDegrees(1.0), which is the JDK's own formula"),
@@ -1706,7 +1783,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("f * f2"),
       Row("f * 2.5F"),
       Row("-f"),
-      Row("abs(f)"))),
+      Row("abs(f)"),
+      Row("try_abs(f)"),
+      Row("try_negative(f)"))),
     // The same forms over another type (VARKA-342 3.9): Spark's division and math functions take
     // DOUBLE only, so type coercion casts any other numeric operand to double, which the floating
     // casts family lowers exactly (VARKA-343); a BIGINT operand is not listed, since L2D declines
@@ -1743,6 +1822,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("Rounding", predicates = false, Seq(
       Row("rint(x)", "the nearest integer, a tie to the even one, the sign kept on a zero, "
         + "the canonical NaN for every NaN"),
+      Row("floor(x)", "Spark's floor to a bigint: the 2^52 construction's integer, moved one "
+        + "down where it passed the operand, then Java's (long), which sends NaN to 0 and "
+        + "saturates an infinity; under ANSI the double-to-long window declines the rest",
+        domain = Some(roundingDomain)),
+      Row("ceil(x)", "floor's mirror: the correction moves one up where the integer fell short",
+        domain = Some(roundingDomain)),
       Row("floor(l)", "the identity over a bigint, in every mode"),
       Row("ceil(l)"),
       Row("ceiling(l)", "ceil by another name"),
@@ -1769,7 +1854,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("round(s1, -1)", "computed at the int lane and wrapped to the short",
         domain = Some("s1 BETWEEN -32764 AND 32764")),
       Row("bround(s1, -2)", "", domain = Some("s1 BETWEEN -32749 AND 32749")),
-      Row("truncate(s1, -2)")) ++ longRoundingRows),
+      Row("truncate(s1, -2)"),
+      Row("factorial(i)", "Spark's table of 21 factorials, a balanced tree of comparisons five "
+        + "levels deep; a value outside [0, 20] is null, a live lane clearing its validity as "
+        + "a NULL range guard does")) ++ longRoundingRows),
     // The math functions (VARKA-345, VARKA-356, VARKA-357, VARKA-358), exact by default: each
     // lane is passed to the scalar method Spark's generated code calls, so the bits are that
     // method's on this host - Math's for sin, cos, tan, asin, acos, atan, cbrt, sinh, cosh and
@@ -1796,8 +1884,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         math = Some(MathCell(exactForms(2), portArm = true,
           operator = Some(VarkaMathBinding.Operator.ATAN)))),
       Row("atan2(x, x2)", "Math.atan2(x + 0.0, x2 + 0.0) as Spark writes it: the sums make "
-        + "a -0.0 operand +0.0 before the call",
-        math = Some(MathCell(exactForms(2), operator = Some(VarkaMathBinding.Operator.ATAN2)))),
+        + "a -0.0 operand +0.0 before the call; under mathPortAtan2, e_atan2.c's quadrants and "
+        + "its atan as IR nodes, the same bits on JDK 25",
+        math = Some(MathCell(exactForms(2), portArm = true,
+          operator = Some(VarkaMathBinding.Operator.ATAN2)))),
 
       Row("sec(x)", "1 / Math.cos(x) as Spark writes it: Java's division, so a zero cosine "
         + "is an infinity and no null", math = Some(MathCell(exactForms(2)))),
@@ -2075,6 +2165,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         + "never the long lane's minimum"),
       Row("abs(d9) >= d9b", "a compare with zero, a negation and a blend; the lanewise ABS is "
         + "the decimalAbsLanewise option"),
+      Row("try_abs(d9) >= d9b", "a decimal cannot overflow here, so `try_abs` is `abs`"),
+      Row("try_negative(d9) < d9b", "a decimal cannot overflow here, so it is `-d9`"),
       Row("greatest(d9, d9s4) > d9b", "the null-skipping pick at DECIMAL(11, 4), each branch "
         + "carrying its rescale"),
       Row("coalesce(d9, d9b) IS NULL", "null where every operand is: the validity of each leaf, "
@@ -2259,7 +2351,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("DECIMAL full multiply values", predicates = false,
       Seq(Row("d19 * d18b", "DECIMAL(38, 4): both words of the pair product in Arrow's "
         + "sixteen-byte slot")) ++ checkedMultiplyRows)
-    ) ++ cutFamilies ++ wideCutFamilies ++ splitFamilies ++ digitFamilies ++ Seq(
+    ) ++ cutFamilies ++ wideCutFamilies ++ splitFamilies ++ digitFamilies ++ guardedFamilies ++ Seq(
 
     // Decimal +, - and * whose result stays within 18 digits (VARKA-349), under a comparison:
     // a sum or difference is one long add or subtract of the operands rescaled to the result's
@@ -2391,6 +2483,21 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           s"time_to_millis(t2) BETWEEN 0 AND ${dayOf(NANOS_PER_MILLIS)}")),
       Row("time_from_micros(time_to_micros(t))", "the same guard over the microsecond count",
         domain = Some(s"time_to_micros(t) BETWEEN 0 AND ${dayOf(NANOS_PER_MICROS)}")),
+      Row("time_from_millis(l)", "a bigint column as the count, under the same guard",
+        domain = Some(s"l BETWEEN 0 AND ${dayOf(NANOS_PER_MILLIS)}")),
+      Row("time_from_micros(l)", "the microsecond form over a bigint column",
+        domain = Some(s"l BETWEEN 0 AND ${dayOf(NANOS_PER_MICROS)}")),
+      Row("time_from_millis(i)", "an int column, widened to the long lane before the guard",
+        domain = Some(s"i BETWEEN 0 AND ${dayOf(NANOS_PER_MILLIS)}")),
+      Row("time_from_micros(i)", "an int column is under a day's microseconds, so only the "
+        + "lower end of the guard can decline", domain = Some("i >= 0")),
+      Row("time_from_millis(s1)", "a short column, widened as the int one is",
+        domain = Some("s1 >= 0")),
+      Row("time_from_micros(y1)", "a byte column, widened as the int one is",
+        domain = Some("y1 >= 0")),
+      Row("time_from_millis(y1)", "the byte column's millisecond form", domain = Some("y1 >= 0")),
+      Row("time_from_micros(s1)", "the short column's microsecond form",
+        domain = Some("s1 >= 0")),
       Row("t + INTERVAL '0 00:00:00' DAY TO SECOND",
         "a zero interval on purpose: this fixture reaches both ends of the day, so any other " +
           "constant crosses midnight on some row, where Spark raises an error rather than a " +
@@ -2639,6 +2746,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ASIN) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ACOS) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ATAN) &&
+      VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.ATAN2) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.EXP) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.EXPM1) &&
       VarkaMathPort.answersSparksCall(VarkaVectorIR.MathFn.LOG) &&
@@ -2651,6 +2759,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       .withMathPortExp(true).withMathPortExpm1(true).withMathPortLog(true)
       .withMathPortLog10(true).withMathPortLog1p(true).withMathPortPow(true)
       .withMathPortAsin(true).withMathPortAcos(true).withMathPortAtan(true)
+      .withMathPortAtan2(true)
     def holdsPort(ir: VarkaVectorIR): Boolean = ir.isInstanceOf[VarkaVectorIR.ReinterpretLane] ||
       VarkaVectorIR.childrenOf(ir).exists(holdsPort)
     val findings = families.filterNot(_.predicates).flatMap(_.rows).filter(_.math.isDefined)
@@ -2713,7 +2822,6 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // in the table, and leaving it here would hide it from every reader of the generated docs.
     val stillDeclining = matchedOnlyToDecline.keys.toSeq.sorted.filter { name =>
       val expr = name match {
-        case "ExtractANSIIntervalMonths" => ExtractANSIIntervalMonths(ym)
         case other => fail(s"no expression built for $other")
       }
       VarkaExpressionCompiler.compile(Seq(out(expr)), columns, VarkaMatrixRuns.CREDIT).isPresent
@@ -2768,24 +2876,24 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     val values = Family("Planted values", predicates = false, Seq(Row("i + 1"),
       Row("rand(1)", built = Some(Rand(Literal(1L))))))
     // A predicate is fused only when each of its conjuncts is. The condition is deterministic,
-    // so the compiler splits it: `coalesce(i, 0) > 0` fuses, and the month of a year-month
-    // interval, a TINYINT no kernel computes (matchedOnlyToDecline), stays residual. The fused
+    // so the compiler splits it: `coalesce(i, 0) > 0` fuses, and the length of a string, which
+    // no kernel computes (STRING is outside the type set), stays residual. The fused
     // conjunct is never NULL, so the order rule keeps it ahead of the residual one. A check that
     // took one fused conjunct for the whole predicate would pass this row.
-    val months = GreaterThan(ExtractANSIIntervalMonths(ym), Literal(0.toByte))
-    val split = And(GreaterThan(Coalesce(Seq(i, Literal(0))), Literal(0)), months)
+    val length = GreaterThan(Length(Cast(i, StringType)), Literal(0))
+    val split = And(GreaterThan(Coalesce(Seq(i, Literal(0))), Literal(0)), length)
     val specs = VarkaExpressionCompiler.explainPredicate(split, columns,
       VarkaMatrixRuns.CREDIT, VarkaAdmission.NO_HOST_REFUSAL).asScala
     assert(specs.map(_.fused) == Seq(true, false), "the planted predicate no longer splits: " +
       specs.map(s => s"${s.fused} ${s.decline.toScala.map(_.reason)}").mkString("; "))
     val predicates = Family("Planted predicates", predicates = true, Seq(Row("i > 0"),
-      Row("coalesce(i, 0) > 0 AND extract(MONTH FROM ym) > 0", built = Some(split))))
+      Row("coalesce(i, 0) > 0 AND length(CAST(i AS STRING)) > 0", built = Some(split))))
     val declined = declinedRows(Seq(values, predicates))
     // `split` drops trailing empty strings, so the reason is the text after the arrow.
     val arrow = "  ->  "
     assert(declined.map(r => r.substring(0, r.indexOf(arrow).max(0))) ==
       Seq("Planted values: rand(1)",
-        "Planted predicates: coalesce(i, 0) > 0 AND extract(MONTH FROM ym) > 0"),
+        "Planted predicates: coalesce(i, 0) > 0 AND length(CAST(i AS STRING)) > 0"),
       declined)
     def namesReason(r: String): Boolean =
       r.indexOf(arrow) >= 0 && r.substring(r.indexOf(arrow) + arrow.length).trim.nonEmpty
@@ -3033,8 +3141,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * `Literal` is a constant inside another row, `RuntimeReplaceable` is a trait the compiler
    * unwraps, and `KnownFloatingPointNormalized` and `NormalizeNaNAndZero` are the tag and the
    * normaliser the optimizer puts over a join, window or aggregate key, which no projection or
-   * filter holds, so no coverage row can (`VARKA-337.md` 0 item 4; the census keeps them
-   * uncounted, by the owner's option (a) of 8 point 5).
+   * filter holds, so no coverage row can (`VARKA-337.md` 0 item 4; the census leaves them out
+   * by the owner's decision of 13 December 2026).
    */
   private val infrastructure = Set(
     "Alias", "Attribute", "BinaryArithmetic", "BoundReference", "Literal", "RuntimeReplaceable",
@@ -3049,9 +3157,7 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
    * The value is what blocks it. The test below keeps the list honest: anything here that
    * starts fusing fails, so this cannot become a place to park work that has since landed.
    */
-  private val matchedOnlyToDecline = Map(
-    "ExtractANSIIntervalMonths" ->
-      "the result is a ByteType, and Varka has neither a byte lane nor an Arrow vector for one")
+  private val matchedOnlyToDecline = Map.empty[String, String]
 
   // --- how each row is verified (VARKA-490) ----------------------------------------------------
 
@@ -3189,6 +3295,10 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "abs(ym)" -> Refined("abs(ym)"),
     "ym - ymm" -> Refined("a - b"),
     // `make_ym_interval(year(d), month(d)) * 2`: no refinement states make_ym_interval.
+    // The decimal forms of `try_abs` and `try_negative` are `abs` and `-`, rendered with them by
+    // row 777.
+    "try_abs(d9) >= d9b" -> Owed(777),
+    "try_negative(d9) < d9b" -> Owed(777),
     "CAST(ymy AS INT)" -> Owed(490),
     "CAST(ym AS INTERVAL YEAR)" -> Owed(490),
     "CAST(i AS INTERVAL YEAR)" -> Exhausted("VarkaEmitterIntervalCastSuite",
@@ -3214,6 +3324,15 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     // rint's 2^52 construction equals fp.roundToIntegral RNE for every double, both zeros, both
     // infinities and NaN included (VARKA-344); floor and ceil over l and i stay differential.
     "rint(x)" -> Proved("fp_round.smt2"),
+    // 344b's floor and ceiling to a bigint: the cells, every binary exponent, the ties and a
+    // seeded draw against Java's (long), in both modes and on the MAGIC arm; factorial's table
+    // over every int in and around [0, 20].
+    "floor(x)" -> Exhausted("VarkaEmitterRoundingSuite",
+      "floor and ceil of a double are Spark's to a bigint over the cells"),
+    "ceil(x)" -> Exhausted("VarkaEmitterRoundingSuite",
+      "floor and ceil of a double are Spark's to a bigint over the cells"),
+    "factorial(i)" -> Exhausted("VarkaEmitterRoundingSuite",
+      "factorial is Spark's table for every int in and around its range"),
     // 346a's literal divisor drops the zero test, which that test alone covers; 346c's double
     // cast row is swept by the cast suite over every target. The float cast row widens exactly
     // first, and only the differential query suite in sql/core runs that composition: no

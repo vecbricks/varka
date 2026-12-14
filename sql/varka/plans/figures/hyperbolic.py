@@ -32,7 +32,7 @@ PROVENANCE = os.path.join(
 
 CASE = re.compile(
     r"^(sinh|cosh|tanh), "
-    r"(ordinary x in \[-10, 10\)|one row in 64 special|every row special),"
+    r"(ordinary x in \[-10, 10\)|one row in 64 special|every row special|narrow x in \(-1, 1\)),"
 )
 ARMS = [
     ("vanilla Spark, stock codegen", "arm1"),

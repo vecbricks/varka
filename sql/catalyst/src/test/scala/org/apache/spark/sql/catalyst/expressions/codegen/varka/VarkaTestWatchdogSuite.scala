@@ -81,4 +81,26 @@ class VarkaTestWatchdogSuite extends SparkFunSuite {
     // The dump names this suite's own frame, so a reader sees what the test was doing.
     assert(reports(1).contains(getClass.getSimpleName), reports(1).take(300))
   }
+
+  test("the Spark timeout is raised for a registration and put back, even when it throws") {
+    val key = "spark.test.timeout"
+    val before = Option(System.getProperty(key))
+    try {
+      System.clearProperty(key)
+      assert(VarkaTestWatchdog.withSparkTimeoutAtLeast(40)(System.getProperty(key)) == "40")
+      assert(System.getProperty(key) == null)
+      System.setProperty(key, "170")
+      assert(VarkaTestWatchdog.withSparkTimeoutAtLeast(40)(System.getProperty(key)) == "170")
+      System.setProperty(key, "5")
+      intercept[IllegalStateException] {
+        VarkaTestWatchdog.withSparkTimeoutAtLeast(40) {
+          assert(System.getProperty(key) == "40")
+          throw new IllegalStateException("registration failed")
+        }
+      }
+      assert(System.getProperty(key) == "5")
+    } finally {
+      before.fold(System.clearProperty(key))(System.setProperty(key, _))
+    }
+  }
 }
