@@ -547,13 +547,13 @@ public final class VarkaAnsiForm {
   }
 
   /**
-   * Whether the frames start inside Guava's {@code DoubleMath} and the first frame past them is
+   * Whether the frames start inside Guava's math classes ({@code DoubleMath} or its
+   * {@code MathPreconditions}) and the first frame past them is
    * a Catalyst expression's, as {@code MultiplyYMInterval}'s rounding of the double product.
    */
   private static boolean fromGuavaRounding(StackTraceElement[] trace) {
     int i = 0;
-    while (i < trace.length
-        && trace[i].getClassName().equals("com.google.common.math.DoubleMath")) {
+    while (i < trace.length && trace[i].getClassName().startsWith("com.google.common.math.")) {
       i++;
     }
     return i > 0 && i < trace.length
