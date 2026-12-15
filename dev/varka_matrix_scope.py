@@ -18,7 +18,7 @@
 """
 The scope of an option matrix run: which suites a branch changed, and what a changed run keeps.
 
-Two modes, both called by `.github/workflows/varka-option-matrix.yml`:
+Five modes, all called by `.github/workflows/varka-option-matrix.yml`:
 
   dev/varka_matrix_scope.py BASE HEAD --suites
 
@@ -30,14 +30,26 @@ option table or the matrix's own classes names `VarkaMatrixSuite`, as `dev/varka
 `sql/varka/proofs/*.smt2` names `VarkaProofFilesSuite` (the local gate's picker does neither). A
 diff that fails names nothing, so no suite runs first.
 
-  dev/varka_matrix_scope.py PLAN.json --scope changed|full
+  dev/varka_matrix_scope.py BASE HEAD --kind
 
-(VARKA-718) applies the run's scope to the planner's plan. With `full`, or anything but `changed`,
-the plan is left as the planner wrote it. With `changed`, the plan's `rest` list is emptied when
-its `first` list, the changed suites' bins, is not empty, and the step prints the summary line.
-When `first` is empty - no changed suite, or every name the changed files hold dropped by the
-planner's exclusions, its stages, or its cap - the plan is left whole and the line says so: a run
-of zero bins would be green and cover nothing.
+prints the scope a pull request's diff needs, for a run dispatched with `scope=auto`: `full` when
+it changes main code, the build or the matrix's own tooling; `none` when every path is
+documentation or tooling the bins never run (`*.md`, `docs/`, `dev/` and `.github/` outside the
+matrix's files), since then no configuration can turn a test red that the Build ran green;
+`changed` when every other path is a suite, or a proof the proof suite reads, so that the
+changed suites' bins cover it. Anything else - a shared test helper, a test resource, data a suite
+reads, a deleted file - prints `full`, as do an empty diff and a diff that fails. The diff here
+counts deletions, which `--suites` leaves out.
+
+  dev/varka_matrix_scope.py PLAN.json --scope changed|full|none
+
+(VARKA-718) applies the run's scope to the planner's plan. With `full`, or anything but
+`changed` and `none`, the plan is left as the planner wrote it. With `none` both lists are
+emptied and the run's verdict is green with no bin: the diff changed nothing a bin runs. With
+`changed`, the plan's `rest` list is emptied when its `first` list, the changed suites' bins,
+is not empty, and the step prints the summary line. When `first` is empty - no changed suite,
+or every name the changed files hold dropped by the planner's exclusions, its stages, or its cap -
+the plan is left whole and the line says so: a run of zero bins would be green and cover nothing.
 
   dev/varka_matrix_scope.py PLAN.json --configs "defaults,cse=false"
 
@@ -97,6 +109,17 @@ PROOF_FILES_USERS = (
     "VarkaSmtTermSuite",
 )
 RENDERER = re.compile(r"codegen/varka/VarkaProofFiles\.java$")
+# What a bin runs besides the code under test: the matrix's workflow, the actions and scripts it
+# calls, the build, and main code anywhere. A diff touching any of them needs the whole matrix.
+FULL = re.compile(
+    r"(^|/)src/main/|^project/|^build/|(^|/)pom\.xml$|^\.github/workflows/varka-option-matrix"
+    r"|^\.github/actions/"
+    r"|^dev/(varka_matrix|varka_scoped_suites|varka_suite_shards|varka_sweeps|varka_ci_ledger"
+    r"|varka_bin_units_test)"
+)
+# Paths no bin reads under a configuration: documentation, and tooling outside FULL. A suite that
+# reads a markdown file (a plan, a skill) checks its text, which no configuration changes.
+NONE = re.compile(r"\.md$|^docs/|^dev/|^\.github/")
 
 
 def changed_paths(base, head, cwd=None):
@@ -134,23 +157,59 @@ def suites(paths):
     return sorted(out)
 
 
+def all_paths(base, head, cwd=None):
+    """Every path the diff touches, deletions included, or None when `git diff` fails."""
+    got = subprocess.run(
+        ["git", "diff", "--name-only", "--no-renames", base, head],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+    )
+    if got.returncode != 0:
+        print(
+            f"varka_matrix_scope: git diff {base} {head} failed: {got.stderr.strip()}",
+            file=sys.stderr,
+        )
+        return None
+    return [p for p in got.stdout.splitlines() if p]
+
+
+def kind(paths, deleted=()):
+    """The scope `paths` need: `full`, `changed` or `none`. A failed diff (`None`), an empty one,
+    and any deleted path outside NONE are `full`: the changed suites cannot vouch for them."""
+    if not paths or any(FULL.search(p) for p in paths):
+        return "full"
+    rest = [p for p in paths if not NONE.search(p)]
+    if not rest:
+        return "none"
+    if any(p in deleted or not (SUITE.match(p) or PROOF_FILES.search(p)) for p in rest):
+        return "full"
+    return "changed"
+
+
 def apply(path, scope):
     """Applies `scope` to the plan at `path`, returns the summary line, and whether `rest` went."""
     with open(path, encoding="utf-8") as f:
         plan = json.load(f)
-    if scope != "changed":
+    if scope == "none":
+        plan["first"] = []
+        plan["rest"] = []
+        line = "scope none: the diff changes only documentation and tooling, so no bin runs"
+    elif scope != "changed":
         return "", False
-    n = len(plan.get("first", []))
-    if n == 0:
-        return ("scope changed, no changed-suite bin: the full matrix runs", False)
-    plan["rest"] = []
+    else:
+        n = len(plan.get("first", []))
+        if n == 0:
+            return ("scope changed, no changed-suite bin: the full matrix runs", False)
+        plan["rest"] = []
+        line = "scope changed: the %d changed-suite bin(s) run; the rest are master's" % n
     directory = os.path.dirname(os.path.abspath(path))
     fd, tmp = tempfile.mkstemp(dir=directory, prefix=".plan-", suffix=".json")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(plan, f, sort_keys=True)
         f.write("\n")
     os.replace(tmp, path)
-    return ("scope changed: the %d changed-suite bin(s) run; the rest are master's" % n, True)
+    return (line, True)
 
 
 def config_list(text):
@@ -445,6 +504,82 @@ class ScopeSelfTest(unittest.TestCase):
         self.assertEqual(len(after["rest"]), 2)
         self.assertEqual(line, "")
 
+    def test_the_none_scope_empties_both_lists(self):
+        line, emptied, after = self.scope_of([{"bin": "b000"}], "none")
+        self.assertTrue(emptied)
+        self.assertEqual((after["first"], after["rest"]), ([], []))
+        self.assertIn("scope none", line)
+
+
+class KindSelfTest(unittest.TestCase):
+    """The `--kind` decision, on path lists like a pull request's."""
+
+    def test_documentation_and_tooling_alone_need_no_bin(self):
+        paths = [
+            "sql/varka/plans/m8/PLAN.md",
+            "sql/varka/AGENTS.md",
+            "dev/varka_issues.py",
+            "dev/varka_task_new.sh",
+            ".github/workflows/varka-issues.yml",
+            ".github/ISSUE_TEMPLATE/varka-take-a-task.md",
+            "docs/sql-ref.md",
+        ]
+        self.assertEqual(kind(paths), "none")
+
+    def test_main_code_anywhere_needs_the_whole_matrix(self):
+        for path in (
+            "sql/catalyst/src/main/java/A.java",
+            "core/src/main/scala/B.scala",
+            "project/SparkBuild.scala",
+            "sql/core/pom.xml",
+            "build/sbt",
+        ):
+            self.assertEqual(kind(["dev/varka_issues.py", path]), "full", path)
+
+    def test_the_matrix_tooling_needs_the_whole_matrix(self):
+        for path in (
+            ".github/workflows/varka-option-matrix.yml",
+            "dev/varka_matrix_bins.py",
+            "dev/varka_matrix.sh",
+            "dev/varka_scoped_suites.sh",
+            "dev/varka_suite_shards.py",
+            "dev/varka_sweeps.py",
+            "dev/varka_ci_ledger.py",
+            "dev/varka_bin_units_test.py",
+        ):
+            self.assertEqual(kind([path]), "full", path)
+
+    def test_suites_and_proofs_alone_run_the_changed_scope(self):
+        for path in (
+            "sql/core/src/test/scala/org/a/XSuite.scala",
+            "sql/catalyst/src/test/java/org/a/YSuite.java",
+            "sql/varka/proofs/a.smt2",
+        ):
+            self.assertEqual(kind(["sql/varka/plans/m8/PLAN.md", path]), "changed", path)
+
+    def test_what_no_changed_suite_vouches_for_needs_the_whole_matrix(self):
+        for path in (
+            "sql/catalyst/src/test/java/org/a/VarkaChildProcess.java",
+            "sql/core/src/test/resources/a.sql",
+            "sql/varka/fuzz/expected_errors.tsv",
+            "sql/varka/plans/m8/census_curated.txt",
+            "sql/varka/plans/m8/results/VARKA-376-census-neoverse-n2.json",
+            "sql/varka/coverage/reach/a.tsv",
+            "sql/varka/matrix/skips.tsv",
+            ".github/actions/install-varka-engine/action.yml",
+        ):
+            paths = ["sql/core/src/test/scala/org/a/XSuite.scala", path]
+            self.assertEqual(kind(paths), "full", path)
+
+    def test_a_deleted_suite_needs_the_whole_matrix(self):
+        path = "sql/core/src/test/scala/org/a/XSuite.scala"
+        self.assertEqual(kind([path], deleted={path}), "full")
+        self.assertEqual(kind(["a.md"], deleted={"a.md"}), "none")
+
+    def test_a_failed_or_empty_diff_needs_the_whole_matrix(self):
+        self.assertEqual(kind(None), "full")
+        self.assertEqual(kind([]), "full")
+
 
 def main(argv, cwd=None):
     if argv in (["--help"], ["-h"]):
@@ -458,6 +593,7 @@ def main(argv, cwd=None):
                 "ConfigsSelfTest",
                 "SelectSelfTest",
                 "ScopeSelfTest",
+                "KindSelfTest",
             ],
             exit=False,
             verbosity=0,
@@ -465,6 +601,19 @@ def main(argv, cwd=None):
         ok = result.wasSuccessful()
         print("varka_matrix_scope selftest: " + ("ok" if ok else "FAILED"))
         return 0 if ok else 1
+    if "--kind" in argv:
+        parser = argparse.ArgumentParser()
+        parser.add_argument("base")
+        parser.add_argument("head")
+        parser.add_argument(
+            "--kind", action="store_true", required=True, help="print the scope the diff needs"
+        )
+        args = parser.parse_args(argv)
+        paths = all_paths(args.base, args.head, cwd=cwd)
+        kept = changed_paths(args.base, args.head, cwd=cwd) if paths is not None else None
+        deleted = set(paths or []) - set(kept or [])
+        print(kind(paths, deleted) if kept is not None else "full")
+        return 0
     if argv[:1] == ["--select"]:
         if len(argv) not in (5, 6):
             print(
@@ -512,7 +661,7 @@ def main(argv, cwd=None):
         del args[i : i + 2]
     if len(args) != 1:
         print(
-            "usage: dev/varka_matrix_scope.py BASE HEAD --suites | PLAN.json --scope changed",
+            "usage: dev/varka_matrix_scope.py BASE HEAD --suites|--kind | PLAN.json --scope S",
             file=sys.stderr,
         )
         return 2

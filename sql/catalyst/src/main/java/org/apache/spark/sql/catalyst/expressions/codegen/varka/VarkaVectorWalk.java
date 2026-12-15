@@ -74,6 +74,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
@@ -305,6 +306,7 @@ final class VarkaVectorWalk {
       case Fma n -> emitFma(cb, n, dense, analysis, s, computed);
       case FloatRemainder n ->
           VarkaFloatRemainderLowering.emit(cb, n, dense, analysis, s, computed);
+      case TableLookup n -> emitTableLookup(cb, n, dense, analysis, s, computed);
       case MathBinary n -> emitMathBinary(cb, n, dense, analysis, s, computed);
       case MathFinish n -> emitMathFinish(cb, n, dense, analysis, s, computed);
       case RoundToIntegral n ->
@@ -1604,6 +1606,63 @@ final class VarkaVectorWalk {
       loadWord(cb, s, s.wordRef.get(n.c()));
       cb.land();
       storeWord(cb, s, s.wordRef.get(n));
+    }
+  }
+
+  /**
+   * {@code TableLookup}: lane {@code k} is {@code table[index[k]]}, the table the class's static
+   * {@code double[]}. The index is first clamped into the table unless the node's index is in
+   * range on every lane ({@link TableLookup#indexIsTotal}): a guard checks live lanes only, and
+   * a dead lane's index, a null row's or an epilogue's padding, is anything, which both forms
+   * would read. The gather spills the clamped vector to the body's {@code int[]} and loads
+   * through it, {@code DoubleVector.fromArray(species, table, 0, spill, 0)}; the per-lane form
+   * keeps the vector in a local and loads {@code table[index.lane(k)]} into lane {@code k} of a
+   * zero vector, unrolled over the baked lane count the kernel plan requires of it. The word is
+   * the index's: nothing here nulls a lane.
+   */
+  private static void emitTableLookup(CodeBuilder cb, TableLookup n, boolean dense,
+      Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    emitValue(cb, n.index(), dense, analysis, s, computed);
+    line(cb, analysis, n);
+    if (!n.indexIsTotal()) {
+      cb.loadConstant(0);
+      cb.invokevirtual(INT_VECTOR, "max", Lane.INT.lanewiseVI);
+      cb.loadConstant(n.table().size() - 1);
+      cb.invokevirtual(INT_VECTOR, "min", Lane.INT.lanewiseVI);
+    }
+    ClassDesc doubleArray = ConstantDescs.CD_double.arrayType();
+    ClassDesc intArray = ConstantDescs.CD_int.arrayType();
+    String table = analysis.lookupTables.get(n.table());
+    if (analysis.lookupGathers()) {
+      cb.aload(s.lookupSpill);
+      cb.iconst_0();
+      cb.invokevirtual(INT_VECTOR, "intoArray",
+          MethodTypeDesc.of(ConstantDescs.CD_void, intArray, ConstantDescs.CD_int));
+      emitConstantSpecies(cb, Lane.DOUBLE, analysis);
+      cb.getstatic(analysis.owner, table, doubleArray);
+      cb.iconst_0();
+      cb.aload(s.lookupSpill);
+      cb.iconst_0();
+      cb.invokestatic(DOUBLE_VECTOR, "fromArray", MethodTypeDesc.of(DOUBLE_VECTOR,
+          VECTOR_SPECIES, doubleArray, ConstantDescs.CD_int, intArray, ConstantDescs.CD_int));
+      return;
+    }
+    if (analysis.lanes == 0) {
+      throw VarkaErrors.illegalState("a per-lane table lookup needs a baked lane count");
+    }
+    cb.astore(s.lookupIndex);
+    emitConstantSpecies(cb, Lane.DOUBLE, analysis);
+    cb.invokestatic(DOUBLE_VECTOR, "zero",
+        MethodTypeDesc.of(DOUBLE_VECTOR, VECTOR_SPECIES));
+    for (int k = 0; k < analysis.lanes; k++) {
+      cb.loadConstant(k);
+      cb.getstatic(analysis.owner, table, doubleArray);
+      cb.aload(s.lookupIndex);
+      cb.loadConstant(k);
+      cb.invokevirtual(INT_VECTOR, "lane",
+          MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
+      cb.daload();
+      cb.invokevirtual(DOUBLE_VECTOR, "withLane", DOUBLE_WITH_LANE);
     }
   }
 

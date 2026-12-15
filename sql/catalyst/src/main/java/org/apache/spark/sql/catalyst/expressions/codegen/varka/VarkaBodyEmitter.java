@@ -224,6 +224,7 @@ final class VarkaBodyEmitter {
         analysis, s);
     emitInputState(cb, dense, analysis, s);
     emitSpecies(cb, analysis, s);
+    emitLookupSpill(cb, analysis, s);
     emitLiterals(cb, analysis, s);
     emitDecimalZip(cb, analysis, s);
     if (s.guardAcc != null) {
@@ -655,6 +656,27 @@ final class VarkaBodyEmitter {
       sets[o] = analysis.columns.get(outputs.get(o));
     }
     return sets;
+  }
+
+  /**
+   * The {@code int[]} a gathering {@code TableLookup} spills its index vector into, once a body:
+   * as long as the int vector of the kernel's width, which holds twice the 64-bit lanes. A
+   * batch's body makes one array of at most 64 bytes, not one per lane group.
+   */
+  private static void emitLookupSpill(CodeBuilder cb, Analysis analysis, Slots s) {
+    if (s.lookupSpill < 0) {
+      return;
+    }
+    if (analysis.lanes != 0) {
+      cb.loadConstant(2 * analysis.lanes);
+    } else {
+      cb.aload(s.species);
+      cb.invokeinterface(VECTOR_SPECIES, "length", SPECIES_LENGTH);
+      cb.iconst_1();
+      cb.ishl();
+    }
+    cb.newarray(java.lang.classfile.TypeKind.INT);
+    cb.astore(s.lookupSpill);
   }
 
   /**

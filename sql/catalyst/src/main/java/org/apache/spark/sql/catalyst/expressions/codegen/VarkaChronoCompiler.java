@@ -987,6 +987,7 @@ final class VarkaChronoCompiler {
           VarkaVectorIR.InRanges _, VarkaVectorIR.IntArith _, IntNeg _, VarkaVectorIR.ConstDivide _,
           VarkaVectorIR.BoundedDivide _, VarkaVectorIR.BitOp _, VarkaVectorIR.BitCount _,
           VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _, VarkaVectorIR.FloatRemainder _,
+          VarkaVectorIR.TableLookup _,
           VarkaVectorIR.MathBinary _,
           VarkaVectorIR.MathFinish _,
           VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,

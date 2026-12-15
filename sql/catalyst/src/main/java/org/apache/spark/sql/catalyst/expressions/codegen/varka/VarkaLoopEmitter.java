@@ -1107,7 +1107,7 @@ public final class VarkaLoopEmitter {
     ClassFile classFile = analysis.options.dropStackMaps()
         ? ClassFile.of(ClassFile.StackMapsOption.DROP_STACK_MAPS) : ClassFile.of();
     return classFile.build(classDesc, (ClassBuilder b) -> {
-      emitRangeTables(b, classDesc, analysis);
+      emitStaticTables(b, classDesc, analysis);
       b.withFlags(AccessFlag.PUBLIC, AccessFlag.FINAL)
           .withInterfaceSymbols(FUSED_KERNEL)
           .with(java.lang.classfile.attribute.SourceFileAttribute.of(source))
@@ -1169,18 +1169,23 @@ public final class VarkaLoopEmitter {
 
   /**
    * Declares a {@code private static final int[]} per {@link VarkaVectorIR.InRanges} range set and
-   * fills them in the class initialiser, once per class: the bounds {@code InRanges} loops over,
-   * in the node's order, lower and upper bound of each range in turn. Nothing when the kernel has
-   * no range set, so every other kernel's class is unchanged.
+   * a {@code double[]} per {@link VarkaVectorIR.TableLookup} table, and fills them in the class
+   * initialiser, once per class: the bounds {@code InRanges} loops over, in the node's order,
+   * lower and upper bound of each range in turn, and each table's entries (a zero is the array's
+   * own). Nothing when the kernel has neither, so every other kernel's class is unchanged.
    */
-  private static void emitRangeTables(ClassBuilder b, ClassDesc classDesc, Analysis analysis) {
-    if (analysis.rangeTables.isEmpty()) {
+  private static void emitStaticTables(ClassBuilder b, ClassDesc classDesc, Analysis analysis) {
+    if (analysis.rangeTables.isEmpty() && analysis.lookupTables.isEmpty()) {
       return;
     }
     ClassDesc intArray = ConstantDescs.CD_int.arrayType();
+    ClassDesc doubleArray = ConstantDescs.CD_double.arrayType();
+    int flags = AccessFlag.PRIVATE.mask() | AccessFlag.STATIC.mask() | AccessFlag.FINAL.mask();
     for (String field : analysis.rangeTables.values()) {
-      b.withField(field, intArray,
-          AccessFlag.PRIVATE.mask() | AccessFlag.STATIC.mask() | AccessFlag.FINAL.mask());
+      b.withField(field, intArray, flags);
+    }
+    for (String field : analysis.lookupTables.values()) {
+      b.withField(field, doubleArray, flags);
     }
     b.withMethodBody("<clinit>", MethodTypeDesc.of(ConstantDescs.CD_void),
         AccessFlag.STATIC.mask(), (CodeBuilder cb) -> {
@@ -1195,6 +1200,30 @@ public final class VarkaLoopEmitter {
               cb.iastore();
             }
             cb.putstatic(classDesc, e.getValue(), intArray);
+          }
+          for (var e : analysis.lookupTables.entrySet()) {
+            List<Long> bits = e.getKey();
+            cb.loadConstant(bits.size());
+            cb.newarray(java.lang.classfile.TypeKind.DOUBLE);
+            for (int i = 0; i < bits.size(); i++) {
+              double value = Double.longBitsToDouble(bits.get(i));
+              if (Double.doubleToRawLongBits(value) == 0L) {
+                continue;
+              }
+              cb.dup();
+              cb.loadConstant(i);
+              if (Double.isNaN(value)) {
+                // A constant-pool double holds a NaN as the canonical one, so the bits go
+                // in as a long.
+                cb.loadConstant(bits.get(i));
+                cb.invokestatic(ConstantDescs.CD_Double, "longBitsToDouble",
+                    MethodTypeDesc.of(ConstantDescs.CD_double, ConstantDescs.CD_long));
+              } else {
+                cb.loadConstant(value);
+              }
+              cb.dastore();
+            }
+            cb.putstatic(classDesc, e.getValue(), doubleArray);
           }
           cb.return_();
         });
