@@ -691,6 +691,15 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        call, until the port measures faster on the EPYC runners; the compiler keeps the call
  *        where the port would box, not fit the budgets, or not be Spark's bits
  *        ({@code VARKA-345.md} 2.1, {@code VARKA-357.md} 12.3.4).
+ * @param mathPortHypot whether the compiler fuses {@code hypot}, as its fdlibm port,
+ *        {@code VarkaMathPort.hypot}: {@code e_hypot.c}'s sequence as ordinary IR nodes inline in
+ *        the kernel, over the lane {@code SQRT}. {@code hypot} has no per-lane call arm, so the
+ *        port is its only form: False, the default, leaves {@code hypot} to the row path, as
+ *        every shape that holds it did before the port, until the port measures faster than the
+ *        row path on the EPYC runners. Read by the compiler when it builds the node, never by
+ *        the emitter. The compiler declines where the port would box, not fit the budgets, or
+ *        not be Spark's bits ({@code JDK 25}, where {@code Math.hypot} is fdlibm's)
+ *        ({@code VARKA-345.md} 2.1, {@code VARKA-751.md}).
  * @param decimalWideMulLow how a {@code WideMul}'s low word is lowered ({@code VARKA-361.md}
  *        2.1): {@link DecimalWideMulLow#LIMBS}, the default, from the limb network's own
  *        products, {@code (u << 32) | (p0 & M)}, every multiply a {@code vpmuludq} on x86;
@@ -709,6 +718,11 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        words included; form C builds its own sign words, which row 362's {@code decimalWideSign}
  *        owns. The compiler's own sign extension is not under it, since the compiler reads no
  *        emit option.
+ * @param tableLookup how a {@code TableLookup} reads its table (VARKA-772): see
+ *        {@link TableLookupForm}. {@link TableLookupForm#AUTO}, the default, takes the gather
+ *        where {@link VarkaTableLookup#gatherPays} says it pays and the per-lane loads elsewhere;
+ *        the other two force a form, which the differential and the benchmark need. No other
+ *        node reads it.
  */
 public record VarkaEmitOptions(
     int groupBudget,
@@ -789,8 +803,10 @@ public record VarkaEmitOptions(
     boolean mathPortAcos,
     boolean mathPortAtan,
     boolean mathPortAtan2,
+    boolean mathPortHypot,
     DecimalWideMulLow decimalWideMulLow,
-    DecimalSignWord decimalSignWord) {
+    DecimalSignWord decimalSignWord,
+    TableLookupForm tableLookup) {
 
   /**
    * The three mod-7 lowerings. {@link #MAGIC} is what ships: two 15-bit digit-sum folds followed
@@ -881,6 +897,16 @@ public record VarkaEmitOptions(
    * against zero and a choice.
    */
   public enum DecimalSignWord { ASHR, NEG_LSHR, BLEND }
+
+  /**
+   * How a {@code TableLookup} reads its table ({@link VarkaEmitOptions#tableLookup}): {@link
+   * #GATHER} spills the index vector to an {@code int[]} and loads the lanes with the Vector
+   * API's indexed load; {@link #LANES} extracts each lane's index and loads its entry with a
+   * scalar load, unrolled over the baked lane count; {@link #AUTO} is whichever
+   * {@link VarkaTableLookup#gatherPays} names for the kernel. The answers are the table's entries
+   * under each.
+   */
+  public enum TableLookupForm { AUTO, GATHER, LANES }
 
   /**
    * The AVX2 forms of {@code L2D} ({@code VarkaConversionLowering}). {@link #XOR_SPLIT}, the
@@ -1087,8 +1113,8 @@ public record VarkaEmitOptions(
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
           false, false, false, false, false,
           false, false, false, false, false,
-          false, false, false, false, false,
-          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR);
+          false, false, false, false, false, false,
+          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, TableLookupForm.AUTO);
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {
@@ -1142,6 +1168,9 @@ public record VarkaEmitOptions(
     }
     if (decimalSignWord == null) {
       throw VarkaErrors.illegalArgument("decimalSignWord must not be null");
+    }
+    if (tableLookup == null) {
+      throw VarkaErrors.illegalArgument("tableLookup must not be null");
     }
     if (floatingFault == null) {
       throw VarkaErrors.illegalArgument("floatingFault must not be null");
@@ -1255,8 +1284,10 @@ public record VarkaEmitOptions(
       b.mathPortAcos = mathPortAcos;
       b.mathPortAtan = mathPortAtan;
       b.mathPortAtan2 = mathPortAtan2;
+      b.mathPortHypot = mathPortHypot;
       b.decimalWideMulLow = decimalWideMulLow;
       b.decimalSignWord = decimalSignWord;
+      b.tableLookup = tableLookup;
     return b;
   }
 
@@ -1340,8 +1371,10 @@ public record VarkaEmitOptions(
     private boolean mathPortAcos;
     private boolean mathPortAtan;
     private boolean mathPortAtan2;
+    private boolean mathPortHypot;
     private DecimalWideMulLow decimalWideMulLow;
     private DecimalSignWord decimalSignWord;
+    private TableLookupForm tableLookup;
 
     private Builder() {
     }
@@ -1736,6 +1769,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder mathPortHypot(boolean port) {
+      this.mathPortHypot = port;
+      return this;
+    }
+
     public Builder decimalWideMulLow(DecimalWideMulLow form) {
       this.decimalWideMulLow = form;
       return this;
@@ -1743,6 +1781,11 @@ public record VarkaEmitOptions(
 
     public Builder decimalSignWord(DecimalSignWord form) {
       this.decimalSignWord = form;
+      return this;
+    }
+
+    public Builder tableLookup(TableLookupForm form) {
+      this.tableLookup = form;
       return this;
     }
 
@@ -1766,9 +1809,9 @@ public record VarkaEmitOptions(
           floatingFault, intervalFault, maxChainDepth, uncountedMainLoop, chainCapLongBits,
           decimalLoad, decimalCheckShuffleFree, decimalIntLane, mathPortSinh, mathPortCosh,
           mathPortTanh, mathPortExp, mathPortExpm1, mathPortLog, mathPortLog10, mathPortLog1p,
-          mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2,
+          mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2, mathPortHypot,
           decimalWideMulLow,
-          decimalSignWord);
+          decimalSignWord, tableLookup);
     }
   }
 
@@ -1843,6 +1886,10 @@ public record VarkaEmitOptions(
 
   public VarkaEmitOptions withMathPortAtan2(boolean port) {
     return toBuilder().mathPortAtan2(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortHypot(boolean port) {
+    return toBuilder().mathPortHypot(port).build();
   }
 
   public VarkaEmitOptions withChainCapLongBits(int bits) {
@@ -2116,6 +2163,11 @@ public record VarkaEmitOptions(
   /** The form of every partial product's sign word ({@link #decimalSignWord}). */
   public VarkaEmitOptions withDecimalSignWord(DecimalSignWord form) {
     return toBuilder().decimalSignWord(form).build();
+  }
+
+  /** How every {@code TableLookup} reads its table ({@link #tableLookup}). */
+  public VarkaEmitOptions withTableLookup(TableLookupForm form) {
+    return toBuilder().tableLookup(form).build();
   }
 
   public boolean isDefault() {

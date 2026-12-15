@@ -360,6 +360,12 @@ public final class VarkaVectorIRSharingSuite {
       VarkaVectorIR column = new ColumnRef(0, LaneType.LONG);
       return new VarkaVectorIR.PairMul(column, column, column, column, 2, 0, false);
     }
+    // A table lookup takes an index it can prove in range, never a leaf.
+    if (type == VarkaVectorIR.TableLookup.class) {
+      return VarkaVectorIR.TableLookup.of(new VarkaVectorIR.NarrowLane(new VarkaVectorIR.BitOp(
+          VarkaVectorIR.BitOpKind.AND, new ColumnRef(0, LaneType.LONG),
+          new VarkaVectorIR.WordConst(1))), 1.0, 2.0);
+    }
     // The bits of a floating value take its canonicalisation, never a leaf.
     if (type == VarkaVectorIR.CanonicalBits.class) {
       return new VarkaVectorIR.CanonicalBits(

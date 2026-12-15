@@ -29,7 +29,15 @@ ops_fork
 R=$1; B=$2; O=$OPS/logs/$3; SIZE_OK=${4:-}; t0=$(date +%s)
 dispatch() {
   local out rc url
-  out=$(gh workflow run varka-option-matrix.yml -R "$FORK" --ref "$B" 2>&1); rc=$?
+  # `scope=auto`: the diff picks the scope (full, changed, or no bin for documentation and other
+  # tooling alone). A branch whose workflow predates the choice refuses it: dispatch it plain.
+  # Only that refusal falls back: a network error retried plain could start a second run.
+  out=$(gh workflow run varka-option-matrix.yml -R "$FORK" --ref "$B" -f scope=auto 2>&1); rc=$?
+  if [ $rc != 0 ] && echo "$out" | grep -qiE "unexpected inputs|not (a valid|one of)|invalid value"
+  then
+    echo "$out" >> "$O"
+    out=$(gh workflow run varka-option-matrix.yml -R "$FORK" --ref "$B" 2>&1); rc=$?
+  fi
   echo "$out" >> "$O"
   echo "$(date +%H:%M) $B $1, matrix dispatched rc=$rc" >> "$O"
   [ $rc = 0 ] || return 1

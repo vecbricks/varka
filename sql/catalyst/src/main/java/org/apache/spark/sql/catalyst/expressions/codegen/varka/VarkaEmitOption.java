@@ -32,6 +32,7 @@ import java.util.stream.Collectors;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Builder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalLoad;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalSignWord;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.TableLookupForm;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalStore;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.DecimalWideMulLow;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions.Division;
@@ -44,6 +45,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Con
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.DecimalColumn;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WideMul;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenDecimal;
 
@@ -797,6 +799,15 @@ public sealed interface VarkaEmitOption
       new Flag("mathPortAtan2", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortAtan2, Builder::mathPortAtan2,
           new FlagTag("portAtan2", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
+      // hypot's fdlibm port (VARKA-345.md 2.1, VARKA-751): e_hypot.c's sequence as IR nodes,
+      // which is hypot's only form, since it has no per-lane call: off, hypot stays the row path's.
+      // The compiler reads it where it decides whether to fuse the function, in the family that
+      // builds the two-operand call nodes, so the option matrix runs it as a node the compiler
+      // builds (VarkaMatrixRuns.COMPILED_NODE_KINDS), a MathBinary. Its tag keeps the default's
+      // rendering empty.
+      new Flag("mathPortHypot", Reason.MACHINE, false,
+          VarkaEmitOptions::mathPortHypot, Builder::mathPortHypot,
+          new FlagTag("portHypot", true), Subject.DEFAULTS, Optional.of(MathBinary.class)),
       // A machine choice (`VARKA-361.md` 2.1, 361b): a WideMul's low word from its limb
       // products, one vpmuludq each on x86, or one long multiply, one evpmullq with AVX-512DQ
       // and C2's emulation without it; the runner's reading of the spike picks. Its tag keeps
@@ -813,7 +824,15 @@ public sealed interface VarkaEmitOption
       // lanes, so it can never be the default. Its tag keeps the default's rendering empty.
       new Choice<>("decimalSignWord", Reason.MACHINE, DecimalSignWord.class,
           DecimalSignWord.ASHR, VarkaEmitOptions::decimalSignWord, Builder::decimalSignWord,
-          new ChoiceTag("decimalSignWord="), Optional.of(WideMul.class)));
+          new ChoiceTag("decimalSignWord="), Optional.of(WideMul.class)),
+      // A machine choice (772): how a TableLookup reads its table, by the Vector API's gather
+      // through a spilled int[] or by one scalar load a lane. Which wins depends on the host and
+      // the width, so the default is AUTO, VarkaTableLookup.gatherPays, and both forced forms
+      // stay behind the option for the differential and the benchmark. Only a TableLookup reads
+      // it, so no general draw has it; the tests build a shape with a lookup and set it.
+      new Choice<>("tableLookup", Reason.MACHINE, TableLookupForm.class, TableLookupForm.AUTO,
+          VarkaEmitOptions::tableLookup, Builder::tableLookup, new ChoiceTag("tableLookup="),
+          Optional.of(TableLookup.class)));
 
   /** The option with this name. */
   static VarkaEmitOption named(String name) {
