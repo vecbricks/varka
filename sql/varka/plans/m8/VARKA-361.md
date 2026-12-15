@@ -817,6 +817,42 @@ existing digest moves and `option_arms` gains the three arms); **6 was not built
 two lanes). **5 is not scored**, and the 1.3x check is not decided: both need the 256-bit
 baseline-class run the pool would not hand out. The row stays `Done in part`.
 
+### 10.9 The 256-bit baseline run, and the row closed (15 December 2026)
+
+This part adds no code. It dispatched `VarkaDecimalBaselineBenchmark` on `vecbricks/varka`
+master `d4ea0ffd732`, which carries every part of the row, with `jdk=25 scala=2.13 num-splits=1`,
+`expected-cpu="AMD EPYC 7763"` and `sections` naming the twelve sections of 11.6. Run
+49453201195 drew an `Intel(R) Xeon(R) 6973P-C` and failed the probe before the build; it commits
+nothing. The second dispatch, run **49453427369**, drew an **AMD EPYC 7763** (probe passed;
+provenance `cpu: AMD EPYC 7763 64-Core Processor`, its datapath line the provenance's). Its twelve sections are spliced into
+`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-results.txt`, every other section as
+committed, and the provenance file gains a `spliced:` line. Best time in ms over 2,000,000
+Arrow-cached rows, the row path / varka on:
+
+| section of 11.6 | no nulls | one row in ten null |
+|---|---|---|
+| `x15 * y15`, a value | 398 / 24 (16.58x) | 346 / 28 (12.36x) |
+| `x15 * (1 - y15)`, a value | 476 / 26 (18.31x) | 405 / 30 (13.50x) |
+| `l * x9`, a value | 361 / 22 (16.41x) | 330 / 24 (13.75x) |
+| `l * x18`, a value | 401 / 23 (17.43x) | 357 / 24 (14.88x) |
+| `x15 * y15 < z15` filter | 374 / 98 (3.82x) | 285 / 81 (3.52x) |
+| `(x9 + y9) * z9 - x9` chain | 396 / 41 (9.66x) | 318 / 43 (7.40x) |
+
+**The done-when.** "Every section of 11.6 faster than the row path by 1.3x or more at 256 bits"
+holds: the smallest ratio is 3.52x. The ratios are far from 1.3x, so the repeat that
+`.agents/measurements.md` asks of a ratio under 1.3x is not owed. The row path's cells in the
+rows above are the same engine as in 10.7's table, to within the runner's spread (361 to 476
+against 371 to 447 there).
+
+**Prediction 5** (the build 10 to 40 times faster than the row path at 256 bits): held for the
+four values (12.36x to 18.31x, the one-in-ten-null cells above 10x as well); missed on the low
+side for the filter (3.52x and 3.82x) and the chain (7.40x and 9.66x); this part did not read why. No value is above 40x.
+
+**The row.** Predictions 1 to 4 and 7 were scored in 10.7, 6 was not built (declined at two
+lanes), and 5 is scored here; the 128-bit reading is 10.8's. Nothing of the done-when is open, so
+row 361 is `Done`. The other owed items of 10.7 (the `-XX:+PrintInlining` log, the spike repeat,
+the wider arm-rule script) were not conditions of the row's close and are not owed by it.
+
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
 *New section, written on 28 November 2026 by a planner that built nothing. Sections 0 to 10 above
