@@ -17,20 +17,33 @@ on 0 of 5,242,896 inputs per function (`m8/VARKA-771.md` 1.1). Row 774 is the po
 
 The case for building it now is the haversine post (`m8/POST_HAVERSINE.md`, on branch
 `varka-782-haversine-post` while the post is open). After row 750's `atan2` port the kernel's only
-per-lane calls are two `sin` and two `cos` a row. On the EPYC 7763 it reads 59.9 ns a row, about
-1.5 times stock Spark's 90.0; the Vector API's own `sin`, `cos` and `atan2` read 23.9 ns, 3.8
-times Spark, with 1154 of 8192 rows' bits differing from Spark's. The gap between 59.9 and 23.9
-is what an exact vector `sin` and `cos` can take. The same two functions are the core of every
-geodetic and signal query, so the port is not haversine's alone.
+per-lane calls are two `sin` and two `cos` a row. The figures are from committed files, all the
+EPYC 7763 at 256 bits over 8192-row passes:
+
+* `VarkaHaversineBenchmark-jdk25-runner-epyc7763-2-results.txt`, which exists only on that branch
+  until the post merges: stock Spark 90.0 ns a row, the kernel with `atan2` the per-lane call 61.9,
+  with `atan2` the fdlibm port 59.9 (1.5x Spark), and the Vector API's inexact `SIN/COS/ATAN2` 23.9
+  (3.8x). The `atan2` port moves the kernel by 2 ns only: the four `sin` and `cos` calls are the
+  cost.
+* On master, `...-epyc7763-results.txt` reads 90.1 for Spark and 95.2 for the `atan2` port arm
+  (0.9x: an earlier head, so not comparable with the branch's file), and
+  `...-epyc7763-ceilings-results.txt` carries 23.9 for the Vector API arm and its exactness line,
+  1154 of 8192 rows differing from Spark's bits.
+
+Section 9 scores against the committed results of 774c, not against the post's numbers.
+
+The gap between 59.9 and 23.9 is what an exact vector `sin` and `cos` can take. The same two
+functions are the core of every geodetic and signal query, so the port is not haversine's alone.
 
 ## 2. The admission check
 
 Done by row 771: the bionic files equal `Math` on 5,242,896 inputs per function, 0 differences.
-Two checks stay open and are the part's first step, 774a step 1:
+Two checks stay open and are 774a's first commit:
 
 * **Sin and cos bits are one JDK build's.** A later JDK can change its stubs. The start-up probe of
-  3.4 turns the port off when it disagrees with `Math`, and its fixed probe set is chosen here:
-  row 587's inputs plus every range edge named in 3.1.
+  3.4 turns the port off when it disagrees with `Math`. Its probe set is row 773's (3.7) plus the
+  edges 3.1 names, which 774a's first commit reads off the BSD source: a plan cannot fix an edge
+  it has not verified.
 * **Aarch64 is outside the port** (3.5). HotSpot's own `sin` and `cos` there are an FMA-fused
   fdlibm (`m8/VARKA-771.md` 3.2: 54,794 `sin` and 29,538 `cos` lanes differ from `StrictMath` in
   `VARKA-587-math-host-arm.txt`), so nothing here applies to it.
@@ -44,12 +57,13 @@ on the one JDK measured; nothing else is claimed.
 
 The port is derived only from bionic's `s_sin.S` and `s_cos.S` (commit `5d4f0e6a26b6`'s lineage,
 BSD 3-clause, Intel 2014), kept in the repository with their licence and the attribution it asks
-for, as row 773 does for `s_tanh.S` and `s_cbrt.S`. No other code is read for it: not HotSpot's
+for, under the layout row 773 sets for `s_tanh.S` and `s_cbrt.S` (3.7). No other code is read for
+it: not HotSpot's
 `stubGenerator_x86_64_{sin,cos}.cpp` (GPLv2 only), not the JDK's, not any other library's. The
 port keeps each operation and its grouping, uses no `Fma` node, and keeps the compensated sums
 in the order the source has them (`m8/VARKA-771.md` 3.1, "sin", point 4).
 
-Ranges, from the record (verified against the BSD source by 774a step 1, not by this plan):
+Ranges, from the record (verified against the BSD source by 774a's first commit, not by this plan):
 
 * main path `2^-252 <= |x| < 90112`, branch-free in the vector: one reduction `x = N*(pi/32) + r`
   with three Cody-Waite parts, one 64-entry by 4-double table (2 KB, shared by `sin` and `cos`),
@@ -79,17 +93,24 @@ that merges, 774b is the blended form with the per-lane finish.
 ### 3.4 Flags, probe and default
 
 One emit flag per port, `mathPortSin` and `mathPortCos`, off until the default is decided, as
-`mathPortSinh` and the others are (`m8/VARKA-357.md` 2). The port is chosen only where `Math` runs
+`mathPortSinh` and the others are (`m8/VARKA-357.md` 12.1, decision 2). The port is chosen only
+where `Math` runs
 Intel's library (an x86 HotSpot), decided when the compiler starts by comparing the port with
 `Math` on the fixed probe set; it falls back to the per-lane call on any difference and on every
 non-x86 host. A test plants a mismatch and expects the fallback.
 
-### 3.5 Arm
+### 3.5 Arm and `tan`
 
 The repository records that on aarch64 `sin` and `cos` are HotSpot's own FMA-fused stubs and that
 they stay per-lane `Math` calls (`m8/VARKA-771.md` 9). This row leaves Arm out: no port, the
-flags decline there, and the haversine arm on the Neoverse N2 is measured once (774c) only to
-confirm that nothing regressed. A fused port for Arm would be a row of its own.
+flags decline there, so the emitted kernel is unchanged and no Arm run is scheduled (it would
+compare a kernel with itself; the post's Arm runs are on a Neoverse V3 anyway). A fused port for
+Arm would be a row of its own, opening with the measured question of whether Arm's stubs can be
+reproduced.
+
+`tan` (`s_tan.S`, about 20 lookups a lane) is left out by this plan. Row 774's text lets it join
+only if row 772b shows gathers pay at that count; that is decided when 772b's file exists, by
+adding a part here, and until then `tan` keeps its per-lane call.
 
 ### 3.6 The reference and the cross-link
 
@@ -101,17 +122,37 @@ differs and the bits are reviewable) is the owner's question 1 below. If it does
 link their issues both ways, `vfdlibm#<n>` in the Varka row and `varka row <n>` in the issue
 (`m8/VARKA-357.md` does this for `tanh`, vfdlibm#195), and the `vfdlibm` change merges first.
 
+### 3.7 Row 773, and what is unchanged
+
+Row 774's text says it waits on rows 772 and 773, and this plan keeps both. Row 773 owns what the
+two ports share: the directory and licence layout for the Intel-headed sources, the
+`dev/.rat-excludes` entry, and the start-up probe's framework (the fixed probe set and the
+fall-back when a port and `Math` disagree). 774a reuses them and adds only `sin` and `cos`'s
+constants and probe inputs. No `VARKA-773.md` exists yet; it is written when 773 starts. If the
+owner wants 774 first, 774a builds the shared layout and probe and 773 rebases on them, which
+adds about 120 counted lines to 774a (section 8).
+
+Unchanged: the existing fdlibm ports and their flags, `MathFinish`, the cost model of row 335,
+the Vector API arm, and `tan`, `tanh` and `cbrt`.
+
+### 3.8 Registered op counts
+
+None yet. 774a prints each port's IR node counts and emitted bytes with `dev/varka_emit.sh` and
+records them here; the estimate is about 57 floating-point operations and four lookups a lane
+(`m8/VARKA-771.md` 3.3).
+
 ## 4. Files
 
 Named by 774a's sheet, not here: `VarkaMathPort.java` (the two ports), the table constants and
-their licence file under the repository's third-party directory with a `dev/.rat-excludes`
-entry, `VarkaMathPortSuite` and `VarkaMathExactSuite` (the tests), the `mathPortSin` and
+their licence file with a `dev/.rat-excludes` entry (both under row 773's layout),
+`VarkaMathPortSuite` and `VarkaMathExactSuite` (the tests), the `mathPortSin` and
 `mathPortCos` options and the registry and census lists they touch
 (`sql/varka/ADDING_AN_OPTION.md` step 5), and `VarkaHaversineBenchmark` for 774c.
 
 ## 5. Tests, and what each is for
 
-1. The port against `Math` on the row 587 probe inputs, then on a billion seeded inputs per
+1. The port, with the per-lane finish of 3.3 in place, against `Math` on the row 587 probe inputs,
+   then on a billion seeded inputs per
    function on an x86 runner at 128, 256 and 512 bits, including `+-0`, NaN payloads, the
    infinities, the subnormals and both sides of `2^-252` and `90112`: it catches a mistyped
    constant or a regrouped sum, the main risk.
@@ -120,38 +161,52 @@ entry, `VarkaMathPortSuite` and `VarkaMathExactSuite` (the tests), the `mathPort
 3. The start-up probe turns the port off under a planted mismatch; the flag off gives today's
    per-lane call bit for bit.
 4. A kernel with a flagged lane and one with none give the same bits as the per-lane call.
-5. The registry suites that walk every node and option, and `VarkaEmitBudgetSuite`'s size check
-   for the haversine kernel (risk 3): a size over 8,000 bytes fails, not declines silently.
+5. The registry suites that walk every node and option, and `VarkaEmitterBudgetSuite`'s size
+   check for the haversine kernel (risk 3): the kernel's emitted method size is asserted and
+   printed. A kernel over 8,000 bytes is regrouped and then declined by design
+   (`m6/VARKA-87.md` 2.2); that is prediction 4's outcome and starts row 776, so the test records
+   the size and fails only when the kernel declines for another reason.
 
 ## 6. The measurement
 
 `VarkaHaversineBenchmark` gains the port arm beside the per-lane arm and the Vector API arm; a
 `sin` and a `cos` microbenchmark arm in `VarkaHyperbolicPortBenchmark`'s shape reads each port
 against the call and against `Math` per row, at 256 and 512 bits, committed. Runs are dispatched
-on `vecbricks/varka` runners: the EPYC 7763 (the reference), the EPYC 9V45 for 512 bits and one
-Neoverse N2 run for 3.5. The control row is the per-lane arm of the same file.
+on `vecbricks/varka` runners: the EPYC 7763 (the reference), and the EPYC 9V45 for 512 bits; no Arm
+run (3.5). The control row is the per-lane arm of the same file.
 
 ### 6.1 Predictions, registered before the run
 
-1. Haversine at 256 bits on the 7763 reads **28 to 32 ns a row (about 3 times stock Spark's
-   90.0)**, against 59.9 today and the Vector API's inexact 23.9. This is a prediction to
-   measure, not a fact. Reason: the Vector API arm is the floor with inexact `sin` and `cos`; the
-   exact port has about 1.6 times the flops of an fdlibm-class `sin` and four gathers a lane
-   (`m8/VARKA-771.md` 3.1), so it should cost the floor plus roughly 4 to 8 ns for four calls.
-   A reading above 40 ns (under 2.2 times Spark) says the gathers or the method budget, not the
-   arithmetic, are the cost.
-2. A bare `sin` or `cos` port reads about 4 to 6 ns a row (`m8/VARKA-771.md` 9), against the call's
-   cost the post measured; if gathers are slow on the 7763 it reads 8 ns or more, and the
-   decision turns on 772b.
-3. On the haversine query, every row's bits equal Spark's: 0 of 8192 differ, against 1154 for the
+Prices, derived from section 1's file: the kernel is the rest of the row `R`, the `atan2` port
+`A` and four calls. The Vector API arm's 23.9 ns is `R + A` plus four inexact vector `sin` and
+`cos` (about 2 to 4 ns each, 8 to 16 in all), which puts `R + A` at 8 to 16 ns. Then 59.9 =
+`R + A` + four per-lane calls puts a call at about 11 to 13 ns, which agrees with the control: five
+`Math` calls in the scalar loop with no row cost 74.9 ns, about 15 each, `atan2` the dearest.
+
+1. A bare exact `sin` or `cos` port reads about 4 to 6 ns a row against the per-lane call's 11 to
+   13 (`m8/VARKA-771.md` 9 for the port's price): 2 to 3 times faster. Eight ns or more says
+   gathers are slow on the 7763, and the decision turns on 772b.
+2. Haversine at 256 bits on the 7763 reads `R + A` plus four ports, 8 to 16 plus 16 to 24: a band
+   of **24 to 40 ns a row**, centred near 32, 2.2 to 3.7 times Spark's 90.0. The 28 to 32 ns
+   (about 3 times) the owner's brief gave is the middle of that band, and holds only if the
+   ports read at the low end of prediction 1. This is a prediction to measure, not a fact; a
+   reading above 40 ns says the gathers or the method budget, not the arithmetic.
+3. On the haversine query every row's bits equal Spark's: 0 of 8192 differ, against 1154 for the
    Vector API.
 4. The haversine kernel stays under the 8,000-byte method budget with four ports inline; if it
-   does not (four copies of about 57 flops and a table each), row 776's chain is the fallback, and
-   row 776 starts then.
+   does not (four copies of about 57 flops and a table each), row 776's chain is the fallback,
+   and row 776 starts then.
 
-The default is on for x86 when the port reads at least 1.5 times faster than the per-lane call on
-the 7763 on every class of `VarkaHaversineBenchmark` and on the bare arms, and off where any class
-reads slower, by the rule `m8/VARKA-357.md` 12.6 states for the other ports.
+The default is the rule of `m8/VARKA-357.md` 12.6, unchanged, so 774d invents none: the flag
+turns on when, in both 256-bit runs, the call's time is at least 1.3 times the port's on the
+`ordinary` table and on the `one row in 64 special` table, and on the `every row special` table
+the port's is at most 1.3 times the call's; a reading within 1.3x is a tie and keeps the call. As
+amended on 29 November 2026 (`VARKA-715.md` 3.3), the times are the medians of
+`VarkaStackSweepBenchmark`'s two 256-bit files, and the sweep wins where it and the probe's best
+times disagree, so 774c adds `sin` and `cos` arms to the stack sweep and commits both runs. The
+third condition is the one that decides: `sinh` and `cosh` cleared the first two and failed it
+(12.6's verdict of 357b6). The shape dispatch of 774b is what is meant to bring the
+every-row-special class within 1.3x.
 
 ## 7. Risks
 
@@ -173,23 +228,36 @@ reads slower, by the rule `m8/VARKA-357.md` 12.6 states for the other ports.
 
 ## 8. Sequencing
 
-Parts, each its own pull request, the sheets written when 772a merges:
+Parts, each its own pull request. Sizes are estimates in counted lines (the cap is 1000); the
+sheets are written when 772a and 773 merge. Order: 773 and 772a, then 774a, then 774b and 774c in
+either order, then 774d.
 
-* **774a** the `sin` and `cos` ports from the BSD source behind `mathPortSin` and `mathPortCos`,
-  the licence files, the probe, tests 1 to 3; waits on 772a, and on the owner's question 1 for the
-  `vfdlibm` reference. Large.
-* **774b** the rare-lane form: the per-lane finish for `|x| >= 90112`, NaN and infinities, and the
-  shape dispatch once row 760 merges; test 4. Medium.
-* **774c** the harness arms and the committed runs: the haversine arm, the bare arms, the 7763 and
-  9V45 runs and the one Arm run (3.5). Medium; it needs 774a and a runner.
-* **774d** the default (6.1's rule), the docs, `sec` and `csc` in the census, and the haversine
-  post's closing figure; the owner's word on the default.
+* **774a** the `sin` and `cos` ports with their per-lane finish for `|x| >= 90112`, NaN and
+  infinities (3.3's blended form), behind `mathPortSin` and `mathPortCos`, the constants and
+  licence files under row 773's layout, the probe's inputs, tests 1 to 5. It carries the finish
+  so that test 1 can demand `Math`'s bits on every input. About 700 lines, 250 of them the
+  table; if that passes 900 the table's file is split off as a first part. Large. Waits on 772a,
+  on 773 and on owner question 1.
+* **774b** the shape dispatch of row 760's form for the finish, after row 760 merges: no bits
+  change; it exists for the every-row-special class and so the default. About 250 lines. Medium.
+* **774c** the harness arms: `sin` and `cos` in `VarkaStackSweepBenchmark` and in
+  `VarkaHyperbolicPortBenchmark`'s shape, the port arm in `VarkaHaversineBenchmark`, and the
+  committed 7763 and 9V45 runs. About 300 lines. Medium. Needs 774a, and 774b for the
+  every-row-special class at its final form.
+* **774d** the default by 12.6's rule, the docs and the census (`sec`, `csc`). About 150 lines.
+  Small. The haversine post's closing figure is row 782's, which waits on this row: 774d hands it
+  the committed numbers and writes none of the post.
 
-It unblocks the haversine class's exact kernel (row 782's post, which waits on this row), every
-query over `sin`, `cos`, `sec` and `csc`, and a clean test of row 776 on a real kernel.
+It unblocks the haversine class's exact kernel (row 782's post), every query over `sin`, `cos`,
+`sec` and `csc`, and a clean test of row 776 on a real kernel.
 
 ## Questions for the owner
 
 1. Does `vfdlibm` gain a scalar Java form of Intel's `sin` and `cos` (from the BSD source) as the
    reference, or is `Math` on an x86 runner the only oracle?
 2. May 774a start before row 760's shape dispatch merges, with the blended finish first?
+
+## 9. Outcome
+
+Not built. Section 6.1's predictions are scored here by 774c and 774d after the runs, and nothing
+above is rewritten to match them.
