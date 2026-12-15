@@ -151,7 +151,9 @@ public final class VarkaMatrixRuns {
    * add the half-width int species
    * to a 64-bit kernel, and its blends are masks, which box where C2 lowers none (VARKA-636).
    * The decimal int arm ({@code decimalIntLane}) drives a qualifying condition's kernel at the
-   * int species in place of the long one, a second species in the JVM (VARKA-347 2.3).
+   * int species in place of the long one, a second species in the JVM (VARKA-347 2.3). The strip
+   * ({@code stripCalls}, VARKA-784) rewrites the main loop into a chunk loop of stages over a
+   * scratch plane, and a scalar loop of library calls in place of unrolled lane reads.
    */
   public static final Set<String> C2_OPTIONS = Set.of("lanesOverride", "narrowHalfSpecies",
       "useAVX", "maskFromWord", "uncountedMainLoop", "mathPortSinh", "mathPortCosh",
@@ -159,7 +161,7 @@ public final class VarkaMatrixRuns {
       "mathPortLog1p", "mathPortPow", "mathPortAsin", "mathPortAcos", "mathPortAtan",
       "mathPortAtan2",
       "mathPortHypot",
-      "decimalIntLane");
+      "decimalIntLane", "stripCalls");
 
   /** Whether {@code config} sets an option of {@link #C2_OPTIONS}. */
   public static boolean changesC2(String config) {
