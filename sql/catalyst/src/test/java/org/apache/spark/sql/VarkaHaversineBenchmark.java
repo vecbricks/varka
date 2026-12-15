@@ -787,10 +787,13 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       // (stripCalls). The kernel takes the form only where its scratch holds the strip's planes.
       Arm strip = arm("the per-lane atan2 call, stripCalls",
           VarkaEmitOptions.DEFAULTS.withStripCalls(true), loader);
-      Arm stripPort = arm("the atan2 port, stripCalls",
-          VarkaEmitOptions.DEFAULTS.withStripCalls(true).withMathPortAtan2(true), loader);
-      boolean stripTaken = strip.kernel().scratchBytesPerRow() > 0;
-      boolean stripPortTaken = portTaken && stripPort.kernel().scratchBytesPerRow() > 0;
+      Arm stripPort = portTaken ? arm("the atan2 port, stripCalls",
+          VarkaEmitOptions.DEFAULTS.withStripCalls(true).withMathPortAtan2(true), loader) : null;
+      // The strip's planes are the scratch the same kernel does not need without the option.
+      boolean stripTaken =
+          strip.kernel().scratchBytesPerRow() > call.kernel().scratchBytesPerRow();
+      boolean stripPortTaken = portTaken
+          && stripPort.kernel().scratchBytesPerRow() > port.kernel().scratchBytesPerRow();
       require(!stripTaken || lanes(strip) == lanes && holds(strip.fused().outputs().get(0),
           MathFn.ATAN2), "the stripCalls arm runs at other lanes or holds no atan2 call");
       require(!stripPortTaken || lanes(stripPort) == lanes, "the stripCalls port arm runs at "
@@ -810,7 +813,9 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       witness.watch(call.kernel().getClass().getName());
       witness.watch(port.kernel().getClass().getName());
       witness.watch(strip.kernel().getClass().getName());
-      witness.watch(stripPort.kernel().getClass().getName());
+      if (portTaken) {
+        witness.watch(stripPort.kernel().getClass().getName());
+      }
       witness.watch(VarkaHaversineBenchmark.class.getName());
       var slots = new ArrayList<Slot>();
       slots.add(new Slot("Varka kernel, atan2 the per-lane call", "the per-lane atan2 kernel",
@@ -822,8 +827,9 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           "the stripCalls kernel with the atan2 call", new KernelDrive(strip, b), stripTaken,
           noStrip));
       slots.add(new Slot("Varka kernel, stripCalls, atan2 the fdlibm port",
-          "the stripCalls kernel with the atan2 port", new KernelDrive(stripPort, b),
-          stripPortTaken, portTaken ? noStrip : "the compiler kept the atan2 call"));
+          "the stripCalls kernel with the atan2 port", 
+          portTaken ? new KernelDrive(stripPort, b) : null, stripPortTaken,
+          portTaken ? noStrip : "the compiler kept the atan2 call"));
       if (narrow) {
         witness.watch(call256.kernel().getClass().getName());
         witness.watch(port256.kernel().getClass().getName());
@@ -849,7 +855,8 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           + " int and " + call.fused().longLiterals().size() + " long literals in arm 2, "
           + port.fused().literals().size() + " and " + port.fused().longLiterals().size()
           + " in arm 3; arms 4 and 5 the same two kernels under stripCalls (VARKA-784), scratch "
-          + strip.kernel().scratchBytesPerRow() + " and " + stripPort.kernel().scratchBytesPerRow()
+          + strip.kernel().scratchBytesPerRow() + " and "
+          + (portTaken ? stripPort.kernel().scratchBytesPerRow() : "no")
           + " bytes a row; ceiling arms (VARKA-785): "
           + (narrow ? "the two kernels again at a 256-bit species (lanesOverride 4), "
               : "no 256-bit arm, the host's species is " + lanes * 64 + "-bit, ")
@@ -880,8 +887,8 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
             if (!decline.isEmpty()) {
               note(decline);
             }
-            if (!stripTaken || !stripPortTaken) {
-              note("a stripCalls arm left out: the kernel did not take the strip form");
+            if (!stripTaken || portTaken && !stripPortTaken) {
+              note("a stripCalls arm left out: its kernel did not take the strip form");
             }
             if (!portTaken) {
               note("arm 3 left out: the compiler kept the atan2 call on this host (a JDK other "

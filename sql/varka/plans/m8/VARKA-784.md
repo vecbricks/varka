@@ -174,6 +174,10 @@ and analysis 260, the suite 190, the lists 15: about 670 for 784a, under 1000.
 
 ## 6. The measurement
 
+(Landed early, 16 December 2026, on `varka-784-haversine-arms`: the arms are the two labelled
+`Varka kernel, stripCalls, atan2 the per-lane call` and `..., atan2 the fdlibm port`, at the
+host's own species only; the 9V45's 256-bit reading comes from its `-XX:MaxVectorSize=32` run,
+not a `lanesOverride` strip arm. What follows is the first plan.)
 784c: `VarkaHaversineBenchmark` gains the arm `Varka kernel, stripCalls` beside its lane-form arms
 (both named by what they are, so the labels outlive the default), dispatched on the EPYC 7763 and
 the 9V45 (`skills/benchmarking.md`), bits checked by the benchmark's own exactness line. The
@@ -220,4 +224,5 @@ timing). The dry run: the call kernel takes the strip (48 scratch bytes a row, b
 classes); the port kernel does not (0 bytes, its arm is left out with a note), because the port
 blends its branches with `IfElse` and `Cond` nodes, which 3.4 leaves in lane form until 784b. Owed:
 the runs of 784c on the EPYC 7763, the 9V45 at 512 and at 256 bits and Arm, of which the port arm
-waits for 784b.
+waits for 784b. The strip arms exist at the host's own species only (no `lanesOverride` 4 strip
+arm), so the 9V45's 256-bit reading is its `-XX:MaxVectorSize=32` run.
