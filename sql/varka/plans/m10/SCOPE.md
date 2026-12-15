@@ -6437,7 +6437,7 @@ the census reason of the four forms no longer names the band.
 ### Item 142. Moved from milestone 8 on 14 December 2026
 
 The owner decided on 14 December 2026 which open rows of milestone 8 leave it (`m8/PLAN.md` 12.5):
-the 15 rows below, whole and unbuilt except where a branch is named, text and task numbers
+the 15 rows below (14 since 15 December 2026, when row 782 returned to milestone 8 by the owner's word), whole and unbuilt except where a branch is named, text and task numbers
 unchanged, on the precedent of item 140. Nine were filed on 12 and 13 December, after the close
 path, and no item of 1.1 names them: 773, 774, 776, 781, 782, 783, 786, 787 and 788. Rows 540, 543,
 574, 640 and row 618's leftover are the five of the close path's decision 5 of 27 November 2026
@@ -6457,7 +6457,6 @@ that the owner reversed: 128-bit performance or tooling arms that no item of 1.1
 | 774 | Exact x86 ports of `sin` and `cos` (so `sec` and `csc`) from bionic's `s_sin.S` and `s_cos.S`, and the haversine class's committed run | `m8/VARKA-771.md` 3.1, 3.3 | filed 12 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; waits on rows 772 and 773; the haversine class it records against is built and measured (part 770b, #2163); no branch |
 | 776 | One output whose method is over the 8,000-byte budget emitted as a chain of methods cut at shared nodes | `m8/VARKA-770.md` 3.4; `m6/VARKA-87.md` 2.2 | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; it starts only when a real query's kernel declines with "cannot be regrouped smaller", the named candidate being the haversine query once row 774's ports are inline; no branch |
 | 781 | Close the gaps that let a kernel box its vectors unseen: the 2-lane rule asserted, the budget flag guarded, no vector-typed emitted method, the width audit's int mask, the forced 2-lane gather declined | `results/VARKA-781-vector-boxing.md` | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; its part (5) waits on row 772a (#2152); no branch |
-| 782 | A side post: the haversine distance fused step by step, against stock Spark's codegen | `m8/VARKA-355.md` 3.3 | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; waits on row 774; part 770b's class and committed EPYC runs are merged (#2163); no branch |
 | 783 | Decline a kernel that would be slower than the row engine on the host: a per-host term for per-lane calls in the cost model of row 335 | the row | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; it comes after row 789 and needs a sweep on each runner model; no branch |
 | 786 | How long a query runs before its kernel is fast, and what the warm-up buys: first compiled batch and total time of short queries, warm-up on and off, against stock Spark | the row | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; a measurement of the warm-up of row 395; no branch |
 | 787 | Two independent vectors per loop iteration in the port kernels, after measuring whether they are latency-bound | the row | filed 13 December 2026, after the close path, and not named by an item of `m8/PLAN.md` 1.1; it measures first and builds only if the kernels are latency-bound; no branch |

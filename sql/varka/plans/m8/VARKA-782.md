@@ -1,0 +1,74 @@
+# VARKA-782: a side post, the haversine distance fused step by step
+
+## 1. Where this came from
+
+Row 782 of `m8/PLAN.md`, filed 13 December 2026 from the owner's question after the post "Eight
+lanes at once" (`POST_AVX512.md`): which real queries does a fused kernel win. It moved to
+`m10/SCOPE.md` item 142 on 14 December 2026 and came back on 15 December 2026 by the owner's
+word, with a draft written now, before row 774's ports and before the committed runs that follow
+row 789's fix.
+
+## 2. The admission check, done
+
+What has to be true: every number in the post is in a committed file, and the story the post
+tells is what those files say. Checked on `origin/master` at `d4ea0ffd732`:
+
+1. The committed haversine runs (`VarkaHaversineBenchmark-jdk25-runner-*`, plain and
+   `-ceilings`) were all taken at commits before row 789's fix: their provenance names
+   `7497070cc52`, `60418cfae76` and `68dc2efe4ed`, none of which holds `1e48440698b` (789's
+   emitter change; merged as #2182 on 13 December 2026). So no committed run measures the fixed
+   kernel on an EPYC or Arm host.
+2. The only measure of the fix is the laptop probe in `results/VARKA-789-chained-lane-calls.md`
+   (a mechanism reading, noise of 25 percent), and the row's "0.7 to 1.6 times stock" line, which
+   no results file holds.
+3. After-fix runs are dispatched on master `d4ea0ffd732`: `VarkaHaversineBenchmark` on the
+   EPYC 7763 (run 49459922388), the 9V45 at 512 bits (49459926992) and at 256 bits (49459931218),
+   and `VarkaHyperbolicPortBenchmark` on the 7763 (49459935481) and the 9V45 (49459940483).
+
+## 3. The design
+
+### 3.1 The post
+
+`POST_HAVERSINE.md`. Question: Varka's first kernel for the haversine distance was slower than
+stock Spark's codegen on x86, bit for bit the same answers; why, what fixed it, and what is left.
+
+Story, one idea a section: the query; stock Spark's codegen; the first kernel, slower; the chain
+of per-lane calls; the fix; what the ceilings say is left, and what sin and cos ports would buy.
+
+Figures, new scripts `figures/fig82-*.py` to `fig85-*.py` on `rough.py`, each reading its numbers
+from the committed file and asserting them: the query's five calls; the three arms on four hosts;
+the chain against independent reads; the ceilings.
+
+### 3.2 What is deliberately unchanged
+
+Every benchmark, plan result and the emitter.
+
+## 4. Files
+
+| file | what |
+|---|---|
+| `m8/POST_HAVERSINE.md` | the draft |
+| `figures/fig82-*.py` to `fig85-*.py`, `figures/svg/` | the figures |
+| `m8/PLAN.md`, `m10/SCOPE.md` | the row moves back |
+
+## 5. Tests, and what each is for
+
+`dev/varka_quote_check.py` (every decimal quoted traces to a committed file) and each figure
+script's assertions.
+
+## 6. The measurement
+
+None new. The runs of section 2, point 3, are owed to the post, not dispatched by it.
+
+## 7. Risks
+
+The post's after-fix claim rests on a laptop probe until those runs land.
+
+## 8. Sequencing
+
+Row move and this plan; the figures; the draft; the page.
+
+## 9. Outcome
+
+Done when: published; every number from a committed file; the `[OWED]` markers resolved by the
+five runs above; the address recorded in row 782.
