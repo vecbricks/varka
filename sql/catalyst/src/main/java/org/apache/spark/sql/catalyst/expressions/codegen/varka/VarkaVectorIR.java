@@ -1403,6 +1403,17 @@ public sealed interface VarkaVectorIR
           && g.lo() >= VarkaChrono.MONTH_ARITH_MIN_MONTHS
           && g.hi() <= VarkaChrono.MONTH_ARITH_MAX_MONTHS
           ? Set.of(VarkaOperandPosition.MONTH_COUNT) : FILLS_NOTHING;
+      // A bigint column cast to int, `date_add(d, CAST(l AS INT))`, is a day offset: the cast
+      // is Spark's own, a wrap under LEGACY or a range guard under ANSI, and the sum is an int
+      // add that wraps as Spark's does, so the narrowed column is any int32 a column would be.
+      boolean nulling = child instanceof GuardedRange g && g.mode() == Overflow.NULL;
+      VarkaVectorIR read = child instanceof GuardedRange g ? g.child() : child;
+      if (target == LaneType.INT && !nulling && read instanceof ColumnRef c
+          && c.laneType() == LaneType.LONG) {
+        var withDays = new HashSet<>(fills);
+        withDays.add(VarkaOperandPosition.DAY_OFFSET);
+        fills = Set.copyOf(withDays);
+      }
       return new VarkaNodeProps(NEVER, false, STRICT, 1, getClass().getSimpleName(), fills,
           RESTRICTS_NOTHING, LongNarrowReader.VALUE);
     }
@@ -1938,9 +1949,10 @@ public sealed interface VarkaVectorIR
 
   /**
    * {@code -child} over one lane, Spark's {@code UnaryMinus}. Only
-   * {@link Overflow#WRAP} and {@link Overflow#FAIL} occur: Spark has no {@code try_negative},
-   * so a negation never nulls a valid lane, and the emitter rejects {@link Overflow#NULL}
-   * here rather than emitting a form nothing can produce.
+   * {@link Overflow#WRAP} and {@link Overflow#FAIL} occur: {@code try_negative} and
+   * {@code try_abs} null the lane's minimum through a {@link GuardedRange} under a
+   * {@link Overflow#WRAP} node, so a negation never nulls a valid lane, and the emitter rejects
+   * {@link Overflow#NULL} here rather than emitting a form nothing can produce.
    *
    * <p>The one overflowing input is the node's lane's most negative value, whose negation is
    * itself: {@link Integer#MIN_VALUE} at the int lane, {@link Long#MIN_VALUE} at the long one,

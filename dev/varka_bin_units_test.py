@@ -561,7 +561,7 @@ class Scope(unittest.TestCase):
 
     def test_the_workflow_declares_the_scope_input(self):
         scope = self.inputs()["scope"]
-        self.assertEqual(scope["options"], ["changed", "full"])
+        self.assertEqual(scope["options"], ["changed", "full", "auto"])
         self.assertEqual(scope["default"], "full")
 
     def test_the_plan_step_applies_the_scope_by_the_plans_own_first_list(self):
@@ -572,7 +572,25 @@ class Scope(unittest.TestCase):
         # The filter is the script's, so that its decision reads the planner's first list: a
         # changed file whose suites the planner drops must not empty the plan.
         self.assertIn("dev/varka_matrix_scope.py target/varka-bins/plan.json", run)
-        self.assertIn('--scope "${SCOPE:-full}"', run)
+        self.assertIn("resolved=${SCOPE:-full}", run)
+        self.assertIn('--scope "$resolved"', run)
+        # `auto` reads the diff's scope from the changed-suites step, and is full without one.
+        self.assertIn("cat target/varka-bins/kind", run)
+        self.assertIn("resolved=${resolved:-full}", run)
+
+    def test_the_changed_suites_step_writes_the_diffs_scope(self):
+        doc = load_yaml(WORKFLOW)
+        step = next(
+            s for s in doc["jobs"]["build"]["steps"] if s.get("name") == "Find the changed suites"
+        )
+        self.assertIn("--kind > target/varka-bins/kind", step["run"])
+        # A planner from before `--kind` fails it, and the run is then full.
+        self.assertIn("|| echo full > target/varka-bins/kind", step["run"])
+
+    def test_a_run_of_no_bin_skips_the_report(self):
+        cond = load_yaml(WORKFLOW)["jobs"]["report"]["if"]
+        self.assertIn("needs.build.outputs.first != '[]'", cond)
+        self.assertIn("needs.build.outputs.rest != '[]'", cond)
 
     def test_the_workflow_declares_the_configs_input(self):
         configs = self.inputs()["configs"]
@@ -584,9 +602,35 @@ class Scope(unittest.TestCase):
         step = next(s for s in doc["jobs"]["build"]["steps"] if s.get("name") == "Plan the bins")
         self.assertEqual(step["env"]["CONFIGS"], "${{ inputs.configs }}")
         run = step["run"]
-        self.assertIn('--configs "${CONFIGS}"', run)
+        # The explicit list reaches the filter after the plan only when the planner cannot take
+        # it, and otherwise the planner packs the bins from the configurations named.
+        self.assertIn('--configs "$selected"', run)
+        self.assertIn('planner_configs=(--configs "$selected")', run)
         # A list that would empty the plan keeps it: the run must cover something.
         self.assertIn("the whole plan runs", run)
+
+    def test_the_workflow_declares_the_matrix_input_and_a_pull_requests_run_is_core(self):
+        matrix = self.inputs()["matrix"]
+        self.assertEqual(matrix["options"], ["auto", "core", "full"])
+        self.assertEqual(matrix["default"], "auto")
+        doc = load_yaml(WORKFLOW)
+        step = next(s for s in doc["jobs"]["build"]["steps"] if s.get("name") == "Plan the bins")
+        self.assertEqual(step["env"]["MATRIX"], "${{ inputs.matrix }}")
+        # A run is a pull request's when `pr` names one (vecbricks/varka) or its ref is not
+        # master (the fork), so that master's dispatch is the full matrix.
+        self.assertIn("inputs.pr != ''", step["env"]["PR_RUN"])
+        self.assertIn("github.ref_name != 'master'", step["env"]["PR_RUN"])
+        self.assertIn("--select", step["run"])
+        # The diff's changed suites decide a new option's run: the table's change plans all.
+        self.assertIn("target/varka-bins/changed)", step["run"])
+        self.assertIn("sql/varka/matrix/core-configs.tsv", step["run"])
+
+    def test_the_core_list_keeps_what_row_780_names(self):
+        core = (ROOT / "sql/varka/matrix/core-configs.tsv").read_text(encoding="utf-8")
+        names = [n for n in (x.split("#", 1)[0].strip() for x in core.splitlines()) if n]
+        self.assertEqual(len(names), len(set(names)))
+        for needed in ("defaults", "isa=arm", "isa=w128", "useAVX=3", "maskFromWord=true"):
+            self.assertIn(needed, names)
 
     def test_the_scope_filter_keeps_the_plan_when_no_changed_bin_remains(self):
         # The script's own fixtures: a plan whose first list is empty keeps its rest, and one

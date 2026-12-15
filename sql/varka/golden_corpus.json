@@ -999,9 +999,9 @@
       "statements" : 286,
       "selects" : 285,
       "rewritten" : 218,
-      "projection_fused" : 18,
+      "projection_fused" : 21,
       "projection_partial" : 0,
-      "projection_plain" : 141,
+      "projection_plain" : 138,
       "filter_fused" : 84,
       "filter_partial" : 0,
       "errors" : 67,
@@ -1110,7 +1110,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT (c0 * '2')",
         "columns" : [ "interval year" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -1119,7 +1119,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT (c0 / '2')",
         "columns" : [ "interval year" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -1173,7 +1173,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT ('2' * c0)",
         "columns" : [ "interval year" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -3586,9 +3586,9 @@
       "statements" : 129,
       "selects" : 128,
       "rewritten" : 26,
-      "projection_fused" : 7,
+      "projection_fused" : 19,
       "projection_partial" : 0,
-      "projection_plain" : 14,
+      "projection_plain" : 2,
       "filter_fused" : 0,
       "filter_partial" : 0,
       "errors" : 5,
@@ -4543,7 +4543,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT extract('MONTH', c0)",
         "columns" : [ "interval year to month" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -4552,7 +4552,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT date_part('MONTH', c0)",
         "columns" : [ "interval year to month" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -4561,7 +4561,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT extract('MONTH', (- c0))",
         "columns" : [ "interval year to month" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -4633,7 +4633,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT extract('HOUR', c0)",
         "columns" : [ "interval day to second" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -4642,7 +4642,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT date_part('HOUR', c0)",
         "columns" : [ "interval day to second" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -4651,7 +4651,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT extract('HOUR', (- c0))",
         "columns" : [ "interval day to second" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -4660,7 +4660,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT extract('MINUTE', c0)",
         "columns" : [ "interval day to second" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -4669,7 +4669,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT date_part('MINUTE', c0)",
         "columns" : [ "interval day to second" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -4678,7 +4678,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT extract('MINUTE', (- c0))",
         "columns" : [ "interval day to second" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -4687,7 +4687,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT extract('SECOND', c0)",
         "columns" : [ "interval day to second" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -4696,7 +4696,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT date_part('SECOND', c0)",
         "columns" : [ "interval day to second" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"
@@ -4705,7 +4705,7 @@
         "kind" : "rewritten",
         "rewritten" : "SELECT extract('SECOND', (- c0))",
         "columns" : [ "interval day to second" ],
-        "projection" : "PLAIN",
+        "projection" : "FUSED",
         "projection_outcome" : "agree",
         "filter" : "PLAIN",
         "filter_outcome" : "agree"

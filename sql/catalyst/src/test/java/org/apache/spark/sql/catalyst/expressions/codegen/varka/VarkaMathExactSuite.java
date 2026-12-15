@@ -174,9 +174,10 @@ public final class VarkaMathExactSuite {
    * (null: the base call's own operand is {@code x}).
    */
   private record Fn(String name, VarkaVectorIR root, long[] lits, int columns, Code spark,
-      Domain domain, MathFn base, boolean logNull, @Nullable DoublePredicate differsAt) {
+      Domain domain, @Nullable MathFn base, boolean logNull,
+      @Nullable DoublePredicate differsAt) {
     Fn(String name, VarkaVectorIR root, long[] lits, int columns, Code spark, Domain domain,
-        MathFn base, boolean logNull) {
+        @Nullable MathFn base, boolean logNull) {
       this(name, root, lits, columns, spark, domain, base, logNull, null);
     }
   }
@@ -372,7 +373,8 @@ public final class VarkaMathExactSuite {
         .withMathPortLog(true)
         .withMathPortAcos(true)
         .withMathPortAtan(true)
-        .withMathPortAtan2(true);
+        .withMathPortAtan2(true)
+        .withMathPortHypot(true);
   }
 
   /**
@@ -450,6 +452,11 @@ public final class VarkaMathExactSuite {
       cells.add(compiledPort("atan2(x, y)", MathFn.ATAN2,
           (c, b) -> Math.atan2(c + 0.0, b + 0.0), 2, Domain.PLAIN));
     }
+    if (VarkaMathPort.hypotAnswersSparksCall()) {
+      // hypot fuses only as its port, so the cell has no per-lane call to be the base of: its
+      // answer is Spark's, Math.hypot, which is StrictMath.hypot's on JDK 25.
+      cells.add(compiledPort("hypot(x, y)", null, (c, b) -> Math.hypot(c, b), 2, Domain.PLAIN));
+    }
     if (VarkaMathPort.answersSparksCall(MathFn.SINH)) {
       cells.add(compiledPort("sinh(x)", MathFn.SINH, (c, b) -> Math.sinh(c)));
       cells.add(compiledPort("sinh(x) * 2.0D + 1.0D", MathFn.SINH,
@@ -497,6 +504,12 @@ public final class VarkaMathExactSuite {
     }
     if (!valid) {
       return at + ": want " + hex(want) + ", got null";
+    }
+    if (f.base() == null && Double.isNaN(x) && Double.isNaN(b)  // nan-compare: ok, inputs
+        && Double.isNaN(want) && Double.isNaN(Double.longBitsToDouble(got))) {
+      // hypot's port over two NaN operands answers the sum of the two, which carries either
+      // payload: the open NaN, as in the other two-operand functions below.
+      return null;
     }
     if ((f.root() instanceof MathBinary || f.root() instanceof MathFinish
         || VarkaVectorIR.holdsReinterpret(f.root()))
@@ -694,8 +707,12 @@ public final class VarkaMathExactSuite {
         VarkaEmitterFixtures.emit(List.of(f.root()), f.columns(), f.lits().length, options));
     long mismatches = 0;
     long classesDiffer = 0;
-    MethodHandle math = handle(Math.class, f.base());
-    MethodHandle strict = handle(StrictMath.class, f.base());
+    // A function with no per-lane call (hypot) has no base, so no planted other class: its
+    // handles are never read, since only a count of the classes' differences reads them.
+    MathFn handled = f.base() == null ? MathFn.POW : f.base();
+    MethodHandle math = handle(Math.class, handled);
+    MethodHandle strict = handle(StrictMath.class, handled);
+    boolean countable = countClassesDiffer && f.base() != null;
     var rnd = new SplittableRandom(0x356L * 31 + f.name().hashCode());
     try (Arena arena = Arena.ofConfined()) {
       var cols = new Col[f.columns()];
@@ -727,9 +744,9 @@ public final class VarkaMathExactSuite {
             if (why != null && mismatches++ < 5) {
               firstFew.add(why);
             }
-            if (countClassesDiffer && f.spark().eval(x, baseOperand) != null
+            if (countable && f.spark().eval(x, baseOperand) != null
                 && (f.differsAt() != null ? f.differsAt().test(x)
-                    : f.base().binary() ? differ2(f, math, strict, x, baseOperand)
+                    : handled.binary() ? differ2(f, math, strict, x, baseOperand)
                     : differ(math, strict, x)
                         || (cols.length == 2 && differ(math, strict, baseOperand)))) {
               classesDiffer++;

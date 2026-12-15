@@ -109,7 +109,14 @@ DECLINED = "owner's decision, 14 October 2026"
 
 STRING = "STRING input or output: owner's decision, 14 October 2026"
 LTZ = "TIMESTAMP with local time zone: owner's decision, 14 October 2026"
+UNIX_TS = LTZ + "; its NTZ half is row 667's (milestone 9)"
 FOLDED = "a constant per query: folded to a literal before Varka sees it"
+OPTIMIZER_ONLY = (
+    "no query reaches Varka with it: the optimizer removes or adds it before Varka sees a plan;"
+    " the owner's decision, 13 December 2026, superseding the answers of 30 October 2026"
+    " (VARKA-337.md 8 point 5, for the two float entries) and 27 November 2026 (VARKA-622.md 2,"
+    " for positive)"
+)
 RANDOM = "nondeterministic: seeded per partition, its answer depends on row order"
 
 SECTION_EXCLUSIONS = {
@@ -145,6 +152,7 @@ NAME_EXCLUSIONS = {
     "hex": STRING,
     "unhex": STRING,
     "conv": STRING,
+    "positive": OPTIMIZER_ONLY,
     "e": FOLDED,
     "pi": FOLDED,
     # predicate
@@ -190,9 +198,9 @@ NAME_EXCLUSIONS = {
     # unix_seconds, unix_millis and unix_micros take AnyTimestampType and the nanosecond types
     # (TimestampToLongBase), so their NTZ half is not LTZ's decision: row 667 opens it after row
     # 654's part b, and rows 661 and 675 the nanosecond types (plans/m9/VARKA-654.md).
-    "unix_seconds": LTZ,
-    "unix_millis": LTZ,
-    "unix_micros": LTZ,
+    "unix_seconds": UNIX_TS,
+    "unix_millis": UNIX_TS,
+    "unix_micros": UNIX_TS,
     "unix_nanos": LTZ,
     "make_timestamp": LTZ + " (its NTZ form is make_timestamp_ntz)",
     "try_make_timestamp": LTZ + " (its NTZ form is try_make_timestamp_ntz)",

@@ -20,11 +20,14 @@ package org.apache.spark.sql.catalyst.expressions.codegen;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.Optional;
+import java.util.function.DoubleFunction;
+import java.util.function.LongFunction;
 import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
 import org.apache.spark.sql.catalyst.expressions.Abs;
+import org.apache.spark.sql.catalyst.expressions.AbsOrNull;
 import org.apache.spark.sql.catalyst.expressions.Add;
 import org.apache.spark.sql.catalyst.expressions.BoundReference;
 import org.apache.spark.sql.catalyst.expressions.Cast;
@@ -32,12 +35,16 @@ import org.apache.spark.sql.catalyst.expressions.DivideDTInterval;
 import org.apache.spark.sql.catalyst.expressions.DivideYMInterval;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalDays;
+import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalHours;
+import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalMinutes;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalMonths;
+import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalSeconds;
 import org.apache.spark.sql.catalyst.expressions.ExtractANSIIntervalYears;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.MakeYMInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
 import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
+import org.apache.spark.sql.catalyst.expressions.NegateOrNull;
 import org.apache.spark.sql.catalyst.expressions.Subtract;
 import org.apache.spark.sql.catalyst.expressions.UnaryMinus;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaErrors;
@@ -49,6 +56,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Bit
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Compare;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CompareOp;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConstDivide;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ConvertLane;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.CrossLane;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.GuardedRange;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IfElse;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IntArith;
@@ -218,6 +227,20 @@ public final class VarkaIntervalCompiler {
           () -> negate(n.child(), inputs, literals, sink);
       case Abs n when n.dataType() instanceof YearMonthIntervalType ->
           () -> absolute(n.child(), inputs, literals, sink);
+      // `try_abs` and `try_negative` over an interval (VARKA-779): `AbsOrNull` and `NegateOrNull`,
+      // NULL on the one count whose negation overflows rather than the checked form's raise.
+      case AbsOrNull n when n.dataType() instanceof YearMonthIntervalType ->
+          () -> VarkaNodeCompiler.tryNegation(n, intervalOperand(
+              n.child(), "the absolute interval", inputs, literals, sink), true, literals, sink);
+      case NegateOrNull n when n.dataType() instanceof YearMonthIntervalType ->
+          () -> VarkaNodeCompiler.tryNegation(n, intervalOperand(
+              n.child(), "the negated interval", inputs, literals, sink), false, literals, sink);
+      case AbsOrNull n when n.dataType() instanceof DayTimeIntervalType ->
+          () -> VarkaNodeCompiler.tryNegation(n, dayTimeOperand(
+              n.child(), "the absolute interval", inputs, literals, sink), true, literals, sink);
+      case NegateOrNull n when n.dataType() instanceof DayTimeIntervalType ->
+          () -> VarkaNodeCompiler.tryNegation(n, dayTimeOperand(
+              n.child(), "the negated interval", inputs, literals, sink), false, literals, sink);
       // The day-time interval algebra, the year-month arms' twins on the long lane, a count of
       // microseconds (VARKA-103 2.1). Spark computes `dt + dt`, `dt - dt` and `-dt` with
       // `IntervalMathUtils.addExact`, `subtractExact` and `negateExact` in every evaluation
@@ -265,16 +288,79 @@ public final class VarkaIntervalCompiler {
       case ExtractANSIIntervalYears x ->
           () -> intervalOperand(x.child(), "the interval", inputs, literals, sink)
               .map(child -> (VarkaVectorIR) new ConstDivide(child, 12));
-      // `(months % 12).toByte`. The remainder is one multiply and one subtract away from the
-      // quotient above, so the division is not what blocks this: the result is a `ByteType`, and
-      // Varka has neither a byte lane nor an Arrow vector to store one into. It declines until a
-      // narrowing store exists, which is its own question (m5/PLAN.md 2.20).
+      // `(months % 12).toByte`: Java's remainder, which keeps the dividend's sign, is the count
+      // less its truncating quotient by 12 times 12, inside [-11, 11], so the narrowing to the
+      // byte lane is exact. The same `ConstDivide` as the years above, exact at every int32.
       case ExtractANSIIntervalMonths x ->
-          () -> sink.decline("extract(MONTH FROM ym) returns a byte, which has no lane", x);
+          () -> intervalOperand(x.child(), "the interval", inputs, literals, sink)
+              .map(months -> (VarkaVectorIR) new NarrowLane(new IntArith(IntOp.SUB,
+                  Overflow.WRAP, months, new IntArith(IntOp.MUL, Overflow.WRAP,
+                      new ConstDivide(months, 12), twelve(literals))), LaneType.BYTE));
+      // `getHours` and `getMinutes`: `((micros % DAY) / HOUR).toByte` and
+      // `((micros % HOUR) / MINUTE).toByte`, Java's truncating division and remainder, which
+      // keep the dividend's sign. Both divide a remainder of the day, so every dividend is under
+      // a day's microseconds in magnitude (VARKA-778 3.2).
+      case ExtractANSIIntervalHours x ->
+          () -> dayTimeOperand(x.child(), "the interval", inputs, literals, sink)
+              .map(micros -> (VarkaVectorIR) new NarrowLane(new ConstDivide(
+                  dayRemainder(micros, sink), MICROS_PER_HOUR, MICROS_PER_DAY), LaneType.BYTE));
+      case ExtractANSIIntervalMinutes x ->
+          () -> dayTimeOperand(x.child(), "the interval", inputs, literals, sink)
+              .map(micros -> (VarkaVectorIR) new NarrowLane(new ConstDivide(
+                  hourRemainder(dayRemainder(micros, sink), sink), MICROS_PER_MINUTE,
+                  MICROS_PER_HOUR), LaneType.BYTE));
+      // `extract(SECOND FROM dt)` is a DECIMAL(8, 6): it lowers as a projection's output and as a
+      // decimal operand, through `VarkaDecimalCompiler.value` and `secondsOf`, which never pass
+      // through this chain. The family claims it so that its switch and the claim record agree;
+      // met anywhere else, as the operand of a non-decimal operator, it declines by name.
+      case ExtractANSIIntervalSeconds x -> () -> sink.decline("extract(SECOND FROM interval) "
+          + "returns a decimal, which fuses as a projection's output and as a decimal operand; "
+          + "its cast to a floating type is row 366", x);
       case MultiplyYMInterval m -> () -> multiply(m, inputs, literals, sink);
       case DivideYMInterval m -> () -> divide(m, inputs, literals, sink);
       default -> null;
     };
+  }
+
+  /**
+   * The unscaled value of {@code extract(SECOND FROM dt)}, a {@code DECIMAL(8, 6)}: Java's
+   * {@code micros % MICROS_PER_MINUTE}, which keeps the dividend's sign and lies strictly
+   * inside a minute, so within the precision.
+   */
+  static Optional<VarkaVectorIR> secondsOf(
+      Expression child, VarkaSlotTable inputs, VarkaSlotTable literals, DeclineSink sink) {
+    return dayTimeOperand(child, "the interval", inputs, literals, sink).map(micros -> {
+      // A minute divides a day, so the remainder of the day's remainder is the whole one.
+      VarkaVectorIR r = dayRemainder(micros, sink);
+      return new IntArith(IntOp.SUB, Overflow.WRAP, r, new IntArith(IntOp.MUL, Overflow.WRAP,
+          new ConstDivide(r, MICROS_PER_MINUTE, MICROS_PER_DAY),
+          sink.longSlot(MICROS_PER_MINUTE)));
+    });
+  }
+
+  private static final long MICROS_PER_DAY = DateTimeConstants.MICROS_PER_DAY;
+  private static final long MICROS_PER_HOUR = DateTimeConstants.MICROS_PER_HOUR;
+  private static final long MICROS_PER_MINUTE = DateTimeConstants.MICROS_PER_MINUTE;
+
+  /**
+   * Java's {@code micros % MICROS_PER_DAY} over every long: the count less its truncating
+   * quotient by a day times a day. The product is at most the count in magnitude, so it does
+   * not wrap, and the result is under a day in magnitude with the count's sign.
+   */
+  private static VarkaVectorIR dayRemainder(VarkaVectorIR micros, DeclineSink sink) {
+    return new IntArith(IntOp.SUB, Overflow.WRAP, micros, new IntArith(IntOp.MUL, Overflow.WRAP,
+        VarkaNodeCompiler.truncDivLong(micros, MICROS_PER_DAY, sink),
+        sink.longSlot(MICROS_PER_DAY)));
+  }
+
+  /**
+   * {@code r % MICROS_PER_HOUR} for a remainder of the day {@code r}: the same subtraction, the
+   * quotient a {@code ConstDivide} over the day's bound. {@code (m % DAY) % HOUR == m % HOUR},
+   * since an hour divides a day, and both keep the sign.
+   */
+  private static VarkaVectorIR hourRemainder(VarkaVectorIR r, DeclineSink sink) {
+    return new IntArith(IntOp.SUB, Overflow.WRAP, r, new IntArith(IntOp.MUL, Overflow.WRAP,
+        new ConstDivide(r, MICROS_PER_HOUR, MICROS_PER_DAY), sink.longSlot(MICROS_PER_HOUR)));
   }
 
   /**
@@ -429,15 +515,19 @@ public final class VarkaIntervalCompiler {
    * bounded before the check comes off, and a stored interval column never is, so a literal
    * multiplier alone does not buy it: {@code ym * 2} declines, while
    * {@code make_ym_interval(year(d), month(d)) * 2} fuses over a bounded interval. The
-   * {@code Long}, {@code Decimal} and {@code Double} arms are not int32 lanes and decline by type
-   * rather than reaching {@code intOperand}, which would report them as "not an int column or
-   * literal" and hide which of the two is wrong.
+   * {@code Long} and {@code Decimal} arms are not int32 lanes and decline by type rather than
+   * reaching {@code intOperand}, which would report them as "not an int column or
+   * literal" and hide which of the two is wrong. A {@code FLOAT} or {@code DOUBLE} factor is
+   * {@link #floatingProduct}'s.
    */
   private static Optional<VarkaVectorIR> multiply(
       MultiplyYMInterval m,
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
+    if (VarkaFloatingCompiler.floatingLane(m.num().dataType()).isPresent()) {
+      return floatingProduct(m.interval(), m.num(), LaneType.INT, m, inputs, literals, sink);
+    }
     if (!m.num().dataType().equals(DataTypes.IntegerType)) {
       return sink.decline("interval multiplier of type " + m.num().dataType().simpleString()
           + " is not an int32 lane", m);
@@ -465,8 +555,9 @@ public final class VarkaIntervalCompiler {
    * ({@code TreeNode} is not serializable, so a deserialized node's {@code origin} is read again
    * from {@code CurrentOrigin}), and the raise loses Spark's {@code == SQL ==} block. Declined,
    * a projection with nothing else to fuse stays Spark's whole-stage code, whose error keeps it
-   * (`VARKA-414.md` 9). A column, a fractional or a decimal divisor, and a {@code Long} literal
-   * (which takes {@code LongMath.divide}), decline.
+   * (`VARKA-414.md` 9). A {@code FLOAT} or {@code DOUBLE} divisor, column or literal, is
+   * {@link #floatingQuotient}'s. A column, a decimal divisor, and a {@code Long} literal (which
+   * takes {@code LongMath.divide}), decline.
    *
    * <p>HALF_UP stays on the int lane for {@code |d| >= 2}, with no widening and no guard. With
    * {@code q = m / d} truncated and {@code r = m - q * d} (so {@code |r| < |d|}, and {@code r}
@@ -482,6 +573,9 @@ public final class VarkaIntervalCompiler {
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
+    if (VarkaFloatingCompiler.floatingLane(m.num().dataType()).isPresent()) {
+      return floatingQuotient(m.interval(), m.num(), LaneType.INT, m, inputs, literals, sink);
+    }
     DataType type = m.num().dataType();
     if (type.equals(DataTypes.LongType)) {
       return sink.decline("interval divisor of type bigint takes LongMath.divide, which the "
@@ -537,14 +631,142 @@ public final class VarkaIntervalCompiler {
    * factor rounds the double product or quotient {@code p} to the interval's int or long
    * (`VARKA-342.md` 2.4): the inclusive bounds of the doubles whose HALF_UP lands in the int,
    * {@code (-2^31 - 0.5, 2^31 - 0.5)} exclusive, and in the long, {@code [-2^63, 2^63)}. The
-   * lowering waits for the conversions from a floating lane to an integral one (row 343's part
-   * 343b2); {@code VarkaProofFiles} renders {@code fp_half_up.smt2} from these values, which is
-   * why they and this class are public.
+   * lowering is {@link #scaledHalfUp}; {@code VarkaProofFiles} renders {@code fp_half_up.smt2}
+   * from these values, which is why they and this class are public.
    */
   public static final double HALF_UP_INT_LO = Math.nextUp(-0x1p31 - 0.5);
   public static final double HALF_UP_INT_HI = Math.nextDown(0x1p31 - 0.5);
   public static final double HALF_UP_LONG_LO = -0x1p63;
   public static final double HALF_UP_LONG_HI = Math.nextDown(0x1p63);
+
+  /**
+   * {@code ym * x} for a {@code FLOAT} or {@code DOUBLE} factor {@code x}: Spark's
+   * {@code DoubleMath.roundToInt(months * (double) x, HALF_UP)} in every mode, a bare
+   * {@code ArithmeticException} where the product is NaN, infinite or rounds past the int. The
+   * lowering is {@link #scaledHalfUp}; a lane it declines is a batch the row engine raises on.
+   * {@code lane} is the count's, {@code INT} for months.
+   */
+  private static Optional<VarkaVectorIR> floatingProduct(
+      Expression interval,
+      Expression factor,
+      LaneType lane,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    return floatingScaled(IntOp.MUL, interval, factor, lane, whole, inputs, literals, sink);
+  }
+
+  /**
+   * {@code ym / x} for a {@code FLOAT} or {@code DOUBLE} divisor {@code x}: Spark's
+   * {@code DoubleMath.roundToInt(months / (double) x, HALF_UP)} in every mode, after raising
+   * {@code INTERVAL_DIVIDED_BY_ZERO} on a zero divisor of either sign, which the {@code DIV}'s
+   * {@code FAIL} mode declines, so that the row engine raises it with the query's context. A
+   * NaN, an infinity or a quotient rounding past the type raises Guava's bare error, which the
+   * guard declines. {@code lane} is the count's, {@code INT} for months.
+   */
+  private static Optional<VarkaVectorIR> floatingQuotient(
+      Expression interval,
+      Expression factor,
+      LaneType lane,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    return floatingScaled(IntOp.DIV, interval, factor, lane, whole, inputs, literals, sink);
+  }
+
+  private static Optional<VarkaVectorIR> floatingScaled(
+      IntOp op,
+      Expression interval,
+      Expression factor,
+      LaneType lane,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    boolean product = op == IntOp.MUL;
+    String operand = product ? "the multiplied interval" : "the divided interval";
+    int mark = literals.size();
+    int longMark = sink.longMark();
+    Optional<VarkaVectorIR> count = lane == LaneType.INT
+        ? intervalOperand(interval, operand, inputs, literals, sink)
+        : dayTimeOperand(interval, operand, inputs, literals, sink);
+    if (count.isPresent() && count.get().laneType() != lane) {
+      count = sink.decline("an interval count computed on the " + count.get().laneType()
+          + " lane, not the " + lane, whole);
+    }
+    if (count.isEmpty()) {
+      return rolledBack(count, literals, mark, sink, longMark);
+    }
+    Optional<VarkaVectorIR> x = VarkaNodeCompiler.compileNode(factor, inputs, literals, sink);
+    if (x.isPresent() && !x.get().laneType().isFloating()) {
+      x = sink.decline("an interval " + (product ? "factor" : "divisor") + " computed on the "
+          + x.get().laneType() + " lane", factor);
+    }
+    if (x.isEmpty()) {
+      return rolledBack(x, literals, mark, sink, longMark);
+    }
+    return Optional.of(scaledHalfUp(op, count.get(), x.get(),
+        v -> VarkaNodeCompiler.doubleSlot(v, sink),
+        v -> VarkaNodeCompiler.bitsSlot(v, lane, literals, sink)));
+  }
+
+  /**
+   * Spark's HALF_UP of an interval count {@code m} times ({@code MUL}) or over ({@code DIV}) a
+   * floating factor {@code x}, `VARKA-342.md` 2.4: Guava's {@code roundToInt} or
+   * {@code roundToLong} of {@code (double) m * (double) x} or {@code (double) m / (double) x},
+   * where a NaN, an infinity or a value rounding past the count's type raises. The count is
+   * converted to a double exactly for a month count and rounded to nearest for a microsecond one,
+   * as Java's {@code (double)} is; a {@code FLOAT} factor is widened exactly. Then
+   *
+   * <pre>
+   *   p = m * x  or  m / x       a DIV in FAIL: a live zero divisor declines, in every mode
+   *   g = guard(p)               FAIL outside {@link #HALF_UP_INT_LO} to {@link #HALF_UP_INT_HI}
+   *                              (or the long's pair), NaN and the infinities among them
+   *   t = (int or long) g        the truncation, exact inside the guard
+   *   f = g - (double) t         the fractional part, exact
+   *   r = t + (f >= 0.5 ? 1 : f <= -0.5 ? -1 : 0)
+   * </pre>
+   *
+   * <p>The tie moves away from zero, as Guava's {@code x + copySign(0.5, x)} does, and
+   * {@code fp_half_up.smt2} proves {@code r} equal to Guava's answer at every double inside each
+   * guard. The two tests of {@code f} are IEEE compares, since {@code f} is never NaN on a lane
+   * the guard admits, crossed to the count's lane so that the step is added there: a choice's
+   * condition and values share one lane. {@code r} cannot overflow: it is Guava's answer, which
+   * the guard keeps in the type. {@code doubleLit} and {@code countLit} make the literals, a
+   * double and a value of the count's lane, which is {@code INT} or {@code LONG}.
+   */
+  public static VarkaVectorIR scaledHalfUp(IntOp op, VarkaVectorIR m, VarkaVectorIR x,
+      DoubleFunction<VarkaVectorIR> doubleLit, LongFunction<VarkaVectorIR> countLit) {
+    LaneType lane = m.laneType();
+    if (lane != LaneType.INT && lane != LaneType.LONG) {
+      throw VarkaErrors.illegalArgument("an interval count is on the int or the long lane, not "
+          + lane);
+    }
+    if (op != IntOp.MUL && op != IntOp.DIV) {
+      throw VarkaErrors.illegalArgument("an interval is scaled by MUL or DIV, not " + op);
+    }
+    VarkaVectorIR factor = switch (x.laneType()) {
+      case DOUBLE -> x;
+      case FLOAT -> new ConvertLane(x, LaneType.DOUBLE);
+      default -> throw VarkaErrors.illegalArgument("an interval's floating factor is on a "
+          + "floating lane, not " + x.laneType());
+    };
+    boolean months = lane == LaneType.INT;
+    VarkaVectorIR p = new IntArith(op, op == IntOp.DIV ? Overflow.FAIL : Overflow.WRAP,
+        new ConvertLane(m, LaneType.DOUBLE), factor);
+    VarkaVectorIR g = GuardedRange.floating(p, months ? HALF_UP_INT_LO : HALF_UP_LONG_LO,
+        months ? HALF_UP_INT_HI : HALF_UP_LONG_HI, Overflow.FAIL);
+    VarkaVectorIR t = new ConvertLane(g, lane);
+    VarkaVectorIR f = new IntArith(IntOp.SUB, Overflow.WRAP, g,
+        new ConvertLane(t, LaneType.DOUBLE));
+    var up = new CrossLane(new Compare(CompareOp.IEEE_LE, doubleLit.apply(0.5), f), lane);
+    var down = new CrossLane(new Compare(CompareOp.IEEE_LE, f, doubleLit.apply(-0.5)), lane);
+    VarkaVectorIR step = new IfElse(up, countLit.apply(1),
+        new IfElse(down, countLit.apply(-1), countLit.apply(0)));
+    return new IntArith(IntOp.ADD, Overflow.WRAP, t, step);
+  }
 
   /**
    * The shared body of the binary interval arms. Spark computes {@code ym + ym} and

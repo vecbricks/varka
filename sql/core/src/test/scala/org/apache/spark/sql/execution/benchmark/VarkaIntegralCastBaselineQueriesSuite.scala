@@ -145,7 +145,7 @@ class VarkaIntegralCastBaselineQueriesSuite extends QueryTest with VarkaSharedSe
         assert(legacy.getLong(6) === 0)
       }
 
-      val sections = VarkaIntegralCastBaselineBenchmark.sections().asScala.toSeq
+      val sections = VarkaIntegralCastBaselineBenchmark.sections(false).asScala.toSeq
       assert(sections.size === 2 * resultTypes.size)
       val fused = Seq("INT CAST(i AS TINYINT), LEGACY", "INT CAST(j AS TINYINT), ANSI",
         "INT try_cast(k AS TINYINT)", "INT CAST(k AS TINYINT), LEGACY",
@@ -198,7 +198,7 @@ class VarkaIntegralCastBaselineQueriesSuite extends QueryTest with VarkaSharedSe
         // under it.
         assert(VarkaSqlBenchmarkBase.fusedPlan(varkaSpark, s"SELECT l FROM $view WHERE l < l_n")
           .isPresent === !declines)
-        for (s <- VarkaIntegralCastBaselineBenchmark.sections().asScala) {
+        for (s <- VarkaIntegralCastBaselineBenchmark.sections(declines).asScala) {
           withClue(s"${s.title}, refusal $declines") {
             withSettings(s) {
               VarkaSqlBenchmarkBase.requireSection(varkaSpark, s.title, s.query, s.fusion)

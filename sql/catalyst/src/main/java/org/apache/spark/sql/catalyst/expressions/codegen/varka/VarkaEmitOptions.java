@@ -691,6 +691,15 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        call, until the port measures faster on the EPYC runners; the compiler keeps the call
  *        where the port would box, not fit the budgets, or not be Spark's bits
  *        ({@code VARKA-345.md} 2.1, {@code VARKA-357.md} 12.3.4).
+ * @param mathPortHypot whether the compiler fuses {@code hypot}, as its fdlibm port,
+ *        {@code VarkaMathPort.hypot}: {@code e_hypot.c}'s sequence as ordinary IR nodes inline in
+ *        the kernel, over the lane {@code SQRT}. {@code hypot} has no per-lane call arm, so the
+ *        port is its only form: False, the default, leaves {@code hypot} to the row path, as
+ *        every shape that holds it did before the port, until the port measures faster than the
+ *        row path on the EPYC runners. Read by the compiler when it builds the node, never by
+ *        the emitter. The compiler declines where the port would box, not fit the budgets, or
+ *        not be Spark's bits ({@code JDK 25}, where {@code Math.hypot} is fdlibm's)
+ *        ({@code VARKA-345.md} 2.1, {@code VARKA-751.md}).
  * @param decimalWideMulLow how a {@code WideMul}'s low word is lowered ({@code VARKA-361.md}
  *        2.1): {@link DecimalWideMulLow#LIMBS}, the default, from the limb network's own
  *        products, {@code (u << 32) | (p0 & M)}, every multiply a {@code vpmuludq} on x86;
@@ -709,6 +718,13 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        words included; form C builds its own sign words, which row 362's {@code decimalWideSign}
  *        owns. The compiler's own sign extension is not under it, since the compiler reads no
  *        emit option.
+ * @param stripCalls whether a dense loop body that holds per-lane library calls
+ *        ({@link VarkaVectorIR.MathFn#laneCall}) runs its rows in chunks and, per chunk, writes
+ *        each call's operand vector to scratch, runs a scalar loop of the call over the rows, and
+ *        loads the results back as vectors, so the vector loop carries no lane extraction or
+ *        insertion ({@code VARKA-784.md} 3.1). False, the default, keeps the unrolled
+ *        per-lane form of {@code VarkaVectorWalk.emitMathLaneCall}; the bits are the same. Test
+ *        only: no session configuration sets it.
  * @param tableLookup how a {@code TableLookup} reads its table (VARKA-772): see
  *        {@link TableLookupForm}. {@link TableLookupForm#AUTO}, the default, takes the gather
  *        where {@link VarkaTableLookup#gatherPays} says it pays and the per-lane loads elsewhere;
@@ -794,8 +810,10 @@ public record VarkaEmitOptions(
     boolean mathPortAcos,
     boolean mathPortAtan,
     boolean mathPortAtan2,
+    boolean mathPortHypot,
     DecimalWideMulLow decimalWideMulLow,
     DecimalSignWord decimalSignWord,
+    boolean stripCalls,
     TableLookupForm tableLookup) {
 
   /**
@@ -1103,8 +1121,8 @@ public record VarkaEmitOptions(
           IntervalFault.NONE, VarkaEmitBudget.AUTO_CHAIN_DEPTH, false, 0, DecimalLoad.REARRANGE,
           false, false, false, false, false,
           false, false, false, false, false,
-          false, false, false, false, false,
-          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, TableLookupForm.AUTO);
+          false, false, false, false, false, false,
+          DecimalWideMulLow.LIMBS, DecimalSignWord.ASHR, false, TableLookupForm.AUTO);
 
   public VarkaEmitOptions {
     if (groupBudget < 1) {
@@ -1274,8 +1292,10 @@ public record VarkaEmitOptions(
       b.mathPortAcos = mathPortAcos;
       b.mathPortAtan = mathPortAtan;
       b.mathPortAtan2 = mathPortAtan2;
+      b.mathPortHypot = mathPortHypot;
       b.decimalWideMulLow = decimalWideMulLow;
       b.decimalSignWord = decimalSignWord;
+      b.stripCalls = stripCalls;
       b.tableLookup = tableLookup;
     return b;
   }
@@ -1360,8 +1380,10 @@ public record VarkaEmitOptions(
     private boolean mathPortAcos;
     private boolean mathPortAtan;
     private boolean mathPortAtan2;
+    private boolean mathPortHypot;
     private DecimalWideMulLow decimalWideMulLow;
     private DecimalSignWord decimalSignWord;
+    private boolean stripCalls;
     private TableLookupForm tableLookup;
 
     private Builder() {
@@ -1757,6 +1779,11 @@ public record VarkaEmitOptions(
       return this;
     }
 
+    public Builder mathPortHypot(boolean port) {
+      this.mathPortHypot = port;
+      return this;
+    }
+
     public Builder decimalWideMulLow(DecimalWideMulLow form) {
       this.decimalWideMulLow = form;
       return this;
@@ -1764,6 +1791,11 @@ public record VarkaEmitOptions(
 
     public Builder decimalSignWord(DecimalSignWord form) {
       this.decimalSignWord = form;
+      return this;
+    }
+
+    public Builder stripCalls(boolean strip) {
+      this.stripCalls = strip;
       return this;
     }
 
@@ -1792,9 +1824,9 @@ public record VarkaEmitOptions(
           floatingFault, intervalFault, maxChainDepth, uncountedMainLoop, chainCapLongBits,
           decimalLoad, decimalCheckShuffleFree, decimalIntLane, mathPortSinh, mathPortCosh,
           mathPortTanh, mathPortExp, mathPortExpm1, mathPortLog, mathPortLog10, mathPortLog1p,
-          mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2,
+          mathPortPow, mathPortAsin, mathPortAcos, mathPortAtan, mathPortAtan2, mathPortHypot,
           decimalWideMulLow,
-          decimalSignWord, tableLookup);
+          decimalSignWord, stripCalls, tableLookup);
     }
   }
 
@@ -1869,6 +1901,10 @@ public record VarkaEmitOptions(
 
   public VarkaEmitOptions withMathPortAtan2(boolean port) {
     return toBuilder().mathPortAtan2(port).build();
+  }
+
+  public VarkaEmitOptions withMathPortHypot(boolean port) {
+    return toBuilder().mathPortHypot(port).build();
   }
 
   public VarkaEmitOptions withChainCapLongBits(int bits) {
@@ -2142,6 +2178,11 @@ public record VarkaEmitOptions(
   /** The form of every partial product's sign word ({@link #decimalSignWord}). */
   public VarkaEmitOptions withDecimalSignWord(DecimalSignWord form) {
     return toBuilder().decimalSignWord(form).build();
+  }
+
+  /** Whether per-lane calls run as a scalar strip ({@link #stripCalls}). */
+  public VarkaEmitOptions withStripCalls(boolean strip) {
+    return toBuilder().stripCalls(strip).build();
   }
 
   /** How every {@code TableLookup} reads its table ({@link #tableLookup}). */
