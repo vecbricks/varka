@@ -78,8 +78,14 @@ public final class VarkaStripCallsSuite {
       new Shape("sin(x) and cos(sin(x))",
           List.of(SIN_X, new MathUnary(MathFn.COS, SIN_X)), 1, 2));
 
+  /**
+   * The matrix's configuration with a baked lane count put back: the strip is planned over the
+   * baked lanes of the drive lane, so the arm with {@code validityByWidth} off is not run as such
+   * here; {@link #unbakedLanesDecline} holds that the planner declines it instead.
+   */
   private static VarkaEmitOptions options(int lanes, boolean strip) {
-    return VarkaMatrixRuns.BASE.toBuilder().lanesOverride(lanes).stripCalls(strip).build();
+    return VarkaMatrixRuns.BASE.toBuilder().validityByWidth(true).lanesOverride(lanes)
+        .stripCalls(strip).build();
   }
 
   /** The reference answer of {@code node} at one row: the scalar {@code Math} method itself. */
@@ -245,6 +251,17 @@ public final class VarkaStripCallsSuite {
         && i.owner().asInternalName().equals("java/lang/StrictMath")), "tanh on StrictMath");
     assertFalse(dense.stream().anyMatch(i -> i.name().stringValue().equals("tanh")
         && i.owner().asInternalName().equals("java/lang/Math")), "no tanh on Math");
+  }
+
+  @Test
+  @DisplayName("a call kernel with no baked lane count is declined, with stripCalls on")
+  void unbakedLanesDecline() {
+    var unbaked = VarkaMatrixRuns.BASE.toBuilder().validityByWidth(false).stripCalls(true).build();
+    for (Shape shape : SHAPES) {
+      String why = VarkaKernelPlan.refusalOf(shape.roots(), unbaked)
+          .orElseThrow(() -> new AssertionError(shape.name() + " was not declined"));
+      assertTrue(why.contains(VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL), why);
+    }
   }
 
   @Test
