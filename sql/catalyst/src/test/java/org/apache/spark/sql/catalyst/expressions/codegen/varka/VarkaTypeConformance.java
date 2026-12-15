@@ -39,6 +39,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.LongFunction;
+import java.util.stream.DoubleStream;
 import java.util.stream.LongStream;
 
 import org.junit.jupiter.api.DisplayName;
@@ -186,6 +187,26 @@ public abstract class VarkaTypeConformance {
    */
   protected long[] castValues(String to) {
     return null;
+  }
+
+  /**
+   * For a floating suite, a cast to BIGINT's values inside the bounded {@code D2L} or {@code F2L}
+   * window, {@code |x| <= 2^51}: a batch past it is declined (VARKA-343, 343b2b). {@code null}
+   * where the cast has no window.
+   */
+  protected static long[] windowCastValues(String to, boolean single) {
+    if (!to.equals("bigint") || !VarkaMatrixRuns.BASE.convertsFallBack()
+        || VarkaMatrixRuns.BASE.wideConversionForm()
+            != VarkaEmitOptions.WideConversionForm.MAGIC) {
+      return null;
+    }
+    double w = single ? (float) VarkaConversionLowering.MAGIC_WINDOW
+        : VarkaConversionLowering.MAGIC_WINDOW;
+    double down = single ? Math.nextDown((float) w) : Math.nextDown(w);
+    double tiny = single ? Float.MIN_VALUE : Double.MIN_VALUE;
+    return DoubleStream.of(0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 1.5, -1.5, 2.5, 1e5 + 0.5, w, -w,
+        down, -down, tiny).mapToLong(v -> single ? Float.floatToRawIntBits((float) v)
+            : Double.doubleToRawLongBits(v)).toArray();
   }
 
   /**

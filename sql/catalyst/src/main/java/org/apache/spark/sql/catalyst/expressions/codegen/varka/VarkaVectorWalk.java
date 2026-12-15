@@ -2266,8 +2266,8 @@ final class VarkaVectorWalk {
   }
 
   /**
-   * {@link #emitRangeGuard} over the floating value on the stack, of {@code node}'s guard lane,
-   * against the values {@code [lo, hi]}: the bounded {@code D2L}'s window, NaN outside it.
+   * {@link #emitRangeGuard} of the floating value on the stack against {@code [lo, hi]}: the
+   * bounded {@code D2L}'s window, NaN outside it.
    */
   static void emitValueRangeGuard(CodeBuilder cb, VarkaVectorIR node, Integer word,
       int guardTmp, boolean dense, Analysis analysis, Slots s, double lo, double hi) {

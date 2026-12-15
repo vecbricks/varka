@@ -1464,8 +1464,7 @@ public sealed interface VarkaVectorIR
     /**
      * The conversion of a fdlibm math port's reduction accumulator to the long lane
      * ({@code VarkaMathPort.reduce}), marked so {@code VarkaKernelPlan} does not refuse it at
-     * the unknown emit level: the port reads the level's form itself and its D2L is correct at
-     * every level, one convertShape at 3 and the JVM's {@code convert} below it.
+     * the unknown emit level: the port reads the level's form itself.
      */
     public ConvertLane(VarkaVectorIR child, LaneType target, boolean portK) {
       this(child, target, portK, 0);
@@ -1477,8 +1476,7 @@ public sealed interface VarkaVectorIR
       // One lanewise op, the conversion; a long converted to a floating lane is one
       // convertShape at level 3, and below it the default AVX2 form; another L2F form the
       // options choose is weighed by VarkaEmitBudget.weightOf's overload, which reads them.
-      // A floating lane converted to the long one weighs the assembly under every arm, and an
-      // F2L one its exact F2D first.
+      // A floating lane converted to the long one weighs the assembly, an F2L one its F2D too.
       int weight = child.laneType() == LaneType.LONG
           ? (target == LaneType.FLOAT
               ? VarkaConversionLowering.ODD_CALLS : VarkaConversionLowering.SPLIT_CALLS)

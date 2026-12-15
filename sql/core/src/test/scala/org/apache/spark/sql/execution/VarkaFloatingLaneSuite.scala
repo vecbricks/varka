@@ -278,9 +278,8 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
   }
 
   /**
-   * [[checkFused]] where the session's emit level is a named one, [[checkDeclined]] at the
-   * unknown level: the level of a form that is level-gated. These sessions leave the level
-   * unknown, so it is the base options', the default's or an option matrix useAVX configuration's.
+   * [[checkFused]] where the session's emit level is a named one (the base options' or an
+   * option matrix useAVX configuration's), [[checkDeclined]] at the unknown one.
    */
   private def checkAtTheSessionLevel(query: String): Unit = {
     if (VarkaColumnarToRowExec.currentEmitOptions.useAVX == VarkaEmitOptions.USE_AVX_UNKNOWN) {
@@ -839,8 +838,6 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
   // The divisors are literals: the fixtures' zero divisors raise under ANSI on both sides. The
   // cast from a floating type is TRY's, since the fixtures' NaNs raise under ANSI. To BIGINT it
   // fuses at every named emit level and declines at the unknown one (VARKA-343).
-  private val levelGated = Seq("try_cast(x1 AS BIGINT)")
-
   test("SELECT try_cast(f1 AS INT) fuses and answers as the row engine does") {
     // F2I fuses at every level, its NaN and its values past the int nulled (VARKA-343).
     checkFused("SELECT try_cast(f1 AS INT) AS v FROM $t")
@@ -855,12 +852,8 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     }
   }
 
-  levelGated.foreach { expr =>
-    test(s"SELECT $expr declines at the unknown level, fuses at a named one, and answers as " +
-        "the row engine does") {
-      val q = s"SELECT $expr AS v FROM $$t"
-      checkAtTheSessionLevel(q)
-    }
+  test("SELECT try_cast(x1 AS BIGINT) declines at the unknown level, fuses at a named one") {
+    checkAtTheSessionLevel("SELECT try_cast(x1 AS BIGINT) AS v FROM $t")
   }
 
   test("a choice between floating values under a date condition fuses, its condition crossed") {

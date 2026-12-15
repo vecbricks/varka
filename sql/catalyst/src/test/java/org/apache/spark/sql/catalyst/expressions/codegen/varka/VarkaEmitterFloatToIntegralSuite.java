@@ -77,7 +77,7 @@ public final class VarkaEmitterFloatToIntegralSuite {
   private static final VarkaEmitOptions DQ =
       VarkaMatrixRuns.BASE.withUseAVX(VarkaEmitOptions.AVX512_LEVEL);
 
-  /** The cells of 2.4 common to both sources, as values. */
+  /** The cells of 2.4 common to both sources. */
   private static final double[] CELLS = {Double.NaN, Double.POSITIVE_INFINITY,
       Double.NEGATIVE_INFINITY, 0.0, -0.0, 0.7, -0.7, 1.5, -1.5, 0.5, 128.0, 300.7, -129.5,
       1e10, -1e10, 0x1p31, -0x1p31, 0x1p31 - 0.5, 0x1p63, -0x1p63, 3e18, 32767.9, -32768.9,
@@ -97,23 +97,24 @@ public final class VarkaEmitterFloatToIntegralSuite {
       values.add(outward(source, b[0], false));
       values.add(outward(source, b[1], true));
     }
-    var bits = new long[values.size()];
-    for (int k = 0; k < bits.length; k++) {
-      double v = values.get(k);
-      bits[k] = source == LaneType.FLOAT ? Float.floatToRawIntBits((float) v)
-          : Double.doubleToRawLongBits(v);
-    }
-    return bits;
+    return values.stream().mapToLong(v -> bits(source, v)).toArray();
+  }
+
+  private static long bits(LaneType source, double v) {
+    return source == LaneType.FLOAT ? Float.floatToRawIntBits((float) v)
+        : Double.doubleToRawLongBits(v);
+  }
+
+  private static double value(LaneType source, long bits) {
+    return source == LaneType.FLOAT ? Float.intBitsToFloat((int) bits)
+        : Double.longBitsToDouble(bits);
   }
 
   /** {@link #cells} inside the bounds of {@code target}, where an ANSI cast never declines. */
   private static long[] inside(LaneType source, LaneType target) {
     double[] b = VarkaTypes.castBounds(source, target);
-    return LongStream.of(cells(source)).filter(bits -> {
-      double v = source == LaneType.FLOAT ? Float.intBitsToFloat((int) bits)
-          : Double.longBitsToDouble(bits);
-      return v >= b[0] && v <= b[1];
-    }).toArray();
+    return LongStream.of(cells(source))
+        .filter(bits -> value(source, bits) >= b[0] && value(source, bits) <= b[1]).toArray();
   }
 
   private static double outward(LaneType source, double v, boolean up) {
@@ -180,9 +181,7 @@ public final class VarkaEmitterFloatToIntegralSuite {
     return target.isNarrow() ? new NarrowLane(converted, target) : converted;
   }
 
-  // ---------------------------------------------------------------------------------------------
   // The bounds and the guard
-  // ---------------------------------------------------------------------------------------------
 
   @Test
   @DisplayName("the bounds are VARKA-343 2.4's table and the edges of Spark's own ANSI casts")
@@ -219,40 +218,19 @@ public final class VarkaEmitterFloatToIntegralSuite {
 
   /** Whether Spark's ANSI cast of {@code source} to {@code target} answers {@code v}. */
   private static DoublePredicate sparkAdmits(LaneType source, LaneType target) {
+    boolean fl = source == LaneType.FLOAT;
     return v -> {
+      float f = (float) v;
       try {
-        float f = (float) v;
-        switch (target) {
-          case BYTE -> {
-            if (source == LaneType.FLOAT) {
-              CastUtils.floatToByteExact(f);
-            } else {
-              CastUtils.doubleToByteExact(v);
-            }
-          }
-          case SHORT -> {
-            if (source == LaneType.FLOAT) {
-              CastUtils.floatToShortExact(f);
-            } else {
-              CastUtils.doubleToShortExact(v);
-            }
-          }
-          case INT -> {
-            if (source == LaneType.FLOAT) {
-              FloatExactNumeric$.MODULE$.toInt(f);
-            } else {
-              DoubleExactNumeric$.MODULE$.toInt(v);
-            }
-          }
-          case LONG -> {
-            if (source == LaneType.FLOAT) {
-              FloatExactNumeric$.MODULE$.toLong(f);
-            } else {
-              DoubleExactNumeric$.MODULE$.toLong(v);
-            }
-          }
+        Object ignored = switch (target) {
+          case BYTE -> fl ? CastUtils.floatToByteExact(f) : CastUtils.doubleToByteExact(v);
+          case SHORT -> fl ? CastUtils.floatToShortExact(f) : CastUtils.doubleToShortExact(v);
+          case INT -> fl ? FloatExactNumeric$.MODULE$.toInt(f)
+              : DoubleExactNumeric$.MODULE$.toInt(v);
+          case LONG -> fl ? FloatExactNumeric$.MODULE$.toLong(f)
+              : DoubleExactNumeric$.MODULE$.toLong(v);
           case FLOAT, DOUBLE -> throw new IllegalArgumentException("a floating target");
-        }
+        };
         return true;
       } catch (ArithmeticException e) {
         return false;
@@ -276,9 +254,7 @@ public final class VarkaEmitterFloatToIntegralSuite {
         VarkaRangeAnalysis.Kind.INT, VarkaRangeAnalysis.GuardPolicy.NONE, k -> 0, c -> { }));
   }
 
-  // ---------------------------------------------------------------------------------------------
   // The kernels, in the three modes
-  // ---------------------------------------------------------------------------------------------
 
   @Test
   @DisplayName("LEGACY: F2I and D2I truncate, saturate and send NaN to 0, at every level")
@@ -337,10 +313,23 @@ public final class VarkaEmitterFloatToIntegralSuite {
         inside(LaneType.DOUBLE, LaneType.LONG), DQ, false);
   }
 
+  /** A live lane at {@code at} declines the batch, both bodies; the lane null, it does not. */
+  private static void assertDeclines(String ctx, VarkaEmitterFixtures.Emitted emitted,
+      List<VarkaVectorIR> roots, long[][] values, int at) {
+    int range = VarkaFusedKernel.STATUS_VALUE_RANGE;
+    var nulls = new boolean[1][values[0].length];
+    var batch = new VarkaKernelChecks.LongBatch(values[0].length, nulls, values, false);
+    assertEquals(List.of(range, range), VarkaKernelChecks.runEachBodyMixedStatus(ctx,
+        emitted.className(), emitted.bytes(), roots, 1, new int[0], new long[0], batch), ctx);
+    nulls[0][at] = true;
+    assertEquals(List.of(0, range), VarkaKernelChecks.runEachBodyMixedStatus(ctx + ", null",
+        emitted.className(), emitted.bytes(), roots, 1, new int[0], new long[0], batch),
+        ctx + ", null");
+  }
+
   @Test
   @DisplayName("ANSI: a live lane past a bound or NaN declines the batch, a null one does not")
   void ansiDeclines() {
-    int range = VarkaFusedKernel.STATUS_VALUE_RANGE;
     for (LaneType source : List.of(LaneType.FLOAT, LaneType.DOUBLE)) {
       var column = new ColumnRef(0, source);
       for (LaneType target : List.of(LaneType.INT, LaneType.LONG)) {
@@ -355,19 +344,10 @@ public final class VarkaEmitterFloatToIntegralSuite {
             var values = new long[1][17];
             for (int i = 0; i < 17; i++) {
               double v = i == at ? bad : (i % 2 == 0 ? b[0] : b[1]);
-              values[0][i] = source == LaneType.FLOAT ? Float.floatToRawIntBits((float) v)
-                  : Double.doubleToRawLongBits(v);
+              values[0][i] = bits(source, v);
             }
-            var nulls = new boolean[1][17];
-            var batch = new VarkaKernelChecks.LongBatch(17, nulls, values, false);
-            String ctx = source + " to " + target + ", " + bad + " at row " + at;
-            assertEquals(List.of(range, range), VarkaKernelChecks.runEachBodyMixedStatus(ctx,
-                emitted.className(), emitted.bytes(), roots, 1, new int[0], new long[0], batch),
-                ctx);
-            nulls[0][at] = true;
-            assertEquals(List.of(0, range), VarkaKernelChecks.runEachBodyMixedStatus(
-                ctx + ", null", emitted.className(), emitted.bytes(), roots, 1, new int[0],
-                new long[0], batch), ctx + ", null");
+            assertDeclines(source + " to " + target + ", " + bad + " at row " + at, emitted,
+                roots, values, at);
           }
         }
       }
@@ -403,17 +383,15 @@ public final class VarkaEmitterFloatToIntegralSuite {
         toLong.ifPresent(r -> assertEquals(VarkaKernelPlan.Kind.CONVERSION, r.kind()));
       }
     }
-    // A narrow target from a double is stored from the low half of the int species, as a long
-    // kernel stores it; a narrowing another node reads still declines at the double lane.
+    // A narrow target from a double is stored from the int species' low half; a narrowing
+    // another node reads still declines at the double lane.
     var narrowed = cast(X, LaneType.BYTE, Overflow.WRAP);
     assertTrue(VarkaKernelPlan.refusalOf(List.of(narrowed), VarkaMatrixRuns.BASE).isEmpty());
     var read = new IntArith(IntOp.ADD, Overflow.WRAP, narrowed, narrowed);
     assertTrue(VarkaKernelPlan.refusalOf(List.of(read), VarkaMatrixRuns.BASE).isPresent());
   }
 
-  // ---------------------------------------------------------------------------------------------
   // The AVX2 forms of D2L and F2L
-  // ---------------------------------------------------------------------------------------------
 
   /** Level 2, an AVX2 host's, under each arm of {@code wideConversionForm}. */
   private static List<VarkaEmitOptions> avx2Arms() {
@@ -446,11 +424,8 @@ public final class VarkaEmitterFloatToIntegralSuite {
 
   /** {@link #cells} within the magic's window, {@code |x| <= 2^51}, NaN left out. */
   private static long[] window(LaneType source) {
-    return LongStream.of(cells(source)).filter(bits -> {
-      double v = source == LaneType.FLOAT ? Float.intBitsToFloat((int) bits)
-          : Double.longBitsToDouble(bits);
-      return Math.abs(v) <= 0x1p51;
-    }).toArray();
+    return LongStream.of(cells(source))
+        .filter(bits -> Math.abs(value(source, bits)) <= 0x1p51).toArray();
   }
 
   @Test
@@ -458,7 +433,6 @@ public final class VarkaEmitterFloatToIntegralSuite {
       + "not")
   void magicDeclines() {
     var options = avx2Arms().get(2).withLanesOverride(4);
-    int range = VarkaFusedKernel.STATUS_VALUE_RANGE;
     var roots = List.<VarkaVectorIR>of(cast(X, LaneType.LONG, Overflow.WRAP));
     var emitted = VarkaEmitterFixtures.emit(roots, 1, 0, options);
     for (double bad : new double[] {Math.nextUp(0x1p51), -Math.nextUp(0x1p51), Double.NaN,
@@ -467,25 +441,13 @@ public final class VarkaEmitterFloatToIntegralSuite {
       for (int i = 0; i < 17; i++) {
         values[0][i] = Double.doubleToRawLongBits(i == 9 ? bad : (i % 2 == 0 ? 0x1p51 : -1.5));
       }
-      var nulls = new boolean[1][17];
-      var batch = new VarkaKernelChecks.LongBatch(17, nulls, values, false);
-      assertEquals(List.of(range, range), VarkaKernelChecks.runEachBodyMixedStatus("" + bad,
-          emitted.className(), emitted.bytes(), roots, 1, new int[0], new long[0], batch));
-      nulls[0][9] = true;
-      assertEquals(List.of(0, range), VarkaKernelChecks.runEachBodyMixedStatus(bad + ", null",
-          emitted.className(), emitted.bytes(), roots, 1, new int[0], new long[0], batch));
+      assertDeclines("magic, " + bad, emitted, roots, values, 9);
     }
   }
 
-  // ---------------------------------------------------------------------------------------------
   // The reduced-width twins of 3.2: each AVX2 form at 32 bits, scalar, over every float
-  // ---------------------------------------------------------------------------------------------
 
-  /**
-   * The assembly's twin, {@code float} to {@code int} from the exponent with the same steps at
-   * half the width: {@code e = ((b >>> 23) & 0xFF) - 150}, {@code m} with its implicit bit, the
-   * shifts, the right count raised to 31, the sign and the saturation past {@code e = 7}.
-   */
+  /** The assembly's twin, {@code float} to {@code int}, the same steps at half the width. */
   static int assemblyTwin(float x) {
     int b = Float.floatToRawIntBits(x);
     int e = ((b >>> 23) & 0xFF) - 150;
@@ -547,9 +509,7 @@ public final class VarkaEmitterFloatToIntegralSuite {
     twins(1);
   }
 
-  // ---------------------------------------------------------------------------------------------
   // The sweeps of 3.1: every FLOAT pattern
-  // ---------------------------------------------------------------------------------------------
 
   private static final int CHUNK = 1 << 16;
   /** The answer that marks a null row in a sweep's expectations. */

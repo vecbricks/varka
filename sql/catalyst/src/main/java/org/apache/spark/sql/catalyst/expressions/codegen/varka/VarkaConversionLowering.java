@@ -79,10 +79,9 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  *   {@code XOR_SPLIT}: the integer assembled from the bits ({@link #emitAssembly}), whole-range
  *   and with no mask (`VARKA-343.md` 2.3).</li>
  *   <li>The same under {@link WideConversionForm#MAGIC}, except a math port's reduction {@code k}
- *   (which takes the assembly above): the truncated magic, {@code r = (x + M) -
- *   M}, the nearest integer, read as a long by {@code bits(r + M) - bits(M)} and moved one toward
- *   zero where it passed {@code x}, under a guard that declines a batch with a live lane past
- *   {@code |x| <= 2^51}, NaN and the infinities among them ({@link #emitTruncatedMagic}).</li>
+ *   (which takes the assembly above): the truncated magic of {@link #emitTruncatedMagic},
+ *   under a guard that declines a batch with a live lane past {@code |x| <= 2^51}, NaN and the
+ *   infinities among them.</li>
  * </ul>
  */
 final class VarkaConversionLowering {
@@ -124,10 +123,10 @@ final class VarkaConversionLowering {
    */
   static final int WINDOW_SHIFT = Long.numberOfTrailingZeros(MAGIC_WINDOW) + 1;
 
-  /** {@code D2L}'s exponent field, its bias plus the 52 bits below the point, and its cap. */
+  // D2L's exponent field, its bias (the 52 bits below the point) and the largest left shift of
+  // m, 2^52 <= m < 2^53, that stays below 2^63.
   static final long EXPONENT_MASK = 0x7FFL;
   static final long EXPONENT_BIAS = 1075L;
-  /** The largest left shift of {@code m}, {@code 2^52 <= m < 2^53}, that stays below 2^63. */
   static final long MAX_LEFT_SHIFT = 10L;
   /** The bits of {@code +Infinity}, above which a magnitude's bits are a NaN's. */
   static final long INFINITY_BITS = Double.doubleToRawLongBits(Double.POSITIVE_INFINITY);
@@ -163,9 +162,8 @@ final class VarkaConversionLowering {
 
   /**
    * Whether {@code n} is a bounded form, the {@code L2D} or the {@code D2L} magic, whose guard
-   * declines a batch past 2^51. A math port's reduction {@code k} ({@code n.portK()}) never is:
-   * its argument is NaN, infinite or huge on the lanes the port's finish answers, which would
-   * decline every batch holding one, so it takes the whole-range assembly under every arm.
+   * declines a batch past 2^51. A math port's reduction {@code k} never is: its argument is NaN,
+   * infinite or huge on the lanes the port's finish answers, so it takes the assembly.
    */
   static boolean takesMagic(Analysis analysis, ConvertLane n) {
     return takesWideForm(analysis, n)
@@ -256,7 +254,7 @@ final class VarkaConversionLowering {
 
   /**
    * {@code [x] -> [(long) x]} for {@code D2L} or {@code F2L}: a float child is widened exactly
-   * first, and under {@code MAGIC} the child is guarded, at its own lane, by {@code |x| <= 2^51}.
+   * first; under {@code MAGIC} the child is guarded, at its own lane, by {@code |x| <= 2^51}.
    */
   private static void emitToLong(CodeBuilder cb, ConvertLane n, boolean dense, Analysis analysis,
       Slots s) {
@@ -288,12 +286,11 @@ final class VarkaConversionLowering {
    * {@code [d] -> [(long) d]}, {@link WideConversionForm#SPLIT} and {@link
    * WideConversionForm#XOR_SPLIT}'s {@code D2L}: the integer assembled from the bits, with no
    * mask, so C2 has nothing to lower at two 64-bit lanes. The exponent {@code e = ((b >>> 52) &
-   * 0x7FF) - 1075} and the significand {@code m} with its implicit bit give the magnitude,
-   * {@code m << e} for {@code 0 <= e <= 10} and {@code m >>> -e} below, the right count raised
-   * to 63 where it passes 63 (the Vector API reads a count modulo 64; {@code m < 2^53}, so any
-   * count from 53 up gives 0); the sign {@code (r ^ s) - s}; and where {@code e > 10}, so
-   * {@code |d| >= 2^63}, an infinity or a NaN, the saturated {@code Long.MAX_VALUE ^ s}, or 0 for
-   * a NaN, blended in by integer masks. A subnormal or zero has {@code e = -1075} and gives 0.
+   * 0x7FF) - 1075} and the significand {@code m} with its implicit bit give {@code m << e} for
+   * {@code 0 <= e <= 10} and {@code m >>> -e} below (the right count raised to 63 where it
+   * passes 63, as the Vector API reads a count modulo 64); then the sign {@code (r ^ s) - s};
+   * and where {@code e > 10} the saturated {@code Long.MAX_VALUE ^ s}, 0 for a NaN, blended in
+   * by integer masks. A subnormal or zero has {@code e = -1075} and gives 0.
    */
   private static void emitAssembly(CodeBuilder cb, int[] t) {
     int b = t[0];
@@ -389,10 +386,9 @@ final class VarkaConversionLowering {
   /**
    * {@code [x] -> [(long) x]} for {@code |x| <= 2^51}, the reference arm: {@code r = (x + M) -
    * M} is {@code rint(x)}, and {@code l = bits(r + M) - bits(M)} that integer as a long. The cast
-   * truncates where {@code r} rounds, so {@code l} moves one toward zero where {@code r} passed
-   * {@code x}: where {@code x - r} is not zero and its sign is not {@code x}'s, read from the
-   * bits, with no mask: {@code l - ((s | 1) & nz & differ)}, {@code s} all ones for a negative
-   * {@code x}.
+   * truncates where {@code r} rounds, so {@code l} moves one toward zero where {@code x - r} is
+   * not zero and its sign is not {@code x}'s: {@code l - ((s | 1) & nz & differ)}, {@code s}
+   * all ones for a negative {@code x}.
    */
   private static void emitTruncatedMagic(CodeBuilder cb, int[] t) {
     int x = t[0];
