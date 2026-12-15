@@ -112,11 +112,11 @@ for i, a in enumerate(SOURCES):
             colour = SAMPLED if kind == "sampled" else EXHAUST
             r.rect(X0 + j * CW + 4, y + 3, CW - 8, CH - 8, color=colour, width=2.0)
 yb = Y0 + CH * len(SOURCES) + 36
+assert from_double == sum(1 for a, _ in pairs if a == "double")
 r.text(
     40,
     yb,
-    "every cast from FLOAT is tried on all four billion inputs; from DOUBLE, %d of %d are"
-    % (from_double, sum(1 for a, _ in pairs if a == "double")),
+    "every cast from FLOAT is tried on all four billion inputs; every cast from DOUBLE is",
     size=17,
 )
 r.text(
