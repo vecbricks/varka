@@ -1,0 +1,14 @@
+type	rows	exhaustive	proof	differential_only	owed
+dec	196	1	123	70	2
+bool	44	14	1	29	0
+dt	53	0	13	40	0
+ym	52	0	9	41	2
+time	50	1	7	40	2
+date	132	1	17	114	0
+ntz	81	0	11	70	0
+int	219	6	21	191	1
+double	143	12	1	130	0
+bigint	136	0	11	123	2
+short	65	0	1	54	10
+byte	67	0	1	56	10
+float	77	0	0	77	0
