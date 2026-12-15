@@ -368,10 +368,14 @@ public final class VarkaAnsiForm {
     String ymProductGuard = "the product's HALF_UP guard declines the extremes batch with "
         + "VALUE_RANGE from the fixture's NaN and infinite lanes, which the position's own "
         + "condition rejected (VARKA-342.md A.5)";
-    for (String sql : List.of("ym * x", "ym * f")) {
-      out.put(sql + "\t" + CASE_ARM, ymProductGuard);
-      out.put(sql + "\t" + COALESCE_TAIL, ymProductGuard);
-      out.put(sql + "\t" + FALSE_AND, ymProductGuard);
+    String ymQuotientGuard = "the quotient's zero-divisor test and HALF_UP guard decline the "
+        + "extremes batch from the fixture's zero, NaN and infinite lanes, which the position's "
+        + "own condition rejected (VARKA-342.md A.5)";
+    for (String sql : List.of("ym * x", "ym * f", "ym / x", "ym / f")) {
+      String why = sql.contains("/") ? ymQuotientGuard : ymProductGuard;
+      out.put(sql + "\t" + CASE_ARM, why);
+      out.put(sql + "\t" + COALESCE_TAIL, why);
+      out.put(sql + "\t" + FALSE_AND, why);
     }
     // A bigint, a decimal, or a day-time interval's whole units, narrowed to a narrow type, or
     // the TINYINT bit of a bigint, as a COALESCE argument beside a narrow column: a narrow
@@ -551,7 +555,7 @@ public final class VarkaAnsiForm {
       // A day-time interval times a decimal, rounded to a long by BigDecimal.longValueExact,
       // which throws itself or from its LongOverflow.check, for a 19-digit value.
       case "Overflow" -> fromLongValueExact(trace);
-      // A year-month interval times a floating factor, rounded to the months by Guava's
+      // A year-month interval times or over a floating factor, rounded to the months by Guava's
       // DoubleMath.roundToInt (VARKA-342): NaN, an infinity, or a product past the int.
       case String m when m.equals("input is infinite or NaN")
           || m.startsWith("rounded value is out of range for input") -> fromGuavaRounding(trace);
@@ -561,8 +565,9 @@ public final class VarkaAnsiForm {
 
   /**
    * Whether the frames start inside Guava's math classes ({@code DoubleMath} or its
-   * {@code MathPreconditions}) and the first frame past them is
-   * a Catalyst expression's, as {@code MultiplyYMInterval}'s rounding of the double product.
+   * {@code MathPreconditions}) and the first frame past them is a Catalyst expression's, as
+   * {@code MultiplyYMInterval}'s rounding of the double product is, or {@code IntervalMathUtils},
+   * through which {@code DivideYMInterval} rounds the quotient.
    */
   private static boolean fromGuavaRounding(StackTraceElement[] trace) {
     int i = 0;
@@ -570,7 +575,9 @@ public final class VarkaAnsiForm {
       i++;
     }
     return i > 0 && i < trace.length
-        && trace[i].getClassName().startsWith("org.apache.spark.sql.catalyst.expressions.");
+        && (trace[i].getClassName().startsWith("org.apache.spark.sql.catalyst.expressions.")
+            || trace[i].getClassName().startsWith(
+                "org.apache.spark.sql.catalyst.util.IntervalMathUtils"));
   }
 
   /**

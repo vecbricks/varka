@@ -33,6 +33,7 @@ import scala.jdk.javaapi.CollectionConverters;
 import org.apache.spark.SparkConf;
 import org.apache.spark.sql.catalyst.expressions.Alias;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.DivideYMInterval;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
@@ -301,6 +302,19 @@ public final class VarkaHarnessParitySuite {
         return List.of();
       }));
     }
+    // ym / x's NaN quotient, which IntervalMathUtils hands to Guava bare; a quotient past the
+    // int is Spark's INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION, a condition.
+    assertEquals(Optional.of("INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION"),
+        VarkaAnsiForm.condition(() -> {
+          new DivideYMInterval(Literal.create(Integer.MAX_VALUE, YearMonthIntervalType.apply()),
+              Literal.create(1e-30, DataTypes.DoubleType)).eval(null);
+          return List.of();
+        }));
+    assertEquals(Optional.of(name), VarkaAnsiForm.condition(() -> {
+      new DivideYMInterval(Literal.create(1_000_000, YearMonthIntervalType.apply()),
+          Literal.create(Double.NaN, DataTypes.DoubleType)).eval(null);
+      return List.of();
+    }));
     // C2's preallocated instance, which stands in for a hot site's overflow.
     var preallocated = new ArithmeticException();
     preallocated.setStackTrace(new StackTraceElement[0]);
