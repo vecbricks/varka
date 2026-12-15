@@ -151,6 +151,10 @@ public final class VarkaKernelPlan {
       if (call && (lanes == 0 || lane.bits != Long.SIZE)) {
         return refused(new Refusal(Kind.MATH_CALL, NO_BAKED_LANES_FOR_A_CALL));
       }
+      if (node instanceof VarkaVectorIR.TableLookup && lanes == 0
+          && !VarkaTableLookup.gather(options, lanes)) {
+        return refused(new Refusal(Kind.MATH_CALL, NO_BAKED_LANES_FOR_A_LOOKUP));
+      }
     }
     Set<VarkaVectorIR> storeNarrowings = new HashSet<>();
     for (VarkaVectorIR root : roots) {
@@ -548,6 +552,13 @@ public final class VarkaKernelPlan {
       "a per-lane math call needs a baked lane count to be unrolled";
 
   /**
+   * The reason a kernel whose table lookups are forced to the per-lane form declines at a width
+   * with no baked lane count: the loads are unrolled over the lanes.
+   */
+  public static final String NO_BAKED_LANES_FOR_A_LOOKUP =
+      "a per-lane table lookup needs a baked lane count to be unrolled";
+
+  /**
    * The reason a narrow value read or stored by an int-lane kernel declines at a width with no
    * baked int lane count, so the narrow species it needs has no name: {@code validityByWidth}
    * off.
@@ -873,6 +884,7 @@ public final class VarkaKernelPlan {
           VarkaVectorIR.ConstDivide _, VarkaVectorIR.BoundedDivide _, VarkaVectorIR.BitOp _,
           VarkaVectorIR.BitCount _, VarkaVectorIR.MathUnary _, VarkaVectorIR.Fma _,
           VarkaVectorIR.FloatRemainder _, VarkaVectorIR.MathBinary _, VarkaVectorIR.MathFinish _,
+          VarkaVectorIR.TableLookup _,
           VarkaVectorIR.RoundToIntegral _, VarkaVectorIR.RoundToScale _,
           VarkaVectorIR.CanonicalFloat _, VarkaVectorIR.CanonicalBits _, VarkaVectorIR.HashStep _,
           VarkaVectorIR.WideMul _, VarkaVectorIR.ScaleDown _, VarkaVectorIR.PairMul _,

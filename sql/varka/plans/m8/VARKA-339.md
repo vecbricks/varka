@@ -541,7 +541,7 @@ file's section); generated files are regenerated, never merged; "A pull request 
 
 ### A.11 Outcome
 
-To be written when the row closes.
+Part 339r measured the row: see "339r as built (14 December 2026)" at the end of section 10.
 
 ### A.12 Seams with milestone 9, and questions for the owner
 
@@ -1257,3 +1257,50 @@ regeneration added 8 emitted shapes and moved none; `long_divide.smt2` was not t
 fault (a) (`kmax + 2`) fails `emittedForms` with "No value present". Fault (b) (no move down)
 fails it at a whole-day width of 7 days (reference `0`, Spark `-604800000000`), not a windowed
 one; `scalarForms` passes under both, as it holds the suite's model, not the compiler's tree.
+
+### 339r as built (14 December 2026)
+
+The class is `VarkaTimestampNtzArithmeticBaselineBenchmark`, run through `benchmark.yml` of
+`vecbricks/varka` with `expected-cpu="AMD EPYC 7763"` and `jdk=25`, on the head of pull request
+2188 (a plan-and-census change: no kernel differs from master's, B0's `grep -c 'Fusion.NONE'`
+printed `0`). The 256-bit run drew an EPYC 7763 at its first attempt; the 128-bit run passed
+on the fourth, after `varka-bench-cpu-retry.yml` reran it.
+
+| width | run | attempt | cpu | commit | committed as |
+|---|---|---|---|---|---|
+| 256 bits | 49292859960 | 1 | AMD EPYC 7763 | `d0aa19c6c72` | `...-jdk25-runner-epyc7763-results.txt` |
+| 128 bits | 49292867898 | 4 | AMD EPYC 7763 | `821cc292a35` | `...-jdk25-runner-epyc7763-128bit-results.txt` |
+
+The 128-bit run's three earlier attempts failed the probe on an EPYC 9V74, an Intel Xeon
+Platinum 8370C and an EPYC 9V45. The two commits are two heads of the same pull request. The
+diff against #1229's row-path files (`dev/varka_bench_diff.py --git 23a256d0db5 ...`) shows the
+row path's controls within 12% of the committed run at 256 bits and within 9% at 128; a ratio
+below reads varka against its own run's row path.
+
+Rate in M rows/s, varka on over spark row path, no nulls / one row in ten null:
+
+| section | 256 bits | 128 bits |
+|---|---|---|
+| chain | 59.2 / 3.0 = 19.7x; 93.0 / 4.2 = 22.1x | 14.4 / 3.0 = 4.80x; 8.5 / 4.1 = 2.07x |
+| `ntz` plus a day-time column | 83.8 / 6.3 = 13.3x; 111.3 / 7.3 = 15.2x | 5.37x; 2.98x |
+| `ntz` plus `INTERVAL '1' MONTH` | 46.1 / 10.9 = 4.23x; 50.6 / 11.6 = 4.36x | 1.43x; 1.06x |
+| `timestampadd(HOUR, q, ntz)` | 96.8 / 5.5 = 17.6x; 125.3 / 6.7 = 18.7x | 6.42x; 3.24x |
+| `time_bucket` at 15 minutes | 74.5 / 21.5 = 3.47x; 88.4 / 22.1 = 4.00x | 12.4 / 20.6 = 0.60x; 10.1 / 19.6 = 0.52x |
+| `time_bucket` at one day | 95.9 / 4.3 = 22.3x; 104.0 / 4.7 = 22.1x | 2.69x; 1.76x |
+
+Predictions of section 4:
+
+| # | prediction | reading | verdict |
+|---|---|---|---|
+| 4.1 | no existing shape's bytes move | no run here; 339d2 recorded 8 shapes added and none moved | held at the step, not re-read |
+| 4.2 | the chain at least 10x at 256 bits | 19.7x and 22.1x | held |
+| 4.3a | the month form at least 5x at 256 bits | 4.23x and 4.36x | **missed**: 1.43x and 1.06x at 128 bits too |
+| 4.3b | `time_bucket` at 15 minutes at least 2x at 256 bits | 3.47x and 4.00x | held |
+| 4.3c | `time_bucket` at 15 minutes within 20% either way at 128 bits | 0.60x and 0.52x | **missed**: varka is slower than the row path |
+| 4.4 | test times | scored at the steps (7.7 s and 1.7 s) | held |
+
+The two-lane rule (part 339r's sheet): the `time_bucket` at 15 minutes section's "varka on" rate at
+128 bits with no nulls, 12.4 M/s, is under its "spark row path" rate, 20.6 M/s. Nothing is
+declined here; row 790 is filed. The month form's 256-bit miss is not under that rule and names no
+row: `AddMonths` costs 4.2x the row path's `plusMonths` where 5x was predicted.
+
