@@ -342,6 +342,25 @@ public final class VarkaMatrixRuns {
   public static final VarkaEmitOptions CREDIT = credited(VarkaEmitOptions.DEFAULTS);
 
   /**
+   * The bound of a floating cast to BIGINT's domain in this run: under
+   * {@code wideConversionForm=MAGIC} the bounded D2L's guard declines a batch with a lane past
+   * 2^51 (about 2.25E15), so the domain lies inside that window; otherwise the long range.
+   */
+  public static String bigintCastBound() {
+    return CREDIT.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC
+        ? "2.0E15" : "9.0E18";
+  }
+
+  /**
+   * {@code domain} as the records write it, at the defaults' BIGINT cast bound, with this run's
+   * bound in its place: the records are generated at the defaults, and a harness that reads
+   * them under {@code MAGIC} needs the narrower window ({@link #bigintCastBound}).
+   */
+  public static String atRunBigintCastBound(String domain) {
+    return domain.replace("9.0E18", bigintCastBound());
+  }
+
+  /**
    * Whether {@code reason} is the kernel plan's refusal of a conversion at the unknown level.
    */
   public static boolean isUnknownLevelDecline(String reason) {
