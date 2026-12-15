@@ -20,11 +20,13 @@
 # they emit - fanned out (VARKA-507): one job builds the test classes, or takes them from the
 # pull request's Build of the same commit, and plans the bins, about a hundred jobs of eight
 # minutes' work each run one bin of (configuration, module, suites) runner JVMs, at most `slots`
-# at a time in each stage (38 on the fork, 16 on vecbricks/varka), and one job merges their runs
-# and reports, the declining check comparing every
-# configuration's fused batches with the defaults' (dev/varka_matrix_bins.py). A bin that frees a
+# at a time in each stage (38 on the fork, 16 on vecbricks/varka), one job merges their runs and
+# reports, the declining check comparing every configuration's fused batches with the defaults'
+# (dev/varka_matrix_bins.py), and one job at the end, `Option matrix: verdict`, turns the build's
+# and the bins' results into the run's one green or red check (VARKA-722). A bin that frees a
 # slot hands it to the next, so a slow runner holds back only its own bin. A pull request runs one
-# configuration in its varka-scoped jobs; this runs all of them on dispatch. See
+# configuration in its varka-scoped jobs; this runs all of them on dispatch on master, and a pull
+# request's run only the core matrix, the cover of what failed on pull requests (VARKA-780). See
 # dev/varka_matrix.sh. The bins run in two stages (VARKA-637 3.1): the suites the branch changed,
 # under every configuration, then every other unit, so a red first stage ends the run early and a
 # green run runs every unit a single stage would.
@@ -53,14 +55,22 @@ on:
         options: [two, one]
         default: two
       scope:
-        description: "changed: a pull request's matrix runs the changed suites' bins only, first of all; full: every bin. A changed run with no changed suites falls back to full."
+        description: "changed: a pull request's matrix runs the changed suites' bins only, first of all; full: every bin. A changed run with no changed suites falls back to full. auto: the diff picks, full for main code, the build or the matrix's tooling, none (no bin) for documentation and other tooling alone, changed otherwise."
         type: choice
-        options: [changed, full]
+        options: [changed, full, auto]
         default: full
+      matrix:
+        description: "core: the configurations of sql/varka/matrix/core-configs.tsv, the cover of
+          what failed on pull requests; full: every configuration; auto: core on a pull request's
+          run (`pr` set, or a branch but master), full on master. A non-blank `configs` wins"
+        type: choice
+        options: [auto, core, full]
+        default: auto
       configs:
-        description: "change nothing but the configurations these set: a comma-separated list of
-          the matrix's configurations (for example defaults,cse=false,useAVX=3). Blank runs every
-          configuration the planner planned"
+        description: "change nothing but the configurations these set: a list of the matrix's
+          configurations (for example defaults,cse=false,useAVX=3), `;` between them when one
+          is combined (useAVX=2,wideConversionForm=MAGIC). Blank runs the configurations
+          `matrix` names"
         required: false
         default: ''
       pr:
@@ -338,6 +348,10 @@ jobs:
           if ./dev/varka_matrix_scope.py "$base" "$HEAD_SHA" --suites > target/varka-bins/changed
           then
             echo "== changed suites since $base: $(paste -sd, target/varka-bins/changed)"
+            # The scope `auto` resolves to. A planner from before `--kind` fails it: full.
+            ./dev/varka_matrix_scope.py "$base" "$HEAD_SHA" --kind > target/varka-bins/kind \
+              || echo full > target/varka-bins/kind
+            echo "== the diff's scope: $(cat target/varka-bins/kind)"
           else
             echo "::warning::The changed suites were not listed, so none runs first."
             : > target/varka-bins/changed
@@ -359,6 +373,10 @@ jobs:
         STAGES: ${{ inputs.stages }}
         SCOPE: ${{ inputs.scope }}
         CONFIGS: ${{ inputs.configs }}
+        MATRIX: ${{ inputs.matrix }}
+        # A run that tests a pull request's code: `pr` on vecbricks/varka, a branch but master on
+        # the fork. Only master's dispatches run every configuration unasked.
+        PR_RUN: ${{ inputs.pr != '' || github.ref_name != 'master' }}
       run: |
         set -o pipefail
         for module in sql catalyst; do
@@ -368,6 +386,18 @@ jobs:
         [ -s target/varka-matrix/reach.tsv ] && reach=(--reach target/varka-matrix/reach.tsv)
         mkdir -p target/varka-ran-by
         help=$(python3 dev/varka_matrix_bins.py plan --help 2>/dev/null || true)
+        # The configurations to plan (VARKA-780): the explicit list, else the core matrix of a
+        # pull request's run, else none named, which is every configuration. A head whose
+        # planner cannot take the list leaves it to the filter after the plan, below.
+        selected=$(python3 dev/varka_matrix_scope.py --select \
+          sql/varka/matrix/core-configs.tsv "${MATRIX:-auto}" "${PR_RUN:-false}" "${CONFIGS:-}" \
+          target/varka-bins/changed) \
+          || selected=""
+        planner_configs=()
+        if [ -n "$selected" ] && [[ "$help" == *--configs* ]]; then
+          planner_configs=(--configs "$selected")
+          selected=""
+        fi
         if [[ "$help" != *--stages* ]]; then
           echo "::warning::The head's planner predates the two stages, so all bins run in one."
           python3 dev/varka_matrix_bins.py plan \
@@ -386,7 +416,7 @@ jobs:
             --suites sql=target/varka-bins/sql --suites catalyst=target/varka-bins/catalyst \
             --platforms "${reach[@]}" --stages "${STAGES:-two}" \
             --changed-suites target/varka-bins/changed \
-            --ran-by target/varka-ran-by/reach.tsv \
+            --ran-by target/varka-ran-by/reach.tsv "${planner_configs[@]}" \
             > target/varka-bins/plan.json 2> target/varka-bins/plan.txt \
             || { cat target/varka-bins/plan.txt; exit 1; }
         fi
@@ -394,8 +424,16 @@ jobs:
         # (VARKA-718): the full sweep is master's, on the schedule or a batch. The decision reads
         # the planner's own first list, not the changed files: the planner drops a suite it does
         # not run, and a run of zero bins would be green and cover nothing.
+        # `auto` takes the diff's scope, which the changed-suites step wrote; with no merge base or
+        # a failed listing there is none, and the run is full. A `none` run still pays for this
+        # job's build, which comes before the diff is read; the ops dispatchers skip such a PR.
+        resolved=${SCOPE:-full}
+        if [ "$resolved" = auto ]; then
+          resolved=$(cat target/varka-bins/kind 2>/dev/null || true)
+          resolved=${resolved:-full}
+        fi
         scope=$(python3 dev/varka_matrix_scope.py target/varka-bins/plan.json \
-          --scope "${SCOPE:-full}")
+          --scope "$resolved")
         case "$scope" in
           "") ;;
           *"no changed-suite bin"*) echo "::warning::$scope"; echo "$scope" \
@@ -405,9 +443,10 @@ jobs:
         # A named configuration list narrows the plan further (VARKA-720): the units of the
         # configurations named, and a bin left with none is dropped. Blank keeps every
         # configuration, which is the default, and a list that would empty the plan keeps it.
-        if [ -n "${CONFIGS:-}" ]; then
+        # A `none` plan is already empty: there is nothing for the names to narrow.
+        if [ -n "$selected" ] && [ "$resolved" != none ]; then
           configs=$(python3 dev/varka_matrix_scope.py target/varka-bins/plan.json \
-            --configs "${CONFIGS}")
+            --configs "$selected")
           case "$configs" in
             "") ;;
             *"the whole plan runs"*) echo "::warning::$configs"; echo "$configs" \
@@ -879,10 +918,14 @@ jobs:
         include: ${{ fromJSON(needs.build.outputs.rest) }}
     steps: *bin-steps
 
+  # A run of no bin, a `scope=auto` diff of documentation and tooling alone, has nothing to report:
+  # the job is skipped, which the verdict counts green.
   report:
     name: "Option matrix: report"
     needs: [build, first, gate, rest]
-    if: always() && needs.build.result == 'success'
+    if: >-
+      always() && needs.build.result == 'success'
+      && (needs.build.outputs.first != '[]' || needs.build.outputs.rest != '[]')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -1008,6 +1051,94 @@ jobs:
           target/config-suite-seconds.tsv
         if-no-files-found: ignore
         retention-days: 30
+
+  # The run's one terminal verdict (VARKA-722). GitHub reports a run `queued` for as long as any
+  # job in it waits, so the run-level status says nothing while the bins' tail queues behind the
+  # runners: in run 48913779104 it was `queued` with 33 jobs done and 15 running, and in Build run
+  # 48912634266 the same with 21 done and 20 running. This job turns the jobs' own results into the
+  # check a reader reads: green when the build, every bin, the stage gate and the report passed,
+  # red when any of them failed or was cancelled, and named `Option matrix: verdict` so the pull
+  # request's checks show the answer rather than a run status inferred from the queue. It runs
+  # with `always()`, under the build job's admission condition, so a failed build still gets a
+  # verdict and a scheduled or upstream run stays skipped rather than turning green.
+  verdict:
+    name: "Option matrix: verdict"
+    needs: [build, first, gate, rest, report]
+    if: >-
+      always() && github.repository != 'apache/spark'
+      && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - name: Judge the run
+      env:
+        BUILD: ${{ needs.build.result }}
+        FIRST: ${{ needs.first.result }}
+        REST: ${{ needs.rest.result }}
+        GATE: ${{ needs.gate.outputs.tests }}
+        REPORT: ${{ needs.report.result }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        red=() why=()
+        # The verdict's own condition admits the build, so here it is success, failure or
+        # cancelled, never skipped: anything but success is red.
+        case "$BUILD" in
+          success) ;;
+          *) red+=(build); why+=("the build job ended $BUILD") ;;
+        esac
+        # A skipped stage waited for nothing that ran: an empty first or second list is green.
+        judge() {  # judge <name> <result>
+          local name=$1 result=$2
+          case "$result" in
+            success|skipped) ;;
+            *) red+=("$name"); why+=("$name ended $result") ;;
+          esac
+        }
+        judge first "$FIRST"
+        judge rest "$REST"
+        judge report "$REPORT"
+        if [ "$GATE" = failed ]; then
+          red+=(gate); why+=("the stage gate found a failed unit")
+        fi
+        # The failed jobs by name, so a red verdict says which bins failed. Every conclusion the
+        # verdict counts as red is named, not `failure` alone: a bin cut by its 90-minute timeout
+        # ends `cancelled` and must still be named. The verdict job itself is in progress here, so
+        # it never lists itself. Best effort: a lookup that fails changes neither result nor exit.
+        failed=""
+        red_jobs='.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled"
+          or .conclusion == "timed_out" or .conclusion == "startup_failure") | .name'
+        if [ -n "${GITHUB_RUN_ID:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+          failed=$(timeout 60 gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --paginate --jq "$red_jobs" 2>/dev/null | paste -sd, - || true)
+        fi
+        summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+        {
+          if [ "${#red[@]}" -eq 0 ] && [ "$FIRST$REST$REPORT" = skippedskippedskipped ]; then
+            echo "## Option matrix: green, no bin"
+            echo "The diff changes only documentation and tooling (scope none): no bin ran."
+          elif [ "${#red[@]}" -eq 0 ]; then
+            echo "## Option matrix: green"
+            echo "The build, every bin, the stage gate and the report passed."
+          else
+            echo "## Option matrix: red"
+            printf '%s\n' "${why[@]}" | sed 's/^/- /'
+            [ -z "$failed" ] || echo "- failed jobs: $failed"
+          fi
+        } >> "$summary"
+        if [ "${#red[@]}" -gt 0 ]; then
+          message=$(printf '%s; ' "${why[@]}"); message=${message%; }
+          [ -z "$failed" ] || message="$message; failed jobs: $failed"
+          echo "::error title=Option matrix red::$message"
+          exit 1
+        fi
+        if [ "$FIRST$REST$REPORT" = skippedskippedskipped ]; then
+          echo "::notice title=Option matrix green::no bin ran: the diff changes only" \
+            "documentation and tooling (scope none)"
+        else
+          echo "::notice title=Option matrix green::the build, every bin, the gate and the report" \
+            "passed"
+        fi
 
   report-failure:
     name: Report a failed run

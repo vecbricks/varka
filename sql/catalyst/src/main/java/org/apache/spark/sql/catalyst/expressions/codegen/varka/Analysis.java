@@ -78,6 +78,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Las
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
@@ -255,6 +256,19 @@ final class Analysis {
    * builder, read by the emission.
    */
   final Map<InRanges, String> rangeTables = new LinkedHashMap<>();
+
+  /**
+   * The static {@code double[]} each distinct {@link TableLookup} table is held in, by its bits,
+   * under the field name the class declares it under; filled by {@code analyze}, declared and
+   * initialised by the class builder beside {@link #rangeTables}, read by the emission. Two
+   * lookups of one table share a field.
+   */
+  final Map<List<Long>, String> lookupTables = new LinkedHashMap<>();
+
+  /** Whether some lookup of this kernel gathers, which gives each body its index spill. */
+  boolean lookupGathers() {
+    return !lookupTables.isEmpty() && VarkaTableLookup.gather(options, lanes);
+  }
 
   /** The class being built, which the range tables are fields of; set by the class builder. */
   java.lang.constant.ClassDesc owner;
@@ -1015,6 +1029,15 @@ final class Analysis {
             refuse(node, Refusal.VALUE_RANGE);
           }
         }
+        // A floor or a ceiling to the long lane takes the bounded MAGIC arm under
+        // wideConversionForm, exact over |x| < 2^51 alone, so a lane outside it declines the
+        // batch as the bounded L2D's does (VarkaRoundingLowering, VARKA-344 2.4). The default
+        // and the ANSI guard are the node's own, and neither is an emission-level refusal.
+        case RoundToIntegral n -> {
+          if (VarkaRoundingLowering.takesMagic(this, n)) {
+            refuse(node, Refusal.VALUE_RANGE);
+          }
+        }
         case ReinterpretLane n -> { }
         case NarrowLane n -> { }
         case WidenDecimal n -> { }
@@ -1047,9 +1070,9 @@ final class Analysis {
         case MathUnary n -> { }
         case Fma n -> { }
         case FloatRemainder n -> refuse(node, Refusal.REMAINDER_BAND);
+        case TableLookup n -> { }
         case MathBinary n -> { }
         case MathFinish n -> { }
-        case RoundToIntegral n -> { }
         case RoundToScale n -> {
           if (VarkaScaleRoundingLowering.hasBand(n)) {
             refuse(node, Refusal.ROUNDING_BAND);
@@ -1293,12 +1316,88 @@ final class Analysis {
   }
 
   boolean hasScratch() {
-    return !materialized.isEmpty();
+    return !materialized.isEmpty() || !stripPlan().isEmpty();
   }
 
   /** What {@code VarkaFusedKernel.scratchBytesPerRow()} returns for this emission. */
   int scratchBytesPerRow() {
-    return materialized.size() * SCRATCH_VECTORS * (int) lane.byteStride;
+    return (materialized.size() * SCRATCH_VECTORS + stripPlanes()) * (int) lane.byteStride;
+  }
+
+  /**
+   * A per-lane call run as a scalar strip (VARKA-784): its {@code level}, one more than the
+   * highest level of a strip call below it, and its first {@code plane} of the strip's scratch,
+   * counted from the first plane after the materialized prefixes'. A two-operand call has two
+   * planes, the second its right operand's, and its result is written over the first.
+   */
+  record StripCall(VarkaVectorIR node, int level, int plane, boolean binary) {}
+
+  private Map<VarkaVectorIR, StripCall> stripCache = Map.of();
+  private int stripCacheNodes = -1;
+
+  /**
+   * The kernel's strip calls, in topological order, or none: the option is off, or the kernel is
+   * not one whose dense loop the strip rewrites (a baked lane count of a 64-bit lane, one lane,
+   * one int group an iteration). Which bodies run them is {@link Slots#strip}'s question.
+   */
+  Map<VarkaVectorIR, StripCall> stripPlan() {
+    if (stripCacheNodes == topoOrder.size()) {
+      return stripCache;
+    }
+    Map<VarkaVectorIR, StripCall> calls = new java.util.LinkedHashMap<>();
+    // Not in a kernel with a condition: a stage walks a call's operand alone, so a guard under an
+    // arm would meet the arm's condition unstored, and an arm condition holding a call would read
+    // a plane its scalar loop has not filled (VARKA-784.md 3.4).
+    if (options.stripCalls() && lanes != 0 && lane.bits == Long.SIZE && !mixed()
+        && narrowGroups() == 1 && topoOrder.stream().noneMatch(n -> n instanceof Cond)) {
+      Map<VarkaVectorIR, Integer> deepest = new HashMap<>();
+      int plane = 0;
+      for (VarkaVectorIR node : topoOrder) {
+        int below = 0;
+        for (VarkaVectorIR child : childrenOf(node)) {
+          below = Math.max(below, deepest.getOrDefault(child, 0));
+        }
+        boolean binary = node instanceof VarkaVectorIR.MathBinary;
+        boolean call = binary || (node instanceof VarkaVectorIR.MathUnary m && m.fn().laneCall());
+        if (call) {
+          calls.put(node, new StripCall(node, below + 1, plane, binary));
+          plane += binary ? 2 : 1;
+          below++;
+        }
+        deepest.put(node, below);
+      }
+    }
+    stripCache = calls;
+    stripCacheNodes = topoOrder.size();
+    return calls;
+  }
+
+  /** The planes of scratch the strip calls take, per row of the lane's stride. */
+  int stripPlanes() {
+    int planes = 0;
+    for (StripCall call : stripPlan().values()) {
+      planes += call.binary() ? 2 : 1;
+    }
+    return planes;
+  }
+
+  /**
+   * The rows of one chunk of the strip loop: the largest power of two whose planes, eight bytes a
+   * row each, fill at most {@link #STRIP_L1_BYTES}, and at least 64 rows (or the lane count, if
+   * larger). Baked into the loop, so a kernel's chunk is a fact of its shape.
+   */
+  int stripChunk() {
+    int perRow = 8 * Math.max(1, stripPlanes());
+    int rows = Integer.highestOneBit(Math.max(1, STRIP_L1_BYTES / perRow));
+    return Math.max(Math.max(rows, 64), Integer.highestOneBit(lanes));
+  }
+
+  /** Half of a 32 KiB L1 data cache, which a strip's planes may fill (VARKA-784.md 3.3). */
+  static final int STRIP_L1_BYTES = 16 * 1024;
+
+  /** The first plane of the strip's scratch: the planes of the materialized prefixes precede it. */
+  int stripBasePlane() {
+    return materialized.size() * SCRATCH_VECTORS;
   }
 
   int scratchParam() {
@@ -1801,8 +1900,8 @@ final class Analysis {
         }
       }
       case IntNeg n -> {
-        // Spark has no try_negative, so NULL never reaches here; refused rather than
-        // emitted as a form nothing can produce (VarkaVectorIR.IntNeg).
+        // try_negative guards its operand instead, so NULL never reaches here; refused rather
+        // than emitted as a form nothing can produce (VarkaVectorIR.IntNeg).
         if (n.mode() == Overflow.NULL) {
           throw VarkaErrors.illegalArgument("IntNeg has no NULL mode: " + node);
         }
@@ -1820,6 +1919,11 @@ final class Analysis {
       // So does the fused multiply-add, over its three operands.
       case Fma n -> analyzeOp(node, false, n.a(), n.b(), n.c());
       case FloatRemainder n -> analyzeOp(node, false, n.dividend(), n.divisor());
+      case TableLookup n -> {
+        // One static table per distinct table, named in the order the tables are met.
+        lookupTables.computeIfAbsent(n.table(), k -> "TABLE" + lookupTables.size());
+        analyzeOp(node, false, n.index());
+      }
       // And the two-operand call, over both.
       case MathBinary n -> analyzeOp(node, false, n.left(), n.right());
       // The finish, over its vector, its condition and its two call operands.

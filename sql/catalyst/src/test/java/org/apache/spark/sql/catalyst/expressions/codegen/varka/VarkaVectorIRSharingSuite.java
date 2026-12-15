@@ -360,10 +360,22 @@ public final class VarkaVectorIRSharingSuite {
       VarkaVectorIR column = new ColumnRef(0, LaneType.LONG);
       return new VarkaVectorIR.PairMul(column, column, column, column, 2, 0, false);
     }
+    // A table lookup takes an index it can prove in range, never a leaf.
+    if (type == VarkaVectorIR.TableLookup.class) {
+      return VarkaVectorIR.TableLookup.of(new VarkaVectorIR.NarrowLane(new VarkaVectorIR.BitOp(
+          VarkaVectorIR.BitOpKind.AND, new ColumnRef(0, LaneType.LONG),
+          new VarkaVectorIR.WordConst(1))), 1.0, 2.0);
+    }
     // The bits of a floating value take its canonicalisation, never a leaf.
     if (type == VarkaVectorIR.CanonicalBits.class) {
       return new VarkaVectorIR.CanonicalBits(
           VarkaVectorIR.CanonicalFloat.of(new ColumnRef(0, LaneType.FLOAT)));
+    }
+    // A rounding's mode and result must agree with its double child, a pair the reflective
+    // build below cannot reach: its lane and enum indices run in step.
+    if (type == VarkaVectorIR.RoundToIntegral.class) {
+      return new VarkaVectorIR.RoundToIntegral(VarkaVectorIR.RoundMode.FLOOR,
+          new ColumnRef(0, LaneType.DOUBLE), LaneType.LONG);
     }
     RecordComponent[] components = type.getRecordComponents();
     Class<?>[] signature =

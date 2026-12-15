@@ -30,7 +30,12 @@ configuration are its measured seconds under that configuration where
 `sql/varka/matrix/config-suite-seconds.tsv` lists the pair, since a suite can run several times
 longer under one configuration than under most (a fuzz suite that draws until it has emitted
 enough bytes, say). Otherwise they are the suite's seconds under the defaults times the
-configuration's weight over the defaults (`sql/varka/matrix/seconds.tsv`): the suite's seconds
+configuration's weight over the defaults (`sql/varka/matrix/seconds.tsv`), except that a pair
+the file lacks for a suite it lists under other configurations weighs as the slow tail of those
+(`slow_tail`: their 90th percentile, their maximum if fewer than 10), for a suite can be bimodal:
+`VarkaIrFuzzSuite` takes 45-100 s under half the configurations and 233-509 s under the rest, and
+a new flag, which no pair lists yet, planned by the median, put 24 such units in one bin that was
+planned at 25 minutes and ran 54. The suite's seconds
 from `sql/varka/matrix/suite-seconds.tsv` where a suite is listed there (each suite's median over
 the configurations), from the pull-request jobs' `sql/varka/ci/suite-times.tsv` otherwise, and
 for a suite neither file lists the median, so a new suite is placed as an ordinary one. A suite
@@ -336,6 +341,24 @@ def reach_share(reach, config, suite):
     return sum(config in m or "*" in m for m in moved) / len(moved)
 
 
+def slow_tail(config_seconds):
+    """{suite: seconds}: the 90th percentile (nearest rank) of a suite's listed pairs, their
+    maximum if there are fewer than 10. It weighs a configuration the file does not list for the
+    suite, which may be one of the slow ones. The defaults' and the platforms' pairs are left out,
+    as `times` leaves the platforms out of its median: neither is an emit configuration."""
+    left_out = {run_dir(c) for c in (DEFAULTS, *PLATFORMS)}
+    by_suite = {}
+    for (directory, suite), seconds in config_seconds.items():
+        if directory in left_out:
+            continue
+        by_suite.setdefault(suite, []).append(seconds)
+    out = {}
+    for suite, values in by_suite.items():
+        values.sort()
+        out[suite] = values[-1] if len(values) < 10 else values[-(-9 * len(values) // 10) - 1]
+    return out
+
+
 def units(
     configurations,
     suites,
@@ -349,20 +372,28 @@ def units(
     part_seconds=None,
     part_alone=(),
     keep=None,
+    only=None,
 ):
     """Every (configuration, module, suites, seconds) JVM the matrix runs, the defaults first. A
     suite's whole run under a configuration takes its measured seconds there (`config_seconds`,
-    keyed by the configuration's run directory) or else its weight times the configuration's
-    factor. A suite whose tests a configuration's record leaves all to the defaults is not run
-    under it, and one it runs some tests of weighs as `part_weight` says (PART_WEIGHTS): by
-    default that share of its whole run, a tenth at least, for its set-up. With `keep`, only the
-    (configuration, module, suite) triples it holds true for are run (`stage_plan`)."""
+    keyed by the configuration's run directory), else the slow tail of its measured seconds under
+    other configurations (`slow_tail`; not for the defaults or a platform), else its weight times
+    the configuration's factor. A suite whose tests a configuration's record leaves all to the
+    defaults is not run under it, and one it runs some tests of weighs as `part_weight` says
+    (PART_WEIGHTS): by default that share of its whole run, a tenth at least, for its set-up. With
+    `keep`, only the (configuration, module, suite) triples it holds true for are run
+    (`stage_plan`). With `only`, a set of names, only the configurations it holds are run, the
+    defaults and the platforms among them, so the bins are packed from the units that run and none
+    is left short (VARKA-780)."""
     fill = statistics.median(config_weights.values()) if config_weights else 1.0
     config_seconds = config_seconds or {}
+    tail = slow_tail(config_seconds)
     part_seconds = part_seconds or {}
     apart = set(part_alone) if part_weight == "alone" else set()
     out = []
     for config in [DEFAULTS] + list(configurations) + list(platforms):
+        if only is not None and config not in only:
+            continue
         platform = config in platforms
         factor = 1.0 if config == DEFAULTS or platform else config_weights.get(config, fill)
         directory = run_dir(config)
@@ -377,6 +408,8 @@ def units(
                 if share == 0.0:
                     continue
                 whole = config_seconds.get((directory, name))
+                if whole is None and name in tail and config != DEFAULTS and not platform:
+                    whole = tail[name]
                 if whole is None:
                     whole = weight(name) * factor
                 seconds = whole * max(share, 0.1)
@@ -443,6 +476,7 @@ def plan(
     keep=None,
     start=0,
     whole=False,
+    only=None,
 ):
     """The job matrix. The platform configurations named in `platforms` (keys of PLATFORMS) are
     packed apart from the others, one group of bins for each runner and ahead of the matrix's own
@@ -463,6 +497,7 @@ def plan(
         part_seconds,
         part_alone,
         keep,
+        only,
     )
     # The platforms' bins come first, so that they start at once and hold their slots while the
     # matrix's own bins fill the rest.
@@ -1299,6 +1334,28 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(met, expected)
         self.assertTrue(all(b["seconds"] <= 700 for b in out), out)
 
+    def test_only_the_configurations_named_run_and_their_bins_are_packed_full(self):
+        suites = [("sql", [("A", False), ("B", False)])]
+        weights = {"A": 100.0, "B": 100.0}
+        configs = ["x=1", "y=2", "z=3", "w=4"]
+        every = plan(configs, suites, weights, {}, {}, 450.0, platforms=("isa=w128",))
+        kept = {"x=1", "z=3", "isa=w128"}
+        got = plan(configs, suites, weights, {}, {}, 450.0, platforms=("isa=w128",), only=kept)
+        names = {line.split("|")[0] for b in got["include"] for line in b["units"].split("\n")}
+        # The defaults are dropped like any configuration the list does not name.
+        self.assertEqual(names, kept)
+        # Repacked, not filtered: fewer bins than the every-configuration plan, and each of the
+        # matrix's own bins holds the units of more than one configuration.
+        own = [b for b in got["include"] if "isa=" not in b["units"]]
+        self.assertEqual(len(own), 1)
+        self.assertLess(len(got["include"]), len(every["include"]))
+        # Naming the defaults keeps them; a name no one plans changes nothing.
+        more = plan(configs, suites, weights, {}, {}, 450.0, only={"defaults", "x=1", "nope=1"})
+        self.assertEqual(
+            {line.split("|")[0] for b in more["include"] for line in b["units"].split("\n")},
+            {"defaults", "x=1"},
+        )
+
     def test_the_platforms_run_every_suite_in_bins_of_their_own_with_their_flags(self):
         suites = [("sql", [("A", False), ("C", True)]), ("catalyst", [("D", False)])]
         weights = {"A": 100.0, "C": 300.0, "D": 10.0}
@@ -1494,7 +1551,7 @@ class SelfTest(unittest.TestCase):
         self.assertNotIn(("x=1", ["F"]), [(u[0], u[2]) for u in shared])
 
     def test_a_measured_configuration_weighs_its_own_seconds(self):
-        suites = [("sql", [("A", True), ("B", True)])]
+        suites = [("sql", [("A", True), ("B", True), ("C", True)])]
         measured = {("defaults", "A"): 300.0, ("x=1", "A"): 400.0, ("x=1_y=2", "B"): 90.0}
         got = units(
             ["x=1", "x=1,y=2", "z=3"],
@@ -1509,11 +1566,36 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(ran[("defaults", "A")], 300.0)
         self.assertEqual(ran[("x=1", "A")], 400.0)
         self.assertEqual(ran[("x=1,y=2", "B")], 90.0)
-        # A pair the file does not list falls back to the weight times the factor.
+        # A pair the file does not list, of a suite it lists elsewhere, takes the suite's slowest
+        # listed pair (fewer than 10 pairs), the factor aside; the defaults keep the weight.
         self.assertEqual(ran[("defaults", "B")], 100.0)
-        self.assertEqual(ran[("x=1", "B")], 200.0)
-        self.assertEqual(ran[("x=1,y=2", "A")], 150.0)
-        self.assertEqual(ran[("z=3", "A")], 300.0)
+        self.assertEqual(ran[("x=1", "B")], 90.0)
+        self.assertEqual(ran[("x=1,y=2", "A")], 400.0)
+        self.assertEqual(ran[("z=3", "A")], 400.0)
+        # A suite with no pair at all falls back to the weight times the factor.
+        self.assertEqual(ran[("x=1", "C")], 200.0)
+        self.assertEqual(ran[("x=1,y=2", "C")], 150.0)
+        self.assertEqual(ran[("z=3", "C")], 300.0)
+
+    def test_an_unmeasured_configuration_weighs_its_suites_slow_tail(self):
+        suites = [("sql", [("A", True), ("B", True)])]
+        names = [f"c{i}=1" for i in range(10)]
+        measured = {(f"c{i}=1", "A"): 50.0 + 10 * i for i in range(10)}
+        measured.update({(f"c{i}=1", "B"): 50.0 + 10 * i for i in range(3)})
+        got = units(names + ["new=1"], suites, lambda s: 20.0, {}, 480.0, None, measured)
+        ran = {(u[0], u[2][0]): u[3] - JVM_START for u in got}
+        # Ten pairs: the 90th percentile, 130 s, not the 20 s the defaults' weight gives.
+        self.assertEqual(ran[("new=1", "A")], 130.0)
+        # Fewer than ten: the maximum. The defaults run is not a configuration to weigh so.
+        self.assertEqual(ran[("new=1", "B")], 70.0)
+        self.assertEqual(ran[("defaults", "A")], 20.0)
+        # A pair-less suite keeps the weight rule.
+        got = units(["new=1"], [("sql", [("C", True)])], lambda s: 20.0, {}, 480.0, None, measured)
+        self.assertEqual({(u[0], u[2][0]): u[3] - JVM_START for u in got}[("new=1", "C")], 20.0)
+        # Listed pairs 50, 60, ..., 400: an unlisted configuration gets at least the 90th.
+        many = {(f"d{i}=1", "A"): 50.0 + 10 * i for i in range(36)}
+        got = units(["new=1"], suites[:1], lambda s: 20.0, {}, 480.0, None, many)
+        self.assertEqual({(u[0], u[2][0]): u[3] - JVM_START for u in got}[("new=1", "A")], 370.0)
 
     def test_a_measured_configuration_still_runs_only_its_share(self):
         with tempfile.TemporaryDirectory() as root:
@@ -2342,6 +2424,13 @@ def main(argv):
         + ", ".join(PLATFORMS)
         + ") in bins of their own",
     )
+    p.add_argument(
+        "--configs",
+        default="",
+        help="plan only these configurations, `;` or line break between them (a comma inside a"
+        " name stays), the defaults and the platforms by name: the bins are packed from what"
+        " runs (VARKA-780). Blank plans every one",
+    )
     p.add_argument("--part-weight", choices=PART_WEIGHTS, default=PART_WEIGHT)
     p.add_argument(
         "--stages",
@@ -2434,6 +2523,25 @@ def main(argv):
         part_seconds=read_part_seconds(PART_SECONDS) if args.part_weight == "part-seconds" else {},
         part_alone=read_names(PART_ALONE) if args.part_weight == "alone" else (),
     )
+    # The list's one reading is the scope script's, a sibling in dev/.
+    from varka_matrix_scope import config_list
+
+    only = config_list(args.configs)
+    if only:
+        known = {DEFAULTS, *configurations} | (set(PLATFORMS) if args.platforms else set())
+        for name in sorted(only - known):
+            print(
+                f"::warning::plan: --configs names {name}, which is not planned",
+                file=sys.stderr,
+            )
+        if only & known:
+            planned["only"] = only & known
+            print(
+                f"plan: only {len(planned['only'])} of {len(known)} configurations are planned",
+                file=sys.stderr,
+            )
+        else:
+            print("plan: --configs names none that is planned; every one is", file=sys.stderr)
 
     def cut():
         if args.stages is None:

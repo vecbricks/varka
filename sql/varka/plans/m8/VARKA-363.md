@@ -10,6 +10,7 @@ Sections 0 to 10 are the plan of 30 October 2026 and the record of what was buil
 *[E1 rework, 28 November 2026: by the owner's decision E1 (a), part 363b3, the four-word carry
 network's proof, is January 2027's, full strength, and no gate before then; nothing waits on
 it, and every other part is Sonnet-class (11.6, 11.9).]*
+*[14 December 2026: section 10.10 is added and 363b3 is done (10.5); 11.6 and 11.8 carry notes.]*
 
 ## 0. What exists now (admission check)
 
@@ -928,6 +929,136 @@ the C1 budget of 8000, so the difference declines at the defaults there while th
 up to the class-file cap, and the cap test measures the depth at that cap, where the chain is
 the same in every configuration. Both bins pass locally (the differential test 1/1, the pair
 suite 57/57 at the defaults and under `maskFromWord=true`).
+
+### 10.9 Part 363c3, the guarded split sum (12 December 2026)
+
+Built on `varka-363c3` from master `67551a14917`. B0: `Optional<Pair> digitSum(` 1, `static Pair
+rescaleGuard` 1, `"row 363's guarded split form"` 1, `LONG_LANE_MAX_CHAIN_DEPTH` 4 in
+`VarkaEmitBudget.java`, `AUTO_CAP` 7, and `^  @Test` in `VarkaDecimalPairSuite` **57**, not the
+sheet's 58, so the suite ends at **61**; `VarkaDecimalCutSuite` keeps its 5.
+
+The compiler gains 11.4.8's form in `splitSum`: the `GUARDED` decline is deleted and `SPLIT` and
+`GUARDED` share the body, whose `A` for `GUARDED` is `pairTimesWord(rescaleGuard(av, i, sink),
+i, new DecimalType(38, s_a + i), sink)`. `i` is at most 6 there, so one `pairTimesWord`; the live
+check is 363c1's `guardedPair` over `outside38` in the eval mode's way. `Cut.ofSplit` is
+unchanged: it gave the form since 363c1, and its sweep still counts 200720 `SPLIT`, 10912 `DIGIT`
+and 22176 `GUARDED`.
+
+Tests: 363c1's test (5), `splitFormsDecline`, is deleted, and five tests are added: the vectors
+(2), 5000 seeded draws inside the guard (3), the two shape hashes (4), the two-lane refusal and
+the 16-level cap (5), and the sums' class sweep (6). The pair suite's 61 tests run in 199 s, the
+cut suite's 5 in 1.7 s, the coverage suite's 18 (1 canceled) and the proof files' 5.
+
+The sums' class sweep (`sum class sweep:`) records **159 classes, 0 at the cap, 10 over a size
+bound** under the default setting and **43 classes, 0 at the cap** with
+`allowPrecisionLoss=false`. The two class K keys over a pair rescaled by 19 digits or more
+decline by name under the false setting: the sum's text for `a + b` and the difference's for
+`a - b` and `b - a` (61600 ordered type pairs); the ten classes over a size bound are the digit
+form's widest pairs, whose masked loop is past the emitter's 8000-byte C1 budget, and the row
+engine answers them, as part 363c2's record says.
+
+Census, by the rule: no class declines at the cap under the default, so `+`, `-`, `try_add` and
+`try_subtract` change from `dec^` to `dec`, and the note names the class K pairs rescaled by 19
+digits or more that decline by name under `allowPrecisionLoss=false`. `+` and `-` move their need
+to `done`; `try_add` and `try_subtract` keep `semantics` for their `ym` and `dt` `TryEval` forms.
+
+Depths, measured through `dev/varka_emit.sh` (compiles at N, declines at N - 1): the coverage
+rows `d38s0 + d38s10`, `d38s10 - d38s0` and `try_add(d38s0, d38s10)` are **49 levels** each at
+the 256-bit and the 128-bit long vector. A CASE arm over each is **50** and the comparison under a
+false AND is **52**; both are trees of the int and long lanes, whose auto cap is 16, so they
+decline at the defaults, and `VarkaAnsiForm.DECLINED` gains the nine positions. `isa=avx2`
+(`-XX:UseAVX=2 -XX:MaxVectorSize=32`) fuses all three at 49 levels, and `maskFromWord=true`
+fuses them with `loopMasked0` 6186 bytes; `cse=false` declines them with `loopMasked0` 10619,
+10891 and 10613 bytes, over the 8000-byte budget; `maxChainDepth=32`, `chainCapLongBits=128` and
+`methodByteBudget=0` decline them.
+
+The regeneration moved `coverage.json`, `docs/sql-varka.md` (the three rows and the census's 178
+to 181 coverage rows, 75 to 78 at precision 19 to 38), `emitted_bytes.json`, `width_audit.json`
+and `results/VARKA-612-refused.txt` (78 to 81 of 635 to 655 value rows refused at two lanes). The
+differential fixture gains `d38s0` as the bigint's digits and nineteen zeros, so the guard is
+crossed either way on the edges; the harness's domains read `d38s0 BETWEEN -10^32 + 1 AND
+10^32 - 1 AND try_add(...) IS NOT NULL`.
+
+The declarations: 48 `matrix/skips.tsv` lines for the family: `isa=w128`, `isa=arm`,
+`chainCapLongBits=128`, `maxChainDepth=32`, `methodByteBudget=0` and `cse=false`, the harness's
+domain positions and the ANSI form's at the platforms included, with the measured numbers above.
+Three `cse=false` lines of part 363c1's split sum were measured passing under that configuration
+(its `loopMasked0` is 5188 bytes there, under 8000) and are deleted.
+
+The high review's findings are fixed: the four guarded tests pin `allowPrecisionLoss=true`,
+as the digit tests do; the bound is worded "at most `10^(38 - i) - 1`", the inclusive form
+`rescaleGuard` holds; the fuzzer's fixture comment counts twenty-four decimal columns and
+names `d38s0`; the sweep asserts its recorded outcome (0 at the cap and 10 over a size bound
+under the default, 0 and 0 under the false setting); and `sumClass` names the rescale
+distance and the cut apart.
+
+The plant 11.4.8 names was made once: with `rescaleGuard`'s `GuardedRange` in `Overflow.NULL`
+the vectors test fails on `10^32 + (-5 * 10^13)`, which must decline under LEGACY although
+Spark answers a value (three other guard tests fail too), and the guard is back to `FAIL`.
+
+Row 363's left is **363d**, the close.
+
+### 10.10 Part 363d, the measurement and the close (14 December 2026)
+
+Built on `varka-363d`. The part adds no code: its files are the class's two runner files, their
+two provenance notes, this record and row 363's state in `PLAN.md`; section 10.10 is added to the
+record, and 11.6, 11.8 and the file's header carry a bracketed note each. The six sections of this row (`x19s8 * y19s8`, `x38 * y38`
+and `x38 + y38` as values, each at both null densities) held the row path on both arms in the
+reading of 27 November 2026 (10.2); every part that fuses them is on master (363a3, 363b2, 363c1
+to 363c3). `VarkaDecimalBaselineBenchmark` was run again by `benchmark.yml` on master
+`28f44991315`, both runs on an AMD EPYC 7763 by their provenance files and successful: run
+49143563942 at 256 bits (`extra-java-options=<none>`) and run 49143586614 with
+`-XX:MaxVectorSize=16`. The six sections are spliced into
+`VarkaDecimalBaselineBenchmark-jdk25-runner-epyc7763-results.txt` and its `-128bit` companion with
+`dev/varka_bench_sections.py splice`, so every section another row measured keeps the number its
+own part committed; the 256-bit file's preamble gains the six lines that name them as fusing whole
+on the varka on arm, and each provenance file gains a `spliced:` note. The run's own other 174
+sections are not committed. The `(38, 10)` chain is not spliced: its committed reading
+(1267.1 ns a row on the row path and 1253.7 with varka on at 256 bits, 1012.0 and 1008.1 with
+nulls) already ties, and the new run's chain ties too, 2510 and 2539 ms best time. The earlier
+reading is the table of 10.2, so before and after are both readable without git. The class's
+`requireBaseline` check pins each section's fusion class before it is timed, so the green 256-bit
+run asserts that the six plan whole there and the green 128-bit run that they decline to the row
+path.
+
+**The reading.** Best time (ms), Spark's row path / varka on, with the ratio the file prints:
+
+| section | 256 bits, no nulls | 256 bits, one in ten null | 128 bits, no nulls | 128 bits, one in ten null |
+|---|---|---|---|---|
+| `x19s8 * y19s8` as a value | 1107 / 37 (29.9x) | 959 / 41 (23.2x) | 1101 / 1109 (0.99x) | 957 / 984 (0.97x) |
+| `x38 * y38` as a value | 1424 / 72 (19.7x) | 1233 / 91 (13.6x) | 1394 / 1408 (0.99x) | 1217 / 1208 (1.01x) |
+| `x38 + y38` as a value | 1153 / 33 (34.6x) | 1019 / 42 (24.5x) | 1158 / 1167 (0.99x) | 1021 / 1013 (1.01x) |
+
+The decision rule holds: every section reads faster than the row path at 256 bits, 13.6x to
+34.6x; the rows are 18.5, 36.2 and 16.7 ns a row without nulls against 553.5, 711.8 and 576.6 for
+the row path. At 128 bits every section ties, 0.97x to 1.01x, which is the design and not a
+measurement: at two long lanes on x86 every arm of this row declines (11.3 decision 8) and both
+arms time the row engine. The `(38, 10)` arithmetic chain `(x + y) * z - x` reads 1267.1 ns a row
+on the row path and 1253.7 with varka on at 256 bits in the committed file (1.01x), so it stays on
+the row path: its three cuts sit in one tree, each alone 36 levels or more by the
+model (11.3 decision 9), so the tree is past the cap, and the run's preamble lists no `(38, 10)`
+chain among the sections that fuse whole.
+
+**The predictions, scored.** Predictions 1 to 3 are scored or decided above (the spike, loop 7,
+and 11.3); 4 to 6 here.
+
+| # | prediction | reading | verdict |
+|---|---|---|---|
+| 4 | at 256 bits the 128-bit dividend shapes 10 to 30 times faster than the row path, the 256-bit ones 3 to 15, the `(38, 10)` chain 3 to 10 | run 49143563942: the 128-bit dividend shapes 29.9x and 23.2x (product) and 34.6x and 24.5x (sum); `x38 * y38` 19.7x and 13.6x; the chain 1.01x (committed file: 1267.1 and 1253.7 ns) | **held in part**: three of the four 128-bit cells are inside 10 to 30 and the sum without nulls is 34.6x, 4.6 over; the 256-bit product is 13.6x with nulls, inside, and 19.7x without, 4.7 over, so both misses are faster than predicted; the chain **missed**, 1.01x, because it stays on the row path as above |
+| 5 | at 128 bits on x86 the projections still beat the row path by 2 to 5 times for a 128-bit dividend; the 256-bit ones are measured and may decline | run 49143586614: all six sections 0.97x to 1.01x | **missed as written**: no section beats the row path, since each declines at two long lanes (11.3 decision 8), the same outcome as rows 360 and 362; the clause that the 256-bit ones may decline held, and so did the 128-bit dividend's, which is the same refusal |
+| 6 | no existing shape's bytes move; the `option_arms` digests move with `decimalScaleDownAdd` | no run: `emitted_bytes.json` on this branch against the parent of the first caller commit, `d5ec235a9cb` (compared entry by entry): no decimal coverage row of that file moves, the 32 rows that moved are the math functions of other rows, and 53 `option_arms` digests moved | **held for the bytes**: no decimal coverage row moves; the digest clause is not separable, since the 53 moved `option_arms` entries come from every merge since, other rows' options included, and none is attributed to this row |
+
+**Corrections to the sheet.** Part 363b3 is built (10.5, 9 December 2026), so the note that it is
+"January 2027's, not a gate" no longer applies: 363b3 is done, and the row is marked without it
+as a left part. The sheet's reading "512 bits on the laptop" for prediction 1 is not taken:
+benchmarks run on the EPYC 7763 runners only now (`.agents/measurements.md`), and the 256-bit
+dividend's first reading is the kernel's own, the rows above. 11.8 item 5 (every speed) is
+settled by them; the item itself is unchanged.
+
+**Row 363's state.** The measurement is committed at both widths with predictions 4 to 6 scored,
+so section 9's measurement clause holds and row 363 opens **Done** in `PLAN.md`; this section holds
+the reading and the scores, the row the state. The pull request's Build and option matrix are the
+last of section 9's clauses and gate the merge, not this record.
 
 ## 11. The build plan for what is left (28 November 2026)
 *[Added on 28 November 2026. Sections 0 to 10 above are the record and stay word for word; where
@@ -2193,6 +2324,7 @@ tree, each alone 36 levels or more by the model, so the tree is past the cap, an
 so. *[E1 rework, 28 November 2026.]* Part 363b3 does not count as left when the row is marked:
 the note adds "part 363b3, the four-word carry network's proof, is January 2027's, by the
 owner's decision E1 of 28 November 2026; not a gate".
+*[14 December 2026: 363d is built (10.10); 363b3 is done (10.5), so the note is not added.]*
 
 ### 11.7 Declines, census cells and benchmark sections, by part
 

@@ -56,7 +56,12 @@ import re
 import subprocess
 
 DOCS = ["SKILLS.md", "README.md", "docs/sql-varka.md", "sql/varka/AGENTS.md"]
-DOC_GLOBS = ["sql/varka/.agents/*.md", "sql/varka/plans/*.md", "sql/varka/plans/m*/*.md"]
+DOC_GLOBS = [
+    "sql/varka/.agents/*.md",
+    "sql/varka/plans/*.md",
+    "sql/varka/plans/m*/*.md",
+    "sql/varka/plans/m*/rows/*.md",
+]
 
 ROW = re.compile(r"^(.*?)\s+(\d+)\s+(\d+)\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)X\s*$")
 HEADER = re.compile(r"^(.*?):\s+Best Time\(ms\)")

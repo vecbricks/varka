@@ -83,6 +83,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Las
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
@@ -229,6 +230,8 @@ final class Slots {
   final Map<VarkaVectorIR, int[]> canonTmp = new HashMap<>();
   /** The scratch locals of a {@link MathFinish}: its calling lanes, then its two operands. */
   final Map<VarkaVectorIR, int[]> finishTmp = new HashMap<>();
+  /** The two operand locals of a {@link MathBinary}, so both are read untouched at every lane. */
+  final Map<VarkaVectorIR, int[]> binaryTmp = new HashMap<>();
   /** Per DayOfWeek/WeekDay/NextDay: {@code emitFloorMod7}'s own original-value and fold
    * temporaries. NextDay needs no third slot for the date it reuses after the mod - its
    * emitValue arm keeps that copy on the operand stack instead (dup/swap). */
@@ -468,6 +471,33 @@ final class Slots {
    * other slot, so no other local moves.
    */
   int scratchSeg = -1;
+  /**
+   * Whether this body runs its per-lane calls as a scalar strip (VARKA-784.md 3.1): a dense loop
+   * body of a kernel with strip calls ({@link Analysis#stripPlan}), at least one of which the
+   * body's outputs reach. A call node then emits the load of its result plane in every stage, and
+   * the loop is the chunk loop of {@code VarkaBodyEmitter.emitStripLoop}. False in the masked body
+   * and the epilogue, which keep the per-lane form.
+   */
+  boolean strip;
+  /** The strip's chunk start, chunk end and scalar loops' row, ints; -1 unless {@link #strip}. */
+  int stripStart = -1;
+  int stripEnd = -1;
+  int stripRow = -1;
+  /** The strip calls this body's outputs reach, by level: element {@code L - 1} is level L. */
+  final List<List<Analysis.StripCall>> stripLevels = new ArrayList<>();
+  /** The rows of one chunk; see {@code Analysis.stripChunk}. */
+  int stripChunk;
+  /**
+   * The {@code int[]} a gathering {@link TableLookup} spills its index vector into: one a body,
+   * made in its prologue and shared by every lookup, and -1 where the body has none. Allocated
+   * after every other slot, so no other local moves.
+   */
+  int lookupSpill = -1;
+  /**
+   * The index vector a per-lane {@link TableLookup} reads its lanes from, one local shared by
+   * every lookup of the body; -1 where the body has none. After {@link #lookupSpill}.
+   */
+  int lookupIndex = -1;
   /** The dates whose materialized prefix this body has already stored for the lane group being
    * emitted; see the producer's side of {@code VarkaChronoLowering.emitChronoPrefixOnce}. */
   final Set<VarkaVectorIR> storedPrefixes = new HashSet<>();
@@ -1088,8 +1118,12 @@ final class Slots {
               && VarkaDivisionLowering.takesMagicDivide(analysis, n)) {
             s.constDivideTmp.put(node, new int[] {slot++, slot++, slot++, slot++});
           }
-          if (node instanceof RoundToIntegral) {
-            s.roundTmp.put(node, new int[] {slot++});
+          if (node instanceof RoundToIntegral n) {
+            int[] tmp = new int[VarkaRoundingLowering.scratch(n)];
+            for (int k = 0; k < tmp.length; k++) {
+              tmp[k] = slot++;
+            }
+            s.roundTmp.put(node, tmp);
           }
           if (node instanceof FloatRemainder) {
             int[] tmp = new int[VarkaFloatRemainderLowering.SCRATCH];
@@ -1113,6 +1147,11 @@ final class Slots {
           if (node instanceof MathFinish) {
             s.finishTmp.put(node, new int[] {slot, slot + 2, slot + 3});
             slot += 4;
+          }
+          // A two-operand call keeps both operands, so every lane reads them as they came and no
+          // call's argument waits on the previous call's result.
+          if (node instanceof MathBinary) {
+            s.binaryTmp.put(node, new int[] {slot++, slot++});
           }
           // The multiply-high form reads its dividend three times - two halves and the sign
           // bit - so it parks the vector in one slot rather than juggling the stack.
@@ -1141,7 +1180,11 @@ final class Slots {
           // Only a reason that parks its value takes one (see Analysis.Refusal): MakeDate guards
           // out of makeDateTmp, and allocating one for it would shift every later local and
           // move the pinned bytes.
-          if (guardScratch(analysis, node, families, mode == BodyMode.LOOP)) {
+          // A floor or a ceiling to the long refuses its MAGIC window's lanes from the mask its
+          // own roundTmp already holds, so it takes no guardTmp; allocating one would shift
+          // every later local of that emission for a slot nothing reads.
+          if (guardScratch(analysis, node, families, mode == BodyMode.LOOP)
+              && !(node instanceof RoundToIntegral)) {
             s.guardTmp.put(node, slot++);
           }
           // A NULL range guard registers no refusal, so guardScratch does not see it, and parks
@@ -1242,9 +1285,35 @@ final class Slots {
     // A materialized prefix's scratch segment (VARKA-198), in a body whose calendar nodes store
     // into or load from a region. Last, so that every slot above keeps its number, and only in
     // the loop and epilogue methods, which are the bodies that run the vector walk.
+    if (dense && mode == BodyMode.LOOP) {
+      for (Analysis.StripCall call : analysis.stripPlan().values()) {
+        if (tree.contains(call.node())) {
+          while (s.stripLevels.size() < call.level()) {
+            s.stripLevels.add(new ArrayList<>());
+          }
+          s.stripLevels.get(call.level() - 1).add(call);
+        }
+      }
+      s.strip = !s.stripLevels.isEmpty();
+    }
     if (analysis.hasScratch() && vectorWalk
-        && analysis.materialized.values().stream().anyMatch(m -> m.groups().contains(group))) {
+        && (s.strip
+            || analysis.materialized.values().stream().anyMatch(m -> m.groups().contains(group)))) {
       s.scratchSeg = slot++;
+    }
+    if (s.strip) {
+      s.stripStart = slot++;
+      s.stripEnd = slot++;
+      s.stripRow = slot++;
+      s.stripChunk = analysis.stripChunk();
+    }
+    // The lookups' locals, last, so that a kernel without a lookup keeps every number.
+    if (vectorWalk && !analysis.lookupTables.isEmpty()) {
+      if (analysis.lookupGathers()) {
+        s.lookupSpill = slot++;
+      } else {
+        s.lookupIndex = slot++;
+      }
     }
     return s;
   }
@@ -1822,6 +1891,7 @@ final class Slots {
         case MathUnary x -> { }
         case Fma x -> { }
         case FloatRemainder x -> { }
+        case TableLookup x -> { }
         case MathBinary x -> { }
         // The finish ANDs the vector's word with the known-true word of its condition to pick
         // the lanes it calls, so the vector's word has to survive.

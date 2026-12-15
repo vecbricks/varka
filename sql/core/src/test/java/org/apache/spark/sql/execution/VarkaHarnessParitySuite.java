@@ -33,9 +33,11 @@ import scala.jdk.javaapi.CollectionConverters;
 import org.apache.spark.SparkConf;
 import org.apache.spark.sql.catalyst.expressions.Alias;
 import org.apache.spark.sql.catalyst.expressions.Attribute;
+import org.apache.spark.sql.catalyst.expressions.DivideYMInterval;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
+import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
@@ -46,6 +48,7 @@ import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.test.TestSparkSession;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DayTimeIntervalType;
+import org.apache.spark.sql.types.YearMonthIntervalType;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -291,6 +294,27 @@ public final class VarkaHarnessParitySuite {
         return List.of();
       }));
     }
+    // ym * x's rounding by Guava: a NaN factor and a product past the int.
+    for (double factor : new double[] {Double.NaN, 1e10}) {
+      assertEquals(Optional.of(name), VarkaAnsiForm.condition(() -> {
+        new MultiplyYMInterval(Literal.create(1_000_000, YearMonthIntervalType.apply()),
+            Literal.create(factor, DataTypes.DoubleType)).eval(null);
+        return List.of();
+      }));
+    }
+    // ym / x's NaN quotient, which IntervalMathUtils hands to Guava bare; a quotient past the
+    // int is Spark's INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION, a condition.
+    assertEquals(Optional.of("INTERVAL_ARITHMETIC_OVERFLOW.WITH_SUGGESTION"),
+        VarkaAnsiForm.condition(() -> {
+          new DivideYMInterval(Literal.create(Integer.MAX_VALUE, YearMonthIntervalType.apply()),
+              Literal.create(1e-30, DataTypes.DoubleType)).eval(null);
+          return List.of();
+        }));
+    assertEquals(Optional.of(name), VarkaAnsiForm.condition(() -> {
+      new DivideYMInterval(Literal.create(1_000_000, YearMonthIntervalType.apply()),
+          Literal.create(Double.NaN, DataTypes.DoubleType)).eval(null);
+      return List.of();
+    }));
     // C2's preallocated instance, which stands in for a hot site's overflow.
     var preallocated = new ArithmeticException();
     preallocated.setStackTrace(new StackTraceElement[0]);

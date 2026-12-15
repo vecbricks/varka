@@ -74,6 +74,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathFinish;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.ReinterpretLane;
@@ -305,10 +306,11 @@ final class VarkaVectorWalk {
       case Fma n -> emitFma(cb, n, dense, analysis, s, computed);
       case FloatRemainder n ->
           VarkaFloatRemainderLowering.emit(cb, n, dense, analysis, s, computed);
+      case TableLookup n -> emitTableLookup(cb, n, dense, analysis, s, computed);
       case MathBinary n -> emitMathBinary(cb, n, dense, analysis, s, computed);
       case MathFinish n -> emitMathFinish(cb, n, dense, analysis, s, computed);
       case RoundToIntegral n ->
-          VarkaRoundingLowering.emitRint(cb, n, dense, analysis, s, computed);
+          VarkaRoundingLowering.emit(cb, n, dense, analysis, s, computed);
       case RoundToScale n ->
           VarkaScaleRoundingLowering.emit(cb, n, dense, analysis, s, computed);
       case CanonicalFloat n -> emitCanonicalFloat(cb, n, dense, analysis, s, computed);
@@ -1562,6 +1564,12 @@ final class VarkaVectorWalk {
    */
   private static void emitMathUnary(CodeBuilder cb, MathUnary n, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    if (s.strip && analysis.stripPlan().containsKey(n)) {
+      // The scalar strip's result, which an earlier stage of the chunk wrote to the call's plane.
+      line(cb, analysis, n);
+      VarkaStripEmitter.emitResultLoad(cb, analysis.stripPlan().get(n), analysis, s);
+      return;
+    }
     emitValue(cb, n.child(), dense, analysis, s, computed);
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
@@ -1602,14 +1610,74 @@ final class VarkaVectorWalk {
   }
 
   /**
-   * A per-lane call: {@code [v] -> [v']}, each lane {@code k} of the double vector replaced by
+   * {@code TableLookup}: lane {@code k} is {@code table[index[k]]}, the table the class's static
+   * {@code double[]}. The index is first clamped into the table unless the node's index is in
+   * range on every lane ({@link TableLookup#indexIsTotal}): a guard checks live lanes only, and
+   * a dead lane's index, a null row's or an epilogue's padding, is anything, which both forms
+   * would read. The gather spills the clamped vector to the body's {@code int[]} and loads
+   * through it, {@code DoubleVector.fromArray(species, table, 0, spill, 0)}; the per-lane form
+   * keeps the vector in a local and loads {@code table[index.lane(k)]} into lane {@code k} of a
+   * zero vector, unrolled over the baked lane count the kernel plan requires of it. The word is
+   * the index's: nothing here nulls a lane.
+   */
+  private static void emitTableLookup(CodeBuilder cb, TableLookup n, boolean dense,
+      Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    emitValue(cb, n.index(), dense, analysis, s, computed);
+    line(cb, analysis, n);
+    if (!n.indexIsTotal()) {
+      cb.loadConstant(0);
+      cb.invokevirtual(INT_VECTOR, "max", Lane.INT.lanewiseVI);
+      cb.loadConstant(n.table().size() - 1);
+      cb.invokevirtual(INT_VECTOR, "min", Lane.INT.lanewiseVI);
+    }
+    ClassDesc doubleArray = ConstantDescs.CD_double.arrayType();
+    ClassDesc intArray = ConstantDescs.CD_int.arrayType();
+    String table = analysis.lookupTables.get(n.table());
+    if (analysis.lookupGathers()) {
+      cb.aload(s.lookupSpill);
+      cb.iconst_0();
+      cb.invokevirtual(INT_VECTOR, "intoArray",
+          MethodTypeDesc.of(ConstantDescs.CD_void, intArray, ConstantDescs.CD_int));
+      emitConstantSpecies(cb, Lane.DOUBLE, analysis);
+      cb.getstatic(analysis.owner, table, doubleArray);
+      cb.iconst_0();
+      cb.aload(s.lookupSpill);
+      cb.iconst_0();
+      cb.invokestatic(DOUBLE_VECTOR, "fromArray", MethodTypeDesc.of(DOUBLE_VECTOR,
+          VECTOR_SPECIES, doubleArray, ConstantDescs.CD_int, intArray, ConstantDescs.CD_int));
+      return;
+    }
+    if (analysis.lanes == 0) {
+      throw VarkaErrors.illegalState("a per-lane table lookup needs a baked lane count");
+    }
+    cb.astore(s.lookupIndex);
+    emitConstantSpecies(cb, Lane.DOUBLE, analysis);
+    cb.invokestatic(DOUBLE_VECTOR, "zero",
+        MethodTypeDesc.of(DOUBLE_VECTOR, VECTOR_SPECIES));
+    for (int k = 0; k < analysis.lanes; k++) {
+      cb.loadConstant(k);
+      cb.getstatic(analysis.owner, table, doubleArray);
+      cb.aload(s.lookupIndex);
+      cb.loadConstant(k);
+      cb.invokevirtual(INT_VECTOR, "lane",
+          MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
+      cb.daload();
+      cb.invokevirtual(DOUBLE_VECTOR, "withLane", DOUBLE_WITH_LANE);
+    }
+  }
+
+  /**
+   * A per-lane call: {@code [v] -> [r]}, each lane {@code k} of the double vector {@code r} being
    * {@code fn(v.lane(k))}, the scalar method Spark's code calls, so the bits are that method's on
    * every input. The loop is unrolled over the baked lane count, which the kernel plan requires
    * of a kernel holding a call ({@code VarkaKernelPlan.NO_BAKED_LANES_FOR_A_CALL}): {@code lane}
-   * and {@code withLane} at a constant index are an extract and an insert, and each lane read
-   * comes from the vector before its own lane is replaced, since a later index has not been
-   * written yet. No local is taken: the double result is moved under its index with
-   * {@code dup_x2} and {@code pop}.
+   * and {@code withLane} at a constant index are an extract and an insert. Every lane is read
+   * from {@code v}, which is never written: the result {@code r} starts as the same reference
+   * and is the only vector {@code withLane} replaces, so no call's argument waits on another
+   * call's result and the core can overlap the calls, as it does stock Spark's. Per lane, from
+   * {@code [v, r]}: both copied, the copy of {@code r} dropped, {@code v[k]} read, the call, then
+   * {@code r.withLane(k, result)} with the double moved under its index by {@code dup_x2} and
+   * {@code pop}. No local is taken.
    *
    * <p>Every lane is called, a null lane's or a padding lane's too; the call is pure and the
    * validity word discards what such a lane answers, so the answer is unchanged, and a lane's
@@ -1624,33 +1692,43 @@ final class VarkaVectorWalk {
         analysis.options.floatingFault() == VarkaEmitOptions.FloatingFault.MATH_OTHER_CLASS
             ? otherClass(fn.owner()) : fn.owner();
     ClassDesc owner = ClassDesc.ofInternalName(called);
+    cb.dup();                                                   // [v, r]
     for (int k = 0; k < analysis.lanes; k++) {
-      cb.dup();                                                 // [v, v]
+      cb.dup2();                                                // [v, r, v, r]
+      cb.pop();                                                 // [v, r, v]
       cb.loadConstant(k);
-      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [v, v[k]]
-      cb.invokestatic(owner, fn.method(), DOUBLE_FN);           // [v, fn(v[k])]
-      cb.loadConstant(k);                                       // [v, r, k]
-      cb.dup_x2();                                              // [v, k, r, k]
-      cb.pop();                                                 // [v, k, r]
-      cb.invokevirtual(lane.vector, "withLane", DOUBLE_WITH_LANE);
+      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [v, r, v[k]]
+      cb.invokestatic(owner, fn.method(), DOUBLE_FN);           // [v, r, fn(v[k])]
+      cb.loadConstant(k);                                       // [v, r, x, k]
+      cb.dup_x2();                                              // [v, r, k, x, k]
+      cb.pop();                                                 // [v, r, k, x]
+      cb.invokevirtual(lane.vector, "withLane", DOUBLE_WITH_LANE);  // [v, r']
     }
+    cb.swap();                                                  // [r, v]
+    cb.pop();                                                   // [r]
   }
 
   /**
    * {@code MathBinary}: {@code [] -> [r]}, each lane {@code k} of {@code r} the scalar
    * {@code fn(a.lane(k), b.lane(k))} Spark's code calls, unrolled over the baked lane count as
-   * {@link #emitMathLaneCall} is. No local is taken: {@code b} rides under the vector being
-   * rebuilt, which starts as {@code a} and is still {@code a} at lane {@code k} when lane
-   * {@code k} is read. Per lane, from {@code [b, acc]}: both vectors copied, {@code acc[k]} read,
-   * moved under the copy of {@code b} by {@code dup2_x1} and {@code pop2}, {@code b[k]} read, the
-   * call, then {@code acc.withLane(k, r)} as the one-operand call writes it. Null-intolerant, so
-   * a node that owns its word stores the operands' AND; a null lane is called too, the call being
+   * {@link #emitMathLaneCall} is. Both operands go to scratch locals and every lane is read from
+   * them untouched, the result starting as {@code a}'s reference and being the only vector
+   * {@code withLane} replaces, so the calls do not wait on one another. Null-intolerant, so a
+   * node that owns its word stores the operands' AND; a null lane is called too, the call being
    * pure.
    */
   private static void emitMathBinary(CodeBuilder cb, MathBinary n, boolean dense,
       Analysis analysis, Slots s, Set<VarkaVectorIR> computed) {
+    if (s.strip && analysis.stripPlan().containsKey(n)) {
+      line(cb, analysis, n);
+      VarkaStripEmitter.emitResultLoad(cb, analysis.stripPlan().get(n), analysis, s);
+      return;
+    }
+    int[] tmp = Objects.requireNonNull(s.binaryTmp.get(n), "the call's operand locals");
     emitValue(cb, n.left(), dense, analysis, s, computed);
+    cb.astore(tmp[0]);
     emitValue(cb, n.right(), dense, analysis, s, computed);
+    cb.astore(tmp[1]);
     line(cb, analysis, n);
     Lane lane = analysis.laneOf(n);
     if (lane != Lane.DOUBLE || analysis.lanes == 0 || analysis.lane.bits != Long.SIZE) {
@@ -1661,23 +1739,20 @@ final class VarkaVectorWalk {
         analysis.options.floatingFault() == VarkaEmitOptions.FloatingFault.MATH_OTHER_CLASS
             ? otherClass(n.fn().owner()) : n.fn().owner();
     ClassDesc owner = ClassDesc.ofInternalName(called);
-    cb.swap();                                                  // [b, a]
+    cb.aload(tmp[0]);                                           // [r]
     for (int k = 0; k < analysis.lanes; k++) {
-      cb.dup2();                                                // [b, acc, b, acc]
+      cb.aload(tmp[0]);
       cb.loadConstant(k);
-      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [b, acc, b, x]
-      cb.dup2_x1();                                             // [b, acc, x, b, x]
-      cb.pop2();                                                // [b, acc, x, b]
+      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [r, x]
+      cb.aload(tmp[1]);
       cb.loadConstant(k);
-      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [b, acc, x, y]
-      cb.invokestatic(owner, n.fn().method(), DOUBLE_FN2);      // [b, acc, r]
-      cb.loadConstant(k);                                       // [b, acc, r, k]
-      cb.dup_x2();                                              // [b, acc, k, r, k]
-      cb.pop();                                                 // [b, acc, k, r]
-      cb.invokevirtual(lane.vector, "withLane", DOUBLE_WITH_LANE);  // [b, acc']
+      cb.invokevirtual(lane.vector, "lane", DOUBLE_LANE);       // [r, x, y]
+      cb.invokestatic(owner, n.fn().method(), DOUBLE_FN2);      // [r, z]
+      cb.loadConstant(k);                                       // [r, z, k]
+      cb.dup_x2();                                              // [r, k, z, k]
+      cb.pop();                                                 // [r, k, z]
+      cb.invokevirtual(lane.vector, "withLane", DOUBLE_WITH_LANE);  // [r']
     }
-    cb.swap();                                                  // [r, b]
-    cb.pop();                                                   // [r]
     if (!dense && s.ownWord.contains(n)) {
       emitAndWord(cb, s, s.wordRef.get(n), s.wordRef.get(n.left()), s.wordRef.get(n.right()));
     }
@@ -1752,7 +1827,7 @@ final class VarkaVectorWalk {
   }
 
   /** The other of {@code java.lang.Math} and {@code StrictMath}, for the planted fault. */
-  private static String otherClass(String owner) {
+  static String otherClass(String owner) {
     return owner.equals("java/lang/Math") ? "java/lang/StrictMath" : "java/lang/Math";
   }
 
@@ -1896,7 +1971,7 @@ final class VarkaVectorWalk {
     }
     if (n.abs() && n.laneType() == VarkaVectorIR.LaneType.LONG) {
       // A long abs is a decimal's, which wraps, or a bigint's (VARKA-104), checked under ANSI
-      // by the negation's compare above. Spark has no try_abs, so NULL never reaches here.
+      // by the negation's compare above. try_abs guards its operand, so NULL never reaches here.
       if (n.mode() == Overflow.NULL) {
         throw VarkaErrors.illegalArgument("a long abs is wrapping or checked: " + n);
       }
@@ -2053,7 +2128,7 @@ final class VarkaVectorWalk {
     //
     // The two sibling impossibilities are refused earlier, not by a throw at this same site: a
     // NULL IntNeg never reaches emission at all, because analyze() throws on it while walking
-    // every root (Spark has no try_negative, so this can only mean a bug upstream); a checked
+    // every root (try_negative guards its operand, so this can only mean a bug upstream); a checked
     // int MUL is declined by the compiler and, failing that, throws inside emitIntArith itself
     // before this method would ever see it. A checked narrow MUL is the exception: it is
     // driven at the int lane on either arm and arrives here through emitNarrowOverflowMask
@@ -2128,6 +2203,7 @@ final class VarkaVectorWalk {
    */
   private static Lane guardLane(VarkaVectorIR node, Analysis analysis) {
     return analysis.laneOf(node instanceof ConvertLane c ? c.child()
+        : node instanceof RoundToIntegral r ? r.child()
         : node instanceof RoundToScale r ? r.child() : node);
   }
 

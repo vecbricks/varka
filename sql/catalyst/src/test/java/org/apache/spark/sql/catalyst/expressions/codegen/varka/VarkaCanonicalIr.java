@@ -310,6 +310,7 @@ public final class VarkaCanonicalIr {
       case "bitCount" -> new BitCount(node());
       case "math" -> new MathUnary(MathFn.valueOf(parts[1]), node());
       case "fma" -> new Fma(node(), node(), node());
+      case "lookup" -> new TableLookup(node(), table(next()));
       case "frem" -> new FloatRemainder(node(), node());
       case "math2" -> new MathBinary(MathFn.valueOf(parts[1]), node(), node());
       case "finish" -> {
@@ -318,7 +319,9 @@ public final class VarkaCanonicalIr {
         VarkaVectorIR left = node();
         yield new MathFinish(MathFn.valueOf(parts[1]), rare, vector, left, node());
       }
-      case "round" -> new RoundToIntegral(RoundMode.valueOf(parts[1]), node());
+      case "round" -> new RoundToIntegral(RoundMode.valueOf(parts[1]), node(),
+          parts.length > 2 && parts[2].equals("long")
+              ? VarkaVectorIR.LaneType.LONG : VarkaVectorIR.LaneType.DOUBLE);
       // An unscaled answer renders its precision after the name: UNSCALED10.
       case "roundScale" -> parts[3].startsWith(ScaleOut.UNSCALED.name())
           ? new RoundToScale(ScaleMode.valueOf(parts[1]), Integer.parseInt(parts[2]), node(),
@@ -420,5 +423,14 @@ public final class VarkaCanonicalIr {
       bounds.add(Integer.parseInt(m.group(2)));
     }
     return bounds;
+  }
+
+  /** The hex bits of a lookup table's entries, comma separated. */
+  private static List<Long> table(String text) {
+    var bits = new ArrayList<Long>();
+    for (String entry : text.split(",")) {
+      bits.add(Long.parseUnsignedLong(entry, 16));
+    }
+    return bits;
   }
 }

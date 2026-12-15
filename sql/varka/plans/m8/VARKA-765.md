@@ -2,26 +2,24 @@
 
 ## 1. Where this came from
 
-The owner asked for Varka's math functions to be compared with Apache Gluten (Velox) and
-DataFusion Comet. VARKA-764 measures Varka's twelve ports at kernel level on 5.0-SNAPSHOT; this
-task measures the same functions' SQL-level per-row cost on the last release both plugins load
-on. The feasibility study and its load tests are in the accelerator study's `PROVENANCE.md`.
+The owner asked for Varka's double math functions to be compared, function by function, with
+Gluten (Velox) and Comet (DataFusion). VARKA-764, a sibling row in flight, measures Varka's twelve
+fdlibm ports at the kernel level on Spark 5.0-SNAPSHOT. This row measures the SQL-level per-row
+cost of the same functions on the last Spark release both plugins load on.
 
 ## 2. The admission check, done
 
-A design is worth building only if all three arms can run on one release and one table. The
-study loaded each combination on an x86 laptop (JDK 17 and 25) and recorded the evidence.
+The study loaded each combination on an x86 laptop (JDK 17 and 25); the result decides the version.
 
 | combination | result |
 |---|---|
 | Spark 4.2.1 stock | runs; `Project` over `FileScan parquet` |
-| Spark 4.2.1 + Gluten 1.8.0 | runs; `ProjectExecTransformer` over `FileFileSourceScanExecTransformer`; answers identical to stock; shim warns runtime 4.2.1 against its tested 4.2.0; ANSI must be off |
-| Spark 4.2.1 + Comet 1.2.0 | runs; `CometProject` over `CometNativeScan`, seven native expressions; `spark.comet.shuffle.enabled=false` required; answers differ from stock at about 1e-8 |
-| Spark 4.3.0 + Gluten 1.8.0 | fails at driver plugin init (`NoSuchMethodError` on `StaticSQLConf$.UI_RETAINED_EXECUTIONS`), and `spark.gluten.ui.enabled=false` does not avoid it |
-| Spark 4.3.0 + Comet 1.2.0 | partly loads, but a Parquet query fails at execution (`NoSuchMethodError` on `FileSourceScanExec.copy`) |
+| 4.2.1 + Gluten 1.8.0 | runs; `ProjectExecTransformer` over `FileFileSourceScanExecTransformer`; answers identical; shim warns runtime 4.2.1 against tested 4.2.0; ANSI must be off |
+| 4.2.1 + Comet 1.2.0 | runs; `CometProject` over `CometNativeScan`, seven native expressions; `spark.comet.shuffle.enabled=false` required; answers differ at about 1e-8 |
+| 4.3.0 + Gluten 1.8.0 | fails at driver plugin init (`NoSuchMethodError` on `StaticSQLConf$.UI_RETAINED_EXECUTIONS`) |
+| 4.3.0 + Comet 1.2.0 | loads partly, but a Parquet query fails at execution (`NoSuchMethodError` on `FileSourceScanExec.copy`) |
 
-So the measured arms run on Spark 4.2.1. The check rejects 4.3.0, and it rejects Varka's own
-Spark 5.0-SNAPSHOT: Varka's side is VARKA-764's kernel benchmark when it lands, not a fourth arm.
+So the arms run on 4.2.1; 4.3.0 and Varka's 5.0-SNAPSHOT are excluded.
 
 ## 3. The design
 
@@ -34,31 +32,30 @@ One 2,000,000-row Parquet table; each arm is a fresh `spark-submit` on `local[2]
 |---|---|---|
 | A `stock` | stock Spark 4.2.1 | none |
 | A/A `stock-aa` | stock Spark 4.2.1, a second JVM | none; the pair bounds the machine's noise |
-| B `gluten` | Spark 4.2.1 + Gluten 1.8.0 | `spark.plugins=org.apache.gluten.GlutenPlugin`, off-heap 2g, backend `velox`, the Velox bundle on `--jars`; no ColumnarShuffleManager in local mode |
-| C `comet` | Spark 4.2.1 + Comet 1.2.0 | `spark.plugins=org.apache.spark.CometPlugin`, off-heap 2g, `spark.comet.enabled`/`exec.enabled` true, `spark.comet.shuffle.enabled=false` |
+| B `gluten` | 4.2.1 + Gluten 1.8.0 | `GlutenPlugin`, off-heap 2g, backend `velox`, the bundle on `--jars`, no ColumnarShuffleManager |
+| C `comet` | 4.2.1 + Comet 1.2.0 | `CometPlugin`, off-heap 2g, `comet.enabled`/`exec.enabled`, `comet.shuffle.enabled=false` |
 
-### 3.2 The expressions, the control and the input classes
+### 3.2 The expressions, control and input classes
 
-Every measured query is `sum(f(x))`; the control is `sum(x)`, measured once per arm. The cost
-per row is `(min over 5 of sum(f) - min over 5 of sum(x)) / rows`, in ns/row, so the scan and
-the aggregate cancel. The measured functions are `sinh`, `cosh`, `tanh`, `exp`, `expm1` and the
-composition `sinh(x)+cosh(x)+tanh(x)`.
+Every measured query is `sum(f(x))`; the control is `sum(x)`, timed in the same round. **Each pass
+rebuilds the DataFrame**, because a reused DataFrame lets Spark 4.2 reuse AQE's materialized query
+stages and the later passes do no row work (section 9). The cost is the median of the interleaved
+pairwise differences, `(measured_ms - control_ms) * 1e6 / rows` (`min_pair` kept beside it),
+so the scan and aggregate bound away and no outlier pass sets the reading. Functions: `sinh`, `cosh`, `tanh`, `exp`, `expm1` and
+`sinh(x)+cosh(x)+tanh(x)`.
 
-| class | share of rows | value |
+| class | share | value |
 |---|---|---|
 | ordinary | the rest | `x` in `[-10, 10)`, `(id mod 2000)/100 - 10` |
-| special | one row in 64 | a fixed rotation of NaN, `1e308`, `-1e308`, `+inf` and `-inf` |
+| special | exactly one row in 64 | rotation of NaN, `1e308`, `-1e308`, `+inf`, `-inf` |
 | null | about one row in 10 | `NULL`; the multiples of 10 that are not special |
 
-Special wins where the classes overlap, so its share is exactly one row in 64 and null is the
-remaining multiples of 10.
-
-The table is written by `dev/varka_accel_bench.py make-data` in a step the workflow runs.
+`dev/varka_accel_bench.py make-data` writes the table.
 
 ### 3.3 Downloads and provenance
 
-No download is run before its sha256 is checked against the value the study recorded; the
-verified value is written into each results file.
+No download runs before its sha256 is checked against the study's value; the value is written into
+each results file.
 
 | artifact | URL | sha256 |
 |---|---|---|
@@ -68,29 +65,24 @@ verified value is written into each results file.
 
 ### 3.4 What the run writes
 
-One results file per arm, named
-`VarkaAcceleratorBenchmark-spark421-<arm>-jdk17-runner-<cpu>-results.txt`, and one
-`VarkaAcceleratorBenchmark-summary-<cpu>-results.txt`. The template is
-`VarkaAcceleratorBenchmark-template-results.txt`.
+One `VarkaAcceleratorBenchmark-spark421-<arm>-jdk17-runner-<cpu>-results.txt` per arm and one
+summary; the template is `VarkaAcceleratorBenchmark-template-results.txt`.
 
 | column | what it is |
 |---|---|
-| `function` | `sinh`, `cosh`, `tanh`, `exp`, `expm1` or `composition` |
-| `control_ms` | minimum of the 5 `sum(x)` passes |
-| `measured_ms` | minimum of the 5 `sum(f(x))` passes |
-| `per_row_ns` | `(measured_ms - control_ms) / rows` in ns/row |
-| `engaged` | yes/no when the arm's own projection or aggregate carries that function; `n/a` for stock |
-| `answer` | the non-null count and the sum of the finite results of `f(x)`; the timed sum is NaN by design, so this is the A/A pair's checksum |
+| `control_ms`, `measured_ms` | the minima of the interleaved passes |
+| `per_row_ns` | median pairwise `(measured_ms - control_ms) * 1e6 / rows`, in ns/row |
+| `min_pair` | the smallest pairwise difference, a second reading |
+| `engaged` | yes/no when the arm's own projection or aggregate carries the function; `n/a` for stock |
+| `answer` | non-null count and sum of finite results; the timed sum is NaN by design, so this is the A/A checksum |
 
-The provenance lines name the CPU, JDK, datapath, Spark, plugin version, URL and sha256. The
-composition's physical plan is recorded with its `Project`/`Transformer`/`Comet`/`Scan` lines,
-so a reader sees that the accelerator engaged rather than inferring it from a number.
-
-The summary joins the arms and adds a Varka column from a VarkaHyperbolicPortBenchmark file
-when named; the committed example is the EPYC 7763 file of rows 752 and 753, and VARKA-764's own
-run lands separately. Unnamed, the cell reads exactly `Varka: from row 764's run, not this
-workflow`, a composition cell reads that no single-kernel reading exists, and no Varka number is
-invented. An arm that cannot run writes its exact error instead of a number.
+Each file names CPU, JDK, datapath, Spark, plugin version, URL, sha256 and config, records the
+control's and the composition's plans (with `Project`/`Exchange`/`Transformer`/`Comet`/`Scan`), and
+keeps the per-pass timing trace. The summary fails the run when the A/A pair exceeds 3 ns/row or a
+cost is not positive. A Varka column comes from a named VarkaHyperbolicPortBenchmark file (the
+committed example is the EPYC 7763 file of rows 752 and 753; VARKA-764's own run lands separately);
+unnamed, it reads exactly `Varka: from row 764's run, not this workflow`, and the composition says
+no single-kernel reading exists. An arm that cannot run writes its exact error, never a number.
 
 ### 3.5 What is deliberately unchanged
 
@@ -99,57 +91,179 @@ this workflow only reads, and no generated Varka file moves.
 
 ## 4. Files
 
-The workflow, `dev/varka_accel_bench.py`, the results template, PLAN row 765 and the tools index.
+| file | what |
+|---|---|
+| `.github/workflows/varka-accelerator-benchmark.yml` | the arms, A/A, sha256 checks, gate, artifact, optional commit |
+| `dev/varka_accel_bench.py` | make-data, one-arm measurement, the arm loop, the summary |
+| `sql/catalyst/benchmarks/VarkaAcceleratorBenchmark-template-results.txt` | the per-arm results shape |
+| `sql/varka/plans/m8/PLAN.md` row 765; `sql/varka/.agents/tools.md` | the row and the tool index |
 
 ## 5. Tests, and what each is for
 
 There is no JVM test: the workflow is its own check.
 
 - **sha256 check**: a substituted or truncated download fails before a JVM starts.
-- **datapath gate**: the machine is recorded and named, and `expected-cpu` can fail it early.
-- **A/A pair**: two stock JVMs bound the machine's noise; a smaller plugin difference is no win.
-- **`engaged` column**: a function the plugin leaves to Spark shows `no`, not a slow kernel.
-- **answers and errors**: the A/A checksums must be identical, and an arm that cannot run records
-  its exact error.
-- **placeholder**: a Varka cell with no VARKA-764 file is marked, never fabricated.
+- **datapath gate**: the machine is recorded and named; `expected-cpu` can fail it early.
+- **fresh query per pass**: each timed pass rebuilds the DataFrame, so AQE re-executes it.
+- **A/A pair**: two stock JVMs bound the noise, and a pair over 3 ns/row or a non-positive cost
+  **fails the run**.
+- **`engaged` column**: a plugin node is believed only when its line names the function; a plain
+  `Project`/`Aggregate` naming it is a fallback. The `selftest` subcommand holds both plans as
+  fixtures.
+- **answers and errors**: the A/A checksums must be identical; a failed arm records its error.
+- **placeholder**: a Varka cell with no named file is marked, never fabricated.
 
 ## 6. The measurement
 
 Dispatch on a qualifying host: an EPYC 9V45 for AVX-512, a 7763 for AVX2. The run commits when
-`create-commit` is set, and uploads otherwise.
+`create-commit` is set and the summary passed; otherwise it uploads.
 
 ### 6.1 Predictions, registered before the run
 
-1. Gluten's plan takes the projection for `exp`, `sinh`, `cosh` and `tanh`; `expm1` may fall
-   back to Spark if Velox has no matching function, which the `engaged` column would show.
-2. Comet accelerates the scan, the projection and the aggregate, as the study's
-   `CometHashAggregate` plan showed; its per-row cost is below stock for all five functions.
-3. The A/A pair's largest per-function difference is small beside the plugin differences; if it
-   is not, the summary says so and no plugin move below it is claimed.
-4. The composition's per-row cost is not the sum of the three functions' costs, because each
-   engine fuses and common-subexpression-eliminates differently.
+1. Gluten takes the projection for `exp`, `sinh`, `cosh`, `tanh`; `expm1` may fall back.
+2. Comet takes the scan, projection and aggregate; its cost is below stock for all five.
+3. The A/A difference is below 3 ns/row; over it the run fails rather than printing noise.
+4. The composition's cost is not the sum of the three, because the engines fuse differently.
 
 ## 7. Risks and caveats
 
-1. **Different Spark versions and input classes.** The arms run on Spark 4.2.1; Varka is Spark
-   5.0-SNAPSHOT and does not run here. The Varka column is a VarkaHyperbolicPortBenchmark
-   kernel-level ns/row on another JDK and another host, taken from its ordinary input class,
-   while the three arms measure the mixed table (ordinary, special and null). The comparison is
-   of per-row function cost, not of identical measurements.
-2. **Comet is not bit-exact** (about 1e-8 against stock); the checksum compares only within the
-   A/A pair, so a cross-arm difference is expected and is not a failure.
-3. **No per-function AVX-512 claim.** The datapath line is recorded, but the workflow does not
-   read either plugin's generated code. That a binary contains AVX-512 instructions (the study's
-   `objdump` count) does not show these kernels use them; a per-function vector-width claim needs
-   VARKA-764's host and its own evidence.
-4. **Gluten's tested release is 4.2.0.** It runs on 4.2.1 and its shim prints a version warning
-   to the job log; the results file records the plugin version, not the warning. An answer
-   difference would be a finding, and the study saw none.
-5. **Local mode:** Gluten runs without ColumnarShuffleManager and Comet with shuffle off; this
-   query has none, so the settings are recorded for honesty. A wrong-CPU draw is named and rerun.
+1. **Different Spark versions and input classes.** The arms run on 4.2.1; Varka is 5.0-SNAPSHOT and
+   does not. The Varka column is a kernel-level ns/row from another JDK and host and its ordinary
+   class, while the arms measure the mixed table; this compares per-row function cost, not
+   identical measurements.
+2. **Comet is not bit-exact.** Its answers differ at about 1e-8; the checksum is compared only
+   within the A/A pair, so a cross-arm difference is expected.
+3. **No per-function AVX-512 claim.** The workflow does not read either plugin's generated code;
+   AVX-512 instructions in a binary do not show that these kernels use them.
+4. **Gluten's tested release is 4.2.0.** It runs on 4.2.1 with a shim warning in the job log; the
+   results file records the plugin version, not the warning.
+5. **Local mode and a pool miss.** Gluten uses no ColumnarShuffleManager and Comet its shuffle
+   off; this query has no shuffle. An unexpected CPU is named by its provenance and rerun.
+
+## 8. Sequencing
+
+The plan and row, then the tool, workflow and template with their checks, then the gate. After the
+pool frees the dispatcher runs it on the two hosts, and the run commits the results.
 
 ## 9. Outcome
 
-Not run yet: the task stops at a committed, locally gated head. Done-when: each results file names
-CPU, JDK, Spark, plugin version, URL and sha256; the A/A pair bounds the noise; a failed arm
-records its exact error.
+**The first 9V45 run (48875552800) is invalid; its numbers are not used.** Every cost was negative
+and the stock A/A differed on `cosh`, though the provenance, sha256, `engaged`, identical
+`n=1806250` answers and CPU were right. Reproduced on the laptop: the control stayed slow across
+its passes while later queries fell, and the decisive test was a Python UDF whose first pass took
+seconds and whose later passes took milliseconds. **A DataFrame reused across `collect()` calls
+lets Spark 4.2 reuse AQE's materialized query stages, so every pass after the first does no row
+work.** The minimum of the rounds was a minimum over stage-reuse overhead, and the control's first
+real execution was also the coldest.
+
+The fix rebuilds the DataFrame every pass, warms all queries, interleaves control and expression
+in alternating order over an even count, takes the median pairwise difference, masks NaN with
+`isnan`, records both plans and the per-pass trace, and fails the run when the A/A pair exceeds
+3 ns/row or a cost is not positive. The laptop development validation at 2,000,000 rows, six
+rounds, is `sql/varka/plans/m8/results/VARKA-765-laptop-validation.txt`: every cost positive and
+the answers identical, but its A/A pair exceeded the bound on a loaded laptop, so it records the
+method and not a result. The 9V45 re-run through `stop-after=run` is what the table awaits; the
+first 9V45 run on this method (48880770910) measured on the right host with positive costs but
+failed the A/A bound on `cosh`, so its table is not used either.
+
+Done-when: each results file names CPU, JDK, Spark, plugin version, URL and sha256; the A/A pair
+bounds the noise; a failed arm records its exact error.
+
+## 10. Part 765b: the haversine query and an exactness count
+
+**What it adds.** Two things on top of 765a's arms: the haversine distance
+`2 * R * atan2(sqrt(a), sqrt(1 - a))`, `a = s1*s1 + cos(lat1)*cos(lat2)*s2*s2`,
+`s1 = sin((lat2-lat1)/2)`, `s2 = sin((lon2-lon1)/2)`, `R = 6371.0` km (row 770b's
+`VarkaHaversineBenchmark`), measured in every arm; and, per arm and expression, how many rows
+come back with bits other than stock Spark's and by how many ulps.
+
+**Why.** The haversine query mixes `sin`, `cos`, `sqrt` and `atan2`, so it asks the question
+the five hyperbolic functions cannot: does Velox or Comet take the whole expression natively, or
+does one function (`atan2` is the likely one) send the project back to Spark? And a speed
+comparison between engines that return different bits is a comparison of different answers. Varka
+returns vanilla Spark's bits by default; the exactness column says what the other two engines
+give up, in rows and ulps, beside the cost.
+
+### 10.1 The input classes
+
+`make-data` writes three tables under one root: `x` (765a's table, now with an `id` column that
+the timed queries never read, since Parquet prunes it), `world` and `near`, each `id` plus the
+DOUBLE columns `lat1, lon1, lat2, lon2` in radians. `world` is any two points (latitude in
+[-90, 90), longitude in [-180, 180) degrees); `near` is a point (latitude in [-80, 80)) and a
+second at a random bearing and a distance in [0, 1) km from it, the same ranges and formulas as
+row 770b's classes. The draws are Spark's seeded `rand` (seeds 770 to 777) over two fixed
+partitions, so a rerun writes the same table; they are not the numbers of that class's
+`SplittableRandom`, so the classes agree in distribution, not row for row. The table is written
+once per run, in the same step as `x`.
+
+### 10.2 The measurement
+
+`haversine-world` and `haversine-near` are two more queries in the same loop: `sum(haversine)`
+against a control that reads the same four columns, `sum(lat1+lon1+lat2+lon2)`. The control is
+not `sum(x)`: four columns cost more to scan than one, and the control must pay what the
+measured query pays so only the expression's work remains. The `engaged` column uses the rule
+of 765a with one change: every function the query is made of must be native. A function named
+only by a plain Spark `Project` or `HashAggregate` makes the whole query a fallback, since that
+project then runs in Spark; a plugin line naming it, such as the partial aggregate, counts even
+when the final aggregate Spark keeps after the exchange names it as well. Each arm's file also
+records `haversine native: atan2=... sin=... cos=... sqrt=...`, each function looked up alone in
+the plan, and the haversine plan.
+
+**The plan is read after one execution.** 765a read the plan of a query it had not run. Under
+AQE a plugin's columnar rules apply as the stages are created, so the unexecuted plan prints
+Spark's row operators and `engaged` reads `no` for Gluten even when it ran natively (the laptop
+run for this part showed it: the hyperbolic plans were `HashAggregate` over `FileScan`). The
+tool now runs the query once, reads the final adaptive plan and drops the initial plan that
+Spark prints after it.
+
+**The A/A bound for haversine.** 765a's bound is 3 ns/row. The haversine queries cost tens of
+ns/row, where a few percent of ordinary noise is already more than 3 ns, so their bound is 5% of
+the dearer stock reading, or 3 ns/row if that is larger; the five hyperbolic functions and the
+composition keep 3 ns/row. A value-write failure after the timing keeps the arm's timings and
+leaves the arm with "no values", which the exactness table reads as no reading.
+
+### 10.3 The exactness method
+
+After the timed passes each arm writes, per expression, `(id, v)` to Parquet: the row's value,
+not its aggregate. The last step of `run-all` is one stock `spark-submit` (`exactness`) that
+reads every arm's values beside the stock arm's, joins on `id` (full outer, so a lost row
+counts), and counts the rows where the two differ:
+
+- the raw bits differ: `java_method('java.lang.Double', 'doubleToRawLongBits', v)`, since Spark
+  SQL has no bit cast and this call does not canonicalize a NaN;
+- NaN equals NaN whatever its payload, a null matches only a null, and a missing row differs;
+- the largest distance in ulps, over rows where both values are numbers: the bits mapped to a line
+  that is monotone in the double (a negative's bits are counted down from the sign bit, so
+  `-0.0` and `+0.0` meet at zero) and the difference taken as a `decimal(25,0)`, which does not
+  round; a differing row with a NaN, a null or a missing side has no distance and is counted in
+  `non_numeric`.
+
+Why in Spark and not in the arms: the arms run different JVMs, so a diff needs both outputs on
+disk, and a Spark join is the one tool all three share. Why through Parquet: it keeps a double's
+bits (a NaN is the one value Parquet may canonicalize, and NaN equals NaN here). The stock
+`stock-aa` arm must show 0 differing rows on every expression, or the summary fails
+(`exactness A/A`): two stock JVMs agree bit for bit, so a difference there is a defect of the
+method, not a finding. Gluten and Comet differing is the result, not a failure.
+
+### 10.4 Varka's cells
+
+The summary's Varka cell for each haversine row is a committed `VarkaHaversineBenchmark`
+reading when the dispatcher names the file (`varka-haversine-results`), `call <ns> / port <ns>`:
+the per-lane `atan2` call and the fdlibm port, in ns per row; blank writes `Varka: from row 770b's
+VarkaHaversineBenchmark, not this workflow`. Varka's exactness is stated, not measured here: 0
+differing rows by construction, because `VarkaHaversineBenchmark` fails its own run on any row
+whose raw bits differ from vanilla Spark's before it times anything. The same caveats as 765a
+hold: Varka is Spark 5.0-SNAPSHOT on another JDK and host, so the cell compares kernel cost per
+row, not an identical measurement.
+
+### 10.5 Dispatch
+
+Workflow `varka-accelerator-benchmark.yml`, `stop-after=run`, `expected-cpu="AMD EPYC 7763"`,
+`rows=2000000`, `iterations=6`, `varka-haversine-results` the committed
+`VarkaHaversineBenchmark` file when row 770b has one, and `create-commit` as for 765a.
+
+### 10.6 Laptop validation
+
+`results/VARKA-765b-laptop-validation.txt` records a 200,000-row run of the four arms on the
+laptop: that the arms engage, that the A/A pair shows 0 differing rows, and which functions fall
+back. It checks the workflow's logic, not timing; no timing from it is evidence.
