@@ -4588,6 +4588,60 @@ public sealed interface VarkaVectorIR
     return same;
   }
 
+  /**
+   * A table that makes equal nodes one object: {@link #intern} returns, for a node, the table's
+   * node of its structure, with every child interned first, so that two equal subtrees built
+   * apart - the same expression in two entries of a projection, or one lowering that builds a
+   * subtree twice - become one DAG.
+   *
+   * <p>A record's {@code equals} on two equal nodes that share no object walks every path
+   * between them, which at a fan-out of two a level doubles with every level (the
+   * {@link #sameStructure} note, VARKA-630); every hash set the planning walks keep meets such a
+   * pair when a node reaches the set a second time from another entry. Interned, the pair is one
+   * object and the set's identity test ends it. Each node is visited once and compared once, with
+   * children that are already the table's, so a comparison costs the node's own components.
+   *
+   * <p>One table serves one compile (an entry pass), so what it holds is the kernel's nodes and
+   * no more. A node a constructor refuses over its interned children stays as it was.
+   */
+  final class Interner {
+    private final IdentityHashMap<VarkaVectorIR, VarkaVectorIR> done = new IdentityHashMap<>();
+    private final java.util.HashMap<VarkaVectorIR, VarkaVectorIR> canonical =
+        new java.util.HashMap<>();
+
+    // The identity test is the point: a child the table already holds is unchanged.
+    @SuppressWarnings("ReferenceEquality")
+    public VarkaVectorIR intern(VarkaVectorIR node) {
+      VarkaVectorIR known = done.get(node);
+      if (known != null) {
+        return known;
+      }
+      VarkaVectorIR[] kids = childrenOf(node);
+      VarkaVectorIR rebuilt = node;
+      if (kids.length > 0) {
+        boolean changed = false;
+        for (int i = 0; i < kids.length; i++) {
+          VarkaVectorIR kid = intern(kids[i]);
+          changed |= kid != kids[i];
+          kids[i] = kid;
+        }
+        if (changed) {
+          try {
+            rebuilt = withChildren(node, kids);
+          } catch (IllegalArgumentException refused) {
+            rebuilt = node;
+          }
+        }
+      }
+      VarkaVectorIR result = canonical.putIfAbsent(rebuilt, rebuilt);
+      if (result == null) {
+        result = rebuilt;
+      }
+      done.put(node, result);
+      return result;
+    }
+  }
+
   /** {@link #sameStructure} over two lists of the same length, in order. */
   static boolean sameStructure(List<VarkaVectorIR> a, List<VarkaVectorIR> b) {
     if (a.size() != b.size()) {

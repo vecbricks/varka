@@ -287,6 +287,29 @@ public final class VarkaVectorIRSharingSuite {
   }
 
   @Test
+  @DisplayName("two entries' equal chains interned together are one object, in linear time")
+  void internedCopiesAreOneObject() {
+    // Two copies built apart at a depth where comparing them with equals walks every path (2^60
+    // of them): interned through one table they are the same object, and a hash set that meets
+    // the second finds the first by identity.
+    var interner = new VarkaVectorIR.Interner();
+    assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+      VarkaVectorIR one = interner.intern(coalesceChain(60, LaneType.LONG));
+      VarkaVectorIR two = interner.intern(coalesceChain(60, LaneType.LONG));
+      assertTrue(one == two, "the two copies are one object");
+      var seen = new java.util.HashSet<VarkaVectorIR>();
+      for (VarkaVectorIR node : objectsUnder(one)) {
+        assertTrue(seen.add(node));
+      }
+      for (VarkaVectorIR node : objectsUnder(two)) {
+        assertFalse(seen.add(node));
+      }
+      // 4 nodes a level, the three columns, the two null tests and the root's compare.
+      assertEquals(4 * 60 + 3 + 2 + 1, seen.size());
+    }, () -> "interning two 60-level chains took over 20 s");
+  }
+
+  @Test
   @DisplayName("every node with a child caches the hash its components give, last")
   void everyInnerNodeCachesItsHash() throws ReflectiveOperationException {
     var types = new ArrayList<Class<?>>();

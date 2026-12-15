@@ -594,6 +594,10 @@ public final class VarkaExpressionCompiler {
     private final VarkaAdmission admission;
     private final VarkaSlotTable inputs = new VarkaSlotTable();
     private final VarkaSlotTable literals = new VarkaSlotTable();
+    // Equal subtrees of different entries become one object, so that the planning walks' hash
+    // sets, which every admission re-runs over all the entries so far, meet an equal pair as an
+    // identical one instead of walking every path between two copies (VARKA-747).
+    private final VarkaVectorIR.Interner interner = new VarkaVectorIR.Interner();
     private final List<VarkaVectorIR> outputs = new ArrayList<>();
     private final List<DataType> outputTypes = new ArrayList<>();
     private final DeclineSink sink;
@@ -668,7 +672,7 @@ public final class VarkaExpressionCompiler {
       // The date columns the entry's admission rested on are guarded in the tree now, before the
       // budgets below see it (DeclineSink.guardDayColumns).
       Optional<VarkaVectorIR> compiled = compileRoot(e, inputs, literals, sink)
-          .map(ir -> sink.guardDayColumns(ir, marks.bounds()));
+          .map(ir -> interner.intern(sink.guardDayColumns(ir, marks.bounds())));
       if (compiled.isPresent()) {
         VarkaVectorIR ir = compiled.get();
         // The kernel's plan decides whether the entry can join it (VARKA-488): first the entry
