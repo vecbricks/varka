@@ -141,3 +141,10 @@ and the benchmark would pass the 1000 cap (`dev/varka_msg_check.py size`).
 ## 9. Outcome
 
 Filled in when the measurement lands.
+
+16 December 2026: part 772b is built on `varka-772b`. `VarkaTableLookupBenchmark` and its suite
+check both forms bit for bit against the Java table read, and a dry run at 512 bits passed all
+four sections (2, 3, 4 and 20 lookups a lane, a uniform and a clustered input each). No timing
+is committed. Owed: the EPYC 7763 at 256 bits (the runner's default) and at 128 bits
+(`-XX:MaxVectorSize=16`), and the EPYC 9V45 at 512 and 256 bits; their results files score
+section 6.1 and set `gatherPays`, and row 774 waits on them.
