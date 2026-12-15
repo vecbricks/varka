@@ -598,7 +598,8 @@ public final class VarkaExpressionCompiler {
     // sets, which every admission re-runs over all the entries so far, meet an equal pair as an
     // identical one instead of walking every path between two copies (VARKA-630). Identity-keyed
     // sets of the planning (Analysis.validityOnlyWidenings, Slots.sameNode) read the same under
-    // it: VarkaVectorIRSharingSuite pins why.
+    // it: VarkaVectorIRSharingSuite pins why. Analysis exempts a MathFinish's condition by its
+    // position, not its identity, since an equal operand is now the same object.
     private final VarkaVectorIR.Interner interner = new VarkaVectorIR.Interner();
     private final List<VarkaVectorIR> outputs = new ArrayList<>();
     private final List<DataType> outputTypes = new ArrayList<>();
