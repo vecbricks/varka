@@ -168,6 +168,15 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
       }
       return lookups + " lookups a lane, tables of " + sizes + " entries";
     }
+
+    /** The section's title: the lookups a lane and the largest table; sizes are in the note. */
+    String title() {
+      int max = 0;
+      for (double[] t : tables) {
+        max = Math.max(max, t.length);
+      }
+      return lookups + " lookups a lane, tables up to " + max + " entries";
+    }
   }
 
   /**
@@ -418,9 +427,10 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
               + lanes * 64 + "-bit)");
           body.run();
         } else {
-          section(shape.describe(), () -> {
-            note(lanes + " doubles a vector (" + lanes * 64 + "-bit); GATHER spills the index "
-                + "vector to an int[] and reads the table with DoubleVector.fromArray, LANES "
+          section(shape.title(), () -> {
+            note(shape.describe() + "; " + lanes + " doubles a vector (" + lanes * 64
+                + "-bit); GATHER spills the index vector to an int[] and reads the table "
+                + "with DoubleVector.fromArray, LANES "
                 + "reads table[index.lane(k)] a lane into a zero vector; the kernel is the "
                 + "same IR, only the tableLookup option differs");
             body.run();
@@ -448,6 +458,7 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
     int[] differ = new int[2];
     var arms = List.of(gather, load);
     for (int k = 0; k < 2; k++) {
+      b.out().fill((byte) 0);
       arms.get(k).drive().driveChecked();
       differ[k] = differing(shape, in.words(), b.out());
     }
@@ -475,11 +486,13 @@ public class VarkaTableLookupBenchmark extends VarkaBenchmarkBase {
         + " passes over " + BUFFER_ROWS + " rows", (long) passes * BUFFER_ROWS).timed().build();
     for (Arm arm : List.of(gather, load)) {
       benchmark.addTimerCase("Varka kernel, " + arm.form(), timer -> {
+        int status = 0;
         timer.startTiming();
         for (int p = 0; p < passes; p++) {
-          arm.drive().drive();
+          status |= arm.drive().drive();
         }
         timer.stopTiming();
+        require(status == 0, "the kernel declined a batch while timed: status " + status);
       });
     }
     double[] scratch = new double[shape.lookups()];

@@ -111,7 +111,8 @@ run is not emulated: the dispatch for it needs a host that has it. The kernel of
 in L1, where `tan`'s larger tables may not; the kernels of 2 to 4 lookups have tables of 64 to 256
 entries. Lookups are summed pairwise, because a chain of 20 passes `MAX_CHAIN_DEPTH` 16. The EPYC
 7763 has AVX2, so its rows are 128 and 256 bits; the 512-bit rows need an AVX-512 host (the
-laptop) and are not on the runner: a gap the lead must close.
+laptop) and are not on the runner: a gap the lead must close (16 December 2026: section 9 owes
+the EPYC 9V45 at 512 bits for it).
 
 ### 6.1 Predictions, registered before the run
 
@@ -134,13 +135,12 @@ and the benchmark would pass the 1000 cap (`dev/varka_msg_check.py size`).
 
 * **772a** (built on `varka-772`): the plan, the node, the option, the two lowerings, the
   registries and `VarkaTableLookupSuite`. Row 772 stays **Started**: its Done-when needs 772b.
-* **772b** (built on `varka-772b`; the benchmark, its suite and a dry run, no timings): `VarkaTableLookupBenchmark` and its small-scale suite (2, 3, 4 and 20 lookups a lane,
-  each form, 128/256/512 bits), then the committed EPYC results, section 6's predictions scored
+* **772b** (built on `varka-772b`; the benchmark, its suite and a dry run, no timings):
+  `VarkaTableLookupBenchmark` and its small-scale suite (2, 3, 4 and 20 lookups a lane, each
+  form, 128/256/512 bits), then the committed EPYC results, section 6's predictions scored
   and `gatherPays` set from them (section 9). Waits on 772a.
 
 ## 9. Outcome
-
-Filled in when the measurement lands.
 
 16 December 2026: part 772b is built on `varka-772b`. `VarkaTableLookupBenchmark` and its suite
 check both forms bit for bit against the Java table read, and a dry run at 512 bits passed all
