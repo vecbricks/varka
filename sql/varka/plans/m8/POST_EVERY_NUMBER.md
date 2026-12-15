@@ -1,7 +1,7 @@
 # One engine, every number
 
 *DRAFT, 14 December 2026. Numbers read from the census on master `f1c0dcc34fc`; they move until the
-data is frozen after the last gate rows merge. Figures 3 to 5 are not drawn yet.*
+data is frozen after the last gate rows merge.*
 
 Of the 66 of Spark's scalar functions that take a `DECIMAL`, 46 have a fused coverage row for
 decimals of up to 18 digits, and 40 for wider ones. Yet the census credits only 8 of them as fused
@@ -12,7 +12,7 @@ post can say "every number" without hedging.
 > **In short**
 >
 > Varka compiles Spark's scalar expressions into vector kernels. Over thirteen numeric and temporal
-> types it now answers 651 of 877 (function, type) pairs exactly as Spark does, 74%. Every cast
+> types it now answers 653 of 877 (function, type) pairs exactly as Spark does, 74%. Every cast
 > between the types is either tried on every input, proved by a solver, or sampled and fuzzed.
 > Everything else stays with Spark, and each case has a written reason.
 
@@ -30,7 +30,7 @@ answers, nulls and errors equal Spark's under both ANSI and legacy mode.
 nearly complete, and `DECIMAL` trails the rest because it counts only when both of its forms fuse.*
 
 The 32- and 64-bit integers sit near 80%. `TIMESTAMP_NTZ`, new in this round, is at 52 of 53:
-underneath it is a 64-bit count of microseconds. `FLOAT` sits lowest after `DECIMAL`, at 44 of 64.
+underneath it is a 64-bit count of microseconds. `FLOAT` sits lowest after `DECIMAL`, at 45 of 64.
 [The reason per type is read from the census's `need` column at the freeze.]
 
 `DECIMAL` is the outlier because it is two types in one. Up to 18 digits a decimal is a single
@@ -94,7 +94,7 @@ integer or decimal rounding to floating point.*
 
 ## What stays Spark's, and why
 
-226 pairs do not fuse. None of them fails silently: a kernel that cannot answer a query
+224 pairs do not fuse. None of them fails silently: a kernel that cannot answer a query
 **declines**, Spark's own code runs, and the plan records why. The reasons fall into a few
 classes:
 
