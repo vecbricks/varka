@@ -83,10 +83,11 @@ import org.apache.spark.sql.types.DataTypes;
 
 /**
  * The arm comparison of every fdlibm port Varka has: the four arms VARKA-752 built for
- * {@code sinh}, {@code cosh} and {@code tanh}, extended to all twelve functions by VARKA-764,
- * and the fifth arm VARKA-759 added for the three hyperbolic functions. In one JVM run, over one
- * dataset and one expression, the forms a reader compares. The functions are
- * {@link VarkaMathPort}'s twelve - {@code exp}, {@code expm1}, {@code log}, {@code log10},
+ * {@code sinh}, {@code cosh} and {@code tanh}, extended to twelve functions by VARKA-764 and to
+ * a thirteenth, {@code hypot}, by VARKA-751, and the fifth arm VARKA-759 added for the three
+ * hyperbolic functions. In one JVM run, over one dataset and one expression, the forms a
+ * reader compares. The functions are
+ * {@link VarkaMathPort}'s first twelve - {@code exp}, {@code expm1}, {@code log}, {@code log10},
  * {@code log1p}, {@code pow}, {@code sinh}, {@code cosh}, {@code tanh}, {@code asin},
  * {@code acos} and {@code atan} - and the class keeps the name its committed results files
  * carry. The arms are the comparison's, not a measurement's: this class prints no ratio to a
@@ -313,9 +314,10 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   private static final int WARM_ROUNDS = 200;
 
   /**
-   * The twelve functions; the per-row and library arms switch on it outside their timed loops.
-   * {@code binary} marks the two-operand form, {@code pow}; {@code shaped} marks the three
-   * hyperbolic functions, whose arm 5 is a hand-written Vector API preview (VARKA-759).
+   * The thirteen functions; the per-row and library arms switch on it outside their timed loops.
+   * {@code binary} marks the two-operand forms, {@code pow} and {@code hypot}; {@code shaped}
+   * marks the three hyperbolic functions, whose arm 5 is a hand-written Vector API preview
+   * (VARKA-759).
    */
   private enum Fn {
     EXP(false), EXPM1(false), LOG(false), LOG10(false), LOG1P(false), POW(true),
@@ -729,8 +731,11 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         yield new double[] {sign * Math.scalb(1.0 + rnd.nextDouble(), e),
             sign(rnd) * Math.scalb(1.0 + rnd.nextDouble(), e - rnd.nextInt(0, 4))};
       }
-      case 6 -> new double[] {sign * Math.scalb(1.0 + rnd.nextDouble(), rnd.nextInt(-100, 100)),
-          sign(rnd) * Math.scalb(1.0 + rnd.nextDouble(), rnd.nextInt(-200, -100))};
+      case 6 -> {
+        int e = rnd.nextInt(-100, 100);
+        yield new double[] {sign * Math.scalb(1.0 + rnd.nextDouble(), e),
+            sign(rnd) * Math.scalb(1.0 + rnd.nextDouble(), e - rnd.nextInt(61, 100))};
+      }
       default -> new double[] {sign * Double.POSITIVE_INFINITY, sign(rnd) * 1.0};
     };
   }
@@ -1590,8 +1595,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     for (int i = 0; i < BUFFER_ROWS; i++) {
       long at = i * 8L;
       long spark = Double.doubleToRawLongBits(b.spark()[i]);
-      // A function with no per-lane call (hypot) has no arm 3: its group holds Spark's row path
-      // only to StrictMath below, as a reading.
+      // A function with no per-lane call (hypot) has no arm 3: its baseline, Spark's row path,
+      // is held to StrictMath instead, so the speedup is not read against another function.
       long perLane = call == null ? spark : b.call().get(ValueLayout.JAVA_LONG, at);
       long strict = b.strict().get(ValueLayout.JAVA_LONG, at);
       long lib = b.library().get(ValueLayout.JAVA_LONG, at);
@@ -1611,13 +1616,15 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         }
       }
       boolean callOk = call == null
-          || (same(fn, inputs, i, spark, perLane) && call.valid(i));
+          ? same(fn, inputs, i, strict, spark)
+          : same(fn, inputs, i, spark, perLane) && call.valid(i);
       if (!callOk || !same(fn, inputs, i, strict, lib) || !portOk || !shapeOk) {
         String args = fn.binary() ? inputs.xs()[i] + ", " + inputs.ys()[i]
             : "" + inputs.xs()[i];
         throw requirementFailed(String.format(Locale.ROOT,
             "%s, %s, row %d: %s(%s) is 0x%016x by vanilla Spark and 0x%016x (valid %b) by the "
-                + "per-lane call kernel; 0x%016x by StrictMath, 0x%016x by vfdlibm%s", name,
+                + "per-lane call kernel (none for hypot); 0x%016x by StrictMath, 0x%016x by "
+                + "vfdlibm%s", name,
             inputs.label(), i, name, args, spark, perLane, call != null && call.valid(i), strict,
             lib,
             portPart));
@@ -1634,7 +1641,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
 
   /**
    * Whether {@code got} is {@code want} for row {@code i}: the same bits, or, for {@code pow}
-   * alone, two NaNs where {@link VarkaSameAnswer}'s row level leaves the payload open.
+   * and {@code hypot}, two NaNs where {@link VarkaSameAnswer}'s row level leaves the payload open.
    */
   private static boolean same(Fn fn, Inputs in, int i, long want, long got) {
     if (want == got) {
@@ -1731,7 +1738,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         pairs.add(new Kernel[] {fn.hasCall() ? kernel(fn, false, loader) : null,
             kernel(fn, true, loader)});
       }
-      int lanes = lanes(pairs.get(0)[0]);
+      int lanes = lanes(pairs.get(0)[1]);
       for (Kernel[] pair : pairs) {
         for (Kernel k : pair) {
           require(k == null || lanes(k) == lanes, "the kernels run at different lane counts");
@@ -1901,8 +1908,10 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     // is left out with a line saying so rather than a number that reads as equal.
     SettleResult callResult = call == null ? null : settle(call, passes);
     SettleResult portResult = settle(port, passes);
-    require(callResult == null || callResult.settled(), name + ", " + in.label()
-        + ": the per-lane call arm did not settle: " + callResult.text());
+    if (callResult != null) {
+      require(callResult.settled(), name + ", " + in.label()
+          + ": the per-lane call arm did not settle: " + callResult.text());
+    }
     if (!portResult.settled()) {
       note(name + ", " + in.label() + ": arm 4 (the port inline) declined: "
           + portResult.text());
