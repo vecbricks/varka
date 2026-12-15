@@ -106,6 +106,11 @@ import org.apache.spark.sql.types.DataTypes;
  *       with a note. At two lanes on x86 (as under {@code -XX:MaxVectorSize=16}) a session
  *       would keep the call, but the options do not say so, so the arm is built and timed, and
  *       a note says its row measures the port's own cost.</li>
+ *   <li>{@code Varka kernel, stripCalls} (VARKA-784), each of the two kernels above again with
+ *       {@code withStripCalls(true)}: the per-lane {@code sin}, {@code cos} and {@code atan2}
+ *       calls run as scalar loops over a chunk, away from the vector loop (the form the
+ *       {@code scalar strip prototype} below bounds). A kernel whose scratch holds no strip
+ *       planes did not take the form, and its arm is left out with a note.</li>
  *   <li>{@code the ceiling arms} (VARKA-785), each bounding a fix before it is built: the two
  *       Varka kernels again at a 256-bit species ({@code lanesOverride} 4, where the host's own
  *       is wider); {@code scalar strip prototype}, per strip of 512 rows the vector parts write
@@ -700,7 +705,13 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
   // ---------------------------------------------------------------------------------------
 
   /** A kernel arm, its drive, whether the compile took it and, once settled, how it ended. */
-  private record Slot(String label, String what, KernelDrive drive, boolean taken) {}
+  private record Slot(String label, String what, KernelDrive drive, boolean taken,
+      String leftOut) {
+
+    Slot(String label, String what, KernelDrive drive, boolean taken) {
+      this(label, what, drive, taken, "the compiler kept the atan2 call");
+    }
+  }
 
   private record Settled(Slot slot, SettleResult result) {}
 
@@ -772,6 +783,18 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       require(!portTaken || lanes(port) == lanes, "the two kernels run at different lane counts");
       // Arm (e): the same two kernels at a 256-bit species, where the host's own is wider.
       boolean narrow = lanes > 4;
+      // Arm (f), VARKA-784: the two kernels with their per-lane calls run as a scalar strip loop
+      // (stripCalls). The kernel takes the form only where its scratch holds the strip's planes.
+      Arm strip = arm("the per-lane atan2 call, stripCalls",
+          VarkaEmitOptions.DEFAULTS.withStripCalls(true), loader);
+      Arm stripPort = arm("the atan2 port, stripCalls",
+          VarkaEmitOptions.DEFAULTS.withStripCalls(true).withMathPortAtan2(true), loader);
+      boolean stripTaken = strip.kernel().scratchBytesPerRow() > 0;
+      boolean stripPortTaken = portTaken && stripPort.kernel().scratchBytesPerRow() > 0;
+      require(!stripTaken || lanes(strip) == lanes && holds(strip.fused().outputs().get(0),
+          MathFn.ATAN2), "the stripCalls arm runs at other lanes or holds no atan2 call");
+      require(!stripPortTaken || lanes(stripPort) == lanes, "the stripCalls port arm runs at "
+          + "other lanes");
       Arm call256 = narrow ? arm("the per-lane atan2 call, 256-bit",
           VarkaEmitOptions.DEFAULTS.withLanesOverride(4), loader) : null;
       Arm port256 = narrow ? arm("the atan2 port, 256-bit",
@@ -786,12 +809,21 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       var witness = VarkaTierWitness.get();
       witness.watch(call.kernel().getClass().getName());
       witness.watch(port.kernel().getClass().getName());
+      witness.watch(strip.kernel().getClass().getName());
+      witness.watch(stripPort.kernel().getClass().getName());
       witness.watch(VarkaHaversineBenchmark.class.getName());
       var slots = new ArrayList<Slot>();
       slots.add(new Slot("Varka kernel, atan2 the per-lane call", "the per-lane atan2 kernel",
           new KernelDrive(call, b), true));
       slots.add(new Slot("Varka kernel, atan2 the fdlibm port", "the atan2 port kernel",
           new KernelDrive(port, b), portTaken));
+      String noStrip = "the kernel did not take stripCalls: its scratch holds no strip planes";
+      slots.add(new Slot("Varka kernel, stripCalls, atan2 the per-lane call",
+          "the stripCalls kernel with the atan2 call", new KernelDrive(strip, b), stripTaken,
+          noStrip));
+      slots.add(new Slot("Varka kernel, stripCalls, atan2 the fdlibm port",
+          "the stripCalls kernel with the atan2 port", new KernelDrive(stripPort, b),
+          stripPortTaken, portTaken ? noStrip : "the compiler kept the atan2 call"));
       if (narrow) {
         witness.watch(call256.kernel().getClass().getName());
         witness.watch(port256.kernel().getClass().getName());
@@ -816,7 +848,9 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           + "calls; " + lanes + " lanes (" + lanes * 64 + "-bit), " + call.fused().literals().size()
           + " int and " + call.fused().longLiterals().size() + " long literals in arm 2, "
           + port.fused().literals().size() + " and " + port.fused().longLiterals().size()
-          + " in arm 3; ceiling arms (VARKA-785): "
+          + " in arm 3; arms 4 and 5 the same two kernels under stripCalls (VARKA-784), scratch "
+          + strip.kernel().scratchBytesPerRow() + " and " + stripPort.kernel().scratchBytesPerRow()
+          + " bytes a row; ceiling arms (VARKA-785): "
           + (narrow ? "the two kernels again at a 256-bit species (lanesOverride 4), "
               : "no 256-bit arm, the host's species is " + lanes * 64 + "-bit, ")
           + (handsRun ? hands.stream().map(Hand::label).collect(Collectors.joining(", "))
@@ -845,6 +879,9 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
             note(form);
             if (!decline.isEmpty()) {
               note(decline);
+            }
+            if (!stripTaken || !stripPortTaken) {
+              note("a stripCalls arm left out: the kernel did not take the strip form");
             }
             if (!portTaken) {
               note("arm 3 left out: the compiler kept the atan2 call on this host (a JDK other "
@@ -877,7 +914,7 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
     var kernels = new ArrayList<Settled>();
     for (Slot s : slots) {
       kernels.add(new Settled(s, s.taken() ? settle(s.drive(), passes)
-          : new SettleResult(false, "the compiler kept the atan2 call")));
+          : new SettleResult(false, s.leftOut())));
     }
     var handsSettled = new LinkedHashSet<Hand>();
     var handNotes = new ArrayList<String>();
