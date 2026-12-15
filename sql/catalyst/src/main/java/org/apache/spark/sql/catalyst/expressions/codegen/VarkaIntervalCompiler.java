@@ -555,8 +555,9 @@ public final class VarkaIntervalCompiler {
    * ({@code TreeNode} is not serializable, so a deserialized node's {@code origin} is read again
    * from {@code CurrentOrigin}), and the raise loses Spark's {@code == SQL ==} block. Declined,
    * a projection with nothing else to fuse stays Spark's whole-stage code, whose error keeps it
-   * (`VARKA-414.md` 9). A column, a fractional or a decimal divisor, and a {@code Long} literal
-   * (which takes {@code LongMath.divide}), decline.
+   * (`VARKA-414.md` 9). A {@code FLOAT} or {@code DOUBLE} divisor, column or literal, is
+   * {@link #floatingQuotient}'s. A column, a decimal divisor, and a {@code Long} literal (which
+   * takes {@code LongMath.divide}), decline.
    *
    * <p>HALF_UP stays on the int lane for {@code |d| >= 2}, with no widening and no guard. With
    * {@code q = m / d} truncated and {@code r = m - q * d} (so {@code |r| < |d|}, and {@code r}
@@ -572,6 +573,9 @@ public final class VarkaIntervalCompiler {
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
+    if (VarkaFloatingCompiler.floatingLane(m.num().dataType()).isPresent()) {
+      return floatingQuotient(m.interval(), m.num(), LaneType.INT, m, inputs, literals, sink);
+    }
     DataType type = m.num().dataType();
     if (type.equals(DataTypes.LongType)) {
       return sink.decline("interval divisor of type bigint takes LongMath.divide, which the "
@@ -650,11 +654,44 @@ public final class VarkaIntervalCompiler {
       VarkaSlotTable inputs,
       VarkaSlotTable literals,
       DeclineSink sink) {
+    return floatingScaled(IntOp.MUL, interval, factor, lane, whole, inputs, literals, sink);
+  }
+
+  /**
+   * {@code ym / x} for a {@code FLOAT} or {@code DOUBLE} divisor {@code x}: Spark's
+   * {@code DoubleMath.roundToInt(months / (double) x, HALF_UP)} in every mode, after raising
+   * {@code INTERVAL_DIVIDED_BY_ZERO} on a zero divisor of either sign, which the {@code DIV}'s
+   * {@code FAIL} mode declines, so that the row engine raises it with the query's context. A
+   * NaN, an infinity or a quotient rounding past the type raises Guava's bare error, which the
+   * guard declines. {@code lane} is the count's, {@code INT} for months.
+   */
+  private static Optional<VarkaVectorIR> floatingQuotient(
+      Expression interval,
+      Expression factor,
+      LaneType lane,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    return floatingScaled(IntOp.DIV, interval, factor, lane, whole, inputs, literals, sink);
+  }
+
+  private static Optional<VarkaVectorIR> floatingScaled(
+      IntOp op,
+      Expression interval,
+      Expression factor,
+      LaneType lane,
+      Expression whole,
+      VarkaSlotTable inputs,
+      VarkaSlotTable literals,
+      DeclineSink sink) {
+    boolean product = op == IntOp.MUL;
+    String operand = product ? "the multiplied interval" : "the divided interval";
     int mark = literals.size();
     int longMark = sink.longMark();
     Optional<VarkaVectorIR> count = lane == LaneType.INT
-        ? intervalOperand(interval, "the multiplied interval", inputs, literals, sink)
-        : dayTimeOperand(interval, "the multiplied interval", inputs, literals, sink);
+        ? intervalOperand(interval, operand, inputs, literals, sink)
+        : dayTimeOperand(interval, operand, inputs, literals, sink);
     if (count.isPresent() && count.get().laneType() != lane) {
       count = sink.decline("an interval count computed on the " + count.get().laneType()
           + " lane, not the " + lane, whole);
@@ -664,13 +701,13 @@ public final class VarkaIntervalCompiler {
     }
     Optional<VarkaVectorIR> x = VarkaNodeCompiler.compileNode(factor, inputs, literals, sink);
     if (x.isPresent() && !x.get().laneType().isFloating()) {
-      x = sink.decline("an interval factor computed on the " + x.get().laneType() + " lane",
-          factor);
+      x = sink.decline("an interval " + (product ? "factor" : "divisor") + " computed on the "
+          + x.get().laneType() + " lane", factor);
     }
     if (x.isEmpty()) {
       return rolledBack(x, literals, mark, sink, longMark);
     }
-    return Optional.of(scaledHalfUp(IntOp.MUL, count.get(), x.get(),
+    return Optional.of(scaledHalfUp(op, count.get(), x.get(),
         v -> VarkaNodeCompiler.doubleSlot(v, sink),
         v -> VarkaNodeCompiler.bitsSlot(v, lane, literals, sink)));
   }

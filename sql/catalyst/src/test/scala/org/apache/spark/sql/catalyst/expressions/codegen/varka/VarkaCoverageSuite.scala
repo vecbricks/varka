@@ -279,6 +279,20 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     s"CAST(ym AS INT) * $factor > ${Int.MinValue}.0D - 0.5D AND " +
       s"CAST(ym AS INT) * $factor < ${Int.MaxValue}.0D + 0.5D"
 
+  /**
+   * The rows whose double quotient of the months by {@code divisor} rounds HALF_UP into the int:
+   * each row's own quotient, as {@link #ymProductDomain} does for the product, so a batch of one
+   * row with a large divisor is inside it as the guard answers it. A zero divisor (the quotient
+   * is infinite or NaN, and ANSI's {@code /} would raise on it, so it is cut out first), NaN and
+   * the infinite quotients are outside. A null count is unknown whatever the divisor, since
+   * Spark answers it null before dividing.
+   */
+  private def ymQuotientDomain(divisor: String): String = {
+    val q = s"CAST(ym AS INT) / $divisor"
+    s"CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN $divisor = 0.0D THEN false ELSE " +
+      s"$q > ${Int.MinValue}.0D - 0.5D AND $q < ${Int.MaxValue}.0D + 0.5D END"
+  }
+
   private val dayLimit = VarkaChrono.INTERVAL_DAY_LIMIT_DAYS
   private val minMonths = VarkaChrono.MONTH_ARITH_MIN_MONTHS
   private val maxMonths = VarkaChrono.MONTH_ARITH_MAX_MONTHS
@@ -1830,7 +1844,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some(ymProductDomain("CAST(f AS DOUBLE)"))),
       Row("ym * 0.5D", "a literal factor, every odd month count a tie",
         domain = Some(s"ym BETWEEN ${ymLiteral(Int.MinValue)} AND " +
-          s"${ymLiteral(Int.MaxValue)}"))))) ++
+          s"${ymLiteral(Int.MaxValue)}")),
+      Row("ym / x", "the double quotient, rounded to the months by HALF_UP; a zero divisor of "
+        + "either sign declines its batch",
+        domain = Some(ymQuotientDomain("x"))),
+      Row("ym / f", "the float divisor widened exactly, then the same",
+        domain = Some(ymQuotientDomain("CAST(f AS DOUBLE)")))))) ++
       remainderFamilies ++ Seq(
     // The rounding functions (VARKA-344): rint is the 2^52 construction, exact in every mode;
     // floor and ceil of a bigint are the operand and of an int its widening to a bigint, exact

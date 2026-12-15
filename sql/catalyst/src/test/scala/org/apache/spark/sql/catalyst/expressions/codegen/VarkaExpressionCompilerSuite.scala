@@ -1675,9 +1675,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
     assert(declineReason(DivideYMInterval(ymm, Literal(2L)), withIntervals) ===
       "interval divisor of type bigint takes LongMath.divide, which the int lane does not " +
         "lower")
-    // A floating divisor is part 342q's.
-    assert(declineReason(DivideYMInterval(ymm, Literal(2.5d)), withIntervals) ===
-      quotientByFloatingReason)
+    // A floating divisor needs no emit level: I2D and D2I are exact at every one.
+    assert(VarkaExpressionCompiler.compile(
+      Seq(out(DivideYMInterval(ymm, Literal(2.5d)))), withIntervals).isPresent)
     assert(declineReason(DivideYMInterval(ymm, Literal(BigDecimal("2.5"))), withIntervals) ===
       "interval divisor of type decimal(2,1) is not an integral literal")
     assert(declineReason(DivideYMInterval(ymm, i), withIntervals) ===
@@ -1794,11 +1794,9 @@ class VarkaExpressionCompilerSuite extends SparkFunSuite with VarkaTestWatchdog 
       "a day-time interval product by a floating factor, which waits for the conversion to " +
         "the long lane below emit level 3 (part 343b2b)")
     assert(declineReason(DivideDTInterval(dt, Literal(2.5d)), withLong) ===
-      quotientByFloatingReason)
+      "a day-time interval quotient by a floating factor, which waits for the conversion to " +
+        "the long lane below emit level 3 (part 343b2b)")
   }
-
-  private val quotientByFloatingReason =
-    "an interval quotient by a floating factor (row 342, part 342q)"
 
   test("a literal day shift fuses at the bound and declines one day past it") {
     assert(fuses(Year(DateAdd(d, Literal(shiftHi)))))

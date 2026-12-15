@@ -396,9 +396,9 @@ final class VarkaNodeCompiler {
    * equals NaN and is greater than every other value and {@code -0.0} equals {@code 0.0}, not
    * the vector compare's or {@code max}'s. The arithmetic the floating family lowers is named
    * here too, as are the floating casts family's pairs, a floating value's cast to BOOLEAN and
-   * a year-month interval times a floating factor; the other casts, the remainders, the interval
-   * quotients and the day-time product by a floating factor are not. So the
-   * list is of what is served, not of what is refused, and a node no one has thought of declines.
+   * a year-month interval times or over a floating factor; the other casts, the remainders and
+   * the day-time product and quotient by a floating factor are not. So the list is of what is
+   * served, not of what is refused, and a node no one has thought of declines.
    * Both compile entries ask it before any arm claims, so no arm sees a floating operand it was
    * not written for. A {@link RuntimeReplaceable} passes, to be asked again as its replacement.
    */
@@ -422,8 +422,9 @@ final class VarkaNodeCompiler {
         || e instanceof NormalizeNaNAndZero || e instanceof Murmur3Hash || e instanceof XxHash64
         || (e instanceof Signum s && (isFloating(s.child().dataType())
             || VarkaFloatingCompiler.intervalLane(s.child().dataType()).isPresent()))
-        // A year-month interval times a floating factor, rounded to the months by HALF_UP.
-        || e instanceof MultiplyYMInterval
+        // A year-month interval times or over a floating factor, rounded to the months by
+        // HALF_UP.
+        || e instanceof MultiplyYMInterval || e instanceof DivideYMInterval
         // The rounding family's forms (VARKA-344): rint, and floor and ceil, whose arm builds
         // the int operand's widening and declines a double or any other cast by name.
         || e instanceof Rint || e instanceof Floor || e instanceof Ceil
@@ -462,11 +463,11 @@ final class VarkaNodeCompiler {
       case Remainder _, Pmod _ -> "a floating remainder (row 346)";
       case Round _, BRound _, Truncate _ -> "round, bround or truncate over a floating value "
           + "(row 346)";
-      // The quotients by a floating factor are part 342q's (`VARKA-342.md` A.5).
       // UnaryPositive is RuntimeReplaceable, so it never reaches this switch: it passes above
       // and is asked again as its child.
-      case DivideYMInterval _, DivideDTInterval _ ->
-          "an interval quotient by a floating factor (row 342, part 342q)";
+      // The day-time quotient rounds to the long as the product does.
+      case DivideDTInterval _ -> "a day-time interval quotient by a floating factor, which "
+          + "waits for the conversion to the long lane below emit level 3 (part 343b2b)";
       // The day-time product rounds to the long, whose conversion below emit level 3 is the
       // AVX2 form of part 343b2b.
       case MultiplyDTInterval _ -> "a day-time interval product by a floating factor, which "
