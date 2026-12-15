@@ -8284,6 +8284,30 @@
     "note" : "a literal factor, every odd month count a tie",
     "verified" : "differential"
   }, {
+    "sql" : "ym / x",
+    "executable" : "ym / x",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "DivideYMInterval" ],
+    "casts" : [ ],
+    "operands" : [ "DivideYMInterval:double", "DivideYMInterval:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN x = 0.0D THEN false ELSE CAST(ym AS INT) / x > -2147483648.0D - 0.5D AND CAST(ym AS INT) / x < 2147483647.0D + 0.5D END",
+    "note" : "the double quotient, rounded to the months by HALF_UP; a zero divisor of either sign declines its batch",
+    "verified" : "differential"
+  }, {
+    "sql" : "ym / f",
+    "executable" : "ym / f",
+    "family" : "Floating arithmetic over other types",
+    "form" : "projection",
+    "catalyst" : [ "DivideYMInterval" ],
+    "casts" : [ ],
+    "operands" : [ "DivideYMInterval:float", "DivideYMInterval:ym" ],
+    "switches" : [ "spark.sql.codegen.varka.family.interval.enabled" ],
+    "domain" : "CASE WHEN ym IS NULL THEN CAST(NULL AS BOOLEAN) WHEN CAST(f AS DOUBLE) = 0.0D THEN false ELSE CAST(ym AS INT) / CAST(f AS DOUBLE) > -2147483648.0D - 0.5D AND CAST(ym AS INT) / CAST(f AS DOUBLE) < 2147483647.0D + 0.5D END",
+    "note" : "the float divisor widened exactly, then the same",
+    "verified" : "differential"
+  }, {
     "sql" : "x % 2.5D",
     "executable" : "x % 2.5D",
     "family" : "Floating remainder",
