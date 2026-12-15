@@ -320,6 +320,8 @@ public final class VarkaDomains {
    * stale.
    */
   static final Map<String, String> TOTAL = Map.ofEntries(
+      Map.entry("ym * 0.5D", "half of an int month count rounds to an int, so the guard never "
+          + "fires on any month count"),
       Map.entry("try_mod(x, x2)", "a zero divisor is answered, and no pair of the fixture's x and "
           + "x2 puts a finite dividend over a divisor 2^53 times smaller"),
       Map.entry("extract(YEAR FROM ym) - 1",
