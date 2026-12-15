@@ -1002,7 +1002,75 @@ null, against the row path's 82 ms (stdev 6) and 83 ms (stdev 2); at 256 bits th
 1.6 to 2.2 times the row
 engine's time at two long lanes. Prediction 2 reads 256 bits only and prediction 3 does not name
 this section, so no prediction claims it; it is a slow path stated for the row's record and for a
-later row.
+later row. Row 729 closed it: section 10.8.
+
+### 10.8 The two-lane day-time cast (VARKA-729, 12 December 2026, branch `varka-729`)
+
+Row 729, filed from 10.7's finding. `CAST(dt AS BIGINT)` over a day-time interval whose end
+field is below DAY (`HOUR`, `MINUTE` or `SECOND`) builds `ConstDivide(GuardedRange(x, -2^52 + 1,
+2^52 - 1), unit, 2^52)`: the 2.4 guard that sends a value past 2^52 microseconds to the row
+engine, then the long lane's conversion division, `L2D` + `vdivpd` + `D2L`.
+`dev/varka_emit.sh "CAST(dt AS BIGINT)" --columns dt:dt` reads the IR
+`(divc:1000000 (guardedRange col:0:long -4503599627370495 4503599627370495))`, shape hash
+`c9ab1aff5fe2526b`, and the counts do not move with the width:
+
+| method | bytes | IntVector | LongVector | DoubleVector | convert | VectorMask |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `loopDense0` | 207 | 0 | 4 | 1 | 2 | 4 |
+| `loopMasked0` | 309 | 0 | 4 | 1 | 2 | 6 |
+| `epilogueDense0` | 229 | 0 | 4 | 1 | 2 | 5 |
+| `epilogueMasked0` | 333 | 0 | 4 | 1 | 2 | 7 |
+
+The four `VectorMask` calls of the dense loop are the guard: two 64-bit compares, their `or`,
+and the `or` into the batch's accumulator. C2 does not lower them at two lanes, and the whole
+loop falls back: `--asm --width=16` compiles `loopDense0` to 40 `callq` and no `vdivpd`,
+`vcvtqq2pd`, `vcvttpd2qq` or `vpcmpgtq`, with a `callq ... {runtime_call
+SharedRuntime::ldiv(long, long)}` - the Vector API's Java loop, a scalar long division a lane.
+At `--width=32` the same 207 bytes compile to 7 `vdivpd`, 7 `vcvtqq2pd`, 7 `vcvttpd2qq`, 7
+each of `vpcmpltq`, `vpcmpnleq` and `vpcmpeqq`, 14 `korb` and 13 `callq`. The emit's own hot
+run reads 22404 ns a round of 1024 rows at two lanes against 801 ns at four, a local relative
+check of 28 times, which is the fallback and not the lane count. `width_audit.json` states the
+same refusal for the shape: the `128` entry lists twelve `not supported` lines, `comp/1` and
+`comp/3` at `vlen=2 etype=long` among them, where `256` and `512` list none.
+
+**The guard is the cost, not the division.** `CAST(ntz AS TIME)` keeps one long-lane conversion
+division and measured a win at two lanes (VARKA-709), so a conversion divide alone is not the
+loss. A cheaper lowering of the sub-day quotient is not open: every exact form needs the 2^52
+bound (item 0.8), the guard needs a mask to condemn the batch, and no 64-bit mask lowers at two
+lanes. The row's first option, the decline, is therefore the fix.
+
+**The fix.** `VarkaTimeCompiler.dayTimeToLong` takes `quotientIsResult` and, where it holds, the
+end field is below DAY and `DeclineSink.declinesTwoLaneChecks()`, declines with
+`VarkaKernelPlan.TWO_LANE_DAY_TIME_CAST_REASON`, beside the other two-lane reasons. The DAY end
+builds no guard and keeps its exact `truncDivLong`, which measured a win there (VARKA-709), and
+fuses. `VarkaIntervalCastCompiler.toIntegral` reads the same quotient for `CAST(dt AS INT)`,
+`CAST(dt AS SMALLINT)` and `CAST(dt AS TINYINT)` and passes `quotientIsResult = false`: those
+forms add their own range
+guard, the 128-bit baseline has not measured them, and they keep fusing at both widths by row
+612's rule that an unmeasured long-lane check keeps fusing.
+
+**What moved.** `dev/varka_regen_generated.sh --all` rewrote the `128` entry of `CAST(dt AS
+BIGINT)` in `width_audit.json` as one `declined:` line (`256` and `512` stay empty), the row's
+last cell in `docs/sql-varka.md` as `not emitted: <the reason>`, and the two-lane census
+`VARKA-612-refused.txt`, which gains the row and reads `76 of 649`. `emitted_bytes.json` and
+`coverage.json` do not move: the refusal is an admission, not an emitted byte, and the bytes
+file pins this host's 512-bit emission.
+
+**Answers unchanged.** The decline sends the batch to the row engine, which is Spark's own
+`IntervalUtils.dayTimeIntervalToLong`; no kernel answer moves. `VarkaEmitterIntervalCastSuite`
+keeps the kernel's answers at both widths under `NO_HOST_REFUSAL`, over seed 332, the unit's
+multiples, the guard's ends and the long's ends in the three modes; the new
+`VarkaExpressionCompilerSuite` case asserts the refusal at the pinned two-lane admission and the
+DAY-end fusion, and the new `VarkaTwoLaneDefault128Suite` case asserts it at the production
+default with the DAY end fused beside it. `VarkaIntegralCastBaselineBenchmark`'s
+`sections(boolean)` and `VarkaIntegralCastBaselineQueriesSuite` follow the refusal, so the
+benchmark and the compiler cannot disagree.
+
+**No new benchmark run.** The fix is the decline, so under the refusal both arms of the 128-bit
+section time the row path, which the committed file already states. The evidence stays
+`VarkaIntegralCastBaselineBenchmark-jdk25-runner-epyc7763-128bit-2-results.txt` (run 47530388900,
+0.60X and 0.50X) and `...-epyc7763-2-results.txt` (run 47529101047, 5.30X and 6.10X), both on
+master `7aebcf13cd0`, an AMD EPYC 7763.
 
 ## 11. What is left, cut into parts a Sonnet-class agent can build (28 November 2026)
 
