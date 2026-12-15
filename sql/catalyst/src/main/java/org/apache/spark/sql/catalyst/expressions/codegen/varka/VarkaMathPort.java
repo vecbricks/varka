@@ -660,9 +660,15 @@ public final class VarkaMathPort {
     // Lines 148-151: x+x for a NaN, x for +inf and -1.0 for -inf.
     Cond isNaN = new Not(new Compare(CompareOp.IEEE_EQ, x, x));
     result = blend(nonFinite, blend(isNaN, add(x, x), blend(negative, lit(-1.0), x)), result);
-    // Lines 177-179, |x| < 2^-54: t = huge+x; return x - (t-(huge+x)).
+    return blend(isTiny, expm1Tiny(x), result);
+  }
+
+  /**
+   * Lines 177-179 of s_expm1.c, {@code |x| < 2^-54}: {@code t = huge+x; return x - (t-(huge+x))}.
+   */
+  private VarkaVectorIR expm1Tiny(VarkaVectorIR x) {
     VarkaVectorIR tinyT = add(x, lit(HUGE));
-    return blend(isTiny, sub(x, sub(tinyT, add(x, lit(HUGE)))), result);
+    return sub(x, sub(tinyT, add(x, lit(HUGE))));
   }
 
   /**
@@ -1440,8 +1446,9 @@ public final class VarkaMathPort {
   }
 
   /**
-   * The expansion of e_cosh.c, in the idiom of {@link #sinh}. {@code t = expm1(fabs(x))} is the
-   * whole {@link #expm1}, whose tiny return is the C's. One {@link #exp} serves lines 71, 76 and
+   * The expansion of e_cosh.c, in the idiom of {@link #sinh}. {@code t = expm1(fabs(x))} is
+   * {@link #expm1Core} under expm1's tiny return, the only early return a lane that reads
+   * {@code t} can take (the comment at {@code t}). One {@link #exp} serves lines 71, 76 and
    * 82 over an operand blend (L24 b), and one division serves {@code (t*t)/(w+w)} below
    * {@code 0.5*ln2} and {@code half/t} up to 22. The window and the overflow are one signed
    * compare of {@code |x|}'s bits (L24 a), and the non-finite lanes' {@code x*x} is computed in
@@ -1460,8 +1467,15 @@ public final class VarkaMathPort {
     VarkaVectorIR bits = bits(x);
     VarkaVectorIR absBits = absBits(bits);
     VarkaVectorIR ax = fromBits(absBits);
-    // Lines 62-66: t = expm1(fabs(x)), the whole function: its tiny return is the C's.
-    VarkaVectorIR t = expm1(ax);
+    // Lines 62-66: t = expm1(fabs(x)), as expm1's core and its tiny return (lines 177-179).
+    // cosh reads t only on the lanes of line 62, |x| < 0.5*ln2 (HX_COSH_SMALL): the other lanes
+    // take half/e from the exp and the blends below, never t. On those lanes none of expm1's
+    // other early returns of s_expm1.c can fire: lines 146-158 (the |x| >= 56*ln2 test, its
+    // o_threshold overflow and the NaN, +-inf and x < -56*ln2 returns) need hx >= 0x4043687A,
+    // and fabs(x) is never negative, while hx < 0x3fd62e43 here. So t is the tiny form where
+    // |x| < 2^-54 and the core elsewhere; the core is sinh's node, one under CSE.
+    VarkaVectorIR t = blend(hiBelow(absBits, HX_TINY_EXPM1), expm1Tiny(ax),
+        expm1Core(ax, Fault.NONE));
     VarkaVectorIR w1 = add(lit(ONE), t);
     Cond small = hiBelow(absBits, smallWord);
     // Lines 70-84: one exp, over |x| below o_threshold's word and half*|x| from it (L24 b).

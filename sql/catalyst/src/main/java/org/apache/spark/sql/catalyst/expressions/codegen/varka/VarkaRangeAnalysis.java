@@ -409,6 +409,7 @@ public final class VarkaRangeAnalysis {
       case MathUnary n -> VarkaValueRange.UNKNOWN;
       case Fma n -> VarkaValueRange.UNKNOWN;
       case FloatRemainder n -> VarkaValueRange.UNKNOWN;
+      case VarkaVectorIR.TableLookup n -> VarkaValueRange.UNKNOWN;
       case MathBinary n -> VarkaValueRange.UNKNOWN;
       case MathFinish n -> VarkaValueRange.UNKNOWN;
       case RoundToIntegral n -> VarkaValueRange.UNKNOWN;
