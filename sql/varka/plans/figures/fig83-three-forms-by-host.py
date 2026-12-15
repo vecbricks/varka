@@ -20,7 +20,7 @@ the lane-read fix, on each committed host, as a multiple of stock's time per row
 class (stock is the line at 1). Every number is the Per Row(ns) column of the host's
 VarkaHaversineBenchmark results file, before and after the fix."""
 
-from haversine import AFTER, BEFORE, HOSTS, MUTED, STOCK, read
+from haversine import AFTER, BEFORE, HOSTS, MUTED, NOTES, STOCK, read
 from rough import Rough, finish
 
 data = {}
@@ -44,7 +44,8 @@ SCALE = 270
 yone = BASE - SCALE
 r.line(60, BASE, 960, BASE, color=STOCK, width=1.4)
 r.line(60, yone, 960, yone, color=STOCK, width=2.0, dash="8 6")
-r.text(960, yone - 16, "stock Spark", size=20, anchor="end", color=STOCK)
+r.text(960, yone - 70, "stock Spark = 1", size=20, anchor="end", color=STOCK)
+r.arrow(950, yone - 56, 950, yone - 6, color=STOCK, width=1.4)
 
 for g, (label, _, after, lanes) in enumerate(HOSTS):
     b, a = data[label]
@@ -59,8 +60,7 @@ for g, (label, _, after, lanes) in enumerate(HOSTS):
         r.text(x + 40, BASE - h - 24, "%.2f" % ratio, size=26, anchor="middle", color=colour)
         r.text(x + 40, BASE - 20, "%.0f ns" % ns, size=17, anchor="middle", color=colour)
         r.text(x + 40, BASE + 24, name, size=18, anchor="middle", color=colour)
-    if not a:
-        r.text(x0 + 130, BASE - 80, "no run\nafter the fix", size=17, anchor="middle", color=MUTED)
     r.text(x0 + 86, BASE + 64, label, size=21, anchor="middle", color=STOCK)
-    r.text(x0 + 86, BASE + 90, "%d lanes" % lanes, size=17, anchor="middle", color=MUTED)
+    note = "%d lanes" % lanes + ("; " + NOTES[label] if label in NOTES else "")
+    r.text(x0 + 86, BASE + 90, note, size=17, anchor="middle", color=MUTED)
 finish(r, "fig83-three-forms-by-host")

@@ -72,8 +72,12 @@ Row move and this plan; the figures; the draft; the page.
 
 *Correction to section 2, 15 December 2026, later:* the after-fix runs landed (row 789's plan file lists them),
 and the draft quotes them: the kernel went from up to 1.45 times stock's time to about 0.64 to
-0.71 of it. The draft is `POST_HAVERSINE.md`, its figures `fig82` to `fig85`. Left: the Arm run
-after the fix and the owner's word to publish.
+0.71 of it. The draft is `POST_HAVERSINE.md`, its figures `fig82` to `fig85`. Left: the owner's
+word to publish.
+
+*16 December 2026:* the Arm run after the fix landed (run 49466540178, master `d4ea0ffd732`,
+`-arm-2`; it drew a Neoverse V3, the run before a N2). At two lanes the kernel is 0.93 of stock's
+time against 0.95 before; the draft and figure 83 say so and name the two cores.
 
 Done when: published; every number from a committed file; the `[OWED]` markers resolved by the
 five runs above; the address recorded in row 782.

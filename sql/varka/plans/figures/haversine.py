@@ -41,8 +41,11 @@ HOSTS = [
     ("EPYC 7763", "epyc7763", "epyc7763-2", 4),
     ("EPYC 9V45, 256-bit", "epyc9v45-256bit", "epyc9v45-256bit-2", 4),
     ("EPYC 9V45, 512-bit", "epyc9v45", "epyc9v45-2", 8),
-    ("Neoverse N2", "arm", None, 2),
+    ("Arm Neoverse", "arm", "arm-2", 2),
 ]
+
+# A host whose two runs drew different cores: said under its label in figure 83.
+NOTES = {"Arm Neoverse": "before N2, after V3"}
 
 CLASS = re.compile(r"^(world|nearby), ")
 ARMS = {
