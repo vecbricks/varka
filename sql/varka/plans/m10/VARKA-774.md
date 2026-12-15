@@ -118,9 +118,11 @@ adding a part here, and until then `tan` keeps its per-lane call.
 here, but fdlibm's `sin` is not Intel's, so it cannot be this port's oracle. The oracle is `Math`
 itself on x86, the only definition of the bits. Whether `vfdlibm` also gains Intel's algorithm
 (a scalar Java transliteration of the BSD source, so the port is testable on hosts where `Math`
-differs and the bits are reviewable) is the owner's question 1 below. If it does, the two repos
-link their issues both ways, `vfdlibm#<n>` in the Varka row and `varka row <n>` in the issue
-(`m8/VARKA-357.md` does this for `tanh`, vfdlibm#195), and the `vfdlibm` change merges first.
+differs and the bits are reviewable) was the owner's question 1: on 16 December 2026 the owner
+answered yes, as vfdlibm#220 (a scalar Java `sin` and `cos` from the BSD source, equal to `Math` on
+x86 JDK 25). The two repos link both ways, vfdlibm#220 here and row 774 in the issue
+(`m8/VARKA-357.md` does this for `tanh`, vfdlibm#195), and the `vfdlibm` change merges first:
+774a's tests use it as the oracle beside `Math`.
 
 ### 3.7 Row 773, and what is unchanged
 
@@ -253,8 +255,8 @@ It unblocks the haversine class's exact kernel (row 782's post), every query ove
 
 ## Questions for the owner
 
-1. Does `vfdlibm` gain a scalar Java form of Intel's `sin` and `cos` (from the BSD source) as the
-   reference, or is `Math` on an x86 runner the only oracle?
+1. Answered 16 December 2026: `vfdlibm` gains a scalar Java form of Intel's `sin` and `cos` from
+   the BSD source as the reference (vfdlibm#220), beside `Math` on an x86 runner.
 2. May 774a start before row 760's shape dispatch merges, with the blended finish first?
 
 ## 9. Outcome
