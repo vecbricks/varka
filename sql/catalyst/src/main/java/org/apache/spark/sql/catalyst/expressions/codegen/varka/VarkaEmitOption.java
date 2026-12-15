@@ -825,6 +825,13 @@ public sealed interface VarkaEmitOption
       new Choice<>("decimalSignWord", Reason.MACHINE, DecimalSignWord.class,
           DecimalSignWord.ASHR, VarkaEmitOptions::decimalSignWord, Builder::decimalSignWord,
           new ChoiceTag("decimalSignWord="), Optional.of(WideMul.class)),
+      // The scalar strip of a per-lane library call (VARKA-784.md 3.1): a dense loop body runs
+      // its rows in chunks, each call's operands go to scratch and a scalar loop calls the
+      // function, against the unrolled lane form kept as the reference. Every answer is the same,
+      // so the fuzzer and the matrix draw it. Its tag keeps the default's rendering empty.
+      new Flag("stripCalls", Reason.REFERENCE, false,
+          VarkaEmitOptions::stripCalls, Builder::stripCalls,
+          new FlagTag("stripCalls", true)),
       // A machine choice (772): how a TableLookup reads its table, by the Vector API's gather
       // through a spilled int[] or by one scalar load a lane. Which wins depends on the host and
       // the width, so the default is AUTO, VarkaTableLookup.gatherPays, and both forced forms

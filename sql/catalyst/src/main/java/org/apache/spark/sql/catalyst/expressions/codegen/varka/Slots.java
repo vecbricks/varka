@@ -472,6 +472,22 @@ final class Slots {
    */
   int scratchSeg = -1;
   /**
+   * Whether this body runs its per-lane calls as a scalar strip (VARKA-784.md 3.1): a dense loop
+   * body of a kernel with strip calls ({@link Analysis#stripPlan}), at least one of which the
+   * body's outputs reach. A call node then emits the load of its result plane in every stage, and
+   * the loop is the chunk loop of {@code VarkaBodyEmitter.emitStripLoop}. False in the masked body
+   * and the epilogue, which keep the per-lane form.
+   */
+  boolean strip;
+  /** The strip's chunk start, chunk end and scalar loops' row, ints; -1 unless {@link #strip}. */
+  int stripStart = -1;
+  int stripEnd = -1;
+  int stripRow = -1;
+  /** The strip calls this body's outputs reach, by level: element {@code L - 1} is level L. */
+  final List<List<Analysis.StripCall>> stripLevels = new ArrayList<>();
+  /** The rows of one chunk; see {@code Analysis.stripChunk}. */
+  int stripChunk;
+  /**
    * The {@code int[]} a gathering {@link TableLookup} spills its index vector into: one a body,
    * made in its prologue and shared by every lookup, and -1 where the body has none. Allocated
    * after every other slot, so no other local moves.
@@ -1269,9 +1285,27 @@ final class Slots {
     // A materialized prefix's scratch segment (VARKA-198), in a body whose calendar nodes store
     // into or load from a region. Last, so that every slot above keeps its number, and only in
     // the loop and epilogue methods, which are the bodies that run the vector walk.
+    if (dense && mode == BodyMode.LOOP) {
+      for (Analysis.StripCall call : analysis.stripPlan().values()) {
+        if (tree.contains(call.node())) {
+          while (s.stripLevels.size() < call.level()) {
+            s.stripLevels.add(new ArrayList<>());
+          }
+          s.stripLevels.get(call.level() - 1).add(call);
+        }
+      }
+      s.strip = !s.stripLevels.isEmpty();
+    }
     if (analysis.hasScratch() && vectorWalk
-        && analysis.materialized.values().stream().anyMatch(m -> m.groups().contains(group))) {
+        && (s.strip
+            || analysis.materialized.values().stream().anyMatch(m -> m.groups().contains(group)))) {
       s.scratchSeg = slot++;
+    }
+    if (s.strip) {
+      s.stripStart = slot++;
+      s.stripEnd = slot++;
+      s.stripRow = slot++;
+      s.stripChunk = analysis.stripChunk();
     }
     // The lookups' locals, last, so that a kernel without a lookup keeps every number.
     if (vectorWalk && !analysis.lookupTables.isEmpty()) {
