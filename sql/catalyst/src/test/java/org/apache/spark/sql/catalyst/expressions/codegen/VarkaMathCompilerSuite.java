@@ -459,7 +459,8 @@ public final class VarkaMathCompilerSuite {
     assumeTrue(VarkaMathPort.bakesCallLanes(portBase()), "no baked double lane count");
     for (String sql : shapes(MathFn.SINH)) {
       for (boolean own : new boolean[] {false, true}) {
-        VarkaEmitOptions on = portBase().withMathPortSinh(own).withMathPortDispatch(true);
+        VarkaEmitOptions on = portBase().withMathPortSinh(own).withMathPortDispatch(true)
+            .withUseAVX(3);
         CompiledVarkaProjection p = compiled(sql, on, VarkaAdmission.NO_HOST_REFUSAL)
             .orElseThrow(() -> new AssertionError(sql));
         assertTrue(holds(p.outputs(), n -> n instanceof MathFinish f && f.fn() == MathFn.SINH),
@@ -467,6 +468,10 @@ public final class VarkaMathCompilerSuite {
         assertFalse(holds(p.outputs(), n -> callOf(n, MathFn.SINH)), sql + ": a bare call");
       }
       assertCall(MathFn.SINH, sql, portBase().withMathPortDispatch(false),
+          VarkaAdmission.NO_HOST_REFUSAL);
+      // Without a D2L instruction (UseAVX 2) the body's reduction would box: the call stays,
+      // as it does for the flag alone.
+      assertCall(MathFn.SINH, sql, portBase().withMathPortDispatch(true).withUseAVX(2),
           VarkaAdmission.NO_HOST_REFUSAL);
     }
     // cosh has no dispatched form: the flag leaves its call as it was.
