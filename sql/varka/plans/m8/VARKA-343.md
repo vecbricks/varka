@@ -1291,7 +1291,9 @@ started before January 2027.*
   wants the proof first).
 - **What to take from `git diff fa1031645a7 163aac5ecd6`**, the hunks 343b2b left out: in
   `VarkaConversionLowering` the class javadoc's second `<li>` (the magic), `TRUNCATED_MAGIC_CALLS =
-  22`, the `takesMagic` hunk (`n.target() == LaneType.DOUBLE || toLong(n)`, and its javadoc),
+  22`, the `takesMagic` hunk (`n.target() == LaneType.DOUBLE || toLong(n) && !n.portK()`: a math port's reduction `k` takes the
+  assembly under MAGIC too, since its guard would decline a batch holding a lane the port's finish
+  answers; and its javadoc),
   `scratch`'s `takesMagic(analysis, n) ? 4 : 6`, `emitToLong`'s guard block and its `magic` branch,
   `emitTruncatedMagic`; in `VarkaVectorWalk` the two hunks after `emitShapeConversion`
   (`emitRangeMask`'s floating arm passing `g.loValue()`, `g.hiValue()`; the new

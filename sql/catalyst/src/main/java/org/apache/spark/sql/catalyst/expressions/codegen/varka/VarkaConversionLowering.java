@@ -78,7 +78,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Lan
  *   <li>{@code D2L}, and {@code F2L} after an exact {@code F2D}, under {@code SPLIT} and
  *   {@code XOR_SPLIT}: the integer assembled from the bits ({@link #emitAssembly}), whole-range
  *   and with no mask (`VARKA-343.md` 2.3).</li>
- *   <li>The same under {@link WideConversionForm#MAGIC}: the truncated magic, {@code r = (x + M) -
+ *   <li>The same under {@link WideConversionForm#MAGIC}, except a math port's reduction {@code k}
+ *   (which takes the assembly above): the truncated magic, {@code r = (x + M) -
  *   M}, the nearest integer, read as a long by {@code bits(r + M) - bits(M)} and moved one toward
  *   zero where it passed {@code x}, under a guard that declines a batch with a live lane past
  *   {@code |x| <= 2^51}, NaN and the infinities among them ({@link #emitTruncatedMagic}).</li>
