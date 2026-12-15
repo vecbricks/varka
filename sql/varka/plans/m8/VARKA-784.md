@@ -213,3 +213,11 @@ number is taken on the laptop.
 ## 9. Outcome
 
 Filled in as the parts land. 784a: built on `varka-784`.
+
+16 December 2026: `VarkaHaversineBenchmark` holds the two arms `Varka kernel, stripCalls, atan2
+the per-lane call` and `..., atan2 the fdlibm port` (each bits-checked against stock Spark before
+timing). The dry run: the call kernel takes the strip (48 scratch bytes a row, bits equal on both
+classes); the port kernel does not (0 bytes, its arm is left out with a note), because the port
+blends its branches with `IfElse` and `Cond` nodes, which 3.4 leaves in lane form until 784b. Owed:
+the runs of 784c on the EPYC 7763, the 9V45 at 512 and at 256 bits and Arm, of which the port arm
+waits for 784b.
