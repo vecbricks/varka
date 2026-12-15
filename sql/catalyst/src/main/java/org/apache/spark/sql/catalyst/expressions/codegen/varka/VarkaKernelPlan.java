@@ -285,6 +285,16 @@ public final class VarkaKernelPlan {
       + "than the row path there (VARKA-709)";
 
   /**
+   * The refusal of {@code time_bucket} of a TIMESTAMP_NTZ by a width that divides a day and is
+   * under it, or by whole days of more than one, at two long lanes (VARKA-790): the kernel
+   * divides by a long constant twice.
+   */
+  public static final String TWO_LANE_TIME_BUCKET_REASON = "time_bucket of a TIMESTAMP_NTZ by a "
+      + "width under a day that divides it, or by more than one whole day, on an x86 host whose "
+      + "64-bit species have two lanes or fewer: the fused form divides by a long constant "
+      + "twice, and that form ran slower than the row path there (VARKA-790)";
+
+  /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector
    * API's Java fallback: {@link #twoLaneMasksFallBack(VarkaHostIsa.Reading, int)} of the reading
    * and this JVM's preferred long species. The lane count is the running JVM's own,
