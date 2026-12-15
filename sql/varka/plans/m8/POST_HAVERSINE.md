@@ -153,5 +153,5 @@ the `-ceilings` file of the 7763. All of these runs predate the fix above; those
 dispatched on master after it merged and are the markers owed. The diagnosis and the laptop
 probe are in `results/VARKA-789-chained-lane-calls.md`. Spark's generated code is printed by
 `debugCodegen()` for the DataFrame query above, over a Parquet file, on a vanilla Spark
-5.0.0-SNAPSHOT build with the Parquet columns nullable, which is why the real code also tests each
+build (`spark-catalyst_2.13-5.0.0-SNAPSHOT.jar`, `d95f1e070bc`) with the Parquet columns nullable, which is why the real code also tests each
 column for null; the excerpt drops those tests.
