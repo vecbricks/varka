@@ -286,13 +286,15 @@ public final class VarkaKernelPlan {
 
   /**
    * The refusal of {@code time_bucket} of a TIMESTAMP_NTZ by a width that divides a day and is
-   * under it, or by whole days of more than one, at two long lanes (VARKA-790): the kernel
-   * divides by a long constant twice.
+   * under it, or by whole days of more than one, at two long lanes on a host whose
+   * long-to-double conversions fall back, one without AVX512DQ (VARKA-790): the kernel divides by
+   * a long constant twice. A host with AVX512DQ keeps the kernel, which measured 1.6x ahead there.
    */
   public static final String TWO_LANE_TIME_BUCKET_REASON = "time_bucket of a TIMESTAMP_NTZ by a "
       + "width under a day that divides it, or by more than one whole day, on an x86 host whose "
-      + "64-bit species have two lanes or fewer: the fused form divides by a long constant "
-      + "twice, and that form ran slower than the row path there (VARKA-790)";
+      + "64-bit species have two lanes or fewer and whose long-to-double conversions fall back "
+      + "(no AVX512DQ): the fused form divides by a long constant twice, and that form ran "
+      + "slower than the row path there (VARKA-790)";
 
   /**
    * Whether {@code host}, read on this JVM, runs every mask of a 64-bit species as the Vector

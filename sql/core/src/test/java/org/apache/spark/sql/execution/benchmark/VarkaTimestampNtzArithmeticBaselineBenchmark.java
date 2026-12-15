@@ -21,6 +21,7 @@ import java.util.List;
 
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.VarkaBenchmark;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaEmitOptions;
 import org.apache.spark.sql.execution.VarkaSessionEmit;
 
 /**
@@ -142,12 +143,22 @@ public class VarkaTimestampNtzArithmeticBaselineBenchmark extends VarkaSqlBenchm
   }
 
   /**
+   * Whether the session declines {@code time_bucket} by two long divisions: it declines two-lane
+   * checks and its level says the long-to-double conversions fall back, below AVX512DQ or
+   * unresolved, which is where a two-lane host without AVX512DQ lands (VARKA-790).
+   */
+  static boolean declinesBucket(VarkaSessionEmit emit) {
+    return emit.declineTwoLaneConditions()
+        && emit.useAVX() < VarkaEmitOptions.AVX512_LEVEL;
+  }
+
+  /**
    * Every section, in the order they run: each null density, then each shape.
    * {@code time_bucket} at 15 minutes is listed fused only where the session does not decline
-   * two-lane checks: it divides by a long constant twice, and ran slower than the row path at
-   * two long lanes (VARKA-790).
+   * it ({@link #declinesBucket}): it divides by a long constant twice, and ran slower than the
+   * row path at two long lanes without AVX512DQ (VARKA-790).
    */
-  static List<Section> sections(boolean declinesTwoLaneChecks) {
+  static List<Section> sections(boolean declinesBucket) {
     List<Section> out = new ArrayList<>();
     for (String nulls : new String[] {"", "n"}) {
       String a = "ntz" + nulls;
@@ -167,7 +178,7 @@ public class VarkaTimestampNtzArithmeticBaselineBenchmark extends VarkaSqlBenchm
           "SELECT timestampadd(HOUR, " + q + ", " + a + ")" + from, Fusion.WHOLE));
       out.add(new Section("TIMESTAMP_NTZ time_bucket at 15 minutes, " + density,
           "SELECT time_bucket(INTERVAL '15' MINUTE, " + a + ")" + from,
-          declinesTwoLaneChecks ? Fusion.NONE : Fusion.WHOLE));
+          declinesBucket ? Fusion.NONE : Fusion.WHOLE));
       out.add(new Section("TIMESTAMP_NTZ time_bucket at one day, " + density,
           "SELECT time_bucket(INTERVAL '1' DAY, " + a + ")" + from, Fusion.WHOLE));
     }
@@ -189,7 +200,7 @@ public class VarkaTimestampNtzArithmeticBaselineBenchmark extends VarkaSqlBenchm
         VarkaArrowSessions.cache(session, "varka_ntz_arith");
       }
       List<Section> sections = sections(
-          VarkaSessionEmit.of(varka.sessionState().conf()).declineTwoLaneConditions());
+          declinesBucket(VarkaSessionEmit.of(varka.sessionState().conf())));
       // A section fuses as its class says, and one that fuses whole runs every batch as a
       // kernel.
       for (Section s : sections) {

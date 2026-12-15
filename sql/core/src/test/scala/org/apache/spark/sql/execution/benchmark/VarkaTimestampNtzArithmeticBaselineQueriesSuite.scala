@@ -22,7 +22,7 @@ import scala.jdk.CollectionConverters._
 import org.apache.spark.sql.QueryTest
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaChrono
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaMatrix.PinsDefaults
-import org.apache.spark.sql.execution.VarkaSharedSessions
+import org.apache.spark.sql.execution.{VarkaSessionEmit, VarkaSharedSessions}
 import org.apache.spark.sql.types.{DayTimeIntervalType, IntegerType, TimestampNTZType}
 
 /**
@@ -103,7 +103,8 @@ class VarkaTimestampNtzArithmeticBaselineQueriesSuite extends QueryTest with Var
         // declines, so the same filter with it on proves the setting took effect.
         assert(VarkaSqlBenchmarkBase.fusedPlan(varkaSpark,
           "SELECT ntz FROM varka_ntz_arith WHERE ntz < ntz2").isPresent === !declines)
-        for (s <- sections(declines).asScala) {
+        for (s <- sections(declinesBucket(
+            VarkaSessionEmit.of(varkaSpark.sessionState.conf))).asScala) {
           withClue(s"${s.title}, refusal $declines") {
             VarkaSqlBenchmarkBase.requireSection(varkaSpark, s.title, s.query, s.fusion)
           }

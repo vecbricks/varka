@@ -604,12 +604,25 @@ final class VarkaTimeCompiler {
       return sink.decline("time_bucket by a width past 2^51 microseconds that neither divides "
           + "a day nor is whole days", tb);
     }
-    if (sink.declinesTwoLaneChecks() && dividesByLongConstantTwice(b)) {
+    if (sink.declinesTwoLaneChecks() && conversionsFallBack(sink)
+        && dividesByLongConstantTwice(b)) {
       return sink.decline(VarkaKernelPlan.TWO_LANE_TIME_BUCKET_REASON, tb);
     }
     long o = origin.get();
     return VarkaNodeCompiler.longOperand(tb.ts(), inputs, literals, sink)
         .map(t -> bucketStart(t, b, o, sink));
+  }
+
+  /**
+   * Whether the session's level says the long-to-double conversions a constant division lowers to
+   * are not instructions: below AVX512DQ, or a level no session resolved. A host with AVX512DQ
+   * resolves to level 3 at two lanes ({@code VarkaSessionEmit.resolve}), and the kernel measured
+   * 1.6x ahead of the row path there, so only a host without it declines. The unknown level
+   * counts, since the session resolves a fallback host at a 128-bit species to it, and that is
+   * the EPYC 7763 of the measurement.
+   */
+  private static boolean conversionsFallBack(DeclineSink sink) {
+    return sink.options().convertsFallBack() || sink.options().levelUnknown();
   }
 
   /**
@@ -619,7 +632,7 @@ final class VarkaTimeCompiler {
    * count of days is divided by the day and then by {@code n}. A day itself divides once and a
    * microsecond not at all; the windowed widths divide once, behind a range guard. Two such
    * divisions are the pattern VARKA-709 and VARKA-710 decline at two long lanes, and 15 minutes
-   * measured 0.60x of the row path there (VARKA-790).
+   * measured 0.60x of the row path there (VARKA-790), where the conversions fall back.
    */
   private static boolean dividesByLongConstantTwice(long b) {
     long day = DateTimeConstants.MICROS_PER_DAY;
