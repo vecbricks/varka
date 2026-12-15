@@ -16,6 +16,7 @@
  */
 package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -351,6 +352,35 @@ public final class VarkaVectorIRSharingSuite {
     assertEquals(java.util.Optional.of(refusal),
         VarkaKernelPlan.refusalOf(List.of(a, b), options));
     assertEquals(0, interner.refusals());
+  }
+
+  @Test
+  @DisplayName("interning equal siblings into one object moves no emitted byte (Slots.sameNode "
+      + "skips one edge, not both)")
+  void internedEqualSiblingsEmitTheSameBytes() {
+    // Slots.sameNode and VarkaRangeAnalysis.restricted compare nodes by identity, to skip or
+    // bare one edge of a node, and an interned node whose two children are equal has them as one
+    // object. The skip walks clear the skipped edge at its first match, so the second edge to the
+    // object is followed, as it was for two objects; and the range guard runs before the
+    // interning. Add_months whose count is its date, under a calendar field, is the shape the
+    // walks' comments name.
+    var date = new ColumnRef(0);
+    java.util.function.Supplier<VarkaVectorIR> months = () ->
+        new VarkaVectorIR.AddMonths(new ColumnRef(0), new ColumnRef(0));
+    List<List<VarkaVectorIR>> shapes = List.of(
+        List.of(months.get()),
+        List.of(new VarkaVectorIR.Year(months.get()), new VarkaVectorIR.Year(months.get())),
+        List.of(new VarkaVectorIR.Greatest(months.get(), new VarkaVectorIR.AddMonths(date, date)),
+            new VarkaVectorIR.DayOfWeek(months.get())));
+    for (var options : List.of(VarkaMatrixRuns.BASE, VarkaEmitOptions.DEFAULTS)) {
+      for (List<VarkaVectorIR> roots : shapes) {
+        var interner = new VarkaVectorIR.Interner();
+        List<VarkaVectorIR> interned = roots.stream().map(interner::intern).toList();
+        byte[] raw = VarkaLoopEmitter.emit("Raw", roots, 1, 0, null, null, options);
+        byte[] shared = VarkaLoopEmitter.emit("Raw", interned, 1, 0, null, null, options);
+        assertArrayEquals(raw, shared, () -> "interning moved the bytes of " + roots);
+      }
+    }
   }
 
   /** The narrow widening, byte to short, under {@code root}'s first null test or compare. */
