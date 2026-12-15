@@ -797,9 +797,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
 
   // Under wideConversionForm=MAGIC the BIGINT cast of a double or float is the bounded D2L, whose
   // guard declines a batch past 2^51 (about 2.25E15), so its domain lies inside that window.
-  private val bigintCastBound: String =
-    if (VarkaMatrixRuns.CREDIT.wideConversionForm() ==
-        VarkaEmitOptions.WideConversionForm.MAGIC) "2.0E15" else "9.0E18"
+  private val bigintCastBound: String = {
+    val magic = VarkaMatrixRuns.CREDIT.wideConversionForm() ==
+      VarkaEmitOptions.WideConversionForm.MAGIC
+    if (magic) "2.0E15" else "9.0E18"
+  }
 
   private val families: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
