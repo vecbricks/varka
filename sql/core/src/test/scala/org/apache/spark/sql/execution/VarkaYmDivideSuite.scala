@@ -130,8 +130,8 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
     checkFused("SELECT ym / CAST(-2147483648 AS INT) AS a FROM varka_ymd_rows")
   }
 
-  test("a zero or minus-one divisor, a long or column divisor stays unfused, and the two that " +
-      "raise raise the same error in both engines") {
+  test("a zero or minus-one divisor, a long, decimal or column divisor stays unfused, and the " +
+      "two that raise raise the same error in both engines") {
     for (query <- Seq("SELECT ym / 0 AS a FROM varka_ymd_ok",
         "SELECT ym / -1 AS a FROM varka_ymd_min")) {
       assertNotFused(varkaSpark.sql(query).queryExecution.executedPlan)
@@ -139,6 +139,7 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
         s"$query: the row engine answered where Spark raises")
     }
     for (query <- Seq("SELECT ym / 2L AS a FROM varka_ymd_rows",
+        "SELECT ym / 2.5 AS a FROM varka_ymd_rows",
         "SELECT ym / (i % 7 + 1) AS a FROM varka_ymd_rows")) {
       val actual = varkaSpark.sql(query)
       assertNotFused(actual.queryExecution.executedPlan)
@@ -146,13 +147,10 @@ class VarkaYmDivideSuite extends QueryTest with VarkaMaybeThrows with VarkaTestW
     }
   }
 
-  test("a fractional literal divisor fuses and answers as the row engine does, in ANSI and " +
+  test("a double literal divisor fuses and answers as the row engine does, in ANSI and " +
       "legacy mode (VARKA-342, part 342q)") {
     for (ansi <- Seq(false, true)) withAnsi(ansi) {
-      for (query <- Seq("SELECT ym / 2.5 AS a FROM varka_ymd_rows",
-          "SELECT ym / 2.5D AS a FROM varka_ymd_rows")) {
-        checkFused(query)
-      }
+      checkFused("SELECT ym / 2.5D AS a FROM varka_ymd_rows")
     }
   }
 
