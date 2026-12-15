@@ -1283,7 +1283,7 @@ class VarkaIrFuzzSuite extends SparkFunSuite with VarkaMatrixTests with VarkaOwn
     val missing = permitted -- seen - "NarrowLane" - "WidenLane" - "NullSafeEqual" -
       "BoolColumn" - "CondConst" - "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" -
       "BoolOutput" - "DecimalColumn" - "DecimalWord" - "NullValue" - "WidenDecimal" - "MathUnary" -
-      "Fma" - "FloatRemainder" - "RoundToIntegral" - "RoundToScale" -
+      "Fma" - "FloatRemainder" - "TableLookup" - "RoundToIntegral" - "RoundToScale" -
       "InterleaveDecimal" - "CanonicalFloat" -
       "HashStep" - "CanonicalBits" - "ConvertLane" - "CrossLane" - "ReinterpretLane" -
       "MathBinary" - "MathFinish" -

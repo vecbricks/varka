@@ -78,8 +78,13 @@ a dispatch of `benchmark.yml`" below. Design: `plans/m8/VARKA-591.md`, `plans/m8
 committed numbers are `sql/*/benchmarks/<Class>-jdk25*results.txt` (the
 `-runner-epyc7763*` files are its CI numbers, which are the ones that count), so
 `grep -il '<operator or type>' sql/*/benchmarks/Varka*-jdk25*results.txt` names the candidates
-by file name; read their rows for your shape (more in "Before pricing a shape, look for the
-benchmark that already priced it" below). Then, on the change's pull request (a builder that may
+by file name; read their rows for your shape, and each candidate's class Javadoc, which names
+the sibling classes that time the neighbouring forms (more in "Before pricing a shape, look for
+the benchmark that already priced it" below). Grep for the source and target together, as the
+benchmarks' titles name them: for a change to how `DOUBLE` to `BIGINT` is emitted,
+`grep -il 'double.*bigint'` names `VarkaFloatingBaselineBenchmark` ("DOUBLE cast to BIGINT") and
+`VarkaFloatingCastBaselineBenchmark` (its `try_cast` rows; `VarkaCodegenGiveUps` is not a
+kernel timing); pair both. Then, on the change's pull request (a builder that may
 not open one ends with the class and this command in its report, as `sql/varka/AGENTS.md` says):
 
     gh workflow run benchmark.yml -R vecbricks/varka -f pr=<n> -f pair=true \

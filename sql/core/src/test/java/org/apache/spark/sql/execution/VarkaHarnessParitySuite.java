@@ -36,6 +36,7 @@ import org.apache.spark.sql.catalyst.expressions.Attribute;
 import org.apache.spark.sql.catalyst.expressions.Expression;
 import org.apache.spark.sql.catalyst.expressions.Literal;
 import org.apache.spark.sql.catalyst.expressions.MultiplyDTInterval;
+import org.apache.spark.sql.catalyst.expressions.MultiplyYMInterval;
 import org.apache.spark.sql.catalyst.expressions.NamedExpression;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSqlResolve;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaSuite;
@@ -46,6 +47,7 @@ import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.test.TestSparkSession;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.DayTimeIntervalType;
+import org.apache.spark.sql.types.YearMonthIntervalType;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -288,6 +290,14 @@ public final class VarkaHarnessParitySuite {
         new MultiplyDTInterval(Literal.create(micros, new DayTimeIntervalType((byte) 0,
             (byte) 3)), Literal.create(new java.math.BigDecimal("1.5"),
             DataTypes.createDecimalType(2, 1))).eval(null);
+        return List.of();
+      }));
+    }
+    // ym * x's rounding by Guava: a NaN factor and a product past the int.
+    for (double factor : new double[] {Double.NaN, 1e10}) {
+      assertEquals(Optional.of(name), VarkaAnsiForm.condition(() -> {
+        new MultiplyYMInterval(Literal.create(1_000_000, YearMonthIntervalType.apply()),
+            Literal.create(factor, DataTypes.DoubleType)).eval(null);
         return List.of();
       }));
     }
