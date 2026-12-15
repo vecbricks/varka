@@ -31,6 +31,7 @@ import java.lang.reflect.RecordComponent;
 import java.math.BigInteger;
 import java.util.EnumSet;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Set;
@@ -4606,8 +4607,7 @@ public sealed interface VarkaVectorIR
    */
   final class Interner {
     private final IdentityHashMap<VarkaVectorIR, VarkaVectorIR> done = new IdentityHashMap<>();
-    private final java.util.HashMap<VarkaVectorIR, VarkaVectorIR> canonical =
-        new java.util.HashMap<>();
+    private final HashMap<VarkaVectorIR, VarkaVectorIR> canonical = new HashMap<>();
 
     // The identity test is the point: a child the table already holds is unchanged.
     @SuppressWarnings("ReferenceEquality")

@@ -18,6 +18,7 @@ package org.apache.spark.sql.catalyst.expressions.codegen.varka;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -30,6 +31,7 @@ import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -296,8 +298,8 @@ public final class VarkaVectorIRSharingSuite {
     assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
       VarkaVectorIR one = interner.intern(coalesceChain(60, LaneType.LONG));
       VarkaVectorIR two = interner.intern(coalesceChain(60, LaneType.LONG));
-      assertTrue(one == two, "the two copies are one object");
-      var seen = new java.util.HashSet<VarkaVectorIR>();
+      assertSame(one, two, "the two copies are one object");
+      var seen = new HashSet<VarkaVectorIR>();
       for (VarkaVectorIR node : objectsUnder(one)) {
         assertTrue(seen.add(node));
       }
