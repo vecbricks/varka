@@ -60,6 +60,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Int
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.IsNotNull;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LaneType;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Overflow;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.WidenLane;
 import org.apache.spark.sql.types.DataType;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.YearMonthIntervalType;
@@ -308,7 +309,61 @@ public final class VarkaVectorIRSharingSuite {
       }
       // 4 nodes a level, the three columns, the two null tests and the root's compare.
       assertEquals(4 * 60 + 3 + 2 + 1, seen.size());
+      assertEquals(0, interner.refusals(), "no node type refuses its rebuild");
     }, () -> "interning two 60-level chains took over 20 s");
+  }
+
+  @Test
+  @DisplayName("interning gives equal narrow widenings of two entries one object, and the plan "
+      + "still refuses the entry that reads it as a value (Analysis.validityOnlyWidenings)")
+  void internedNarrowWideningStaysRefusedWhereReadAsAValue() {
+    // Analysis.validityOnlyWidenings is an identity set of the narrow widenings a long-lane null
+    // test reads for the word alone, and its lane rule admits a narrow node found in it. Entry A
+    // below tests such a chain; entry B reads an equal widening as a value. Built apart they are
+    // two objects, and B's read misses the set; interned they are one object, and a read of it
+    // would hit the set A filled. So the set cannot be what refuses B: the plan does, per root,
+    // before any Analysis (VarkaKernelPlan.loweredAtLong: a narrow widening has the role NONE,
+    // which no reader takes), and interning does not change what it sees of a root.
+    var column = new ColumnRef(0, LaneType.BYTE);
+    var other = new ColumnRef(1, LaneType.LONG);
+    var third = new ColumnRef(2, LaneType.LONG);
+    java.util.function.Supplier<VarkaVectorIR> chain = () -> new WidenLane(
+        new WidenLane(new WidenLane(column, LaneType.SHORT), LaneType.INT), LaneType.LONG);
+    VarkaVectorIR entryA = new VarkaVectorIR.Or(new IsNotNull(chain.get()),
+        new Compare(CompareOp.LT, other, third));
+    VarkaVectorIR entryB = new Compare(CompareOp.LT, chain.get(), other);
+    var options = VarkaEmitOptions.DEFAULTS;
+    String refusal = "a narrow value under a bigint kernel has no lowering";
+    // Without interning: A fuses alone, B is refused alone, and so is the pair.
+    assertEquals(java.util.Optional.empty(), VarkaKernelPlan.refusalOf(List.of(entryA), options));
+    assertEquals(java.util.Optional.of(refusal),
+        VarkaKernelPlan.refusalOf(List.of(entryB), options));
+    assertEquals(java.util.Optional.of(refusal),
+        VarkaKernelPlan.refusalOf(List.of(entryA, entryB), options));
+    // Interned through one table: the narrow widening of the two is one object, and the plan's
+    // answers do not move.
+    var interner = new VarkaVectorIR.Interner();
+    VarkaVectorIR a = interner.intern(entryA);
+    VarkaVectorIR b = interner.intern(entryB);
+    assertSame(narrowWidening(a), narrowWidening(b));
+    assertEquals(java.util.Optional.empty(), VarkaKernelPlan.refusalOf(List.of(a), options));
+    assertEquals(java.util.Optional.of(refusal), VarkaKernelPlan.refusalOf(List.of(b), options));
+    assertEquals(java.util.Optional.of(refusal),
+        VarkaKernelPlan.refusalOf(List.of(a, b), options));
+    assertEquals(0, interner.refusals());
+  }
+
+  /** The narrow widening, byte to short, under {@code root}'s first null test or compare. */
+  private static VarkaVectorIR narrowWidening(VarkaVectorIR root) {
+    VarkaVectorIR v = switch (root) {
+      case VarkaVectorIR.Or o -> ((IsNotNull) o.left()).child();
+      case Compare c -> c.left();
+      default -> throw new IllegalArgumentException(root.toString());
+    };
+    while (!(v instanceof WidenLane w && w.laneType() == LaneType.SHORT)) {
+      v = ((WidenLane) v).child();
+    }
+    return v;
   }
 
   @Test

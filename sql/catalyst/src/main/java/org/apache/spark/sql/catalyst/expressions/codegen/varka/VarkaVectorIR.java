@@ -4602,12 +4602,31 @@ public sealed interface VarkaVectorIR
    * object and the set's identity test ends it. Each node is visited once and compared once, with
    * children that are already the table's, so a comparison costs the node's own components.
    *
-   * <p>One table serves one compile (an entry pass), so what it holds is the kernel's nodes and
-   * no more. A node a constructor refuses over its interned children stays as it was.
+   * <p>One table serves one compile (an entry pass or a predicate pass). It is not rolled back
+   * when an entry is declined: it holds every node of every entry the pass classified, those of a
+   * declined entry too, and a later entry may share a node object with one. That is harmless,
+   * since the nodes are equal by structure, and the table is dropped with the pass. A node a
+   * constructor refuses over its interned children stays as it was and is not entered in the
+   * table, so a later equal node is not mistaken for it; {@link #refusals} counts them, and a
+   * test pins that no node type is refused.
+   *
+   * <p>The table is keyed by the node's class as well as its record: a one-child node hashes as
+   * its child does (the {@code CanonicalFloat} note), so {@code Year(x)}, {@code Month(x)} and
+   * {@code x} would share a bucket of the plain table.
    */
   final class Interner {
     private final IdentityHashMap<VarkaVectorIR, VarkaVectorIR> done = new IdentityHashMap<>();
-    private final HashMap<VarkaVectorIR, VarkaVectorIR> canonical = new HashMap<>();
+    private final HashMap<Key, VarkaVectorIR> canonical = new HashMap<>();
+    private int refusals;
+
+    /** A node with its class, so that nodes that hash alike but differ in kind do not collide. */
+    private record Key(Class<?> type, VarkaVectorIR node) {
+    }
+
+    /** How many nodes a constructor refused to rebuild over interned children. */
+    int refusals() {
+      return refusals;
+    }
 
     // The identity test is the point: a child the table already holds is unchanged.
     @SuppressWarnings("ReferenceEquality")
@@ -4618,6 +4637,7 @@ public sealed interface VarkaVectorIR
       }
       VarkaVectorIR[] kids = childrenOf(node);
       VarkaVectorIR rebuilt = node;
+      boolean refusedRebuild = false;
       if (kids.length > 0) {
         boolean changed = false;
         for (int i = 0; i < kids.length; i++) {
@@ -4630,12 +4650,14 @@ public sealed interface VarkaVectorIR
             rebuilt = withChildren(node, kids);
           } catch (IllegalArgumentException refused) {
             rebuilt = node;
+            refusedRebuild = true;
+            refusals++;
           }
         }
       }
-      VarkaVectorIR result = canonical.putIfAbsent(rebuilt, rebuilt);
-      if (result == null) {
-        result = rebuilt;
+      VarkaVectorIR result = rebuilt;
+      if (!refusedRebuild) {
+        result = canonical.computeIfAbsent(new Key(rebuilt.getClass(), rebuilt), k -> k.node());
       }
       done.put(node, result);
       return result;

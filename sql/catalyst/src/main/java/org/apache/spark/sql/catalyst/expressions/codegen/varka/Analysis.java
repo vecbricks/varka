@@ -300,7 +300,10 @@ final class Analysis {
    * a narrow widening has no lowering as a value under a long kernel, so an equal node read as a
    * value elsewhere is not admitted here. The guard against such a read is the plan's
    * ({@code VarkaKernelPlan.loweredAtLong}); the walk skips a node equal to one it analyzed, so
-   * this set is the second line, not the first.
+   * this set is the second line, not the first. Interning (VarkaVectorIR.Interner) makes equal
+   * widenings of two entries one object, so a value read of one in another entry would find it
+   * here; that read is refused before this walk, per root, by the plan, which gives a narrow
+   * widening no role a reader takes (VarkaVectorIRSharingSuite pins it).
    */
   private final Set<VarkaVectorIR> validityOnlyWidenings =
       Collections.newSetFromMap(new IdentityHashMap<>());
