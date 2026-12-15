@@ -24,9 +24,10 @@ import os
 import re
 import subprocess
 
+from rough import Rough, finish
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
-OUT = os.path.join(HERE, "svg")
 
 summary = subprocess.run(
     ["python3", "dev/varka_census.py", "--summary"],
@@ -42,33 +43,33 @@ legal = int(re.search(r"(\d+) legal\n", summary).group(1))
 assert ex + smt + sa == legal, (ex, smt, sa, legal)
 with open(os.path.join(ROOT, "sql/varka/plans/m8/casts.tsv")) as fh:
     assert len(fh.read().splitlines()) - 1 == legal
-W2, H2 = 760, 150
+GREY = "#5c5f66"
 seg = [
-    ("every input tried", ex, "#2f7d5b"),
-    ("proved by an SMT solver", smt, "#2b6cb0"),
-    ("sampled and fuzzed", sa, "#c98a1b"),
+    ("every input tried", ex, "#2f9e44"),
+    ("proved by an SMT solver", smt, "#1c7ed6"),
+    ("sampled and fuzzed", sa, "#e8590c"),
 ]
-o = [
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" '
-    'font-family="Inter, system-ui, sans-serif" font-size="13" role="img" '
-    'aria-label="How each legal cast is known to be right">' % (W2, H2)
-]
-x = 20
-full = W2 - 40
+r = Rough(1000, 300, seed=7101)
+r.text(40, 44, "How each legal cast is known to be right", size=32)
+r.text(
+    40,
+    80,
+    "the %d legal casts among thirteen types, by how each is known to match Spark" % legal,
+    size=18,
+    color=GREY,
+)
+x = 40
+full = 920.0
 for lab, n, c in seg:
     w = full * n / legal
-    o.append(
-        '<rect x="%.1f" y="40" width="%.1f" height="34" fill="none" stroke="%s" '
-        'stroke-width="2" rx="4"/>' % (x, w - 2, c)
-    )
-    o.append('<text x="%.1f" y="62" fill="currentColor" font-weight="600">%d</text>' % (x + 8, n))
-    o.append('<text x="%.1f" y="96" fill="currentColor">%s</text>' % (x + 8, lab))
+    r.rect(x, 112, w - 4, 56, color=c, width=2.0)
+    r.text(x + (w - 4) / 2, 140, "%d" % n, size=26, anchor="middle", color=c)
     x += w
-o.append(
-    '<text x="20" y="26" fill="currentColor" opacity=".7">the %d legal casts among thirteen '
-    "types, by how each is known to match Spark</text></svg>" % legal
-)
-os.makedirs(OUT, exist_ok=True)
-with open(os.path.join(OUT, "fig71-cast-proofs.svg"), "w") as fh:
-    fh.write("\n".join(o))
+y = 206
+for lab, n, c in seg:
+    r.rect(40, y, 28, 28, color=c, width=2.0)
+    r.text(84, y + 14, "%s: %d" % (lab, n), size=20, color=c)
+    y += 40
+r.h = y + 10
+finish(r, "fig71-cast-proofs")
 print("fig71", ex, smt, sa, legal)

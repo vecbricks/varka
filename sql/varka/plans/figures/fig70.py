@@ -24,9 +24,10 @@ import os
 import re
 import subprocess
 
+from rough import Rough, finish
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
-OUT = os.path.join(HERE, "svg")
 
 summary = subprocess.run(
     ["python3", "dev/varka_census.py", "--summary"],
@@ -59,41 +60,30 @@ tot_a = sum(int(a) for _, _, a in rows)
 m = re.search(r"\(entry, type\) pairs: (\d+), fused today (\d+)", summary)
 assert (int(m.group(2)), int(m.group(1))) == (tot_f, tot_a), (m.groups(), tot_f, tot_a)
 rows.sort(key=lambda r: -int(r[1]) / int(r[2]))
-W, lh, x0, bw = 820, 30, 230, 440
-H = 40 + lh * len(rows) + 30
-o = [
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" '
-    'font-family="Inter, system-ui, sans-serif" font-size="13" role="img" '
-    'aria-label="Fused pairs over admitted pairs, per type">' % (W, H)
-]
-o.append(
-    '<text x="%d" y="22" fill="currentColor" opacity=".7">share of (function, type) pairs '
-    "a kernel answers bit for bit</text>" % x0
+GREY, GREEN = "#5c5f66", "#2f9e44"
+X0, BAR, STEP = 270, 400, 36
+r = Rough(1000, 120 + STEP * len(rows) + 70, seed=7001)
+r.text(40, 44, "What fuses, per type", size=32)
+r.text(
+    40,
+    80,
+    "share of (function, type) pairs a kernel answers bit for bit",
+    size=18,
+    color=GREY,
 )
 for i, (t, f, a) in enumerate(rows):
     f, a = int(f), int(a)
-    y = 40 + i * lh
-    o.append(
-        '<text x="%d" y="%d" text-anchor="end" fill="currentColor">%s</text>'
-        % (x0 - 10, y + 15, names[t])
-    )
-    o.append(
-        '<rect x="%d" y="%d" width="%d" height="16" fill="none" stroke="currentColor" '
-        'stroke-opacity=".35" rx="3"/>' % (x0, y + 3, bw)
-    )
-    o.append(
-        '<rect x="%d" y="%d" width="%.1f" height="16" fill="none" stroke="#2f7d5b" '
-        'stroke-width="2" rx="3"/>' % (x0, y + 3, bw * f / a)
-    )
-    o.append(
-        '<text x="%d" y="%d" fill="currentColor" font-variant-numeric="tabular-nums">'
-        "%d of %d  (%.0f%%)</text>" % (x0 + bw + 10, y + 15, f, a, 100 * f / a)
-    )
-o.append(
-    '<text x="%d" y="%d" fill="currentColor" opacity=".7">all thirteen types: %d of %d pairs '
-    "(%.0f%%)</text></svg>" % (x0, H - 8, tot_f, tot_a, 100 * tot_f / tot_a)
+    y = 112 + i * STEP
+    r.text(X0 - 14, y + 12, names[t], size=19, anchor="end")
+    r.rect(X0, y, BAR, 24, color="#adb5bd", width=1.4)
+    r.rect(X0, y, BAR * f / a, 24, color=GREEN, width=2.0)
+    r.text(X0 + BAR + 20, y + 12, "%d of %d  (%.0f%%)" % (f, a, 100 * f / a), size=18, color=GREY)
+r.note(
+    40,
+    112 + STEP * len(rows) + 12,
+    "all thirteen types: %d of %d pairs (%.0f%%)" % (tot_f, tot_a, 100 * tot_f / tot_a),
+    size=18,
 )
-os.makedirs(OUT, exist_ok=True)
-with open(os.path.join(OUT, "fig70-share-per-type.svg"), "w") as fh:
-    fh.write("\n".join(o))
+r.h = 112 + STEP * len(rows) + 56
+finish(r, "fig70-share-per-type")
 print("fig70", tot_f, tot_a)
