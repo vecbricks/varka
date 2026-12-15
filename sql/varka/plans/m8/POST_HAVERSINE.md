@@ -75,15 +75,9 @@ vectors got wider (Figure 2).
 On the 7763, at four lanes, the kernel took about a fifth longer than stock. On the 9V45 it took
 about a third longer at four lanes and about one and a half times as long at eight. On the Arm
 Neoverse N2, at two lanes, it was level. Moving `atan2` into the kernel as a port helped, since
-it removed one call a lane, but did not change the order. The nearby-pairs class, two points
-within a kilometre of each other, told the same story on x86.
-
-A kernel that does most of the work in vectors and loses is a surprise. The trend with lane
-count is the clue.
+it removed one call a lane, but did not change the order.
 
 ## Why: the calls waited for each other
-
-[CODE: trimmed excerpt of the Vector API kernel Varka emits for a per-lane call, before the fix]
 
 The kernel keeps four or eight rows in one vector and calls `Math.sin` once for each lane. To do
 it, it read lane k out of the vector, called, and inserted the result back into that same vector.
@@ -97,19 +91,35 @@ are independent across rows and the out-of-order core overlaps them (Figure 3).
 *Figure 3. Four per-lane calls: before the fix each read waits on the previous insert, after it
 every read comes from the untouched source vector.*
 
-We ruled out the other suspects first: the call count is five a row in both, the stubs are the
-same, there is no allocation, and the spills around each call are cheap. A probe on a laptop
-showed the rest: the chained form ran 1.4 to 1.8 times as long as a scalar loop at four lanes,
+The call count is five a row in both, the stubs are the same, there is no allocation. A probe on
+a laptop showed the rest: the chained form ran 1.4 to 1.8 times as long as a scalar loop at four lanes,
 the same code with independent reads 0.85 to 1.1. The wait grows with the lane count, which is
 the trend Figure 2 shows. The laptop's noise is about 25 percent, so read these as ratios of a
 mechanism, not as results.
 
 ## The fix
 
-[CODE: trimmed excerpt of the kernel after the fix]
+Here is the loop of the kernel for `sin(x)` at four lanes after the change, as `javap` prints it,
+trimmed to two of the four lanes. The vector loaded from memory stays on the stack for the whole
+loop, and each `lane` call reads from it:
+
+```
+fromMemorySegment            // v: the loaded vector, kept
+dup                          // the result starts as a copy of v
+dup2; pop                    // v is on top again
+iconst_0; DoubleVector.lane  // read lane 0 of v
+Math.sin
+iconst_0; dup_x2; pop
+DoubleVector.withLane        // insert into the result
+dup2; pop                    // v again, not the result
+iconst_1; DoubleVector.lane  // lane 1 is read from v too
+Math.sin
+...
+```
 
 The emitter now keeps the source vector, reads each lane from it, and inserts the results into a
-separate result vector. The bits do not change, since each lane still calls the same function on
+separate result vector (the listing below is the loop after the change; Figure 3 draws the form
+before it). The bits do not change, since each lane still calls the same function on
 the same value. What it buys on the hosts of Figure 2 is [OWED: haversine runs after the fix,
 EPYC 7763 run 49459922388, EPYC 9V45 at 512 bits run 49459926992 and at 256 bits run
 49459931218; no committed run is after the fix]. On the laptop the kernel went from slower than
@@ -117,8 +127,7 @@ stock to faster, a mechanism reading.
 
 ## What is left
 
-Before building more, we timed what each next step could reach, as arms in the same benchmark
-(Figure 4).
+Before building more, we timed what each next step could reach (Figure 4).
 
 ![How far each fix could go](figures/svg/fig85-how-far-each-fix-could-go.svg)
 
@@ -151,7 +160,9 @@ every exact arm is checked against stock Spark's raw bits before timing. Stock S
 `UnsafeProjection` over the same Catalyst tree in the same build, calling `Math`. Figure 4 is
 the `-ceilings` file of the 7763. All of these runs predate the fix above; those after it are
 dispatched on master after it merged and are the markers owed. The diagnosis and the laptop
-probe are in `results/VARKA-789-chained-lane-calls.md`. Spark's generated code is printed by
+probe are in `results/VARKA-789-chained-lane-calls.md`. The kernel excerpt is `javap -c -p` of
+the class the emitter writes for `sin(x)` over a `DOUBLE` column at 256 bits, from the checkout of
+the fix (`VarkaEmitDump`, the tool behind `dev/varka_emit.sh`), its `loopDense0` method, trimmed. Spark's generated code is printed by
 `debugCodegen()` for the DataFrame query above, over a Parquet file, on a vanilla Spark
 build (`spark-catalyst_2.13-5.0.0-SNAPSHOT.jar`, `d95f1e070bc`) with the Parquet columns nullable, which is why the real code also tests each
 column for null; the excerpt drops those tests.
