@@ -349,7 +349,8 @@ public final class VarkaMatrixRuns {
    * 2^51 (about 2.25E15), so the domain lies inside that window; otherwise the long range.
    */
   public static String bigintCastBound() {
-    return CREDIT.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC
+    // The run's own options (BASE, the matrix configuration), not CREDIT, which is the defaults.
+    return credited(BASE).wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC
         ? "2.0E15" : "9.0E18";
   }
 
