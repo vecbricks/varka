@@ -38,9 +38,25 @@ rows at a time; orange nodes are `Math` calls: two `sin`, two `cos` and one `ata
 
 ## What stock Spark writes
 
-[CODE: trimmed excerpt of the Java Spark's codegen generates for this query]
+Here is what Spark's whole-stage codegen writes for it, trimmed to the lines that matter. The
+shared `sin` is computed once, in a helper, and the rest is a loop body over one row:
 
-One row at a time, five calls to `Math`. On x86 the JVM runs `sin` and `cos` as Intel's library
+```java
+project_value_27 = project_expr_2_0 - project_expr_0_0;           // lat2 - lat1
+project_value_26 = (double)(project_value_27 / 2.0D);
+project_value_25 = java.lang.Math.sin(project_value_26);          // s1, shared
+...
+project_value_38 = project_subExprValue_0 * project_subExprValue_0;   // s1 * s1
+project_value_42 = java.lang.Math.cos(project_expr_0_0);          // cos(lat1)
+project_value_44 = java.lang.Math.cos(project_expr_2_0);          // cos(lat2)
+project_value_41 = project_value_42 * project_value_44;
+...
+project_value_49 = java.lang.Math.sqrt(project_subExprValue_2);   // sqrt(a)
+project_value_50 = java.lang.Math.sqrt(project_value_51);         // sqrt(1 - a)
+project_value_48 = java.lang.Math.atan2(project_value_49 + 0.0, project_value_50 + 0.0);
+```
+
+One row at a time, five calls to `Math` (`s2` is a second `sin` of the same shape). On x86 the JVM runs `sin` and `cos` as Intel's library
 stubs, and the calls do not depend on each other across rows, so the core overlaps them. It takes
 about 59 ns a row on the EPYC 9V45 and about 90 ns on the EPYC 7763.
 
@@ -135,4 +151,7 @@ every exact arm is checked against stock Spark's raw bits before timing. Stock S
 `UnsafeProjection` over the same Catalyst tree in the same build, calling `Math`. Figure 4 is
 the `-ceilings` file of the 7763. All of these runs predate the fix above; those after it are
 dispatched on master after it merged and are the markers owed. The diagnosis and the laptop
-probe are in `results/VARKA-789-chained-lane-calls.md`.
+probe are in `results/VARKA-789-chained-lane-calls.md`. Spark's generated code is printed by
+`debugCodegen()` for the DataFrame query above, over a Parquet file, on a vanilla Spark
+5.0.0-SNAPSHOT build with the Parquet columns nullable, which is why the real code also tests each
+column for null; the excerpt drops those tests.
