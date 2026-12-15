@@ -152,6 +152,10 @@ public final class VarkaReproductionSuite {
         // Java's floating remainder over two double columns (VARKA-346).
         new VarkaVectorIR.FloatRemainder(new ColumnRef(0, LaneType.DOUBLE),
             new ColumnRef(1, LaneType.DOUBLE)),
+        // A table lookup at a narrowed, masked long (VARKA-772).
+        VarkaVectorIR.TableLookup.of(new VarkaVectorIR.NarrowLane(new BitOp(BitOpKind.AND,
+            new ColumnRef(0, LaneType.LONG), new VarkaVectorIR.WordConst(3))),
+            1.5, -0.0, Double.longBitsToDouble(0x7ff8000000000123L), 4.0),
         // A two-operand per-lane math call over two double columns (VARKA-358).
         new VarkaVectorIR.MathBinary(MathFn.POW, new ColumnRef(0, LaneType.DOUBLE),
             new ColumnRef(2, LaneType.DOUBLE)),

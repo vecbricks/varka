@@ -83,7 +83,7 @@ class VarkaWithChildrenSuite extends SparkFunSuite {
     val undrawn = permitted -- seen - "NullSafeEqual" - "BoolColumn" - "CondConst" -
       "BoolCompare" - "CondIf" - "BoolNullSafeEq" - "CondValue" - "BoolOutput" - "DecimalColumn" -
       "DecimalWord" - "MathUnary" - "MathBinary" - "MathFinish" - "Fma" -
-      "FloatRemainder" - "RoundToIntegral" - "RoundToScale" -
+      "FloatRemainder" - "TableLookup" - "RoundToIntegral" - "RoundToScale" -
       "CanonicalFloat" - "ConvertLane" -
       "HashStep" - "CanonicalBits" - "ReinterpretLane" - "InterleaveDecimal" -
       "CrossLane" - // the crossing is drawn from 343a5

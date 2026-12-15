@@ -78,6 +78,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Las
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Least;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.LiteralSlot;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathUnary;
+import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Fma;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.FloatRemainder;
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.MathBinary;
@@ -255,6 +256,19 @@ final class Analysis {
    * builder, read by the emission.
    */
   final Map<InRanges, String> rangeTables = new LinkedHashMap<>();
+
+  /**
+   * The static {@code double[]} each distinct {@link TableLookup} table is held in, by its bits,
+   * under the field name the class declares it under; filled by {@code analyze}, declared and
+   * initialised by the class builder beside {@link #rangeTables}, read by the emission. Two
+   * lookups of one table share a field.
+   */
+  final Map<List<Long>, String> lookupTables = new LinkedHashMap<>();
+
+  /** Whether some lookup of this kernel gathers, which gives each body its index spill. */
+  boolean lookupGathers() {
+    return !lookupTables.isEmpty() && VarkaTableLookup.gather(options, lanes);
+  }
 
   /** The class being built, which the range tables are fields of; set by the class builder. */
   java.lang.constant.ClassDesc owner;
@@ -1057,6 +1071,7 @@ final class Analysis {
         case MathUnary n -> { }
         case Fma n -> { }
         case FloatRemainder n -> refuse(node, Refusal.REMAINDER_BAND);
+        case TableLookup n -> { }
         case MathBinary n -> { }
         case MathFinish n -> { }
         case RoundToScale n -> {
@@ -1829,6 +1844,11 @@ final class Analysis {
       // So does the fused multiply-add, over its three operands.
       case Fma n -> analyzeOp(node, false, n.a(), n.b(), n.c());
       case FloatRemainder n -> analyzeOp(node, false, n.dividend(), n.divisor());
+      case TableLookup n -> {
+        // One static table per distinct table, named in the order the tables are met.
+        lookupTables.computeIfAbsent(n.table(), k -> "TABLE" + lookupTables.size());
+        analyzeOp(node, false, n.index());
+      }
       // And the two-operand call, over both.
       case MathBinary n -> analyzeOp(node, false, n.left(), n.right());
       // The finish, over its vector, its condition and its two call operands.
