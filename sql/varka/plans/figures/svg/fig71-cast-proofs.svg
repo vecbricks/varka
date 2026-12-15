@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 150" font-family="Inter, system-ui, sans-serif" font-size="13" role="img" aria-label="How each legal cast is known to be right">
+<rect x="20.0" y="40" width="419.1" height="34" fill="none" stroke="#2f7d5b" stroke-width="2" rx="4"/>
+<text x="28.0" y="62" fill="currentColor" font-weight="600">62</text>
+<text x="28.0" y="96" fill="currentColor">every input tried</text>
+<rect x="441.1" y="40" width="215.4" height="34" fill="none" stroke="#2b6cb0" stroke-width="2" rx="4"/>
+<text x="449.1" y="62" fill="currentColor" font-weight="600">32</text>
+<text x="449.1" y="96" fill="currentColor">proved by an SMT solver</text>
+<rect x="658.5" y="40" width="79.5" height="34" fill="none" stroke="#c98a1b" stroke-width="2" rx="4"/>
+<text x="666.5" y="62" fill="currentColor" font-weight="600">12</text>
+<text x="666.5" y="96" fill="currentColor">sampled and fuzzed</text>
+<text x="20" y="26" fill="currentColor" opacity=".7">the 106 legal casts among thirteen types, by how each is known to match Spark</text></svg>

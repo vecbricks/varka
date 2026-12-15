@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 460" font-family="Inter, system-ui, sans-serif" font-size="13" role="img" aria-label="Fused pairs over admitted pairs, per type">
+<text x="230" y="22" fill="currentColor" opacity=".7">share of (function, type) pairs a kernel answers bit for bit</text>
+<text x="220" y="55" text-anchor="end" fill="currentColor">TIMESTAMP_NTZ</text>
+<rect x="230" y="43" width="440" height="16" fill="none" stroke="currentColor" stroke-opacity=".35" rx="3"/>
+<rect x="230" y="43" width="431.7" height="16" fill="none" stroke="#2f7d5b" stroke-width="2" rx="3"/>
+<text x="680" y="55" fill="currentColor" font-variant-numeric="tabular-nums">52 of 53  (98%)</text>
+<text x="220" y="85" text-anchor="end" fill="currentColor">INTERVAL YEAR TO MONTH</text>
+<rect x="230" y="73" width="440" height="16" fill="none" stroke="currentColor" stroke-opacity=".35" rx="3"/>
+<rect x="230" y="73" width="366.7" height="16" fill="none" stroke="#2f7d5b" stroke-width="2" rx="3"/>
+<text x="680" y="85" fill="currentColor" font-variant-numeric="tabular-nums">45 of 54  (83%)</text>
+<text x="220" y="115" text-anchor="end" fill="currentColor">DATE</text>
+<rect x="230" y="103" width="440" height="16" fill="none" stroke="currentColor" stroke-opacity=".35" rx="3"/>
+<rect x="230" y="103" width="361.9" height="16" fill="none" stroke="#2f7d5b" stroke-width="2" rx="3"/>
+<text x="680" y="115" fill="currentColor" font-variant-numeric="tabular-nums">51 of 62  (82%)</text>
+<text x="220" y="145" text-anchor="end" fill="currentColor">INTERVAL DAY TO SECOND</text>
+<rect x="230" y="133" width="440" height="16" fill="none" stroke="currentColor" stroke-opacity=".35" rx="3"/>
+<rect x="230" y="133" width="355.1" height="16" fill="none" stroke="#2f7d5b" stroke-width="2" rx="3"/>
+<text x="680" y="145" fill="currentColor" font-variant-numeric="tabular-nums">46 of 57  (81%)</text>
+<text x="220" y="175" text-anchor="end" fill="currentColor">BOOLEAN</text>
+<rect x="230" y="163" width="440" height="16" fill="none" stroke="currentColor" stroke-opacity=".35" rx="3"/>
+<rect x="230" y="163" width="352.0" height="16" fill="none" stroke="#2f7d5b" stroke-width="2" rx="3"/>
+<text x="680" y="175" fill="currentColor" font-variant-numeric="tabular-nums">32 of 40  (80%)</text>
+<text x="220" y="205" text-anchor="end" fill="currentColor">DOUBLE</text>
+<rect x="230" y="193" width="440" height="16" fill="none" stroke="currentColor" stroke-opacity=".35" rx="3"/>
+<rect x="230" y="193" width="352.0" height="16" fill="none" stroke="#2f7d5b" stroke-width="2" rx="3"/>
+<text x="680" y="205" fill="currentColor" font-variant-numeric="tabular-nums">80 of 100  (80%)</text>
+<text x="220" y="235" text-anchor="end" fill="currentColor">INT</text>
+<rect x="230" y="223" width="440" height="16" fill="none" stroke="currentColor" stroke-opacity=".35" rx="3"/>
+<rect x="230" y="223" width="349.1" height="16" fill="none" stroke="#2f7d5b" stroke-width="2" rx="3"/>
+<text x="680" y="235" fill="currentColor" font-variant-numeric="tabular-nums">73 of 92  (79%)</text>
+<text x="220" y="265" text-anchor="end" fill="currentColor">BIGINT</text>
+<rect x="230" y="253" width="440" height="16" fill="none" stroke="currentColor" stroke-opacity=".35" rx="3"/>
+<rect x="230" y="253" width="349.0" height="16" fill="none" stroke="#2f7d5b" stroke-width="2" rx="3"/>
+<text x="680" y="265" fill="currentColor" font-variant-numeric="tabular-nums">69 of 87  (79%)</text>
+<text x="220" y="295" text-anchor="end" fill="currentColor">TINYINT</text>
+<rect x="230" y="283" width="440" height="16" fill="none" stroke="currentColor" stroke-opacity=".35" rx="3"/>
+<rect x="230" y="283" width="331.4" height="16" fill="none" stroke="#2f7d5b" stroke-width="2" rx="3"/>
+<text x="680" y="295" fill="currentColor" font-variant-numeric="tabular-nums">58 of 77  (75%)</text>
+<text x="220" y="325" text-anchor="end" fill="currentColor">SMALLINT</text>
+<rect x="230" y="313" width="440" height="16" fill="none" stroke="currentColor" stroke-opacity=".35" rx="3"/>
+<rect x="230" y="313" width="331.4" height="16" fill="none" stroke="#2f7d5b" stroke-width="2" rx="3"/>
+<text x="680" y="325" fill="currentColor" font-variant-numeric="tabular-nums">58 of 77  (75%)</text>
+<text x="220" y="355" text-anchor="end" fill="currentColor">TIME</text>
+<rect x="230" y="343" width="440" height="16" fill="none" stroke="currentColor" stroke-opacity=".35" rx="3"/>
+<rect x="230" y="343" width="330.0" height="16" fill="none" stroke="#2f7d5b" stroke-width="2" rx="3"/>
+<text x="680" y="355" fill="currentColor" font-variant-numeric="tabular-nums">36 of 48  (75%)</text>
+<text x="220" y="385" text-anchor="end" fill="currentColor">FLOAT</text>
+<rect x="230" y="373" width="440" height="16" fill="none" stroke="currentColor" stroke-opacity=".35" rx="3"/>
+<rect x="230" y="373" width="309.4" height="16" fill="none" stroke="#2f7d5b" stroke-width="2" rx="3"/>
+<text x="680" y="385" fill="currentColor" font-variant-numeric="tabular-nums">45 of 64  (70%)</text>
+<text x="220" y="415" text-anchor="end" fill="currentColor">DECIMAL</text>
+<rect x="230" y="403" width="440" height="16" fill="none" stroke="currentColor" stroke-opacity=".35" rx="3"/>
+<rect x="230" y="403" width="53.3" height="16" fill="none" stroke="#2f7d5b" stroke-width="2" rx="3"/>
+<text x="680" y="415" fill="currentColor" font-variant-numeric="tabular-nums">8 of 66  (12%)</text>
+<text x="230" y="452" fill="currentColor" opacity=".7">all thirteen types: 653 of 877 pairs (74%)</text></svg>
