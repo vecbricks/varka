@@ -795,6 +795,12 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
           + tryDomain("try_add(d38s0, d38s10)", "d38s0", "d38s10"))))))
   }
 
+  // Under wideConversionForm=MAGIC the BIGINT cast of a double or float is the bounded D2L, whose
+  // guard declines a batch past 2^51 (about 2.25E15), so its domain lies inside that window.
+  private val bigintCastBound: String =
+    if (VarkaMatrixRuns.CREDIT.wideConversionForm() ==
+        VarkaEmitOptions.WideConversionForm.MAGIC) "2.0E15" else "9.0E18"
+
   private val families: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
       Row("date_add(d, 3)"),
@@ -2119,11 +2125,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
         domain = Some("x BETWEEN -100.0D AND 100.0D")),
       Row("CAST(x AS BIGINT)", "the integer assembled from the bits at emit level 2; a value "
         + "past the long range declines its batch",
-        domain = Some("x BETWEEN -9.0E18 AND 9.0E18")),
+        domain = Some(s"x BETWEEN -$bigintCastBound AND $bigintCastBound")),
       Row("try_cast(x AS BIGINT)", "null past the long range and at a NaN; 2^63 saturates as "
         + "Spark reads Long.MaxValue"),
       Row("CAST(f AS BIGINT)", "the float widened exactly, then the same",
-        domain = Some("f BETWEEN -9.0E18F AND 9.0E18F")),
+        domain = Some(s"f BETWEEN -${bigintCastBound}F AND ${bigintCastBound}F")),
       Row("try_cast(f AS BIGINT)", "the float twin"))),
     // Conditions of two kinds in one kernel (VARKA-343 2.2.1): each condition off the meeting
     // lane - LONG, else DOUBLE, else INT, else FLOAT - crossed to it, by VectorMask.cast at one

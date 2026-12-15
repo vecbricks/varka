@@ -61,4 +61,23 @@ public final class VarkaDoubleConformanceSuite extends VarkaTypeConformance {
         new long[] {Double.doubleToRawLongBits(1.0), Double.doubleToRawLongBits(-1.0)},
         new PairForm("x + y", "+"));
   }
+
+  /**
+   * Under the bounded {@code D2L} or {@code F2L} a cast to BIGINT declines a batch past its
+   * window, {@code |x| <= 2^51}, NaN and the infinities included, so it runs inside it
+   * (VARKA-343, 343b2b).
+   */
+  @Override
+  protected long[] castValues(String to) {
+    if (!to.equals("bigint") || !VarkaMatrixRuns.BASE.convertsFallBack()
+        || VarkaMatrixRuns.BASE.wideConversionForm()
+            != VarkaEmitOptions.WideConversionForm.MAGIC) {
+      return null;
+    }
+    double w = VarkaConversionLowering.MAGIC_WINDOW;
+    return DoubleStream.of(0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 1.5, -1.5, 2.5, 1e5 + 0.5, w, -w,
+            Math.nextDown(w), -Math.nextDown(w), Double.MIN_VALUE)
+        .mapToLong(Double::doubleToRawLongBits)
+        .toArray();
+  }
 }

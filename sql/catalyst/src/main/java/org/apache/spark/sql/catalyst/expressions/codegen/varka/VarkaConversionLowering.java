@@ -162,10 +162,13 @@ final class VarkaConversionLowering {
 
   /**
    * Whether {@code n} is a bounded form, the {@code L2D} or the {@code D2L} magic, whose guard
-   * declines a batch past 2^51.
+   * declines a batch past 2^51. A math port's reduction {@code k} ({@code n.portK()}) never is:
+   * its argument is NaN, infinite or huge on the lanes the port's finish answers, which would
+   * decline every batch holding one, so it takes the whole-range assembly under every arm.
    */
   static boolean takesMagic(Analysis analysis, ConvertLane n) {
-    return takesWideForm(analysis, n) && (n.target() == LaneType.DOUBLE || toLong(n))
+    return takesWideForm(analysis, n)
+        && (n.target() == LaneType.DOUBLE || toLong(n) && !n.portK())
         && analysis.options.wideConversionForm() == WideConversionForm.MAGIC;
   }
 

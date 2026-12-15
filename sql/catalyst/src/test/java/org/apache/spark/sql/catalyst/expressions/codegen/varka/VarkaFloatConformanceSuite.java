@@ -51,4 +51,26 @@ public final class VarkaFloatConformanceSuite extends VarkaTypeConformance {
         values, new long[] {Float.floatToRawIntBits(1.0f), Float.floatToRawIntBits(-1.0f)},
         new PairForm("x + y", "+"));
   }
+
+  /**
+   * Under the bounded {@code D2L} or {@code F2L} a cast to BIGINT declines a batch past its
+   * window, {@code |x| <= 2^51}, NaN and the infinities included, so it runs inside it
+   * (VARKA-343, 343b2b).
+   */
+  @Override
+  protected long[] castValues(String to) {
+    if (!to.equals("bigint") || !VarkaMatrixRuns.BASE.convertsFallBack()
+        || VarkaMatrixRuns.BASE.wideConversionForm()
+            != VarkaEmitOptions.WideConversionForm.MAGIC) {
+      return null;
+    }
+    float w = (float) VarkaConversionLowering.MAGIC_WINDOW;
+    float[] inside = {0.0f, -0.0f, 1.0f, -1.0f, 0.5f, -0.5f, 1.5f, -1.5f, 2.5f, 1e5f + 0.5f, w, -w,
+        Math.nextDown(w), -Math.nextDown(w), Float.MIN_VALUE};
+    long[] bits = new long[inside.length];
+    for (int k = 0; k < inside.length; k++) {
+      bits[k] = Float.floatToRawIntBits(inside[k]);
+    }
+    return bits;
+  }
 }
