@@ -171,6 +171,8 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     cacheFixtures(varkaSpark)
     cacheIntervals(spark)
     cacheIntervals(varkaSpark)
+    cacheQuotients(spark)
+    cacheQuotients(varkaSpark)
   }
 
   /** The answer's cells, floating ones as their raw bits, so a NaN's payload and a sign count. */
@@ -507,7 +509,7 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
 
   // -----------------------------------------------------------------------------------------
   // Signum over the interval types, the year-month product by a floating factor (VARKA-342
-  // 5.6), and the quotients and the day-time product, which still decline.
+  // 5.6) and over a floating divisor (part 342q), and the day-time forms, which still decline.
   // -----------------------------------------------------------------------------------------
 
   private val intervals = "varka_float_intervals"
@@ -599,14 +601,63 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     }
   }
 
+  private val quotients = "varka_float_quotients"
+
+  /** The year-month quotient's cells: both zero divisors, a divisor that takes the count past the
+   *  int, one that fits, and nulls (VARKA-342, part 342q). */
+  private def cacheQuotients(session: SparkSession): Unit = {
+    def ym(months: Int): java.time.Period = java.time.Period.ofMonths(months)
+    val rows = Seq(Row(ym(1), 0.0), Row(ym(1), -0.0), Row(ym(Int.MaxValue), 1.0E-30),
+      Row(ym(7), 2.0), Row(null, 0.0), Row(ym(5), null))
+    val schema = StructType(Seq(StructField("ym", YearMonthIntervalType()),
+      StructField("x", DoubleType)))
+    session.createDataFrame(spark.sparkContext.parallelize(rows, 1), schema)
+      .createOrReplaceTempView(quotients)
+    session.catalog.cacheTable(quotients)
+  }
+
+  // varka-session-lint: allow the errors a declined quotient's batch raises, as the user sees
+  // them
+  test("ym / x by a zero divisor raises INTERVAL_DIVIDED_BY_ZERO with the query's context, and "
+      + "past the int Guava's error, as the row engine does") {
+    for (ansi <- Seq(false, true)) withAnsi(ansi) {
+      val zero = s"SELECT ym / x AS v FROM $quotients WHERE x = 0.0D"
+      withClue(s"$zero, ansi $ansi") {
+        val actual = varkaSpark.sql(zero)
+        assertFused(actual.queryExecution.executedPlan)
+        val got = intercept[org.apache.spark.SparkArithmeticException](actual.collect())
+        val want =
+          intercept[org.apache.spark.SparkArithmeticException](spark.sql(zero).collect())
+        assert(got.getCondition === "INTERVAL_DIVIDED_BY_ZERO", got.getMessage)
+        assert(got.getCondition === want.getCondition)
+        assert(got.getMessage === want.getMessage)
+        assert(got.getMessage.contains("== SQL"), got.getMessage)
+      }
+      val past = s"SELECT ym / x AS v FROM $quotients WHERE x = 1.0E-30D"
+      withClue(s"$past, ansi $ansi") {
+        val actual = varkaSpark.sql(past)
+        assertFused(actual.queryExecution.executedPlan)
+        val got = intercept[Exception](actual.collect())
+        val want = intercept[Exception](spark.sql(past).collect())
+        assert(rootCause(got).getClass === rootCause(want).getClass)
+        assert(rootCause(got).getMessage === rootCause(want).getMessage)
+      }
+      val fits = s"SELECT ym / x AS v, ym / CAST(x AS FLOAT) AS w FROM $quotients " +
+        "WHERE x IS NULL OR x = 2.0D"
+      val actual = varkaSpark.sql(fits)
+      assertFused(actual.queryExecution.executedPlan)
+      checkAnswer(actual, spark.sql(fits))
+    }
+  }
+
   private def rootCause(t: Throwable): Throwable =
     if (t.getCause == null || (t.getCause eq t)) t else rootCause(t.getCause)
 
-  test("an interval quotient or a day-time product by a floating factor plans no Varka node") {
+  test("a day-time product or quotient by a floating factor plans no Varka node") {
     // Planned only, not run: the fixture's ends overflow the quotients, which the row engine
-    // raises on. The compiler suite pins the reason each declines with; a literal factor
-    // declines as a column does.
-    for (e <- Seq("ym / x", "dt * x", "dt / x", "ym / 4.0D")) {
+    // raises on. The compiler suite pins the reason each declines with. The year-month forms
+    // fuse (the tests above hold them).
+    for (e <- Seq("dt * x", "dt / x")) {
       val q = s"SELECT $e AS v FROM $intervals"
       withClue(q) {
         assertNotFused(varkaSpark.sql(q).queryExecution.executedPlan)
