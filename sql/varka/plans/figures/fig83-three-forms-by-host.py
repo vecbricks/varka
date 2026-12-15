@@ -15,46 +15,52 @@
 # limitations under the License.
 #
 
-"""Figure 83: the time of Varka's two kernels over stock Spark's codegen on the world class,
-on each committed host, as a multiple of stock's time per row (stock is 1). Every number is the
-Per Row(ns) column of the host's VarkaHaversineBenchmark results file."""
+"""Figure 83: the time of Varka's default kernel over stock Spark's projection, before and after
+the lane-read fix, on each committed host, as a multiple of stock's time per row on the world
+class (stock is the line at 1). Every number is the Per Row(ns) column of the host's
+VarkaHaversineBenchmark results file, before and after the fix."""
 
-from haversine import HOSTS, read
+from haversine import AFTER, BEFORE, HOSTS, MUTED, STOCK, read
 from rough import Rough, finish
 
-BLUE = "#1c7ed6"
-ORANGE = "#e8590c"
-DARK = "#343a40"
-MUTED = "#5c5f66"
+data = {}
+for label, before, after, lanes in HOSTS:
+    b = read(before, lanes=lanes)["world"]
+    a = read(after, lanes=lanes)["world"] if after else None
+    data[label] = (b, a)
 
-data = {label: read(stem, lanes=lanes)["world"] for label, stem, lanes in HOSTS}
-
-r = Rough(1000, 640, seed=8301)
-r.text(40, 44, "First kernel against stock Spark", size=32)
+r = Rough(1000, 680, seed=8301)
+r.text(40, 44, "Varka's kernel against stock Spark", size=36)
 r.text(
     40,
-    80,
-    "time a row over stock's, the world class, bit for bit the same answers; stock Spark is 1.00",
-    size=17,
-    color=MUTED,
+    84,
+    "time a row, stock Spark = 1; same bits on every row; lower is faster",
+    size=22,
+    color=STOCK,
 )
 
-BASE = 540  # y of the baseline (ratio 0)
-SCALE = 270  # pixels for a ratio of 1
-r.line(60, BASE, 960, BASE, color=DARK, width=1.4)
+BASE = 560
+SCALE = 270
+yone = BASE - SCALE
+r.line(60, BASE, 960, BASE, color=STOCK, width=1.4)
+r.line(60, yone, 960, yone, color=STOCK, width=2.0, dash="8 6")
+r.text(960, yone - 16, "stock Spark", size=20, anchor="end", color=STOCK)
 
-BARS = [("stock", DARK, "stock"), ("call", ORANGE, "kernel"), ("port", BLUE, "kernel,\natan2 port")]
-for g, (label, _, lanes) in enumerate(HOSTS):
-    x0 = 80 + g * 225
-    d = data[label]
-    for b, (key, colour, name) in enumerate(BARS):
-        ratio = d[key] / d["stock"]
+for g, (label, _, after, lanes) in enumerate(HOSTS):
+    b, a = data[label]
+    x0 = 90 + g * 225
+    bars = [("before", BEFORE, b["call"] / b["stock"], b["call"])]
+    if a:
+        bars.append(("after", AFTER, a["call"] / a["stock"], a["call"]))
+    for i, (name, colour, ratio, ns) in enumerate(bars):
         h = ratio * SCALE
-        x = x0 + b * 62
-        r.rect(x, BASE - h, 52, h, color=colour, width=2.0)
-        r.text(x + 26, BASE - h - 26, "%.2f" % ratio, size=15, anchor="middle", color=colour)
-        r.text(x + 26, BASE - h - 10, "%.1f ns" % d[key], size=11, anchor="middle", color=MUTED)
-        r.text(x + 26, BASE + 22, name, size=11, anchor="middle", color=colour)
-    r.text(x0 + 88, BASE + 66, label, size=17, anchor="middle")
-    r.text(x0 + 88, BASE + 88, "%d lanes" % lanes, size=13, anchor="middle", color=MUTED)
+        x = x0 + i * 92
+        r.rect(x, BASE - h, 80, h, color=colour, width=2.6)
+        r.text(x + 40, BASE - h - 24, "%.2f" % ratio, size=26, anchor="middle", color=colour)
+        r.text(x + 40, BASE - 20, "%.0f ns" % ns, size=17, anchor="middle", color=colour)
+        r.text(x + 40, BASE + 24, name, size=18, anchor="middle", color=colour)
+    if not a:
+        r.text(x0 + 130, BASE - 80, "no run\nafter the fix", size=17, anchor="middle", color=MUTED)
+    r.text(x0 + 86, BASE + 64, label, size=21, anchor="middle", color=STOCK)
+    r.text(x0 + 86, BASE + 90, "%d lanes" % lanes, size=17, anchor="middle", color=MUTED)
 finish(r, "fig83-three-forms-by-host")

@@ -70,5 +70,10 @@ Row move and this plan; the figures; the draft; the page.
 
 ## 9. Outcome
 
+*Correction to section 2, 15 December 2026, later:* the after-fix runs landed (row 789's plan file lists them),
+and the draft quotes them: the kernel went from up to 1.45 times stock's time to about 0.64 to
+0.71 of it. The draft is `POST_HAVERSINE.md`, its figures `fig82` to `fig85`. Left: the Arm run
+after the fix and the owner's word to publish.
+
 Done when: published; every number from a committed file; the `[OWED]` markers resolved by the
 five runs above; the address recorded in row 782.

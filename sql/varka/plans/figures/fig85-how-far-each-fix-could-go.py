@@ -15,67 +15,46 @@
 # limitations under the License.
 #
 
-"""Figure 85: how far each fix could go - the arms of the ceilings run on the EPYC 7763, world
-class, as a ladder from the slowest to the fastest, each marked bit for bit or not. Every number
-is a Per Row(ns) of VarkaHaversineBenchmark-jdk25-runner-epyc7763-ceilings-results.txt, and the
-count of differing rows is read from its exactness lines."""
+"""Figure 85: what is left after the fix - the EPYC 7763's run after it (world class), as a
+ladder from the slowest to the fastest, the kernel before the fix from the earlier run, stock
+Spark a line. Every number is a Per Row(ns) of the committed files, and the count of differing
+rows is read from the exactness line of the run after the fix."""
 
 import re
 
-from haversine import path, read
+from haversine import AFTER, BEFORE, STOCK, WRONG, path, read
 from rough import Rough, finish
 
-BLUE = "#1c7ed6"
-RED = "#c92a2a"
-DARK = "#343a40"
-MUTED = "#5c5f66"
-
-text = open(path("epyc7763", True)).read()
-d = read("epyc7763", True, 4)["world"]
+text = open(path("epyc7763-2")).read()
+d = read("epyc7763-2", lanes=4)["world"]
+before = read("epyc7763", lanes=4)["world"]
 m = re.search(r"world, any two points, Vector API lanewise[^:]*: (\d+) of 8192 rows differ", text)
 assert m, "lanewise exactness line"
-LANEWISE_ROWS = int(m.group(1))
-m = re.search(r"world, any two points, scalar loop, StrictMath: (\d+) of 8192 rows differ", text)
-STRICT_ROWS = int(m.group(1))
+ROWS = int(m.group(1))
 
 RUNGS = [
-    ("call", "Varka kernel, per-lane atan2", True),
-    ("port", "Varka kernel, atan2 port", True),
-    ("stock", "stock Spark", True),
-    ("strict", "scalar loop on StrictMath", False),
-    ("math", "scalar Math loop, no row", True),
-    ("vfdlibm", "vector atan2, sin and cos per lane", True),
-    ("strip", "scalar strip of the calls", True),
-    ("lanewise", "Vector API sin, cos, atan2", False),
+    (before["call"], "Varka kernel, before the fix", BEFORE, ""),
+    (d["call"], "Varka kernel, after the fix", AFTER, ""),
+    (d["port"], "the same, atan2 inline", AFTER, ""),
+    (d["strip"], "hand-written: calls over a buffer", AFTER, "not the kernel"),
+    (d["lanewise"], "Vector API's own sin, cos, atan2", WRONG, "%d of 8,192 rows differ" % ROWS),
 ]
-assert [d[k] for k, _, _ in RUNGS] == sorted((d[k] for k, _, _ in RUNGS), reverse=True)
+assert [t for t, *_ in RUNGS] == sorted((t for t, *_ in RUNGS), reverse=True)
 
-r = Rough(1000, 700, seed=8501)
-r.text(40, 44, "How far each fix could go", size=32)
-r.text(
-    40,
-    80,
-    "ns a row on an EPYC 7763, the world class; red is not bit for bit Spark's",
-    size=17,
-    color=MUTED,
-)
-X0, SCALE = 330, 4.4
-for i, (key, label, exact) in enumerate(RUNGS):
-    y = 120 + i * 62
-    colour = BLUE if exact else RED
-    r.text(40, y + 22, label, size=18, color=DARK)
-    r.rect(X0, y, d[key] * SCALE, 44, color=colour, width=2.0)
-    note = "%.1f" % d[key]
-    if key == "lanewise":
-        note += ", %d of 8,192 rows differ" % LANEWISE_ROWS
-    if key == "strict":
-        note += ", %d of 8,192 rows differ" % STRICT_ROWS
-    r.text(X0 + d[key] * SCALE + 12, y + 22, note, size=15, color=colour)
-r.note(
-    40,
-    660,
-    "the strip and the vector atan2 are hand-written arms: they bound a fix, "
-    "they are not the kernel",
-    size=15,
-)
+r = Rough(1000, 600, seed=8501)
+r.text(40, 44, "How much is left", size=36)
+r.text(40, 84, "ns a row on an EPYC 7763; red does not give Spark's bits", size=22, color=STOCK)
+X0, SCALE = 380, 5.0
+xs = X0 + d["stock"] * SCALE
+for i, (ns, label, colour, note) in enumerate(RUNGS):
+    y = 130 + i * 80
+    r.text(40, y + 26, label, size=22, color=STOCK)
+    r.rect(X0, y, ns * SCALE, 52, color=colour, width=2.6)
+    tail = "%.1f" % ns + (", " + note if note else "")
+    if X0 + ns * SCALE + 10 + len(tail) * 9 > 990:
+        r.text(X0 + ns * SCALE - 10, y + 26, tail, size=20, anchor="end", color=colour)
+    else:
+        r.text(X0 + ns * SCALE + 12, y + 26, tail, size=20, color=colour)
+r.line(xs, 112, xs, 540, color=STOCK, width=2.2, dash="8 6")
+r.text(xs + 8, 556, "stock Spark: %.1f" % d["stock"], size=21, color=STOCK)
 finish(r, "fig85-how-far-each-fix-could-go")

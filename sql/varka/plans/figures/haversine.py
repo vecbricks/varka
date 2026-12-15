@@ -28,12 +28,20 @@ BENCH = os.path.join(ROOT, "sql", "catalyst", "benchmarks")
 M8 = os.path.join(ROOT, "sql", "varka", "plans", "m8")
 PREFIX = "VarkaHaversineBenchmark-jdk25-runner-"
 
-# host label, file stem, lanes: from each file's own "N lanes" header, asserted below.
+# One meaning for each colour in all four figures.
+STOCK = "#343a40"  # stock Spark
+BEFORE = "#e8590c"  # Varka's kernel before the lane-read fix
+AFTER = "#1c7ed6"  # Varka's kernel after the fix, and every arm that answers Spark's bits
+WRONG = "#c92a2a"  # not Spark's bits, and nothing else
+MUTED = "#5c5f66"
+
+# host label, file stem before the fix, file stem after it (None: no run after), lanes: from
+# each file's own "N lanes" header, asserted by read().
 HOSTS = [
-    ("EPYC 7763", "epyc7763", 4),
-    ("EPYC 9V45, 256-bit", "epyc9v45-256bit", 4),
-    ("EPYC 9V45, 512-bit", "epyc9v45", 8),
-    ("Neoverse N2", "arm", 2),
+    ("EPYC 7763", "epyc7763", "epyc7763-2", 4),
+    ("EPYC 9V45, 256-bit", "epyc9v45-256bit", "epyc9v45-256bit-2", 4),
+    ("EPYC 9V45, 512-bit", "epyc9v45", "epyc9v45-2", 8),
+    ("Neoverse N2", "arm", None, 2),
 ]
 
 CLASS = re.compile(r"^(world|nearby), ")

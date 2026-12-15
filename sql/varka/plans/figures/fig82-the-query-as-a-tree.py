@@ -16,13 +16,13 @@
 #
 
 """Figure 82: the haversine query as an expression tree, each node marked as vector work or a
-per-lane library call. The counts (two sin, two cos, one atan2, two sqrt a row) are read from
-the diagnosis of row 789, and the formula from the benchmark's own javadoc; the script stops if
+per-lane library call. The counts (two sin, two cos, one atan2 a row) are read from the
+diagnosis of row 789, and the formula from the benchmark's own javadoc; the script stops if
 either has moved."""
 
 import os
 
-from haversine import BENCH, M8
+from haversine import AFTER, BEFORE, M8, STOCK
 from rough import Rough, finish
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -36,48 +36,40 @@ assert "a = s1 * s1 + cos(lat1) * cos(lat2) * s2 * s2" in SRC
 assert "s1 = sin((lat2 - lat1) / 2)" in SRC
 DIAG = open(os.path.join(M8, "results/VARKA-789-chained-lane-calls.md")).read()
 assert "2 `Math::sin`, 2 `Math::cos`, 1 `Math::atan2`" in DIAG
-assert BENCH
 
-BLUE = "#1c7ed6"
-ORANGE = "#e8590c"
-MUTED = "#5c5f66"
-DARK = "#343a40"
-
-r = Rough(1000, 660, seed=8201)
-r.text(40, 44, "The query as a tree", size=32)
-r.text(
-    40, 80, "five library calls a row; everything else is vector arithmetic", size=17, color=MUTED
-)
+r = Rough(1000, 700, seed=8201)
+r.text(40, 44, "The query as a tree", size=36)
+r.text(40, 84, "five library calls a row; the rest is arithmetic", size=22, color=STOCK)
 
 
-def box(x, y, w, h, color, label, size=18):
-    r.rect(x, y, w, h, color=color, width=2.0)
+def box(x, y, w, h, color, label, size=24):
+    r.rect(x, y, w, h, color=color, width=2.4)
     r.text(x + w / 2, y + h / 2, label, size=size, anchor="middle", color=color)
 
 
 def link(x1, y1, x2, y2):
-    r.line(x1, y1, x2, y2, color=MUTED, width=1.3)
+    r.line(x1, y1, x2, y2, color=STOCK, width=1.6)
 
 
-box(380, 110, 240, 50, BLUE, "12742.0 * ...")
-link(500, 160, 500, 190)
-box(400, 190, 200, 50, ORANGE, "atan2( , )")
-link(450, 240, 350, 280)
-link(550, 240, 650, 280)
-box(250, 280, 200, 50, BLUE, "sqrt(a)")
-box(550, 280, 200, 50, BLUE, "sqrt(1 - a)")
-link(350, 330, 440, 370)
-link(650, 330, 560, 370)
-box(260, 370, 480, 56, BLUE, "a = s1*s1 + c1*c2*s2*s2", size=19)
+box(330, 115, 340, 56, AFTER, "2R * atan2(...)")
+link(500, 171, 500, 200)
+box(400, 200, 200, 56, BEFORE, "atan2")
+link(450, 256, 350, 290)
+link(550, 256, 650, 290)
+box(250, 290, 200, 56, AFTER, "sqrt(a)")
+box(550, 290, 200, 56, AFTER, "sqrt(1 - a)")
+link(350, 346, 440, 380)
+link(650, 346, 560, 380)
+box(220, 380, 560, 60, AFTER, "a = s1*s1 + c1*c2*s2*s2", size=26)
 for i, (label, sub) in enumerate(
     [("sin", "(lat2 - lat1) / 2"), ("cos", "lat1"), ("cos", "lat2"), ("sin", "(lon2 - lon1) / 2")]
 ):
-    x = 40 + i * 235
-    link(500, 426, x + 100, 480)
-    box(x, 480, 200, 50, ORANGE, label)
-    r.text(x + 100, 560, sub, size=15, anchor="middle", color=DARK)
-r.rect(40, 600, 16, 16, color=BLUE, width=2.0)
-r.text(64, 608, "vector arithmetic: eight rows at a time", size=15, color=BLUE)
-r.rect(430, 600, 16, 16, color=ORANGE, width=2.0)
-r.text(454, 608, "Math call, one lane at a time", size=15, color=ORANGE)
+    x = 30 + i * 240
+    link(500, 440, x + 100, 490)
+    box(x, 490, 200, 56, BEFORE, label)
+    r.text(x + 100, 576, sub, size=20, anchor="middle", color=STOCK)
+r.rect(40, 626, 20, 20, color=AFTER, width=2.4)
+r.text(70, 636, "arithmetic: eight rows at a time", size=20, color=AFTER)
+r.rect(480, 626, 20, 20, color=BEFORE, width=2.4)
+r.text(510, 636, "Math call: one lane at a time", size=20, color=BEFORE)
 finish(r, "fig82-the-query-as-a-tree")
