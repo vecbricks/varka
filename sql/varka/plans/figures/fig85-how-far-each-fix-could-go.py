@@ -59,7 +59,7 @@ r.text(
     size=17,
     color=MUTED,
 )
-X0, SCALE = 330, 5.6
+X0, SCALE = 330, 4.4
 for i, (key, label, exact) in enumerate(RUNGS):
     y = 120 + i * 62
     colour = BLUE if exact else RED
@@ -67,13 +67,10 @@ for i, (key, label, exact) in enumerate(RUNGS):
     r.rect(X0, y, d[key] * SCALE, 44, color=colour, width=2.0)
     note = "%.1f" % d[key]
     if key == "lanewise":
-        note += "  %d of 8,192 rows differ" % LANEWISE_ROWS
+        note += ", %d of 8,192 rows differ" % LANEWISE_ROWS
     if key == "strict":
-        note += "  %d of 8,192 rows differ" % STRICT_ROWS
+        note += ", %d of 8,192 rows differ" % STRICT_ROWS
     r.text(X0 + d[key] * SCALE + 12, y + 22, note, size=15, color=colour)
-r.line(
-    X0 + d["stock"] * SCALE, 110, X0 + d["stock"] * SCALE, 620, color=MUTED, width=1.2, dash="6 6"
-)
 r.note(
     40,
     660,

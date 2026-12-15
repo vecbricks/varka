@@ -34,7 +34,7 @@ r.text(40, 44, "First kernel against stock Spark", size=32)
 r.text(
     40,
     80,
-    "time a row over stock's, the world class, bit for bit the same answers",
+    "time a row over stock's, the world class, bit for bit the same answers; stock Spark is 1.00",
     size=17,
     color=MUTED,
 )
@@ -42,9 +42,6 @@ r.text(
 BASE = 540  # y of the baseline (ratio 0)
 SCALE = 270  # pixels for a ratio of 1
 r.line(60, BASE, 960, BASE, color=DARK, width=1.4)
-yone = BASE - SCALE
-r.line(60, yone, 960, yone, color=MUTED, width=1.2, dash="6 6")
-r.text(64, yone - 14, "stock Spark = 1", size=14, color=MUTED)
 
 BARS = [("stock", DARK, "stock"), ("call", ORANGE, "kernel"), ("port", BLUE, "kernel,\natan2 port")]
 for g, (label, _, lanes) in enumerate(HOSTS):
