@@ -1,0 +1,5 @@
+class	total	bool	byte	short	int	bigint	float	double	dec	date	ntz	time	ym	dt
+part	67	3	3	3	3	3	3	3	38	1	0	3	2	2
+semantics	144	3	14	14	14	13	15	16	19	10	1	9	7	9
+other	5	2	0	0	0	0	1	1	1	0	0	0	0	0
+norow	8	0	2	2	2	2	0	0	0	0	0	0	0	0
