@@ -66,7 +66,10 @@ import org.apache.spark.sql.execution.VarkaSessionEmit;
  * are {@code cbrt}, {@code exp}, {@code expm1}, every logarithm, both {@code pow} sections and
  * {@code exp(x) * 2 + 1} (VARKA-358); every other section is {@code NONE}, its function
  * declining (VARKA-345.md 0, item 12). A row that fuses a section sets its new class, so that
- * its fusion cannot turn a baseline section into a fused one unnoticed.
+ * its fusion cannot turn a baseline section into a fused one unnoticed. Most sections now
+ * plan {@code WHOLE} (see {@code FORMS}); {@code hypot} (VARKA-751) is {@code WHOLE} where the
+ * session's 64-bit masks do not fall back and {@code NONE} where they do (128-bit hosts), and
+ * both classes assume JDK 25 and the default emit options, which the check pins.
  *
  * <p>To run this benchmark, on a GitHub runner (the results come back as an artifact):
  * <pre>
@@ -232,10 +235,10 @@ public class VarkaMathBaselineBenchmark extends VarkaSqlBenchmarkBase {
       new Form("DOUBLE pow(p, 3.0)", "pow(P, 3.0D)", Fusion.WHOLE));
 
   /**
-   * Every section, in the order they run: each null density, then each function. The classes are
-   * those where the session's 64-bit masks fall back to the Vector API's Java loop
-   * ({@code twoLaneMasksFallBack}, the session's two-lane refusal) or where they do not: only
-   * {@code hypot} differs, as it has no per-lane call to keep.
+   * Every section, in the order they run: each null density, then each function. With
+   * {@code twoLaneMasksFallBack} true, the session's two-lane refusal is on and a function with no
+   * per-lane call ({@code hypot}) is listed with its {@code twoLaneFusion}; otherwise every
+   * section is listed with its {@code fusion}. Only the classes differ, not the queries.
    */
   static List<Section> sections(boolean twoLaneMasksFallBack) {
     List<Section> out = new ArrayList<>();
