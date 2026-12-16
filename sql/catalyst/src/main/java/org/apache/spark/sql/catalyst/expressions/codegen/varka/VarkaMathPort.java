@@ -2213,17 +2213,12 @@ public final class VarkaMathPort {
     };
   }
 
-  /**
-   * {@code Math.sin(x)} in every lane of the double node {@code x}: Intel's {@code s_sin.S} as IR
-   * nodes (VARKA-774), bit for bit the x86 JDK 25 stub's, with the lanes at or above 90112, NaN
-   * and the infinities finished by the per-lane call. It answers Spark's call only where
-   * {@link #answersSparksCall(MathFn)} says so.
-   */
+  /** {@code Math.sin(x)} in every lane of {@code x}: Intel's {@code s_sin.S} (VARKA-774). */
   public VarkaVectorIR sin(VarkaVectorIR x) {
     return new VarkaIntelSinCos(this).sin(x, VarkaIntelSinCos.Fault.NONE);
   }
 
-  /** {@code Math.cos(x)} in every lane of the double node {@code x}, as {@link #sin} is. */
+  /** {@code Math.cos(x)} in every lane of {@code x}: Intel's {@code s_cos.S} (VARKA-774). */
   public VarkaVectorIR cos(VarkaVectorIR x) {
     return new VarkaIntelSinCos(this).cos(x, VarkaIntelSinCos.Fault.NONE);
   }

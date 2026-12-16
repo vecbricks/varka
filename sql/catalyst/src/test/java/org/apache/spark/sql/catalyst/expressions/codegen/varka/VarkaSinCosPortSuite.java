@@ -356,9 +356,7 @@ public final class VarkaSinCosPortSuite {
 
   private static void walk(VarkaVectorIR node, java.util.function.Consumer<VarkaVectorIR> visit) {
     visit.accept(node);
-    for (VarkaVectorIR child : VarkaVectorIR.childrenOf(node)) {
-      walk(child, visit);
-    }
+    Arrays.stream(VarkaVectorIR.childrenOf(node)).forEach(c -> walk(c, visit));
   }
 
   @Test
@@ -387,10 +385,8 @@ public final class VarkaSinCosPortSuite {
       }
       // The reduction's N is an int conversion; a D2L boxes below AVX512DQ (VARKA-760).
       assertFalse(converts.isEmpty());
-      for (ConvertLane c : converts) {
-        assertFalse(c.child().laneType() == LaneType.DOUBLE && c.target() == LaneType.LONG,
-            fn + " converts a double to a long");
-      }
+      assertFalse(converts.stream().anyMatch(
+          c -> c.child().laneType() == LaneType.DOUBLE && c.target() == LaneType.LONG), "D2L");
       assertTrue(VarkaLoopEmitter.fitsBudgets(List.of(root), 1, portBase()),
           fn + " does not fit the budgets");
     }
