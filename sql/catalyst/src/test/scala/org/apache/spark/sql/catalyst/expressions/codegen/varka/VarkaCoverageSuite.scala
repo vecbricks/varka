@@ -2268,6 +2268,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("-d38 < d38b", "lo' = -lo and hi' = ~hi + (lo = 0): the borrow is the only carry, "
         + "and Spark negates a wide value exactly"),
       Row("abs(d38) >= d38b", "each word of -d38 where the high word is negative"),
+      Row("try_abs(d38) >= d38b", "a decimal cannot overflow, so `try_abs` is `abs`"),
+      Row("try_negative(d38) < d38b", "a decimal cannot overflow, so it is `-d38`"),
       Row("IF(d18 > 0.00, d38, d19) < d38b", "the choice on each word under one condition"),
       Row("CASE WHEN d38 < 0.00 THEN d38b END <=> d38", "a missing ELSE is a null in each word"),
       Row("coalesce(d38, d19) = d38b"),
@@ -2283,6 +2285,8 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     Family("DECIMAL lane pair values", predicates = false, Seq(
       Row("-d38", "lo' = -lo and hi' = ~hi + (lo = 0), stored as the two words"),
       Row("abs(d38)"),
+      Row("try_abs(d38)"),
+      Row("try_negative(d38)"),
       Row("IF(d18 > 0.00, d38, d38b)", "each word chosen under one condition"),
       Row("CASE WHEN d38 < 0.00 THEN d38b END", "a missing ELSE is a null in each word"),
       Row("coalesce(d38, d19)"),
@@ -3348,10 +3352,6 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
     "abs(ym)" -> Refined("abs(ym)"),
     "ym - ymm" -> Refined("a - b"),
     // `make_ym_interval(year(d), month(d)) * 2`: no refinement states make_ym_interval.
-    // The decimal forms of `try_abs` and `try_negative` are `abs` and `-`, rendered with them by
-    // row 777.
-    "try_abs(d9) >= d9b" -> Owed(777),
-    "try_negative(d9) < d9b" -> Owed(777),
     "CAST(ymy AS INT)" -> Owed(490),
     "CAST(ym AS INTERVAL YEAR)" -> Owed(490),
     "CAST(i AS INTERVAL YEAR)" -> Exhausted("VarkaEmitterIntervalCastSuite",
