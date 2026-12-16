@@ -1,7 +1,9 @@
 # VARKA-774: An exact vector `sin` and `cos` on x86, from Intel's BSD-licensed source
 
-Row 774 is in `m8/PLAN.md` section 3 and moved here by item 142 of `m10/SCOPE.md` (14 December
-2026). This is its task plan, written before any code, by the plan-only change that adds it; the
+Row 774 is in `m8/PLAN.md` section 3. It left milestone 8 for item 142 of `m10/SCOPE.md` on 14
+December 2026 and came back on 16 December 2026 by the owner's word, because the haversine post
+(row 782) waits for it; its plan moved from `m10/` to `m8/` with it, and row 773 stays in
+milestone 10 (3.7). This is its task plan, written before any code, by the plan-only change that adds it; the
 row's own text, `m8/VARKA-771.md` 3.1 and 3.3 and `m8/POST_HAVERSINE.md` are its inputs. Nothing in
 sections 1 to 8 is built. Predictions are registered in 6.1 and scored in section 9 when the runs
 exist.
@@ -38,11 +40,11 @@ functions are the core of every geodetic and signal query, so the port is not ha
 ## 2. The admission check
 
 Done by row 771: the bionic files equal `Math` on 5,242,896 inputs per function, 0 differences.
-Two checks stay open and are 774a's first commit:
+Two checks stay open and are 774a1's first commit:
 
 * **Sin and cos bits are one JDK build's.** A later JDK can change its stubs. The start-up probe of
-  3.4 turns the port off when it disagrees with `Math`. Its probe set is row 773's (3.7) plus the
-  edges 3.1 names, which 774a's first commit reads off the BSD source: a plan cannot fix an edge
+  3.4 turns the port off when it disagrees with `Math`. Its probe set is row 587's (3.7) plus the
+  edges 3.1 names, which 774a1's first commit reads off the BSD source: a plan cannot fix an edge
   it has not verified.
 * **Aarch64 is outside the port** (3.5). HotSpot's own `sin` and `cos` there are an FMA-fused
   fdlibm (`m8/VARKA-771.md` 3.2: 54,794 `sin` and 29,538 `cos` lanes differ from `StrictMath` in
@@ -57,13 +59,14 @@ on the one JDK measured; nothing else is claimed.
 
 The port is derived only from bionic's `s_sin.S` and `s_cos.S` (commit `5d4f0e6a26b6`'s lineage,
 BSD 3-clause, Intel 2014), kept in the repository with their licence and the attribution it asks
-for, under the layout row 773 sets for `s_tanh.S` and `s_cbrt.S` (3.7). No other code is read for
+for, under the layout part 774a1 builds for `s_sin.S` and `s_cos.S` and row 773 reuses for
+`s_tanh.S` and `s_cbrt.S` (3.7). No other code is read for
 it: not HotSpot's
 `stubGenerator_x86_64_{sin,cos}.cpp` (GPLv2 only), not the JDK's, not any other library's. The
 port keeps each operation and its grouping, uses no `Fma` node, and keeps the compensated sums
 in the order the source has them (`m8/VARKA-771.md` 3.1, "sin", point 4).
 
-Ranges, from the record (verified against the BSD source by 774a's first commit, not by this plan):
+Ranges, from the record (verified against the BSD source by 774a1's first commit, not by this plan):
 
 * main path `2^-252 <= |x| < 90112`, branch-free in the vector: one reduction `x = N*(pi/32) + r`
   with three Cody-Waite parts, one 64-entry by 4-double table (2 KB, shared by `sin` and `cos`),
@@ -75,7 +78,7 @@ Ranges, from the record (verified against the BSD source by 774a's first commit,
 
 ### 3.2 The table node
 
-Every lookup uses row 772's table-lookup IR node (part 772a, built on `varka-772`, #2152) and its
+Every lookup uses row 772's table-lookup IR node (part 772a, built on `varka-772`, merged as #2152) and its
 gather-or-per-lane-load lowering. This row adds no node of its own. It waits on 772a's merge and
 on 772b's benchmark (merged results, below), which says whether four gathers a lane pay at 128,
 256 and 512 bits on the EPYC 7763 (AVX2 gathers are slow on Zen 3).
@@ -128,31 +131,54 @@ differs and the bits are reviewable) was the owner's question 1: on 16 December 
 answered yes, as vfdlibm#220 (a scalar Java `sin` and `cos` from the BSD source, equal to `Math` on
 x86 JDK 25). The two repos link both ways, vfdlibm#220 here and row 774 in the issue
 (`m8/VARKA-357.md` does this for `tanh`, vfdlibm#195), and the `vfdlibm` change merges first:
-774a's tests use it as the oracle beside `Math`.
+774a2's tests use it as the oracle beside `Math`.
 
-### 3.7 Row 773, and what is unchanged
+### 3.7 Row 773's layout and probe, folded into 774a1, and what is unchanged
 
-Row 774's text says it waits on rows 772 and 773, and this plan keeps both. Row 773 owns what the
-two ports share: the directory and licence layout for the Intel-headed sources, the
-`dev/.rat-excludes` entry, and the start-up probe's framework (the fixed probe set and the
-fall-back when a port and `Math` disagree). 774a reuses them and adds only `sin` and `cos`'s
-constants and probe inputs. No `VARKA-773.md` exists yet; it is written when 773 starts. If the
-owner wants 774 first, 774a builds the shared layout and probe and 773 rebases on them, which
-adds about 120 counted lines to 774a (section 8).
+Decided on 16 December 2026 (the owner's order of work): row 774 no longer waits on row 773. What
+row 773 would own for the two ports to share, the directory and licence layout of the Intel-headed
+sources, the `dev/.rat-excludes` entry, and the start-up probe's framework (the fixed probe set and
+the fall-back when a port and `Math` disagree), is built by part 774a1 (section 8), for `sin` and
+`cos` first. Row 773 has no plan file (checked on `origin/master` `1d284b77413`: no
+`VARKA-773.md` in any milestone's folder), stays in milestone 10 (`m10/SCOPE.md` item 142), and
+when it starts it reuses 774a1's layout and probe and adds only `tanh` and `cbrt`'s constants and
+probe inputs. Its row text in `m8/PLAN.md` still says it owns the layout; that sentence is owed a
+correction by the change that next edits row 773, which this plan-only change does not touch.
 
 Unchanged: the existing fdlibm ports and their flags, `MathFinish`, the cost model of row 335,
 the Vector API arm, and `tan`, `tanh` and `cbrt`.
 
+### 3.7.1 The bionic sources on disk
+
+The BSD sources are not copied here; 774a1 copies them, with their licence, into the layout. What
+is on this machine, checked on 16 December 2026:
+
+* `/home/max/proj/varka-771-bsd`, the path the owner's brief named, is a worktree of this
+  repository on branch `varka-771-bsd` (head `f0d41793584`) and holds no `.S` file; commit
+  `5d4f0e6a26b6` is not an object in it (`git cat-file -t` fails). The sources are in the scratch
+  area `/home/max/varka-ops/scratch/bionic-libm/`: `s_sin.S` (sha256
+  `ffbd626bd9ac87764214b7731451c8b6906308cc1ac0bce6fd31f32c631b1738`), `s_cos.S` (sha256
+  `1ebdd577f3714a7af2366a7ec4b12fe6699bb91baa09473e1a50203d3cffb48a`), `s_tan.S`, `s_tanh.S` and
+  `s_cbrt.S`, each headed "Copyright (c) 2014, Intel Corporation" with the BSD terms. That folder
+  is no git checkout, so it cannot prove that the bytes are the commit's; no clone of bionic is
+  on the machine. 774a1's first commit therefore records the sha256 of each file it copies and
+  asks the owner for a bionic checkout at `5d4f0e6a26b6` (or its lineage) to compare against; a
+  builder downloads nothing.
+* Table constants are extracted by a script from the `.S` files into a generated Java table, never
+  typed by hand (774a1); the script checks its output against the documented definition of the
+  table (sin and cos of `j*pi/32` split in parts), which `m8/VARKA-771.md` 1.1 found to hold on 62
+  to 64 of 64 entries, so the entries that differ are the source's, kept as the source has them.
+
 ### 3.8 Registered op counts
 
-None yet. 774a prints each port's IR node counts and emitted bytes with `dev/varka_emit.sh` and
+None yet. 774a2 prints each port's IR node counts and emitted bytes with `dev/varka_emit.sh` and
 records them here; the estimate is about 57 floating-point operations and four lookups a lane
 (`m8/VARKA-771.md` 3.3).
 
 ## 4. Files
 
-Named by 774a's sheet, not here: `VarkaMathPort.java` (the two ports), the table constants and
-their licence file with a `dev/.rat-excludes` entry (both under row 773's layout),
+Named by the sheets of 774a1 (layout, table, script, probe) and 774a2 (the ports), not here: `VarkaMathPort.java` (the two ports), the table constants and
+their licence file with a `dev/.rat-excludes` entry (774a1's layout),
 `VarkaMathPortSuite` and `VarkaMathExactSuite` (the tests), the `mathPortSin` and
 `mathPortCos` options and the registry and census lists they touch
 (`sql/varka/ADDING_AN_OPTION.md` step 5), and `VarkaHaversineBenchmark` for 774c.
@@ -236,34 +262,53 @@ every-row-special class within 1.3x.
 
 ## 8. Sequencing
 
-Parts, each its own pull request. Sizes are estimates in counted lines (the cap is 1000); the
-sheets are written when 772a and 773 merge. Order: 773 and 772a, then 774a, then 774b and 774c in
-either order, then 774d.
+Parts, each its own pull request. Sizes are estimates in counted lines; the PR cap is 1000 and no
+part here is planned past about 700. The sheets are written when the part starts. Order: vfdlibm#220
+(in `vecbricks/vfdlibm`, Intel's `sin` and `cos` as a scalar Java reference, the oracle, merging
+first), then 774a1, then 774a2, then 774b and 774c in either order, then 774d. Row 772's part 772a
+is merged (#2152), so the table node exists. Each part's branch line reads ``**Branch:**
+`varka-<part>-<topic>` from master`` for `dev/varka_task_new.sh --part`.
 
-* **774a** the `sin` and `cos` ports with their per-lane finish for `|x| >= 90112`, NaN and
-  infinities (3.3's blended form), behind `mathPortSin` and `mathPortCos`, the constants and
-  licence files under row 773's layout, the probe's inputs, tests 1 to 5. It carries the finish
-  so that test 1 can demand `Math`'s bits on every input. About 700 lines, 250 of them the
-  table; if that passes 900 the table's file is split off as a first part. Large. Waits on 772a,
-  on 773 and on owner question 1.
+* **774a1** the shared layout and probe, for `sin` and `cos` first (row 773's work, folded in on
+  16 December 2026, 3.7): the Intel-headed sources and their licence and attribution under one
+  directory, the `dev/.rat-excludes` entry, the script that extracts the table constants from the
+  `.S` files into a generated table (never typed by hand) with its check against the table's
+  documented definition, the table itself (the 64 by 4 doubles, about 250 lines if counted), and
+  the start-up probe's framework: the fixed probe set (row 587's inputs plus the edges 3.1 names,
+  read off the BSD source in this part's first commit), the comparison with `Math` and the
+  fall-back, tested by planting a mismatch. No port yet. About 520 counted lines (30 layout and
+  exclusion, 120 script, 250 table, 120 probe framework); if the table's file counts as generated,
+  about 270. Medium. Branch `varka-774a1-bsd-layout`. Waits on nothing but the owner's bionic
+  checkout for the hash comparison of 3.7.1.
+* **774a2** the `sin` and `cos` ports with their per-lane finish for `|x| >= 90112`, NaN and
+  infinities (3.3's blended form), behind `mathPortSin` and `mathPortCos`, the two options' lists
+  (`sql/varka/ADDING_AN_OPTION.md` step 5), tests 1 to 5 with vfdlibm#220 as the oracle beside
+  `Math`. About 560 counted lines (the ports 220, the options and registry lists 80, the tests
+  260). Large. Branch `varka-774a2-sin-cos`. Waits on 774a1, vfdlibm#220 and owner question 2.
+  **Its first vector gate, before anything else is measured:** bit identity with `Math` and zero
+  allocation per batch, under `isa=avx2` as well as the defaults. The headline host, the EPYC
+  7763, has no AVX512DQ, where a `D2L` in the reduction boxes, which sank #2166's dispatch; the
+  reduction's `N` (`x = N*(pi/32) + r`, `|N|` at most about 917,000 for `|x| < 90112`) therefore
+  takes an int conversion (`D2I`), never `D2L`, and the gate fails the port that boxes.
 * **774b** the shape dispatch of row 760's form for the finish, after row 760 merges: no bits
   change; it exists for the every-row-special class and so the default. About 250 lines. Medium.
 * **774c** the harness arms: `sin` and `cos` in `VarkaStackSweepBenchmark` and in
   `VarkaHyperbolicPortBenchmark`'s shape, the port arm in `VarkaHaversineBenchmark`, and the
-  committed 7763 and 9V45 runs. About 300 lines. Medium. Needs 774a, and 774b for the
+  committed 7763 and 9V45 runs. About 300 lines. Medium. Needs 774a2, and 774b for the
   every-row-special class at its final form.
 * **774d** the default by 12.6's rule, the docs and the census (`sec`, `csc`). About 150 lines.
   Small. The haversine post's closing figure is row 782's, which waits on this row: 774d hands it
   the committed numbers and writes none of the post.
 
-It unblocks the haversine class's exact kernel (row 782's post), every query over `sin`, `cos`,
+It unblocks the haversine class's exact kernel (row 782's post, which since 16 December 2026
+waits for this row: its post cannot close before 774d hands it the numbers), every query over `sin`, `cos`,
 `sec` and `csc`, and a clean test of row 776 on a real kernel.
 
 ## Questions for the owner
 
 1. Answered 16 December 2026: `vfdlibm` gains a scalar Java form of Intel's `sin` and `cos` from
    the BSD source as the reference (vfdlibm#220), beside `Math` on an x86 runner.
-2. May 774a start before row 760's shape dispatch merges, with the blended finish first?
+2. May 774a2 start before row 760's shape dispatch merges, with the blended finish first?
 
 ## 9. Outcome
 
