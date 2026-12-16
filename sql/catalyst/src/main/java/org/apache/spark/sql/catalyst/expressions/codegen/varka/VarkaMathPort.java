@@ -501,6 +501,39 @@ public final class VarkaMathPort {
    * {@code addExponent(y, k)}, whose {@code y} reads {@code x}.
    */
   VarkaVectorIR exp(VarkaVectorIR x, Fault fault) {
+    ExpBody b = expBody(x, fault, true);
+    VarkaVectorIR result = b.result();
+    // The filter, lines 117-125, in the C's order of precedence: overflow to +inf (huge*huge),
+    // underflow to +0 (twom1000*twom1000), and the non-finite lanes last: x+x for a NaN, x for
+    // +inf and 0.0 for -inf.
+    Cond filterAtDouble = at(b.filter(), LaneType.DOUBLE);
+    result = blend(new VarkaVectorIR.And(filterAtDouble,
+        new Compare(CompareOp.IEEE_LT, lit(O_THRESHOLD), x)), lit(Double.POSITIVE_INFINITY),
+        result);
+    result = blend(new VarkaVectorIR.And(filterAtDouble,
+        new Compare(CompareOp.IEEE_LT, x, lit(U_THRESHOLD))), lit(0.0), result);
+    Cond isNaN = new Not(new Compare(CompareOp.IEEE_EQ, x, x));
+    VarkaVectorIR special = blend(isNaN, add(x, x),
+        blend(new Compare(CompareOp.LT, bits(x), lit(0L)), lit(0.0), x));
+    return blend(b.nonFinite(), special, result);
+  }
+
+  /**
+   * What {@link #expBody} leaves to its callers: {@code result} is the lanes' answer through the
+   * {@code |x| < 2^-28} blend, {@code filter} the lanes line 117's test sends to the C's rare
+   * paths, {@code belowNormal} those whose scale-back is the subnormal one ({@code k < -1021}),
+   * and {@code nonFinite} the NaN and infinite lanes; the last is null unless the body was built
+   * blended.
+   */
+  private record ExpBody(VarkaVectorIR result, Cond filter, Cond belowNormal, Cond nonFinite) {}
+
+  /**
+   * The body {@link #exp} and {@link #expDispatched} share, through the {@code |x| < 2^-28}
+   * blend. Blended, it also computes the subnormal scale-back in every lane and blends it, and
+   * builds the non-finite test; dispatched, it does neither, and a lane in {@code filter} or
+   * {@code belowNormal} holds a value no one reads.
+   */
+  private ExpBody expBody(VarkaVectorIR x, Fault fault, boolean blended) {
     if (x.laneType() != LaneType.DOUBLE) {
       throw VarkaErrors.illegalArgument("exp takes a DOUBLE operand, not " + x.laneType());
     }
@@ -514,7 +547,7 @@ public final class VarkaMathPort {
     // non-finite ones; the near band, line 129, needs no test (L2).
     Cond filter = hiAtLeast(absBits, HX_FILTER);
     Cond isTiny = hiBelow(absBits, HX_TINY);
-    Cond nonFinite = hiAtLeast(absBits, HX_NON_FINITE);
+    Cond nonFinite = blended ? hiAtLeast(absBits, HX_NON_FINITE) : null;
 
     // Lines 128-142 in the far form for every lane: k = (int)(invln2*x+halF[xsb]); t = k;
     // hi = x - t*ln2HI[0]; lo = t*ln2LO[0].
@@ -537,23 +570,30 @@ public final class VarkaMathPort {
     // Lines 149-155, the scale-back: k >= -1021 adds k to y's exponent; below, k + 1000, then
     // the product with twom1000. Lines 139-141: |x| < 2**-28 returns one+x (L4).
     VarkaVectorIR result = addExponent(y, k);
-    VarkaVectorIR subnormal = mul(addExponent(y, add(k, lit(1000L))), lit(TWOM1000));
-    result = blend(new Compare(CompareOp.LT, k, lit(kMin)), subnormal, result);
+    VarkaVectorIR subnormal = blended
+        ? mul(addExponent(y, add(k, lit(1000L))), lit(TWOM1000)) : null;
+    Cond belowNormal = new Compare(CompareOp.LT, k, lit(kMin));
+    if (blended) {
+      result = blend(belowNormal, subnormal, result);
+    }
     result = blend(isTiny, add(lit(ONE), x), result);
+    return new ExpBody(result, filter, belowNormal, nonFinite);
+  }
 
-    // The filter, lines 117-125, in the C's order of precedence: overflow to +inf (huge*huge),
-    // underflow to +0 (twom1000*twom1000), and the non-finite lanes last: x+x for a NaN, x for
-    // +inf and 0.0 for -inf.
-    Cond filterAtDouble = at(filter, LaneType.DOUBLE);
-    result = blend(new VarkaVectorIR.And(filterAtDouble,
-        new Compare(CompareOp.IEEE_LT, lit(O_THRESHOLD), x)), lit(Double.POSITIVE_INFINITY),
-        result);
-    result = blend(new VarkaVectorIR.And(filterAtDouble,
-        new Compare(CompareOp.IEEE_LT, x, lit(U_THRESHOLD))), lit(0.0), result);
-    Cond isNaN = new Not(new Compare(CompareOp.IEEE_EQ, x, x));
-    VarkaVectorIR special = blend(isNaN, add(x, x),
-        blend(new Compare(CompareOp.LT, bits, lit(0L)), lit(0.0), x));
-    return blend(nonFinite, special, result);
+  /**
+   * {@code StrictMath.exp(x)} in every lane of the double node {@code x}, bit for bit, as a shape
+   * dispatch (VARKA-358g), {@code vfdlibm}'s {@code Exp} finish arm: the common path in every
+   * lane ({@link #expBody}, with no subnormal scale-back, overflow, underflow or non-finite
+   * blend), and {@code StrictMath.exp}'s call over the lanes it does not answer, the lanes with
+   * {@code |x| >= 709.78...} (line 117's filter: overflow, underflow, the infinities, NaN) or
+   * {@code k < -1021} (the subnormal scale-back), which {@link MathFinish} makes only where one
+   * is. A vector with none pays the common path and one compare. A null {@code x} answers null,
+   * the finish's validity being the body's.
+   */
+  public VarkaVectorIR expDispatched(VarkaVectorIR x) {
+    ExpBody b = expBody(x, Fault.NONE, false);
+    return VarkaVectorIR.MathFinish.unary(MathFn.EXP,
+        at(new VarkaVectorIR.Or(b.filter(), b.belowNormal()), LaneType.DOUBLE), b.result(), x);
   }
 
   // -------------------------------------------------------------------------------------------

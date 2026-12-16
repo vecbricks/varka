@@ -296,20 +296,24 @@ final class VarkaMathCompiler {
    */
   private static VarkaVectorIR portOf(VarkaMathPort port, MathFn fn, VarkaVectorIR v,
       VarkaEmitOptions options) {
-    return dispatches(fn, options) ? port.sinhDispatched(v) : port.of(fn, v);
+    if (!dispatches(fn, options)) {
+      return port.of(fn, v);
+    }
+    return fn == MathFn.EXP ? port.expDispatched(v) : port.sinhDispatched(v);
   }
 
   /**
-   * Whether {@code fn} is built as its dispatched form: {@code sinh} under
-   * {@code mathPortDispatch}, where the width bakes the double lane count the finish's calls are
-   * unrolled over. An unbaked width keeps the blended port, which makes no call. Nor where the
-   * level has no D2L instruction ({@link VarkaEmitOptions#convertsFallBack()}, x86 without
+   * Whether {@code fn} is built as its dispatched form: {@code sinh} (VARKA-760) and {@code exp}
+   * (VARKA-358g) under {@code mathPortDispatch}, where the width bakes the double lane count
+   * the finish's calls are unrolled over. An unbaked width keeps the blended port, which makes
+   * no call. Nor where the level has no D2L instruction
+   * ({@link VarkaEmitOptions#convertsFallBack()}, x86 without
    * AVX512DQ): the body's reduction casts a double to a long, which the Vector API then runs as
    * its Java loop and boxes (VARKA-760, 56 bytes a row under {@code -XX:UseAVX=2}), so the call
    * the port replaces stays until the D2L has its AVX2 form (row 343, part 343b2).
    */
   private static boolean dispatches(MathFn fn, VarkaEmitOptions options) {
-    return fn == MathFn.SINH && options.mathPortDispatch()
+    return (fn == MathFn.SINH || fn == MathFn.EXP) && options.mathPortDispatch()
         && VarkaMathPort.bakesCallLanes(options) && !options.convertsFallBack();
   }
 
@@ -395,8 +399,9 @@ final class VarkaMathCompiler {
   }
 
   /**
-   * Whether the port flag of {@code fn} is on in {@code options}: {@code sinh}'s also where
-   * {@code mathPortDispatch} builds it as its dispatched form ({@link #dispatches}).
+   * Whether the port flag of {@code fn} is on in {@code options}: {@code sinh}'s and
+   * {@code exp}'s also where {@code mathPortDispatch} builds it as its dispatched form
+   * ({@link #dispatches}).
    */
   private static boolean flagged(MathFn fn, VarkaEmitOptions options) {
     return switch (fn) {
@@ -404,7 +409,7 @@ final class VarkaMathCompiler {
       case COSH -> options.mathPortCosh();
       case TANH -> options.mathPortTanh();
       case ASIN -> options.mathPortAsin();
-      case EXP -> options.mathPortExp();
+      case EXP -> options.mathPortExp() || dispatches(fn, options);
       case EXPM1 -> options.mathPortExpm1();
       case LOG -> options.mathPortLog();
       case LOG10 -> options.mathPortLog10();

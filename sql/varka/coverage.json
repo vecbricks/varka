@@ -8893,7 +8893,7 @@
     "operands" : [ "Exp:double" ],
     "switches" : [ "spark.sql.codegen.varka.family.math.enabled" ],
     "domain" : "",
-    "note" : "exact: a per-lane StrictMath.exp call, as Spark's code makes; under mathPortExp, e_exp.c's sequence as IR nodes, the same bits on JDK 25",
+    "note" : "exact: a per-lane StrictMath.exp call, as Spark's code makes; under mathPortExp, e_exp.c's sequence as IR nodes, the same bits on JDK 25; under mathPortDispatch, its common path with StrictMath.exp finishing only the overflow, underflow, subnormal and non-finite lanes",
     "verified" : "differential",
     "math_form" : "exact: per-lane StrictMath call; port arm: fdlibm emitted as IR"
   }, {

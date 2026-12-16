@@ -28,6 +28,7 @@ import java.lang.management.ManagementFactory;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -140,7 +141,12 @@ import org.apache.spark.sql.types.DataTypes;
  *       a note naming the reason, on a host where the compiler would not build it: no AVX512DQ
  *       (its double-to-long cast would box), a JDK other than 25, or two 64-bit lanes on x86.
  *       Arm 5 stays beside it, so the gap between the preview and the emitted code is on the
- *       page; {@code cosh} and {@code tanh} have no emitted form and keep arm 5 alone.</li>
+ *       page; {@code cosh} and {@code tanh} have no emitted form and keep arm 5 alone.
+ *       {@code exp} has the same arm (VARKA-358g): {@link VarkaMathPort#expDispatched}, the
+ *       common path in every lane and {@code StrictMath.exp} over the overflow, underflow,
+ *       subnormal and non-finite lanes, as vfdlibm's {@code Exp} finish arm. It is emitted at
+ *       the level a session on this host resolves, 3 or, with no AVX512DQ, 2, where the
+ *       reduction's double-to-long cast boxes until the int-lane {@code k} lands.</li>
  * </ul>
  *
  * <p>VARKA-770 adds a narrow class, {@code x} in {@code (-1, 1)}, after the three classes of
@@ -1693,16 +1699,51 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
    * {@link VarkaLoopEmitter} under the defaults with the option on, so the call over the flagged
    * lanes is the finish the compiler writes and the kernel is the one a query would run.
    */
-  private Kernel dispatchedKernel(VarkaGeneratedClassLoader loader) {
+  private Kernel dispatchedKernel(Fn fn, VarkaGeneratedClassLoader loader) {
     var table = new VarkaMathPort.Table();
-    var root = new VarkaMathPort(table).sinhDispatched(new ColumnRef(0, LaneType.DOUBLE));
+    var port = new VarkaMathPort(table);
+    var x = new ColumnRef(0, LaneType.DOUBLE);
+    var root = fn == Fn.EXP ? port.expDispatched(x) : port.sinhDispatched(x);
+    VarkaEmitOptions options = VarkaEmitOptions.DEFAULTS.withMathPortDispatch(true);
+    if (fn == Fn.EXP) {
+      // exp's arm is emitted at the level a session on this host resolves (VARKA-358g): 3 where
+      // the host converts double to long in one instruction, 2 where it does not.
+      options = options.withUseAVX(VarkaHostIsa.conversionsFallBack() ? 2 : 3);
+    }
     long[] lits = table.values();
     int id = nextId++;
     claimCaseId(id);
     String name = "org.apache.spark.sql.varka.execution.VarkaHyperbolicBench" + id;
     byte[] bytes = VarkaLoopEmitter.emit(name, List.of(root), 1, lits.length, null, null,
-        VarkaEmitOptions.DEFAULTS.withMathPortDispatch(true));
-    return new Kernel(Fn.SINH, true, true, defineKernel(loader, name, bytes), lits, bytes);
+        options);
+    return new Kernel(fn, true, true, defineKernel(loader, name, bytes), lits, bytes);
+  }
+
+  /**
+   * Why {@code exp}'s finish form is not built on this host, or empty: the gate of
+   * {@link #dispatchDecline} without its D2L clause. The arm is emitted at the session's level
+   * whatever it is, and a host with no D2L instruction boxes the reduction's cast until row
+   * 343's int-lane {@code k} lands ({@link #expDispatchNote}).
+   */
+  private static String expDispatchDecline(int lanes) {
+    if (!VarkaMathPort.answersSparksCall(MathFn.EXP)) {
+      return "the port is not Spark's bits on JDK " + Runtime.version().feature();
+    }
+    if (lanes <= 2 && VarkaHostIsa.isX86(System.getProperty("os.arch"))) {
+      return "x86 at " + lanes + " doubles a vector runs every 64-bit mask as the Vector API's "
+          + "Java fallback";
+    }
+    return "";
+  }
+
+  /** What a reader of exp's finish arm needs to know about this host's D2L. */
+  private static String expDispatchNote() {
+    return VarkaHostIsa.conversionsFallBack()
+        ? "exp(form): this host has no D2L instruction (no AVX512DQ): the finish arm is emitted "
+            + "at level 2, where the reduction's double-to-long cast runs as the Vector API's "
+            + "Java loop and boxes, so its allocation reads that cast and the compiler keeps "
+            + "the call (VarkaMathCompiler.dispatches)"
+        : "exp(form): the finish arm is emitted at level 3, as a session on this host resolves";
   }
 
   /**
@@ -1978,11 +2019,16 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       // Arm 6 (VARKA-760b): sinh's dispatched port as the compiler emits it, where the compiler
       // would build it on this host; otherwise a decline line says why and the arm is left out.
       String dispatchDecline = dispatchDecline(lanes);
-      Kernel emittedKernel = pairs.stream().anyMatch(pair -> pair[1].fn() == Fn.SINH)
-          && dispatchDecline.isEmpty() ? dispatchedKernel(loader) : null;
-      if (emittedKernel != null) {
-        require(lanes(emittedKernel) == lanes, "the emitted dispatched kernel runs at another "
-            + "lane count");
+      String expDecline = expDispatchDecline(lanes);
+      Map<Fn, Kernel> emittedKernels = new EnumMap<>(Fn.class);
+      for (Kernel[] pair : pairs) {
+        Fn fn = pair[1].fn();
+        if ((fn == Fn.SINH && dispatchDecline.isEmpty())
+            || (fn == Fn.EXP && expDecline.isEmpty())) {
+          Kernel k = dispatchedKernel(fn, loader);
+          require(lanes(k) == lanes, "the emitted dispatched kernel runs at another lane count");
+          emittedKernels.put(fn, k);
+        }
       }
       reportCaseIds();
       // The stock Spark projections: one catalyst expression a function, compiled by Spark's
@@ -1997,11 +2043,12 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       for (Kernel[] pair : pairs) {
         shapes.add(pair[1].fn().shaped() ? new ShapeDrive(pair[1], b) : null);
       }
-      KernelDrive emittedDrive = emittedKernel == null ? null : new KernelDrive(emittedKernel, b);
+      Map<Fn, KernelDrive> emittedDrives = new EnumMap<>(Fn.class);
+      emittedKernels.forEach((fn, k) -> emittedDrives.put(fn, new KernelDrive(k, b)));
       // The witness records from before any kernel runs, so it sees every compile of each.
       var witness = VarkaTierWitness.get();
-      if (emittedKernel != null) {
-        witness.watch(emittedKernel.kernel().getClass().getName());
+      for (Kernel k : emittedKernels.values()) {
+        witness.watch(k.kernel().getClass().getName());
       }
       for (Kernel[] pair : pairs) {
         for (Kernel k : pair) {
@@ -2030,17 +2077,20 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
           b.fill(fnClasses.get(0));
           SettleResult callResult = call == null ? null : settle(call, passes);
           SettleResult portResult = settle(port, passes);
-          KernelDrive emitted = fn == Fn.SINH ? emittedDrive : null;
+          KernelDrive emitted = emittedDrives.get(fn);
           SettleResult emittedResult = emitted == null ? null : settle(emitted, passes);
           if (emittedResult != null) {
-            System.out.println("dry run, tier of the sinh kernel, the emitted dispatched port: "
-                + emittedResult.text());
+            System.out.println("dry run, tier of the " + name + " kernel, the emitted dispatched "
+                + "port: " + emittedResult.text());
             if (!emittedResult.settled()) {
               emitted = null;
             }
-          } else if (fn == Fn.SINH) {
-            System.out.println("dry run, sinh: arm 6 (the emitted dispatched port) is left out: "
-                + dispatchDecline);
+          } else if (fn == Fn.SINH || fn == Fn.EXP) {
+            System.out.println("dry run, " + name + ": arm 6 (the emitted dispatched port) is "
+                + "left out: " + (fn == Fn.SINH ? dispatchDecline : expDecline));
+          }
+          if (fn == Fn.EXP && emittedResult != null) {
+            System.out.println("dry run, " + expDispatchNote());
           }
           if (callResult != null) {
             System.out.println("dry run, tier of the " + name + " kernel, " + pair[0].form()
@@ -2095,10 +2145,10 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
             if (shapes.get(f) != null) {
               shapes.get(f).drive();
             }
-            if (fn == Fn.SINH && emittedDrive != null) {
+            if (emittedDrives.get(fn) != null) {
               // Arm 6 has a data-dependent call over the flagged lanes: a loop compiled on the
               // ordinary class alone would prune it and deoptimize on the first special class.
-              emittedDrive.driveChecked();
+              emittedDrives.get(fn).driveChecked();
             }
           }
         }
@@ -2117,11 +2167,14 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
             note(decline);
           }
           if (pair[1].fn() == Fn.SINH) {
-            note(emittedLine(emittedDrive != null, dispatchDecline));
+            note(emittedLine(emittedDrives.get(Fn.SINH) != null, dispatchDecline));
+          }
+          if (pair[1].fn() == Fn.EXP) {
+            note(expEmittedLine(emittedDrives.get(Fn.EXP) != null, expDecline));
+            note(expDispatchNote());
           }
           for (Inputs in : classes) {
-            runClass(pair, projection, shape, b,
-                pair[1].fn() == Fn.SINH ? emittedDrive : null, in);
+            runClass(pair, projection, shape, b, emittedDrives.get(pair[1].fn()), in);
           }
         });
       }
@@ -2138,6 +2191,16 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
             + "emitted with mathPortDispatch=true, the slim body in every lane and Math.sinh's "
             + "call over the lanes with |x| >= 22 or non-finite, as the compiler builds it"
         : "sinh(form): arm 6, the emitted shape-dispatched port, is left out: " + decline;
+  }
+
+  /** The line that says which code exp's arm 6 ran, or why it is left out on this host. */
+  private static String expEmittedLine(boolean built, String decline) {
+    return built
+        ? "exp(form): arm 6 Varka kernel, the emitted finish port: expDispatched emitted with "
+            + "mathPortDispatch=true, the common path in every lane and StrictMath.exp's call "
+            + "over the lanes with |x| >= 709.78 (overflow, underflow, non-finite) or a "
+            + "subnormal scale-back, as vfdlibm's Exp finish arm, behind one test a vector"
+        : "exp(form): arm 6, the emitted finish port, is left out: " + decline;
   }
 
   /**
