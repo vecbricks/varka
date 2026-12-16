@@ -173,11 +173,11 @@ class VarkaEmitOptionSuite extends SparkFunSuite with VarkaTestWatchdog {
         "mathPortAtan2" -> classOf[VarkaVectorIR.MathBinary],
         "mathPortHypot" -> classOf[VarkaVectorIR.MathBinary],
         "mathPortDispatch" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortSin" -> classOf[VarkaVectorIR.MathUnary],
-        "mathPortCos" -> classOf[VarkaVectorIR.MathUnary],
         "decimalWideMulLow" -> classOf[VarkaVectorIR.WideMul],
         "decimalSignWord" -> classOf[VarkaVectorIR.WideMul],
-        "tableLookup" -> classOf[VarkaVectorIR.TableLookup]))
+        "tableLookup" -> classOf[VarkaVectorIR.TableLookup],
+        "mathPortSin" -> classOf[VarkaVectorIR.MathUnary],
+        "mathPortCos" -> classOf[VarkaVectorIR.MathUnary]))
     for (name <- Seq("decimalAbsLanewise", "decimalStore", "wideConversionForm",
         "roundToOddByShifts", "narrowConversionForm", "decimalLoad",
         "decimalCheckShuffleFree", "decimalIntLane", "mathPortSinh", "mathPortCosh",
