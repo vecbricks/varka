@@ -349,9 +349,24 @@ public final class VarkaMatrixRuns {
     return magic ? "2.0E15" : "9.0E18";
   }
 
-  /** {@code domain}, recorded at the defaults' bound, with this run's ({@code BASE}'s) bound. */
+  /**
+   * A day-time interval's whole-second bound under {@code o}, for a row that converts its
+   * microseconds to a double: inside MAGIC's 2^51-microsecond window (2.2E9 seconds), or past
+   * every interval (the long's 9.2E12 seconds).
+   */
+  public static String intervalSecondsBound(VarkaEmitOptions o) {
+    boolean magic = o.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
+    return magic ? "2.2E9" : "9.3E12";
+  }
+
+  /**
+   * {@code domain}, recorded at the defaults' bounds, with this run's ({@code BASE}'s) bounds:
+   * the BIGINT cast's and the interval's seconds.
+   */
   public static String atRunBigintCastBound(String domain) {
-    return domain.replace(bigintCastBound(CREDIT), bigintCastBound(credited(BASE)));
+    return domain
+        .replace(bigintCastBound(CREDIT), bigintCastBound(credited(BASE)))
+        .replace(intervalSecondsBound(CREDIT), intervalSecondsBound(credited(BASE)));
   }
 
   /**

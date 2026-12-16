@@ -589,6 +589,21 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       Row("try_add(d3810, d3810b)", "TRY's store is the same"))))
 
   /**
+   * The rows whose product `dt * factor` Spark answers and whose microseconds and product both
+   * lie inside the bounded L2D and D2L window of `wideConversionForm=MAGIC` (see
+   * `intervalSecondsBound`), as each row's own values judge it. Spark's `try_multiply` is null
+   * where the row engine raises; a null operand is unknown.
+   */
+  private def dtProductDomain(factor: String): String = {
+    val product = s"try_multiply(dt, $factor)"
+    // The count's bound comes first and alone: the bounded L2D tests a valid count whatever the
+    // factor holds, a null one included, so a count past the window is outside, not unknown.
+    s"CAST(dt AS BIGINT) BETWEEN -$intervalSecondsBound AND $intervalSecondsBound AND " +
+      s"if(dt IS NULL OR $factor IS NULL, NULL, $product IS NOT NULL AND " +
+      s"CAST($product AS BIGINT) BETWEEN -$intervalSecondsBound AND $intervalSecondsBound)"
+  }
+
+  /**
    * The interval rows of the floating arithmetic family (VARKA-342): a year-month or day-time
    * interval times a FLOAT or DOUBLE factor, and a year-month one over it. In a method, so the
    * suite's constructor stays within the JVM's 64 KB method limit.
@@ -607,9 +622,9 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
       + "the long, truncated by D2L and stepped away from zero at a half; each row's own "
       + "product is the bound (Spark's try_multiply is null where the row engine raises), as "
       + "a batch of one row sees it",
-      domain = Some(tryDomain("try_multiply(dt, x)", "dt", "x"))),
+      domain = Some(dtProductDomain("x"))),
     Row("dt * f", "the float factor widened exactly, then the same",
-      domain = Some(tryDomain("try_multiply(dt, f)", "dt", "f"))),
+      domain = Some(dtProductDomain("f"))),
     Row("ym / x", "the double quotient, rounded to the months by HALF_UP; a zero divisor of "
       + "either sign declines its batch",
       domain = Some(ymQuotientDomain("x"))),
@@ -842,6 +857,11 @@ class VarkaCoverageSuite extends SparkFunSuite with VarkaTestWatchdog {
   // guard declines a batch past 2^51 (about 2.25E15), so its domain lies inside that window.
   // The records are written at the defaults; the sql harness swaps in its run's bound.
   private val bigintCastBound: String = VarkaMatrixRuns.bigintCastBound(VarkaMatrixRuns.CREDIT)
+  // The same for a day-time interval whose microseconds convert to a double: under MAGIC the
+  // bounded L2D declines a count past 2^51 (about 26 days), so such a row's domain keeps the
+  // whole seconds inside the window.
+  private val intervalSecondsBound: String =
+    VarkaMatrixRuns.intervalSecondsBound(VarkaMatrixRuns.CREDIT)
 
   private val families: Seq[Family] = Seq(
     Family("Day arithmetic", predicates = false, Seq(
