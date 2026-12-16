@@ -107,8 +107,8 @@ public final class VarkaSinCosPortSuite {
   }
 
   private static String isa() {
-    return "conversionsFallBack=" + VarkaHostIsa.conversionsFallBack() + ", preferred "
-        + DoubleVector.SPECIES_PREFERRED.length() + " double lanes";
+    return "conversionsFallBack=" + VarkaHostIsa.conversionsFallBack() + ", "
+        + DoubleVector.SPECIES_PREFERRED.length() + " lanes";
   }
 
   /** A kernel over column 0, loaded once and run batch by batch. */
@@ -138,10 +138,6 @@ public final class VarkaSinCosPortSuite {
       loaded.loader().release();
     }
   }
-
-  // -------------------------------------------------------------------------------------------
-  // The input classes
-  // -------------------------------------------------------------------------------------------
 
   /**
    * An input class: bit patterns (mostly the finish's lanes), [-2, 2], [-750, 750], the window up
@@ -221,10 +217,6 @@ public final class VarkaSinCosPortSuite {
     }
     return list.stream().mapToLong(Long::longValue).toArray();
   }
-
-  // -------------------------------------------------------------------------------------------
-  // The differential
-  // -------------------------------------------------------------------------------------------
 
   /** Runs {@code xs} through {@code kernel}, a batch at a time, into {@code got}. */
   private static void runAll(Kernel kernel, long[] xs, long[] got, IntPredicate isNull,
@@ -309,6 +301,12 @@ public final class VarkaSinCosPortSuite {
       bad += mismatches("probe set and edges", fn, built, portBase(), boundaries(), 0,
           firstFew);
       inputs += boundaries().length;
+      // A null row beside special and ordinary rows: null stays null, and no lane reads the
+      // poison a null lane holds.
+      for (Shape shape : new Shape[] {Shape.ONE_IN_64, Shape.WINDOW, Shape.TINY}) {
+        bad += mismatches("nulls " + shape, fn, built, portBase(),
+            draws(shape, BATCH * 8, 0x774a4L), 5, firstFew);
+      }
       for (Shape shape : Shape.values()) {
         long[] xs = draws(shape, SAMPLES, 0x774a2L + shape.ordinal());
         bad += mismatches(shape.name(), fn, built, portBase(), xs, 0, firstFew);
@@ -364,21 +362,6 @@ public final class VarkaSinCosPortSuite {
   }
 
   @Test
-  @DisplayName("null rows stay null and no lane reads the poison a null lane holds")
-  void nullRowsStayNull() {
-    var firstFew = new ArrayList<String>();
-    int bad = 0;
-    for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
-      assumePortRuns(fn);
-      for (Shape shape : new Shape[] {Shape.ONE_IN_64, Shape.WINDOW, Shape.TINY}) {
-        bad += mismatches("nulls " + shape, fn, build(fn), portBase(),
-            draws(shape, BATCH * 8, 0x774a4L), 5, firstFew);
-      }
-    }
-    assertEquals(0, bad, "mismatches: " + firstFew);
-  }
-
-  @Test
   @DisplayName("each planted fault, a constant's last bit, a swapped compensated sum and a fused "
       + "multiply-add, makes the differential fail")
   void plantedFaultsAreCaught() {
@@ -398,10 +381,6 @@ public final class VarkaSinCosPortSuite {
       }
     }
   }
-
-  // -------------------------------------------------------------------------------------------
-  // The shape
-  // -------------------------------------------------------------------------------------------
 
   private static void walk(VarkaVectorIR node, java.util.function.Consumer<VarkaVectorIR> visit) {
     visit.accept(node);
@@ -446,32 +425,24 @@ public final class VarkaSinCosPortSuite {
   @DisplayName("every method of the kernels stays under the method byte budget at each lane "
       + "count, in both lookup forms")
   void everyMethodFitsTheHugeMethodLimit() {
-    int widest = DoubleVector.SPECIES_MAX.length();
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
       Built built = build(fn);
-      for (int lanes = 2; lanes <= widest; lanes *= 2) {
+      for (int lanes = 2; lanes <= DoubleVector.SPECIES_MAX.length(); lanes *= 2) {
         for (TableLookupForm form : TableLookupForm.values()) {
           var options = portBase().withLanesOverride(lanes).withTableLookup(form);
           if (Lane.emitLanes(options, Lane.DOUBLE) == 0) {
             continue;
           }
-          byte[] bytes = VarkaEmitterFixtures.emit(List.of(built.root()), 1, built.lits().length,
-              options).bytes();
-          var largest = VarkaEmittedClass.measure(bytes).largestMethod();
+          var largest = VarkaEmittedClass.measure(VarkaEmitterFixtures.emit(
+              List.of(built.root()), 1, built.lits().length, options).bytes()).largestMethod();
           System.out.println("VarkaSinCosPortSuite size: " + fn + " " + lanes + " lanes " + form
-              + ": " + largest.getKey() + " " + largest.getValue() + " bytes, class "
-              + bytes.length + " bytes");
+              + ": " + largest.getKey() + " " + largest.getValue() + " bytes");
           assertTrue(largest.getValue() < VarkaEmitBudget.HUGE_METHOD_LIMIT,
-              fn + " " + lanes + " lanes " + form + ": " + largest.getKey() + " is "
-                  + largest.getValue() + " bytes");
+              fn + " " + lanes + " lanes " + form + ": " + largest.getKey());
         }
       }
     }
   }
-
-  // -------------------------------------------------------------------------------------------
-  // No allocation
-  // -------------------------------------------------------------------------------------------
 
   /** The bytes a warmed kernel allocates a row over {@code shape}. */
   private static double allocatedPerRow(MathFn fn, Shape shape) {
