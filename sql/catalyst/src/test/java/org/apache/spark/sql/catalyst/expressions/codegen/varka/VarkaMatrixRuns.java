@@ -343,6 +343,17 @@ public final class VarkaMatrixRuns {
   /** The defaults at {@link #CREDIT_USE_AVX}: what the records compile under. */
   public static final VarkaEmitOptions CREDIT = credited(VarkaEmitOptions.DEFAULTS);
 
+  /** A BIGINT cast's domain bound under {@code o}: inside MAGIC's 2^51 window, or the long's. */
+  public static String bigintCastBound(VarkaEmitOptions o) {
+    boolean magic = o.wideConversionForm() == VarkaEmitOptions.WideConversionForm.MAGIC;
+    return magic ? "2.0E15" : "9.0E18";
+  }
+
+  /** {@code domain}, recorded at the defaults' bound, with this run's ({@code BASE}'s) bound. */
+  public static String atRunBigintCastBound(String domain) {
+    return domain.replace(bigintCastBound(CREDIT), bigintCastBound(credited(BASE)));
+  }
+
   /**
    * Whether {@code reason} is the kernel plan's refusal of a conversion at the unknown level.
    */

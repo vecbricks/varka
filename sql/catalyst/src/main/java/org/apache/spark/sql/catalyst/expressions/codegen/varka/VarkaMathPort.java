@@ -436,7 +436,7 @@ public final class VarkaMathPort {
     VarkaVectorIR halF = fromBits(new BitOp(BitOpKind.OR,
         new BitOp(BitOpKind.AND, bits, lit(Long.MIN_VALUE)), lit(HALF_BITS)));
     VarkaVectorIR kArg = blend(reduced, add(mul(x, lit(INVLN2)), halF), lit(0.0));
-    VarkaVectorIR k = new ConvertLane(kArg, LaneType.LONG);
+    VarkaVectorIR k = new ConvertLane(kArg, LaneType.LONG, true);
     VarkaVectorIR t = dk(add(k, lit(DK_MAGIC_BITS)));
     VarkaVectorIR hi = sub(x, mul(t, lit(ln2hi)));
     VarkaVectorIR lo = mul(t, lit(LN2LO_0));

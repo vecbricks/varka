@@ -269,6 +269,28 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     }
   }
 
+  /** One query on every fixture: no Varka node, and the row engine's answer. */
+  private def checkDeclined(query: String): Unit = names.foreach { fixture =>
+    val q = query.replace("$t", fixture)
+    val actual = varkaSpark.sql(q)
+    withClue(s"$fixture: $q") {
+      assertNotFused(actual.queryExecution.executedPlan)
+      checkAnswer(actual, expectedSql(q, actual))
+    }
+  }
+
+  /**
+   * [[checkFused]] where the session's emit level is a named one (the base options' or an
+   * option matrix useAVX configuration's), [[checkDeclined]] at the unknown one.
+   */
+  private def checkAtTheSessionLevel(query: String): Unit = {
+    if (VarkaColumnarToRowExec.currentEmitOptions.useAVX == VarkaEmitOptions.USE_AVX_UNKNOWN) {
+      checkDeclined(query)
+    } else {
+      checkFused(query)
+    }
+  }
+
   // -----------------------------------------------------------------------------------------
   // The nodes that move bits. A literal is its bits in the table of its width, reinterpreted
   // where the kernel broadcasts it, so `-0.0D` keeps its sign and the NaN literal stays NaN.
@@ -864,6 +886,9 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
     assert(castDecline(IsNotNull(y), FloatType, base).isEmpty)
   }
 
+  // The divisors are literals: the fixtures' zero divisors raise under ANSI on both sides. The
+  // cast from a floating type is TRY's, since the fixtures' NaNs raise under ANSI. To BIGINT it
+  // fuses at every named emit level and declines at the unknown one (VARKA-343).
   test("SELECT try_cast(f1 AS INT) fuses and answers as the row engine does") {
     // F2I fuses at every level, its NaN and its values past the int nulled (VARKA-343).
     checkFused("SELECT try_cast(f1 AS INT) AS v FROM $t")
@@ -876,6 +901,10 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
       // modes of the zero test are VarkaFloatRemainderQuerySuite's.
       checkFusedArith(s"SELECT $expr AS v FROM $$t", ansi = false)
     }
+  }
+
+  test("SELECT try_cast(x1 AS BIGINT) declines at the unknown level, fuses at a named one") {
+    checkAtTheSessionLevel("SELECT try_cast(x1 AS BIGINT) AS v FROM $t")
   }
 
   test("a choice between floating values under a date condition fuses, its condition crossed") {

@@ -1291,7 +1291,9 @@ started before January 2027.*
   wants the proof first).
 - **What to take from `git diff fa1031645a7 163aac5ecd6`**, the hunks 343b2b left out: in
   `VarkaConversionLowering` the class javadoc's second `<li>` (the magic), `TRUNCATED_MAGIC_CALLS =
-  22`, the `takesMagic` hunk (`n.target() == LaneType.DOUBLE || toLong(n)`, and its javadoc),
+  22`, the `takesMagic` hunk (`n.target() == LaneType.DOUBLE || toLong(n) && !n.portK()`: a math
+  port's reduction `k` takes the assembly under MAGIC too, since its guard would decline a
+  batch holding a lane the port's finish answers; and its javadoc),
   `scratch`'s `takesMagic(analysis, n) ? 4 : 6`, `emitToLong`'s guard block and its `magic` branch,
   `emitTruncatedMagic`; in `VarkaVectorWalk` the two hunks after `emitShapeConversion`
   (`emitRangeMask`'s floating arm passing `g.loValue()`, `g.hiValue()`; the new
@@ -3059,13 +3061,6 @@ to an integral one in the three modes, with `GuardedRange`'s floating bounds. Ro
 5. **The branch is `varka-343-conversions`**, the brief's name, and the stacked part
    `varka-343b2b-avx2`.
 
-- **Rebased onto master `8b323869c4c` (9 December 2026, branch A
-  `varka-343b2a2-avx2`)**: `VarkaEmitterFloatToIntegralSuite` passes with its seven tests,
-  and `try_cast(f AS SMALLINT)` joins the coverage family, whose rows are the branch's seven,
-  it and the four BIGINT rows. The LONG-conversion refusal and its level test travel with
-  343b2b, the AVX2 form that makes them true. The 343b2b and 342 commits stack on this
-  branch. The part is 986 counted lines.
-
 ### 343b2b as built (20 November 2026, branch `varka-343b2b-avx2`, stacked on 343b2a)
 
 `D2L` and `F2L` fuse at every named emit level: one `convertShape` at level 3, below it the AVX2
@@ -3104,6 +3099,36 @@ conversion on the runners. The unknown level still declines them, as it declines
   --asm`) to confirm both forms are `ymm` code with no call; and 2.3's measurement on the EPYC
   runners, the assembly against the truncated magic by 4.4's rule.
 
+- **Rebased onto master `8b323869c4c` (9 December 2026, branch B on A)**: both emitter suites
+  pass; the census holds the four BIGINT casts and `try_cast(f AS SMALLINT)`; E3(a) may move
+  the truncated-magic arm to 343b2m and 343b2p, for the owner to decide at the close.
+
+### Review findings deferred to 343b2m
+
+From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,000 cap), B
+(`varka-343b2b-avx2`, `af68df77aab`) and A's fix (`81b62bb9700`):
+
+1. `VarkaFamily.java:91`: the `FLOATING_CAST` description still leaves the floating-to-integral
+   casts to the row engine; correct it and regenerate the docs block.
+2. `VarkaFloatingCastCompiler:89`, `VarkaVectorIR:1426`, `VarkaIrGrammar:2587`: not level-3-only.
+3. `VarkaIrGrammar.java:2587`: `nextInt(isFloating ? 7 : 6)` should be `isFloating ? 6 : 7`.
+4. `Analysis.java:1625`: "only a column" misses an int narrowed at its store (`narrowsAnIntAtRoot`).
+5. `VarkaCoverageSuite.scala:1908`: the BIGINT rows name 343b2b's bit assembly; the branch
+   emits one `convertShape`, the Java loop below level 3.
+6. `VarkaWidthAuditSuite.scala:744`: the `filterNot` on `VarkaMatrixRuns.isUnknownLevelDecline`
+   hides every unknown-level decline; list the expected ones.
+8. `VarkaNodeCompiler.java:465`: the interval product/quotient message names the landed
+   floating-to-integral conversions as the missing piece; name the interval lowering (row 342).
+9. `VarkaKernelPlan.java:770`: `conversionRefusal` admits F2L/D2L at level 2 and the unknown
+   level, where `convertShape` runs its Java loop; say in A.2 that it is intended, or decline.
+10. `docs/sql-varka.md:1601`: the BIGINT cast row claims the bit assembly "at emit level 2"
+    and an unconditional decline; the decline is ANSI's alone (LEGACY saturates, TRY nulls).
+11. `VarkaEmitterFloatToIntegralSuite.java:318`: `ansiDeclines` covers INT and LONG only; add
+    BYTE and SHORT so a wrong bound on a narrow target fails end to end.
+12. `VarkaCoverageDifferentialSuite.scala:160`: a raising row skips `assertKernelsRan`, so a
+    declining kernel shows only in `numFallbackBatchesDeclined`.
+13. `VarkaEmitterFloatToIntegralSuite.java:47` (A's copy): the class javadoc still claims the
+    TRY and ANSI-decline cases, which run in this branch's copy; narrow it when next touched.
 
 ### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
 
