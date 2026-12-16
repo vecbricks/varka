@@ -48,17 +48,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Mat
 import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.TableLookup;
 
 /**
- * The vector ports of Intel's {@code sin} and {@code cos} (VARKA-774, part 774a2): the kernel
- * of {@link VarkaMathPort#sin} and {@link VarkaMathPort#cos}, emitted over one {@code DOUBLE}
- * column, against {@code Math.sin} and {@code Math.cos} and against {@link VarkaIntelSinCos}
- * (the scalar twin), bit for bit, over the probe set, the edges of the window, sampled classes
- * of input (the lanes of the finish among them) and null rows; three planted faults each fail
- * the comparison; no {@code D2L} is anywhere in the tree; every method stays under the byte
- * budget at each lane count and both lookup forms; and a warmed kernel allocates nothing.
- *
- * <p>The sampled volume is {@code varka.sincos.samples} inputs a class and function, 2^21 by
- * default. The suite is the first vector gate of the row and runs at the defaults and under
- * {@code isa=avx2} ({@code -XX:UseAVX=2}), where a {@code D2L} would box.
+ * The vector ports of Intel's {@code sin} and {@code cos} (VARKA-774, part 774a2), emitted over
+ * one {@code DOUBLE} column, against {@code Math} and the scalar twin bit for bit (probe set,
+ * window edges, sampled classes, null rows); three planted faults fail the comparison; no
+ * {@code D2L}; every method under the byte budget; and no allocation per warmed batch. It is the
+ * row's first vector gate and runs at the defaults and under {@code isa=avx2}, where a
+ * {@code D2L} would box. {@code varka.sincos.samples} is the volume of a class, 2^21 by default.
  */
 @VarkaSuite(ownJvm = true, watchdogMinutes = 20)
 public final class VarkaSinCosPortSuite {

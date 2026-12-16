@@ -223,13 +223,9 @@ final class VarkaIntelSinCos {
     FUSED_MULTIPLY_ADD
   }
 
-  /** The assembly's main-path ceiling: {@code |x| >= 90112} is the call's. */
+  /** The high words of the window's ends, and of the first normal number. */
   static final int HX_WINDOW_END = 0x40F6_0000;
-
-  /** The window's floor: below {@code 2^-252} the files return a scaled {@code x}. */
   static final int HX_WINDOW_START = 0x3030_0000;
-
-  /** The first normal number's high word: below it the exponent field is zero. */
   static final int HX_NORMAL = 0x0010_0000;
 
   /** {@code 1865232 mod 64}: {@code s_cos.S} adds 1865232 to {@code N} to index the table. */
