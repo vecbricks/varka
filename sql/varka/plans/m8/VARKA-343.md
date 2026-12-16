@@ -3222,6 +3222,58 @@ From `/code-review high` on A (`varka-343b2a2-avx2`, `4c06fa61570`; over its 1,0
 13. `VarkaEmitterFloatToIntegralSuite.java:47` (A's copy): the class javadoc still claims the
     TRY and ANSI-decline cases, which run in this branch's copy; narrow it when next touched.
 
+### 343b2m as built (16 December 2026, branch `varka-343b2m`, on `varka-343b2p`)
+
+- **The weight.** `VarkaEmitBudget.weightOf`'s options overload now weighs `D2L` and `F2L` by the
+  form the options choose: `TRUNCATED_MAGIC_CALLS` where `takesMagic(options, n)` holds
+  (`wideConversionForm=MAGIC` below level 3, not a math port's reduction `k`), the assembly's
+  `ASSEMBLY_CALLS` otherwise, plus one for the `F2D` of an `F2L`. `takesWideForm` and
+  `takesMagic` gained overloads over the options, the `Analysis` ones calling them. The new test
+  of `VarkaEmitterBudgetSuite` holds both counts to the emitter's, counted as the `L2D` forms
+  are, and it found both pins stale: the emitter writes 41 calls for the assembly and 23 for
+  the magic, not the 38 and 22 the branch's emission once wrote. Both constants are set to the
+  emitted counts. No generated file moves (`emitted_bytes.json`, the coverage record and the
+  width audit regenerate unchanged), so no kernel's grouping crossed a budget by the correction.
+- **The findings of the list above, read against master as `varka-343b2p` merged it (`86460904fa2`):**
+  1. fixed: `FLOATING_CAST`'s description says the floating-to-integral casts fuse in three modes
+     and that only the casts between `BIGINT` and a floating type wait for a named level; the docs
+     block is regenerated.
+  2. already fixed: the javadocs of `VarkaFloatingCastCompiler.admits`, `ConvertLane` and
+     `VarkaIrGrammar.FloatingCastShapes` say "every level but the unknown one" and "admitted at
+     every named level".
+  3. no longer applies: `nextInt(lane.isFloating() ? 7 : 6)` is right as it stands. An integral
+     lane draws 0 to 5, whose pick 5 converts from a floating lane; the `default` arm, which
+     converts from `source(lane)` (an integral lane or the other floating one), is reached by a
+     floating lane only, and the finding's swap would build an integral-to-integral `ConvertLane`,
+     which the record's constructor throws on.
+  4. fixed: the comment in `Analysis` that says "only a column" names `narrowsAnIntAtRoot`; the
+     code already admitted it.
+  5. fixed: the coverage rows `CAST(x AS BIGINT)` and its twins say what is emitted: below level
+     3 the assembly (the magic under `wideConversionForm=MAGIC`), at level 3 one conversion.
+  6. fixed: `VarkaWidthAuditSuite` hides an unknown-level decline only for the eight shapes of
+     `unknownLevelShapes` (the `BIGINT` to `FLOAT` and `DOUBLE` casts and the floating ones to
+     `BIGINT`, the committed census's own list); another shape declining so now fails.
+  8. fixed: the interval product's and quotient's messages name the interval lowering (row 342).
+  9. as intended: `conversionRefusal` declines `F2L` and `D2L` at the unknown level and the plan
+     admits them at level 2, where `takesWideForm` gives them the AVX2 forms and not the Java
+     loop; A.2 says so.
+  10. fixed with 5: the docs row is generated from the coverage row's note, and says LEGACY
+      saturates and ANSI alone declines.
+  11. fixed: `ansiDeclines` covers `BYTE` and `SHORT` beside `INT` and `LONG`.
+  12. cannot be asserted, tried: a raising row asserted to have met a batch, served or declined,
+      failed for `CAST(x AS INT)` and the DECIMAL guarded split sum, under both configurations,
+      with zero of both counts. A failed task's SQL metrics do not reach the plan, so a declined
+      batch behind a raise is invisible there; the differential's equal-raise comparison stays
+      the check and the emitter-level `ansiDeclines` covers the decline itself. Reverted.
+  13. fixed: the class javadoc of `VarkaEmitterFloatToIntegralSuite` names the forms below
+      level 3; the TRY and ANSI cases it claims run in this copy.
+- **Rule 4.4.** `VarkaWideConversionBenchmark` had no `D2L` section (343r is not built), so this
+  part adds one, "a double cast to bigint by the AVX2 forms": the assembly, the truncated magic
+  and a scalar loop over the rungs of the first section, the doubles being the column's longs
+  converted, the magic absent past `2^51` where it declines. The dispatch is prepared and not
+  run: `/home/max/varka-ops/scratch/343b2m-dispatch.txt` (EPYC 7763, 256 and 128 bits). The rule
+  is scored from its results.
+
 ### 343b2a1 as built (30 November 2026, branch `varka-343b2a1-guard`)
 
 - **Built:** the floating `GuardedRange` of A.4.1 at the IR (`floating`, `loValue`, `hiValue`, the

@@ -1,0 +1,42 @@
+VARKA-343, part 343b2m: the C2 reading of the truncated-magic D2L under -XX:UseAVX=2
+16 December 2026, branch varka-343b2m, the laptop (AMD, 256-bit species; JDK 25, hsdis found)
+
+Command (dev/varka_emit.sh --asm of loopDense0, see sql/varka/skills/the-jit.md):
+
+  dev/varka_emit.sh "CAST(x AS BIGINT)" --columns x:double \
+    --options useAVX=2,wideConversionForm=MAGIC --asm \
+    --jvm-arg=-XX:UseAVX=2 --jvm-arg=-XX:+PrintIntrinsics --jvm-arg=-XX:+PrintInlining
+
+The kernel: output 0 IR (convert:LONG (guardedRange col:0:double lo hi)), the ANSI range guard
+under the conversion; the conversion is D2L taken as the truncated magic (takesMagic), whose own
+guard on the child declines a batch past 2^51 (emitValueRangeGuard). Run hot: 50000 rounds of
+1024 rows, no nulls, status 0 on every round (a decline would show status 32).
+
+What the log shows (the whole JVM's log, 79539 lines, read with grep and awk):
+
+  1. `** not supported`: 0 lines, of any kind, anywhere in the JVM's PrintIntrinsics output. The
+     79 other `**` lines are `** missing constant` lines of the JDK's own warm-up and
+     of first late-inline attempts C2 retries (the skill's second kind: not a verdict); none is
+     an `** unbox failed`.
+  2. The standard C2 compilation of loopDense0 (compile 7271, tier 4, 387 bytes of bytecode)
+     is 523 instructions. 245 use a ymm register and none a zmm one (UseAVX=2). The commonest
+     mnemonics are vpsubq 35, vpand 35, vpxor 26, vpsrlq 21, vpor 21, vbroadcastsd 17, vsubpd
+     14, vcmplepd 14, vcmpgepd 14, vaddpd 14, vpaddq 7: the magic's subtract, add and the
+     bit moves, and the two compares of the guard, all on vectors.
+  3. No conversion instruction at all (vcvt*, cvttsd2si: 0), which is the point of the form: no
+     per-lane scalar conversion and no AVX512DQ instruction.
+  4. No call but the cold paths: of 13 `callq` in the compilation, all 12 after the entry
+     check target UncommonTrapBlob and one is the inline-cache miss stub; no runtime allocation
+     call (`_new_`: 0) and no prefetchnta or mark-word store (the signature of a boxed vector,
+     VARKA-55): 0 of each. The loop allocates nothing per batch.
+  5. The tier-3 (C1) compilation of the same method, printed first, holds the real calls
+     (a SharedRuntime::ldiv and the vector wrappers' calls); it is not the steady state.
+
+What it does not show: PrintInlining of this JVM is interleaved across compiler threads, so no
+per-kernel inlining claim is made from it; the claims above rest on PrintIntrinsics and the
+assembly. A cycle count is not claimed either: 624 ns a round of 1024 rows in the dump's second
+half is the dump's own, not a benchmark (the rule 4.4 numbers are 343b2m's dispatch, in
+`sql/varka/plans/m8/VARKA-343.md`).
+
+The assembly form, for the same shape under wideConversionForm=XOR_SPLIT, was not read here:
+the claim this file carries is the magic's.
