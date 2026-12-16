@@ -331,14 +331,23 @@ public final class VarkaEmitterFloatToIntegralSuite {
   @Test
   @DisplayName("ANSI: a live lane past a bound or NaN declines the batch, a null one does not")
   void ansiDeclines() {
+    assertAnsiDeclines(List.of(LaneType.INT, LaneType.LONG));
+  }
+
+  @Test
+  @DisplayName("ANSI: a narrow target declines at its own bounds, so a wrong one fails end to end")
+  void ansiDeclinesNarrow() {
+    assertAnsiDeclines(List.of(LaneType.BYTE, LaneType.SHORT));
+  }
+
+  private static void assertAnsiDeclines(List<LaneType> targets) {
     for (LaneType source : List.of(LaneType.FLOAT, LaneType.DOUBLE)) {
       var column = new ColumnRef(0, source);
-      for (LaneType target : List.of(LaneType.BYTE, LaneType.SHORT, LaneType.INT,
-          LaneType.LONG)) {
+      for (LaneType target : targets) {
         var roots = List.<VarkaVectorIR>of(cast(column, target, Overflow.FAIL));
         var base = target == LaneType.LONG ? DQ : VarkaMatrixRuns.BASE;
-        // A narrow target widens a narrow column, which needs a baked int lane count, so the
-        // lane override (four lanes, to put the bad lane inside a vector) is for the wide ones.
+        // A narrow target's lanes are the defaults', as the other narrow tests run them: the
+        // override of four, which puts the bad lane inside a vector, is for the wide ones.
         var options = target.isNarrow() ? base : base.withLanesOverride(4);
         var emitted = VarkaEmitterFixtures.emit(roots, 1, 0, options);
         double[] b = VarkaTypes.castBounds(source, target);
