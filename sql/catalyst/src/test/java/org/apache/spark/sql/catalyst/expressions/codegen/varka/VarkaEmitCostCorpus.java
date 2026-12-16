@@ -73,7 +73,9 @@ final class VarkaEmitCostCorpus {
    * (`VARKA-200.md` 8.2) leaves the fit's sample as it was.
    */
   static VarkaEmitOptions measuring() {
-    return measuring(VarkaEmitOptions.DEFAULTS.withExactGrouping(false));
+    // The prices were fitted on the per-lane call's lane form; row 783 (784d) refits them with
+    // the scalar strip, which is the default (VARKA-784c).
+    return measuring(VarkaEmitOptions.DEFAULTS.withExactGrouping(false).withStripCalls(false));
   }
 
   /** The measuring options with every output in one group, for the register's probes. */
