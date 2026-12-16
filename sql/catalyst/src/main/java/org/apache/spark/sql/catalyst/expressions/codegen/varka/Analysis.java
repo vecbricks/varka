@@ -300,7 +300,10 @@ final class Analysis {
    * a narrow widening has no lowering as a value under a long kernel, so an equal node read as a
    * value elsewhere is not admitted here. The guard against such a read is the plan's
    * ({@code VarkaKernelPlan.loweredAtLong}); the walk skips a node equal to one it analyzed, so
-   * this set is the second line, not the first.
+   * this set is the second line, not the first. Interning (VarkaVectorIR.Interner) makes equal
+   * widenings of two entries one object, so a value read of one in another entry would find it
+   * here; that read is refused before this walk, per root, by the plan, which gives a narrow
+   * widening no role a reader takes (VarkaVectorIRSharingSuite pins it).
    */
   private final Set<VarkaVectorIR> validityOnlyWidenings =
       Collections.newSetFromMap(new IdentityHashMap<>());
@@ -1927,6 +1930,7 @@ final class Analysis {
       // And the two-operand call, over both.
       case MathBinary n -> analyzeOp(node, false, n.left(), n.right());
       // The finish, over its vector, its condition and its two call operands.
+      // The rare condition is the second child: FINISH_RARE_CHILD.
       case MathFinish n -> analyzeOp(node, false, n.vector(), n.rare(), n.left(), n.right());
       case RoundToIntegral n -> analyzeOp(node, false, n.child());
       case RoundToScale n -> analyzeOp(node, false, n.child());
@@ -2081,15 +2085,18 @@ final class Analysis {
     }
   }
 
+  /** The position of a {@code MathFinish}'s rare condition among the children analyzeOp gets. */
+  private static final int FINISH_RARE_CHILD = 1;
+
   /**
-   * Whether {@code child} is {@code node}'s finish condition, the one child of a {@code MathFinish}
-   * that is a condition by design. The test is identity, not {@code equals}: a record compares by
-   * value, so a vector or an operand equal in value to the condition must still be checked.
+   * Whether the child at {@code index} is {@code node}'s finish condition, the one child of a
+   * {@code MathFinish} that is a condition by design. The test is the child's position, not its
+   * value or its identity: a vector or an operand equal to the condition must still be checked,
+   * and the interner (VarkaVectorIR.Interner) makes equal nodes one object, so identity would
+   * exempt an operand equal to the condition too.
    */
-  // Identity on purpose: the exempt child is that very node, not one equal to it in value.
-  @SuppressWarnings("ReferenceEquality")
-  private static boolean isFinishCondition(VarkaVectorIR node, VarkaVectorIR child) {
-    return node instanceof MathFinish f && child == f.rare();
+  private static boolean isFinishCondition(VarkaVectorIR node, int index) {
+    return node instanceof MathFinish && index == FINISH_RARE_CHILD;
   }
 
   /**
@@ -2107,7 +2114,8 @@ final class Analysis {
     long set = 0L;
     int maxChildHeight = 0;
     boolean childSkips = false;
-    for (VarkaVectorIR child : children) {
+    for (int index = 0; index < children.length; index++) {
+      VarkaVectorIR child = children[index];
       // Value children of value ops and of Compare must not be conditions; the ops whose
       // condition children are legal carry them in Cond-typed record fields already, except
       // IsNotNull and IsNull, whose one child is a column or a condition (their arm in analyze
@@ -2119,7 +2127,7 @@ final class Analysis {
           && !(node instanceof BoolCompare) && !(node instanceof CondIf)
           && !(node instanceof BoolNullSafeEq) && !(node instanceof CondValue)
           && !(node instanceof BoolOutput)
-          && !isFinishCondition(node, child)) {
+          && !isFinishCondition(node, index)) {
         requireValue(child, "child of " + node.getClass().getSimpleName());
       }
       // A boolean output writes the output's two bitmaps itself, so it is a root or nothing.
