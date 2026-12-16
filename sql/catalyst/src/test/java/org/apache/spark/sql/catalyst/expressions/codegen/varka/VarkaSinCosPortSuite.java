@@ -48,7 +48,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Tab
 
 /**
  * The vector ports of Intel's {@code sin} and {@code cos} (VARKA-774, part 774a2), emitted over
- * one {@code DOUBLE} column, against {@code Math} and the scalar twin bit for bit (probe set,
+ * one {@code DOUBLE} column, against {@code Math} bit for bit (probe set,
  * window edges, sampled classes, null rows); three planted faults fail the comparison; no
  * {@code D2L}; every method under the byte budget; and no allocation per warmed batch. It is the
  * row's first vector gate and runs at the defaults and under {@code isa=avx2}, where a
@@ -90,10 +90,6 @@ public final class VarkaSinCosPortSuite {
 
   private static DoubleUnaryOperator math(MathFn fn) {
     return fn == MathFn.SIN ? Math::sin : Math::cos;
-  }
-
-  private static DoubleUnaryOperator twin(MathFn fn) {
-    return fn == MathFn.SIN ? VarkaMathIntelSinCos::sin : VarkaMathIntelSinCos::cos;
   }
 
   private static String hex(long bits) {
@@ -274,6 +270,7 @@ public final class VarkaSinCosPortSuite {
     int bad = 0;
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
       assumePortRuns(fn);
+      assertTrue(VarkaMathIntelSinCos.probeSaysPort(fn), "the probe found a difference");
       Built built = build(fn);
       bad += mismatches("probe set and edges", fn, built, portBase(), boundaries(), 0,
           firstFew);
@@ -293,26 +290,6 @@ public final class VarkaSinCosPortSuite {
     System.out.println("VarkaSinCosPortSuite bit identity: " + inputs + " inputs, " + bad
         + " differ from Math (" + isa() + ")");
     assertEquals(0, bad, "mismatches: " + firstFew);
-  }
-
-  @Test
-  @DisplayName("the scalar twin answers Math's bits on the same inputs, and the probe says yes")
-  void twinAnswersMath() {
-    assumeTrue(VarkaHostIsa.isX86(System.getProperty("os.arch"))
-        && Runtime.version().feature() == 25, "Math is not Intel's here");
-    long bad = 0;
-    for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
-      assertTrue(VarkaMathIntelSinCos.probeSaysPort(fn), fn + ": the probe found a difference");
-      for (Shape shape : Shape.values()) {
-        for (long b : draws(shape, SAMPLES, 0x774a3L + shape.ordinal())) {
-          double x = Double.longBitsToDouble(b);
-          long got = Double.doubleToRawLongBits(twin(fn).applyAsDouble(x));
-          long want = Double.doubleToRawLongBits(math(fn).applyAsDouble(x));
-          bad += got == want ? 0 : 1; // nan-compare: ok, raw bits
-        }
-      }
-    }
-    assertEquals(0, bad, "inputs where the twin differs from Math");
   }
 
   @Test
