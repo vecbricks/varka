@@ -106,6 +106,8 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Wor
 final class VarkaIntelSinCos {
   private static final long SIGN = Long.MIN_VALUE;
 
+  private static final long HALF_BITS = Double.doubleToRawLongBits(ONEHALF);
+
   /** The assembly's window test: {@code (high word & 0x7fff0000) - 0x30300000}, unsigned. */
   private static final int WINDOW_LOW = 0x3030_0000;
 
@@ -147,9 +149,7 @@ final class VarkaIntelSinCos {
       }
       return (TWO_POW_55 * x - x) * TWO_POW_M55;
     }
-    double y = x * PI32INV;
-    y = y + Double.longBitsToDouble(Double.doubleToRawLongBits(ONEHALF) | (bits & SIGN));
-    int n = (int) y;
+    int n = (int) (x * PI32INV + Double.longBitsToDouble(HALF_BITS | (bits & SIGN)));
     return sum(x, n, (n & 63) << 2);
   }
 
@@ -163,9 +163,7 @@ final class VarkaIntelSinCos {
       }
       return ONE - Double.longBitsToDouble(bits & ~SIGN);
     }
-    double y = x * PI32INV;
-    y = y + Double.longBitsToDouble(Double.doubleToRawLongBits(ONEHALF) | (bits & SIGN));
-    int n = (int) y;
+    int n = (int) (x * PI32INV + Double.longBitsToDouble(HALF_BITS | (bits & SIGN)));
     // s_cos.S adds 1865232 (16 mod 64) to N for the table index and reduces by N itself.
     return sum(x, n, ((n + 1865232) & 63) << 2);
   }
@@ -284,7 +282,7 @@ final class VarkaIntelSinCos {
     // N = trunc(x*32/pi + copysign(0.5, x)): one D2I, and N as a double by one I2D.
     VarkaVectorIR half = VarkaMathPort.fromBits(new BitOp(BitOpKind.OR,
         new BitOp(BitOpKind.AND, bits, frame.lit(Long.MIN_VALUE)),
-        frame.lit(Double.doubleToRawLongBits(ONEHALF))));
+        frame.lit(HALF_BITS)));
     VarkaVectorIR n = new ConvertLane(add(mul(x, frame.lit(PI32INV)), half), LaneType.INT);
     VarkaVectorIR nd = new ConvertLane(n, LaneType.DOUBLE);
     double p2 = fault == Fault.CONSTANT_OFF_BY_ONE_ULP ? Math.nextUp(P_2) : P_2;

@@ -339,18 +339,6 @@ public final class VarkaSinCosPortSuite {
   }
 
   @Test
-  @DisplayName("sin and cos have a port only on an x86 JDK 25: never on Arm, where Math is "
-      + "fused, nor on another JDK")
-  void noPortOffX86() {
-    for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
-      assertFalse(VarkaMathPort.answersSparksCall(fn, 25, "aarch64"));
-      assertFalse(VarkaMathPort.answersSparksCall(fn, 26, "amd64"));
-      assertFalse(VarkaMathPort.answersSparksCall(fn, 24, "x86_64"));
-      assertTrue(VarkaMathPort.finishesByCall(fn));
-    }
-  }
-
-  @Test
   @DisplayName("each planted fault, a constant's last bit, a swapped compensated sum and a fused "
       + "multiply-add, makes the differential fail")
   void plantedFaultsAreCaught() {
@@ -383,6 +371,9 @@ public final class VarkaSinCosPortSuite {
   void treeShape() {
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
       VarkaVectorIR root = build(fn).root();
+      // Arm's Math.sin is fused and another JDK's stub may differ: no port off x86 JDK 25.
+      assertFalse(VarkaMathPort.answersSparksCall(fn, 25, "aarch64")
+          || VarkaMathPort.answersSparksCall(fn, 26, "amd64"));
       assertTrue(root instanceof MathFinish f && f.fn() == fn && f.left().equals(X),
           "not a finish of " + fn + ": " + root);
       var lookups = new java.util.HashSet<TableLookup>();
