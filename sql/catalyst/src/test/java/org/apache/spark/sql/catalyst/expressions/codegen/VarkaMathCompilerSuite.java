@@ -537,7 +537,8 @@ public final class VarkaMathCompilerSuite {
           // The dispatched form's finish condition is the window's two ends, an Or; the
           // blended form's is the upper end alone.
           assertTrue(p.outputs().get(0) instanceof MathFinish f && f.fn() == fn
-              && f.rare() instanceof VarkaVectorIR.Or, sql + ": not the dispatched finish");
+              && f.rare() instanceof VarkaVectorIR.CrossLane c
+              && c.child() instanceof VarkaVectorIR.Or, sql + ": not the dispatched finish");
           assertFalse(holds(p.outputs(), n -> callOf(n, fn)), sql + ": a bare call");
         }
       }

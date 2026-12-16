@@ -264,7 +264,8 @@ final class VarkaMathIntelSinCos {
     VarkaVectorIR absBits = frame.absBits(bits);
     Cond outside = new Or(frame.hiBelow(absBits, HX_WINDOW_START),
         frame.hiAtLeast(absBits, HX_WINDOW_END));
-    return MathFinish.unary(fn, outside, mainPath(fn, x, bits, Fault.NONE), x);
+    return MathFinish.unary(fn, VarkaMathPort.at(outside, LaneType.DOUBLE),
+        mainPath(fn, x, bits, Fault.NONE), x);
   }
 
   private static void requireDouble(MathFn fn, VarkaVectorIR x) {

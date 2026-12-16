@@ -370,7 +370,8 @@ public final class VarkaSinCosPortSuite {
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
       VarkaVectorIR root = buildDispatched(fn).root();
       assertTrue(root instanceof MathFinish f && f.fn() == fn && f.left().equals(X)
-          && f.right().equals(X) && f.rare() instanceof VarkaVectorIR.Or,
+          && f.right().equals(X) && f.rare() instanceof VarkaVectorIR.CrossLane c
+          && c.child() instanceof VarkaVectorIR.Or,
           "not a one-operand finish of " + fn + " over the window's two ends: " + root);
       var lookups = new java.util.HashSet<TableLookup>();
       var blends = new int[1];
