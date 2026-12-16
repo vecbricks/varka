@@ -97,7 +97,9 @@ and the last index, every lane count the host runs, a table with `-0.0` and NaN 
 unbounded index and a guard wider than the table are refused; a live lane outside the guard
 declines the batch; a dead lane outside it (a null row) does not throw; a planted wrong table is
 caught by the same comparison (the test of the test); a class with tables over the method
-budget is declined. The registry suites (`git grep -l -E 'getPermittedSubclasses|a node type was
+budget is declined. `VarkaTableLookupAllocationSuite`, in a JVM of its own so that the preferred
+species is the only one the gather runs at, holds a warmed gathering kernel to zero bytes a batch.
+The registry suites (`git grep -l -E 'getPermittedSubclasses|a node type was
 added' sql/catalyst/src/test`) and the push check's R1 name the record.
 
 ## 6. The measurement
