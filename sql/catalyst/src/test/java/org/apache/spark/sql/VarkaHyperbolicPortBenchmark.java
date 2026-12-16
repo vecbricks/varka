@@ -2056,6 +2056,17 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
                 + portResult.text());
           }
           for (Inputs in : fnClasses) {
+            // Settle on each class: a kernel with a rare-lane path (the finish of sin, cos and
+            // pow) compiled on the ordinary class holds that path as a trap, and the first
+            // special lane deoptimizes it into the interpreter, which boxes until C2 returns.
+            // That is a warm-up cost, not the steady code's allocation the reading is of.
+            if (in != fnClasses.get(0)) {
+              b.fill(in);
+              if (call != null) {
+                settle(call, passes);
+              }
+              settle(port, passes);
+            }
             int differ = checkBits(fn, sparks.get(f), b, call, port, shape,
                 portResult.settled(), in);
             System.out.println("dry run, " + title(fn) + ", " + in.label() + ": "
