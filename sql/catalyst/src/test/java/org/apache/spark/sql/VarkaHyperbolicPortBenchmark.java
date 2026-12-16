@@ -1737,8 +1737,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         case LOG1P -> port.log1p(x);
         case POW -> port.pow(x, y);
         case HYPOT -> port.hypot(x, y);
-        case SIN -> port.sinCosDispatched(MathFn.SIN, x);
-        case COS -> port.sinCosDispatched(MathFn.COS, x);
+        case SIN -> BLENDED_SIN_COS ? port.sin(x) : port.sinCosDispatched(MathFn.SIN, x);
+        case COS -> BLENDED_SIN_COS ? port.cos(x) : port.sinCosDispatched(MathFn.COS, x);
         case SINH -> port.sinh(x);
         case COSH -> port.cosh(x);
         case TANH -> port.tanh(x);
@@ -2170,6 +2170,12 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     chosen.sort(null);
     return chosen;
   }
+
+  /**
+   * {@code -Dvarka.bench.blendedSinCos=true} builds arm 4 of {@code sin} and {@code cos} as the
+   * blended port, the form before the shape dispatch (VARKA-774b), for a before-and-after run.
+   */
+  private static final boolean BLENDED_SIN_COS = Boolean.getBoolean("varka.bench.blendedSinCos");
 
   /** The system property that limits a run to some functions ({@link #selected}). */
   static final String FUNCTIONS_PROPERTY = "varka.bench.functions";
