@@ -132,7 +132,7 @@ At 512 bits there is no reading: on the EPYC 9V45 the class dies in `exp` before
 drew other CPUs in all six attempts, run 49736978074 two Xeons, and two more dispatches a 7763 and
 a 9V74). The same failure at two lanes on x86 (the 128-bit width, not dispatched: the compiler
 declines the port there anyway) was seen in a local run at `-XX:MaxVectorSize=16`. The failure is a finding,
-not fixed here: see `VARKA-357.md` 12.6, "Finding, 16 December 2026". By 12.6 item 3 the
+not fixed here: see `VARKA-357.md` 12.6, "Finding, 16 December 2026". By 12.6 item 4 the
 unmeasured widths take the code's default.
 
 What moved: `mathPortHypot` defaults to true (`VarkaEmitOption`, `VarkaEmitOptions` and its

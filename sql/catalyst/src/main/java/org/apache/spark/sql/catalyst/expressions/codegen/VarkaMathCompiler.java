@@ -93,9 +93,9 @@ import org.apache.spark.sql.catalyst.expressions.Tanh;
  * division of doubles, never Spark's {@code Divide}, so a zero divisor answers an infinity and is
  * no null, which is the floating division in {@code WRAP} over the call.
  *
- * <p>{@code atan2} (row 356) fuses as Spark writes it, a two-operand call of {@code Math.atan2}
- * over each operand plus {@code 0.0} ({@link VarkaMathDomain#atan2}), and under
- * {@code mathPortAtan2} its fdlibm port ({@link #atan2}).
+ * <p>{@code atan2} (row 356) fuses as its fdlibm port ({@link #atan2}), which {@code mathPortAtan2}
+ * turns on by default (row 750), and with the flag off as Spark writes it, a two-operand call of
+ * {@code Math.atan2} over each operand plus {@code 0.0} ({@link VarkaMathDomain#atan2}).
  *
  * <p>{@code hypot} (row 751) has no per-lane call arm: it fuses only as its fdlibm port, under
  * {@code mathPortHypot}, on by default ({@link #hypot}), and declines naming the reason
@@ -481,8 +481,9 @@ final class VarkaMathCompiler {
   }
 
   /**
-   * Spark's {@code atan2(y, x)}: the per-lane call over each operand plus {@code 0.0}, or under
-   * {@code mathPortAtan2} its fdlibm port, {@link VarkaMathPort#atan2}, {@code e_atan2.c}'s
+   * Spark's {@code atan2(y, x)}: under {@code mathPortAtan2}, on by default since row 750, its
+   * fdlibm port, or the per-lane call over each operand plus {@code 0.0} with the flag off;
+   * the port is {@link VarkaMathPort#atan2}, {@code e_atan2.c}'s
    * quadrants and its {@code atan} as IR nodes over the same operands inline in the kernel
    * ({@code VARKA-357.md} 12.3). Where built, both answer the bits of {@code Math.atan2} in every
    * lane ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the choice is speed alone,

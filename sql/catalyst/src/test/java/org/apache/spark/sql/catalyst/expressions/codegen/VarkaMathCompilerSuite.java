@@ -226,6 +226,20 @@ public final class VarkaMathCompilerSuite {
     }
   }
 
+  /** VARKA-357.md 12.6 turned the atan2 flag on: the defaults build the port, off the call. */
+  @Test
+  void theDefaultsBuildTheAtan2Port() {
+    assumeTrue(VarkaMathPort.answersSparksCall(MathFn.ATAN2), "atan2's port is not exact here");
+    VarkaEmitOptions defaults = VarkaEmitOptions.DEFAULTS.withLanesOverride(4);
+    assumeTrue(VarkaMathPort.bakesCallLanes(defaults), "no baked double lane count");
+    String sql = "atan2(x, y)";
+    CompiledVarkaProjection p = compiled(sql, defaults, VarkaAdmission.NO_HOST_REFUSAL)
+        .orElseThrow(() -> new AssertionError(sql));
+    assertTrue(holds(p.outputs(), VarkaMathCompilerSuite::portNode), sql);
+    assertCall(MathFn.ATAN2, sql, defaults.withMathPortAtan2(false),
+        VarkaAdmission.NO_HOST_REFUSAL);
+  }
+
   @Test
   @DisplayName("atan2's flag builds its fdlibm port; the two-lane mask keeps the call and a "
       + "width that bakes no lane count declines, as pow's")
