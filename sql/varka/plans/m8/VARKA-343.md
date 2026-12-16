@@ -342,7 +342,22 @@ line of 343b2p counts 0), so a bounded lowering sits on master without its proof
 house rule of VARKA-242: 343b2p goes first and the arm stays opt-in until it merges. Stale text
 above: 343b2m's B0 (`emitTruncatedMagic` counts 0, `163aac5ecd6` is a commit) and "what to take"
 hunks assume the arm is absent, and A.4.3's "built in January 2027 by 343b2m" is not so; the
-builder of 343b2m rewrites them against master first.
+builder of 343b2m rewrites them against master first (343b2p's builder rewrote 343b2m's B0 on
+16 December 2026; its "what to take" list stays the record of #2193).
+
+**343b2p, built (16 December 2026, branch `varka-343b2p`).** `round_to_odd.smt2` holds the proof:
+a section opened by the marker line `; D2L's truncated magic inside |x| <= 2^51 (VARKA-343, part
+343b2p)`, rendered by `VarkaProofFiles.d2lMagic` from `MAGIC`, `MAGIC_BITS` and `MAGIC_WINDOW`.
+The claim: for every double `x` with `|x| <= 2^51` (NaN excluded, as the guard excludes it) the
+emitted sequence `l - ((s | 1) & nz & differ)` is `fp.to_sbv 64 RTZ x`, Java's `(long) x`; one
+check below 1 and one per binade of `|x|` from 1 to 2^52 (53 checks), a check that the binades
+cover the guard, that the guard declines NaN and both infinities, that the window is tight
+(`sat` at `0x1.0000000000002p+51` and `-0x1.0000000000001p+51`, `unsat` at
+`0x1.0000000000001p+51`), four `sat` checks that each step of the sequence is needed, the
+`F2L` checks (the float guard equals the double's, and the widening keeps the truncation), and
+a pin of the sequence at 20 sample doubles to the JVM's cast. The scalar twin of the arm
+(`magicTwin`, `twinSlices` and `twinsWhole` of `VarkaEmitterFloatToIntegralSuite`) is on master
+and unchanged: it is the exhaustion at half width.
 
 **The window and the guard: E3 (a) changes neither.** E3 (a) moved where the arm is built, not
 what it is. The window stays `MAGIC_WINDOW = 1L << 51`, the guard stays `|x| <= 2^51`, inclusive,
@@ -1044,7 +1059,8 @@ lowering is built here, so house rule VARKA-242 owes no proof.*
 1. 343b2a2 is merged: `grep -c 'narrowsAnIntAtRoot' $CG/varka/VarkaKernelPlan.java` at least
    `2`, and `ls $T/VarkaEmitterFloatToIntegralSuite.java` lists the file.
 2. `grep -c 'emitAssembly\|emitTruncatedMagic\|ASSEMBLY_CALLS'
-   $CG/varka/VarkaConversionLowering.java`: `0`.
+   $CG/varka/VarkaConversionLowering.java`: `0`. *(A premise of the sheet as it was merged,
+   not of master: since #2193 the file holds both arms, and 343b2m's B0 reads it so.)*
 3. `grep -c 'conversion to BIGINT below emit level 3' $CG/varka/VarkaKernelPlan.java`: `1`
    (343b2a2's refusal of `F2L` and `D2L` wherever `levelUnknown() || convertsFallBack()`).
 4. `grep -c 'return node.props().weight();' $CG/varka/VarkaEmitBudget.java`: `1`.
@@ -1341,11 +1357,25 @@ started before January 2027.*
   magic behind a guard `|x| <= 2^51` on the child that declines the batch (NaN and the
   infinities with it); `F2L` as `F2D`, then the same. Under `SPLIT` and `XOR_SPLIT` the
   assembly stays.
-- **B0:** 343b2b merged (`grep -c 'emitAssembly' $CG/varka/VarkaConversionLowering.java` at
-  least `2`, `grep -c 'emitTruncatedMagic' ...` `0`); `git cat-file -t 163aac5ecd6` prints
-  `commit`; 343b2p merged (`grep -c "D2L's truncated magic inside |x| <= 2^51 (VARKA-343, part
-  343b2p)" sql/varka/proofs/round_to_odd.smt2` at least `1`; if `0`, stop: house rule VARKA-242
-  wants the proof first).
+- **B0** (rewritten on 16 December 2026, 343b2p's builder, for a master that holds the arm:
+  #2193 merged it and the proof is the part before this one): from the worktree root, with `CG`
+  and `T` as in A.3.
+  1. 343b2p merged: `grep -c "D2L's truncated magic inside |x| <= 2^51 (VARKA-343, part
+     343b2p)" sql/varka/proofs/round_to_odd.smt2` prints `1`; if `0`, stop (house rule
+     VARKA-242 wants the proof first).
+  2. The arm is on master: `grep -c 'emitAssembly' $CG/varka/VarkaConversionLowering.java` at
+     least `2`, `grep -c 'emitTruncatedMagic' ...` at least `2`, and `grep -c
+     'TRUNCATED_MAGIC_CALLS' ...` `1` (defined, read by no weight: the leftover this part
+     owns).
+  3. The guard is on master: `grep -c 'emitValueRangeGuard' $CG/varka/VarkaVectorWalk.java` at
+     least `1`; the tests `grep -c 'magicDeclines' $T/VarkaEmitterWideConversionSuite.java
+     $T/VarkaEmitterFloatToIntegralSuite.java` prints `1` for each file.
+  4. The window is the proof's: `grep -c 'MAGIC_WINDOW = 1L << 51'
+     $CG/varka/VarkaConversionLowering.java` prints `1`; a change of it or of `MAGIC` changes
+     the rendered `round_to_odd.smt2`, so `VarkaProofFilesSuite` fails until the proof is
+     regenerated and run.
+  The commit `163aac5ecd6` is not needed: the code is on master, so the "what to take" list
+  below is the record of what #2193 took, and the leftovers are A.5.1's.
 - **What to take from `git diff fa1031645a7 163aac5ecd6`**, the hunks 343b2b left out: in
   `VarkaConversionLowering` the class javadoc's second `<li>` (the magic), `TRUNCATED_MAGIC_CALLS =
   22`, the `takesMagic` hunk (`n.target() == LaneType.DOUBLE || toLong(n) && !n.portK()`: a math
