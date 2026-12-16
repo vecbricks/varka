@@ -381,3 +381,28 @@ runs, and nothing above is rewritten to match them.
   now one array a thread (`VarkaScratch.lookupSpill`), so a warmed batch allocates 0 bytes, which
   `VarkaSinCosPortSuite` and `VarkaTableLookupSuite` assert. That change to row 772's lowering is
   its own branch, `varka-772-spill`, between 774a1 and this part.
+
+*16 December 2026, part 774c built* (branch `varka-774c`, on `varka-774a2`): the harness arms,
+no committed run yet (the EPYC runs are dispatched on the pull request, `774c-dispatch.txt`).
+
+* `VarkaHyperbolicPortBenchmark` gains `SIN` and `COS` as its fifteenth and sixteenth `Fn` (seeds
+  14 and 15; no earlier function's draw moves): Spark's `Sin` and `Cos`, the per-lane `Math` call
+  kernel and the port (`VarkaMathPort.sin` and `cos`), with `Math` as the oracle in place of
+  `StrictMath` (on x86 JDK 25 `Math.sin` is Intel's stub) and no vfdlibm arm (vfdlibm 0.3.2 has
+  no Intel `sin` or `cos`). The four classes are `ordinary x in [-10, 10)`, the window
+  `[-90112, 90112)` (every lane on the main path), one row in 64 special and every row special,
+  a special lane being tiny, subnormal, zero, a window edge, `|x| >= 90112`, NaN or an
+  infinity. Every arm is held to `Math` bit for bit after the settle and before timing, and each
+  arm's allocation in a pass is printed, as for the other functions. The function filter
+  `-Dvarka.bench.functions=` (also in #2226, `varka-760b-770`, whose text this copies; the second
+  to merge takes the other's hunk) limits a run to `sin,cos`.
+* `VarkaStackSweepBenchmark` sweeps `sin` and `cos`, port and call, beside its control on the
+  three classes 12.6 reads (ordinary, one in 64 special, every row special:
+  `VarkaHyperbolicPortBenchmark.sinCosRuleInputs()`), and the rule's inputs section gives the
+  call's median over the port's for each.
+* `VarkaHaversineBenchmark` gains the Intel ports (`withMathPortSin` and `withMathPortCos` on)
+  with the `atan2` call, with the `atan2` port, with the `atan2` call under `stripCalls`, and the
+  all-port kernel at a 256-bit species on a host wider than 256 bits. An arm is taken only where
+  no `sin` or `cos` call is left in the compiled tree, and is held to vanilla Spark's raw bits.
+
+Section 6.1's predictions stay unscored until the runs are committed.
