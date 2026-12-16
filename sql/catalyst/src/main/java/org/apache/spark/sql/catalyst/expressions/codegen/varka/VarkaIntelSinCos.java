@@ -304,9 +304,7 @@ final class VarkaIntelSinCos {
     VarkaVectorIR r4 = mul(r2, r2);
     VarkaVectorIR msc4Lo = mul(mul(frame.lit(SC_4_LO), r1), r);
     VarkaVectorIR msc4Hi = mul(mul(frame.lit(SC_4_HI), r1), r);
-    VarkaVectorIR psc3Lo = fault == Fault.FUSED_MULTIPLY_ADD
-        ? new Fma(mul(frame.lit(SC_4_LO), r1), r, frame.lit(SC_3_LO))
-        : add(msc4Lo, frame.lit(SC_3_LO));
+    VarkaVectorIR psc3Lo = add(msc4Lo, frame.lit(SC_3_LO));
     VarkaVectorIR psc3Hi = add(msc4Hi, frame.lit(SC_3_HI));
     VarkaVectorIR sincosLo = add(add(mul(frame.lit(SC_2_LO), r2), frame.lit(SC_1_LO)),
         mul(psc3Lo, r4));
@@ -321,7 +319,8 @@ final class VarkaIntelSinCos {
     VarkaVectorIR rs = mul(sigma, r);
     VarkaVectorIR med = mul(r, chl);
     VarkaVectorIR resInt = add(rs, shi);
-    VarkaVectorIR resHi = add(med, resInt);
+    VarkaVectorIR resHi = fault == Fault.FUSED_MULTIPLY_ADD
+        ? new Fma(r, chl, resInt) : add(med, resInt);
     boolean swapped = fault == Fault.SWAPPED_SUM;
     VarkaVectorIR k2 = add(sub(shi, resInt), swapped ? med : rs);
     VarkaVectorIR k3 = add(sub(resInt, resHi), swapped ? rs : med);
