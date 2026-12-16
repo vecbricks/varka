@@ -87,12 +87,25 @@ and the answer of a lane the validity word discards is not read).
 
 ### 3.3 The chunk and the scratch layout
 
-A plane is `dataBytes` bytes, as the materialized prefixes' are, so a short batch costs
-`planes * length * 8` bytes and never `CH`-sized planes it cannot fill. `CH` is baked at emit:
-the largest power of two with `planes * 8 * CH` at most 16 KiB (half of a 32 KiB L1, the
-prototype's 16 KB), at least 64 and at least the lane count; haversine's six planes give 256. A
-chunk touches `planes * CH * 8` bytes of the planes, the rest of a plane is untouched until the
-next chunk, so the working set is the chunk's whatever the batch's length.
+A chunk's planes are one block of the strip's region of scratch (784c). The region is
+`planes * dataBytes` bytes after the materialized prefixes', as it was, so a short batch costs
+`planes * length * 8` bytes and never `CH`-sized planes it cannot fill, and `scratchBytesPerRow`
+is unchanged. Inside it the chunk of rows `[start, end)` is the block of `planes * (end - start) *
+8` bytes at `start * planes * 8`, its planes `(end - start) * 8` bytes apart: plane `p` of row `r`
+is at `start * planes * 8 + p * (end - start) * 8 + (r - start) * 8`
+(`VarkaStripEmitter.emitChunkLayout`, two long locals a chunk). `CH` is baked at emit: the largest
+power of two with `planes * 8 * CH` at most 16 KiB (half of a 32 KiB L1, the prototype's 16 KB),
+at least 64 and at least the lane count; haversine's six planes give 256. So the planes a chunk
+touches are one contiguous block of at most 16 KiB, whatever the batch's length: the working set
+is the chunk's, and no more than four lines of it fall in one set of an 8-way L1 (sixteen KiB
+holds four lines of every set). Before 784c a plane was `dataBytes` from the next, so at a length
+that was a multiple of 512 rows a row's planes were a multiple of 4 KiB apart and every plane's
+row `r` was in one set, with the loads and stores of the stages passing for each other's address
+(4 KiB aliasing); a chunk's stride is its own length, which for a full chunk can still be a 4 KiB
+multiple (two planes of 1024 rows, 8 KiB), where the bound above is what holds. The padded
+alternative (a stride of `dataBytes` plus a line) was not taken: it needs scratch beyond the
+`scratchBytesPerRow * length` that every caller allocates (`VarkaScratch.forRows`, the task's
+own buffers), where the block layout needs none.
 
 ### 3.4 What is deliberately unchanged
 
@@ -109,15 +122,17 @@ Each is its own part or is left, and the lane form stays for it:
   form, with its own row (the condition's lanes are few).
 - **Kernels with a condition** (`IfElse`, a `Cond` root or operand): taken since 784b, in the
   dense body (3.6); the masked body and the epilogue keep the lane form.
-- **The planes' stride and the budget**: planes are `dataBytes` apart as the prefixes' are, so
-  scratch grows with the batch while one chunk is touched, and a plane stride at a 4 KiB
-  multiple may alias; the stages' re-walks are not priced in `VarkaEmitBudget`. Both are 784c's
-  to measure against the committed runs before the default flips.
+- **The planes' stride and the budget**: 784c lays a chunk's planes out as one block (3.3) and
+  prices the stages' re-walks in the grouping's weights: a node that two walks emit (the final
+  loop and a stage, or two stages) weighs once for each (`VarkaEmitBudget.stripWalks`,
+  `GroupOps.stripWalks`). The cost model's per-method byte and call-site prediction is not
+  repriced; row 783's refit with the strip (784d) does that.
 - **Kernels with `mixed()` lanes or `narrowGroups() > 1`**: the loop steps differently, and a
   kernel with both a call and a calendar prefix is one of them; lane form.
-- **The default**: `stripCalls` stays `false`, so no committed shape hash, byte count or audit
-  line moves (`ADDING_AN_OPTION.md`, "What the default must satisfy"). 784c flips it after the
-  EPYC runs.
+- **The default**: `stripCalls` was `false` through 784a and 784b, so no committed shape hash,
+  byte count or audit line moved (`ADDING_AN_OPTION.md`, "What the default must satisfy"). 784c
+  flips it, in its last commit, after the EPYC runs of 17 December 2026 (section 9); the lane form
+  stays the value `stripCalls=false` of the matrix and the fuzzer.
 - **The cost model** (row 335) and its per-lane-call term: row 783 refits it with the strip
   (784d); the strip changes no price in 784a.
 
@@ -158,7 +173,7 @@ stages), so a batch with a null in a referenced column runs as before.
 | `Slots.java` | `strip`, the three locals, `scratchSeg` for a strip body |
 | `VarkaBodyEmitter.java` | the chunk loop, `beginLaneGroup`, the scratch segment's size |
 | `VarkaVectorWalk.java` | the result load in `emitMathUnary`, `emitMathBinary` |
-| `VarkaStripCallsSuite.java` (test) | the new suite of 5 |
+| `VarkaStripCallsSuite.java` (test) | the new suite of 5; 784c adds the layout and the re-walk pricing |
 | `VarkaEmitOptionSuite.scala`, `VarkaMatrixSuite.scala`, `VarkaMatrixRuns.java` | the reason line, `C2_OPTIONS`, `changesC2` |
 | `sql/varka/matrix/option-classes.tsv` | the option's row |
 
@@ -261,3 +276,18 @@ takes the form (6 planes, 48 scratch bytes a row) and now also the port kernel (
 bytes a row), each bits
 equal to stock Spark's on both classes; the call arm had been built under the defaults, where the
 port is on since row 750, and is built with `mathPortAtan2` off. Owed: the runs of 784c.
+
+17 December 2026: 784c built on `varka-784c` (no pull request yet): (1) the planes' stride: a
+chunk's planes are one contiguous block of the strip's region, `(end - start) * 8` bytes apart
+(3.3), the region and `scratchBytesPerRow` unchanged; (2) the grouping prices a stripped kernel's
+re-walks (3.4); (3) the default flip, in the last commit: `stripCalls` is on by default, the lane
+form is the matrix configuration `stripCalls=false` and the tag `|laneCalls`. The committed runs
+that justify it are the three of the table above, `benchmark.yml` 49860826986 (EPYC 7763, 256
+bits: stock 90.2 ns a row, lane form 62.2 with the call and 61.2 with the port, strip 57.9 and
+51.3), 49906255482 (EPYC 9V45, 512 bits: 69.5; 45.1 and 39.1; 36.8 and 36.4) and 49915482553
+(9V45 at 256 bits: 57.2; 39.9 and 34.1; 30.6 and 31.6): the strip is the fastest kernel on each,
+1.76 to 1.91 times stock Spark, with the bits of stock Spark's, as each arm's exactness line
+checks. The kernels the flip moves are every one with a per-lane `MathUnary` or `MathBinary` call
+in a 64-bit lane at a baked lane count and one lane an iteration; the benchmarks' lane-form arms,
+`VarkaPerLaneCallSuite`, the budget suite's per-lane weight rows and the cost corpus are pinned to
+`withStripCalls(false)`, the last until 784d refits the prices.
