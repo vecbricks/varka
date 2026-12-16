@@ -10630,7 +10630,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
     "domain" : "",
     "note" : "a decimal cannot overflow here, so `try_abs` is `abs`",
-    "verified" : "owed: row 777"
+    "verified" : "rendered: decimal_refinement.smt2"
   }, {
     "sql" : "try_negative(d9) < d9b",
     "executable" : "try_negative(d9) < d9b",
@@ -10642,7 +10642,7 @@
     "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
     "domain" : "",
     "note" : "a decimal cannot overflow here, so it is `-d9`",
-    "verified" : "owed: row 777"
+    "verified" : "rendered: decimal_refinement.smt2"
   }, {
     "sql" : "greatest(d9, d9s4) > d9b",
     "executable" : "greatest(d9, d9s4) > d9b",
@@ -10968,6 +10968,30 @@
     "note" : "each word of -d38 where the high word is negative",
     "verified" : "proof: decimal128.smt2"
   }, {
+    "sql" : "try_abs(d38) >= d38b",
+    "executable" : "try_abs(d38) >= d38b",
+    "family" : "DECIMAL lane pair",
+    "form" : "predicate",
+    "catalyst" : [ "Abs", "GreaterThanOrEqual", "TryAbs" ],
+    "casts" : [ ],
+    "operands" : [ "Abs:dec", "GreaterThanOrEqual:dec", "TryAbs:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "a decimal cannot overflow, so `try_abs` is `abs`",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "try_negative(d38) < d38b",
+    "executable" : "try_negative(d38) < d38b",
+    "family" : "DECIMAL lane pair",
+    "form" : "predicate",
+    "catalyst" : [ "LessThan", "TryNegative", "UnaryMinus" ],
+    "casts" : [ ],
+    "operands" : [ "LessThan:dec", "TryNegative:dec", "UnaryMinus:dec" ],
+    "switches" : [ "spark.sql.codegen.varka.family.predicate.enabled" ],
+    "domain" : "",
+    "note" : "a decimal cannot overflow, so it is `-d38`",
+    "verified" : "proof: decimal128.smt2"
+  }, {
     "sql" : "IF(d18 > 0.00, d38, d19) < d38b",
     "executable" : "IF(d18 > 0.00, d38, d19) < d38b",
     "family" : "DECIMAL lane pair",
@@ -11047,6 +11071,30 @@
     "catalyst" : [ "Abs" ],
     "casts" : [ ],
     "operands" : [ "Abs:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "try_abs(d38)",
+    "executable" : "try_abs(d38)",
+    "family" : "DECIMAL lane pair values",
+    "form" : "projection",
+    "catalyst" : [ "Abs", "TryAbs" ],
+    "casts" : [ ],
+    "operands" : [ "Abs:dec", "TryAbs:dec" ],
+    "switches" : [ ],
+    "domain" : "",
+    "note" : "",
+    "verified" : "proof: decimal128.smt2"
+  }, {
+    "sql" : "try_negative(d38)",
+    "executable" : "try_negative(d38)",
+    "family" : "DECIMAL lane pair values",
+    "form" : "projection",
+    "catalyst" : [ "TryNegative", "UnaryMinus" ],
+    "casts" : [ ],
+    "operands" : [ "TryNegative:dec", "UnaryMinus:dec" ],
     "switches" : [ ],
     "domain" : "",
     "note" : "",

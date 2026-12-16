@@ -233,6 +233,11 @@ fanned-out run in CI.
   leaves markers in them. A file rendered whole (the two-lane census
   `plans/m8/results/VARKA-612-refused.txt`) takes the side merged in when both sides changed it,
   and is owed. `[no JVM]` `dev/varka_generated_merge.py --check`
+- `dev/varka_intel_table.py`: writes the generated `IntelSinCosTables.java` (the 64 by 4 table
+  and the constants of Intel's `sin` and `cos`) from the `.S` files in
+  `sql/varka/third_party/intel-libm/`, after checking their hashes and the table against its
+  definition; `--check` fails when the Java differs, `--self-test` plants a fault in each check.
+  `[no JVM]` `dev/varka_intel_table.py --check`
 - `dev/varka_bytes_moved.py`: which pinned digests of `emitted_bytes.json` moved against a base.
   `[no JVM]` `dev/varka_bytes_moved.py origin/master --ignore option_arms`
 - `dev/varka_toc.py`: rewrite or check the generated contents block of a long Markdown file.
