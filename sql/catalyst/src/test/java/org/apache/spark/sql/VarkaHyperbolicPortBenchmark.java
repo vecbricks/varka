@@ -2057,6 +2057,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
             System.out.println("dry run, " + title(fn) + ", " + in.label() + ": "
                 + BUFFER_ROWS + " rows give the same bits inside each group; "
                 + groupsNote(fn, in, differ));
+            System.out.println("dry run, " + allocation(fn, sparks.get(f), b, call, port, shape,
+                in));
             if (shape != null) {
               System.out.println("dry run, arm 5 dispatch, " + name + ", " + in.label() + ": "
                   + fastVectors(fn, in.xs()) + " of " + BUFFER_ROWS / SPECIES.length()
@@ -2178,7 +2180,6 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         + (fn.hasLibrary() ? "arm 2 vfdlibm " + VFDLIBM_VERSION + " VFdlibm." + name
             + ", one call per vector; "
             : "no arm 2, vfdlibm " + VFDLIBM_VERSION + " having no Intel " + name + "; ")
-        + "
         + (fn.hasCall() ? "arm 3 Varka kernel, the per-lane call; "
             : "no arm 3, there being no per-lane call; ")
         + "arm 4 Varka kernel, the port inline" + (fn.intel() ? " (Intel's algorithm, held to "
