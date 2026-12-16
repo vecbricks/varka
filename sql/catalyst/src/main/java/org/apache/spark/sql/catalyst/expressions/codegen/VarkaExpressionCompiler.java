@@ -595,6 +595,13 @@ public final class VarkaExpressionCompiler {
     private final VarkaAdmission admission;
     private final VarkaSlotTable inputs = new VarkaSlotTable();
     private final VarkaSlotTable literals = new VarkaSlotTable();
+    // Equal subtrees of different entries become one object, so that the planning walks' hash
+    // sets, which every admission re-runs over all the entries so far, meet an equal pair as an
+    // identical one instead of walking every path between two copies (VARKA-630). Identity-keyed
+    // sets of the planning (Analysis.validityOnlyWidenings, Slots.sameNode) read the same under
+    // it: VarkaVectorIRSharingSuite pins why. Analysis exempts a MathFinish's condition by its
+    // position, not its identity, since an equal operand is now the same object.
+    private final VarkaVectorIR.Interner interner = new VarkaVectorIR.Interner();
     private final List<VarkaVectorIR> outputs = new ArrayList<>();
     private final List<DataType> outputTypes = new ArrayList<>();
     private final DeclineSink sink;
@@ -669,7 +676,7 @@ public final class VarkaExpressionCompiler {
       // The date columns the entry's admission rested on are guarded in the tree now, before the
       // budgets below see it (DeclineSink.guardDayColumns).
       Optional<VarkaVectorIR> compiled = compileRoot(e, inputs, literals, sink)
-          .map(ir -> sink.guardDayColumns(ir, marks.bounds()));
+          .map(ir -> interner.intern(sink.guardDayColumns(ir, marks.bounds())));
       if (compiled.isPresent()) {
         VarkaVectorIR ir = compiled.get();
         // The kernel's plan decides whether the entry can join it (VARKA-488): first the entry
@@ -991,6 +998,10 @@ public final class VarkaExpressionCompiler {
     VarkaSlotTable literals = new VarkaSlotTable();
     DeclineSink sink = new DeclineSink(childOutput, options, admission.familiesOff());
     List<Cond> fused = new ArrayList<>();
+    // The fused conjuncts are one AND tree, whose admission walks meet equal subtrees of two
+    // conjuncts, and the lifts above rebuild copies of them at every conjunct: the tree that the
+    // budgets and the emitter see is interned, as a projection's entries are (VARKA-630).
+    var interner = new VarkaVectorIR.Interner();
     List<VarkaConjunctSpec> specs = new ArrayList<>();
     UnaryOperator<Expression> bind = binder(childOutput);
     List<Expression> conjuncts = conjuncts(condition);
@@ -1077,7 +1088,7 @@ public final class VarkaExpressionCompiler {
         }
         List<Cond> with = new ArrayList<>(before);
         with.add(cond);
-        Cond candidate = VarkaConditionCompiler.andFold(with);
+        Cond candidate = (Cond) interner.intern(VarkaConditionCompiler.andFold(with));
         if (VarkaLoopEmitter.fitsBudgets(List.of(candidate), inputs.size(), options)) {
           sink.take();
           if (liftedBefore) {
@@ -1106,7 +1117,8 @@ public final class VarkaExpressionCompiler {
     }
     Tables tables = tables(inputs, literals, sink, options);
     CompiledVarkaPredicate whole =
-        build(specs, tables, List.of(List.of(VarkaConditionCompiler.andFold(fused))));
+        build(specs, tables,
+            List.of(List.of((Cond) interner.intern(VarkaConditionCompiler.andFold(fused)))));
     return new PredicatePass(specs, fused, tables, Optional.of(whole));
   }
 
