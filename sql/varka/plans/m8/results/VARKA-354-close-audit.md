@@ -83,7 +83,7 @@ read the run history first.** Each one's merge is stated as "built on branch X" 
 | 753 | **Done in part**, left: `pow`'s four arms | #2092 measured the three hyperbolics on EPYC 9V45 (run 48633342835); `pow` is in 764's table, so the left clause may be met by 764 |
 | 778 | Started, "built on `varka-778`" | #2172; the text says `zeroifnull` over `dec` "stays in part": propose **Done in part** |
 | 779 | Started, "built on `varka-779`" | #2181; "`dec` in part": propose **Done in part** |
-| 784 | "784a built on `varka-784`; left: 784b to 784d" | #2191 (784a) and #2209 (784b's haversine timing, 16 December) merged; 784c and 784d still owed |
+| 784 | "784a built on `varka-784`; left: 784b to 784d" | #2191 (784a) and #2209 (the haversine benchmark's strip arms, 16 December) merged; 784b (strips under a condition, which the atan2 port's arm waits on), 784c and 784d still owed |
 | 760 | "760a built on `varka-760`" | #2166 (760a, `sinh`) merged on 16 December; `cosh` and `tanh` and the EPYC 9V45 run owed |
 | 770 | "part 770a built on `varka-770`"; "the remainder is 770b" | #2150 (770a) and #2163 (770b) merged; the done-when's committed 512-bit run is the open part |
 | 777 | "777a and 777b built on `varka-777a`" | #2188 "Record why `*` keeps partial DECIMAL credit" is on master; #2188 (15 December) is the `varka-777a` branch, carrying 777a and 777b; the head sentence is stale, the row reads Done or Done in part by its done-when (the 24 entries fused or named) |
