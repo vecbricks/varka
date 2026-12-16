@@ -240,15 +240,14 @@ final class VarkaMathCompiler {
    * function's flag its fdlibm port, {@link VarkaMathPort#of}, fdlibm's sequence as IR nodes
    * inline in the kernel ({@code VARKA-357.md} 12.3, {@code VARKA-358.md}, {@code VARKA-345.md}
    * 2.1). It serves {@code sinh}, {@code cosh}, {@code tanh}, {@code asin}, {@code acos},
-   * {@code atan}, {@code exp} and {@code expm1}, and under their flags {@code sin} and {@code cos}
-   * (Intel's ports, VARKA-774, on an x86 JDK 25 whose start-up probe agrees and where the width
-   * bakes a lane count, their finish being unrolled over it) and so {@code sec} and {@code csc};
-   * {@code ln}, {@code log10} and {@code log1p}
-   * reach the same gate through {@link #logOf}, which builds the port inside the log family's
-   * domain null ({@link #mathValue}). Where built, both answer the bits of Spark's call in every
-   * lane ({@code VarkaMathPortSuite}, {@code VarkaMathExactSuite}), so the choice is speed alone,
-   * and it is made here, where the node is built, never in the emitter: the port is another
-   * tree, so it keys apart from the call by construction. The call stays in four cases.
+   * {@code atan}, {@code exp} and {@code expm1}, and {@code sin} and {@code cos} (so {@code sec}
+   * and {@code csc}) where the probe agrees and a lane count is baked (VARKA-774); {@code ln},
+   * {@code log10} and {@code log1p} reach the same gate through {@link #logOf}, which builds
+   * the port inside the log family's domain null ({@link #mathValue}). Where built, both answer
+   * the bits of Spark's call in every lane ({@code VarkaMathPortSuite}, {@code
+   * VarkaMathExactSuite}), so the choice is speed alone, and it is made here, where the node is
+   * built, never in the emitter: the port is another tree, so it keys apart from the call by
+   * construction. The call stays in four cases.
    *
    * <ul>
    *   <li>Where the function's flag is off. {@code sinh}'s is also on under

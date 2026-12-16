@@ -373,12 +373,9 @@ runs, and nothing above is rewritten to match them.
   method is 1,137 bytes for `sin` and 1,071 for `cos`, the masked one 1,359 and 1,244, with 84
   and 78 `DoubleVector` calls, and the class's `<clinit>`, which fills the four tables, is 1,684.
   Each method is far under the 8,000-byte budget at 2, 4 and 8 lanes in both lookup forms (the
-  largest, `sin` at 8 lanes with per-lane loads, 1,937). The emitter notes that a body carries
-  107 vector call sites against the call-site budget of 93, so C1 refuses it and it runs
-  interpreted until C2 compiles it: a fact for 774b and 774d, not a gate of this part.
+  largest, `sin` at 8 lanes with per-lane loads, 1,937). A body carries 107 vector call sites
+  against the call-site budget of 93, so C1 refuses it: a fact for 774b and 774d.
 * Gate (`VarkaSinCosPortSuite`): bit identity and allocation at the defaults and under
   `isa=avx2`; the counts are in the pull request's body.
-* Row 774's size note: this part is 994 counted lines, over the 600 aimed at (the licence
-  headers of the two Intel-derived files and the 480-line gate suite). A split, if wanted, is the
-  flags (options, compiler gate, lists) in a part of their own after the port and the suite.
-
+* Size: this part is about 1,000 counted lines, over the 600 aimed at (the licence headers of the
+  Intel-derived file and the gate suite); a split would put the flags after the port.
