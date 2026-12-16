@@ -25,10 +25,13 @@ What the log shows (the whole JVM's log, 79539 lines, read with grep and awk):
      bit moves, and the two compares of the guard, all on vectors.
   3. No conversion instruction at all (vcvt*, cvttsd2si: 0), which is the point of the form: no
      per-lane scalar conversion and no AVX512DQ instruction.
-  4. No call but the cold paths: of 13 `callq` in the compilation, all 12 after the entry
-     check target UncommonTrapBlob and one is the inline-cache miss stub; no runtime allocation
-     call (`_new_`: 0) and no prefetchnta or mark-word store (the signature of a boxed vector,
-     VARKA-55): 0 of each. The loop allocates nothing per batch.
+  4. No call but the cold paths and the method's stubs: of 13 `callq` in the compilation, 11
+     target UncommonTrapBlob (a failed type or range assumption deoptimises), one is the
+     method-entry barrier stub, and the last one the tail's safepoint, deoptimization or
+     exception stub (the blobs' names appear once each); the inline-cache miss is a jump. No
+     runtime allocation call (`_new_`) and no prefetchnta or mark-word store (the signature of a
+     boxed vector, VARKA-55): 0 of each over the 523 instructions. The loop allocates nothing
+     per batch.
   5. The tier-3 (C1) compilation of the same method, printed first, holds the real calls
      (a SharedRuntime::ldiv and the vector wrappers' calls); it is not the steady state.
 
