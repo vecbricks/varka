@@ -206,7 +206,15 @@ varka_docs_regexes = (
 # (VARKA-546). They stay out of `varka_docs_regexes`, so a change confined to them is still
 # "scoped" and runs the catalyst suites that write and check them; the `varka-docs` module's
 # sources add them, which `is-changed.py -m varka-docs` reads.
-varka_docs_check_regexes = (r"sql/varka/(width_audit|emitted_bytes)\.json$",)
+varka_docs_check_regexes = (
+    r"sql/varka/(width_audit|emitted_bytes)\.json$",
+    # Intel's sin and cos table is read off its sources by script, and the docs job checks it
+    # (VARKA-774).
+    r"dev/varka_intel_table\.py$",
+    r"sql/varka/third_party/intel-libm/",
+    r"sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/"
+    r"IntelSinCosTables\.java$",
+)
 
 
 # The files a Varka-only change may touch without reaching Spark's own tests: sources named

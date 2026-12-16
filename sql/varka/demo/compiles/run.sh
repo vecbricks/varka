@@ -22,6 +22,9 @@
 #
 #   sql/varka/demo/compiles/run.sh <spark-home> [<java-home>]
 #
+# Outputs are named by release, <name>-spark-<release>-jdk<n>-output.txt; the files without a
+# release in the name are the 4.2.0 outputs behind the posts of milestones 6 and 7.
+#
 # times.scala prints times, which do, so it runs only with --times, alone, and its committed
 # output comes from a GitHub-hosted runner through .github/workflows/varka-demo.yml, which names
 # the run and the CPU in the output's header:
@@ -62,7 +65,7 @@ run() {
   log="$(mktemp)"
   "$SPARK/bin/spark-shell" --conf spark.ui.enabled=false \
     --conf spark.ui.showConsoleProgress=false "$@" -i "$script" > "$log" 2>&1 < /dev/null || true
-  local out="$name-jdk$jdk-output.txt"
+  local out="$name-spark-$spark-jdk$jdk-output.txt"
   {
     echo "Output of $script ($*) on stock Spark, by run.sh."
     if [ -n "${GITHUB_RUN_ID:-}" ]; then
