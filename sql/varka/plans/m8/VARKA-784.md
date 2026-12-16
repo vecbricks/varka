@@ -291,3 +291,7 @@ checks. The kernels the flip moves are every one with a per-lane `MathUnary` or 
 in a 64-bit lane at a baked lane count and one lane an iteration; the benchmarks' lane-form arms,
 `VarkaPerLaneCallSuite`, the budget suite's per-lane weight rows and the cost corpus are pinned to
 `withStripCalls(false)`, the last until 784d refits the prices.
+The three runs are x86 at 256 and 512 bits and predate 784c's layout and pricing; 128-bit x86 and
+Arm take the strip by default with no committed run of it, which the first dispatch after the merge
+owes. The other benchmarks' per-lane call arms (hyperbolic, pow port, stack sweep) are pinned to the
+lane form their committed results measured.

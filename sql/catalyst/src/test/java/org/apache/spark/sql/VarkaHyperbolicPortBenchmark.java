@@ -1683,7 +1683,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     claimCaseId(id);
     String name = "org.apache.spark.sql.varka.execution.VarkaHyperbolicBench" + id;
     byte[] bytes = VarkaLoopEmitter.emit(name, List.of(root), fn.binary() ? 2 : 1, lits.length,
-        null, null, VarkaEmitOptions.DEFAULTS);
+        null, null, VarkaEmitOptions.DEFAULTS.withStripCalls(false));
     return new Kernel(fn, inline, false, defineKernel(loader, name, bytes), lits, bytes);
   }
 

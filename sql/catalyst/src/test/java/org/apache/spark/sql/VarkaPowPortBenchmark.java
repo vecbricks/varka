@@ -410,7 +410,7 @@ public class VarkaPowPortBenchmark extends VarkaBenchmarkBase {
     claimCaseId(id);
     String name = "org.apache.spark.sql.varka.execution.VarkaPowPortBench" + id;
     byte[] bytes = VarkaLoopEmitter.emit(name, List.of(root), 2, lits.length, null, null,
-        VarkaEmitOptions.DEFAULTS);
+        VarkaEmitOptions.DEFAULTS.withStripCalls(false));
     return new Port(label, defineKernel(loader, name, bytes), lits, bytes);
   }
 

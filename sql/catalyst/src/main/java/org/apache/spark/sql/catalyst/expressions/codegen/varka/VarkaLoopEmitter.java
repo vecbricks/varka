@@ -1949,7 +1949,8 @@ public final class VarkaLoopEmitter {
       for (var e : reached.entrySet()) {
         Set<Integer> have = stripReached.computeIfAbsent(e.getKey(), k -> new HashSet<>());
         for (int walk : e.getValue()) {
-          if (have.add(walk) && have.size() > 1) {
+          // A strip call met in a walk is a load of its plane, not the call's lane form.
+          if (have.add(walk) && have.size() > 1 && !VarkaEmitBudget.isStripCall(e.getKey())) {
             ops += weightOf(e.getKey(), options, narrow);
           }
         }

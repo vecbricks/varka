@@ -735,7 +735,8 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        7763 and 9V45 runs of {@code VarkaHaversineBenchmark} read the strip fastest at 256 and
  *        512 bits), takes it; false keeps the unrolled per-lane form of
  *        {@code VarkaVectorWalk.emitMathLaneCall}, the reference the strip is checked against;
- *        the bits are the same. Test only: no session configuration sets it.
+ *        the bits are the same. No session configuration sets it: the lane form is reachable
+ *        through this option alone, in tests and benchmarks.
  * @param tableLookup how a {@code TableLookup} reads its table (VARKA-772): see
  *        {@link TableLookupForm}. {@link TableLookupForm#AUTO}, the default, takes the gather
  *        where {@link VarkaTableLookup#gatherPays} says it pays and the per-lane loads elsewhere;
