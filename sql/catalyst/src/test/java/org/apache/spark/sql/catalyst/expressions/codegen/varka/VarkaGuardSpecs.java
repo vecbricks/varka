@@ -738,7 +738,16 @@ public final class VarkaGuardSpecs {
         if (g == null || reason != Analysis.Refusal.VALUE_RANGE) {
           throw new IllegalArgumentException("no guard spec for " + reason + " on " + node);
         }
-        yield outside(values.value(g.child()), b);
+        BigInteger v = values.value(g.child());
+        if (v != null && g.laneType().isFloating()) {
+          // A floating range's bounds are IEEE values, which the bits do not order (VARKA-343),
+          // and the bounded D2L adds its window |x| <= 2^51 to the operand; a NaN lane is
+          // inside the window, which compares false on it (VarkaConversionLowering's MAGIC).
+          double d = g.laneType() == LaneType.FLOAT
+              ? Float.intBitsToFloat(v.intValue()) : Double.longBitsToDouble(v.longValue());
+          yield VarkaReference.outside(g, v.longValue()) || d < -0x1.0p51 || d > 0x1.0p51;
+        }
+        yield outside(v, b);
       }
       // A floor or a ceiling to the long refuses a batch under wideConversionForm=MAGIC, where
       // the emission adds the bounded arm's window |x| < 2^51 to the operand. The emission
