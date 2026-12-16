@@ -230,6 +230,8 @@ BSD 3-Clause
 python/lib/py4j-*-src.zip
 python/pyspark/cloudpickle/*.py
 python/pyspark/join.py
+sql/varka/third_party/intel-libm/*
+sql/catalyst/src/main/java/org/apache/spark/sql/catalyst/expressions/codegen/varka/IntelSinCosTables.java
 
 The CSS style for the navigation sidebar of the documentation was originally
 submitted by Óscar Nájera for the scikit-learn project. The scikit-learn project

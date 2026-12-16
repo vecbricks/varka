@@ -46,7 +46,7 @@ jobs:
       matrix:
         java: [17, 21, 25]
     env:
-      STOCK_VERSION: 4.2.0
+      STOCK_VERSION: 4.3.0
     steps:
     - name: Checkout
       uses: actions/checkout@v6
@@ -110,7 +110,7 @@ jobs:
           "$SPARK/bin/spark-shell" --master 'local[1]' --driver-memory 2g \
             --conf spark.ui.enabled=false --conf spark.ui.showConsoleProgress=false \
             -i "$script" > "$name.log" 2>&1 < /dev/null || true
-          out="$name-jdk${{ matrix.java }}-output.txt"
+          out="$name-spark-${STOCK_VERSION}-jdk${{ matrix.java }}-output.txt"
           {
             echo "Output of $script on a GitHub-hosted runner, by varka-silent-giveups.yml."
             echo "run:     ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
@@ -135,5 +135,5 @@ jobs:
       with:
         name: varka-silent-giveups-jdk${{ matrix.java }}
         path: |
-          sql/varka/demo/silent-giveups/*-jdk${{ matrix.java }}-output.txt
+          sql/varka/demo/silent-giveups/*-spark-${{ env.STOCK_VERSION }}-jdk${{ matrix.java }}-output.txt
           sql/varka/demo/silent-giveups/*.log
