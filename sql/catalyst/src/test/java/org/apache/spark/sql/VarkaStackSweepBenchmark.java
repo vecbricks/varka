@@ -82,6 +82,12 @@ import org.apache.spark.sql.catalyst.expressions.codegen.varka.VarkaVectorIR.Ove
  * the three classes of {@link VarkaHyperbolicPortBenchmark#inputs()}. At two lanes on x86 the
  * ports are not swept (there a port boxes, and its timings would be the allocator's).
  *
+ * <p><b>{@code sin} and {@code cos}</b> (part 774c, {@code VARKA-774.md} 6.1) join them: the
+ * Intel port inline and the per-lane {@code Math} call of each, swept, beside the control, on
+ * {@link VarkaHyperbolicPortBenchmark#sinCosRuleInputs()}, the ordinary, one-row-in-64-special
+ * and every-row-special classes {@code VARKA-357.md} 12.6 reads, and the rule's inputs section
+ * gives the call's median over the port's on each.
+ *
  * <p><b>{@code pow}</b> joins them (part 715c, {@code VARKA-715.md} 8.3): the port inline,
  * 358f2's expansion with its {@code MathFinish}, and the per-lane {@code StrictMath.pow} call,
  * over the two columns {@code x} and {@code y}. They are emitted with two inputs as
@@ -181,24 +187,40 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
   private static final VectorSpecies<Double> SPECIES = DoubleVector.SPECIES_PREFERRED;
   private static final ByteOrder ORDER = ByteOrder.nativeOrder();
 
-  /** The six kernels, in the report's order: a label, whether it is a port, and its root. */
+  /**
+   * The kernels, in the report's order: a label, whether it is a port, whether it is swept on the
+   * {@code sin} and {@code cos} classes (part 774c) and not the hyperbolic ones, and its root.
+   * The control is swept on both sets of classes.
+   */
   enum Arm {
-    SINH_PORT("sinh, the port inline", true, VarkaMathPort::sinh),
-    SINH_CALL("sinh, the per-lane call", false, (p, x) -> new MathUnary(MathFn.SINH, x)),
-    COSH_PORT("cosh, the port inline", true, VarkaMathPort::cosh),
-    COSH_CALL("cosh, the per-lane call", false, (p, x) -> new MathUnary(MathFn.COSH, x)),
-    EXP_PORT("exp, the port inline", true, VarkaMathPort::exp),
-    CONTROL("control, x * x + x", false, (p, x) -> new IntArith(IntOp.ADD, Overflow.WRAP,
-        new IntArith(IntOp.MUL, Overflow.WRAP, x, x), x));
+    SINH_PORT("sinh, the port inline", true, false, VarkaMathPort::sinh),
+    SINH_CALL("sinh, the per-lane call", false, false, (p, x) -> new MathUnary(MathFn.SINH, x)),
+    COSH_PORT("cosh, the port inline", true, false, VarkaMathPort::cosh),
+    COSH_CALL("cosh, the per-lane call", false, false, (p, x) -> new MathUnary(MathFn.COSH, x)),
+    EXP_PORT("exp, the port inline", true, false, VarkaMathPort::exp),
+    CONTROL("control, x * x + x", false, false, (p, x) -> new IntArith(IntOp.ADD, Overflow.WRAP,
+        new IntArith(IntOp.MUL, Overflow.WRAP, x, x), x)),
+    SIN_PORT("sin, the port inline", true, true, VarkaMathPort::sin),
+    SIN_CALL("sin, the per-lane call", false, true, (p, x) -> new MathUnary(MathFn.SIN, x)),
+    COS_PORT("cos, the port inline", true, true, VarkaMathPort::cos),
+    COS_CALL("cos, the per-lane call", false, true, (p, x) -> new MathUnary(MathFn.COS, x));
 
     final String label;
     final boolean port;
+    final boolean trig;
     private final BiFunction<VarkaMathPort, ColumnRef, VarkaVectorIR> root;
 
-    Arm(String label, boolean port, BiFunction<VarkaMathPort, ColumnRef, VarkaVectorIR> root) {
+    Arm(String label, boolean port, boolean trig,
+        BiFunction<VarkaMathPort, ColumnRef, VarkaVectorIR> root) {
       this.label = label;
       this.port = port;
+      this.trig = trig;
       this.root = root;
+    }
+
+    /** Whether this arm is swept on the classes of the {@code trigClasses} set or the other. */
+    boolean sweptOn(boolean trigClasses) {
+      return this == CONTROL || trig == trigClasses;
     }
 
     VarkaVectorIR root(VarkaMathPort port, ColumnRef x) {
@@ -706,6 +728,11 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
         if (!ports) {
           note("the ports are not swept at two lanes on x86: there a port boxes");
         }
+        if (!VarkaMathPort.answersSparksCall(MathFn.SIN)
+            || !VarkaMathPort.answersSparksCall(MathFn.COS)) {
+          note("the sin and cos ports do not answer Math's bits on this host (an x86 JDK 25 "
+              + "does), so their rows measure the ports' own cost, not a form a flag selects");
+        }
         for (int i = 0; i < kernels.size(); i++) {
           note("tier of " + kernels.get(i).arm().label + ": "
               + settle(drives.get(i).kernel.getClass(), drives.get(i)));
@@ -727,33 +754,48 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
         sleepQuietly(dryRun() ? 0 : 2_000);
       });
       var rule = new ArrayList<String>();
-      for (Inputs cls : classes) {
-        section("sweep over " + cls.label(), () -> {
-          in.copyFrom(MemorySegment.ofArray(cls.xs()));
-          var rows = new ArrayList<Row>();
-          var readings = new EnumMap<Arm, Reading>(Arm.class);
-          for (int i = 0; i < kernels.size(); i++) {
-            var k = kernels.get(i);
-            note("sweeping " + k.arm().label);
-            var timings = sweep(drives.get(i), depths, passes);
-            checkTier(k.arm().label, k.kernel(), cls.label());
-            var reading = read(depths, timings);
-            readings.put(k.arm(), reading);
-            rows.add(new Row(k.arm().label, timings, reading));
-          }
-          for (Arm arm : Arm.values()) {
-            if (!readings.containsKey(arm)) {
-              rows.add(arm.ordinal(), new Row(arm.label, null, null));
+      // The hyperbolic classes sweep the hyperbolic arms; the sin and cos classes of part 774c
+      // sweep the sin and cos arms (VARKA-357.md 12.6 reads their rule on the same three kinds).
+      for (boolean trig : new boolean[] {false, true}) {
+        for (Inputs cls : trig ? VarkaHyperbolicPortBenchmark.sinCosRuleInputs() : classes) {
+          String title = trig ? "sweep over sin and cos, " + cls.label()
+              : "sweep over " + cls.label();
+          section(title, () -> {
+            in.copyFrom(MemorySegment.ofArray(cls.xs()));
+            var readings = new EnumMap<Arm, Reading>(Arm.class);
+            var byArm = new EnumMap<Arm, Row>(Arm.class);
+            for (int i = 0; i < kernels.size(); i++) {
+              var k = kernels.get(i);
+              if (!k.arm().sweptOn(trig)) {
+                continue;
+              }
+              note("sweeping " + k.arm().label);
+              var timings = sweep(drives.get(i), depths, passes);
+              checkTier(k.arm().label, k.kernel(), cls.label());
+              var reading = read(depths, timings);
+              readings.put(k.arm(), reading);
+              byArm.put(k.arm(), new Row(k.arm().label, timings, reading));
             }
-          }
-          report(rows, depths);
-          if (ports) {
-            rule.add("sinh, " + cls.label() + ": "
-                + ratio(readings.get(Arm.SINH_CALL), readings.get(Arm.SINH_PORT)));
-            rule.add("cosh, " + cls.label() + ": "
-                + ratio(readings.get(Arm.COSH_CALL), readings.get(Arm.COSH_PORT)));
-          }
-        });
+            var rows = new ArrayList<Row>();
+            for (Arm arm : Arm.values()) {
+              if (arm.sweptOn(trig)) {
+                rows.add(byArm.getOrDefault(arm, new Row(arm.label, null, null)));
+              }
+            }
+            report(rows, depths);
+            if (ports && trig) {
+              rule.add("sin, " + cls.label() + ": "
+                  + ratio(readings.get(Arm.SIN_CALL), readings.get(Arm.SIN_PORT)));
+              rule.add("cos, " + cls.label() + ": "
+                  + ratio(readings.get(Arm.COS_CALL), readings.get(Arm.COS_PORT)));
+            } else if (ports) {
+              rule.add("sinh, " + cls.label() + ": "
+                  + ratio(readings.get(Arm.SINH_CALL), readings.get(Arm.SINH_PORT)));
+              rule.add("cosh, " + cls.label() + ": "
+                  + ratio(readings.get(Arm.COSH_CALL), readings.get(Arm.COSH_PORT)));
+            }
+          });
+        }
       }
       section("pow, VarkaPowPortBenchmark's four classes", () -> {
         for (int c = 0; c < powClasses.size(); c++) {

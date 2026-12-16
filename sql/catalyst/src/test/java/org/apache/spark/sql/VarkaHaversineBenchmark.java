@@ -112,6 +112,14 @@ import org.apache.spark.sql.types.DataTypes;
  *       calls run as scalar loops over a chunk, away from the vector loop (the form the
  *       {@code scalar strip prototype} below bounds). A kernel whose scratch holds no strip
  *       planes did not take the form, and its arm is left out with a note.</li>
+ *   <li>{@code the Intel sin and cos ports} (VARKA-774c), the tree compiled with
+ *       {@code withMathPortSin(true)} and {@code withMathPortCos(true)} (off by default until row
+ *       774d): with the per-lane {@code atan2} call, with the {@code atan2} port, with the call
+ *       under {@code stripCalls}, and, on a host wider than 256 bits, the all-port kernel at a
+ *       256-bit species. On a host where the compile keeps the {@code sin} and {@code cos} calls
+ *       (not an x86 JDK 25, or a probe that found a difference from {@code Math}) the arms are
+ *       left out with a note. Each taken arm is held to vanilla Spark's raw bits like the
+ *       others.</li>
  *   <li>{@code the ceiling arms} (VARKA-785), each bounding a fix before it is built: the two
  *       Varka kernels again at a 256-bit species ({@code lanesOverride} 4, where the host's own
  *       is wider); {@code scalar strip prototype}, per strip of 512 rows the vector parts write
@@ -800,6 +808,31 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           MathFn.ATAN2), "the stripCalls arm runs at other lanes or holds no atan2 call");
       require(!stripPortTaken || lanes(stripPort) == lanes, "the stripCalls port arm runs at "
           + "other lanes");
+      // Part 774c: the Intel sin and cos ports (mathPortSin and mathPortCos, off by default),
+      // alone and with the atan2 port, and with the remaining atan2 call stripped. The compile
+      // keeps the call where the port is not Spark's bits on this host (not an x86 JDK 25, or a
+      // probe that found a difference) or would box, so an arm is taken only where no sin or
+      // cos call is left in its tree.
+      VarkaEmitOptions trig = VarkaEmitOptions.DEFAULTS.withMathPortSin(true)
+          .withMathPortCos(true);
+      Arm trigCall = arm("the sin and cos ports, the per-lane atan2 call",
+          trig.withMathPortAtan2(false), loader);
+      boolean trigTaken = !holds(trigCall.fused().outputs().get(0), MathFn.SIN)
+          && !holds(trigCall.fused().outputs().get(0), MathFn.COS);
+      require(!trigTaken || holds(trigCall.fused().outputs().get(0), MathFn.ATAN2),
+          "the sin and cos ports arm lost its atan2 call");
+      Arm trigPort = arm("the sin, cos and atan2 ports", trig.withMathPortAtan2(true), loader);
+      boolean trigPortTaken = trigTaken && !holds(trigPort.fused().outputs().get(0), MathFn.ATAN2);
+      Arm trigStrip = arm("the sin and cos ports, the atan2 call, stripCalls",
+          trig.withMathPortAtan2(false).withStripCalls(true), loader);
+      boolean trigStripTaken = trigTaken && trigStrip.kernel().scratchBytesPerRow()
+          > trigCall.kernel().scratchBytesPerRow();
+      require(!trigTaken || lanes(trigCall) == lanes && lanes(trigPort) == lanes
+          && lanes(trigStrip) == lanes, "a sin and cos port arm runs at other lanes");
+      Arm trig256 = narrow ? arm("the sin, cos and atan2 ports, 256-bit",
+          trig.withMathPortAtan2(true).withLanesOverride(4), loader) : null;
+      boolean trig256Taken = narrow && trigTaken && !holds(trig256.fused().outputs().get(0),
+          MathFn.SIN) && !holds(trig256.fused().outputs().get(0), MathFn.ATAN2);
       Arm call256 = narrow ? arm("the per-lane atan2 call, 256-bit",
           VarkaEmitOptions.DEFAULTS.withMathPortAtan2(false).withLanesOverride(4), loader)
           : null;
@@ -819,6 +852,9 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       if (portTaken) {
         witness.watch(stripPort.kernel().getClass().getName());
       }
+      witness.watch(trigCall.kernel().getClass().getName());
+      witness.watch(trigPort.kernel().getClass().getName());
+      witness.watch(trigStrip.kernel().getClass().getName());
       witness.watch(VarkaHaversineBenchmark.class.getName());
       var slots = new ArrayList<Slot>();
       slots.add(new Slot("Varka kernel, atan2 the per-lane call", "the per-lane atan2 kernel",
@@ -833,6 +869,23 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           "the stripCalls kernel with the atan2 port",
           portTaken ? new KernelDrive(stripPort, b) : null, stripPortTaken,
           portTaken ? noStrip : "the compiler kept the atan2 call"));
+      String noTrig = "the compiler kept the sin and cos calls (mathPortSin and mathPortCos "
+          + "decline on this host)";
+      slots.add(new Slot("Varka kernel, sin and cos the Intel port, atan2 the per-lane call",
+          "the sin and cos port kernel with the atan2 call", new KernelDrive(trigCall, b),
+          trigTaken, noTrig));
+      slots.add(new Slot("Varka kernel, sin, cos and atan2 the ports",
+          "the sin, cos and atan2 port kernel", new KernelDrive(trigPort, b), trigPortTaken,
+          trigTaken ? "the compiler kept the atan2 call" : noTrig));
+      slots.add(new Slot("Varka kernel, stripCalls, sin and cos the Intel port, atan2 the call",
+          "the stripCalls kernel with the sin and cos ports", new KernelDrive(trigStrip, b),
+          trigStripTaken, trigTaken ? noStrip : noTrig));
+      if (narrow) {
+        witness.watch(trig256.kernel().getClass().getName());
+        slots.add(new Slot("Varka kernel, sin, cos and atan2 the ports, 256-bit species",
+            "the sin, cos and atan2 port kernel at 256 bits", new KernelDrive(trig256, b),
+            trig256Taken, trigTaken ? "the compiler kept the atan2 call" : noTrig));
+      }
       if (narrow) {
         witness.watch(call256.kernel().getClass().getName());
         witness.watch(port256.kernel().getClass().getName());
@@ -857,7 +910,10 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
           + "calls; " + lanes + " lanes (" + lanes * 64 + "-bit), " + call.fused().literals().size()
           + " int and " + call.fused().longLiterals().size() + " long literals in arm 2, "
           + port.fused().literals().size() + " and " + port.fused().longLiterals().size()
-          + " in arm 3; arms 4 and 5 the same two kernels under stripCalls (VARKA-784), scratch "
+          + " in arm 3; Intel sin and cos ports (VARKA-774c, mathPortSin and mathPortCos on, "
+          + (trigTaken ? "taken" : "declined on this host") + "): the port kernel with the atan2 "
+          + "call, with the atan2 port and with the atan2 call stripped; arms 4 and 5 the same "
+          + "two kernels under stripCalls (VARKA-784), scratch "
           + strip.kernel().scratchBytesPerRow() + " and "
           + (portTaken ? stripPort.kernel().scratchBytesPerRow() : "no")
           + " bytes a row; ceiling arms (VARKA-785): "
