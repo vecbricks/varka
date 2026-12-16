@@ -86,3 +86,34 @@ and the long band 46 of 66. `+`, `-`, `try_add` and `try_subtract` are `dec` by 
 `try_multiply` (not among the 24) keep `dec^` for the 4 classes at the cap, each declining in one
 shape only. No row owns lifting the cap: it is 11.3 decision 9's design, so this row names the
 sweep (row 741's count) as the blocker and files no part.
+
+### 9.1 Part 777c, 16 December 2026: the sign functions, and what the probe found for the rest
+
+The owner's word of 16 December 2026 is that milestone 8 closes only when its census target is
+met (120 entries fused for every admitted type, 658 of 877 pairs). The close audit
+(`results/VARKA-354-close-audit.md` section 5) named 13 entries lacking only `dec` as the
+cheapest set, on the reading that the remainder of row 359 is an optimization plus tests, not a
+fusion blocker. A JVM probe of that reading (every `DECIMAL(p, s)` pair over p in
+{1, 9, 18, 19, 20, 28, 38} and five scales each, 32 types and 1024 ordered pairs, under both
+`allowPrecisionLoss` settings, each form as an output and as a condition) found it holds for four
+entries and not for the rest:
+
+* `abs`, `negative` (the negation), `try_abs`, `try_negative` take one operand and no coercion:
+  all 1024 forms fuse in both settings. `VarkaDecimalSignSweepSuite` now compiles all four over
+  every one of the 779 types, as an output and under a comparison, ANSI off and on, and fails on a
+  decline. These four became `dec` (the `^` mark, "fused in part", is gone), with coverage rows
+  at both bands (`try_abs(d38)`, `try_negative(d38)` and the two comparison forms added; the
+  `d9` `try_` rows that were `Owed(777)` are rendered into `decimal_refinement.smt2`).
+  `date_minus_date`, whose coverage row `d2 - d` is differential, claims `date`.
+* The eight comparisons, `equal_null`, `coalesce`, `if` and `when` decline 260 of the 1024 forms
+  (25 percent): a pair whose common type needs a rescale up of a wide operand by more than 18
+  digits (`DECIMAL(19, 0)` against `DECIMAL(19, 19)`), or a cast down that cuts a scale
+  (`DECIMAL(1, 1)` against `DECIMAL(38, 0)`; the reasons name rows 350, 359 and 363). Both are
+  code, a wide rescale up and a rescale down with Spark's rounding, not a claim, so they keep
+  `dec^`. `in` as an output declines for a non-literal element. `*` keeps its four product
+  classes at the chain cap (3.1), and `hash` and `xxhash64` wait on 337b.
+
+Census on this branch: 112 entries fused for every admitted type (107 before), of 180; the pair
+count is in the pull request. The cheapest next entries, each needing code: `between`, `ifnull`,
+`nvl`, `nvl2`, `nullif`, `nullifzero` and the comparisons and conditionals (one shared build:
+the wide rescale up past 18 digits and the rescale down, which closes 13 entries at once).
