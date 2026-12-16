@@ -334,17 +334,15 @@ probe framework; no port, no option, no emitted code. What exists:
   reference, inputs)`, whose verdict says no on any raw-bit difference and on any non-x86 host.
   Tested by planting one wrong input, at the first, a middle and the last position.
 
-**What reading the source corrected in this plan.** The main path's test in both files is
-`(hi32(x) & 0x7FFF0000) - 0x30300000 <= 0x10C80000` unsigned, which is a test of the top 16 bits
-of `|x|`: the main path takes `0x3030 <= top16 <= 0x40F8`, that is `2^-252 <= |x| < 102400`
-(`0x40F9000000000000`), not `|x| < 90112` as the files' comment says (the comment names the range
-the reduction is accurate in, `|N| <= 932560`). `Math` is the definition either way, and a port
-that sends `90112 <= |x| < 102400` to the per-lane call is exact, but it sends lanes that the
-library handles on its main path; 774a2 decides the limit by measurement and the probe set holds
-both sides of 90112, 102400 and `2^-252`. Below the window the files split on the top 16 bits:
-zero and subnormals (`top16 == 0`, where `s_sin.S` multiplies by a constant just under one) and
-the other tiny values (scaled by `2^55`); `s_cos.S` has one arm, `1 - |x|`. In the table, `S_hi + S_lo` is the sine itself, not twice it (the comment's "2 * 53-bit sin"
-reads as 53 bits twice); a check of the script found it.
+**What reading the source confirmed and added.** The main path's test in both files is
+`(hi32(x) & 0x7FFF0000) - 0x30300000 <= 0x10C50000` unsigned: a test of the top 16 bits of `|x|`,
+which must lie in `[0x3030, 0x40F5]`, that is `2^-252 <= |x| < 90112` (`0x40F6000000000000`), as
+the files' comment and 3.1 say; the window is a top-16-bit test, so its edges are exact bit
+patterns, and the probe set holds both sides of each. Below the window the files split on the top
+16 bits: zero and subnormals (`top16 == 0`, where `s_sin.S` multiplies by a constant just under
+one) and the other tiny values (scaled by `2^55`); `s_cos.S` has one arm, `1 - |x|`. In the table,
+`S_hi + S_lo` is the sine itself, not twice it (the comment's "2 * 53-bit sin" reads as 53 bits
+twice); the script's check against `cos` and `sin` of `j*pi/32` found it.
 
 Not built: parts 774a2 to 774d. Section 6.1's predictions are scored here by 774c and 774d after the
 runs, and nothing above is rewritten to match them.

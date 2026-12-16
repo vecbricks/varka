@@ -62,7 +62,7 @@ public final class VarkaMathProbeSuite {
     long[] edges = {
       0x0000000000000000L, 0x0000000000000001L, 0x000FFFFFFFFFFFFFL, 0x0010000000000000L,
       0x302FFFFFFFFFFFFFL, 0x3030000000000000L, 0x3030000000000001L,
-      0x40F6000000000000L, 0x40F8FFFFFFFFFFFFL, 0x40F9000000000000L,
+      0x40F5FFFFFFFFFFFFL, 0x40F6000000000000L, 0x40F6000000000001L,
       0x7FEFFFFFFFFFFFFFL, 0x7FF0000000000000L, 0x7FF8000000000000L, 0x7FF0000000000001L,
       Double.doubleToRawLongBits(Math.PI / 32), Double.doubleToRawLongBits(0.5 * Math.PI / 32),
     };
@@ -70,9 +70,8 @@ public final class VarkaMathProbeSuite {
       assertTrue(has(e), String.format("0x%016X", e));
       assertTrue(has(e ^ Long.MIN_VALUE), String.format("-0x%016X", e));
     }
-    // 2^-252 is exactly the main path's lower limit, 102400 its upper.
+    // 2^-252 is exactly the main path's lower limit, 90112 = 0x40F6 << 48 its upper.
     assertEquals(Math.scalb(1.0, -252), Double.longBitsToDouble(0x3030000000000000L));
-    assertEquals(102400.0, Double.longBitsToDouble(0x40F9000000000000L));
     assertEquals(90112.0, Double.longBitsToDouble(0x40F6000000000000L));
   }
 

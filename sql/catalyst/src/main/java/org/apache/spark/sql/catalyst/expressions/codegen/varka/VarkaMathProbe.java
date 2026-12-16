@@ -81,14 +81,14 @@ final class VarkaMathProbe {
    * draws of row 587's probe. Each edge is present with both signs.
    *
    * <p>The edges are read off {@code s_sin.S} and {@code s_cos.S}: the main path is taken when
-   * the top 16 bits of {@code |x|} lie in {@code [0x3030, 0x40F8]}, that is
-   * {@code 2^-252 <= |x| < 102400} (the files' comment says 90112, which is where the reduction
-   * stops being accurate), so both sides of both limits are probed, and so are 90112. Below the
-   * window, a top word of zero (zero and subnormals, where {@code s_sin.S} multiplies by a
-   * constant) takes another arm than the other tiny values (scaled by 2^55). The reduction rounds
-   * {@code x * 32/pi + 0.5} toward zero, so the multiples and the half-way points of {@code
-   * pi/32} are probed with their neighbours. NaN of several payloads and the infinities take the
-   * files' non-finite arm.
+   * {@code (hi32(x) & 0x7FFF0000) - 0x30300000 <= 0x10C50000} unsigned, that is when the top 16
+   * bits of {@code |x|} lie in {@code [0x3030, 0x40F5]}: {@code 2^-252 <= |x| < 90112}. Both
+   * sides of both limits are probed. Below the window the files split on the top 16 bits: zero
+   * and subnormals (a top word of zero, where {@code s_sin.S} multiplies by a constant) take
+   * another arm than the other tiny values (scaled by 2^55). The reduction rounds {@code x *
+   * 32/pi + 0.5} toward zero, so the multiples and the half-way points of {@code pi/32} are
+   * probed with their neighbours. NaN of several payloads and the infinities take the files'
+   * non-finite arm.
    */
   static long[] sinCosInputs() {
     List<Long> edges = new ArrayList<>();
@@ -97,9 +97,8 @@ final class VarkaMathProbe {
       // The top word of zero and subnormals ends at 0x0000FFFF; the next top word is 0x0001.
       0x0000FFFFFFFFFFFFL, 0x0001000000000000L,
       0x302FFFFFFFFFFFFFL, 0x3030000000000000L, 0x3030000000000001L,
-      0x40F5FFFFFFFFFFFFL, 0x40F6000000000000L, 0x40F6000000000001L,
-      0x40F7FFFFFFFFFFFFL, 0x40F8000000000000L, 0x40F8FFFFFFFFFFFFL, 0x40F9000000000000L,
-      0x40F9000000000001L, 0x7FEFFFFFFFFFFFFFL,
+      0x40F5000000000000L, 0x40F5FFFFFFFFFFFFL, 0x40F6000000000000L, 0x40F6000000000001L,
+      0x7FEFFFFFFFFFFFFFL,
       0x3FF0000000000000L, 0x3FE0000000000000L, 0x4330000000000000L, 0x7FF0000000000000L,
       0x7FF8000000000000L, 0x7FF0000000000001L, 0x7FF8000000000123L, 0x7FFFFFFFFFFFFFFFL,
     };
