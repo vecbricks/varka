@@ -377,3 +377,7 @@ runs, and nothing above is rewritten to match them.
   against the call-site budget of 93, so C1 refuses it: a fact for 774b and 774d.
 * Size: this part is about 1,000 counted lines, over the 600 aimed at (the licence headers of the
   Intel-derived file and the gate suite); a split would put the flags after the port.
+* The gather's `int[]` index spill was a new array a body call (96 to 256 bytes a batch); it is
+  now one array a thread (`VarkaScratch.lookupSpill`), so a warmed batch allocates 0 bytes, which
+  `VarkaSinCosPortSuite` and `VarkaTableLookupSuite` assert. That change to row 772's lowering is
+  its own branch, `varka-772-spill`, between 774a1 and this part.
