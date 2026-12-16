@@ -6345,6 +6345,7 @@ and 646 (`m9/PLAN.md` 3.2). Row 544 was withdrawn, overtaken by #1708. Row 332's
 are parts of a row that closed in milestone 8 (`m8/VARKA-332.md` 11.7). Row 352's eight lines are
 parts of a row that closed in milestone 8 (`m8/VARKA-352.md` 11.7).
 Row 347's lines are parts of a row that closed in milestone 8 (`m8/VARKA-347.md` 11.8).
+Row 356's three lines are parts of a row that closed in milestone 8 (`m8/VARKA-356.md` 12.8).
 
 | task | what it is | where its design is | why it left milestone 8 |
 | ---: | :--- | :--- | :--- |

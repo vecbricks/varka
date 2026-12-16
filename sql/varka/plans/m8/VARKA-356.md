@@ -768,6 +768,8 @@ rows 747 to 750 came after it.
 | `asinh` | 0.93 (1.02) | 2.42 (3.61) |
 | `acosh` | 0.85 (0.87) | 1.97 (2.81) |
 | `atanh` | 0.96 (0.90) | 0.70 (0.65) |
+| `log2` | 0.48 (0.45) | 1.05 (1.02) |
+| `log(2.0, p)` | 0.46 (0.46) | 1.04 (1.01) |
 | `exp(x) * 2 + 1` | 0.53 (0.52) | 0.44 (0.43) |
 | `ln(p)` / `ln(q)` | 0.49 / 0.49 | 1.10 / 1.15 |
 
@@ -775,18 +777,24 @@ rows 747 to 750 came after it.
    coverage shapes `asin(x)`, `acos(x)` and `atan(x)` at 4 and 16 lanes and the option arms'
    digests (12.8), because the answer to 12.7's question 1 changed the class they name; 12.8
    records no other coverage shape moved.
-2. **A lone `LANE_CALL` within 0.8 to 1.3 times the row path: missed on the fast side.** All
-   ten functions come in at 0.53 to 0.71 at 256 bits and 0.43 to 0.57 at 128 (the nulled columns
-   lower still, 0.38 to 0.62). The band assumed that a call per lane gains nothing; the file
-   shows the surrounding loop, the loads, the null handling and the stores fusing around the call
-   gains 30 to 55 percent at the runner's widths. The band is not re-registered: the prediction
-   was written against a cost the measurement shows is not there, and the next row that predicts
-   a lone call reads these ratios.
-3. **The compositions sit in the same band: held for `asinh`, `acosh` and `atanh` at 256 bits
-   only.** At 256 bits they read 0.85 to 0.96 (0.87 to 1.02 with nulls), inside the band; `sec`,
-   `csc` and `cot` read 0.53 to 0.62, below it, as the one-call functions are. At 128 bits
-   `asinh` and `acosh` read 2.42 and 1.97, on the slow side, which is the two-call finding of
-   `VARKA-358.md` 11, and `atanh` 0.70, on the fast one.
+2. **A lone `LANE_CALL` within 0.8 to 1.3 times the row path: missed on the fast side for
+   the ten trigonometric functions.** `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `atan2` read
+   0.55 to 0.71 at 256 bits and 0.43 to 0.57 at 128, and `sec`, `csc` and `cot`, which item 3 holds
+   as compositions, read the same (the nulled columns 0.38 to 0.62), a gain of 29 to 47 percent
+   at 256 bits and 43 to 57 at 128. The band assumed that a call per lane gains nothing; for these
+   functions the loop, loads, null handling and stores fusing around the call gain that much. The
+   other one-call functions of section 4 (`exp`, `expm1`, `cbrt`, `ln`, `log`, `log10`, `log1p`,
+   `sinh`, `cosh`, `tanh`) are rows 357's and 358's and are not scored here; the same files show
+   no gain for the logarithms at 128 bits (1.01 to 1.15), so the trigonometric range does not
+   carry over to them. The band is not re-registered: the next row that predicts a lone call reads
+   these ratios per function.
+3. **The compositions sit in the same band: mixed.** At 256 bits `asinh`, `acosh` and `atanh`
+   read 0.85 to 0.96 (0.87 to 1.02 with nulls), inside the band, while `sec`, `csc` and `cot` read
+   0.53 to 0.62, and `log2` and `log(2.0, p)` 0.48 and 0.46, below it. At 128 bits `log2` and
+   `log(2.0, p)` read 1.05 and 1.04, inside the band, `sec`, `csc` and `cot` stay below it,
+   `atanh` reads 0.70, on the fast side, and `asinh` and `acosh` read 2.42 and 1.97, on the slow
+   side: the two-lane call shape of `VARKA-358.md` 11, which also slows `log(c, p)` to 1.60 at 128
+   bits. `asinh` and `acosh` make one call a lane (2.4), so this is not a second call.
 4. **Work around the call is where the gain is: held in direction.** `exp(x) * 2 + 1` reads 0.53
    and 0.44, faster than the row path. The gain over `exp` alone (0.56 and 0.45 in the file's
    own `exp(x)` rows, 67 and 54 ms against 64 and 54 ms) is not visible, so "by the arithmetic's
@@ -797,13 +805,16 @@ rows 747 to 750 came after it.
 6. **Each port against `LANE_CALL`: no direction was registered.** The four of this row were
    measured by `VARKA-357.md` 12.6 and scored in rows 747 to 750: call over port 1.6 to 2.7 on
    ordinary rows, port over call at most 0.78 on every-row-special, on the EPYC 7763 at 256 bits.
-7. **The tests' time: missed by about 11 times, and no quiet rerun was made.** 10.2 registered
-   70 s for the 18 functions and measured 443 s for five tests on a laptop at a load average of
-   31, with "a quiet rerun owed". No committed text records one. The Arm run of 12.8 (4
-   processors) gives 741 s in the suite for 18 tests and 760 s for the sbt step, so the suite's
-   time is of that order on a runner with nothing else on it, and 70 s was too low for reasons
-   beyond the laptop's load. The registered bound of 30 minutes for
-   the step holds (12.7 minutes). The scored prediction joins the calibration table as
+7. **The tests' time: missed, by 3.9 times on the 16-test suite and about 11 times on the 18-test
+   one.** 10.2 registered 70 s for the 18 functions and measured 443 s for five tests on a laptop
+   at a load average of 31, with "a quiet rerun owed". No quiet laptop rerun was made, but the Arm
+   runner gives like-for-like figures: master's run 48160367956 of 8 December 2026 (16 tests)
+   reads `Test run finished ... 16 total, 269.57s`, 3.9 times 70 s, and the runs of 15 and 16
+   December (18 tests, run 49478574009 and run 49663659017) read 737.1 s and 740.8 s on 4
+   processors, 10.5 and 10.6 times. The two tests added between the 8th and the 15th (the ports'
+   tests, which rerun the sampled differential) nearly triple the time, so 70 s was too low for
+   reasons beyond the laptop's load. The registered bound of 30 minutes for the step holds (12.7
+   minutes). The scored prediction joins the calibration table as
    `sql/varka/skills/calibration/VARKA-356-4-7.md`.
 
 ## 11. What `vfdlibm` 0.2.0 to 0.3.1 fixes and measures, as constraints on the ports (27 November 2026)
@@ -1285,13 +1296,15 @@ the invariant on a host where the story differs is the finding"), so the run's g
 does hide a red step, and it is not new: run 49478574009 of 15 December 2026, before #2198 merged,
 shows the same counts and the same test, and `VARKA-695.md` 3.3 records that the aarch64 runner's
 test "has failed on every aarch64 run of the width-audit workflow since #1672", with the owner's
-answer of 28 November 2026 to its question 3 (no row yet). It runs `VarkaWidthAuditSuite`, not
-`VarkaMathExactSuite`, and fails identically before the ports' defaults, so it does not bear on
-row 356; no row owns it and none is filed here.
+answer of 28 November 2026 to its question 3 (no row yet; commit 1 prints the failing test's name
+and the owner decides then). That name is now in the log, so the decision falls due. It runs
+`VarkaWidthAuditSuite`, not `VarkaMathExactSuite`, and fails identically before the ports'
+defaults, so it does not bear on row 356. No row owns it; whether to file one is the owner's
+question, put in this part's pull request.
 
 **356z** (*16 December 2026*, plan only): row 356 is Done. The fuzz productions, the live-word
 narrowing and the vectors files moved to `m10/SCOPE.md` item 140, three lines, by the owner's word
 of 15 December 2026, which answers questions 1 and 2 of the 15 December report and the Arm run it
 asked for; the opt-in entries stay with row 367. 12.7's question 3 stands as answered: not built.
 Section 4's predictions are scored in 10.3: prediction 2 missed on the fast side, prediction 7's
-time missed by about 11 times with the quiet rerun never made.
+time missed by 3.9 times at 16 tests and about 11 at 18, the quiet laptop rerun never made.
