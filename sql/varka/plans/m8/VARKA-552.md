@@ -367,3 +367,24 @@ were committed (#1640). The driver's compile version stays at 4.2.0. Later that 
 45149410366 (256 bits) and 45149428408 (128 bits), both at master `4f905f3c436` on an EPYC 7763,
 ran the same four arms the same way. The 256-bit run's files replace run 45082634358's; the
 128-bit run's `-zen3-128bit` files are new.
+
+*16 December 2026, row 552 (the owner: finish it in milestone 8, on GitHub runners; row 553, the
+surfaces, moved to milestone 10, so the README's two surface tables stay quoted from their dated
+laptop files).* What was left, from the inventory of 0.1: step 1's two demo workflows, step 2's
+runs, step 3's README and the `transform` heading, and step 4's rule. Done on this branch, no run
+started: `varka-demo.yml` and `varka-silent-giveups.yml` take `STOCK_VERSION: 4.3.0` and name
+their outputs by release (`method_size_cliff-spark-4.3.0-jdk<n>-output.txt`,
+`<script>-spark-4.3.0-jdk<n>-output.txt`, and `compiles/run.sh`'s `<name>-spark-<release>-jdk<n>`
+from the distribution's `RELEASE` file), with the upload paths and the comment that spelled the old
+names changed with them, so the 4.2.0 outputs behind the published posts keep their names. The
+download steps of all three workflows fetch the release's own `.sha512`, compare it with
+`sha512sum` and fail on a mismatch, so no checksum is pinned (0.1). The bench driver stays compiled
+against 4.2.0 (decision 7): row 633's math runs showed it links on the 4.3.0 distribution, and the
+first chain run on a runner covers the Parquet and `TIME` paths that run did not reach; a linkage
+failure there goes back to the lead. `VARKA-511.md` already carries decision 8's line. Owed, in
+this order: (a) one dispatch of each demo workflow on the pull request's ref, which fills the
+`stock-spark-4.3.0-hadoop3` cache and settles P4 (a `method_size_cliff` refusal is a finding); the
+outputs read are committed; (b) one `stop-after=build` dispatch, then the chains of step 2 in
+batches (512-bit date and `TIME` chains, the 256-bit date chain, the EPYC 7763 `TIME` pair); (c)
+the README requote and the `examples.scala:44` heading from the first 4.3.0 run, with step 4's
+rule in the same pull request; (d) P1, P2 and P4 scored. P3 is row 553's, now milestone 10's.
