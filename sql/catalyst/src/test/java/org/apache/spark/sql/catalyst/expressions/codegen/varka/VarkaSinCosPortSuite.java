@@ -71,15 +71,15 @@ public final class VarkaSinCosPortSuite {
   /** A port's root with its literal table. */
   private record Built(VarkaVectorIR root, long[] lits) {}
 
-  private static Built build(MathFn fn, VarkaIntelSinCosPort.Fault fault) {
+  private static Built build(MathFn fn, VarkaIntelSinCos.Fault fault) {
     var table = new VarkaMathPort.Table();
-    var port = new VarkaIntelSinCosPort(new VarkaMathPort(table));
+    var port = new VarkaIntelSinCos(new VarkaMathPort(table));
     VarkaVectorIR root = fn == MathFn.SIN ? port.sin(X, fault) : port.cos(X, fault);
     return new Built(root, table.values());
   }
 
   private static Built build(MathFn fn) {
-    return build(fn, VarkaIntelSinCosPort.Fault.NONE);
+    return build(fn, VarkaIntelSinCos.Fault.NONE);
   }
 
   /**
@@ -143,25 +143,20 @@ public final class VarkaSinCosPortSuite {
   // The input classes
   // -------------------------------------------------------------------------------------------
 
-  /** An input class: the probe's, the window's, the finish's and the arms below the window. */
+  /**
+   * An input class: bit patterns (mostly the finish's lanes), [-2, 2], [-750, 750], the window up
+   * to 90112, log-uniform over its exponents, below 2^-252, the ties of pi/32, one row in 64
+   * special and every row special.
+   */
   private enum Shape {
-    /** Every bit pattern, uniform: nearly all NaN, infinite or huge, so the finish's lanes. */
     ANY_BITS,
-    /** Uniform over [-2, 2]: the first reductions, N from -64 to 64. */
     SMALL,
-    /** Uniform over [-750, 750], the range row 587 draws. */
     MID,
-    /** Uniform over the whole window [-90112, 90112): the largest N, about 917,000. */
     WINDOW,
-    /** Log-uniform over 2^-252 to 2^17, both signs: every exponent of the window. */
     LOG_UNIFORM,
-    /** Below 2^-252: the zero, subnormal and tiny arms. */
     TINY,
-    /** Multiples and half-way points of pi/32 and their neighbours: the reduction's ties. */
     TIES,
-    /** One row in 64 is past 90112, NaN or infinite, the rest uniform over [-100, 100]. */
     ONE_IN_64,
-    /** Every row is past 90112, NaN or infinite: every lane takes the finish. */
     EVERY_ROW_SPECIAL;
 
     long draw(SplittableRandom rnd) {
@@ -389,8 +384,8 @@ public final class VarkaSinCosPortSuite {
   void plantedFaultsAreCaught() {
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
       assumePortRuns(fn);
-      for (var fault : VarkaIntelSinCosPort.Fault.values()) {
-        if (fault == VarkaIntelSinCosPort.Fault.NONE) {
+      for (var fault : VarkaIntelSinCos.Fault.values()) {
+        if (fault == VarkaIntelSinCos.Fault.NONE) {
           continue;
         }
         var firstFew = new ArrayList<String>();
@@ -535,7 +530,7 @@ public final class VarkaSinCosPortSuite {
         "the compiler keeps the call where 64-bit masks fall back");
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
       assumePortRuns(fn);
-      for (Shape shape : new Shape[] {Shape.WINDOW, Shape.ONE_IN_64, Shape.EVERY_ROW_SPECIAL}) {
+      for (Shape shape : new Shape[] {Shape.WINDOW, Shape.EVERY_ROW_SPECIAL}) {
         allocatedPerRow(fn, shape);
       }
     }

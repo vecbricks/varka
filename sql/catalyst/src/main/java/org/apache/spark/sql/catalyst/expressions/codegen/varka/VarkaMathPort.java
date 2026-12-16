@@ -2220,12 +2220,12 @@ public final class VarkaMathPort {
    * {@link #answersSparksCall(MathFn)} says so.
    */
   public VarkaVectorIR sin(VarkaVectorIR x) {
-    return new VarkaIntelSinCosPort(this).sin(x, VarkaIntelSinCosPort.Fault.NONE);
+    return new VarkaIntelSinCos(this).sin(x, VarkaIntelSinCos.Fault.NONE);
   }
 
   /** {@code Math.cos(x)} in every lane of the double node {@code x}, as {@link #sin} is. */
   public VarkaVectorIR cos(VarkaVectorIR x) {
-    return new VarkaIntelSinCosPort(this).cos(x, VarkaIntelSinCosPort.Fault.NONE);
+    return new VarkaIntelSinCos(this).cos(x, VarkaIntelSinCos.Fault.NONE);
   }
 
   /** The JDK feature version these ports were compared with Spark's methods on. */
