@@ -348,3 +348,27 @@ twice); the script's check against `cos` and `sin` of `j*pi/32` found it.
 
 Not built: parts 774a2 to 774d. Section 6.1's predictions are scored here by 774c and 774d after the
 runs, and nothing above is rewritten to match them.
+
+*16 December 2026, part 774a2 built* (branch `varka-774a2`, on `varka-774a1`): the two ports behind
+`mathPortSin` and `mathPortCos`, off by default until 774d. What exists:
+
+* `VarkaIntelSinCosPort` (the IR) and `VarkaIntelSinCos` (its scalar twin, the operation order of
+  the `.S` files, which the start-up probe holds to `Math`); `VarkaMathPort.sin` and `cos`, and
+  `answersSparksCall(SIN|COS)` true only on an x86 JDK 25 whose probe found no difference, so the
+  flags decline on aarch64 and on any other JDK by the existing gate. `sec` and `csc` ride the
+  same ports (`reciprocal` in `VarkaMathCompiler`).
+* The shape: the reduction `N` is one `D2I` and its double one `I2D` (no `D2L`); the index is
+  `NarrowLane(AND(WidenLane(N), 63))` (for `cos`, `N + 16` before the mask), shared by four
+  `TableLookup`s of 64 entries (the table's four columns), so `TableLookup.indexIsTotal` holds and
+  `VarkaTableLookup` decides the gather (AUTO). The tiny arms are blends; the root is `MathFinish`
+  by `Math.sin` or `Math.cos` on `|x| >= 90112`, NaN and the infinities.
+* **A correction to 3.1 and the probe's comment:** `s_sin.S` splits its tiny arms on the exponent
+  field being zero (`shrl $20; cmpw $3325`), that is `|x| < 2^-1022`, not on a top word of zero:
+  subnormals up to `0x000FFFFFFFFFFFFF` take `x * 0.111...1`.
+* The oracle is `Math` on x86 and the scalar twin. vfdlibm 0.3.2, which Varka pins, has no
+  `IntelSinCos`: the pin moves to 0.3.3, and `IntelSinCos` joins the tests and the benchmark's
+  vfdlibm arm, in a follow-up once that release is published.
+* Gate (`VarkaSinCosPortSuite`, results in the pull request): see its body for the counts at the
+  defaults and under `isa=avx2`, the allocation readings and the kernel sizes. Registered op
+  counts (3.8) are the `dev/varka_emit.sh` figures there.
+

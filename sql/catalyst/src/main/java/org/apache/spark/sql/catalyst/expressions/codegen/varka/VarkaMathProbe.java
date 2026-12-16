@@ -98,8 +98,9 @@ final class VarkaMathProbe {
    * <p>The edges are read off {@code s_sin.S} and {@code s_cos.S}: the main path is taken when
    * {@code (hi32(x) & 0x7FFF0000) - 0x30300000 <= 0x10C50000} unsigned, that is when the top 16
    * bits of {@code |x|} lie in {@code [0x3030, 0x40F5]}: {@code 2^-252 <= |x| < 90112}. Both
-   * sides of both limits are probed. Below the window the files split on the top 16 bits: zero
-   * and subnormals (a top word of zero, where {@code s_sin.S} multiplies by a constant) take
+   * sides of both limits are probed. Below the window {@code s_sin.S} splits on the exponent
+   * field: zero and subnormals (an exponent field of zero, below {@code 0x0010000000000000},
+   * where it multiplies by a constant) take
    * another arm than the other tiny values (scaled by 2^55). The reduction rounds {@code x *
    * 32/pi + 0.5} toward zero, so the multiples and the half-way points of {@code pi/32} are
    * probed with their neighbours. NaN of several payloads and the infinities take the files'

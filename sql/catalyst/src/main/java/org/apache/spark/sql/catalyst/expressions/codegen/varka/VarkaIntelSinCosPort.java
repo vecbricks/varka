@@ -106,7 +106,7 @@ final class VarkaIntelSinCosPort {
     NONE,
     /** The second part of pi/32 one ulp off: a constant's last bit. */
     CONSTANT_OFF_BY_ONE_ULP,
-    /** The compensated sums' low parts swapped: {@code k2} and {@code k3} change places. */
+    /** The compensated sums' low parts swapped: {@code rs} and {@code med} change places. */
     SWAPPED_SUM,
     /** A multiply and an add fused, which the assembly does not do. */
     FUSED_MULTIPLY_ADD
@@ -215,11 +215,11 @@ final class VarkaIntelSinCosPort {
     VarkaVectorIR med = mul(r, chl);
     VarkaVectorIR resInt = add(rs, shi);
     VarkaVectorIR resHi = add(med, resInt);
-    VarkaVectorIR k2 = add(sub(shi, resInt), rs);
-    VarkaVectorIR k3 = add(sub(resInt, resHi), med);
     boolean swapped = fault == Fault.SWAPPED_SUM;
-    VarkaVectorIR s = add(corr, swapped ? k3 : k2);
-    s = add(s, swapped ? k2 : k3);
+    VarkaVectorIR k2 = add(sub(shi, resInt), swapped ? med : rs);
+    VarkaVectorIR k3 = add(sub(resInt, resHi), swapped ? rs : med);
+    VarkaVectorIR s = add(corr, k2);
+    s = add(s, k3);
     s = add(s, polsLo);
     s = add(s, polsHi);
     return add(resHi, s);
