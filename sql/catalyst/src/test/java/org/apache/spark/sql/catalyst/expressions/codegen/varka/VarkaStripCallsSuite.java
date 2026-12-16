@@ -482,4 +482,67 @@ public final class VarkaStripCallsSuite {
       }
     }
   }
+
+  @Test
+  @DisplayName("a chunk's planes are one block of scratch, the planes the chunk's own length "
+      + "apart, and the region is the size the kernel asks for")
+  void chunkPlanesAreContiguous() {
+    // atan2(x, y): two planes, 1024 rows a chunk. 1500 rows are one whole chunk and a partial
+    // one of 476 rows, whose block starts at 1024 * 2 * 8 bytes and whose planes are 476 * 8
+    // bytes apart; the plane stride is a chunk's, not the batch's (1500 * 8).
+    Shape shape = SHAPES.get(1);
+    int length = 1500;
+    var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(shape.roots(),
+        shape.columns(), 0, options(4, true)));
+    try (Arena arena = Arena.ofConfined()) {
+      Col x = VarkaEmitterFixtures.makeLongInput(arena, length, i -> false,
+          i -> Double.doubleToRawLongBits(inputX(i)), false);
+      Col y = VarkaEmitterFixtures.makeLongInput(arena, length, i -> false,
+          i -> Double.doubleToRawLongBits(inputY(i)), false);
+      Output out = VarkaEmitterFixtures.makeLongOutput(arena, length);
+      long size = (long) loaded.kernel().scratchBytesPerRow() * length;
+      assertEquals(16L * length, size, "two planes of eight bytes a row");
+      var scratch = arena.allocate(size, 64);
+      int got = loaded.kernel().run(
+          new long[] {x.data().address(), y.data().address()},
+          new long[] {x.validityAddress(length), y.validityAddress(length)},
+          new int[] {x.nullCount(), y.nullCount()},
+          new long[] {out.data().address()}, new long[] {out.validity().address()},
+          new int[0], new long[0], length, scratch.address());
+      assertEquals(0, got);
+      long stride = 476L * 8;
+      for (int k : new int[] {0, 1, 100, 475}) {
+        int row = 1024 + k;
+        assertEquals(out.data().get(ValueLayout.JAVA_LONG, row * 8L),
+            scratch.get(ValueLayout.JAVA_LONG, 1024L * 2 * 8 + k * 8L),
+            "the result of row " + row + " is in the block's first plane");
+        assertEquals(Double.doubleToRawLongBits(inputY(row)),
+            scratch.get(ValueLayout.JAVA_LONG, 1024L * 2 * 8 + stride + k * 8L),
+            "the right operand of row " + row + " is a chunk's length past it");
+      }
+      assertEquals(out.data().get(ValueLayout.JAVA_LONG, 8L * 7),
+          scratch.get(ValueLayout.JAVA_LONG, 8L * 7), "the first chunk starts the region");
+    } finally {
+      loaded.loader().release();
+    }
+  }
+
+  @Test
+  @DisplayName("a stripped kernel's priced ops hold the re-walks of its stages: a node under "
+      + "two walks weighs once for each")
+  void budgetPricesTheStageRewalks() {
+    // x / y is under cos (stage 1) and under atan2 (stage 3), so it is emitted twice.
+    VarkaVectorIR root = new MathBinary(MathFn.ATAN2,
+        new MathUnary(MathFn.SIN, new MathUnary(MathFn.COS, X_OVER_Y)), X_OVER_Y);
+    int rewalk = VarkaEmitBudget.weightOf(X_OVER_Y);
+    assertTrue(rewalk > 0);
+    int plain = VarkaLoopEmitter.runsForTest(List.of(root), options(4, false)).get(0).get(0).ops();
+    int strip = VarkaLoopEmitter.runsForTest(List.of(root), options(4, true)).get(0).get(0).ops();
+    assertEquals(plain + rewalk, strip);
+    // Nothing is walked twice here, so nothing is added.
+    VarkaVectorIR chain = new MathUnary(MathFn.SIN, new MathUnary(MathFn.COS, X));
+    assertEquals(
+        VarkaLoopEmitter.runsForTest(List.of(chain), options(4, false)).get(0).get(0).ops(),
+        VarkaLoopEmitter.runsForTest(List.of(chain), options(4, true)).get(0).get(0).ops());
+  }
 }

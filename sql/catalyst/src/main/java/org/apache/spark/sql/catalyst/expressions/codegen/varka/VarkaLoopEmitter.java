@@ -1824,6 +1824,16 @@ public final class VarkaLoopEmitter {
     private final VarkaEmitOptions.NarrowConversionForm narrow;
     private final Set<VarkaVectorIR> nodes;
     private final Set<VarkaVectorIR> prefixes;
+    /**
+     * Whether the group is weighed for the scalar strip (VARKA-784): the option is on and the
+     * kernel's lane is a 64-bit one. A kernel the strip then declines is over-weighed, never
+     * under-weighed.
+     */
+    private final boolean stripped;
+    /** The strip's levels, shared by every walk of the group ({@link #stripWalks}). */
+    private final Map<VarkaVectorIR, Integer> stripLevels = new HashMap<>();
+    /** For each node of the group, the strip walks that emit it (see {@code stripWalks}). */
+    private final Map<VarkaVectorIR, Set<Integer>> stripReached = new HashMap<>();
     /** The group's op total. */
     int ops;
     /** How many ops the last {@link #add} skipped by reusing prefixes the group already
@@ -1854,6 +1864,8 @@ public final class VarkaLoopEmitter {
           plan.lanesOf(Lane.FLOAT));
       this.nodes = nodes;
       this.prefixes = prefixes;
+      this.stripped = options.stripCalls() && (lane == VarkaVectorIR.LaneType.DOUBLE
+          || lane == VarkaVectorIR.LaneType.LONG);
       this.ops = ops;
       this.tally = tally;
     }
@@ -1862,6 +1874,9 @@ public final class VarkaLoopEmitter {
       var copy = new GroupOps(options, sharePrefix, materialize, earlier, plan,
           new HashSet<>(nodes), new HashSet<>(prefixes), ops, tally == null ? null : tally.copy());
       copy.widenedByPrediction = widenedByPrediction;
+      for (var e : stripReached.entrySet()) {
+        copy.stripReached.put(e.getKey(), new HashSet<>(e.getValue()));
+      }
       return copy;
     }
 
@@ -1915,7 +1930,30 @@ public final class VarkaLoopEmitter {
         tally.output(root, lane);
       }
       walk(root);
+      if (stripped) {
+        stripWalks(root);
+      }
       return ops - before;
+    }
+
+    /**
+     * Adds the re-walks of the scalar strip (VARKA-784.md 3.1): a node the final loop and a stage,
+     * or two stages, both walk is emitted once for each, and {@link #walk} counted it once. Each
+     * walk past a node's first adds its weight again (a chrono prefix is not repriced: no
+     * per-lane call has one under it, a kernel with both being a {@code mixed()} one, which the
+     * strip declines).
+     */
+    private void stripWalks(VarkaVectorIR root) {
+      Map<VarkaVectorIR, Set<Integer>> reached = new HashMap<>();
+      VarkaEmitBudget.stripWalks(root, stripLevels, reached);
+      for (var e : reached.entrySet()) {
+        Set<Integer> have = stripReached.computeIfAbsent(e.getKey(), k -> new HashSet<>());
+        for (int walk : e.getValue()) {
+          if (have.add(walk) && have.size() > 1) {
+            ops += weightOf(e.getKey(), options, narrow);
+          }
+        }
+      }
     }
 
     private void walk(VarkaVectorIR node) {
