@@ -53,7 +53,7 @@ public final class VarkaMathProbeSuite {
   void probeSetIsFixed() {
     assertTrue(Arrays.equals(INPUTS, VarkaMathProbe.sinCosInputs()));
     assertEquals(INPUTS.length, Arrays.stream(INPUTS).distinct().count());
-    assertTrue(INPUTS.length > 1500 && INPUTS.length < 5000, "size " + INPUTS.length);
+    assertTrue(INPUTS.length > 1500 && INPUTS.length < 6000, "size " + INPUTS.length);
   }
 
   @Test
@@ -131,6 +131,31 @@ public final class VarkaMathProbeSuite {
     Verdict nan = VarkaMathProbe.probe("amd64", otherNaN, Math::sin, INPUTS);
     assertFalse(nan.usePort());
     assertTrue(nan.mismatches() >= 1);
+  }
+
+  @Test
+  @DisplayName("an empty probe set and a port that throws both say no, never an exception")
+  void emptyOrThrowingPortSaysNo() {
+    Verdict empty = VarkaMathProbe.probe("amd64", Math::sin, Math::sin, new long[0]);
+    assertFalse(empty.usePort());
+    DoubleUnaryOperator throwing = x -> {
+      throw new IllegalStateException("no intrinsic");
+    };
+    Verdict v = VarkaMathProbe.probe("amd64", throwing, Math::sin, INPUTS);
+    assertFalse(v.usePort());
+    assertTrue(v.why().contains("no intrinsic"), v.why());
+  }
+
+  @Test
+  @DisplayName("the probe set reaches large arguments and the whole tiny window")
+  void probeSetCoversTheRanges() {
+    double[] xs = Arrays.stream(INPUTS).mapToDouble(Double::longBitsToDouble).toArray();
+    assertTrue(Arrays.stream(xs).filter(x -> Math.abs(x) > 750 && Math.abs(x) < 90112).count()
+        > 200);
+    assertTrue(Arrays.stream(xs).filter(x -> Math.abs(x) > 1e-70 && Math.abs(x) < 1e-20).count()
+        > 40);
+    assertTrue(Arrays.stream(xs).filter(x -> Math.abs(x) >= 90112 && Double.isFinite(x)).count()
+        > 100);
   }
 
   @Test

@@ -329,10 +329,12 @@ probe framework; no port, no option, no emitted code. What exists:
   1e-15 (`C_hl + sigma` is the cosine and `S_hi + S_lo` the sine). Its output has the same
   constants, in the same order, as vfdlibm#221's generated table (compared on 17 constants and
   256 table words).
-* `VarkaMathProbe` and `VarkaMathProbeSuite`: the fixed probe set (`sinCosInputs`, 2.7 thousand
-  inputs: the edges below, then 4 by 256 draws of row 587's seed) and `probe(osArch, port,
+* `VarkaMathProbe` and `VarkaMathProbeSuite`: the fixed probe set (`sinCosInputs`, about 3 thousand
+  inputs: the edges below, then 6 by 256 draws: row 587's four kinds with its seed, not its exact
+  values, and two over `[-90112, 90112)` and `2^-252` to `2^17`) and `probe(osArch, port,
   reference, inputs)`, whose verdict says no on any raw-bit difference and on any non-x86 host.
-  Tested by planting one wrong input, at the first, a middle and the last position.
+  An empty set and a port that throws say no too. Tested by planting one wrong input, at the first, a
+  middle and the last position.
 
 **What reading the source confirmed and added.** The main path's test in both files is
 `(hi32(x) & 0x7FFF0000) - 0x30300000 <= 0x10C50000` unsigned: a test of the top 16 bits of `|x|`,
