@@ -815,9 +815,11 @@ class VarkaEmitterBudgetSuite extends VarkaEmitterTestBase with VarkaOwnJvm {
   test("a floating conversion to bigint weighs the form the options choose: the assembly, or " +
       "under MAGIC the truncated magic (VARKA-343)", PinsDefaults) {
     // ConvertLane.props() holds the assembly's weight, the default's; weightOf under the options
-    // reads wideConversionForm, so a kernel's grouping sees the magic's 22 calls where the arm is
-    // taken and the assembly's 38 where it is not: under XOR_SPLIT and SPLIT, and for a math port's reduction k, which keeps the assembly under MAGIC. An F2L adds its
-    // F2D. The second half holds both counts to what the emitter writes.
+    // reads wideConversionForm, so a kernel's grouping sees the truncated magic's calls where the
+    // arm is taken and the assembly's where it is not: under XOR_SPLIT and SPLIT, and for a math
+    // port's reduction k, which keeps the assembly under MAGIC. An F2L adds its F2D. The last
+    // loop holds both counts to what the emitter writes, counted as the L2D forms above are: the
+    // level-2 kernel's lane calls less the level-3 kernel's, plus that kernel's one conversion.
     import VarkaEmitOptions.WideConversionForm._
     val avx2 = VarkaMatrix.base.withUseAVX(2)
     val d2l = new ConvertLane(new ColumnRef(0, LaneType.DOUBLE), LaneType.LONG)
