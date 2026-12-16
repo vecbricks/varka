@@ -3540,6 +3540,8 @@ final class VarkaProofFiles {
   private static final int RTO_SMALL_BITS = VarkaConversionLowering.SMALL_BITS;
   /** The bounded magic's window, {@code |v| <= 2^51}. */
   private static final long RTO_MAGIC_WINDOW = VarkaConversionLowering.MAGIC_WINDOW;
+  /** The truncated magic's {@code M} as bits: {@code l = bits(r + M) - RTO_MAGIC_BITS}. */
+  private static final long RTO_MAGIC_BITS = VarkaConversionLowering.MAGIC_BITS;
   /** The windowed L2F's test, {@code (v + 2^51) >>> RTO_WINDOW_SHIFT} (VARKA-600). */
   private static final int RTO_WINDOW_SHIFT = VarkaConversionLowering.WINDOW_SHIFT;
   /** The forms' double constants and the reinterpretation, restated after each reset. */
@@ -3829,6 +3831,7 @@ final class VarkaProofFiles {
         ;                 dl = bitsToDouble((v & 0xFFFFFFFF) | bits(0x1p52)), which is 2^52 + lo
         ;                 d = dh + dl (VARKA-583, the default)
         ;   L2D, magic    bitsToDouble(v + MB) - M, under a guard of |v| <= 2^51
+        ;   D2L, magic    (long) x for |x| <= 2^51, F2L as D2L of the exact (double) f (below)
         ;   L2F           s = v >> 63, m = (v ^ s) - s read unsigned (2^63 at Long.MIN_VALUE)
         ;                 sel = -(((m >>> 52) + Long.MAX_VALUE) >>> 63), all ones where
         ;                   m >>> 52 != 0 (big)
@@ -3890,6 +3893,8 @@ final class VarkaProofFiles {
         ; lanes is 0 exactly where every lane's is, so a group takes the magic only when every
         ; lane is inside. Its sat check: with the test one bit wider, (v + 2^52) >>> 53, it
         ; admits a v whose float the magic gets wrong.
+        ;
+        ; The truncated magic of D2L and F2L is the last section, under its own marker line.
         ;
         ; The sat checks: the domain admits Long.MIN_VALUE; the split with MB or the low word's
         ; magic one higher, or a shift of 31, is wrong; the magic is wrong one past its window at
@@ -4086,7 +4091,185 @@ final class VarkaProofFiles {
         + "still right on [2^" + RTO_SMALL_BITS + ", 2^" + (RTO_SMALL_BITS + 1) + ")", "unsat",
         List.of(mDecl, inBinade("m", RTO_SMALL_BITS), "(assert (not (= " + l2fForm(RTO_SHIFT + 1,
             RTO_SMALL_BITS, true, p52) + " ((_ to_fp_unsigned 8 24) RNE m))))"));
+    d2lMagic(out);
     return out.toString();
+  }
+
+  /** The marker line of {@link #d2lMagic}'s section; 343b2m's premises grep for it. */
+  static final String D2L_MAGIC_MARKER =
+      "; D2L's truncated magic inside |x| <= 2^51 (VARKA-343, part 343b2p)";
+
+  /**
+   * The section of {@code round_to_odd.smt2} that proves the truncated magic {@code D2L} of
+   * {@code VarkaConversionLowering.emitTruncatedMagic}: for every double {@code x} the guard
+   * {@code |x| <= 2^51} admits, the integer ops give {@code fp.to_sbv 64 RTZ x}, Java's
+   * {@code (long) x}. Stated per binade of {@code |x|}, as {@code fp_half_up.smt2} states its
+   * claims, over the bits of {@code x}, of {@code r + M} and of {@code x - r}, each declared as
+   * the bit-vector its non-NaN double equals, which is unique ({@code =} tells the zeros apart).
+   */
+  private static void d2lMagic(StringBuilder out) {
+    out.append("\n").append(D2L_MAGIC_MARKER).append('\n');
+    out.append("""
+        ;
+        ; The emitted sequence, per lane, with M = 0x1.8p52, bits(y) the raw bits of y, the
+        ; double ops under RNE and the integer ops the long lane's, under a guard of
+        ; |x| <= 2^51 on the child (VarkaVectorWalk.emitValueRangeGuard: inclusive, false at a
+        ; NaN, so a NaN or an infinity declines the batch):
+        ;
+        ;   r      = (x + M) - M                        rint(x), by the magic number
+        ;   l      = bits(r + M) - bits(M)              r as a long
+        ;   d      = bits(x - r)
+        ;   nz     = -(((d & MAX) + MAX) >>> 63)        all ones where x - r is not zero
+        ;   differ = -((d ^ bits(x)) >>> 63)            all ones where its sign is not x's
+        ;   s      = -(bits(x) >>> 63)                  all ones where x is negative
+        ;   answer = l - ((s | 1) & (nz & differ))      one step toward zero where r rounded away
+        ;
+        ; F2L is the same on (double) f, which is exact, under the guard read on the float.
+        ;
+        ; The sequence is transcribed here by hand; only M, bits(M) and the window are read from
+        ; VarkaConversionLowering, so a change to them changes this file and fails
+        ; VarkaProofFilesSuite, while a change to the sequence itself is caught by the emitted
+        ; kernel's cells and the scalar twin of VarkaEmitterFloatToIntegralSuite, not here.
+        ;
+        ; The claims: for every x with |x| <= 2^51 the answer is (long) x, which SMT-LIB writes
+        ; fp.to_sbv 64 RTZ, in range here. It is stated per binade of |x| from 1 to 2^52 (the
+        ; guard's end 2^51 is the first of the last) and below 1, where the answer is 0, since
+        ; the whole range in one check takes about 40 s under either solver. The binades cover
+        ; the guard: it admits no |x| whose bits reach 2^52's. The window is tight: at
+        ; 0x1.0000000000002p+51 and -0x1.0000000000001p+51 the form is off by one from (long) x
+        ; (one short above zero, one beyond below it), and at 0x1.0000000000001p+51 it is still
+        ; right, so the guard sits one double inside the form's end above zero. The guard
+        ; declines NaN and both infinities. F2L is shown to reduce to D2L: the guard read on a
+        ; float is the guard on its double, and the double has the float's truncation (the
+        ; float guard's bounds are restated here, not read from the emitter). Each
+        ; step is needed: without the step toward zero, with 0 for the 1 of s | 1, without the
+        ; zero test and without the sign test, the answer is wrong. Last, the form at sample
+        ; doubles (signed zeros, subnormals, ties) is the JVM's (long) x as Java computes it.
+        """);
+    String guardBits = toFp((double) RTO_MAGIC_WINDOW);
+    String absBits = "(bvand bx " + bv64(Long.MAX_VALUE) + ")";
+    String differsFromCast = "(assert (not (= " + d2lForm(true, true, 1L, true)
+        + " ((_ fp.to_sbv 64) RTZ x))))";
+    String below = "(assert (bvult " + absBits + " " + bv64(Double.doubleToRawLongBits(1.0))
+        + "))";
+    fresh(out, "d2l magic: for |x| < 1 the form is (long) x", "unsat",
+        d2lBody(true, below, differsFromCast));
+    for (int j = 0; j <= 51; j++) {
+      fresh(out, "d2l magic: for |x| in [2^" + j + ", 2^" + (j + 1) + ") the form is (long) x",
+          "unsat", d2lBody(true, binade(absBits, j), differsFromCast));
+    }
+    String declareX = "(declare-const bx (_ BitVec 64))";
+    String defineX = "(define-fun x () Float64 ((_ to_fp 11 53) bx))";
+    String guard = "(assert (and (not (fp.isNaN x)) (fp.leq (fp.abs x) " + guardBits + ")))";
+    fresh(out, "d2l magic: the guard admits no |x| whose bits reach 2^52's, so the binades "
+        + "cover it", "unsat", List.of(declareX, defineX, guard, "(assert (bvuge " + absBits
+            + " " + bv64(Double.doubleToRawLongBits(Math.scalb(1.0, 52))) + "))"));
+    fresh(out, "d2l magic: the guard admits -0.0, 2^51 and -2^51", "sat",
+        List.of(declareX, defineX, guard, "(assert (or (= bx "
+            + bv64(Double.doubleToRawLongBits(-0.0)) + ") (= bx "
+            + bv64(Double.doubleToRawLongBits(0x1p51)) + ") (= bx "
+            + bv64(Double.doubleToRawLongBits(-0x1p51)) + ")))"));
+    fresh(out, "d2l magic: the guard declines NaN and both infinities", "unsat",
+        List.of("(declare-const x Float64)", "(assert (fp.leq (fp.abs x) " + guardBits + "))",
+            "(assert (or (fp.isNaN x) (fp.isInfinite x)))"));
+    // Past the window the form is wrong, with no guard; one double inside the failure it is not.
+    for (double past : new double[] {0x1.0000000000002p+51, -0x1.0000000000001p+51,
+        0x1.0000000000001p+51}) {
+      boolean wrong = past != 0x1.0000000000001p+51;
+      fresh(out, "d2l magic: at " + Double.toHexString(past) + " the form is "
+          + (wrong ? "not" : "still") + " (long) x", wrong ? "sat" : "unsat",
+          d2lBody(false, "(assert (= bx " + bv64(Double.doubleToRawLongBits(past)) + "))",
+              differsFromCast));
+    }
+    // Each step is needed, shown on [1, 2), which holds a witness for each.
+    String[] mutations = {"without the step toward zero", "with 0 for the 1 of s | 1",
+        "without the zero test", "without the sign test"};
+    boolean[] steps = {false, true, true, true};
+    long[] ones = {1L, 0L, 1L, 1L};
+    boolean[] zeroTests = {true, true, false, true};
+    boolean[] signTests = {true, true, true, false};
+    for (int i = 0; i < mutations.length; i++) {
+      fresh(out, "d2l magic: " + mutations[i] + " it is not (long) x", "sat", d2lBody(true,
+          binade(absBits, 0), "(assert (not (= " + d2lForm(zeroTests[i], signTests[i], ones[i],
+              steps[i]) + " ((_ fp.to_sbv 64) RTZ x))))"));
+    }
+    // F2L: the guard on a float is the guard on its double, and the double has its truncation.
+    String widen = "((_ to_fp 11 53) RNE f)";
+    String floatGuard = "(and (fp.geq f ((_ to_fp 8 24) " + bv32(Float.floatToRawIntBits(
+        (float) -RTO_MAGIC_WINDOW)) + ")) (fp.leq f ((_ to_fp 8 24) " + bv32(
+            Float.floatToRawIntBits((float) RTO_MAGIC_WINDOW)) + ")))";
+    String doubleGuard = "(and (fp.geq " + widen + " " + toFp((double) -RTO_MAGIC_WINDOW)
+        + ") (fp.leq " + widen + " " + guardBits + "))";
+    fresh(out, "f2l magic: the guard on a float is the guard on its double, for every float",
+        "unsat", List.of("(declare-const f Float32)", "(assert (not (= " + floatGuard + " "
+            + doubleGuard + ")))"));
+    fresh(out, "f2l magic: inside the guard (long) f is (long) of the double of f", "unsat",
+        List.of("(declare-const f Float32)", "(assert " + floatGuard + ")", "(assert (not (= "
+            + "((_ fp.to_sbv 64) RTZ f) ((_ fp.to_sbv 64) RTZ " + widen + "))))"));
+    // The sequence at sample doubles against what the JVM computes, so the encoding of bits is
+    // pinned to Java's own cast.
+    var pins = new StringBuilder();
+    for (double sample : new double[] {0.0, -0.0, 0.7, -0.7, 1.0, -1.0, 1.5, -1.5, 2.5, -2.5,
+        4.9E-324, -4.9E-324, 0x1.fffffffffffffp-1, -0x1.fffffffffffffp-1, 123456.789,
+        -123456.789, 0x1.fffffffffffffp+50, -0x1.fffffffffffffp+50, 0x1p51, -0x1p51}) {
+      pins.append("(and (= bx ").append(bv64(Double.doubleToRawLongBits(sample)))
+          .append(") (not (= ").append(d2lForm(true, true, 1L, true)).append(' ')
+          .append(bv64((long) sample)).append(")))\n");
+    }
+    fresh(out, "d2l magic: at sample doubles, the signed zeros, a subnormal and ties among "
+        + "them, the form is the JVM's (long) x", "unsat",
+        d2lBody(false, "(assert (or " + pins + "))"));
+  }
+
+  /** {@code |x|}'s bits in {@code [2^j, 2^(j+1))}, for {@code absBits} the bits of {@code |x|}. */
+  private static String binade(String absBits, int j) {
+    return "(assert (and (bvuge " + absBits + " "
+        + bv64(Double.doubleToRawLongBits(Math.scalb(1.0, j))) + ") (bvult " + absBits + " "
+        + bv64(Double.doubleToRawLongBits(Math.scalb(1.0, j + 1))) + ")))";
+  }
+
+  /** A bit-vector literal of 32 bits. */
+  private static String bv32(int v) {
+    return String.format("#x%08X", v);
+  }
+
+  /**
+   * The lines of a check over {@code x}: {@code bx} its bits, {@code br} those of {@code r + M}
+   * and {@code bd} those of {@code x - r}, each equal to its double, {@code x} no NaN and, with
+   * {@code guard}, {@code |x| <= 2^51}; then {@code extra}.
+   */
+  private static List<String> d2lBody(boolean guard, String... extra) {
+    var lines = new ArrayList<String>();
+    lines.add("(declare-const bx (_ BitVec 64))");
+    lines.add("(declare-const br (_ BitVec 64))");
+    lines.add("(declare-const bd (_ BitVec 64))");
+    lines.add("(define-fun x () Float64 ((_ to_fp 11 53) bx))");
+    lines.add("(assert (not (fp.isNaN x)))");
+    if (guard) {
+      lines.add("(assert (fp.leq (fp.abs x) " + toFp((double) RTO_MAGIC_WINDOW) + "))");
+    }
+    lines.add("(define-fun r () Float64 (fp.sub RNE (fp.add RNE x rto.M) rto.M))");
+    lines.add("(assert (= (rto.bitsToDouble br) (fp.add RNE r rto.M)))");
+    lines.add("(assert (= (rto.bitsToDouble bd) (fp.sub RNE x r)))");
+    lines.addAll(List.of(extra));
+    return lines;
+  }
+
+  /**
+   * {@code emitTruncatedMagic}'s answer over the lines of {@link #d2lBody}, each of its steps
+   * optional and the {@code 1} of {@code s | 1} a parameter, so that a check can refute a step
+   * left out.
+   */
+  private static String d2lForm(boolean zeroTest, boolean signTest, long one, boolean step) {
+    String max = bv64(Long.MAX_VALUE);
+    String top = bv64(Long.SIZE - 1);
+    String l = "(bvsub br " + bv64(RTO_MAGIC_BITS) + ")";
+    String nz = "(bvneg (bvlshr (bvadd (bvand bd " + max + ") " + max + ") " + top + "))";
+    String differ = "(bvneg (bvlshr (bvxor bd bx) " + top + "))";
+    String mask = zeroTest && signTest ? "(bvand " + nz + " " + differ + ")"
+        : zeroTest ? nz : signTest ? differ : bv64(-1);
+    String s = "(bvor (bvneg (bvlshr bx " + top + ")) " + bv64(one) + ")";
+    return step ? "(bvsub " + l + " (bvand " + s + " " + mask + "))" : l;
   }
 
   /**
