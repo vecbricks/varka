@@ -634,6 +634,7 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
       java.time.Duration.of(micros, java.time.temporal.ChronoUnit.MICROS)
     val rows = Seq(Row(ym(1), dt(1L), 0.0), Row(ym(1), dt(1L), -0.0),
       Row(ym(Int.MaxValue), dt(Long.MaxValue), 1.0E-30), Row(ym(7), dt(7L), 2.0),
+      Row(ym(3), dt(3L), -2.0), Row(ym(3), dt(3L), Double.NaN),
       Row(null, null, 0.0), Row(ym(5), dt(5L), null))
     val schema = StructType(Seq(StructField("ym", YearMonthIntervalType()),
       StructField("dt", DayTimeIntervalType()), StructField("x", DoubleType)))
@@ -705,8 +706,18 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
           assert(rootCause(got).getClass === rootCause(want).getClass)
           assert(rootCause(got).getMessage === rootCause(want).getMessage)
         }
+        val nan = s"SELECT dt / x AS v FROM $quotients WHERE isnan(x)"
+        withClue(s"$nan, ansi $ansi") {
+          val actual = varkaSpark.sql(nan)
+          assertFused(actual.queryExecution.executedPlan)
+          val got = intercept[Exception](actual.collect())
+          val want = intercept[Exception](spark.sql(nan).collect())
+          assert(rootCause(got).getClass === rootCause(want).getClass)
+          assert(rootCause(got).getMessage === rootCause(want).getMessage)
+        }
+        // 3 / -2.0 is a tie, which HALF_UP moves away from zero.
         val fits = s"SELECT dt / x AS v, dt / CAST(x AS FLOAT) AS w, dt / 2.5D AS u " +
-          s"FROM $quotients WHERE x IS NULL OR x = 2.0D"
+          s"FROM $quotients WHERE x IS NULL OR x = 2.0D OR x = -2.0D"
         val actual = varkaSpark.sql(fits)
         assertFused(actual.queryExecution.executedPlan)
         checkAnswer(actual, spark.sql(fits))

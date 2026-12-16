@@ -996,8 +996,11 @@ public final class VarkaIntervalCompiler {
    * <p>A quotient that can leave the long declines, for {@code k = -1} and for a decimal whose
    * magnitude is under one: the batch a fused kernel declined would fall back to a projection
    * compiled on the executor, where the division's origin is empty, and Spark's raise there
-   * loses its {@code == SQL ==} block (`VARKA-414.md` 9). Every other quotient is at most the
-   * operand in magnitude and cannot raise, so no fused form loses the block.
+   * loses its {@code == SQL ==} block (`VARKA-414.md` 9). Every other integral or decimal
+   * quotient is at most the operand in magnitude and cannot raise, so no such fused form loses
+   * the block. A floating divisor can raise (zero, NaN, a quotient past the long) and is the one
+   * fused form that does: its declined batch falls back as {@link #floatingQuotient} says, and
+   * the session tests hold the raise's context to the row engine's.
    */
   private static Optional<VarkaVectorIR> dayTimeDivide(
       DivideDTInterval m,
