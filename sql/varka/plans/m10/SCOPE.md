@@ -6506,7 +6506,7 @@ it. **Done when** both paths intern their trees before any `equals` or hash walk
 wide filter of repeated deep trees (row 561's draws, 8 to 32 deep) on the split path and on
 `fitsAlone` in time linear in nodes, with every answer, decline and emitted byte unchanged.
 
-### Item 145. `exp` at two lanes in `VarkaHyperbolicPortBenchmark`
+### Item 145. `exp` does not settle in `VarkaHyperbolicPortBenchmark`, at two lanes and wider
 
 *Added 16 December 2026, found by row 751's builder, whose run log (outside the repository) read as
 below.* At `-XX:MaxVectorSize=16` the class fails in the section "exp, every row special" with
@@ -6514,9 +6514,13 @@ below.* At `-XX:MaxVectorSize=16` the class fails in the section "exp, every row
 sections run, so no 128-bit x86 reading of the class exists beyond `sinh`, `cosh` and `tanh`.
 `results/VARKA-781-vector-boxing.md` causes A and D and its rule 4 already record why 2-lane arms
 fail to settle on x86 (report "did not settle", not a number); this item asks whether `exp`'s arm
-is that case. **Done when** the record says which cause it is and the class either runs every
-section at 128 bits or skips the one with its reason named, and a 128-bit x86 run of the class is
-committed.
+is that case. *16 December 2026:* it is not two lanes alone. On the EPYC 9V45 the same section
+fails the same way at 256 bits (`benchmark.yml` run 49779781740, `-XX:MaxVectorSize=32`) and at
+512 bits (run 49746748480), before `hypot(x, y)` is reached, so the class gives no 9V45 reading of
+`hypot` (row 751 was decided on its two EPYC 7763 runs instead) and none of any section after
+`exp` on that host. **Done when** the record says which cause it is and the class either runs every
+section at 128 bits and on the 9V45 at 256 and 512 bits, or skips the failing arm with its reason
+named, and those runs of the class are committed.
 
 ### Item 146. The 128-bit table-lookup gather that boxes: what is left of row 781
 
