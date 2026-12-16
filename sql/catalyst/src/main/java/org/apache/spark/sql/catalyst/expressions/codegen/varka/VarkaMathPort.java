@@ -1551,10 +1551,12 @@ public final class VarkaMathPort {
     // Lines 61-63: one/x+one for jx >= 0, one/x-one below, for a non-finite x, with no division
     // (VARKA-791). An infinity: 1/+inf+1 is 1 and 1/-inf-1 is -1, and the lane already holds
     // them, because ix >= 0x7ff00000 is past the limit 22 (line 79's 1.0, then line 81's sign
-    // under jx < 0) and past the tiny bound. A NaN: one/x is x's NaN quieted (the one NaN
+    // under jx < 0) and past the tiny bound; the limit is 22 or, in the fault, 16, always far
+    // below the non-finite word. A NaN: one/x is x's NaN quieted (the one NaN
     // operand propagates, its sign and payload kept), and +-one leaves it, so the lane is x's
-    // bits with the quiet bit set, by an integer OR; L24 (c) observed it, and the fixed vectors
-    // hold it for NaNs of both signs, quiet and signalling.
+    // bits with the quiet bit set, by an integer OR. That holds on a host whose division quiets a
+    // NaN and keeps its sign and payload (x86 and AArch64, which CI runs); it is observed, not
+    // proven (L24 (c)), and the fixed vectors hold it for NaNs of both signs, quiet or not.
     VarkaVectorIR quieted = fromBits(new BitOp(BitOpKind.OR, bits, lit(QUIET_BIT)));
     return blend(new Compare(CompareOp.GT, absBits, lit(fromHiBits(HX_NON_FINITE))),
         quieted, result);

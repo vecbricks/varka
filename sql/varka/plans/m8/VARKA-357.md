@@ -963,10 +963,11 @@ constants, each with its C words in a comment as the file's other constants have
       VarkaVectorIR result = blend(negative, new IntNeg(Overflow.WRAP, z), z);
       // Lines 68-69: |x| < 2^-55 returns x*(one+x).
       result = blend(hiBelow(absBits, HX_TINY_55), mul(x, add(lit(ONE), x)), result);
-      // Lines 61-63: one/x+one, or one/x-one where jx < 0, for a non-finite x (L24 c).
-      VarkaVectorIR recip = div(lit(ONE), x);
-      return blend(hiAtLeast(absBits, HX_NON_FINITE),
-          blend(negative, sub(recip, lit(ONE)), add(recip, lit(ONE))), result);
+      // Lines 61-63, no division (row 791, 12.3.2): an infinity is the saturation and the
+      // sign above, a NaN is its bits with the quiet bit set.
+      VarkaVectorIR quieted = fromBits(new BitOp(BitOpKind.OR, bits, lit(QUIET_BIT)));
+      return blend(new Compare(CompareOp.GT, absBits, lit(fromHiBits(HX_NON_FINITE))),
+          quieted, result);
     }
 
 Each has a public `sinh(x)`, `cosh(x)`, `tanh(x)` calling it with `Fault.NONE`, as `exp(x)`
@@ -1032,12 +1033,18 @@ text is not the C's, the claim rests on a lemma:
   not lemma parts: `one - tiny` is a constant, `1.0`, the double the C computes (Varka folds it
   when the tree is built), and the sign an exact negation of `z` under `jx < 0`, with the tiny
   lanes blended over it.
-- **A NaN lane** keeps `x+x`, `x*x` or `one/x +- one` computed in the vector, not a call: as
+- **A NaN lane** keeps `x+x`, `x*x` (and, until row 791, `one/x +- one`) computed in the vector, not a call: as
   L22 (c), the payload is observed, not proven, and 357b0's L24 (c) records the observation for
   all three. `vfdlibm`'s `Tanh` finishes its non-finite lanes per lane with `StrictMath.tanh`
   (#195), so no `vfdlibm` test observes `one/x +- one` in the vector; 357b0's
   `l24NanLanesOfTheVectorForms` does, and the fixed vectors' eight NaN patterns hold it in
   Varka.
+- **A host assumption (row 791).** `tanh`'s NaN lane is now fixed bits, `x | quiet bit`, where
+  the vector used to compute `one/x +- one` on the host itself. It equals `StrictMath` wherever
+  `1.0/NaN` returns the NaN quieted with its sign and payload (x86 SSE and AVX, AArch64 without
+  default-NaN mode), the two hosts CI runs; a host that returns the canonical NaN would differ.
+  `asin` and `acos` likewise assume `0.0/0.0` and `0.0*inf` give the same default NaN, which
+  `VarkaMathPortSuite.invalidOperationsAgree` checks on the running host.
 - **`tanh`'s non-finite lanes without a division (row 791, 17 December 2026).** The first
   expansion computed `recip = div(ONE, x)` for lines 61-63 and blended `recip + one` or `recip -
   one` over the lanes with `ix >= 0x7ff00000`: a second division in every vector. It is gone, and
@@ -1162,8 +1169,8 @@ Every `build/sbt` line runs as BUILD_SHEETS section 3 says, under the lock, with
    passes each lane the C's argument (L13 H1, H2), and `exp`'s whole arm then answers
    `StrictMath.exp` of it.
    (c) *observed*: the non-finite lanes' `x+x` and `x*x` (sinh, cosh) and `one/x+one` and
-   `one/x-one` (tanh, line 61-63's forms, which `Tanh` finishes per lane but Varka computes in
-   the vector) keep the NaN's payload and sign as `StrictMath` does, by the evidence pattern of
+   `one/x-one` (tanh, line 61-63's forms, which `Tanh` finishes per lane; Varka's is an integer
+   OR of the quiet bit since row 791, 12.3.2) keep the NaN's payload and sign as `StrictMath` does, by the evidence pattern of
    L22 (c); Varka's fixed vectors hold its eight NaN patterns.
    **Encoding.** None, as L22.
 2. `ProofsTest`: `l24WindowIsOneCompare` (the C's two-word test against the one compare on the
@@ -1782,7 +1789,7 @@ fuzzer draws no port (`VARKA-358.md` section 10, question 3).
    in one kernel. Settled by 357b1's depth test and by the emit at the default byte budget. If
    a function fails them, 12.5.2's paragraph applies and the compiler keeps its call anyway
    (12.3.4 item 4), so no answer is at risk.
-2. **NaN payloads in blended NaN lanes** (`x+x`, `x*x`, `one/x +- one`): observed, not proven
+2. **NaN payloads in blended NaN lanes** (`x+x`, `x*x`, and tanh's quiet-bit OR): observed, not proven
    (357b0's L24 (c)). Held by the fixed vectors' eight NaN patterns at three widths, and in
    `vfdlibm` by 357b0's `l24NanLanesOfTheVectorForms`: `vfdlibm`'s `Tanh` finishes those lanes
    per lane (#195), so no `TanhTest` observes them.

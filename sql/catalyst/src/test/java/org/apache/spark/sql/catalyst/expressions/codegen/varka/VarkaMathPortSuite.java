@@ -1183,9 +1183,24 @@ public final class VarkaMathPortSuite {
     // tanh's one division is the shared q; the rest are the divisions of expm1's core.
     var core = new VarkaMathPort(new VarkaMathPort.Table())
         .expm1Core(X, VarkaMathPort.Fault.NONE);
-    assertEquals(divisions(core) + 1, divisions(TANH.build().root()));
-    assertEquals(2, divisions(ASIN.build().root()));
-    assertEquals(2, divisions(ACOS.build().root()));
+    assertEquals(divisions(core) + 1, divisions(TANH.build().root()),
+        "tanh: expm1's core plus the one shared q");
+    assertEquals(2, divisions(ASIN.build().root()), "asin: p/q and the split range's c");
+    assertEquals(2, divisions(ACOS.build().root()), "acos: p/q and the split range's c");
+  }
+
+  @Test
+  @DisplayName("on this host 0.0/0.0 and 0.0*inf are the same NaN, and 1/NaN is the NaN quieted")
+  void invalidOperationsAgree() {
+    double zero = Double.longBitsToDouble(bits(0.0) ^ (System.nanoTime() & 0L));
+    double inf = Double.POSITIVE_INFINITY;
+    assertEquals(bits(zero / zero), bits(zero * inf));
+    for (long nan : new long[] {0x7ff0000000000001L, 0xfff0000000000001L, 0x7ff8000000000001L,
+        0xfff800000000beefL}) {
+      double v = Double.longBitsToDouble(nan);
+      assertEquals(nan | 0x0008000000000000L, bits(1.0 / v + 1.0));
+      assertEquals(nan | 0x0008000000000000L, bits(1.0 / v - 1.0));
+    }
   }
 
   @Test
