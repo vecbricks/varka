@@ -846,6 +846,10 @@ public final class VarkaDecimalPairSuite {
     assertTrue(cast.contains("rows 350, 359 and 363"), cast);
     // CAST(a AS DECIMAL(38, 2)) keeps every integral digit and cuts the scale, so its rounding
     // cannot carry past the type: the cut cast of VarkaDecimalCompiler.cutsExactly.
+    // A wide value cast down to 18 digits or fewer is the cast family's, even where it cannot
+    // overflow (DECIMAL(20, 5) to DECIMAL(18, 0) drops 5 digits of 15 integral ones).
+    String narrow = decline("CAST(a AS DECIMAL(18, 0)) > 0", new DecimalType(20, 5), t);
+    assertTrue(narrow.contains("rows 350, 359 and 363"), narrow);
     check("CAST(a AS DECIMAL(38, 2)) > 0", t, t, DEEP);
     check("CAST(a AS DECIMAL(38, 2)) = b", t, t, DEEP);
     // A wide sum cut by one digit, DECIMAL(19, 2) to DECIMAL(19, 1), and a choice cut by two.

@@ -177,9 +177,9 @@ public final class VarkaDecimalValueSuite {
       + "where its rounding cannot overflow, and declines naming rows 350 and 364 where it can")
   void loweringCastOfAWideRescale() {
     // IF(c > 0.0, a, b) is DECIMAL(20, 4), its a branch rescaled up; the cast to DECIMAL(20, 2)
-    // lowers that by two digits of scale and keeps every integral digit, so it cannot overflow
-    // (VarkaDecimalCompiler.cutsExactly) and fuses, as does DECIMAL(19, 3) by one digit less;
-    // DECIMAL(19, 3) keeps 16 integral digits and a rounding carry can pass them, so it declines.
+    // lowers that by two digits of scale and gains integral digits, so it cannot overflow
+    // (VarkaDecimalCompiler.cutsExactly) and fuses; DECIMAL(19, 3) lowers it by one digit of
+    // scale and keeps 16 integral digits, where a rounding carry can pass them, so it declines.
     // Against d it is the side as written; against c coercion casts it up again to
     // DECIMAL(22, 4).
     List<Attribute> columns = List.of(VarkaSqlResolve.column("a", new DecimalType(18, 2)),

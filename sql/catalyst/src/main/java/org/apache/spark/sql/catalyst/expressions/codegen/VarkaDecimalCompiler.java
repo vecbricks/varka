@@ -2925,16 +2925,18 @@ final class VarkaDecimalCompiler {
   }
 
   /**
-   * Whether a cast from {@code from} to {@code to} lowers the scale and cannot overflow, so that
-   * it rounds {@code HALF_UP} and no check is live: {@code p + k < P} for the {@code k} digits
-   * dropped, the rounded value then having fewer than {@code P} digits
-   * ({@link VarkaDecimalCastCompiler#canOverflow}). The cast coercion puts over the operand of
-   * the finer scale when it cuts the common type's scale to keep its integral digits is one:
-   * the operand with the most integral digits is never the one cut, so the rounding cannot carry
-   * into a digit the type lacks.
+   * Whether a cast from {@code from} to {@code to}, a type wider than 18 digits, lowers the scale
+   * and cannot overflow, so that it rounds {@code HALF_UP} and no check is live: {@code p + k < P}
+   * for the {@code k} digits dropped, the rounded value then having fewer than {@code P} digits
+   * ({@link VarkaDecimalCastCompiler#canOverflow}), which is the whole guarantee, so a hand-written
+   * cast with the bound qualifies as coercion's does. Coercion's cast over the operand of the
+   * finer scale, where it cuts the common type's scale to keep its integral digits, always has
+   * it: the operand with the most integral digits is never the one cut, and any other has fewer
+   * integral digits than the type. A target within 18 digits is the cast family's
+   * ({@link #cast}), and declines over a wide value.
    */
   static boolean cutsExactly(DecimalType from, DecimalType to) {
-    return to.scale() >= 0 && to.scale() < from.scale()
+    return to.precision() > MAX_PRECISION && to.scale() >= 0 && to.scale() < from.scale()
         && !VarkaDecimalCastCompiler.canOverflow(from, to);
   }
 
