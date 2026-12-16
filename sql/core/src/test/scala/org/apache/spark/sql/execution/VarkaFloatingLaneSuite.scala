@@ -531,7 +531,8 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
 
   // -----------------------------------------------------------------------------------------
   // Signum over the interval types, the year-month product by a floating factor (VARKA-342
-  // 5.6) and over a floating divisor (part 342q), and the day-time forms, which still decline.
+  // 5.6) and over a floating divisor (part 342q), the day-time product (part 342e) and the
+  // day-time quotient, which still declines.
   // -----------------------------------------------------------------------------------------
 
   private val intervals = "varka_float_intervals"
@@ -675,10 +676,11 @@ class VarkaFloatingLaneSuite extends QueryTest with VarkaSharedSessions with Var
   private def rootCause(t: Throwable): Throwable =
     if (t.getCause == null || (t.getCause eq t)) t else rootCause(t.getCause)
 
-  test("a day-time product or quotient by a floating factor plans no Varka node") {
+  test("a day-time quotient, and its product at the unknown level, plan no Varka node") {
     // Planned only, not run: the fixture's ends overflow the quotients, which the row engine
     // raises on. The compiler suite pins the reason each declines with. The year-month forms
-    // fuse (the tests above hold them).
+    // fuse (the tests above hold them), and so does the day-time product at a named emit level
+    // (the test below); this session keeps the unknown one.
     for (e <- Seq("dt * x", "dt / x")) {
       val q = s"SELECT $e AS v FROM $intervals"
       withClue(q) {

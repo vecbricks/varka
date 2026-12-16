@@ -635,12 +635,13 @@ public final class VarkaGuardSpecs {
         // decimal to a float under wideConversionForm=MAGIC is a ConvertLane over the
         // GuardedRange, and the range's own bound is the one the batch declines past
         // (VARKA-350's row, the FLOAT cast). The nearest GuardedRange answers for the node.
-        GuardedRange g = node instanceof GuardedRange r ? r : rangeUnder(node);
-        if (g == null && isBoundedL2d(node)) {
+        if (isBoundedL2d(node)) {
           // The bounded L2D guards its own long operand to the window |v| <= 2^51 (VARKA-342's
-          // day-time product converts the microseconds under wideConversionForm=MAGIC).
+          // day-time product converts the microseconds under wideConversionForm=MAGIC), whatever
+          // range guard sits deeper in the operand.
           yield pair(-(1L << 51), 1L << 51);
         }
+        GuardedRange g = node instanceof GuardedRange r ? r : rangeUnder(node);
         if (g == null) {
           throw new IllegalArgumentException("a value range on " + node);
         }
@@ -745,10 +746,10 @@ public final class VarkaGuardSpecs {
         // The conversion carries the range's guard under wideConversionForm=MAGIC: the range
         // beneath it binds the lane value, so its child is what the bound is tested on
         // (VARKA-350's FLOAT cast, whose domain the harness holds either form to).
-        GuardedRange g = rangeUnder(n);
-        if (g == null && reason == Analysis.Refusal.VALUE_RANGE && isBoundedL2d(n)) {
+        if (reason == Analysis.Refusal.VALUE_RANGE && isBoundedL2d(n)) {
           yield outside(values.value(n.child()), b);
         }
+        GuardedRange g = rangeUnder(n);
         if (g == null || reason != Analysis.Refusal.VALUE_RANGE) {
           throw new IllegalArgumentException("no guard spec for " + reason + " on " + node);
         }

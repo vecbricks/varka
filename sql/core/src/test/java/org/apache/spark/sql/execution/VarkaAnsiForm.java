@@ -366,8 +366,8 @@ public final class VarkaAnsiForm {
     // extremes batch with VALUE_RANGE from a lane the untaken position's own test rejected
     // (VARKA-342.md A.5, scaledHalfUp).
     String ymProductGuard = "the product's HALF_UP guard declines the extremes batch with "
-        + "VALUE_RANGE from the fixture's NaN, infinite and extreme-count lanes, which the "
-        + "position's own condition rejected (VARKA-342.md A.5)";
+        + "VALUE_RANGE from the fixture's NaN and infinite lanes (and, for a day-time count, its "
+        + "extreme ones), which the position's own condition rejected (VARKA-342.md A.5)";
     String ymQuotientGuard = "the quotient's zero-divisor test and HALF_UP guard decline the "
         + "extremes batch from the fixture's zero, NaN and infinite lanes, which the position's "
         + "own condition rejected (VARKA-342.md A.5)";

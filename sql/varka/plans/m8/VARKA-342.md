@@ -1679,8 +1679,8 @@ level (343L's known limit). `dayTimeMultiply` hands a floating factor to `floati
 `dayTimeAtAvx2`; two coverage rows (`dt * x`, `dt * f`) and the census claim
 `dt_times_num` over `float` and `double`. The quotients stay declined (342q).
 
-Updated 16 December 2026, after 343b2b (#2193) merged: the branch is `varka-342e-dt`, merged with
-master. It uses the merged `D2L` and `L2D` as they are, with no copy of its own; under
+Updated 16 December 2026, after 343b2b (#2193) merged: the branch is `varka-342e-dt-product`, merged
+with master. It uses the merged `D2L` and `L2D` as they are, with no copy of its own; under
 `wideConversionForm=MAGIC` both are the bounded forms, which decline a batch past 2^51. The
 coverage rows `dt * x` and `dt * f` therefore take `dtProductDomain`: the count's whole seconds
 and the product's inside `VarkaMatrixRuns.intervalSecondsBound` (swapped per run as the BIGINT
