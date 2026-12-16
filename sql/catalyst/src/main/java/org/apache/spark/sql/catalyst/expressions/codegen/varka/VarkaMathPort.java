@@ -429,9 +429,11 @@ public final class VarkaMathPort {
    * 709.78; {@code expm1} those below its filter; {@code sinh}, {@code cosh} and {@code tanh}
    * call {@code expm1Core} where {@code |x|}, or {@code 2|x|} for tanh, is below 22, and the
    * other lanes are blended over), so {@code D2L}'s longer range changes no kept answer. Where
-   * C2 does not lower {@code D2L} (level 2, {@link VarkaEmitOptions#convertsFallBack()}) the
-   * emitter forms it as {@code D2I} then {@code I2L}, the C's own {@code int k}
-   * ({@code VarkaConversionLowering.takesIntForm}): a NaN or a huge lane saturates there, and
+   * C2 does not lower {@code D2L} (level 2, {@link VarkaEmitOptions#convertsFallBack()}) and the
+   * kernel bakes two or four long lanes, the emitter forms it as {@code D2I} then {@code I2L},
+   * the C's own {@code int k} ({@code VarkaConversionLowering.takesIntForm}); at eight lanes or
+   * an unbaked width it keeps the whole-range assembly. A NaN gives 0 and a huge lane saturates
+   * under {@code D2I}, and
    * those are the lanes a later blend replaces. {@code t = (double)k} is the magic sum
    * {@code dk} reads without {@code L2D} (L7).
    */
