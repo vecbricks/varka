@@ -299,21 +299,31 @@ final class VarkaMathCompiler {
    */
   private static VarkaVectorIR portOf(VarkaMathPort port, MathFn fn, VarkaVectorIR v,
       VarkaEmitOptions options) {
-    return dispatches(fn, options) ? port.sinhDispatched(v) : port.of(fn, v);
+    if (!dispatches(fn, options)) {
+      return port.of(fn, v);
+    }
+    return fn == MathFn.SINH ? port.sinhDispatched(v) : port.sinCosDispatched(fn, v);
   }
 
   /**
-   * Whether {@code fn} is built as its dispatched form: {@code sinh} under
-   * {@code mathPortDispatch}, where the width bakes the double lane count the finish's calls are
-   * unrolled over. An unbaked width keeps the blended port, which makes no call. Nor where the
-   * level has no D2L instruction ({@link VarkaEmitOptions#convertsFallBack()}, x86 without
-   * AVX512DQ): the body's reduction casts a double to a long, which the Vector API then runs as
-   * its Java loop and boxes (VARKA-760, 56 bytes a row under {@code -XX:UseAVX=2}), so the call
-   * the port replaces stays until the D2L has its AVX2 form (row 343, part 343b2).
+   * Whether {@code fn} is built as its dispatched form: {@code sinh}, {@code sin} and
+   * {@code cos} under {@code mathPortDispatch}, where the width bakes the double lane count the
+   * finish's calls are unrolled over. An unbaked width keeps the blended port, which makes no
+   * call. {@code sinh} also keeps the call where the level has no D2L instruction
+   * ({@link VarkaEmitOptions#convertsFallBack()}, x86 without AVX512DQ): the body's reduction
+   * casts a double to a long, which the Vector API then runs as its Java loop and boxes
+   * (VARKA-760, 56 bytes a row under {@code -XX:UseAVX=2}), so the call the port replaces stays
+   * until the D2L has its AVX2 form (row 343, part 343b2). {@code sin} and {@code cos} reduce
+   * through D2I and I2D, which have a form at every x86 level, so they dispatch there too.
    */
   private static boolean dispatches(MathFn fn, VarkaEmitOptions options) {
-    return fn == MathFn.SINH && options.mathPortDispatch()
-        && VarkaMathPort.bakesCallLanes(options) && !options.convertsFallBack();
+    return options.mathPortDispatch() && VarkaMathPort.bakesCallLanes(options)
+        && switch (fn) {
+          case SINH -> !options.convertsFallBack();
+          // The reduction is D2I and I2D, which x86 has at every level (VARKA-774).
+          case SIN, COS -> true;
+          default -> false;
+        };
   }
 
   /**
@@ -416,8 +426,8 @@ final class VarkaMathCompiler {
       case ACOS -> options.mathPortAcos();
       case ATAN -> options.mathPortAtan();
       case ATAN2 -> options.mathPortAtan2();
-      case SIN -> options.mathPortSin();
-      case COS -> options.mathPortCos();
+      case SIN -> options.mathPortSin() || dispatches(fn, options);
+      case COS -> options.mathPortCos() || dispatches(fn, options);
       case POW -> options.mathPortPow();
       default -> false;
     };

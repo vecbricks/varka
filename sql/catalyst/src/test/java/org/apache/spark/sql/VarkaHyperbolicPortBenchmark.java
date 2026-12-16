@@ -1146,7 +1146,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
     }
     if (fn.intel()) {
       String line = name + "(form): arm 4 is VarkaMathPort." + name + ", Intel's algorithm "
-          + "(VARKA-774), behind mathPort" + Character.toUpperCase(name.charAt(0))
+          + "(VARKA-774) as its shape-dispatched form (the compiler's under mathPortDispatch), "
+          + "behind mathPort" + Character.toUpperCase(name.charAt(0))
           + name.substring(1) + ", off by default until row 774d decides it; the oracle is "
           + "Math." + name + ", which is Intel's stub on an x86 JDK 25 and the port is built "
           + "only there";
@@ -1736,8 +1737,8 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
         case LOG1P -> port.log1p(x);
         case POW -> port.pow(x, y);
         case HYPOT -> port.hypot(x, y);
-        case SIN -> port.sin(x);
-        case COS -> port.cos(x);
+        case SIN -> port.sinCosDispatched(MathFn.SIN, x);
+        case COS -> port.sinCosDispatched(MathFn.COS, x);
         case SINH -> port.sinh(x);
         case COSH -> port.cosh(x);
         case TANH -> port.tanh(x);

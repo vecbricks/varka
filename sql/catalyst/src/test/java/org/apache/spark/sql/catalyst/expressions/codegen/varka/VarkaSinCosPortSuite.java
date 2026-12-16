@@ -76,6 +76,17 @@ public final class VarkaSinCosPortSuite {
     return build(fn, VarkaMathIntelSinCos.Fault.NONE);
   }
 
+  /** The shape-dispatched form (VARKA-774b): the main path alone and the call outside it. */
+  private static Built buildDispatched(MathFn fn) {
+    var table = new VarkaMathPort.Table();
+    return new Built(new VarkaMathPort(table).sinCosDispatched(fn, X), table.values());
+  }
+
+  /** The two forms of {@code fn}: the blended port and the dispatched one. */
+  private static List<Built> forms(MathFn fn) {
+    return List.of(build(fn), buildDispatched(fn));
+  }
+
   /**
    * The matrix's configuration with what the port needs put back: its size (an arm that caps the
    * depth or the bytes declines it by design, and {@code cse} off expands it) and a baked lane
@@ -262,8 +273,8 @@ public final class VarkaSinCosPortSuite {
   }
 
   @Test
-  @DisplayName("sin and cos kernels answer Math's bits on the probe set, the edges and every "
-      + "sampled class")
+  @DisplayName("sin and cos kernels, blended and dispatched, answer Math's bits on the probe "
+      + "set, the edges and every sampled class")
   void answerMathBitForBit() {
     var firstFew = new ArrayList<String>();
     long inputs = 0;
@@ -271,20 +282,21 @@ public final class VarkaSinCosPortSuite {
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
       assumePortRuns(fn);
       assertTrue(VarkaMathIntelSinCos.probeSaysPort(fn), "the probe found a difference");
-      Built built = build(fn);
-      bad += mismatches("probe set and edges", fn, built, portBase(), boundaries(), 0,
-          firstFew);
-      inputs += boundaries().length;
-      // A null row beside special and ordinary rows: null stays null, and no lane reads the
-      // poison a null lane holds.
-      for (Shape shape : new Shape[] {Shape.ONE_IN_64, Shape.WINDOW, Shape.TINY}) {
-        bad += mismatches("nulls " + shape, fn, built, portBase(),
-            draws(shape, BATCH * 8, 0x774a4L), 5, firstFew);
-      }
-      for (Shape shape : Shape.values()) {
-        long[] xs = draws(shape, SAMPLES, 0x774a2L + shape.ordinal());
-        bad += mismatches(shape.name(), fn, built, portBase(), xs, 0, firstFew);
-        inputs += xs.length;
+      for (Built built : forms(fn)) {
+        bad += mismatches("probe set and edges", fn, built, portBase(), boundaries(), 0,
+            firstFew);
+        inputs += boundaries().length;
+        // A null row beside special and ordinary rows: null stays null, and no lane reads the
+        // poison a null lane holds.
+        for (Shape shape : new Shape[] {Shape.ONE_IN_64, Shape.WINDOW, Shape.TINY}) {
+          bad += mismatches("nulls " + shape, fn, built, portBase(),
+              draws(shape, BATCH * 8, 0x774a4L), 5, firstFew);
+        }
+        for (Shape shape : Shape.values()) {
+          long[] xs = draws(shape, SAMPLES, 0x774a2L + shape.ordinal());
+          bad += mismatches(shape.name(), fn, built, portBase(), xs, 0, firstFew);
+          inputs += xs.length;
+        }
       }
     }
     System.out.println("VarkaSinCosPortSuite bit identity: " + inputs + " inputs, " + bad
@@ -352,11 +364,41 @@ public final class VarkaSinCosPortSuite {
   }
 
   @Test
+  @DisplayName("the dispatched tree is a finish whose body holds the main path alone, with an "
+      + "either-end window test, no D2L and four total lookups")
+  void dispatchedTreeShape() {
+    for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
+      VarkaVectorIR root = buildDispatched(fn).root();
+      assertTrue(root instanceof MathFinish f && f.fn() == fn && f.left().equals(X)
+          && f.right().equals(X) && f.rare() instanceof VarkaVectorIR.Or,
+          "not a one-operand finish of " + fn + " over the window's two ends: " + root);
+      var lookups = new java.util.HashSet<TableLookup>();
+      var blends = new int[1];
+      walk(root, n -> {
+        if (n instanceof TableLookup t) {
+          lookups.add(t);
+        }
+        if (n instanceof ConvertLane c) {
+          assertFalse(c.child().laneType() == LaneType.DOUBLE && c.target() == LaneType.LONG,
+              "D2L");
+        }
+        if (n instanceof VarkaVectorIR.IfElse) {
+          blends[0]++;
+        }
+      });
+      assertEquals(4, lookups.size(), fn + "'s distinct lookups");
+      assertEquals(0, blends[0], fn + ": the tiny arms are in the dispatched body");
+      assertTrue(VarkaLoopEmitter.fitsBudgets(List.of(root), 1, portBase()),
+          fn + " does not fit the budgets");
+    }
+  }
+
+  @Test
   @DisplayName("every method of the kernels stays under the method byte budget at each lane "
       + "count, in both lookup forms")
   void everyMethodFitsTheHugeMethodLimit() {
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
-      Built built = build(fn);
+      for (Built built : forms(fn)) {
       for (int lanes = 2; lanes <= DoubleVector.SPECIES_MAX.length(); lanes *= 2) {
         for (TableLookupForm form : TableLookupForm.values()) {
           var options = portBase().withLanesOverride(lanes).withTableLookup(form);
@@ -371,12 +413,12 @@ public final class VarkaSinCosPortSuite {
               fn + " " + lanes + " lanes " + form + ": " + largest.getKey());
         }
       }
+      }
     }
   }
 
   /** The bytes a warmed kernel allocates a row over {@code shape}. */
-  private static double allocatedPerRow(MathFn fn, Shape shape) {
-    Built built = build(fn);
+  private static double allocatedPerRow(MathFn fn, Built built, Shape shape) {
     var loaded = VarkaEmitterFixtures.load(VarkaEmitterFixtures.emit(
         List.of(built.root()), 1, built.lits().length, portBase()));
     try (Arena arena = Arena.ofConfined()) {
@@ -426,8 +468,10 @@ public final class VarkaSinCosPortSuite {
         "the compiler keeps the call where 64-bit masks fall back");
     for (MathFn fn : new MathFn[] {MathFn.SIN, MathFn.COS}) {
       assumePortRuns(fn);
-      for (Shape shape : new Shape[] {Shape.WINDOW, Shape.EVERY_ROW_SPECIAL}) {
-        allocatedPerRow(fn, shape);
+      for (Built built : forms(fn)) {
+        for (Shape shape : new Shape[] {Shape.WINDOW, Shape.ONE_IN_64, Shape.EVERY_ROW_SPECIAL}) {
+          allocatedPerRow(fn, built, shape);
+        }
       }
     }
   }

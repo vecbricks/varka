@@ -2223,6 +2223,18 @@ public final class VarkaMathPort {
     return new VarkaMathIntelSinCos(this).cos(x, VarkaMathIntelSinCos.Fault.NONE);
   }
 
+  /**
+   * {@code Math.sin(x)} or {@code Math.cos(x)} (per {@code fn}) in every lane of {@code x} as a
+   * shape dispatch (VARKA-774): the main path in every lane, and the call over the lanes outside
+   * its window, as {@link #sinhDispatched} does for {@code sinh}.
+   */
+  public VarkaVectorIR sinCosDispatched(MathFn fn, VarkaVectorIR x) {
+    if (!finishesByCall(fn)) {
+      throw VarkaErrors.illegalArgument("no dispatched port of " + fn);
+    }
+    return new VarkaMathIntelSinCos(this).dispatched(fn, x);
+  }
+
   /** The JDK feature version these ports were compared with Spark's methods on. */
   static final int PORTS_EXACT_ON_JDK = 25;
 
