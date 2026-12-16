@@ -357,7 +357,7 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
   private static final int WARM_ROUNDS = 200;
 
   /**
-   * The fourteen functions; the per-row and library arms switch on it outside their timed loops.
+   * The sixteen functions; the per-row and library arms switch on it outside their timed loops.
    * {@code binary} marks the two-operand forms, {@code pow}, {@code hypot} and {@code atan2};
    * {@code shaped} marks the three hyperbolic functions, whose arm 5 is a hand-written Vector
    * API preview (VARKA-759).
@@ -1851,7 +1851,10 @@ public class VarkaHyperbolicPortBenchmark extends VarkaBenchmarkBase {
       String portPart = " (the port arm did not settle, so it is not compared)";
       if (portSettled) {
         long ported = b.port().get(ValueLayout.JAVA_LONG, at);
-        portOk = same(fn, inputs, i, strict, ported) && port.valid(i);
+        // sin and cos are Intel's bits only where the compiler would take the port (an x86 JDK
+        // 25 whose probe agreed): elsewhere the arm times the port's own cost and is not held.
+        portOk = fn.intel() && !VarkaMathPort.answersSparksCall(mathFn(fn))
+            ? port.valid(i) : same(fn, inputs, i, strict, ported) && port.valid(i);
         portPart = String.format(Locale.ROOT, "; 0x%016x (valid %b) by the port kernel", ported,
             port.valid(i));
         if (shape != null) {

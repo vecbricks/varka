@@ -315,6 +315,12 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
     return new Arm(label, fused, bytes, defineKernel(loader, name, bytes));
   }
 
+  /** Whether the arm's compiled tree holds neither a {@code sin} nor a {@code cos} call. */
+  private static boolean noTrigCalls(Arm a) {
+    return !holds(a.fused().outputs().get(0), MathFn.SIN)
+        && !holds(a.fused().outputs().get(0), MathFn.COS);
+  }
+
   /** The lane count of the kernel's species constants, which must all be one width. */
   private static int lanes(Arm a) {
     var bits = new TreeSet<Integer>();
@@ -826,11 +832,12 @@ public class VarkaHaversineBenchmark extends VarkaBenchmarkBase {
       // compile keeps the atan2 call and this arm is left out with a note (row 776's chain is
       // the way out); the arm stays so a later budget or chain change shows up in a run.
       Arm trigPort = arm("the sin, cos and atan2 ports", trig.withMathPortAtan2(true), loader);
-      boolean trigPortTaken = trigTaken && !holds(trigPort.fused().outputs().get(0), MathFn.ATAN2);
+      boolean trigPortTaken = trigTaken && noTrigCalls(trigPort)
+          && !holds(trigPort.fused().outputs().get(0), MathFn.ATAN2);
       Arm trigStrip = arm("the sin and cos ports, the atan2 call, stripCalls",
           trig.withMathPortAtan2(false).withStripCalls(true), loader);
-      boolean trigStripTaken = trigTaken && trigStrip.kernel().scratchBytesPerRow()
-          > trigCall.kernel().scratchBytesPerRow();
+      boolean trigStripTaken = trigTaken && noTrigCalls(trigStrip)
+          && trigStrip.kernel().scratchBytesPerRow() > trigCall.kernel().scratchBytesPerRow();
       require(!trigTaken || lanes(trigCall) == lanes && lanes(trigPort) == lanes
           && lanes(trigStrip) == lanes, "a sin and cos port arm runs at other lanes");
       Arm trig256 = narrow ? arm("the sin, cos and atan2 ports, 256-bit",

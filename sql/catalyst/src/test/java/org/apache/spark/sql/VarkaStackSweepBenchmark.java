@@ -734,17 +734,23 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
               + "does), so their rows measure the ports' own cost, not a form a flag selects");
         }
         for (int i = 0; i < kernels.size(); i++) {
+          // A sin or cos port finishes its flagged lanes with a Math call, a path C2 would
+          // compile as a trap if the settle never took it: settle those on the sparse class.
+          in.copyFrom(MemorySegment.ofArray((kernels.get(i).arm().trig
+              ? VarkaHyperbolicPortBenchmark.sinCosRuleInputs().get(1) : classes.get(0)).xs()));
           note("tier of " + kernels.get(i).arm().label + ": "
               + settle(drives.get(i).kernel.getClass(), drives.get(i)));
         }
+        in.copyFrom(MemorySegment.ofArray(classes.get(0).xs()));
         for (int i = 0; i < powKernels.size(); i++) {
           note("tier of " + powKernels.get(i).arm().label + ": "
               + settle(powKernels.get(i).kernel().getClass(), powDrives.get(i)));
         }
-        // The six kernels have no data-dependent path C2 could compile as a trap (the port
-        // blends every branch, the call has none), so their ordinary class settles them for all
-        // three; pow's arms are settled on pow's ordinary class as the probe settles them. The
-        // library loops are driven as long as a settle drives a kernel.
+        // The hyperbolic kernels have no data-dependent path C2 could compile as a trap (the
+        // port blends every branch, the call has none), so their ordinary class settles them for
+        // all three; the sin and cos ports have one, the finish, and are settled above on their
+        // sparse class; pow's arms are settled on pow's ordinary class as the probe settles
+        // them. The library loops are driven as long as a settle drives a kernel.
         for (var d : atan2) {
           for (int p = 0; p < SETTLE_PASSES; p++) {
             d.run();
@@ -777,11 +783,13 @@ public class VarkaStackSweepBenchmark extends VarkaBenchmarkBase {
               byArm.put(k.arm(), new Row(k.arm().label, timings, reading));
             }
             var rows = new ArrayList<Row>();
+            // The control last in every section, as it is in the hyperbolic one.
             for (Arm arm : Arm.values()) {
-              if (arm.sweptOn(trig)) {
+              if (arm != Arm.CONTROL && arm.sweptOn(trig)) {
                 rows.add(byArm.getOrDefault(arm, new Row(arm.label, null, null)));
               }
             }
+            rows.add(byArm.getOrDefault(Arm.CONTROL, new Row(Arm.CONTROL.label, null, null)));
             report(rows, depths);
             if (ports && trig) {
               rule.add("sin, " + cls.label() + ": "
