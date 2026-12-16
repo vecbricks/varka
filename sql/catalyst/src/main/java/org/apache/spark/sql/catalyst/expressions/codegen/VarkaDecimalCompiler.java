@@ -2903,8 +2903,8 @@ final class VarkaDecimalCompiler {
           + "its row"), c);
     }
     int k = to.scale() - from.scale();
-    // A cast down from a wide value names the wide rows as a wide cast does, 363 for a lower
-    // scale: CAST(d38s10 AS DECIMAL(18, 2)) as CAST(d38s10 AS DECIMAL(38, 2)).
+    // A cast down from a wide value to a target within 18 digits names the wide rows, 363 for a
+    // lower scale (a cut to a wider target that cutsExactly accepts is fused as a pair).
     if (isWide(c.child())) {
       return sink.decline(wideArithmeticBelow(c).orElseThrow(), c);
     }
@@ -2927,7 +2927,7 @@ final class VarkaDecimalCompiler {
 
   /**
    * Whether a cast from {@code from} to {@code to}, a type wider than 18 digits, lowers the scale
-   * and cannot overflow, so that it rounds {@code HALF_UP} and no check is live: {@code p + k < P}
+   * and cannot overflow, so that it rounds {@code HALF_UP} and no check is live: {@code p - k < P}
    * for the {@code k} digits dropped, the rounded value then having fewer than {@code P} digits
    * ({@link VarkaDecimalCastCompiler#canOverflow}), which is the whole guarantee, so a hand-written
    * cast with the bound qualifies as coercion's does. Coercion's cast over the operand of the
