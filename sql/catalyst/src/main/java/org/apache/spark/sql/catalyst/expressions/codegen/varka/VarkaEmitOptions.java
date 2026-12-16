@@ -740,11 +740,10 @@ import com.sun.management.HotSpotDiagnosticMXBean;
  *        the other two force a form, which the differential and the benchmark need. No other
  *        node reads it.
  * @param mathPortSin whether the compiler builds {@code sin} as Intel's port,
- *        {@code VarkaMathPort.sin}: {@code s_sin.S}'s sequence as IR nodes, with the lanes at or
- *        above 90112, NaN and the infinities finished by the per-lane {@code Math.sin} call
- *        (VARKA-774). It is {@code Math.sin}'s answer on an x86 JDK 25 either way, so the choice
- *        is speed alone. False, the default, until row 774 measures it. Built only where the
- *        start-up probe finds the port's scalar twin equal to {@code Math.sin}.
+ *        {@code VarkaMathPort.sin}: {@code s_sin.S}'s sequence as IR nodes, the lanes at or above
+ *        90112, NaN and the infinities finished by the per-lane call (VARKA-774). {@code
+ *        Math.sin}'s answer on an x86 JDK 25 either way. False, the default, until row 774
+ *        measures it; built only where the start-up probe agrees.
  * @param mathPortCos the same for {@code cos} from {@code s_cos.S}; {@code sec} and {@code csc}
  *        ride the two ports as {@code 1 / cos} and {@code 1 / sin}.
  */

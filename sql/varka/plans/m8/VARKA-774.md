@@ -375,7 +375,5 @@ runs, and nothing above is rewritten to match them.
   Each method is far under the 8,000-byte budget at 2, 4 and 8 lanes in both lookup forms (the
   largest, `sin` at 8 lanes with per-lane loads, 1,937). A body carries 107 vector call sites
   against the call-site budget of 93, so C1 refuses it: a fact for 774b and 774d.
-* Gate (`VarkaSinCosPortSuite`): bit identity and allocation at the defaults and under
-  `isa=avx2`; the counts are in the pull request's body.
 * Size: this part is about 1,000 counted lines, over the 600 aimed at (the licence headers of the
   Intel-derived file and the gate suite); a split would put the flags after the port.

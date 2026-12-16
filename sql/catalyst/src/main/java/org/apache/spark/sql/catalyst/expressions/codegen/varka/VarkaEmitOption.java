@@ -849,11 +849,9 @@ public sealed interface VarkaEmitOption
       new Choice<>("tableLookup", Reason.MACHINE, TableLookupForm.class, TableLookupForm.AUTO,
           VarkaEmitOptions::tableLookup, Builder::tableLookup, new ChoiceTag("tableLookup="),
           Optional.of(TableLookup.class)),
-      // Intel's sin and cos as ports (VARKA-774): s_sin.S's and s_cos.S's sequence as IR nodes in
-      // place of the per-lane Math.sin and Math.cos calls, Math's bits either way on an x86 JDK
-      // 25 whose start-up probe agrees. The compiler reads each where it builds the function's
-      // MathUnary, so that node kind alone reads it. Off until row 774's measurement decides the
-      // default; the tags keep the default's rendering empty.
+      // Intel's sin and cos as ports (VARKA-774): IR nodes in place of the per-lane Math call,
+      // Math's bits either way on an x86 JDK 25 whose start-up probe agrees. The compiler reads
+      // each where it builds the function's MathUnary. Off until row 774 measures the default.
       new Flag("mathPortSin", Reason.MACHINE, false,
           VarkaEmitOptions::mathPortSin, Builder::mathPortSin,
           new FlagTag("portSin", true), Subject.DEFAULTS, Optional.of(MathUnary.class)),
