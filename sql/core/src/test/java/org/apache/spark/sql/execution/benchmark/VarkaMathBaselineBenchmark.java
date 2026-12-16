@@ -197,7 +197,7 @@ public class VarkaMathBaselineBenchmark extends VarkaSqlBenchmarkBase {
       new Form("DOUBLE pow(p, y)", "pow(P, Y)", Fusion.WHOLE),
       new Form("DOUBLE atan2(y, x)", "atan2(Y, X)", Fusion.WHOLE),
       new Form("DOUBLE sinh(x)", "sinh(X)", Fusion.WHOLE),
-      new Form("DOUBLE hypot(x, y)", "hypot(X, Y)", Fusion.NONE),
+      new Form("DOUBLE hypot(x, y)", "hypot(X, Y)", Fusion.WHOLE),
       new Form("DOUBLE sec(x)", "sec(X)", Fusion.WHOLE),
       // WHOLE: exp fuses (VARKA-358), and the DOUBLE `*` and `+` around it with it.
       new Form("DOUBLE exp(x) * 2 + 1", "exp(X) * 2 + 1", Fusion.WHOLE),
